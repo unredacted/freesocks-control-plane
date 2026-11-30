@@ -103,7 +103,7 @@ jobs:
           sudo udevadm trigger --name-match=kvm
       - name: v2rayNG on an Android emulator
         if: matrix.app == 'v2rayNG'
-        uses: reactivecircus/android-emulator-runner@v2.35.0
+        uses: reactivecircus/android-emulator-runner@v2.38.0
         with:
           api-level: 34
           target: google_apis
@@ -174,7 +174,7 @@ jobs:
           sudo udevadm trigger --name-match=kvm
       - name: v2rayNG on an Android emulator
         if: matrix.app == 'v2rayNG'
-        uses: reactivecircus/android-emulator-runner@v2.35.0
+        uses: reactivecircus/android-emulator-runner@v2.38.0
         with:
           api-level: 34
           target: google_apis
