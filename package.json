@@ -85,7 +85,7 @@
     "tailwind-merge": "^3.7.1",
     "tencentcloud-sdk-nodejs-common": "4.1.220",
     "tencentcloud-sdk-nodejs-teo": "4.1.353",
-    "tldts": "7.6.2",
+    "tldts": "7.6.3",
     "wordlist-english": "1.2.1",
     "yaml": "2.9.1",
     "zod": "^4.6.7"
