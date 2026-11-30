@@ -9,7 +9,7 @@
 # (.github/dependabot.yml). sing-box is what most members' apps run; Xray is the
 # other family, and the only one that speaks XHTTP; Mihomo is the Clash family's
 # engine (a test of a send's server names runs it too).
-FROM ghcr.io/sagernet/sing-box:v1.14.4@sha256:0788ffbddab2c68a99a2dd4780bbc50902f159af6f589df3ee74a8389d278279 AS singbox
+FROM ghcr.io/sagernet/sing-box:v1.14.6@sha256:c1e01e2d32bfae60218f9678e7367ed7f54a43f581d2414d0c5a2e9eb51fa838 AS singbox
 FROM ghcr.io/xtls/xray-core:26.11.9@sha256:9812e382e229e9ed63fd179bf1a4e3fe244c12ff3ae4fd8128745d79c87575ab AS xray
 FROM docker.io/metacubex/mihomo:v1.19.34@sha256:4c2495d705f152897a58eac410350f243835fd01ce2fe44949a571faa824d532 AS mihomo
 
