@@ -426,6 +426,7 @@ import type * as lib_telegram_api from "../lib/telegram/api.js";
 import type * as lib_telegram_flow from "../lib/telegram/flow.js";
 import type * as lib_telegramConfig from "../lib/telegramConfig.js";
 import type * as lib_themeConfig from "../lib/themeConfig.js";
+import type * as lib_throttleFailOpen from "../lib/throttleFailOpen.js";
 import type * as lib_timeRange from "../lib/timeRange.js";
 import type * as lib_umami from "../lib/umami.js";
 import type * as lib_urlSafety from "../lib/urlSafety.js";
@@ -912,6 +913,7 @@ declare const fullApi: ApiFromModules<{
   "lib/telegram/flow": typeof lib_telegram_flow;
   "lib/telegramConfig": typeof lib_telegramConfig;
   "lib/themeConfig": typeof lib_themeConfig;
+  "lib/throttleFailOpen": typeof lib_throttleFailOpen;
   "lib/timeRange": typeof lib_timeRange;
   "lib/umami": typeof lib_umami;
   "lib/urlSafety": typeof lib_urlSafety;

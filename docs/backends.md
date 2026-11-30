@@ -834,7 +834,11 @@ backend-side `hwidDeviceLimit`, so forwarding would only register arbitrary
 devices with zero enforcement benefit (the headers are then dropped and the
 normal UA-cache path applies). The route is also per-token rate-limited
 (`subscription.fetch.token`, default 60/min) against UA-rotating cache-bypass
-amplification and device-slot stuffing with a leaked/shared token.
+amplification and device-slot stuffing with a leaked/shared token. Its per-IP
+limit (`subscription.fetch`, 120/min) is flood protection only, so it lets the
+request through when its counter cannot be updated (several fetches from one IP
+racing for the same row until Convex gives up retrying); before, that answered
+500 (`convex/lib/throttleFailOpen.ts`).
 
 **Not every app sends HWID.** Only apps that implement Remnawave device
 identification (today **Karing** and **Throne**; tracked per-app as
