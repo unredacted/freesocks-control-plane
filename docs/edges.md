@@ -886,6 +886,12 @@ gets `busy`); the engine has 5 s to listen and the fetch 15 s. A body is read as
 refused past 16 KB, never buffered whole first. On FCP's side the whole check (both test links,
 every engine through the address and the control, busy waits) ends within 90 s, inside a
 self-hosted action's limit: a session that would not fit is not started (`out_of_time`).
+A session that comes back `reset` is run again, up to twice, a second apart, before it is
+judged: some providers put a SYN stand-in in front of an address that answers the first
+connections from a source it has not seen lately and resets them right after the ClientHello,
+then lets the next ones through. The check's sessions come rarely and one at a time, so without
+the retry the first session of every check took that reset, and a send's test blamed the name
+it presented first. A node that resets every session still fails after its tries.
 
 **Who may ask, and for what.** Every request is signed (HMAC-SHA256 over method, path, time
 and the body's SHA-256, `convex/lib/edges/clientCheck/signing.ts`) with `EDGE_CLIENT_CHECK_SECRET`;
