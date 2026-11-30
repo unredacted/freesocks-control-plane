@@ -1,7 +1,7 @@
 # Packaged application smoke tests; full distro tests use disposable VM runners.
 ARG BUN_VERSION
 FROM oven/bun:${BUN_VERSION} AS bun
-FROM node:24.22.3-bookworm-slim@sha256:dc26ae92c9fb15cf6b1d63e20f0944b2efe0f115b20e00be48fb23fceb061c54 AS node
+FROM node:24.22.3-bookworm-slim@sha256:873f586f3794f52281bd039bf02c048a0be08fde619338f9941bad1eb6b34530 AS node
 FROM fcp-compat-engine:local
 COPY --from=node /usr/local/bin/node /usr/local/bin/node
 COPY --from=bun /usr/local/bin/bun /usr/local/bin/bun
