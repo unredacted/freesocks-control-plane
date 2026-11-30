@@ -100,7 +100,7 @@
     "@inlang/plugin-m-function-matcher": "2.4.4",
     "@inlang/plugin-message-format": "4.6.2",
     "@internationalized/date": "^3.12.4",
-    "@lucide/svelte": "^1.83.0",
+    "@lucide/svelte": "^1.84.0",
     "@playwright/test": "1.65.1",
     "@sveltejs/vite-plugin-svelte": "^7.3.2",
     "@tailwindcss/vite": "^4.3.5",
