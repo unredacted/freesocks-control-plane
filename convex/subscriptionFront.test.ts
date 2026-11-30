@@ -17,6 +17,7 @@ import { addressRemark } from './lib/backend/hostRemark';
 import { defaultRouteFaults } from './lib/backend/subscriptionTemplates/defaultRoute';
 import { decodeBase64Loose, encodeBase64 } from './lib/edges/render/base64';
 import { signValue } from './lib/cookies';
+import { ipHashSubject } from './lib/http';
 import { NODE_INVENTORY_SCAN, entryNamingOf } from './subscriptions';
 
 const modules = import.meta.glob('./**/*.*s');
@@ -320,6 +321,33 @@ describe('GET /api/v1/sub/<token>', () => {
     // The cap is per TOKEN, not per IP: an unknown token is a plain 404 (no bucket).
     const res = await t.fetch('/api/v1/sub/does-not-exist');
     expect(res.status).toBe(404);
+  });
+
+  test('the per-IP limit still 429s, and a per-IP counter that throws lets the fetch through', async () => {
+    vi.stubEnv('CF_FRONTED', 'true');
+    const ip = '203.0.113.7';
+    const bucket = `subscription.fetch:${await ipHashSubject(ip)}`;
+    const headers = { 'user-agent': 'Clash/1', 'cf-connecting-ip': ip };
+    const t = convexTest(schema, modules);
+    await seedSub(t);
+    // Over the cap: the per-IP limit is enforced as before.
+    const rowId = await t.run((ctx) =>
+      ctx.db.insert('rateLimits', { bucket, count: 120, expiresAt: Date.now() + 60_000 }),
+    );
+    expect((await t.fetch('/api/v1/sub/tok_abc', { headers })).status).toBe(429);
+    // The counter itself fails (two rows on one bucket make enforce's
+    // .unique() throw, as a write conflict on every retry would): the app
+    // still gets its config instead of a 500.
+    await t.run(async (ctx) => {
+      await ctx.db.patch(rowId, { count: 0 });
+      await ctx.db.insert('rateLimits', { bucket, count: 0, expiresAt: Date.now() + 60_000 });
+    });
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const res = await t.fetch('/api/v1/sub/tok_abc', { headers });
+    expect(res.status).toBe(200);
+    expect(await res.text()).toBe('RAW-CONFIG-1');
+    expect(warn.mock.calls.flat().join(' ')).toContain('[subscription.fetch]');
+    warn.mockRestore();
   });
 
   test('a deleted subscription resolves as not found (Review D-#12)', async () => {

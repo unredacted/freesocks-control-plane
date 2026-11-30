@@ -63,6 +63,7 @@ import { requestWasSealed, sealed, sealedRequiredResponse } from './lib/hpke';
 import { readLiveEpoch } from './lib/hpkeServer';
 import { POP_ALG_FIELD, POP_PUBKEY_FIELD } from '../src/shared/crypto/pop';
 import { isBackendId, type BackendId } from './lib/backendIds';
+import { throttleFailOpen } from './lib/throttleFailOpen';
 import { isSwitchServerReason } from '../src/shared/contracts/switchServerReasons';
 import {
   ADMIN_COOKIE,
@@ -1303,14 +1304,16 @@ http.route({
     const token = lastPathSegment(req);
     if (!token) return errorJson('not_found', 'Not found', 404);
     // DoS hygiene: a lenient per-IP throttle (the cache absorbs normal polling; the
-    // token is the real access control). Skip when the IP can't be resolved.
+    // token is the real access control). Skip when the IP can't be resolved,
+    // and let the request through when the counter itself fails (concurrent
+    // fetches from one IP contending for the same row): see throttleFailOpen.
     const ip = resolveClientIp(req);
     if (ip) {
-      const rl = await ctx.runMutation(internal.rateLimits.enforce, {
-        policyKey: 'subscription.fetch',
-        subject: await ipHashSubject(ip),
-      });
-      if (!rl.allowed) {
+      const subject = await ipHashSubject(ip);
+      const rl = await throttleFailOpen('subscription.fetch', () =>
+        ctx.runMutation(internal.rateLimits.enforce, { policyKey: 'subscription.fetch', subject }),
+      );
+      if (rl && !rl.allowed) {
         return new Response('Too Many Requests', {
           status: 429,
           headers: {
