@@ -38,6 +38,11 @@ afterEach(() => {
   __setClientCheckResetWait(null);
 });
 
+// A retry resends the same body, and a request is signed over its time in ms:
+// with no wait at all a fast run sends a retry in the same millisecond, the
+// fake service's replay guard refuses it (as the real one would) and the retry
+// loop stops a try early. A few ms keeps every try's signature distinct.
+const RESET_WAIT_MS = 5;
 const SECRET = 'client-check-test-secret';
 const ORIGIN = FIXTURE_ORIGIN;
 const SPARE = '198.51.100.7';
@@ -233,7 +238,7 @@ describe("FCP's client check", () => {
 
   test('a reset is tried again: a stand-in resetting the first sessions is not a verdict', async () => {
     vi.stubEnv('EDGE_CLIENT_CHECK_SECRET', SECRET);
-    __setClientCheckResetWait(0);
+    __setClientCheckResetWait(RESET_WAIT_MS);
     const { t, fx, spare } = await seed();
     await addInUse(t, fx);
     // Something in front of the address resets the first two sessions from a
@@ -256,7 +261,7 @@ describe("FCP's client check", () => {
 
   test('a reset every time is judged after its tries: the address failed', async () => {
     vi.stubEnv('EDGE_CLIENT_CHECK_SECRET', SECRET);
-    __setClientCheckResetWait(0);
+    __setClientCheckResetWait(RESET_WAIT_MS);
     const { t, fx, spare } = await seed();
     await addInUse(t, fx);
     const calls = fakeService((engine, address) =>
