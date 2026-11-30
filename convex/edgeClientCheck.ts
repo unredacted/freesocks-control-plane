@@ -72,6 +72,20 @@ export const CLIENT_CHECK_HEALTH_KEY = 'edge:clientCheck';
 const BUSY_RETRIES = 5;
 const BUSY_WAIT_MS = 3_000;
 /**
+ * How often a session that came back `reset` is run again, and how long apart.
+ * Some providers put a SYN stand-in in front of an address: it answers the
+ * first connections from a source it has not seen lately and resets them right
+ * after the ClientHello, then lets the next ones through to the node. The
+ * check's sessions come rarely and one at a time, so without another try the
+ * first session of each check took that reset and was judged on it.
+ */
+const RESET_RETRIES = 2;
+let resetWaitMs = 1_000;
+/** Test seam: no real wait between a reset session and its next try. */
+export function __setClientCheckResetWait(ms: number | null): void {
+  resetWaitMs = ms ?? 1_000;
+}
+/**
  * The whole check (links, every engine through the address and the control,
  * busy waits) ends within this, well inside a self-hosted action's 120 s. A
  * call that would not fit is not made: the check answers `out_of_time`.
@@ -475,6 +489,20 @@ async function runEngines(
     ) {
       await new Promise((r) => setTimeout(r, BUSY_WAIT_MS));
       answer = await call(engine, outbound);
+    }
+    // A reset may be a stand-in in front of the address, not the node: try again.
+    for (
+      let i = 0;
+      i < RESET_RETRIES &&
+      answer.ok &&
+      answer.value.code === 'reset' &&
+      deadline - Date.now() >= MIN_CALL_MS + resetWaitMs;
+      i++
+    ) {
+      await new Promise((r) => setTimeout(r, resetWaitMs));
+      const again = await call(engine, outbound);
+      if (!again.ok) break;
+      answer = again;
     }
     if (!answer.ok) return answer;
     runs.push({

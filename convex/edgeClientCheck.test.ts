@@ -27,6 +27,7 @@ import {
 import { ReplayGuard, verifyRequest } from './lib/edges/clientCheck/signing';
 import type { ClientCheckEngine, ClientCheckSessionCode } from '../src/shared/contracts/edgeCodes';
 import { mapEdgeAdmin } from './edges';
+import { __setClientCheckResetWait } from './edgeClientCheck';
 import { verificationListenerOf } from './lib/edges/verificationContext';
 
 const modules = import.meta.glob('./**/*.*s');
@@ -34,6 +35,7 @@ const modules = import.meta.glob('./**/*.*s');
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
+  __setClientCheckResetWait(null);
 });
 
 const SECRET = 'client-check-test-secret';
@@ -227,6 +229,53 @@ describe("FCP's client check", () => {
       verdict: 'address_failed',
       ok: false,
     });
+  });
+
+  test('a reset is tried again: a stand-in resetting the first sessions is not a verdict', async () => {
+    vi.stubEnv('EDGE_CLIENT_CHECK_SECRET', SECRET);
+    __setClientCheckResetWait(0);
+    const { t, fx, spare } = await seed();
+    await addInUse(t, fx);
+    // Something in front of the address resets the first two sessions from a
+    // source it has not seen lately, then lets the next ones through.
+    let seen = 0;
+    const calls = fakeService(() => (++seen <= 2 ? { code: 'reset' } : { code: 'ok' }));
+    expect(await t.action(internal.edgeClientCheck.check, { edgeId: spare })).toMatchObject({
+      checked: true,
+      verdict: 'passed',
+      ok: true,
+      control: false,
+    });
+    expect(calls).toEqual([
+      { engine: 'sing-box', address: SPARE },
+      { engine: 'sing-box', address: SPARE },
+      { engine: 'sing-box', address: SPARE },
+      { engine: 'xray', address: SPARE },
+    ]);
+  });
+
+  test('a reset every time is judged after its tries: the address failed', async () => {
+    vi.stubEnv('EDGE_CLIENT_CHECK_SECRET', SECRET);
+    __setClientCheckResetWait(0);
+    const { t, fx, spare } = await seed();
+    await addInUse(t, fx);
+    const calls = fakeService((engine, address) =>
+      engine === 'sing-box' && address === SPARE ? { code: 'reset' } : { code: 'ok' },
+    );
+    expect(await t.action(internal.edgeClientCheck.check, { edgeId: spare })).toMatchObject({
+      checked: true,
+      verdict: 'address_failed',
+      ok: false,
+    });
+    // Three tries of sing-box here, then one session each everywhere else.
+    expect(calls.map((c) => `${c.engine}@${c.address}`)).toEqual([
+      `sing-box@${SPARE}`,
+      `sing-box@${SPARE}`,
+      `sing-box@${SPARE}`,
+      `xray@${SPARE}`,
+      `sing-box@${IN_USE}`,
+      `xray@${IN_USE}`,
+    ]);
   });
 
   test('a session that comes out somewhere else: egress_mismatch', async () => {
