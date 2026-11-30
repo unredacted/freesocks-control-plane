@@ -230,9 +230,16 @@ Client-IP _resolution_ (for those hash buckets) is fail-closed and topology-awar
   the production Caddyfile, with external requests blocked, and checks token
   reuse, retry, iframe cleanup and the pako decompression fallback.
 
-- Cap 4.0.14 runs through `docker/cap/`, a privacy overlay on the digest-pinned
-  upstream image. Its build checks the original event/context module hashes
-  and fails on drift. Upgrade those checks only after reviewing the new code.
+- Cap runs through `docker/cap/`, a privacy overlay on the digest-pinned
+  upstream image. Its build (`docker/cap/patch.mjs`) fails closed when upstream
+  changes what the overlay relies on: the single `recordEvent` it replaces, any
+  other path in the event module into the buffer, the store or the per-event
+  listeners, any module outside `src/events/` writing to a store, or a name
+  imported from `events/context.js` that the replacement does not export.
+  Unrelated upstream edits build; `bun run test:integration:cap` then checks
+  the result against real traffic (no event row, no listener call, no visitor
+  data in Valkey). A build failure there means reviewing the new upstream code
+  and adjusting the overlay, never loosening the check to pass.
 - The overlay disables per-request event recording entirely, including live
   listeners/webhook delivery. Upstream's `ipMode=none` alone is insufficient:
   it still stores UA, language, visitor fingerprints, timings and outcomes.

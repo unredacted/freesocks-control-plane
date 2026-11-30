@@ -67,6 +67,17 @@
 # fix, since a version update is their only route in. Every entry sets 1 day: a
 # new version is proposed one to two days after it is published. Bump by hand
 # when an image fix can't wait a day.
+#
+# "Cooldown could not be applied because no publication date was available
+# from the registry" at the top of a Docker PR is expected, not a fault here.
+# Dependabot reads a tag's date from Docker Hub's tag API and uses it only when
+# that API answers and its digest equals the one Dependabot resolved. When
+# either fails for one image in the group (a refused or rate-limited call, a
+# digest mismatch), that image fails open and the notice covers the PR. The
+# cooldown still holds where the date matches: on 2026-11-24 the run proposed
+# Cap 4.0.17 because 4.0.18 was 14 hours old. Do not "fix" the notice with
+# `default-days: 0` (the only setting that silences it); that removes the wait
+# for every image.
 
 version: 2
 
@@ -99,10 +110,13 @@ updates:
   #    It is the accepted-risk image (docs/beta-deploy.md
   #    § "Cap image provenance"). Pinned tag@digest on a real semver tag
   #    (was `latest` until 2026-08-25), so the PR names the actual version
-  #    jump — check tiagozip/cap's capd@<version> notes and review the privacy
-  #    overlay before merging. Its source hashes intentionally fail closed on
-  #    drift; update them only after reviewing capd/ and core/ and passing the
-  #    real migration/privacy/browser integration suite.
+  #    jump — check tiagozip/cap's capd@<version> notes before merging.
+  #    docker/cap/patch.mjs fails the build closed when upstream changes
+  #    anything the privacy overlay relies on (it pinned whole-file hashes
+  #    until Nov 2026, which failed every release touching the event module
+  #    for unrelated reasons), and CI's real migration/privacy/browser suite
+  #    runs on the PR. If the overlay check fails, review capd/ and adjust the
+  #    overlay; never loosen the check to make a bump pass.
   #  - `remnawave/backend` is only the throwaway integration-test panel in
   #    docker-compose.remnawave-test.yml, whose whole job is to catch provider
   #    contract drift. Bumping it is in scope, but it should track whatever
