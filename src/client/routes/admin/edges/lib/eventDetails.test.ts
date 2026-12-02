@@ -74,6 +74,16 @@ describe('outcomeOf', () => {
     });
   });
 
+  test('what FCP only saw is no failure or hold', () => {
+    expect(outcomeOf({ action: 'edge.block_suspected', payload: {} }, null)).toEqual({
+      tone: 'warning',
+      words: 'Signs of a block were seen.',
+    });
+    expect(
+      outcomeOf({ action: 'edge.drift', payload: { mismatched: 1 } }, null)?.words,
+    ).not.toMatch(/held back|did not go through/);
+  });
+
   test('a blocked probe verdict is a failure', () => {
     expect(outcomeOf({ action: 'probe.verdict', payload: { verdict: 'blocked' } }, null)).toEqual({
       tone: 'danger',

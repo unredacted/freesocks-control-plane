@@ -86,6 +86,7 @@
 <ActivityEventSheet
   {slug}
   relayId={relay?.id ?? null}
+  rotating={ref.rotating}
   auditId={openId}
   entry={openEntry}
   onClose={() => (openId = null)}

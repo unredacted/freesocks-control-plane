@@ -173,6 +173,13 @@ describe('Activity details', () => {
     expect(text).not.toContain('—');
   });
 
+  test('the details poll at the busy cadence while the origin is busy', () => {
+    mount();
+    const ref = vi.mocked(timelineEventQuery).mock.calls[0]![0];
+    expect(typeof ref.rotating).toBe('function');
+    expect(ref.rotating!()).toBe(false);
+  });
+
   test('its address, run and transport link into the node details', async () => {
     mount();
     buttonNamed(/./)!.click();

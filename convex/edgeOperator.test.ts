@@ -664,6 +664,58 @@ describe('attention, timeline, usage, lookups, maintenance', () => {
     expect(own.related.map((r) => r.id)).toEqual([rotated, listed]);
   });
 
+  test("timeline event: a run from before `auditIds` finds its steps by its rows naming it; a step on the run's new address says so", async () => {
+    const { t, get, relayId, listenerId } = await seed();
+    const prev = await adoptL4Edge(t, relayId, listenerId, { ipv4: '198.51.100.1', publish: true });
+    const next = await adoptL4Edge(t, relayId, listenerId, {
+      ipv4: '198.51.100.50',
+      publish: false,
+    });
+    const rotationId = await t.run((ctx) =>
+      ctx.db.insert('edgeRotations', {
+        relayId,
+        kind: 'replace',
+        trigger: 'detector',
+        burn: false,
+        force: false,
+        phase: 'done',
+        stepVersion: 1,
+        cancelRequested: false,
+        targetEdgeId: prev.edgeId,
+        toEdgeId: next.edgeId,
+        hostPlan: [],
+        flipAttempts: 0,
+        rollbackAttempts: 0,
+        pollAttempts: 0,
+        events: [],
+        startedAt: Date.now(),
+        updatedAt: Date.now(),
+      }),
+    );
+    const insert = (action: string, targetType: string, targetId: string, payload: unknown) =>
+      t.run((ctx) =>
+        ctx.db.insert('auditLog', { actorType: 'system', action, targetType, targetId, payload }),
+      );
+    const published = await insert('edge.published', 'edge', next.edgeId, {
+      edgeId: next.edgeId,
+      rotationId,
+    });
+    const rotated = await insert('edge.rotated', 'relay', relayId, {
+      fromEdgeId: prev.edgeId,
+      toEdgeId: next.edgeId,
+      rotationId,
+    });
+    // Another run's row on the same origin is not this run's step.
+    await insert('edge.rotated', 'relay', relayId, { rotationId: 'some-other-run' });
+
+    const d = await get(`relays/${relayId}/timeline/${published}`, TimelineEventDetail);
+    expect(d.related.map((r) => r.id)).toEqual([rotated]);
+    expect(d.edges.map((e) => [e.id, e.role])).toEqual([
+      [prev.edgeId, 'from'],
+      [next.edgeId, 'to'],
+    ]);
+  });
+
   test("timeline event: an address's row lists the address's recent rows; another origin's row, a bad id and an unknown id are 404", async () => {
     const { t, call, get, relayId, listenerId } = await seed();
     const { edgeId } = await adoptL4Edge(t, relayId, listenerId, { publish: true });

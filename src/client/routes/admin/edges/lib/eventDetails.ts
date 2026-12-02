@@ -73,11 +73,18 @@ const FAILED = new Set([
   'edge.rotation_failed',
   'edge.destroy_failed',
   'edge.quarantined',
-  'edge.block_suspected',
   'edge.fresh_name_blocked',
   'edge.cdn_refused',
 ]);
-const HELD = new Set(['edge.publish_held', 'edge.auto_replace_held', 'edge.drift']);
+const HELD = new Set(['edge.publish_held', 'edge.auto_replace_held']);
+/**
+ * Things FCP saw rather than did: nothing was tried, so nothing failed or was
+ * held. They get words of their own.
+ */
+const OBSERVED: Record<string, string> = {
+  'edge.block_suspected': 'Signs of a block were seen.',
+  'edge.drift': 'What the backend serves did not match what FCP expects.',
+};
 const DONE = new Set([
   'edge.rotated',
   'edge.published',
@@ -102,6 +109,8 @@ export function outcomeOf(
   const why = [code ? codeLabel(code.replace(/^edge\./, '')) : null, providerAnswerWords(p)]
     .filter(Boolean)
     .join('. ');
+  const seen = OBSERVED[entry.action];
+  if (seen) return { tone: 'warning', words: seen };
   if (FAILED.has(entry.action)) return { tone: 'danger', words: why || 'It did not go through.' };
   if (HELD.has(entry.action)) return { tone: 'warning', words: why || 'It was held back.' };
   if (p.verdict === 'blocked') return { tone: 'danger', words: 'Blocked' };

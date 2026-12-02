@@ -10,6 +10,7 @@
    *
    * Props:
    *   slug: string, relayId: string | null   the origin
+   *   rotating?: () => boolean                the origin is busy: poll at the busy cadence
    *   auditId: string | null                 the open event; null = closed
    *   entry?: TimelineRow | null             the list's row for it (title while loading)
    *   onClose: () => void
@@ -46,6 +47,7 @@
   interface Props {
     slug: string;
     relayId: string | null;
+    rotating?: () => boolean;
     auditId: string | null;
     entry?: TimelineRow | null;
     onClose: () => void;
@@ -57,6 +59,7 @@
   let {
     slug,
     relayId,
+    rotating = () => false,
     auditId,
     entry = null,
     onClose,
@@ -66,7 +69,10 @@
     labelFor = plainAuditActionLabel,
   }: Props = $props();
 
-  const q = timelineEventQuery({ slug: () => slug, id: () => relayId }, () => auditId);
+  const q = timelineEventQuery(
+    { slug: () => slug, id: () => relayId, rotating: () => rotating() },
+    () => auditId,
+  );
   const d = $derived(q.data ?? null);
   const row = $derived(d?.entry ?? entry);
 
@@ -118,7 +124,8 @@
         hint: r.finishedAt ? relativeTime(r.finishedAt) : undefined,
       },
       { label: 'Host entries to re-point', value: r.hostsPlanned || null },
-      { label: 'Burned the old address', value: r.burn ? 'Yes' : null },
+      // What the run was asked to do; a run that failed early burned nothing.
+      { label: 'Asked to burn the old address', value: r.burn ? 'Yes' : null },
     ];
   });
 

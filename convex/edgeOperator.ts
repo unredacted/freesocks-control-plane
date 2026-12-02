@@ -96,6 +96,7 @@ import {
 import {
   mapRotationAdmin,
   collectStartBlockers,
+  rotationAuditRows,
   rotationListenerKey,
   selectionContext,
   upkeepFillHoldOf,
@@ -3074,9 +3075,6 @@ export const timeline = internalQuery({
   },
 });
 
-/** How many audit rows of the same run the event view reads at most (by target, then the run's own list). */
-const EVENT_RELATED_CAP = 40;
-
 type TimelineEntryOut = {
   id: string;
   actorType: Doc<'auditLog'>['actorType'];
@@ -3166,7 +3164,13 @@ export const timelineEvent = internalQuery({
     if (!owned) return null;
 
     // The addresses it names: the target, the payload's ids, and the run's own.
+    // The run's roles come first, so a step on its new or old address says
+    // "New address" / "Replaced address" rather than a bare "Address".
     const named: Array<{ role: 'subject' | 'from' | 'to'; id: string | null }> = [
+      { role: 'from', id: rotation?.targetEdgeId ?? null },
+      { role: 'to', id: rotation?.toEdgeId ?? null },
+      { role: 'from', id: payloadString(row.payload, 'fromEdgeId') },
+      { role: 'to', id: payloadString(row.payload, 'toEdgeId') },
       { role: 'subject', id: row.targetType === 'edge' ? (row.targetId ?? null) : null },
       {
         role: 'subject',
@@ -3176,10 +3180,6 @@ export const timelineEvent = internalQuery({
             : null,
       },
       { role: 'subject', id: payloadString(row.payload, 'edgeId') },
-      { role: 'from', id: payloadString(row.payload, 'fromEdgeId') },
-      { role: 'to', id: payloadString(row.payload, 'toEdgeId') },
-      { role: 'from', id: rotation?.targetEdgeId ?? null },
-      { role: 'to', id: rotation?.toEdgeId ?? null },
     ];
     const edges: Array<{
       id: string;
@@ -3252,21 +3252,11 @@ export const timelineEvent = internalQuery({
     let relatedTruncated = false;
     if (rotation) {
       relatedBy = 'rotation';
-      const got = await ctx.db
-        .query('auditLog')
-        .withIndex('by_target', (q) =>
-          q.eq('targetType', 'edge_rotation').eq('targetId', rotation._id as string),
-        )
-        .order('desc')
-        .take(EVENT_RELATED_CAP);
-      related.push(...got);
-      if (got.length === EVENT_RELATED_CAP) relatedTruncated = true;
-      const ids = rotation.auditIds ?? [];
-      if (ids.length > EVENT_RELATED_CAP) relatedTruncated = true;
-      for (const id of ids.slice(-EVENT_RELATED_CAP)) {
-        const r = await ctx.db.get(id);
-        if (r) related.push(r);
-      }
+      // The rotation drawer's own trail (its rows, its `auditIds`, or for a run
+      // from before `auditIds` the origin's and its edges' rows naming it).
+      const trail = await rotationAuditRows(ctx, rotation);
+      related.push(...trail.rows);
+      relatedTruncated = trail.truncated;
     } else {
       const subject = edges.find((e) => e.role === 'subject');
       if (subject) {
