@@ -62,6 +62,12 @@ import {
   vlessEncryptionAuthDigest,
 } from '../backend/digest';
 import { applyPatchOps, type PatchOp } from '../backend/patchOps';
+import {
+  applyEgressRoute,
+  carriesEgress,
+  type EgressDesired,
+  type EgressRefusal,
+} from '../backend/egressRoute';
 import { clientEncryption, isVlessEncrypted } from '../backend/vlessEncryption';
 import { PRIVACY_XRAY_LOG } from './xrayPrivacy';
 import { realityClientBoundsOf } from '../../../src/shared/contracts/realityClients';
@@ -378,6 +384,47 @@ export function hardenXrayLoggingConfig(config: unknown): {
   policy.levels = levels;
   c.policy = policy;
   return { config: c, changed: true };
+}
+
+/**
+ * The posture FCP keeps on a profile: logging off (always), and its egress
+ * block (lib/backend/egressRoute.ts) when `egress` is given: an object puts
+ * the block in, `null` strips it, `undefined` leaves whatever is there alone.
+ * One merge, so both land in ONE write (one node restart). A block the
+ * profile cannot carry (`egressRefused`) leaves the config as logging alone
+ * would. Exported for unit testing.
+ */
+export function profilePosture(
+  config: unknown,
+  egress?: EgressDesired | null,
+): {
+  config: Record<string, unknown>;
+  changed: boolean;
+  loggingChanged: boolean;
+  egressChanged: boolean;
+  egressRefused?: EgressRefusal;
+  egressNoTransports?: boolean;
+  egressUnsniffed: string[];
+} {
+  const logged = hardenXrayLoggingConfig(config);
+  if (egress === undefined)
+    return {
+      config: logged.config,
+      changed: logged.changed,
+      loggingChanged: logged.changed,
+      egressChanged: false,
+      egressUnsniffed: [],
+    };
+  const routed = applyEgressRoute(logged.config, egress);
+  return {
+    config: routed.config,
+    changed: logged.changed || routed.changed,
+    loggingChanged: logged.changed,
+    egressChanged: routed.changed,
+    ...(routed.refused ? { egressRefused: routed.refused } : {}),
+    ...(routed.noTransports ? { egressNoTransports: true } : {}),
+    egressUnsniffed: routed.unsniffed,
+  };
 }
 
 const ConfigProfileRow = z.object({ uuid: z.string(), name: z.string(), config: z.unknown() });
@@ -2118,15 +2165,22 @@ export async function remnawavePreviewLoggingPatch(
   cfg: RemnawaveConfig,
   profileUuid: string,
   digestKey: string,
+  egress?: EgressDesired | null,
 ): Promise<LoggingPatchPreview> {
   const full = await readFullProfile(cfg, profileUuid);
-  const merged = hardenXrayLoggingConfig(full.config);
+  const merged = profilePosture(full.config, egress);
   const baseToken = await changeToken(full.config, digestKey);
   return {
     profileName: full.name,
     baseToken,
     expectedToken: merged.changed ? await changeToken(merged.config, digestKey) : baseToken,
     changed: merged.changed,
+    loggingChanged: merged.loggingChanged,
+    egressChanged: merged.egressChanged,
+    ...(merged.egressRefused ? { egressRefused: merged.egressRefused } : {}),
+    ...(merged.egressNoTransports ? { egressNoTransports: true } : {}),
+    egressUnsniffed: merged.egressUnsniffed,
+    egressCarried: carriesEgress(merged.config),
     inboundUuids: Object.fromEntries((full.inbounds ?? []).map((i) => [i.tag, i.uuid])),
   };
 }
@@ -2142,14 +2196,16 @@ export async function remnawaveApplyLoggingPatch(
   profileUuid: string,
   baseToken: string,
   digestKey: string,
-  opts: Pick<ProfilePatchSendOptions, 'beforeSend'> = {},
+  opts: Pick<ProfilePatchSendOptions, 'beforeSend'> & { egress?: EgressDesired | null } = {},
 ): Promise<
   { sent: true } | { sent: false; reason: 'profile_changed' | 'nothing_to_change' | 'not_admitted' }
 > {
   const full = await readFullProfile(cfg, profileUuid);
   if ((await changeToken(full.config, digestKey)) !== baseToken)
     return { sent: false, reason: 'profile_changed' };
-  const merged = hardenXrayLoggingConfig(full.config);
+  const merged = profilePosture(full.config, opts.egress);
+  // A block the profile cannot carry is never half-written.
+  if (merged.egressRefused) return { sent: false, reason: 'not_admitted' };
   if (!merged.changed) return { sent: false, reason: 'nothing_to_change' };
   if (opts.beforeSend && !(await opts.beforeSend(await changeToken(merged.config, digestKey))))
     return { sent: false, reason: 'not_admitted' };

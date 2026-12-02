@@ -1022,6 +1022,70 @@ gone. A deployment that still holds them (one that skipped that release) must de
 that has the migration and run it first: Convex validates every stored document on each push, so
 this schema refuses those rows.
 
+### Egress routes
+
+Some sites refuse datacenter addresses (Google among them: Gemini fails from a node's own
+address). Egress routes send an admin-chosen list of sites from **Freedom** transports out
+through a local **Cloudflare WARP** proxy on each node instead (`convex/egress.ts`,
+`lib/backend/egressRoute.ts`, `lib/egressConfig.ts`; card: Settings -> Backends ->
+**Egress routes**). Everything ships dormant. Privacy modes never use it: only modes whose
+catalog family is `freedom` are ever routed or provisioned, as an invariant of the code.
+
+**The sites** (`egress.rules`) are Xray domain rules, `domain:` (the site and everything
+under it) or `full:` (that name only), at most 128. The default is all of Google, YouTube
+included. A bare top-level domain is accepted only for a company's own one
+(`domain:google`); `geosite:` lists are refused until the exact category is shown to parse on
+every node image. `egress.dropQuic` (default on) drops QUIC (UDP) to the sites, whether or not
+WARP is up, so apps fall back to TCP: WARP's local proxy carries TCP only.
+
+**Stages, one backend at a time** (`egress.backend.<id>`):
+
+| Stage                      | What happens                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Off                        | Nothing.                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| Install WARP (`provision`) | The bootstrap answer of the backend's role-run Freedom nodes carries `egress: { warp: { port: 40000 } }`; the node role installs the official `cloudflare-warp` client (MASQUE, local proxy mode, one free registration per node) on its next run and reports `egressWarp: { ready, port }` in its applied report. The report is a record of that run (`panelNodeIntents.egressWarp`, bound to the revision it applied), not live health; a later report without it clears it. |
+| Route sites (`active`)     | Refused (`egress.not_ready`) until every role-run node serving a Freedom transport on the profile reported WARP ready on port 40000 at its current machine revision. Nodes no role runs (adopted, or not enrolled) cannot report: activation names them and needs `acknowledgeUnverified` (the card asks). Then the backend's profile gets FCP's egress block.                                                                                                                 |
+
+Back down: **Route sites -> Install WARP** marks the backend's profiles `removing` and strips
+the block; **-> Off** is refused (`egress.still_routed`) while any profile still carries it, so
+WARP never goes before the routes that use it. The port is fixed at 40000 in this version.
+
+**The block FCP owns** in the profile (the rest of the config is never touched):
+
+- outbounds `fcpwarp` (socks to `127.0.0.1:40000`) and `fcpdrop` (blackhole). Xray matches
+  balancer and observatory selectors by tag **prefix**, so neither tag starts with the other,
+  and a profile carrying any other tag those selectors would catch is refused
+  (`tag_collision`);
+- balancer `fcp-egress`: selector `fcpwarp`, strategy `leastPing` (WARP is chosen only after a
+  healthy observation), `fallbackTag` = the profile's own freedom outbound;
+- `burstObservatory` on `fcpwarp`, fetching `egress.probeUrl` through WARP every 30 s
+  (timeout 5 s, 2 samples). A profile with its own observatory is refused;
+- three rules, scoped to the Freedom transports (their encrypted twins included), inserted
+  right after the profile's last rule to a blackhole so an operator's deny rules keep
+  precedence: `fcp-egress-private` (the sites at a private, loopback or link-local address ->
+  drop, so nobody reaches the node's own services through the proxy), `fcp-egress-quic`
+  (UDP -> drop, when `dropQuic`), `fcp-egress` (TCP -> the balancer).
+
+**What the fallback guarantees:** once the observatory sees WARP fail, NEW connections to the
+sites go out directly within about one probe interval. An open session, or a dial that fails
+between two probes, does not move.
+
+**Writes** go only through the backend-write ledger, in the same op as the logging posture
+(`backendWrites.requestLoggingPatch` with `egress: { desired, revision }`; one send, one node
+restart), so they need server changes on and a backend FCP set up. Every settings or stage
+change bumps `egress.revision`; an op carries the revision it was planned at and is never sent
+once it moved, so an older enable can never land after a disable. The logging run passes no
+egress and leaves the block as it is. `egressProfiles` tracks every profile FCP wrote the block
+to (or refused to), so the hourly `egress-routes` cron (and a run scheduled at once after each
+change) strips it wherever it is no longer wanted, a backend that is no longer active
+included. A profile whose Freedom transports do not sniff is reported: domain rules cannot
+match their traffic.
+
+Routes: `GET /api/v1/admin/servers/config/egress` (`admin:servers:read`), `PATCH …/config/egress`
+(`rules`, `dropQuic`, `probeUrl`) and `PATCH …/config/egress/backends/{id}` (`state`,
+`acknowledgeUnverified`) (`admin:servers:manage`). Audited as `admin.egress.change`
+(changed keys and revision, never the sites) and `admin.egress.backend` (from, to).
+
 ### Removing a backend server
 
 Removing a backend server (Admin -> Servers -> Backends, or the slug route automation uses)

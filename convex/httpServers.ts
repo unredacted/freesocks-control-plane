@@ -34,6 +34,8 @@ import {
   AddressWrite,
   BackendSetupInput,
   DirectTestConfirm,
+  EgressBackendStatePatch,
+  EgressConfigPatch,
   ModeGroupPatch,
   ModeTwinRequest,
   ModeGroupWrite,
@@ -66,6 +68,8 @@ type Handler = (
 
 function statusFromCode(code: string): number {
   if (code === 'not_found') return 404;
+  if (code === 'egress.rules_invalid') return 400;
+  if (code.startsWith('egress.')) return 409;
   if (code === 'servers.manage_disabled') return 403;
   // The backend could not be read: an upstream fault, not a refusal.
   if (code === 'backend.panel_read_failed') return 502;
@@ -247,6 +251,7 @@ async function byNameHandler(
         port: p.port,
         protocol: p.protocol,
       })),
+      egressWarp: parsed.data.egressWarp,
     });
     return view();
   }
@@ -395,7 +400,63 @@ function hostFieldsOf(w: AddressPatch): Record<string, unknown> {
   return out;
 }
 
-const getHandler: Handler = async (ctx, parts) => {
+/**
+ * Egress routes (convex/egress.ts): `config/egress` (GET the card, PATCH the
+ * settings) and `config/egress/backends/{id}` (PATCH one backend's state).
+ * A refusal carries what the card shows with it (the nodes not ready, the
+ * lines refused).
+ */
+async function egressRoute(
+  ctx: ActionCtx,
+  parts: string[],
+  method: string,
+  admin: AdminAuth,
+  body: Record<string, unknown>,
+): Promise<Response | null> {
+  if (parts[0] !== 'config' || parts[1] !== 'egress') return null;
+  const [, , c, d, e] = parts;
+  try {
+    if (method === 'GET' && !c) return json(await ctx.runQuery(internal.egress.view, {}));
+    if (method === 'PATCH' && !c) {
+      const w = EgressConfigPatch.safeParse(body);
+      if (!w.success) return errorJson('validation', 'The request body is not usable', 400);
+      return json(
+        await ctx.runMutation(internal.egress.patchConfig, { ...w.data, ...actorOf(admin) }),
+      );
+    }
+    if (method === 'PATCH' && c === 'backends' && d && !e) {
+      const w = EgressBackendStatePatch.safeParse(body);
+      if (!w.success) return errorJson('validation', 'The request body is not usable', 400);
+      const id = await ctx.runQuery(internal.egress.backendId, { id: d });
+      if (!id) return notFound();
+      return json(
+        await ctx.runMutation(internal.egress.setBackendState, {
+          backendServerId: id,
+          state: w.data.state,
+          acknowledgeUnverified: w.data.acknowledgeUnverified,
+          ...actorOf(admin),
+        }),
+      );
+    }
+    return notFound();
+  } catch (err) {
+    if (err instanceof ConvexError) {
+      const data = err.data as {
+        code?: string;
+        message?: string;
+        data?: Record<string, unknown>;
+      };
+      const code = data.code ?? 'error';
+      if (code.startsWith('egress.') && data.data)
+        return errorJson(code, data.message ?? 'Request failed', statusFromCode(code), data.data);
+    }
+    return fail(err);
+  }
+}
+
+const getHandler: Handler = async (ctx, parts, admin, body) => {
+  const routed = await egressRoute(ctx, parts, 'GET', admin, body);
+  if (routed) return routed;
   const [a, b, c] = parts;
   if (!a || (a === 'summary' && !b))
     return json(await ctx.runQuery(internal.serverAdmin.summary, {}));
@@ -856,6 +917,8 @@ const postHandler: Handler = async (ctx, parts, admin, body) => {
 };
 
 const patchHandler: Handler = async (ctx, parts, admin, body) => {
+  const routed = await egressRoute(ctx, parts, 'PATCH', admin, body);
+  if (routed) return routed;
   const [a, b, c, d] = parts;
   if (a && b === 'nodes' && c && !d) {
     const instance = await ctx.runQuery(internal.serverAdmin.instanceBySlug, { slug: a });

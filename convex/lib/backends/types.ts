@@ -390,6 +390,7 @@ export interface NodeInventoryRow {
 }
 
 import type { PatchChange, PatchMaterial, PatchOp } from '../backend/patchOps';
+import type { EgressDesired, EgressRefusal } from '../backend/egressRoute';
 import type { RealityClientBounds } from '../../../src/shared/contracts/realityClients';
 
 // --- Backend observation (server management) -----------------------------------
@@ -546,6 +547,17 @@ export interface LoggingPatchPreview {
   /** The token the profile has once logging is off (= `baseToken` when it already is). */
   expectedToken: string;
   changed: boolean;
+  /** What would change: the logging keys, and FCP's egress block (lib/backend/egressRoute.ts). */
+  loggingChanged: boolean;
+  egressChanged: boolean;
+  /** Why the profile cannot carry the egress block (nothing of it would be written). */
+  egressRefused?: EgressRefusal;
+  /** The block was asked for but no Freedom transport is on the profile: only stripped. */
+  egressNoTransports?: boolean;
+  /** Freedom transports without sniffing: the routed sites cannot be recognized on them. */
+  egressUnsniffed: string[];
+  /** Whether the profile would carry the block afterwards. */
+  egressCarried: boolean;
   /** tag -> inbound uuid as read: a settled write must leave every one of them as it was. */
   inboundUuids: Record<string, string>;
 }
@@ -755,13 +767,15 @@ export interface PanelWrites<C> {
     config: C,
     profileUuid: string,
     digestKey: string,
+    /** FCP's egress block: an object puts it in, `null` strips it, absent leaves it alone. */
+    egress?: EgressDesired | null,
   ): Promise<LoggingPatchPreview>;
   applyLoggingPatch(
     config: C,
     profileUuid: string,
     baseToken: string,
     digestKey: string,
-    opts?: Pick<ProfilePatchSendOptions, 'beforeSend'>,
+    opts?: Pick<ProfilePatchSendOptions, 'beforeSend'> & { egress?: EgressDesired | null },
   ): Promise<
     | { sent: true }
     | { sent: false; reason: 'profile_changed' | 'nothing_to_change' | 'not_admitted' }

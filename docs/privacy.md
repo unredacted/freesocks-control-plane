@@ -415,6 +415,16 @@ row, `remnawave.logging_hardened`, with the same counts.
 - **Verify (live):** on a node `docker logs <xray>` shows no connection/IP lines;
   the backend "IP Management" / online view is empty; a client still connects.
 
+- **Egress routes (optional, off by default).** An operator can send a list of sites from
+  **Freedom** modes out through a Cloudflare WARP proxy on the node (docs/servers.md
+  "Egress routes"), because some sites refuse datacenter addresses. FreeSocks logs nothing
+  new for it: the routes add no log, and the WARP client runs in local proxy mode on the node.
+  For the routed sites only, Cloudflare carries the connection: it sees the node's address
+  (never the member's), the destination, the timing and the volume, and resolves those names.
+  What Cloudflare says it collects for WARP is on its WARP privacy page
+  (developers.cloudflare.com/warp-client/privacy/). The content stays end-to-end encrypted to
+  the site (TLS). Privacy modes are never routed this way.
+
 ## 5b. Edges (origins behind replaceable fronts)
 
 - **Edge-required delivery never leaks an origin.** A subscription whose node or backend

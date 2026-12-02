@@ -50,6 +50,7 @@ import {
 import { generateRealityKey } from './lib/backend/realityKeys';
 import { generateVlessEncryption } from './lib/backend/vlessEncryption';
 import { patchOp } from './lib/backend/patchOpArgs';
+import type { EgressDesired } from './lib/backend/egressRoute';
 import { currentNodeName } from './lib/backend/nodeAliases';
 import { PROFILE_DEFAULTS, generateObfsPassword } from './lib/backend/profileTemplate';
 import { generateHysteriaCertificate } from './lib/backend/hysteriaCert';
@@ -1289,6 +1290,26 @@ export const requestLoggingPatch = internalMutation({
     baseToken: v.string(),
     expectedToken: v.string(),
     inboundUuids: v.record(v.string(), v.string()),
+    /**
+     * FCP's egress block (docs/servers.md "Egress routes") written in the SAME
+     * send: the desired block (`null` = strip) and the `egress.revision` it was
+     * planned at. The send is refused once the revision moved.
+     */
+    egress: v.optional(
+      v.object({
+        desired: v.union(
+          v.null(),
+          v.object({
+            inboundTags: v.array(v.string()),
+            rules: v.array(v.string()),
+            dropQuic: v.boolean(),
+            probeUrl: v.string(),
+            port: v.number(),
+          }),
+        ),
+        revision: v.number(),
+      }),
+    ),
     /** The admin who pressed Apply; `actorRun` names the run otherwise. */
     ...actor,
   },
@@ -1316,11 +1337,17 @@ export const requestLoggingPatch = internalMutation({
       label: cached.name,
       objectUuid: a.profileUuid,
       claimKeys: [claimKey.profile(a.profileUuid), ...nodes.map((n) => claimKey.node(n.nodeUuid))],
-      intent: { logging: true, baseToken: a.baseToken },
+      intent: {
+        logging: true,
+        baseToken: a.baseToken,
+        ...(a.egress ? { egress: a.egress } : {}),
+      },
       postcondition: { expectedToken: a.expectedToken, inboundUuids: a.inboundUuids },
       asyncNodeUuids: nodes.map((n) => n.nodeUuid),
       actorAdminId: a.actorAdminId,
-      actorRun: a.actorAdminId ? undefined : (a.actorRun ?? 'cron:logging-privacy'),
+      actorRun: a.actorAdminId
+        ? undefined
+        : (a.actorRun ?? (a.egress ? 'cron:egress-routes' : 'cron:logging-privacy')),
     });
     return { opId };
   },
@@ -1536,9 +1563,19 @@ export const run = internalAction({
         };
         const digestKey = (await panelDigestKey()).key;
         // The logging-privacy op (`requestLoggingPatch`) names no typed edit.
+        // With an egress block, it is sent only while the egress revision it
+        // was planned at still holds (an older enable never lands after a
+        // disable); checked before the attempt is recorded.
+        const egress = intent.egress as
+          { desired: EgressDesired | null; revision: number } | undefined;
         const sent = intent.logging
           ? await writes.applyLoggingPatch(config, op.objectUuid!, intent.baseToken, digestKey, {
-              beforeSend,
+              egress: egress?.desired,
+              beforeSend: egress
+                ? async (token: string) =>
+                    (await ctx.runQuery(internal.egress.currentRevision, {})) === egress.revision &&
+                    beforeSend(token)
+                : beforeSend,
             })
           : await writes.applyProfilePatch(
               config,

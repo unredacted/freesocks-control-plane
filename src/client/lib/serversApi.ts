@@ -28,6 +28,9 @@ import {
   ProfilePatchPreview,
   ServerSummary,
   ServerTree,
+  EgressView,
+  type EgressBackendStatePatch,
+  type EgressConfigPatch,
   type BackendSetupInput,
   type AddressPatch,
   type AddressWrite,
@@ -54,6 +57,21 @@ export const validatePlacements = (slug: string) =>
   apiClient.post(`${slugPath(slug)}/placements/validate`, {}, PlacementValidation);
 export const patchServerConfig = (patch: Partial<ServerManageConfig>) =>
   apiClient.patch(`${BASE}/config`, patch, z.object({ changedKeys: z.array(z.string()) }));
+
+// --- egress routes (docs/servers.md "Egress routes") ---------------------------------------------
+export const fetchEgress = () => apiClient.get(`${BASE}/config/egress`, EgressView);
+export const patchEgress = (patch: EgressConfigPatch) =>
+  apiClient.patch(
+    `${BASE}/config/egress`,
+    patch,
+    z.object({ changedKeys: z.array(z.string()), revision: z.number().nullable() }),
+  );
+export const setEgressBackendState = (backendId: string, body: EgressBackendStatePatch) =>
+  apiClient.patch(
+    `${BASE}/config/egress/backends/${encodeURIComponent(backendId)}`,
+    body,
+    z.object({ state: z.string(), revision: z.number().nullable() }),
+  );
 
 // --- writes. Every one answers the op it became (sent once, then looked at). -----------------
 const Ok = z.object({ ok: z.literal(true) });
@@ -289,7 +307,16 @@ export const serverKeys = {
   review: (slug: string, id: string) => [...ROOT, 'review', slug, id] as const,
   portChanges: (slug: string) => [...ROOT, 'portChanges', slug] as const,
   renames: (slug: string) => [...ROOT, 'renames', slug] as const,
+  egress: [...ROOT, 'egress'] as const,
 };
+
+/** The egress card; polled gently (a role run or the hourly run moves it). */
+export const egressQuery = () =>
+  createQuery(() => ({
+    queryKey: serverKeys.egress,
+    queryFn: fetchEgress,
+    refetchInterval: 60_000,
+  }));
 
 /** Polled faster while a rename runs. */
 export const renamesQuery = (slug: () => string | null) =>
