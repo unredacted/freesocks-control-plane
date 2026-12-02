@@ -1300,6 +1300,28 @@ body's own format whose only entries are inert, named with what to do (`convex/l
 - **Not done.** Old cores are not given a protocol they speak (VMess, Trojan): the apps are
   unmaintained since 2023, and FCP has no VMess codec. Rollback: § "Deploy notes".
 
+**Apps that do not refresh by themselves.** A rotation keeps a replaced address only until apps
+refresh, so a member on an app that updates its subscription only when they tap update ends up on
+a dead address. The account page's "New connection details are available" notice (the node
+status's `relay.refreshSuggested`) gets a red line under it for such a member: "<app> does not
+update by itself. Update this subscription in <app> by hand now, or switch to a recommended app
+that updates on its own." with a link to the app list (`#setup-apps`).
+
+- **Which app.** The subscription route reads the start of the User-Agent against a fixed list of
+  apps (`SUBSCRIPTION_APPS`, `convex/lib/subscriptionApps.ts`; every User-Agent in the inventory,
+  `tests/compat/userAgents.ts`, is pinned to its catalog app in `convex/subscriptionApps.test.ts`)
+  and records a short id and a time on the key (`subscriptions.appsSeen`, docs/privacy.md): at
+  most 4 apps, newest first, an app noted again at most every 12 hours (`APP_SEEN_RESTAMP_MS`,
+  judged on the row the route already read, so most polls schedule nothing), on a live key only.
+  A User-Agent any program sends (`Go-http-client`, `ktor-client`, a bare `clash.meta/` core) is no
+  app. Mirrors are fetched from the bucket, not the route: an app on a mirror is never noted.
+- **Whether it refreshes.** The client catalog's `autoRefresh` (`on` = by itself as it ships,
+  `off` = only once the member turns it on, `never` = by hand only, absent = not verified). The
+  account view's `subscription.manualRefreshApp` is the catalog name of an app noted within 14 days
+  (`APP_SEEN_WINDOW_MS`) whose row (matched by name, case-insensitively) says `off` or `never`, and
+  which; else null. For `off` the line adds "unless you turn that on in its settings". An unknown
+  app, or one the catalog marks `on` or has not verified, shows no line.
+
 **The cache token** (`epochTokenFor`, `convex/edgeRender.ts`): on a bound place
 `<binding policyVersion>[:g<gateToken>]:<publicationEpoch>` (the epoch is -1 when the origin is
 missing or disabled or rendering is off); on an unbound place `g<gateToken>` when the node is
@@ -8614,6 +8636,14 @@ writes off (`appState` `appNotice:recordsOff`), so no record, one already schedu
 land behind it, then it pages through the keys, scheduling itself. Apps keep getting the notice
 meanwhile. Called off, `appNotices:resumeRecords` turns records back on; any later deploy of a
 build with the notice does it too (`seedCutover`).
+
+**Apps that do not refresh by themselves** (§ "Apps that get no connection") add two optional
+fields (`subscriptions.appsSeen`, `clients.autoRefresh`): one deploy, no migration, no setting. No
+line shows until a catalog row says `autoRefresh` `off` or `never`. To roll back, run
+`appsSeen:clearForRollback` with no arguments before deploying the older build (it turns writes off
+first, `appState` `appsSeen:recordsOff`, then pages through the keys), and clear `autoRefresh` on
+any catalog row that has it. `appsSeen:resumeRecords` calls it off; any later deploy does too
+(`seedCutover`).
 
 **Replacing a blocked address without a spare** adds optional fields only
 (`edges.verification.method` gains `client_check` and `engines`, `edges.replacementOf`,

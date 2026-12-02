@@ -366,7 +366,7 @@ describe('a fronted transport: what members get', () => {
     );
   });
 
-  test('addresses made by hand and the operator fronts stay as they were', async () => {
+  test('addresses made by hand and the operator fronts: in Details, each with Edit', async () => {
     const p = await page(
       [
         address('node-a-relay', { fcpOwned: true }),
@@ -376,16 +376,179 @@ describe('a fronted transport: what members get', () => {
       { sni: managed },
     );
     expect(p.line).not.toBeNull();
-    expect(p.buttons).toEqual(expect.arrayContaining(['by-hand', 'own-lb', 'Add an address']));
-    expect(p.buttons).not.toContain('node-a-relay');
-    expect(p.text).toContain("Your own fronts, left out of members' subscriptions");
+    const labels = [...p.section.querySelectorAll('button')].map((b) =>
+      b.getAttribute('aria-label'),
+    );
+    expect(labels).toEqual(expect.arrayContaining(['Edit by-hand', 'Edit own-lb']));
+    expect(labels).not.toContain('Edit node-a-relay');
+    // The row is fronted: an address by hand is in Details, not the row's first action.
+    const inDetails = [...p.section.querySelectorAll('details button')].map((b) =>
+      b.textContent?.trim(),
+    );
+    expect(inDetails).toContain('Add an address');
+    expect(p.text).toContain('1 old front is left out of subscriptions.');
+    expect(p.text).toContain('Old fronts');
+    expect(p.text).toContain('Fronted');
   });
 
-  test('a node nothing fronts lists its addresses as before, with no line', async () => {
+  test('a node nothing fronts: direct, its addresses in Details, Add an address on the row', async () => {
     const p = await page([address('by-hand')]);
     expect(p.line).toBeNull();
-    expect(p.buttons).toContain('by-hand');
+    expect(p.text).toContain('Direct');
+    expect(p.text).toContain('Members get 1 address of this node.');
     expect(p.text).toContain('by-hand.example:443 · template-sni.example');
+    const row = p.section.querySelector('[data-testid="transport-row"]')!;
+    const onRow = [...row.querySelectorAll(':scope > div button')].map((b) =>
+      b.textContent?.trim(),
+    );
+    expect(onRow).toEqual(['Add an address', 'Change port']);
+  });
+});
+
+describe('Transports grouped by mode: the encrypted twin on its row', () => {
+  const TREE = '/api/v1/admin/servers/panel-a/tree';
+  const SUMMARY = '/api/v1/admin/servers/summary';
+  const INTENTS = '/api/v1/admin/servers/panel-a/nodes/intents';
+  const saved = { tree: '', summary: '', intents: '' };
+  const host = (remark: string) => ({
+    addressUuid: `h-${remark}`,
+    remark,
+    address: `${remark}.example`,
+    port: 443,
+    sni: null,
+    host: null,
+    path: null,
+    alpn: null,
+    fingerprint: null,
+    securityLayer: null,
+    isDisabled: false,
+    isHidden: false,
+    tag: null,
+    viewPosition: 0,
+    configProfileUuid: 'p',
+    transportUuid: null,
+    nodeUuids: [],
+    operatorFront: false,
+    fcpOwned: true,
+  });
+  const ws = (tag: string, over: Record<string, unknown>) => ({
+    tag,
+    transportUuid: `t-${tag}`,
+    protocol: 'vless',
+    port: 8443,
+    listen: '127.0.0.1',
+    network: 'ws',
+    security: 'none',
+    serverNames: null,
+    realityTarget: null,
+    tlsServerName: null,
+    path: '/ws',
+    serviceName: null,
+    realityPublicKey: null,
+    realityPublicKeyMismatch: false,
+    encrypted: false,
+    addresses: [host(`tmpl-${tag}`)],
+    modeGroups: [{ groupUuid: 'g', name: 'Freedom-WebSocket' }],
+    twin: false,
+    realityRefusal: null,
+    ...over,
+  });
+  const intent = {
+    id: 'i-1',
+    name: 'node-a',
+    machineName: null,
+    mode: {
+      slug: 'freedom-ws',
+      name: 'Freedom-WebSocket',
+      shape: { transport: 'ws', fronting: 'edge-l7' },
+    },
+    modeEnabled: true,
+    state: 'ready',
+    code: null,
+    stage: 'live',
+    disposition: 'live',
+    machineRevision: 1,
+    appliedRevision: 1,
+    registeredAt: NOW,
+    roleSeenAt: NOW,
+    nodeUuid: 'n-1',
+    addressUuids: [],
+    adopted: false,
+    origin: { hostname: null, dns: 'none' },
+    maintenance: false,
+    run: null,
+    protection: null,
+    retirement: null,
+    extraModes: [],
+    staleRoutes: [],
+    twin: {
+      state: 'serving',
+      code: null,
+      route: { path: '/wse', port: 8444 },
+      routeBy: 'role',
+      routeServed: true,
+      fronts: { checked: 3, published: 3 },
+      since: NOW,
+    },
+    updatedAt: NOW,
+  };
+
+  afterEach(() => {
+    ANSWERS[TREE] = JSON.parse(saved.tree);
+    ANSWERS[SUMMARY] = JSON.parse(saved.summary);
+    ANSWERS[INTENTS] = JSON.parse(saved.intents);
+  });
+
+  async function page(manage: boolean) {
+    saved.tree = JSON.stringify(ANSWERS[TREE]);
+    saved.summary = JSON.stringify(ANSWERS[SUMMARY]);
+    saved.intents = JSON.stringify(ANSWERS[INTENTS]);
+    const tree = JSON.parse(saved.tree) as { nodes: { transports: unknown[] }[] };
+    tree.nodes[0]!.transports = [
+      ws('FREEDOM_WEBSOCKET_E', { twin: true, encrypted: true, port: 8444, path: '/wse' }),
+      ws('FREEDOM_WEBSOCKET', {}),
+    ];
+    ANSWERS[TREE] = tree;
+    const summary = JSON.parse(saved.summary) as { config: Record<string, boolean> };
+    summary.config['manage.enabled'] = manage;
+    ANSWERS[SUMMARY] = summary;
+    ANSWERS[INTENTS] = { intents: [intent], holds: [] };
+    await mount('/admin/servers/nodes/n-1?backend=panel-a', NodePage as never, { uuid: 'n-1' });
+    const section = document.getElementById('node-transports')!;
+    const rows = [...section.querySelectorAll('[data-testid="transport-row"]')];
+    return {
+      section,
+      rows,
+      rowText: rows.map((r) => (r.textContent ?? '').replace(/\s+/g, ' ')),
+      modes: (document.getElementById('node-modes')!.textContent ?? '').replace(/\s+/g, ' '),
+    };
+  }
+
+  test("one group for the node's mode, the plain transport first, the twin's status and Stop on its row", async () => {
+    const p = await page(true);
+    const groups = [...p.section.querySelectorAll('[data-testid="transport-mode"]')];
+    expect(groups.map((g) => g.getAttribute('aria-label'))).toEqual(['Freedom-WebSocket mode']);
+    expect(p.section.textContent).toContain("this node's mode");
+    expect(p.rowText[0]).toContain('Freedom-WebSocket Fronted');
+    expect(p.rowText[0]).toContain("Members get it through this node's fronts.");
+    expect(p.rowText[1]).toContain('Freedom-WebSocket, encrypted Encrypted twin');
+    expect(p.rowText[1]).toContain('Serving. Members get it through 3 fronts.');
+    expect(p.rowText[1]).toContain('Route on the node’s front server: /wse to 127.0.0.1:8444.');
+    const twinButtons = [...p.rows[1]!.querySelectorAll('button')].map((b) =>
+      b.textContent?.trim(),
+    );
+    expect(twinButtons).toContain('Stop serving it');
+    expect(twinButtons).not.toContain('Add an address');
+    // Modes says it once, on the row: no second "Encrypted twin" card there.
+    expect(p.modes).toContain('Enrolled for the Freedom-WebSocket mode.');
+    expect(p.modes).not.toContain('Encrypted twin');
+    expect(p.modes).not.toContain('Stop serving it');
+  });
+
+  test('changes off: the same rows, no actions', async () => {
+    const p = await page(false);
+    expect(p.rows).toHaveLength(2);
+    expect(p.section.querySelectorAll('button').length).toBe(0);
   });
 });
 

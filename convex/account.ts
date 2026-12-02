@@ -44,6 +44,8 @@ import { capabilitiesOf } from './lib/backends/capabilities';
 import { currentOrActiveSub } from './subscriptions';
 import { placementSetOf } from './lib/placementSet';
 import { appNoticeShown, type AppNoticeFamily } from './lib/appNotice';
+import { manualRefreshAppOf, type ManualRefresh } from './lib/subscriptionApps';
+import { resolveClients } from './lib/clientCatalog';
 import { mirrorFormatsOf, type MirrorFormat } from '../src/shared/mirrorFormats';
 import {
   crossPanelMoveProven,
@@ -551,6 +553,14 @@ interface AccountView {
      * (ISO). Null otherwise.
      */
     appNotice: { family: AppNoticeFamily; at: string } | null;
+    /**
+     * An app that fetched this key's link lately and that the catalog says
+     * does not refresh by itself as it ships (lib/subscriptionApps.ts): its
+     * catalog name and whether it can be turned on (`off`) or is by hand only
+     * (`never`). The account page tells the member to update it by hand. Null
+     * when none (an unknown app is none).
+     */
+    manualRefreshApp: { name: string; refresh: ManualRefresh } | null;
     devices: {
       hwid: string;
       platform?: string;
@@ -686,6 +696,10 @@ async function accountViewDataOf(
         canSwitchServer: await switchServerAvailableIn(db, user, tier, sub, now),
         udpUnavailable: await extraModeDegradedOf(db, sub),
         appNotice: notice ? { family: notice.family, at: new Date(notice.at).toISOString() } : null,
+        // The client catalog is read only for a key some app was noted on.
+        manualRefreshApp: sub.appsSeen?.length
+          ? manualRefreshAppOf(sub.appsSeen, await resolveClients(db), now)
+          : null,
       },
     };
   }

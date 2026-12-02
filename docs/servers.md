@@ -796,8 +796,9 @@ never a key or a client string).
 ### A node serving the encrypted twin
 
 A mode's twin does nothing until a node serves it. That is switched on per node
-(`POST {slug}/nodes/intents/{id}/encrypted-twin {action: "add" | "remove"}`, the node page's
-"Encrypted twin" card; `convex/nodeTwins.ts`, `panelNodeIntents.twin`). The twin has a lifecycle
+(`POST {slug}/nodes/intents/{id}/encrypted-twin {action: "add" | "remove"}`: the node page's
+"Encrypted twin" card turns it on, its row under Transports shows its stage and stops it;
+`convex/nodeTwins.ts`, `panelNodeIntents.twin`). The twin has a lifecycle
 and evidence of its own: nothing in it touches the node's own transport, its address, its
 machine revision or its approval, and closing the twin leaves the plain path exactly as it was.
 
@@ -1323,7 +1324,8 @@ the extra mode has its own stage, evidence and address, so nothing about it ever
 node's own mode.
 
 `POST {slug}/nodes/intents/{id}/extra-mode {mode, action: add | firewall-confirmed | remove}`
-(the node page's "Also serves" card). `add` is refused when the mode is not a direct Hysteria one
+(the node page's "Also serves" card adds one; once its transport is on the node, its row under
+Transports shows its stage and has the firewall confirmation and Stop). `add` is refused when the mode is not a direct Hysteria one
 the backend is set up for (`servers.extra_mode_unsupported`, `servers.mode_unknown`), when the
 node is not direct (`servers.extra_mode_node_not_direct`), when it is the node's own mode or
 already served (`servers.extra_mode_present`), when the mode's backup mode
@@ -1714,22 +1716,53 @@ bottom border would give the scrolling bar a vertical scroll bar):
   here: **Retire or remove** beside the addresses opens Technical details at the Edges tab, where
   they live. A node nothing fronts gets "Front this node" instead, which opens the
   protect sheet on this page (`?front=1`); its run then shows in Summary.
-- **Transports**: port changes, each transport with Change port and the addresses members get
-  (the operator's own fronts apart), and Add a transport. For a transport FCP fronts, the Host
-  FCP keeps on the backend is a template (one address and one SNI that FCP writes and re-points
-  by itself), not what a member gets, and an edit of it is refused (`servers.host_edge_owned`).
-  The tree marks it (`AddressView.fcpOwned`: the Host of a listener of the origin that fronts
-  THIS node; a Host that is not pinned lists under every node serving its transport, and under a
-  node nothing fronts it stays an ordinary address), and the page says one line in its place: one
-  of this node's addresses above (a link to Addresses) and, on REALITY, an SNI from the
-  transport's SNI list (a link to the list), or one of the SNIs set on it by hand when no list
-  manages it (a link to SNIs). While the SNI read has not answered or failed, the line says "one
-  of its SNIs" only, never "by hand". Addresses made by hand still list under it and open the
-  address dialog.
+- **Transports**: how members reach the node, grouped by the mode each transport serves
+  (`components/TransportsSection.svelte`; the rows are pure, `lib/transportRows.ts`). Waiting
+  port changes come first, then the node's own mode, the modes it also serves, any other mode
+  group, and last a transport in no mode group. Which mode a transport serves comes from the
+  backend setup (a mode's tag, or its twin's tag), else from its mode group's name, else, for an
+  extra mode the setup does not list, from the extra mode's slug. A mode members cannot pick says
+  so on its group. Each transport is one row, in this order:
+  1. **Status**: a dot and one sentence. Members get it through the node's fronts (a link to
+     Addresses), or get N of its addresses (a turned-off one does not count); "will get … once
+     the node is live" while the node is not live; nobody gets it (every address off, no address
+     yet, in no mode group). The encrypted twin and an extra mode say their own stage instead
+     (`nodeTwinWords`, `extraModeWords`), and a twin edited back to plain on the backend says
+     that FCP stops handing it out (its title says "twin, not encrypted"). While members cannot pick the node's mode, every row of that mode says nobody gets it. A node whose mode is fronted but that nothing fronts says
+     members get nothing from it until it is fronted.
+  2. **How it is reached**: Fronted (FCP keeps its Host), Direct (addresses made by hand),
+     Encrypted twin, or Not reached (no address, or every address turned off).
+  3. **Its actions on the row**: Add an address (only on a direct mode; on a fronted mode, a
+     fronted transport or an extra mode it sits in Details, since an address by hand there is
+     never the first step), Change port, Front this node (a fronted mode nothing fronts), Its
+     firewall lets … in, and the twin's and an extra mode's Stop serving it. The twin never gets
+     an address by hand (FCP keeps its one address).
+  4. **One technical line**: "VLESS · TCP · REALITY · port 443", "Hysteria 2 · QUIC (UDP) · port
+     443", "VLESS Encryption · WebSocket · path /wse · port 8444 on the node's front server" (a
+     loopback transport behind the node's front server shows no "no TLS": its TLS ends at that
+     server or the CDN).
+  5. **Details**, closed: what members get on a fronted transport, the addresses members get
+     (each with Edit, a turned-off one marked off), the operator's old fronts with their full
+     hint, the twin's route on the front server, and its mode groups, listen address, REALITY
+     target, server name and tag. The row itself says old fronts in one line, with how many keys
+     still have not fetched since go-live.
+
+  For a transport FCP fronts, the Host FCP keeps on the backend is a template (one address and
+  one SNI that FCP writes and re-points by itself), not what a member gets, and an edit of it is
+  refused (`servers.host_edge_owned`). The tree marks it (`AddressView.fcpOwned`: the Host of a
+  listener of the origin that fronts THIS node; a Host that is not pinned lists under every node
+  serving its transport, and under a node nothing fronts it stays an ordinary address), and
+  Details says one line in its place: one of this node's addresses above (a link to Addresses)
+  and, on REALITY, an SNI from the transport's SNI list (a link to the list), or one of the SNIs
+  set on it by hand when no list manages it (a link to SNIs). While the SNI read has not answered
+  or failed, the line says "one of its SNIs" only, never "by hand".
+
 - **SNIs**: each REALITY transport's SNIs with their one next step (manage, add suggestions, send,
   test).
-- **Modes**: its mode and whether members can pick it, the mode groups each transport is in, and
-  the modes it also serves.
+- **Modes**: its mode and whether members can pick it, and turning on the encrypted twin or
+  another mode ("Encrypted twin", "Also serves"). Once one has its transport on the node, its
+  status and Stop serving it are on that transport's row under Transports and the card leaves
+  it out (an extra mode still waiting for its firewall, with no transport yet, stays here).
 - **Activity**: the fronted node's recent activity (`edges/simple/NodeActivity.svelte`); each
   event opens its details (`edges/simple/ActivityEventSheet.svelte`), whose links open the
   address, run or transport in Technical details.
