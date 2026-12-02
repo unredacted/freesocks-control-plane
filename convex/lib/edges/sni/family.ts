@@ -128,7 +128,10 @@ export interface FamilyNameLike {
   seq: number;
   status: string;
   qualified: boolean;
-  /** A rollout is draining it to make room for a preferred name (`sniNames.displacedAt`). */
+  /**
+   * A rollout of THIS transport started draining it to make room for a
+   * preferred name (`sniNames.displacedOn`).
+   */
   displaced?: boolean;
 }
 
@@ -147,7 +150,9 @@ export interface AllowlistPlan {
   /**
    * Family names this rollout should start draining so the waiting names get
    * their slots (docs/edges.md "Names for the member's country"). Never a
-   * preferred or proven name, never one only an address holds.
+   * preferred or proven name, never one only an address holds. A name marked
+   * earlier that a listener still hands out (it was some listener's last name,
+   * or its origin was busy) is named again, first.
    */
   displace: string[];
 }
@@ -205,10 +210,12 @@ export function planAllowlist(
     .slice(familyBudget)
     .filter((n) => preferred.has(n.name))
     .map((n) => n.name);
-  // Names already draining for room count towards the waiting ones.
-  const freeing = family.filter((n) => n.displaced && keptSet.has(n.name)).length;
-  const want = Math.min(opts.displaceMax ?? DISPLACE_PER_ROLLOUT, waiting.length - freeing);
   const handedOut = opts.handedOut ?? new Map<string, number>();
+  const out = (n: FamilyNameLike) => (handedOut.get(n.name) ?? 0) > 0;
+  // Names already draining for room (marked, and no listener hands them out
+  // any more) count towards the waiting ones.
+  const freeing = family.filter((n) => n.displaced && keptSet.has(n.name) && !out(n)).length;
+  const want = Math.min(opts.displaceMax ?? DISPLACE_PER_ROLLOUT, waiting.length - freeing);
   const displace =
     want > 0
       ? family
@@ -216,13 +223,15 @@ export function planAllowlist(
             (n) =>
               keptSet.has(n.name) &&
               n.status === 'active' &&
-              !n.displaced &&
               !preferred.has(n.name) &&
               !opts.proven?.has(n.name) &&
-              (handedOut.get(n.name) ?? 0) > 0,
+              out(n),
           )
           .sort(
-            (a, b) => (handedOut.get(a.name) ?? 0) - (handedOut.get(b.name) ?? 0) || b.seq - a.seq,
+            (a, b) =>
+              Number(!a.displaced) - Number(!b.displaced) ||
+              (handedOut.get(a.name) ?? 0) - (handedOut.get(b.name) ?? 0) ||
+              b.seq - a.seq,
           )
           .slice(0, want)
           .map((n) => n.name)

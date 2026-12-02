@@ -28,6 +28,7 @@ import { bumpEpochAndRefresh } from './lib/edges/relayGuards';
 import { bestRanks, EVERYWHERE, preferenceCountry } from './lib/edges/sni/preferences';
 import { resolveSniConfig } from './lib/sniConfig';
 import { retireFamilyNames } from './relayListeners';
+import { listenersOfTransport } from './lib/edges/networkScope';
 import {
   MAX_SNI_PREFERENCES,
   type SniPreferenceState,
@@ -222,18 +223,44 @@ export const put = internalMutation({
 // --- transports ----------------------------------------------------------------------------------
 
 /**
+ * The preference rows that can still reach a member: Everywhere's, and those
+ * of a country still on the censored-country list (an order for a country
+ * taken off it is kept, but no member is given it), less a country's row for
+ * a name known blocked in that country (no member under that order can be
+ * handed it). What a transport's allowlist ranks by.
+ */
+export async function effectivePreferences(db: Db): Promise<Doc<'sniPreferences'>[]> {
+  // Small operator table: a few countries times at most `MAX_SNI_PREFERENCES`.
+  const rows = await db.query('sniPreferences').collect();
+  if (rows.length === 0) return rows;
+  const curated = new Set((await resolveSniConfig(db)).curatedCountries);
+  const out: Doc<'sniPreferences'>[] = [];
+  for (const r of rows) {
+    if (r.country !== EVERYWHERE) {
+      if (!curated.has(r.country)) continue;
+      const mark = await db
+        .query('sniNameCountry')
+        .withIndex('by_name_country', (q) => q.eq('name', r.name).eq('country', r.country))
+        .unique();
+      if (mark?.state === 'blocked') continue;
+    }
+    out.push(r);
+  }
+  return out;
+}
+
+/**
  * What `planAllowlist` needs about preferences for one family's transport:
- * each name's best rank in any order, and which retained family names are
- * proven somewhere (those are never drained for room). Nothing is read when
- * no name is preferred.
+ * each name's best rank in any order that can still reach a member, and which
+ * retained family names are proven somewhere (those are never drained for
+ * room). Nothing more is read when no name is preferred.
  */
 export async function preferenceInputs(
   db: Db,
   family: readonly Doc<'sniNames'>[],
   retained: readonly string[],
 ): Promise<{ preferred: Map<string, number>; proven: Set<string> }> {
-  // Small operator table: a few countries times at most `MAX_SNI_PREFERENCES`.
-  const preferred = bestRanks(await db.query('sniPreferences').collect());
+  const preferred = bestRanks(await effectivePreferences(db));
   const proven = new Set<string>();
   if (preferred.size === 0) return { preferred, proven };
   const mine = new Set(family.map((n) => n.name));
@@ -248,10 +275,19 @@ export async function preferenceInputs(
   return { preferred, proven };
 }
 
-/** A displaced family name the new list leaves off is an ordinary name again. */
+/** Whether a rollout of this transport is draining the name for room. */
+export function displacedOn(
+  n: Pick<Doc<'sniNames'>, 'displacedOn'>,
+  bindingId: Id<'sniInboundBindings'>,
+): boolean {
+  return (n.displacedOn ?? []).some((d) => d.bindingId === bindingId);
+}
+
+/** A family name this transport's new list leaves off is an ordinary name there again. */
 export async function clearDisplaced(
   ctx: MutationCtx,
   familyId: Id<'sniFamilies'>,
+  bindingId: Id<'sniInboundBindings'>,
   names: readonly string[],
 ): Promise<void> {
   const keep = new Set(names);
@@ -259,15 +295,24 @@ export async function clearDisplaced(
   for (const n of await ctx.db
     .query('sniNames')
     .withIndex('by_family_seq', (q) => q.eq('familyId', familyId))
-    .collect())
-    if (n.displacedAt !== undefined && !keep.has(n.name))
-      await ctx.db.patch(n._id, { displacedAt: undefined, updatedAt: now });
+    .collect()) {
+    if (!displacedOn(n, bindingId) || keep.has(n.name)) continue;
+    const rest = (n.displacedOn ?? []).filter((d) => d.bindingId !== bindingId);
+    await ctx.db.patch(n._id, {
+      displacedOn: rest.length > 0 ? rest : undefined,
+      updatedAt: now,
+    });
+  }
 }
 
 /**
- * Start draining family names to make room for preferred ones (the names come
- * from the rollout's plan). Each is marked, so no receipt hands it out again,
- * and leaves the origins with the normal drain; an origin's last name stays.
+ * Start draining family names on ONE transport to make room for preferred
+ * ones (the names come from that transport's plan). Each is marked for that
+ * transport, so no receipt of its rollouts hands it out again, and leaves
+ * that transport's listeners with the normal drain; a listener's last name
+ * stays, and an origin that is busy is skipped. Either way the name is still
+ * handed out there, so the next plan names it again and it is retried. The
+ * family's other transports are untouched.
  */
 export const displaceForRoom = internalMutation({
   args: {
@@ -281,17 +326,24 @@ export const displaceForRoom = internalMutation({
     const family = await ctx.db.get(b.familyId);
     const wanted = new Set(a.names);
     const now = Date.now();
-    const marked: string[] = [];
+    const names: string[] = [];
     for (const n of await ctx.db
       .query('sniNames')
       .withIndex('by_family_seq', (q) => q.eq('familyId', b.familyId))
       .collect()) {
-      if (!wanted.has(n.name) || n.status !== 'active' || n.displacedAt !== undefined) continue;
-      await ctx.db.patch(n._id, { displacedAt: now, updatedAt: now });
-      marked.push(n.name);
+      if (!wanted.has(n.name) || n.status !== 'active') continue;
+      if (!displacedOn(n, b._id))
+        await ctx.db.patch(n._id, {
+          displacedOn: [...(n.displacedOn ?? []), { bindingId: b._id, at: now }],
+          updatedAt: now,
+        });
+      names.push(n.name);
     }
-    if (marked.length === 0) return { count: 0, listeners: 0, skipped: 0 };
-    const left = await retireFamilyNames(ctx, marked, { keepLast: true, by: 'admin' });
+    if (names.length === 0) return { count: 0, listeners: 0, skipped: 0 };
+    const only = new Set(
+      (await listenersOfTransport(ctx.db, b.backendServerId, b.inboundUuid)).map((l) => l._id),
+    );
+    const left = await retireFamilyNames(ctx, names, { keepLast: true, by: 'admin', only });
     await writeAuditLog(ctx, {
       ...(a.actorAdminId
         ? { actorType: 'admin' as const, actorId: a.actorAdminId }
@@ -301,12 +353,12 @@ export const displaceForRoom = internalMutation({
       targetId: b.familyId,
       payload: {
         slug: family?.slug ?? '',
-        count: marked.length,
+        count: names.length,
         listeners: left.listeners,
         skipped: left.skipped,
       },
     });
-    return { count: marked.length, listeners: left.listeners, skipped: left.skipped };
+    return { count: names.length, listeners: left.listeners, skipped: left.skipped };
   },
 });
 
@@ -377,7 +429,7 @@ export const seedFromMarks = internalMutation({
 
 /**
  * Before deploying a build from before the per-country order: its schema knows
- * neither `preferredIn` on a listener's names nor `displacedAt` on a family
+ * neither `preferredIn` on a listener's names nor `displacedOn` on a family
  * name, so a row carrying one refuses the push. Strips both, moving each
  * origin that changes; members are back on the order without preferences at
  * their next refresh. The orders themselves (`sniPreferences`) are kept, and
@@ -406,8 +458,8 @@ export const clearForRollback = internalMutation({
     }
     let names = 0;
     for (const n of await ctx.db.query('sniNames').collect()) {
-      if (n.displacedAt === undefined) continue;
-      await ctx.db.patch(n._id, { displacedAt: undefined, updatedAt: now });
+      if (n.displacedOn === undefined) continue;
+      await ctx.db.patch(n._id, { displacedOn: undefined, updatedAt: now });
       names++;
     }
     return { listeners, origins: origins.size, names };

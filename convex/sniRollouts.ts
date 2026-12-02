@@ -41,7 +41,7 @@ import { bumpEpochAndRefresh } from './lib/edges/relayGuards';
 import { AUTO_FIRST_DELAY_MS } from './lib/edges/sni/autoTest';
 import { planAllowlist } from './lib/edges/sni/family';
 import { countryMarks } from './sniFamilies';
-import { clearDisplaced, preferenceInputs } from './sniPreferences';
+import { clearDisplaced, displacedOn, preferenceInputs } from './sniPreferences';
 import { verificationBinding, verificationCurrent } from './lib/edges/verification';
 import { resolveSniConfig } from './lib/sniConfig';
 
@@ -145,7 +145,7 @@ export const plan = internalQuery({
         seq: n.seq,
         status: n.status,
         qualified: n.qualification.state === 'ok',
-        ...(n.displacedAt !== undefined ? { displaced: true } : {}),
+        ...(displacedOn(n, b._id) ? { displaced: true } : {}),
       })),
       retained,
       { ...(await preferenceInputs(ctx.db, names, retained)), handedOut },
@@ -215,7 +215,7 @@ export const begin = internalMutation({
       if (r.phase === 'writing' || r.phase === 'panel_confirmed')
         await ctx.db.patch(r._id, { phase: 'superseded', updatedAt: now });
     await ctx.db.patch(b._id, { generation: a.generation, updatedAt: now });
-    await clearDisplaced(ctx, b.familyId, a.names);
+    await clearDisplaced(ctx, b.familyId, b._id, a.names);
     return ctx.db.insert('sniRollouts', {
       bindingId: a.bindingId,
       backendServerId: b.backendServerId,
@@ -600,7 +600,9 @@ export async function acceptReceipt(
   const usable = new Set(
     family
       // A name drained for room is never handed out again by this generation.
-      .filter((n) => n.status === 'active' && n.qualification.state === 'ok' && !n.displacedAt)
+      .filter(
+        (n) => n.status === 'active' && n.qualification.state === 'ok' && !displacedOn(n, b._id),
+      )
       .map((n) => n.name),
   );
   const proven = (rc.isWitness ? r.names : [rc.sni]).filter((n) => usable.has(n));

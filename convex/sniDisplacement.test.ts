@@ -212,7 +212,7 @@ describe('displacement', () => {
           .withIndex('by_name', (q) => q.eq('name', 'fresh-2.example'))
           .first(),
       ))!;
-    expect((await row()).displacedAt).toBeDefined();
+    expect((await row()).displacedOn).toEqual([{ bindingId, at: expect.any(Number) }]);
 
     // A later rollout with a witness proves its generation: fresh-2 is on the
     // list (it is draining) but is not handed out again.
@@ -243,7 +243,7 @@ describe('displacement', () => {
     expect(p.removed).toEqual(['fresh-2.example']);
     await t.action(internal.sniRollouts.start, { bindingId });
     expect(panel.names).not.toContain('fresh-2.example');
-    expect((await row()).displacedAt).toBeUndefined();
+    expect((await row()).displacedOn).toBeUndefined();
     // And the audit row says how many, never which.
     const audit = await t.run((ctx) =>
       ctx.db
@@ -252,6 +252,59 @@ describe('displacement', () => {
         .first(),
     );
     expect(audit?.payload).toEqual({ slug: 'fam', count: 1, listeners: 1, skipped: 0 });
+  });
+
+  test("only the full transport's listeners drain; another transport of the family keeps the name", async () => {
+    const { t, panel, bindingId, listenerId, edgeId } = await seed();
+    const first = await t.action(internal.sniRollouts.start, { bindingId });
+    const rc = await receipt(t, first.rolloutId!, edgeId);
+    await t.mutation(internal.sniRollouts.confirmReceipt, { receiptId: rc.receiptId });
+    panel.node.lastStatusChange = 't1';
+    await t.action(internal.backendWrites.reconcile, {});
+    // A listener of the same origin on another transport hands the name out too.
+    const otherId = await t.run(async (ctx) => {
+      const { _id: _i, _creationTime: _c, ...l } = (await ctx.db.get(listenerId))!;
+      return ctx.db.insert('relayListeners', {
+        ...l,
+        listenerKey: 'z',
+        panelBinding: { ...l.panelBinding!, configProfileInboundUuid: 'other-inbound' },
+      });
+    });
+    await t.mutation(internal.sniPreferences.displaceForRoom, {
+      bindingId,
+      names: ['fresh-2.example'],
+    });
+    expect(await activeNames(t, listenerId)).not.toContain('fresh-2.example');
+    expect(await activeNames(t, otherId)).toContain('fresh-2.example');
+  });
+
+  test("a listener's last name is kept, stays marked, and the next try drains it", async () => {
+    const { t, panel, bindingId, listenerId, edgeId } = await seed();
+    const first = await t.action(internal.sniRollouts.start, { bindingId });
+    const rc = await receipt(t, first.rolloutId!, edgeId);
+    await t.mutation(internal.sniRollouts.confirmReceipt, { receiptId: rc.receiptId });
+    panel.node.lastStatusChange = 't1';
+    await t.action(internal.backendWrites.reconcile, {});
+    // fresh-2 is the listener's only active name.
+    await t.mutation(internal.relayListeners.retireName, {
+      id: listenerId,
+      names: ['a.example', 'b.example', 'fresh-1.example'],
+    });
+    expect(await activeNames(t, listenerId)).toEqual(['fresh-2.example']);
+    const drain = () =>
+      t.mutation(internal.sniPreferences.displaceForRoom, {
+        bindingId,
+        names: ['fresh-2.example'],
+      });
+    expect(await drain()).toMatchObject({ count: 1, listeners: 0 });
+    expect(await activeNames(t, listenerId)).toEqual(['fresh-2.example']);
+    // Another name comes back: the retry drains it.
+    await t.mutation(internal.relayListeners.reactivateName, {
+      id: listenerId,
+      names: ['a.example'],
+    });
+    expect(await drain()).toMatchObject({ count: 1, listeners: 1 });
+    expect(await activeNames(t, listenerId)).toEqual(['a.example']);
   });
 
   test('without a preference nothing is named to drain', async () => {

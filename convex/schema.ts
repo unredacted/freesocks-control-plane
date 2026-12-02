@@ -3731,11 +3731,15 @@ export default defineSchema({
       ),
     ),
     onListsGen: v.optional(v.number()),
-    // A rollout started draining this name to make room for a preferred one
-    // (docs/edges.md "Names for the member's country"). While set, no receipt
-    // hands it out again; the next rollout that leaves it off the transport
-    // clears it, and it is an ordinary name again.
-    displacedAt: v.optional(v.number()),
+    // The transports (bindings) where a rollout started draining this name to
+    // make room for a preferred one (docs/edges.md "Names for the member's
+    // country"). While a binding is listed, no receipt of its rollouts hands
+    // the name out again; the rollout of that binding that leaves it off the
+    // transport removes the entry, and there it is an ordinary name again.
+    // The family's other transports are untouched.
+    displacedOn: v.optional(
+      v.array(v.object({ bindingId: v.id('sniInboundBindings'), at: v.number() })),
+    ),
     updatedAt: v.number(),
   })
     .index('by_family_seq', ['familyId', 'seq'])

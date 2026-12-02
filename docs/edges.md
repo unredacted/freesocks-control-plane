@@ -3855,7 +3855,8 @@ name, caching is exactly as before.
 best first (at most 64; an empty list clears it), and `GET sni/preferences?country=XX|*` reads it
 back (contract: `src/shared/contracts/sniPreferences.ts`). The order lives in `sniPreferences`
 (one row per country and name, `rank` 1-based) and is **copied onto the listener names** as
-`preferredIn: [{cc, rank, band}]` like the marks, so a render reads no table and no setting.
+`preferredIn: [{cc, rank, band}]` like the marks (Everywhere and the countries still on the
+censored-country list), so a render reads no table and no setting.
 `band` is `(rank - 1) / edge.sni.preferSpread`, rounded down (default 3).
 
 - **On one endpoint** (`rankSniHrwTiered`), the member's country's order applies when it ranks
@@ -3875,12 +3876,17 @@ back (contract: `src/shared/contracts/sniPreferences.ts`). The order lives in `s
   cached.
 - **A full transport.** A transport's allowlist (`planAllowlist`) keeps every retained name
   first (handed out, draining, or held by an address); preferred names take the **free** slots
-  first, best rank first. When a usable preferred name still does not fit, the rollout starts
+  first, best rank first. Only orders that can still reach a member count: Everywhere's, and
+  those of countries still on the censored-country list, less a country's row for a name known
+  blocked in that country. When a usable preferred name still does not fit, the rollout starts
   draining up to 8 family names that are neither preferred nor proven anywhere (those handed out
-  by the fewest listeners first, then the newest), with the normal drain and never an origin's
-  last name. A drained name is marked (`sniNames.displacedAt`): no receipt hands it out again,
-  and the rollout after its drain ends drops it and clears the mark. The preferred name takes
-  the slot then. Audited `edge.sni.names.displaced` (counts only).
+  by the fewest listeners first, then the newest), on **that transport's listeners only**, with
+  the normal drain. A drained name is marked for that transport (`sniNames.displacedOn`): no
+  receipt of its rollouts hands it out again, and its rollout after the drain ends drops it and
+  clears the mark. The family's other transports are untouched. A name a listener keeps (its
+  last name, or an origin busy rotating) stays marked but does not count as freeing a slot, and
+  the next rollout tries it again. The preferred name takes the slot once one is free. Audited
+  `edge.sni.names.displaced` (counts only).
 - **The view** answers each ranked name's state: `active` (an origin hands it out),
   `waiting_room` (usable, waiting for room on its transport or for its rollout and proof),
   `blocked_there`, or `unusable` (unknown, retired, burned, suspended, or not qualified). Only
@@ -3891,7 +3897,7 @@ back (contract: `src/shared/contracts/sniPreferences.ts`). The order lives in `s
 
 Every change is audited `admin.sni.preference.change` with the country and counts, never a name.
 Before rolling back to a build without the order, run `sniPreferences:clearForRollback`: it strips
-`preferredIn` and `displacedAt` (an older schema refuses both) and moves each origin that
+`preferredIn` and `displacedOn` (an older schema refuses both) and moves each origin that
 changes; the orders are kept and copied again by the next deploy that has them.
 
 Routes, under `/api/v1/admin/edges/sni/`: `GET|PATCH config` (settings scope),

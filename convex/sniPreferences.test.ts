@@ -21,7 +21,7 @@ import { upsertSettingRow } from './appSettings';
 import { signValue } from './lib/cookies';
 import { realityListener, seedEdgeFixture, FIXTURE_NODE } from './lib/edges/testing/fixtures';
 import { withBodies } from './lib/subscriptionBodies.testing';
-import { SEEDED_KEY } from './sniPreferences';
+import { effectivePreferences, SEEDED_KEY } from './sniPreferences';
 
 const modules = import.meta.glob('./**/*.*s');
 const ADMIN_SIGN_KEY = 'test-admin-sign';
@@ -250,6 +250,37 @@ describe('the order through the subscription route', () => {
     expect((await put({ country: 'DE', names: ['a.example'] })).status).toBeGreaterThanOrEqual(400);
     expect((await put({ country: 'cn' })).status).toBe(400);
     expect((await s.call('GET', 'sni/preferences?country=nope')).status).toBe(400);
+  });
+});
+
+describe('orders that can no longer reach a member', () => {
+  test("a country off the censored list is neither copied nor ranked; a name blocked in its only order isn't ranked", async () => {
+    const s = await seed();
+    await s.order('*', ['c.example']);
+    await s.order('CN', ['a.example', 'b.example']);
+    await s.t.run(async (ctx) => {
+      // An order left behind for a country no longer on the list.
+      await ctx.db.insert('sniPreferences', {
+        country: 'DE',
+        name: 'd.example',
+        rank: 1,
+        updatedAt: Date.now(),
+      });
+      await ctx.db.insert('sniNameCountry', {
+        name: 'b.example',
+        country: 'CN',
+        state: 'blocked',
+        source: 'operator',
+        updatedAt: Date.now(),
+      });
+    });
+    await s.t.mutation(internal.relayListeners.reconcileCountryMarks, {});
+    const l = (await s.t.run((ctx) => ctx.db.get(s.listenerId)))!;
+    expect(l.tlsNames!.find((n) => n.name === 'd.example')!.preferredIn).toBeUndefined();
+    const ranked = await s.t.run(async (ctx) =>
+      (await effectivePreferences(ctx.db)).map((r) => `${r.country}:${r.name}`).sort(),
+    );
+    expect(ranked).toEqual(['*:c.example', 'CN:a.example']);
   });
 });
 

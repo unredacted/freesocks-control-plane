@@ -27,7 +27,7 @@ import type { DatabaseReader, MutationCtx } from '../../../_generated/server';
 import { writeAuditLog } from '../../audit';
 import { resolveEdgeConfig } from '../../edgeConfig';
 import { resolveSniConfig } from '../../sniConfig';
-import { preferenceBand } from './preferences';
+import { EVERYWHERE, preferenceBand } from './preferences';
 import { evidenceLists } from '../lists/facts';
 import { listedCountries, type PreferContext } from '../lists/prefer';
 import { protocolUsesSni } from '../protocols';
@@ -42,24 +42,39 @@ export function withoutMarks(n: ListenerName): ListenerName {
   return rest;
 }
 
+/** The settings a preference copy needs: the spread, and the censored-country list. */
+export interface PreferSettings {
+  spread: number;
+  curated: readonly string[];
+}
+
 /**
- * Where an operator ranked one name, with its band under `spread` (read from
- * the settings when the caller does not pass it). Sorted by country.
+ * Where an operator ranked one name, with its band under the spread, for
+ * Everywhere and the countries still on the censored-country list (an order
+ * for a country taken off it reaches no member). The settings are read when
+ * the caller does not pass them. Sorted by country.
  */
 export async function preferredInOf(
   db: DatabaseReader,
   name: string,
-  spread?: number,
+  settings?: PreferSettings,
 ): Promise<PreferredIn> {
   const rows = await db
     .query('sniPreferences')
     .withIndex('by_name', (q) => q.eq('name', name))
     .collect();
   if (rows.length === 0) return [];
-  const s = spread ?? (await resolveSniConfig(db)).preferSpread;
+  const { spread, curated } = settings ?? (await preferSettings(db));
   return rows
-    .map((r) => ({ cc: r.country, rank: r.rank, band: preferenceBand(r.rank, s) }))
+    .filter((r) => r.country === EVERYWHERE || curated.includes(r.country))
+    .map((r) => ({ cc: r.country, rank: r.rank, band: preferenceBand(r.rank, spread) }))
     .sort((a, b) => (a.cc < b.cc ? -1 : a.cc > b.cc ? 1 : 0));
+}
+
+/** `PreferSettings` as they are now. */
+export async function preferSettings(db: DatabaseReader): Promise<PreferSettings> {
+  const cfg = await resolveSniConfig(db);
+  return { spread: cfg.preferSpread, curated: cfg.curatedCountries };
 }
 
 /**
@@ -93,8 +108,8 @@ export async function marksOfName(
   db: DatabaseReader,
   name: string,
   prefer?: PreferContext | null,
-  /** `edge.sni.preferSpread`, when the caller read it already. */
-  spread?: number,
+  /** The preference settings, when the caller read them already. */
+  settings?: PreferSettings,
 ): Promise<{
   blockedIn?: string[];
   provenIn?: string[];
@@ -122,7 +137,7 @@ export async function marksOfName(
         .first()
     : null;
   const listedIn = listedCountries(row?.onLists, ctx);
-  const preferredIn = await preferredInOf(db, name, spread);
+  const preferredIn = await preferredInOf(db, name, settings);
   return {
     ...(blockedIn.length ? { blockedIn } : {}),
     ...(provenIn.length ? { provenIn } : {}),
@@ -141,19 +156,19 @@ export async function withCountryMarks(
   names: readonly ListenerName[],
   /** What the allowlists prefer, when the caller read it already (one read for many listeners). */
   known?: PreferContext | null,
-  /** `edge.sni.preferSpread`, when the caller read it already. */
-  knownSpread?: number,
+  /** The preference settings, when the caller read them already. */
+  knownSettings?: PreferSettings,
 ): Promise<ListenerName[]> {
   const out: ListenerName[] = [];
   const prefer = known === undefined ? await preferContext(db, Date.now()) : known;
   // Read only for a name an operator ranked (`preferredInOf`).
-  const spread = knownSpread;
+  const settings = knownSettings;
   for (const n of names) {
     if (n.status !== 'active') {
       out.push(n);
       continue;
     }
-    out.push({ ...withoutMarks(n), ...(await marksOfName(db, n.name, prefer, spread)) });
+    out.push({ ...withoutMarks(n), ...(await marksOfName(db, n.name, prefer, settings)) });
   }
   return out;
 }
@@ -240,11 +255,11 @@ export async function reconcileListenerMarks(
   // Read once for every listener: the settings and the lists are many index
   // reads, and one mutation may make only so many.
   const prefer = await preferContext(ctx.db, now);
-  const { preferSpread } = await resolveSniConfig(ctx.db);
+  const settings = await preferSettings(ctx.db);
   // Small operator table (as `writeCountryMarks` reads it).
   for (const l of await ctx.db.query('relayListeners').collect()) {
     if (l.retired || !l.tlsNames?.length) continue;
-    const next = await withCountryMarks(ctx.db, l.tlsNames, prefer, preferSpread);
+    const next = await withCountryMarks(ctx.db, l.tlsNames, prefer, settings);
     const pick = protocolUsesSni(l) ? pickForJudgedNames(l.sniPick, next) : l.sniPick;
     const namesMoved = !sameCountryMarks(l.tlsNames, next);
     if (!namesMoved && pick === l.sniPick) continue;

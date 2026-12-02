@@ -116,15 +116,39 @@ describe('waiting for room', () => {
     expect(plan.displace).toHaveLength(DISPLACE_PER_ROLLOUT);
     // Five are draining already, so seven waiting names need two more.
     const draining = big.map((n, i) => (i >= 15 && i < 20 ? { ...n, displaced: true } : n));
+    // Draining: marked, and no listener hands them out any more.
+    const left = new Map(
+      [...counts].filter(([n]) => !draining.find((d) => d.name === n)?.displaced),
+    );
     const again = planAllowlist(draining, kept, {
       max: 20,
       headroom: 0,
       preferred: new Map([...preferred].slice(0, 7)),
-      handedOut: counts,
+      handedOut: left,
     });
     expect(again.waiting).toHaveLength(7);
     expect(again.displace).toHaveLength(2);
     expect(again.displace.every((n) => !draining.find((d) => d.name === n)?.displaced)).toBe(true);
+  });
+
+  test('a marked name a listener still hands out does not count as freeing; it is named again, first', () => {
+    const marked = family.map((n) => (n.name === 'n0.example' ? { ...n, displaced: true } : n));
+    const plan = planAllowlist(marked, retained, {
+      max: 4,
+      headroom: 0,
+      preferred: new Map([['n6.example', 1]]),
+      handedOut,
+    });
+    expect(plan.waiting).toEqual(['n6.example']);
+    expect(plan.displace).toEqual(['n0.example']);
+    // Once no listener hands it out, it is draining: nothing more to name.
+    const draining = planAllowlist(marked, retained, {
+      max: 4,
+      headroom: 0,
+      preferred: new Map([['n6.example', 1]]),
+      handedOut: new Map([...handedOut].filter(([n]) => n !== 'n0.example')),
+    });
+    expect(draining.displace).toEqual([]);
   });
 
   test('a displaced name whose drain ended leaves; a preferred one takes its slot', () => {
