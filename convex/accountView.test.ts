@@ -824,7 +824,7 @@ describe('GET /api/v1/account golden answers', () => {
     });
   });
 
-  test('"Everywhere else" applies to a country off the censored list', async () => {
+  test('"Everywhere else" answers a stored "Somewhere else", never a detected country', async () => {
     const { t, userId } = await world({ detect: true, censorPick: true });
     await t.run((ctx) =>
       upsertSettingRow(
@@ -836,8 +836,13 @@ describe('GET /api/v1/account golden answers', () => {
         ]),
       ),
     );
+    // Detected off the list (maybe a VPN abroad): the default, not the row.
     const us = (await getRoute(t, userId, { 'cf-ipcountry': 'US' })) as Record<string, unknown>;
-    expect(us.suggestedModeIds).toEqual(['freedom-reality']);
+    expect(us.suggestedModeIds).toEqual(['freedom-ws']);
+    // The member says "Somewhere else": now the row applies.
+    await t.mutation(internal.memberCountry.setChoice, { userId, region: 'ZZ' });
+    const zz = (await getRoute(t, userId, { 'cf-ipcountry': 'US' })) as Record<string, unknown>;
+    expect(zz.suggestedModeIds).toEqual(['freedom-reality']);
   });
 
   test('detection on, a choice of "somewhere else" stands over the request country', async () => {

@@ -179,6 +179,8 @@ describe('memberWhere', () => {
 describe('suggestionCountry', () => {
   test('a stored answer stands, "Somewhere else" included; the request only when nothing is stored', () => {
     expect(suggestionCountry({ effective: null, source: 'choice' }, 'IR')).toBeNull();
+    // A stored "Somewhere else" is that answer, for the "Everywhere else" row.
+    expect(suggestionCountry({ effective: null, source: 'choice', choice: 'ZZ' }, 'IR')).toBe('ZZ');
     expect(suggestionCountry({ effective: 'RU', source: 'guess' }, 'IR')).toBe('RU');
     expect(suggestionCountry({ effective: null, source: 'none' }, 'IR')).toBe('IR');
   });

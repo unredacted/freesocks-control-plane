@@ -43,8 +43,8 @@
    * sign-up answer, else the one their request comes from.
    *
    * One extra row, "Everywhere else" (stored under the opt-out code `ZZ`):
-   * modes for a member with no country, the "Somewhere else" answer, and any
-   * country off the censored-country list without a row of its own. It has no
+   * modes for a member who answered "Somewhere else". Never a detected
+   * country or no country at all (often a member on a VPN abroad). It has no
    * locations (exit locations are per country) and is listed last.
    */
   let { modes, families }: { modes: AdminConnectionMode[]; families: AdminConnectionModeFamily[] } =
@@ -142,10 +142,10 @@
     <p class="text-muted-foreground leading-snug">
       When a member's country is known (their answer at sign-up, else the country their request
       comes from), the mode picker puts these modes first, in order, and selects the first one their
-      backend serves; a new key on Automatic tries these locations first. "Everywhere else" covers
-      members with no country, the "Somewhere else" answer, and countries off the censored-country
-      list. Censored countries without a row keep the status page's availability matrix, then the
-      default mode.
+      backend serves; a new key on Automatic tries these locations first. "Everywhere else" is for
+      members who answer "Somewhere else" only, never a detected country: people in censored
+      countries often sign up through a VPN abroad. Countries without a row, and members with no
+      answer, keep the status page's availability matrix, then the default mode.
     </p>
     {#if !steer}
       <p
@@ -177,9 +177,7 @@
                 <td class="py-2.5 pe-3">
                   {#if r.country === EVERYWHERE_ELSE}
                     <span class="font-medium">Everywhere else</span>
-                    <p class="text-xs text-muted-foreground">
-                      No country, "Somewhere else", off the censored list
-                    </p>
+                    <p class="text-xs text-muted-foreground">Members who answer "Somewhere else"</p>
                   {:else}
                     <span class="font-medium">{r.country}</span>
                     {name(r.country)}
@@ -235,7 +233,7 @@
                   value={EVERYWHERE_ELSE}
                   disabled={rows.some((r) => r.country === EVERYWHERE_ELSE)}
                 >
-                  Everywhere else (no country, or off the censored list)
+                  Everywhere else (members who answer "Somewhere else")
                 </option>
                 {#each COUNTRY_CODES as c (c)}
                   <option value={c} disabled={rows.some((r) => r.country === c)}>

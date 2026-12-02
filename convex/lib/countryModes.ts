@@ -26,9 +26,11 @@ export interface CountryModes {
 const COUNTRY = /^[A-Z]{2}$/;
 
 /**
- * The "Everywhere else" row: stored under the opt-out code. It applies to a
- * member with no country, the "Somewhere else" answer, and any country that
- * is neither on the censored-country list nor has a row of its own.
+ * The "Everywhere else" row: stored under the opt-out code, and it answers
+ * only that: a member who said "Somewhere else" (at sign-up, or as their
+ * stored choice). Never a guess: a detected country off the list, or no
+ * country at all, is often a member in a censored country on a VPN abroad,
+ * so they get the default mode and the country question instead.
  */
 export const EVERYWHERE_ELSE = ELSEWHERE;
 
@@ -65,21 +67,14 @@ export function parseCountryModes(raw: unknown): CountryModes[] {
 
 /**
  * The ordered mode slugs that apply to a member in `country` (null: none
- * known, `ZZ`: "Somewhere else"), or null when no row does. The country's own
- * row wins. A country on the censored-country list (`listed`) without a row
- * gets none, so the status page's availability matrix still decides there.
- * Everyone else gets the "Everywhere else" row, when there is one.
+ * known, `ZZ`: they answered "Somewhere else"), or null when no row does: a
+ * country gets its own row, "Somewhere else" gets the "Everywhere else" row,
+ * and nothing else gets any (the status page's matrix, then the default).
  */
 export function preferredModesFor(
   entries: readonly CountryModes[],
   country: string | null,
-  listed: readonly string[] = [],
 ): string[] | null {
-  const known = country && country !== ELSEWHERE ? country : null;
-  if (known) {
-    const own = entries.find((e) => e.country === known)?.modes;
-    if (own) return own;
-    if (listed.includes(known)) return null;
-  }
-  return entries.find((e) => e.country === EVERYWHERE_ELSE)?.modes ?? null;
+  if (!country) return null;
+  return entries.find((e) => e.country === country)?.modes ?? null;
 }

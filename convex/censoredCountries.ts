@@ -261,13 +261,16 @@ async function suggestionInputs(db: DatabaseReader, backend: BackendId) {
 }
 
 function suggestIn(inputs: Awaited<ReturnType<typeof suggestionInputs>>, code: string | null) {
+  // "Somewhere else" is no country to the matrix, and the "Everywhere else"
+  // row to the operator's list (lib/countryModes.ts).
+  const country = code === ELSEWHERE ? null : code;
   return rankModesFor({
-    country: code,
+    country,
     listed: inputs.listed,
-    cells: inputs.status.censorshipRows.find((r) => r.countryCode === code)?.cells ?? null,
+    cells: inputs.status.censorshipRows.find((r) => r.countryCode === country)?.cells ?? null,
     modes: inputs.modes,
     defaultId: inputs.defaultId,
-    preferred: preferredModesFor(inputs.countryModes, code, inputs.listed),
+    preferred: preferredModesFor(inputs.countryModes, code),
   });
 }
 
@@ -337,7 +340,7 @@ export const suggestionsForCountries = internalQuery({
       const up = raw.trim().toUpperCase();
       const code = up === ELSEWHERE ? ELSEWHERE : normalizeCode(up);
       if (!code) continue;
-      const modeIds = suggestIn(inputs, code === ELSEWHERE ? null : code);
+      const modeIds = suggestIn(inputs, code);
       const modeId = modeIds[0]!;
       out[code] = {
         modeId,

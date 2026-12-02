@@ -549,7 +549,7 @@ describe('the account view and the admin view', () => {
         country: 'TR',
         ownExit: false,
       }),
-    ).toEqual({ effective: 'TR', source: 'guess' });
+    ).toEqual({ effective: 'TR', source: 'guess', choice: null });
     // A stored "Somewhere else" comes back as an answer, not as "nothing stored".
     await t.mutation(internal.memberCountry.setChoice, { userId, region: 'ZZ' });
     expect(
@@ -558,7 +558,7 @@ describe('the account view and the admin view', () => {
         country: 'IR',
         ownExit: false,
       }),
-    ).toEqual({ effective: null, source: 'choice' });
+    ).toEqual({ effective: null, source: 'choice', choice: 'ZZ' });
     await t.mutation(internal.memberCountry.setChoice, { userId, region: null });
     await t.mutation(internal.memberCountry.noteSeenCountryForUser, {
       userId,
