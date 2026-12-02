@@ -201,6 +201,9 @@ describe('a fronted WebSocket node with its encrypted twin', () => {
     );
     expect(g[0]!.rows[0]!.dot).toBe('amber');
     expect(g[0]!.rows[0]!.sentence).toContain('no longer encrypts');
+    expect(g[0]!.rows[0]!.title).toBe('Freedom-WebSocket, twin, not encrypted');
+    expect(g[0]!.rows[0]!.tech.startsWith('VLESS · ')).toBe(true);
+    expect(g[0]!.rows[0]!.reach).toBe('twin');
   });
 
   test('staged until the node is live', () => {
@@ -293,9 +296,10 @@ describe('a direct Privacy node that also serves Hysteria', () => {
     const r = transportGroups(
       input({ node: { ...input({}).node, transports: [off] }, intent: intent('privacy-reality') }),
     )[0]!.rows[0]!;
-    expect([r.dot, r.sentence]).toEqual([
+    expect([r.dot, r.sentence, r.reach]).toEqual([
       'grey',
       'Its 1 address is turned off, so no member gets it.',
+      'none',
     ]);
   });
 });
@@ -319,6 +323,19 @@ describe('a node of a fronted mode that nothing fronts', () => {
     expect(r.sentence).toContain('Its mode is fronted');
   });
 
+  test('its addresses all turned off: not reached, and Front this node still offered', () => {
+    const off = { ...t, addresses: [host('a', { isDisabled: true })] };
+    const r = transportGroups(
+      input({
+        node: { ...input({}).node, transports: [off] },
+        intent: intent('freedom-reality'),
+        fronted: false,
+      }),
+    )[0]!.rows[0]!;
+    expect([r.reach, r.frontNode, r.addAddress]).toEqual(['none', true, 'details']);
+    expect(r.sentence).toContain('Its mode is fronted');
+  });
+
   test('while whether anything fronts it is unknown, no Front this node', () => {
     const r = at(null);
     expect([r.frontNode, r.sentence]).toEqual([false, 'Members get no address for it yet.']);
@@ -336,6 +353,37 @@ describe('the rest', () => {
     expect(g[0]!.warning).toBe(
       'Members cannot pick this mode right now, so this node reaches nobody.',
     );
+  });
+
+  test('a mode members cannot pick: no row of it says members get it', () => {
+    const direct = transport('PRIVACY_REALITY', {
+      modeGroups: [{ groupUuid: 'g1', name: 'Privacy-Reality' }],
+      addresses: [host('a')],
+    });
+    const d = transportGroups(
+      input({
+        node: { ...input({}).node, transports: [direct] },
+        intent: intent('privacy-reality', { modeEnabled: false }),
+      }),
+    )[0]!.rows[0]!;
+    const w = transportGroups(
+      input({
+        node: { ...input({}).node, transports: [ws, wsTwin] },
+        intent: intent('freedom-ws', { modeEnabled: false, twin: twinServing } as never),
+        fronted: true,
+      }),
+    )[0]!.rows;
+    for (const r of [d, ...w]) {
+      expect(r.dot).toBe('amber');
+      expect(r.sentence).toBe('Members cannot pick this mode right now, so nobody gets it.');
+    }
+    // How it is reached and its actions stay: the twin can still be stopped.
+    expect([d.reach, w[0]!.reach, w[1]!.reach, w[1]!.twin]).toEqual([
+      'direct',
+      'fronted',
+      'twin',
+      true,
+    ]);
   });
 
   test('a transport in no mode group goes last, and nobody gets it', () => {

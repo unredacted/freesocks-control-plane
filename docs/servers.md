@@ -1726,10 +1726,10 @@ bottom border would give the scrolling bar a vertical scroll bar):
      the node is live" while the node is not live; nobody gets it (every address off, no address
      yet, in no mode group). The encrypted twin and an extra mode say their own stage instead
      (`nodeTwinWords`, `extraModeWords`), and a twin edited back to plain on the backend says
-     that FCP stops handing it out. A node whose mode is fronted but that nothing fronts says
+     that FCP stops handing it out (its title says "twin, not encrypted"). While members cannot pick the node's mode, every row of that mode says nobody gets it. A node whose mode is fronted but that nothing fronts says
      members get nothing from it until it is fronted.
   2. **How it is reached**: Fronted (FCP keeps its Host), Direct (addresses made by hand),
-     Encrypted twin, or Not reached.
+     Encrypted twin, or Not reached (no address, or every address turned off).
   3. **Its actions on the row**: Add an address (only on a direct mode; on a fronted mode, a
      fronted transport or an extra mode it sits in Details, since an address by hand there is
      never the first step), Change port, Front this node (a fronted mode nothing fronts), Its

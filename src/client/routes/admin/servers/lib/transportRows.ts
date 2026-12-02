@@ -186,11 +186,12 @@ function row(t: NodeTransport, mode: ReturnType<typeof modeOf>, input: RowsInput
   const staged = !!intent && own && intent.stage !== 'live';
   const split = splitAddresses(t.addresses);
   const handed = split.members.filter((a) => !a.isDisabled);
+  // Addresses that are all turned off reach nobody: the transport is not reached.
   const reach: Reach = t.twin
     ? 'twin'
     : split.owned.length > 0
       ? 'fronted'
-      : split.members.length > 0
+      : handed.length > 0
         ? 'direct'
         : 'none';
 
@@ -201,6 +202,10 @@ function row(t: NodeTransport, mode: ReturnType<typeof modeOf>, input: RowsInput
     dot = 'amber';
     sentence =
       'This is the mode’s encrypted twin, but its transport no longer encrypts: it was changed on the backend. FCP stops handing it out.';
+  } else if (own && intent && !intent.modeEnabled) {
+    // Whatever its addresses, nobody gets a transport of a mode members cannot pick.
+    dot = 'amber';
+    sentence = 'Members cannot pick this mode right now, so nobody gets it.';
   } else if (t.twin && intent?.twin) {
     ({ dot, sentence } = nodeTwinWords(intent.twin));
   } else if (extra) {
@@ -215,15 +220,13 @@ function row(t: NodeTransport, mode: ReturnType<typeof modeOf>, input: RowsInput
       ? "Members will get it through this node's fronts once the node is live."
       : "Members get it through this node's fronts.";
   } else if (reach === 'direct') {
-    if (handed.length === 0) {
-      dot = 'grey';
-      sentence = `Its ${plural(split.members.length, 'address is', 'addresses are')} turned off, so no member gets it.`;
-    } else {
-      dot = staged ? 'amber' : 'green';
-      sentence = staged
-        ? `Members will get ${plural(handed.length, 'address', 'addresses')} of this node once it is live.`
-        : `Members get ${plural(handed.length, 'address', 'addresses')} of this node.`;
-    }
+    dot = staged ? 'amber' : 'green';
+    sentence = staged
+      ? `Members will get ${plural(handed.length, 'address', 'addresses')} of this node once it is live.`
+      : `Members get ${plural(handed.length, 'address', 'addresses')} of this node.`;
+  } else if (split.members.length > 0 && !(frontedMode && input.fronted === false && own)) {
+    dot = 'grey';
+    sentence = `Its ${plural(split.members.length, 'address is', 'addresses are')} turned off, so no member gets it.`;
   } else if (frontedMode && input.fronted === false && own) {
     dot = 'amber';
     sentence =
@@ -237,8 +240,9 @@ function row(t: NodeTransport, mode: ReturnType<typeof modeOf>, input: RowsInput
   return {
     transport: t,
     title:
+      // A twin edited back to plain on the backend is never called encrypted.
       t.twin && mode
-        ? `${mode.name}, encrypted`
+        ? `${mode.name}, ${t.encrypted === false ? 'twin, not encrypted' : 'encrypted'}`
         : transportName(
             t.tag,
             t.modeGroups.map((g) => g.name),
