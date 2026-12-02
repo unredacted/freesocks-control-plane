@@ -46,6 +46,7 @@ vi.mock('@client/lib/edgesApi', async (importOriginal) => ({
       autoRotate: true,
       autoReplaceHolds: [],
       desiredPublished: 2,
+      wantedPublished: 2,
       drainMinutes: 1440,
       edgePick: 'legacy',
       lanes: null,

@@ -216,3 +216,66 @@ describe('the back-off after a failed automatic provision', () => {
     expect(r.started).toBe(0);
   });
 });
+
+describe("a node's pool follows its locations", () => {
+  test('one address in each location and a larger total: upkeep buys nothing, and the total follows', async () => {
+    // The prod case: two locations, a total of 4 left from before, one
+    // address in use in each. Without the rule upkeep bought two more.
+    const w = await twoLocations({ bTrusted: true, desired: 4 });
+    await adoptL4Edge(w.t, w.relayId, w.listenerId, {
+      ipv4: '198.51.100.2',
+      publish: true,
+      accountId: w.accountB,
+    });
+    const r = await run(w.t);
+    expect(r.started).toBe(0);
+    expect(await rotationsOf(w.t, w.relayId)).toEqual([]);
+    const relay = (await w.t.run((c) => c.db.get(w.relayId)))!;
+    expect(relay.followWanted).toBe(2);
+    expect(relay.desiredPublished).toBe(2);
+  });
+
+  test('an address taken out of use by hand where the location keeps another: nothing is bought', async () => {
+    const w = await twoLocations({ bTrusted: true, desired: 3 });
+    await adoptL4Edge(w.t, w.relayId, w.listenerId, {
+      ipv4: '198.51.100.2',
+      publish: true,
+      accountId: w.accountB,
+    });
+    const { edgeId: extra } = await adoptL4Edge(w.t, w.relayId, w.listenerId, {
+      ipv4: '198.51.100.3',
+      publish: true,
+      accountId: w.accountA,
+    });
+    // Three in use (two at A): the total stays at 3 to keep every index.
+    await run(w.t);
+    let relay = (await w.t.run((c) => c.db.get(w.relayId)))!;
+    expect(relay.followWanted).toBe(2);
+    expect(relay.desiredPublished).toBe(3);
+    // Take A's second address out of use: no purchase follows.
+    await w.t.mutation(internal.relays.unpublishEdge, { relayId: w.relayId, edgeId: extra });
+    const r = await run(w.t);
+    expect(r.started).toBe(0);
+    expect(await rotationsOf(w.t, w.relayId)).toEqual([]);
+    relay = (await w.t.run((c) => c.db.get(w.relayId)))!;
+    expect(relay.followWanted).toBe(2);
+  });
+
+  test('a location with nothing in use still gets its address', async () => {
+    const w = await twoLocations({ bTrusted: true, desired: 1 });
+    const r = await run(w.t);
+    expect(r.started).toBe(1);
+    const relay = (await w.t.run((c) => c.db.get(w.relayId)))!;
+    expect(relay.followWanted).toBe(2);
+  });
+
+  test('a total set by hand is refused on such a node, and the admin view says so', async () => {
+    const w = await twoLocations({ bTrusted: true, desired: 2 });
+    await run(w.t);
+    await expect(
+      w.t.mutation(internal.relays.update, { id: w.relayId, desiredPublished: 3 }),
+    ).rejects.toThrow(/follows its locations/);
+    // Sending the value it already has changes nothing and is not refused.
+    await w.t.mutation(internal.relays.update, { id: w.relayId, desiredPublished: 2 });
+  });
+});

@@ -16,8 +16,9 @@
  *     regardless; a `setupOwned` origin is skipped): listener-aware — first
  *     every deployed, enabled listener without a template edge gets its own
  *     standby published or a provision FOR IT (after `ensureCapacity` raised /
- *     expanded `desiredPublished`), then the origin-wide fill to
- *     `desiredPublished`, then spares (`standbyPerRelay` origin-wide plus
+ *     expanded `desiredPublished`), then the origin-wide fill to the
+ *     wanted count (`desiredPublished`, or what the locations ask for on a node
+ *     whose pool follows them: lib/edges/poolCapacity.ts), then spares (`standbyPerRelay` origin-wide plus
  *     `standbyPerListener` per coverage listener). No address is bought to
  *     fill a slot while a spare that would take it awaits its test (or, with
  *     `autoPublishStandby` off, the operator's publish), nor one that could
@@ -599,6 +600,12 @@ export async function reconcile(ctx: ActionCtx): Promise<ReconcileReport> {
         relayId: origin._id,
       });
       const desired = capacity?.to ?? origin.desiredPublished;
+      // How many addresses the node keeps in use: what its locations ask for
+      // when its pool follows them (lib/edges/poolCapacity.ts), else `desired`.
+      // A following node never buys an address only because a slot is empty:
+      // it fills while its count is short or a location has nothing in use.
+      const wanted = capacity?.wanted ?? desired;
+      const followShort = (capacity?.followDeficit ?? 0) > 0;
       const listeners = await ctx.runQuery(internal.relayListeners.listByRelay, {
         relayId: origin._id,
       });
@@ -730,7 +737,11 @@ export async function reconcile(ctx: ActionCtx): Promise<ReconcileReport> {
           continue;
         }
       }
-      if (lanes.kind === 'off' && publishedNow < desired && uncovered.length === 0) {
+      if (
+        lanes.kind === 'off' &&
+        (publishedNow < wanted || followShort) &&
+        uncovered.length === 0
+      ) {
         // 5b. Origin-wide fill (every listener covered): any publishable standby, else a provision.
         if (standbys.length > 0) {
           const res = await ctx.runMutation(internal.edgeReconcileMutations.publishStandby, {
@@ -758,7 +769,7 @@ export async function reconcile(ctx: ActionCtx): Promise<ReconcileReport> {
           continue;
         }
       } else if (
-        (lanes.kind === 'off' ? publishedNow >= desired : lanes.kind === 'full') &&
+        (lanes.kind === 'off' ? publishedNow >= wanted : lanes.kind === 'full') &&
         cfg.autoProvisionToDesired
       ) {
         // 5c. Spares: the origin-wide reserve (`standbyPerRelay`) plus

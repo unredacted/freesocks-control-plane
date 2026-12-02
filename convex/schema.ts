@@ -2102,6 +2102,12 @@ export default defineSchema({
     // The published-pool size (state: setup runs and re-protect widen it), seeded
     // from `edge.desiredPublishedDefault`.
     desiredPublished: v.number(),
+    // A node whose pool follows its locations (a provider set, lanes off;
+    // lib/edges/poolCapacity.ts `followsLocations`): how many addresses its
+    // locations ask for in use, written by the reconcile. Upkeep fills to this,
+    // never to `desiredPublished` (which then only keeps pool indexes valid).
+    // Absent on every other node.
+    followWanted: v.optional(v.number()),
     // How members' addresses are picked from the pool (lib/edges/assignment.ts):
     // `hrw1` = rendezvous over edges (a blocked address's holders scatter, a new
     // one takes a random slice); absent = the legacy modulus walk. New origins

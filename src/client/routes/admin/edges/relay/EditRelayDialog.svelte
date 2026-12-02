@@ -123,7 +123,9 @@
     if (l !== (relay.label ?? '')) p.label = l === '' ? null : l;
     const loc = locationCode.trim().toUpperCase();
     if (loc !== (relay.locationCode ?? '')) p.locationCode = loc === '' ? null : loc;
-    if (desiredPublished !== relay.desiredPublished) p.desiredPublished = desiredPublished;
+    // A node whose pool follows its locations has no count of its own to send.
+    if (!relay.poolFollowsLocations && desiredPublished !== relay.desiredPublished)
+      p.desiredPublished = desiredPublished;
     const standby = knob(standbyPerRelay, relay.standbyPerRelay, fleet.standbyPerRelay);
     if (standby !== undefined) p.standbyPerRelay = standby;
     const cooldown = knob(cooldownMinutes, relay.cooldownMinutes, fleet.cooldownMinutes);
@@ -208,17 +210,28 @@
         </div>
       </div>
       <div class="grid gap-4 sm:grid-cols-2">
-        <NumberField
-          bind:value={desiredPublished}
-          bind:invalid={invalid.desired}
-          label="Published edges wanted"
-          unit="edges"
-          bounds={{ min: 1, max: MAX_DESIRED_PUBLISHED }}
-          min={1}
-          max={MAX_DESIRED_PUBLISHED}
-          defaultValue={num(defaults['desiredPublishedDefault'])}
-          helper="Members are spread over this many edges. More cost more but survive a block better."
-        />
+        {#if relay.poolFollowsLocations}
+          <div class="space-y-1">
+            <p class="text-sm font-medium">Published edges wanted</p>
+            <p class="text-sm tabular-nums">{relay.wantedPublished}, set by its locations</p>
+            <p class="text-xs text-muted-foreground">
+              One address per location, or a location's own count where it has one. To keep more
+              somewhere, raise that location's count on the node page.
+            </p>
+          </div>
+        {:else}
+          <NumberField
+            bind:value={desiredPublished}
+            bind:invalid={invalid.desired}
+            label="Published edges wanted"
+            unit="edges"
+            bounds={{ min: 1, max: MAX_DESIRED_PUBLISHED }}
+            min={1}
+            max={MAX_DESIRED_PUBLISHED}
+            defaultValue={num(defaults['desiredPublishedDefault'])}
+            helper="Members are spread over this many edges. More cost more but survive a block better."
+          />
+        {/if}
         <NumberField
           bind:value={standbyPerRelay}
           bind:invalid={invalid.standby}

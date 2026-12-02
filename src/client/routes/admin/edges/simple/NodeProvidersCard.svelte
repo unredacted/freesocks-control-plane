@@ -73,7 +73,7 @@
   import ConfirmDialog from '../components/ConfirmDialog.svelte';
   import { edgeErrorIssue, edgeErrorMessage } from '../lib/edgeErrors';
   import { providerLabel } from '../lib/format';
-  import { accountText } from './addressWords';
+  import { accountText, keepsWords } from './addressWords';
   import { providerPickWords } from './runWords';
   import StatusLine from './StatusLine.svelte';
   import PickWantDialog from './PickWantDialog.svelte';
@@ -81,7 +81,12 @@
   import RetireRemoveButton from './RetireRemoveButton.svelte';
 
   interface Props {
-    relay: { id: string; slug: string };
+    /**
+     * `wanted` + `follows`: how many addresses the node keeps in use, and
+     * whether that follows its locations (lib/edges/poolCapacity.ts) so the
+     * card can say it under the heading. Absent: nothing is said.
+     */
+    relay: { id: string; slug: string; wanted?: number; follows?: boolean };
     busy: boolean;
     onRunStarted: (runId: string) => void;
     /**
@@ -252,6 +257,11 @@
       {/if}
     </div>
   </div>
+  {#if relay.follows && relay.wanted !== undefined}
+    <p class="text-muted-foreground -mt-1 mb-3 text-sm">
+      {keepsWords(relay.wanted)}
+    </p>
+  {/if}
   {#if setQ.isPending || setQ.isError || !view || !words}
     <!-- The addresses never wait for the locations: while those load, or when
          they cannot be read, every address is listed ungrouped with its actions. -->

@@ -129,7 +129,7 @@ import { pickUsable } from './lib/edges/assignedLocation';
 import { modeRefOf } from './nodeIntents';
 import { freedomAttention } from './freedomDelivery';
 import { resolveModeCatalog } from './lib/connectionModes';
-import { requiredPoolSize } from './lib/edges/poolCapacity';
+import { requiredPoolSize, wantedPublished } from './lib/edges/poolCapacity';
 import { publishedRefOf, setStateOf, slotsOf, takesSlot } from './lib/edges/setState';
 import { withheldFresh } from './lib/edges/withheld';
 import { groupKeyOfLocation, liveGrade, meantForBlocked } from './lib/edges/meantFor';
@@ -1556,14 +1556,14 @@ export const attention = internalQuery({
       // choice, so nothing is raised (the node page states the tradeoff).
       if (cfg.clientCheck.enabled && bindingState.bound) {
         const inUse = edges.filter((e) => e.publication === 'published').length;
-        if (inUse === 1 && relay.desiredPublished > 1)
+        if (inUse === 1 && wantedPublished(relay) > 1)
           items.push({
             ...base(relay),
             id: `single_address:${relay._id}`,
             kind: 'single_address',
             severity: 'warning',
             code: null,
-            facts: { published: inUse, desired: relay.desiredPublished },
+            facts: { published: inUse, desired: wantedPublished(relay) },
             action: 'open_relay',
             since: null,
           });
@@ -2183,7 +2183,7 @@ export const attention = internalQuery({
             since: null,
           });
       }
-      if (relay.enabled && published < relay.desiredPublished) {
+      if (relay.enabled && published < wantedPublished(relay)) {
         const idle = edges.filter((e) => e.status === 'active' && e.publication === 'unpublished');
         const standbys = idle.length;
         // The publish action names the first standby that would actually pass
@@ -2251,7 +2251,7 @@ export const attention = internalQuery({
             : !publishable && held
               ? 'pool_reserved'
               : fill,
-          facts: { published, desired: relay.desiredPublished, standbys },
+          facts: { published, desired: wantedPublished(relay), standbys },
           action: publishable
             ? 'publish'
             : standbys > 0 || untrustedOnly || fill === 'outside_approved_shape'
@@ -3571,8 +3571,9 @@ export const providersUsage = internalQuery({
         }
       }
       const published = publishedCount(r.publishedEdgeIds);
-      const fillFromStandby = Math.min(standby, Math.max(0, r.desiredPublished - published));
-      const provisionForPool = Math.max(0, r.desiredPublished - published - fillFromStandby);
+      const wanted = wantedPublished(r);
+      const fillFromStandby = Math.min(standby, Math.max(0, wanted - published));
+      const provisionForPool = Math.max(0, wanted - published - fillFromStandby);
       const standbyLeft = standby - fillFromStandby;
       const provisionForStandby = r.enabled
         ? Math.max(0, originPolicy(r, cfg).standbyPerRelay - standbyLeft)
@@ -3581,7 +3582,7 @@ export const providersUsage = internalQuery({
       relayRows.push({
         id: r._id as string,
         slug: r.slug,
-        desiredPublished: r.desiredPublished,
+        desiredPublished: wanted,
         published,
         standby,
         draining,

@@ -70,7 +70,12 @@ import {
   type PoolAdmit,
   type PoolListener,
 } from './lib/edges/pool';
-import { ensurePoolCapacity } from './lib/edges/poolCapacity';
+import {
+  ensurePoolCapacity,
+  followLocations,
+  followsLocations,
+  wantedPublished,
+} from './lib/edges/poolCapacity';
 import { laneForPublish } from './edgeLanes';
 import { admissionOf, publishedRefOf, setStateOf } from './lib/edges/setState';
 import { removableUnder } from './lib/edges/providerSet';
@@ -494,6 +499,10 @@ export function mapRelayAdmin(
       : null,
     providerPreference: r.providerPreference ?? null,
     desiredPublished: r.desiredPublished,
+    // How many addresses upkeep keeps in use, and whether that follows the
+    // node's locations (lib/edges/poolCapacity.ts) rather than its own setting.
+    wantedPublished: wantedPublished(r),
+    poolFollowsLocations: followsLocations(r),
     // The five per-origin knobs: the EFFECTIVE value (the origin's override,
     // else the fleet's) and which of them this origin overrides.
     standbyPerRelay: policy.standbyPerRelay,
@@ -1052,6 +1061,18 @@ export const update = internalMutation({
     // Capacity follows coverage (lib/edges/poolCapacity.ts): a pool that cannot
     // give every deployed, enabled listener a slot is refused rather than
     // silently raised back on the next tick.
+    // A node whose pool follows its locations is sized by them
+    // (lib/edges/poolCapacity.ts): its count is set per location instead.
+    if (
+      p.desiredPublished !== undefined &&
+      p.desiredPublished !== row.desiredPublished &&
+      followsLocations(row)
+    )
+      throw new ConvexError({
+        code: 'edge.pool_follows_locations',
+        message:
+          "This node's pool follows its locations: set how many addresses a location keeps on that location instead",
+      });
     if (p.desiredPublished !== undefined) {
       const coverage = coverageListeners(await poolListenersOf(ctx.db, id)).length;
       if (p.desiredPublished < coverage)
@@ -2154,7 +2175,12 @@ export const ensureCapacity = internalMutation({
   handler: async (ctx, { relayId }) => {
     const relay = await ctx.db.get(relayId);
     if (!relay) return null;
-    return ensurePoolCapacity(ctx, relay);
+    // A node whose pool follows its locations is sized from them first (up or
+    // down), then coverage may still expand it; upkeep fills to `wanted`.
+    const followed = await followLocations(ctx, relay);
+    const fresh = followed === null ? relay : (await ctx.db.get(relayId))!;
+    const r = await ensurePoolCapacity(ctx, fresh);
+    return { ...r, wanted: followed?.wanted ?? r.to, followDeficit: followed?.deficit ?? 0 };
   },
 });
 

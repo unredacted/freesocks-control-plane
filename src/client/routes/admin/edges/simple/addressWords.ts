@@ -150,3 +150,14 @@ export function accountText(accountName: string, provider: string): string {
   const p = providerLabel(provider);
   return accountName.trim().toLowerCase() === p.toLowerCase() ? p : `${accountName} (${p})`;
 }
+
+/**
+ * Under a node's Addresses heading, when its pool follows its locations
+ * (lib/edges/poolCapacity.ts on the server): how many addresses it keeps in
+ * use and where that number comes from, so an address taken out of use by
+ * hand is not expected to come back.
+ */
+export function keepsWords(wanted: number): string {
+  const n = `${wanted} ${wanted === 1 ? 'address' : 'addresses'}`;
+  return `Keeps ${n} in use: one per location, or a location's own count.`;
+}

@@ -667,7 +667,7 @@ coverage-listener count (the admin create and the listener upsert answer `warnin
 ['edge.pool_raised']` when it did) on every origin create, admin listener add and listener
 re-enable, and the reconcile cron applies it each tick. A pool whose free slots cannot hold the
 deficit is **expanded** within the cap (`desiredPublished = min(64, desired + deficit - free)`,
-audited `edge.pool_expanded`); it is never shrunk. The pool cap is 64 (`MAX_DESIRED_PUBLISHED`)
+audited `edge.pool_expanded`); `ensurePoolCapacity` never shrinks it. The pool cap is 64 (`MAX_DESIRED_PUBLISHED`)
 and the listener cap 8 (`MAX_COVERAGE_LISTENERS`); both are enforced where the operator can act
 on them rather than clamped silently: a listener body (the create or the CMS upsert) that would
 leave more than eight deployed, enabled listeners is refused (`edge.listener_cap`; a
@@ -680,6 +680,27 @@ paths): an edge that lowers the deficit takes the lowest free index; any other e
 the free slots exceed the deficit (`edge.pool_reserved`, a `pool_reserved_standby` rotation
 event), so a second copy for A never takes the slot B is waiting for. A shortfall only a cooling
 pick could fill is not part of the deficit, so reserved slots never hold healthy work hostage.
+
+**Pool size follows the locations.** A node with a provider set and its lanes off
+(`followsLocations`, `convex/lib/edges/poolCapacity.ts`) has no address total of its own: it
+keeps as many addresses in use as its locations ask for (`locationsWanted`, the cover of an
+empty pool: one address per location that carries a transport, a location's count
+(§ "Addresses per location") where it has one, some countries' own addresses, never fewer than
+the coverage listeners; a cooling or unusable location asks for nothing until it can be used).
+The reconcile writes it each tick as `relays.followWanted` (before `ensurePoolCapacity`) and
+fills the origin-wide pool while fewer than that are in use OR a location or transport still has
+nothing in use (the coverage deficit: three addresses in one location do not stand in for an
+empty one), and keeps spares once both hold; it never fills to `desiredPublished` itself. `desiredPublished`
+then only keeps pool indexes valid: `max(followWanted, highest index in use + 1)`, resized up
+and down, since a member's address is found by its index and indexes never move. So an address
+taken out of use by hand where its location keeps another is not replaced by a purchase
+elsewhere, adding a location adds its address, and removing one (or lowering a count) lowers the
+total with it. `relays.update` refuses a hand-set `desiredPublished` on such a node
+(`edge.pool_follows_locations`; resending the value it has is not refused); the admin relay view
+carries `wantedPublished` and `poolFollowsLocations`, and the pool card, the overview, the
+attention items (`single_address`, `pool_below_desired`) and the provider usage estimate read the
+wanted count. A node with lanes on is sized by its lanes; a node without a set keeps its own
+`desiredPublished`.
 
 **A held slot is said, never silent.** A publish run the pool refuses (`pool_reserved_standby`,
 or `pool_full_standby` when no slot is free) ends `outcome: standby` as before, and says why: the
@@ -3099,7 +3120,8 @@ switch is off (a `setupOwned` origin and an origin in a restore workflow are ski
 tick: every deployed, enabled listener without a template edge gets its OWN standby published
 (`publishStandby` candidates filtered by `edge.listenerId`; a standby of A never counts for B)
 or a provision FOR THAT LISTENER (`listenerId` in the start), then the origin-wide fill to
-`desiredPublished` once every listener is covered, then spares: the origin-wide
+the wanted count (`desiredPublished`, or `followWanted` on a node whose pool follows its
+locations: § "Pool size follows the locations") once every listener is covered, then spares: the origin-wide
 `standbyPerRelay` reserve plus `standbyPerListener` verified standbys per coverage listener
 (each the origin's own value, else the fleet's: § Configuration; the automation switch sets
 `edge.standbyPerListener` to 1). Finishes origin deletes. At most one automatic start per pass
