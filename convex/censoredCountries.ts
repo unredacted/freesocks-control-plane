@@ -267,7 +267,7 @@ function suggestIn(inputs: Awaited<ReturnType<typeof suggestionInputs>>, code: s
     cells: inputs.status.censorshipRows.find((r) => r.countryCode === code)?.cells ?? null,
     modes: inputs.modes,
     defaultId: inputs.defaultId,
-    preferred: preferredModesFor(inputs.countryModes, code),
+    preferred: preferredModesFor(inputs.countryModes, code, inputs.listed),
   });
 }
 

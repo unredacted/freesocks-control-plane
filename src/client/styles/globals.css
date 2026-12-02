@@ -341,6 +341,17 @@
 .mode-chip[data-selected][data-glow='1'] {
   --mode-ring-w: 2px;
 }
+/* The number on a recommended transport chip: "1" solid, the rest outlined,
+   neutral like the glow (foreground on background clears AA both ways). */
+.mode-number {
+  border: 1px solid color-mix(in oklab, var(--foreground) 45%, transparent);
+  color: var(--foreground);
+}
+.mode-number[data-number='1'] {
+  border-color: var(--foreground);
+  background: var(--foreground);
+  color: var(--background);
+}
 /* Only the first card breathes, and only for people who allow motion (the
    reduced-motion clamp above would also stop it; this keeps the pseudo-element
    out entirely). Opacity only, never scale. */

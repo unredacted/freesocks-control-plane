@@ -384,6 +384,27 @@ describe('suggestions for the sign-up question', () => {
     expect(s.ZZ!.modeIds).toEqual([s.ZZ!.modeId]);
   });
 
+  test('"Everywhere else" answers "Somewhere else"; a censored country keeps its own rule', async () => {
+    const w = await world();
+    await w.t.run((ctx) =>
+      upsertSettingRow(
+        ctx,
+        'delivery.country.modes',
+        JSON.stringify([{ country: 'ZZ', modes: ['privacy-reality'] }]),
+      ),
+    );
+    const s = await w.t.query(internal.censoredCountries.suggestionsForCountries, {
+      userId: w.userId,
+      countries: ['RU', 'ZZ'],
+    });
+    expect(s.ZZ).toEqual({
+      modeId: 'privacy-reality',
+      modeIds: ['privacy-reality'],
+      locations: [],
+    });
+    expect(s.RU!.modeId).not.toBe('privacy-reality');
+  });
+
   test('locations stay empty with ordering by country off', async () => {
     const w = await world({ steer: false });
     const s = await w.t.query(internal.censoredCountries.suggestionsForCountries, {

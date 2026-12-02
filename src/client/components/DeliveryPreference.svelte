@@ -15,6 +15,7 @@
   } from '../lib/connectionModeCopy';
   import { familyIcon } from '../lib/connectionModeIcons';
   import {
+    familyNumbers,
     familyTargetMode,
     glowStep,
     groupModesByFamily,
@@ -321,6 +322,7 @@
                      head already IS the mode. -->
                 {#if g.family}
                   {@const interactive = g.children.length > 1}
+                  {@const numbers = familyNumbers(g.children, ranks)}
                   {@const activeInGroup = g.children.some((c) => c.id === selected)}
                   <!-- Describe whichever transport the row is highlighting: the
                        single one when static, the selected chip when this family
@@ -343,7 +345,8 @@
                           {@const disabled = isDisabled(child)}
                           {@const active = selected === child.id}
                           {@const childRank = ranks.get(child.id)}
-                          {@const childGlow = glowStep(childRank)}
+                          {@const childNumber = numbers.get(child.id)}
+                          {@const childGlow = glowStep(childNumber)}
                           <button
                             type="button"
                             role="radio"
@@ -361,11 +364,23 @@
                             }}
                             title={disabled && !active ? t('delivery.unavailable') : undefined}
                             data-selected={active || undefined}
-                            class="mode-card mode-chip rounded-sm px-2.5 py-1.5 text-sm font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:cursor-not-allowed disabled:opacity-60 {active
+                            class="mode-card mode-chip inline-flex items-center gap-1.5 rounded-sm px-2.5 py-1.5 text-sm font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:cursor-not-allowed disabled:opacity-60 {active
                               ? 'bg-primary/10 text-primary'
                               : 'text-foreground'}"
                           >
-                            {modeTitle(child)}
+                            {#if childNumber !== undefined}
+                              <!-- The row's order as a number: "1" is the one we
+                                   suggest picking. The words below say it to
+                                   screen readers. -->
+                              <span
+                                aria-hidden="true"
+                                data-number={childNumber}
+                                class="mode-number inline-flex size-5 shrink-0 items-center justify-center rounded-full text-xs font-bold tabular-nums"
+                              >
+                                {childNumber}
+                              </span>
+                            {/if}
+                            <span data-name>{modeTitle(child)}</span>
                             {#if childRank !== undefined}
                               <span class="sr-only">
                                 ({childRank === 1

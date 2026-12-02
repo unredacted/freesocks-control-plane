@@ -62,7 +62,10 @@ const cards = () => [...document.querySelectorAll<HTMLElement>('[role="presentat
 const cardTitles = () => cards().map((c) => c.querySelector('button')!.textContent!.trim());
 /** The transport chips of the open family, in order. */
 const chips = () => [...document.querySelectorAll<HTMLElement>('[role="radio"]')];
-const chipNames = () => chips().map((c) => c.firstChild!.textContent!.trim());
+const chipNames = () => chips().map((c) => c.querySelector('[data-name]')!.textContent!.trim());
+/** The number shown on each chip of the open family (null: none). */
+const chipNumbers = () =>
+  chips().map((c) => c.querySelector('[data-number]')?.textContent?.trim() ?? null);
 
 function render(initial: { selected?: string; ranking?: string[] } = {}) {
   const props = $state({
@@ -95,6 +98,7 @@ describe('DeliveryPreference country order', () => {
     expect(cardTitles()[1]).toContain('Maximum privacy');
     expect(chipNames()).toEqual(['WebSocket', 'REALITY', 'XHTTP']);
     expect(document.querySelectorAll('[data-glow]')).toHaveLength(0);
+    expect(chipNumbers()).toEqual([null, null, null]);
     expect(document.body.textContent).not.toContain('Recommended for you');
   });
 
@@ -108,7 +112,10 @@ describe('DeliveryPreference country order', () => {
     expect(cards()[1]!.textContent).toContain('Also recommended');
     // Inside a family: ranked transports first, the rest in catalog order.
     expect(chipNames()).toEqual(['XHTTP', 'REALITY', 'WebSocket']);
-    expect(chips().map((c) => c.dataset.glow ?? null)).toEqual(['2', '3', null]);
+    // Numbered within the row, so "1" is the one to pick here even though
+    // Privacy leads overall; the glow follows the same numbers.
+    expect(chipNumbers()).toEqual(['1', '2', null]);
+    expect(chips().map((c) => c.dataset.glow ?? null)).toEqual(['1', '2', null]);
     // The ranking is in words for screen readers too, not only the glow.
     expect(chips()[0]!.textContent).toContain('Also recommended');
     expect(chips()[2]!.textContent).not.toContain('recommended');

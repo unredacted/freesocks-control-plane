@@ -26,8 +26,15 @@ export interface CountryModes {
 const COUNTRY = /^[A-Z]{2}$/;
 
 /**
+ * The "Everywhere else" row: stored under the opt-out code. It applies to a
+ * member with no country, the "Somewhere else" answer, and any country that
+ * is neither on the censored-country list nor has a row of its own.
+ */
+export const EVERYWHERE_ELSE = ELSEWHERE;
+
+/**
  * Fail-safe read of the stored setting: entries with a two-letter country
- * (not the opt-out) and at least one mode slug; the first entry of a country
+ * (the opt-out code is the "Everywhere else" row) and at least one mode slug; the first entry of a country
  * wins, slugs are trimmed and de-duplicated in order, at most
  * MAX_MODES_PER_COUNTRY each. Anything else is dropped.
  */
@@ -39,7 +46,7 @@ export function parseCountryModes(raw: unknown): CountryModes[] {
     if (out.length >= MAX_COUNTRY_MODE_COUNTRIES) break;
     if (!entry || typeof entry !== 'object') continue;
     const { country, modes } = entry as { country?: unknown; modes?: unknown };
-    if (typeof country !== 'string' || !COUNTRY.test(country) || country === ELSEWHERE) continue;
+    if (typeof country !== 'string' || !COUNTRY.test(country)) continue;
     if (seen.has(country) || !Array.isArray(modes)) continue;
     const slugs: string[] = [];
     for (const m of modes) {
@@ -56,11 +63,23 @@ export function parseCountryModes(raw: unknown): CountryModes[] {
   return out;
 }
 
-/** The ordered mode slugs for a country, or null when it has no entry. */
+/**
+ * The ordered mode slugs that apply to a member in `country` (null: none
+ * known, `ZZ`: "Somewhere else"), or null when no row does. The country's own
+ * row wins. A country on the censored-country list (`listed`) without a row
+ * gets none, so the status page's availability matrix still decides there.
+ * Everyone else gets the "Everywhere else" row, when there is one.
+ */
 export function preferredModesFor(
   entries: readonly CountryModes[],
   country: string | null,
+  listed: readonly string[] = [],
 ): string[] | null {
-  if (!country) return null;
-  return entries.find((e) => e.country === country)?.modes ?? null;
+  const known = country && country !== ELSEWHERE ? country : null;
+  if (known) {
+    const own = entries.find((e) => e.country === known)?.modes;
+    if (own) return own;
+    if (listed.includes(known)) return null;
+  }
+  return entries.find((e) => e.country === EVERYWHERE_ELSE)?.modes ?? null;
 }

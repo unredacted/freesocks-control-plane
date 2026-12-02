@@ -824,6 +824,22 @@ describe('GET /api/v1/account golden answers', () => {
     });
   });
 
+  test('"Everywhere else" applies to a country off the censored list', async () => {
+    const { t, userId } = await world({ detect: true, censorPick: true });
+    await t.run((ctx) =>
+      upsertSettingRow(
+        ctx,
+        'delivery.country.modes',
+        JSON.stringify([
+          { country: 'IR', modes: ['freedom-ws'] },
+          { country: 'ZZ', modes: ['freedom-reality'] },
+        ]),
+      ),
+    );
+    const us = (await getRoute(t, userId, { 'cf-ipcountry': 'US' })) as Record<string, unknown>;
+    expect(us.suggestedModeIds).toEqual(['freedom-reality']);
+  });
+
   test('detection on, a choice of "somewhere else" stands over the request country', async () => {
     const { t, userId } = await world({ detect: true, censorPick: true });
     await t.mutation(internal.memberCountry.setChoice, { userId, region: 'ZZ' });

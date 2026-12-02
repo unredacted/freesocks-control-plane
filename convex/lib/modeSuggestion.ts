@@ -46,7 +46,10 @@ export function suggestModeFor(args: {
 }): string {
   const { country, listed, cells, modes, defaultId, preferred } = args;
   const available = modes.filter((m) => m.available);
-  if (country && preferred) {
+  // `preferred` already says which row applies (lib/countryModes.ts
+  // preferredModesFor), the "Everywhere else" row included, so it is used
+  // with no country too.
+  if (preferred) {
     const first = preferred.find((id) => available.some((m) => m.id === id));
     if (first) return first;
   }
@@ -74,8 +77,8 @@ export function suggestModeFor(args: {
  */
 export function rankModesFor(args: Parameters<typeof suggestModeFor>[0]): string[] {
   const top = suggestModeFor(args);
-  const { country, preferred, modes } = args;
-  if (country && preferred) {
+  const { preferred, modes } = args;
+  if (preferred) {
     const served = preferred.filter((id) => modes.some((m) => m.id === id && m.available));
     if (served[0] === top) return served;
   }

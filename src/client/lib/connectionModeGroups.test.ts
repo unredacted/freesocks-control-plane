@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import {
   availableOn,
+  familyNumbers,
   familyTargetMode,
   glowStep,
   GLOW_STEPS,
@@ -240,6 +241,15 @@ describe('country ranking', () => {
     const before = ids(groups);
     orderGroupsByRank(groups, modeRanks(['privacy-reality', 'freedom-xhttp'], CATALOG));
     expect(ids(groups)).toEqual(before);
+  });
+
+  test('a family numbers its own ranked transports from 1, in rank order', () => {
+    const ranks = modeRanks(['privacy-reality', 'freedom-reality', 'freedom-xhttp'], CATALOG);
+    expect([...familyNumbers([WS, REALITY, XHTTP], ranks)]).toEqual([
+      ['freedom-reality', 1],
+      ['freedom-xhttp', 2],
+    ]);
+    expect(familyNumbers([WS], ranks).size).toBe(0);
   });
 
   test('glow steps: one per rank, the last shared by every rank after it', () => {

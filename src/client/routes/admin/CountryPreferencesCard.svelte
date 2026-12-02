@@ -41,6 +41,11 @@
    * `delivery.country.exits`, the latter shared with Settings → exit location
    * by country) and saved together in one PATCH. The country is the member's
    * sign-up answer, else the one their request comes from.
+   *
+   * One extra row, "Everywhere else" (stored under the opt-out code `ZZ`):
+   * modes for a member with no country, the "Somewhere else" answer, and any
+   * country off the censored-country list without a row of its own. It has no
+   * locations (exit locations are per country) and is listed last.
    */
   let { modes, families }: { modes: AdminConnectionMode[]; families: AdminConnectionModeFamily[] } =
     $props();
@@ -50,12 +55,18 @@
   const cfg = configQuery();
   const qc = useQueryClient();
 
+  const EVERYWHERE_ELSE = 'ZZ';
   let rows = $derived(
     preferenceRows(
       settings.data?.['delivery.country.modes'],
       settings.data?.['delivery.country.exits'],
     ),
   );
+  // "Everywhere else" reads as the catch-all it is: after every country.
+  let shownRows = $derived([
+    ...rows.filter((r) => r.country !== EVERYWHERE_ELSE),
+    ...rows.filter((r) => r.country === EVERYWHERE_ELSE),
+  ]);
   let steer = $derived(settings.data?.['delivery.country.steer'] === true);
   let listed = $derived((censored.data?.countries ?? []).map((c) => c.code));
   let locations = $derived(cfg.data?.locations ?? []);
@@ -65,6 +76,8 @@
     return m ? adminModeFullName(m, families) : `${slug} (gone)`;
   };
   const name = (code: string) => countryName(code, 'en');
+  const rowLabel = (code: string) =>
+    code === EVERYWHERE_ELSE ? 'Everywhere else' : `${code}, ${name(code)}`;
 
   // The row being edited (a copy), and whether it is new.
   let editing = $state<(CountryPreferenceRow & { isNew: boolean }) | null>(null);
@@ -97,6 +110,7 @@
   function commit() {
     if (!editing) return;
     const { isNew: _n, ...row } = editing;
+    if (row.country === EVERYWHERE_ELSE) row.locations = [];
     if (row.modes.length === 0 && row.locations.length === 0) {
       save.mutate(withRow(rows, row.country, null));
       return;
@@ -127,9 +141,11 @@
   <CardContent class="space-y-4 text-sm">
     <p class="text-muted-foreground leading-snug">
       When a member's country is known (their answer at sign-up, else the country their request
-      comes from), the mode picker suggests the first mode below that their backend serves, and a
-      new key on Automatic tries these locations first. Countries without a row keep the status
-      page's availability matrix, then the default mode.
+      comes from), the mode picker puts these modes first, in order, and selects the first one their
+      backend serves; a new key on Automatic tries these locations first. "Everywhere else" covers
+      members with no country, the "Somewhere else" answer, and countries off the censored-country
+      list. Censored countries without a row keep the status page's availability matrix, then the
+      default mode.
     </p>
     {#if !steer}
       <p
@@ -156,11 +172,18 @@
             </tr>
           </thead>
           <tbody>
-            {#each rows as r (r.country)}
+            {#each shownRows as r (r.country)}
               <tr class="border-b border-border/60 align-top last:border-0">
                 <td class="py-2.5 pe-3">
-                  <span class="font-medium">{r.country}</span>
-                  {name(r.country)}
+                  {#if r.country === EVERYWHERE_ELSE}
+                    <span class="font-medium">Everywhere else</span>
+                    <p class="text-xs text-muted-foreground">
+                      No country, "Somewhere else", off the censored list
+                    </p>
+                  {:else}
+                    <span class="font-medium">{r.country}</span>
+                    {name(r.country)}
+                  {/if}
                 </td>
                 <td class="py-2.5 pe-3">
                   {#if r.modes.length === 0}
@@ -172,7 +195,9 @@
                   {/if}
                 </td>
                 <td class="py-2.5 pe-3">
-                  {#if r.locations.length === 0}
+                  {#if r.country === EVERYWHERE_ELSE}
+                    <span class="text-muted-foreground">Not used</span>
+                  {:else if r.locations.length === 0}
                     <span class="text-muted-foreground">Least loaded</span>
                   {:else}
                     <ol class="list-inside list-decimal">
@@ -206,6 +231,12 @@
                 bind:value={editing.country}
                 class="h-9 min-w-56 rounded-md border border-input bg-background px-2 text-sm"
               >
+                <option
+                  value={EVERYWHERE_ELSE}
+                  disabled={rows.some((r) => r.country === EVERYWHERE_ELSE)}
+                >
+                  Everywhere else (no country, or off the censored list)
+                </option>
                 {#each COUNTRY_CODES as c (c)}
                   <option value={c} disabled={rows.some((r) => r.country === c)}>
                     {c}, {name(c)}
@@ -213,7 +244,7 @@
                 {/each}
               </select>
             {:else}
-              <p id="cp-country" class="font-medium">{editing.country}, {name(editing.country)}</p>
+              <p id="cp-country" class="font-medium">{rowLabel(editing.country)}</p>
             {/if}
           </div>
         </div>
@@ -279,66 +310,70 @@
             </p>
           </div>
 
-          <div class="space-y-2">
-            <p class="font-medium">Preferred locations (up to {LOCATION_SLOTS})</p>
-            <ol class="space-y-1.5">
-              {#each editing.locations as l, i (l)}
-                <li class="flex items-center gap-2 rounded-md border border-border px-2 py-1">
-                  <span class="w-4 text-xs text-muted-foreground tabular-nums">{i + 1}</span>
-                  <span class="flex-1">{locationLabel(l)}</span>
-                  <Button
-                    variant="ghost"
-                    size="icon-sm"
-                    aria-label="Move {locationLabel(l)} up"
-                    disabled={i === 0}
-                    onclick={() => editing && (editing.locations = moved(editing.locations, i, -1))}
-                  >
-                    <ChevronUp class="size-4" />
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="icon-sm"
-                    aria-label="Move {locationLabel(l)} down"
-                    disabled={i === editing.locations.length - 1}
-                    onclick={() => editing && (editing.locations = moved(editing.locations, i, 1))}
-                  >
-                    <ChevronDown class="size-4" />
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="icon-sm"
-                    aria-label="Remove {locationLabel(l)}"
-                    onclick={() =>
-                      editing && (editing.locations = editing.locations.filter((x) => x !== l))}
-                  >
-                    <X class="size-4" />
-                  </Button>
-                </li>
-              {/each}
-            </ol>
-            {#if editing.locations.length < LOCATION_SLOTS && locationChoices.length > 0}
-              <select
-                aria-label="Add a location"
-                bind:value={addLocation}
-                onchange={() => {
-                  if (editing && addLocation)
-                    editing.locations = [...editing.locations, addLocation];
-                  addLocation = '';
-                }}
-                class="h-9 w-full rounded-md border border-dashed border-input bg-background px-2 text-sm"
-              >
-                <option value="">Add a location…</option>
-                {#each locationChoices as l (l.code)}<option value={l.code}>
-                    {l.label}
-                  </option>{/each}
-              </select>
-            {/if}
-            <p class="text-xs text-muted-foreground">
-              The same list as Settings → exit location by country. Applies to Beat censorship keys
-              of members on Automatic, for countries on the censored-country list; the sign-up
-              location picker marks these as recommended.
-            </p>
-          </div>
+          {#if editing.country !== EVERYWHERE_ELSE}
+            <div class="space-y-2">
+              <p class="font-medium">Preferred locations (up to {LOCATION_SLOTS})</p>
+              <ol class="space-y-1.5">
+                {#each editing.locations as l, i (l)}
+                  <li class="flex items-center gap-2 rounded-md border border-border px-2 py-1">
+                    <span class="w-4 text-xs text-muted-foreground tabular-nums">{i + 1}</span>
+                    <span class="flex-1">{locationLabel(l)}</span>
+                    <Button
+                      variant="ghost"
+                      size="icon-sm"
+                      aria-label="Move {locationLabel(l)} up"
+                      disabled={i === 0}
+                      onclick={() =>
+                        editing && (editing.locations = moved(editing.locations, i, -1))}
+                    >
+                      <ChevronUp class="size-4" />
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="icon-sm"
+                      aria-label="Move {locationLabel(l)} down"
+                      disabled={i === editing.locations.length - 1}
+                      onclick={() =>
+                        editing && (editing.locations = moved(editing.locations, i, 1))}
+                    >
+                      <ChevronDown class="size-4" />
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="icon-sm"
+                      aria-label="Remove {locationLabel(l)}"
+                      onclick={() =>
+                        editing && (editing.locations = editing.locations.filter((x) => x !== l))}
+                    >
+                      <X class="size-4" />
+                    </Button>
+                  </li>
+                {/each}
+              </ol>
+              {#if editing.locations.length < LOCATION_SLOTS && locationChoices.length > 0}
+                <select
+                  aria-label="Add a location"
+                  bind:value={addLocation}
+                  onchange={() => {
+                    if (editing && addLocation)
+                      editing.locations = [...editing.locations, addLocation];
+                    addLocation = '';
+                  }}
+                  class="h-9 w-full rounded-md border border-dashed border-input bg-background px-2 text-sm"
+                >
+                  <option value="">Add a location…</option>
+                  {#each locationChoices as l (l.code)}<option value={l.code}>
+                      {l.label}
+                    </option>{/each}
+                </select>
+              {/if}
+              <p class="text-xs text-muted-foreground">
+                The same list as Settings → exit location by country. Applies to Beat censorship
+                keys of members on Automatic, for countries on the censored-country list; the
+                sign-up location picker marks these as recommended.
+              </p>
+            </div>
+          {/if}
         </div>
 
         <div class="flex flex-wrap justify-between gap-2">
@@ -350,7 +385,7 @@
                 disabled={save.isPending}
                 onclick={() => editing && save.mutate(withRow(rows, editing.country, null))}
               >
-                Remove country
+                {editing.country === EVERYWHERE_ELSE ? 'Remove row' : 'Remove country'}
               </Button>
             {/if}
           </div>
