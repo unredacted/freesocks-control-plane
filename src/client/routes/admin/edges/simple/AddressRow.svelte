@@ -2,7 +2,8 @@
   /**
    * One address of a node, as one row (words: addressWords.ts): a health dot,
    * its forms (IPv4 and IPv6 side by side, or the name a CDN front answers
-   * on), what it is (In use, Spare, Retiring) and whether it is tested, and
+   * on), what it is (In use, Spare, or "Retiring · replaced as blocked": a
+   * short headline whose facts open in Details, StatusFacts) and whether it is tested, and
    * every checked country in one short line grouped by what it counts as
    * there. The main action sits on the row (Test it, Put in use; retiring or
    * deleting an address is in the node's Technical details, each edge's menu);
@@ -43,6 +44,7 @@
   import { clientCheckLine, clientCheckToast } from './clientCheckWords';
   import { retiringWords } from './drainWords';
   import StatusDot from './StatusDot.svelte';
+  import StatusFacts from './StatusFacts.svelte';
 
   interface Props {
     edge: EdgeAdmin;
@@ -125,10 +127,10 @@
       <!-- Spaces as {' '} expressions: Svelte drops the whitespace at the edges of a tag. -->
       <p class="text-muted-foreground text-xs">
         <span class="text-foreground">
-          {r ? r.word : addressStateWord(e, lanes)}
+          {r ? r.headline : addressStateWord(e, lanes)}
         </span>{#if tested}{', '}<span class={tested.needsTest ? TONE_TEXT.warning : ''}>
             {tested.word}
-          </span>{/if}{#if transport}{' · '}{transport}{/if}{#if r}{'. '}{r.line}{/if}
+          </span>{/if}{#if transport}{' · '}{transport}{/if}
       </p>
       {#if groups.length > 0}
         <p class="text-xs">
@@ -176,6 +178,7 @@
       class="ms-[1.375rem] mt-2 space-y-1.5 border-s ps-3"
       transition:slide={{ duration: 160 }}
     >
+      {#if r}<StatusFacts facts={r.facts} class="pb-1" />{/if}
       <p class="text-muted-foreground text-xs">{addressHealthLine(e)}</p>
       {#if checkLine}<p class="text-muted-foreground text-xs">{checkLine}</p>{/if}
       {#if (canClientCheck && !retiring && e.layer !== 'l7') || (r && onRetiring && r.canKeep)}
