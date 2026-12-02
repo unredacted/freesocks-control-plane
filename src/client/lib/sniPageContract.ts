@@ -74,7 +74,8 @@ export const SniSample = z.object({
       listenerKey: z.string(),
       transportTag: z.string().nullable(),
       list: z.object({ slug: z.string(), label: z.string() }).nullable(),
-      skip: z.enum(['not_usable', 'no_names', 'no_address']).nullable(),
+      /** Why the port hands nothing (`render_off`: rendering is off for the client). */
+      skip: z.enum(['not_usable', 'no_names', 'no_address', 'render_off']).nullable(),
       endpoints: z.array(SniSampleEndpoint),
       /** Every name handed on the port, in order. */
       handed: z.array(z.string()),
@@ -86,6 +87,8 @@ export const SniSample = z.object({
           code: z.string().nullable(),
         }),
       ),
+      /** Names left out of `notHanded` (most fixable first, capped per port and per answer). */
+      notHandedMore: z.number().default(0),
     }),
   ),
 });

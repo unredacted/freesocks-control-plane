@@ -2,6 +2,7 @@ import { describe, expect, test } from 'vitest';
 import type { SniFamilyDetail, SniNameRow } from '../../../../../../shared/contracts/sni';
 import {
   NOT_USABLE_WORD,
+  SAMPLE_SKIP_WORDS,
   checkSentence,
   countryChips,
   countryStates,
@@ -268,6 +269,7 @@ describe('the sample and the Ports tab', () => {
       'Backup, Exampleville',
     );
     expect(endpointWords({ ...e, first: false, location: null, meantFor: false })).toBe('Also');
+    expect(SAMPLE_SKIP_WORDS.render_off).toBe('SNIs are not sent to this app.');
   });
   test('what a list shows a stranger', () => {
     expect(coverKindWords('static')).toBe('One cover site');

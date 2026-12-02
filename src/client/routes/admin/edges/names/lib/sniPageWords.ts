@@ -356,10 +356,14 @@ export const SAMPLE_REASON_WORDS: Record<SampleReason, string> = {
 };
 
 /** Why a port hands the sample nothing. */
-export const SAMPLE_SKIP_WORDS: Record<'not_usable' | 'no_names' | 'no_address', string> = {
+export const SAMPLE_SKIP_WORDS: Record<
+  'not_usable' | 'no_names' | 'no_address' | 'render_off',
+  string
+> = {
   not_usable: 'No SNI on this port is usable here.',
   no_names: 'This port has no SNIs.',
   no_address: 'No address hands out this port.',
+  render_off: 'SNIs are not sent to this app.',
 };
 
 /** "Tried first, Exampleville (meant for it)" for one of the sample's addresses. */

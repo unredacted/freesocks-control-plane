@@ -101,7 +101,7 @@
                     class="size-3.5 transition-transform group-data-[state=open]:rotate-90"
                     aria-hidden="true"
                   />
-                  Not handed ({p.notHanded.length})
+                  Not handed ({p.notHanded.length + p.notHandedMore})
                 </Collapsible.Trigger>
                 <Collapsible.Content>
                   <ul class="mt-1 space-y-0.5 text-xs">
@@ -111,6 +111,9 @@
                         <span class="text-muted-foreground">: {SAMPLE_REASON_WORDS[n.reason]}</span>
                       </li>
                     {/each}
+                    {#if p.notHandedMore > 0}
+                      <li class="text-muted-foreground">and {p.notHandedMore} more</li>
+                    {/if}
                   </ul>
                 </Collapsible.Content>
               </Collapsible.Root>
