@@ -15,7 +15,10 @@ import {
   SniFamilyDetail,
   SniFamilyList,
   SniFamilyUpdated,
+  SniFindList,
   SniImportResult,
+  SniMoved,
+  SniSample,
   SniReceiptConfirmed,
   SniTestAgain,
   SniRolloutPlan,
@@ -89,13 +92,36 @@ export const importNames = (slug: string, text: string) =>
 export type NameAction = 'retire' | 'reactivate' | 'burn' | 'recheck';
 export const actOnNames = (slug: string, action: NameAction, snis: string[]) =>
   apiClient.post(`${BASE}/families/${enc(slug)}/names/${action}`, { snis }, Loose);
-/** "Use anyway" on SNIs that resolve outside the list's network (on), or back to the normal check (off). */
+/** "Allow off-network" (wire: use-anyway) on SNIs that resolve outside the list's network (on), or back to the normal check (off). */
 export const useNamesAnyway = (slug: string, snis: string[], on: boolean, reason?: string) =>
   apiClient.post(
     `${BASE}/families/${enc(slug)}/names/use-anyway`,
     { snis, on, ...(reason ? { reason } : {}) },
     Loose,
   );
+/** Move SNIs to another list: checked against its cover site there, drained here. */
+export const moveNames = (slug: string, snis: string[], to: string) =>
+  apiClient.post(`${BASE}/families/${enc(slug)}/names/move`, { snis, to }, SniMoved);
+/** "Find a list for it": the SNI against every list's cover site; nothing is written. */
+export const findListFor = (sni: string) =>
+  apiClient.post(`${BASE}/names/find-list`, { sni }, SniFindList);
+
+// --- what a member gets (docs/edges.md "What a member gets") ---------------------------------
+export interface SampleAsk {
+  /** An SNI list's slug: its ports. Absent: every port that presents SNIs. */
+  list?: string;
+  country?: string;
+  mode?: string;
+  client?: string;
+  seed?: string;
+}
+export const fetchSample = (ask: SampleAsk) => {
+  const q = new URLSearchParams();
+  for (const [k, v] of Object.entries(ask)) if (v) q.set(k, v);
+  const qs = q.toString();
+  return apiClient.get(`${BASE}/sample${qs ? `?${qs}` : ''}`, SniSample);
+};
+
 export const judgeNames = (
   slug: string,
   snis: string[],
@@ -210,7 +236,17 @@ export const sniKeys = {
   huntNetwork: (slug: string) => [...ROOT, 'hunt', 'network', slug] as const,
   huntFamily: (slug: string) => [...ROOT, 'hunt', 'family', slug] as const,
   transports: (backendSlug: string) => [...ROOT, 'transports', backendSlug] as const,
+  sample: (ask: SampleAsk) => [...ROOT, 'sample', ask] as const,
 };
+
+/** One sample member's ports (a new seed is a new member). */
+export const sampleQuery = (ask: () => SampleAsk, enabled: () => boolean = () => true) =>
+  createQuery(() => ({
+    queryKey: sniKeys.sample(ask()),
+    queryFn: () => fetchSample(ask()),
+    enabled: enabled(),
+    staleTime: 30_000,
+  }));
 
 /** A backend's transports and their names: sooner while a send runs or names are checked. */
 export const transportsQuery = (backendSlug: () => string | null) =>

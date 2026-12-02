@@ -21,6 +21,10 @@ import {
   nameActionWords,
   namesSwitchLine,
   autoTestSwitchLine,
+  findListLines,
+  findListSummary,
+  movedWords,
+  strandedWords,
 } from './listWords';
 
 function name(n: string, o: Partial<SniNameRow> = {}): SniNameRow {
@@ -39,6 +43,7 @@ function name(n: string, o: Partial<SniNameRow> = {}): SniNameRow {
     useAnyway: null,
     blockedIn: [],
     provenIn: [],
+    operatorProvenIn: [],
     suspectIn: [],
     probeMarkedIn: [],
     vantage: [],
@@ -357,5 +362,100 @@ describe('why the checks want a look', () => {
     expect(
       checksWantWords(name('a.site.example', { vantage: [v('CN', 'agrees', 'blocked')] })),
     ).toBeNull();
+  });
+});
+
+describe('a name marked "Works in" that no port can hand out', () => {
+  const refused = {
+    status: 'suspended' as const,
+    qualification: 'failed' as const,
+    code: 'q_unreachable',
+    delivery: { state: 'failing' as const, inUseOn: 0, nodes: 1, onNode: false },
+  };
+
+  test('an operator mark and a refusing cover site: Action needed, with the fix', () => {
+    const n = name('marked.example', { ...refused, operatorProvenIn: ['AA'] });
+    expect(strandedWords(n)).toBe(
+      'You marked it works in AA, but no member gets it: this list’s cover site refuses it. Find a list whose cover site serves it.',
+    );
+    const row = listRows([n], [], true)[0]!;
+    expect(row.flagged).toBe(true);
+    expect(matchesListFilter(row, 'needs_you')).toBe(true);
+  });
+
+  test('no alert without an operator mark, or when it is served, or out of use on purpose', () => {
+    expect(strandedWords(name('a.example', refused))).toBeNull();
+    expect(strandedWords(name('a.example', { operatorProvenIn: ['AA'] }))).toBeNull();
+    expect(
+      strandedWords(name('a.example', { ...refused, status: 'retired', operatorProvenIn: ['AA'] })),
+    ).toBeNull();
+    // A first failure is enough once no node hands it out.
+    expect(
+      strandedWords(
+        name('a.example', {
+          qualification: 'failed',
+          code: 'q_cert',
+          operatorProvenIn: ['AA'],
+          delivery: { state: 'failing', inUseOn: 0, nodes: 1, onNode: false },
+        }),
+      ),
+    ).not.toBeNull();
+    // A port's last name stays handed out while it fails: members still get it.
+    expect(
+      strandedWords(
+        name('a.example', {
+          ...refused,
+          operatorProvenIn: ['AA'],
+          delivery: { state: 'failing', inUseOn: 1, nodes: 1, onNode: true },
+        }),
+      ),
+    ).toBeNull();
+  });
+
+  test('find a list: the ones that pass first, then why the others do not', () => {
+    const lines = findListLines({
+      lists: [
+        { slug: 'b', label: 'B', holds: false, ok: true, code: null },
+        { slug: 'a', label: 'A', holds: true, ok: false, code: 'q_unreachable' },
+        { slug: 'c', label: 'C', holds: false, ok: false, code: null },
+      ],
+    });
+    expect(lines.map((l) => l.text)).toEqual([
+      'Its cover site serves it.',
+      'The cover site could not be reached.',
+      'Its cover site does not serve it.',
+    ]);
+    expect(findListSummary({ lists: [{ ok: true, holds: false }] })).toBe(
+      'One other list’s cover site serves it. Move it there.',
+    );
+    expect(findListSummary({ lists: [{ ok: true, holds: true }] })).toBe(
+      'No other list’s cover site serves it.',
+    );
+    expect(findListSummary({ lists: [] })).toBe(
+      'No other SNI list is turned on to test it against.',
+    );
+  });
+
+  test('a move says it is checked again there and drains here', () => {
+    expect(movedWords({ count: 1, skipped: 0, to: 'b', relays: { kept: 0 } })).toBe(
+      '1 SNI moved. It is checked against the new list’s cover site before it is used there. Members who hold it here keep connecting until their app refreshes.',
+    );
+    expect(movedWords({ count: 0, skipped: 1, to: 'b', relays: null })).toBe(
+      'Nothing moved: a burned SNI never moves.',
+    );
+  });
+
+  test('plain words: no em-dash, no codes', () => {
+    const all = [
+      strandedWords(name('a.example', { ...refused, operatorProvenIn: ['AA', 'BB'] }))!,
+      movedWords({ count: 2, skipped: 1, to: 'b', relays: { kept: 1 } }),
+      findListSummary({
+        lists: [
+          { ok: true, holds: false },
+          { ok: true, holds: false },
+        ],
+      }),
+    ];
+    for (const w of all) expect(w).not.toMatch(/—|q_[a-z]/);
   });
 });

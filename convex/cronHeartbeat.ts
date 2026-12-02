@@ -56,6 +56,11 @@ export const CRON_META: { name: string; everyMs: number; description: string }[]
     description: 'Node logging privacy: check every config profile, turn logging off where found',
   },
   {
+    name: 'egress-routes',
+    everyMs: HOUR,
+    description: 'Egress routes: keep WARP routes on active backends, strip them elsewhere',
+  },
+  {
     name: 'revocation-watch',
     everyMs: 5 * MIN,
     description: 'Revoked Hysteria keys: restart a node when one keeps moving bytes',

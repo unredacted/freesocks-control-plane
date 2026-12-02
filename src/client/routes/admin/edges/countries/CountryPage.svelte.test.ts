@@ -51,6 +51,29 @@ vi.mock('@client/lib/queries', async (importOriginal) => ({
   }),
 }));
 
+// "What a member gets" on the SNIs section: one sample member with no port.
+vi.mock('@client/lib/sniApi', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@client/lib/sniApi')>()),
+  sampleQuery: () => ({
+    isPending: false,
+    isError: false,
+    data: {
+      seed: '1',
+      country: 'AA',
+      client: 'other',
+      clients: ['other'],
+      mode: null,
+      modes: [],
+      byMode: false,
+      namesByCountry: true,
+      steered: true,
+      countries: ['AA'],
+      truncated: false,
+      ports: [],
+    },
+  }),
+}));
+
 vi.mock('@client/lib/countryListsApi', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@client/lib/countryListsApi')>()),
   countryListsQuery: () => ({ isPending: false, isError: false, data: { lists: [] } }),
@@ -197,6 +220,8 @@ describe('CountryPage', () => {
     open('/admin/servers/countries/AA?section=snis', view({ curated: true, snis: [sni] }));
     expect(text()).toContain('SNIs in AA');
     expect(text()).toContain('cover.example');
+    // One sample member here, above the per-port lists.
+    expect(text()).toContain('What a member gets');
   });
 
   test('Checks from here: a switch saves the whole list with only that switch changed', async () => {

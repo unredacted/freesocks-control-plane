@@ -36,6 +36,11 @@ crons.interval('donation-bonus-reconcile', { hours: 1 }, internal.donations.appl
 // stored as the card's "last check" (appState `logging:lastCheck`).
 crons.interval('logging-privacy', { hours: 1 }, internal.backendServers.autoHardenLogging, {});
 
+// Egress routes (docs/servers.md "Egress routes"): keep each active backend's
+// profile carrying FCP's WARP routes and strip them wherever they are no longer
+// wanted, through the backend-write ledger. Dormant (no target) by default.
+crons.interval('egress-routes', { hours: 1 }, internal.egress.cronRun, {});
+
 // The revocation watch (docs/backends.md "Revoking a key with an open Hysteria
 // connection"): read revoked Hysteria keys' bytes; restart a node whose revoked
 // key keeps moving them. A no-op unless revocation.watch is on.

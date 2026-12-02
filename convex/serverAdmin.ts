@@ -22,6 +22,7 @@ import { capabilitiesOf } from './lib/backends/capabilities';
 import { resolveModeCatalog } from './lib/connectionModes';
 import { poolFromConfig } from './lib/remnawavePlacement';
 import { flattenServerConfig, resolveServerConfig, serverConfigWrites } from './lib/serverConfig';
+import { egressAckKey, egressBackendKey } from './lib/egressConfig';
 import { modeRefOf, staleRoutesOf } from './nodeIntents';
 import { twinViewOf } from './nodeTwins';
 import { deliveryBindingFor } from './relays';
@@ -1074,6 +1075,34 @@ async function rowsOfBackend(
     ],
     ['panelNodeIntents', ids(intents)],
     ['sniInboundBindings', ids(bindings)],
+    // Egress routes (convex/egress.ts): its tracked profiles and its stage.
+    [
+      'egressProfiles',
+      ids(
+        await db
+          .query('egressProfiles')
+          .withIndex('by_server', (q) => q.eq('backendServerId', sid))
+          .take(cap),
+      ),
+    ],
+    [
+      'appSettings',
+      ids(
+        await db
+          .query('appSettings')
+          .withIndex('by_key', (q) => q.eq('key', egressBackendKey(sid)))
+          .take(1),
+      ),
+    ],
+    [
+      'appSettings',
+      ids(
+        await db
+          .query('appSettings')
+          .withIndex('by_key', (q) => q.eq('key', egressAckKey(sid)))
+          .take(1),
+      ),
+    ],
     [
       'panelSetups',
       ids(

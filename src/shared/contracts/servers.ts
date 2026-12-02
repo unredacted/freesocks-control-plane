@@ -16,6 +16,71 @@ export type ServerManageConfig = z.infer<typeof ServerManageConfig>;
 
 export const ServerConfigView = z.object({ config: ServerManageConfig });
 
+// --- Egress routes (docs/servers.md "Egress routes") --------------------------------------------
+
+export const EgressBackendState = z.enum(['off', 'provision', 'active']);
+export type EgressBackendState = z.infer<typeof EgressBackendState>;
+
+/** `PATCH …/servers/config/egress`: any subset; rules one per entry (`domain:` / `full:`). */
+export const EgressConfigPatch = z
+  .object({
+    rules: z.array(z.string().max(300)).max(400).optional(),
+    dropQuic: z.boolean().optional(),
+    probeUrl: z.string().max(256).optional(),
+  })
+  .strict();
+export type EgressConfigPatch = z.infer<typeof EgressConfigPatch>;
+
+/** `PATCH …/servers/config/egress/backends/{id}`. */
+export const EgressBackendStatePatch = z
+  .object({ state: EgressBackendState, acknowledgeUnverified: z.boolean().optional() })
+  .strict();
+export type EgressBackendStatePatch = z.infer<typeof EgressBackendStatePatch>;
+
+export const EgressView = z.object({
+  config: z.object({
+    rules: z.array(z.string()),
+    dropQuic: z.boolean(),
+    probeUrl: z.string(),
+    revision: z.number(),
+  }),
+  defaults: z.object({ rules: z.array(z.string()) }),
+  port: z.number(),
+  maxRules: z.number(),
+  manageEnabled: z.boolean(),
+  backends: z.array(
+    z.object({
+      id: z.string(),
+      name: z.string(),
+      slug: z.string(),
+      state: EgressBackendState,
+      setUp: z.boolean(),
+      freedomTransports: z.number(),
+      nodes: z.array(
+        z.object({
+          name: z.string(),
+          state: z.enum(['ready', 'waiting', 'unverified']),
+          reason: z.enum(['adopted', 'not_enrolled']).optional(),
+          acknowledged: z.boolean().optional(),
+          verifiedAt: z.number().nullable(),
+        }),
+      ),
+      /** While routing: nodes without WARP confirmed that were not acknowledged. */
+      attention: z.array(z.string()),
+      profiles: z.array(
+        z.object({
+          state: z.enum(['pending', 'applied', 'removing', 'refused']),
+          carried: z.boolean(),
+          reason: z.string().nullable(),
+          unsniffed: z.array(z.string()),
+          updatedAt: z.number(),
+        }),
+      ),
+    }),
+  ),
+});
+export type EgressView = z.infer<typeof EgressView>;
+
 export const ServerObserveState = z.object({
   observedAt: z.string().nullable(),
   attemptedAt: z.string().nullable(),
@@ -679,6 +744,12 @@ export const NodeAppliedReport = z.object({
         .max(64),
     })
     .optional(),
+  /**
+   * The local Cloudflare WARP proxy (docs/servers.md "Egress routes"), when the
+   * bootstrap answer asked for one: `ready` = it answered through the tunnel on
+   * `port` during this run. Absent: the run did not handle it.
+   */
+  egressWarp: z.object({ ready: z.boolean(), port: z.number().int().min(1).max(65535) }).optional(),
 });
 export type NodeAppliedReport = z.infer<typeof NodeAppliedReport>;
 
@@ -980,6 +1051,15 @@ export const NodeBootstrap = z.object({
     .nullable(),
   origin: z.object({ hostname: z.string().nullable(), dns: z.string() }),
   firewall: z.object({ ports: z.array(FirewallPort) }).default({ ports: [] }),
+  /**
+   * Egress routes (docs/servers.md "Egress routes"): set up a local Cloudflare
+   * WARP proxy on 127.0.0.1:`port`. Null: the node needs none (the role
+   * removes one it set up before).
+   */
+  egress: z
+    .object({ warp: z.object({ port: z.number() }) })
+    .nullable()
+    .default(null),
 });
 export type NodeBootstrap = z.infer<typeof NodeBootstrap>;
 

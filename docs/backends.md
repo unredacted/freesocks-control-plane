@@ -375,6 +375,11 @@ Admin → Servers → Backends has a fleet-wide **no-log enforcement** card back
   automatic or manual, and counts only (profiles checked, found logging, turned off, skipped,
   panels unreadable or busy). The card (Servers → Backends) shows it as one line.
 
+The same ledger op also carries FCP's **egress block** when the `egress-routes` run asks for it
+(`profilePosture` in `lib/backends/remnawave.ts` = the logging merge, then
+`lib/backend/egressRoute.ts`), so both land in one send; the logging run itself passes no egress
+and leaves the block alone. See docs/servers.md "Egress routes".
+
 The hourly `logging-privacy` cron (`backendServers.autoHardenLogging`) runs the same apply on its
 own, so a profile that starts logging again is turned off within the hour. It writes nothing
 while every profile is compliant (no node restart), records the result in `appState`

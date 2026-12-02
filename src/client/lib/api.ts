@@ -22,18 +22,30 @@ const loadHpke = () => (_hpke ??= import('./hpke'));
  * body (a reverse-proxy 502 HTML page) or a bare upstream error otherwise leaves
  * `payload.error` undefined and throws inside the consumer's onError handler.
  */
-function toEnvelope(status: number, body: unknown): { error: { code: string; message: string } } {
-  const e = (body as { error?: { code?: unknown; message?: unknown } } | null)?.error;
+type ErrorEnvelope = {
+  error: { code: string; message: string; details?: Record<string, unknown> };
+};
+function toEnvelope(status: number, body: unknown): ErrorEnvelope {
+  const e = (body as { error?: { code?: unknown; message?: unknown; details?: unknown } } | null)
+    ?.error;
   if (e && typeof e.message === 'string') {
+    const details =
+      e.details && typeof e.details === 'object' && !Array.isArray(e.details)
+        ? { details: e.details as Record<string, unknown> }
+        : {};
     return {
-      error: { code: typeof e.code === 'string' ? e.code : `http.${status}`, message: e.message },
+      error: {
+        code: typeof e.code === 'string' ? e.code : `http.${status}`,
+        message: e.message,
+        ...details,
+      },
     };
   }
   return { error: { code: `http.${status}`, message: `Request failed (${status})` } };
 }
 
 class ApiCallError extends Error {
-  readonly payload: { error: { code: string; message: string } };
+  readonly payload: ErrorEnvelope;
   constructor(
     public readonly status: number,
     payload: z.infer<typeof ApiError> | { error: { code: string; message: string } } | unknown,
