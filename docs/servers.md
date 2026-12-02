@@ -1074,6 +1074,11 @@ WARP never goes before the routes that use it. The port is fixed at 40000 in thi
   address -> drop; hostnames are covered by `fcpwarp` itself), `fcp-egress-quic` (UDP -> drop,
   when `dropQuic`), `fcp-egress` (TCP -> the balancer).
 
+**Beside a cover-site router** (docs/edges.md "A list with a site per name"): the egress
+block and every router keep one order whichever was written first
+(`lib/backend/ownedBlocks.ts`), egress never falls back to a router's freedom outbound, and
+its rules never name the router inbound, so cover traffic never goes through WARP.
+
 **What the fallback guarantees:** Xray runs a burst-observatory cycle every interval x
 sampling (20 s) and marks an outbound failed after one or two failed cycles, so NEW
 connections to the sites go out directly within about a minute of WARP failing. An open

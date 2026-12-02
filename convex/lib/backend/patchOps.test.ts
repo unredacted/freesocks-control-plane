@@ -458,3 +458,81 @@ describe('addInboundFromTemplate', () => {
     ).toBe('validation');
   });
 });
+
+describe('setSniRouter', () => {
+  const router = (names = ['a.example', 'c.example']) => ({
+    port: 10400,
+    upstreamPort: 443,
+    defaultHost: 'target.example',
+    defaultPort: 443,
+    names,
+    guardAddresses: ['203.0.113.7'],
+  });
+  const on = (names = ['a.example', 'c.example']): PatchOp => ({
+    op: 'setSniRouter',
+    inboundTag: 'r1',
+    target: '127.0.0.1:10400',
+    names,
+    router: router(names),
+    owned: false,
+  });
+
+  test('writes the names, the router target and the router block in one patch', () => {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const out: any = applyPatchOps(config(), [on()]);
+    expect(out.changed).toBe(true);
+    const rs = out.config.inbounds[0].streamSettings.realitySettings;
+    expect(rs.serverNames).toEqual(['a.example', 'c.example']);
+    expect(rs.target).toBe('127.0.0.1:10400');
+    expect(rs.privateKey).toBe('PRIVATE_KEY');
+    expect(out.config.inbounds.at(-1).tag).toBe('fcp-sni-r1');
+    expect(out.config.outbounds[0].tag).toBe('DIRECT');
+    expect(out.config.routing.rules[0].ruleTag).toBe('fcpsni-r1-names');
+    expect(out.touchedTags).toEqual(['r1']);
+  });
+
+  test('turning it off strips the block and points the transport back at the site', () => {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const routed: any = applyPatchOps(config(), [on()]).config;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const out: any = applyPatchOps(routed, [
+      {
+        op: 'setSniRouter',
+        inboundTag: 'r1',
+        target: 'target.example:443',
+        names: ['a.example'],
+        router: null,
+        owned: true,
+      },
+    ]);
+    expect(out.config.inbounds.map((i: { tag: string }) => i.tag)).toEqual(['r1', 'ws', 'r2']);
+    expect(out.config.inbounds[0].streamSettings.realitySettings.target).toBe('target.example:443');
+    expect(out.config.routing.rules).toEqual([{ type: 'field', outboundTag: 'DIRECT' }]);
+  });
+
+  test('refuses a router whose names or target differ from the transport, or a loopback site', () => {
+    expect(code(() => checkPatchOps([{ ...on(), names: ['a.example'] } as PatchOp]))).toBe(
+      'servers.router_invalid',
+    );
+    expect(code(() => checkPatchOps([{ ...on(), target: '127.0.0.1:10401' } as PatchOp]))).toBe(
+      'servers.router_invalid',
+    );
+    expect(
+      code(() => checkPatchOps([{ ...on(), router: null, target: '127.0.0.1:10400' } as PatchOp])),
+    ).toBe('servers.router_invalid');
+    expect(
+      code(() =>
+        checkPatchOps([
+          on(),
+          { op: 'setRealityServerNames', inboundTag: 'r1', names: ['a.example'] },
+        ]),
+      ),
+    ).toBe('validation');
+  });
+
+  test('a profile that cannot carry the router refuses the whole edit', () => {
+    const c = config();
+    (c.inbounds as Record<string, unknown>[]).push({ tag: 'x', protocol: 'socks', port: 10400 });
+    expect(code(() => applyPatchOps(c, [on()]))).toBe('servers.router_refused');
+  });
+});

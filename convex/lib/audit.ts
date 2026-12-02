@@ -776,6 +776,17 @@ export const AUDIT_PAYLOAD_ALLOWLIST: Readonly<Record<string, readonly string[]>
   'edge.sni.names.use_anyway': ['slug', 'on', 'count', 'withReason'],
   'edge.sni.inbound.bind': ['slug', 'backendSlug', 'inboundTag', 'imported', 'notImported'],
   'edge.sni.inbound.unbind': ['slug', 'backendSlug', 'inboundTag'],
+  // A transport's cover-site router (convex/sniRouter.ts): counts and codes,
+  // never a name or an address.
+  'edge.sni.router.convert': ['inboundTag', 'port', 'held', 'acknowledgedUnverified'],
+  'edge.sni.router.carryover': ['inboundTag', 'held', 'deadline'],
+  'edge.sni.router.active': ['inboundTag', 'held'],
+  'edge.sni.router.failed': ['inboundTag', 'code'],
+  'edge.sni.router.revert': ['inboundTag', 'reason', 'routerOnly', 'retired'],
+  'edge.sni.router.off': ['inboundTag', 'reason'],
+  'edge.sni.router.name_retired': ['inboundTag', 'listenerKey', 'fails', 'retired'],
+  'edge.sni.router.name_reoffered': ['inboundTag', 'listenerKey'],
+  'edge.sni.reprove': ['inboundTag', 'generation', 'count'],
   'edge.sni.transport.manage': [
     'slug',
     'backendSlug',

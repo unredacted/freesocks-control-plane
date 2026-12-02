@@ -37,6 +37,24 @@ export const patchOp = v.union(
     names: v.array(v.string()),
   }),
   v.object({ op: v.literal('setRealityTarget'), inboundTag: v.string(), target: v.string() }),
+  v.object({
+    op: v.literal('setSniRouter'),
+    inboundTag: v.string(),
+    target: v.string(),
+    names: v.array(v.string()),
+    router: v.union(
+      v.null(),
+      v.object({
+        port: v.number(),
+        upstreamPort: v.number(),
+        defaultHost: v.string(),
+        defaultPort: v.number(),
+        names: v.array(v.string()),
+        guardAddresses: v.array(v.string()),
+      }),
+    ),
+    owned: v.boolean(),
+  }),
   v.object({ op: v.literal('setInboundPort'), inboundTag: v.string(), port: v.number() }),
   v.object({
     op: v.literal('addInboundFromTemplate'),

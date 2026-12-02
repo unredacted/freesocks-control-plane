@@ -1131,7 +1131,12 @@ export async function claimProfilePatch(
   // family's: a port change passes.
   if (!a.sniRollout)
     for (const op of ops) {
-      if (op.op !== 'setRealityServerNames' && op.op !== 'setRealityTarget') continue;
+      if (
+        op.op !== 'setRealityServerNames' &&
+        op.op !== 'setRealityTarget' &&
+        op.op !== 'setSniRouter'
+      )
+        continue;
       const uuid = touched.get(op.inboundTag)!;
       const managed = await ctx.db
         .query('sniInboundBindings')
@@ -1170,7 +1175,7 @@ export async function claimProfilePatch(
     if (runs.some((r) => r.state === 'running' || r.state === 'waiting' || r.state === 'needs_you'))
       refuse('servers.relay_setup_running', `A guided setup is still running on ${relay.slug}`);
     for (const op of ops) {
-      if (op.op !== 'setRealityServerNames') continue;
+      if (op.op !== 'setRealityServerNames' && op.op !== 'setSniRouter') continue;
       const keep = new Set(op.names);
       for (const l of listeners) {
         if (l.panelBinding!.configProfileInboundUuid !== touched.get(op.inboundTag)) continue;
@@ -1199,6 +1204,12 @@ export async function claimProfilePatch(
   const targets: Record<string, { address: string; port: number }> = {};
   for (const op of ops)
     if (op.op === 'setRealityTarget') targets[op.inboundTag] = parseRealityTarget(op.target)!;
+    // A router's listener keeps the site an unauthenticated prober is shown
+    // for a name off the list: its default cover site (lib/backend/sniRouter.ts).
+    else if (op.op === 'setSniRouter')
+      targets[op.inboundTag] = op.router
+        ? { address: op.router.defaultHost, port: op.router.defaultPort }
+        : parseRealityTarget(op.target)!;
 
   const claimKeys = [
     claimKey.profile(a.profileUuid),

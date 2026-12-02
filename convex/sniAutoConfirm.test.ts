@@ -642,7 +642,12 @@ describe('guards', () => {
     await t.mutation(internal.sniAutoConfirm.sweep, {});
     const [issued] = await receipts(t);
     const profile = (await t.run((ctx) => ctx.db.query('panelProfiles').collect()))[0]!;
-    await t.run((ctx) => ctx.db.patch(profile._id, { changeToken: 'someone-else-wrote' }));
+    // The transport's own scope moved (its entry was edited on the backend).
+    await t.run((ctx) =>
+      ctx.db.patch(profile._id, {
+        inbounds: profile.inbounds.map((i) => ({ ...i, scopeToken: 'someone-else-wrote' })),
+      }),
+    );
     await t.action(internal.sniAutoConfirm.run, { receiptId: issued!._id });
     expect(await activeNames(t, listenerId)).toEqual(['a.example', 'b.example']);
     expect((await receipts(t))[0]).toMatchObject({

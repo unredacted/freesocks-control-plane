@@ -1,0 +1,461 @@
+/// <reference types="vite/client" />
+/**
+ * A transport's cover-site router (convex/sniRouter.ts) as explicit states:
+ *
+ *  - dormant: no router list and no convert while `edge.sni.router.enabled` is off;
+ *  - convert is its own op: ONE write puts the router block and the target in,
+ *    the binding records it (its pieces are FCP's), names rollouts wait while
+ *    it proves itself, and the provisional carry-over is audited;
+ *  - `active` only once every node proved every held name through the node and
+ *    authenticated; the deadline reverts it, and a revert from `converting`
+ *    writes at once: target back, block out, nothing else touched;
+ *  - repeated through failures retire a name on that node only;
+ *  - receipts are checked against the transport's own scope: a write elsewhere
+ *    on the profile (egress, logging) leaves them valid; Re-prove issues fresh
+ *    ones when the transport's own entry moved.
+ *
+ * Fixtures use RFC 5737 / RFC 3849 addresses and `*.example` names only.
+ */
+import { convexTest, type TestConvex } from 'convex-test';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import schema from './schema';
+import { internal } from './_generated/api';
+import type { Id } from './_generated/dataModel';
+import {
+  FIXTURE_CONFIG_PROFILE as PROFILE,
+  FIXTURE_INBOUND as INBOUND,
+  adoptL4Edge,
+  insertPanelServer,
+  markBackendSetUp,
+  realityListener,
+  registerRelay,
+} from './lib/edges/testing/fixtures';
+import { RETIRE_AFTER_MS } from './lib/edges/sni/router';
+
+const modules = import.meta.glob('./**/*.*s');
+type T = TestConvex<typeof schema>;
+const TAG = 'VLESS_RELAY_A';
+
+beforeEach(() => {
+  vi.stubEnv('IP_HASH_SALT', 'test-salt');
+  vi.stubEnv('ACCOUNT_ID_PEPPER', 'test-pepper');
+});
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
+
+interface Panel {
+  config: Record<string, any>;
+  patches: number;
+  node: { lastStatusChange: string };
+}
+
+function installPanel(): Panel {
+  const panel: Panel = {
+    patches: 0,
+    node: { lastStatusChange: 't0' },
+    config: {
+      log: { loglevel: 'none' },
+      inbounds: [
+        {
+          tag: TAG,
+          port: 443,
+          protocol: 'vless',
+          settings: { clients: [], decryption: 'none' },
+          streamSettings: {
+            network: 'tcp',
+            security: 'reality',
+            realitySettings: {
+              target: 'target.example:443',
+              serverNames: ['a.example', 'b.example'],
+              privateKey: 'PRIVATE_KEY_VALUE',
+              shortIds: ['deadbeef00112233'],
+            },
+          },
+        },
+      ],
+      outbounds: [{ protocol: 'freedom', tag: 'DIRECT' }],
+    },
+  };
+  const json = (o: unknown) =>
+    new Response(JSON.stringify({ response: o }), {
+      headers: { 'content-type': 'application/json' },
+    });
+  const profile = () => ({
+    uuid: PROFILE,
+    name: 'Default',
+    config: structuredClone(panel.config),
+    inbounds: [{ uuid: INBOUND, tag: TAG }],
+  });
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: string | URL, init: RequestInit = {}) => {
+      const path = new URL(typeof input === 'string' ? input : input.toString()).pathname;
+      if ((init.method ?? 'GET').toUpperCase() === 'PATCH') {
+        panel.config = JSON.parse(init.body as string).config;
+        panel.patches++;
+        // The node applied it (the ledger's node tracking sees it move).
+        panel.node.lastStatusChange = `t${panel.patches}`;
+        return json({});
+      }
+      if (path === '/api/nodes')
+        return json([
+          {
+            uuid: 'n-1',
+            name: 'node-one',
+            isConnected: true,
+            isDisabled: false,
+            lastStatusChange: panel.node.lastStatusChange,
+            configProfile: {
+              activeConfigProfileUuid: PROFILE,
+              activeInbounds: [{ uuid: INBOUND, tag: TAG }],
+            },
+          },
+        ]);
+      if (path === '/api/hosts') return json([]);
+      if (path === '/api/internal-squads') return json({ internalSquads: [] });
+      if (path === '/api/config-profiles') return json({ configProfiles: [profile()] });
+      if (path === `/api/config-profiles/${PROFILE}`) return json(profile());
+      return json({});
+    }),
+  );
+  return panel;
+}
+
+async function seed(opts: { router?: boolean } = {}) {
+  const router = opts.router ?? true;
+  const t = convexTest(schema, modules);
+  const serverId = await insertPanelServer(t);
+  const panel = installPanel();
+  await t.action(internal.backendObserve.refresh, { backendServerId: serverId });
+  await t.mutation(internal.serverAdmin.patchConfig, { patch: { 'manage.enabled': true } });
+  await markBackendSetUp(t, serverId);
+  await t.mutation(internal.sniFamilies.patchConfig, {
+    patch: { enabled: true, routerEnabled: router },
+  });
+  const { relayId, listenerIds } = await registerRelay(t, { listeners: [realityListener()] });
+  const listenerId = listenerIds.a as Id<'relayListeners'>;
+  const { edgeId } = await adoptL4Edge(t, relayId, listenerId, { publish: true });
+  await t.mutation(internal.sniFamilies.create, {
+    slug: 'fam',
+    label: 'Fam',
+    targetAddress: 'target.example',
+    targetPort: 443,
+    ...(router ? { targetKind: 'sni-router' as const } : {}),
+  });
+  await t.mutation(internal.sniFamilies.importNames, {
+    slug: 'fam',
+    lines: ['a.example', 'b.example', 'fresh-1.example'],
+  });
+  const due = await t.query(internal.sniFamilies.dueForQualification, {});
+  for (const n of due.names) {
+    if (router) expect(n.own).toBe(true);
+    await t.mutation(internal.sniFamilies.recordQualification, {
+      id: n.id,
+      ok: true,
+      tlsVersion: 'TLSv1.3',
+    });
+  }
+  const { id } = await t.mutation(internal.sniFamilies.bind, {
+    slug: 'fam',
+    backendSlug: 'panel-a',
+    inboundTag: TAG,
+  });
+  return {
+    t,
+    panel,
+    serverId,
+    relayId,
+    listenerId,
+    edgeId: edgeId as Id<'edges'>,
+    bindingId: id as Id<'sniInboundBindings'>,
+  };
+}
+
+const bindingOf = (t: T, id: Id<'sniInboundBindings'>) => t.run((ctx) => ctx.db.get(id));
+const audits = (t: T, prefix: string) =>
+  t.run(async (ctx) =>
+    (await ctx.db.query('auditLog').collect()).filter((r) => r.action.startsWith(prefix)),
+  );
+
+/** Both proofs for a name on the listener, as the checks and a receipt would leave them. */
+async function prove(
+  t: T,
+  bindingId: Id<'sniInboundBindings'>,
+  listenerId: Id<'relayListeners'>,
+  name: string,
+) {
+  await t.mutation(internal.sniRouter.recordChecks, {
+    results: [{ bindingId, listenerId, name, ok: true }],
+  });
+  await t.run(async (ctx) => {
+    const p = (await ctx.db
+      .query('sniRouterProofs')
+      .withIndex('by_binding_listener_name', (q) =>
+        q.eq('bindingId', bindingId).eq('listenerId', listenerId).eq('name', name),
+      )
+      .unique())!;
+    await ctx.db.patch(p._id, { auth: true, authAt: Date.now() });
+  });
+}
+
+describe('dormant', () => {
+  test('no router list and no convert while the switch is off', async () => {
+    const { t, bindingId } = await seed({ router: false });
+    await expect(
+      t.mutation(internal.sniFamilies.create, {
+        slug: 'r',
+        label: 'R',
+        targetAddress: 'target.example',
+        targetPort: 443,
+        targetKind: 'sni-router',
+      }),
+    ).rejects.toThrow(/router_disabled/);
+    await expect(
+      t.action(internal.sniRouter.convert, { bindingId, acknowledgeUnverified: true }),
+    ).rejects.toThrow(/router_disabled/);
+  });
+
+  test('a router list is not rolled out without its router', async () => {
+    const { t, bindingId } = await seed();
+    await expect(t.query(internal.sniRollouts.plan, { bindingId })).rejects.toThrow(
+      /router_needed/,
+    );
+  });
+});
+
+describe('convert', () => {
+  test('a node that cannot report the port needs an acknowledgement', async () => {
+    const { t, bindingId } = await seed();
+    await expect(t.action(internal.sniRouter.convert, { bindingId })).rejects.toThrow(
+      /router_unverified_nodes/,
+    );
+  });
+
+  test('one write: the router block and the target, recorded as FCP own, audited carry-over', async () => {
+    const { t, panel, bindingId, listenerId } = await seed();
+    const out = await t.action(internal.sniRouter.convert, {
+      bindingId,
+      acknowledgeUnverified: true,
+    });
+    expect(out).toEqual({ state: 'converting', port: 10400 });
+    expect(panel.patches).toBe(1);
+    const rs = panel.config.inbounds[0].streamSettings.realitySettings;
+    expect(rs.target).toBe('127.0.0.1:10400');
+    expect(rs.serverNames).toEqual(['a.example', 'b.example']);
+    expect(rs.privateKey).toBe('PRIVATE_KEY_VALUE');
+    const router = panel.config.inbounds.find((i: { tag: string }) => i.tag === `fcp-sni-${TAG}`);
+    expect(router).toMatchObject({
+      protocol: 'dokodemo-door',
+      listen: '127.0.0.1',
+      port: 10400,
+      settings: { address: 'target.example', port: 443, network: 'tcp' },
+    });
+    expect(panel.config.outbounds[0].tag).toBe('DIRECT');
+    expect(panel.config.routing.rules[0].domain).toEqual(['full:a.example', 'full:b.example']);
+    // The guard holds the backend's edge address.
+    const direct = panel.config.outbounds.find(
+      (o: { tag: string }) => o.tag === `fcpsni-${TAG}-direct`,
+    );
+    expect(JSON.stringify(direct.settings.finalRules)).toContain('127.0.0.0/8');
+
+    const b = (await bindingOf(t, bindingId))!;
+    expect(b.router).toMatchObject({
+      state: 'converting',
+      port: 10400,
+      written: true,
+      originalTarget: 'target.example:443',
+      heldNames: ['a.example', 'b.example'],
+      acknowledgedNodes: ['n-1'],
+    });
+    const rollout = (await t.run((ctx) => ctx.db.get(b.router!.rolloutId!)))!;
+    expect(rollout).toMatchObject({ kind: 'router_on', phase: 'panel_confirmed' });
+    expect(rollout.expectedScope).toBeTruthy();
+    // The listener's site (what a prober sees off the list) did not move: no lapse.
+    const l = (await t.run((ctx) => ctx.db.get(listenerId)))!;
+    expect(l.realityTarget).toEqual({ address: 'target.example', port: 443 });
+    expect((await audits(t, 'edge.sni.router.')).map((r) => r.action).sort()).toEqual([
+      'edge.sni.router.carryover',
+      'edge.sni.router.convert',
+    ]);
+    // A names rollout waits for the conversion.
+    await expect(t.action(internal.sniRollouts.start, { bindingId })).rejects.toThrow(
+      /router_converting/,
+    );
+    // The read cache shows the router target, and the router never as a transport.
+    const cached = (await t.run((ctx) => ctx.db.query('panelProfiles').first()))!;
+    await t.action(internal.backendObserve.refresh, { backendServerId: cached.backendServerId });
+    const fresh = (await t.run((ctx) => ctx.db.query('panelProfiles').first()))!;
+    expect(fresh.inbounds.map((i) => i.tag)).toEqual([TAG]);
+    expect(fresh.inbounds[0]!.reality!.target).toBe('127.0.0.1:10400');
+    expect(fresh.inbounds[0]!.scopeToken).toBe(rollout.expectedScope);
+  });
+
+  test('active once every held name is proven through the node and authenticated', async () => {
+    const { t, bindingId, listenerId } = await seed();
+    await t.action(internal.sniRouter.convert, { bindingId, acknowledgeUnverified: true });
+    await prove(t, bindingId, listenerId, 'a.example');
+    expect((await t.mutation(internal.sniRouter.advance, { bindingId })).state).toBe('converting');
+    await prove(t, bindingId, listenerId, 'b.example');
+    expect((await t.mutation(internal.sniRouter.advance, { bindingId })).state).toBe('active');
+    expect((await bindingOf(t, bindingId))!.router!.state).toBe('active');
+  });
+
+  test('the deadline reverts it at once: target back, block out, the rest untouched', async () => {
+    const { t, panel, bindingId } = await seed();
+    await t.action(internal.sniRouter.convert, { bindingId, acknowledgeUnverified: true });
+    await t.run(async (ctx) => {
+      const b = (await ctx.db.get(bindingId))!;
+      await ctx.db.patch(bindingId, { router: { ...b.router!, deadline: Date.now() - 1 } });
+    });
+    expect((await t.mutation(internal.sniRouter.advance, { bindingId })).state).toBe('reverting');
+    expect((await bindingOf(t, bindingId))!.router).toMatchObject({
+      state: 'reverting',
+      revertReason: 'deadline',
+    });
+    expect((await t.action(internal.sniRouter.revertWrite, { bindingId })).written).toBe(true);
+    expect(panel.patches).toBe(2);
+    expect(panel.config.inbounds.map((i: { tag: string }) => i.tag)).toEqual([TAG]);
+    expect(panel.config.inbounds[0].streamSettings.realitySettings.target).toBe(
+      'target.example:443',
+    );
+    expect(panel.config.outbounds).toEqual([{ protocol: 'freedom', tag: 'DIRECT' }]);
+    expect(panel.config.routing).toBeUndefined();
+    expect((await bindingOf(t, bindingId))!.router).toBeUndefined();
+    expect((await audits(t, 'edge.sni.router.off')).length).toBe(1);
+  });
+
+  test('a node that did not come back after the write reverts it', async () => {
+    const { t, bindingId } = await seed();
+    await t.action(internal.sniRouter.convert, { bindingId, acknowledgeUnverified: true });
+    await t.run(async (ctx) => {
+      const n = (await ctx.db.query('panelNodes').first())!;
+      await ctx.db.patch(n._id, { online: false, observedAt: Date.now() + 1 });
+    });
+    await t.mutation(internal.sniRouter.advance, { bindingId });
+    expect((await bindingOf(t, bindingId))!.router).toMatchObject({
+      state: 'reverting',
+      revertReason: 'node_not_back',
+    });
+  });
+});
+
+describe('proof per node', () => {
+  test('repeated through failures retire the name on that node, never its last', async () => {
+    const { t, bindingId, listenerId } = await seed();
+    await t.action(internal.sniRouter.convert, { bindingId, acknowledgeUnverified: true });
+    await prove(t, bindingId, listenerId, 'a.example');
+    await prove(t, bindingId, listenerId, 'b.example');
+    await t.mutation(internal.sniRouter.advance, { bindingId });
+    // Two failures already, the first over thirty minutes ago.
+    await t.run(async (ctx) => {
+      const p = (await ctx.db
+        .query('sniRouterProofs')
+        .withIndex('by_binding_listener_name', (q) =>
+          q.eq('bindingId', bindingId).eq('listenerId', listenerId).eq('name', 'b.example'),
+        )
+        .unique())!;
+      await ctx.db.patch(p._id, {
+        through: 'failed',
+        fails: 2,
+        passes: 0,
+        firstFailAt: Date.now() - RETIRE_AFTER_MS - 1,
+      });
+    });
+    const out = await t.mutation(internal.sniRouter.recordChecks, {
+      results: [{ bindingId, listenerId, name: 'b.example', ok: false, code: 'q_cert' }],
+    });
+    expect(out.retired).toBe(1);
+    const l = (await t.run((ctx) => ctx.db.get(listenerId)))!;
+    expect(l.tlsNames!.find((n) => n.name === 'b.example')!.status).toBe('retired');
+    expect(l.tlsNames!.find((n) => n.name === 'a.example')!.status).toBe('active');
+    expect((await audits(t, 'edge.sni.router.name_retired')).length).toBe(1);
+    // The last name of the node is never taken.
+    await t.run(async (ctx) => {
+      const p = (await ctx.db
+        .query('sniRouterProofs')
+        .withIndex('by_binding_listener_name', (q) =>
+          q.eq('bindingId', bindingId).eq('listenerId', listenerId).eq('name', 'a.example'),
+        )
+        .unique())!;
+      await ctx.db.patch(p._id, {
+        through: 'failed',
+        fails: 2,
+        passes: 0,
+        firstFailAt: Date.now() - RETIRE_AFTER_MS - 1,
+      });
+    });
+    expect(
+      (
+        await t.mutation(internal.sniRouter.recordChecks, {
+          results: [{ bindingId, listenerId, name: 'a.example', ok: false }],
+        })
+      ).retired,
+    ).toBe(0);
+  });
+});
+
+describe('receipts and scope', () => {
+  async function landed(t: T, panel: Panel, bindingId: Id<'sniInboundBindings'>) {
+    const out = await t.action(internal.sniRollouts.start, { bindingId });
+    expect(out.phase).toBe('panel_confirmed');
+    return out.rolloutId!;
+  }
+  async function receipt(t: T, rolloutId: Id<'sniRollouts'>, edgeId: Id<'edges'>) {
+    const c = await t.query(internal.sniRollouts.receiptContext, { rolloutId, edgeId });
+    return t.mutation(internal.sniRollouts.recordReceipt, {
+      rolloutId,
+      generation: c.generation,
+      relayId: c.relayId,
+      listenerId: c.listenerId,
+      edgeId,
+      sni: c.sni,
+      isWitness: c.isWitness,
+      expectedToken: c.expectedToken,
+      endpoint: c.binding.endpoint,
+      listenerRevision: c.binding.listenerRevision,
+      configHash: c.binding.configHash,
+    });
+  }
+
+  test('a write elsewhere on the profile leaves a pending receipt valid', async () => {
+    const { t, panel, serverId, bindingId, edgeId } = await seed({ router: false });
+    const rolloutId = await landed(t, panel, bindingId);
+    const receiptId = await receipt(t, rolloutId, edgeId);
+    // An egress-like write: new outbounds and a log change, the transport untouched.
+    panel.config = {
+      ...panel.config,
+      log: { loglevel: 'warning' },
+      outbounds: [...panel.config.outbounds, { protocol: 'blackhole', tag: 'fcpdrop' }],
+    };
+    const before = (await t.run((ctx) => ctx.db.query('panelProfiles').first()))!.changeToken;
+    await t.action(internal.backendObserve.refresh, { backendServerId: serverId });
+    expect((await t.run((ctx) => ctx.db.query('panelProfiles').first()))!.changeToken).not.toBe(
+      before,
+    );
+    const out = await t.mutation(internal.sniRollouts.confirmReceipt, { receiptId });
+    expect(out.ok).toBe(true);
+  });
+
+  test('an edit of the transport itself voids it; Re-prove issues fresh receipts without a write', async () => {
+    const { t, panel, serverId, bindingId, edgeId } = await seed({ router: false });
+    const rolloutId = await landed(t, panel, bindingId);
+    const receiptId = await receipt(t, rolloutId, edgeId);
+    panel.config.inbounds[0].streamSettings.realitySettings.shortIds = ['00112233deadbeef'];
+    await t.action(internal.backendObserve.refresh, { backendServerId: serverId });
+    await expect(t.mutation(internal.sniRollouts.confirmReceipt, { receiptId })).rejects.toThrow(
+      /profile_moved/,
+    );
+    const patches = panel.patches;
+    const re = await t.mutation(internal.sniRouter.reprove, { bindingId });
+    expect(re.already).toBe(false);
+    expect(panel.patches).toBe(patches);
+    const fresh = await receipt(t, re.rolloutId, edgeId);
+    expect((await t.mutation(internal.sniRollouts.confirmReceipt, { receiptId: fresh })).ok).toBe(
+      true,
+    );
+    expect((await audits(t, 'edge.sni.reprove')).length).toBe(1);
+  });
+});

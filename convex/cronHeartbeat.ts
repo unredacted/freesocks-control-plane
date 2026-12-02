@@ -176,6 +176,12 @@ export const CRON_META: { name: string; everyMs: number; description: string }[]
       "Server-name families: check due names against their target; start FCP's test of waiting sends",
   },
   {
+    name: 'sni-router',
+    everyMs: 5 * MIN,
+    description:
+      'Server-name families: cover-site routers, their converts and reverts and checks through each node',
+  },
+  {
     name: 'sni-report-sweep',
     everyMs: DAY,
     description: 'Server-name families: delete attributed report counts older than the window',

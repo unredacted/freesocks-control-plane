@@ -17,7 +17,9 @@ import { runWithCronOutcome } from './cronHeartbeat';
 import { isPublicIpLiteral } from './lib/edges/ip';
 import { classifyHandshakeError, resolvePublic } from './lib/edges/probes/internal';
 import { judgeHandshake, type HandshakeResult } from './lib/edges/sni/family';
-import { qualificationNetworkVerdict } from './lib/edges/networks';
+import { allOnNetwork, qualificationNetworkVerdict } from './lib/edges/networks';
+import { ROUTER_UPSTREAM_PORT } from './lib/backend/sniRouter';
+import type { Id } from './_generated/dataModel';
 
 const TIMEOUT_MS = 8000;
 const GAP_MS = 500;
@@ -122,7 +124,7 @@ export const run = internalAction({
       // FCP's own test of sends still waiting on a node, on this cron's cadence
       // (sniAutoConfirm.ts; nothing while `edge.sni.autoConfirm` is off).
       await ctx.scheduler.runAfter(0, internal.sniAutoConfirm.sweep, {});
-      const { names, networks, defer } = await ctx.runQuery(
+      const { names, networks, allNetworks, defer } = await ctx.runQuery(
         internal.sniFamilies.dueForQualification,
         {},
       );
@@ -132,22 +134,31 @@ export const run = internalAction({
       let ok = 0;
       const dialled = new Map<string, Awaited<ReturnType<typeof dialAddress>>>();
       for (const n of names) {
-        if (!dialled.has(n.address)) dialled.set(n.address, await dialAddress(n.address));
-        const at = dialled.get(n.address)!;
+        // A cover-site router list's name is its own target (sniRouter.ts):
+        // dialled on its own public answers, on the port the router dials.
+        const own = n.own === true;
+        const answers = own || n.network ? await answersOf(n.name) : [];
+        let at: Awaited<ReturnType<typeof dialAddress>>;
+        if (own) at = await dialAddress(n.name);
+        else {
+          if (!dialled.has(n.address)) dialled.set(n.address, await dialAddress(n.address));
+          at = dialled.get(n.address)!;
+        }
+        const port = own ? ROUTER_UPSTREAM_PORT : n.port;
         // A family on a network: the target and the name must both live on it
         // (lib/edges/networks.ts), before any handshake is worth making. An
         // operator's "use anyway" lifts only the name's own network check.
         const net = n.network ? networks[n.network] : undefined;
         const network =
           net && at.ok
-            ? qualificationNetworkVerdict(at.all, await answersOf(n.name), net, {
+            ? qualificationNetworkVerdict(at.all, answers, net, {
                 useAnyway: n.useAnyway === true,
               })
             : null;
         const shake: HandshakeResult = at.ok
           ? network?.code
             ? { ok: false, error: network.code }
-            : await tlsInspect({ host: at.host, port: n.port, servername: n.name })
+            : await tlsInspect({ host: at.host, port, servername: n.name })
           : { ok: false, error: at.error };
         const verdict = judgeHandshake(shake, { requireH2: n.requireH2 });
         if (verdict.ok) ok++;
@@ -162,6 +173,14 @@ export const run = internalAction({
           // What this verdict was judged under: an operator who turned "use
           // anyway" on or off meanwhile gets the recheck they asked for instead.
           ...(n.network ? { useAnyway: n.useAnyway === true } : {}),
+          // Where its own site lives: every network holding all its answers.
+          ...(own
+            ? {
+                networks: Object.entries(allNetworks)
+                  .filter(([, p]) => answers.length > 0 && allOnNetwork(answers, p))
+                  .map(([id]) => id as Id<'edgeNetworks'>),
+              }
+            : {}),
         });
         await new Promise((r) => setTimeout(r, GAP_MS));
       }

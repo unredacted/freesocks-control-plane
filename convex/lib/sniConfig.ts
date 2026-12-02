@@ -16,6 +16,13 @@ export interface SniConfig {
    * a send"). Off: only a person's test does. Ships off.
    */
   autoConfirm: boolean;
+  /**
+   * `edge.sni.router.enabled`: a list may carry a per-name cover-site router
+   * (docs/edges.md "A list with a site per name"), converted per transport by
+   * an operator. Off: no convert is accepted and no router check runs; a
+   * router already on can still be turned off. Ships off.
+   */
+  routerEnabled: boolean;
   /** Names checked per cron tick (every 5 min). */
   qualifyPerTick: number;
   /** A qualified name is checked again after this long. */
@@ -39,6 +46,7 @@ export interface SniConfig {
 export const SNI_DEFAULTS: SniConfig = {
   enabled: false,
   autoConfirm: false,
+  routerEnabled: false,
   qualifyPerTick: 40,
   requalifyHours: 24,
   suspendAfterFails: 2,
@@ -56,6 +64,7 @@ export const SNI_BOUNDS = {
 export const SNI_KEYS = {
   enabled: 'edge.sni.enabled',
   autoConfirm: 'edge.sni.autoConfirm',
+  routerEnabled: 'edge.sni.router.enabled',
   qualifyPerTick: 'edge.sni.qualifyPerTick',
   requalifyHours: 'edge.sni.requalifyHours',
   suspendAfterFails: 'edge.sni.suspendAfterFails',
@@ -88,6 +97,7 @@ export async function resolveSniConfig(db: DatabaseReader): Promise<SniConfig> {
   return {
     enabled: sanitizeBool(raw.enabled, D.enabled),
     autoConfirm: sanitizeBool(raw.autoConfirm, D.autoConfirm),
+    routerEnabled: sanitizeBool(raw.routerEnabled, D.routerEnabled),
     qualifyPerTick: sanitizeInt(
       raw.qualifyPerTick,
       B.qualifyPerTick.min,
@@ -126,7 +136,7 @@ export function sniConfigWrites(patch: Record<string, unknown>): {
   for (const p of Object.keys(SNI_KEYS) as Path[]) {
     const v = patch[p];
     let value: unknown;
-    if (p === 'enabled' || p === 'autoConfirm') {
+    if (p === 'enabled' || p === 'autoConfirm' || p === 'routerEnabled') {
       if (typeof v !== 'boolean') continue;
       value = v;
     } else {

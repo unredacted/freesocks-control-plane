@@ -13,6 +13,7 @@ import type {
   SniVantageRow,
 } from '../../../../../../shared/contracts/sni';
 import { SNI_VANTAGE_REASONS } from '../../../../../../shared/contracts/sni';
+import { ROUTER_ERROR_WORDS } from './routerWords';
 
 export type Dot = 'green' | 'amber' | 'red' | 'grey';
 
@@ -254,6 +255,7 @@ export function importWords(r: SniImportResult): string[] {
 
 /** Refusals of this section, in words. */
 const ERROR_WORDS: Record<string, string> = {
+  ...ROUTER_ERROR_WORDS,
   'edge.sni.bad_target': 'The cover site has to be a public hostname and a port.',
   'edge.sni.cap': 'This SNI list is full.',
   'edge.sni.disabled': 'SNI lists are turned off. Turn them on first.',

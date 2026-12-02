@@ -40,6 +40,7 @@ import {
   internalMutation,
   internalQuery,
   type MutationCtx,
+  type QueryCtx,
 } from './_generated/server';
 import {
   CLIENT_CHECK_BUDGET_MS,
@@ -63,6 +64,7 @@ import { verificationCurrent } from './lib/edges/verification';
 import { verificationListenerOf } from './lib/edges/verificationContext';
 import { resolveSniConfig } from './lib/sniConfig';
 import { acceptReceipt, boundListeners, receiptContextOf } from './sniRollouts';
+import { routerPending } from './sniRouter';
 
 /**
  * Rollouts one page of a sweep looks at. A sweep walks every send still
@@ -78,8 +80,8 @@ const SWEEP_PAGE = 25;
  * check's confirmation only while its switch is on and its location ticked),
  * an operator's tick first. Null: the node has none, and stays manual.
  */
-async function testAddress(
-  ctx: { db: MutationCtx['db'] },
+export async function testAddress(
+  ctx: { db: QueryCtx['db'] },
   relay: Doc<'relays'>,
   listener: Doc<'relayListeners'>,
 ): Promise<Doc<'edges'> | null> {
@@ -178,7 +180,17 @@ export const sweep = internalMutation({
         const active = new Set(
           (listener.tlsNames ?? []).filter((n) => n.status === 'active').map((n) => n.name),
         );
-        const pending = r.names.filter((n) => usable.has(n) && !active.has(n));
+        // A cover-site router (convex/sniRouter.ts): a name is tested on a node
+        // only after its own through-node check there, and a held name is
+        // tested again while its conversion proves it.
+        const pending = b.router?.written
+          ? await routerPending(
+              ctx.db,
+              b,
+              listener,
+              r.names.filter((n) => usable.has(n)),
+            )
+          : r.names.filter((n) => usable.has(n) && !active.has(n));
         if (pending.length === 0) continue;
         if (!autoTestDue(mine, now)) continue;
         const edge = await testAddress(ctx, relay, listener);

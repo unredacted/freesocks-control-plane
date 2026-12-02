@@ -25,6 +25,7 @@ import { isPublicIpLiteral } from './lib/edges/ip';
 import { bumpEpochAndRefresh } from './lib/edges/relayGuards';
 import { normalizeName } from './lib/edges/registration';
 import { hostSniOf, retireFamilyNames } from './relayListeners';
+import { syncOffNetwork } from './sniRouter';
 import {
   MAX_NAMES_PER_FAMILY,
   judgeImport,
@@ -504,6 +505,12 @@ export const create = internalMutation({
     // The network's slug (docs/edges.md "Networks"): the target and every name
     // must resolve inside it.
     network: v.optional(v.string()),
+    /**
+     * `sni-router`: each name is served by its OWN site through a router on
+     * the node (convex/sniRouter.ts); the target is the default cover site
+     * for names off the list. Only while `edge.sni.router.enabled` is on.
+     */
+    targetKind: v.optional(v.union(v.literal('static'), v.literal('sni-router'))),
     ...actor,
   },
   handler: async (ctx, a) => {
@@ -522,9 +529,12 @@ export async function insertFamily(
     targetPort: number;
     requireH2?: boolean;
     network?: string;
+    targetKind?: 'static' | 'sni-router';
     actorAdminId?: Id<'adminUsers'>;
   },
 ): Promise<Doc<'sniFamilies'>> {
+  if (a.targetKind === 'sni-router' && !(await resolveSniConfig(ctx.db)).routerEnabled)
+    refuse('edge.sni.router_disabled', 'Cover-site routers are switched off');
   if (!SNI_LIST_SLUG.test(a.slug))
     refuse('validation', 'A slug is lowercase letters, digits and dashes');
   // The SNIs tab's own views sit beside the lists at /admin/servers/snis/<slug>.
@@ -532,7 +542,10 @@ export async function insertFamily(
     refuse('validation', 'That slug is the address of an SNIs page. Pick another');
   // Taken by a list now, or held by one that was renamed (its old address still opens it).
   if (await sniFamilyBySlug(ctx.db, a.slug)) refuse('conflict', 'A family with that slug exists');
-  const target = checkTarget(a.targetAddress, a.targetPort);
+  const target = {
+    ...checkTarget(a.targetAddress, a.targetPort),
+    kind: a.targetKind ?? ('static' as const),
+  };
   const networkId = a.network ? await networkIdOfSlug(ctx.db, a.network) : null;
   const id = await ctx.db.insert('sniFamilies', {
     slug: a.slug,
@@ -546,7 +559,7 @@ export async function insertFamily(
   });
   await audit(ctx, 'edge.sni.family.create', a.actorAdminId, {
     slug: a.slug,
-    targetKind: 'static',
+    targetKind: target.kind,
     ...(a.network ? { network: a.network } : {}),
   });
   return (await ctx.db.get(id))!;
@@ -858,7 +871,9 @@ export const setUseAnyway = internalMutation({
   },
   handler: async (ctx, a) => {
     const f = await familyBySlug(ctx, a.slug);
-    if (a.on && !f.networkId)
+    // A cover-site router list is checked per name and front (the front's
+    // network against the name's own site), whatever the list's network.
+    if (a.on && !f.networkId && f.target.kind !== 'sni-router')
       refuse('edge.sni.no_network', 'This list has no network, so every server name is on it');
     const wanted = new Set(a.names.map((n) => normalizeName(n)).filter((n): n is string => !!n));
     const reason = a.reason?.trim().slice(0, USE_ANYWAY_REASON_MAX) || undefined;
@@ -885,6 +900,8 @@ export const setUseAnyway = internalMutation({
       });
       count++;
     }
+    // Copied onto the names handed out now, so a render reads it at once.
+    if (f.target.kind === 'sni-router') await syncOffNetwork(ctx, f._id, [...wanted], a.on);
     // Counts only: the reason is free text and may name the cover site.
     await audit(ctx, 'edge.sni.names.use_anyway', a.actorAdminId, {
       slug: f.slug,
@@ -1043,7 +1060,7 @@ export const dueForQualification = internalQuery({
   args: {},
   handler: async (ctx) => {
     const cfg = await resolveSniConfig(ctx.db);
-    if (!cfg.enabled) return { names: [], networks: {}, defer: [] };
+    if (!cfg.enabled) return { names: [], networks: {}, allNetworks: {}, defer: [] };
     const cutoff = Date.now() - cfg.requalifyHours * 3_600_000;
     // Oldest-checked first. What is not checked now (a retired or burned name,
     // a switched-off family, a network without ranges yet) is walked past and
@@ -1064,6 +1081,11 @@ export const dueForQualification = internalQuery({
       network?: string;
       /** An operator's "use anyway": the name may resolve off the network. */
       useAnyway?: true;
+      /**
+       * A cover-site router list (`target.kind: 'sni-router'`): the name is
+       * its own target, dialled on its own public answers, port 443.
+       */
+      own?: true;
     }[] = [];
     const families = new Map<string, Doc<'sniFamilies'> | null>();
     // A family's network once per family; `null` = it has no ranges yet.
@@ -1099,15 +1121,25 @@ export const dueForQualification = internalQuery({
         requireH2: f.requireH2,
         ...(f.networkId ? { network: f.networkId as string } : {}),
         ...(f.networkId && n.networkOverride ? { useAnyway: true as const } : {}),
+        ...(f.target.kind === 'sni-router' ? { own: true as const } : {}),
       });
       if (out.length >= cfg.qualifyPerTick) break;
     }
     const used = new Set(out.map((o) => o.network).filter((k): k is string => !!k));
+    // A router list's name records every network its own site lives on
+    // (coherence per front, lib/edges/sni/router.ts): all of them, once.
+    const all: Record<string, NetworkPrefixes> = {};
+    if (out.some((o) => o.own))
+      for (const n of await ctx.db.query('edgeNetworks').collect()) {
+        const p = await networkPrefixes(ctx.db, n._id);
+        if (p) all[n._id as string] = p;
+      }
     return {
       names: out,
       networks: Object.fromEntries(
         [...networks].filter(([k, p]) => used.has(k) && p) as [string, NetworkPrefixes][],
       ),
+      allNetworks: all,
       defer,
     };
   },
@@ -1148,6 +1180,8 @@ export const recordQualification = internalMutation({
      * while the check ran: the verdict is dropped and the name stays due.
      */
     useAnyway: v.optional(v.boolean()),
+    /** A cover-site router list's name: the networks its own site resolved on. */
+    networks: v.optional(v.array(v.id('edgeNetworks'))),
   },
   handler: async (ctx, a) => {
     const n = await ctx.db.get(a.id);
@@ -1180,6 +1214,7 @@ export const recordQualification = internalMutation({
         ...(a.tlsVersion ? { tlsVersion: a.tlsVersion } : {}),
         ...(a.alpn ? { alpn: a.alpn } : {}),
         ...(a.offNetwork ? { offNetwork: true } : {}),
+        ...(a.networks ? { networks: a.networks } : {}),
       },
       checkedAt: Date.now(),
       updatedAt: Date.now(),
@@ -1341,6 +1376,9 @@ export const unbind = internalMutation({
   handler: async (ctx, a) => {
     const b = await ctx.db.get(a.bindingId);
     if (!b) return refuse('not_found', 'No such binding');
+    // The router's pieces are FCP's only while the binding records them.
+    if (b.router)
+      refuse('edge.sni.router_on', 'This transport has its cover-site router. Turn it off first');
     const f = await ctx.db.get(b.familyId);
     const server = await ctx.db.get(b.backendServerId);
     await ctx.db.delete(b._id);

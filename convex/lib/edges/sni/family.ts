@@ -11,6 +11,7 @@
  * adding its replacement needs both on the backend at once.
  */
 import { normalizeName } from '../registration';
+import { routerPortOf } from '../../backend/sniRouter';
 
 /** Production Xray takes 1024 names on one transport (measured); this is the working cap. */
 export const PANEL_ALLOWLIST_MAX = 512;
@@ -165,9 +166,17 @@ export function planAllowlist(
   };
 }
 
+/**
+ * Whether a transport's REALITY target fits a list's. A list with one cover
+ * site (`static`) needs exactly that site. A cover-site router list
+ * (`sni-router`) takes its default cover site (before its router is on) or
+ * its router on the node (`127.0.0.1`, a port of `ROUTER_PORT_RANGE`).
+ */
 export function sameTarget(
   a: { address: string; port: number } | null | undefined,
-  b: { address: string; port: number },
+  b: { kind?: 'static' | 'sni-router'; address: string; port: number },
 ): boolean {
-  return !!a && a.address.toLowerCase() === b.address.toLowerCase() && a.port === b.port;
+  if (!a) return false;
+  if (b.kind === 'sni-router' && routerPortOf(`${a.address}:${a.port}`) !== null) return true;
+  return a.address.toLowerCase() === b.address.toLowerCase() && a.port === b.port;
 }

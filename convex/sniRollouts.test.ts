@@ -481,9 +481,16 @@ describe('acceptance', () => {
 
     const moved = await receipt(t, rolloutId!, edgeId);
     const profile = (await t.run((ctx) => ctx.db.query('panelProfiles').collect()))[0];
-    await t.run((ctx) => ctx.db.patch(profile._id, { changeToken: 'someone-else-wrote' }));
+    // The transport's own scope moved (its entry was edited on the backend).
+    const moveScope = (to: string | undefined) =>
+      t.run((ctx) =>
+        ctx.db.patch(profile._id, {
+          inbounds: profile.inbounds.map((i) => ({ ...i, scopeToken: to ?? i.scopeToken })),
+        }),
+      );
+    await moveScope('someone-else-wrote');
     await expect(confirm(moved.receiptId)).rejects.toThrow(/profile_moved/);
-    await t.run((ctx) => ctx.db.patch(profile._id, { changeToken: moved.expectedToken }));
+    await moveScope(undefined);
 
     const stale = await receipt(t, rolloutId!, edgeId);
     // The listener changed materially after the link was made: the endpoint needs a retest.

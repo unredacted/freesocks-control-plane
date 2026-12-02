@@ -1,0 +1,12 @@
+# One site of the cover-site router run: its one certificate (router-certs.sh)
+# for every name asked, over IPv4 and IPv6, many connections at once.
+{
+	admin off
+	auto_https off
+	fallback_sni {$SITE}
+}
+
+https://:443 {
+	tls /certs/{$SITE}.pem /certs/{$SITE}.key
+	respond "{$SITE}"
+}

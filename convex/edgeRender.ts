@@ -12,6 +12,7 @@
  * the binding's policy version while the subscription is edge-required, null
  * for a subscription no origin covers.
  */
+import { offeredThrough } from './lib/edges/sni/router';
 import { ownCodesOf } from './lib/edges/ownPools';
 import { locationKeyOf } from './lib/edges/locations';
 import { verificationListenersOf } from './lib/edges/verificationContext';
@@ -276,6 +277,7 @@ export async function publishedEdgesOf(
           ...new Set([...(location?.forCountries?.codes ?? []), ...(edge.audience ?? [])]),
         ],
         memberPlace: location?.memberPlace,
+        frontNetwork: location?.networkId as string | undefined,
       }),
     );
   }
@@ -300,9 +302,15 @@ export function toPublishedEdge(
     meantFor?: readonly string[];
     /** Where its location is, for members (`edgeLocations.memberPlace`). */
     memberPlace?: { name?: string; country?: string };
+    /**
+     * The network its location's addresses come from: a cover-site router's
+     * name whose own site lives elsewhere is not offered through it unless an
+     * operator allowed it off-network (lib/edges/sni/router.ts `offeredThrough`).
+     */
+    frontNetwork?: string;
   } = {},
 ): PublishedEdge {
-  const { addressName, meantFor = [], memberPlace } = extras;
+  const { addressName, meantFor = [], memberPlace, frontNetwork } = extras;
   // The effective per-country state (edgeCountry.ts), entries past their
   // `until` already dropped: only an assignment given an `edgeCountry` reads it.
   const country = liveCountryState(edge.countryState?.byCountry, now);
@@ -343,15 +351,17 @@ export function toPublishedEdge(
         }
       : {}),
     serverNames: protocolUsesSni(proto)
-      ? (listener.tlsNames ?? []).map((s) => ({
-          sni: s.name,
-          status: s.status,
-          retiredAt: s.retiredAt,
-          drainUntil: s.drainUntil,
-          ...(s.blockedIn?.length ? { blockedIn: s.blockedIn } : {}),
-          ...(s.provenIn?.length ? { provenIn: s.provenIn } : {}),
-          ...(s.listedIn?.length ? { listedIn: s.listedIn } : {}),
-        }))
+      ? (listener.tlsNames ?? [])
+          .filter((s) => offeredThrough(s, frontNetwork))
+          .map((s) => ({
+            sni: s.name,
+            status: s.status,
+            retiredAt: s.retiredAt,
+            drainUntil: s.drainUntil,
+            ...(s.blockedIn?.length ? { blockedIn: s.blockedIn } : {}),
+            ...(s.provenIn?.length ? { provenIn: s.provenIn } : {}),
+            ...(s.listedIn?.length ? { listedIn: s.listedIn } : {}),
+          }))
       : [],
     ...(listener.sniPick ? { sniPick: listener.sniPick } : {}),
     ...(provenIn.length > 0 ? { provenIn } : {}),

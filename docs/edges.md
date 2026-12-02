@@ -3437,12 +3437,12 @@ edge maps its own port to the transport's).
 
 Ships dormant: `edge.sni.enabled` is off. Off, nothing is qualified and no family can be bound.
 
-| Table                   | Holds                                                                                                                                                                                                                                                                                                                                       |
-| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `sniFamilies`           | `slug`, `label`, `target {kind: static, address, port}`, `enabled`, `requireH2`. The **target is immutable**: every name was checked against it, and an allowlist is only safe for the target it was built for. A different target is a new family. `sni-router` (a target on the node that follows the presented name) is a reserved kind. |
-| `sniNames`              | `name` (fleet-unique: one family per name), `seq` (monotonic per family, never reused: the order names are taken in), `status`, `qualification`.                                                                                                                                                                                            |
-| `sniInboundBindings`    | One family bound to one backend transport: the single authoritative allowlist for it, with its `generation`.                                                                                                                                                                                                                                |
-| `sniInboundNameHistory` | Every name a transport has **ever** listed, keyed by transport and name, independent of any binding (it survives unbind and rebind and is never reset). Binding records everything the transport lists at that moment as seen.                                                                                                              |
+| Table                   | Holds                                                                                                                                                                                                                                                                                                                                                                                                         |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `sniFamilies`           | `slug`, `label`, `target {kind: static, address, port}`, `enabled`, `requireH2`. The **target is immutable**: every name was checked against it, and an allowlist is only safe for the target it was built for. A different target is a new family. `sni-router`: each name is served by its own site through a router on the node; the target is the default cover site (see "A list with a site per name"). |
+| `sniNames`              | `name` (fleet-unique: one family per name), `seq` (monotonic per family, never reused: the order names are taken in), `status`, `qualification`.                                                                                                                                                                                                                                                              |
+| `sniInboundBindings`    | One family bound to one backend transport: the single authoritative allowlist for it, with its `generation`.                                                                                                                                                                                                                                                                                                  |
+| `sniInboundNameHistory` | Every name a transport has **ever** listed, keyed by transport and name, independent of any binding (it survives unbind and rebind and is never reset). Binding records everything the transport lists at that moment as seen.                                                                                                                                                                                |
 
 **Name states.** `active` (usable once it qualifies), `suspended` (it stopped qualifying; it
 comes back by itself when it qualifies again), `retired` (an operator took it out), `burned`
@@ -3645,6 +3645,119 @@ its test aside, or it stopped after four tries; on a name list's page, each node
 Servers' "Action needed", "FCP is testing one now". `GET sni/transports` carries `autoTest` per node
 (state, the name, how many did not pass, verdict or code, engines) and `switches.autoTest`
 (`ready`, `off`, `not_configured`, `unhealthy`).
+
+### A list with a site per name
+
+A list's transport has ONE target, so a list normally holds only names that one site serves.
+A **cover-site router list** (`target.kind: 'sni-router'`) lifts that: the transport's REALITY
+target points at a router on the node, which reads the presented name and connects to that
+name's **own** site; a name off the list goes to the list's target, now its **default cover
+site**. Lists become "names that work", each covered by its real site. Ships dormant
+(`edge.sni.router.enabled`, off): off, no router list can be created and no transport can be
+converted; a router already on keeps its checks and can still be turned off.
+
+**Qualification** of a router list's name dials the name itself (its own public answers, port
+443, the same guarded dial and the same verdicts), and records the networks its own site
+lives on (every network holding all its answers). Suspend and recover are unchanged.
+
+**The block** (`lib/backend/sniRouter.ts`, pure, one per bound transport `T`), all in the
+Xray config FCP already writes, so nothing is installed on a node:
+
+- inbound `fcp-sni-T`: `dokodemo-door` on `127.0.0.1`, a port of the reserved range
+  10400-10499 (below the ephemeral range, clear of the WARP proxy's 40000, the ingress routes'
+  8443/8444 and the node API's 2222), TLS sniffing that rewrites the destination
+  (`routeOnly: false`). The upstream port (443) is written out: sniffing replaces only the
+  address, and an unset dokodemo port would inherit the router's own;
+- outbounds `fcpsni-T-direct` (freedom, `AsIs`) and `fcpsni-T-default` (freedom with
+  `redirect` to the default cover site), appended after the profile's own (Xray sends
+  unmatched traffic to the FIRST outbound; a profile with none of its own is refused);
+- rules at the top of `routing.rules`, both scoped to the router inbound: `fcpsni-T-names`
+  (`full:<name>` for every listed name -> direct) and `fcpsni-T-default` (the rest ->
+  default). The allowlist is the transport's `serverNames`, written in the same patch.
+
+**The guard.** Both outbounds carry explicit `finalRules`: block the private, loopback,
+link-local, benchmark, multicast and reserved ranges (IPv4 and IPv6; not an IPv4-mapped /96, which
+Xray v26.7.28 refuses, stopping the node),
+block every public address of every node of the profile and of the backend's edges, allow the
+rest. A dokodemo inbound gets no default private-address block from freedom (Xray v26.7.28
+gives one only to vless, vmess, trojan, hysteria, wireguard and shadowsocks inbounds), so
+without these a listed name resolving to `127.0.0.1` would reach the node's own services. With
+a leading block rule freedom resolves the name on the node before dialing even under `AsIs`,
+checks the address it is about to dial, and dials that address; `redirect` applies before
+that, so the fallback is covered too. A routing `ip` rule is not the guard: under `AsIs`
+routing sees only the name.
+
+**Ownership.** `fcpsni-*` pieces count as FCP's only while the binding records a router write
+(`sniInboundBindings.router.written`); otherwise the profile is refused (`tag_collision`) and
+a strip leaves them alone. Egress never falls back to a router outbound, never counts one as
+the profile's own freedom, and never routes the router inbound (cover traffic never goes
+through WARP). The router inbound is never offered as a transport (discovery skips
+`fcp-sni-*`). The egress block and every router keep ONE order whichever was written first
+(`lib/backend/ownedBlocks.ts`): outbounds = the profile's own, then egress, then routers by
+tag; rules = routers first, by transport (names, then catch-all), then everything else as it
+was. Writing either again is no change.
+
+**Turning it on** (`POST sni/bindings/{id}/router {acknowledgeUnverified?}`) is its own op,
+never a names rollout:
+
+1. **Preflight.** The list is a router list and the transport forwards to its default site
+   now. Every name members hold qualified on its own site
+   (`edge.sni.router_held_unserved`). A port of the range is free on the profile, and every
+   role-run node of the profile reported it free on its current machine revision
+   (`routerPortsFree` in the applied report, `edge.sni.router_port_unreported` until then).
+   Adopted nodes, and nodes FCP never enrolled, cannot report: they need
+   `acknowledgeUnverified`. A router binds on **every** node of its profile (the backend keeps
+   unmanaged inbounds when it filters a profile down to a node's transports), even where its
+   transport is not active, and a failed bind stops that node's Xray: canary on a dedicated
+   profile.
+2. **One write** through the ledger: the router block and the target (`setSniRouter`). A
+   profile that cannot carry the block beside its egress block refuses at the preview.
+3. **`converting`** (30 minutes). The listener's site stays the default cover site, so the
+   endpoint confirmations members' names ride on still hold; that carry-over is provisional,
+   for the names members hold only, and audited (`edge.sni.router.carryover`). Names
+   rollouts wait. FCP proves every held name on every node, through the node and
+   authenticated (below).
+4. **`active`** once every node proved every held name. A node that did not come back after
+   the write (the ledger's node tracking, or the backend seeing it offline since), a held
+   name failing through a node, or the deadline: an **automatic revert**.
+
+**Proof per node, per name** (cron `sni-router`, every 5 min, idle without a router). The
+witness of a names rollout proves only that the generation landed. Each name is offered on a
+node after **both** (`sniRouterProofs`): a **through-node check** (an unauthenticated
+handshake through the node's tested address, presenting the name, gets a certificate valid
+for it) and FCP's **authenticated** client check (or a person's test link). A **fallback
+check** presents a random name no list holds and expects the default site's certificate
+(its names cover the default cover host; it mismatches the presented name, as it should).
+Three failures in a row over at least 30 minutes retire a name **on that node** (drained,
+never its last name; audited `edge.sni.router.name_retired`); two passes in a row offer it
+again, after a fresh authenticated check.
+
+**Front coherence.** A name looks most natural through a front on the network its own site
+lives on. Per name and front: the name's own networks against the front's location network.
+An off-network name is not offered through that front unless an operator allowed it
+("Allow off-network", `POST sni/families/{slug}/use-anyway`); a front or name with no network
+known is not checked. Ranking is unchanged.
+
+**Turning it off** (`POST sni/bindings/{id}/router-off`, or automatic): from `converting`
+the write follows at once (no name only the router serves was issued); a convert write still
+settling is waited for. From `active`, names the original site does not serve (checked against
+it now) stop being issued on every node and drain first. Then one write: the target back, the
+block out; its rollout row carries the transport's new scope, so later tests are checked
+against what the backend holds. Members never lose a name meanwhile: an authenticated session
+does not use the target. The list stays a router list: its names are sent again only once its
+router is on again (`edge.sni.router_needed`), or the transport is bound to a list with one
+cover site.
+
+**Receipts survive unrelated writes.** A rollout records its transport's **scope**: a keyed
+digest of that transport's own entry and its router (`scopeToken` in the read cache), and a
+receipt is checked against it instead of the whole-profile token. An egress or logging write
+on the same profile leaves pending receipts valid. When the scope did move (an edit of the
+transport itself) and its names did not, **Re-prove** (`POST sni/bindings/{id}/reprove`)
+issues fresh receipts for what the backend holds, without a write.
+
+Status: `GET sni/bindings/{id}/router`. Audited as `edge.sni.router.*` (convert, carryover,
+active, failed, revert, off, name_retired, name_reoffered) and `edge.sni.reprove`: counts and
+codes only, never a name or an address.
 
 ### A transport's names
 
