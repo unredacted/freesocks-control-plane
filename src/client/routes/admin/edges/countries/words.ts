@@ -183,7 +183,13 @@ export function probesLine(a: CountryViewAddress, now = Date.now()): string | nu
   const never = p.neverReached
     ? ` Never reached from there: ${plural(p.neverReached.checks, 'failing check')} on ${plural(p.neverReached.networks, 'network')} since ${relativeTime(p.neverReached.since, now)}.`
     : '';
-  return `Probes ${verdict} (${counts}), ${when}.${never}`;
+  const block =
+    p.nameBlock === 'domain_blocked'
+      ? ' The whole domain is blocked there: its base domain fails too.'
+      : p.nameBlock === 'subdomain_blocked'
+        ? ' Only this name is blocked there: its base domain gets through.'
+        : '';
+  return `Probes ${verdict} (${counts}), ${when}.${never}${block}`;
 }
 
 /** The last round with controls, in one line (null: no round on record). */

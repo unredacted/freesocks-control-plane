@@ -25,6 +25,7 @@ import {
   FREEDOM_WITHHELD_REASONS,
   REAL_HOST_READINGS,
   INBOUND_UNSUPPORTED_CODES,
+  NAME_BLOCKS,
   PREFLIGHT_KINDS,
   RESTORE_PHASES,
   RESTORE_PURPOSES,
@@ -715,6 +716,10 @@ export const RelaySuspicion = z.object({
       countries: z.array(z.string()),
       /** Probe evidence that counts by sustained unreachability (never reached from there). */
       neverReached: z.array(z.string()).optional(),
+      /** A front's countries where only its name is blocked (its base domain gets through). */
+      nameBlocked: z.array(z.string()).optional(),
+      /** A front's countries where its whole domain is blocked. */
+      domainBlocked: z.array(z.string()).optional(),
     }),
   ),
   firstSeenAt: isoN,
@@ -1261,6 +1266,10 @@ export const EdgeAdmin = z.object({
   reachability: z
     .object({ byCountry: z.array(ProbeReachabilityCountry), updatedAt: iso })
     .nullable(),
+  /** A CDN front's base domain (null: an L4 edge, or a front that is its own registrable domain). */
+  baseDomain: z.string().nullable().default(null),
+  /** Countries where only the front's name, or its whole domain, is blocked. */
+  nameBlocks: z.array(z.object({ country: z.string(), block: z.enum(NAME_BLOCKS) })).default([]),
   destroyAttempts: z.number(),
   failure: z
     .object({
@@ -1475,7 +1484,7 @@ export type EdgeRotationDetail = z.infer<typeof EdgeRotationDetail>;
 
 // --- probes -------------------------------------------------------------------------------------
 
-export const PROBE_TARGET_KINDS = ['edge', 'relay', 'custom'] as const;
+export const PROBE_TARGET_KINDS = ['edge', 'relay', 'custom', 'domain'] as const;
 export const ProbeTargetKind = z.enum(PROBE_TARGET_KINDS);
 export type ProbeTargetKind = z.infer<typeof ProbeTargetKind>;
 export const ProbeTargetRef = z.object({ kind: ProbeTargetKind, ref: z.string(), key: z.string() });
@@ -1815,6 +1824,8 @@ export const CountryViewProbes = z.object({
   neverReached: z
     .object({ checks: z.number(), networks: z.number(), since: z.number(), lastAt: z.number() })
     .optional(),
+  /** A front: only its name, or its whole domain, is blocked there. */
+  nameBlock: z.enum(NAME_BLOCKS).optional(),
 });
 
 /**

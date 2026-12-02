@@ -78,6 +78,7 @@ import { PROBE_COUNTS_KEY, freshProbeCounts } from './lib/edges/probes/networks'
 import { shapeProtocolFor } from './lib/edges/verifyRung';
 import { hostSniOf } from './relayListeners';
 import { refreshPartialRung } from './edgeVerification';
+import { DOMAIN_PROBE_PORT, frontBaseDomainOf, readProbeDomains } from './probeDomains';
 
 const MIN = 60_000;
 /** Settled probe runs are evidence history, not a ledger: 14 days is plenty for the admin view. */
@@ -106,7 +107,7 @@ const MAX_FAIL_NETWORKS = 16;
 /** Readings one action may hand `noteGlobalping` (an action makes a few dozen calls at most). */
 const MAX_READINGS = 200;
 
-export const PROBE_TARGET_KINDS = ['edge', 'relay', 'custom'] as const;
+export const PROBE_TARGET_KINDS = ['edge', 'relay', 'custom', 'domain'] as const;
 export type ProbeTargetKind = (typeof PROBE_TARGET_KINDS)[number];
 export interface ProbeTargetRef {
   kind: ProbeTargetKind;
@@ -126,7 +127,7 @@ const probeTrigger = v.union(
   v.literal('qualification'),
 );
 const probeTargetRef = v.object({
-  kind: v.union(v.literal('edge'), v.literal('relay'), v.literal('custom')),
+  kind: v.union(v.literal('edge'), v.literal('relay'), v.literal('custom'), v.literal('domain')),
   ref: v.string(),
 });
 const probeResult = v.object({
@@ -302,6 +303,20 @@ async function resolveTarget(
       probeProtocol: 'tcp',
       udpListeners: listeners.filter((s) => s.deployed && !s.retired && s.transport === 'udp')
         .length,
+    };
+  }
+  if (t.kind === 'domain') {
+    // A front's base domain (convex/probeDomains.ts): the same TLS check by
+    // name the fronts get, on a site's HTTPS port, so a refusal of the whole
+    // domain shows beside a refusal of one name.
+    const row = await ctx.db.get(t.ref as Id<'probeDomains'>);
+    if (!row || !isValidHostname(row.domain)) return null;
+    return {
+      kind: t.kind,
+      label: row.domain,
+      addresses: { name: row.domain },
+      ports: [DOMAIN_PROBE_PORT],
+      probeProtocol: 'tls',
     };
   }
   const row = await ctx.db.get(t.ref as Id<'probeTargets'>);
@@ -1306,6 +1321,9 @@ async function refreshTargetSummary(ctx: MutationCtx, target: ProbeTargetRef, no
   } else if (target.kind === 'relay') {
     if (await ctx.db.get(target.ref as Id<'relays'>))
       await ctx.db.patch(target.ref as Id<'relays'>, { reachability, updatedAt: now });
+  } else if (target.kind === 'domain') {
+    if (await ctx.db.get(target.ref as Id<'probeDomains'>))
+      await ctx.db.patch(target.ref as Id<'probeDomains'>, { reachability, updatedAt: now });
   } else if (await ctx.db.get(target.ref as Id<'probeTargets'>)) {
     await ctx.db.patch(target.ref as Id<'probeTargets'>, { reachability, updatedAt: now });
   }
@@ -1664,6 +1682,20 @@ export const matrix = internalQuery({
         });
       }
     }
+    for (const d of (await ctx.db.query('probeDomains').collect()).sort((a, b) =>
+      a.domain.localeCompare(b.domain),
+    )) {
+      targets.push({
+        key: `domain:${d._id}`,
+        kind: 'domain' as const,
+        ref: d._id as string,
+        label: d.domain,
+        // The fronts under it (the client words it); 0 = no longer probed.
+        detail: String(d.names),
+        enabled: d.names > 0,
+        reachability: mapSummaryAdmin(d.reachability),
+      });
+    }
     for (const t of await ctx.db.query('probeTargets').collect()) {
       targets.push({
         key: `custom:${t._id}`,
@@ -1907,8 +1939,9 @@ export const due = internalQuery({
       suspected: boolean;
       /**
        * Who goes first when the budget is short: 0 a repeat round a country
-       * verdict waits for, 1 a suspected origin's edge (or a reference site
-       * while one is suspected), 2 a published edge or an operator target, 3 a
+       * verdict waits for, 1 a suspected origin's edge (or the base domain of
+       * its front's name, or a reference site while one is suspected), 2 a
+       * published edge, a front's base domain or an operator target, 3 a
        * spare.
        */
       rank: number;
@@ -1971,6 +2004,10 @@ export const due = internalQuery({
       }
     }
     const baseInterval = cfg.probe.intervalMinutes * MIN;
+    // The base domains of the published fronts' names (convex/probeDomains.ts),
+    // each once however many fronts share it: suspected when any of its
+    // fronts' origins is, so its evidence is as fresh as theirs.
+    const frontDomains = new Map<string, boolean>();
     for (const relay of relays) {
       const suspected = relay.suspicion?.state === 'suspected';
       const interval = suspected ? cfg.probe.suspectedIntervalMinutes * MIN : baseInterval;
@@ -1981,9 +2018,25 @@ export const due = internalQuery({
         // the family rules and skips a target with nothing to aim at.
         if (!probeable(edge)) continue;
         await consider({ kind: 'edge', ref: edgeId }, interval, suspected, suspected ? 1 : 2);
+        const base = frontBaseDomainOf(edge);
+        if (base) frontDomains.set(base, (frontDomains.get(base) ?? false) || suspected);
       }
       if (relay.probeNode)
         await consider({ kind: 'relay', ref: relay._id }, baseInterval, false, 2);
+    }
+    if (frontDomains.size > 0) {
+      const rows = await readProbeDomains(ctx.db);
+      for (const [domain, suspected] of frontDomains) {
+        const row = rows.get(domain);
+        // No row yet: `probeDomains.sync` makes it before the next plan.
+        if (!row) continue;
+        await consider(
+          { kind: 'domain', ref: row._id },
+          suspected ? cfg.probe.suspectedIntervalMinutes * MIN : baseInterval,
+          suspected,
+          suspected ? 1 : 2,
+        );
+      }
     }
     // A reference site (lib/edges/referenceSites.ts) is read before an
     // automatic replacement: while any origin is suspected it keeps the
@@ -2099,6 +2152,8 @@ export const run = internalAction({
     runWithCronOutcome(ctx, 'edge-probe', async () => {
       const now = Date.now();
       const { timedOut } = await ctx.runMutation(internal.probes.sweepStuck, { now });
+      // The fronts' base domains this round may probe (one row per domain).
+      await ctx.runMutation(internal.probeDomains.sync, { now });
       const plan = await ctx.runQuery(internal.probes.due, { now });
       if (!plan.enabled || plan.sources.length === 0) return { requested: 0, skipped: 0, timedOut };
       // Fit the batch to the budget first (the plan's estimate; each request

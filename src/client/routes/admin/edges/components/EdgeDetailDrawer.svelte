@@ -44,6 +44,7 @@
     setEdgeLiveSnapshot,
   } from '@client/lib/edgesApi';
   import {
+    codeExplain,
     codeLabel,
     humanizeCode,
     outsideReachOf,
@@ -64,6 +65,12 @@
   import EdgeListMarks from '../countries/EdgeListMarks.svelte';
   import { anyCountryCheckPending } from '../lib/countryCheckRequests';
   import { edgeHasCountryData } from '../lib/countryChecks';
+  import {
+    NAME_BLOCK_SHORT,
+    NAME_BLOCK_TONE,
+    nameBlockIn,
+    nameBlockLines,
+  } from '../lib/nameBlocks';
   import { formatBytes, providerLabel } from '../lib/format';
   import { showsPublication } from '../lib/pool';
   import { FIRST_NAME_WORDS, firstNameOffer } from '../lib/addressName';
@@ -545,16 +552,27 @@
           {#if edge.reachability && edge.reachability.byCountry.length > 0}
             <ul class="flex flex-wrap gap-1.5">
               {#each edge.reachability.byCountry as c (c.country)}
+                {@const block = nameBlockIn(edge.nameBlocks, c.country)}
                 <li>
                   <Badge
-                    variant={VERDICT_TONE[c.verdict]}
-                    title={`${countryName(c.country, 'en')}: ${c.okVantages} ok, ${c.failVantages} failing, ${relativeTime(c.lastAt)}`}
+                    variant={block ? NAME_BLOCK_TONE[block] : VERDICT_TONE[c.verdict]}
+                    title={`${countryName(c.country, 'en')}: ${c.okVantages} ok, ${c.failVantages} failing, ${relativeTime(c.lastAt)}${block ? `. ${codeExplain(block)}` : ''}`}
                   >
-                    {c.country}: {humanizeCode(c.verdict).toLowerCase()}
+                    {c.country}: {humanizeCode(c.verdict).toLowerCase()}{block
+                      ? `, ${NAME_BLOCK_SHORT[block]}`
+                      : ''}
                   </Badge>
                 </li>
               {/each}
             </ul>
+            {#each nameBlockLines(edge.nameBlocks) as line (line.kind)}
+              <p class="text-sm" title={codeExplain(line.kind)}>{line.text}.</p>
+            {/each}
+            {#if edge.baseDomain}
+              <p class="text-muted-foreground text-xs">
+                Its base domain {edge.baseDomain} is checked from the same countries.
+              </p>
+            {/if}
             <p class="text-muted-foreground text-xs">
               Updated {relativeTime(edge.reachability.updatedAt)}.
             </p>
