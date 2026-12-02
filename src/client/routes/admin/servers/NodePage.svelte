@@ -625,8 +625,15 @@
         <NodeActivity
           slug={relaySlug}
           heading={false}
-          rotationHref={(rotation) =>
-            here({ section: 'details', tab: 'rotations', rotation, edge: null })}
+          detailsHref={(p) =>
+            here({
+              section: 'details',
+              tab: p.tab,
+              edge: p.edge ?? null,
+              rotation: p.rotation ?? null,
+              listener: p.listener ?? null,
+            })}
+          {runHref}
         />
       {:else}
         <p class="text-muted-foreground text-sm">

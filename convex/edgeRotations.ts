@@ -217,6 +217,8 @@ import {
   withFreshNameHold,
 } from './lib/edges/autoReplaceHolds';
 import { cdnRefusedCountries } from './lib/edges/referenceSites';
+import { domainBlockedInAll, zoneBaseDomainOf } from './lib/edges/probes/baseDomain';
+import { frontBaseDomainOf, readProbeDomains } from './probeDomains';
 import { audienceForPublish } from './edgeAudiences';
 import {
   covers,
@@ -649,6 +651,39 @@ async function selectedProviderOf(
   return sel.account?.provider ?? null;
 }
 
+/**
+ * A detector replacement whose only candidates are under base domains every
+ * country it answers to refuses: no spare and no zone under another domain
+ * (the selection says `domain_blocked`), whether or not the target's own
+ * domain is one of them. The selection runs only while some domain is refused
+ * there, so any other start costs one small read.
+ */
+async function domainBlockedStart(
+  ctx: { db: QueryCtx['db'] },
+  a: StartRotationArgs,
+  origin: Origin,
+  targetEdge: Edge,
+  cfg: EdgeConfig,
+  affected: readonly string[],
+  now: number,
+): Promise<boolean> {
+  const blocked = await blockedDomainsFor(
+    ctx.db,
+    { kind: 'replace', trigger: 'detector', affectedCountries: [...affected] },
+    cfg,
+    now,
+  );
+  if (blocked.size === 0) return false;
+  const sel = await selectionContext(
+    ctx,
+    { ...a, listenerId: targetEdge.listenerId, requestedOptions: undefined },
+    origin,
+    targetEdge,
+    cfg,
+  );
+  return !sel.standbyId && !sel.account && sel.accountFailure === 'domain_blocked';
+}
+
 /** The enabled reference sites (lib/edges/referenceSites.ts); operator-scale. */
 async function referenceSitesOf(db: QueryCtx['db']) {
   return (
@@ -908,15 +943,21 @@ export const getForAdmin = internalQuery({
  * operator's request, publish/unpublish, rotated, burned, quarantine and its
  * resolution). Rows created before `auditIds` existed fall back to scanning the
  * origin's and edges' newest rows for a matching `rotationId` payload
- * (`auditLog.payload` is untyped, so it cannot be indexed).
+ * (`auditLog.payload` is untyped, so it cannot be indexed). `truncated`: a
+ * bounded read came back full, so older rows may be missing. Shared by the
+ * rotation drawer and the node Activity details (edgeOperator.timelineEvent).
  */
-async function rotationAuditTrail(ctx: QueryCtx, r: Rotation) {
+export async function rotationAuditRows(
+  ctx: Pick<QueryCtx, 'db'>,
+  r: Rotation,
+): Promise<{ rows: Array<Doc<'auditLog'>>; truncated: boolean }> {
   const id = r._id as string;
   const own = await ctx.db
     .query('auditLog')
     .withIndex('by_target', (q) => q.eq('targetType', 'edge_rotation').eq('targetId', id))
     .order('desc')
     .take(100);
+  let truncated = own.length === 100;
   const related: Array<Doc<'auditLog'>> = [];
   if (r.auditIds) {
     for (const auditId of r.auditIds) {
@@ -930,6 +971,7 @@ async function rotationAuditTrail(ctx: QueryCtx, r: Rotation) {
         .withIndex('by_target', (q) => q.eq('targetType', targetType).eq('targetId', targetId))
         .order('desc')
         .take(take);
+      if (rows.length === take) truncated = true;
       for (const row of rows) {
         const p = row.payload as { rotationId?: unknown } | undefined;
         if (p && typeof p === 'object' && p.rotationId === id) related.push(row);
@@ -939,9 +981,14 @@ async function rotationAuditTrail(ctx: QueryCtx, r: Rotation) {
     for (const e of [r.toEdgeId, r.targetEdgeId]) if (e) await scan('edge', e as string, 100);
   }
   const seen = new Set<string>();
-  const all = [...own, ...related]
+  const rows = [...own, ...related]
     .filter((row) => (seen.has(row._id) ? false : (seen.add(row._id), true)))
     .sort((a, b) => a._creationTime - b._creationTime);
+  return { rows, truncated };
+}
+
+async function rotationAuditTrail(ctx: QueryCtx, r: Rotation) {
+  const { rows: all } = await rotationAuditRows(ctx, r);
   return all.map((row) => ({
     id: row._id as string,
     actorType: row.actorType,
@@ -1310,6 +1357,14 @@ export async function collectStartBlockers(
         push(
           'edge.cdn_refused',
           `${refused.join(', ')} refuses this CDN outright (its reference site fails there too); a new name would not get through`,
+        );
+      else if (
+        a.trigger === 'detector' &&
+        (await domainBlockedStart(ctx, a, origin, edge, cfg, affected, now))
+      )
+        push(
+          'edge.domain_blocked',
+          `${[...new Set(affected)].sort().join(', ')} refuses this front's whole domain; a new name under it would not get through`,
         );
       else if (!openLane && reblockedSoon(targetEdge, cfg, now))
         push(
@@ -3711,6 +3766,40 @@ export interface SelectionRequest {
   setupRun?: { runId: Id<'edgeSetupRuns'>; generation: number };
   /** Options for this one edge instead of its pick's (JSON, `parseOptionValues`). */
   requestedOptions?: string;
+  /**
+   * The countries a detector start answers to: a front's base domain refused
+   * in every one of them takes no new name (`blockedDomainsFor`).
+   */
+  affectedCountries?: string[];
+}
+
+/**
+ * The fronts' base domains refused in EVERY country a detector replacement
+ * answers to (lib/edges/probes/baseDomain.ts `domainBlockedInAll`): a new
+ * name under one would fail there the same way, so the selection takes no
+ * spare and no zone under it. Empty for any other start, with probes off, or
+ * with no country to answer to.
+ */
+export async function blockedDomainsFor(
+  db: QueryCtx['db'],
+  rotation: Pick<SelectionRequest, 'kind' | 'trigger' | 'affectedCountries'>,
+  cfg: EdgeConfig,
+  now: number,
+): Promise<Set<string>> {
+  const affected = rotation.affectedCountries ?? [];
+  const out = new Set<string>();
+  if (
+    rotation.kind !== 'replace' ||
+    rotation.trigger !== 'detector' ||
+    affected.length === 0 ||
+    !cfg.probe.enabled
+  )
+    return out;
+  const staleAfterMs = probeStaleAfterMs(cfg.probe);
+  for (const row of (await readProbeDomains(db)).values())
+    if (domainBlockedInAll(row.reachability?.byCountry, affected, now, staleAfterMs))
+      out.add(row.domain);
+  return out;
 }
 
 /**
@@ -3949,6 +4038,15 @@ export async function selectionContext(
   // create one of this node's addresses: the same request would be refused the
   // same way, so the next location is taken (lib/edges/refusedLocations.ts).
   const refused = automatic ? refusedLocationsOf(origin, now) : new Set<string>();
+  // Nor (a detector replacement) under a base domain every country it answers
+  // to refuses: a new name there would fail the same way (blockedDomainsFor).
+  const blockedDomains = await blockedDomainsFor(ctx.db, rotation, cfg, now);
+  const underBlockedDomain = (e: Edge) =>
+    blockedDomains.size > 0 && blockedDomains.has(frontBaseDomainOf(e) ?? '');
+  const zoneBlocked = (provider: string, loc: Doc<'edgeLocations'>) =>
+    blockedDomains.size > 0 &&
+    edgeLayerOf(provider) === 'l7' &&
+    blockedDomains.has(zoneBaseDomainOf((loc.placement as { zoneName?: string }).zoneName) ?? '');
   // FCP's own client check on and answering: a replace of an L4 address, and a
   // provision outside a guided setup run (upkeep, a count fill, an operator's
   // own), make L4 addresses only in a location an operator assigned to the
@@ -4064,6 +4162,7 @@ export async function selectionContext(
       // account set to DNS only.
       hasAddress:
         hasPublishableAddress(e) &&
+        !underBlockedDomain(e) &&
         spareFitsAudience(e) &&
         ((await eligibleSpare(e, slotOfEdge)) || (await checkableSpare(e, slotOfEdge))) &&
         (await onItsNetwork(e, slotOfEdge)) &&
@@ -4290,6 +4389,9 @@ export async function selectionContext(
   // (`shapeCandidates`): never picked, only named when it is why nothing was.
   const candidates: AccountCandidate[] = [];
   const refusedCandidates: AccountCandidate[] = [];
+  // A zone under a base domain the countries refuse (`zoneBlocked`): set aside
+  // the same way, only to name why nothing was picked (`domain_blocked`).
+  const domainCandidates: AccountCandidate[] = [];
   const shapeCandidates: AccountCandidate[] = [];
   const keyOfLocation = new Map<string, string>();
   let outsideShape = 0;
@@ -4388,7 +4490,9 @@ export async function selectionContext(
         ? shapeCandidates
         : refused.has(loc._id as string)
           ? refusedCandidates
-          : candidates
+          : zoneBlocked(a.provider, loc)
+            ? domainCandidates
+            : candidates
       ).push({
         id: a._id as string,
         locationId: loc._id as string,
@@ -4503,6 +4607,14 @@ export async function selectionContext(
     (await pickAmong([...candidates, ...refusedCandidates])).ok
   )
     picked = { ok: false, code: 'locations_refused' };
+  // Nothing to pick, though a zone under a refused base domain would have
+  // been: the domain-wide block is why, and another name there would not help.
+  if (
+    !picked.ok &&
+    domainCandidates.length > 0 &&
+    (await pickAmong([...candidates, ...domainCandidates])).ok
+  )
+    picked = { ok: false, code: 'domain_blocked' };
   if (!picked.ok && clientCheckMode && picked.code === 'no_qualified_account')
     return {
       listener,
@@ -4537,7 +4649,7 @@ export async function selectionContext(
     // Nothing left but accounts whose fronts could get no certificate: say so.
     // A refused create set aside what would have been picked: that first.
     const accountFailure =
-      picked.code === 'locations_refused'
+      picked.code === 'locations_refused' || picked.code === 'domain_blocked'
         ? picked.code
         : candidates.length === 0 && outsideShape > 0
           ? 'outside_approved_shape'

@@ -72,6 +72,8 @@ export interface ReachRow {
   lastAt: number;
   wasReachable?: boolean;
   neverReached?: { checks: number; networks: number; since: number; lastAt: number };
+  /** A front: only its name, or its whole domain, is blocked there (lib/edges/probes/baseDomain.ts). */
+  nameBlock?: 'subdomain_blocked' | 'domain_blocked';
 }
 
 /** The per-country evidence row of one edge (`edgeCountryEvidence`), as read. */

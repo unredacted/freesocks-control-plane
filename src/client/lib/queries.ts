@@ -18,7 +18,9 @@ import {
   ConnectionRegionResponse,
   NodeStatusResponse,
   PasskeyListResponse,
+  ProfileSettingsResponse,
   SubscriptionContentResponse,
+  type ProfileSettings,
 } from '../../shared/contracts/account';
 import {
   AdminListResponse,
@@ -253,6 +255,10 @@ export const signupRegionQuery = (mode: () => string | null, enabled: () => bool
 
 export const setConnectionRegion = (region: string | null) =>
   apiClient.post('/api/v1/account/connection-region', { region }, ConnectionRegionResponse);
+
+/** Save the member's own profile settings (the account page's Advanced settings). */
+export const setProfileSettings = (settings: ProfileSettings) =>
+  apiClient.post('/api/v1/account/profile-settings', settings, ProfileSettingsResponse);
 
 /**
  * Raw subscription content (the proxy config), delivered SEALED. Lazy: only

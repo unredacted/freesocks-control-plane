@@ -5,6 +5,7 @@
  * resolutions for parked edges, and the per-family render preview. Route
  * plumbing is in httpEdges.ts.
  */
+import { nameBlockReader } from './probeDomains';
 import { ownCodesOf } from './lib/edges/ownPools';
 import { ConvexError, v } from 'convex/values';
 import { verificationListenerOf } from './lib/edges/verificationContext';
@@ -917,7 +918,11 @@ export const edgeDetail = internalQuery({
     return {
       edge: await (async () => {
         const l = await ctx.db.get(e.listenerId);
-        return mapEdgeAdmin(e, l ? await verificationListenerOf(ctx.db, l) : null);
+        return mapEdgeAdmin(
+          e,
+          l ? await verificationListenerOf(ctx.db, l) : null,
+          (await nameBlockReader(ctx.db))(e),
+        );
       })(),
       live: parseLive(e),
       probes: probes.map((r) => ({

@@ -149,6 +149,9 @@ const WIPE_TABLES = [
   'edgeDeliveryBindings',
   'externalLocks',
   'relaySamples',
+  // The fronts' base domains (convex/probeDomains.ts): derived from the edges,
+  // remade by the next probe tick.
+  'probeDomains',
 ] as const;
 type WipeTable = (typeof WIPE_TABLES)[number];
 
@@ -161,7 +164,7 @@ async function deletePage(ctx: MutationCtx, table: WipeTable): Promise<number> {
 async function deleteProbePage(
   ctx: MutationCtx,
   table: 'probeRuns' | 'probeReachability',
-  kind: 'edge' | 'relay',
+  kind: 'edge' | 'relay' | 'domain',
 ): Promise<number> {
   const rows =
     table === 'probeRuns'
@@ -210,7 +213,7 @@ export const wipeBatch = internalMutation({
       v.literal('probeRuns'),
       v.literal('probeReachability'),
     ),
-    kind: v.optional(v.union(v.literal('edge'), v.literal('relay'))),
+    kind: v.optional(v.union(v.literal('edge'), v.literal('relay'), v.literal('domain'))),
     confirm: v.string(),
   },
   handler: async (ctx, { table, kind, confirm }) => {
@@ -263,7 +266,7 @@ export const wipe = internalAction({
     }
     for (const table of ['probeRuns', 'probeReachability'] as const) {
       let n = 0;
-      for (const kind of ['edge', 'relay'] as const) {
+      for (const kind of ['edge', 'relay', 'domain'] as const) {
         for (;;) {
           const r = await ctx.runMutation(internal.seedEdgesReset.wipeBatch, {
             table,

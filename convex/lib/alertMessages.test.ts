@@ -268,6 +268,26 @@ describe('one alert', () => {
     expect(by('edge_unreachable')).toBe(
       'Address unreachable: Frankfurt 1 | An address in use at CDN main, Europe is reachable from 0 of 6 probes in IR. | Next: Check the country view; replace the address if FCP has not.',
     );
+    const front = (facts: Record<string, unknown>) => {
+      const t = describeAlert(
+        { ...EVERY_ALERT.find((s) => s.kind === 'edge_unreachable')!, facts },
+        NOW,
+      );
+      return `${t.what} | ${t.next}`;
+    };
+    expect(
+      front({
+        countries: ['IR', 'RU'],
+        probes: [],
+        nameBlockedIn: ['RU'],
+        domainBlockedIn: ['IR'],
+      }),
+    ).toBe(
+      'An address in use at CDN main, Europe fails probes in IR, RU. Only this name is blocked in RU. The whole domain is blocked in IR. | Next: A new name needs a zone under another domain; add one to the CDN account.',
+    );
+    expect(front({ countries: ['RU'], probes: [], nameBlockedIn: ['RU'] })).toBe(
+      'An address in use at CDN main, Europe fails probes in RU. Only this name is blocked in RU. | Next: Check the country view; replace the address if FCP has not.',
+    );
     expect(by('spend_near_cap')).toContain(
       'Spend near cap: CDN main | EUR 41 of EUR 45 a month (91%).',
     );

@@ -12,6 +12,19 @@ import { SWITCH_SERVER_REASONS } from './switchServerReasons';
 // otherwise-valid response. Mirrors the same widening on PublicConfig.tiers[].slug.
 const Slug = z.string().min(1);
 
+/**
+ * A member's own profile settings (the account page's "Advanced settings",
+ * convex/lib/profileSettings.ts): applied to every configuration their apps
+ * fetch. Only what FCP itself controls in the configuration; the apps' own
+ * settings (their TUN block, its DNS hijack) are theirs.
+ */
+export const ProfileSettings = z.object({
+  /** They run their own DNS resolver: Clash-format configurations answer DNS
+   *  with real addresses (redir-host) instead of the fake-ip range. */
+  ownResolver: z.boolean(),
+});
+export type ProfileSettings = z.infer<typeof ProfileSettings>;
+
 export const AccountResponse = z.object({
   user: z.object({
     // Convex document id (string) since the P10 migration; was an integer PK.
@@ -173,6 +186,9 @@ export const AccountResponse = z.object({
   /** A paid gift order whose codes the member hasn't seen yet (its order ref):
    *  the SPA opens the one-time reveal for it. Optional for rolling-deploy compat. */
   pendingGiftOrderRef: z.string().nullable().optional().default(null),
+  /** The member's own profile settings (the account page's "Advanced
+   *  settings"). Defaulted for rolling-deploy compat. */
+  profileSettings: ProfileSettings.optional().default({ ownResolver: false }),
 });
 export type AccountResponse = z.infer<typeof AccountResponse>;
 
@@ -501,3 +517,8 @@ export const ConnectionRegionResponse = z.object({
     .default({}),
 });
 export type ConnectionRegionResponse = z.infer<typeof ConnectionRegionResponse>;
+
+/** POST /api/v1/account/profile-settings: every setting, as the member wants it. */
+export const ProfileSettingsRequest = ProfileSettings;
+export const ProfileSettingsResponse = z.object({ profileSettings: ProfileSettings });
+export type ProfileSettingsResponse = z.infer<typeof ProfileSettingsResponse>;

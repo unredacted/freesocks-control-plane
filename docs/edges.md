@@ -1114,6 +1114,11 @@ reference site gets through replaces as usual. No reference site for the provide
 no fresh evidence, a load balancer replacement, or a start that also answers to a country that
 reaches the site: the start goes on as before.
 
+**A whole domain refused.** A reference site answers for a whole CDN; a front's base domain
+answers for the domain its names sit under (§ "A front's base domain"). A detector replacement
+whose base domain every country it answers to refuses takes a zone under another domain, or is
+refused `edge.domain_blocked` when there is none.
+
 **A backup entry.** Members fall back to the node's other published address while a
 replacement is made (about 10 to 15 minutes). One address in use is a valid choice (it saves a
 second load balancer): a node whose own `desiredPublished` is 1 has what it asked for, raises
@@ -2066,6 +2071,7 @@ All under `/api/v1/admin/edges/`, sealed by verb like every other route; the rea
 | `GET attention`                                                     | Server-ranked list, one action per item: quarantine, needs operator, unsettled Host op, **members dark** (edge-required place with nothing to serve), failed or rolled-back rotation, lapsed front qualification, block suspected, unreachable edge, pool below desired, pool rebalance, account untested or unqualified, account with no daily limit, test key cleanup, direct Host reappeared, go-live pending, restore in progress, maintenance frozen; the operations-safety items (§ Operations safety: fleet brake and cap, stuck rotation, provider API failing, health stale, billable idle, delivery refusals, an app family switched off, a node ready to protect or waiting for approval); the checks from each country (§ Checks from each country: a failing probe source, a country where the country-wide guard holds blocks, a new address blocked somewhere); plus the three endpoint-verification cards: **needs_test** (critical: the origin is suspected and its automatic replacement has no tested spare), **retest_needed** (a confirmation went stale after a listener or address change) and **spare_untested** (an active unpublished L4 edge never confirmed), each with the one action `verify_endpoint`. |
 | `GET relays/{id}/quarantine` + `POST .../quarantine/inspect`        | The resolver view: per listener the previous and the current binding as Host tuples; `inspect` (throttled) fills the live column from the backend and says which one it matches. `resolve-quarantine` records a `reason`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | `GET relays/{id}/timeline`                                          | Merged audit rows of the origin, its listeners, its non-destroyed edges and its rotations, newest first, capped.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| `GET relays/{id}/timeline/{auditId}`                                | One timeline row with what it was about: its run (kind, trigger, phase, outcome), the addresses and transport it names, the admin who started it, and the run's other rows (or, without a run, the address's recent rows), oldest first. 404 when the row is not this origin's.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | `GET providers/usage`                                               | Per account: live / max edges, allocations against the daily budget, published / standby / draining; per origin desired against published; totals including what auto-provision would add.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | `GET relays/lookup?slug=`                                           | The full admin view of one origin by slug (the per-origin page is addressed by slug).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | `POST relays/{id}/listeners/{key}/adopt-host`                       | The `operator` to `fcp` handoff: the named Host must exist, carry the listener's transport and dial a published edge of that listener (`edge.host_adopt_mismatch` otherwise). `hostMode: fcp` is refused until every listener Host is adopted (`edge.host_adopt_required`).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
@@ -2550,7 +2556,10 @@ setup-runs/plan` lists the transports in words, a closed "Not supported yet" dis
   spare address in ... and test it", § "Provider sets"); Add a location, with the regions an account
   reaches, and Remove, § "Provider sets"; Replace and Add a spare take a "Where" choice),
   "Recent activity" (the
-  timeline through `plainAuditActionLabel`), and More: add
+  timeline through `plainAuditActionLabel`; each event opens its details in a side sheet, from
+  `GET relays/{id}/timeline/{auditId}`: who or what did it, how it ended, the addresses, run,
+  transport, probe target or setup run it names as links, its other recorded facts, and the
+  other steps of its run), and More: add
   a spare address, **Front again** (an enrolled node live behind edges: a re-protect run, see
   "Guided setup runs"; the primary action while the node waits to be fronted again), Technical
   details, **Remove fronting** (`restore-direct`; the restore workflow's phase is shown while it
@@ -5030,6 +5039,63 @@ At the default probe settings (every 15 minutes, three vantages per country) an 
 from the start counts after two hours. The same evidence decides the address track of the
 per-country checks (§ "Checks from each country", reason `never_reached`), so it reaches the
 country grades and, with `delivery.country.steer` on, the members of that country.
+
+### A front's base domain
+
+A CDN front is reached by name, `<label>.<zone>`, and a censor may refuse that one name or every
+name under its domain (an SNI or DNS rule on the domain). The two call for different replacements:
+another name under the same domain works after the first, never after the second. So the probes
+check each front's **base domain** beside its name (`convex/probeDomains.ts`, rules in
+`lib/edges/probes/baseDomain.ts`):
+
+- **What is checked.** The registrable parent of a published front's name, by the public-suffix
+  list's ICANN section (`tldts`, pinned exactly): `a.example.co.uk` has the base `example.co.uk`,
+  `a.cdn.example.org` the base `example.org`. A private suffix (a provider's own shared domain)
+  is no boundary: a censor that refuses it refuses every customer under it. A front that is its
+  own registrable domain has no base domain to check. The base domain gets the same check the
+  front does: TLS by name (the vantage's resolver picks the address), on port 443, from the same
+  countries and sources, at the front's pace (the suspected pace while an origin with a front
+  under it is suspected). No control countries, so it costs about what one more front does.
+- **One check per domain.** Every front under the same base domain shares one check: one
+  `probeDomains` row per domain, kept by the probe cron before it plans (`probeDomains.sync`), and
+  probed as a `domain` target (`probeRuns.targetKind`). The Globalping budget grows by one target
+  per base domain in use (usually one per zone), never per name, and the round competes for the
+  hourly caps like any other. A domain no published front has any more is no longer probed
+  (`names: 0`) and is deleted with its rollups after 14 days. "Probe now" on a node also checks
+  its fronts' base domains.
+- **The classification**, per front and country, on the detector's freshness window (two probe
+  intervals), never from FCP's own host (`XX`):
+
+  | Result              | When                                                                                    |
+  | ------------------- | --------------------------------------------------------------------------------------- |
+  | `subdomain_blocked` | the name is `unreachable` there and the base domain `reachable` there                   |
+  | `domain_blocked`    | both are `unreachable` there, and the base domain is `reachable` from ANOTHER country   |
+  | ok                  | the name is `reachable` there                                                           |
+  | unknown             | anything else: no fresh evidence, a mixed answer, a base domain nobody reaches (broken) |
+
+- **Where it shows.** The edge drawer's "Reachability by country" (a country badge adds "name
+  only" or "whole domain", with a line per kind and the base domain), the node page's detector
+  card (probe evidence lists "Name blocked in ..." and "Whole domain blocked in ...", kept on the
+  suspicion as `edgeEvidence[].nameBlocked` / `domainBlocked`), the attention row and the
+  operator alert of an unreachable address (`edge_unreachable` facts `nameBlockedIn` /
+  `domainBlockedIn`; the alert then says what a whole-domain block needs), the country page's
+  probe line for an address (`CountryViewProbes.nameBlock`), and the Probes page, where the base
+  domains are their own group after the edges. The admin's edge read carries
+  `baseDomain` and `nameBlocks` (`GET edges?relayId=`, the edge detail).
+- **Replacement.** A DETECTOR replacement takes no new name under a base domain that every
+  country it answers to (`edgeRotations.affectedCountries`) refuses (`domain_blocked` there):
+  the selection passes over a spare whose name is under it and over a zone whose names would be
+  (`blockedDomainsFor`), so a zone under another domain, another CDN or a load balancer takes the
+  replacement instead. With nothing else to take, the start is refused `edge.domain_blocked`: no
+  name is spent, the address in use stays (not burned, not drained), and the re-block guard holds
+  nothing for it. The detector reads the evidence again each pass, so the first pass after the
+  base domain gets through replaces as usual. A start that also answers to a country reaching the
+  base domain, an operator's own replace, a reconcile run, probes off or no fresh evidence: the
+  start goes on as before. The fix is a zone under another domain on the CDN account.
+- **Rollback.** Before deploying a build without base-domain checks, run
+  `probeDomains:purgeForRollback` (no arguments; it pages itself until `done: true`): it deletes
+  the `probeDomains` rows and every `domain` run and rollup, and strips `nameBlocked` /
+  `domainBlocked` from the detector's evidence.
 
 ### Simulating a block on a test deployment
 
@@ -8348,6 +8414,12 @@ lifecycle runs in that test and its rows appear here.
 | edgeone            | POST   | `^/$ X-TC-Action: DeleteDnsRecords`                                                 | a zone EdgeOne hosts: remove a record left at the name after the domain                                                                                                     | https://www.tencentcloud.com/document/api/1145/50456 (Request Structure) and the EdgeOne API 2022-09-01 reference (https://www.tencentcloud.com/document/api/1145/54134 CreateAccelerationDomain, https://cloud.tencent.com/document/api/1552/80764 ModifyHostsCertificate, https://cloud.tencent.com/document/product/1552/115817 site acceleration settings), via tencentcloud-sdk-nodejs-teo 4.1.333, 2026-11-15; every call is `POST /` with its action in `X-TC-Action` and a JSON body (the body keys are the request's top-level fields); the CNAME a zone connected by CNAME needs is a DNS account's call, listed under `cloudflare` or `gandi` |
 
 ## Deploy notes
+
+**Base domains of fronts** (2026-12-01, § "A front's base domain") add the table
+`probeDomains`, the probe target kind `domain` and the optional detector evidence fields
+`nameBlocked` / `domainBlocked`: one deploy, no migration, no env change, no new setting. The
+first probe tick after it makes one row per base domain in use and probes it with the fronts. To
+roll back, run `probeDomains:purgeForRollback` first.
 
 **Cached subscription bodies in their own table** (2026-11-22) move the fronted route's per-UA
 bodies off the key's row (`subscriptions.subCache`, up to four full bodies) into

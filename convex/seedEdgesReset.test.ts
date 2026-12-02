@@ -293,6 +293,23 @@ describe('seedEdgesReset', () => {
         verdict: 'reachable',
         updatedAt: Date.now(),
       });
+      // A front's base domain and its rollup: derived, wiped with the edges.
+      const domainId = await ctx.db.insert('probeDomains', {
+        domain: 'example.org',
+        names: 1,
+        wantedAt: Date.now(),
+        updatedAt: Date.now(),
+      });
+      await ctx.db.insert('probeReachability', {
+        targetKind: 'domain',
+        targetRef: domainId,
+        country: 'IR',
+        source: 'internal',
+        okCount: 1,
+        failCount: 0,
+        verdict: 'reachable',
+        updatedAt: Date.now(),
+      });
       await ctx.db.insert('probeReachability', {
         targetKind: 'custom',
         targetRef: 'custom-1',
@@ -313,7 +330,8 @@ describe('seedEdgesReset', () => {
     expect(r.deleted.edges).toBe(1);
     expect(r.deleted.relayListeners).toBe(1);
     expect(r.deleted.edgeDeliveryBindings).toBe(1);
-    expect(r.deleted.probeReachability).toBe(1);
+    expect(r.deleted.probeReachability).toBe(2);
+    expect(r.deleted.probeDomains).toBe(1);
     expect(Object.keys(r.deleted).sort()).toEqual(
       [
         'edgeRotations',
@@ -323,6 +341,7 @@ describe('seedEdgesReset', () => {
         'edgeDeliveryBindings',
         'externalLocks',
         'relaySamples',
+        'probeDomains',
         'probeRuns',
         'probeReachability',
       ].sort(),
@@ -336,6 +355,7 @@ describe('seedEdgesReset', () => {
       templates: await ctx.db.query('edgeTemplates').collect(),
       probeTargets: await ctx.db.query('probeTargets').collect(),
       reach: await ctx.db.query('probeReachability').collect(),
+      domains: await ctx.db.query('probeDomains').collect(),
       settings: await ctx.db.query('appSettings').collect(),
       audits: (await ctx.db.query('auditLog').collect()).map((a) => a.action),
     }));
@@ -347,6 +367,7 @@ describe('seedEdgesReset', () => {
     expect(after.templates.length).toBeGreaterThan(0);
     expect(after.probeTargets).toHaveLength(1);
     expect(after.reach.map((x) => x.targetKind)).toEqual(['custom']);
+    expect(after.domains).toEqual([]);
     const setting = (k: string) => after.settings.find((s) => s.key === k)?.value;
     expect(setting('edge.enabled')).toBe('false');
     expect(setting('edge.render.enabled')).toBe('false');
