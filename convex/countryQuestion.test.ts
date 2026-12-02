@@ -208,6 +208,74 @@ describe('the pre-key view (sign-up)', () => {
     });
     expect(await sealedGet(w, `${REGION}?mode=no-such-mode`)).toMatchObject({ applies: false });
   });
+
+  // Sign-up caches this view by the mode's FAMILY (src/client/lib/queries.ts
+  // signupRegionQuery): a pick of another mode of the family must not reload it,
+  // or the question and the member's answer leave the page meanwhile. That holds
+  // only while the answer depends on the mode through its family alone.
+  test('?mode= answers the same for every mode of one family (country preferences set)', async () => {
+    const w = await world({ ask: true });
+    await w.t.run(async (ctx) => {
+      await upsertSettingRow(
+        ctx,
+        'delivery.country.modes',
+        JSON.stringify([{ country: 'IR', modes: ['freedom-xhttp', 'freedom-reality'] }]),
+      );
+    });
+    const ws = await sealedGet(w, `${REGION}?mode=freedom-ws`);
+    expect(ws).toMatchObject({ applies: true, options: ['IR', 'RU'] });
+    for (const m of ['freedom-reality', 'freedom-xhttp'])
+      expect(await sealedGet(w, `${REGION}?mode=${m}`), m).toEqual(ws);
+  });
+});
+
+describe('a mode switch on the account page keeps the country', () => {
+  test('in place, to another freedom mode: the choice stays on the key and in the view', async () => {
+    const w = await world({ mode: 'freedom-ws' });
+    const REALITY_SQUAD = '11111111-2222-3333-4444-000000000003';
+    await w.t.mutation(internal.seed.seedConnectionModes, {});
+    await w.t.run(async (ctx) => {
+      for (const m of await ctx.db.query('connectionModes').collect())
+        if (m.slug === 'freedom-reality') await ctx.db.patch(m._id, { enabled: true });
+      await ctx.db.insert('modePlacements', {
+        modeSlug: 'freedom-reality',
+        backend: 'remnawave',
+        config: JSON.stringify({ squadUuids: [REALITY_SQUAD] }),
+        updatedAt: Date.now(),
+      });
+    });
+    expect((await sealedPost(w, REGEN, { confirm: true })).status).toBe(200);
+    expect((await sealedPost(w, REGION, { region: 'IR' })).status).toBe(200);
+    const before = await w.t.run(async (ctx) => {
+      const user = await ctx.db.get(w.userId);
+      return user?.currentSubscriptionId ?? null;
+    });
+
+    // A plain request with a sealed (revealed) response.
+    const SWITCH = '/api/v1/account/switch-mode';
+    const prep = await clientPrepareRequest({
+      serverPub: w.kp.publicKey,
+      serverKid: w.kid,
+      method: 'POST',
+      path: SWITCH,
+      policy: routePolicy(SWITCH, 'POST')!,
+      bodyObj: { modeId: 'freedom-reality', confirm: true },
+    });
+    const res = await w.t.fetch(SWITCH, {
+      method: 'POST',
+      headers: { cookie: w.cookie, ...JSON_HDR, 'x-fs-resp-eph': prep.respEphPubB64! },
+      body: JSON.stringify(prep.body),
+    });
+    expect(res.status).toBe(200);
+    const after = await w.t.run(async (ctx) => {
+      const user = await ctx.db.get(w.userId);
+      const sub = user?.currentSubscriptionId ? await ctx.db.get(user.currentSubscriptionId) : null;
+      return { id: sub?._id, placement: sub?.backendPlacement, mode: user?.connectionModeId };
+    });
+    expect(after).toEqual({ id: before, placement: REALITY_SQUAD, mode: 'freedom-reality' });
+    expect(await currentChoice(w.t, w.userId)).toBe('IR');
+    expect(await sealedGet(w, REGION)).toMatchObject({ applies: true, choice: 'IR' });
+  });
 });
 
 describe('the first key carries the answer (regenerate region)', () => {

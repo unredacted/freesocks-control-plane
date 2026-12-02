@@ -238,11 +238,26 @@ export const connectionRegionQuery = (enabled: () => boolean) =>
 /**
  * The same view before the first key exists (sign-up): judged for the mode the
  * member picked (`?mode=`), so the country question shows only for a mode that
- * holds a country. Keyed by the mode; the server ignores it once a key exists.
+ * holds a country. The server ignores it once a key exists.
+ *
+ * Keyed by the mode's FAMILY, not the mode: the answer depends on the mode only
+ * through its family (memberCountry.memberViewOf, familyOfMode; the per-country
+ * suggestions do not read it). Keyed by the mode, every pick of another mode
+ * of the same family refetched the view, and while it loaded the question (and
+ * with it the member's country) left the page; had that fetch failed, the first
+ * key went out with no country at all. An unknown family keys by the mode.
  */
-export const signupRegionQuery = (mode: () => string | null, enabled: () => boolean) =>
+export const signupRegionQuery = (
+  mode: () => string | null,
+  family: () => string | null | undefined,
+  enabled: () => boolean,
+) =>
   createQuery(() => ({
-    queryKey: [...queryKeys.connectionRegion, 'mode', mode() ?? ''] as const,
+    queryKey: [
+      ...queryKeys.connectionRegion,
+      'family',
+      family() ?? `mode:${mode() ?? ''}`,
+    ] as const,
     queryFn: () =>
       apiClient.get(
         `/api/v1/account/connection-region?mode=${encodeURIComponent(mode() ?? '')}`,

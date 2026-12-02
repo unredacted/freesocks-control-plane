@@ -161,8 +161,11 @@
   const canSeal = sealingEnabled();
   // Signed in only: the view is a member route (before the account exists it
   // would answer 401 and stay errored).
+  // Keyed by the mode's family: another mode of the same family must not reload
+  // the view, or the question (and the answer in it) leaves the page meanwhile.
   const signupRegion = signupRegionQuery(
     () => baseModeId ?? null,
+    () => connectionModes.find((m) => m.id === baseModeId)?.family ?? null,
     () => isAuthed && canSeal && config.data?.countryQuestion === true && !subscription,
   );
   // Until the view answers, whether to ask is unknown: the key waits. A view
