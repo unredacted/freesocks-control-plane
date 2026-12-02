@@ -772,6 +772,17 @@ export const NodeModeRef = z.object({ slug: z.string(), name: z.string(), shape:
 export type NodeModeRef = z.infer<typeof NodeModeRef>;
 
 /** What the role may read about its own node. Never a secret, never another node. */
+/** An adopted node handed to the node role: waiting for its run, enrolled, or done. */
+export const NodeTakeoverView = z.object({
+  state: z.enum(['awaiting_role', 'enrolled', 'done']),
+  machineName: z.string(),
+  requestedAt: z.string(),
+  doneAt: z.string().nullable(),
+  managementAddress: z.string(),
+  publicV4: z.string().nullable(),
+});
+export type NodeTakeoverView = z.infer<typeof NodeTakeoverView>;
+
 export const NodeRoleView = z.object({
   name: z.string(),
   mode: NodeModeRef,
@@ -789,22 +800,19 @@ export const NodeRoleView = z.object({
   retirement: z.object({ stage: z.string(), code: z.string().nullable() }).nullable(),
   /** Every port the node's firewall must let in (the node's own API port is the role's business). */
   firewall: z.object({ ports: z.array(FirewallPort) }).default({ ports: [] }),
+  /**
+   * An adopted node an admin handed to the node role (docs/servers.md
+   * "Handing an adopted node to the node role"), or null: where the hand-over
+   * is, and the addresses the role's enrollment must report to be accepted.
+   */
+  takeover: NodeTakeoverView.pick({ state: true, managementAddress: true, publicV4: true })
+    .nullable()
+    .default(null),
   updatedAt: z.string(),
 });
 export type NodeRoleView = z.infer<typeof NodeRoleView>;
 
 /** One enrolled node as the Servers page shows it (`GET {slug}/nodes/intents`). */
-/** An adopted node handed to the node role: waiting for its run, enrolled, or done. */
-export const NodeTakeoverView = z.object({
-  state: z.enum(['awaiting_role', 'enrolled', 'done']),
-  machineName: z.string(),
-  requestedAt: z.string(),
-  doneAt: z.string().nullable(),
-  managementAddress: z.string(),
-  publicV4: z.string().nullable(),
-});
-export type NodeTakeoverView = z.infer<typeof NodeTakeoverView>;
-
 export const NodeIntentView = z.object({
   id: z.string(),
   name: z.string(),

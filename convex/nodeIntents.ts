@@ -2949,6 +2949,14 @@ export function roleView(
     origin: { hostname: intent.origin.hostname ?? null, dns: intent.origin.dns },
     retirement: retirement ? { stage: retirement.stage, code: retirement.code ?? null } : null,
     firewall: { ports: firewall },
+    // A hand-over to the role (`takeoverMismatch` reads the same addresses).
+    takeover: intent.takeover
+      ? {
+          state: intent.takeover.state,
+          managementAddress: intent.observed.management.address,
+          publicV4: intent.observed.publicIps.v4 ?? null,
+        }
+      : null,
     updatedAt: new Date(intent.updatedAt).toISOString(),
   };
 }

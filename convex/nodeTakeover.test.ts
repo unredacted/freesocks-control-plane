@@ -17,6 +17,7 @@ import { insertPanelServer } from './lib/edges/testing/fixtures';
 import { enrolledOriginOf } from './nodeIntents';
 import { EGRESS_WARP_PORT } from './lib/egressConfig';
 import { scopeFor } from './httpServers';
+import { NodeRoleView } from '../src/shared/contracts/servers';
 import { sha256Hex } from './lib/crypto';
 import { installFakeBackend } from './lib/edges/testing/fakeBackend';
 
@@ -250,6 +251,16 @@ describe('asking for a takeover', () => {
     const intent = (await intentOf(s.t, intentId))!;
     expect(intent.takeover).toMatchObject({ state: 'awaiting_role', machineName: 'node7' });
     expect(intent.adopted).toBeDefined();
+    // The role's own view says so, with the addresses its run must report.
+    const roleView = await s.t.query(internal.nodeIntents.roleViewByName, {
+      backendServerId: s.serverId,
+      name: 'legacy-a',
+    });
+    expect(NodeRoleView.parse(roleView).takeover).toEqual({
+      state: 'awaiting_role',
+      managementAddress: '192.0.2.50',
+      publicV4: null,
+    });
     const [row] = await auditOf(s.t, 'servers.node.takeover_requested');
     expect(row!.payload).toEqual({ backendSlug: expect.any(String), name: 'legacy-a' });
     expect(JSON.stringify(row!.payload)).not.toContain('node7');
@@ -497,6 +508,11 @@ describe('after the takeover', () => {
     expect(r.stage).toBe('live');
     const done = await idle(s.t, intentId);
     expect(done.takeover).toMatchObject({ state: 'done', doneAt: expect.any(Number) });
+    const roleView = await s.t.query(internal.nodeIntents.roleViewByName, {
+      backendServerId: s.serverId,
+      name: 'legacy-a',
+    });
+    expect(roleView!.takeover).toMatchObject({ state: 'done' });
     expect(done).toMatchObject({
       nodeUuid,
       delivery: { disposition: 'live' },
