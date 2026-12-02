@@ -123,10 +123,12 @@ const ACCOUNT = {
 
 const LISTED = ['IR', 'RU'];
 // Iran: XHTTP first (the operator's country preference), exits in Istanbul.
+// As the contract parses it (`modeIds` defaults to []): the API client is
+// mocked here, so nothing fills the default in.
 const SUGGESTIONS = {
-  IR: { modeId: 'freedom-xhttp', locations: ['ist'] },
-  RU: { modeId: 'freedom-reality', locations: [] },
-  ZZ: { modeId: 'freedom-ws', locations: [] },
+  IR: { modeId: 'freedom-xhttp', modeIds: ['freedom-xhttp'], locations: ['ist'] },
+  RU: { modeId: 'freedom-reality', modeIds: ['freedom-reality'], locations: [] },
+  ZZ: { modeId: 'freedom-ws', modeIds: ['freedom-ws'], locations: [] },
 };
 const familyOf = (id: string) => CONFIG.connectionModes.find((m) => m.id === id)?.family;
 
@@ -192,9 +194,11 @@ async function settle() {
 }
 
 const country = () => document.getElementById('get-account-country') as HTMLSelectElement | null;
+// A method button holds its number, its name (`[data-name]`) and, when
+// recommended, words for screen readers: match the name.
 const radio = (label: string) =>
   [...document.querySelectorAll<HTMLButtonElement>('[role="radio"]')].find(
-    (b) => b.textContent?.trim() === label,
+    (b) => (b.querySelector('[data-name]')?.textContent ?? b.textContent)?.trim() === label,
   )!;
 const button = (label: string) =>
   [...document.querySelectorAll<HTMLButtonElement>('button')].find((b) =>
