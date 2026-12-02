@@ -2,7 +2,12 @@ import { describe, expect, test } from 'vitest';
 import {
   availableOn,
   familyTargetMode,
+  glowStep,
+  GLOW_STEPS,
   groupModesByFamily,
+  groupRank,
+  modeRanks,
+  orderGroupsByRank,
   withCurrentMode,
   type PickerFamily,
   type PickerMode,
@@ -177,5 +182,70 @@ describe('familyTargetMode', () => {
 
   test('empty family yields undefined', () => {
     expect(familyTargetMode([])).toBeUndefined();
+  });
+});
+
+describe('country ranking', () => {
+  const REALITY = mode({ id: 'freedom-reality' });
+  const XHTTP = mode({ id: 'freedom-xhttp' });
+  const PRIV = mode({ id: 'privacy-reality', family: 'privacy', isFamilyDefault: true });
+  const ORPHAN = mode({ id: 'legacy', family: undefined });
+  const CATALOG = [WS, REALITY, XHTTP, PRIV];
+  const ids = (groups: { family: PickerFamily | null; children: PickerMode[] }[]) =>
+    groups.map((g) => [g.family?.id ?? null, g.children.map((m) => m.id)]);
+
+  test('ranks follow the server order, skip ids the picker lacks, and have no gaps', () => {
+    const ranks = modeRanks(['gone', 'freedom-xhttp', 'privacy-reality', 'freedom-xhttp'], CATALOG);
+    expect([...ranks]).toEqual([
+      ['freedom-xhttp', 1],
+      ['privacy-reality', 2],
+    ]);
+    expect(modeRanks([], CATALOG).size).toBe(0);
+  });
+
+  test('no ranking keeps the catalog order', () => {
+    const groups = groupModesByFamily(CATALOG, FAMILIES);
+    expect(ids(orderGroupsByRank(groups, new Map()))).toEqual(ids(groups));
+  });
+
+  test('a preferred transport moves first in its family; the rest keep catalog order', () => {
+    const groups = groupModesByFamily(CATALOG, FAMILIES);
+    const ranks = modeRanks(['freedom-xhttp'], CATALOG);
+    expect(ids(orderGroupsByRank(groups, ranks))).toEqual([
+      ['freedom', ['freedom-xhttp', 'freedom-ws', 'freedom-reality']],
+      ['privacy', ['privacy-reality']],
+    ]);
+  });
+
+  test('families follow their best-ranked transport, unranked ones after', () => {
+    const groups = groupModesByFamily([...CATALOG, ORPHAN], FAMILIES);
+    const ranks = modeRanks(['privacy-reality', 'freedom-reality', 'freedom-xhttp'], CATALOG);
+    expect(ids(orderGroupsByRank(groups, ranks))).toEqual([
+      ['privacy', ['privacy-reality']],
+      ['freedom', ['freedom-reality', 'freedom-xhttp', 'freedom-ws']],
+      [null, ['legacy']],
+    ]);
+    const ordered = orderGroupsByRank(groups, ranks);
+    expect(ordered.map((g) => groupRank(g, ranks))).toEqual([1, 2, undefined]);
+  });
+
+  test('an orphan card can be ranked too', () => {
+    const groups = groupModesByFamily([...CATALOG, ORPHAN], FAMILIES);
+    const ranks = modeRanks(['legacy'], [...CATALOG, ORPHAN]);
+    expect(ids(orderGroupsByRank(groups, ranks))[0]).toEqual([null, ['legacy']]);
+  });
+
+  test('ordering does not touch its input', () => {
+    const groups = groupModesByFamily(CATALOG, FAMILIES);
+    const before = ids(groups);
+    orderGroupsByRank(groups, modeRanks(['privacy-reality', 'freedom-xhttp'], CATALOG));
+    expect(ids(groups)).toEqual(before);
+  });
+
+  test('glow steps: one per rank, the last shared by every rank after it', () => {
+    expect([1, 2, 3, 4, 5, 6].map(glowStep)).toEqual([1, 2, 3, 4, 4, 4]);
+    expect(GLOW_STEPS).toBe(4);
+    expect(glowStep(undefined)).toBeNull();
+    expect(glowStep(0)).toBeNull();
   });
 });

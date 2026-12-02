@@ -255,3 +255,67 @@
       border-box;
   animation: shimmer-border-spin 3.5s linear infinite;
 }
+
+/* Connection-mode picker (DeliveryPreference): the modes recommended for the
+   member's country glow in the brand color, the first brightest and each next
+   one a step dimmer (data-glow 1..4; 4 is shared by every later rank). The
+   glow is decoration only: the words "Recommended for you" / "Also
+   recommended" and the order carry the ranking. Box shadows follow the
+   runtime theme's --primary and are direction-neutral (RTL needs nothing). */
+.mode-glow {
+  position: relative;
+  --mode-glow-color: var(--primary);
+}
+.mode-glow[data-glow='1'] {
+  box-shadow:
+    0 0 0 1px color-mix(in oklab, var(--mode-glow-color) 75%, transparent),
+    0 0 26px 5px color-mix(in oklab, var(--mode-glow-color) 55%, transparent);
+}
+.mode-glow[data-glow='2'] {
+  box-shadow: 0 0 18px 2px color-mix(in oklab, var(--mode-glow-color) 34%, transparent);
+}
+.mode-glow[data-glow='3'] {
+  box-shadow: 0 0 12px 1px color-mix(in oklab, var(--mode-glow-color) 22%, transparent);
+}
+.mode-glow[data-glow='4'] {
+  box-shadow: 0 0 8px 0 color-mix(in oklab, var(--mode-glow-color) 14%, transparent);
+}
+/* A transport chip is small: the same steps, a tighter spread. */
+.mode-glow-chip[data-glow='1'] {
+  box-shadow:
+    0 0 0 1px color-mix(in oklab, var(--mode-glow-color) 70%, transparent),
+    0 0 14px 2px color-mix(in oklab, var(--mode-glow-color) 50%, transparent);
+}
+.mode-glow-chip[data-glow='2'] {
+  box-shadow: 0 0 10px 1px color-mix(in oklab, var(--mode-glow-color) 32%, transparent);
+}
+.mode-glow-chip[data-glow='3'] {
+  box-shadow: 0 0 7px 0 color-mix(in oklab, var(--mode-glow-color) 22%, transparent);
+}
+.mode-glow-chip[data-glow='4'] {
+  box-shadow: 0 0 5px 0 color-mix(in oklab, var(--mode-glow-color) 14%, transparent);
+}
+/* Only the first card breathes, and only for people who allow motion (the
+   reduced-motion clamp above would also stop it; this keeps the pseudo-element
+   out entirely). Opacity only, never scale: it swings between a touch below
+   and a touch above the steady glow, so a still frame still reads as rank 1. */
+@media (prefers-reduced-motion: no-preference) {
+  .mode-glow:not(.mode-glow-chip)[data-glow='1']::after {
+    content: '';
+    position: absolute;
+    inset: -2px;
+    border-radius: inherit;
+    pointer-events: none;
+    box-shadow: 0 0 36px 8px color-mix(in oklab, var(--mode-glow-color) 40%, transparent);
+    animation: mode-glow-breathe 3.2s ease-in-out infinite;
+  }
+}
+@keyframes mode-glow-breathe {
+  0%,
+  100% {
+    opacity: 0.2;
+  }
+  50% {
+    opacity: 1;
+  }
+}

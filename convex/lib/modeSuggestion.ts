@@ -13,7 +13,10 @@
  * listed country with no matrix row (or no usable cell) gets the
  * censorship-recommended mode when one is available, else the default.
  *
- * Only the verdict leaves the server: the list and the matrix stay with it.
+ * The matrix stays with the server. Of the operator's list, only the modes
+ * the member's backend serves leave it (`rankModesFor`), so the picker can
+ * order and mark them: for the member's own country (the account view), or
+ * per answer of the sign-up question (the sealed region view).
  */
 import type { CensorshipCell } from './statusPage';
 
@@ -60,4 +63,21 @@ export function suggestModeFor(args: {
         a.order - b.order,
     );
   return ranked[0]?.m.id ?? recommended ?? defaultId;
+}
+
+/**
+ * The picker's ranking (most recommended first), for the member's own country:
+ * the operator's ordered modes for it that the member's backend serves, in the
+ * operator's order. A country without such a list ranks only the single
+ * verdict above. The first entry is always `suggestModeFor`'s verdict, so the
+ * badge and the ranking never disagree.
+ */
+export function rankModesFor(args: Parameters<typeof suggestModeFor>[0]): string[] {
+  const top = suggestModeFor(args);
+  const { country, preferred, modes } = args;
+  if (country && preferred) {
+    const served = preferred.filter((id) => modes.some((m) => m.id === id && m.available));
+    if (served[0] === top) return served;
+  }
+  return [top];
 }

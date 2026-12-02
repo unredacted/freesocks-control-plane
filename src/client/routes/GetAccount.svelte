@@ -205,6 +205,23 @@
       : null,
   );
   let suggestedModeId = $derived(answerSuggestion?.modeId ?? account.data?.suggestedModeId ?? null);
+  // The picker's order (most recommended first) for the country answer. The
+  // answers' suggestions are kept from the last view that had them, so a pick
+  // never reorders the picker: picking a mode re-keys the region view (a
+  // refetch) and, for a mode that holds no country, hides the question.
+  let answerRankings = $state<Record<string, string[]>>({});
+  $effect(() => {
+    const s = signupRegion.data?.suggestions;
+    if (!s || Object.keys(s).length === 0) return;
+    answerRankings = Object.fromEntries(
+      Object.entries(s).map(([code, v]) => [code, v.modeIds.length ? v.modeIds : [v.modeId]]),
+    );
+  });
+  let modeRanking = $derived(
+    (!subscription && countryAnswer ? answerRankings[countryAnswer] : undefined) ??
+      account.data?.suggestedModeIds ??
+      [],
+  );
   let effectiveModeId = $derived(
     resolveEffectiveModeId({
       serverBacked: profileServerBacked,
@@ -701,6 +718,7 @@
           currentMode={account.data?.user.currentMode ?? null}
           selected={effectiveModeId}
           suggested={suggestedModeId}
+          ranking={modeRanking}
           serverBacked={profileServerBacked}
           deviceCount={0}
           disabled={actionsDisabled}

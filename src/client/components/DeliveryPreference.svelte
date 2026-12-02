@@ -1,6 +1,9 @@
 <script lang="ts">
   import Check from '@lucide/svelte/icons/check';
   import ChevronDown from '@lucide/svelte/icons/chevron-down';
+  import { tick } from 'svelte';
+  import { flip } from 'svelte/animate';
+  import { prefersReducedMotion } from 'svelte/motion';
   import { slide } from 'svelte/transition';
   import { t } from '../lib/i18n/index.svelte';
   import {
@@ -13,7 +16,11 @@
   import { familyIcon } from '../lib/connectionModeIcons';
   import {
     familyTargetMode,
+    glowStep,
     groupModesByFamily,
+    groupRank,
+    modeRanks,
+    orderGroupsByRank,
     withCurrentMode,
     type PickerFamily,
     type PickerMode,
@@ -45,6 +52,14 @@
    *    that mode's least-loaded node (server-authoritative). `onChoose` opens the
    *    parent's confirm dialog; localStorage is only an optimistic hint.
    *
+   * Country order (Admin → Connection modes → Country preferences): `ranking`
+   * lists the modes recommended for the member's country, most recommended
+   * first. Those cards and transports come first, in that order, and glow, the
+   * first brightest and each next one a step dimmer (`.mode-glow`, globals.css);
+   * the rest follow in catalog order with no glow. The order is worked out from
+   * the ranking alone, so it only changes when the ranking does (a new country
+   * answer), never on a pick, and focus is put back if a reorder moved it.
+   *
    * Copy resolves per entry: admin-set catalog label/description (verbatim, all
    * locales) -> the built-in i18n key -> the id as a last resort (see
    * lib/connectionModeCopy).
@@ -63,8 +78,12 @@
     currentMode?: MemberCurrentMode | null;
     /** Highlighted current choice (the parent passes the optimistic-or-server id). */
     selected: string;
-    /** Server's country-based recommendation id, badged. */
+    /** Server's country-based recommendation id: the ranking when `ranking`
+     *  is empty (an older server). */
     suggested?: string | null;
+    /** The modes recommended for the member's country, most recommended first
+     *  (`suggestedModeIds`, or the sign-up answer's `modeIds`). */
+    ranking?: readonly string[];
     /** True once a placement pool is bound AND the member has a sub to re-issue. */
     serverBacked?: boolean;
     /** True while a switch is in flight (disables the controls). */
@@ -84,6 +103,7 @@
     currentMode = null,
     selected,
     suggested = null,
+    ranking = [],
     serverBacked = false,
     busy = false,
     onChoose,
@@ -95,7 +115,43 @@
   // synthesized entry for an admin-disabled current mode, family collapsing, and
   // orphan handling are all easy to get subtly wrong by eye.
   let visibleModes = $derived(withCurrentMode(modes, selected, currentMode));
-  let groups = $derived(groupModesByFamily(visibleModes, families));
+  let ranks = $derived(
+    modeRanks(ranking.length ? ranking : suggested ? [suggested] : [], visibleModes),
+  );
+  let groups = $derived(orderGroupsByRank(groupModesByFamily(visibleModes, families), ranks));
+
+  // Keep focus through a reorder: a keyed #each moves a card by re-inserting
+  // it, which drops focus from a button inside it. Note the focused element
+  // before the DOM changes and put focus back after, only when the order did.
+  let root = $state<HTMLElement | null>(null);
+  let orderKey = $derived(
+    groups.map((g) => `${g.family?.id ?? ''}:${g.children.map((m) => m.id).join(',')}`).join('|'),
+  );
+  let focusedBeforeReorder: HTMLElement | null = null;
+  $effect.pre(() => {
+    void orderKey;
+    const active = document.activeElement;
+    focusedBeforeReorder = active instanceof HTMLElement && root?.contains(active) ? active : null;
+  });
+  $effect(() => {
+    void orderKey;
+    const el = focusedBeforeReorder;
+    focusedBeforeReorder = null;
+    if (!el) return;
+    void tick().then(() => {
+      if (el.isConnected && document.activeElement !== el) el.focus({ preventScroll: true });
+    });
+  });
+  // A reorder slides the cards to their new places (none under reduced motion).
+  let flipMs = $derived(prefersReducedMotion.current ? 0 : 220);
+
+  /** Border tint for an unselected ranked card: a step lighter per rank. */
+  const RANK_BORDER: Record<number, string> = {
+    1: 'border-primary/90 hover:border-primary',
+    2: 'border-primary/55 hover:border-primary/80',
+    3: 'border-primary/35 hover:border-primary/60',
+    4: 'border-primary/25 hover:border-primary/50',
+  };
   // Per-card "More details" disclosure state, keyed by the group's stable key
   // (family id, or the orphan leaf's id). Expanding a card is reading, not
   // choosing. A card the member never toggled follows the selection: the
@@ -151,7 +207,7 @@
 
 <!-- @container: the cards sit side by side only when the panel itself is wide
      (a narrow column stacks them, whatever the viewport). -->
-<section class={flat ? '@container space-y-4' : '@container panel space-y-4'}>
+<section bind:this={root} class={flat ? '@container space-y-4' : '@container panel space-y-4'}>
   <div>
     <h2 class="text-xl font-bold leading-tight">{t('delivery.title')}</h2>
     <p class="mt-1.5 text-[15px] text-muted-foreground">
@@ -171,7 +227,8 @@
       {@const Icon = g.family ? familyIcon(g.family) : undefined}
       {@const title = g.family ? familyTitle(g.family) : modeTitle(g.children[0]!)}
       {@const body = g.family ? familyBody(g.family) : modeBody(g.children[0]!)}
-      {@const groupSuggested = g.children.some((m) => m.id === suggested)}
+      {@const rank = groupRank(g, ranks)}
+      {@const glow = glowStep(rank)}
       {@const allDisabled = g.children.every((m) => isDisabled(m))}
       <!-- The WHOLE card selects the family, not just its head: the transport row
            sits outside the head button (a button cannot contain the transport
@@ -185,9 +242,16 @@
       <div
         role="presentation"
         onclick={() => chooseGroup(g)}
-        class="rounded-sm border-2 transition {allDisabled ? '' : 'cursor-pointer'} {isSelectedGroup
+        animate:flip={{ duration: flipMs }}
+        data-glow={glow ?? undefined}
+        data-rank={rank ?? undefined}
+        class="rounded-sm border-2 transition {glow ? 'mode-glow' : ''} {allDisabled
+          ? ''
+          : 'cursor-pointer'} {isSelectedGroup
           ? 'border-primary bg-background'
-          : 'border-border/70 hover:border-primary/50'}"
+          : glow
+            ? RANK_BORDER[glow]
+            : 'border-border/70 hover:border-primary/50'}"
       >
         <button
           type="button"
@@ -200,11 +264,7 @@
               {#if Icon}<Icon class="size-4 shrink-0 text-primary" />{/if}
               {title}
             </span>
-            {#if groupSuggested}
-              <span class="text-sm font-bold text-primary">
-                {t('delivery.recommended')}
-              </span>
-            {:else if isSelectedGroup && g.children.some((m) => m.id === selected && !m.available)}
+            {#if isSelectedGroup && g.children.some((m) => m.id === selected && !m.available)}
               <!-- The member's CURRENT mode was disabled/unbound under them:
                    still highlighted (it is where they are), but flagged so the
                    muted styling reads as "unavailable", not "broken". -->
@@ -215,6 +275,13 @@
               <Check class="size-4 shrink-0 text-primary" />
             {/if}
           </div>
+          {#if rank !== undefined}
+            <!-- Words as well as the glow, so the ranking never rests on
+                 color alone. Its own line: the same place on every card. -->
+            <span class="mt-1 block text-sm font-bold text-primary">
+              {rank === 1 ? t('delivery.recommendedForYou') : t('delivery.alsoRecommended')}
+            </span>
+          {/if}
           {#if g.family && familyAudience(g.family)}
             <!-- The one always-visible line: who this mode is for. -->
             <p class="mt-1 text-[15px] text-muted-foreground">
@@ -284,9 +351,14 @@
                         {#each g.children as child, ci (child.id)}
                           {@const disabled = isDisabled(child)}
                           {@const active = selected === child.id}
+                          {@const childRank = ranks.get(child.id)}
+                          {@const childGlow = glowStep(childRank)}
                           <button
                             type="button"
                             role="radio"
+                            animate:flip={{ duration: flipMs }}
+                            data-glow={childGlow ?? undefined}
+                            data-rank={childRank ?? undefined}
                             aria-checked={active}
                             tabindex={active || (!activeInGroup && ci === 0) ? 0 : -1}
                             {disabled}
@@ -297,11 +369,22 @@
                               choose(child);
                             }}
                             title={disabled && !active ? t('delivery.unavailable') : undefined}
-                            class="rounded-sm border px-2.5 py-1.5 text-sm font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:cursor-not-allowed disabled:opacity-60 {active
+                            class="rounded-sm border px-2.5 py-1.5 text-sm font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:cursor-not-allowed disabled:opacity-60 {childGlow
+                              ? 'mode-glow mode-glow-chip'
+                              : ''} {active
                               ? 'border-primary bg-primary/10 text-primary'
-                              : 'border-border text-muted-foreground hover:border-primary/40'}"
+                              : childGlow
+                                ? `${RANK_BORDER[childGlow]} text-foreground`
+                                : 'border-border text-muted-foreground hover:border-primary/40'}"
                           >
                             {modeTitle(child)}
+                            {#if childRank !== undefined}
+                              <span class="sr-only">
+                                ({childRank === 1
+                                  ? t('delivery.recommendedForYou')
+                                  : t('delivery.alsoRecommended')})
+                              </span>
+                            {/if}
                           </button>
                         {/each}
                       </div>

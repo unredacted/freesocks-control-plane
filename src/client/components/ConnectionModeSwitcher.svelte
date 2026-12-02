@@ -46,6 +46,9 @@
     selected: string;
     /** Server's country-based recommendation id, badged. */
     suggested?: string | null;
+    /** The modes recommended for the member's country, most recommended first:
+     *  the picker puts them first and makes them glow (DeliveryPreference). */
+    ranking?: readonly string[];
     /** True once a key exists AND a mode pool is bound → picking re-issues the key. */
     serverBacked?: boolean;
     /** Device count on the current sub, for the confirm modal's impact note. */
@@ -64,6 +67,7 @@
     currentMode = null,
     selected,
     suggested = null,
+    ranking = [],
     serverBacked = false,
     deviceCount = 0,
     disabled = false,
@@ -176,6 +180,7 @@
   {currentMode}
   selected={pendingModeId ?? selected}
   {suggested}
+  {ranking}
   {serverBacked}
   busy={switchMode.isPending}
   onChoose={chooseMode}

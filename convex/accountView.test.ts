@@ -662,6 +662,9 @@ describe('GET /api/v1/account golden answers', () => {
           "url": "https://panel.example/sub/short-1",
         },
         "suggestedModeId": "freedom-reality",
+        "suggestedModeIds": [
+          "freedom-reality",
+        ],
         "user": {
           "connectionModeId": "freedom-ws",
           "createdAt": "<created>",
@@ -714,6 +717,9 @@ describe('GET /api/v1/account golden answers', () => {
         },
         "subscription": null,
         "suggestedModeId": "freedom-ws",
+        "suggestedModeIds": [
+          "freedom-ws",
+        ],
         "user": {
           "connectionModeId": "freedom-ws",
           "createdAt": "<created>",
@@ -797,6 +803,25 @@ describe('GET /api/v1/account golden answers', () => {
         "suggestedModeId": "freedom-ws",
       }
     `);
+  });
+
+  test("a country preference list ranks the member's served modes, in order", async () => {
+    const { t, userId } = await world({ detect: true, censorPick: true });
+    await t.run((ctx) =>
+      upsertSettingRow(
+        ctx,
+        'delivery.country.modes',
+        JSON.stringify([{ country: 'IR', modes: ['freedom-reality', 'not-served', 'freedom-ws'] }]),
+      ),
+    );
+    const body = (await getRoute(t, userId, { 'cf-ipcountry': 'IR' })) as Record<string, unknown>;
+    expect({
+      suggestedModeId: body.suggestedModeId,
+      suggestedModeIds: body.suggestedModeIds,
+    }).toEqual({
+      suggestedModeId: 'freedom-reality',
+      suggestedModeIds: ['freedom-reality', 'freedom-ws'],
+    });
   });
 
   test('detection on, a choice of "somewhere else" stands over the request country', async () => {
