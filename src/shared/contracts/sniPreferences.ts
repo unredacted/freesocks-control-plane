@@ -24,9 +24,10 @@ export type SniPreferenceCountry = z.infer<typeof SniPreferenceCountry>;
 /**
  * Where a preferred name stands now:
  *  - `active`: on a listener that hands names out, so it is offered.
- *  - `waiting_room`: usable, but its transport's allowlist is full; it goes on
- *    once a drain frees a slot (names that are neither preferred nor proven
- *    are drained first).
+ *  - `waiting_room`: usable, but no origin hands it out yet: its transport's
+ *    allowlist is full (it goes on once a drain frees a slot; names that are
+ *    neither preferred nor proven are drained first), or its rollout and
+ *    proof are still to come.
  *  - `blocked_there`: known blocked in this country, so never offered there.
  *    (Never for `*`.)
  *  - `unusable`: not a name any listener can hand out (unknown, retired,
