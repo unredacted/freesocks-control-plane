@@ -66,7 +66,11 @@
           </span>
         </div>
         <p class="text-muted-foreground text-sm">{listLine(f)}</p>
-        {#if bindings === null}
+        {#if bindings === null && f.slug in details.errorOf}
+          <p class="text-destructive text-sm">
+            This list could not be read: {sniErrorWords(codeOf(details.errorOf[f.slug]))}
+          </p>
+        {:else if bindings === null}
           <Skeleton class="h-16 w-full" />
         {:else if bindings.length === 0}
           <p class="text-muted-foreground text-sm">

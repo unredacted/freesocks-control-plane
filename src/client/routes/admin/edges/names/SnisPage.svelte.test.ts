@@ -64,6 +64,7 @@ const family = {
 
 const answers: Record<string, unknown> = {};
 const puts: Array<{ path: string; body: unknown }> = [];
+let hold: Promise<void> | null = null;
 
 vi.mock('@client/lib/api', async (importOriginal) => {
   const real = await importOriginal<typeof import('@client/lib/api')>();
@@ -93,7 +94,8 @@ vi.mock('@client/lib/api', async (importOriginal) => {
           names: body.names.map((n, i) => ({ name: n, rank: i + 1, state: 'active' })),
         };
         answers[`${path}?country=${body.country}`] = view;
-        return Promise.resolve(view);
+        // A test may hold the answer back (a save still on its way).
+        return hold ? hold.then(() => view) : Promise.resolve(view);
       },
       delete: () => Promise.reject(new Error('no writes')),
     },
@@ -109,7 +111,15 @@ const settle = async (rounds = 12) => {
   flushSync();
 };
 
-function serve(prefs: string[] | null) {
+const order = (country: string, names: string[]) => ({
+  country,
+  spread: 3,
+  names: names.map((n, i) => ({ name: n, rank: i + 1, state: 'active' })),
+});
+
+function serve(prefs: string[] | null, more: Record<string, string[]> = {}) {
+  for (const [cc, names] of Object.entries(more))
+    answers[`${BASE}/preferences?country=${encodeURIComponent(cc)}`] = order(cc, names);
   answers[`${BASE}/config`] = { config: { enabled: true, curatedCountries: ['IR', 'CN'] } };
   answers[`${BASE}/families`] = { families: [family] };
   answers[`${BASE}/families/list-a`] = {
@@ -163,6 +173,7 @@ afterEach(() => {
   document.body.innerHTML = '';
   for (const k of Object.keys(answers)) delete answers[k];
   puts.length = 0;
+  hold = null;
 });
 
 const buttons = (label: string) =>
@@ -248,5 +259,49 @@ describe('the SNIs page', () => {
     const sheet = document.querySelector('[role="dialog"]')!;
     expect(sheet.textContent).toContain('You marked it works in IR, but no member gets it');
     expect(buttons('Find a list for it').length).toBe(1);
+  });
+
+  test('a move made on another country while a save runs is saved too', async () => {
+    serve(['two.example', 'three.example'], { CN: ['one.example', 'two.example'] });
+    let release = () => {};
+    hold = new Promise<void>((r) => (release = r));
+    await mount('/admin/servers/snis?country=IR');
+    buttons('Move two.example down')[0]!.click();
+    await settle(4);
+    buttons('CN')[0]!.click();
+    await settle();
+    buttons('Move one.example down')[0]!.click();
+    await settle(4);
+    expect(puts.length).toBe(1);
+    release();
+    await settle();
+    expect(puts.map((p) => p.body)).toEqual([
+      { country: 'IR', names: ['three.example', 'two.example'] },
+      { country: 'CN', names: ['two.example', 'one.example'] },
+    ]);
+  });
+
+  test("the sheet shows a name's place in every country's order", async () => {
+    serve(null, { IR: ['one.example'], '*': [] });
+    await mount('/admin/servers/snis?sni=one.example');
+    const sheet = document.querySelector('[role="dialog"]')!;
+    expect(sheet.textContent).toContain('preferred, number 1');
+  });
+
+  test("Prefer waits when the country's order is full", async () => {
+    const full = Array.from({ length: 64 }, (_, i) => `n${i}.example`);
+    serve([], { '*': full });
+    await mount('/admin/servers/snis?sni=one.example');
+    const prefer = buttons('Prefer everywhere')[0]!;
+    expect(prefer.disabled).toBe(true);
+    expect(document.body.textContent).toContain('The order for Everywhere is full (64).');
+  });
+
+  test('without the SNI settings, no country view is drawn', async () => {
+    serve(['two.example']);
+    delete answers[`${BASE}/config`];
+    await mount('/admin/servers/snis?country=IR');
+    expect(document.body.textContent).toContain('The SNI settings could not be read');
+    expect(document.querySelector('[role="tablist"]')).toBeNull();
   });
 });

@@ -21,7 +21,7 @@
    *   checksFrom  countries its list's checks from inside run from
    *   onClose
    */
-  import { useQueryClient } from '@tanstack/svelte-query';
+  import { createQueries, useQueryClient } from '@tanstack/svelte-query';
   import { toast } from 'svelte-sonner';
   import * as Sheet from '@client/components/ui/sheet';
   import { Button } from '@client/components/ui/button';
@@ -43,8 +43,10 @@
     fetchSniPreferences,
     invalidateSniPreferences,
     putSniPreferences,
+    sniPreferenceKeys,
   } from '@client/lib/sniPreferencesApi';
   import {
+    MAX_SNI_PREFERENCES,
     SNI_PREFERENCE_EVERYWHERE as EVERYWHERE,
     type SniPreferenceState as PreferenceState,
   } from '../../../../../shared/contracts/sniPreferences';
@@ -60,6 +62,7 @@
   import {
     PREFERENCE_STATE_WORDS,
     checkSentence,
+    countryTab,
     countryStates,
     deliverySentence,
     deliveryStatus,
@@ -120,12 +123,38 @@
   let row = $derived(page?.row ?? null);
   let reason = $derived(page ? notUsableReason(page, country) : null);
   let status = $derived(row ? deliveryStatus(row) : null);
+  // Every country's order (and Everywhere's), for its rank in each and the cap.
+  let orderCountries = $derived(name ? [EVERYWHERE, ...curated] : []);
+  const orders = createQueries(() => ({
+    queries: orderCountries.map((cc) => ({
+      queryKey: sniPreferenceKeys.country(cc),
+      queryFn: () => fetchSniPreferences(cc),
+      staleTime: 30_000,
+    })),
+    combine: (results) =>
+      Object.fromEntries(
+        results.flatMap((r) =>
+          r.data
+            ? [
+                [
+                  r.data.country,
+                  [...r.data.names].sort((a, b) => a.rank - b.rank).map((x) => x.name),
+                ],
+              ]
+            : [],
+        ),
+      ) as Record<string, string[]>,
+  }));
+  const rankIn = (cc: string): number | null => {
+    const at = name ? (orders[cc]?.indexOf(name) ?? -1) : -1;
+    return at >= 0 ? at + 1 : null;
+  };
   let states = $derived(
     row
       ? countryStates(
           row,
           curated,
-          new Map(rank !== null && country !== EVERYWHERE ? [[country, rank]] : []),
+          new Map(curated.flatMap((cc) => (rankIn(cc) !== null ? [[cc, rankIn(cc)!]] : []))),
         )
       : [],
   );
@@ -158,18 +187,29 @@
     where = country === EVERYWHERE ? (curated[0] ?? EVERYWHERE) : country;
   });
 
+  // The chosen country's order is full and this name is not in it.
+  let preferFull = $derived(
+    (orders[preferWhere]?.length ?? 0) >= MAX_SNI_PREFERENCES && rankIn(preferWhere) === null,
+  );
+
   async function prefer(cc: string, on: boolean) {
     const n = name;
     if (!n) return;
     const r = await run(async () => {
       const now = await fetchSniPreferences(cc);
       const before = [...now.names].sort((a, b) => a.rank - b.rank).map((x) => x.name);
+      // Full, and this name is not in it: the server would refuse the order.
+      if (on && !before.includes(n) && before.length >= MAX_SNI_PREFERENCES)
+        return { full: true as const };
       const after = on ? withPreferred(before, n) : withoutPreferred(before, n);
       await putSniPreferences(cc, after);
-      return preferenceSavedWords(cc, before, after);
+      return { words: preferenceSavedWords(cc, before, after) };
     });
-    if (r) toast.success(r);
+    if (r && 'full' in r) toast.error(fullWords(cc));
+    else if (r) toast.success(r.words);
   }
+  const fullWords = (cc: string) =>
+    `The order for ${countryTab(cc)} is full (${MAX_SNI_PREFERENCES}). Take one out first.`;
 
   async function applyChecks(cc: string) {
     const n = name;
@@ -410,7 +450,7 @@
               <option value={EVERYWHERE}>Everywhere</option>
               {#each curated as cc (cc)}<option value={cc}>{cc}</option>{/each}
             </select>
-            {#if preferWhere === country && rank !== null}
+            {#if rankIn(preferWhere) !== null}
               <Button
                 variant="outline"
                 size="sm"
@@ -423,11 +463,14 @@
               <Button
                 variant="outline"
                 size="sm"
-                disabled={busy || !name}
+                disabled={busy || !name || preferFull}
                 onclick={() => prefer(preferWhere, true)}
               >
                 Prefer {whereWords(preferWhere)}
               </Button>
+            {/if}
+            {#if preferFull}
+              <p class="text-muted-foreground basis-full text-xs">{fullWords(preferWhere)}</p>
             {/if}
           </div>
         {/if}

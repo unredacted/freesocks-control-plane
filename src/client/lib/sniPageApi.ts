@@ -26,5 +26,9 @@ export const familyDetailsQueries = (families: () => readonly SniFamilySummary[]
       details: results.map((r) => r.data).filter((d): d is SniFamilyDetail => !!d),
       pending: results.some((r) => r.isPending),
       error: results.find((r) => r.isError)?.error ?? null,
+      /** A list's read that failed (by slug), told apart from one still loading. */
+      errorOf: Object.fromEntries(
+        families().flatMap((f, i) => (results[i]?.isError ? [[f.slug, results[i].error]] : [])),
+      ) as Record<string, unknown>,
     }),
   }));

@@ -108,8 +108,10 @@
       <p class="text-muted-foreground">
         "Check SNIs from inside" runs checks on other people's machines in that country, often home
         connections. Whoever runs one sees the address and the SNI. Turn it on only where that is
-        acceptable (<Link href={edgesPaths.names()} class="underline underline-offset-2">SNIs</Link>
-        describes the checks).
+        acceptable. The checks are described under
+        <Link href={edgesPaths.sniSettings()} class="underline underline-offset-2">
+          SNI settings
+        </Link>.
       </p>
       {#if rows.length === 0}
         <p class="text-muted-foreground">No country is on the list.</p>
