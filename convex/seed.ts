@@ -832,6 +832,9 @@ export const seedCutover = internalAction({
     // name is on the growth-stable pick (rows written before that was kept; a
     // no-op afterwards). docs/edges.md § "Names for the member's country".
     await ctx.runMutation(internal.relayListeners.reconcileCountryMarks, {});
+    // Operator "Works in XX" marks become that country's preferred names, once
+    // (an appState flag): a later deploy never undoes a reorder or a removal.
+    await ctx.runMutation(internal.sniPreferences.seedFromMarks, {});
     // Suspicion records from the first deploy on (convex/edgeTrust.ts); an address
     // published before it never strikes anyone. A no-op once stored.
     await ctx.runMutation(internal.edgeTrust.ensureSince, {});

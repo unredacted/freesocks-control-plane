@@ -3850,13 +3850,63 @@ content cache, is served `private, no-store`, and a cached body is never handed 
 infers a curated country (`convex/lib/edges/sni/country.ts`). When no listener has any judged
 name, caching is exactly as before.
 
+**The operator's order.** An operator can rank names for one curated country, and for
+**Everywhere** (`*`): `PUT sni/preferences {country, names}` replaces that country's whole order,
+best first (at most 64; an empty list clears it), and `GET sni/preferences?country=XX|*` reads it
+back (contract: `src/shared/contracts/sniPreferences.ts`). The order lives in `sniPreferences`
+(one row per country and name, `rank` 1-based) and is **copied onto the listener names** as
+`preferredIn: [{cc, rank, band}]` like the marks (Everywhere and the countries still on the
+censored-country list), so a render reads no table and no setting.
+`band` is `(rank - 1) / edge.sni.preferSpread`, rounded down (default 3).
+
+- **On one endpoint** (`rankSniHrwTiered`), the member's country's order applies when it ranks
+  at least one name usable there; otherwise Everywhere's. A member with no country, or in a
+  country with no order, gets Everywhere's. So with ports on different lists Everywhere fills in
+  per endpoint, and the front choice (§ Delivery by country, "meant for") always comes first:
+  names follow the front, never the other way round.
+- **Ranked names come first, band by band**, each member's own rendezvous order inside a band,
+  so a band's names are shared out across members; with the default three names per endpoint a
+  member gets the top three. The unranked names follow in the tiers above (proven, listed,
+  unjudged). A name **blocked there is never offered**, ranked or not; for a member with no
+  country, a name blocked in any curated country stays out while a universal one is left.
+- **Publishing.** A write that moves any row (a new name, a rank-only edit, a removal) copies the
+  order at once (`reconcileListenerMarks`), and every origin whose names change moves its
+  publication epoch, so the next body follows. A new spread does the same. An order counts as a
+  judgement: the listener moves onto `hrw1`, and a body shaped by an inferred country is never
+  cached.
+- **A full transport.** A transport's allowlist (`planAllowlist`) keeps every retained name
+  first (handed out, draining, or held by an address); preferred names take the **free** slots
+  first, best rank first. Only orders that can still reach a member count: Everywhere's, and
+  those of countries still on the censored-country list, less a country's row for a name known
+  blocked in that country. When a usable preferred name still does not fit, the rollout starts
+  draining up to 8 family names that are neither preferred nor proven anywhere (those handed out
+  by the fewest listeners first, then the newest), on **that transport's listeners only**, with
+  the normal drain. A drained name is marked for that transport (`sniNames.displacedOn`): no
+  receipt of its rollouts hands it out again, and its rollout after the drain ends drops it and
+  clears the mark. The family's other transports are untouched. A name a listener keeps (its
+  last name, or an origin busy rotating) stays marked but does not count as freeing a slot, and
+  the next rollout tries it again. The preferred name takes the slot once one is free. Audited
+  `edge.sni.names.displaced` (counts only).
+- **The view** answers each ranked name's state: `active` (an origin hands it out),
+  `waiting_room` (usable, waiting for room on its transport or for its rollout and proof),
+  `blocked_there`, or `unusable` (unknown, retired, burned, suspended, or not qualified). Only
+  names FCP knows (a list's, or one a listener carries) can be ranked.
+- **Seeded once.** On the first deploy with this, each operator "Works in XX" mark becomes a
+  preferred name in XX, oldest first (`sniPreferences.seedFromMarks`, run by `seed:seedCutover`).
+  An `appState` flag records that it ran, so a later deploy never undoes a reorder or removal.
+
+Every change is audited `admin.sni.preference.change` with the country and counts, never a name.
+Before rolling back to a build without the order, run `sniPreferences:clearForRollback`: it strips
+`preferredIn` and `displacedOn` (an older schema refuses both) and moves each origin that
+changes; the orders are kept and copied again by the next deploy that has them.
+
 Routes, under `/api/v1/admin/edges/sni/`: `GET|PATCH config` (settings scope),
 `GET|POST families`, `GET|PATCH|DELETE families/{slug}`, `POST families/{slug}/names` (a pasted
 list, up to 1000 lines, answered with a verdict per line: `added`, `duplicate`, `invalid`,
 `in_other_family`, `burned`), `POST families/{slug}/names/{retire|reactivate|burn|recheck}`,
 `POST families/{slug}/names/use-anyway`, `POST families/{slug}/names/move`,
 `POST names/find-list`, `GET sample` (§ What a member gets, § Moving a name to another list),
-`POST families/{slug}/names/country`,
+`POST families/{slug}/names/country`, `GET|PUT preferences` (an order of names per country),
 `POST families/{slug}/bind`, `DELETE bindings/{id}`, `POST qualify`,
 `POST bindings/{id}/plan`, `POST bindings/{id}/rollout`, `GET rollouts/{id}`,
 `POST rollouts/{id}/test-link`, `POST receipts/{id}/confirm`,
