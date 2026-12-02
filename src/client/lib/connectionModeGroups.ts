@@ -120,26 +120,25 @@ export function modeRanks(
 }
 
 /**
- * The picker in the country's order: inside a family, its ranked transports
- * first (by rank), then the rest in catalog order; the families (and orphan
- * cards) by their best-ranked transport, with the unranked ones after, in
- * catalog order. Never drops or adds a group or a leaf.
+ * The picker in the country's order, inside each family only: a family's
+ * ranked transports first (by rank), then the rest in catalog order. The
+ * families themselves keep the catalog order the operator set (Freedom
+ * before Privacy, say), whatever the country: a member on a VPN abroad is
+ * often in a censored country, so the family order never follows a guess.
+ * Never drops or adds a group or a leaf.
  */
-export function orderGroupsByRank(
+export function orderTransportsByRank(
   groups: readonly ModeGroup[],
   ranks: ReadonlyMap<string, number>,
 ): ModeGroup[] {
   const rankOf = (id: string) => ranks.get(id) ?? Number.POSITIVE_INFINITY;
-  const byRank = <T>(items: readonly T[], rank: (item: T) => number): T[] =>
-    items
-      .map((item, order) => ({ item, order, rank: rank(item) }))
-      .sort((a, b) => a.rank - b.rank || a.order - b.order)
-      .map((x) => x.item);
-  const ordered = groups.map((g) => ({
+  return groups.map((g) => ({
     ...g,
-    children: byRank(g.children, (m) => rankOf(m.id)),
+    children: g.children
+      .map((m, order) => ({ m, order, rank: rankOf(m.id) }))
+      .sort((a, b) => a.rank - b.rank || a.order - b.order)
+      .map((x) => x.m),
   }));
-  return byRank(ordered, (g) => rankOf(g.children[0]!.id));
 }
 
 /** A group's rank: its best-ranked leaf's, or undefined when none is ranked. */
@@ -155,21 +154,10 @@ export function groupRank(
   return best;
 }
 
-/** How many glow strengths the picker has: rank 1 is the brightest, each
- *  next rank a step dimmer, and every rank from this one on shares the faintest. */
-export const GLOW_STEPS = 4;
-
-/** The glow step (1 = brightest) for a rank, or null for an unranked mode. */
-export function glowStep(rank: number | undefined): number | null {
-  if (rank === undefined || !Number.isFinite(rank) || rank < 1) return null;
-  return Math.min(Math.floor(rank), GLOW_STEPS);
-}
-
 /**
  * A family's own numbering of its recommended transports: 1 for its
  * best-ranked one, then 2, 3... in rank order (the numbers shown on the
- * transport chips, so "1" is always the one to pick in that row, whichever
- * family leads overall). Unranked transports get none.
+ * transport chips, so "1" is always the one to pick in that row). Unranked transports get none.
  */
 export function familyNumbers(
   children: readonly PickerMode[],

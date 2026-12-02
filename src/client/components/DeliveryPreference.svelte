@@ -17,11 +17,10 @@
   import {
     familyNumbers,
     familyTargetMode,
-    glowStep,
     groupModesByFamily,
     groupRank,
     modeRanks,
-    orderGroupsByRank,
+    orderTransportsByRank,
     withCurrentMode,
     type PickerFamily,
     type PickerMode,
@@ -55,12 +54,14 @@
    *
    * Country order (Admin → Connection modes → Country preferences): `ranking`
    * lists the modes recommended for the member's country, most recommended
-   * first. Those cards and transports come first, in that order, and glow, the
-   * first brightest, with the thickest outline, and each next one a step less
-   * (`.mode-card`, globals.css); the rest follow in catalog order, plain but
-   * never dimmed (they are as selectable as any other). The order is worked out from
-   * the ranking alone, so it only changes when the ranking does (a new country
-   * answer), never on a pick, and focus is put back if a reorder moved it.
+   * first. Inside each family card, those transports come first, in that
+   * order, numbered 1, 2... ("1" is the one to pick); the rest follow in
+   * catalog order with no number. The family cards keep the catalog order
+   * (a member on a VPN abroad is often in a censored country, so it never
+   * follows a guess); the card holding the top mode says "Recommended for
+   * you". The order is worked out from the ranking alone, so it only changes
+   * when the ranking does (a new country answer), never on a pick, and focus
+   * is put back if a reorder moved it.
    *
    * Copy resolves per entry: admin-set catalog label/description (verbatim, all
    * locales) -> the built-in i18n key -> the id as a last resort (see
@@ -120,7 +121,7 @@
   let ranks = $derived(
     modeRanks(ranking.length ? ranking : suggested ? [suggested] : [], visibleModes),
   );
-  let groups = $derived(orderGroupsByRank(groupModesByFamily(visibleModes, families), ranks));
+  let groups = $derived(orderTransportsByRank(groupModesByFamily(visibleModes, families), ranks));
 
   // Keep focus through a reorder: a keyed #each moves a card by re-inserting
   // it, which drops focus from a button inside it. Note the focused element
@@ -223,7 +224,6 @@
       {@const title = g.family ? familyTitle(g.family) : modeTitle(g.children[0]!)}
       {@const body = g.family ? familyBody(g.family) : modeBody(g.children[0]!)}
       {@const rank = groupRank(g, ranks)}
-      {@const glow = glowStep(rank)}
       {@const allDisabled = g.children.every((m) => isDisabled(m))}
       <!-- The WHOLE card selects the family, not just its head: the transport row
            sits outside the head button (a button cannot contain the transport
@@ -237,13 +237,10 @@
       <div
         role="presentation"
         onclick={() => chooseGroup(g)}
-        animate:flip={{ duration: flipMs }}
-        data-glow={glow ?? undefined}
         data-rank={rank ?? undefined}
-        data-selected={isSelectedGroup || undefined}
-        class="mode-card rounded-sm transition {allDisabled
-          ? ''
-          : 'cursor-pointer'} {isSelectedGroup ? 'bg-background' : ''}"
+        class="rounded-sm border-2 transition {allDisabled ? '' : 'cursor-pointer'} {isSelectedGroup
+          ? 'border-primary bg-background'
+          : 'border-border hover:border-primary/50'}"
       >
         <button
           type="button"
@@ -267,11 +264,10 @@
               <Check class="size-4 shrink-0 text-primary" />
             {/if}
           </div>
-          {#if rank !== undefined}
-            <!-- Words as well as the glow, so the ranking never rests on
-                 color alone. Its own line: the same place on every card. -->
+          {#if rank === 1}
+            <!-- Its own line: the same place whichever card holds it. -->
             <span class="mt-1 block text-sm font-bold text-primary">
-              {rank === 1 ? t('delivery.recommendedForYou') : t('delivery.alsoRecommended')}
+              {t('delivery.recommendedForYou')}
             </span>
           {/if}
           {#if g.family && familyAudience(g.family)}
@@ -346,12 +342,10 @@
                           {@const active = selected === child.id}
                           {@const childRank = ranks.get(child.id)}
                           {@const childNumber = numbers.get(child.id)}
-                          {@const childGlow = glowStep(childNumber)}
                           <button
                             type="button"
                             role="radio"
                             animate:flip={{ duration: flipMs }}
-                            data-glow={childGlow ?? undefined}
                             data-rank={childRank ?? undefined}
                             aria-checked={active}
                             tabindex={active || (!activeInGroup && ci === 0) ? 0 : -1}
@@ -363,10 +357,9 @@
                               choose(child);
                             }}
                             title={disabled && !active ? t('delivery.unavailable') : undefined}
-                            data-selected={active || undefined}
-                            class="mode-card mode-chip inline-flex items-center gap-1.5 rounded-sm px-2.5 py-1.5 text-sm font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:cursor-not-allowed disabled:opacity-60 {active
-                              ? 'bg-primary/10 text-primary'
-                              : 'text-foreground'}"
+                            class="inline-flex items-center gap-1.5 rounded-sm border px-2.5 py-1.5 text-sm font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:cursor-not-allowed disabled:opacity-60 {active
+                              ? 'border-primary bg-primary/10 text-primary'
+                              : 'border-border text-foreground hover:border-primary/40'}"
                           >
                             {#if childNumber !== undefined}
                               <!-- The row's order as a number: "1" is the one we

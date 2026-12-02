@@ -256,93 +256,10 @@
   animation: shimmer-border-spin 3.5s linear infinite;
 }
 
-/* Connection-mode picker (DeliveryPreference): a family card or transport
-   chip. The modes recommended for the member's country (data-glow 1..4; 4 is
-   shared by every later rank) get a thicker, brighter outline and a soft
-   neutral glow, a step less per rank; the rest keep a plain 1px border at full
-   strength, so nothing looks disabled. The selection stays brand green. The
-   outline's extra width is an inset shadow, so a rank or a pick never shifts
-   the layout. The words "Recommended for you" / "Also recommended" and the
-   order carry the ranking; the glow is decoration. Direction-neutral (RTL). */
-.mode-card {
-  position: relative;
-  --mode-ring-w: 1px;
-  --mode-ring-c: var(--border);
-  --mode-glow: 0 0 #0000;
-  /* The glow: white on the dark theme; on the light paper a white halo alone
-     would vanish, so it rides on a faint neutral shadow. */
-  --mode-glow-c: #ffffff;
-  --mode-glow-under: color-mix(in oklab, var(--foreground) 0%, transparent);
-  border: 1px solid var(--mode-ring-c);
-  box-shadow:
-    inset 0 0 0 calc(var(--mode-ring-w) - 1px) var(--mode-ring-c),
-    var(--mode-glow);
-}
-:root:not(.dark) .mode-card {
-  --mode-glow-under: color-mix(in oklab, var(--foreground) 14%, transparent);
-}
-.mode-card:not([data-selected]):not(:disabled):hover {
-  --mode-ring-c: color-mix(in oklab, var(--primary) 60%, var(--border));
-}
-.mode-card[data-glow='1'] {
-  --mode-ring-w: 3px;
-  --mode-ring-c: color-mix(in oklab, var(--foreground) 80%, var(--border));
-  --mode-glow:
-    0 0 24px 5px color-mix(in oklab, var(--mode-glow-c) 38%, transparent),
-    0 2px 14px 0 var(--mode-glow-under);
-}
-.mode-card[data-glow='2'] {
-  --mode-ring-w: 2.5px;
-  --mode-ring-c: color-mix(in oklab, var(--foreground) 55%, var(--border));
-  --mode-glow:
-    0 0 14px 2px color-mix(in oklab, var(--mode-glow-c) 20%, transparent),
-    0 1px 9px 0 color-mix(in oklab, var(--mode-glow-under) 70%, transparent);
-}
-.mode-card[data-glow='3'] {
-  --mode-ring-w: 2px;
-  --mode-ring-c: color-mix(in oklab, var(--foreground) 35%, var(--border));
-  --mode-glow:
-    0 0 9px 1px color-mix(in oklab, var(--mode-glow-c) 10%, transparent),
-    0 1px 6px 0 color-mix(in oklab, var(--mode-glow-under) 45%, transparent);
-}
-.mode-card[data-glow='4'] {
-  --mode-ring-w: 1.5px;
-  --mode-ring-c: color-mix(in oklab, var(--foreground) 22%, var(--border));
-  --mode-glow: 0 0 6px 0 color-mix(in oklab, var(--mode-glow-c) 6%, transparent);
-}
-/* A transport chip is small: thinner outlines and a tighter glow. */
-.mode-chip[data-glow='1'] {
-  --mode-ring-w: 2px;
-  --mode-glow: 0 0 10px 1px color-mix(in oklab, var(--mode-glow-c) 26%, transparent);
-}
-.mode-chip[data-glow='2'] {
-  --mode-ring-w: 1.5px;
-  --mode-glow: 0 0 6px 0 color-mix(in oklab, var(--mode-glow-c) 14%, transparent);
-}
-.mode-chip[data-glow='3'],
-.mode-chip[data-glow='4'] {
-  --mode-ring-w: 1px;
-  --mode-glow: 0 0 4px 0 color-mix(in oklab, var(--mode-glow-c) 8%, transparent);
-}
-/* The pick: brand green, at least 2px, whatever its rank. */
-.mode-card[data-selected] {
-  --mode-ring-c: var(--primary);
-  --mode-ring-w: 2px;
-}
-.mode-card[data-selected][data-glow='1'] {
-  --mode-ring-w: 3px;
-}
-.mode-card[data-selected][data-glow='2'] {
-  --mode-ring-w: 2.5px;
-}
-.mode-chip[data-selected] {
-  --mode-ring-w: 1.5px;
-}
-.mode-chip[data-selected][data-glow='1'] {
-  --mode-ring-w: 2px;
-}
-/* The number on a recommended transport chip: "1" solid, the rest outlined,
-   neutral like the glow (foreground on background clears AA both ways). */
+/* Connection-mode picker (DeliveryPreference): the number on a transport
+   the member's country recommends, in that country's order. "1" is solid,
+   the rest outlined, in the text colors (foreground on background clears AA
+   both ways). Unranked transports have none. */
 .mode-number {
   border: 1px solid color-mix(in oklab, var(--foreground) 45%, transparent);
   color: var(--foreground);
@@ -351,27 +268,4 @@
   border-color: var(--foreground);
   background: var(--foreground);
   color: var(--background);
-}
-/* Only the first card breathes, and only for people who allow motion (the
-   reduced-motion clamp above would also stop it; this keeps the pseudo-element
-   out entirely). Opacity only, never scale. */
-@media (prefers-reduced-motion: no-preference) {
-  .mode-card:not(.mode-chip)[data-glow='1']::after {
-    content: '';
-    position: absolute;
-    inset: -1px;
-    border-radius: inherit;
-    pointer-events: none;
-    box-shadow: 0 0 32px 8px color-mix(in oklab, var(--mode-glow-c) 28%, transparent);
-    animation: mode-glow-breathe 3.2s ease-in-out infinite;
-  }
-}
-@keyframes mode-glow-breathe {
-  0%,
-  100% {
-    opacity: 0.15;
-  }
-  50% {
-    opacity: 1;
-  }
 }

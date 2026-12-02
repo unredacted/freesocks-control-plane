@@ -92,53 +92,33 @@ function render(initial: { selected?: string; ranking?: string[] } = {}) {
 }
 
 describe('DeliveryPreference country order', () => {
-  test('no ranking: catalog order, nothing glows, no recommendation words', () => {
+  test('no ranking: catalog order, no numbers, no recommendation words', () => {
     render();
     expect(cardTitles()[0]).toContain('Beat censorship');
     expect(cardTitles()[1]).toContain('Maximum privacy');
     expect(chipNames()).toEqual(['WebSocket', 'REALITY', 'XHTTP']);
-    expect(document.querySelectorAll('[data-glow]')).toHaveLength(0);
     expect(chipNumbers()).toEqual([null, null, null]);
     expect(document.body.textContent).not.toContain('Recommended for you');
   });
 
-  test("the country's modes come first, in order, and each glows a step dimmer", () => {
+  test("inside a card the country's methods come first, numbered; the cards keep their order", () => {
     render({ ranking: ['privacy-reality', 'freedom-xhttp', 'freedom-reality'] });
-    // Cards follow their best-ranked transport.
-    expect(cardTitles()[0]).toContain('Maximum privacy');
-    expect(cardTitles()[1]).toContain('Beat censorship');
-    expect(cards().map((c) => c.dataset.glow)).toEqual(['1', '2']);
-    expect(cards()[0]!.textContent).toContain('Recommended for you');
-    expect(cards()[1]!.textContent).toContain('Also recommended');
-    // Inside a family: ranked transports first, the rest in catalog order.
+    // The family cards keep the catalog order, whatever the country says.
+    expect(cardTitles()[0]).toContain('Beat censorship');
+    expect(cardTitles()[1]).toContain('Maximum privacy');
+    // The card holding the top mode says so; the other says nothing.
+    expect(cards()[1]!.textContent).toContain('Recommended for you');
+    expect(cards()[0]!.textContent).not.toContain('Recommended for you');
+    // Inside a family: ranked methods first, the rest in catalog order.
     expect(chipNames()).toEqual(['XHTTP', 'REALITY', 'WebSocket']);
-    // Numbered within the row, so "1" is the one to pick here even though
-    // Privacy leads overall; the glow follows the same numbers.
+    // Numbered within the row, so "1" is the one to pick in this card.
     expect(chipNumbers()).toEqual(['1', '2', null]);
-    expect(chips().map((c) => c.dataset.glow ?? null)).toEqual(['1', '2', null]);
-    // The ranking is in words for screen readers too, not only the glow.
+    // No ranked styling beyond the numbers.
+    expect(document.querySelectorAll('[data-glow]')).toHaveLength(0);
+    // The ranking is in words for screen readers too.
     expect(chips()[0]!.textContent).toContain('Also recommended');
     expect(chips()[2]!.textContent).not.toContain('recommended');
     expect(document.body.textContent).not.toContain('—');
-  });
-
-  test('ranks past the fourth share the faintest glow', () => {
-    const many = ['a', 'b', 'c', 'd', 'e'].map((id) =>
-      mode({ id, family: undefined, label: id.toUpperCase() }),
-    );
-    app = mount(DeliveryPreference, {
-      target: document.body,
-      props: {
-        modes: many,
-        families: [],
-        selected: 'a',
-        ranking: ['e', 'd', 'c', 'b', 'a'],
-        onChoose: () => {},
-      },
-    });
-    flushSync();
-    expect(cards().map((c) => c.dataset.glow)).toEqual(['1', '2', '3', '4', '4']);
-    expect(cards().map((c) => c.dataset.rank)).toEqual(['1', '2', '3', '4', '5']);
   });
 
   test('a pick never reorders; only a new ranking does', () => {
@@ -148,44 +128,44 @@ describe('DeliveryPreference country order', () => {
     flushSync();
     expect(props.selected).toBe('freedom-reality');
     expect(chipNames()).toEqual(['XHTTP', 'WebSocket', 'REALITY']);
-    expect(cardTitles()[0]).toContain('Beat censorship');
     // A new country answer: a new ranking, a new order. The pick stays.
-    props.ranking = ['privacy-reality', 'freedom-reality'];
+    props.ranking = ['freedom-reality', 'freedom-ws'];
     flushSync();
-    expect(cardTitles()[0]).toContain('Maximum privacy');
     expect(chipNames()).toEqual(['REALITY', 'WebSocket', 'XHTTP']);
+    expect(chipNumbers()).toEqual(['1', '2', null]);
+    expect(cardTitles()[0]).toContain('Beat censorship');
     expect(chips().find((c) => c.getAttribute('aria-checked') === 'true')!.textContent).toContain(
       'REALITY',
     );
   });
 
   test('focus and the selection survive a reorder', async () => {
-    const { props } = render({ ranking: [] });
-    const freedomHead = cards()[0]!.querySelector('button')!;
-    freedomHead.focus();
-    expect(document.activeElement).toBe(freedomHead);
-    props.ranking = ['privacy-reality'];
+    const { props } = render({ selected: 'freedom-reality', ranking: [] });
+    const reality = chips().find((c) => c.textContent?.includes('REALITY'))!;
+    reality.focus();
+    expect(document.activeElement).toBe(reality);
+    props.ranking = ['freedom-reality'];
     flushSync();
     await tick();
-    expect(cardTitles()[1]).toContain('Beat censorship');
-    expect(document.activeElement).toBe(freedomHead);
-    expect(freedomHead.getAttribute('aria-pressed')).toBe('true');
+    expect(chipNames()[0]).toBe('REALITY');
+    expect(document.activeElement).toBe(reality);
+    expect(reality.getAttribute('aria-checked')).toBe('true');
   });
 
-  test('an older server: the single suggestion still leads and glows', () => {
+  test('an older server: the single suggestion is still numbered and named', () => {
     app = mount(DeliveryPreference, {
       target: document.body,
       props: {
         modes: MODES,
         families: FAMILIES,
         selected: 'freedom-ws',
-        suggested: 'privacy-reality',
+        suggested: 'freedom-xhttp',
         onChoose: () => {},
       },
     });
     flushSync();
-    expect(cardTitles()[0]).toContain('Maximum privacy');
-    expect(cards()[0]!.dataset.glow).toBe('1');
-    expect(cards()[1]!.dataset.glow).toBeUndefined();
+    expect(chipNames()[0]).toBe('XHTTP');
+    expect(chipNumbers()).toEqual(['1', null, null]);
+    expect(cards()[0]!.textContent).toContain('Recommended for you');
   });
 });
