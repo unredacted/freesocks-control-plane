@@ -38,6 +38,7 @@ import {
   QuarantineView,
   OriginAdmin,
   SetupStatusResponse,
+  TimelineEventDetail,
   TimelineResponse,
 } from '../src/shared/contracts/edges';
 
@@ -554,6 +555,172 @@ describe('attention, timeline, usage, lookups, maintenance', () => {
     expect([...times].sort().reverse()).toEqual(times);
     expect(tl.truncated).toBe(false);
     expect(tl.entries.some((e) => e.targetId === edgeId)).toBe(true);
+  });
+
+  test("timeline event: a run's row names its run, both addresses, its transport and admin, and lists the run's other rows oldest first", async () => {
+    const { t, get, relayId, listenerId } = await seed();
+    const prev = await adoptL4Edge(t, relayId, listenerId, { ipv4: '198.51.100.1', publish: true });
+    const next = await adoptL4Edge(t, relayId, listenerId, {
+      ipv4: '198.51.100.50',
+      publish: false,
+    });
+    const adminId = await t.run((ctx) =>
+      ctx.db.insert('adminUsers', {
+        username: 'runner',
+        displayName: 'Runner',
+        isActive: true,
+        updatedAt: Date.now(),
+      }),
+    );
+    const rotationId = await t.run((ctx) =>
+      ctx.db.insert('edgeRotations', {
+        relayId,
+        kind: 'replace',
+        trigger: 'manual',
+        burn: true,
+        force: false,
+        phase: 'done',
+        stepVersion: 1,
+        cancelRequested: false,
+        targetEdgeId: prev.edgeId,
+        toEdgeId: next.edgeId,
+        listenerId,
+        hostPlan: [{ listenerKey: 'a', uuid: 'host-1', oldAddress: '198.51.100.1', oldPort: 443 }],
+        flipAttempts: 0,
+        rollbackAttempts: 0,
+        pollAttempts: 0,
+        events: [],
+        actorAdminId: adminId,
+        startedAt: Date.now() - 60_000,
+        finishedAt: Date.now(),
+        updatedAt: Date.now(),
+      }),
+    );
+    const audit = (row: {
+      action: string;
+      targetType: string;
+      targetId: string;
+      payload?: unknown;
+      actorType?: 'system' | 'admin';
+      actorId?: string;
+    }) => t.run((ctx) => ctx.db.insert('auditLog', { actorType: 'system', ...row }));
+    const requested = await audit({
+      action: 'edge.rotation_requested',
+      targetType: 'edge_rotation',
+      targetId: rotationId,
+      actorType: 'admin',
+      actorId: adminId,
+    });
+    const rotated = await audit({
+      action: 'edge.rotated',
+      targetType: 'relay',
+      targetId: relayId,
+      payload: {
+        relaySlug: 'node-one',
+        trigger: 'manual',
+        kind: 'replace',
+        fromEdgeId: prev.edgeId,
+        toEdgeId: next.edgeId,
+        hostsFlipped: 1,
+        rotationId,
+      },
+    });
+    // Rows the run lists by id (its own `auditIds`), whatever their target.
+    const listed = await audit({
+      action: 'edge.unpublished',
+      targetType: 'edge',
+      targetId: prev.edgeId,
+      payload: { edgeId: prev.edgeId, rotationId },
+    });
+    await t.run((ctx) => ctx.db.patch(rotationId, { auditIds: [rotated, listed] }));
+
+    const d = await get(`relays/${relayId}/timeline/${rotated}`, TimelineEventDetail);
+    expect(d.entry).toMatchObject({ id: rotated, action: 'edge.rotated', subject: 'relay' });
+    expect(d.rotation).toMatchObject({
+      id: rotationId,
+      kind: 'replace',
+      trigger: 'manual',
+      phase: 'done',
+      terminal: true,
+      burn: true,
+      hostsPlanned: 1,
+    });
+    expect(d.rotation?.finishedAt).not.toBeNull();
+    expect(d.edges.map((e) => [e.id, e.role])).toEqual([
+      [prev.edgeId, 'from'],
+      [next.edgeId, 'to'],
+    ]);
+    expect(d.edges[0]!.addresses.v4).toBe('198.51.100.1');
+    expect(d.listener).toMatchObject({ id: listenerId, listenerKey: 'a', retired: false });
+    expect(d.actor).toEqual({ adminName: 'Runner', trigger: 'manual' });
+    expect(d.relatedBy).toBe('rotation');
+    expect(d.related.map((r) => r.id)).toEqual([requested, listed]);
+    expect(d.relatedTruncated).toBe(false);
+
+    // The run's own row: the admin who asked, by name.
+    const own = await get(`relays/${relayId}/timeline/${requested}`, TimelineEventDetail);
+    expect(own.entry.subject).toBe('rotation');
+    expect(own.actor.adminName).toBe('Runner');
+    expect(own.related.map((r) => r.id)).toEqual([rotated, listed]);
+  });
+
+  test("timeline event: an address's row lists the address's recent rows; another origin's row, a bad id and an unknown id are 404", async () => {
+    const { t, call, get, relayId, listenerId } = await seed();
+    const { edgeId } = await adoptL4Edge(t, relayId, listenerId, { publish: true });
+    const drift = await t.run((ctx) =>
+      ctx.db.insert('auditLog', {
+        actorType: 'system',
+        action: 'edge.drift',
+        targetType: 'edge',
+        targetId: edgeId,
+        payload: { relaySlug: 'node-one', edgeId, mismatched: 1, total: 2 },
+      }),
+    );
+    const verified = await t.run((ctx) =>
+      ctx.db.insert('auditLog', {
+        actorType: 'system',
+        action: 'edge.verified',
+        targetType: 'edge',
+        targetId: edgeId,
+        payload: { relaySlug: 'node-one', edgeId, listenerKey: 'a', method: 'tcp' },
+      }),
+    );
+    const d = await get(`relays/${relayId}/timeline/${verified}`, TimelineEventDetail);
+    expect(d.rotation).toBeNull();
+    expect(d.edges).toEqual([expect.objectContaining({ id: edgeId, role: 'subject' })]);
+    expect(d.listener?.listenerKey).toBe('a');
+    expect(d.actor).toEqual({ adminName: null, trigger: null });
+    expect(d.relatedBy).toBe('edge');
+    expect(d.related.map((r) => r.id)).toContain(drift);
+    expect(d.related.every((r) => r.targetId === edgeId)).toBe(true);
+    expect(d.related.some((r) => r.id === verified)).toBe(false);
+
+    // A probe verdict on the address belongs to the origin too.
+    const verdict = await t.run((ctx) =>
+      ctx.db.insert('auditLog', {
+        actorType: 'system',
+        action: 'probe.verdict',
+        targetType: 'probe_target',
+        targetId: `edge:${edgeId}`,
+        payload: { targetKey: `edge:${edgeId}`, verdict: 'blocked', country: 'IR' },
+      }),
+    );
+    const p = await get(`relays/${relayId}/timeline/${verdict}`, TimelineEventDetail);
+    expect(p.entry.subject).toBe('probe');
+    expect(p.edges.map((e) => e.id)).toEqual([edgeId]);
+
+    const foreign = await t.run((ctx) =>
+      ctx.db.insert('auditLog', {
+        actorType: 'system',
+        action: 'relay.update',
+        targetType: 'relay',
+        targetId: 'some-other-origin',
+      }),
+    );
+    expect((await call('GET', `relays/${relayId}/timeline/${foreign}`)).status).toBe(404);
+    expect((await call('GET', `relays/${relayId}/timeline/not-an-id`)).status).toBe(404);
+    await t.run((ctx) => ctx.db.delete(verified));
+    expect((await call('GET', `relays/${relayId}/timeline/${verified}`)).status).toBe(404);
   });
 
   test('providers usage counts published / standby edges per account and origin, and what auto-provision would add', async () => {

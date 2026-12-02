@@ -1728,7 +1728,9 @@ bottom border would give the scrolling bar a vertical scroll bar):
   test).
 - **Modes**: its mode and whether members can pick it, the mode groups each transport is in, and
   the modes it also serves.
-- **Activity**: the fronted node's recent activity (`edges/simple/NodeActivity.svelte`).
+- **Activity**: the fronted node's recent activity (`edges/simple/NodeActivity.svelte`); each
+  event opens its details (`edges/simple/ActivityEventSheet.svelte`), whose links open the
+  address, run or transport in Technical details.
 - **Technical details**: closed by default (`components/DetailsFold.svelte`; `?section=details`,
   and any of `?tab=`, `?edge=`, `?rotation=`, `?listener=` open it). It holds ALL of the old
   origin page (`edges/relay/TechnicalDetails.svelte`): its badges and Actions menu, the first-edge
