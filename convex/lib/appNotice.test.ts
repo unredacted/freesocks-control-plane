@@ -158,12 +158,17 @@ describe('the apps it names', () => {
       backend: 'remnawave',
       notice: OLD,
     });
+    // Clash Verge Rev (advanced) sorts after the two easier ones.
     expect(apps).toEqual(['FlClash', 'Clash Party']);
-    // Named for what it is, the Clash Verge Rev entry is offered too.
-    const renamed = DEFAULT_CLIENTS.map((c) =>
-      c.name === 'Clash' ? { ...c, name: 'Clash Verge Rev', easeOfUse: 'easy' as const } : c,
+    const easier = DEFAULT_CLIENTS.map((c) =>
+      c.name === 'Clash Verge Rev' ? { ...c, easeOfUse: 'easy' as const } : c,
     );
-    expect(noticeApps(renamed, { backend: 'remnawave', notice: OLD })[0]).toBe('Clash Verge Rev');
+    expect(noticeApps(easier, { backend: 'remnawave', notice: OLD })[0]).toBe('Clash Verge Rev');
+    // A catalog entry named like a legacy core is never named.
+    const legacyName = DEFAULT_CLIENTS.map((c) =>
+      c.name === 'Clash Verge Rev' ? { ...c, name: 'Clash', easeOfUse: 'easy' as const } : c,
+    );
+    expect(noticeApps(legacyName, { backend: 'remnawave', notice: OLD })).not.toContain('Clash');
   });
 
   test('sing-box on an XHTTP mode: never an app of its own format, even with no flags set', () => {

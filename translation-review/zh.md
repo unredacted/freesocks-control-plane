@@ -1,7 +1,7 @@
 # FreeSocks translation review — Chinese (中文)
 
 Generated from `messages/en.json` (source of truth) vs `messages/zh.json`.
-**411 of 1018 strings are missing** (the app currently shows English for
+**427 of 1021 strings are missing** (the app currently shows English for
 those); the rest are first-pass machine translations that need a native speaker's
 review.
 
@@ -289,8 +289,6 @@ review.
 | `hero.scanOther` | Scan with another device | 用另一台设备扫描 |
 | `hero.importTitle` | Add to your app | 添加到你的应用 |
 | `hero.importPlain` | Plain link | 纯链接 |
-| `hero.importOpen` | Open in {app} | 在 {app} 中打开 |
-| `hero.importScan` | Scan to add to {app} | 扫描以添加到 {app} |
 | `hero.importOpenHint` | Tap to import on this device, or scan the code from your phone. | 点按可在本设备导入，或用手机扫描二维码。 |
 | `hero.scanFallback` | Scan the fallback on another device | 用另一台设备扫描备用链接 |
 | `hero.fallbackLabel` | Fallback link | 备用链接 |
@@ -690,14 +688,11 @@ review.
 | `error.locationUnavailable` | That location cannot take your key right now. Please try again later. | ⚠️ **MISSING** |
 | `error.locationSame` | Your key is already in that location. | ⚠️ **MISSING** |
 
-## `setup` — The "set up your app" section: recommended VPN clients per platform, install steps. *(20 missing)*
+## `setup` — The "set up your app" section: recommended VPN clients per platform, install steps. *(36 missing)*
 
 | Key | English | Chinese (中文) |
 | --- | --- | --- |
 | `setup.title` | Set up your VPN app | 设置你的代理应用 |
-| `setup.install` | Install | 安装 |
-| `setup.mirrorLinkForApp` | Your mirror link for this app: | ⚠️ **MISSING** |
-| `setup.copyMirrorLink` | Copy your mirror link for {app} | ⚠️ **MISSING** |
 | `setup.mirrorNotReady` | Imports your main link for now: your mirror link for this app is still being set up. Check back in a few minutes. | ⚠️ **MISSING** |
 | `setup.xhttpOnly` | Only apps that work with XHTTP are shown. To use a different app, pick another connection mode. | ⚠️ **MISSING** |
 | `setup.hysteriaOnly` | Only apps we have checked with Hysteria are shown. To use a different app, pick another connection mode. | ⚠️ **MISSING** |
@@ -706,32 +701,20 @@ review.
 | `setup.openSource` | Open source | 开源 |
 | `setup.ipv6Works` | IPv6 ready | ⚠️ **MISSING** |
 | `setup.ipv4Only` | IPv4 only | ⚠️ **MISSING** |
-| `setup.recommended` | Recommended | 推荐 |
 | `setup.proprietary` | Proprietary | 专有软件 |
 | `setup.easeEasy` | Easy to use | 简单易用 |
 | `setup.easeAdvanced` | Advanced | 进阶 |
-| `setup.autoRefreshOn` | Updates by itself | ⚠️ **MISSING** |
-| `setup.noDeviceId` | Doesn't identify your device | ⚠️ **MISSING** |
 | `setup.viewSource` | Source | 源码 |
-| `setup.intro` | Copy your subscription link above, then add it to a compatible app: | 复制上方的订阅链接，然后添加到兼容的应用中： |
 | `setup.android` | Android | 安卓 |
 | `setup.ios` | iPhone / iPad | iPhone / iPad |
 | `setup.windows` | Windows | Windows |
 | `setup.desktop` | macOS / Linux | macOS / Linux |
-| `setup.step.install` | Install the app | 安装应用 |
 | `setup.step.import` | Open it, add a subscription / profile, and paste your link | 打开它，添加订阅/配置文件，并粘贴你的链接 |
 | `setup.step.importConfig` | Open it, choose to add servers manually, and enter the configuration shown below | 打开它，选择手动添加服务器，然后输入如下所示的配置。 |
-| `setup.step.connect` | Select a server and connect | 选择一个服务器并连接 |
 | `setup.noDeviceLimit` | no device limit | 无设备限制 |
 | `setup.hwidNote` | On a device-limited plan, turn on "device identification" (HWID) in the app's settings so your device is recognized. | 如果套餐包含有限数量的设备，请在应用程序的设置中启用“设备识别”（HWID），以便识别您的设备。 |
-| `setup.deviceCompatibleTitle` | Works with your device limit | 兼容你的设备限制 |
-| `setup.deviceIncompatibleTitle` | Not recommended for your plan | 不推荐你的套餐使用 |
-| `setup.deviceIncompatibleNote` | These apps don't identify your device, so each launch can use up a device slot - or fail to connect on a device-limited plan. Prefer an app above. | 这些应用不会标识你的设备，因此每次启动都可能占用一个设备名额--在限制设备数量的套餐上甚至可能无法连接。请优先选择上面的应用。 |
 | `setup.linkKind.play` | Google Play | Google Play |
 | `setup.linkKind.appStore` | App Store | App Store |
-| `setup.linkKind.github` | GitHub | GitHub |
-| `setup.linkKind.apk` | APK | APK |
-| `setup.linkKind.website` | Website | 官网 |
 | `setup.clientDesc.hiddify` | The easiest all-round choice: one-tap import, a clean interface, and builds for every platform. | 最省心的全能选择：一键导入、界面简洁，全平台都有版本。 |
 | `setup.clientDesc.karing` | Feature-rich and honors your plan's device limit. Slightly busier than Hiddify, but works well everywhere. | 功能丰富，并能遵守你套餐的设备限制。界面比 Hiddify 略复杂，但在各平台都表现不错。 |
 | `setup.clientDesc.anywhere` | A polished, easy client for Apple devices only: iPhone, iPad, Apple TV, and Mac. No Android, Windows, or Linux version. | 仅适用于苹果设备的精致易用客户端：iPhone、iPad、Apple TV 和 Mac。没有 Android、Windows 或 Linux 版本。 |
@@ -746,14 +729,34 @@ review.
 | `setup.clientDesc.shadowrocket` | A paid, closed-source iOS app that is popular and reliable. Worth using if you already own it; the open-source apps above do the same job for free. | 一款付费、闭源的 iOS 应用，流行且可靠。如果你已购买，值得使用；上面的开源应用可以免费完成同样的工作。 |
 | `setup.clientDesc.outline` | The simplest experience there is: paste your access key and connect. Only works with Outline (Shadowsocks) access keys. | 体验最简单：粘贴访问密钥即可连接。仅适用于 Outline（Shadowsocks）访问密钥。 |
 | `setup.notRecommended.title` | Not recommended | ⚠️ **MISSING** |
-| `setup.notRecommended.intro` | We move to new server addresses often, so a block doesn't cut you off for long. Apps that update your key by themselves pick up the new addresses. The apps below don't, so after a move they keep trying servers that are already gone. | ⚠️ **MISSING** |
-| `setup.notRecommended.refreshOffTitle` | Automatic updates start off | ⚠️ **MISSING** |
-| `setup.notRecommended.refreshOffBody` | These apps can update your key by themselves, but only after you turn it on in the app's subscription settings. Once it's on, they work as well as the apps above. Until then, when the app stops connecting, update the subscription by hand. | ⚠️ **MISSING** |
-| `setup.notRecommended.manualOnlyTitle` | Updates only by hand | ⚠️ **MISSING** |
-| `setup.notRecommended.manualOnlyBody` | These apps never update your key by themselves. When we move to new servers, they keep trying the old ones. If you use one, update the subscription in the app whenever it stops connecting. | ⚠️ **MISSING** |
-| `setup.notRecommended.unverifiedTitle` | Not checked | ⚠️ **MISSING** |
-| `setup.notRecommended.unverifiedBody` | We couldn't confirm that these apps update your key by themselves. If you use one, update the subscription in the app whenever it stops connecting. | ⚠️ **MISSING** |
+| `setup.notRecommended.intro` | These apps don't pick up our new servers on their own. After we change servers they stop connecting until you refresh them. | ⚠️ **MISSING** |
+| `setup.notRecommended.refreshOffTitle` | Work after you change one setting | ⚠️ **MISSING** |
+| `setup.notRecommended.refreshOffBody` | Turn on automatic subscription updates in the app's settings. Then it works like the apps above. | ⚠️ **MISSING** |
+| `setup.notRecommended.manualOnlyTitle` | Need a manual refresh | ⚠️ **MISSING** |
+| `setup.notRecommended.manualOnlyBody` | When it stops connecting, open the app and refresh your subscription. | ⚠️ **MISSING** |
+| `setup.notRecommended.unverifiedTitle` | Not checked yet | ⚠️ **MISSING** |
+| `setup.notRecommended.unverifiedBody` | We haven't confirmed it picks up new servers on its own. When it stops connecting, refresh your subscription in the app. | ⚠️ **MISSING** |
 | `setup.notRecommended.noneRecommended` | None of the apps for this device update your key by themselves. You can still use one: read its note below. | ⚠️ **MISSING** |
+| `setup.pick.intro` | Install one of these apps, then add your key to it. They all pick up our new servers on their own, so you stay connected. | ⚠️ **MISSING** |
+| `setup.pick.ourPick` | Our pick for {platform} | ⚠️ **MISSING** |
+| `setup.pick.installApp` | Install {app} | ⚠️ **MISSING** |
+| `setup.pick.installFrom` | Get it on {store} | ⚠️ **MISSING** |
+| `setup.pick.addKey` | Add your key | ⚠️ **MISSING** |
+| `setup.pick.addTo` | Add to {app} | ⚠️ **MISSING** |
+| `setup.pick.pasteHint` | Open the app, add a subscription and paste your key. | ⚠️ **MISSING** |
+| `setup.pick.copyKey` | Copy key | ⚠️ **MISSING** |
+| `setup.pick.keyCopied` | Copied | ⚠️ **MISSING** |
+| `setup.pick.showQr` | Show QR code | ⚠️ **MISSING** |
+| `setup.pick.hideQr` | Hide QR code | ⚠️ **MISSING** |
+| `setup.pick.qrHint` | Scan with the phone you want to set up. It opens {app} and adds your key. | ⚠️ **MISSING** |
+| `setup.pick.connect` | Open {app} and tap Connect | ⚠️ **MISSING** |
+| `setup.pick.about` | About {app} | ⚠️ **MISSING** |
+| `setup.pick.otherApps` | Other apps that work | ⚠️ **MISSING** |
+| `setup.pick.noDeviceId` | This app doesn't identify your device, so each launch can use up one of your device slots. | ⚠️ **MISSING** |
+| `setup.pick.installGithub` | Download from GitHub | ⚠️ **MISSING** |
+| `setup.pick.installApk` | Download the app | ⚠️ **MISSING** |
+| `setup.pick.installWebsite` | Go to the download page | ⚠️ **MISSING** |
+| `setup.pick.introRawConfig` | Install one of these apps, then add the configuration from this page to it. | ⚠️ **MISSING** |
 
 ## `mirror` — The "trouble connecting? try a mirror" fallback flow. *(13 missing)*
 

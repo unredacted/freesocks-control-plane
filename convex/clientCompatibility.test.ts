@@ -73,7 +73,6 @@ describe('client compatibility coverage', () => {
     // Catalog name → the rows for its shells (all must agree).
     const SHELLS: Record<string, string[]> = {
       'sing-box': ['sing-box SFA (Android)', 'sing-box SFI / SFM / SFT', 'sing-box SFL / SFW'],
-      Clash: ['Clash Verge Rev'],
     };
     for (const c of DEFAULT_CLIENTS) {
       for (const shell of SHELLS[c.name] ?? [c.name]) {

@@ -47,7 +47,7 @@ export const SUBSCRIPTION_APPS: readonly SubscriptionApp[] = [
   },
   // Clash Verge Rev. Prizrak-Box with its device id switched off sends the
   // same; read as Clash Verge Rev.
-  { id: 'clash-verge', name: 'Clash', re: /^clash-verge\//i },
+  { id: 'clash-verge', name: 'Clash Verge Rev', re: /^clash-verge\//i },
   { id: 'clash-party', name: 'Clash Party', re: /^(?:mihomo|clash)\.party\//i },
   { id: 'cmfa', name: 'Clash Meta for Android', re: /^ClashMetaForAndroid\//i },
   { id: 'throne', name: 'Throne', re: /^Throne\//i },

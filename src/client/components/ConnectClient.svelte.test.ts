@@ -55,17 +55,38 @@ afterEach(() => {
 });
 
 /**
- * Each app's "Open in" link, the mirror link its card shows to copy (if any)
- * and whether it says its mirror link is not ready yet.
+ * Every app on the panel by name: the top pick's card and each folded row
+ * (under "Other apps that work" or "Not recommended").
  */
-const cards = (): Record<string, { href: string | undefined; own: string | null; note: boolean }> =>
+const blocks = (): Record<string, Element> => {
+  const out: Record<string, Element> = {};
+  const top = document.querySelector('[data-testid="top-pick"]');
+  if (top) out[top.querySelector('.text-2xl')!.textContent!.trim()] = top;
+  for (const d of document.querySelectorAll('details[data-app]'))
+    out[d.getAttribute('data-app')!] = d;
+  return out;
+};
+/** The top pick, then the other recommended apps, in order. */
+const recommendedNames = () => {
+  const top = document.querySelector('[data-testid="top-pick"] .text-2xl')?.textContent?.trim();
+  const others = [...document.querySelectorAll('[data-testid="other-apps"] details[data-app]')].map(
+    (d) => d.getAttribute('data-app'),
+  );
+  return [...(top ? [top] : []), ...others];
+};
+
+/**
+ * Each app's "Add to" link, the link its "Copy key" copies (if any) and
+ * whether it says its mirror link is not ready yet.
+ */
+const cards = (): Record<string, { href: string | undefined; key: string | null; note: boolean }> =>
   Object.fromEntries(
-    [...document.querySelectorAll('li')].map((li) => [
-      li.querySelector('p')?.textContent?.trim() ?? '',
+    Object.entries(blocks()).map(([name, el]) => [
+      name,
       {
-        href: [...li.querySelectorAll('a')].find((a) => a.textContent?.includes('Open in'))?.href,
-        own: li.querySelector('code')?.textContent?.trim() ?? null,
-        note: li.textContent?.includes('still being set up') ?? false,
+        href: [...el.querySelectorAll('a')].find((a) => a.textContent?.includes('Add to'))?.href,
+        key: el.querySelector('[data-copy]')?.getAttribute('data-copy') ?? null,
+        note: el.textContent?.includes('still being set up') ?? false,
       },
     ]),
   );
@@ -77,7 +98,53 @@ describe('which link each app imports', () => {
     const c = cards();
     expect(c['Hiddify']!.href).toContain(MAIN);
     expect(c['sing-box']!.href).toContain(encodeURIComponent(MAIN));
+    expect(c['FlClash']!.key).toBe(MAIN);
     expect(Object.values(c).some((x) => x.note)).toBe(false);
+  });
+
+  test('one app first with its steps; the others folded; technical details folded too', () => {
+    mounted = mountWithQuery(client, ConnectClient, props);
+    flushSync();
+    const top = document.querySelector('[data-testid="top-pick"]')!;
+    expect(top.textContent).toContain('Our pick for');
+    expect(top.querySelector('.text-2xl')?.textContent).toBe('Hiddify');
+    // One button per step: install (named for where it goes), add, connect.
+    expect(top.textContent).toContain('Install Hiddify');
+    expect(top.textContent).toContain('Go to the download page');
+    expect(top.textContent).toContain('Add to Hiddify');
+    expect(top.textContent).toContain('Open Hiddify and tap Connect');
+    // No row of tags: the facts live under a folded "About".
+    const about = top.querySelector<HTMLDetailsElement>('details')!;
+    expect(about.open).toBe(false);
+    expect(about.querySelector('summary')?.textContent).toContain('About Hiddify');
+    expect(about.textContent).toContain('Open source');
+    const others = document.querySelector<HTMLDetailsElement>('[data-testid="other-apps"]')!;
+    expect(others.open).toBe(false);
+    expect(others.querySelector('summary')?.textContent).toContain('Other apps that work');
+    expect(recommendedNames()).toEqual(['Hiddify', 'sing-box', 'Clash', 'FlClash']);
+  });
+
+  test('a paste-only app gets one "Copy key" button and where to paste it', () => {
+    mounted = mountWithQuery(client, ConnectClient, props);
+    flushSync();
+    const flclash = blocks()['FlClash']!;
+    expect(flclash.textContent).toContain('add a subscription and paste your key');
+    expect(flclash.querySelector('[data-copy]')?.textContent).toContain('Copy key');
+    expect(flclash.textContent).not.toContain('Show QR code');
+  });
+
+  test('the QR code opens under the import button', () => {
+    mounted = mountWithQuery(client, ConnectClient, props);
+    flushSync();
+    const top = document.querySelector('[data-testid="top-pick"]')!;
+    const qr = [...top.querySelectorAll('button')].find((b) =>
+      b.textContent?.includes('Show QR code'),
+    )!;
+    expect(qr.getAttribute('aria-expanded')).toBe('false');
+    qr.click();
+    flushSync();
+    expect(qr.getAttribute('aria-expanded')).toBe('true');
+    expect(top.textContent).toContain('Scan with the phone you want to set up');
   });
 
   test('a mirror picked: every app imports it in its own format', () => {
@@ -87,15 +154,15 @@ describe('which link each app imports', () => {
     const c = cards();
     expect(c['Hiddify']!.href).toContain(MIRROR);
     expect(c['Hiddify']!.href).not.toContain(`${MIRROR}.`);
-    // The pass shows the plain link: a link-list app needs no link of its own.
-    expect(c['Hiddify']!.own).toBeNull();
+    // "Copy key" hands each app the mirror in its own format too.
+    expect(c['Hiddify']!.key).toBe(MIRROR);
     expect(c['sing-box']!.href).toContain(encodeURIComponent(`${MIRROR}.json`));
-    expect(c['sing-box']!.own).toBe(`${MIRROR}.json`);
+    expect(c['sing-box']!.key).toBe(`${MIRROR}.json`);
     expect(c['Clash']!.href).toContain(encodeURIComponent(`${MIRROR}.yaml`));
-    expect(c['Clash']!.own).toBe(`${MIRROR}.yaml`);
+    expect(c['Clash']!.key).toBe(`${MIRROR}.yaml`);
     // An app with no import button gets the link to paste.
     expect(c['FlClash']!.href).toBeUndefined();
-    expect(c['FlClash']!.own).toBe(`${MIRROR}.yaml`);
+    expect(c['FlClash']!.key).toBe(`${MIRROR}.yaml`);
     expect(Object.values(c).some((x) => x.note)).toBe(false);
   });
 
@@ -109,7 +176,7 @@ describe('which link each app imports', () => {
     for (const name of ['sing-box', 'Clash']) {
       expect(c[name]!.href).toContain(encodeURIComponent(MAIN));
       expect(c[name]!.href).not.toContain(encodeURIComponent(MIRROR));
-      expect(c[name]!.own).toBeNull();
+      expect(c[name]!.key).toBe(MAIN);
       expect(c[name]!.note).toBe(true);
     }
     expect(c['FlClash']!.note).toBe(true);
@@ -127,11 +194,7 @@ describe('which link each app imports', () => {
 
 describe('which apps an XHTTP mode offers', () => {
   const XHTTP_LINE = 'Only apps that work with XHTTP are shown';
-  // The app cards (the numbered steps are an <ol>).
-  const names = () =>
-    [...document.querySelectorAll('ul > li')].map((li) =>
-      li.querySelector('p')?.textContent?.trim(),
-    );
+  const names = recommendedNames;
   const lineShown = () => document.body.textContent?.includes(XHTTP_LINE) ?? false;
   const pickTab = (key: string) => {
     document.querySelector<HTMLButtonElement>(`#connect-tab-${key}`)!.click();
@@ -157,8 +220,8 @@ describe('which apps an XHTTP mode offers', () => {
     flushSync();
     expect(names()).toEqual(['Hiddify', 'Shadowrocket']);
     expect(lineShown()).toBe(true);
-    // The first app left still carries the Recommended badge.
-    expect(document.querySelector('li')?.textContent).toContain('Recommended');
+    // The first app left is the pick.
+    expect(document.querySelector('[data-testid="top-pick"]')?.textContent).toContain('Hiddify');
   });
 
   test('another mode offers every app and says nothing', () => {
@@ -194,7 +257,7 @@ describe('which apps an XHTTP mode offers', () => {
     expect(lineShown()).toBe(true);
   });
 
-  test('a device-limited plan with no device-limit app left drops the empty heading', () => {
+  test('a device-limited plan with no device-limit app left: the first app is the pick, and warns', () => {
     props.modeId = 'freedom-xhttp';
     props.deviceLimited = true;
     // Karing was the only HWID app, and it can't use XHTTP.
@@ -217,16 +280,14 @@ describe('which apps an XHTTP mode offers', () => {
     mounted = mountWithQuery(client, ConnectClient, props);
     flushSync();
     expect(names()).toEqual(['Hiddify']);
-    expect(document.body.textContent).not.toContain('Works with your device limit');
-    expect(document.body.textContent).toContain('Not recommended for your plan');
+    expect(document.querySelector('[data-testid="top-pick"] details')?.textContent).toContain(
+      "doesn't identify your device",
+    );
   });
 });
 
 describe('which apps a Hysteria mode offers', () => {
-  const names = () =>
-    [...document.querySelectorAll('ul > li')].map((li) =>
-      li.querySelector('p')?.textContent?.trim(),
-    );
+  const names = recommendedNames;
   const text = () => document.body.textContent ?? '';
 
   test('only apps with Hysteria evidence; untested and false ones are left out, one line says why', () => {
@@ -280,15 +341,12 @@ describe('which apps a Hysteria mode offers', () => {
 });
 
 describe('apps that do not refresh by themselves', () => {
-  // Cards in the main list vs inside the collapsed group.
-  const mainNames = () =>
-    [...document.querySelectorAll('[role="tabpanel"] > ul > li')].map((li) =>
-      li.querySelector('p')?.textContent?.trim(),
-    );
+  // The recommended apps vs the ones inside the collapsed group.
+  const mainNames = recommendedNames;
   const group = () => document.querySelector<HTMLDetailsElement>('[data-testid="not-recommended"]');
   const groupNames = () =>
-    [...(group()?.querySelectorAll('li') ?? [])].map((li) =>
-      li.querySelector('p')?.textContent?.trim(),
+    [...(group()?.querySelectorAll('details[data-app]') ?? [])].map((d) =>
+      d.getAttribute('data-app'),
     );
 
   beforeEach(() => {
@@ -307,23 +365,26 @@ describe('apps that do not refresh by themselves', () => {
     mounted = mountWithQuery(client, ConnectClient, props);
     flushSync();
     expect(mainNames()).toEqual(['Hiddify']);
-    expect(document.querySelector('li')?.textContent).toContain('Recommended');
-    expect(document.querySelector('li')?.textContent).toContain('Updates by itself');
+    // Said once, in the intro, not as a tag on each app.
+    expect(document.body.textContent).toContain('pick up our new servers on their own');
+    expect(document.body.textContent).not.toContain('Updates by itself');
     const g = group()!;
     expect(g.open).toBe(false);
     expect(g.querySelector('summary')?.textContent).toContain('Not recommended');
     expect(groupNames()).toEqual(['v2rayNG', 'Anywhere', 'Shadowrocket']);
     const text = g.textContent ?? '';
     // Each reason with its explanation, in order.
-    const off = text.indexOf('Automatic updates start off');
-    const hand = text.indexOf('Updates only by hand');
-    const unchecked = text.indexOf('Not checked');
+    const off = text.indexOf('Work after you change one setting');
+    const hand = text.indexOf('Need a manual refresh');
+    const unchecked = text.indexOf('Not checked yet');
     expect(off).toBeGreaterThan(-1);
     expect(hand).toBeGreaterThan(off);
     expect(unchecked).toBeGreaterThan(hand);
-    expect(text).toContain('update the subscription by hand');
-    // No "Recommended" badge inside the group.
-    expect(text).not.toContain('Recommended');
+    expect(text).toContain('refresh your subscription');
+    // Each app in the group opens to the same steps.
+    expect(group()!.querySelector('details[data-app="v2rayNG"]')?.textContent).toContain(
+      'Add to v2rayNG',
+    );
   });
 
   test('the operator wording replaces the default, field by field', () => {
@@ -338,7 +399,7 @@ describe('apps that do not refresh by themselves', () => {
     expect(group()!.querySelector('summary')?.textContent).toContain('Older apps');
     expect(text).toContain('Tap Update yourself.');
     // Fields left unset keep the default.
-    expect(text).toContain('Automatic updates start off');
+    expect(text).toContain('Work after you change one setting');
   });
 
   test('nothing recommended on a platform: the group opens by itself and says so', () => {
@@ -371,7 +432,7 @@ describe('apps that do not refresh by themselves', () => {
     flushSync();
     expect(mainNames()).toEqual(['FlClash', 'Clash Party']);
     expect(groupNames()).toEqual(['Hiddify']);
-    expect(group()!.textContent).toContain('Automatic updates start off');
+    expect(group()!.textContent).toContain('Work after you change one setting');
   });
 
   test('without a mirror the same app is recommended', () => {
@@ -406,18 +467,23 @@ describe('apps that do not refresh by themselves', () => {
     mounted = mountWithQuery(client, ConnectClient, { ...props, deviceLimited: true });
     flushSync();
     const g = group()!;
-    expect(g.textContent).toContain('each launch can use up a device slot');
-    const cardText = (name: string) =>
-      [...g.querySelectorAll('li')].find((li) => li.querySelector('p')?.textContent === name)
-        ?.textContent ?? '';
-    expect(cardText('v2rayNG')).toContain("Doesn't identify your device");
-    expect(cardText('Throne')).not.toContain("Doesn't identify your device");
+    const about = (name: string) =>
+      g.querySelector(`details[data-app="${name}"] details`)?.textContent ?? '';
+    expect(about('v2rayNG')).toContain("doesn't identify your device");
+    expect(about('Throne')).not.toContain("doesn't identify your device");
+    // The device-limit app is the pick.
+    expect(mainNames()).toEqual(['Karing']);
   });
 
-  test('a raw-config mode has no link to refresh: one flat list, no group', () => {
+  test('a raw-config mode has no link to refresh: every app listed, no group', () => {
     mounted = mountWithQuery(client, ConnectClient, { ...props, rawConfigFirst: true });
     flushSync();
     expect(group()).toBeNull();
     expect(mainNames()).toEqual(['Hiddify', 'v2rayNG', 'Anywhere', 'Shadowrocket']);
+    // Nothing to import: step 2 points at the configuration on the page.
+    expect(document.querySelector('[data-testid="top-pick"]')?.textContent).toContain(
+      'enter the configuration',
+    );
+    expect(document.body.textContent).not.toContain('Add to Hiddify');
   });
 });

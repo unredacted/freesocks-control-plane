@@ -6,11 +6,17 @@
    * DB-driven (publicConfig.clients, CMS-managed); the per-app import scheme comes
    * from a code builder keyed by the catalog's `schemeId` (buildImportLink).
    *
-   * Per platform, each recommended app shows: an Install link, a device-limit tag,
-   * and - when we have a subscription URL (evade, non-privacy) and the app has an
-   * import scheme - a one-tap "Open in <app>" button + a scannable per-app QR that
-   * lands straight in the app (a plain https QR would just open a browser). Privacy
-   * mode hides the URL, so those apps import the raw config below (manual).
+   * Per platform, one app is put first ("Our pick", the first recommended one;
+   * on a device-limited plan the first that identifies the device) with three
+   * numbered steps: install it (one button, named for where it goes), add the
+   * key (one "Add to <app>" button that imports it, with "Show QR code" and
+   * "Copy key" beside it; an app without an import scheme gets "Copy key" and
+   * one line on where to paste it), and connect. The other recommended apps
+   * sit folded under "Other apps that work", each opening to the same steps.
+   * Everything technical (description, licence, source link, ease of use,
+   * IPv6, the device-slot warning) is folded under "About <app>". The QR
+   * carries the import link, so a phone's camera lands straight in the app.
+   * Privacy mode hides the URL, so step 2 points at the raw config instead.
    *
    * On an XHTTP mode, apps the catalog marks `xhttp: false` are left out (they
    * can't connect there) and one line says why; untested apps stay. On a
@@ -20,23 +26,23 @@
    *
    * With a mirror picked (onboarding), each app gets the mirror in the format
    * it reads (the catalog's `format`, src/shared/mirrorFormats.ts): its import
-   * button carries it, and an app that does not read the plain link list (Clash,
-   * sing-box) also shows its own mirror link to copy, since the pass shows the
-   * plain one. A format the mirror does not hold yet (one made before formats,
-   * until its next upload) keeps the main link, and the card says so.
+   * button, QR and "Copy key" all carry it (the pass shows the plain-list
+   * one). A format the mirror does not hold yet (one made before formats,
+   * until its next upload) keeps the main link, and the steps say so.
    *
    * Only apps that refresh the subscription by themselves (catalog
    * `autoRefresh: 'on'`) are recommended: FCP retires blocked servers, and an
    * app that never refetches keeps trying the dead ones. The rest sit in a
    * collapsed "Not recommended" group, by reason, each with the operator's
-   * wording or the translated default (src/shared/clientRecommendation.ts).
-   * The group opens by itself when nothing is recommended for the platform. A
-   * raw-config mode has no subscription to refresh, so it skips the split.
+   * wording or the translated default (src/shared/clientRecommendation.ts),
+   * each app a folded row with the same steps. That is said once, in the
+   * intro, not as a tag on every app. The group opens by itself when nothing
+   * is recommended for the platform. A raw-config mode has no subscription to
+   * refresh, so it skips the split.
    *
    * App names are proper nouns (not translated); the structural copy is i18n'd.
    */
   import { getLocale, t, type MessageKey } from '../lib/i18n/index.svelte';
-  import Smartphone from '@lucide/svelte/icons/smartphone';
   import Copy from '@lucide/svelte/icons/copy';
   import Check from '@lucide/svelte/icons/check';
   import ExternalLink from '@lucide/svelte/icons/external-link';
@@ -48,7 +54,7 @@
   import { mirrorFormatPath, mirrorFormatsOf, type MirrorFormat } from '../../shared/mirrorFormats';
   import { copyText } from '../lib/utils';
   import { toast } from 'svelte-sonner';
-  import { installKind, type InstallKind } from '../lib/installKind';
+  import { installKind } from '../lib/installKind';
   import { detectClientPlatform, type PlatformKey } from '../lib/platform';
   import { isXhttpMode } from '../lib/connectionMode';
   import { appFitsMode, isHysteriaMode } from '../../shared/hysteriaModes';
@@ -140,8 +146,6 @@
         })).filter((g) => g.clients.length > 0)
       : [],
   );
-  let compatClients = $derived(recommendedClients.filter((c) => c.hwid));
-  let incompatClients = $derived(recommendedClients.filter((c) => !c.hwid));
 
   // The "Not recommended" wording: the operator's text verbatim when set, else
   // the member's translated default.
@@ -206,16 +210,6 @@
   // Per-card QR toggle (one open at a time), keyed by client name.
   let qrFor = $state<string | null>(null);
 
-  // Where the Install button actually goes (Play Store / App Store / GitHub /
-  // direct APK / website) - derived from the URL, labeled on the button.
-  const KIND_KEYS: Record<InstallKind, MessageKey> = {
-    play: 'setup.linkKind.play',
-    appStore: 'setup.linkKind.appStore',
-    github: 'setup.linkKind.github',
-    apk: 'setup.linkKind.apk',
-    website: 'setup.linkKind.website',
-  };
-
   // Per-client blurb ("why choose this app"): an admin-set catalog description
   // overrides the translated copy verbatim (all locales); else the built-in i18n
   // for known default apps, else nothing. Same pattern as connection-mode labels.
@@ -226,7 +220,7 @@
     'sing-box': 'setup.clientDesc.singBox',
     v2rayNG: 'setup.clientDesc.v2rayng',
     v2rayN: 'setup.clientDesc.v2rayn',
-    Clash: 'setup.clientDesc.clash',
+    'Clash Verge Rev': 'setup.clientDesc.clash',
     FlClash: 'setup.clientDesc.flclash',
     'Clash Meta for Android': 'setup.clientDesc.clashMetaForAndroid',
     // Formerly Mihomo Party: the copy never named it, so the key stays.
@@ -258,6 +252,35 @@
 
   // Step numbers in the member's own digits (Persian and Arabic included).
   const stepNumber = $derived(new Intl.NumberFormat(getLocale()));
+
+  // The app we put first: on a device-limited plan the first one that
+  // identifies the device, otherwise the first recommended one (the server
+  // sort already puts open source and easiest first).
+  let topPick = $derived(
+    (gateDevices ? recommendedClients.find((c) => c.hwid) : undefined) ?? recommendedClients[0],
+  );
+  let otherClients = $derived(recommendedClients.filter((c) => c !== topPick));
+  let platformLabel = $derived(t(PLATFORMS.find((p) => p.key === active)!.labelKey));
+  // The install button says where it goes (derived from the URL).
+  function installLabel(url: string): string {
+    switch (installKind(url)) {
+      case 'play':
+        return t('setup.pick.installFrom', { store: t('setup.linkKind.play') });
+      case 'appStore':
+        return t('setup.pick.installFrom', { store: t('setup.linkKind.appStore') });
+      case 'github':
+        return t('setup.pick.installGithub');
+      case 'apk':
+        return t('setup.pick.installApk');
+      case 'website':
+        return t('setup.pick.installWebsite');
+    }
+  }
+  /** The link this app should get when the member copies it by hand. */
+  function keyFor(c: { format: MirrorFormat }): string | null {
+    if (!canImport || !subscriptionUrl) return null;
+    return mirrorLinkFor(c.format) ?? subscriptionUrl;
+  }
 </script>
 
 <!-- `setup-apps`: where the account page's app-notice hint sends the member. -->
@@ -265,7 +288,9 @@
   <h2 class="text-xl font-bold leading-tight focus:outline-none" tabindex="-1" data-setup-title>
     {t('setup.title')}
   </h2>
-  <p class="mt-1.5 text-[15px] text-muted-foreground">{t('setup.intro')}</p>
+  <p class="mt-1.5 text-[15px] text-muted-foreground">
+    {rawConfigFirst ? t('setup.pick.introRawConfig') : t('setup.pick.intro')}
+  </p>
 
   <!-- Platform picker: one segmented row (the active platform inverted). -->
   <div class="mt-4 flex flex-wrap" role="tablist" aria-label={t('setup.title')}>
@@ -304,21 +329,109 @@
       <p class="mb-3 text-sm text-muted-foreground">{t('setup.hysteriaOnly')}</p>
     {/if}
 
-    {#snippet clientCard(c: (typeof currentClients)[number], recommended = false)}
+    <!-- The three steps for one app: install, add the key, connect. -->
+    {#snippet steps(c: (typeof currentClients)[number])}
       {@const link = importLink(c)}
-      <!-- The pass shows the plain-list mirror link; an app of another format gets its own here. -->
-      {@const ownMirror = c.format !== 'links' ? mirrorLinkFor(c.format) : null}
+      {@const key = keyFor(c)}
+      <ol class="space-y-4">
+        <li class="grid grid-cols-[1.75rem_minmax(0,1fr)] gap-x-2">
+          <span class="font-display font-bold text-primary tabular-nums">
+            {stepNumber.format(1)}
+          </span>
+          <div>
+            <p class="font-semibold text-foreground">
+              {t('setup.pick.installApp', { app: c.name })}
+            </p>
+            <a
+              href={c.homepageUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              class="mt-2 inline-flex min-h-10 items-center gap-1.5 rounded-sm border-2 border-border px-3 text-sm font-semibold transition-colors hover:bg-muted"
+            >
+              <ExternalLink class="size-3.5" />
+              {installLabel(c.homepageUrl)}
+            </a>
+          </div>
+        </li>
+        <li class="grid grid-cols-[1.75rem_minmax(0,1fr)] gap-x-2">
+          <span class="font-display font-bold text-primary tabular-nums">
+            {stepNumber.format(2)}
+          </span>
+          <div>
+            <p class="font-semibold text-foreground">{t('setup.pick.addKey')}</p>
+            {#if rawConfigFirst}
+              <p class="mt-1 text-sm text-muted-foreground">{t('setup.step.importConfig')}</p>
+            {:else if link}
+              <div class="mt-2 flex flex-wrap items-center gap-x-4 gap-y-2">
+                <a
+                  href={link}
+                  class="inline-flex min-h-10 items-center gap-1.5 rounded-sm border-2 border-transparent bg-primary px-3 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary/90"
+                >
+                  {t('setup.pick.addTo', { app: c.name })}
+                </a>
+                <button
+                  type="button"
+                  onclick={() => (qrFor = qrFor === c.name ? null : c.name)}
+                  aria-expanded={qrFor === c.name}
+                  class="link-brand inline-flex items-center gap-1 text-sm text-muted-foreground"
+                >
+                  <QrCodeIcon class="size-3.5" />
+                  {qrFor === c.name ? t('setup.pick.hideQr') : t('setup.pick.showQr')}
+                </button>
+                {#if key}
+                  <button
+                    type="button"
+                    onclick={() => void copy(key)}
+                    data-copy={key}
+                    class="link-brand inline-flex items-center gap-1 text-sm text-muted-foreground"
+                  >
+                    {#if copied === key}<Check class="size-3.5" />{t(
+                        'setup.pick.keyCopied',
+                      )}{:else}<Copy class="size-3.5" />{t('setup.pick.copyKey')}{/if}
+                  </button>
+                {/if}
+              </div>
+              {#if qrFor === c.name}
+                <div class="mt-3 flex flex-col items-center rounded-sm border border-border p-3">
+                  <QrCode text={link} size={168} />
+                  <p class="mt-2 max-w-xs text-center text-sm text-muted-foreground">
+                    {t('setup.pick.qrHint', { app: c.name })}
+                  </p>
+                </div>
+              {/if}
+            {:else if key}
+              <p class="mt-1 text-sm text-muted-foreground">{t('setup.pick.pasteHint')}</p>
+              <button
+                type="button"
+                onclick={() => void copy(key)}
+                data-copy={key}
+                class="mt-2 inline-flex min-h-10 items-center gap-1.5 rounded-sm border-2 border-transparent bg-primary px-3 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary/90"
+              >
+                {#if copied === key}<Check class="size-3.5" />{t(
+                    'setup.pick.keyCopied',
+                  )}{:else}<Copy class="size-3.5" />{t('setup.pick.copyKey')}{/if}
+              </button>
+            {:else}
+              <p class="mt-1 text-sm text-muted-foreground">{t('setup.step.import')}</p>
+            {/if}
+            {#if mirrorNotReady(c.format)}
+              <p class="mt-2 text-sm text-muted-foreground">{t('setup.mirrorNotReady')}</p>
+            {/if}
+          </div>
+        </li>
+        <li class="grid grid-cols-[1.75rem_minmax(0,1fr)] gap-x-2">
+          <span class="font-display font-bold text-primary tabular-nums">
+            {stepNumber.format(3)}
+          </span>
+          <p class="font-semibold text-foreground">{t('setup.pick.connect', { app: c.name })}</p>
+        </li>
+      </ol>
+    {/snippet}
+
+    <!-- Everything technical about an app, folded away. -->
+    {#snippet about(c: (typeof currentClients)[number])}
       {@const desc = clientDesc(c)}
-      <!-- Facts as one quiet line, not a row of badges: recommended (the first
-           entry, already sorted OSS-first then easiest), license, the two
-           poles of ease-of-use ('moderate' would be noise), VERIFIED IPv6
-           support only, and the source link. -->
       {@const facts = [
-        splitByRefresh && reasonFor(c) === null ? t('setup.autoRefreshOn') : null,
-        // In the collapsed group the device-limit split doesn't apply, so say it per app.
-        splitByRefresh && gateDevices && !c.hwid && reasonFor(c) !== null
-          ? t('setup.noDeviceId')
-          : null,
         c.openSource ? t('setup.openSource') : t('setup.proprietary'),
         c.easeOfUse === 'easy'
           ? t('setup.easeEasy')
@@ -327,140 +440,95 @@
             : null,
         c.ipv6 === true ? t('setup.ipv6Works') : c.ipv6 === false ? t('setup.ipv4Only') : null,
       ].filter(Boolean)}
-      <li class="border-t border-border/70 py-4 first:border-t-0 first:pt-1">
-        <!-- Buttons beside the name once the panel is wide enough, below it otherwise. -->
-        <div class="flex flex-col gap-2 @xl:flex-row @xl:items-start @xl:justify-between @xl:gap-4">
-          <div class="min-w-0 flex-1">
-            <p class="font-bold text-foreground">{c.name}</p>
-            <p class="text-sm text-muted-foreground">
-              {#if recommended}
-                <span class="font-bold text-primary">{t('setup.recommended')}</span>
-                <span aria-hidden="true">{' · '}</span>
-              {/if}{facts.join(' · ')}{#if c.sourceUrl}
-                <span aria-hidden="true">{' · '}</span>
-                <a
-                  href={c.sourceUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  class="link-brand text-muted-foreground"
-                >
-                  {t('setup.viewSource')}
-                </a>
-              {/if}
-            </p>
-          </div>
-          <div class="flex shrink-0 flex-wrap items-center gap-2">
-            <a
-              href={c.homepageUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              class="inline-flex min-h-10 items-center gap-1.5 rounded-sm border-2 border-border px-3 text-sm font-semibold transition-colors hover:bg-muted"
-            >
-              <ExternalLink class="size-3.5" />
-              {t('setup.install')}
-              <span class="text-xs font-normal text-muted-foreground">
-                · {t(KIND_KEYS[installKind(c.homepageUrl)])}
-              </span>
-            </a>
-            {#if link}
+      <details class="group/about mt-4">
+        <summary
+          class="inline-flex cursor-pointer list-none items-center gap-1 text-sm text-muted-foreground hover:text-foreground [&::-webkit-details-marker]:hidden"
+        >
+          {t('setup.pick.about', { app: c.name })}
+          <ChevronDown
+            class="size-3.5 transition-transform group-open/about:rotate-180"
+            aria-hidden="true"
+          />
+        </summary>
+        <div class="mt-2 space-y-1.5 border-s-2 border-border ps-3 text-sm">
+          {#if desc}<p class="leading-relaxed text-body">{desc}</p>{/if}
+          <p class="text-muted-foreground">
+            {facts.join(' · ')}{#if c.sourceUrl}
+              <span aria-hidden="true">{' · '}</span>
               <a
-                href={link}
-                class="inline-flex min-h-10 items-center gap-1.5 rounded-sm border-2 border-transparent bg-primary px-3 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary/90"
+                href={c.sourceUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                class="link-brand text-muted-foreground"
               >
-                <Smartphone class="size-3.5" />
-                {t('hero.importOpen', { app: c.name })}
+                {t('setup.viewSource')}
               </a>
-              <button
-                type="button"
-                onclick={() => (qrFor = qrFor === c.name ? null : c.name)}
-                aria-expanded={qrFor === c.name}
-                aria-label={t('hero.importScan', { app: c.name })}
-                class="inline-flex min-h-10 items-center rounded-sm border-2 border-border px-2 hover:bg-muted"
-              >
-                <QrCodeIcon class="size-4" />
-              </button>
             {/if}
-          </div>
+          </p>
+          {#if gateDevices && !c.hwid}
+            <p class="text-muted-foreground">{t('setup.pick.noDeviceId')}</p>
+          {/if}
         </div>
-        {#if desc}
-          <p class="mt-1.5 text-[15px] leading-relaxed text-body">{desc}</p>
-        {/if}
-        {#if ownMirror}
-          <div class="mt-2 space-y-1">
-            <p class="text-sm text-muted-foreground">{t('setup.mirrorLinkForApp')}</p>
-            <div class="flex gap-2">
-              <code
-                dir="ltr"
-                class="min-w-0 flex-1 select-all break-all rounded-sm border border-border bg-well px-3 py-2 font-mono text-sm text-foreground"
-              >
-                {ownMirror}
-              </code>
-              <button
-                type="button"
-                onclick={() => void copy(ownMirror)}
-                aria-label={t('setup.copyMirrorLink', { app: c.name })}
-                class="inline-flex min-h-10 items-center rounded-sm border-2 border-border px-2 hover:bg-muted"
-              >
-                {#if copied === ownMirror}
-                  <Check class="size-4" />
-                {:else}
-                  <Copy class="size-4" />
-                {/if}
-              </button>
-            </div>
+      </details>
+    {/snippet}
+
+    <!-- One app as a folded row: its name, and the steps when opened. -->
+    {#snippet appRow(c: (typeof currentClients)[number])}
+      <li class="border-t border-border/70 first:border-t-0">
+        <details class="group/app" data-app={c.name}>
+          <summary
+            class="flex min-h-12 cursor-pointer list-none items-center justify-between gap-3 py-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden"
+          >
+            <span class="font-bold text-foreground">{c.name}</span>
+            <ChevronDown
+              class="size-4 shrink-0 text-muted-foreground transition-transform group-open/app:rotate-180"
+              aria-hidden="true"
+            />
+          </summary>
+          <div class="pb-4 pt-1">
+            {@render steps(c)}
+            {@render about(c)}
           </div>
-        {:else if mirrorNotReady(c.format)}
-          <p class="mt-1.5 text-sm text-muted-foreground">{t('setup.mirrorNotReady')}</p>
-        {/if}
-        {#if link && qrFor === c.name}
-          <div class="mt-3 flex flex-col items-center">
-            <QrCode text={link} size={168} />
-            <p class="mt-2 text-sm text-muted-foreground">
-              {t('hero.importScan', { app: c.name })}
-            </p>
-          </div>
-        {/if}
+        </details>
       </li>
     {/snippet}
 
-    <!-- Recommended apps for this platform (CMS-managed catalog). On a
-         device-limited plan, split by HWID support so members pick an app that
-         actually honors the limit; otherwise a single flat list. -->
-    {#if gateDevices}
-      <!-- An XHTTP mode can leave a platform without one (Karing is out). -->
-      {#if compatClients.length > 0}
-        <p class="text-sm font-bold text-foreground">{t('setup.deviceCompatibleTitle')}</p>
-        <ul class="mt-2">
-          {#each compatClients as c (c.name)}
-            {@render clientCard(c)}
-          {/each}
-        </ul>
-      {/if}
-      {#if incompatClients.length > 0}
-        <p class="mt-4 text-sm font-bold text-foreground">
-          {t('setup.deviceIncompatibleTitle')}
+    <!-- One app first, ready to set up; the others one tap away. -->
+    {#if topPick}
+      <div class="rounded-sm border-2 border-primary/40 p-4" data-testid="top-pick">
+        <p class="text-sm font-semibold text-primary">
+          {t('setup.pick.ourPick', { platform: platformLabel })}
         </p>
-        <p class="mt-1 text-sm text-muted-foreground">{t('setup.deviceIncompatibleNote')}</p>
-        <ul class="mt-2 opacity-75">
-          {#each incompatClients as c (c.name)}
-            {@render clientCard(c)}
+        <p class="mb-4 text-2xl font-bold text-foreground">{topPick.name}</p>
+        {@render steps(topPick)}
+        {@render about(topPick)}
+      </div>
+    {/if}
+    {#if otherClients.length > 0}
+      <details class="group/other mt-4 rounded-sm border border-border" data-testid="other-apps">
+        <summary
+          class="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 px-3 py-2 text-[15px] font-bold text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden"
+        >
+          <span>
+            {t('setup.pick.otherApps')}
+            <span class="font-normal text-muted-foreground">
+              ({stepNumber.format(otherClients.length)})
+            </span>
+          </span>
+          <ChevronDown
+            class="size-4 shrink-0 transition-transform group-open/other:rotate-180"
+            aria-hidden="true"
+          />
+        </summary>
+        <ul class="border-t border-border px-3">
+          {#each otherClients as c (c.name)}
+            {@render appRow(c)}
           {/each}
         </ul>
-      {/if}
-    {:else}
-      <!-- The full catalog, all visible: the first entry (already sorted
-           OSS-first-then-easiest server-side) carries the Recommended badge,
-           so the choice is guided without hiding the alternatives. -->
-      <ul>
-        {#each recommendedClients as c, i (c.name)}
-          {@render clientCard(c, i === 0)}
-        {/each}
-      </ul>
+      </details>
     {/if}
 
-    <!-- Apps that don't refresh the subscription by themselves: still listed,
-         collapsed, by reason, each reason with its explanation. Open from the
-         start when nothing above is recommended. -->
+    <!-- Apps that don't pick up new servers on their own: folded, by reason. -->
     {#if notRecommendedGroups.length > 0}
       {@const noneRecommended = recommendedClients.length === 0}
       <details
@@ -482,29 +550,24 @@
             aria-hidden="true"
           />
         </summary>
-        <div class="border-t border-border px-3 pb-1 pt-3">
+        <div class="border-t border-border px-3 pb-2 pt-3">
           {#if noneRecommended}
             <p class="mb-2 text-sm font-semibold text-foreground">
               {t('setup.notRecommended.noneRecommended')}
             </p>
           {/if}
           <p class="text-sm leading-relaxed text-muted-foreground">{guidance('intro')}</p>
-          {#if gateDevices && notRecommendedGroups.some((g) => g.clients.some((c) => !c.hwid))}
-            <p class="mt-2 text-sm leading-relaxed text-muted-foreground">
-              {t('setup.deviceIncompatibleNote')}
-            </p>
-          {/if}
           {#each notRecommendedGroups as g (g.reason)}
-            <div class="mt-4 border-t border-border/70 pt-4">
+            <div class="mt-4">
               <p class="text-sm font-bold text-foreground">
                 {guidance(REASON_FIELDS[g.reason].title)}
               </p>
-              <p class="mt-1 text-sm leading-relaxed text-muted-foreground">
+              <p class="mt-0.5 text-sm leading-relaxed text-muted-foreground">
                 {guidance(REASON_FIELDS[g.reason].body)}
               </p>
               <ul class="mt-1">
                 {#each g.clients as c (c.name)}
-                  {@render clientCard(c)}
+                  {@render appRow(c)}
                 {/each}
               </ul>
             </div>
@@ -513,8 +576,6 @@
       </details>
     {/if}
 
-    <!-- A partially-populated catalog (or a platform with nothing for this
-         backend) should say so, not render a silent gap above the steps. -->
     {#if currentClients.length === 0}
       <p
         class="rounded-sm border border-dashed border-border px-3 py-2 text-sm text-muted-foreground"
@@ -523,17 +584,6 @@
       </p>
     {/if}
 
-    <!-- The same three steps as before (install → import → connect). -->
-    <ol class="mt-5 grid gap-3 border-t border-border/70 pt-5">
-      {#each [t('setup.step.install'), rawConfigFirst ? t('setup.step.importConfig') : t('setup.step.import'), t('setup.step.connect')] as step, i (i)}
-        <li class="grid grid-cols-[1.75rem_minmax(0,1fr)] gap-2">
-          <span class="font-display font-bold text-primary tabular-nums">
-            {stepNumber.format(i + 1)}
-          </span>
-          <span class="text-foreground">{step}</span>
-        </li>
-      {/each}
-    </ol>
     {#if gateDevices}
       <p class="mt-3 text-sm text-muted-foreground">{t('setup.hwidNote')}</p>
     {/if}

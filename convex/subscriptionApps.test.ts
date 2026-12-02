@@ -29,7 +29,7 @@ const modules = import.meta.glob('./**/*.*s');
  * Inventory apps whose default User-Agent another app sends too: read as that
  * app (Prizrak-Box with its device id off sends Clash Verge Rev's).
  */
-const SHARED_UA: Record<string, string> = { 'clash-verge/v2.3.0': 'Clash' };
+const SHARED_UA: Record<string, string> = { 'clash-verge/v2.3.0': 'Clash Verge Rev' };
 const defaultNames = new Set(DEFAULT_CLIENTS.map((c) => c.name));
 
 describe('the app a User-Agent names', () => {

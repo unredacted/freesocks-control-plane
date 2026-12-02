@@ -131,7 +131,7 @@ The table is `tests/compat/pqMatrix.ts` with each family's compiled default rule
 | Anywhere               | `xray-links` | own engine (not run in CI)         | not measured (engine not run) | not measured (engine not run) | not measured (engine not run) | not measured (encrypted entry first) | not measured (QUIC, mode off) |
 | v2rayNG                | `v2rayng`    | Xray-core v26.7.28, v26.10.21      | yes (X25519MLKEM768)          | yes (X25519MLKEM768)          | yes (X25519MLKEM768)          | yes (VLESS Encryption)               | not measured (QUIC, mode off) |
 | v2rayN                 | `xray-links` | Xray-core v26.7.28, v26.10.21      | yes (X25519MLKEM768)          | yes (X25519MLKEM768)          | yes (X25519MLKEM768)          | yes (VLESS Encryption)               | not measured (QUIC, mode off) |
-| Clash                  | `mihomo`     | Mihomo v1.19.30                    | yes (X25519MLKEM768)          | yes (X25519MLKEM768)          | yes (X25519MLKEM768)          | yes (VLESS Encryption)               | not measured (QUIC, mode off) |
+| Clash Verge Rev        | `mihomo`     | Mihomo v1.19.30                    | yes (X25519MLKEM768)          | yes (X25519MLKEM768)          | yes (X25519MLKEM768)          | yes (VLESS Encryption)               | not measured (QUIC, mode off) |
 | FlClash                | `mihomo`     | Mihomo v1.19.30                    | yes (X25519MLKEM768)          | yes (X25519MLKEM768)          | yes (X25519MLKEM768)          | yes (VLESS Encryption)               | not measured (QUIC, mode off) |
 | Clash Meta for Android | `mihomo`     | Mihomo v1.19.30                    | yes (X25519MLKEM768)          | yes (X25519MLKEM768)          | yes (X25519MLKEM768)          | yes (VLESS Encryption)               | not measured (QUIC, mode off) |
 | Clash Party            | `mihomo`     | Mihomo v1.19.30                    | yes (X25519MLKEM768)          | yes (X25519MLKEM768)          | yes (X25519MLKEM768)          | yes (VLESS Encryption)               | not measured (QUIC, mode off) |
@@ -182,7 +182,7 @@ How the notice bodies were checked:
 - **sing-box** (`sing-box check`, v1.14.4 locally): the sing-box notice passes.
 - **Legacy Clash core**: not run. Its v1.18.0 source (the Go module proxy's copy, matching `sum.golang.org`'s `h1:tic7ykTOCaT0mxwAkXo6QP3LN3Nps8oZz9atgr6TU8A=`) was read instead: `socks5` with `name`, `server` and `port` is a type it parses (`adapter/outbound/socks5.go`), `select` groups, `MATCH`, `mode: rule` and `log-level: warning` are all its own, and VLESS is no type of it (`adapter/parser.go`). No binary of it comes from a source that publishes checksums.
 
-The apps the notice names come from the client catalog (`noticeApps`, `convex/lib/appNotice.ts`). A catalog name that reads as a legacy core is never named, so the default catalog's `Clash` entry (Clash Verge Rev) is left out of the notice and the notice reads "Install FlClash or Clash Party" (Clash Meta for Android sorts after Clash Party so that the two named cover desktops). Renaming that entry to `Clash Verge Rev` in **Client apps** lets the notice name it too.
+The apps the notice names come from the client catalog (`noticeApps`, `convex/lib/appNotice.ts`). A catalog name that reads as a legacy core (`Clash`) is never named. The notice names the first two current Clash-family apps, easiest first, so it reads "Install FlClash or Clash Party": Clash Verge Rev is rated advanced, and Clash Meta for Android sorts after Clash Party so that the two named cover desktops. The catalog listed Clash Verge Rev as `Clash` until 2026-12; the seeds rename that row (`RENAMED_DEFAULT_CLIENTS`).
 
 ## App User-Agents
 
@@ -317,15 +317,19 @@ No client honours `Retry-After`. What follows from the table:
 
 ### Recommended apps
 
-FCP retires blocked edges and fronts and keeps an old one up only until apps fetch the subscription again, so an app that never refetches keeps dialing proxies that are already gone. The member app picker on /get-account and /account (`ConnectClient.svelte`) therefore recommends only apps whose catalog `autoRefresh` is `on`, open source first. Every other app stays listed, under a collapsed **Not recommended** group, grouped by reason, each with a short explanation and the fallback (turn automatic updates on, or update the subscription by hand when the app stops connecting):
+FCP retires blocked edges and fronts and keeps an old one up only until apps fetch the subscription again, so an app that never refetches keeps dialing proxies that are already gone. The member app picker on /get-account and /account (`ConnectClient.svelte`) therefore recommends only apps whose catalog `autoRefresh` is `on`, open source first. It says so once, in the section's intro ("They all pick up our new servers on their own"), not as a tag on each app.
 
-- `off` → "Automatic updates start off";
-- `never` → "Updates only by hand";
-- unset → "Not checked".
+Per platform the first recommended app is **Our pick** (on a device-limited plan, the first one that sends a device id), shown with three numbered steps and one button each: install it (the button says where it goes: Google Play, the App Store, GitHub or the download page), add the key ("Add to <app>" opens the app's import link; "Show QR code" and "Copy key" sit beside it; an app with no import scheme gets "Copy key" and where to paste it), and connect. The other recommended apps are folded under **Other apps that work**, each opening to the same steps. The description, licence, source link, ease of use, IPv6 support and the device-slot warning are folded under "About <app>". With a mirror picked, the import link, the QR code and "Copy key" all carry the app's own format.
+
+Every other app stays listed, under a collapsed **Not recommended** group, grouped by reason, each with a short explanation and the fallback (turn automatic updates on, or refresh the subscription by hand when the app stops connecting):
+
+- `off` → "Work after you change one setting";
+- `never` → "Need a manual refresh";
+- unset → "Not checked yet".
 
 When a platform has no recommended app for the member's mode, the group opens by itself. A raw-config mode (no subscription link) skips the split: there is nothing to refresh.
 
-Four `on` apps have no schedule of their own and refresh only because they follow FCP's `profile-update-interval` (Hiddify, Clash Verge Rev, Clash Meta for Android, Clash Party): the catalog marks them `refreshViaHeader`. A storage mirror cannot send that header (`docs/mirrors.md` "What a format's object cannot say"), so when a member picks a mirror and an app imports it, that app is listed under "Automatic updates start off" instead. An app that keeps the main link (its format is not on the mirror yet) stays recommended. On a device-limited plan, apps in the group that don't send a device id say so on their card, and the group repeats the device-slot note.
+Four `on` apps have no schedule of their own and refresh only because they follow FCP's `profile-update-interval` (Hiddify, Clash Verge Rev, Clash Meta for Android, Clash Party): the catalog marks them `refreshViaHeader`. A storage mirror cannot send that header (`docs/mirrors.md` "What a format's object cannot say"), so when a member picks a mirror and an app imports it, that app is listed under "Work after you change one setting" instead. An app that keeps the main link (its format is not on the mirror yet) stays recommended. On a device-limited plan, every app that doesn't send a device id says so under its "About".
 
 The group's heading, intro and each reason's title and explanation are operator copy: **Admin → Client apps → "Not recommended" wording** (`GET/PATCH /api/v1/admin/client-guidance`, `admin:settings:read|write`, stored as the `clients.guidance` setting, audited `admin.client.guidance.change` by field name). A blank field shows the member's translated default (`setup.notRecommended.*` in `messages/*.json`, whose English text is `CLIENT_GUIDANCE_DEFAULTS`); a filled one is shown word for word in every language.
 
@@ -351,11 +355,11 @@ Each catalog app carries an `xhttp` flag (`convex/lib/clientCatalog.ts`), tri-st
 
 The defaults come from release notes and source, checked 2026-11-02. None is device-tested.
 
-| `xhttp` | Apps                                                                                                                                                                                                             |
-| ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `false` | sing-box, Karing, Outline                                                                                                                                                                                        |
-| `true`  | Hiddify (v4.0.4 or later), v2rayNG, v2rayN, Throne, Anywhere, Clash (Clash Verge Rev 2.5.0 or later), FlClash (0.8.93 or later), Clash Meta for Android (2.11.37), Clash Party (1.9.5 or later, as Mihomo Party) |
-| unset   | Shadowrocket (XHTTP under REALITY unverified)                                                                                                                                                                    |
+| `xhttp` | Apps                                                                                                                                                                                                       |
+| ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `false` | sing-box, Karing, Outline                                                                                                                                                                                  |
+| `true`  | Hiddify (v4.0.4 or later), v2rayNG, v2rayN, Throne, Anywhere, Clash Verge Rev (2.5.0 or later), FlClash (0.8.93 or later), Clash Meta for Android (2.11.37), Clash Party (1.9.5 or later, as Mihomo Party) |
+| unset   | Shadowrocket (XHTTP under REALITY unverified)                                                                                                                                                              |
 
 The member setup page (`ConnectClient.svelte`, on `/account` and `/get-account`) reads it. When the member's effective connection mode is an XHTTP mode, apps marked `false` are left out and one line says why (`setup.xhttpOnly`). Untested apps stay, and other modes show every app. `isXhttpMode` in `src/shared/xhttpModes.ts` decides which modes count (the app notice reads it too): today only the built-in `freedom-xhttp`, so an admin-created XHTTP mode needs its slug added there. The flag only changes which apps the page offers. It never changes a subscription body.
 
