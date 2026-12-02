@@ -17,6 +17,18 @@ import { sanitizeHttpsUrl } from './lib/verificationConfig';
 import { writeAuditLog } from './lib/audit';
 import { backendIdValidator } from './lib/backendIds';
 import { mirrorFormatValidator } from './lib/mirrorFormats';
+import { autoRefreshValidator } from './lib/autoRefresh';
+import {
+  CLIENT_GUIDANCE_SETTING_KEY,
+  clientGuidanceValidator,
+  resolveClientGuidance,
+} from './lib/clientGuidance';
+import { upsertSettingRow } from './appSettings';
+import {
+  CLIENT_GUIDANCE_DEFAULTS,
+  CLIENT_GUIDANCE_FIELDS,
+  sanitizeClientGuidance,
+} from '../src/shared/clientRecommendation';
 
 const backendId = backendIdValidator;
 const PLATFORM_KEYS = ['android', 'ios', 'windows', 'desktop'];
@@ -72,6 +84,8 @@ function mapClient(r: Doc<'clients'>) {
     ipv6: r.ipv6 ?? null,
     xhttp: r.xhttp ?? null,
     hysteria2: r.hysteria2 ?? null,
+    autoRefresh: r.autoRefresh ?? null,
+    refreshViaHeader: r.refreshViaHeader ?? null,
     format: r.format ?? null,
     description: r.description ?? null,
     enabled: r.enabled,
@@ -117,6 +131,10 @@ export const create = internalMutation({
     ipv6: v.optional(v.union(v.boolean(), v.null())),
     xhttp: v.optional(v.union(v.boolean(), v.null())),
     hysteria2: v.optional(v.union(v.boolean(), v.null())),
+    // How it refreshes a subscription: on / off / never; null = not verified.
+    autoRefresh: v.optional(v.union(autoRefreshValidator, v.null())),
+    // true = refreshes only through FCP's header (off on a mirror); null clears.
+    refreshViaHeader: v.optional(v.union(v.boolean(), v.null())),
     // The subscription format the app reads (its mirror object); null = from its name.
     format: v.optional(v.union(mirrorFormatValidator, v.null())),
     description: v.optional(v.union(v.string(), v.null())),
@@ -157,6 +175,8 @@ export const create = internalMutation({
       ipv6: a.ipv6 ?? undefined,
       xhttp: a.xhttp ?? undefined,
       hysteria2: a.hysteria2 ?? undefined,
+      autoRefresh: a.autoRefresh ?? undefined,
+      refreshViaHeader: a.refreshViaHeader ?? undefined,
       format: a.format ?? undefined,
       description: normalizeDescription(a.description),
       enabled: a.enabled ?? true,
@@ -193,6 +213,10 @@ export const update = internalMutation({
     ipv6: v.optional(v.union(v.boolean(), v.null())),
     xhttp: v.optional(v.union(v.boolean(), v.null())),
     hysteria2: v.optional(v.union(v.boolean(), v.null())),
+    // How it refreshes a subscription: on / off / never; null = not verified.
+    autoRefresh: v.optional(v.union(autoRefreshValidator, v.null())),
+    // true = refreshes only through FCP's header (off on a mirror); null clears.
+    refreshViaHeader: v.optional(v.union(v.boolean(), v.null())),
     // The subscription format the app reads (its mirror object); null = from its name.
     format: v.optional(v.union(mirrorFormatValidator, v.null())),
     description: v.optional(v.union(v.string(), v.null())),
@@ -237,6 +261,9 @@ export const update = internalMutation({
     if (patch.ipv6 !== undefined) fields.ipv6 = patch.ipv6 ?? undefined;
     if (patch.xhttp !== undefined) fields.xhttp = patch.xhttp ?? undefined;
     if (patch.hysteria2 !== undefined) fields.hysteria2 = patch.hysteria2 ?? undefined;
+    if (patch.autoRefresh !== undefined) fields.autoRefresh = patch.autoRefresh ?? undefined;
+    if (patch.refreshViaHeader !== undefined)
+      fields.refreshViaHeader = patch.refreshViaHeader ?? undefined;
     if (patch.format !== undefined) fields.format = patch.format ?? undefined;
     if (patch.description !== undefined)
       fields.description = normalizeDescription(patch.description);
@@ -293,6 +320,10 @@ export const upsertByName = internalMutation({
     ipv6: v.optional(v.union(v.boolean(), v.null())),
     xhttp: v.optional(v.union(v.boolean(), v.null())),
     hysteria2: v.optional(v.union(v.boolean(), v.null())),
+    // How it refreshes a subscription: on / off / never; null = not verified.
+    autoRefresh: v.optional(v.union(autoRefreshValidator, v.null())),
+    // true = refreshes only through FCP's header (off on a mirror); null clears.
+    refreshViaHeader: v.optional(v.union(v.boolean(), v.null())),
     // The subscription format the app reads (its mirror object); null = from its name.
     format: v.optional(v.union(mirrorFormatValidator, v.null())),
     description: v.optional(v.union(v.string(), v.null())),
@@ -328,6 +359,8 @@ export const upsertByName = internalMutation({
         ipv6: a.ipv6 ?? undefined,
         xhttp: a.xhttp ?? undefined,
         hysteria2: a.hysteria2 ?? undefined,
+        autoRefresh: a.autoRefresh ?? undefined,
+        refreshViaHeader: a.refreshViaHeader ?? undefined,
         format: a.format ?? undefined,
         description: normalizeDescription(a.description),
         enabled: a.enabled ?? true,
@@ -359,6 +392,8 @@ export const upsertByName = internalMutation({
     if (a.ipv6 !== undefined) fields.ipv6 = a.ipv6 ?? undefined;
     if (a.xhttp !== undefined) fields.xhttp = a.xhttp ?? undefined;
     if (a.hysteria2 !== undefined) fields.hysteria2 = a.hysteria2 ?? undefined;
+    if (a.autoRefresh !== undefined) fields.autoRefresh = a.autoRefresh ?? undefined;
+    if (a.refreshViaHeader !== undefined) fields.refreshViaHeader = a.refreshViaHeader ?? undefined;
     if (a.format !== undefined) fields.format = a.format ?? undefined;
     if (a.description !== undefined) fields.description = normalizeDescription(a.description);
     if (a.enabled !== undefined) fields.enabled = a.enabled;
@@ -373,5 +408,40 @@ export const upsertByName = internalMutation({
       payload: { name, created: false },
     });
     return { ...mapClient((await ctx.db.get(existing._id))!), created: false };
+  },
+});
+
+/**
+ * The "Not recommended" group's copy (Admin → Client apps): the operator's
+ * overrides plus the compiled English defaults the page shows beside them.
+ */
+export const getGuidance = internalQuery({
+  args: {},
+  handler: async (ctx) => ({
+    guidance: await resolveClientGuidance(ctx.db),
+    defaults: CLIENT_GUIDANCE_DEFAULTS,
+  }),
+});
+
+/**
+ * Replace the overrides with `guidance`: a missing or blank field goes back to
+ * the member's translated default. Audited by field NAME (the values are
+ * public copy, but the trail only needs what changed).
+ */
+export const setGuidance = internalMutation({
+  args: { guidance: clientGuidanceValidator, actorAdminId: v.optional(v.id('adminUsers')) },
+  handler: async (ctx, { guidance, actorAdminId }) => {
+    const before = await resolveClientGuidance(ctx.db);
+    const clean = sanitizeClientGuidance(guidance);
+    await upsertSettingRow(ctx, CLIENT_GUIDANCE_SETTING_KEY, JSON.stringify(clean), actorAdminId);
+    const changed = CLIENT_GUIDANCE_FIELDS.filter((f) => before[f] !== clean[f]);
+    await writeAuditLog(ctx, {
+      actorType: 'admin',
+      actorId: actorAdminId ?? undefined,
+      action: 'admin.client.guidance.change',
+      targetType: 'client',
+      payload: { changed, customized: Object.keys(clean) },
+    });
+    return { guidance: clean, defaults: CLIENT_GUIDANCE_DEFAULTS };
   },
 });

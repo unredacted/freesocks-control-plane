@@ -2,9 +2,11 @@
   /**
    * One address of a node, as one row (words: addressWords.ts): a health dot,
    * its forms (IPv4 and IPv6 side by side, or the name a CDN front answers
-   * on), what it is (In use, Spare, Retiring) and whether it is tested, and
+   * on), what it is (In use, Spare, or "Retiring · replaced as blocked": a
+   * short headline whose facts open in Details, StatusFacts) and whether it is tested, and
    * every checked country in one short line grouped by what it counts as
-   * there. The main action sits on the row (Test it, Put in use, Delete now);
+   * there. The main action sits on the row (Test it, Put in use; retiring or
+   * deleting an address is in the node's Technical details, each edge's menu);
    * Details opens the rest: the provider's and the outside checks, FCP's
    * client check, each country in full with its Countries menu
    * (EdgeCountryActions), "Check with FCP's client" and "Keep as a spare".
@@ -17,7 +19,7 @@
    *   onTest: (edgeId) => void
    *   publishable?: boolean           the server names this spare as the one to put in use now
    *   onPublish?: () => void
-   *   onRetiring?: (edge, 'delete' | 'keep') => void   absent = no drain actions
+   *   onRetiring?: (edge, 'keep') => void   a retiring address's "Keep as a spare" (absent = none)
    */
   import type { EdgeAdmin, EdgeCountriesResponse } from '@shared/contracts/edges';
   import { useQueryClient } from '@tanstack/svelte-query';
@@ -40,8 +42,9 @@
     testedWord,
   } from './addressWords';
   import { clientCheckLine, clientCheckToast } from './clientCheckWords';
-  import { endNowWords, retiringWords } from './drainWords';
+  import { retiringWords } from './drainWords';
   import StatusDot from './StatusDot.svelte';
+  import StatusFacts from './StatusFacts.svelte';
 
   interface Props {
     edge: EdgeAdmin;
@@ -51,7 +54,7 @@
     onTest: (edgeId: string) => void;
     publishable?: boolean;
     onPublish?: () => void;
-    onRetiring?: (edge: EdgeAdmin, action: 'delete' | 'keep') => void;
+    onRetiring?: (edge: EdgeAdmin, action: 'keep') => void;
   }
   let {
     edge: e,
@@ -109,6 +112,9 @@
   }
 
   const LINK = 'h-auto min-h-11 p-0 sm:min-h-0';
+  const hasRowActions = $derived(
+    (canClientCheck && !retiring && e.layer !== 'l7') || !!(r && onRetiring && r.canKeep),
+  );
 </script>
 
 <li class="py-2.5 first:pt-1 last:pb-1">
@@ -124,10 +130,10 @@
       <!-- Spaces as {' '} expressions: Svelte drops the whitespace at the edges of a tag. -->
       <p class="text-muted-foreground text-xs">
         <span class="text-foreground">
-          {r ? r.word : addressStateWord(e, lanes)}
+          {r ? r.headline : addressStateWord(e, lanes)}
         </span>{#if tested}{', '}<span class={tested.needsTest ? TONE_TEXT.warning : ''}>
             {tested.word}
-          </span>{/if}{#if transport}{' · '}{transport}{/if}{#if r}{'. '}{r.line}{/if}
+          </span>{/if}{#if transport}{' · '}{transport}{/if}
       </p>
       {#if groups.length > 0}
         <p class="text-xs">
@@ -153,16 +159,6 @@
           {PLAIN_ATTENTION_ACTION_LABELS.publish}
         </Button>
       {/if}
-      {#if r && onRetiring && r.canDelete}
-        <Button
-          variant="link"
-          size="sm"
-          class={cn(LINK, 'text-destructive')}
-          onclick={() => onRetiring(e, 'delete')}
-        >
-          {endNowWords(e, forms.main).label}
-        </Button>
-      {/if}
       <Button
         variant="ghost"
         size="sm"
@@ -185,30 +181,37 @@
       class="ms-[1.375rem] mt-2 space-y-1.5 border-s ps-3"
       transition:slide={{ duration: 160 }}
     >
+      {#if r}<StatusFacts facts={r.facts} class="pb-1" />{/if}
       <p class="text-muted-foreground text-xs">{addressHealthLine(e)}</p>
       {#if checkLine}<p class="text-muted-foreground text-xs">{checkLine}</p>{/if}
-      {#if (canClientCheck && !retiring && e.layer !== 'l7') || (r && onRetiring && r.canKeep)}
-        <div class="flex flex-wrap gap-x-4">
-          {#if canClientCheck && !retiring && e.layer !== 'l7'}
-            <Button
-              variant="link"
-              size="sm"
-              class={LINK}
-              disabled={checking}
-              onclick={() => void clientCheck()}
-            >
-              {checking ? 'Checking...' : "Check with FCP's client"}
-            </Button>
-          {/if}
-          {#if r && onRetiring && r.canKeep}
-            <Button variant="link" size="sm" class={LINK} onclick={() => onRetiring(e, 'keep')}>
-              Keep as a spare
-            </Button>
-          {/if}
-        </div>
-      {/if}
+      {#snippet rowActions()}
+        {#if canClientCheck && !retiring && e.layer !== 'l7'}
+          <Button
+            variant="link"
+            size="sm"
+            class={LINK}
+            disabled={checking}
+            onclick={() => void clientCheck()}
+          >
+            {checking ? 'Checking...' : "Check with FCP's client"}
+          </Button>
+        {/if}
+        {#if r && onRetiring && r.canKeep}
+          <Button variant="link" size="sm" class={LINK} onclick={() => onRetiring(e, 'keep')}>
+            Keep as a spare
+          </Button>
+        {/if}
+      {/snippet}
+      <!-- One row of link actions under the country lines; the Countries menu joins it. -->
       {#if countries && !retiring}
-        <EdgeCountryActions edgeId={e.id} name={forms.main} data={countries} />
+        <EdgeCountryActions
+          edgeId={e.id}
+          name={forms.main}
+          data={countries}
+          actions={hasRowActions ? rowActions : undefined}
+        />
+      {:else if hasRowActions}
+        <div class="flex flex-wrap items-center gap-x-4">{@render rowActions()}</div>
       {/if}
     </div>
   {/if}

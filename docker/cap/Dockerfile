@@ -2,7 +2,7 @@
 # the build when upstream changes anything the privacy overlay relies on (see
 # its header); CI's `test:integration:cap` then checks the patched image
 # against real traffic. Read the capd@<version> notes before merging a bump.
-FROM tiago2/cap:4.0.18@sha256:0c3900ef768d1ba73b59dd99650faa4011128bcbaed6a22c692b58375d7f741a
+FROM tiago2/cap:4.0.22@sha256:020fc789c51169e3ac54c58a432ea53b20739c01c0741a15137a834c8c2951f8
 COPY --chown=bun:bun patch.mjs context.mjs start.mjs ./fcp/
 RUN ["bun", "./fcp/patch.mjs"]
 ENTRYPOINT ["bun", "./fcp/start.mjs"]

@@ -2527,19 +2527,27 @@ setup-runs/plan` lists the transports in words, a closed "Not supported yet" dis
   its recent activity is the Activity section (`NodeActivity`). The status sentence, then **Addresses**
   (`NodeProvidersCard` + `AddressRow`, words in `simple/addressWords.ts`): one group per
   location of the node's provider set (its name and provider once, how many addresses are in
-  use and spare there, the count it wants and its options with Change, Remove), each holding
+  use and spare there, the count it wants and its options with Change), each holding
   that location's addresses as one row apiece (a health dot, IPv4 and IPv6 side by side or the
   name a CDN front answers on, In use / Spare / Retiring and whether it is tested, the transport
   when the node has several, and every checked country in one line grouped by what the address
   counts as there, "Works: CN RU IR · Not known: AE"); a location outside the set that holds
   one of its addresses closes the groups, then any address of no listed location. The row
-  keeps its main action (Test it, Put it in use, Delete now); **Details** slides open the rest:
+  keeps its main action (Test it, Put it in use); **Details** slides open the rest:
   the provider's and the outside checks, FCP's client check and "Check with FCP's client",
   "Keep as a spare", and each country in full. A retiring address says
-  when it is deleted, from `drainUntil` and the 5-minute reconcile, and offers **Delete now**
-  (`DELETE edges/{id}`: the drain ends early, audited `edge.delete` with `drainEndedEarly`;
-  members who have not refreshed lose it) and **Keep as a spare** (the operator `reactivate`;
-  never for a burned one), both only while no rotation, restore or pause holds the origin;
+  when it is deleted, from `drainUntil` and the 5-minute reconcile, and offers **Keep as a
+  spare** (the operator `reactivate`; never for a burned one), only while no rotation, restore
+  or pause holds the origin. **Removing is only in Technical details**: taking one address out
+  of use, deleting one and removing a location are not on this list. **Retire or remove**
+  beside its heading (`simple/RetireRemoveButton.svelte`) opens the node's Technical details at
+  the Edges tab (`?section=details&tab=edges`), where the edge menu has **Unpublish (keep as
+  standby)**, **Retire (drain, then delete)** (unpublish without `keepActive`: it drains for the
+  origin's drain time, then the reconcile deletes it), and **Delete** for an address not in use
+  (a retiring one reads **Delete now**: `DELETE edges/{id}`, the drain ends early, audited
+  `edge.delete` with `drainEndedEarly`; members who have not refreshed lose it), and a backend
+  node's **Locations** card (`relay/NodeLocationsCard.svelte`) has **Remove** (drains that
+  location's addresses, § "Provider sets"; never the last location);
   each address in use or spare says what it counts as from every checked country, works /
   blocked since / down / not checked yet, why, and whether that comes from its own checks, its
   location or a mark, with a **Countries** menu: **Mark for a country** and **Check from every
@@ -2617,8 +2625,10 @@ of the former dashboard's table (`overview/OriginCells.svelte`), and above and b
 tiles, attention list, readiness whose steps link to where each is done (`setupStepTarget`) and
 probe chart (`overview/OriginsTechnical.svelte`); Nodes -> Add -> **Add an origin by hand**
 (`?add=origin`) opens `NewRelayDialog` for a manual address or a whole Outline server. **Technical details**, the fold at the foot of a node's page (`relay/TechnicalDetails.svelte`; the old `/admin/servers/origins/<slug>/details` and `/admin/edges/relays/<slug>` redirect there, docs/servers.md "The page"):
-overview, edges (an edge being destroyed, or gone, shows no publication badge: it is neither in
-use nor a standby, `showsPublication`; the edge drawer likewise), listeners, rotations, probes;
+overview, edges (a backend node's Locations with Remove first, then the table; an edge being
+destroyed, or gone, shows no publication badge: it is neither in use nor a standby,
+`showsPublication`; the edge drawer likewise; each edge's menu holds Unpublish, Retire and
+Delete), listeners, rotations, probes;
 the quarantine resolver (shown in the node page's Summary, `relay/OriginNotices.svelte`); an origin that is not a
 backend node and has no edge yet shows the first-edge card: provision one, where a named, tested
 account is allowed before it is trusted and the edge waits unpublished, or import a front), the
@@ -6721,7 +6731,8 @@ upkeep adds none in a location until an address there is tested: add a spare add
 and test it"; the view's `missing[].trusted`). Once that spare is tested it takes the held slot,
 put in use by upkeep (`edge.autoPublishStandby`) or by hand. A load
 balancer is refused for a WebSocket node (`edge.l4_not_for_websocket`, § Layers). Removing one
-is refused unless the SURVIVORS (published, active, addressed edges outside the removed pick
+(only from Technical details, Edges tab: `relay/NodeLocationsCard.svelte`; the node page's card
+adds and changes locations, never removes one) is refused unless the SURVIVORS (published, active, addressed edges outside the removed pick
 whose verification is current) still serve every transport and meet the requirement the
 remaining picks make (`edge.set_would_uncover`); then its addresses drain, its spares are
 cancelled, and `desiredPublished` keeps room for the survivors plus what the set still lacks.

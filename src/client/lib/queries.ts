@@ -29,6 +29,7 @@ import {
   AuditEntry,
   BackendServerAdmin,
   ClientAdmin,
+  ClientGuidanceResponse,
   MirrorProviderAdmin,
   MirrorSyncResponse,
   type MirrorCopyState,
@@ -90,6 +91,7 @@ export const queryKeys = {
   adminMirrorProviders: ['admin', 'mirror-providers'] as const,
   adminMirrorSync: ['admin', 'mirror-sync'] as const,
   adminClients: ['admin', 'clients'] as const,
+  adminClientGuidance: ['admin', 'client-guidance'] as const,
   adminRateLimits: ['admin', 'rate-limits'] as const,
   adminMembershipCodes: (status: string) => ['admin', 'membership-codes', status] as const,
   adminBilling: (status: string) => ['admin', 'billing', status] as const,
@@ -734,6 +736,14 @@ export const adminClientsQuery = () =>
       const result = await apiClient.get('/api/v1/admin/clients', ClientsListResponse);
       return result.clients;
     },
+    staleTime: 30_000,
+  }));
+
+/** The "Not recommended" app group's wording (overrides + English defaults). */
+export const adminClientGuidanceQuery = () =>
+  createQuery(() => ({
+    queryKey: queryKeys.adminClientGuidance,
+    queryFn: () => apiClient.get('/api/v1/admin/client-guidance', ClientGuidanceResponse),
     staleTime: 30_000,
   }));
 

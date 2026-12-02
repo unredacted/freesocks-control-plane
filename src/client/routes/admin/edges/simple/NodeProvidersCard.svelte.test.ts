@@ -2,6 +2,7 @@ import { QueryClient } from '@tanstack/svelte-query';
 import { createRawSnippet, flushSync, unmount } from 'svelte';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { providersQuery, relayProvidersQuery, templatesQuery } from '@client/lib/edgesApi';
+import { ProviderSetView } from '@shared/contracts/edges';
 import { mountWithQuery } from '../../../../testing/mountWithQuery';
 import NodeProvidersCard from './NodeProvidersCard.svelte';
 
@@ -21,15 +22,16 @@ const rows = createRawSnippet((location: () => string | null, known: () => strin
   return { render: () => `<ul><li>row for ${location() ?? 'every address'}</li></ul>` };
 });
 
-function mount(set: Record<string, unknown>): string {
+function mount(set: Record<string, unknown>, extra: Record<string, unknown> = {}): string {
   vi.mocked(relayProvidersQuery).mockReturnValue(set as never);
-  vi.mocked(providersQuery).mockReturnValue({ data: { accounts: [] } } as never);
+  vi.mocked(providersQuery).mockReturnValue({ data: { accounts: [], optionSchemas: {} } } as never);
   vi.mocked(templatesQuery).mockReturnValue({ data: { templates: [] } } as never);
   app = mountWithQuery(new QueryClient(), NodeProvidersCard, {
     relay: { id: 'r1', slug: 'node-a' },
     busy: false,
     onRunStarted: () => {},
     rows,
+    ...extra,
   } as never);
   flushSync();
   return (document.body.textContent ?? '').replace(/\s+/g, ' ');
@@ -64,5 +66,53 @@ describe('NodeProvidersCard without its locations', () => {
       /try again|retry/i.test(b.textContent ?? ''),
     );
     expect(retry).toBeTruthy();
+  });
+});
+
+const pick = (locationId: string, label: string) => ({
+  locationId,
+  accountId: `a-${locationId}`,
+  accountName: `Account ${label}`,
+  provider: 'upcloud',
+  label,
+  usable: true,
+  qualified: true,
+  inUse: 1,
+  spare: 0,
+  coolingUntil: null,
+  addedAt: '2026-11-01T00:00:00.000Z',
+});
+
+describe('NodeProvidersCard removal', () => {
+  const view = ProviderSetView.parse({
+    hasSet: true,
+    picks: [pick('l1', 'Chicago'), pick('l2', 'Frankfurt')],
+    reduced: [],
+    coolingOnly: [],
+    uncarried: [],
+    deficit: 0,
+    available: [],
+  });
+
+  test('no location is removed here, even with several', () => {
+    mount({ isPending: false, isError: false, data: view });
+    const labels = [...document.querySelectorAll('button')].map((b) => b.textContent?.trim());
+    expect(labels).not.toContain('Remove');
+    expect(labels).toContain('Add a location');
+  });
+
+  test('"Retire or remove" goes to Technical details', () => {
+    const onRetireRemove = vi.fn();
+    mount({ isPending: false, isError: false, data: view }, { onRetireRemove });
+    const go = [...document.querySelectorAll('button')].find(
+      (b) => b.textContent?.trim() === 'Retire or remove',
+    )!;
+    go.click();
+    expect(onRetireRemove).toHaveBeenCalledOnce();
+  });
+
+  test('the button shows while the locations load too', () => {
+    mount({ isPending: true, isError: false, data: undefined }, { onRetireRemove: () => {} });
+    expect(document.body.textContent).toContain('Retire or remove');
   });
 });

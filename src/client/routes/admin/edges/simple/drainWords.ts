@@ -11,11 +11,12 @@
  * Exports:
  *   drainLength(minutes)              '24 h', '1 h 30 min', '45 min', '3 d'
  *   clockWords(at, now)               '08:30', '08:30 tomorrow', '08:30 on 19 Oct'
- *   retiringWords(edge, now)          the row's line and which actions it offers
+ *   retiringWords(edge, now)          the row's headline, its facts, and which actions it offers
  *   endNowWords(edge, address, now)   "Delete now" (or "Stop tracking") and its confirm
  *   replaceDrainMinutes(kind, ...)    how long a replaced address drains
  */
 import { durationLabel } from '../lib/time';
+import type { StatusFact, StatusWords } from './statusWords';
 
 /** A drain length (minutes) in words: '24 h', '1 h 30 min', '45 min'; days past two. */
 export function drainLength(minutes: number): string {
@@ -53,17 +54,19 @@ export interface RetiringEdge {
 }
 
 /**
- * A retiring address's line and the actions it offers. "Delete now" ends the
- * drain early; "Keep as a spare" stops it and makes the address a spare again,
- * never for one replaced as blocked (a burn). An address already being deleted
- * offers neither.
+ * A retiring address's status and the actions it offers. The status is a short
+ * headline ("Retiring · replaced as blocked") and its facts, each on its own
+ * line: why it is retiring, what happens to members, how many apps may still
+ * use it (a CDN front kept up for them), and when it is deleted (how long from
+ * now and the clock time). "Delete now" ends the drain early; "Keep as a
+ * spare" stops it and makes the address a spare again, never for one replaced
+ * as blocked (a burn). An address already being deleted offers neither.
  */
 export function retiringWords(
   e: RetiringEdge,
   now: number = Date.now(),
-): {
+): StatusWords & {
   word: string;
-  line: string;
   /** What is left of the drain: '9 h 12 min (around 08:30 tomorrow)'; null when nothing is. */
   left: string | null;
   canDelete: boolean;
@@ -71,48 +74,78 @@ export function retiringWords(
   /** Kept up past its drain for apps that have not refreshed. */
   held: boolean;
 } {
+  const nowDate = new Date(now);
   if (e.status === 'destroying')
     return {
       word: 'Being deleted',
-      line: e.managed
-        ? 'FCP removes it at the provider, then billing stops.'
-        : 'FCP stops tracking it at its next check.',
+      headline: 'Being deleted',
+      facts: e.managed
+        ? [{ label: 'Deleted', text: 'FCP removes it at the provider now, then billing stops.' }]
+        : [{ label: 'Tracking ends', text: "At FCP's next check." }],
       left: null,
       canDelete: false,
       canKeep: false,
       held: false,
     };
-  const moved = e.burnedAt
-    ? 'Replaced as blocked: members are moved off it.'
-    : 'Members are moved off it.';
+  const facts: StatusFact[] = [
+    e.burnedAt
+      ? { label: 'Why', text: 'Replaced as blocked, so it never comes back as a spare.' }
+      : {
+          label: 'Why',
+          text: 'Taken out of use. Until it is deleted it can still be kept as a spare.',
+        },
+    {
+      label: 'Members',
+      text: 'No one new gets it. Members who have it are moved off it when their app next refreshes.',
+    },
+  ];
   const until = e.drainUntil ? Date.parse(e.drainUntil) : null;
-  let when: string;
   let left: string | null = null;
   const hold = e.managed && until !== null && until <= now ? (e.drainHold ?? null) : null;
+  const atProvider: StatusFact = {
+    label: 'At your provider',
+    text: 'FCP did not create it, so delete it there.',
+  };
   if (hold) {
-    const latest = clockWords(new Date(hold.until), new Date(now));
-    const who =
-      hold.holders === null
-        ? ' FCP is counting the apps that may still use it.'
-        : ` ${hold.holders} ${hold.holders === 1 ? 'app' : 'apps'} may still use it.`;
+    const holdUntil = Date.parse(hold.until);
+    const latest = clockWords(new Date(holdUntil), nowDate);
     left = `until ${latest} at the latest`;
-    when =
-      ` Kept up for apps that have not refreshed since.${who}` +
-      ` Deleted once they have, or at ${latest} at the latest.`;
-  } else if (until === null) when = '';
-  else if (until <= now)
-    when = e.managed
-      ? " Deleted at FCP's next check (every 5 minutes), then billing stops."
-      : ' FCP stops tracking it at its next check (every 5 minutes). FCP did not create it, so delete it at your provider.';
-  else {
-    left = `${durationLabel(until - now)} (around ${clockWords(new Date(until), new Date(now))})`;
-    when = e.managed
-      ? ` Deleted in ${left}, then billing stops.`
-      : ` FCP stops tracking it in ${left}. FCP did not create it, so delete it at your provider.`;
+    facts.push(
+      {
+        label: 'Still used',
+        text:
+          hold.holders === null
+            ? 'FCP is counting the apps that may still use it. It is kept up for them.'
+            : `${hold.holders.toLocaleString('en-US')} ${hold.holders === 1 ? 'app' : 'apps'} may still use it, so it is kept up for them.`,
+      },
+      {
+        label: 'Deleted',
+        text:
+          holdUntil > now
+            ? `Once they have refreshed, or in ${durationLabel(holdUntil - now)} at the latest (${latest}). Then billing stops.`
+            : "At FCP's next check (every 5 minutes), then billing stops.",
+      },
+    );
+  } else if (until !== null && until <= now) {
+    if (e.managed)
+      facts.push({
+        label: 'Deleted',
+        text: "At FCP's next check (every 5 minutes), then billing stops.",
+      });
+    else
+      facts.push(
+        { label: 'Tracking ends', text: "At FCP's next check (every 5 minutes)." },
+        atProvider,
+      );
+  } else if (until !== null) {
+    left = `${durationLabel(until - now)} (around ${clockWords(new Date(until), nowDate)})`;
+    if (e.managed) facts.push({ label: 'Deleted', text: `In ${left}, then billing stops.` });
+    else facts.push({ label: 'Tracking ends', text: `In ${left}.` }, atProvider);
   }
   return {
     word: 'Retiring',
-    line: `${moved}${when}`,
+    headline: `Retiring · ${e.burnedAt ? 'replaced as blocked' : 'taken out of use'}`,
+    facts,
     left,
     canDelete: true,
     canKeep: !e.burnedAt,
@@ -146,7 +179,7 @@ export function endNowWords(
     label: 'Delete now',
     title: `Delete ${address} now?`,
     body:
-      'Members whose app has not refreshed since the replace lose it now. Their app reconnects once it refreshes.' +
+      'Members whose app has not refreshed since it was taken out of use lose it now. Their app reconnects once it refreshes.' +
       (r.held
         ? ` Left alone it stays up ${left}.`
         : left

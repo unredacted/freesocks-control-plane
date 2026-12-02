@@ -1710,7 +1710,9 @@ bottom border would give the scrolling bar a vertical scroll bar):
   loaded lazily): the origin's status from the server's one projection (docs/edges.md "Admin
   section"), Go live or Replace address, More (a spare address, **Front again**, Technical
   details, Remove fronting), the test card (`?test=<edgeId>`), the addresses per location, the
-  per-node automatic switch. A node nothing fronts gets "Front this node" instead, which opens the
+  per-node automatic switch. Retiring or deleting one address and removing a location are NOT
+  here: **Retire or remove** beside the addresses opens Technical details at the Edges tab, where
+  they live. A node nothing fronts gets "Front this node" instead, which opens the
   protect sheet on this page (`?front=1`); its run then shows in Summary.
 - **Transports**: port changes, each transport with Change port and the addresses members get
   (the operator's own fronts apart), and Add a transport. For a transport FCP fronts, the Host
@@ -1732,8 +1734,9 @@ bottom border would give the scrolling bar a vertical scroll bar):
 - **Technical details**: closed by default (`components/DetailsFold.svelte`; `?section=details`,
   and any of `?tab=`, `?edge=`, `?rotation=`, `?listener=` open it). It holds ALL of the old
   origin page (`edges/relay/TechnicalDetails.svelte`): its badges and Actions menu, the first-edge
-  card, the Overview (origin overrides, pool, delivery preview, detector, timeline), Edges (table,
-  drawer, every action), Listeners (the Hosts plan, the L7 credential), Rotations (drawer) and
+  card, the Overview (origin overrides, pool, delivery preview, detector, timeline), Edges (the
+  node's Locations with Remove, then the table, drawer and every edge action: Unpublish, Retire,
+  Delete), Listeners (the Hosts plan, the L7 credential), Rotations (drawer) and
   Probes tabs.
 
 An origin added by hand (a manual address or a whole server) gets the same layout at
