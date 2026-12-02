@@ -44,6 +44,8 @@ const NAMESPACE_CONTEXT: Record<string, string> = {
   mirror: 'The "trouble connecting? try a mirror" fallback flow.',
   rawconfig: 'The raw-configuration viewer (privacy mode delivers config text, not a URL).',
   regen: 'The regenerate-subscription confirmation dialog.',
+  region:
+    'The "Where are you connecting from?" question (account page, sign-up, mirror request). On the account page a "Why we ask" dropdown lists `whyNames`..`whyPlace` as bullet points under `whyUse`, so they are lowercase fragments.',
   switch: 'The switch-backend confirmation dialog.',
   passkey: 'Optional passkey (Face ID / fingerprint) sign-in management.',
   deviceRevoke: 'The disconnect-a-device confirmation dialog.',

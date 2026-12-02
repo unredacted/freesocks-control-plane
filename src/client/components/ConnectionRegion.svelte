@@ -18,12 +18,17 @@
    * stays the same and the member stays on Automatic. docs/edges.md "Exit
    * location by country".
    *
+   * Under the question: one line ("Leave this on Automatic...") and a closed
+   * "Why we ask" disclosure with what the answer is used for, how it is kept,
+   * and (detection on) how long a guess is kept.
+   *
    * A key with mirror links: those are shaped by this answer too (a mirror
    * cannot see where its reader is), so the card says so, warns that Automatic
    * leaves them with no country, and a saved change says they will update.
    *
    * Props: disabled?: boolean, hasMirrors?: boolean
    */
+  import ChevronDown from '@lucide/svelte/icons/chevron-down';
   import { useQueryClient } from '@tanstack/svelte-query';
   import { toast } from 'svelte-sonner';
   import { connectionRegionQuery, queryKeys, setConnectionRegion } from '../lib/queries';
@@ -154,10 +159,31 @@
     {/if}
     <p id="connection-region-help" class="text-muted-foreground mt-1 text-sm">
       {t('region.help')}
-      {#if view.detect}
-        {t('region.helpDetect', { days: view.stickyDays })}
-      {/if}
     </p>
+    <details class="group text-muted-foreground mt-1 text-sm">
+      <summary
+        class="hover:text-foreground focus-visible:ring-ring inline-flex min-h-9 cursor-pointer list-none items-center gap-1 rounded-sm font-medium outline-none select-none focus-visible:ring-2 [&::-webkit-details-marker]:hidden"
+      >
+        {t('region.why')}
+        <ChevronDown
+          class="size-4 shrink-0 transition-transform group-open:rotate-180"
+          aria-hidden="true"
+        />
+      </summary>
+      <div class="space-y-2 pb-1">
+        <p>{t('region.whyUse')}</p>
+        <ul class="list-disc space-y-0.5 ps-5">
+          <li>{t('region.whyNames')}</li>
+          <li>{t('region.whyAddresses')}</li>
+          <li>{t('region.whyMode')}</li>
+          <li>{t('region.whyPlace')}</li>
+        </ul>
+        <p>{t('region.whyKept')}</p>
+        {#if view.detect}
+          <p>{t('region.whyDetect', { days: view.stickyDays })}</p>
+        {/if}
+      </div>
+    </details>
     {#if hasMirrors}
       <p class="text-muted-foreground mt-1 text-sm">{t('region.alsoMirrors')}</p>
     {/if}

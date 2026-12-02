@@ -1,7 +1,7 @@
 # FreeSocks translation review — Russian (Русский)
 
 Generated from `messages/en.json` (source of truth) vs `messages/ru.json`.
-**404 of 1011 strings are missing** (the app currently shows English for
+**411 of 1018 strings are missing** (the app currently shows English for
 those); the rest are first-pass machine translations that need a native speaker's
 review.
 
@@ -833,13 +833,20 @@ review.
 | `advanced.applyHint` | Changes reach your app the next time it updates your subscription. To apply them sooner, wait a minute after saving, then update the subscription in your app. | ⚠️ **MISSING** |
 | `advanced.saved` | Advanced settings saved | ⚠️ **MISSING** |
 
-## `region` — Miscellaneous strings. *(24 missing)*
+## `region` — The "Where are you connecting from?" question (account page, sign-up, mirror request). On the account page a "Why we ask" dropdown lists `whyNames`..`whyPlace` as bullet points under `whyUse`, so they are lowercase fragments. *(31 missing)*
 
 | Key | English | Russian (Русский) |
 | --- | --- | --- |
 | `region.title` | Where are you connecting from? | ⚠️ **MISSING** |
-| `region.help` | Leave this on Automatic unless connecting is unreliable. We use it only to choose what works where you are: the website names your key uses, the addresses it connects to first, the connection mode we suggest and, if you pick a country, the server location of a new key. It is kept with your key, deleted with it, and never shared. | ⚠️ **MISSING** |
-| `region.helpDetect` | On Automatic we keep the country you connect from, guessed from your connection, and forget it {days} days after we last see you there. | ⚠️ **MISSING** |
+| `region.help` | Leave this on Automatic unless connecting is unreliable. | ⚠️ **MISSING** |
+| `region.why` | Why we ask | ⚠️ **MISSING** |
+| `region.whyUse` | We use it only to choose what works where you are: | ⚠️ **MISSING** |
+| `region.whyNames` | the website names your key uses | ⚠️ **MISSING** |
+| `region.whyAddresses` | the addresses it connects to first | ⚠️ **MISSING** |
+| `region.whyMode` | the connection mode we suggest | ⚠️ **MISSING** |
+| `region.whyPlace` | where a new key is placed, if you pick a country | ⚠️ **MISSING** |
+| `region.whyKept` | It is kept with your key, deleted with it, and never shared. | ⚠️ **MISSING** |
+| `region.whyDetect` | On Automatic, we keep the country we guess from your connection and forget it {days} days after we last see you there. | ⚠️ **MISSING** |
 | `region.automatic` | Automatic | ⚠️ **MISSING** |
 | `region.elsewhere` | Somewhere else, or I'd rather not say | ⚠️ **MISSING** |
 | `region.guessed` | We think you're connecting from {country}. | ⚠️ **MISSING** |
