@@ -1036,7 +1036,10 @@ under it) or `full:` (that name only), at most 128. The default is all of Google
 included. A bare top-level domain is accepted only for a company's own one
 (`domain:google`); `geosite:` lists are refused until the exact category is shown to parse on
 every node image. `egress.dropQuic` (default on) drops QUIC (UDP) to the sites, whether or not
-WARP is up, so apps fall back to TCP: WARP's local proxy carries TCP only.
+WARP is up, so apps fall back to TCP: WARP's local proxy carries TCP only. The drop needs Xray
+to read the site's name in the QUIC handshake: it did for Chromium on beta (2026-12-02; Google
+and YouTube fell back to TCP, the front page about 0.8 s slower), not for a non-browser client
+(Python `aioquic`), whose QUIC then goes out directly.
 
 **Stages, one backend at a time** (`egress.backend.<id>`):
 
@@ -1082,7 +1085,10 @@ its rules never name the router inbound, so cover traffic never goes through WAR
 **What the fallback guarantees:** Xray runs a burst-observatory cycle every interval x
 sampling (20 s) and marks an outbound failed after one or two failed cycles, so NEW
 connections to the sites go out directly within about a minute of WARP failing. An open
-session, or a dial that fails before then, does not move.
+session, or a dial that fails before then, does not move. Measured on beta (2026-12-02): new
+connections went out directly 20 to 33 s after the tunnel was lost and returned to WARP 5 to
+9 s after it came back. `warp-svc` closes its proxy listener whenever its tunnel is down, so
+"listener up, tunnel dead" does not last.
 
 **Writes** go only through the backend-write ledger, in the same op as the logging posture
 (`backendWrites.requestLoggingPatch` with `egress: { desired, owned, revision }`; one send,
