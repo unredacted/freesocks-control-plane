@@ -24,16 +24,24 @@ export const INTERNAL_COUNTRY = 'XX';
 export type ProbeKind = ProbeMatrixTarget['kind'];
 export type Verdict = ProbeMatrixTarget['reachability']['byCountry'][number]['verdict'];
 
-export const KIND_ORDER: readonly ProbeKind[] = ['edge', 'relay', 'custom'];
+export const KIND_ORDER: readonly ProbeKind[] = ['edge', 'domain', 'relay', 'custom'];
 export const KIND_LABELS: Record<ProbeKind, string> = {
   edge: 'Edges',
+  domain: 'Base domains of fronts',
   relay: 'Origin nodes',
   custom: 'Custom targets',
 };
 export const KIND_SINGULAR: Record<ProbeKind, string> = {
   edge: 'Edge',
+  domain: 'Base domain',
   relay: 'Origin node',
   custom: 'Custom',
+};
+/** What a group's heading adds: how the block detector and the replacement read it. */
+export const KIND_NOTES: Partial<Record<ProbeKind, string>> = {
+  domain: 'a block here blocks every front name under it',
+  relay: 'operator evidence, not read by the block detector',
+  custom: 'operator evidence, not read by the block detector',
 };
 
 export interface TargetGroup {
@@ -67,10 +75,17 @@ export function matrixColumns(countries: readonly string[], only?: string | null
 
 /**
  * The matrix `detail` is "<publication> · <provider|adopted>" for an edge,
- * "scheduled" / "manual only" for an origin node and "host:port" for a custom target.
+ * "scheduled" / "manual only" for an origin node, the number of fronts under
+ * it for a base domain and "host:port" for a custom target.
  */
 export function targetDetail(t: Pick<ProbeMatrixTarget, 'kind' | 'detail'>): string {
   if (t.kind === 'relay') return t.detail === 'scheduled' ? 'Probed every round' : 'Origin node';
+  if (t.kind === 'domain') {
+    const n = Number(t.detail);
+    return Number.isFinite(n) && n > 0
+      ? `Base domain of ${n} front${n === 1 ? '' : 's'}`
+      : 'No front uses it now';
+  }
   if (t.kind !== 'edge') return t.detail;
   const [publication, provider] = t.detail.split(' · ');
   const words = [publication ? publicationLabel(publication) : ''];

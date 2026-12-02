@@ -28,6 +28,7 @@ import type { MirrorContext } from './subscriptions';
 import type { MirrorItem, MirrorPage } from './mirrorCopies';
 import { needsUpload, type CopyOutcome, type VerifyOutcome } from './lib/mirrorSync';
 import { applyEdgeRender } from './lib/edges/renderPipeline';
+import { applyProfileSettings } from './lib/profileSettings';
 import {
   finishMemberBody,
   guardBody,
@@ -154,7 +155,15 @@ async function renderMirrorBody(
   const naming = await ctx.runQuery(internal.subscriptions.entryNamingFor, {
     backendServerId: sub.backendServerId ?? undefined,
   });
-  return { ...out, content: finishMemberBody(out.content, naming) };
+  // The member's own profile settings (lib/profileSettings.ts), like the main
+  // link's answer: a change rewrites the mirrors (convex/profileSettings.ts).
+  const profile = await ctx.runQuery(internal.profileSettings.forSubscription, {
+    subscriptionId: sub.id,
+  });
+  return {
+    ...out,
+    content: applyProfileSettings(finishMemberBody(out.content, naming), profile),
+  };
 }
 
 /**

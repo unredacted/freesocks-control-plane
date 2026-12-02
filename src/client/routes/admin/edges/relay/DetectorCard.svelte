@@ -17,6 +17,7 @@
   import type { KeyValueRow } from '../lib/types';
   import ReplaceDialog from './ReplaceDialog.svelte';
   import { edgeAddress, hintLevelWords } from './relayLogic';
+  import { nameBlockLines, nameBlocksFrom } from '../lib/nameBlocks';
 
   interface Props {
     relay: OriginAdmin;
@@ -142,6 +143,11 @@
                     {codeLabel('never_reached')}: {ev.neverReached.join(', ')}
                   </p>
                 {/if}
+                {#each nameBlockLines(nameBlocksFrom(ev)) as line (line.kind)}
+                  <p class="text-xs text-muted-foreground" title={codeExplain(line.kind)}>
+                    {line.text}
+                  </p>
+                {/each}
               </li>
             {/each}
           </ul>

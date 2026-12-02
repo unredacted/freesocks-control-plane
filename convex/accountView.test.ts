@@ -245,6 +245,9 @@ describe('getAccountView golden answers', () => {
         {
           "pendingGiftOrderRef": null,
           "preferredLocation": null,
+          "profileSettings": {
+            "ownResolver": false,
+          },
           "subscription": null,
           "user": {
             "connectionModeId": "freedom-ws",
@@ -289,6 +292,9 @@ describe('getAccountView golden answers', () => {
         {
           "pendingGiftOrderRef": "ord_gift_1",
           "preferredLocation": "AMS",
+          "profileSettings": {
+            "ownResolver": false,
+          },
           "subscription": {
             "appNotice": {
               "at": "<at>",
@@ -365,6 +371,9 @@ describe('getAccountView golden answers', () => {
       {
         "pendingGiftOrderRef": "ord_gift_1",
         "preferredLocation": "AMS",
+        "profileSettings": {
+          "ownResolver": false,
+        },
         "subscription": {
           "appNotice": {
             "at": "<at>",
@@ -529,6 +538,9 @@ describe('getAccountView with the backend unreachable', () => {
         {
           "pendingGiftOrderRef": "ord_gift_1",
           "preferredLocation": "AMS",
+          "profileSettings": {
+            "ownResolver": false,
+          },
           "subscription": {
             "appNotice": {
               "at": "<at>",
@@ -602,88 +614,91 @@ describe('GET /api/v1/account golden answers', () => {
   test('detection off, a listed country: the stored-nothing suggestion uses this request', async () => {
     const { t, userId } = await world({ rich: true, censorPick: true });
     expect(normalize(await getRoute(t, userId, { 'cf-ipcountry': 'IR' }))).toMatchInlineSnapshot(`
-        {
-          "geoCountry": "IR",
-          "geoCountryCensored": true,
-          "pendingGiftOrderRef": "ord_gift_1",
-          "preferredLocation": "AMS",
-          "subscription": {
-            "appNotice": {
-              "at": "<at>",
-              "family": "clash",
-            },
-            "backend": "remnawave",
-            "canSwitchServer": false,
-            "devices": [],
-            "edgeRequired": false,
-            "expiresAt": "<live>",
-            "location": {
-              "code": "AMS",
-              "label": "Amsterdam",
-            },
-            "manualRefreshApp": null,
-            "mirrors": [
-              {
-                "formats": [
-                  "links",
-                ],
-                "provider": "good",
-                "publicUrl": "https://m.example/a",
-              },
-              {
-                "formats": [
-                  "links",
-                ],
-                "provider": "legacy",
-                "publicUrl": "https://m.example/c",
-              },
-            ],
-            "shortUuid": "short-1",
-            "status": "active",
-            "subToken": "tok_abc",
-            "trafficLimitBytes": 53687091200,
-            "trafficUsedBytes": 1073741824,
-            "udpUnavailable": false,
-            "url": "https://panel.example/sub/short-1",
+      {
+        "geoCountry": "IR",
+        "geoCountryCensored": true,
+        "pendingGiftOrderRef": "ord_gift_1",
+        "preferredLocation": "AMS",
+        "profileSettings": {
+          "ownResolver": false,
+        },
+        "subscription": {
+          "appNotice": {
+            "at": "<at>",
+            "family": "clash",
           },
-          "suggestedModeId": "freedom-reality",
-          "user": {
-            "connectionModeId": "freedom-ws",
-            "createdAt": "<created>",
-            "currentMode": {
-              "available": true,
-              "deliveryStyle": "url",
-              "description": null,
-              "family": {
-                "id": "freedom",
-                "label": null,
-              },
-              "id": "freedom-ws",
+          "backend": "remnawave",
+          "canSwitchServer": false,
+          "devices": [],
+          "edgeRequired": false,
+          "expiresAt": "<live>",
+          "location": {
+            "code": "AMS",
+            "label": "Amsterdam",
+          },
+          "manualRefreshApp": null,
+          "mirrors": [
+            {
+              "formats": [
+                "links",
+              ],
+              "provider": "good",
+              "publicUrl": "https://m.example/a",
+            },
+            {
+              "formats": [
+                "links",
+              ],
+              "provider": "legacy",
+              "publicUrl": "https://m.example/c",
+            },
+          ],
+          "shortUuid": "short-1",
+          "status": "active",
+          "subToken": "tok_abc",
+          "trafficLimitBytes": 53687091200,
+          "trafficUsedBytes": 1073741824,
+          "udpUnavailable": false,
+          "url": "https://panel.example/sub/short-1",
+        },
+        "suggestedModeId": "freedom-reality",
+        "user": {
+          "connectionModeId": "freedom-ws",
+          "createdAt": "<created>",
+          "currentMode": {
+            "available": true,
+            "deliveryStyle": "url",
+            "description": null,
+            "family": {
+              "id": "freedom",
               "label": null,
             },
-            "donatedCentsTotal": 1250,
-            "donatedGbTotal": 12.5,
-            "donationCount": 3,
-            "donorSince": "2026-05-06T07:08:09.000Z",
-            "id": "<user>",
-            "membership": {
-              "expiresAt": "2031-01-02T03:04:05.000Z",
-              "isCurrent": true,
-            },
-            "status": "active",
-            "supportId": "SUP-FIXED",
-            "tier": {
-              "backend": "remnawave",
-              "canSwitchLocation": false,
-              "deviceLimit": 1,
-              "deviceLimited": false,
-              "monthlyTrafficGb": 50,
-              "name": "Free",
-              "slug": "free",
-            },
+            "id": "freedom-ws",
+            "label": null,
           },
-        }
-      `);
+          "donatedCentsTotal": 1250,
+          "donatedGbTotal": 12.5,
+          "donationCount": 3,
+          "donorSince": "2026-05-06T07:08:09.000Z",
+          "id": "<user>",
+          "membership": {
+            "expiresAt": "2031-01-02T03:04:05.000Z",
+            "isCurrent": true,
+          },
+          "status": "active",
+          "supportId": "SUP-FIXED",
+          "tier": {
+            "backend": "remnawave",
+            "canSwitchLocation": false,
+            "deviceLimit": 1,
+            "deviceLimited": false,
+            "monthlyTrafficGb": 50,
+            "name": "Free",
+            "slug": "free",
+          },
+        },
+      }
+    `);
   });
 
   test('detection off, no country', async () => {
@@ -694,6 +709,9 @@ describe('GET /api/v1/account golden answers', () => {
         "geoCountryCensored": false,
         "pendingGiftOrderRef": null,
         "preferredLocation": null,
+        "profileSettings": {
+          "ownResolver": false,
+        },
         "subscription": null,
         "suggestedModeId": "freedom-ws",
         "user": {

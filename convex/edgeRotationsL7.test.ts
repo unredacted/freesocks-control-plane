@@ -1941,3 +1941,291 @@ describe('edgeRotations: a country that refuses the CDN outright spends no new n
     vi.useRealTimers();
   }, 20_000);
 });
+
+describe("edgeRotations: a front's whole domain refused spends no new name under it", () => {
+  type Row = { country: string; verdict: 'reachable' | 'unreachable'; ageMs?: number };
+  /** A published front under the zone, autoRotate on, and its base domain's own check. */
+  async function withBaseDomain(rows: Row[]) {
+    vi.useFakeTimers();
+    fakeL7();
+    fakePanel();
+    const { t, accountId, relayId, listenerId } = await seed({ autoSelect: true });
+    await t.run(async (ctx) => {
+      for (const [key, value] of [
+        ['edge.autoRotate', 'true'],
+        ['edge.probe.enabled', 'true'],
+      ] as const)
+        await ctx.db.insert('appSettings', { key, value, updatedAt: Date.now() });
+    });
+    const oldEdge = await insertPublishedFront(t, relayId, listenerId, {
+      name: 'adopted-old',
+      addresses: { hostname: `old.${ZONE}` },
+      listeners: [{ edgePort: 443, originAddress: ORIGIN, originPort: 443 }],
+    });
+    await t.run((ctx) => ctx.db.patch(relayId, { publishedEdgeIds: [oldEdge], autoRotate: true }));
+    // The probe cron's own step: one row per base domain.
+    expect(await t.mutation(internal.probeDomains.sync, {})).toMatchObject({ domains: 1 });
+    const now = Date.now();
+    await t.run(async (ctx) => {
+      const [row] = await ctx.db.query('probeDomains').collect();
+      await ctx.db.patch(row!._id, {
+        reachability: {
+          byCountry: rows.map((r) => ({
+            country: r.country,
+            verdict: r.verdict,
+            okVantages: r.verdict === 'reachable' ? 3 : 0,
+            failVantages: r.verdict === 'reachable' ? 0 : 3,
+            lastAt: now - (r.ageMs ?? 0),
+          })),
+          updatedAt: now,
+        },
+      });
+    });
+    const start = (affectedCountries: string[]) =>
+      t.mutation(internal.edgeRotations.start, {
+        relayId,
+        kind: 'replace',
+        trigger: 'detector',
+        targetEdgeId: oldEdge,
+        affectedCountries,
+      });
+    return { t, accountId, relayId, listenerId, oldEdge, start };
+  }
+  const REFUSED: Row[] = [
+    { country: 'IR', verdict: 'unreachable' },
+    { country: 'DE', verdict: 'reachable' },
+  ];
+
+  test('refused when every country it answers to refuses the base domain; the address stays', async () => {
+    const { t, oldEdge, start } = await withBaseDomain(REFUSED);
+    await expect(start(['IR'])).rejects.toThrow(/domain_blocked/);
+    const old = (await t.query(internal.edges.get, { id: oldEdge }))!;
+    expect(old.burnedAt).toBeUndefined();
+    expect(old.drainUntil).toBeUndefined();
+    vi.useRealTimers();
+  }, 20_000);
+
+  test('a zone under another domain takes the new name instead', async () => {
+    const { t, accountId, relayId, start } = await withBaseDomain(REFUSED);
+    const second = await t.mutation(internal.edgeLocations.create, {
+      accountId,
+      placement: { zoneId: 'b'.repeat(32), zoneName: 'example.net' },
+      observed: { zoneSslMode: 'full', websockets: 'on' },
+    });
+    await t.mutation(internal.edgeLocations.setQualified, {
+      id: second.id as Id<'edgeLocations'>,
+      qualified: true,
+    });
+    const { rotationId } = await start(['IR']);
+    const r = (await t.query(internal.edgeRotations.get, { id: rotationId }))!;
+    const origin = (await t.query(internal.relays.get, { id: relayId }))!;
+    const target = (await t.query(internal.edges.get, { id: r.targetEdgeId! }))!;
+    // What the run will select: the other domain's zone, never the refused one.
+    const sel = await t.run(async (ctx) => {
+      const { selectionContext } = await import('./edgeRotations');
+      const { resolveEdgeConfig } = await import('./lib/edgeConfig');
+      return selectionContext(ctx, r, origin, target, await resolveEdgeConfig(ctx.db));
+    });
+    expect(sel.accountFailure).toBeNull();
+    expect(sel.account?.locationId).toBe(second.id);
+    vi.useRealTimers();
+  }, 20_000);
+
+  test("refused too when only the replacement's domain is refused, not the target's own", async () => {
+    const { t, oldEdge, start } = await withBaseDomain(REFUSED);
+    // The front in use sits under another domain; the only zone left is the refused one.
+    await t.run((ctx) => ctx.db.patch(oldEdge, { addresses: { hostname: 'old.example.net' } }));
+    await expect(start(['IR'])).rejects.toThrow(/domain_blocked/);
+    vi.useRealTimers();
+  }, 20_000);
+
+  test('a start that also answers to a country reaching the domain goes on', async () => {
+    const { start } = await withBaseDomain(REFUSED);
+    expect((await start(['IR', 'DE'])).rotationId).toBeTruthy();
+    vi.useRealTimers();
+  }, 20_000);
+
+  test('a base domain nobody reaches, or stale evidence, refuses nothing', async () => {
+    const broken = await withBaseDomain([
+      { country: 'IR', verdict: 'unreachable' },
+      { country: 'DE', verdict: 'unreachable' },
+    ]);
+    expect((await broken.start(['IR'])).rotationId).toBeTruthy();
+    vi.useRealTimers();
+    const stale = await withBaseDomain([
+      { country: 'IR', verdict: 'unreachable', ageMs: 3 * 3_600_000 },
+      { country: 'DE', verdict: 'reachable' },
+    ]);
+    expect((await stale.start(['IR'])).rotationId).toBeTruthy();
+    vi.useRealTimers();
+  }, 20_000);
+
+  test('the edge read and the attention row say whether the name or the whole domain is blocked', async () => {
+    const { t, oldEdge, relayId } = await withBaseDomain([
+      { country: 'IR', verdict: 'unreachable' },
+      { country: 'RU', verdict: 'reachable' },
+      { country: 'DE', verdict: 'reachable' },
+    ]);
+    const now = Date.now();
+    await t.run((ctx) =>
+      ctx.db.patch(oldEdge, {
+        reachability: {
+          byCountry: ['IR', 'RU'].map((country) => ({
+            country,
+            verdict: 'unreachable' as const,
+            okVantages: 0,
+            failVantages: 3,
+            lastAt: now,
+          })),
+          updatedAt: now,
+        },
+      }),
+    );
+    const edges = await t.query(internal.edges.listByRelayForAdmin, { relayId });
+    expect(edges[0]).toMatchObject({
+      baseDomain: ZONE,
+      nameBlocks: [
+        { country: 'IR', block: 'domain_blocked' },
+        { country: 'RU', block: 'subdomain_blocked' },
+      ],
+    });
+    const attention = await t.query(internal.edgeOperator.attention, {});
+    expect(attention.items.find((i) => i.kind === 'edge_unreachable')?.facts).toMatchObject({
+      countries: ['IR', 'RU'],
+      nameBlockedIn: ['RU'],
+      domainBlockedIn: ['IR'],
+    });
+    vi.useRealTimers();
+  }, 20_000);
+});
+
+describe("probes: a front's base domain is checked once for every front under it", () => {
+  test('two fronts under one domain make one base-domain target; it goes when they do', async () => {
+    const { t, relayId, listenerId } = await seed();
+    await t.run(async (ctx) => {
+      for (const [key, value] of [
+        ['edge.probe.enabled', 'true'],
+        ['edge.probe.sources.globalping', 'false'],
+        ['edge.probe.sources.checkhost', 'false'],
+      ] as const)
+        await ctx.db.insert('appSettings', { key, value, updatedAt: Date.now() });
+    });
+    const port = [{ edgePort: 443, originAddress: ORIGIN, originPort: 443 }];
+    const a = await insertPublishedFront(t, relayId, listenerId, {
+      addresses: { hostname: `one.${ZONE}` },
+      listeners: port,
+    });
+    const b = await insertPublishedFront(t, relayId, listenerId, {
+      name: 'adopted-y',
+      poolIndex: 1,
+      addresses: { hostname: `two.${ZONE}` },
+      listeners: port,
+    });
+    await t.run((ctx) => ctx.db.patch(relayId, { publishedEdgeIds: [a, b] }));
+    expect(await t.mutation(internal.probeDomains.sync, {})).toEqual({
+      domains: 1,
+      added: 1,
+      removed: 0,
+    });
+    const rows = await t.run((ctx) => ctx.db.query('probeDomains').collect());
+    expect(rows).toEqual([expect.objectContaining({ domain: ZONE, names: 2 })]);
+    const plan = await t.query(internal.probes.due, { now: Date.now() });
+    const kinds = plan.dueTargets.map((d) => d.target.kind).sort();
+    expect(kinds).toEqual(['domain', 'edge', 'edge']);
+    // The base domain is checked by name over TLS on the HTTPS port.
+    const domainRef = plan.dueTargets.find((d) => d.target.kind === 'domain')!.target;
+    const { runIds } = await t.mutation(internal.probes.requestProbes, {
+      target: domainRef,
+      trigger: 'manual',
+    });
+    const run = (await t.run((ctx) => ctx.db.get(runIds[0]!)))!;
+    expect(run).toMatchObject({
+      target: `${ZONE}:443`,
+      addressKind: 'name',
+      probeProtocol: 'tls',
+      targetKind: 'domain',
+    });
+    // No front under it any more: no longer probed, then gone after the keep window.
+    await t.run((ctx) => ctx.db.patch(relayId, { publishedEdgeIds: [] }));
+    await t.mutation(internal.probeDomains.sync, {});
+    expect((await t.run((ctx) => ctx.db.query('probeDomains').collect()))[0]!.names).toBe(0);
+    const later = Date.now() + 15 * 24 * 3_600_000;
+    expect(await t.mutation(internal.probeDomains.sync, { now: later })).toMatchObject({
+      removed: 1,
+    });
+    expect(await t.run((ctx) => ctx.db.query('probeDomains').collect())).toEqual([]);
+  });
+
+  test('"Probe now" makes the row of a front published since the last tick', async () => {
+    const { t, relayId, listenerId } = await seed();
+    const a = await insertPublishedFront(t, relayId, listenerId, {
+      addresses: { hostname: `one.${ZONE}` },
+      listeners: [{ edgePort: 443, originAddress: ORIGIN, originPort: 443 }],
+    });
+    await t.run((ctx) => ctx.db.patch(relayId, { publishedEdgeIds: [a] }));
+    const refs = await t.mutation(internal.probeDomains.domainTargetsOf, { relayId });
+    const rows = await t.run((ctx) => ctx.db.query('probeDomains').collect());
+    expect(rows).toEqual([expect.objectContaining({ domain: ZONE, names: 1 })]);
+    expect(refs).toEqual([rows[0]!._id]);
+    // Asked again: the same row, never a second one.
+    expect(await t.mutation(internal.probeDomains.domainTargetsOf, { relayId })).toEqual(refs);
+    expect(await t.run((ctx) => ctx.db.query('probeDomains').collect())).toHaveLength(1);
+  });
+
+  test('the rollback purge leaves nothing a build without base domains cannot read', async () => {
+    const { t, relayId, listenerId } = await seed();
+    await t.run((ctx) =>
+      ctx.db.insert('appSettings', {
+        key: 'edge.probe.enabled',
+        value: 'true',
+        updatedAt: Date.now(),
+      }),
+    );
+    const a = await insertPublishedFront(t, relayId, listenerId, {
+      addresses: { hostname: `one.${ZONE}` },
+      listeners: [{ edgePort: 443, originAddress: ORIGIN, originPort: 443 }],
+    });
+    await t.run((ctx) => ctx.db.patch(relayId, { publishedEdgeIds: [a] }));
+    await t.mutation(internal.probeDomains.sync, {});
+    const [row] = await t.run((ctx) => ctx.db.query('probeDomains').collect());
+    await t.mutation(internal.probes.requestProbes, {
+      target: { kind: 'domain', ref: row!._id },
+      trigger: 'manual',
+    });
+    await t.run(async (ctx) => {
+      const relay = (await ctx.db.get(relayId))!;
+      await ctx.db.patch(relayId, {
+        suspicion: {
+          state: 'suspected',
+          hintLevel: 'probes',
+          score: 1,
+          reportScore: 0,
+          loadScore: 0,
+          probeScore: 1,
+          scope: 'regional',
+          countries: [],
+          edgeEvidence: [{ edgeId: a, source: 'probes', countries: ['IR'], domainBlocked: ['IR'] }],
+          firstSeenAt: null,
+          lastEvalAt: Date.now(),
+          quietEvals: 0,
+          baselineWarm: false,
+          veto: null,
+          hint: '',
+          ...(relay.suspicion ?? {}),
+        } as never,
+      });
+    });
+    let out: { done: boolean } = { done: false };
+    for (let i = 0; i < 5 && !out.done; i++)
+      out = await t.mutation(internal.probeDomains.purgeForRollback, {});
+    expect(out).toMatchObject({ done: true, stripped: 1 });
+    await t.run(async (ctx) => {
+      expect(await ctx.db.query('probeDomains').collect()).toEqual([]);
+      expect(
+        (await ctx.db.query('probeRuns').collect()).filter((r) => r.targetKind === 'domain'),
+      ).toEqual([]);
+      const ev = (await ctx.db.get(relayId))!.suspicion!.edgeEvidence[0]!;
+      expect(ev).toEqual({ edgeId: a, source: 'probes', countries: ['IR'] });
+    });
+  });
+});

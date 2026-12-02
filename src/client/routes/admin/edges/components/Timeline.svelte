@@ -10,6 +10,9 @@
    *   truncated?: boolean                   TimelineResponse.truncated
    *   emptyText?: string
    *   hrefFor?: (entry: TimelineRow) => string | null    make an entry a link (e.g. to its rotation)
+   *   onOpen?: (entry: TimelineRow) => void  make each entry a button that opens its details
+   *                                         (the node page's Activity); wins over hrefFor
+   *   openId?: string | null                the entry whose details are open (aria-expanded)
    *   max?: number                          show at most this many, with a "Show all" button
    *   label?: string                        accessible name (default 'Timeline')
    *   labelFor?: (action, payload) => string the words for an action (default auditActionLabel;
@@ -39,6 +42,8 @@
     truncated?: boolean;
     emptyText?: string;
     hrefFor?: (entry: TimelineRow) => string | null;
+    onOpen?: (entry: TimelineRow) => void;
+    openId?: string | null;
     max?: number;
     label?: string;
     labelFor?: (action: string, payload?: unknown) => string;
@@ -50,6 +55,8 @@
     truncated = false,
     emptyText = 'Nothing has happened here yet.',
     hrefFor,
+    onOpen,
+    openId = null,
     max,
     label = 'Timeline',
     labelFor = auditActionLabel,
@@ -97,7 +104,17 @@
         <div class="min-w-0 flex-1">
           <p>
             <span class="sr-only">{SUBJECT_WORD[subject]}: </span>
-            {#if href}
+            {#if onOpen}
+              <button
+                type="button"
+                class="hover:text-primary text-start font-medium underline-offset-4 hover:underline"
+                aria-haspopup="dialog"
+                aria-expanded={openId === entry.id}
+                onclick={() => onOpen(entry)}
+              >
+                {labelFor(entry.action, entry.payload)}
+              </button>
+            {:else if href}
               <Link {href} class="font-medium underline-offset-4 hover:underline">
                 {labelFor(entry.action, entry.payload)}
               </Link>
@@ -109,10 +126,10 @@
             <time datetime={entry.createdAt} title={new Date(entry.createdAt).toLocaleString()}>
               {relativeTime(entry.createdAt)}
             </time>
-            <span aria-hidden="true"> · </span>{actorLabel(entry)}{#if detail}<span
+            <span aria-hidden="true">{' · '}</span>{actorLabel(entry)}{#if detail}<span
                 aria-hidden="true"
               >
-                ·
+                {' · '}
               </span>{detail}{/if}
           </p>
         </div>

@@ -1,7 +1,7 @@
 # FreeSocks translation review — Persian (فارسی)
 
 Generated from `messages/en.json` (source of truth) vs `messages/fa.json`.
-**393 of 1000 strings are missing** (the app currently shows English for
+**404 of 1011 strings are missing** (the app currently shows English for
 those); the rest are first-pass machine translations that need a native speaker's
 review.
 
@@ -817,6 +817,22 @@ review.
 | `rawconfig.confirmTitle` | Show the raw configuration? | ⚠️ **MISSING** |
 | `rawconfig.confirmBody` | These connection details are a snapshot and can change at any time, so a copied configuration may stop working without warning. In Freedom Mode, your subscription link is the best way to connect - it updates automatically when servers change. | ⚠️ **MISSING** |
 | `rawconfig.confirmCta` | Show configuration | ⚠️ **MISSING** |
+
+## `advanced` — Miscellaneous strings. *(11 missing)*
+
+| Key | English | Persian (فارسی) |
+| --- | --- | --- |
+| `advanced.disclosure` | Advanced settings | ⚠️ **MISSING** |
+| `advanced.someOn` | Changed | ⚠️ **MISSING** |
+| `advanced.explainer` | Options for the configuration your apps download through your subscription link and mirror links. They apply to Clash and Mihomo apps such as Clash Verge, FlClash, Clash Meta for Android, Clash Party and Stash. | ⚠️ **MISSING** |
+| `advanced.confirmTitle` | Change advanced settings? | ⚠️ **MISSING** |
+| `advanced.confirmBody` | These settings change the configuration your apps download. Leave them as they are unless you know you need them: the wrong setting can stop websites from loading while you are connected. | ⚠️ **MISSING** |
+| `advanced.confirmCta` | Show advanced settings | ⚠️ **MISSING** |
+| `advanced.ownResolver.label` | I run my own DNS resolver | ⚠️ **MISSING** |
+| `advanced.ownResolver.help` | For a DNS resolver on this device, such as dnscrypt-proxy. Your app then answers name lookups with real addresses instead of placeholder ones, so your resolver never keeps an address that stops working. | ⚠️ **MISSING** |
+| `advanced.ownResolver.appHint` | Your app's own TUN setting still sends DNS (port 53) through the VPN. Apps such as FlClash and Clash Verge set this DNS hijack in their own settings, not in this configuration. | ⚠️ **MISSING** |
+| `advanced.applyHint` | Changes reach your app the next time it updates your subscription. To apply them sooner, wait a minute after saving, then update the subscription in your app. | ⚠️ **MISSING** |
+| `advanced.saved` | Advanced settings saved | ⚠️ **MISSING** |
 
 ## `region` — Miscellaneous strings. *(24 missing)*
 

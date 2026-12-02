@@ -157,8 +157,15 @@
       <NodeActivity
         {slug}
         heading={false}
-        rotationHref={(rotation) =>
-          here({ section: 'details', tab: 'rotations', rotation, edge: null })}
+        detailsHref={(p) =>
+          here({
+            section: 'details',
+            tab: p.tab,
+            edge: p.edge ?? null,
+            rotation: p.rotation ?? null,
+            listener: p.listener ?? null,
+          })}
+        runHref={(id) => here({ run: id, section: null })}
       />
     </section>
 

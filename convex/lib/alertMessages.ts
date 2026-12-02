@@ -624,13 +624,25 @@ function wordsFor(s: AlertSource, now: number): Words | null {
         )
         .slice(0, 3)
         .map((p) => `${p.ok} of ${(p.ok as number) + (p.failed as number)} probes in ${p.country}`);
+      // A front: only its own name, or its whole domain (the base domain's own check).
+      const domainIn = countries(s.facts.domainBlockedIn);
+      const nameIn = countries(s.facts.nameBlockedIn);
+      const split = [
+        ...(nameIn.length ? [`Only this name is blocked${inCountries(nameIn)}.`] : []),
+        ...(domainIn.length ? [`The whole domain is blocked${inCountries(domainIn)}.`] : []),
+      ];
       return {
         headline: 'Address unreachable',
         subject: node,
-        what: counts.length
-          ? `An address in use${at} is reachable from ${counts.join(', ')}.`
-          : `An address in use${at} fails probes${inCountries(countries(s.facts.countries))}.`,
-        next: 'Check the country view; replace the address if FCP has not.',
+        what: [
+          counts.length
+            ? `An address in use${at} is reachable from ${counts.join(', ')}.`
+            : `An address in use${at} fails probes${inCountries(countries(s.facts.countries))}.`,
+          ...split,
+        ].join(' '),
+        next: domainIn.length
+          ? 'A new name needs a zone under another domain; add one to the CDN account.'
+          : 'Check the country view; replace the address if FCP has not.',
       };
     }
     case 'probe_source_failing': {

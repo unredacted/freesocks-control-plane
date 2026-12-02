@@ -450,7 +450,14 @@ const edgeCountryStateV = v.object({
   ),
   updatedAt: v.number(),
 });
-const probeTargetKind = v.union(v.literal('edge'), v.literal('relay'), v.literal('custom'));
+// `domain`: the base domain of CDN fronts' names (a `probeDomains` row,
+// lib/edges/probes/baseDomain.ts), probed beside the names it parents.
+const probeTargetKind = v.union(
+  v.literal('edge'),
+  v.literal('relay'),
+  v.literal('custom'),
+  v.literal('domain'),
+);
 // What a probe speaks (lib/edges/probes/types.ts `ProbeProtocol`). `tls-sni` is
 // the internal protocol-shape check of an L4 edge in front of a REALITY / TLS
 // listener: a handshake with SNI = one of the listener's active names, chain
@@ -712,6 +719,17 @@ export default defineSchema({
     // (least-loaded across all locations). Fail-soft: a stale code that no
     // longer matches an active instance never blocks issuance.
     preferredLocation: v.optional(v.string()),
+    // The member's own profile settings (the account page's "Advanced
+    // settings", lib/profileSettings.ts): applied to every body their apps
+    // fetch, when it is served. Kept on the account, so a new key keeps them.
+    // Unset (or a key unset) = the default.
+    profileSettings: v.optional(
+      v.object({
+        // They run their own DNS resolver: Clash-format bodies answer DNS with
+        // real addresses (redir-host), never from the fake-ip range.
+        ownResolver: v.optional(v.boolean()),
+      }),
+    ),
     // Free-tier idle marker: the issued key's backend `expireAt` (ms). Stamped at
     // free-account creation + re-stamped on every free key issuance / reactivation,
     // so it advances only when the member acts — the "still using the service"
@@ -2296,6 +2314,11 @@ export default defineSchema({
             // unreachability (never reached from there) rather than a
             // reachable-to-unreachable change.
             neverReached: v.optional(v.array(v.string())),
+            // A front's probe evidence split by its base domain's own check
+            // (lib/edges/probes/baseDomain.ts): only the name is blocked there,
+            // or the whole domain is.
+            nameBlocked: v.optional(v.array(v.string())),
+            domainBlocked: v.optional(v.array(v.string())),
           }),
         ),
         firstSeenAt: v.union(v.number(), v.null()),
@@ -3281,6 +3304,23 @@ export default defineSchema({
     reachability: v.optional(probeReachabilitySummary),
     updatedAt: v.number(),
   }).index('by_enabled', ['enabled']),
+
+  // The BASE DOMAINS of CDN fronts' names (docs/edges.md § "A front's base
+  // domain", lib/edges/probes/baseDomain.ts): one row per registrable parent of
+  // a published front's name, probed by name (TLS, port 443) beside the fronts
+  // so a block of one name tells apart from a block of its whole domain. One
+  // check serves every front under the same domain. Kept by `probeDomains.sync`
+  // (the probe cron); a row no front has named for `DOMAIN_KEEP_DAYS` is
+  // deleted with its rollups. Infrastructure only, never in a member body.
+  probeDomains: defineTable({
+    domain: v.string(),
+    // Published fronts under it at the last sync; 0 = no longer probed.
+    names: v.number(),
+    // When a published front last had it as its base domain.
+    wantedAt: v.number(),
+    reachability: v.optional(probeReachabilitySummary),
+    updatedAt: v.number(),
+  }).index('by_domain', ['domain']),
 
   probeRuns: defineTable({
     // What was probed: an edge (its address), an origin node (its origin address)
