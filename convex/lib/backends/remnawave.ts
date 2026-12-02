@@ -65,8 +65,9 @@ import { applyPatchOps, type PatchOp } from '../backend/patchOps';
 import {
   applyEgressRoute,
   carriesEgress,
-  type EgressDesired,
+  stripEgress,
   type EgressRefusal,
+  type EgressRequest,
 } from '../backend/egressRoute';
 import { clientEncryption, isVlessEncrypted } from '../backend/vlessEncryption';
 import { PRIVACY_XRAY_LOG } from './xrayPrivacy';
@@ -388,15 +389,20 @@ export function hardenXrayLoggingConfig(config: unknown): {
 
 /**
  * The posture FCP keeps on a profile: logging off (always), and its egress
- * block (lib/backend/egressRoute.ts) when `egress` is given: an object puts
- * the block in, `null` strips it, `undefined` leaves whatever is there alone.
- * One merge, so both land in ONE write (one node restart). A block the
- * profile cannot carry (`egressRefused`) leaves the config as logging alone
- * would. Exported for unit testing.
+ * block (lib/backend/egressRoute.ts) when `egress` is given: a desired block
+ * puts it in, `desired: null` strips it, no `egress` leaves whatever is there
+ * alone. One merge, so both land in ONE write (one node restart). A block
+ * the profile cannot carry (`egressRefused`) leaves the config as logging
+ * alone would.
+ *
+ * A strip still works on a profile whose `inbounds` list is EMPTY (an
+ * operator removed every transport): logging refuses such a config, so only
+ * FCP's own pieces are taken out and nothing else is touched. A config with
+ * no `inbounds` list at all is never written. Exported for unit testing.
  */
 export function profilePosture(
   config: unknown,
-  egress?: EgressDesired | null,
+  egress?: EgressRequest,
 ): {
   config: Record<string, unknown>;
   changed: boolean;
@@ -406,7 +412,28 @@ export function profilePosture(
   egressNoTransports?: boolean;
   egressUnsniffed: string[];
 } {
-  const logged = hardenXrayLoggingConfig(config);
+  let logged: { config: Record<string, unknown>; changed: boolean };
+  try {
+    logged = hardenXrayLoggingConfig(config);
+  } catch (err) {
+    const c = config as { inbounds?: unknown } | null;
+    const stripOnly =
+      egress?.desired === null &&
+      egress.owned &&
+      !!c &&
+      typeof c === 'object' &&
+      Array.isArray(c.inbounds) &&
+      c.inbounds.length === 0;
+    if (!stripOnly) throw err;
+    const stripped = stripEgress(c as Record<string, unknown>);
+    return {
+      config: stripped.config,
+      changed: stripped.removed,
+      loggingChanged: false,
+      egressChanged: stripped.removed,
+      egressUnsniffed: [],
+    };
+  }
   if (egress === undefined)
     return {
       config: logged.config,
@@ -415,7 +442,7 @@ export function profilePosture(
       egressChanged: false,
       egressUnsniffed: [],
     };
-  const routed = applyEgressRoute(logged.config, egress);
+  const routed = applyEgressRoute(logged.config, egress.desired, { owned: egress.owned });
   return {
     config: routed.config,
     changed: logged.changed || routed.changed,
@@ -2165,7 +2192,7 @@ export async function remnawavePreviewLoggingPatch(
   cfg: RemnawaveConfig,
   profileUuid: string,
   digestKey: string,
-  egress?: EgressDesired | null,
+  egress?: EgressRequest,
 ): Promise<LoggingPatchPreview> {
   const full = await readFullProfile(cfg, profileUuid);
   const merged = profilePosture(full.config, egress);
@@ -2196,7 +2223,7 @@ export async function remnawaveApplyLoggingPatch(
   profileUuid: string,
   baseToken: string,
   digestKey: string,
-  opts: Pick<ProfilePatchSendOptions, 'beforeSend'> & { egress?: EgressDesired | null } = {},
+  opts: Pick<ProfilePatchSendOptions, 'beforeSend'> & { egress?: EgressRequest } = {},
 ): Promise<
   { sent: true } | { sent: false; reason: 'profile_changed' | 'nothing_to_change' | 'not_admitted' }
 > {

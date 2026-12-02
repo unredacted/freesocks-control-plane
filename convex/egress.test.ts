@@ -373,13 +373,15 @@ describe('egress writes', () => {
     // The admin changes the sites between the plan and the send.
     const plan = await t.query(internal.egress.planRun, {});
     await t.mutation(internal.egress.patchConfig, { dropQuic: false });
-    const preview = { desired: plan.targets[0]!.desired, revision: plan.revision };
+    const preview = { desired: plan.targets[0]!.desired, owned: false, revision: plan.revision };
     const { opId } = await t.mutation(internal.backendWrites.requestLoggingPatch, {
       backendServerId: plan.targets[0]!.backendServerId,
       profileUuid: 'p-1',
       baseToken: await tokenOf(profiles[0]!.config),
       // The token the write WOULD leave: only the revision can stop it.
-      expectedToken: await tokenOf(profilePosture(profiles[0]!.config, preview.desired).config),
+      expectedToken: await tokenOf(
+        profilePosture(profiles[0]!.config, { desired: preview.desired, owned: false }).config,
+      ),
       inboundUuids: {},
       egress: preview,
     });
@@ -395,10 +397,11 @@ describe('egress writes', () => {
       profileUuid: 'p-1',
       baseToken: await tokenOf(profiles[0]!.config),
       expectedToken: await tokenOf(
-        profilePosture(profiles[0]!.config, fresh.targets[0]!.desired).config,
+        profilePosture(profiles[0]!.config, { desired: fresh.targets[0]!.desired, owned: false })
+          .config,
       ),
       inboundUuids: {},
-      egress: { desired: fresh.targets[0]!.desired, revision: fresh.revision },
+      egress: { desired: fresh.targets[0]!.desired, owned: false, revision: fresh.revision },
     });
     await t.action(internal.backendWrites.run, { opId: again.opId });
     expect(panel.patches).toEqual(['p-1']);
@@ -459,6 +462,56 @@ describe('egress writes', () => {
     expect(panel.patches).toEqual([]);
     const [row] = await t.run((ctx) => ctx.db.query('egressProfiles').collect());
     expect(row).toMatchObject({ state: 'refused', carried: false, reason: 'foreign_observatory' });
+  });
+
+  test('a write that lands while routing is turned off is still stripped', async () => {
+    const t = convexTest(schema, modules);
+    const profiles = [
+      { uuid: 'p-1', name: 'FreeSocks-Config', config: profileConfig() as unknown },
+    ];
+    const sid = await activeBackend(t);
+    // The admin turns routing off WHILE the write is on the wire: the backend
+    // takes it, but the run's own record of it is stale.
+    let raced = false;
+    mockFetch(async (call) => {
+      if (call.method === 'PATCH' && call.path === '/api/config-profiles') {
+        const body = call.body as { uuid: string; config: unknown };
+        profiles[0]!.config = body.config;
+        if (!raced) {
+          raced = true;
+          await setState(t, sid, 'provision');
+        }
+        return jsonRes({ response: profiles[0] });
+      }
+      const one = /^\/api\/config-profiles\/([^/]+)$/.exec(call.path);
+      if (call.method === 'GET' && one) return jsonRes({ response: profiles[0] });
+      if (call.method === 'GET' && call.path === '/api/nodes')
+        return jsonRes({
+          response: [{ uuid: 'n-1', name: 'node-one', isDisabled: false, lastStatusChange: 't0' }],
+        });
+      return jsonRes({ message: 'not found' }, 404);
+    });
+    await t.action(internal.egress.run, {});
+    expect(raced).toBe(true);
+    expect(carriesEgress(profiles[0]!.config)).toBe(true);
+    // The obligation was recorded before the send, so the next run strips it.
+    const [row] = await t.run((ctx) => ctx.db.query('egressProfiles').collect());
+    expect(row!.state).toBe('removing');
+    await t.action(internal.egress.run, {});
+    expect(carriesEgress(profiles[0]!.config)).toBe(false);
+    expect(await setState(t, sid, 'off')).toMatchObject({ state: 'off' });
+  });
+
+  test('a node that joins an active backend without WARP needs attention', async () => {
+    const t = convexTest(schema, modules);
+    fakePanel([{ uuid: 'p-1', name: 'FreeSocks-Config', config: profileConfig() }]);
+    const sid = await activeBackend(t);
+    const view = async () =>
+      (await t.query(internal.egress.view, {})).backends.find((b) => b.id === sid)!;
+    // The node acknowledged at activation is not flagged.
+    expect((await view()).attention).toEqual([]);
+    await panelNode(t, sid, 'n-10', ['in-free']);
+    expect((await view()).attention).toEqual(['node-n-10']);
   });
 
   test('the logging run leaves the egress block alone', async () => {

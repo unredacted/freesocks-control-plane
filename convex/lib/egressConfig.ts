@@ -80,6 +80,12 @@ export const EGRESS_KEYS = {
 export const egressBackendKey = (backendServerId: string): string =>
   `egress.backend.${backendServerId}`;
 const BACKEND_PREFIX = 'egress.backend.';
+/**
+ * The nodes no role runs that an admin acknowledged when routing went on
+ * (their backend node uuids): a node that joins later is shown as needing
+ * attention, never silently counted as acknowledged.
+ */
+export const egressAckKey = (backendServerId: string): string => `egress.ack.${backendServerId}`;
 
 /**
  * One rule, normalized, or why it is refused. `geosite:` is refused until the
@@ -185,4 +191,12 @@ export async function egressBackendState(
 ): Promise<EgressBackendState> {
   const v = await readSetting(db, egressBackendKey(backendServerId));
   return v === 'provision' || v === 'active' ? v : 'off';
+}
+
+export async function egressAcknowledged(
+  db: DatabaseReader,
+  backendServerId: string,
+): Promise<Set<string>> {
+  const v = await readSetting(db, egressAckKey(backendServerId));
+  return new Set(Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []);
 }

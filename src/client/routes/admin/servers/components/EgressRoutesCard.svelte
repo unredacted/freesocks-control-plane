@@ -125,6 +125,7 @@
   const REFUSALS: Record<string, string> = {
     tag_collision: 'its config already uses names FCP needs',
     foreign_observatory: 'its config already watches outbounds',
+    scripted_routing: 'its config picks outbounds with a script',
     no_freedom_outbound: 'its config has no direct outbound to fall back to',
     not_a_config: 'its config could not be read',
   };
@@ -135,6 +136,7 @@
     if (p.state === 'refused')
       return `Not routed: ${REFUSALS[p.reason ?? ''] ?? 'refused'}${p.carried ? ' (earlier routes are still there)' : ''}.`;
     if (p.state === 'removing') return 'Removing the routes.';
+    if (p.state === 'pending') return 'Writing the routes.';
     const note = p.unsniffed.length
       ? ` Not recognized on ${p.unsniffed.join(', ')} (no sniffing).`
       : '';
@@ -151,7 +153,7 @@
       Sends the sites below from Freedom modes out through Cloudflare WARP on each node, instead of
       the node's own address. Some sites, Google among them, refuse datacenter addresses. Privacy
       modes never use it. If WARP stops answering on a node, new connections to these sites go out
-      directly within about 30 seconds. Connections already open stay where they are.
+      directly within about a minute. Connections already open stay where they are.
     </CardDescription>
   </CardHeader>
   <CardContent class="space-y-5 text-sm">
@@ -256,11 +258,20 @@
             {:else}
               {#if b.state !== 'off'}
                 <p class="text-xs text-muted-foreground">{nodesLine(b)}</p>
-                {#each b.nodes.filter((n) => n.state === 'waiting') as n (n.name)}
-                  <p class="text-xs text-amber-600 dark:text-amber-400">
-                    {n.name}: waiting for the node role to install WARP.
-                  </p>
-                {/each}
+                {#if b.state === 'active'}
+                  {#each b.attention as name (name)}
+                    <p class="text-xs text-amber-600 dark:text-amber-400">
+                      {name}: WARP not confirmed. It sends these sites out directly until WARP
+                      answers there.
+                    </p>
+                  {/each}
+                {:else}
+                  {#each b.nodes.filter((n) => n.state === 'waiting') as n (n.name)}
+                    <p class="text-xs text-amber-600 dark:text-amber-400">
+                      {n.name}: waiting for the node role to install WARP.
+                    </p>
+                  {/each}
+                {/if}
               {/if}
               {@const pl = profileLine(b)}
               {#if pl}

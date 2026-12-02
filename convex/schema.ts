@@ -4889,7 +4889,14 @@ export default defineSchema({
   egressProfiles: defineTable({
     backendServerId: v.id('backendServers'),
     profileUuid: v.string(),
-    state: v.union(v.literal('applied'), v.literal('removing'), v.literal('refused')),
+    // `pending`: a write that puts the block in was about to be sent (recorded
+    // first, so the strip is owed even if the run never records its outcome).
+    state: v.union(
+      v.literal('pending'),
+      v.literal('applied'),
+      v.literal('removing'),
+      v.literal('refused'),
+    ),
     carried: v.boolean(),
     revision: v.number(),
     reason: v.optional(v.string()),

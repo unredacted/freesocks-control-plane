@@ -390,7 +390,7 @@ export interface NodeInventoryRow {
 }
 
 import type { PatchChange, PatchMaterial, PatchOp } from '../backend/patchOps';
-import type { EgressDesired, EgressRefusal } from '../backend/egressRoute';
+import type { EgressRefusal, EgressRequest } from '../backend/egressRoute';
 import type { RealityClientBounds } from '../../../src/shared/contracts/realityClients';
 
 // --- Backend observation (server management) -----------------------------------
@@ -767,15 +767,15 @@ export interface PanelWrites<C> {
     config: C,
     profileUuid: string,
     digestKey: string,
-    /** FCP's egress block: an object puts it in, `null` strips it, absent leaves it alone. */
-    egress?: EgressDesired | null,
+    /** FCP's egress block: `desired` puts it in, `desired: null` strips it, absent leaves it alone. */
+    egress?: EgressRequest,
   ): Promise<LoggingPatchPreview>;
   applyLoggingPatch(
     config: C,
     profileUuid: string,
     baseToken: string,
     digestKey: string,
-    opts?: Pick<ProfilePatchSendOptions, 'beforeSend'> & { egress?: EgressDesired | null },
+    opts?: Pick<ProfilePatchSendOptions, 'beforeSend'> & { egress?: EgressRequest },
   ): Promise<
     | { sent: true }
     | { sent: false; reason: 'profile_changed' | 'nothing_to_change' | 'not_admitted' }

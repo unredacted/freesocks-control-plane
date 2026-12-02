@@ -1307,6 +1307,8 @@ export const requestLoggingPatch = internalMutation({
             port: v.number(),
           }),
         ),
+        /** FCP's record says it may have written the block here (lib/backend/egressRoute.ts). */
+        owned: v.boolean(),
         revision: v.number(),
       }),
     ),
@@ -1567,10 +1569,10 @@ export const run = internalAction({
         // was planned at still holds (an older enable never lands after a
         // disable); checked before the attempt is recorded.
         const egress = intent.egress as
-          { desired: EgressDesired | null; revision: number } | undefined;
+          { desired: EgressDesired | null; owned: boolean; revision: number } | undefined;
         const sent = intent.logging
           ? await writes.applyLoggingPatch(config, op.objectUuid!, intent.baseToken, digestKey, {
-              egress: egress?.desired,
+              egress: egress ? { desired: egress.desired, owned: egress.owned } : undefined,
               beforeSend: egress
                 ? async (token: string) =>
                     (await ctx.runQuery(internal.egress.currentRevision, {})) === egress.revision &&

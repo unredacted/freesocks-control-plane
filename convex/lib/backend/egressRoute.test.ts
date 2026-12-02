@@ -7,11 +7,16 @@ import {
   EGRESS_RULE_QUIC,
   EGRESS_RULE_ROUTE,
   applyEgressRoute,
+  EGRESS_OUT_SOCKS,
   carriesEgress,
   resolveSelector,
   type EgressDesired,
 } from './egressRoute';
 import { canonicalJson } from './digest';
+
+/** FCP's record says the block may be its own (the usual case once a row exists). */
+const apply = (c: unknown, d: EgressDesired | null, owned = true) =>
+  applyEgressRoute(c, d, { owned });
 
 const sniff = { enabled: true, destOverride: ['http', 'tls', 'quic'], routeOnly: true };
 
@@ -53,7 +58,7 @@ const rulesOf = (c: Record<string, unknown>) => (c.routing as { rules: Rule[] })
 
 describe('applyEgressRoute', () => {
   it('adds the block to a profile with no routing', () => {
-    const out = applyEgressRoute(profile(), desired);
+    const out = apply(profile(), desired);
     expect(out.changed).toBe(true);
     expect(out.refused).toBeUndefined();
     const c = out.config;
@@ -61,8 +66,20 @@ describe('applyEgressRoute', () => {
       'DIRECT',
       'BLOCK',
       EGRESS_OUT_WARP,
+      EGRESS_OUT_SOCKS,
       EGRESS_OUT_DROP,
     ]);
+    // WARP is reached through a freedom outbound: it resolves on the node and
+    // refuses private results before dialing through the socks proxy.
+    const [warp, socks] = (c.outbounds as Record<string, unknown>[]).slice(2);
+    expect(warp).toMatchObject({
+      protocol: 'freedom',
+      streamSettings: { sockopt: { dialerProxy: EGRESS_OUT_SOCKS } },
+    });
+    expect(socks).toMatchObject({
+      protocol: 'socks',
+      settings: { servers: [{ address: '127.0.0.1', port: 40000 }] },
+    });
     expect(rulesOf(c).map((r) => r.ruleTag)).toEqual([
       EGRESS_RULE_PRIVATE,
       EGRESS_RULE_QUIC,
@@ -77,19 +94,19 @@ describe('applyEgressRoute', () => {
     });
     expect(c.burstObservatory).toMatchObject({
       subjectSelector: [EGRESS_OUT_WARP],
-      pingConfig: { destination: desired.probeUrl, interval: '30s', timeout: '5s', sampling: 2 },
+      pingConfig: { destination: desired.probeUrl, interval: '10s', timeout: '5s', sampling: 2 },
     });
   });
 
   it('resolves both selectors to exactly the WARP outbound', () => {
-    const c = applyEgressRoute(profile(), desired).config;
+    const c = apply(profile(), desired).config;
     expect(resolveSelector(c, [EGRESS_OUT_WARP])).toEqual([EGRESS_OUT_WARP]);
     const obs = c.burstObservatory as { subjectSelector: string[] };
     expect(resolveSelector(c, obs.subjectSelector)).toEqual([EGRESS_OUT_WARP]);
   });
 
   it('routes only TCP to WARP and only from Freedom transports', () => {
-    const rules = rulesOf(applyEgressRoute(profile(), desired).config);
+    const rules = rulesOf(apply(profile(), desired).config);
     const route = rules.find((r) => r.ruleTag === EGRESS_RULE_ROUTE)!;
     expect(route.network).toBe('tcp');
     expect(route.balancerTag).toBe(EGRESS_BALANCER);
@@ -108,21 +125,21 @@ describe('applyEgressRoute', () => {
   });
 
   it('leaves QUIC alone when dropQuic is off', () => {
-    const rules = rulesOf(applyEgressRoute(profile(), { ...desired, dropQuic: false }).config);
+    const rules = rulesOf(apply(profile(), { ...desired, dropQuic: false }).config);
     expect(rules.map((r) => r.ruleTag)).toEqual([EGRESS_RULE_PRIVATE, EGRESS_RULE_ROUTE]);
   });
 
   it('is idempotent, also on a key-reordered read-back', () => {
-    const once = applyEgressRoute(profile(), desired).config;
-    expect(applyEgressRoute(once, desired).changed).toBe(false);
+    const once = apply(profile(), desired).config;
+    expect(apply(once, desired).changed).toBe(false);
     // Postgres jsonb reorders object keys on the way back.
     const reordered = JSON.parse(canonicalJson(once)) as Record<string, unknown>;
-    expect(applyEgressRoute(reordered, desired).changed).toBe(false);
+    expect(apply(reordered, desired).changed).toBe(false);
   });
 
   it('treats a change of array order as a change', () => {
-    const once = applyEgressRoute(profile(), desired).config;
-    const swapped = applyEgressRoute(once, {
+    const once = apply(profile(), desired).config;
+    const swapped = apply(once, {
       ...desired,
       rules: ['domain:youtube.com', 'domain:google.com'],
     });
@@ -131,9 +148,9 @@ describe('applyEgressRoute', () => {
 
   it('strips back to the original profile exactly', () => {
     const original = profile();
-    const added = applyEgressRoute(original, desired).config;
+    const added = apply(original, desired).config;
     expect(carriesEgress(added)).toBe(true);
-    const stripped = applyEgressRoute(added, null);
+    const stripped = apply(added, null);
     expect(stripped.changed).toBe(true);
     expect(canonicalJson(stripped.config)).toBe(canonicalJson(original));
     expect(carriesEgress(stripped.config)).toBe(false);
@@ -141,8 +158,8 @@ describe('applyEgressRoute', () => {
 
   it('a strip of a profile that never carried the block changes nothing', () => {
     const withEmptyRouting = profile({ routing: {} });
-    expect(applyEgressRoute(withEmptyRouting, null).changed).toBe(false);
-    expect(applyEgressRoute(profile(), null).changed).toBe(false);
+    expect(apply(withEmptyRouting, null).changed).toBe(false);
+    expect(apply(profile(), null).changed).toBe(false);
   });
 
   it("keeps the operator's rules and puts ours after the last deny rule", () => {
@@ -158,7 +175,7 @@ describe('applyEgressRoute', () => {
         balancers: [{ tag: 'ops-pool', selector: ['DIRECT'] }],
       },
     });
-    const out = applyEgressRoute(own, desired).config;
+    const out = apply(own, desired).config;
     const routing = out.routing as {
       domainStrategy: string;
       rules: Rule[];
@@ -176,20 +193,20 @@ describe('applyEgressRoute', () => {
     ]);
     expect(routing.balancers.map((b) => b.tag)).toEqual(['ops-pool', EGRESS_BALANCER]);
     // And a strip gives the operator's routing back untouched.
-    expect(canonicalJson(applyEgressRoute(out, null).config)).toBe(canonicalJson(own));
+    expect(canonicalJson(apply(out, null).config)).toBe(canonicalJson(own));
   });
 
   it('refuses a tag the selectors would also catch', () => {
     const c = profile();
     (c.outbounds as unknown[]).push({ tag: 'fcpwarp-backup', protocol: 'freedom' });
-    const out = applyEgressRoute(c, desired);
+    const out = apply(c, desired);
     expect(out.refused).toBe('tag_collision');
     expect(out.changed).toBe(false);
     expect(out.config).toBe(c);
   });
 
   it('refuses a foreign balancer whose selector catches our outbounds', () => {
-    const out = applyEgressRoute(
+    const out = apply(
       profile({ routing: { balancers: [{ tag: 'ops', selector: ['fcp'] }] } }),
       desired,
     );
@@ -197,7 +214,7 @@ describe('applyEgressRoute', () => {
   });
 
   it('refuses a foreign rule tag in our namespace', () => {
-    const out = applyEgressRoute(
+    const out = apply(
       profile({ routing: { rules: [{ ruleTag: 'fcp-egress-mine', outboundTag: 'DIRECT' }] } }),
       desired,
     );
@@ -205,28 +222,25 @@ describe('applyEgressRoute', () => {
   });
 
   it('refuses a foreign observatory', () => {
-    const a = applyEgressRoute(profile({ observatory: { subjectSelector: ['DIRECT'] } }), desired);
+    const a = apply(profile({ observatory: { subjectSelector: ['DIRECT'] } }), desired);
     expect(a.refused).toBe('foreign_observatory');
-    const b = applyEgressRoute(
-      profile({ burstObservatory: { subjectSelector: ['DIRECT', 'X'] } }),
-      desired,
-    );
+    const b = apply(profile({ burstObservatory: { subjectSelector: ['DIRECT', 'X'] } }), desired);
     expect(b.refused).toBe('foreign_observatory');
   });
 
   it('refuses a profile with no freedom outbound to fall back to', () => {
     const c = profile();
     c.outbounds = [{ protocol: 'blackhole', tag: 'BLOCK' }];
-    expect(applyEgressRoute(c, desired).refused).toBe('no_freedom_outbound');
+    expect(apply(c, desired).refused).toBe('no_freedom_outbound');
   });
 
   it('refuses something that is not a config', () => {
-    expect(applyEgressRoute({ outbounds: [] }, desired).refused).toBe('not_a_config');
-    expect(applyEgressRoute(null, desired).refused).toBe('not_a_config');
+    expect(apply({ outbounds: [] }, desired).refused).toBe('not_a_config');
+    expect(apply(null, desired).refused).toBe('not_a_config');
   });
 
   it('routes only the Freedom transports actually on the profile', () => {
-    const out = applyEgressRoute(profile(), {
+    const out = apply(profile(), {
       ...desired,
       inboundTags: ['FREEDOM_WS', 'GONE_TWIN'],
     });
@@ -234,8 +248,8 @@ describe('applyEgressRoute', () => {
   });
 
   it('with no Freedom transport on the profile, only strips', () => {
-    const added = applyEgressRoute(profile(), desired).config;
-    const out = applyEgressRoute(added, { ...desired, inboundTags: ['NOT_HERE'] });
+    const added = apply(profile(), desired).config;
+    const out = apply(added, { ...desired, inboundTags: ['NOT_HERE'] });
     expect(out.noTransports).toBe(true);
     expect(carriesEgress(out.config)).toBe(false);
   });
@@ -243,14 +257,56 @@ describe('applyEgressRoute', () => {
   it('reports Freedom transports that do not sniff', () => {
     const c = profile();
     (c.inbounds as Record<string, unknown>[])[1] = { tag: 'FREEDOM_WS', protocol: 'vless' };
-    expect(applyEgressRoute(c, desired).unsniffed).toEqual(['FREEDOM_WS']);
+    expect(apply(c, desired).unsniffed).toEqual(['FREEDOM_WS']);
   });
 
   it('re-applies over its own earlier block (a probe URL change)', () => {
-    const once = applyEgressRoute(profile(), desired).config;
-    const next = applyEgressRoute(once, { ...desired, probeUrl: 'https://example.com/204' });
+    const once = apply(profile(), desired).config;
+    const next = apply(once, { ...desired, probeUrl: 'https://example.com/204' });
     expect(next.changed).toBe(true);
-    expect((next.config.outbounds as unknown[]).length).toBe(4);
+    expect((next.config.outbounds as unknown[]).length).toBe(5);
     expect(rulesOf(next.config).length).toBe(3);
+  });
+  it("never adopts an operator's outbound under one of our names", () => {
+    const c = profile();
+    (c.outbounds as unknown[]).push({ tag: EGRESS_OUT_WARP, protocol: 'freedom' });
+    // No record of FCP writing here: refused, and a strip leaves it alone.
+    const add = apply(c, desired, false);
+    expect(add.refused).toBe('tag_collision');
+    expect(add.config).toBe(c);
+    const strip = apply(c, null, false);
+    expect(strip.changed).toBe(false);
+    expect(carriesEgress(strip.config)).toBe(true);
+  });
+
+  it('refuses a profile whose routing is a script', () => {
+    const out = apply(profile({ routing: { script: 'return "DIRECT"' } }), desired);
+    expect(out.refused).toBe('scripted_routing');
+  });
+
+  it('reports transports that sniff without TLS and HTTP, or metadata only', () => {
+    const c = profile();
+    const inbounds = c.inbounds as Record<string, unknown>[];
+    inbounds[0] = { ...inbounds[0], sniffing: { enabled: true, destOverride: ['quic'] } };
+    inbounds[1] = { ...inbounds[1], sniffing: { ...sniff, metadataOnly: true } };
+    expect(apply(c, desired).unsniffed).toEqual(['FREEDOM_REALITY', 'FREEDOM_WS']);
+  });
+
+  it('strips a profile that lost every transport, but never adds to one', () => {
+    const added = apply(profile(), desired).config;
+    const emptied = { ...added, inbounds: [] };
+    const strip = apply(emptied, null);
+    expect(strip.refused).toBeUndefined();
+    expect(strip.changed).toBe(true);
+    expect(carriesEgress(strip.config)).toBe(false);
+    expect(apply({ ...profile(), inbounds: [] }, desired).refused).toBe('not_a_config');
+    // No inbounds list at all is not a config FCP writes.
+    const { inbounds: _gone, ...noList } = added;
+    expect(apply(noList, null).refused).toBe('not_a_config');
+  });
+
+  it('keeps the socks outbound out of every selector', () => {
+    const c = apply(profile(), desired).config;
+    expect(resolveSelector(c, [EGRESS_OUT_WARP])).not.toContain(EGRESS_OUT_SOCKS);
   });
 });

@@ -1052,34 +1052,51 @@ WARP never goes before the routes that use it. The port is fixed at 40000 in thi
 
 **The block FCP owns** in the profile (the rest of the config is never touched):
 
-- outbounds `fcpwarp` (socks to `127.0.0.1:40000`) and `fcpdrop` (blackhole). Xray matches
-  balancer and observatory selectors by tag **prefix**, so neither tag starts with the other,
-  and a profile carrying any other tag those selectors would catch is refused
-  (`tag_collision`);
+- outbounds `fcpwarp`, `fcpsocks` and `fcpdrop`. `fcpwarp` is a **freedom** outbound that
+  dials through `fcpsocks` (socks to `127.0.0.1:40000`) by `sockopt.dialerProxy`: freedom
+  resolves a hostname target on the node and refuses a private or loopback result (Xray's
+  default), so a routed name that resolves to 127.0.0.1 can never reach the node's own
+  services through the proxy. `fcpdrop` is a blackhole. Xray matches balancer and observatory
+  selectors by tag **prefix**, so no owned tag starts with another, and a profile carrying any
+  other tag those selectors would catch is refused (`tag_collision`). A profile that already
+  has a piece under one of our names while `egressProfiles` has no record of FCP writing the
+  block there is refused too, and a strip leaves such a piece alone: FCP never adopts,
+  replaces or deletes an operator's own outbound;
 - balancer `fcp-egress`: selector `fcpwarp`, strategy `leastPing` (WARP is chosen only after a
-  healthy observation), `fallbackTag` = the profile's own freedom outbound;
-- `burstObservatory` on `fcpwarp`, fetching `egress.probeUrl` through WARP every 30 s
-  (timeout 5 s, 2 samples). A profile with its own observatory is refused;
+  healthy observation, so a node without WARP never sends a site to it), `fallbackTag` = the
+  profile's own freedom outbound;
+- `burstObservatory` on `fcpwarp`, fetching `egress.probeUrl` through WARP (interval 10 s,
+  timeout 5 s, 2 samples). A profile with its own observatory is refused, and so is one whose
+  routing is a `script` (it takes over outbound selection, so the rules might never run);
 - three rules, scoped to the Freedom transports (their encrypted twins included), inserted
   right after the profile's last rule to a blackhole so an operator's deny rules keep
-  precedence: `fcp-egress-private` (the sites at a private, loopback or link-local address ->
-  drop, so nobody reaches the node's own services through the proxy), `fcp-egress-quic`
-  (UDP -> drop, when `dropQuic`), `fcp-egress` (TCP -> the balancer).
+  precedence: `fcp-egress-private` (the sites given as a private, loopback or link-local
+  address -> drop; hostnames are covered by `fcpwarp` itself), `fcp-egress-quic` (UDP -> drop,
+  when `dropQuic`), `fcp-egress` (TCP -> the balancer).
 
-**What the fallback guarantees:** once the observatory sees WARP fail, NEW connections to the
-sites go out directly within about one probe interval. An open session, or a dial that fails
-between two probes, does not move.
+**What the fallback guarantees:** Xray runs a burst-observatory cycle every interval x
+sampling (20 s) and marks an outbound failed after one or two failed cycles, so NEW
+connections to the sites go out directly within about a minute of WARP failing. An open
+session, or a dial that fails before then, does not move.
 
 **Writes** go only through the backend-write ledger, in the same op as the logging posture
-(`backendWrites.requestLoggingPatch` with `egress: { desired, revision }`; one send, one node
-restart), so they need server changes on and a backend FCP set up. Every settings or stage
-change bumps `egress.revision`; an op carries the revision it was planned at and is never sent
-once it moved, so an older enable can never land after a disable. The logging run passes no
-egress and leaves the block as it is. `egressProfiles` tracks every profile FCP wrote the block
-to (or refused to), so the hourly `egress-routes` cron (and a run scheduled at once after each
-change) strips it wherever it is no longer wanted, a backend that is no longer active
-included. A profile whose Freedom transports do not sniff is reported: domain rules cannot
-match their traffic.
+(`backendWrites.requestLoggingPatch` with `egress: { desired, owned, revision }`; one send,
+one node restart), so they need server changes on and a backend FCP set up. Every settings or
+stage change bumps `egress.revision`; an op carries the revision it was planned at and is
+never sent once it moved, so an older enable can never land after a disable. Before a write
+that puts the block in, its profile is recorded `pending` in `egressProfiles`, so the strip is
+owed even if the write lands while routing is being turned off and the run never records its
+outcome. The logging run passes no egress and leaves the block as it is. The hourly
+`egress-routes` cron (and a run scheduled at once after each change) strips the block
+wherever it is no longer wanted, a backend that is no longer active included. A strip works
+on a profile whose `inbounds` list is empty (it takes out only FCP's pieces); a config with no
+`inbounds` list is never written. A Freedom transport whose sniffing does not read both TLS
+and HTTP (or is metadata-only) is reported: domain rules cannot match its traffic.
+
+**Nodes that join later:** while a backend routes sites, a Freedom node on its profile that
+has not reported WARP, or one no role runs that was not among the nodes acknowledged at
+activation (`egress.ack.<id>`), is listed on the card as needing attention. Under leastPing
+such a node keeps sending the sites out directly until WARP answers there.
 
 Routes: `GET /api/v1/admin/servers/config/egress` (`admin:servers:read`), `PATCH …/config/egress`
 (`rules`, `dropQuic`, `probeUrl`) and `PATCH …/config/egress/backends/{id}` (`state`,

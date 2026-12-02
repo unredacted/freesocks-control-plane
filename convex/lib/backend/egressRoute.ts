@@ -1,23 +1,38 @@
 /**
  * The egress block FCP owns in an Xray config (docs/servers.md "Egress
- * routes"): a socks outbound to the node's local WARP proxy, a blackhole, a
- * leastPing balancer that falls back to the profile's own freedom outbound, a
- * burst observatory watching WARP, and three routing rules scoped to the
- * Freedom transports. Pure: the merge is done on a copy and NEVER touches
- * anything it does not own.
+ * routes"): a freedom outbound that dials through the node's local WARP
+ * proxy (`sockopt.dialerProxy` to a socks outbound), a blackhole, a leastPing
+ * balancer that falls back to the profile's own freedom outbound, a burst
+ * observatory watching WARP, and three routing rules scoped to the Freedom
+ * transports. Pure: the merge is done on a copy and NEVER touches anything it
+ * does not own.
  *
- * Xray matches balancer and observatory selectors by tag PREFIX, so the two
- * outbound tags must never start with one another (`fcpwarp`, `fcpdrop`), and
- * a profile carrying any other tag those selectors would catch is refused.
+ * Why a freedom outbound in front of the socks one: freedom resolves a
+ * hostname target ON THE NODE and refuses a private or loopback result (Xray's
+ * default), so a routed name that resolves to 127.0.0.1 can never reach the
+ * node's own services through the proxy. The `ip` rule alone only sees
+ * targets a client gave as an address (routing resolves nothing under AsIs).
  *
- * What the fallback guarantees: once the observatory sees WARP fail, NEW
- * connections take the freedom outbound (within about one probe interval). An
- * open session, or a dial that fails between two probes, does not move.
+ * Xray matches balancer and observatory selectors by tag PREFIX, so no owned
+ * outbound tag starts with another (`fcpwarp`, `fcpsocks`, `fcpdrop`), and a
+ * profile carrying any other tag those selectors would catch is refused. A
+ * profile that already has a piece under one of our names, while FCP has no
+ * record of writing the block there (`owned: false`), is refused too: FCP
+ * never adopts, replaces or deletes an operator's own outbound.
+ *
+ * What the fallback guarantees: Xray runs a burst-observatory cycle every
+ * `interval x sampling` (20 s here) and marks an outbound failed after one or
+ * two failed cycles, so NEW connections take the freedom outbound within
+ * about a minute of WARP failing. An open session, or a dial that fails before
+ * then, does not move. Under leastPing WARP is chosen only after a healthy
+ * observation, so a node without WARP never sends a site to it at all.
  */
 import { canonicalJson } from './digest';
 
 export const EGRESS_OUT_WARP = 'fcpwarp';
+export const EGRESS_OUT_SOCKS = 'fcpsocks';
 export const EGRESS_OUT_DROP = 'fcpdrop';
+const OWNED_OUTBOUNDS = [EGRESS_OUT_WARP, EGRESS_OUT_SOCKS, EGRESS_OUT_DROP];
 export const EGRESS_BALANCER = 'fcp-egress';
 export const EGRESS_RULE_PRIVATE = 'fcp-egress-private';
 export const EGRESS_RULE_QUIC = 'fcp-egress-quic';
@@ -44,8 +59,12 @@ export const EGRESS_PRIVATE_CIDRS: readonly string[] = [
   'fe80::/10',
 ];
 
-/** How often the observatory looks at WARP, and how long one look may take. */
-export const EGRESS_PROBE = { interval: '30s', timeout: '5s', sampling: 2 } as const;
+/**
+ * How often the observatory looks at WARP, and how long one look may take. A
+ * cycle runs every `interval x sampling` = 20 s; a failure is marked after one
+ * or two cycles, so new connections fall back within about a minute.
+ */
+export const EGRESS_PROBE = { interval: '10s', timeout: '5s', sampling: 2 } as const;
 
 export interface EgressDesired {
   /** The Freedom transports' tags (their encrypted twins included). */
@@ -58,7 +77,26 @@ export interface EgressDesired {
 }
 
 export type EgressRefusal =
-  'not_a_config' | 'tag_collision' | 'foreign_observatory' | 'no_freedom_outbound';
+  | 'not_a_config'
+  | 'tag_collision'
+  | 'foreign_observatory'
+  | 'scripted_routing'
+  | 'no_freedom_outbound';
+
+/** What a profile write asks of the egress block: the desired state, and whether FCP owns it. */
+export interface EgressRequest {
+  desired: EgressDesired | null;
+  owned: boolean;
+}
+
+export interface EgressOptions {
+  /**
+   * FCP's durable record (`egressProfiles`) says it may have written the block
+   * to this profile. Only then are pieces under our names ours to replace or
+   * strip; otherwise they are an operator's, and the profile is refused.
+   */
+  owned: boolean;
+}
 
 export interface EgressMergeResult {
   config: Record<string, unknown>;
@@ -67,7 +105,7 @@ export interface EgressMergeResult {
   refused?: EgressRefusal;
   /** The block was asked for but no Freedom transport is on the profile: only stripped. */
   noTransports?: boolean;
-  /** Freedom transports without sniffing: domain rules cannot match their traffic. */
+  /** Freedom transports that do not sniff TLS and HTTP: domain rules cannot match their traffic. */
   unsniffed: string[];
 }
 
@@ -88,17 +126,19 @@ const ownsObservatory = (o: unknown): boolean =>
 const catches = (selector: unknown): boolean =>
   typeof selector === 'string' &&
   selector.length > 0 &&
-  (EGRESS_OUT_WARP.startsWith(selector) || EGRESS_OUT_DROP.startsWith(selector));
+  OWNED_OUTBOUNDS.some((t) => t.startsWith(selector));
 
 /** Why a profile cannot carry the block (checked on the config WITHOUT our own pieces). */
 function refusalOf(c: Obj): EgressRefusal | undefined {
   const outbounds = Array.isArray(c.outbounds) ? c.outbounds : [];
   for (const o of outbounds) {
     const t = tagOf(o);
-    if (t && (t.startsWith(EGRESS_OUT_WARP) || t.startsWith(EGRESS_OUT_DROP)))
-      return 'tag_collision';
+    if (t && OWNED_OUTBOUNDS.some((own) => t.startsWith(own))) return 'tag_collision';
   }
   const routing = isObj(c.routing) ? c.routing : {};
+  // A routing script takes over outbound selection: the rules might never run.
+  if (routing.script !== undefined && routing.script !== null && routing.script !== '')
+    return 'scripted_routing';
   for (const r of Array.isArray(routing.rules) ? routing.rules : []) {
     const t = ruleTagOf(r);
     if (t && t.startsWith(RULE_TAG_PREFIX)) return 'tag_collision';
@@ -130,10 +170,7 @@ export function stripEgress(config: Obj): { config: Obj; removed: boolean } {
   const c: Obj = { ...config };
   let removed = false;
   if (Array.isArray(c.outbounds)) {
-    const kept = c.outbounds.filter((o) => {
-      const t = tagOf(o);
-      return t !== EGRESS_OUT_WARP && t !== EGRESS_OUT_DROP;
-    });
+    const kept = c.outbounds.filter((o) => !OWNED_OUTBOUNDS.includes(tagOf(o) ?? ''));
     if (kept.length !== c.outbounds.length) {
       removed = true;
       c.outbounds = kept;
@@ -167,6 +204,17 @@ export function stripEgress(config: Obj): { config: Obj; removed: boolean } {
   return { config: c, removed };
 }
 
+/**
+ * Whether a transport's sniffing recognizes the sites: on, reading both TLS and
+ * HTTP (`destOverride`), and not metadata-only (which reads no payload).
+ */
+export function sniffsSites(inbound: unknown): boolean {
+  const s = isObj(inbound) && isObj(inbound.sniffing) ? inbound.sniffing : null;
+  if (!s || s.enabled !== true || s.metadataOnly === true) return false;
+  const over = Array.isArray(s.destOverride) ? s.destOverride : [];
+  return over.includes('tls') && over.includes('http');
+}
+
 /** The Freedom transports actually on the profile, and the ones that do not sniff. */
 function transportsOf(c: Obj, wanted: readonly string[]) {
   const inbounds = Array.isArray(c.inbounds) ? c.inbounds : [];
@@ -176,8 +224,7 @@ function transportsOf(c: Obj, wanted: readonly string[]) {
     const t = tagOf(i);
     if (!t || !wanted.includes(t) || present.includes(t)) continue;
     present.push(t);
-    const sniffing = isObj(i) && isObj(i.sniffing) ? i.sniffing : null;
-    if (!sniffing || sniffing.enabled !== true) unsniffed.push(t);
+    if (!sniffsSites(i)) unsniffed.push(t);
   }
   return { present, unsniffed };
 }
@@ -211,8 +258,16 @@ export function egressBlock(desired: EgressDesired, inboundTags: string[], fallb
   });
   return {
     outbounds: [
+      // Resolves on the node and refuses private results (Xray's freedom
+      // default), then dials through the WARP proxy.
       {
         tag: EGRESS_OUT_WARP,
+        protocol: 'freedom',
+        settings: { domainStrategy: 'UseIPv4v6' },
+        streamSettings: { sockopt: { dialerProxy: EGRESS_OUT_SOCKS } },
+      },
+      {
+        tag: EGRESS_OUT_SOCKS,
         protocol: 'socks',
         settings: { servers: [{ address: '127.0.0.1', port: desired.port }] },
       },
@@ -255,22 +310,31 @@ function insertAt(c: Obj, rules: unknown[]): number {
 
 /**
  * Put the profile in the desired egress state. `desired = null` only strips.
- * Refuses (returns the input unchanged) on a tag collision, a foreign
- * observatory, or no freedom outbound to fall back to. `changed` compares
- * canonically (object keys sorted, array order kept), so a key-reordered
- * read-back of the same block is no change.
+ * Refuses (returns the input unchanged) on a tag collision (including pieces
+ * under our names that FCP has no record of writing), a foreign observatory, a
+ * routing script, or no freedom outbound to fall back to. A strip needs only
+ * an `inbounds` list, empty or not, so a profile that lost its transports can
+ * still be cleaned. `changed` compares canonically (object keys sorted, array
+ * order kept), so a key-reordered read-back of the same block is no change.
  */
 export function applyEgressRoute(
   config: unknown,
   desired: EgressDesired | null,
+  opts: EgressOptions,
 ): EgressMergeResult {
-  if (!isObj(config) || !Array.isArray(config.inbounds) || config.inbounds.length === 0)
-    return {
-      config: isObj(config) ? config : {},
-      changed: false,
-      refused: 'not_a_config',
-      unsniffed: [],
-    };
+  const notAConfig = (): EgressMergeResult => ({
+    config: isObj(config) ? config : {},
+    changed: false,
+    refused: 'not_a_config',
+    unsniffed: [],
+  });
+  if (!isObj(config) || !Array.isArray(config.inbounds)) return notAConfig();
+  if (desired && config.inbounds.length === 0) return notAConfig();
+  // Pieces under our names FCP never wrote are an operator's: never touched.
+  if (!opts.owned && carriesEgress(config))
+    return desired
+      ? { config, changed: false, refused: 'tag_collision', unsniffed: [] }
+      : { config, changed: false, unsniffed: [] };
   const before = canonicalJson(config);
   const { config: stripped } = stripEgress(config);
   const finish = (out: Obj, extra: Partial<EgressMergeResult> = {}): EgressMergeResult => ({

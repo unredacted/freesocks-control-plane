@@ -22,7 +22,7 @@ import { capabilitiesOf } from './lib/backends/capabilities';
 import { resolveModeCatalog } from './lib/connectionModes';
 import { poolFromConfig } from './lib/remnawavePlacement';
 import { flattenServerConfig, resolveServerConfig, serverConfigWrites } from './lib/serverConfig';
-import { egressBackendKey } from './lib/egressConfig';
+import { egressAckKey, egressBackendKey } from './lib/egressConfig';
 import { modeRefOf, staleRoutesOf } from './nodeIntents';
 import { twinViewOf } from './nodeTwins';
 import { deliveryBindingFor } from './relays';
@@ -1091,6 +1091,15 @@ async function rowsOfBackend(
         await db
           .query('appSettings')
           .withIndex('by_key', (q) => q.eq('key', egressBackendKey(sid)))
+          .take(1),
+      ),
+    ],
+    [
+      'appSettings',
+      ids(
+        await db
+          .query('appSettings')
+          .withIndex('by_key', (q) => q.eq('key', egressAckKey(sid)))
           .take(1),
       ),
     ],

@@ -420,7 +420,9 @@ row, `remnawave.logging_hardened`, with the same counts.
   "Egress routes"), because some sites refuse datacenter addresses. FreeSocks logs nothing
   new for it: the routes add no log, and the WARP client runs in local proxy mode on the node.
   For the routed sites only, Cloudflare carries the connection: it sees the node's address
-  (never the member's), the destination, the timing and the volume, and resolves those names.
+  (never the member's), the destination address, the site's name in the TLS handshake (SNI),
+  the timing and the volume. The node itself resolves the names (its own resolver), so
+  Cloudflare does not get those lookups.
   What Cloudflare says it collects for WARP is on its WARP privacy page
   (developers.cloudflare.com/warp-client/privacy/). The content stays end-to-end encrypted to
   the site (TLS). Privacy modes are never routed this way.

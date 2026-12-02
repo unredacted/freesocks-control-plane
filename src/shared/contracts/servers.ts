@@ -61,12 +61,15 @@ export const EgressView = z.object({
           name: z.string(),
           state: z.enum(['ready', 'waiting', 'unverified']),
           reason: z.enum(['adopted', 'not_enrolled']).optional(),
+          acknowledged: z.boolean().optional(),
           verifiedAt: z.number().nullable(),
         }),
       ),
+      /** While routing: nodes without WARP confirmed that were not acknowledged. */
+      attention: z.array(z.string()),
       profiles: z.array(
         z.object({
-          state: z.enum(['applied', 'removing', 'refused']),
+          state: z.enum(['pending', 'applied', 'removing', 'refused']),
           carried: z.boolean(),
           reason: z.string().nullable(),
           unsniffed: z.array(z.string()),

@@ -43,6 +43,8 @@ import { PROVIDERS, type BackendConfig } from './lib/backends/registry';
 import { resolveModeCatalog } from './lib/connectionModes';
 import { FREEDOM_FAMILY } from './lib/edges/freedomDelivery';
 import {
+  egressAckKey,
+  egressAcknowledged,
   EGRESS_KEYS,
   EGRESS_WARP_PORT,
   egressBackendKey,
@@ -144,10 +146,13 @@ export async function bootstrapEgressFor(
 
 export interface EgressNodeReadiness {
   name: string;
+  nodeUuid: string;
   /** `ready`: WARP reported on the fixed port at the node's current revision. */
   state: 'ready' | 'waiting' | 'unverified';
   /** Why unverified: no role runs the machine. */
   reason?: 'adopted' | 'not_enrolled';
+  /** An unverified node an admin acknowledged when routing went on. */
+  acknowledged?: boolean;
   verifiedAt: number | null;
 }
 
@@ -161,6 +166,7 @@ async function readinessOf(
   sid: Id<'backendServers'>,
   setup: Setup | null,
   freedom: Set<string>,
+  ack: Set<string> = new Set(),
 ): Promise<EgressNodeReadiness[]> {
   if (!setup?.profileUuid) return [];
   const uuids = freedomTransportUuidsOf(setup, freedom);
@@ -181,12 +187,21 @@ async function readinessOf(
     const intent = intents.find(
       (i) => i.nodeUuid === n.nodeUuid && i.state !== 'retired' && i.state !== 'retiring',
     );
+    const unverified = (name: string, reason: 'adopted' | 'not_enrolled') =>
+      out.push({
+        name,
+        nodeUuid: n.nodeUuid,
+        state: 'unverified',
+        reason,
+        acknowledged: ack.has(n.nodeUuid),
+        verifiedAt: null,
+      });
     if (!intent) {
-      out.push({ name: n.name, state: 'unverified', reason: 'not_enrolled', verifiedAt: null });
+      unverified(n.name, 'not_enrolled');
       continue;
     }
     if (intent.adopted) {
-      out.push({ name: intent.name, state: 'unverified', reason: 'adopted', verifiedAt: null });
+      unverified(intent.name, 'adopted');
       continue;
     }
     const w = intent.egressWarp;
@@ -198,6 +213,7 @@ async function readinessOf(
       intent.appliedRevision === intent.machineRevision;
     out.push({
       name: intent.name,
+      nodeUuid: n.nodeUuid,
       state: ready ? 'ready' : 'waiting',
       verifiedAt: w?.verifiedAt ?? null,
     });
@@ -235,15 +251,27 @@ export const view = internalQuery({
     const backends = [];
     for (const s of servers) {
       const setup = await setupOf(ctx.db, s._id);
-      const nodes = await readinessOf(ctx, s._id, setup, freedom);
+      const ack = await egressAcknowledged(ctx.db, s._id);
+      const nodes = await readinessOf(ctx, s._id, setup, freedom, ack);
+      const state = states.get(s._id as string) ?? ('off' as EgressBackendState);
       backends.push({
         id: s._id as string,
         name: s.name,
         slug: s.slug,
-        state: states.get(s._id as string) ?? ('off' as EgressBackendState),
+        state,
         setUp: !!setup?.profileUuid,
         freedomTransports: setup ? freedomTagsOf(setup, freedom).length : 0,
-        nodes,
+        nodes: nodes.map(({ nodeUuid: _uuid, ...n }) => n),
+        // While routing: nodes that joined without WARP confirmed (they send
+        // the sites out directly until WARP answers on them).
+        attention:
+          state === 'active'
+            ? nodes
+                .filter(
+                  (n) => n.state === 'waiting' || (n.state === 'unverified' && !n.acknowledged),
+                )
+                .map((n) => n.name)
+            : [],
         profiles: rows
           .filter((r) => r.backendServerId === s._id)
           .map((r) => ({
@@ -364,10 +392,18 @@ export const setBackendState = internalMutation({
       const waiting = nodes.filter((n) => n.state === 'waiting').map((n) => n.name);
       if (waiting.length)
         refuse('egress.not_ready', 'WARP is not ready on every node yet', { nodes: waiting });
-      const unverified = nodes.filter((n) => n.state === 'unverified').map((n) => n.name);
+      const unverified = nodes.filter((n) => n.state === 'unverified');
       if (unverified.length && !a.acknowledgeUnverified)
-        refuse('egress.unverified_nodes', 'Some nodes cannot report WARP', { nodes: unverified });
-    }
+        refuse('egress.unverified_nodes', 'Some nodes cannot report WARP', {
+          nodes: unverified.map((n) => n.name),
+        });
+      await upsertSettingRow(
+        ctx,
+        egressAckKey(sid),
+        JSON.stringify(unverified.map((n) => n.nodeUuid)),
+        a.actorAdminId,
+      );
+    } else await upsertSettingRow(ctx, egressAckKey(sid), JSON.stringify([]), a.actorAdminId);
     if (a.state === 'off' && rows.some((r) => r.carried || r.state !== 'refused'))
       refuse('egress.still_routed', 'Stop routing first, then turn WARP off once that is done');
     if (from === 'active' && a.state !== 'active')
@@ -399,6 +435,8 @@ export interface EgressTarget {
   backendServerId: Id<'backendServers'>;
   profileUuid: string;
   desired: EgressDesired | null;
+  /** FCP's record says it may have written the block there (its pieces are ours). */
+  owned: boolean;
 }
 
 /**
@@ -413,6 +451,16 @@ export const planRun = internalQuery({
     const cfg = await resolveEgressConfig(ctx.db);
     const states = await resolveEgressBackendStates(ctx.db);
     const freedom = freedomSlugs(await resolveModeCatalog(ctx.db));
+    const rows = await ctx.db.query('egressProfiles').take(500);
+    // Pieces under our names are FCP's only where its record says it may have
+    // written them (anything but a refusal that never carried the block).
+    const ownedBy = (sid: Id<'backendServers'>, profileUuid: string) =>
+      rows.some(
+        (r) =>
+          r.backendServerId === sid &&
+          r.profileUuid === profileUuid &&
+          (r.carried || r.state !== 'refused'),
+      );
     const targets: EgressTarget[] = [];
     for (const [sid, state] of states) {
       if (state !== 'active') continue;
@@ -424,17 +472,20 @@ export const planRun = internalQuery({
         backendServerId: id,
         profileUuid: setup.profileUuid,
         desired: desiredFor(cfg, freedomTagsOf(setup, freedom)),
+        owned: ownedBy(id, setup.profileUuid),
       });
     }
-    for (const r of await ctx.db.query('egressProfiles').take(500)) {
+    for (const r of rows) {
       const covered = targets.some(
         (t) => t.backendServerId === r.backendServerId && t.profileUuid === r.profileUuid,
       );
-      if (!covered && (r.carried || r.state === 'removing'))
+      // A row still `pending` may have been written: a strip is owed unless wanted.
+      if (!covered && (r.carried || r.state === 'removing' || r.state === 'pending'))
         targets.push({
           backendServerId: r.backendServerId,
           profileUuid: r.profileUuid,
           desired: null,
+          owned: true,
         });
     }
     return { revision: cfg.revision, targets };
@@ -487,6 +538,42 @@ export const recordProfile = internalMutation({
   },
 });
 
+/**
+ * Before a write that puts the block in: record that the profile may carry it
+ * (`pending`), so a strip is owed whatever happens to the run afterwards (a
+ * stale record, a lost answer, a backend that stops being active). Only while
+ * the revision the run planned at still holds; false = do not send.
+ */
+export const markPending = internalMutation({
+  args: {
+    backendServerId: v.id('backendServers'),
+    profileUuid: v.string(),
+    revision: v.number(),
+  },
+  handler: async (ctx, a): Promise<boolean> => {
+    if ((await resolveEgressConfig(ctx.db)).revision !== a.revision) return false;
+    const row = await ctx.db
+      .query('egressProfiles')
+      .withIndex('by_server', (q) =>
+        q.eq('backendServerId', a.backendServerId).eq('profileUuid', a.profileUuid),
+      )
+      .unique();
+    const now = Date.now();
+    if (!row)
+      await ctx.db.insert('egressProfiles', {
+        backendServerId: a.backendServerId,
+        profileUuid: a.profileUuid,
+        state: 'pending',
+        carried: false,
+        revision: a.revision,
+        updatedAt: now,
+      });
+    else if (row.state !== 'removing')
+      await ctx.db.patch(row._id, { state: 'pending', revision: a.revision, updatedAt: now });
+    return true;
+  },
+});
+
 /** A ledger refusal that means "another change holds it": left for the next run. */
 const HELD_CODES = new Set(['servers.op_running', 'servers.op_uncertain']);
 const codeOf = (err: unknown): string | null =>
@@ -526,7 +613,8 @@ async function runTarget(ctx: ActionCtx, t: EgressTarget, revision: number): Pro
       refused,
       unsniffed,
     });
-  const preview = await writes.previewLoggingPatch(config, t.profileUuid, digestKey, t.desired);
+  const egress = { desired: t.desired, owned: t.owned };
+  const preview = await writes.previewLoggingPatch(config, t.profileUuid, digestKey, egress);
   if (preview.egressRefused) {
     // Refused as it is now: whatever an earlier write left stays (and is reported).
     await record(preview.egressCarried, preview.egressRefused);
@@ -536,13 +624,23 @@ async function runTarget(ctx: ActionCtx, t: EgressTarget, revision: number): Pro
     await record(preview.egressCarried, undefined, preview.egressUnsniffed);
     return row('unchanged');
   }
+  // The cleanup obligation is recorded BEFORE anything is sent.
+  if (
+    t.desired &&
+    !(await ctx.runMutation(internal.egress.markPending, {
+      backendServerId: t.backendServerId,
+      profileUuid: t.profileUuid,
+      revision,
+    }))
+  )
+    return row('held', 'egress.stale');
   const claim = {
     backendServerId: t.backendServerId,
     profileUuid: t.profileUuid,
     baseToken: preview.baseToken,
     expectedToken: preview.expectedToken,
     inboundUuids: preview.inboundUuids,
-    egress: { desired: t.desired, revision },
+    egress: { ...egress, revision },
     actorRun: 'cron:egress-routes',
   };
   let opId: Id<'panelOps'>;
