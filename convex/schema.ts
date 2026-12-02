@@ -3781,9 +3781,14 @@ export default defineSchema({
         rolloutId: v.optional(v.id('sniRollouts')),
         // Nodes that cannot report the port free, acknowledged by an operator.
         acknowledgedNodes: v.array(v.string()),
-        // reverting: why, and until when router-only names drain.
+        // reverting: why, until when router-only names drain, and which names
+        // only the router serves (the write waits until no node offers one).
         revertReason: v.optional(v.string()),
         drainUntil: v.optional(v.number()),
+        routerOnly: v.optional(v.array(v.string())),
+        // The guard addresses last written (node and edge addresses): the
+        // `sni-router` cron writes the block again when they move.
+        guard: v.optional(v.array(v.string())),
         updatedAt: v.number(),
       }),
     ),

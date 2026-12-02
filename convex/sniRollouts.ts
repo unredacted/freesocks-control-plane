@@ -210,6 +210,7 @@ const beginArgs = {
   expectedToken: v.string(),
   expectedScope: v.optional(v.string()),
   opId: v.id('panelOps'),
+  guard: v.optional(v.array(v.string())),
 };
 
 /**
@@ -230,6 +231,8 @@ export async function beginRollout(
     expectedScope?: string;
     opId: Id<'panelOps'>;
     kind?: 'router_on' | 'router_off';
+    /** A router write: the guard addresses it carries (`sniInboundBindings.router.guard`). */
+    guard?: string[];
   },
 ): Promise<Id<'sniRollouts'>> {
   const b = await ctx.db.get(a.bindingId);
@@ -247,7 +250,11 @@ export async function beginRollout(
   for (const r of earlier)
     if (r.phase === 'writing' || r.phase === 'panel_confirmed')
       await ctx.db.patch(r._id, { phase: 'superseded', updatedAt: now });
-  await ctx.db.patch(b._id, { generation: a.generation, updatedAt: now });
+  await ctx.db.patch(b._id, {
+    generation: a.generation,
+    ...(a.guard && b.router ? { router: { ...b.router, guard: [...a.guard].sort() } } : {}),
+    updatedAt: now,
+  });
   return ctx.db.insert('sniRollouts', {
     bindingId: a.bindingId,
     backendServerId: b.backendServerId,
@@ -383,10 +390,18 @@ export const syncByOp = internalMutation({
  * transport), then follow it. Members get nothing from this; see `issueReceipt`.
  */
 export const start = internalAction({
-  args: { bindingId: v.id('sniInboundBindings'), ...actor },
+  args: {
+    bindingId: v.id('sniInboundBindings'),
+    /**
+     * The `sni-router` cron: a router's guard addresses moved (a node or an
+     * edge got another address). Written even with the names unchanged.
+     */
+    refreshGuard: v.optional(v.boolean()),
+    ...actor,
+  },
   handler: async (
     ctx,
-    { bindingId, actorAdminId },
+    { bindingId, refreshGuard, actorAdminId },
   ): Promise<{
     rolloutId: Id<'sniRollouts'> | null;
     phase: string;
@@ -394,7 +409,8 @@ export const start = internalAction({
     removed: number;
   }> => {
     const p = await ctx.runQuery(internal.sniRollouts.plan, { bindingId });
-    if (!p.changed) return { rolloutId: null, phase: 'nothing_to_change', added: 0, removed: 0 };
+    if (!p.changed && !(refreshGuard && p.router))
+      return { rolloutId: null, phase: 'nothing_to_change', added: 0, removed: 0 };
     if (p.router?.state === 'converting')
       refuse(
         'edge.sni.router_converting',
@@ -402,6 +418,9 @@ export const start = internalAction({
       );
     // With a router the names are its allowlist as well: one patch writes both,
     // with the guard addresses as they are now.
+    const guard = p.router
+      ? await ctx.runAction(internal.sniRouterChecks.guardAddresses, { bindingId })
+      : undefined;
     const ops = p.router
       ? [
           {
@@ -415,9 +434,7 @@ export const start = internalAction({
               defaultHost: p.router.defaultHost,
               defaultPort: p.router.defaultPort,
               names: p.names,
-              guardAddresses: await ctx.runAction(internal.sniRouterChecks.guardAddresses, {
-                bindingId,
-              }),
+              guardAddresses: guard ?? [],
             },
             owned: true,
           },
@@ -452,6 +469,7 @@ export const start = internalAction({
       expectedToken,
       expectedScope: preview.expectedScopes?.[p.inboundTag],
       opId,
+      guard,
     });
     await ctx.runAction(internal.backendWrites.run, { opId });
     const phase = await ctx.runMutation(internal.sniRollouts.sync, { rolloutId });

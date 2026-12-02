@@ -25,7 +25,7 @@ import { isPublicIpLiteral } from './lib/edges/ip';
 import { bumpEpochAndRefresh } from './lib/edges/relayGuards';
 import { normalizeName } from './lib/edges/registration';
 import { hostSniOf, retireFamilyNames } from './relayListeners';
-import { syncOffNetwork } from './sniRouter';
+import { syncOffNetwork, syncSiteNetworks } from './sniRouter';
 import {
   MAX_NAMES_PER_FAMILY,
   judgeImport,
@@ -1219,6 +1219,13 @@ export const recordQualification = internalMutation({
       checkedAt: Date.now(),
       updatedAt: Date.now(),
     });
+    // A router list's name whose own site moved networks: the copies members'
+    // entries carry (coherence per front) follow.
+    if (a.networks) {
+      const was = [...(n.qualification.networks ?? [])].map(String).sort().join(',');
+      const now = [...a.networks].map(String).sort().join(',');
+      if (was !== now) await syncSiteNetworks(ctx, n.familyId, n.name, a.networks.map(String));
+    }
     return null;
   },
 });

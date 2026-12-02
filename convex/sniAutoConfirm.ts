@@ -160,12 +160,11 @@ export const sweep = internalMutation({
           .filter((n) => n.status === 'active' && n.qualification.state === 'ok')
           .map((n) => n.name),
       );
-      const receipts = (
-        await ctx.db
-          .query('sniAcceptanceReceipts')
-          .withIndex('by_rollout', (q) => q.eq('rolloutId', r._id))
-          .collect()
-      ).filter((x) => x.evidenceKind === 'client_check');
+      const all = await ctx.db
+        .query('sniAcceptanceReceipts')
+        .withIndex('by_rollout', (q) => q.eq('rolloutId', r._id))
+        .collect();
+      const receipts = all.filter((x) => x.evidenceKind === 'client_check');
       for (const { relay, listener } of await boundListeners(ctx, b)) {
         if (started >= AUTO_PER_SWEEP) break;
         if (listenerId && listener._id !== listenerId) continue;
@@ -183,14 +182,32 @@ export const sweep = internalMutation({
         // A cover-site router (convex/sniRouter.ts): a name is tested on a node
         // only after its own through-node check there, and a held name is
         // tested again while its conversion proves it.
+        // A Re-prove (sniRouter.reprove) asks for fresh receipts of names the
+        // node already offers: each is tested again until this rollout holds a
+        // confirmed receipt for it (a witness one covers the generation, except
+        // under a router, where every name is proven on its own).
+        const reprove =
+          r.kind === 'reprove'
+            ? {
+                // Whoever proved it: FCP's test or a person's test link.
+                proven: new Set(
+                  all
+                    .filter((x) => x.listenerId === listener._id && x.state === 'confirmed')
+                    .flatMap((x) => (x.isWitness && !b.router?.written ? r.names : [x.sni])),
+                ),
+              }
+            : undefined;
         const pending = b.router?.written
           ? await routerPending(
               ctx.db,
               b,
               listener,
               r.names.filter((n) => usable.has(n)),
+              reprove,
             )
-          : r.names.filter((n) => usable.has(n) && !active.has(n));
+          : reprove
+            ? r.names.filter((n) => usable.has(n) && !reprove.proven.has(n))
+            : r.names.filter((n) => usable.has(n) && !active.has(n));
         if (pending.length === 0) continue;
         if (!autoTestDue(mine, now)) continue;
         const edge = await testAddress(ctx, relay, listener);

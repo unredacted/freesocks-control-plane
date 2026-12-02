@@ -295,12 +295,15 @@ export const beginConvert = internalMutation({
     expectedToken: v.string(),
     expectedScope: v.optional(v.string()),
     opId: v.id('panelOps'),
+    guard: v.array(v.string()),
     ...actor,
   },
   handler: async (ctx, a) => {
     const b = await ctx.db.get(a.bindingId);
     if (!b) return refuse('not_found', 'No such binding');
     if (b.router) refuse('conflict', 'This transport already has its router');
+    // Every proof is of THIS router: nothing from an earlier one counts.
+    await dropProofs(ctx, b._id);
     const rolloutId = await beginRollout(ctx, {
       bindingId: b._id,
       generation: a.generation,
@@ -327,6 +330,7 @@ export const beginConvert = internalMutation({
         opId: a.opId,
         rolloutId,
         acknowledgedNodes: a.acknowledgedNodes,
+        guard: [...a.guard].sort(),
         updatedAt: now,
       },
       updatedAt: now,
@@ -412,6 +416,7 @@ export const convert = internalAction({
       expectedToken: preview.expectedToken!,
       expectedScope: preview.expectedScopes?.[p.inboundTag],
       opId,
+      guard: guardAddresses,
       actorAdminId: a.actorAdminId,
     });
     await ctx.runAction(internal.backendWrites.run, { opId });
@@ -454,6 +459,46 @@ async function proofsOf(
   return new Map(rows.map((r) => [r.name, r]));
 }
 
+/** Forget every proof of a binding's router: a new conversion proves itself afresh. */
+async function dropProofs(ctx: MutationCtx, bindingId: Id<'sniInboundBindings'>) {
+  for (const p of await ctx.db
+    .query('sniRouterProofs')
+    .withIndex('by_binding', (q) => q.eq('bindingId', bindingId))
+    .collect())
+    await ctx.db.delete(p._id);
+}
+
+/** The router is gone (failed, or turned off): its state and its proofs. */
+async function clearRouterState(ctx: MutationCtx, b: Doc<'sniInboundBindings'>) {
+  await ctx.db.patch(b._id, { router: undefined, updatedAt: Date.now() });
+  await dropProofs(ctx, b._id);
+}
+
+/**
+ * Router-only names a node still offers (active) or that are still draining
+ * there: the revert's write waits for none. Active ones are retired again
+ * (one skipped earlier: an origin being rotated, or a node's last name).
+ */
+async function routerOnlyHeld(ctx: MutationCtx, b: Doc<'sniInboundBindings'>, now: number) {
+  const only = new Set(b.router?.routerOnly ?? []);
+  let offered = 0;
+  let draining = 0;
+  if (only.size === 0) return { offered, draining };
+  for (const { listener } of await boundListeners(ctx, b)) {
+    const active = (listener.tlsNames ?? [])
+      .filter((n) => n.status === 'active' && only.has(n.name))
+      .map((n) => n.name);
+    if (active.length) {
+      const retired = await retireNamesOnListener(ctx, listener._id, active);
+      offered += active.length - retired;
+      if (retired) draining += retired;
+    }
+    for (const n of listener.tlsNames ?? [])
+      if (n.status !== 'active' && only.has(n.name) && (n.drainUntil ?? 0) > now) draining++;
+  }
+  return { offered, draining };
+}
+
 /**
  * Look at a convert or a revert and take the next step. Scheduled every minute
  * while one runs, and from the `sni-router` cron.
@@ -483,7 +528,11 @@ export const advance = internalMutation({
           (listener.tlsNames ?? []).filter((n) => n.status === 'active').map((n) => n.name),
         );
         const held = router.heldNames.filter((n) => active.has(n));
-        nodes.push(heldVerdicts(held, await proofsOf(ctx.db, b._id, listener._id)));
+        // The fallback (a name off the list gets the default site) is proven
+        // on every node too: a router that only serves its listed names is broken.
+        nodes.push(
+          heldVerdicts([...held, FALLBACK_PROOF], await proofsOf(ctx.db, b._id, listener._id)),
+        );
       }
       const step = convertStep({
         now,
@@ -495,7 +544,7 @@ export const advance = internalMutation({
       });
       if (step.kind === 'failed') {
         // Nothing landed: nothing to undo, and nothing of it is FCP's any more.
-        await ctx.db.patch(b._id, { router: undefined, updatedAt: now });
+        await clearRouterState(ctx, b);
         await audit(ctx, 'edge.sni.router.failed', b, { code: step.code });
         return { state: null };
       }
@@ -516,7 +565,7 @@ export const advance = internalMutation({
     if (router.state === 'reverting') {
       // The revert's own write landed: the router is gone.
       if (rollout?.kind === 'router_off' && rollout.phase === 'panel_confirmed') {
-        await ctx.db.patch(b._id, { router: undefined, updatedAt: now });
+        await clearRouterState(ctx, b);
         await audit(ctx, 'edge.sni.router.off', b, { reason: router.revertReason ?? 'operator' });
         return { state: null };
       }
@@ -524,7 +573,14 @@ export const advance = internalMutation({
         await again();
         return { state: 'reverting' };
       }
-      // Not written yet (or the write failed): once the drain is over.
+      // Not written yet (or the write failed): once no node offers a name only
+      // the router serves, and its drain is over. Until then the router stays:
+      // a prober presenting such a name would get the original site's answer.
+      const held = await routerOnlyHeld(ctx, b, now);
+      if (held.offered > 0 || held.draining > 0) {
+        await again();
+        return { state: 'reverting', waiting: held };
+      }
       if (router.drainUntil === undefined || now >= router.drainUntil)
         await ctx.scheduler.runAfter(0, internal.sniRouter.revertWrite, { bindingId });
       await again();
@@ -557,7 +613,14 @@ async function startRevert(
     drainUntil = now + edgeMs.sniDrain(await resolveEdgeConfig(ctx.db));
   }
   await ctx.db.patch(b._id, {
-    router: { ...router, state: 'reverting', revertReason: reason, drainUntil, updatedAt: now },
+    router: {
+      ...router,
+      state: 'reverting',
+      revertReason: reason,
+      drainUntil,
+      ...(router.state === 'active' && routerOnly.length ? { routerOnly: [...routerOnly] } : {}),
+      updatedAt: now,
+    },
     updatedAt: now,
   });
   await audit(
@@ -636,6 +699,17 @@ export const revertWritePlan = internalQuery({
     // A write of this router still settling (the convert's, or an earlier
     // revert's) holds the profile: the revert waits for it.
     if (rollout?.phase === 'writing') return null;
+    // Never while a node still offers, or drains, a name only the router serves.
+    const only = new Set(b.router.routerOnly ?? []);
+    const now = Date.now();
+    if (only.size)
+      for (const { listener } of await boundListeners(ctx as never, b))
+        if (
+          (listener.tlsNames ?? []).some(
+            (n) => only.has(n.name) && (n.status === 'active' || (n.drainUntil ?? 0) > now),
+          )
+        )
+          return null;
     const profile = await cachedProfile(ctx.db, b);
     const inbound = profile?.inbounds.find((i) => i.inboundUuid === b.inboundUuid);
     if (!inbound?.reality) return null;
@@ -742,7 +816,7 @@ export const clearRouter = internalMutation({
   handler: async (ctx, { bindingId }) => {
     const b = await ctx.db.get(bindingId);
     if (!b?.router || b.router.state !== 'reverting') return null;
-    await ctx.db.patch(b._id, { router: undefined, updatedAt: Date.now() });
+    await clearRouterState(ctx, b);
     await audit(ctx, 'edge.sni.router.off', b, { reason: b.router.revertReason ?? 'operator' });
     return null;
   },
@@ -913,12 +987,48 @@ export async function syncOffNetwork(
   return touched;
 }
 
+/**
+ * A router list's name was qualified again and its own site now lives on
+ * other networks: the entries members get follow at once (the render offers
+ * it per front by them), and those origins' renders move on.
+ */
+export async function syncSiteNetworks(
+  ctx: MutationCtx,
+  familyId: Id<'sniFamilies'>,
+  name: string,
+  networks: readonly string[],
+): Promise<number> {
+  const want = [...networks].sort();
+  const same = (a: readonly string[] | undefined) =>
+    !!a && a.length === want.length && [...a].sort().every((x, i) => x === want[i]);
+  let touched = 0;
+  for (const b of await ctx.db
+    .query('sniInboundBindings')
+    .withIndex('by_family', (q) => q.eq('familyId', familyId))
+    .collect())
+    for (const { relay, listener } of await boundListeners(ctx, b)) {
+      let moved = false;
+      const next = (listener.tlsNames ?? []).map((n) => {
+        if (n.name !== name || same(n.siteNetworks)) return n;
+        moved = true;
+        return { ...n, siteNetworks: want };
+      });
+      if (!moved) continue;
+      await ctx.db.patch(listener._id, { tlsNames: next, updatedAt: Date.now() });
+      await bumpEpochAndRefresh(ctx, relay);
+      touched++;
+    }
+  return touched;
+}
+
 /** Whether a name waits on a node for FCP's authenticated test (sniAutoConfirm.sweep). */
 export async function routerPending(
   db: Db,
   b: Doc<'sniInboundBindings'>,
   listener: Doc<'relayListeners'>,
   names: readonly string[],
+  /** A Re-prove: names already offered here are tested again too (`proven` excepted). */
+  reprove?: { proven: ReadonlySet<string> },
 ): Promise<string[]> {
   const proofs = await proofsOf(db, b._id, listener._id);
   const active = new Set(
@@ -929,6 +1039,7 @@ export async function routerPending(
     const p = proofs.get(n);
     // Only after its own through-node check, and never while retired there.
     if (!p || p.through !== 'ok' || p.retiredAt !== undefined) return false;
+    if (reprove) return !reprove.proven.has(n);
     if (!active.has(n)) return true;
     // A held name proven again during a conversion.
     return converting && b.router!.heldNames.includes(n) && !p.auth;
@@ -947,6 +1058,7 @@ export const dueChecks = internalQuery({
       host: string;
       port: number;
       defaultHost: string;
+      defaultPort: number;
     }[] = [];
     const bindings = (await ctx.db.query('sniInboundBindings').collect()).filter(
       (b) => b.router?.written && b.router.state !== 'reverting',
@@ -980,6 +1092,7 @@ export const dueChecks = internalQuery({
             host,
             port,
             defaultHost: family.target.address,
+            defaultPort: family.target.port,
           });
         }
       }
@@ -1039,6 +1152,15 @@ export const recordChecks = internalMutation({
           auth: false,
           ...fields,
         });
+      // The fallback kept failing on a node: names off the list no longer get
+      // the default site there, so the router as a whole is reverted.
+      if (r.name === FALLBACK_PROOF && retire && b.router.state === 'active') {
+        await audit(ctx, 'edge.sni.router.fallback_failed', b, { fails: next.fails });
+        await ctx.scheduler.runAfter(0, internal.sniRouter.revert, {
+          bindingId: b._id,
+          reason: 'fallback_failed',
+        });
+      }
       if (r.name === FALLBACK_PROOF || b.router.state !== 'active') continue;
       const listener = await ctx.db.get(r.listenerId);
       const relay = listener ? await ctx.db.get(listener.relayId) : null;
@@ -1075,6 +1197,15 @@ export const routerBindings = internalQuery({
     (await ctx.db.query('sniInboundBindings').collect())
       .filter((b) => !!b.router)
       .map((b) => b._id),
+});
+
+/** Active routers and the guard each last wrote (the cron rewrites one whose guard moved). */
+export const routerGuards = internalQuery({
+  args: {},
+  handler: async (ctx) =>
+    (await ctx.db.query('sniInboundBindings').collect())
+      .filter((b) => b.router?.state === 'active')
+      .map((b) => ({ bindingId: b._id, guard: b.router!.guard ?? [] })),
 });
 
 // --- what the page shows ------------------------------------------------------------------------------

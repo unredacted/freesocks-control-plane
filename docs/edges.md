@@ -3726,11 +3726,22 @@ witness of a names rollout proves only that the generation landed. Each name is 
 node after **both** (`sniRouterProofs`): a **through-node check** (an unauthenticated
 handshake through the node's tested address, presenting the name, gets a certificate valid
 for it) and FCP's **authenticated** client check (or a person's test link). A **fallback
-check** presents a random name no list holds and expects the default site's certificate
-(its names cover the default cover host; it mismatches the presented name, as it should).
-Three failures in a row over at least 30 minutes retire a name **on that node** (drained,
-never its last name; audited `edge.sni.router.name_retired`); two passes in a row offer it
-again, after a fresh authenticated check.
+check** presents a random name no list holds, through the node and to the default site
+itself: the node must answer as the site does (the same certificate, covering the default
+cover host, or the same refusal). A conversion goes `active` only once the fallback passed on
+every node too, and a fallback that keeps failing on a node (three times over 30 minutes)
+reverts the router (`edge.sni.router.fallback_failed`). Three through failures of a name in a
+row over at least 30 minutes retire it **on that node** (drained, never its last name;
+audited `edge.sni.router.name_retired`); two passes in a row offer it again, after a fresh
+authenticated check. Proofs belong to one router: a new conversion starts with none, and
+turning a router off forgets them.
+
+**The guard follows the addresses.** The guard addresses a write carried are kept on the
+binding; the `sni-router` cron computes them again (node and edge addresses, hostnames
+resolved) and writes the block again when they moved, whether or not the names changed.
+
+A router list's name that qualifies again with its own site on other networks has the new
+networks copied onto the entries members get at once (coherence per front follows).
 
 **Front coherence.** A name looks most natural through a front on the network its own site
 lives on. Per name and front: the name's own networks against the front's location network.
@@ -3741,7 +3752,9 @@ known is not checked. Ranking is unchanged.
 **Turning it off** (`POST sni/bindings/{id}/router-off`, or automatic): from `converting`
 the write follows at once (no name only the router serves was issued); a convert write still
 settling is waited for. From `active`, names the original site does not serve (checked against
-it now) stop being issued on every node and drain first. Then one write: the target back, the
+it now) stop being issued on every node and drain first; the write waits (and refuses) while
+any node still offers or drains one, retrying the retire each minute: an origin being
+rotated, or a node whose last name is router-only, holds the router on until it is not. Then one write: the target back, the
 block out; its rollout row carries the transport's new scope, so later tests are checked
 against what the backend holds. Members never lose a name meanwhile: an authenticated session
 does not use the target. The list stays a router list: its names are sent again only once its
@@ -3753,10 +3766,12 @@ digest of that transport's own entry and its router (`scopeToken` in the read ca
 receipt is checked against it instead of the whole-profile token. An egress or logging write
 on the same profile leaves pending receipts valid. When the scope did move (an edit of the
 transport itself) and its names did not, **Re-prove** (`POST sni/bindings/{id}/reprove`)
-issues fresh receipts for what the backend holds, without a write.
+issues fresh receipts for what the backend holds, without a write; FCP's own test then tests
+the names each node already offers again, until each has a confirmed receipt of the Re-prove
+(a witness covers the generation, except under a router).
 
 Status: `GET sni/bindings/{id}/router`. Audited as `edge.sni.router.*` (convert, carryover,
-active, failed, revert, off, name_retired, name_reoffered) and `edge.sni.reprove`: counts and
+active, failed, revert, off, name_retired, name_reoffered, fallback_failed) and `edge.sni.reprove`: counts and
 codes only, never a name or an address.
 
 ### A transport's names

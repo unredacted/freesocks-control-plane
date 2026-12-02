@@ -786,6 +786,7 @@ export const AUDIT_PAYLOAD_ALLOWLIST: Readonly<Record<string, readonly string[]>
   'edge.sni.router.off': ['inboundTag', 'reason'],
   'edge.sni.router.name_retired': ['inboundTag', 'listenerKey', 'fails', 'retired'],
   'edge.sni.router.name_reoffered': ['inboundTag', 'listenerKey'],
+  'edge.sni.router.fallback_failed': ['inboundTag', 'fails'],
   'edge.sni.reprove': ['inboundTag', 'generation', 'count'],
   'edge.sni.transport.manage': [
     'slug',

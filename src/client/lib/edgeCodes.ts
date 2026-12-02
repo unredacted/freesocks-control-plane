@@ -3211,6 +3211,8 @@ const AUDIT_ACTION_LABELS: Record<string, string> = {
   'edge.sni.router.off': 'Router for SNIs turned off',
   'edge.sni.router.name_retired': 'SNI taken off one node by the router checks',
   'edge.sni.router.name_reoffered': 'SNI offered on one node again by the router checks',
+  'edge.sni.router.fallback_failed':
+    'Router for SNIs: SNIs off the list stopped reaching the default site',
   'edge.sni.reprove': 'SNIs sent for a fresh test without a write',
   'edge.sni.transport.manage': "Transport's SNIs managed by FCP",
   'edge.sni.hunt.cert': 'SNIs found in a certificate',

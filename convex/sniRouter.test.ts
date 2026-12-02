@@ -299,8 +299,36 @@ describe('convert', () => {
     await prove(t, bindingId, listenerId, 'a.example');
     expect((await t.mutation(internal.sniRouter.advance, { bindingId })).state).toBe('converting');
     await prove(t, bindingId, listenerId, 'b.example');
+    // The names alone are not enough: a name off the list must still get the default site.
+    expect((await t.mutation(internal.sniRouter.advance, { bindingId })).state).toBe('converting');
+    await prove(t, bindingId, listenerId, '*');
     expect((await t.mutation(internal.sniRouter.advance, { bindingId })).state).toBe('active');
     expect((await bindingOf(t, bindingId))!.router!.state).toBe('active');
+  });
+
+  test('a conversion proves itself afresh: proofs of an earlier router never count', async () => {
+    const { t, bindingId, listenerId } = await seed();
+    await t.action(internal.sniRouter.convert, { bindingId, acknowledgeUnverified: true });
+    // Both names proven; the fallback not yet, when the deadline passes.
+    for (const n of ['a.example', 'b.example']) await prove(t, bindingId, listenerId, n);
+    await t.run(async (ctx) => {
+      const b = (await ctx.db.get(bindingId))!;
+      await ctx.db.patch(bindingId, { router: { ...b.router!, deadline: Date.now() - 1 } });
+    });
+    // Reverted before it went active (the deadline), then written off.
+    await t.mutation(internal.sniRouter.advance, { bindingId });
+    await t.action(internal.sniRouter.revertWrite, { bindingId });
+    expect((await bindingOf(t, bindingId))!.router).toBeUndefined();
+    const left = await t.run((ctx) =>
+      ctx.db
+        .query('sniRouterProofs')
+        .withIndex('by_binding', (q) => q.eq('bindingId', bindingId))
+        .collect(),
+    );
+    expect(left).toEqual([]);
+    // Converted again: nothing is proven until checked again.
+    await t.action(internal.sniRouter.convert, { bindingId, acknowledgeUnverified: true });
+    expect((await t.mutation(internal.sniRouter.advance, { bindingId })).state).toBe('converting');
   });
 
   test('the deadline reverts it at once: target back, block out, the rest untouched', async () => {
@@ -342,13 +370,133 @@ describe('convert', () => {
   });
 });
 
+async function activeRouter() {
+  const s = await seed();
+  await s.t.action(internal.sniRouter.convert, {
+    bindingId: s.bindingId,
+    acknowledgeUnverified: true,
+  });
+  for (const n of ['a.example', 'b.example', '*']) await prove(s.t, s.bindingId, s.listenerId, n);
+  expect((await s.t.mutation(internal.sniRouter.advance, { bindingId: s.bindingId })).state).toBe(
+    'active',
+  );
+  return s;
+}
+
+describe('turning it off from active', () => {
+  test('the router stays while a node still offers a name only it serves', async () => {
+    const { t, panel, bindingId, listenerId } = await activeRouter();
+    const patches = panel.patches;
+    // Both held names are router-only: the node's last one is never retired.
+    await t.mutation(internal.sniRouter.beginRevert, {
+      bindingId,
+      reason: 'operator',
+      routerOnly: ['a.example', 'b.example'],
+    });
+    const out = await t.mutation(internal.sniRouter.advance, { bindingId });
+    expect(out).toMatchObject({ state: 'reverting', waiting: { offered: 1 } });
+    const l = (await t.run((ctx) => ctx.db.get(listenerId)))!;
+    expect(l.tlsNames!.filter((n) => n.status === 'active')).toHaveLength(1);
+    // Nothing written, even when asked: the target still points at the router.
+    expect(await t.action(internal.sniRouter.revertWrite, { bindingId })).toEqual({
+      written: false,
+    });
+    expect(panel.patches).toBe(patches);
+    expect(panel.config.inbounds[0].streamSettings.realitySettings.target).toBe('127.0.0.1:10400');
+  });
+});
+
+describe('fallback', () => {
+  test('a fallback that keeps failing on a node reverts the router', async () => {
+    const { t, bindingId, listenerId } = await activeRouter();
+    await t.run(async (ctx) => {
+      const p = (await ctx.db
+        .query('sniRouterProofs')
+        .withIndex('by_binding_listener_name', (q) =>
+          q.eq('bindingId', bindingId).eq('listenerId', listenerId).eq('name', '*'),
+        )
+        .unique())!;
+      await ctx.db.patch(p._id, {
+        through: 'failed',
+        fails: 2,
+        passes: 0,
+        firstFailAt: Date.now() - RETIRE_AFTER_MS - 1,
+      });
+    });
+    await t.mutation(internal.sniRouter.recordChecks, {
+      results: [{ bindingId, listenerId, name: '*', ok: false, code: 'fallback_wrong_site' }],
+    });
+    expect((await audits(t, 'edge.sni.router.fallback_failed')).length).toBe(1);
+    // The revert is scheduled (it re-checks names against the original site first).
+    const jobs = await t.run((ctx) => ctx.db.system.query('_scheduled_functions').collect());
+    expect(jobs.some((j) => j.name.includes('sniRouter') && j.name.includes('revert'))).toBe(true);
+  });
+});
+
+describe('guard', () => {
+  test('a node that got another address has the guard written again, names unchanged', async () => {
+    const { t, panel, bindingId } = await activeRouter();
+    // The list's other qualified name goes out first: from then on the names hold still.
+    expect((await t.action(internal.sniRollouts.start, { bindingId })).phase).toBe(
+      'panel_confirmed',
+    );
+    const before = (await bindingOf(t, bindingId))!.router!.guard!;
+    await t.run(async (ctx) => {
+      const n = (await ctx.db.query('panelNodes').first())!;
+      await ctx.db.patch(n._id, { address: '203.0.113.50' });
+    });
+    const patches = panel.patches;
+    // Without the guard flag nothing changed for a names rollout.
+    expect((await t.action(internal.sniRollouts.start, { bindingId })).phase).toBe(
+      'nothing_to_change',
+    );
+    const out = await t.action(internal.sniRollouts.start, { bindingId, refreshGuard: true });
+    expect(out.phase).toBe('panel_confirmed');
+    expect(panel.patches).toBe(patches + 1);
+    const guard = (await bindingOf(t, bindingId))!.router!.guard!;
+    expect(guard).toContain('203.0.113.50');
+    expect(guard).not.toEqual(before);
+    const direct = panel.config.outbounds.find(
+      (o: { tag: string }) => o.tag === `fcpsni-${TAG}-direct`,
+    );
+    expect(JSON.stringify(direct.settings.finalRules)).toContain('203.0.113.50');
+  });
+});
+
+describe('site networks', () => {
+  test("a re-qualified name's new networks reach the entries members get", async () => {
+    const { t, listenerId } = await activeRouter();
+    const net = await t.run((ctx) =>
+      ctx.db.insert('edgeNetworks', {
+        slug: 'net-a',
+        label: 'Net A',
+        asns: [],
+        announced: { v4: [], v6: [] },
+        manualPrefixes: ['192.0.2.0/24'],
+        prefixes: { v4: ['192.0.2.0/24'], v6: [] },
+        updatedAt: Date.now(),
+      } as never),
+    );
+    const row = (await t.run((ctx) =>
+      ctx.db
+        .query('sniNames')
+        .withIndex('by_name', (q) => q.eq('name', 'a.example'))
+        .unique(),
+    ))!;
+    await t.mutation(internal.sniFamilies.recordQualification, {
+      id: row._id,
+      ok: true,
+      tlsVersion: 'TLSv1.3',
+      networks: [net],
+    });
+    const l = (await t.run((ctx) => ctx.db.get(listenerId)))!;
+    expect(l.tlsNames!.find((n) => n.name === 'a.example')!.siteNetworks).toEqual([net]);
+  });
+});
+
 describe('proof per node', () => {
   test('repeated through failures retire the name on that node, never its last', async () => {
-    const { t, bindingId, listenerId } = await seed();
-    await t.action(internal.sniRouter.convert, { bindingId, acknowledgeUnverified: true });
-    await prove(t, bindingId, listenerId, 'a.example');
-    await prove(t, bindingId, listenerId, 'b.example');
-    await t.mutation(internal.sniRouter.advance, { bindingId });
+    const { t, bindingId, listenerId } = await activeRouter();
     // Two failures already, the first over thirty minutes ago.
     await t.run(async (ctx) => {
       const p = (await ctx.db

@@ -18,7 +18,7 @@ import { internal } from './_generated/api';
 import { runWithCronOutcome } from './cronHeartbeat';
 import { isPublicIpLiteral } from './lib/edges/ip';
 import { judgeHandshake } from './lib/edges/sni/family';
-import { FALLBACK_PROOF, certCovers } from './lib/edges/sni/router';
+import { FALLBACK_PROOF, certCovers, guardMoved } from './lib/edges/sni/router';
 import { dialAddress, tlsInspect } from './sniQualifyOps';
 
 const GAP_MS = 500;
@@ -63,16 +63,36 @@ export const servedBy = internalAction({
   },
 });
 
-/** One through-node check (exported for tests). */
+const sameNames = (a: readonly string[], b: readonly string[]) =>
+  a.length === b.length && [...a].sort().every((n, i) => n === [...b].sort()[i]);
+
+/**
+ * One through-node check (exported for tests). The fallback presents a random
+ * name no list holds, through the node AND to the default site itself: the
+ * node must answer as that site does (the same certificate, or the same
+ * refusal: a site that refuses names it does not serve refuses them through
+ * the node too). A certificate through the node must cover the default host.
+ */
 export async function throughCheck(
-  c: { name: string; host: string; port: number; defaultHost: string },
+  c: { name: string; host: string; port: number; defaultHost: string; defaultPort: number },
   inspect: typeof tlsInspect = tlsInspect,
+  dial: typeof dialAddress = dialAddress,
 ): Promise<{ ok: boolean; code?: string }> {
   if (c.name === FALLBACK_PROOF) {
     const random = `x${randomBytes(6).toString('hex')}.invalid`;
-    const r = await inspect({ host: c.host, port: c.port, servername: random, wantNames: true });
-    if (!r.ok) return { ok: false, code: 'fallback_refused' };
-    return certCovers(r.names ?? [], c.defaultHost)
+    const node = await inspect({ host: c.host, port: c.port, servername: random, wantNames: true });
+    const at = await dial(c.defaultHost);
+    if (!at.ok) return { ok: false, code: 'fallback_site_unreachable' };
+    const site = await inspect({
+      host: at.host,
+      port: c.defaultPort,
+      servername: random,
+      wantNames: true,
+    });
+    if (!site.ok) return node.ok ? { ok: false, code: 'fallback_wrong_site' } : { ok: true };
+    if (!node.ok) return { ok: false, code: 'fallback_refused' };
+    return certCovers(node.names ?? [], c.defaultHost) &&
+      sameNames(node.names ?? [], site.names ?? [])
       ? { ok: true }
       : { ok: false, code: 'fallback_wrong_site' };
   }
@@ -88,6 +108,23 @@ export const run = internalAction({
     runWithCronOutcome(ctx, 'sni-router', async () => {
       for (const bindingId of await ctx.runQuery(internal.sniRouter.routerBindings, {}))
         await ctx.runMutation(internal.sniRouter.advance, { bindingId });
+      // A node or an edge got another address: the guard is written again,
+      // whether or not the names changed (one rollout, through the ledger).
+      for (const r of await ctx.runQuery(internal.sniRouter.routerGuards, {})) {
+        const now = await ctx.runAction(internal.sniRouterChecks.guardAddresses, {
+          bindingId: r.bindingId,
+        });
+        if (!guardMoved(r.guard, now)) continue;
+        try {
+          await ctx.runAction(internal.sniRollouts.start, {
+            bindingId: r.bindingId,
+            refreshGuard: true,
+          });
+        } catch (err) {
+          // Busy (another change holds the profile): the next run tries again.
+          console.warn(`[sni-router] guard refresh deferred: ${(err as Error).message}`);
+        }
+      }
       const due = await ctx.runQuery(internal.sniRouter.dueChecks, {});
       const results = [];
       for (const c of due) {

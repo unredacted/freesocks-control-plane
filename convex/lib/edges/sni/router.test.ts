@@ -5,6 +5,7 @@ import {
   coherenceOf,
   convertStep,
   foldThrough,
+  guardMoved,
   heldVerdicts,
   nodePortVerdict,
   offeredThrough,
@@ -152,5 +153,13 @@ describe('coherence', () => {
     expect(offeredThrough({ siteNetworks: ['n1'] }, 'n1')).toBe(true);
     expect(offeredThrough({}, 'n2')).toBe(true);
     expect(offeredThrough({ siteNetworks: ['n1'] }, undefined)).toBe(true);
+  });
+});
+
+describe('guardMoved', () => {
+  it('compares as sets', () => {
+    expect(guardMoved(['192.0.2.1', '2001:db8::1'], ['2001:db8::1', '192.0.2.1'])).toBe(false);
+    expect(guardMoved(['192.0.2.1'], ['192.0.2.1', '192.0.2.2'])).toBe(true);
+    expect(guardMoved([], [])).toBe(false);
   });
 });

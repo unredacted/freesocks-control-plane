@@ -219,3 +219,10 @@ export function offeredThrough(
     entry.offNetworkOk === true || coherenceOf(entry.siteNetworks, frontNetwork) !== 'off_network'
   );
 }
+
+/** Whether a freshly computed guard (node and edge addresses) differs from the one written. */
+export function guardMoved(written: readonly string[], now: readonly string[]): boolean {
+  const a = [...written].sort();
+  const b = [...now].sort();
+  return a.length !== b.length || a.some((x, i) => x !== b[i]);
+}
