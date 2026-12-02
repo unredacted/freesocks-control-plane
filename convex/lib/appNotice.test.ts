@@ -172,7 +172,9 @@ describe('the apps it names', () => {
       modeId: 'freedom-xhttp',
       notice: SINGBOX_MODE,
     });
-    expect(apps).toEqual(['Hiddify', 'Anywhere']);
+    // Apps that refresh by themselves first: Anywhere (update by hand only)
+    // now ranks after FlClash.
+    expect(apps).toEqual(['Hiddify', 'FlClash']);
     const unflagged: CatalogClient[] = DEFAULT_CLIENTS.map(({ xhttp: _xhttp, ...c }) => c);
     const named = noticeApps(unflagged, {
       backend: 'remnawave',

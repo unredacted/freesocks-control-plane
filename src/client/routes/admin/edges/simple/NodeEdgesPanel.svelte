@@ -44,11 +44,15 @@
    * Recent activity names a failed run by what it was (adding a spare is no
    * replacement) with the provider's words, and links it to the run.
    *
-   * A retiring address (drained after a Replace) says when it is deleted; "Delete
-   * now" ends its drain early (DELETE the edge: members who have not refreshed
-   * lose it), "Keep as a spare" puts it back among the spares (the operator
-   * reactivate). Both refuse while a rotation, a restore or a pause holds the
-   * origin, so they are offered only when nothing does.
+   * A retiring address (drained after a Replace) says when it is deleted;
+   * "Keep as a spare" puts it back among the spares (the operator reactivate),
+   * refused while a rotation, a restore or a pause holds the origin, so it is
+   * offered only when nothing does.
+   *
+   * Taking one address out of use, deleting one (a retiring one early
+   * included) and removing a location live ONLY in Technical details (Edges
+   * tab: each edge's menu, relay/NodeLocationsCard.svelte). "Retire or remove"
+   * beside the addresses (RetireRemoveButton) opens the fold at that tab.
    *
    * Each address in use or spare says what it counts as from each checked
    * country (works, blocked since, down, not checked, why, and whether that
@@ -98,7 +102,6 @@
   } from '@client/lib/edgeCodes';
   import {
     attentionQuery,
-    deleteEdge,
     deleteRelay,
     edgeConfigQuery,
     edgeCountriesQuery,
@@ -130,7 +133,9 @@
   import { anyCountryCheckPending } from '../lib/countryCheckRequests';
   import { assertEdgeOk, edgeErrorMessage } from '../lib/edgeErrors';
   import { transportName } from '../lib/format';
-  import { edgesPaths } from '../lib/routes';
+  import { edgesPaths, type RelayTab } from '../lib/routes';
+  import { sectionId } from '../../servers/lib/nodeSectionState.svelte';
+  import { withTab } from './detailsLink';
   import { oneAddressNote, originSentence, statusOf } from '../lib/statusWords';
   import EndpointTestCard from './EndpointTestCard.svelte';
   import AddressRow from './AddressRow.svelte';
@@ -142,7 +147,7 @@
   import IssueRow from '../components/IssueRow.svelte';
   import MoreText from '../components/MoreText.svelte';
   import { splitLead } from '@client/lib/splitLead';
-  import { endNowWords } from './drainWords';
+  import RetireRemoveButton from './RetireRemoveButton.svelte';
   import { SPREAD_CARD, SPREAD_CONFIRM, spreadMovesWords } from './spreadWords';
   import LanesCard from './LanesCard.svelte';
   import {
@@ -171,8 +176,23 @@
     protectHref,
     detailsHref,
   }: Props = $props();
+  const DETAILS_SECTION_ID = sectionId('details');
   /** Where a run's progress opens: the page's own place, else the protect sheet on Overview. */
   const runLink = (id: string): string => (runHref ? runHref(id) : edgesPaths.home({ run: id }));
+  /**
+   * The node's Technical details, at `tab` when given: the page's own fold
+   * (`detailsHref`) or the origin details address, which finds it. Scrolled
+   * to as well, since the address may already name the fold (no scroll then).
+   */
+  function openDetails(tab?: RelayTab): void {
+    const base = detailsHref ?? edgesPaths.relay(slug);
+    router.navigate(tab ? withTab(base, tab) : base);
+    requestAnimationFrame(() =>
+      document
+        .getElementById(DETAILS_SECTION_ID)
+        ?.scrollIntoView({ behavior: 'smooth', block: 'start' }),
+    );
+  }
   const uid = $props.id();
 
   const qc = useQueryClient();
@@ -376,8 +396,8 @@
     choosing = null;
     replacing = { kind, edge, spareEdgeId };
   }
-  // A retiring address: end its drain now, or keep it as a spare.
-  let ending = $state<{ edge: EdgeAdmin; action: 'delete' | 'keep' } | null>(null);
+  // A retiring address: keep it as a spare (ending it early is in Technical details).
+  let ending = $state<{ edge: EdgeAdmin; action: 'keep' } | null>(null);
   const canEndDrains = $derived(
     !!relay && !relay.deleting && !relay.restore && !relay.quarantine && !relay.activeRotationId,
   );
@@ -543,11 +563,7 @@
             {#if canProtectAgain && !protectAgainFirst}
               <DropdownMenu.Item onSelect={() => (againOpen = true)}>Front again</DropdownMenu.Item>
             {/if}
-            <DropdownMenu.Item
-              onSelect={() => router.navigate(detailsHref ?? edgesPaths.relay(relay.slug))}
-            >
-              Technical details
-            </DropdownMenu.Item>
+            <DropdownMenu.Item onSelect={() => openDetails()}>Technical details</DropdownMenu.Item>
             <DropdownMenu.Separator />
             <DropdownMenu.Item
               variant="destructive"
@@ -717,10 +733,14 @@
         }}
         onRunStarted={(id) => router.navigate(runLink(id))}
         rows={addressRows}
+        onRetireRemove={() => openDetails('edges')}
       />
     {:else}
       <section aria-labelledby={`${uid}-addresses`}>
-        <h3 id={`${uid}-addresses`} class="mb-3 text-sm font-semibold">Addresses</h3>
+        <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <h3 id={`${uid}-addresses`} class="text-sm font-semibold">Addresses</h3>
+          <RetireRemoveButton onclick={() => openDetails('edges')} />
+        </div>
         <div class="rounded-lg border px-3">
           {#if shownEdges.length === 0}
             <p class="text-muted-foreground py-3 text-sm">No address yet.</p>
@@ -828,40 +848,23 @@
   {/if}
   {#if ending}
     {@const e = ending.edge}
-    {#if ending.action === 'delete'}
-      {@const w = endNowWords(e, addressOf(e))}
-      <ActionConfirm
-        open={true}
-        title={w.title}
-        body={w.body}
-        confirmLabel={w.label}
-        danger
-        onClose={() => (ending = null)}
-        run={async () => {
-          assertEdgeOk(await deleteEdge(e.id));
-          toast.success(w.done);
-          invalidateRelay(qc, slug);
-        }}
-      />
-    {:else}
-      {@const keepNote = config.data
-        ? spareInUseWords(config.data.config, relay, slotOf(e.id))
-        : null}
-      <ActionConfirm
-        open={true}
-        title={`Keep ${addressOf(e)} as a spare?`}
-        body={`It stops retiring and waits as a spare that can go in use again later. Members are not given it, and your provider keeps billing for it.${
-          keepNote ? ` ${keepNote}` : ''
-        }`}
-        confirmLabel="Keep as a spare"
-        onClose={() => (ending = null)}
-        run={async () => {
-          assertEdgeOk(await resolveEdgeOperator(e.id, 'reactivate'));
-          toast.success(`${addressOf(e)} is a spare again.`);
-          invalidateRelay(qc, slug);
-        }}
-      />
-    {/if}
+    {@const keepNote = config.data
+      ? spareInUseWords(config.data.config, relay, slotOf(e.id))
+      : null}
+    <ActionConfirm
+      open={true}
+      title={`Keep ${addressOf(e)} as a spare?`}
+      body={`It stops retiring and waits as a spare that can go in use again later. Members are not given it, and your provider keeps billing for it.${
+        keepNote ? ` ${keepNote}` : ''
+      }`}
+      confirmLabel="Keep as a spare"
+      onClose={() => (ending = null)}
+      run={async () => {
+        assertEdgeOk(await resolveEdgeOperator(e.id, 'reactivate'));
+        toast.success(`${addressOf(e)} is a spare again.`);
+        invalidateRelay(qc, slug);
+      }}
+    />
   {/if}
   <SpareDialog
     bind:open={spareOpen}

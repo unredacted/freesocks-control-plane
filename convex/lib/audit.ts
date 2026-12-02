@@ -292,6 +292,9 @@ export const AUDIT_PAYLOAD_ALLOWLIST: Readonly<Record<string, readonly string[]>
   'admin.client.update': ['name'],
   'admin.client.delete': ['name'],
   'admin.client.upsert': ['name', 'created'],
+  // The "Not recommended" app group's copy: which fields changed and which
+  // are now customized, by name only.
+  'admin.client.guidance.change': ['changed', 'customized'],
   // Idempotent backend-server upsert by slug (Ansible / IaC); never the config secret.
   'admin.backend_server.upsert': ['slug', 'backend', 'created'],
   // Slug-addressed backend-server delete (migrate / IaC).

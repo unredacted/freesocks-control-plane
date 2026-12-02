@@ -1,7 +1,7 @@
 # FreeSocks translation review — Russian (Русский)
 
 Generated from `messages/en.json` (source of truth) vs `messages/ru.json`.
-**386 of 993 strings are missing** (the app currently shows English for
+**397 of 1004 strings are missing** (the app currently shows English for
 those); the rest are first-pass machine translations that need a native speaker's
 review.
 
@@ -687,7 +687,7 @@ review.
 | `error.locationUnavailable` | That location cannot take your key right now. Please try again later. | ⚠️ **MISSING** |
 | `error.locationSame` | Your key is already in that location. | ⚠️ **MISSING** |
 
-## `setup` — The "set up your app" section: recommended VPN clients per platform, install steps. *(9 missing)*
+## `setup` — The "set up your app" section: recommended VPN clients per platform, install steps. *(20 missing)*
 
 | Key | English | Russian (Русский) |
 | --- | --- | --- |
@@ -707,6 +707,8 @@ review.
 | `setup.proprietary` | Proprietary | Проприетарное |
 | `setup.easeEasy` | Easy to use | Простое в использовании |
 | `setup.easeAdvanced` | Advanced | Для продвинутых |
+| `setup.autoRefreshOn` | Updates by itself | ⚠️ **MISSING** |
+| `setup.noDeviceId` | Doesn't identify your device | ⚠️ **MISSING** |
 | `setup.viewSource` | Source | Исходный код |
 | `setup.intro` | Copy your subscription link above, then add it to a compatible app: | Скопируйте ссылку подписки выше и добавьте её в совместимое приложение: |
 | `setup.android` | Android | Android |
@@ -740,6 +742,15 @@ review.
 | `setup.clientDesc.throne` | An advanced desktop client that honors your plan's device limit, with solid Linux support. Expect manual setup. | Продвинутый настольный клиент, соблюдающий лимит устройств вашего плана, с хорошей поддержкой Linux. Настройка ручная. |
 | `setup.clientDesc.shadowrocket` | A paid, closed-source iOS app that is popular and reliable. Worth using if you already own it; the open-source apps above do the same job for free. | Платное приложение для iOS с закрытым кодом, популярное и надёжное. Имеет смысл, если оно у вас уже есть; приложения с открытым кодом выше делают то же самое бесплатно. |
 | `setup.clientDesc.outline` | The simplest experience there is: paste your access key and connect. Only works with Outline (Shadowsocks) access keys. | Максимально простой вариант: вставьте ключ доступа и подключитесь. Работает только с ключами доступа Outline (Shadowsocks). |
+| `setup.notRecommended.title` | Not recommended | ⚠️ **MISSING** |
+| `setup.notRecommended.intro` | We move to new server addresses often, so a block doesn't cut you off for long. Apps that update your key by themselves pick up the new addresses. The apps below don't, so after a move they keep trying servers that are already gone. | ⚠️ **MISSING** |
+| `setup.notRecommended.refreshOffTitle` | Automatic updates start off | ⚠️ **MISSING** |
+| `setup.notRecommended.refreshOffBody` | These apps can update your key by themselves, but only after you turn it on in the app's subscription settings. Once it's on, they work as well as the apps above. Until then, when the app stops connecting, update the subscription by hand. | ⚠️ **MISSING** |
+| `setup.notRecommended.manualOnlyTitle` | Updates only by hand | ⚠️ **MISSING** |
+| `setup.notRecommended.manualOnlyBody` | These apps never update your key by themselves. When we move to new servers, they keep trying the old ones. If you use one, update the subscription in the app whenever it stops connecting. | ⚠️ **MISSING** |
+| `setup.notRecommended.unverifiedTitle` | Not checked | ⚠️ **MISSING** |
+| `setup.notRecommended.unverifiedBody` | We couldn't confirm that these apps update your key by themselves. If you use one, update the subscription in the app whenever it stops connecting. | ⚠️ **MISSING** |
+| `setup.notRecommended.noneRecommended` | None of the apps for this device update your key by themselves. You can still use one: read its note below. | ⚠️ **MISSING** |
 
 ## `mirror` — The "trouble connecting? try a mirror" fallback flow. *(13 missing)*
 

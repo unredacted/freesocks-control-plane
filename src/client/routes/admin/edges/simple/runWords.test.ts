@@ -22,6 +22,7 @@ import {
   isRealityLink,
   TEST_PROFILE_NOTE,
 } from './runWords';
+import { statusText } from './statusWords';
 
 describe('needButtons', () => {
   it('gives every need one button, at most one secondary, no em-dash', () => {
@@ -550,12 +551,20 @@ describe('providerPickWords', () => {
       counts: '2 in use, 1 spare.',
       cooling:
         'An address here was just blocked. Automatic work skips this location for about 30 minutes.',
-      refused:
-        'The provider refused to create an address here. Check its quota and settings. Automatic work uses other locations for about 3 hours, or until you add an address here by hand.',
+      refused: {
+        headline: 'The provider refused to create an address here',
+        facts: [
+          { label: 'To fix', text: 'Check its quota and settings at the provider.' },
+          {
+            label: 'Meanwhile',
+            text: 'Automatic work uses other locations for about 3 hours, or until you add an address here by hand.',
+          },
+        ],
+      },
     });
     expect(w.notes).toEqual([
-      'Members on REALITY have no backup at another provider.',
-      '1 address is still missing; automatic upkeep adds it.',
+      { headline: 'Members on REALITY have no backup at another provider.', facts: [] },
+      { headline: '1 address is still missing; automatic upkeep adds it.', facts: [] },
     ]);
     expect(w.outside).toEqual([]);
   });
@@ -603,7 +612,7 @@ describe('providerPickWords: who adds a missing address', () => {
   };
   it('names the location and says automatic upkeep adds it only when upkeep provisions', () => {
     expect(providerPickWords(view, { upkeepAdds: true }).notes).toEqual([
-      '1 address is still missing (Region A); automatic upkeep adds it.',
+      { headline: '1 address is still missing (Region A); automatic upkeep adds it.', facts: [] },
     ]);
   });
   it('a location not trusted yet: upkeep adds nothing there, a spare made there by hand and tested does', () => {
@@ -612,15 +621,55 @@ describe('providerPickWords: who adds a missing address', () => {
       missing: [{ ...view.missing[0]!, trusted: false }],
     };
     expect(providerPickWords(untrusted, { upkeepAdds: true }).notes).toEqual([
-      '1 address is still missing (Region A). Automatic upkeep adds none in a location until an address there is tested. Add a spare in Region A and test it.',
+      {
+        headline: '1 address is still missing (Region A)',
+        facts: [
+          {
+            label: 'Why',
+            text: 'Automatic upkeep adds none in a location until an address there is tested.',
+          },
+          { label: 'To fix', text: 'Add a spare in Region A and test it.' },
+        ],
+      },
     ]);
   });
   it('with upkeep off it says nothing adds it on its own, and points to a spare or removing the location', () => {
     expect(providerPickWords(view, { upkeepAdds: false }).notes).toEqual([
-      '1 address is still missing (Region A). Nothing adds it on its own. Add a spare there, or remove the location.',
+      {
+        headline: '1 address is still missing (Region A)',
+        facts: [
+          { label: 'Why', text: 'Nothing adds it on its own.' },
+          {
+            label: 'To fix',
+            text: 'Add a spare there, or remove the location in Technical details.',
+          },
+        ],
+      },
     ]);
     // The default is the safe one: never promise upkeep that does not run.
-    expect(providerPickWords(view).notes[0]).toMatch(/Nothing adds it on its own/);
+    expect(statusText(providerPickWords(view).notes[0]!)).toMatch(/Nothing adds it on its own/);
+  });
+  it('a spend cap that holds it back says the cap, the room and the way on, each on its own line', () => {
+    const w = providerPickWords(
+      {
+        ...view,
+        upkeepHold: { code: 'account_spend_cap_reached', capFits: 3, capWanted: 4 },
+      },
+      { upkeepAdds: true },
+    );
+    expect(w.notes).toEqual([
+      {
+        headline: '1 address is still missing (Region A)',
+        facts: [
+          { label: 'Why', text: "The account's monthly spend cap holds it back." },
+          {
+            label: 'Cap',
+            text: 'The cap fits 3 addresses and 4 are wanted, and a replacement needs room for one more.',
+          },
+          { label: 'To fix', text: 'Raise the cap on the account, or remove an address.' },
+        ],
+      },
+    ]);
   });
   it('several missing, and a missing address with no location to name', () => {
     expect(
@@ -636,7 +685,16 @@ describe('providerPickWords: who adds a missing address', () => {
         { upkeepAdds: false },
       ).notes,
     ).toEqual([
-      '2 addresses are still missing (Region A, Region B). Nothing adds them on its own. Add a spare there, or remove those locations.',
+      {
+        headline: '2 addresses are still missing (Region A, Region B)',
+        facts: [
+          { label: 'Why', text: 'Nothing adds them on its own.' },
+          {
+            label: 'To fix',
+            text: 'Add a spare there, or remove those locations in Technical details.',
+          },
+        ],
+      },
     ]);
     expect(
       providerPickWords(
@@ -646,7 +704,15 @@ describe('providerPickWords: who adds a missing address', () => {
         },
         { upkeepAdds: false },
       ).notes,
-    ).toEqual(['1 address is still missing. Nothing adds it on its own. Add a spare address.']);
+    ).toEqual([
+      {
+        headline: '1 address is still missing',
+        facts: [
+          { label: 'Why', text: 'Nothing adds it on its own.' },
+          { label: 'To fix', text: 'Add a spare address.' },
+        ],
+      },
+    ]);
   });
 });
 
@@ -694,7 +760,7 @@ describe('spareInUseWords', () => {
     // The beta case: 4 wanted, 3 in use, the free slot held for a location with nothing in use.
     const four = { ...node, desiredPublished: 4, publishedEdgeIds: ['e1', 'e2', 'e3'] };
     const words =
-      'It stays a spare. The free slot is held for an address in Region A (Acct A), which this node still lacks. To use it, choose Replace address on an address in use, or remove that location from the node.';
+      'It stays a spare. The free slot is held for an address in Region A (Acct A), which this node still lacks. To use it, choose Replace address on an address in use, or remove that location from the node in Technical details.';
     expect(spareInUseWords(on, four, held)).toBe(words);
     // Never "may go in use right away" for it, whatever the switches.
     expect(spareInUseWords({ ...on, autoPublishStandby: false }, four, held)).toBe(words);
@@ -719,7 +785,7 @@ describe('spareInUseWords', () => {
         held: 2,
       }),
     ).toBe(
-      'It stays a spare. The free slots are held for an address in Region A (Acct A) or Region B, which this node still lacks. To use it, choose Replace address on an address in use, or remove those locations from the node.',
+      'It stays a spare. The free slots are held for an address in Region A (Acct A) or Region B, which this node still lacks. To use it, choose Replace address on an address in use, or remove those locations from the node in Technical details.',
     );
     expect(
       heldSpareWords({ missing: [{ locationId: null, label: null, accountName: null }] }),

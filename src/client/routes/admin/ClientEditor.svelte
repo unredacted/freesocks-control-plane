@@ -47,6 +47,9 @@
     xhttp: c?.xhttp === true ? 'yes' : c?.xhttp === false ? 'no' : '',
     // And for Hysteria 2, where only 'yes' is offered to members.
     hysteria2: c?.hysteria2 === true ? 'yes' : c?.hysteria2 === false ? 'no' : '',
+    // '' = not verified; else on / off / never.
+    autoRefresh: c?.autoRefresh ?? '',
+    refreshViaHeader: c?.refreshViaHeader ?? false,
     // '' = from the app's name.
     format: c?.format ?? '',
     description: c?.description ?? '',
@@ -67,6 +70,8 @@
   let ipv6 = $state(init.ipv6);
   let xhttp = $state(init.xhttp);
   let hysteria2 = $state(init.hysteria2);
+  let autoRefresh = $state<string>(init.autoRefresh);
+  let refreshViaHeader = $state(init.refreshViaHeader);
   let format = $state<string>(init.format);
   let description = $state(init.description);
   let enabled = $state(init.enabled);
@@ -94,6 +99,8 @@
       ipv6: ipv6 === 'yes' ? true : ipv6 === 'no' ? false : null,
       xhttp: xhttp === 'yes' ? true : xhttp === 'no' ? false : null,
       hysteria2: hysteria2 === 'yes' ? true : hysteria2 === 'no' ? false : null,
+      autoRefresh: autoRefresh || null,
+      refreshViaHeader: autoRefresh === 'on' && refreshViaHeader ? true : null,
       format: format || null,
       description: description.trim() || null,
       enabled,
@@ -260,6 +267,38 @@
           refused to connect once one character of the entry's pin was changed. An app that ignores
           the pin would send the member's password to any server.
         </p>
+      </div>
+      <div>
+        <label class="text-xs text-muted-foreground mb-1 block" for="cl-autorefresh">
+          Refreshes the subscription
+        </label>
+        <select
+          id="cl-autorefresh"
+          bind:value={autoRefresh}
+          class="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+        >
+          <option value="">Not checked (not recommended)</option>
+          <option value="on">On: by itself, no settings changed (recommended)</option>
+          <option value="off">Off until the member turns it on (not recommended)</option>
+          <option value="never">Never: update by hand only (not recommended)</option>
+        </select>
+        <p class="text-xs text-muted-foreground/80 mt-1">
+          Members are recommended only apps marked "On": blocked servers are replaced, and an app
+          that doesn't refetch keeps trying the old ones. "On" also counts an app that follows the
+          update interval FCP sends. Set it from the app's own code or official docs, never a guess.
+        </p>
+        {#if autoRefresh === 'on'}
+          <label class="mt-2 flex items-start gap-2 text-sm">
+            <input type="checkbox" class="mt-1" bind:checked={refreshViaHeader} />
+            <span>
+              Only through FCP's update interval (no schedule of its own)
+              <span class="block text-xs text-muted-foreground/80">
+                A mirror link can't send that interval, so a member importing a mirror sees this app
+                under "Not recommended".
+              </span>
+            </span>
+          </label>
+        {/if}
       </div>
       <div>
         <label class="text-xs text-muted-foreground mb-1 block" for="cl-format">
