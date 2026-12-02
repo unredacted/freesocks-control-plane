@@ -1142,6 +1142,7 @@
                   nodeLabel={nodeStatus.data?.node?.label ?? null}
                   nodeLoad={nodeStatus.data ? (nodeStatus.data.node?.load ?? null) : undefined}
                   nodeRelay={nodeStatus.data?.node?.relay ?? null}
+                  manualRefreshApp={data.subscription.manualRefreshApp}
                 >
                   {#snippet actions()}
                     <!-- Key actions live on the pass: switch server (gentlest first -

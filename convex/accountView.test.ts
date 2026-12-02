@@ -303,6 +303,7 @@ describe('getAccountView golden answers', () => {
               "code": "AMS",
               "label": "Amsterdam",
             },
+            "manualRefreshApp": null,
             "mirrors": [],
             "shortUuid": "",
             "status": "active",
@@ -378,6 +379,7 @@ describe('getAccountView golden answers', () => {
             "code": "AMS",
             "label": "Amsterdam",
           },
+          "manualRefreshApp": null,
           "mirrors": [
             {
               "formats": [
@@ -471,6 +473,46 @@ describe('getAccountView golden answers', () => {
     );
   });
 
+  test('an app that never refreshes by itself is named; an unknown or refreshing one is not', async () => {
+    const { t, userId, subId } = await world();
+    const client = (name: string, autoRefresh?: 'on' | 'off' | 'never') =>
+      t.run((ctx) =>
+        ctx.db.insert('clients', {
+          name,
+          platforms: ['android'],
+          backends: ['remnawave'],
+          homepageUrl: 'https://example.org',
+          hwid: false,
+          ...(autoRefresh === undefined ? {} : { autoRefresh }),
+          enabled: true,
+          priority: 1,
+          updatedAt: Date.now(),
+        }),
+      );
+    await client('v2rayNG', 'off');
+    await client('Hiddify', 'on');
+    await client('Karing');
+    const seen = (apps: string[]) =>
+      t.run((ctx) =>
+        ctx.db.patch(subId!, {
+          appsSeen: apps.map((app, i) => ({ app, at: Date.now() - (i + 1) * 60_000 })),
+        }),
+      );
+    const app = async () =>
+      (await t.action(internal.account.getAccountView, { userId }))?.subscription?.manualRefreshApp;
+
+    expect(await app()).toBeNull();
+    await seen(['hiddify', 'karing', 'happ']);
+    expect(await app()).toBeNull();
+    await seen(['hiddify', 'v2rayng']);
+    expect(await app()).toEqual({ name: 'v2rayNG', refresh: 'off' });
+    // Past the window it no longer counts.
+    await t.run((ctx) =>
+      ctx.db.patch(subId!, { appsSeen: [{ app: 'v2rayng', at: Date.now() - 15 * 86_400_000 }] }),
+    );
+    expect(await app()).toBeNull();
+  });
+
   test('an unknown user is null', async () => {
     const { t, userId } = await world({ sub: false });
     await t.run((ctx) => ctx.db.delete(userId));
@@ -501,6 +543,7 @@ describe('getAccountView with the backend unreachable', () => {
               "code": "AMS",
               "label": "Amsterdam",
             },
+            "manualRefreshApp": null,
             "mirrors": [],
             "shortUuid": "",
             "status": "unknown",
@@ -578,6 +621,7 @@ describe('GET /api/v1/account golden answers', () => {
               "code": "AMS",
               "label": "Amsterdam",
             },
+            "manualRefreshApp": null,
             "mirrors": [
               {
                 "formats": [

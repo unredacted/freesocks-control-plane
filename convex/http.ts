@@ -16,6 +16,7 @@ import type { ActionCtx } from './_generated/server';
 import { api, internal } from './_generated/api';
 import { registerEdgeRoutes } from './httpEdges';
 import { appNoticeContent } from './appNotices';
+import { noteSubscriptionApp } from './appsSeen';
 import { bodyIsCacheable, cacheIsServable } from './lib/edges/sni/country';
 import { checkInfraUrl } from './lib/urlSafety';
 import { storedCountry, suggestionCountry, type CountryFields } from './lib/memberCountry';
@@ -1376,6 +1377,10 @@ http.route({
     const { sub, hints, lane } = dc;
 
     const now = Date.now();
+    // Which app this is, as a coarse id, for the account page's line about
+    // apps that never refresh by themselves (convex/appsSeen.ts): scheduled
+    // only when the row says it is due, never the User-Agent itself.
+    await noteSubscriptionApp(ctx, sub, ua, now);
     // The validator the app holds, if any: a matching answer is a 304.
     const ifNoneMatch = req.headers.get('if-none-match');
     // A cached or stale body passes the Hysteria guard again

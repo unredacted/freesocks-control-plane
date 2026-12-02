@@ -302,6 +302,7 @@ export const seedClients = internalMutation({
         ipv6: c.ipv6 ?? undefined,
         xhttp: c.xhttp ?? undefined,
         hysteria2: c.hysteria2 ?? undefined,
+        autoRefresh: c.autoRefresh ?? undefined,
         format: c.format ?? undefined,
         enabled: c.enabled,
         priority: c.priority,
@@ -316,8 +317,8 @@ export const seedClients = internalMutation({
 /**
  * OPERATOR-RUN catalog refresh: upsert every DEFAULT_CLIENTS row by name,
  * OVERWRITING the default-managed fields (homepageUrl, easeOfUse, openSource,
- * license, sourceUrl, schemeId, hwid, ipv6, xhttp, hysteria2, format, platforms,
- * backends, priority) on rows that already exist - unlike seedClients, which is
+ * license, sourceUrl, schemeId, hwid, ipv6, xhttp, hysteria2, autoRefresh, format,
+ * platforms, backends, priority) on rows that already exist - unlike seedClients, which is
  * insert-if-missing only.
  * Use after a defaults change (e.g. the install-page URL repoints) to push it
  * to a deployed instance: `bunx convex run seed:refreshDefaultClients '{}'`.
@@ -352,6 +353,7 @@ export const refreshDefaultClients = internalMutation({
         ipv6: c.ipv6 ?? undefined,
         xhttp: c.xhttp ?? undefined,
         hysteria2: c.hysteria2 ?? undefined,
+        autoRefresh: c.autoRefresh ?? undefined,
         format: c.format ?? undefined,
         priority: c.priority,
         updatedAt: Date.now(),
@@ -834,6 +836,8 @@ export const seedCutover = internalAction({
     // A build with the app notice deployed again after `appNotices:clearForRollback`
     // writes its records again (a no-op unless they were turned off).
     await ctx.runMutation(internal.appNotices.resumeRecords, {});
+    // The same for the record of which apps fetched a key (`appsSeen:clearForRollback`).
+    await ctx.runMutation(internal.appsSeen.resumeRecords, {});
     // Paid Telegram Stars orders from before their value was recorded get it
     // at the current Stars rate (a no-op once none is left, or while no rate is set).
     await ctx.runAction(internal.billing.backfillStarsOrderValues, {});

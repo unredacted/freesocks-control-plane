@@ -14,6 +14,7 @@
 import type { DatabaseReader } from '../_generated/server';
 import type { BackendId } from './backendIds';
 import { mirrorFormatOfApp, type MirrorFormat } from './mirrorFormats';
+import type { AutoRefresh } from '../../src/shared/clientRecommendation';
 
 export type ClientBackend = BackendId;
 
@@ -55,6 +56,15 @@ export interface CatalogClient {
   // allowlist: on a Hysteria mode only `true` is offered, because an app that
   // ignores the pin hands the member's password to whoever answers.
   hysteria2?: boolean;
+  // How the app refreshes an imported subscription, VERIFIED from its own code
+  // or official docs (docs/client-compatibility.md "Refresh behaviour"): 'on' =
+  // by itself with no settings changed (its own default, or it honours the
+  // `profile-update-interval` FCP sends), 'off' = only once the member turns it
+  // on, 'never' = by hand only, missing = not verified. Only 'on' apps are
+  // recommended; the rest go under "Not recommended"
+  // (src/shared/clientRecommendation.ts), because FCP retires blocked edges
+  // and an app that never refetches keeps dialing the dead ones.
+  autoRefresh?: AutoRefresh;
   // The subscription format the app reads: which of a mirror's objects it
   // imports (docs/mirrors.md "Formats"). Missing = from the app's name, by
   // the rules a User-Agent goes by (`mirrorFormatOfApp`); set it whenever the
@@ -369,6 +379,7 @@ export async function resolveClients(db: DatabaseReader): Promise<CatalogClient[
     ipv6: r.ipv6 ?? undefined,
     xhttp: r.xhttp ?? undefined,
     hysteria2: r.hysteria2 ?? undefined,
+    autoRefresh: r.autoRefresh ?? undefined,
     format: r.format ?? undefined,
     description: r.description ?? undefined,
     enabled: r.enabled,
