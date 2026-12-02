@@ -12,16 +12,19 @@
    *   Addresses    the Edges panel when an origin fronts it (loaded lazily;
    *                `?test=<edgeId>` opens its test card), else "Front this
    *                node", which opens the protect sheet here (`?front=1`)
-   *   Transports   port changes, each transport with Change port and the
-   *                addresses members get (and the operator's own fronts apart),
-   *                Add a transport. A transport FCP fronts says in one line
-   *                that members get the node's addresses above and an SNI of
-   *                its SNI list, in place of the Host FCP keeps for it
-   *                (`AddressView.fcpOwned`: a template, not edited by hand)
+   *   Transports   how members reach the node, grouped by mode
+   *                (components/TransportsSection.svelte, lib/transportRows.ts):
+   *                each transport's status, how it is reached (fronted,
+   *                direct, encrypted twin, not reached), its actions (Add an
+   *                address, Change port, Front this node, the twin's and an
+   *                extra mode's Stop), and Details (the Hosts with Edit, the
+   *                Host FCP keeps as a template, old fronts, mode groups)
    *   SNIs         each REALITY transport's SNIs and their one next step
    *                (TransportNames: manage, add suggestions, send, test)
-   *   Modes        its mode, whether members can pick it, the mode groups each
-   *                transport is in, and the modes it also serves (ExtraModesCard)
+   *   Modes        its mode, whether members can pick it, and turning on the
+   *                encrypted twin or another mode (EncryptedTwinCard,
+   *                ExtraModesCard); once one has its transport, its status
+   *                and Stop are on that transport's row instead
    *   Activity     the fronted node's recent activity
    *   Technical details  closed by default (`?section=details&tab=`): ALL of
    *                the origin page (edges/relay/TechnicalDetails.svelte: its
@@ -52,7 +55,6 @@
   import MoreText from '../edges/components/MoreText.svelte';
   import { edgeSummaryQuery, invalidateOverview, relayLookupQuery } from '@client/lib/edgesApi';
   import { transportsQuery } from '@client/lib/sniApi';
-  import { edgesPaths } from '../edges/lib/routes';
   import TransportNames from '../edges/names/TransportNames.svelte';
   import OriginNotices from '../edges/relay/OriginNotices.svelte';
   import NodeActivity from '../edges/simple/NodeActivity.svelte';
@@ -66,29 +68,24 @@
   import NamesDialog from './components/NamesDialog.svelte';
   import NodeActions from './components/NodeActions.svelte';
   import AddTransportDialog from './components/AddTransportDialog.svelte';
-  import PortChangesCard from './components/PortChangesCard.svelte';
   import PortDialog from './components/PortDialog.svelte';
   import RunProgress from './components/RunProgress.svelte';
   import SectionBar from './components/SectionBar.svelte';
+  import TransportsSection from './components/TransportsSection.svelte';
   import { codeOf } from './lib/run';
   import { machineNameShown } from './lib/machineName';
   import { NODE_SECTIONS, patchSearch } from './lib/nodeSections';
   import { nodeSectionState, sectionId } from './lib/nodeSectionState.svelte';
   import { pickInstance, serversPaths } from './lib/routes';
-  import { tagOfName, transportName } from '@client/lib/transportName';
+  import { transportName } from '@client/lib/transportName';
   import {
     countryLabel,
-    frontedAddressWords,
-    frontsHint,
-    inboundSummary,
     intentRestarting,
     nodeNotes,
     nodeWords,
-    portChangeable,
     renameWords,
     serverErrorWords,
     serverNamesLabel,
-    splitAddresses,
   } from './lib/words';
 
   let { uuid }: { uuid: string } = $props();
@@ -168,6 +165,8 @@
   let portOpen = $state(false);
   let portFor = $state<{ profileUuid: string; inbound: TransportView } | null>(null);
   let addOpen = $state(false);
+  // The twin and extra modes whose status and Stop button are on a transport row.
+  let onRows = $state<{ twin: boolean; extraModes: string[] }>({ twin: false, extraModes: [] });
   const editHost = (inbound: TransportView, host: AddressView | null) => {
     hostFor = { inbound, host };
     hostOpen = true;
@@ -183,34 +182,7 @@
       i.tag,
       i.modeGroups.map((g) => g.name),
     );
-  // The mode groups it is in, its own (the one its name makes) said once.
-  function groupsLine(i: Named): string {
-    if (i.modeGroups.length === 0) return 'in no mode group.';
-    const others = i.modeGroups.filter((g) => tagOfName(g.name) !== i.tag).map((g) => g.name);
-    if (others.length === 0) return 'in its own mode group.';
-    const own = others.length < i.modeGroups.length ? 'its own mode group and ' : '';
-    return `in ${own}${others.join(', ')}.`;
-  }
 </script>
-
-{#snippet addressRow(inbound: TransportView, host: AddressView)}
-  <li class={host.isDisabled ? 'text-muted-foreground line-through' : ''}>
-    {#if canWrite}
-      <button
-        type="button"
-        class="hover:text-foreground focus-visible:ring-ring/50 rounded text-start underline-offset-2 outline-none hover:underline focus-visible:ring-3"
-        onclick={() => editHost(inbound, host)}
-      >
-        <span class="break-all">{host.remark}</span>
-      </button>
-    {:else}
-      <span class="break-all">{host.remark}</span>
-    {/if}
-    <span class="text-muted-foreground break-all">
-      {host.address}:{host.port}{host.sni ? ` · ${host.sni}` : ''}
-    </span>
-  </li>
-{/snippet}
 
 {#snippet sectionTitle(id: (typeof NODE_SECTIONS)[number], title: string)}
   <h2 id={`${sectionId(id)}-title`} class="mb-3 text-base font-semibold">{title}</h2>
@@ -378,123 +350,33 @@
 
     <section
       id={sectionId('transports')}
-      class="scroll-mt-16 space-y-4"
+      class="scroll-mt-16"
       aria-labelledby={`${sectionId('transports')}-title`}
     >
-      <div class="flex flex-wrap items-center justify-between gap-3">
-        <h2 id={`${sectionId('transports')}-title`} class="text-base font-semibold">Transports</h2>
-        {#if canWrite && node.profile}
-          <Button variant="outline" size="sm" onclick={() => (addOpen = true)}>
-            Add a transport
-          </Button>
-        {/if}
-      </div>
-      {#if node.profile}
-        <PortChangesCard {slug} profileUuid={node.profile.profileUuid} {canWrite} />
-      {/if}
-      {#if node.transports.length === 0}
-        <p class="text-muted-foreground text-sm">This node serves no transport.</p>
-      {:else}
-        <ul class="space-y-3">
-          {#each node.transports as inbound (inbound.transportUuid)}
-            {@const split = splitAddresses(inbound.addresses)}
-            <li class="rounded-lg border p-3 text-sm">
-              <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
-                <p class="font-medium break-all">
-                  {nameOf(inbound)}
-                  <span class="text-muted-foreground font-normal">{inboundSummary(inbound)}</span>
-                </p>
-                {#if canWrite && node.profile && portChangeable(inbound)}
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    class="-my-1"
-                    onclick={() => {
-                      portFor = { profileUuid: node.profile!.profileUuid, inbound };
-                      portOpen = true;
-                    }}
-                  >
-                    Change port
-                  </Button>
-                {/if}
-              </div>
-
-              <div class="mt-3">
-                <h3 class="text-muted-foreground text-xs font-medium uppercase">
-                  {notLiveYet ? 'Addresses members will get once live' : 'Addresses members get'}
-                </h3>
-                {#if split.owned.length > 0}
-                  <!-- FCP keeps one Host for a fronted transport, as a template: members
-                       never get it as it stands, and it is not edited by hand. -->
-                  <!-- Which SNI list manages it is known only once the SNI read answered:
-                       a pending or failed read is never said as "set by hand". -->
-                  {@const list =
-                    sniTransports.isError || !sniTransports.data
-                      ? ('unknown' as const)
-                      : (sniTransports.data.transports.find(
-                          (t) => t.transportUuid === inbound.transportUuid,
-                        )?.list ?? null)}
-                  <p class="mt-1" data-testid="fronted-addresses">
-                    {#each frontedAddressWords( { reality: inbound.security === 'reality', list, twin: inbound.twin, encrypted: inbound.encrypted } ) as part, i (i)}{#if part.to === 'list' && list && list !== 'unknown'}<Link
-                          href={edgesPaths.family(list.slug)}
-                          class="text-primary underline underline-offset-4"
-                        >
-                          {part.text}
-                        </Link>{:else if part.to === 'addresses' || part.to === 'snis'}{@const to =
-                          part.to}<a
-                          href={`#${sectionId(to)}`}
-                          class="text-primary underline underline-offset-4"
-                          onclick={(e) => {
-                            e.preventDefault();
-                            nav.pick(to);
-                          }}
-                        >
-                          {part.text}
-                        </a>{:else}{part.text}{/if}{/each}
-                  </p>
-                {/if}
-                {#if split.members.length === 0}
-                  {#if split.owned.length === 0}
-                    <p class="text-muted-foreground">None yet.</p>
-                  {/if}
-                {:else}
-                  <ul class="mt-1 space-y-0.5">
-                    {#each split.members as host (host.addressUuid)}
-                      {@render addressRow(inbound, host)}
-                    {/each}
-                  </ul>
-                {/if}
-                <!-- A mode's encrypted twin rides the node's own addresses: FCP keeps
-                     its one address, and none is added by hand. -->
-                {#if canWrite && !inbound.twin}
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    class="-ms-2 mt-1"
-                    onclick={() => editHost(inbound, null)}
-                  >
-                    Add an address
-                  </Button>
-                {/if}
-              </div>
-
-              {#if split.fronts.length > 0}
-                <div class="text-muted-foreground mt-3">
-                  <h3 class="text-xs font-medium uppercase">
-                    Your own fronts, left out of members' subscriptions
-                  </h3>
-                  <p><MoreText text={frontsHint(split.fronts.length, node.frontKeys)} /></p>
-                  <ul class="mt-1 space-y-0.5">
-                    {#each split.fronts as host (host.addressUuid)}
-                      {@render addressRow(inbound, host)}
-                    {/each}
-                  </ul>
-                </div>
-              {/if}
-            </li>
-          {/each}
-        </ul>
-      {/if}
+      <TransportsSection
+        {slug}
+        {node}
+        {intent}
+        {canWrite}
+        fronted={frontingUnknown ? null : !!relaySlug}
+        {notLiveYet}
+        titleId={`${sectionId('transports')}-title`}
+        sniList={(transportUuid) =>
+          sniTransports.isError || !sniTransports.data
+            ? 'unknown'
+            : (sniTransports.data.transports.find((t) => t.transportUuid === transportUuid)?.list ??
+              null)}
+        onEditHost={editHost}
+        onChangePort={(inbound) => {
+          portFor = { profileUuid: node.profile!.profileUuid, inbound };
+          portOpen = true;
+        }}
+        onAddTransport={() => (addOpen = true)}
+        onFront={openFront}
+        onSection={nav.pick}
+        sectionHref={(to) => `#${sectionId(to)}`}
+        onShown={(s) => (onRows = s)}
+      />
     </section>
 
     <section
@@ -587,16 +469,9 @@
         </p>
       {/if}
       {#if node.transports.length > 0}
-        <ul class="space-y-1 text-sm">
-          {#each node.transports as inbound (inbound.transportUuid)}
-            <li>
-              <span class="font-medium break-all">{nameOf(inbound)}</span>
-              <span class="text-muted-foreground">{groupsLine(inbound)}</span>
-            </li>
-          {/each}
-        </ul>
         <p class="text-muted-foreground text-sm">
-          Mode groups belong to the backend.
+          Each transport's mode group is in its Details under Transports. Mode groups belong to the
+          backend.
           <Link
             href={serversPaths.nodes({ backend: slug })}
             class="text-primary underline underline-offset-4"
@@ -606,8 +481,8 @@
         </p>
       {/if}
       {#if intent && slug}
-        <ExtraModesCard {slug} {intent} {canWrite} />
-        <EncryptedTwinCard {slug} {intent} {canWrite} />
+        <ExtraModesCard {slug} {intent} {canWrite} onRows={onRows.extraModes} />
+        <EncryptedTwinCard {slug} {intent} {canWrite} onRow={onRows.twin} />
       {/if}
     </section>
 
