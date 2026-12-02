@@ -15,7 +15,6 @@
   } from '../lib/connectionModeCopy';
   import { familyIcon } from '../lib/connectionModeIcons';
   import {
-    familyNumbers,
     familyTargetMode,
     groupModesByFamily,
     groupRank,
@@ -55,8 +54,8 @@
    * Country order (Admin → Connection modes → Country preferences): `ranking`
    * lists the modes recommended for the member's country, most recommended
    * first. Inside each family card, those transports come first, in that
-   * order, numbered 1, 2... ("1" is the one to pick); the rest follow in
-   * catalog order with no number. The family cards keep the catalog order
+   * order, then the rest in catalog order, and every one is numbered by its
+   * place in the row (a recommended "1" is solid: the one to pick). The family cards keep the catalog order
    * (a member on a VPN abroad is often in a censored country, so it never
    * follows a guess); the card holding the top mode says "Recommended for
    * you". The order is worked out from the ranking alone, so it only changes
@@ -318,7 +317,6 @@
                      head already IS the mode. -->
                 {#if g.family}
                   {@const interactive = g.children.length > 1}
-                  {@const numbers = familyNumbers(g.children, ranks)}
                   {@const activeInGroup = g.children.some((c) => c.id === selected)}
                   <!-- Describe whichever transport the row is highlighting: the
                        single one when static, the selected chip when this family
@@ -341,7 +339,7 @@
                           {@const disabled = isDisabled(child)}
                           {@const active = selected === child.id}
                           {@const childRank = ranks.get(child.id)}
-                          {@const childNumber = numbers.get(child.id)}
+                          {@const childNumber = ci + 1}
                           <button
                             type="button"
                             role="radio"
@@ -361,18 +359,20 @@
                               ? 'border-primary bg-primary/10 text-primary'
                               : 'border-border text-foreground hover:border-primary/40'}"
                           >
-                            {#if childNumber !== undefined}
-                              <!-- The row's order as a number: "1" is the one we
-                                   suggest picking. The words below say it to
-                                   screen readers. -->
-                              <span
-                                aria-hidden="true"
-                                data-number={childNumber}
-                                class="mode-number inline-flex size-5 shrink-0 items-center justify-center rounded-full text-xs font-bold tabular-nums"
-                              >
-                                {childNumber}
-                              </span>
-                            {/if}
+                            <!-- Every method in the row is numbered in the row's
+                                 order (the country's picks first). A "1" the
+                                 country recommends is solid: the one we suggest
+                                 picking. The words below say it to screen readers. -->
+                            <span
+                              aria-hidden="true"
+                              data-number={childNumber}
+                              data-solid={childNumber === 1 && childRank !== undefined
+                                ? ''
+                                : undefined}
+                              class="mode-number inline-flex size-5 shrink-0 items-center justify-center rounded-full text-xs font-bold tabular-nums"
+                            >
+                              {childNumber}
+                            </span>
                             <span data-name>{modeTitle(child)}</span>
                             {#if childRank !== undefined}
                               <span class="sr-only">

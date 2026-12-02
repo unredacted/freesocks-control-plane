@@ -66,6 +66,8 @@ const chipNames = () => chips().map((c) => c.querySelector('[data-name]')!.textC
 /** The number shown on each chip of the open family (null: none). */
 const chipNumbers = () =>
   chips().map((c) => c.querySelector('[data-number]')?.textContent?.trim() ?? null);
+/** Which chips carry the solid "recommended 1". */
+const solid = () => chips().map((c) => c.querySelector('[data-solid]') !== null);
 
 function render(initial: { selected?: string; ranking?: string[] } = {}) {
   const props = $state({
@@ -92,12 +94,13 @@ function render(initial: { selected?: string; ranking?: string[] } = {}) {
 }
 
 describe('DeliveryPreference country order', () => {
-  test('no ranking: catalog order, no numbers, no recommendation words', () => {
+  test('no ranking: catalog order, numbered, nothing solid, no recommendation words', () => {
     render();
     expect(cardTitles()[0]).toContain('Beat censorship');
     expect(cardTitles()[1]).toContain('Maximum privacy');
     expect(chipNames()).toEqual(['WebSocket', 'REALITY', 'XHTTP']);
-    expect(chipNumbers()).toEqual([null, null, null]);
+    expect(chipNumbers()).toEqual(['1', '2', '3']);
+    expect(solid()).toEqual([false, false, false]);
     expect(document.body.textContent).not.toContain('Recommended for you');
   });
 
@@ -111,8 +114,9 @@ describe('DeliveryPreference country order', () => {
     expect(cards()[0]!.textContent).not.toContain('Recommended for you');
     // Inside a family: ranked methods first, the rest in catalog order.
     expect(chipNames()).toEqual(['XHTTP', 'REALITY', 'WebSocket']);
-    // Numbered within the row, so "1" is the one to pick in this card.
-    expect(chipNumbers()).toEqual(['1', '2', null]);
+    // Every method numbered by its place; the recommended "1" is solid.
+    expect(chipNumbers()).toEqual(['1', '2', '3']);
+    expect(solid()).toEqual([true, false, false]);
     // No ranked styling beyond the numbers.
     expect(document.querySelectorAll('[data-glow]')).toHaveLength(0);
     // The ranking is in words for screen readers too.
@@ -132,7 +136,7 @@ describe('DeliveryPreference country order', () => {
     props.ranking = ['freedom-reality', 'freedom-ws'];
     flushSync();
     expect(chipNames()).toEqual(['REALITY', 'WebSocket', 'XHTTP']);
-    expect(chipNumbers()).toEqual(['1', '2', null]);
+    expect(chipNumbers()).toEqual(['1', '2', '3']);
     expect(cardTitles()[0]).toContain('Beat censorship');
     expect(chips().find((c) => c.getAttribute('aria-checked') === 'true')!.textContent).toContain(
       'REALITY',
@@ -152,7 +156,7 @@ describe('DeliveryPreference country order', () => {
     expect(reality.getAttribute('aria-checked')).toBe('true');
   });
 
-  test('an older server: the single suggestion is still numbered and named', () => {
+  test('an older server: the single suggestion still leads, solid and named', () => {
     app = mount(DeliveryPreference, {
       target: document.body,
       props: {
@@ -165,7 +169,8 @@ describe('DeliveryPreference country order', () => {
     });
     flushSync();
     expect(chipNames()[0]).toBe('XHTTP');
-    expect(chipNumbers()).toEqual(['1', null, null]);
+    expect(chipNumbers()).toEqual(['1', '2', '3']);
+    expect(solid()).toEqual([true, false, false]);
     expect(cards()[0]!.textContent).toContain('Recommended for you');
   });
 });

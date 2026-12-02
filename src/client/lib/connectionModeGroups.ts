@@ -153,18 +153,3 @@ export function groupRank(
   }
   return best;
 }
-
-/**
- * A family's own numbering of its recommended transports: 1 for its
- * best-ranked one, then 2, 3... in rank order (the numbers shown on the
- * transport chips, so "1" is always the one to pick in that row). Unranked transports get none.
- */
-export function familyNumbers(
-  children: readonly PickerMode[],
-  ranks: ReadonlyMap<string, number>,
-): Map<string, number> {
-  const ranked = children
-    .filter((m) => ranks.has(m.id))
-    .sort((a, b) => ranks.get(a.id)! - ranks.get(b.id)!);
-  return new Map(ranked.map((m, i) => [m.id, i + 1]));
-}

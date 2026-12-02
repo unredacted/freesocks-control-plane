@@ -1,7 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import {
   availableOn,
-  familyNumbers,
   familyTargetMode,
   groupModesByFamily,
   groupRank,
@@ -233,14 +232,5 @@ describe('country ranking', () => {
     const before = ids(groups);
     orderTransportsByRank(groups, modeRanks(['privacy-reality', 'freedom-xhttp'], CATALOG));
     expect(ids(groups)).toEqual(before);
-  });
-
-  test('a family numbers its own ranked transports from 1, in rank order', () => {
-    const ranks = modeRanks(['privacy-reality', 'freedom-reality', 'freedom-xhttp'], CATALOG);
-    expect([...familyNumbers([WS, REALITY, XHTTP], ranks)]).toEqual([
-      ['freedom-reality', 1],
-      ['freedom-xhttp', 2],
-    ]);
-    expect(familyNumbers([WS], ranks).size).toBe(0);
   });
 });
