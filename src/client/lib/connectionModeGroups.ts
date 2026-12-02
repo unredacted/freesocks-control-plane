@@ -89,12 +89,22 @@ export function groupModesByFamily(modes: PickerMode[], families: PickerFamily[]
 }
 
 /**
- * The leaf a family selects when the member picks the parent card: its declared
- * default if that is selectable, else the first selectable child, else the first
- * child at all (so a click is never a no-op on a fully-unavailable family).
+ * The leaf a family selects when the member picks the parent card: its
+ * best-ranked selectable child when the member's country ranks any (so the
+ * card marked "Recommended for you" selects the recommended method, not the
+ * family default), else its declared default if that is selectable, else the
+ * first selectable child, else the first child at all (so a click is never a
+ * no-op on a fully-unavailable family).
  */
-export function familyTargetMode(children: PickerMode[]): PickerMode | undefined {
+export function familyTargetMode(
+  children: PickerMode[],
+  ranks: ReadonlyMap<string, number> = new Map(),
+): PickerMode | undefined {
+  const ranked = children
+    .filter((m) => m.available && ranks.has(m.id))
+    .sort((a, b) => ranks.get(a.id)! - ranks.get(b.id)!)[0];
   return (
+    ranked ??
     children.find((m) => m.isFamilyDefault && m.available) ??
     children.find((m) => m.available) ??
     children[0]

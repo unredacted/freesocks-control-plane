@@ -178,6 +178,19 @@ describe('familyTargetMode', () => {
     expect(familyTargetMode([a, b])!.id).toBe('freedom-ws');
   });
 
+  test("the country's best-ranked selectable child beats the family default", () => {
+    const xhttp = mode({ id: 'freedom-xhttp' });
+    const reality = mode({ id: 'freedom-reality', available: false });
+    const ranks = new Map([
+      ['freedom-reality', 1],
+      ['freedom-xhttp', 2],
+    ]);
+    // REALITY ranks first but is unavailable: the next ranked one wins, not the default.
+    expect(familyTargetMode([WS, reality, xhttp], ranks)?.id).toBe('freedom-xhttp');
+    // Nothing ranked in this family: the default, as before.
+    expect(familyTargetMode([WS, xhttp], new Map([['privacy-reality', 1]]))?.id).toBe('freedom-ws');
+  });
+
   test('empty family yields undefined', () => {
     expect(familyTargetMode([])).toBeUndefined();
   });

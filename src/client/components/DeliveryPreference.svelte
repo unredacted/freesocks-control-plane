@@ -175,7 +175,7 @@
    *  one), so the parent card alone is a complete choice. */
   function chooseGroup(g: { children: Mode[] }) {
     if (g.children.some((m) => m.id === selected)) return;
-    const target = familyTargetMode(g.children);
+    const target = familyTargetMode(g.children, ranks);
     if (target) choose(target);
   }
 
@@ -322,7 +322,8 @@
                        single one when static, the selected chip when this family
                        is the selected one, else the family default. -->
                   {@const described = interactive
-                    ? (g.children.find((c) => c.id === selected) ?? familyTargetMode(g.children))
+                    ? (g.children.find((c) => c.id === selected) ??
+                      familyTargetMode(g.children, ranks))
                     : g.children[0]}
                   <div>
                     <p class="mb-2 text-sm text-muted-foreground">

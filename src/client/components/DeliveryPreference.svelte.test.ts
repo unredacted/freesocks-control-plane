@@ -12,6 +12,13 @@ vi.hoisted(() => {
     addEventListener: () => {},
     removeEventListener: () => {},
   })) as unknown as typeof window.matchMedia;
+  // jsdom has no Web Animations API; the "More details" slide asks for it when
+  // a card opens. A finished no-op animation is enough.
+  Element.prototype.animate ??= function () {
+    const a = { cancel() {}, finish() {}, onfinish: null as null | (() => void) };
+    queueMicrotask(() => a.onfinish?.());
+    return a as unknown as Animation;
+  };
 });
 
 let app: ReturnType<typeof mount> | null = null;
@@ -123,6 +130,17 @@ describe('DeliveryPreference country order', () => {
     expect(chips()[0]!.textContent).toContain('Also recommended');
     expect(chips()[2]!.textContent).not.toContain('recommended');
     expect(document.body.textContent).not.toContain('—');
+  });
+
+  test("picking a family card selects the country's top method in it, not the family default", () => {
+    const { props, onChoose } = render({
+      selected: 'privacy-reality',
+      ranking: ['freedom-xhttp', 'freedom-reality'],
+    });
+    cards()[0]!.querySelector('button')!.click(); // Beat censorship
+    flushSync();
+    expect(onChoose).toHaveBeenCalledWith('freedom-xhttp');
+    expect(props.selected).toBe('freedom-xhttp');
   });
 
   test('a pick never reorders; only a new ranking does', () => {
