@@ -399,6 +399,7 @@ import type * as lib_processors_nowpayments from "../lib/processors/nowpayments.
 import type * as lib_processors_paypal from "../lib/processors/paypal.js";
 import type * as lib_processors_stripe from "../lib/processors/stripe.js";
 import type * as lib_processors_types from "../lib/processors/types.js";
+import type * as lib_profileSettings from "../lib/profileSettings.js";
 import type * as lib_publicConfigReturns from "../lib/publicConfigReturns.js";
 import type * as lib_quotaCarry from "../lib/quotaCarry.js";
 import type * as lib_rateLimitPolicy from "../lib/rateLimitPolicy.js";
@@ -449,6 +450,7 @@ import type * as ownExits from "../ownExits.js";
 import type * as probeOps from "../probeOps.js";
 import type * as probeTargets from "../probeTargets.js";
 import type * as probes from "../probes.js";
+import type * as profileSettings from "../profileSettings.js";
 import type * as publicConfig from "../publicConfig.js";
 import type * as rateLimits from "../rateLimits.js";
 import type * as referrals from "../referrals.js";
@@ -886,6 +888,7 @@ declare const fullApi: ApiFromModules<{
   "lib/processors/paypal": typeof lib_processors_paypal;
   "lib/processors/stripe": typeof lib_processors_stripe;
   "lib/processors/types": typeof lib_processors_types;
+  "lib/profileSettings": typeof lib_profileSettings;
   "lib/publicConfigReturns": typeof lib_publicConfigReturns;
   "lib/quotaCarry": typeof lib_quotaCarry;
   "lib/rateLimitPolicy": typeof lib_rateLimitPolicy;
@@ -936,6 +939,7 @@ declare const fullApi: ApiFromModules<{
   probeOps: typeof probeOps;
   probeTargets: typeof probeTargets;
   probes: typeof probes;
+  profileSettings: typeof profileSettings;
   publicConfig: typeof publicConfig;
   rateLimits: typeof rateLimits;
   referrals: typeof referrals;

@@ -11,6 +11,7 @@
  * switch via the default-free peer tier; paid users get 409 until the billing
  * portal defines cross-backend tier linkage (CiviCRM linkage is gone).
  */
+import { profileSettingsOf, type ProfileSettings } from './lib/profileSettings';
 import {
   internalAction,
   internalMutation,
@@ -560,6 +561,8 @@ interface AccountView {
   } | null;
   /** The member's stored location preference (a location code; null = automatic). */
   preferredLocation: string | null;
+  /** The member's own profile settings (lib/profileSettings.ts). */
+  profileSettings: ProfileSettings;
   /** A paid gift order whose codes the member hasn't seen yet (its order ref,
    *  the same poll token as /account?order=), so the SPA opens the one-time
    *  reveal on the next visit. Null when none. */
@@ -741,6 +744,7 @@ async function accountViewDataOf(
         createdAt: new Date(user._creationTime).toISOString(),
       },
       preferredLocation: user.preferredLocation ?? null,
+      profileSettings: profileSettingsOf(user.profileSettings),
       pendingGiftOrderRef: await pendingGiftRevealOf(db, userId),
     },
     key,

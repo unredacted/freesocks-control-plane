@@ -526,6 +526,23 @@ Freedom XHTTP`, `profile-title`, `docs/backends.md`).
   counted (`hysteria_dropped`) with the delivery refusals. A cached or stale body passes the
   guard again each time it is served, against the pins the backend serves then, so a
   certificate change never leaves an old pin in a member's hands.
+- **The member's own settings.** The account page's "Advanced settings" (above the raw
+  configuration, closed until the member accepts a warning) holds options FCP applies to
+  the bodies that member's apps fetch (`convex/lib/profileSettings.ts`). They are kept on
+  the account (`users.profileSettings`, only what differs from the default), set through
+  `POST /api/v1/account/profile-settings`, and applied when a body is served: on the fronted
+  route after the per-User-Agent cache (the cached body stays without them, and the answer's
+  ETag moves with them), and on each mirror object, whose copies are rewritten on a change.
+  Only settings FCP itself controls belong there. The apps write their own TUN block, so its
+  DNS hijack (`tun.dns-hijack`, `any:53` by default in FlClash, Clash Verge Rev, Clash Meta
+  for Android and Clash Party) is the app's setting, never the profile's; the page says so
+  beside the DNS option. Today there is one setting:
+  - **"I run my own DNS resolver"** (`ownResolver`): a Clash-format body (Clash, Mihomo,
+    Stash) answers DNS with real addresses (`dns.enhanced-mode: redir-host`, the fake-ip
+    keys dropped) instead of the template's fake-ip range. A resolver on the device
+    (dnscrypt-proxy and the like) whose own port-53 lookups the app's TUN hijacks then gets
+    real addresses it can keep, never fake ones that stop working once the app restarts.
+    The nameservers stay the template's; other formats are served as they are.
 
 ## 5d. Post-quantum status of Privacy mode
 

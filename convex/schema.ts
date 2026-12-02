@@ -711,6 +711,17 @@ export default defineSchema({
     // (least-loaded across all locations). Fail-soft: a stale code that no
     // longer matches an active instance never blocks issuance.
     preferredLocation: v.optional(v.string()),
+    // The member's own profile settings (the account page's "Advanced
+    // settings", lib/profileSettings.ts): applied to every body their apps
+    // fetch, when it is served. Kept on the account, so a new key keeps them.
+    // Unset (or a key unset) = the default.
+    profileSettings: v.optional(
+      v.object({
+        // They run their own DNS resolver: Clash-format bodies answer DNS with
+        // real addresses (redir-host), never from the fake-ip range.
+        ownResolver: v.optional(v.boolean()),
+      }),
+    ),
     // Free-tier idle marker: the issued key's backend `expireAt` (ms). Stamped at
     // free-account creation + re-stamped on every free key issuance / reactivation,
     // so it advances only when the member acts — the "still using the service"

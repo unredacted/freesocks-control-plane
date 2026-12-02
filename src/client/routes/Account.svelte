@@ -13,6 +13,7 @@
   import KeyLocationGlobe from '../components/KeyLocationGlobe.svelte';
   import SectionHead from '../components/SectionHead.svelte';
   import MirrorHelp from '../components/MirrorHelp.svelte';
+  import AdvancedSettings from '../components/AdvancedSettings.svelte';
   import RawConfig from '../components/RawConfig.svelte';
   import InlineError from '../components/InlineError.svelte';
   import GiftCodes from '../components/GiftCodes.svelte';
@@ -1343,6 +1344,11 @@
                     deviceLimited={data.user.tier.deviceLimited ?? false}
                     modeId={effectiveModeId}
                   />
+                  <!-- Options FCP applies to what the member's apps download
+                       (opt-in, behind a warning), right above the raw config
+                       they change. Link-delivery modes only: a rawConfig mode
+                       hands out no subscription link to apply them to. -->
+                  <AdvancedSettings settings={data.profileSettings} />
                   <RawConfig />
                 {/if}
                 {#if deviceLimitsShown(config.data) && data.subscription.devices.length > 0}
