@@ -41,6 +41,7 @@ import {
   roleWroteAddress,
 } from './lib/backend/hostRemark';
 import { type ModeShape } from './lib/backend/profileTemplate';
+import { adoptionOf, type AdoptionRecord } from './lib/backend/adoption';
 import { resolveServerConfig } from './lib/serverConfig';
 import { observeInstance } from './backendObserve';
 import { scheduleMirrorRefresh } from './lib/edges/relayGuards';
@@ -220,11 +221,16 @@ export interface AddressTransport {
 export const addressesOf = <
   H extends { hostUuid: string; remark: string; configProfileInboundUuid?: string },
 >(
-  intent: { name: string; addressUuids?: string[]; adopted?: object },
+  intent: {
+    name: string;
+    addressUuids?: string[];
+    adopted?: AdoptionRecord;
+    takenOver?: AdoptionRecord & { takenOverAt: number };
+  },
   hosts: readonly H[],
   transport: AddressTransport | null,
 ): H[] => {
-  const own = intent.adopted ? null : transport;
+  const own = adoptionOf(intent) ? null : transport;
   const written = new Set(own?.serverNames.map((n) => addressRemark(intent.name, n)));
   return hosts.filter(
     (h) =>
@@ -407,21 +413,30 @@ export const enroll = internalMutation({
     if (intent) {
       if (intent.state === 'retiring' || intent.state === 'retired')
         refuse('servers.node_retiring', 'This node is being retired. Enroll it under a new name');
-      // Adopted as it was: no role runs its machine (docs/servers.md "Adopting a backend").
-      if (intent.adopted)
+      // Adopted as it was: no role runs its machine (docs/servers.md "Adopting a
+      // backend"), unless an admin handed it to the role and this is that
+      // machine ("Handing an adopted node to the node role").
+      if (intent.adopted && intent.takeover?.state !== 'awaiting_role')
         refuse(
           'servers.node_adopted',
           'This node was adopted as it was. The node role does not run its machine',
         );
+      if (intent.adopted) {
+        const mismatch = takeoverMismatch(intent, a.mode, o);
+        if (mismatch) refuse('servers.takeover_mismatch', mismatch);
+      }
       if (modeSlug(intent) !== a.mode)
         refuse(
           'servers.mode_change_needs_admin',
           'A node keeps its mode. An admin changes it from Servers',
         );
-      const desiredHash = await desiredHashOf({ observed: o, settings: intent.settings });
+      const takeover = intent.adopted ? await takeoverPatch(ctx, intent, setup!, o, now) : null;
+      const settings = takeover?.settings ?? intent.settings;
+      const reportedObserved = takeover?.observed ?? o;
+      const desiredHash = await desiredHashOf({ observed: reportedObserved, settings });
       const changed = desiredHash !== intent.desiredHash;
       fenceAttempt = !changed && intent.appliedRevision === intent.machineRevision;
-      const reported = { ...intent, observed: { ...o, at: now } };
+      const reported = { ...intent, observed: { ...reportedObserved, at: now } };
       await ctx.db.patch(intent._id, {
         observed: reported.observed,
         contractVersion: a.contractVersion,
@@ -430,10 +445,31 @@ export const enroll = internalMutation({
         tokenId: a.tokenId,
         // A run that omits it keeps the last one reported.
         ...(machineName ? { machineName } : {}),
-        ...(endpointMoved(intent, o) ? await movedEndpoint(ctx, reported, now) : {}),
+        // The takeover moves no endpoint (`takeoverMismatch`): what the role
+        // reports for the first time is the machine's own view, never drift.
+        ...(takeover
+          ? takeover.patch
+          : endpointMoved(intent, o)
+            ? await movedEndpoint(ctx, reported, now)
+            : {}),
         updatedAt: now,
       });
       intent = (await ctx.db.get(intent._id))!;
+      if (takeover) {
+        const server = await ctx.db.get(sid);
+        await writeAuditLog(ctx, {
+          actorType: 'system',
+          action: 'servers.node.taken_over',
+          targetType: 'panel_node_intent',
+          targetId: intent._id,
+          payload: {
+            backendSlug: server?.slug ?? '',
+            name: intent.name,
+            mode: a.mode,
+            originPinned: takeover.originPinned,
+          },
+        });
+      }
     } else {
       // An existing backend node or Host of this name that no intent owns is an
       // adoption decision for an admin, never the token's.
@@ -516,6 +552,84 @@ export const enroll = internalMutation({
     return { intentId: intent._id, generation: intent.generation };
   },
 });
+
+/**
+ * Why a role registration is not the machine of an adopted node an admin
+ * handed to the role (docs/servers.md "Handing an adopted node to the node
+ * role"), or null when it is. Proof that it is the same machine, and that
+ * taking it over moves nothing: the same mode; the management address the
+ * backend dials it at; its public IPv4 when FCP has one (an adopted node's is
+ * read from its addresses, so it may have none: then the reported one is
+ * taken, and what edges dial is kept, `takeoverPatch`). The run's command on
+ * the node page passes both addresses as FCP has them.
+ */
+export function takeoverMismatch(
+  intent: Pick<Intent, 'mode' | 'observed'>,
+  mode: string,
+  o: Infer<typeof observed>,
+): string | null {
+  if (modeSlug(intent) !== mode)
+    return `This node serves ${modeSlug(intent)}, not ${mode}. Run the role with node_mode=${modeSlug(intent)}`;
+  const was = intent.observed;
+  // Exactly as FCP has it: the role's next run is compared the same way
+  // (`endpointMoved`), and any other spelling would close the node then.
+  if (was.management.address !== o.management.address)
+    return `The backend reaches this node at ${was.management.address}, not ${o.management.address}. Run the role with node_management_address=${was.management.address}`;
+  if (was.publicIps.v4 && (o.publicIps.v4 ?? null) !== was.publicIps.v4)
+    return `This node's public IPv4 is ${was.publicIps.v4}, not ${o.publicIps.v4 ?? 'none'}. Run the role with node_public_address=${was.publicIps.v4}`;
+  return null;
+}
+
+/**
+ * The role's enrollment of an adopted node handed to it: `adopted` moves to
+ * `takenOver` (what it came with still rules its reconcile, lib/backend/
+ * adoption.ts), the takeover is `enrolled`, and the intent, its backend node,
+ * its revisions, evidence and approval stay as they are. Nothing it is reached
+ * at moves: the management address is the same (checked), the node
+ * port is the backend row's own, and when the first public IPv4 the role
+ * reports would move what edges dial (`originAddressOf`), the old one is kept
+ * as the node's origin address.
+ */
+async function takeoverPatch(
+  ctx: MutationCtx,
+  intent: Intent,
+  setup: Setup,
+  o: Infer<typeof observed>,
+  now: number,
+): Promise<{
+  patch: Partial<Intent>;
+  settings: Intent['settings'];
+  observed: Infer<typeof observed>;
+  originPinned: boolean;
+}> {
+  const adopted = intent.adopted!;
+  const settings: Intent['settings'] = { ...intent.settings };
+  const row = intent.nodeUuid
+    ? await ctx.db
+        .query('panelNodes')
+        .withIndex('by_server_uuid', (q) =>
+          q.eq('backendServerId', intent.backendServerId).eq('nodeUuid', intent.nodeUuid!),
+        )
+        .unique()
+    : null;
+  if (row?.port && row.port !== settings.nodePort) settings.nodePort = row.port;
+  const hostname = originHostnameOf(intent, setup);
+  const before = originAddressOf(intent, hostname);
+  const after = originAddressOf({ ...intent, settings, observed: { ...o, at: now } }, hostname);
+  const originPinned = !sameAddress(before, after);
+  if (originPinned) settings.originAddressOverride = before;
+  return {
+    settings,
+    observed: o,
+    originPinned,
+    patch: {
+      settings,
+      adopted: undefined,
+      takenOver: { ...adopted, takenOverAt: now },
+      takeover: { ...intent.takeover!, state: 'enrolled', enrolledAt: now },
+    },
+  };
+}
 
 /** The country a backend row carries when it has none (Remnawave's own default). */
 const NO_COUNTRY = 'XX';
@@ -1198,7 +1312,7 @@ export const afterSetupReady = internalMutation({
         wsModes.has(modeSlug(intent)) &&
         s.originHostnameSource === 'explicit' &&
         !s.explicitHostname &&
-        !intent.adopted &&
+        !adoptionOf(intent) &&
         intent.state !== 'retiring' &&
         intent.state !== 'retired' &&
         !intent.delivery.exposure.everLive
@@ -1270,6 +1384,20 @@ export const applied = internalMutation({
     if (a.appliedRevision > intent.machineRevision)
       refuse('servers.revision_unknown', 'That machine revision was never served for this node');
     const now = Date.now();
+    // The first report of a node handed to the role completes the takeover.
+    if (intent.takeover?.state === 'enrolled') {
+      await ctx.db.patch(intent._id, {
+        takeover: { ...intent.takeover, state: 'done', doneAt: now },
+      });
+      const server = await ctx.db.get(intent.backendServerId);
+      await writeAuditLog(ctx, {
+        actorType: 'system',
+        action: 'servers.node.takeover_done',
+        targetType: 'panel_node_intent',
+        targetId: intent._id,
+        payload: { backendSlug: server?.slug ?? '', name: intent.name, nodeStarted: a.nodeStarted },
+      });
+    }
     // A record of this role run, bound to the revision it applied.
     const egressWarp = a.egressWarp
       ? { ...a.egressWarp, appliedRevision: a.appliedRevision, verifiedAt: now }
@@ -1600,9 +1728,14 @@ export const progress = internalMutation({
     if (patch.authRevision !== undefined) next.authRevision = patch.authRevision ?? undefined;
     if (patch.deliveryRevision !== undefined) next.deliveryRevision = patch.deliveryRevision;
     if (patch.origin !== undefined) next.origin = patch.origin;
-    if (patch.portMovesApplied !== undefined && intent.adopted) {
-      const left = (intent.adopted.portMoves ?? []).slice(patch.portMovesApplied);
-      next.adopted = { ...intent.adopted, portMoves: left.length > 0 ? left : undefined };
+    if (patch.portMovesApplied !== undefined) {
+      const rest = (r: { portMoves?: { inboundUuid: string; from: number; to: number }[] }) => {
+        const left = (r.portMoves ?? []).slice(patch.portMovesApplied);
+        return left.length > 0 ? left : undefined;
+      };
+      if (intent.adopted) next.adopted = { ...intent.adopted, portMoves: rest(intent.adopted) };
+      else if (intent.takenOver)
+        next.takenOver = { ...intent.takenOver, portMoves: rest(intent.takenOver) };
     }
     let activation = intent.activation;
     if (patch.addEvidence) {
@@ -1710,7 +1843,8 @@ export const reconcile = internalAction({
       //    An adopted node keeps every transport it served when it was adopted
       //    (members of other groups may reach it on them); FCP's own node
       //    serves its mode's alone.
-      const adopted = c.intent.adopted;
+      // (A node handed to the node role keeps this: `adoptionOf`.)
+      const adopted = adoptionOf(c.intent);
       // The node's EXTRA modes (nodeExtraModes.ts) add their own transports
       // once their firewall is confirmed, and keep them until their address
       // is gone; one waiting for its firewall adds nothing.
@@ -1948,7 +2082,7 @@ export const reconcile = internalAction({
 
       // 4. A WebSocket node's origin name: obligations through the node runtime.
       //    An adopted node fronted by an edge FCP does not run keeps its own name.
-      if (isWs(shape) && !c.intent.adopted?.externallyFronted) {
+      if (isWs(shape) && !adoptionOf(c.intent)?.externallyFronted) {
         if (!c.hostname) {
           // A name it had (its backend's zone was taken away) is withdrawn
           // first, through its own obligation: nothing FCP wrote stays behind.
@@ -2096,7 +2230,7 @@ async function verifyMachine(
   if (!c.node || !c.node.online) return { ok: false, code: 'servers.node_offline' };
   const now = Date.now();
   const evidence: Evidence[] = [];
-  if (isWs(c.mode.shape) && !c.intent.adopted?.externallyFronted) {
+  if (isWs(c.mode.shape) && !adoptionOf(c.intent)?.externallyFronted) {
     const check = await ctx.runAction(internal.nodeIntentOps.checkFrontIngress, {
       hostname: c.hostname!,
       port: c.ingress!.external.port,

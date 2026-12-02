@@ -36,6 +36,7 @@ import { writeAuditLog } from './lib/audit';
 import { PROVIDERS, type BackendConfig } from './lib/backends/registry';
 import { CLAIM_LEASE_MS } from './lib/backend/fencing';
 import { claimKey } from './lib/backend/ops';
+import { adoptionOf } from './lib/backend/adoption';
 import { HOST_REMARK_MAX, roleWroteAddress } from './lib/backend/hostRemark';
 import {
   bridgeNodeRename,
@@ -175,7 +176,7 @@ export const request = internalMutation({
     // name. That is every address it was adopted with, and every Host the
     // node role's contract v1 remarked for it (a front node's records none),
     // which node pinning reads as the node's.
-    if (intent?.adopted) {
+    if (intent && adoptionOf(intent)) {
       const hosts = await ctx.db
         .query('panelHosts')
         .withIndex('by_server', (q) => q.eq('backendServerId', sid))

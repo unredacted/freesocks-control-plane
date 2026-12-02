@@ -42,6 +42,7 @@ export function originNameHeld(
     formerNames?: readonly string[];
     state: string;
     adopted?: unknown;
+    takenOver?: unknown;
     delivery: { exposure: { everLive: boolean } };
   },
   frontedNodeNames: ReadonlySet<string>,
@@ -49,6 +50,7 @@ export function originNameHeld(
   return (
     intent.delivery.exposure.everLive ||
     !!intent.adopted ||
+    !!intent.takenOver ||
     intent.state === 'retiring' ||
     frontedNodeNames.has(intent.name) ||
     (intent.formerNames ?? []).some((n) => frontedNodeNames.has(n))

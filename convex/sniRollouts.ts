@@ -44,6 +44,7 @@ import { countryMarks } from './sniFamilies';
 import { clearDisplaced, displacedOn, preferenceInputs } from './sniPreferences';
 import { verificationBinding, verificationCurrent } from './lib/edges/verification';
 import { resolveSniConfig } from './lib/sniConfig';
+import { adoptionOf } from './lib/backend/adoption';
 
 const refuse = (code: string, message: string): never => {
   throw new ConvexError({ code, message });
@@ -120,7 +121,7 @@ export const plan = internalQuery({
       .query('panelNodeIntents')
       .withIndex('by_server', (q) => q.eq('backendServerId', b.backendServerId))
       .collect())
-      if (!i.adopted) for (const u of i.addressUuids ?? []) perName.add(u);
+      if (!adoptionOf(i)) for (const u of i.addressUuids ?? []) perName.add(u);
     const presented = new Set<string>();
     for (const h of await ctx.db
       .query('panelHosts')

@@ -624,16 +624,18 @@ async function bridgePortChange(
     .collect()) {
     if (!serving.has(intent.name) || intent.state === 'retiring' || intent.state === 'retired')
       continue;
-    if (intent.adopted && (intent.addressUuids?.length ?? 0) > 0) {
+    // A node handed to the node role keeps its recorded addresses (`takenOver`).
+    const kept = intent.adopted ?? intent.takenOver;
+    if (kept && (intent.addressUuids?.length ?? 0) > 0) {
       const moves = moved
         .filter((m) => m.from !== undefined && m.from !== m.port)
         .map((m) => ({ inboundUuid: m.uuid, from: m.from!, to: m.port }));
+      const portMoves = [...(kept.portMoves ?? []), ...moves];
       if (moves.length > 0)
         await ctx.db.patch(intent._id, {
-          adopted: {
-            ...intent.adopted,
-            portMoves: [...(intent.adopted.portMoves ?? []), ...moves],
-          },
+          ...(intent.adopted
+            ? { adopted: { ...intent.adopted, portMoves } }
+            : { takenOver: { ...intent.takenOver!, portMoves } }),
           updatedAt: Date.now(),
         });
     }

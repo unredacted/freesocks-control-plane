@@ -17,6 +17,7 @@ import {
   DirectTestLink,
   AdoptNodeResult,
   NodeIntentList,
+  NodeTakeoverView,
   PanelOpList,
   OpView,
   BackendSetupView,
@@ -251,6 +252,17 @@ export const rejectRetirement = (slug: string, id: string) =>
     {},
     z.object({ stage: z.literal('rejected') }),
   );
+/**
+ * Hand an adopted node to the node role (docs/servers.md "Handing an adopted
+ * node to the node role"): `machineName` is the inventory host the role runs
+ * on. `cancelHandToRole` withdraws it while the role has not enrolled.
+ */
+const handToRolePath = (slug: string, id: string) =>
+  `${slugPath(slug)}/nodes/${encodeURIComponent(id)}/hand-to-role`;
+export const handToRole = (slug: string, id: string, machineName: string) =>
+  apiClient.post(handToRolePath(slug, id), { machineName }, NodeTakeoverView);
+export const cancelHandToRole = (slug: string, id: string) =>
+  apiClient.delete(handToRolePath(slug, id), Ok);
 /** An adopted node's machine is never run by the role: an admin confirms it is gone. */
 export const confirmWiped = (slug: string, id: string) =>
   apiClient.post(`${intentPath(slug, id)}/wiped`, {}, z.object({ stage: z.string() }));

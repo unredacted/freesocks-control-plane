@@ -105,6 +105,12 @@
 
   const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
+  /** `a`, `a and b`, `a, b and c`. */
+  function namesOf(nodes: readonly { name: string }[]): string {
+    const n = nodes.map((x) => x.name);
+    return n.length < 2 ? (n[0] ?? '') : `${n.slice(0, -1).join(', ')} and ${n[n.length - 1]}`;
+  }
+
   function nodesLine(b: Backend): string {
     const role = b.nodes.filter((n) => n.state !== 'unverified');
     if (b.nodes.length === 0) return 'No Freedom nodes on this backend.';
@@ -117,8 +123,11 @@
           (newest ? `, last checked ${ago(Math.max(0, now - newest))}` : ''),
       );
     }
-    const other = b.nodes.length - role.length;
-    if (other) parts.push(`${count(other, 'node', 'nodes')} the node role does not run`);
+    const other = b.nodes.filter((n) => n.state === 'unverified');
+    if (other.length) parts.push(`The node role does not run ${namesOf(other)}`);
+    // An adopted node can be handed to the role from its own page.
+    if (other.some((n) => n.reason === 'adopted'))
+      parts.push('Hand an adopted one to the node role from its node page');
     return `${parts.join('. ')}.`;
   }
 
