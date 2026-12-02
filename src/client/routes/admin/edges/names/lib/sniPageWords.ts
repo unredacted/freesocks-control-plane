@@ -17,7 +17,6 @@ import type {
 import {
   EVERYWHERE,
   type PreferenceState,
-  type SampleReason,
   type SniPreferenceView,
 } from '../../../../../lib/sniPageContract';
 import { CHECK_WORDS, ago, vantageLine, type Dot } from './words';
@@ -340,43 +339,6 @@ export function preferenceSavedWords(
 /** The screen reader line after a move. */
 export const movedWords = (name: string, rank: number, of: number) =>
   `${name} is now ${rank} of ${of}.`;
-
-// --- the sample render ------------------------------------------------------------------------
-
-/** Why the sample member was not handed a name, in a few words. */
-export const SAMPLE_REASON_WORDS: Record<SampleReason, string> = {
-  retired: 'retired',
-  cover_refuses: 'cover site refuses it',
-  checking: 'being checked',
-  blocked: 'blocked there',
-  over_cap: 'over the node’s limit',
-  not_on_node: 'not on the node yet',
-  blocked_elsewhere: 'blocked in another country',
-  outside_slots: 'usable, outside this member’s slots',
-};
-
-/** Why a port hands the sample nothing. */
-export const SAMPLE_SKIP_WORDS: Record<
-  'not_usable' | 'no_names' | 'no_address' | 'render_off',
-  string
-> = {
-  not_usable: 'No SNI on this port is usable here.',
-  no_names: 'This port has no SNIs.',
-  no_address: 'No address hands out this port.',
-  render_off: 'SNIs are not sent to this app.',
-};
-
-/** "Tried first, Exampleville (meant for it)" for one of the sample's addresses. */
-export function endpointWords(e: {
-  first: boolean;
-  role: 'primary' | 'backup';
-  location: string | null;
-  meantFor: boolean;
-}): string {
-  const head = e.first ? 'Tried first' : e.role === 'backup' ? 'Backup' : 'Also';
-  const where = e.location ? `, ${e.location}` : '';
-  return `${head}${where}${e.meantFor ? ' (meant for this country)' : ''}`;
-}
 
 // --- the Ports tab ----------------------------------------------------------------------------
 

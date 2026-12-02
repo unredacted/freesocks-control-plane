@@ -2,7 +2,6 @@ import { describe, expect, test } from 'vitest';
 import type { SniFamilyDetail, SniNameRow } from '../../../../../../shared/contracts/sni';
 import {
   NOT_USABLE_WORD,
-  SAMPLE_SKIP_WORDS,
   checkSentence,
   countryChips,
   countryStates,
@@ -10,7 +9,6 @@ import {
   countryTabs,
   coverKindWords,
   deliveryStatus,
-  endpointWords,
   groupNames,
   historyLines,
   movedTo,
@@ -48,6 +46,7 @@ function row(name: string, over: Partial<SniNameRow> = {}): SniNameRow {
     vantage: [],
     onLists: [],
     preferredIn: [],
+    operatorProvenIn: [],
     delivery: { state: 'in_use', inUseOn: 1, nodes: 1, onNode: true },
     ...over,
   };
@@ -261,16 +260,7 @@ describe('reordering', () => {
   });
 });
 
-describe('the sample and the Ports tab', () => {
-  test("the sample's addresses", () => {
-    const e = { first: true, role: 'primary' as const, location: 'Exampleville', meantFor: true };
-    expect(endpointWords(e)).toBe('Tried first, Exampleville (meant for this country)');
-    expect(endpointWords({ ...e, first: false, role: 'backup', meantFor: false })).toBe(
-      'Backup, Exampleville',
-    );
-    expect(endpointWords({ ...e, first: false, location: null, meantFor: false })).toBe('Also');
-    expect(SAMPLE_SKIP_WORDS.render_off).toBe('SNIs are not sent to this app.');
-  });
+describe('the Ports tab', () => {
   test('what a list shows a stranger', () => {
     expect(coverKindWords('static')).toBe('One cover site');
     expect(coverKindWords('sni-router')).toBe('Each SNI’s own site');

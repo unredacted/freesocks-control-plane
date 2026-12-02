@@ -3,7 +3,7 @@
    * Admin -> Servers -> SNIs (`/admin/servers/snis`; docs/edges.md "The
    * page"): every SNI of every list, seen from one country. A country bar
    * (Everywhere, then the censored countries) picks the view (`?country=`);
-   * on top, "What a member gets" there (SampleRender). Then three groups:
+   * on top, "What a member gets" there (MemberSample). Then three groups:
    *
    *   Preferred    that country's order: numbered, drag or Up / Down to change it
    *                (saved at once, `PUT sni/preferences`)
@@ -38,7 +38,8 @@
   import NameLine from './NameLine.svelte';
   import NameSheet from './NameSheet.svelte';
   import PreferredList from './PreferredList.svelte';
-  import SampleRender from './SampleRender.svelte';
+  import MemberSample from './MemberSample.svelte';
+  import MoveNameDialog from './MoveNameDialog.svelte';
   import SnisHeader from './SnisHeader.svelte';
   import {
     NOT_USABLE_WORD,
@@ -141,9 +142,9 @@
   let openPorts = $derived(
     details.details.find((d) => d.family.slug === openPage?.list.slug)?.bindings ?? [],
   );
-  let lists = $derived(
-    (families.data?.families ?? []).map((f) => ({ slug: f.slug, label: f.label })),
-  );
+  // "Find a list for it" from the sample: a name its list's cover site refuses.
+  let fixing = $state<(typeof names)[number] | null>(null);
+  let fixOpen = $state(false);
 
   let loading = $derived(families.isPending || (details.pending && names.length === 0));
 </script>
@@ -169,7 +170,15 @@
   {/each}
 </div>
 
-<SampleRender {country} />
+<div class="mb-6">
+  <MemberSample
+    country={country === EVERYWHERE ? null : country}
+    onFix={(n) => {
+      fixing = names.find((p) => p.row.name === n) ?? null;
+      fixOpen = fixing !== null;
+    }}
+  />
+</div>
 
 {#if loading}
   <div class="space-y-3"><Skeleton class="h-6 w-48" /><Skeleton class="h-32 w-full" /></div>
@@ -320,6 +329,8 @@
   rank={openPref?.rank ?? null}
   preferState={openPref?.state ?? null}
   ports={openPorts}
-  {lists}
   onClose={() => (sniParam.value = null)}
 />
+{#if fixing}
+  <MoveNameDialog bind:open={fixOpen} slug={fixing.list.slug} names={[fixing.row.name]} />
+{/if}

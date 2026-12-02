@@ -45,6 +45,7 @@ const name = (n: string, over: Record<string, unknown> = {}) => ({
   vantage: [],
   onLists: [],
   preferredIn: [],
+  operatorProvenIn: [],
   delivery: { state: 'in_use', inUseOn: 1, nodes: 1, onNode: true },
   ...over,
 });
@@ -120,6 +121,13 @@ function serve(prefs: string[] | null) {
       name('two.example'),
       name('three.example'),
       name('blocked.example', { blockedIn: ['IR'] }),
+      name('stranded.example', {
+        status: 'suspended',
+        qualification: 'failed',
+        code: 'q_cert',
+        operatorProvenIn: ['IR'],
+        delivery: { state: 'failing', inUseOn: 0, nodes: 1, onNode: false },
+      }),
     ],
     bindings: [
       {
@@ -240,5 +248,13 @@ describe('the SNIs page', () => {
     expect(sheet.textContent).toContain('On the list List A, cover site cover.example:443.');
     expect(sheet.textContent).toContain('Works');
     expect(sheet.textContent).toContain('Block in IR');
+  });
+
+  test('a name marked as working that no member gets says so, and offers a list for it', async () => {
+    serve(null);
+    await mount('/admin/servers/snis?country=IR&sni=stranded.example');
+    const sheet = document.querySelector('[role="dialog"]')!;
+    expect(sheet.textContent).toContain('You marked it works in IR, but no member gets it');
+    expect(buttons('Find a list for it').length).toBe(1);
   });
 });

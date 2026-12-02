@@ -4902,7 +4902,8 @@ list).
 
 - SNIs (`names/SnisPage.svelte`, wording and grouping in `names/lib/sniPageWords.ts`): every SNI of
   every list, seen from one country. A country bar (Everywhere, then the censored countries; `?country=`)
-  picks the view; "What a member gets" there sits on top (`GET sni/sample`). Then three groups:
+  picks the view; "What a member gets" there sits on top (`names/MemberSample.svelte` with the country
+  fixed, `GET sni/sample`). Then three groups:
   **Preferred**, that country's order (`GET/PUT sni/preferences`, § Names for the member's country),
   numbered, with a drag handle and Up / Down (arrow keys on the handle) and saved whole on every move;
   **Usable**, names a port can hand out there, each with Prefer (last in the order); **Not usable**,
@@ -4912,8 +4913,10 @@ list).
   off-network chip. A click opens the name's sheet (`names/NameSheet.svelte`, `?sni=`): where it
   stands, its check against the cover site, each censored country (who marked it, the checks'
   evidence, its place in the order), the ports and nodes that carry it, its history, and the actions:
-  Prefer in / Stop preferring, Block in / Unblock, Allow off-network, Move to another list (and Find a
-  list for it), Retire or Bring back, Burn, Check again.
+  Prefer in / Stop preferring, Block in / Unblock, Allow off-network, Move to another list
+  (`names/MoveNameDialog.svelte`, which also finds a list that serves it; a name marked as working
+  that no member gets says so and offers it as "Find a list for it"), Retire or Bring back, Burn,
+  Check again.
 - Ports (`names/SnisPorts.svelte`): each SNI list in one line (what its ports show a stranger: one
   cover site, or each SNI's own site; its counts, its network), and under it each port that uses it
   with the node page's status line and next step (`names/FamilyPort.svelte`); "Add an SNI list".

@@ -4,8 +4,9 @@
    * where it stands, its checks against the cover site, what is known about it
    * in each censored country (who said so, and the checks' evidence), the
    * ports and nodes that carry it, its history, then the actions: Prefer in,
-   * Block in, Allow off-network, Move to another list (or find one that
-   * serves it), Retire and Burn.
+   * Block in, Allow off-network, Move to another list (MoveNameDialog, which
+   * also finds a list whose cover site serves it), Retire and Burn. A name
+   * marked as working that no member gets says so (strandedWords).
    *
    * Wording: ./lib/sniPageWords.ts (pure, unit-tested).
    *
@@ -17,7 +18,6 @@
    *   rank        its place in the current country's order (null: not preferred here)
    *   preferState the order's state for it here, when preferred
    *   ports       its list's ports
-   *   lists       every list, for Move
    *   onClose
    */
   import { useQueryClient } from '@tanstack/svelte-query';
@@ -39,11 +39,8 @@
   import {
     EVERYWHERE,
     fetchPreferences,
-    findListFor,
-    moveNames,
     putPreferences,
     type PreferenceState,
-    type SniFindList,
   } from '@client/lib/sniPageApi';
   import { transportName } from '@client/lib/transportName';
   import type { SniBinding } from '../../../../../shared/contracts/sni';
@@ -51,7 +48,8 @@
   import { edgesPaths } from '../lib/routes';
   import { drainLength } from '../simple/drainWords';
   import StatusDot from '../simple/StatusDot.svelte';
-  import { nameActionWords } from './lib/listWords';
+  import MoveNameDialog from './MoveNameDialog.svelte';
+  import { MOVE_WORDS, nameActionWords, strandedWords } from './lib/listWords';
   import {
     PREFERENCE_STATE_WORDS,
     checkSentence,
@@ -70,7 +68,12 @@
     withoutPreferred,
     type PageName,
   } from './lib/sniPageWords';
-  import { offersUseAnyway, sniErrorWords, useAnywayDoneWords } from './lib/words';
+  import {
+    OFF_NETWORK_WORDS,
+    offersUseAnyway,
+    sniErrorWords,
+    useAnywayDoneWords,
+  } from './lib/words';
 
   interface Props {
     name: string | null;
@@ -80,7 +83,6 @@
     rank?: number | null;
     preferState?: PreferenceState | null;
     ports?: readonly SniBinding[];
-    lists?: readonly { slug: string; label: string }[];
     onClose: () => void;
   }
   let {
@@ -91,7 +93,6 @@
     rank = null,
     preferState = null,
     ports = [],
-    lists = [],
     onClose,
   }: Props = $props();
 
@@ -191,32 +192,8 @@
   }
 
   // --- moving it -----------------------------------------------------------------------------
-  let moveTo = $state('');
-  let found = $state<SniFindList | null>(null);
-  let others = $derived(lists.filter((l) => l.slug !== page?.list.slug));
-  async function findList() {
-    const n = name;
-    if (!n) return;
-    found = await run(() => findListFor(n));
-    const first = found?.lists.find((l) => l.ok && !l.holds);
-    if (first) moveTo = first.slug;
-  }
-  async function move() {
-    const n = name;
-    if (!n || !page || !moveTo) return;
-    const to = lists.find((l) => l.slug === moveTo);
-    const r = await run(() => moveNames(page.list.slug, [n], moveTo));
-    if (r?.count)
-      toast.success(
-        `Moved to ${to?.label ?? moveTo}. It is checked there before it is offered, and drains here.`,
-      );
-    else if (r) toast.warning('Not moved: a burned SNI stays where it is.');
-  }
-  $effect(() => {
-    void name;
-    found = null;
-    moveTo = '';
-  });
+  let moveOpen = $state(false);
+  let stranded = $derived(row ? strandedWords(row) : null);
 </script>
 
 {#snippet section(title: string)}
@@ -263,6 +240,9 @@
             <StatusDot dot={status.dot} class="mt-1.5" />
             <span>{deliverySentence(row)}</span>
           </p>
+        {/if}
+        {#if stranded}
+          <p class="text-amber-700 dark:text-amber-400">{stranded}</p>
         {/if}
       </section>
 
@@ -428,38 +408,16 @@
                   offOpen = true;
                 }}
               >
-                {row.useAnyway ? 'Stop allowing off-network' : 'Allow off-network'}
+                {row.useAnyway ? OFF_NETWORK_WORDS.stop : OFF_NETWORK_WORDS.allow}
               </Button>
             </div>
           {/if}
 
-          {#if others.length > 0 && row.status !== 'burned'}
-            <div class="space-y-2">
-              <div class="flex flex-wrap items-center gap-2">
-                <label class="sr-only" for={`${uid}-move`}>List to move it to</label>
-                <select id={`${uid}-move`} bind:value={moveTo} class={SELECT}>
-                  <option value="" disabled>Another list</option>
-                  {#each others as l (l.slug)}
-                    {@const verdict = found?.lists.find((x) => x.slug === l.slug)}
-                    <option value={l.slug}>
-                      {l.label}{verdict ? (verdict.ok ? ' (serves it)' : ' (refuses it)') : ''}
-                    </option>
-                  {/each}
-                </select>
-                <Button variant="outline" size="sm" disabled={busy || !moveTo} onclick={move}>
-                  Move
-                </Button>
-                <Button variant="ghost" size="sm" disabled={busy} onclick={findList}>
-                  Find a list for it
-                </Button>
-              </div>
-              {#if found}
-                <p class="text-muted-foreground text-xs" aria-live="polite">
-                  {found.lists.some((l) => l.ok && !l.holds)
-                    ? 'Lists whose cover site serves it are marked.'
-                    : 'No other list’s cover site serves it.'}
-                </p>
-              {/if}
+          {#if row.status !== 'burned'}
+            <div>
+              <Button variant="outline" size="sm" disabled={busy} onclick={() => (moveOpen = true)}>
+                {stranded ? MOVE_WORDS.find : 'Move to another list'}
+              </Button>
             </div>
           {/if}
 
@@ -518,11 +476,9 @@
 />
 <ConfirmDialog
   bind:open={offOpen}
-  title={offOn ? 'Allow it off-network?' : 'Stop allowing it off-network?'}
-  body={offOn
-    ? 'It resolves outside its list’s network, so it does not match the network of the address it is shown on. Allow it only if you know it works where members are. The other checks still apply.'
-    : 'It is checked against its list’s network again. If it still resolves outside it, it fails and leaves members like any failing SNI.'}
-  confirmLabel={offOn ? 'Allow off-network' : 'Stop allowing'}
+  title={offOn ? OFF_NETWORK_WORDS.askTitle : OFF_NETWORK_WORDS.stopTitle}
+  body={offOn ? OFF_NETWORK_WORDS.askBody : OFF_NETWORK_WORDS.stopBody}
+  confirmLabel={offOn ? OFF_NETWORK_WORDS.allow : OFF_NETWORK_WORDS.stop}
   danger={!offOn}
   onConfirm={setOffNetwork}
 >
@@ -538,3 +494,6 @@
     </div>
   {/if}
 </ConfirmDialog>
+{#if page && name}
+  <MoveNameDialog bind:open={moveOpen} slug={page.list.slug} names={[name]} />
+{/if}
