@@ -1688,6 +1688,12 @@ const COPY = {
       'The published edges wanted cannot go below the number of deployed, enabled listeners.',
     fix: 'Retire or disable a listener first, then lower the published edges wanted.',
   },
+  pool_follows_locations: {
+    label: 'Set by its locations',
+    explain:
+      'This node keeps as many addresses in use as its locations ask for: at least one in each, more where a location has its own count. It has no total of its own.',
+    fix: "To keep more addresses somewhere, raise that location's count. To keep fewer, take the extra addresses out of use; lowering a count alone does not remove them.",
+  },
   no_duplicate: {
     label: 'Nothing to rebalance',
     explain:

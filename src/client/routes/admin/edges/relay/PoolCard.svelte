@@ -48,11 +48,13 @@
   const rows = $derived.by((): KeyValueRow[] => [
     {
       label: 'Published',
-      value: `${relay.publishedCount} of ${relay.desiredPublished} wanted`,
+      value: relay.poolFollowsLocations
+        ? `${relay.publishedCount} of ${relay.wantedPublished} wanted, set by its locations`
+        : `${relay.publishedCount} of ${relay.wantedPublished} wanted`,
       tone:
         relay.publishedCount === 0
           ? 'danger'
-          : relay.publishedCount < relay.desiredPublished
+          : relay.publishedCount < relay.wantedPublished
             ? 'warning'
             : 'success',
     },

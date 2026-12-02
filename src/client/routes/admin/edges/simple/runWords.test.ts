@@ -733,14 +733,14 @@ describe('spareInUseWords', () => {
   const node = {
     enabled: true,
     setupOwned: false,
-    desiredPublished: 2,
+    wantedPublished: 2,
     publishedEdgeIds: ['e1', null],
   };
   it('a node that wants more addresses in use takes a kept or added spare at once', () => {
     expect(spareInUseWords(on, node)).toBe(
       'It may go in use right away. This node wants 2 addresses in use and has 1.',
     );
-    expect(spareInUseWords(on, { ...node, desiredPublished: 1, publishedEdgeIds: [] })).toBe(
+    expect(spareInUseWords(on, { ...node, wantedPublished: 1, publishedEdgeIds: [] })).toBe(
       'It may go in use right away. This node wants 1 address in use and has 0.',
     );
   });
@@ -758,7 +758,7 @@ describe('spareInUseWords', () => {
   };
   it('a spare whose free slot is held for a missing location stays a spare, and says where and the two ways on', () => {
     // The beta case: 4 wanted, 3 in use, the free slot held for a location with nothing in use.
-    const four = { ...node, desiredPublished: 4, publishedEdgeIds: ['e1', 'e2', 'e3'] };
+    const four = { ...node, wantedPublished: 4, publishedEdgeIds: ['e1', 'e2', 'e3'] };
     const words =
       'It stays a spare. The free slot is held for an address in Region A (Acct A), which this node still lacks. To use it, choose Replace address on an address in use, or remove that location from the node in Technical details.';
     expect(spareInUseWords(on, four, held)).toBe(words);

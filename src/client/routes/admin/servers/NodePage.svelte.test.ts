@@ -40,6 +40,7 @@ const relay = (slug: string, origin: unknown) => ({
   autoRotate: true,
   publishedCount: 1,
   desiredPublished: 2,
+  wantedPublished: 2,
   publishedEdgeIds: [],
   standbyEdgeIds: [],
   quarantine: null,
