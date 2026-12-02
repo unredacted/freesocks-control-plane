@@ -256,64 +256,109 @@
   animation: shimmer-border-spin 3.5s linear infinite;
 }
 
-/* Connection-mode picker (DeliveryPreference): the modes recommended for the
-   member's country glow in the brand color, the first brightest and each next
-   one a step dimmer (data-glow 1..4; 4 is shared by every later rank). The
-   glow is decoration only: the words "Recommended for you" / "Also
-   recommended" and the order carry the ranking. Box shadows follow the
-   runtime theme's --primary and are direction-neutral (RTL needs nothing). */
-.mode-glow {
+/* Connection-mode picker (DeliveryPreference): a family card or transport
+   chip. The modes recommended for the member's country (data-glow 1..4; 4 is
+   shared by every later rank) get a thicker, brighter outline and a soft
+   neutral glow, a step less per rank; the rest keep a plain 1px border at full
+   strength, so nothing looks disabled. The selection stays brand green. The
+   outline's extra width is an inset shadow, so a rank or a pick never shifts
+   the layout. The words "Recommended for you" / "Also recommended" and the
+   order carry the ranking; the glow is decoration. Direction-neutral (RTL). */
+.mode-card {
   position: relative;
-  --mode-glow-color: var(--primary);
-}
-.mode-glow[data-glow='1'] {
+  --mode-ring-w: 1px;
+  --mode-ring-c: var(--border);
+  --mode-glow: 0 0 #0000;
+  /* The glow: white on the dark theme; on the light paper a white halo alone
+     would vanish, so it rides on a faint neutral shadow. */
+  --mode-glow-c: #ffffff;
+  --mode-glow-under: color-mix(in oklab, var(--foreground) 0%, transparent);
+  border: 1px solid var(--mode-ring-c);
   box-shadow:
-    0 0 0 1px color-mix(in oklab, var(--mode-glow-color) 75%, transparent),
-    0 0 26px 5px color-mix(in oklab, var(--mode-glow-color) 55%, transparent);
+    inset 0 0 0 calc(var(--mode-ring-w) - 1px) var(--mode-ring-c),
+    var(--mode-glow);
 }
-.mode-glow[data-glow='2'] {
-  box-shadow: 0 0 18px 2px color-mix(in oklab, var(--mode-glow-color) 34%, transparent);
+:root:not(.dark) .mode-card {
+  --mode-glow-under: color-mix(in oklab, var(--foreground) 14%, transparent);
 }
-.mode-glow[data-glow='3'] {
-  box-shadow: 0 0 12px 1px color-mix(in oklab, var(--mode-glow-color) 22%, transparent);
+.mode-card:not([data-selected]):not(:disabled):hover {
+  --mode-ring-c: color-mix(in oklab, var(--primary) 60%, var(--border));
 }
-.mode-glow[data-glow='4'] {
-  box-shadow: 0 0 8px 0 color-mix(in oklab, var(--mode-glow-color) 14%, transparent);
+.mode-card[data-glow='1'] {
+  --mode-ring-w: 3px;
+  --mode-ring-c: color-mix(in oklab, var(--foreground) 80%, var(--border));
+  --mode-glow:
+    0 0 24px 5px color-mix(in oklab, var(--mode-glow-c) 38%, transparent),
+    0 2px 14px 0 var(--mode-glow-under);
 }
-/* A transport chip is small: the same steps, a tighter spread. */
-.mode-glow-chip[data-glow='1'] {
-  box-shadow:
-    0 0 0 1px color-mix(in oklab, var(--mode-glow-color) 70%, transparent),
-    0 0 14px 2px color-mix(in oklab, var(--mode-glow-color) 50%, transparent);
+.mode-card[data-glow='2'] {
+  --mode-ring-w: 2.5px;
+  --mode-ring-c: color-mix(in oklab, var(--foreground) 55%, var(--border));
+  --mode-glow:
+    0 0 14px 2px color-mix(in oklab, var(--mode-glow-c) 20%, transparent),
+    0 1px 9px 0 color-mix(in oklab, var(--mode-glow-under) 70%, transparent);
 }
-.mode-glow-chip[data-glow='2'] {
-  box-shadow: 0 0 10px 1px color-mix(in oklab, var(--mode-glow-color) 32%, transparent);
+.mode-card[data-glow='3'] {
+  --mode-ring-w: 2px;
+  --mode-ring-c: color-mix(in oklab, var(--foreground) 35%, var(--border));
+  --mode-glow:
+    0 0 9px 1px color-mix(in oklab, var(--mode-glow-c) 10%, transparent),
+    0 1px 6px 0 color-mix(in oklab, var(--mode-glow-under) 45%, transparent);
 }
-.mode-glow-chip[data-glow='3'] {
-  box-shadow: 0 0 7px 0 color-mix(in oklab, var(--mode-glow-color) 22%, transparent);
+.mode-card[data-glow='4'] {
+  --mode-ring-w: 1.5px;
+  --mode-ring-c: color-mix(in oklab, var(--foreground) 22%, var(--border));
+  --mode-glow: 0 0 6px 0 color-mix(in oklab, var(--mode-glow-c) 6%, transparent);
 }
-.mode-glow-chip[data-glow='4'] {
-  box-shadow: 0 0 5px 0 color-mix(in oklab, var(--mode-glow-color) 14%, transparent);
+/* A transport chip is small: thinner outlines and a tighter glow. */
+.mode-chip[data-glow='1'] {
+  --mode-ring-w: 2px;
+  --mode-glow: 0 0 10px 1px color-mix(in oklab, var(--mode-glow-c) 26%, transparent);
+}
+.mode-chip[data-glow='2'] {
+  --mode-ring-w: 1.5px;
+  --mode-glow: 0 0 6px 0 color-mix(in oklab, var(--mode-glow-c) 14%, transparent);
+}
+.mode-chip[data-glow='3'],
+.mode-chip[data-glow='4'] {
+  --mode-ring-w: 1px;
+  --mode-glow: 0 0 4px 0 color-mix(in oklab, var(--mode-glow-c) 8%, transparent);
+}
+/* The pick: brand green, at least 2px, whatever its rank. */
+.mode-card[data-selected] {
+  --mode-ring-c: var(--primary);
+  --mode-ring-w: 2px;
+}
+.mode-card[data-selected][data-glow='1'] {
+  --mode-ring-w: 3px;
+}
+.mode-card[data-selected][data-glow='2'] {
+  --mode-ring-w: 2.5px;
+}
+.mode-chip[data-selected] {
+  --mode-ring-w: 1.5px;
+}
+.mode-chip[data-selected][data-glow='1'] {
+  --mode-ring-w: 2px;
 }
 /* Only the first card breathes, and only for people who allow motion (the
    reduced-motion clamp above would also stop it; this keeps the pseudo-element
-   out entirely). Opacity only, never scale: it swings between a touch below
-   and a touch above the steady glow, so a still frame still reads as rank 1. */
+   out entirely). Opacity only, never scale. */
 @media (prefers-reduced-motion: no-preference) {
-  .mode-glow:not(.mode-glow-chip)[data-glow='1']::after {
+  .mode-card:not(.mode-chip)[data-glow='1']::after {
     content: '';
     position: absolute;
-    inset: -2px;
+    inset: -1px;
     border-radius: inherit;
     pointer-events: none;
-    box-shadow: 0 0 36px 8px color-mix(in oklab, var(--mode-glow-color) 40%, transparent);
+    box-shadow: 0 0 32px 8px color-mix(in oklab, var(--mode-glow-c) 28%, transparent);
     animation: mode-glow-breathe 3.2s ease-in-out infinite;
   }
 }
 @keyframes mode-glow-breathe {
   0%,
   100% {
-    opacity: 0.2;
+    opacity: 0.15;
   }
   50% {
     opacity: 1;

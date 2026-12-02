@@ -55,8 +55,9 @@
    * Country order (Admin → Connection modes → Country preferences): `ranking`
    * lists the modes recommended for the member's country, most recommended
    * first. Those cards and transports come first, in that order, and glow, the
-   * first brightest and each next one a step dimmer (`.mode-glow`, globals.css);
-   * the rest follow in catalog order with no glow. The order is worked out from
+   * first brightest, with the thickest outline, and each next one a step less
+   * (`.mode-card`, globals.css); the rest follow in catalog order, plain but
+   * never dimmed (they are as selectable as any other). The order is worked out from
    * the ranking alone, so it only changes when the ranking does (a new country
    * answer), never on a pick, and focus is put back if a reorder moved it.
    *
@@ -145,13 +146,6 @@
   // A reorder slides the cards to their new places (none under reduced motion).
   let flipMs = $derived(prefersReducedMotion.current ? 0 : 220);
 
-  /** Border tint for an unselected ranked card: a step lighter per rank. */
-  const RANK_BORDER: Record<number, string> = {
-    1: 'border-primary/90 hover:border-primary',
-    2: 'border-primary/55 hover:border-primary/80',
-    3: 'border-primary/35 hover:border-primary/60',
-    4: 'border-primary/25 hover:border-primary/50',
-  };
   // Per-card "More details" disclosure state, keyed by the group's stable key
   // (family id, or the orphan leaf's id). Expanding a card is reading, not
   // choosing. A card the member never toggled follows the selection: the
@@ -245,13 +239,10 @@
         animate:flip={{ duration: flipMs }}
         data-glow={glow ?? undefined}
         data-rank={rank ?? undefined}
-        class="rounded-sm border-2 transition {glow ? 'mode-glow' : ''} {allDisabled
+        data-selected={isSelectedGroup || undefined}
+        class="mode-card rounded-sm transition {allDisabled
           ? ''
-          : 'cursor-pointer'} {isSelectedGroup
-          ? 'border-primary bg-background'
-          : glow
-            ? RANK_BORDER[glow]
-            : 'border-border/70 hover:border-primary/50'}"
+          : 'cursor-pointer'} {isSelectedGroup ? 'bg-background' : ''}"
       >
         <button
           type="button"
@@ -369,13 +360,10 @@
                               choose(child);
                             }}
                             title={disabled && !active ? t('delivery.unavailable') : undefined}
-                            class="rounded-sm border px-2.5 py-1.5 text-sm font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:cursor-not-allowed disabled:opacity-60 {childGlow
-                              ? 'mode-glow mode-glow-chip'
-                              : ''} {active
-                              ? 'border-primary bg-primary/10 text-primary'
-                              : childGlow
-                                ? `${RANK_BORDER[childGlow]} text-foreground`
-                                : 'border-border text-muted-foreground hover:border-primary/40'}"
+                            data-selected={active || undefined}
+                            class="mode-card mode-chip rounded-sm px-2.5 py-1.5 text-sm font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:cursor-not-allowed disabled:opacity-60 {active
+                              ? 'bg-primary/10 text-primary'
+                              : 'text-foreground'}"
                           >
                             {modeTitle(child)}
                             {#if childRank !== undefined}
