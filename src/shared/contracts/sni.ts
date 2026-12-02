@@ -241,6 +241,11 @@ export const SniNameRow = z.object({
     .default(null),
   blockedIn: z.array(z.string()),
   provenIn: z.array(z.string()),
+  /**
+   * Countries an operator marked it "Works in" (not the checks): one no port
+   * can hand out is an "Action needed" item (docs/edges.md "What a member gets").
+   */
+  operatorProvenIn: z.array(z.string()).default([]),
   /** Curated countries where member reports single this name out. A hint, never a verdict. */
   suspectIn: z.array(z.string()),
   /** Countries whose mark was written by the checks themselves (`autoApply`), not an operator. */
@@ -310,6 +315,107 @@ export type SniFamilyDetail = z.infer<typeof SniFamilyDetail>;
  */
 export const SniFamilyUpdated = z.object({ ok: z.boolean().default(true), slug: z.string() });
 export type SniFamilyUpdated = z.infer<typeof SniFamilyUpdated>;
+
+// --- what a member gets (docs/edges.md "What a member gets") ---------------------------------
+
+/** Why a name of a port's list was not handed to the sample member (lib/edges/sni/preview.ts). */
+export const SNI_NOT_HANDED_REASONS = [
+  'retired',
+  'cover_refuses',
+  'checking',
+  'blocked',
+  'over_cap',
+  'not_on_node',
+  'blocked_elsewhere',
+  'outside_slots',
+] as const;
+export type SniNotHandedReason = (typeof SNI_NOT_HANDED_REASONS)[number];
+
+export const SniSampleEndpoint = z.object({
+  role: z.enum(['primary', 'backup']),
+  /** The address the member's app tries first. */
+  first: z.boolean(),
+  edgeId: z.string(),
+  location: z.string().nullable(),
+  meantFor: z.boolean(),
+  names: z.array(z.string()),
+  /** An L7 front: its hostname is the name. */
+  front: z.string().nullable(),
+});
+export type SniSampleEndpoint = z.infer<typeof SniSampleEndpoint>;
+
+export const SniSamplePort = z.object({
+  relaySlug: z.string(),
+  relayLabel: z.string().nullable(),
+  listenerKey: z.string(),
+  transportTag: z.string().nullable(),
+  /** The SNI list on the port (null: its names were set by hand). */
+  list: z.object({ slug: z.string(), label: z.string() }).nullable(),
+  skip: z.enum(['not_usable', 'no_names', 'no_address']).nullable(),
+  endpoints: z.array(SniSampleEndpoint),
+  handed: z.array(z.string()),
+  notHanded: z.array(
+    z.object({
+      name: z.string(),
+      reason: z.enum(SNI_NOT_HANDED_REASONS),
+      code: z.string().nullable(),
+    }),
+  ),
+});
+export type SniSamplePort = z.infer<typeof SniSamplePort>;
+
+/** `GET sni/sample?list=&country=&mode=&client=&seed=`. */
+export const SniSample = z.object({
+  seed: z.string(),
+  country: z.string().nullable(),
+  client: z.string(),
+  clients: z.array(z.string()),
+  mode: z.object({ slug: z.string(), label: z.string().nullable(), family: z.string() }).nullable(),
+  modes: z.array(z.object({ slug: z.string(), label: z.string().nullable(), family: z.string() })),
+  /** The mode narrowed the ports (false: it is bound to no group FCP has read). */
+  byMode: z.boolean(),
+  /** Names follow the member's country (a freedom-family mode). */
+  namesByCountry: z.boolean(),
+  /** Addresses were ordered by the country too ("Order addresses by country"). */
+  steered: z.boolean(),
+  countries: z.array(z.string()),
+  /** More ports than one sample reads: the rest are left out. */
+  truncated: z.boolean(),
+  ports: z.array(SniSamplePort),
+});
+export type SniSample = z.infer<typeof SniSample>;
+
+/** `POST sni/names/find-list`: the name against every enabled list's cover site. */
+export const SniFindList = z.object({
+  name: z.string(),
+  lists: z.array(
+    z.object({
+      slug: z.string(),
+      label: z.string(),
+      /** The list that holds the name now. */
+      holds: z.boolean(),
+      ok: z.boolean(),
+      code: z.string().nullable(),
+    }),
+  ),
+});
+export type SniFindList = z.infer<typeof SniFindList>;
+
+/** `POST families/{slug}/names/move`. */
+export const SniMoved = z.object({
+  count: z.number(),
+  skipped: z.number(),
+  to: z.string(),
+  relays: z
+    .object({
+      listeners: z.number(),
+      retired: z.number(),
+      skipped: z.number(),
+      kept: z.number(),
+    })
+    .nullable(),
+});
+export type SniMoved = z.infer<typeof SniMoved>;
 
 export const SniImportResult = z.object({
   added: z.number(),

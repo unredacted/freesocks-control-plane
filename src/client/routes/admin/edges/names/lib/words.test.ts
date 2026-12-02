@@ -4,6 +4,7 @@ import {
   WORDED_CODES,
   importWords,
   networkLine,
+  OFF_NETWORK_WORDS,
   offersUseAnyway,
   useAnywayDoneWords,
   useAnywayWords,
@@ -36,6 +37,7 @@ const name = (over: Record<string, unknown> = {}) => ({
   useAnyway: null,
   blockedIn: [],
   provenIn: [],
+  operatorProvenIn: [],
   suspectIn: [] as string[],
   probeMarkedIn: [] as string[],
   onLists: [],
@@ -239,7 +241,7 @@ describe('refusals', () => {
   });
 });
 
-describe('use anyway', () => {
+describe('allow off-network', () => {
   const NOW = Date.parse('2026-11-08T12:00:00Z');
   const anyway = { at: '2026-11-08T09:00:00Z', by: 'Ops', reason: 'Works from inside the country' };
 
@@ -255,14 +257,16 @@ describe('use anyway', () => {
     expect(offersUseAnyway(name({ code: 'q_off_network', useAnyway: anyway }))).toBe(false);
   });
 
-  test('a use anyway stays in sight: what, who, when and why', () => {
+  test('an allow stays in sight: what, who, when and why', () => {
     expect(useAnywayWords(name(), NOW)).toBeNull();
     expect(useAnywayWords(name({ offNetwork: true, useAnyway: anyway }), NOW)).toBe(
-      'Used anyway: it resolves outside the list’s network. Set by Ops today. Reason: Works from inside the country',
+      'Allowed off-network: it resolves outside the list’s network. The other checks still apply. Set by Ops today. Reason: Works from inside the country',
     );
     expect(
       useAnywayWords(name({ useAnyway: { at: anyway.at, by: null, reason: null } }), NOW),
-    ).toBe('Use anyway is on: it may resolve outside the list’s network. Set by an admin today.');
+    ).toBe(
+      'Allowed off-network: it may resolve outside the list’s network. The other checks still apply. Set by an admin today.',
+    );
   });
 
   test('plain words: no em-dash, no "names", no "meant for"', () => {
@@ -273,8 +277,20 @@ describe('use anyway', () => {
       useAnywayWords(name({ offNetwork: true, useAnyway: anyway }), NOW)!,
       useAnywayDoneWords(true, 1),
       useAnywayDoneWords(false, 1),
+      ...Object.values(OFF_NETWORK_WORDS),
     ];
     for (const w of all) expect(w).not.toMatch(/—|\bnames\b|meant for/);
     expect(useAnywayDoneWords(true, 0)).toBe('Nothing changed.');
+  });
+
+  test('the old "use anyway" wording is gone, and the other checks are named', () => {
+    const all = [
+      ...Object.values(OFF_NETWORK_WORDS),
+      useAnywayWords(name({ offNetwork: true, useAnyway: anyway }), NOW)!,
+      useAnywayDoneWords(true, 1),
+    ];
+    for (const w of all) expect(w).not.toMatch(/use anyway|used anyway/i);
+    expect(OFF_NETWORK_WORDS.allow).toBe('Allow off-network');
+    expect(OFF_NETWORK_WORDS.askBody).toMatch(/other checks still apply/);
   });
 });
