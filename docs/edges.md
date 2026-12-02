@@ -4797,11 +4797,13 @@ address.
 
 Admin -> Servers -> SNIs. The admin copy calls a family an **SNI list** and its target the **cover
 site** (the real site a REALITY port shows anyone without a member's key), and never says "names"
-for SNIs. The tab has four views, as a row of small links under the tab bar (`names/SnisNav.svelte`):
-**Lists** (`/admin/servers/snis`), **Find more** (`/admin/servers/snis/find`), **Checks from inside
-countries** (`/admin/servers/snis/checks`) and **More settings** (`/admin/servers/snis/settings`). A
-list's page is `/admin/servers/snis/lists/{slug}`, its own namespace; `find`, `checks` and `settings`
-are still refused as list slugs, so a list never shares a name with an SNIs view (`SNI_LIST_RESERVED_SLUGS` in `src/shared/contracts/sni.ts`; a list made from a port's tag
+for SNIs. The tab has three views, as a row of small links under its header (`names/SnisHeader.svelte`):
+**SNIs** (`/admin/servers/snis`), **Ports** (`/admin/servers/snis/ports`) and **Settings**
+(`/admin/servers/snis/settings`; the old `/admin/servers/snis/checks` redirects there). **Find more**
+(`/admin/servers/snis/find`) and **Add SNIs** (pick a list, paste hostnames: `names/AddSnisDialog.svelte`)
+are buttons in the header. A list's page is `/admin/servers/snis/lists/{slug}`, its own namespace;
+`find`, `checks` and `settings` are still refused as list slugs, so a list never shares a name with an
+SNIs view (`SNI_LIST_RESERVED_SLUGS` in `src/shared/contracts/sni.ts`; a list made from a port's tag
 skips them).
 
 **One "Add an SNI list" dialog** (`names/AddSniListDialog.svelte`, checks in
@@ -4816,13 +4818,27 @@ the network.
 The cover site is fixed at creation; the short id follows the name on a rename (§ Renaming a
 list).
 
-- Lists: the switch for `edge.sni.enabled` ("SNI lists") at the top, its line saying what is
-  true now, and under it, while it is on, "Test new SNIs with FCP's client check"
+- SNIs (`names/SnisPage.svelte`, wording and grouping in `names/lib/sniPageWords.ts`): every SNI of
+  every list, seen from one country. A country bar (Everywhere, then the censored countries; `?country=`)
+  picks the view; "What a member gets" there sits on top (`GET sni/sample`). Then three groups:
+  **Preferred**, that country's order (`GET/PUT sni/preferences`, § Names for the member's country),
+  numbered, with a drag handle and Up / Down (arrow keys on the handle) and saved whole on every move;
+  **Usable**, names a port can hand out there, each with Prefer (last in the order); **Not usable**,
+  folded, one short reason each (Blocked, Refused, Off-network, Checking, List off, No port, Retired,
+  Burned). One line per name: the name, one status word (In use, Testing, To send, Ready, On node,
+  No room for a preferred name waiting for room), and country chips (works, blocked, reported) plus an
+  off-network chip. A click opens the name's sheet (`names/NameSheet.svelte`, `?sni=`): where it
+  stands, its check against the cover site, each censored country (who marked it, the checks'
+  evidence, its place in the order), the ports and nodes that carry it, its history, and the actions:
+  Prefer in / Stop preferring, Block in / Unblock, Allow off-network, Move to another list (and Find a
+  list for it), Retire or Bring back, Burn, Check again.
+- Ports (`names/SnisPorts.svelte`): each SNI list in one line (what its ports show a stranger: one
+  cover site, or each SNI's own site; its counts, its network), and under it each port that uses it
+  with the node page's status line and next step (`names/FamilyPort.svelte`); "Add an SNI list".
+- Settings (`names/SnisSettingsView.svelte`): the switch for `edge.sni.enabled` ("SNI lists"), its
+  line saying what is true now, and under it, while it is on, "Test new SNIs with FCP's client check"
   (`edge.sni.autoConfirm`; its line says when the client-check service is not set up or not
-  answering); then each SNI list in one line with the same counts as its page and the node page
-  (`GET sni/families` gives every list its `delivery` counts and `suggestions`: SNIs in use,
-  waiting for a test, to send, being checked, checked, failing, suggestions, and how many ports use
-  it); "Add an SNI list".
+  answering); then Checks from inside countries and the numbers (both below) as its sections.
 - An SNI list's page: "Rename" by its title changes its name (`label`, up to 80 characters; only
   admins see it; `components/NameDialog.svelte`). The page's address follows the name (§ Renaming
   a list): the page lands on the new address, the old one keeps working, and a name whose address
@@ -4846,10 +4862,10 @@ list).
   certificate logs. "Add names by hand" (the answer says what happened to every kind of line) and
   Settings ("Use this list", whose line says what is true now; the network; HTTP/2 only; using the
   list on another port with the same cover site; removing it) are folded away below.
-- Checks from inside countries (`/admin/servers/snis/checks`, `names/CountryChecksCard.svelte`):
+- Checks from inside countries (a section of Settings, `names/CountryChecksCard.svelte`):
   the switch for `edge.sni.vantage.enabled`, the countries they run from (read only: changed on
   Servers -> Countries), the services, "Apply suggestions by themselves", real-site checks,
-  the budget in one line (with a link to its numbers under More settings), and the residual risk
+  the budget in one line (with a link to its numbers further down Settings), and the residual risk
   next to the switch. On a list, every name shows under Details one line per country it was checked from (what
   the checks saw, then what they suggest against the mark standing today) with **Apply** (or "Use
   the checks instead" on a conflict); a block suggestion or a conflict also puts the name under
@@ -4875,7 +4891,7 @@ list).
   list on the network (its normal path), ignored (the name or the whole site), checked again,
   measured now, or looked up in certificate logs. On an SNI list's page its own finds are rows of
   its one list (above). Wording is in `names/lib/huntWords.ts`.
-- More settings (`/admin/servers/snis/settings`, `names/SniSettings.svelte`, catalog in
+- The numbers (a section of Settings, `names/SniSettings.svelte`, catalog in
   `names/lib/sniKnobs.ts`): every numeric `edge.sni.*` knob, one card per block of
   `PATCH sni/config`: checking SNIs on lists (`qualifyPerTick`, `requalifyHours`,
   `suspendAfterFails`, `reportWindowDays`), finding SNIs (`hunt.*`: depth, www. depth, lookups a

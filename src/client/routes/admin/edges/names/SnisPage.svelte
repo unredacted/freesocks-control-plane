@@ -1,0 +1,325 @@
+<script lang="ts">
+  /**
+   * Admin -> Servers -> SNIs (`/admin/servers/snis`; docs/edges.md "The
+   * page"): every SNI of every list, seen from one country. A country bar
+   * (Everywhere, then the censored countries) picks the view (`?country=`);
+   * on top, "What a member gets" there (SampleRender). Then three groups:
+   *
+   *   Preferred    that country's order: numbered, drag or Up / Down to change it
+   *                (saved at once, `PUT sni/preferences`)
+   *   Usable       names a port can hand out there; "Prefer" puts one last in the order
+   *   Not usable   folded away, one short reason each
+   *
+   * One line per name (NameLine); a click opens its sheet (NameSheet,
+   * `?sni=`) with the detail and every action.
+   *
+   * Wording and grouping: ./lib/sniPageWords.ts (pure, unit-tested).
+   */
+  import { useQueryClient } from '@tanstack/svelte-query';
+  import { toast } from 'svelte-sonner';
+  import ChevronRight from '@lucide/svelte/icons/chevron-right';
+  import { Button } from '@client/components/ui/button';
+  import * as Collapsible from '@client/components/ui/collapsible';
+  import { Input } from '@client/components/ui/input';
+  import { Skeleton } from '@client/components/ui/skeleton';
+  import { ApiCallError } from '@client/lib/api';
+  import { familiesQuery, sniConfigQuery } from '@client/lib/sniApi';
+  import {
+    EVERYWHERE,
+    MAX_PREFERRED,
+    familyDetailsQueries,
+    preferencesQuery,
+    putPreferences,
+    sniPageKeys,
+    type SniPreferenceView,
+  } from '@client/lib/sniPageApi';
+  import { searchParam } from '@client/lib/urlState.svelte';
+  import { cn } from '@client/lib/utils';
+  import NameLine from './NameLine.svelte';
+  import NameSheet from './NameSheet.svelte';
+  import PreferredList from './PreferredList.svelte';
+  import SampleRender from './SampleRender.svelte';
+  import SnisHeader from './SnisHeader.svelte';
+  import {
+    NOT_USABLE_WORD,
+    countryChips,
+    countryTab,
+    countryTabs,
+    groupNames,
+    notUsableSummary,
+    offNetworkChip,
+    pageNames,
+    preferenceSavedWords,
+    whereWords,
+    withPreferred,
+  } from './lib/sniPageWords';
+  import { sniErrorWords } from './lib/words';
+
+  const qc = useQueryClient();
+  const uid = $props.id();
+  const codeOf = (e: unknown) => (e instanceof ApiCallError ? e.payload.error.code : null);
+
+  const config = sniConfigQuery();
+  let curated = $derived(config.data?.config.curatedCountries ?? []);
+  let tabs = $derived(countryTabs(curated));
+  const countryParam = searchParam('country', EVERYWHERE);
+  let country = $derived(tabs.includes(countryParam.value) ? countryParam.value : EVERYWHERE);
+  const sniParam = searchParam('sni');
+
+  const families = familiesQuery();
+  const details = familyDetailsQueries(() => families.data?.families ?? []);
+  let names = $derived(pageNames(details.details));
+
+  // --- the country's order: saved at once, shown at once ---------------------------------------
+  const prefs = preferencesQuery(() => country);
+  // A server without the order yet: the page still works, without Preferred.
+  let prefsMissing = $derived(
+    prefs.error instanceof ApiCallError && [404, 405].includes(prefs.error.status),
+  );
+  // The order while a save runs (null: the server's).
+  let pending = $state<{ country: string; names: string[] } | null>(null);
+  let shownPrefs = $derived.by((): SniPreferenceView | null => {
+    const server = prefs.data ?? null;
+    if (!pending || pending.country !== country) return server;
+    const known = new Map((server?.names ?? []).map((n) => [n.name, n.state]));
+    return {
+      country,
+      spread: server?.spread ?? 3,
+      names: pending.names.map((name, i) => ({
+        name,
+        rank: i + 1,
+        state: known.get(name) ?? 'active',
+      })),
+    };
+  });
+  let order = $derived(
+    (shownPrefs?.names ?? [])
+      .slice()
+      .sort((a, b) => a.rank - b.rank)
+      .map((n) => n.name),
+  );
+  // Saves run one at a time; a move made while one runs is saved right after
+  // it, so the controls never wait (and never lose focus by being disabled).
+  let saving = $state(false);
+  async function saveOrder(next: string[]) {
+    const cc = country;
+    const before = order;
+    pending = { country: cc, names: next };
+    if (saving) return;
+    saving = true;
+    let sent: string[] | null = null;
+    try {
+      while (pending && pending.country === cc && pending.names !== sent) {
+        sent = pending.names;
+        qc.setQueryData(sniPageKeys.preferences(cc), await putPreferences(cc, sent));
+      }
+      if (sent && before.length !== sent.length)
+        toast.success(preferenceSavedWords(cc, before, sent));
+    } catch (e) {
+      toast.error(sniErrorWords(codeOf(e)));
+    } finally {
+      pending = null;
+      saving = false;
+      void qc.invalidateQueries({ queryKey: sniPageKeys.preferences(cc) });
+    }
+  }
+
+  // --- the groups ------------------------------------------------------------------------------
+  let filter = $state('');
+  let groups = $derived(groupNames(names, shownPrefs, country));
+  const match = (name: string) => !filter.trim() || name.includes(filter.trim().toLowerCase());
+  let usable = $derived(groups.usable.filter((u) => match(u.name)));
+  let notUsable = $derived(groups.notUsable.filter((u) => match(u.name)));
+  const PAGE = 50;
+  let showAll = $state(false);
+  let usableShown = $derived(showAll ? usable : usable.slice(0, PAGE));
+
+  // --- the sheet -------------------------------------------------------------------------------
+  let open = $derived(sniParam.value || null);
+  let openPage = $derived(names.find((n) => n.row.name === open) ?? null);
+  let openPref = $derived(groups.preferred.find((p) => p.name === open) ?? null);
+  let openPorts = $derived(
+    details.details.find((d) => d.family.slug === openPage?.list.slug)?.bindings ?? [],
+  );
+  let lists = $derived(
+    (families.data?.families ?? []).map((f) => ({ slug: f.slug, label: f.label })),
+  );
+
+  let loading = $derived(families.isPending || (details.pending && names.length === 0));
+</script>
+
+<SnisHeader current="snis" />
+
+<div role="tablist" aria-label="Country" class="mb-4 flex flex-wrap gap-1 border-b">
+  {#each tabs as cc (cc)}
+    <button
+      type="button"
+      role="tab"
+      aria-selected={country === cc}
+      class={cn(
+        'focus-visible:ring-ring/50 -mb-px min-h-9 border-b-2 px-3 text-sm outline-none focus-visible:ring-3',
+        country === cc
+          ? 'border-primary text-foreground font-medium'
+          : 'text-muted-foreground hover:text-foreground border-transparent',
+      )}
+      onclick={() => (countryParam.value = cc)}
+    >
+      {countryTab(cc)}
+    </button>
+  {/each}
+</div>
+
+<SampleRender {country} />
+
+{#if loading}
+  <div class="space-y-3"><Skeleton class="h-6 w-48" /><Skeleton class="h-32 w-full" /></div>
+{:else if families.isError}
+  <p class="text-destructive text-sm">{sniErrorWords(codeOf(families.error))}</p>
+{:else if (families.data?.families.length ?? 0) === 0}
+  <p class="text-muted-foreground text-sm">
+    No SNI list yet. Add one under Ports, or open a node under Nodes and choose "Add an SNI list" on
+    its REALITY transport.
+  </p>
+{:else}
+  {#if details.error}
+    <p class="text-destructive mb-3 text-sm">
+      Some lists could not be read: {sniErrorWords(codeOf(details.error))}
+    </p>
+  {/if}
+
+  <section class="mb-6 space-y-2" aria-labelledby={`${uid}-preferred`}>
+    <div class="flex flex-wrap items-baseline justify-between gap-2">
+      <h2 id={`${uid}-preferred`} class="text-base font-semibold">
+        Preferred <span class="text-muted-foreground font-normal">{whereWords(country)}</span>
+      </h2>
+      {#if shownPrefs && order.length > 0}
+        <span class="text-muted-foreground text-xs">
+          Members get them in this order, shuffled in groups of {shownPrefs.spread}.
+        </span>
+      {/if}
+    </div>
+    {#if prefsMissing}
+      <p class="text-muted-foreground text-sm">This server has no preference order yet.</p>
+    {:else if prefs.isPending}
+      <Skeleton class="h-16 w-full" />
+    {:else if prefs.isError}
+      <p class="text-destructive text-sm">{sniErrorWords(codeOf(prefs.error))}</p>
+    {:else if groups.preferred.length === 0}
+      <p class="text-muted-foreground rounded-md border border-dashed px-3 py-4 text-sm">
+        Nothing preferred {whereWords(country)} yet. Choose Prefer on a usable SNI below.
+      </p>
+    {:else}
+      <PreferredList
+        items={groups.preferred}
+        {curated}
+        onReorder={(next) => void saveOrder(next)}
+        onOpen={(n) => (sniParam.value = n)}
+      />
+    {/if}
+  </section>
+
+  <section class="mb-6 space-y-2" aria-labelledby={`${uid}-usable`}>
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <h2 id={`${uid}-usable`} class="text-base font-semibold">
+        Usable <span class="text-muted-foreground font-normal">{groups.usable.length}</span>
+      </h2>
+      <Input
+        type="search"
+        placeholder="Filter"
+        aria-label="Filter SNIs"
+        class="h-8 w-48"
+        bind:value={filter}
+      />
+    </div>
+    {#if usable.length === 0}
+      <p class="text-muted-foreground text-sm">
+        {filter ? 'No usable SNI matches.' : `No other SNI is usable ${whereWords(country)}.`}
+      </p>
+    {:else}
+      <ul class="divide-y rounded-md border" aria-label="Usable">
+        {#each usableShown as u (u.name)}
+          <li class="flex items-center gap-2 px-3 py-1.5">
+            <NameLine
+              name={u.name}
+              status={u.status}
+              chips={countryChips(u.page.row, curated)}
+              offNetwork={offNetworkChip(u.page.row)}
+              list={u.page.list.label}
+              onOpen={() => (sniParam.value = u.name)}
+            />
+            {#if !prefsMissing && prefs.data}
+              <Button
+                variant="ghost"
+                size="sm"
+                disabled={saving || order.length >= MAX_PREFERRED}
+                aria-label={`Prefer ${u.name} ${whereWords(country)}`}
+                onclick={() => void saveOrder(withPreferred(order, u.name))}
+              >
+                Prefer
+              </Button>
+            {/if}
+          </li>
+        {/each}
+      </ul>
+      {#if usable.length > usableShown.length}
+        <Button variant="ghost" size="sm" onclick={() => (showAll = true)}>
+          Show all {usable.length}
+        </Button>
+      {/if}
+    {/if}
+  </section>
+
+  {#if groups.notUsable.length > 0}
+    <Collapsible.Root>
+      <section aria-labelledby={`${uid}-not-usable`} class="space-y-2">
+        <h2 id={`${uid}-not-usable`} class="text-base font-semibold">
+          <Collapsible.Trigger
+            class="group flex min-h-9 w-full flex-wrap items-baseline gap-x-2 text-start"
+          >
+            <ChevronRight
+              class="size-4 self-center transition-transform group-data-[state=open]:rotate-90"
+              aria-hidden="true"
+            />
+            Not usable
+            <span class="text-muted-foreground font-normal">{groups.notUsable.length}</span>
+            <span class="text-muted-foreground text-xs font-normal">
+              {notUsableSummary(groups.notUsable)}
+            </span>
+          </Collapsible.Trigger>
+        </h2>
+        <Collapsible.Content>
+          {#if notUsable.length === 0}
+            <p class="text-muted-foreground text-sm">No SNI matches.</p>
+          {:else}
+            <ul class="divide-y rounded-md border" aria-label="Not usable">
+              {#each notUsable as n (n.name)}
+                <li class="flex items-center gap-2 px-3 py-1.5">
+                  <NameLine
+                    name={n.name}
+                    reason={NOT_USABLE_WORD[n.reason]}
+                    chips={countryChips(n.page.row, curated)}
+                    offNetwork={n.reason === 'off_network' ? null : offNetworkChip(n.page.row)}
+                    list={n.page.list.label}
+                    onOpen={() => (sniParam.value = n.name)}
+                  />
+                </li>
+              {/each}
+            </ul>
+          {/if}
+        </Collapsible.Content>
+      </section>
+    </Collapsible.Root>
+  {/if}
+{/if}
+
+<NameSheet
+  name={open}
+  page={openPage}
+  {country}
+  {curated}
+  rank={openPref?.rank ?? null}
+  preferState={openPref?.state ?? null}
+  ports={openPorts}
+  {lists}
+  onClose={() => (sniParam.value = null)}
+/>

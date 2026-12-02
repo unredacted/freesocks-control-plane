@@ -1,0 +1,117 @@
+<script lang="ts">
+  /**
+   * "Add SNIs" from the SNIs page's header: pick a list, paste hostnames (one
+   * per line). Each is checked against that list's cover site before it can
+   * be used (`POST sni/families/{slug}/names`). With no list yet, it points to
+   * the Ports tab, where lists are made.
+   *
+   * Props:
+   *   open (bindable)
+   *   lists     every list ({ slug, label, cover })
+   *   portsHref the Ports tab
+   */
+  import { useQueryClient } from '@tanstack/svelte-query';
+  import { toast } from 'svelte-sonner';
+  import { Button } from '@client/components/ui/button';
+  import * as Dialog from '@client/components/ui/dialog';
+  import { Label } from '@client/components/ui/label';
+  import Link from '@client/components/Link.svelte';
+  import { ApiCallError } from '@client/lib/api';
+  import { importNames, invalidateSni } from '@client/lib/sniApi';
+  import { DIALOG_FIT, STICKY_FOOTER } from '../lib/dialogLayout';
+  import { importWords, sniErrorWords } from './lib/words';
+
+  interface Props {
+    open: boolean;
+    lists: readonly { slug: string; label: string; cover: string }[];
+    portsHref: string;
+  }
+  let { open = $bindable(), lists, portsHref }: Props = $props();
+  const uid = $props.id();
+  const qc = useQueryClient();
+
+  let slug = $state('');
+  let text = $state('');
+  let busy = $state(false);
+  $effect(() => {
+    if (open && !lists.some((l) => l.slug === slug)) slug = lists[0]?.slug ?? '';
+  });
+  let chosen = $derived(lists.find((l) => l.slug === slug) ?? null);
+
+  async function add() {
+    if (!slug || text.trim() === '') return;
+    busy = true;
+    try {
+      const r = await importNames(slug, text);
+      const [head, ...rest] = importWords(r);
+      toast.success(head ?? 'Added.', rest.length ? { description: rest.join(' ') } : undefined);
+      text = '';
+      open = false;
+    } catch (e) {
+      toast.error(sniErrorWords(e instanceof ApiCallError ? e.payload.error.code : null));
+    } finally {
+      busy = false;
+      invalidateSni(qc);
+    }
+  }
+</script>
+
+<Dialog.Root bind:open>
+  <Dialog.Content class={`${DIALOG_FIT} sm:max-w-lg`}>
+    <Dialog.Header>
+      <Dialog.Title>Add SNIs</Dialog.Title>
+      <Dialog.Description>
+        Each SNI is checked against its list's cover site before it can be used.
+      </Dialog.Description>
+    </Dialog.Header>
+    {#if lists.length === 0}
+      <p class="text-sm">
+        There is no SNI list yet. Add one under
+        <Link href={portsHref} class="text-primary underline underline-offset-4">Ports</Link>.
+      </p>
+    {:else}
+      <form
+        class="space-y-3 text-sm"
+        onsubmit={(e) => {
+          e.preventDefault();
+          void add();
+        }}
+      >
+        <div class="space-y-1">
+          <Label for={`${uid}-list`}>List</Label>
+          <select
+            id={`${uid}-list`}
+            bind:value={slug}
+            class="border-border bg-background min-h-9 w-full rounded-md border px-2 py-1.5"
+          >
+            {#each lists as l (l.slug)}
+              <option value={l.slug}>{l.label} ({l.cover})</option>
+            {/each}
+          </select>
+        </div>
+        <div class="space-y-1">
+          <Label for={`${uid}-names`}>One hostname per line</Label>
+          <textarea
+            id={`${uid}-names`}
+            bind:value={text}
+            rows="6"
+            spellcheck="false"
+            autocapitalize="off"
+            class="border-input focus-visible:ring-ring/50 w-full rounded-md border bg-transparent px-3 py-2 font-mono outline-none focus-visible:ring-3"
+          ></textarea>
+          {#if chosen}
+            <p class="text-muted-foreground">Checked against {chosen.cover}.</p>
+          {/if}
+        </div>
+      </form>
+    {/if}
+    <Dialog.Footer class={STICKY_FOOTER}>
+      <Button variant="outline" onclick={() => (open = false)}>Cancel</Button>
+      {#if lists.length > 0}
+        <Button disabled={busy || !slug || text.trim() === ''} onclick={add}>
+          {busy ? 'Adding…' : 'Add'}
+        </Button>
+      {/if}
+    </Dialog.Footer>
+  </Dialog.Content>
+</Dialog.Root>
