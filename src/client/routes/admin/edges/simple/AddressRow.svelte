@@ -112,6 +112,9 @@
   }
 
   const LINK = 'h-auto min-h-11 p-0 sm:min-h-0';
+  const hasRowActions = $derived(
+    (canClientCheck && !retiring && e.layer !== 'l7') || !!(r && onRetiring && r.canKeep),
+  );
 </script>
 
 <li class="py-2.5 first:pt-1 last:pb-1">
@@ -181,28 +184,34 @@
       {#if r}<StatusFacts facts={r.facts} class="pb-1" />{/if}
       <p class="text-muted-foreground text-xs">{addressHealthLine(e)}</p>
       {#if checkLine}<p class="text-muted-foreground text-xs">{checkLine}</p>{/if}
-      {#if (canClientCheck && !retiring && e.layer !== 'l7') || (r && onRetiring && r.canKeep)}
-        <div class="flex flex-wrap gap-x-4">
-          {#if canClientCheck && !retiring && e.layer !== 'l7'}
-            <Button
-              variant="link"
-              size="sm"
-              class={LINK}
-              disabled={checking}
-              onclick={() => void clientCheck()}
-            >
-              {checking ? 'Checking...' : "Check with FCP's client"}
-            </Button>
-          {/if}
-          {#if r && onRetiring && r.canKeep}
-            <Button variant="link" size="sm" class={LINK} onclick={() => onRetiring(e, 'keep')}>
-              Keep as a spare
-            </Button>
-          {/if}
-        </div>
-      {/if}
+      {#snippet rowActions()}
+        {#if canClientCheck && !retiring && e.layer !== 'l7'}
+          <Button
+            variant="link"
+            size="sm"
+            class={LINK}
+            disabled={checking}
+            onclick={() => void clientCheck()}
+          >
+            {checking ? 'Checking...' : "Check with FCP's client"}
+          </Button>
+        {/if}
+        {#if r && onRetiring && r.canKeep}
+          <Button variant="link" size="sm" class={LINK} onclick={() => onRetiring(e, 'keep')}>
+            Keep as a spare
+          </Button>
+        {/if}
+      {/snippet}
+      <!-- One row of link actions under the country lines; the Countries menu joins it. -->
       {#if countries && !retiring}
-        <EdgeCountryActions edgeId={e.id} name={forms.main} data={countries} />
+        <EdgeCountryActions
+          edgeId={e.id}
+          name={forms.main}
+          data={countries}
+          actions={hasRowActions ? rowActions : undefined}
+        />
+      {:else if hasRowActions}
+        <div class="flex flex-wrap items-center gap-x-4">{@render rowActions()}</div>
       {/if}
     </div>
   {/if}
