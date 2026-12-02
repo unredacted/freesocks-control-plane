@@ -1,5 +1,10 @@
 import { z } from 'zod';
 import { MIRROR_FORMATS } from '../mirrorFormats';
+import {
+  AUTO_REFRESH_VALUES,
+  CLIENT_GUIDANCE_FIELDS,
+  type ClientGuidanceField,
+} from '../clientRecommendation';
 import { UserStatus } from './common';
 import { BackendId } from './backends';
 import { TierFeatureSchema } from './tierFeatures';
@@ -410,6 +415,11 @@ export const ClientAdmin = z.object({
    *  recorded evidence (offered on a Hysteria mode) / false can't / null
    *  untested (hidden there too). Defaulted for skew. */
   hysteria2: z.boolean().nullable().optional().default(null),
+  /** How the app refreshes a subscription (src/shared/clientRecommendation.ts):
+   *  on / off / never; null = not verified. Defaulted for skew. */
+  autoRefresh: z.enum(AUTO_REFRESH_VALUES).nullable().optional().default(null),
+  /** true = refreshes only through FCP's header (off on a mirror link). */
+  refreshViaHeader: z.boolean().nullable().optional().default(null),
   /** The subscription format the app reads (which mirror object it imports);
    *  null = from its name. Defaulted for skew. */
   format: z.enum(MIRROR_FORMATS).nullable().optional().default(null),
@@ -438,12 +448,34 @@ export const ClientUpsert = z.object({
   ipv6: z.boolean().nullable().optional(),
   xhttp: z.boolean().nullable().optional(),
   hysteria2: z.boolean().nullable().optional(),
+  autoRefresh: z.enum(AUTO_REFRESH_VALUES).nullable().optional(),
+  refreshViaHeader: z.boolean().nullable().optional(),
   format: z.enum(MIRROR_FORMATS).nullable().optional(),
   description: z.string().max(280).nullable().optional(),
   enabled: z.boolean().default(true),
   priority: z.number().int().default(0),
 });
 export type ClientUpsert = z.infer<typeof ClientUpsert>;
+
+/** The "Not recommended" app group's wording (src/shared/clientRecommendation.ts):
+ *  `guidance` = the operator's overrides only (absent = the member's translated
+ *  default), `defaults` = the compiled English defaults the page shows. */
+const GuidanceFields = z.object(
+  Object.fromEntries(CLIENT_GUIDANCE_FIELDS.map((f) => [f, z.string().optional()])) as Record<
+    ClientGuidanceField,
+    z.ZodOptional<z.ZodString>
+  >,
+);
+export const ClientGuidanceResponse = z.object({
+  guidance: GuidanceFields,
+  defaults: z.object(
+    Object.fromEntries(CLIENT_GUIDANCE_FIELDS.map((f) => [f, z.string()])) as Record<
+      ClientGuidanceField,
+      z.ZodString
+    >,
+  ),
+});
+export type ClientGuidanceResponse = z.infer<typeof ClientGuidanceResponse>;
 
 // --- Remnawave: enforce the no-client-IP-logging posture on config profiles ---
 

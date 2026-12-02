@@ -280,7 +280,9 @@ describe('a place an origin covers (edge-rendered delivery)', () => {
     expect(doc.outbounds.map((o) => o.tag)).toEqual([
       'FreeSocks',
       "⚠ App can't use this connection mode",
-      'Install Hiddify or Anywhere',
+      // Apps that refresh by themselves are named first (Anywhere updates by
+      // hand only, so it ranks after FlClash).
+      'Install Hiddify or FlClash',
       'Or switch mode on your FreeSocks account page',
     ]);
     expect(doc.route.final).toBe('FreeSocks');

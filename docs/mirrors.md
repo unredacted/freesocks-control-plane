@@ -151,10 +151,10 @@ of the key's one random id (`src/shared/mirrorFormats.ts`):
   and expiry), `profile-update-interval` and `profile-title`. A bucket serves only standard object
   headers (`Content-Type`, `Cache-Control`, `Content-Disposition`), so a mirror has none of them,
   in any format (the `links` object never had them either). What an app loses: no usage or expiry
-  bar (the account page shows both); its own default refresh interval, or the one the member sets,
+  bar (the account page shows both); its own default refresh interval (if it has one), or the one the member sets,
   instead of FCP's (a rotated address reaches it at its next refresh, as before); and the profile
   name, which the import button sets (`#FreeSocks`, `&name=`) and a pasted link leaves to the app
-  (usually the URL's last part). None of them stops an app importing or refreshing the mirror.
+  (usually the URL's last part). None of them stops an app importing or refreshing the mirror, except that an app with no schedule of its own (Hiddify, Clash Verge Rev, Clash Meta for Android, Clash Party, marked `refreshViaHeader` in the catalog) then never refreshes until the member sets an interval; the onboarding app picker lists those under "Not recommended" for a picked mirror (`docs/client-compatibility.md` "Recommended apps").
 
 ## Providers
 
