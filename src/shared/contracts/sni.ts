@@ -14,6 +14,8 @@ export const SniConfig = z.object({
   requalifyHours: z.number(),
   suspendAfterFails: z.number(),
   reportWindowDays: z.number(),
+  /** `edge.sni.preferSpread`: preferred names are handed out in bands of this many. */
+  preferSpread: z.number().default(3),
   /** Read only: the censored-country list (Settings, Censored countries). */
   curatedCountries: z.array(z.string()),
 });

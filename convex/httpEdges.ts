@@ -28,6 +28,7 @@ import { namedSpareWaivesTrust } from './lib/edges/rotation';
 import { parseTargetKey } from './probes';
 import { findLegacyField, LEGACY } from './lib/legacyFields';
 import { SniBindRequest, SniManageRequest } from '../src/shared/contracts/sni';
+import { SniPreferencePut } from '../src/shared/contracts/sniPreferences';
 
 const PREFIX = '/api/v1/admin/edges/';
 /** Targets one probe request takes (`probes.requestMany`). */
@@ -356,6 +357,12 @@ function wrap(handler: Handler, sealedRoute: boolean) {
     if (!seg) return errorJson('validation', 'Malformed path encoding', 400);
     const { parts, query } = seg;
     const method = req.method.toUpperCase();
+    // PUT has one route (an SNI order): any other PUT is unrouted, before any auth.
+    if (
+      method === 'PUT' &&
+      !(parts.length === 2 && parts[0] === 'sni' && parts[1] === 'preferences')
+    )
+      return notFound();
     const admin = await resolveAdmin(ctx, req, scopeFor(parts, method));
     if (!admin) return unauth();
     if (method === 'POST' || method === 'GET') {
@@ -474,6 +481,11 @@ const getHandler: Handler = async (ctx, _req, parts, _admin, _body, query) => {
   // Server-name families (docs/edges.md "Server-name families").
   if (a === 'sni') {
     if (b === 'config' && !c) return json(await ctx.runQuery(internal.sniFamilies.configView, {}));
+    // A country's order of names (`?country=XX`, `*` = Everywhere; sniPreferences.ts).
+    if (b === 'preferences' && !c)
+      return json(
+        await ctx.runQuery(internal.sniPreferences.view, { country: query.get('country') ?? '' }),
+      );
     if (b === 'families' && !c) return json(await ctx.runQuery(internal.sniFamilies.list, {}));
     if (b === 'families' && c && !d)
       return json(await ctx.runQuery(internal.sniFamilies.detail, { slug: c }));
@@ -2737,6 +2749,26 @@ async function postList(
   return notFound();
 }
 
+// --- PUT ------------------------------------------------------------------------------------------
+
+/** `PUT sni/preferences`: a country's whole order of names (src/shared/contracts/sniPreferences.ts). */
+const putHandler: Handler = async (ctx, _req, parts, admin, body) => {
+  const [a, b, c] = parts;
+  if (a === 'sni' && b === 'preferences' && !c) {
+    const parsed = SniPreferencePut.safeParse(body);
+    if (!parsed.success)
+      return errorJson('validation', 'country (XX or *) and names (a list) are required', 400);
+    return json(
+      await ctx.runMutation(internal.sniPreferences.put, {
+        country: parsed.data.country,
+        names: parsed.data.names,
+        ...actor(admin),
+      }),
+    );
+  }
+  return notFound();
+};
+
 function dispositionOf(query: URLSearchParams): 'restore-direct' | 'keep-dark' | undefined {
   const d = query.get('disposition');
   return d === 'restore-direct' || d === 'keep-dark' ? d : undefined;
@@ -2746,5 +2778,6 @@ export function registerEdgeRoutes(http: HttpRouter): void {
   http.route({ pathPrefix: PREFIX, method: 'GET', handler: wrap(getHandler, true) });
   http.route({ pathPrefix: PREFIX, method: 'POST', handler: wrap(postHandler, true) });
   http.route({ pathPrefix: PREFIX, method: 'PATCH', handler: wrap(patchHandler, true) });
+  http.route({ pathPrefix: PREFIX, method: 'PUT', handler: wrap(putHandler, true) });
   http.route({ pathPrefix: PREFIX, method: 'DELETE', handler: wrap(deleteHandler, false) });
 }

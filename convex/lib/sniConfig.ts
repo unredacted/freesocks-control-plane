@@ -28,6 +28,13 @@ export interface SniConfig {
    */
   reportWindowDays: number;
   /**
+   * An operator's preferred names (`sniPreferences`) are handed out in bands
+   * of this many, best band first, each member's own order inside a band
+   * (docs/edges.md "Names for the member's country"). 3 = a member's three
+   * names on an endpoint come from the top three.
+   */
+  preferSpread: number;
+  /**
    * Countries where names are blocked selectively, so a member there is given
    * names proven to work there, and a name blocked there is never offered.
    * ISO 3166-1 alpha-2, uppercase. Not a setting of its own: every country on
@@ -43,6 +50,7 @@ export const SNI_DEFAULTS: SniConfig = {
   requalifyHours: 24,
   suspendAfterFails: 2,
   reportWindowDays: 14,
+  preferSpread: 3,
   curatedCountries: DEFAULT_CENSORED_COUNTRIES.codes,
 };
 
@@ -51,6 +59,7 @@ export const SNI_BOUNDS = {
   requalifyHours: { min: 1, max: 24 * 30 },
   suspendAfterFails: { min: 1, max: 10 },
   reportWindowDays: { min: 1, max: 60 },
+  preferSpread: { min: 1, max: 16 },
 } as const;
 
 export const SNI_KEYS = {
@@ -60,6 +69,7 @@ export const SNI_KEYS = {
   requalifyHours: 'edge.sni.requalifyHours',
   suspendAfterFails: 'edge.sni.suspendAfterFails',
   reportWindowDays: 'edge.sni.reportWindowDays',
+  preferSpread: 'edge.sni.preferSpread',
 } as const;
 type Path = keyof typeof SNI_KEYS;
 
@@ -111,6 +121,12 @@ export async function resolveSniConfig(db: DatabaseReader): Promise<SniConfig> {
       B.reportWindowDays.min,
       B.reportWindowDays.max,
       D.reportWindowDays,
+    ),
+    preferSpread: sanitizeInt(
+      raw.preferSpread,
+      B.preferSpread.min,
+      B.preferSpread.max,
+      D.preferSpread,
     ),
     curatedCountries: censored.codes,
   };

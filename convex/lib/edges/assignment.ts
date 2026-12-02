@@ -46,6 +46,7 @@
 import { hostTargetFor } from './layers';
 import { bandsOf, type LatencyBand } from './latency';
 import { inAudience } from './audience';
+import { markIn, orderFor, type PreferenceMark } from './sni/preferences';
 import type { EdgeLayer } from './providers/capabilities';
 import {
   formatSupported,
@@ -74,6 +75,12 @@ export interface AssignableSni {
    * proven names and before the ones nobody judged.
    */
   listedIn?: string[];
+  /**
+   * Where an operator ranked this name (docs/edges.md "Names for the member's
+   * country"): a curated country or `*` (Everywhere), with the band its rank
+   * falls in. Ranked names come before every tier, band by band.
+   */
+  preferredIn?: PreferenceMark[];
   retiredAt?: number;
   drainUntil?: number;
 }
@@ -529,34 +536,55 @@ export function rankSniHrw(
   return rankSniHrwTiered(subscriberKey, edgeId, serverNames, where).map((x) => x.sni);
 }
 
-/** `rankSniHrw` with each name's country tier (`countryTier`). */
-function rankSniHrwTiered(
+/** Groups of unranked names start here, after every band of ranked ones. */
+const UNRANKED_GROUP = 1_000_000;
+
+/**
+ * `rankSniHrw` with each name's GROUP: an operator's ranked names first, one
+ * group per band (`band`), then the unranked ones by country tier
+ * (`UNRANKED_GROUP + countryTier`). A sibling endpoint spreads over untaken
+ * names inside a group (`preferUntaken`), never across one.
+ */
+export function rankSniHrwTiered(
   subscriberKey: string,
   edgeId: string,
   serverNames: readonly AssignableSni[],
   where?: CountryContext,
 ): { sni: string; tier: number }[] {
-  const scored: { sni: string; score: number; tier: number }[] = [];
+  const scored: { sni: string; score: number; tier: number; s: AssignableSni }[] = [];
   const seen = new Set<string>();
   for (const s of serverNames) {
     if (s.status !== 'active' || seen.has(s.sni)) continue;
     const tier = countryTier(s, where);
     if (tier === null) continue;
     seen.add(s.sni);
-    scored.push({ sni: s.sni, score: fnv1a32(`${subscriberKey}:${edgeId}:${s.sni}`), tier });
+    scored.push({ sni: s.sni, score: fnv1a32(`${subscriberKey}:${edgeId}:${s.sni}`), tier, s });
   }
-  // Lower tiers first, each in its own rendezvous order: a member in a curated
-  // country holds proven names while enough exist, and the ranking inside a
-  // tier is as stable as ever.
-  scored.sort(
-    (a, b) => a.tier - b.tier || b.score - a.score || (a.sni < b.sni ? -1 : a.sni > b.sni ? 1 : 0),
-  );
   // Without a country, a name blocked somewhere is the last resort: offered
   // only when the edge has no universal name at all, never beside one.
   const lastResort = !!where && !nameCountry(where) && scored.some((x) => x.tier === 0);
-  return scored
-    .filter((x) => !lastResort || x.tier === 0)
-    .map((x) => ({ sni: x.sni, tier: x.tier }));
+  const usable = scored.filter((x) => !lastResort || x.tier === 0);
+  // The operator's order for this endpoint: the member's country's when it
+  // ranks a name usable here, else Everywhere's (lib/edges/sni/preferences.ts).
+  // Absent `where` (no country logic at all) there is none.
+  const order = where
+    ? orderFor(
+        usable.map((x) => x.s),
+        nameCountry(where),
+      )
+    : null;
+  const ranked = usable.map((x) => {
+    const mark = order ? markIn(x.s.preferredIn, order) : undefined;
+    return { ...x, group: mark ? mark.band : UNRANKED_GROUP + x.tier };
+  });
+  // Lower groups first, each in its own rendezvous order: a member holds the
+  // operator's best band while it has names here, then proven names while
+  // enough exist, and the ranking inside a group is as stable as ever.
+  ranked.sort(
+    (a, b) =>
+      a.group - b.group || b.score - a.score || (a.sni < b.sni ? -1 : a.sni > b.sni ? 1 : 0),
+  );
+  return ranked.map((x) => ({ sni: x.sni, tier: x.group }));
 }
 
 export interface AssignOptions {

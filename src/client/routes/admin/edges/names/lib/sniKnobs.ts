@@ -97,6 +97,15 @@ export const KNOBS: readonly Knob[] = [
     max: 60,
     default: 14,
   }),
+  knob('lists', {
+    key: 'preferSpread',
+    label: 'Preferred SNIs shared out in groups of',
+    help: 'Members get the top group of a country order first, each in their own order, then the next group. 1 keeps the order exact.',
+    unit: 'SNIs',
+    min: 1,
+    max: 16,
+    default: 3,
+  }),
   // --- finding SNIs (`edge.sni.hunt.*`) -------------------------------------------------------
   knob('find', {
     key: 'depth',
