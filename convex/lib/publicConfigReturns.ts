@@ -13,6 +13,8 @@
 import { v } from 'convex/values';
 import { MIRROR_FORMATS } from '../../src/shared/mirrorFormats';
 import { backendIdValidator } from './backendIds';
+import { autoRefreshValidator } from './autoRefresh';
+import { clientGuidanceValidator } from './clientGuidance';
 import { THEME_PRESET_IDS } from './themeConfig';
 
 const literals = <T extends string>(values: readonly T[]) =>
@@ -187,8 +189,11 @@ export const publicConfigReturns = v.object({
       ipv6: v.optional(v.boolean()),
       xhttp: v.optional(v.boolean()),
       hysteria2: v.optional(v.boolean()),
+      autoRefresh: v.optional(autoRefreshValidator),
+      refreshViaHeader: v.optional(v.boolean()),
       description: v.optional(v.string()),
       format: literals(MIRROR_FORMATS),
     }),
   ),
+  clientGuidance: clientGuidanceValidator,
 });

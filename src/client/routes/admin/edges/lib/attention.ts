@@ -22,6 +22,7 @@ import type { AttentionAction } from '../../../../../shared/contracts/edgeCodes'
 import { edgesPaths } from './routes';
 import { serversPaths } from '../../servers/lib/routes';
 import { durationLabel } from './time';
+import { nameBlockLines, nameBlocksFrom } from './nameBlocks';
 import { RealityClientRefusal } from '../../../../../shared/contracts/realityClients';
 import { realityRefusalWords } from '../../../../lib/realityClientWords';
 import {
@@ -391,6 +392,18 @@ export function attentionFactsLine(item: AttentionItem, opts: { brief?: boolean 
     const codes = countries.filter((c): c is string => typeof c === 'string').slice(0, 6);
     if (codes.length > 0) out.push(`in ${codes.join(', ')}`);
   }
+  // A front: where only its name is blocked, and where its whole domain is.
+  const codesOf = (k: string): string[] =>
+    Array.isArray(f[k])
+      ? (f[k] as unknown[]).filter((c): c is string => typeof c === 'string').slice(0, 6)
+      : [];
+  for (const line of nameBlockLines(
+    nameBlocksFrom({
+      nameBlocked: codesOf('nameBlockedIn'),
+      domainBlocked: codesOf('domainBlockedIn'),
+    }),
+  ))
+    out.push(line.text);
   return out.join(' · ');
 }
 

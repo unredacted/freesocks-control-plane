@@ -25,6 +25,14 @@
    * plain one. A format the mirror does not hold yet (one made before formats,
    * until its next upload) keeps the main link, and the card says so.
    *
+   * Only apps that refresh the subscription by themselves (catalog
+   * `autoRefresh: 'on'`) are recommended: FCP retires blocked servers, and an
+   * app that never refetches keeps trying the dead ones. The rest sit in a
+   * collapsed "Not recommended" group, by reason, each with the operator's
+   * wording or the translated default (src/shared/clientRecommendation.ts).
+   * The group opens by itself when nothing is recommended for the platform. A
+   * raw-config mode has no subscription to refresh, so it skips the split.
+   *
    * App names are proper nouns (not translated); the structural copy is i18n'd.
    */
   import { getLocale, t, type MessageKey } from '../lib/i18n/index.svelte';
@@ -44,6 +52,13 @@
   import { detectClientPlatform, type PlatformKey } from '../lib/platform';
   import { isXhttpMode } from '../lib/connectionMode';
   import { appFitsMode, isHysteriaMode } from '../../shared/hysteriaModes';
+  import {
+    NOT_RECOMMENDED_REASONS,
+    notRecommendedReason,
+    type ClientGuidanceField,
+    type NotRecommendedReason,
+  } from '../../shared/clientRecommendation';
+  import ChevronDown from '@lucide/svelte/icons/chevron-down';
 
   interface Props {
     backend?: string;
@@ -105,8 +120,52 @@
     deviceLimited &&
       (backendEntry(config.data?.backends, backend)?.capabilities.devices ?? backend !== 'outline'),
   );
-  let compatClients = $derived(currentClients.filter((c) => c.hwid));
-  let incompatClients = $derived(currentClients.filter((c) => !c.hwid));
+  // Recommended = refreshes by itself; a raw-config mode has no link to
+  // refresh, so every app stays in the main list there.
+  let splitByRefresh = $derived(!rawConfigFirst);
+  // An app importing the picked mirror gets none of the main link's headers,
+  // so one that refreshes only through `profile-update-interval` has no
+  // schedule there (src/shared/clientRecommendation.ts).
+  function reasonFor(c: (typeof currentClients)[number]): NotRecommendedReason | null {
+    return notRecommendedReason(c, { noRefreshHeader: mirrorLinkFor(c.format) !== null });
+  }
+  let recommendedClients = $derived(
+    splitByRefresh ? currentClients.filter((c) => reasonFor(c) === null) : currentClients,
+  );
+  let notRecommendedGroups = $derived(
+    splitByRefresh
+      ? NOT_RECOMMENDED_REASONS.map((reason) => ({
+          reason,
+          clients: currentClients.filter((c) => reasonFor(c) === reason),
+        })).filter((g) => g.clients.length > 0)
+      : [],
+  );
+  let compatClients = $derived(recommendedClients.filter((c) => c.hwid));
+  let incompatClients = $derived(recommendedClients.filter((c) => !c.hwid));
+
+  // The "Not recommended" wording: the operator's text verbatim when set, else
+  // the member's translated default.
+  const GUIDANCE_KEYS: Record<ClientGuidanceField, MessageKey> = {
+    title: 'setup.notRecommended.title',
+    intro: 'setup.notRecommended.intro',
+    refreshOffTitle: 'setup.notRecommended.refreshOffTitle',
+    refreshOffBody: 'setup.notRecommended.refreshOffBody',
+    manualOnlyTitle: 'setup.notRecommended.manualOnlyTitle',
+    manualOnlyBody: 'setup.notRecommended.manualOnlyBody',
+    unverifiedTitle: 'setup.notRecommended.unverifiedTitle',
+    unverifiedBody: 'setup.notRecommended.unverifiedBody',
+  };
+  function guidance(field: ClientGuidanceField): string {
+    return config.data?.clientGuidance?.[field]?.trim() || t(GUIDANCE_KEYS[field]);
+  }
+  const REASON_FIELDS: Record<
+    NotRecommendedReason,
+    { title: ClientGuidanceField; body: ClientGuidanceField }
+  > = {
+    refreshOff: { title: 'refreshOffTitle', body: 'refreshOffBody' },
+    manualOnly: { title: 'manualOnlyTitle', body: 'manualOnlyBody' },
+    unverified: { title: 'unverifiedTitle', body: 'unverifiedBody' },
+  };
 
   // A one-tap import link is possible only with a (non-rawConfig) subscription
   // URL and an app that has an import scheme.
@@ -255,6 +314,11 @@
            poles of ease-of-use ('moderate' would be noise), VERIFIED IPv6
            support only, and the source link. -->
       {@const facts = [
+        splitByRefresh && reasonFor(c) === null ? t('setup.autoRefreshOn') : null,
+        // In the collapsed group the device-limit split doesn't apply, so say it per app.
+        splitByRefresh && gateDevices && !c.hwid && reasonFor(c) !== null
+          ? t('setup.noDeviceId')
+          : null,
         c.openSource ? t('setup.openSource') : t('setup.proprietary'),
         c.easeOfUse === 'easy'
           ? t('setup.easeEasy')
@@ -388,10 +452,65 @@
            OSS-first-then-easiest server-side) carries the Recommended badge,
            so the choice is guided without hiding the alternatives. -->
       <ul>
-        {#each currentClients as c, i (c.name)}
+        {#each recommendedClients as c, i (c.name)}
           {@render clientCard(c, i === 0)}
         {/each}
       </ul>
+    {/if}
+
+    <!-- Apps that don't refresh the subscription by themselves: still listed,
+         collapsed, by reason, each reason with its explanation. Open from the
+         start when nothing above is recommended. -->
+    {#if notRecommendedGroups.length > 0}
+      {@const noneRecommended = recommendedClients.length === 0}
+      <details
+        class="group/nr mt-4 rounded-sm border border-border"
+        open={noneRecommended}
+        data-testid="not-recommended"
+      >
+        <summary
+          class="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 px-3 py-2 text-[15px] font-bold text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden"
+        >
+          <span>
+            {guidance('title')}
+            <span class="font-normal text-muted-foreground">
+              ({stepNumber.format(notRecommendedGroups.reduce((n, g) => n + g.clients.length, 0))})
+            </span>
+          </span>
+          <ChevronDown
+            class="size-4 shrink-0 transition-transform group-open/nr:rotate-180"
+            aria-hidden="true"
+          />
+        </summary>
+        <div class="border-t border-border px-3 pb-1 pt-3">
+          {#if noneRecommended}
+            <p class="mb-2 text-sm font-semibold text-foreground">
+              {t('setup.notRecommended.noneRecommended')}
+            </p>
+          {/if}
+          <p class="text-sm leading-relaxed text-muted-foreground">{guidance('intro')}</p>
+          {#if gateDevices && notRecommendedGroups.some((g) => g.clients.some((c) => !c.hwid))}
+            <p class="mt-2 text-sm leading-relaxed text-muted-foreground">
+              {t('setup.deviceIncompatibleNote')}
+            </p>
+          {/if}
+          {#each notRecommendedGroups as g (g.reason)}
+            <div class="mt-4 border-t border-border/70 pt-4">
+              <p class="text-sm font-bold text-foreground">
+                {guidance(REASON_FIELDS[g.reason].title)}
+              </p>
+              <p class="mt-1 text-sm leading-relaxed text-muted-foreground">
+                {guidance(REASON_FIELDS[g.reason].body)}
+              </p>
+              <ul class="mt-1">
+                {#each g.clients as c (c.name)}
+                  {@render clientCard(c)}
+                {/each}
+              </ul>
+            </div>
+          {/each}
+        </div>
+      </details>
     {/if}
 
     <!-- A partially-populated catalog (or a platform with nothing for this

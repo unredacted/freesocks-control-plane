@@ -28,6 +28,7 @@
   import ProbeRunsTable from './ProbeRunsTable.svelte';
   import {
     INTERNAL_COUNTRY,
+    KIND_NOTES,
     KIND_SINGULAR,
     groupTargets,
     matrixCell,
@@ -140,9 +141,9 @@
               class="py-1 text-[11px] font-semibold tracking-wider text-muted-foreground uppercase"
             >
               {g.label}
-              {#if g.kind !== 'edge'}
+              {#if KIND_NOTES[g.kind]}
                 <span class="font-normal tracking-normal normal-case">
-                  (operator evidence, not read by the block detector)
+                  ({KIND_NOTES[g.kind]})
                 </span>
               {/if}
             </Table.Cell>

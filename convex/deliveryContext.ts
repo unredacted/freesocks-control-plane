@@ -19,6 +19,7 @@
  *  - the place's render context: `edgeRender.renderContextFor`;
  *  - the address lane: `edgeLanes.laneOf`;
  *  - the member-facing names: `subscriptions.entryNamingFor`;
+ *  - the member's own profile settings: `profileSettings.forSubscription`;
  *  - the Hysteria pins: `subscriptions.hysteriaPinsFor`, read only when the
  *    cached body holds a Hysteria entry (lib/hysteriaGuard.ts).
  */
@@ -31,6 +32,7 @@ import { countryContextOf } from './memberCountry';
 import { entryNamingOf, hysteriaPinsOf, responseHintsOf } from './subscriptions';
 import { entriesForUa } from './lib/subscriptionBodies';
 import { guardHysteria } from './lib/hysteriaGuard';
+import { profileSettingsForUser } from './profileSettings';
 
 const HWID_KEY = 'devices.enforcementEnabled';
 
@@ -90,7 +92,7 @@ export const forKey = internalQuery({
     // A device-bound request is never answered from the cache: no body read.
     const hasHwid = hwidEnabled === true && hwidHeader;
     const node = sub.pinnedNode ?? undefined;
-    const [hints, entries, country, place, lane, naming] = await Promise.all([
+    const [hints, entries, country, place, lane, naming, profile] = await Promise.all([
       responseHintsOf(ctx.db, row),
       hasHwid ? Promise.resolve([] as string[]) : entriesForUa(ctx.db, row._id, ua, row),
       countryContextOf(ctx.db, row, node),
@@ -99,6 +101,7 @@ export const forKey = internalQuery({
         : Promise.resolve(NO_PLACE),
       memberLaneOfUser(ctx.db, row.userId, Date.now()),
       entryNamingOf(ctx.db, row.backendServerId ?? undefined),
+      profileSettingsForUser(ctx.db, row.userId),
     ]);
     // The pins only when a cached body needs them (the guard's own first look).
     const needsPins = entries.some((raw) => {
@@ -122,6 +125,7 @@ export const forKey = internalQuery({
       place,
       lane,
       naming,
+      profile,
       pins,
     };
   },

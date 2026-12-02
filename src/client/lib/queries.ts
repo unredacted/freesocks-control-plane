@@ -18,7 +18,9 @@ import {
   ConnectionRegionResponse,
   NodeStatusResponse,
   PasskeyListResponse,
+  ProfileSettingsResponse,
   SubscriptionContentResponse,
+  type ProfileSettings,
 } from '../../shared/contracts/account';
 import {
   AdminListResponse,
@@ -29,6 +31,7 @@ import {
   AuditEntry,
   BackendServerAdmin,
   ClientAdmin,
+  ClientGuidanceResponse,
   MirrorProviderAdmin,
   MirrorSyncResponse,
   type MirrorCopyState,
@@ -90,6 +93,7 @@ export const queryKeys = {
   adminMirrorProviders: ['admin', 'mirror-providers'] as const,
   adminMirrorSync: ['admin', 'mirror-sync'] as const,
   adminClients: ['admin', 'clients'] as const,
+  adminClientGuidance: ['admin', 'client-guidance'] as const,
   adminRateLimits: ['admin', 'rate-limits'] as const,
   adminMembershipCodes: (status: string) => ['admin', 'membership-codes', status] as const,
   adminBilling: (status: string) => ['admin', 'billing', status] as const,
@@ -251,6 +255,10 @@ export const signupRegionQuery = (mode: () => string | null, enabled: () => bool
 
 export const setConnectionRegion = (region: string | null) =>
   apiClient.post('/api/v1/account/connection-region', { region }, ConnectionRegionResponse);
+
+/** Save the member's own profile settings (the account page's Advanced settings). */
+export const setProfileSettings = (settings: ProfileSettings) =>
+  apiClient.post('/api/v1/account/profile-settings', settings, ProfileSettingsResponse);
 
 /**
  * Raw subscription content (the proxy config), delivered SEALED. Lazy: only
@@ -734,6 +742,14 @@ export const adminClientsQuery = () =>
       const result = await apiClient.get('/api/v1/admin/clients', ClientsListResponse);
       return result.clients;
     },
+    staleTime: 30_000,
+  }));
+
+/** The "Not recommended" app group's wording (overrides + English defaults). */
+export const adminClientGuidanceQuery = () =>
+  createQuery(() => ({
+    queryKey: queryKeys.adminClientGuidance,
+    queryFn: () => apiClient.get('/api/v1/admin/client-guidance', ClientGuidanceResponse),
     staleTime: 30_000,
   }));
 

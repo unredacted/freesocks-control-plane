@@ -6,10 +6,12 @@ import {
   replaceDrainMinutes,
   retiringWords,
 } from './drainWords';
+import { statusText, type StatusWords } from './statusWords';
 
 // Local-time fixtures: the words are about the admin's own clock.
 const NOW = new Date(2026, 9, 17, 23, 18);
 const iso = (d: Date) => d.toISOString();
+const fact = (s: StatusWords, label: string) => s.facts.find((f) => f.label === label)?.text;
 
 describe('drain words', () => {
   test('a drain length reads in hours and minutes', () => {
@@ -26,7 +28,7 @@ describe('drain words', () => {
     expect(clockWords(new Date(2026, 9, 19, 8, 30), NOW)).toBe('08:30 on 19 Oct');
   });
 
-  test('a retiring address says what it means, when it is deleted and that billing stops', () => {
+  test('a retiring address: a short headline, and its facts each on their own line', () => {
     const edge = {
       status: 'draining',
       publication: 'draining',
@@ -36,7 +38,18 @@ describe('drain words', () => {
     };
     expect(retiringWords(edge, NOW.getTime())).toEqual({
       word: 'Retiring',
-      line: 'Members are moved off it. Deleted in 9 h 12 min (around 08:30 tomorrow), then billing stops.',
+      headline: 'Retiring · taken out of use',
+      facts: [
+        {
+          label: 'Why',
+          text: 'Taken out of use. Until it is deleted it can still be kept as a spare.',
+        },
+        {
+          label: 'Members',
+          text: 'No one new gets it. Members who have it are moved off it when their app next refreshes.',
+        },
+        { label: 'Deleted', text: 'In 9 h 12 min (around 08:30 tomorrow), then billing stops.' },
+      ],
       left: '9 h 12 min (around 08:30 tomorrow)',
       canDelete: true,
       canKeep: true,
@@ -44,19 +57,22 @@ describe('drain words', () => {
     });
     // Past its drain: the next 5-minute check deletes it.
     expect(
-      retiringWords({ ...edge, drainUntil: iso(new Date(2026, 9, 17, 23, 0)) }, NOW.getTime()).line,
-    ).toBe(
-      "Members are moved off it. Deleted at FCP's next check (every 5 minutes), then billing stops.",
-    );
+      fact(
+        retiringWords({ ...edge, drainUntil: iso(new Date(2026, 9, 17, 23, 0)) }, NOW.getTime()),
+        'Deleted',
+      ),
+    ).toBe("At FCP's next check (every 5 minutes), then billing stops.");
     // A burned address never comes back as a spare.
     const burned = retiringWords({ ...edge, burnedAt: iso(NOW) }, NOW.getTime());
-    expect(burned.line).toMatch(/^Replaced as blocked: members are moved off it\./);
+    expect(burned.headline).toBe('Retiring · replaced as blocked');
+    expect(fact(burned, 'Why')).toBe('Replaced as blocked, so it never comes back as a spare.');
     expect(burned.canKeep).toBe(false);
     expect(burned.canDelete).toBe(true);
     // FCP did not create an observe-only address: nothing is billed through it.
-    expect(retiringWords({ ...edge, managed: false }, NOW.getTime()).line).toMatch(
-      /stops tracking it in 9 h 12 min .* delete it at your provider\.$/,
-    );
+    const observed = retiringWords({ ...edge, managed: false }, NOW.getTime());
+    expect(fact(observed, 'Tracking ends')).toBe('In 9 h 12 min (around 08:30 tomorrow).');
+    expect(fact(observed, 'At your provider')).toBe('FCP did not create it, so delete it there.');
+    expect(statusText(observed)).not.toMatch(/billing stops/);
   });
 
   test('Delete now deletes what FCP created; an observe-only address is only forgotten', () => {
@@ -95,7 +111,10 @@ describe('drain words', () => {
       ),
     ).toEqual({
       word: 'Being deleted',
-      line: 'FCP removes it at the provider, then billing stops.',
+      headline: 'Being deleted',
+      facts: [
+        { label: 'Deleted', text: 'FCP removes it at the provider now, then billing stops.' },
+      ],
       left: null,
       canDelete: false,
       canKeep: false,
@@ -118,16 +137,21 @@ describe('drain words', () => {
     };
     const r = retiringWords(edge, NOW.getTime());
     expect(r.held).toBe(true);
-    expect(r.line).toBe(
-      'Replaced as blocked: members are moved off it. Kept up for apps that have not refreshed since. ' +
-        '10163 apps may still use it. Deleted once they have, or at 19:00 on 16 Nov at the latest.',
+    expect(r.headline).toBe('Retiring · replaced as blocked');
+    expect(r.facts.map((f) => f.label)).toEqual(['Why', 'Members', 'Still used', 'Deleted']);
+    expect(fact(r, 'Still used')).toBe('10,163 apps may still use it, so it is kept up for them.');
+    // How long from now (the hours move with a clock change), and the clock time.
+    expect(fact(r, 'Deleted')).toMatch(
+      /^Once they have refreshed, or in 29 d \d+ h at the latest \(19:00 on 16 Nov\)\. Then billing stops\.$/,
     );
     expect(r.canDelete).toBe(true);
     // Not counted yet.
     expect(
-      retiringWords({ ...edge, drainHold: { ...edge.drainHold, holders: null } }, NOW.getTime())
-        .line,
-    ).toMatch(/FCP is counting the apps that may still use it\./);
+      fact(
+        retiringWords({ ...edge, drainHold: { ...edge.drainHold, holders: null } }, NOW.getTime()),
+        'Still used',
+      ),
+    ).toMatch(/^FCP is counting the apps that may still use it\./);
     // Delete now says it stays up, not when it would be deleted.
     const end = endNowWords(edge, 'front.example.org', NOW.getTime());
     expect(end.body).toMatch(/Left alone it stays up until 19:00 on 16 Nov at the latest\./);
@@ -144,18 +168,20 @@ describe('drain words', () => {
   });
 
   test('no em-dashes in any of it', () => {
+    const base = {
+      status: 'draining',
+      publication: 'draining',
+      drainUntil: iso(new Date(2026, 9, 18, 8, 30)),
+      managed: true,
+      burnedAt: null,
+    };
     const lines = [
-      retiringWords(
-        {
-          status: 'draining',
-          publication: 'draining',
-          drainUntil: null,
-          managed: true,
-          burnedAt: null,
-        },
-        NOW.getTime(),
-      ).line,
-    ];
+      { ...base, drainUntil: null },
+      base,
+      { ...base, managed: false },
+      { ...base, burnedAt: iso(NOW) },
+      { ...base, status: 'destroying' },
+    ].map((e) => statusText(retiringWords(e, NOW.getTime())));
     for (const l of lines) expect(l).not.toMatch(/—/);
   });
 });

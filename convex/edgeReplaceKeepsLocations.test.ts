@@ -261,7 +261,17 @@ describe('the monthly cap and the refill of a location that lost its address', (
       capWanted: 8,
     });
     expect(providerPickWords(view as never, { upkeepAdds: true }).notes).toEqual([
-      "2 addresses are still missing (Place B, Place C). The account's monthly spend cap holds them back. The cap fits 6 addresses and 8 are wanted, and a replacement needs room for one more. Raise the cap on the account, or remove an address.",
+      {
+        headline: '2 addresses are still missing (Place B, Place C)',
+        facts: [
+          { label: 'Why', text: "The account's monthly spend cap holds them back." },
+          {
+            label: 'Cap',
+            text: 'The cap fits 6 addresses and 8 are wanted, and a replacement needs room for one more.',
+          },
+          { label: 'To fix', text: 'Raise the cap on the account, or remove an address.' },
+        ],
+      },
     ]);
   });
 
@@ -381,7 +391,10 @@ describe('the monthly cap and the refill of a location that lost its address', (
     const view = (await w.t.query(internal.edgeProviderSets.view, { relayId: w.relayId }))!;
     expect(view.upkeepHold).toBeNull();
     expect(providerPickWords(view as never, { upkeepAdds: true }).notes).toEqual([
-      '2 addresses are still missing (Place B, Place C); automatic upkeep adds them.',
+      {
+        headline: '2 addresses are still missing (Place B, Place C); automatic upkeep adds them.',
+        facts: [],
+      },
     ]);
   });
 });

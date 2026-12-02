@@ -121,6 +121,7 @@ import {
   SetupDraft,
   SetupStatusResponse,
   TestProvisionRequest,
+  TimelineEventDetail,
   TimelineResponse,
   type EdgeProviderId,
   type HostMode,
@@ -713,6 +714,8 @@ export const fetchRelayRotations = (relayId: string) =>
   apiClient.get(`${BASE}/relays/${enc(relayId)}/rotations`, RotationList);
 export const fetchRelayTimeline = (relayId: string) =>
   apiClient.get(`${BASE}/relays/${enc(relayId)}/timeline`, TimelineResponse);
+export const fetchTimelineEvent = (relayId: string, auditId: string) =>
+  apiClient.get(`${BASE}/relays/${enc(relayId)}/timeline/${enc(auditId)}`, TimelineEventDetail);
 export const fetchRelayQuarantine = (relayId: string) =>
   apiClient.get(`${BASE}/relays/${enc(relayId)}/quarantine`, QuarantineView);
 export const inspectRelayQuarantine = (relayId: string) =>
@@ -924,6 +927,8 @@ export const edgeKeys = {
   relayEndpoints: (slug: string) => [...ROOT, 'relay', slug, 'endpoints'] as const,
   relayRotations: (slug: string) => [...ROOT, 'relay', slug, 'rotations'] as const,
   relayTimeline: (slug: string) => [...ROOT, 'relay', slug, 'timeline'] as const,
+  timelineEvent: (slug: string, auditId: string) =>
+    [...ROOT, 'relay', slug, 'timeline', auditId] as const,
   relayQuarantine: (slug: string) => [...ROOT, 'relay', slug, 'quarantine'] as const,
   relayEdges: (slug: string) => [...ROOT, 'relay', slug, 'edges'] as const,
   relayProviders: (slug: string) => [...ROOT, 'relay', slug, 'providers'] as const,
@@ -1233,6 +1238,16 @@ export const relayTimelineQuery = (r: RelayRef) =>
     queryKey: edgeKeys.relayTimeline(r.slug() ?? ''),
     queryFn: () => fetchRelayTimeline(r.id()!),
     enabled: relayEnabled(r),
+    staleTime: 15_000,
+    refetchInterval: relayInterval(r),
+  }));
+
+/** One Activity row with what it was about; fetched while its details are open. */
+export const timelineEventQuery = (r: RelayRef, auditId: () => string | null) =>
+  createQuery(() => ({
+    queryKey: edgeKeys.timelineEvent(r.slug() ?? '', auditId() ?? ''),
+    queryFn: () => fetchTimelineEvent(r.id()!, auditId()!),
+    enabled: relayEnabled(r) && auditId() !== null,
     staleTime: 15_000,
     refetchInterval: relayInterval(r),
   }));
