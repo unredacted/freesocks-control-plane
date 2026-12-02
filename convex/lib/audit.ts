@@ -332,6 +332,10 @@ export const AUDIT_PAYLOAD_ALLOWLIST: Readonly<Record<string, readonly string[]>
   ],
   // Server management: which switches moved, never a value from a backend.
   'servers.config.update': ['changedKeys'],
+  // Egress routes (convex/egress.ts): which settings moved and the revision;
+  // a backend's state change. Never a site list.
+  'admin.egress.change': ['changedKeys', 'revision'],
+  'admin.egress.backend': ['from', 'to', 'revision', 'acknowledgedUnverified'],
   'servers.host.create': ['backendSlug', 'label', 'outcome', 'code'],
   'servers.host.update': ['backendSlug', 'label', 'outcome', 'code'],
   'servers.host.delete': ['backendSlug', 'label', 'outcome', 'code'],
@@ -770,6 +774,9 @@ export const AUDIT_PAYLOAD_ALLOWLIST: Readonly<Record<string, readonly string[]>
   // An operator's "use anyway" on server names that resolve off the list's network
   // (on) or taken back (off). Counts only: the reason is free text.
   'edge.sni.names.use_anyway': ['slug', 'on', 'count', 'withReason'],
+  // Names moved to another list (delete + insert in one mutation): the two slugs
+  // and counts only, never a hostname.
+  'edge.sni.names.move': ['slug', 'to', 'count', 'skipped', 'listeners', 'kept'],
   'edge.sni.inbound.bind': ['slug', 'backendSlug', 'inboundTag', 'imported', 'notImported'],
   'edge.sni.inbound.unbind': ['slug', 'backendSlug', 'inboundTag'],
   'edge.sni.transport.manage': [

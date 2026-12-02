@@ -15,8 +15,13 @@
    * address (replacing this history entry). An address the list had before
    * still opens it and lands on the one it has now.
    *
-   * Wording lives in ./lib/listWords.ts, ./lib/transportWords.ts and
-   * ./lib/words.ts (pure, unit-tested).
+   * "What a member gets" (MemberSample) shows one sample member's SNIs per
+   * port and why each other SNI was not handed. A name you marked "Works in"
+   * that its cover site refuses is under "Action needed", with "Find a list
+   * for it" (MoveNameDialog); picked SNIs can be moved to another list.
+   *
+   * Wording lives in ./lib/listWords.ts, ./lib/transportWords.ts,
+   * ./lib/sampleWords.ts and ./lib/words.ts (pure, unit-tested).
    */
   import { useQueryClient } from '@tanstack/svelte-query';
   import { toast } from 'svelte-sonner';
@@ -63,6 +68,8 @@
   import StatusDot from '../simple/StatusDot.svelte';
   import AddSuggestionsDialog from './AddSuggestionsDialog.svelte';
   import FamilyPort from './FamilyPort.svelte';
+  import MemberSample from './MemberSample.svelte';
+  import MoveNameDialog from './MoveNameDialog.svelte';
   import {
     countryWords,
     extraWords,
@@ -75,6 +82,8 @@
   import {
     LIST_FILTERS,
     LIST_FILTER_LABEL,
+    MOVE_WORDS,
+    strandedWords,
     checksWantWords,
     STATE_LABEL,
     listRows,
@@ -86,6 +95,7 @@
   import { addedWords, lookedWords } from './lib/transportWords';
   import {
     CHECK_WORDS,
+    OFF_NETWORK_WORDS,
     ago,
     offersUseAnyway,
     sniErrorWords,
@@ -176,7 +186,15 @@
     else toast.success(words);
   }
 
-  // --- "use anyway": a server name off the list's network, on an operator's say ---------------
+  // --- another list: "Find a list for it" (one SNI), "Move to another list" (picked) ----------
+  let moveOpen = $state(false);
+  let moving = $state<string[]>([]);
+  function askMove(names: string[]) {
+    moving = names;
+    moveOpen = true;
+  }
+
+  // --- "Allow off-network" (wire: use-anyway): a server name off the list's network -----------
   let anywayName = $state<string | null>(null);
   let anywayOn = $state(true);
   let anywayReason = $state('');
@@ -361,6 +379,10 @@
     {/each}
   </section>
 
+  <div class="mt-6">
+    <MemberSample list={f.slug} onFix={(name) => askMove([name])} />
+  </div>
+
   <Card class="mt-6">
     <CardHeader class="flex flex-row flex-wrap items-center justify-between gap-2">
       <CardTitle class="text-base">SNIs</CardTitle>
@@ -414,6 +436,14 @@
             </Button>
             <Button variant="outline" size="sm" disabled={busy} onclick={() => (burnOpen = true)}>
               Burn
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={busy}
+              onclick={() => askMove([...picked])}
+            >
+              {MOVE_WORDS.moveMany}
             </Button>
           </div>
           {#if family.data.curatedCountries.length > 0}
@@ -523,6 +553,20 @@
                     <span class="text-muted-foreground text-xs">{STATE_LABEL[r.state]}</span>
                   </p>
                   <p class="text-muted-foreground">{r.sentence}</p>
+                  {#if strandedWords(n)}
+                    <p class="text-amber-700 dark:text-amber-400">
+                      {strandedWords(n)}
+                      <Button
+                        variant="link"
+                        size="sm"
+                        class="h-auto p-0 align-baseline"
+                        disabled={busy}
+                        onclick={() => askMove([n.name])}
+                      >
+                        {MOVE_WORDS.find}
+                      </Button>
+                    </p>
+                  {/if}
                   {#if useAnywayWords(n)}
                     <p class="text-amber-700 dark:text-amber-400">
                       {useAnywayWords(n)}
@@ -533,7 +577,7 @@
                         disabled={busy}
                         onclick={() => askUseAnyway(n.name, false)}
                       >
-                        Stop using anyway
+                        {OFF_NETWORK_WORDS.stop}
                       </Button>
                     </p>
                   {:else if offersUseAnyway(n)}
@@ -545,7 +589,7 @@
                         disabled={busy}
                         onclick={() => askUseAnyway(n.name, true)}
                       >
-                        Use anyway
+                        {OFF_NETWORK_WORDS.allow}
                       </Button>
                     </p>
                   {/if}
@@ -880,11 +924,9 @@
 />
 <ConfirmDialog
   bind:open={anywayOpen}
-  title={anywayOn ? 'Use this SNI anyway?' : 'Stop using it anyway?'}
-  body={anywayOn
-    ? 'It resolves outside the list’s network, so it does not match the network of the address it is shown on. Use it only if you know it works where members are. Every other check still applies. If it stops resolving, it is not used until it resolves again.'
-    : 'It is checked against the list’s network again, like any other SNI. If it still resolves outside it, it fails and leaves members like any failing SNI.'}
-  confirmLabel={anywayOn ? 'Use anyway' : 'Stop using anyway'}
+  title={anywayOn ? OFF_NETWORK_WORDS.askTitle : OFF_NETWORK_WORDS.stopTitle}
+  body={anywayOn ? OFF_NETWORK_WORDS.askBody : OFF_NETWORK_WORDS.stopBody}
+  confirmLabel={anywayOn ? OFF_NETWORK_WORDS.allow : OFF_NETWORK_WORDS.stop}
   danger={!anywayOn}
   onConfirm={setUseAnyway}
 >
@@ -901,6 +943,7 @@
     </div>
   {/if}
 </ConfirmDialog>
+<MoveNameDialog bind:open={moveOpen} {slug} names={moving} onMoved={() => (picked = [])} />
 <ConfirmDialog
   bind:open={removeOpen}
   title="Remove this list?"

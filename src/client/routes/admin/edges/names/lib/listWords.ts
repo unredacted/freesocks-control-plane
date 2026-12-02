@@ -95,7 +95,7 @@ function nameRow(n: SniNameRow, bound: boolean): ListRow {
   const reason = (n.code && CHECK_WORDS[n.code]) || null;
   const base = { key: `name:${n.name}`, name: n.name, inUseOn: d.inUseOn, flagged: false };
   const row = { kind: 'name' as const, name: n };
-  const flagged = n.suspectIn.length > 0 || vantageWantsLook(n);
+  const flagged = n.suspectIn.length > 0 || vantageWantsLook(n) || strandedWords(n) !== null;
   if (n.status === 'burned')
     return {
       ...base,
@@ -343,3 +343,88 @@ export function checksWantWords(n: SniNameRow): string | null {
     ? `The checks from inside a country ${parts.join(' and ')}. See Details.`
     : null;
 }
+
+// --- a name marked "Works in" that no port can hand out ------------------------------------
+
+/**
+ * The "Action needed" line of a name an operator marked "Works in XX" that no
+ * port hands out: its list's cover site refuses it, and no node still hands it
+ * out as its last name. Null otherwise. The fix
+ * offered is "Find a list for it" (another list whose cover site serves it).
+ */
+export function strandedWords(
+  n: Pick<SniNameRow, 'status' | 'qualification' | 'operatorProvenIn' | 'code' | 'delivery'>,
+): string | null {
+  if (n.operatorProvenIn.length === 0) return null;
+  if (n.status === 'retired' || n.status === 'burned') return null;
+  if (n.status !== 'suspended' && n.qualification !== 'failed') return null;
+  // A port's last name stays handed out even when it fails (a port never
+  // goes without one): members still get it, so it is not stranded.
+  if (n.delivery.inUseOn > 0) return null;
+  const where = n.operatorProvenIn.join(', ');
+  return `You marked it works in ${where}, but no member gets it: this list’s cover site refuses it. Find a list whose cover site serves it.`;
+}
+
+/** What a move to another list did (`POST families/{slug}/names/move`). */
+export function movedWords(r: {
+  count: number;
+  skipped: number;
+  to: string;
+  relays: { kept: number } | null;
+}): string {
+  if (r.count === 0)
+    return r.skipped > 0 ? 'Nothing moved: a burned SNI never moves.' : 'Nothing moved.';
+  const parts = [
+    `${plural(r.count, 'SNI')} moved. ${r.count === 1 ? 'It is' : 'They are'} checked against the new list’s cover site before ${r.count === 1 ? 'it is' : 'they are'} used there.`,
+    `Members who hold ${r.count === 1 ? 'it' : 'one'} here keep connecting until their app refreshes.`,
+  ];
+  if (r.relays?.kept)
+    parts.push(
+      `${plural(r.relays.kept, 'node')} ${r.relays.kept === 1 ? 'keeps' : 'keep'} handing out its last SNI here.`,
+    );
+  if (r.skipped > 0) parts.push(`${plural(r.skipped, 'burned SNI')} stayed.`);
+  return parts.join(' ');
+}
+
+/** One line per list tested by "Find a list for it", lists that pass first. */
+export function findListLines(r: {
+  lists: { slug: string; label: string; holds: boolean; ok: boolean; code: string | null }[];
+}): { slug: string; label: string; ok: boolean; holds: boolean; text: string }[] {
+  return r.lists.map((l) => ({
+    slug: l.slug,
+    label: l.label,
+    ok: l.ok,
+    holds: l.holds,
+    text: l.ok
+      ? l.holds
+        ? 'Its cover site serves it now.'
+        : 'Its cover site serves it.'
+      : (l.code && CHECK_WORDS[l.code]) || 'Its cover site does not serve it.',
+  }));
+}
+
+/** The line over the results of "Find a list for it". */
+export function findListSummary(r: { lists: { ok: boolean; holds: boolean }[] }): string {
+  const other = r.lists.filter((l) => l.ok && !l.holds).length;
+  if (r.lists.length === 0) return 'No other SNI list is turned on to test it against.';
+  if (other === 0) return 'No other list’s cover site serves it.';
+  return other === 1
+    ? 'One other list’s cover site serves it. Move it there.'
+    : `${other} other lists’ cover sites serve it. Move it to one.`;
+}
+
+/** The move dialog's fixed words ("Find a list for it", "Move to another list"). */
+export const MOVE_WORDS = {
+  title: (n: number) => (n === 1 ? 'Find a list for this SNI' : `Move ${n} SNIs to another list`),
+  what: 'Its country marks stay with it. The new list’s cover site must serve it before it is used there.',
+  testing: 'Testing it against every list’s cover site…',
+  here: 'it is here now',
+  moveHere: 'Move here',
+  pick: 'Or move it to',
+  pickNone: 'a list',
+  after:
+    'Here it drains: members who hold it keep connecting until their app refreshes. A port keeps its last SNI.',
+  move: 'Move',
+  find: 'Find a list for it',
+  moveMany: 'Move to another list',
+} as const;

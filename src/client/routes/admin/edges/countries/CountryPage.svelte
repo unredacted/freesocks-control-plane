@@ -10,7 +10,8 @@
    *                                addresses: what they count as here, why, and what members
    *                                here are handed (CountryAddresses; holds the slot for the
    *                                per-country edges design)
-   *   SNIs                         the SNIs of each REALITY transport from here (CountrySnis)
+   *   SNIs                         what one sample member here gets (names/MemberSample), then
+   *                                the SNIs of each REALITY transport from here (CountrySnis)
    *   Lists                        the country lists FCP follows for it (CountryListsCard)
    *   Probes                       the Probes tab's matrix with only this country (CountryProbes)
    *   Checks from here             its two switches on the censored-country list (CountryChecks)
@@ -38,6 +39,8 @@
   import CountryProbes from './CountryProbes.svelte';
   import CountrySectionBar from './CountrySectionBar.svelte';
   import CountrySnis from './CountrySnis.svelte';
+  import MemberSample from '../names/MemberSample.svelte';
+  import { SAMPLE_UNLISTED } from '../names/lib/sampleWords';
   import {
     COUNTRY_SECTIONS,
     addressesDigest,
@@ -165,6 +168,13 @@
     <!-- The per-country edges card goes in CountryAddresses' `perCountry` slot. -->
     <CountryAddresses {code} view={v} />
   {:else if section === 'snis'}
+    <div class="mb-6">
+      {#if v.listed}
+        <MemberSample country={code} />
+      {:else}
+        <p class="text-muted-foreground text-sm">{SAMPLE_UNLISTED}</p>
+      {/if}
+    </div>
     <CountrySnis view={v} />
   {:else if section === 'lists'}
     <CountryListsCard {code} />
