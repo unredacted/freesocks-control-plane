@@ -662,6 +662,9 @@ describe('GET /api/v1/account golden answers', () => {
           "url": "https://panel.example/sub/short-1",
         },
         "suggestedModeId": "freedom-reality",
+        "suggestedModeIds": [
+          "freedom-reality",
+        ],
         "user": {
           "connectionModeId": "freedom-ws",
           "createdAt": "<created>",
@@ -714,6 +717,9 @@ describe('GET /api/v1/account golden answers', () => {
         },
         "subscription": null,
         "suggestedModeId": "freedom-ws",
+        "suggestedModeIds": [
+          "freedom-ws",
+        ],
         "user": {
           "connectionModeId": "freedom-ws",
           "createdAt": "<created>",
@@ -797,6 +803,46 @@ describe('GET /api/v1/account golden answers', () => {
         "suggestedModeId": "freedom-ws",
       }
     `);
+  });
+
+  test("a country preference list ranks the member's served modes, in order", async () => {
+    const { t, userId } = await world({ detect: true, censorPick: true });
+    await t.run((ctx) =>
+      upsertSettingRow(
+        ctx,
+        'delivery.country.modes',
+        JSON.stringify([{ country: 'IR', modes: ['freedom-reality', 'not-served', 'freedom-ws'] }]),
+      ),
+    );
+    const body = (await getRoute(t, userId, { 'cf-ipcountry': 'IR' })) as Record<string, unknown>;
+    expect({
+      suggestedModeId: body.suggestedModeId,
+      suggestedModeIds: body.suggestedModeIds,
+    }).toEqual({
+      suggestedModeId: 'freedom-reality',
+      suggestedModeIds: ['freedom-reality', 'freedom-ws'],
+    });
+  });
+
+  test('"Everywhere else" answers a stored "Somewhere else", never a detected country', async () => {
+    const { t, userId } = await world({ detect: true, censorPick: true });
+    await t.run((ctx) =>
+      upsertSettingRow(
+        ctx,
+        'delivery.country.modes',
+        JSON.stringify([
+          { country: 'IR', modes: ['freedom-ws'] },
+          { country: 'ZZ', modes: ['freedom-reality'] },
+        ]),
+      ),
+    );
+    // Detected off the list (maybe a VPN abroad): the default, not the row.
+    const us = (await getRoute(t, userId, { 'cf-ipcountry': 'US' })) as Record<string, unknown>;
+    expect(us.suggestedModeIds).toEqual(['freedom-ws']);
+    // The member says "Somewhere else": now the row applies.
+    await t.mutation(internal.memberCountry.setChoice, { userId, region: 'ZZ' });
+    const zz = (await getRoute(t, userId, { 'cf-ipcountry': 'US' })) as Record<string, unknown>;
+    expect(zz.suggestedModeIds).toEqual(['freedom-reality']);
   });
 
   test('detection on, a choice of "somewhere else" stands over the request country', async () => {

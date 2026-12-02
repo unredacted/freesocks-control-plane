@@ -245,14 +245,22 @@ export function memberCountryView(
 }
 
 /**
- * The country the mode suggestion reads: what is stored when anything is (a
- * stored opt-out is an answer: no country), else this request's.
+ * The country the mode suggestion reads: what is stored when anything is,
+ * else this request's. A stored opt-out is an answer: `ZZ` ("Somewhere
+ * else"), which the "Everywhere else" country preference answers
+ * (lib/countryModes.ts); it is never a country of its own.
  */
 export function suggestionCountry(
-  stored: { effective: string | null; source: 'choice' | 'guess' | 'none' },
+  stored: {
+    effective: string | null;
+    source: 'choice' | 'guess' | 'none';
+    choice?: string | null;
+  },
   requestCountry: string | null,
 ): string | null {
-  return stored.source === 'none' ? requestCountry : stored.effective;
+  if (stored.source === 'none') return requestCountry;
+  if (stored.source === 'choice' && stored.choice === ELSEWHERE) return ELSEWHERE;
+  return stored.effective;
 }
 
 /**

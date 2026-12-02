@@ -3,6 +3,9 @@ import {
   availableOn,
   familyTargetMode,
   groupModesByFamily,
+  groupRank,
+  modeRanks,
+  orderTransportsByRank,
   withCurrentMode,
   type PickerFamily,
   type PickerMode,
@@ -175,7 +178,72 @@ describe('familyTargetMode', () => {
     expect(familyTargetMode([a, b])!.id).toBe('freedom-ws');
   });
 
+  test("the country's best-ranked selectable child beats the family default", () => {
+    const xhttp = mode({ id: 'freedom-xhttp' });
+    const reality = mode({ id: 'freedom-reality', available: false });
+    const ranks = new Map([
+      ['freedom-reality', 1],
+      ['freedom-xhttp', 2],
+    ]);
+    // REALITY ranks first but is unavailable: the next ranked one wins, not the default.
+    expect(familyTargetMode([WS, reality, xhttp], ranks)?.id).toBe('freedom-xhttp');
+    // Nothing ranked in this family: the default, as before.
+    expect(familyTargetMode([WS, xhttp], new Map([['privacy-reality', 1]]))?.id).toBe('freedom-ws');
+  });
+
   test('empty family yields undefined', () => {
     expect(familyTargetMode([])).toBeUndefined();
+  });
+});
+
+describe('country ranking', () => {
+  const REALITY = mode({ id: 'freedom-reality' });
+  const XHTTP = mode({ id: 'freedom-xhttp' });
+  const PRIV = mode({ id: 'privacy-reality', family: 'privacy', isFamilyDefault: true });
+  const ORPHAN = mode({ id: 'legacy', family: undefined });
+  const CATALOG = [WS, REALITY, XHTTP, PRIV];
+  const ids = (groups: { family: PickerFamily | null; children: PickerMode[] }[]) =>
+    groups.map((g) => [g.family?.id ?? null, g.children.map((m) => m.id)]);
+
+  test('ranks follow the server order, skip ids the picker lacks, and have no gaps', () => {
+    const ranks = modeRanks(['gone', 'freedom-xhttp', 'privacy-reality', 'freedom-xhttp'], CATALOG);
+    expect([...ranks]).toEqual([
+      ['freedom-xhttp', 1],
+      ['privacy-reality', 2],
+    ]);
+    expect(modeRanks([], CATALOG).size).toBe(0);
+  });
+
+  test('no ranking keeps the catalog order', () => {
+    const groups = groupModesByFamily(CATALOG, FAMILIES);
+    expect(ids(orderTransportsByRank(groups, new Map()))).toEqual(ids(groups));
+  });
+
+  test('a preferred transport moves first in its family; the rest keep catalog order', () => {
+    const groups = groupModesByFamily(CATALOG, FAMILIES);
+    const ranks = modeRanks(['freedom-xhttp'], CATALOG);
+    expect(ids(orderTransportsByRank(groups, ranks))).toEqual([
+      ['freedom', ['freedom-xhttp', 'freedom-ws', 'freedom-reality']],
+      ['privacy', ['privacy-reality']],
+    ]);
+  });
+
+  test('families keep the catalog order, even when a later family holds the top mode', () => {
+    const groups = groupModesByFamily([...CATALOG, ORPHAN], FAMILIES);
+    const ranks = modeRanks(['privacy-reality', 'freedom-reality', 'freedom-xhttp'], CATALOG);
+    expect(ids(orderTransportsByRank(groups, ranks))).toEqual([
+      ['freedom', ['freedom-reality', 'freedom-xhttp', 'freedom-ws']],
+      ['privacy', ['privacy-reality']],
+      [null, ['legacy']],
+    ]);
+    const ordered = orderTransportsByRank(groups, ranks);
+    expect(ordered.map((g) => groupRank(g, ranks))).toEqual([2, 1, undefined]);
+  });
+
+  test('ordering does not touch its input', () => {
+    const groups = groupModesByFamily(CATALOG, FAMILIES);
+    const before = ids(groups);
+    orderTransportsByRank(groups, modeRanks(['privacy-reality', 'freedom-xhttp'], CATALOG));
+    expect(ids(groups)).toEqual(before);
   });
 });

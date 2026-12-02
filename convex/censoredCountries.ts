@@ -20,7 +20,7 @@ import {
   resolveCensoredCountries,
   validateCensoredCountries,
 } from './lib/censoredCountries';
-import { suggestModeFor } from './lib/modeSuggestion';
+import { rankModesFor } from './lib/modeSuggestion';
 import {
   COUNTRY_MODES_KEY,
   parseCountryModes,
@@ -261,10 +261,13 @@ async function suggestionInputs(db: DatabaseReader, backend: BackendId) {
 }
 
 function suggestIn(inputs: Awaited<ReturnType<typeof suggestionInputs>>, code: string | null) {
-  return suggestModeFor({
-    country: code,
+  // "Somewhere else" is no country to the matrix, and the "Everywhere else"
+  // row to the operator's list (lib/countryModes.ts).
+  const country = code === ELSEWHERE ? null : code;
+  return rankModesFor({
+    country,
     listed: inputs.listed,
-    cells: inputs.status.censorshipRows.find((r) => r.countryCode === code)?.cells ?? null,
+    cells: inputs.status.censorshipRows.find((r) => r.countryCode === country)?.cells ?? null,
     modes: inputs.modes,
     defaultId: inputs.defaultId,
     preferred: preferredModesFor(inputs.countryModes, code),
@@ -286,27 +289,29 @@ export async function resolveCountryModes(db: DatabaseReader): Promise<CountryMo
 }
 
 /**
- * The connection mode to highlight for a member of `backend` whose request the
- * CDN places in `country` (lib/modeSuggestion.ts). Only the verdict leaves.
+ * The connection modes to recommend for a member of `backend` whose request
+ * the CDN places in `country`, most recommended first (lib/modeSuggestion.ts
+ * `rankModesFor`; never empty, the first is the one the picker selects).
  */
 export const suggestMode = internalQuery({
   args: { backend: backendIdValidator, country: v.union(v.string(), v.null()) },
-  handler: (ctx, { backend, country }): Promise<string> => suggestModeOf(ctx.db, backend, country),
+  handler: (ctx, { backend, country }): Promise<string[]> =>
+    suggestModesOf(ctx.db, backend, country),
 });
 
 /** `suggestMode` for a caller already in a query (the account view). */
-export async function suggestModeOf(
+export async function suggestModesOf(
   db: DatabaseReader,
   backend: BackendId,
   country: string | null,
-): Promise<string> {
+): Promise<string[]> {
   const code = country ? country.trim().toUpperCase() : null;
   return suggestIn(await suggestionInputs(db, backend), code);
 }
 
 /**
  * Sign-up, before the first key: for each country the question offers, the
- * mode to suggest and the locations Automatic tries first (the exit locations
+ * modes to suggest (most recommended first) and the locations Automatic tries first (the exit locations
  * of that country while ordering by country is on, else none). Read only by
  * the sealed region view, so a member's pick re-runs the suggestion on the
  * page without sending the country anywhere.
@@ -316,7 +321,7 @@ export const suggestionsForCountries = internalQuery({
   handler: async (
     ctx,
     { userId, countries },
-  ): Promise<Record<string, { modeId: string; locations: string[] }>> => {
+  ): Promise<Record<string, { modeId: string; modeIds: string[]; locations: string[] }>> => {
     const user = await ctx.db.get(userId);
     const tier = user ? await ctx.db.get(user.tierId) : null;
     if (!tier) return {};
@@ -330,14 +335,16 @@ export const suggestionsForCountries = internalQuery({
     // a suggestion into another family recommends none.
     const isFreedom = (id: string) =>
       modeCatalog.modes.find((m) => m.id === id)?.family === 'freedom';
-    const out: Record<string, { modeId: string; locations: string[] }> = {};
+    const out: Record<string, { modeId: string; modeIds: string[]; locations: string[] }> = {};
     for (const raw of countries.slice(0, MAX_CENSORED_COUNTRIES + 1)) {
       const up = raw.trim().toUpperCase();
       const code = up === ELSEWHERE ? ELSEWHERE : normalizeCode(up);
       if (!code) continue;
-      const modeId = suggestIn(inputs, code === ELSEWHERE ? null : code);
+      const modeIds = suggestIn(inputs, code);
+      const modeId = modeIds[0]!;
       out[code] = {
         modeId,
+        modeIds,
         locations:
           steer && isFreedom(modeId)
             ? (exits.find((e) => e.country === code)?.locations ?? [])

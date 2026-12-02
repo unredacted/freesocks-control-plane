@@ -255,3 +255,17 @@
       border-box;
   animation: shimmer-border-spin 3.5s linear infinite;
 }
+
+/* Connection-mode picker (DeliveryPreference): every transport chip is
+   numbered by its place in the row (the country's picks first). Outlined; a
+   "1" the country recommends is solid. Text colors only (foreground on
+   background clears AA both ways). */
+.mode-number {
+  border: 1px solid color-mix(in oklab, var(--foreground) 45%, transparent);
+  color: var(--foreground);
+}
+.mode-number[data-solid] {
+  border-color: var(--foreground);
+  background: var(--foreground);
+  color: var(--background);
+}

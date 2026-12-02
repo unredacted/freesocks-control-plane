@@ -1424,6 +1424,7 @@
                   currentMode={data.user.currentMode ?? null}
                   selected={effectiveModeId}
                   suggested={data.suggestedModeId ?? null}
+                  ranking={data.suggestedModeIds}
                   serverBacked={profileServerBacked}
                   deviceCount={data.subscription.devices.length}
                   disabled={actionsDisabled}
@@ -1452,6 +1453,7 @@
               currentMode={data.user.currentMode ?? null}
               selected={effectiveModeId}
               suggested={data.suggestedModeId ?? null}
+              ranking={data.suggestedModeIds}
               serverBacked={profileServerBacked}
               deviceCount={0}
               disabled={actionsDisabled}

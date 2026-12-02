@@ -190,6 +190,14 @@ export const AccountResponse = z.object({
    * member's actual choice is client-side. A plain string (data-driven catalog).
    */
   suggestedModeId: z.string().nullable().optional(),
+  /**
+   * The picker's ranking for the member's country, most recommended first
+   * (`suggestedModeId` is its first entry): the operator's Country preferences
+   * the member's backend serves, else just `suggestedModeId`. The picker puts
+   * these first, in this order, and marks each a step less brightly.
+   * Optional for rolling-deploy compat.
+   */
+  suggestedModeIds: z.array(z.string()).optional().default([]),
   /** The member's stored node-location preference (a PublicConfig.locations
    *  code; null = automatic). Optional for rolling-deploy compat. */
   preferredLocation: z.string().nullable().optional().default(null),
@@ -518,11 +526,19 @@ export const ConnectionRegionResponse = z.object({
   exit: z.object({ label: z.string() }).nullable().optional().default(null),
   /**
    * Sign-up only (`?mode=`, before the first key): per answer the question
-   * offers (`ZZ` included), the mode to suggest and the location codes
-   * Automatic tries first (empty: least loaded). Optional for deploy skew.
+   * offers (`ZZ` included), the mode to suggest, the ranking it heads (like
+   * the account view's `suggestedModeIds`) and the location codes Automatic
+   * tries first (empty: least loaded). Optional for deploy skew.
    */
   suggestions: z
-    .record(z.string(), z.object({ modeId: z.string(), locations: z.array(z.string()) }))
+    .record(
+      z.string(),
+      z.object({
+        modeId: z.string(),
+        modeIds: z.array(z.string()).optional().default([]),
+        locations: z.array(z.string()),
+      }),
+    )
     .optional()
     .default({}),
 });

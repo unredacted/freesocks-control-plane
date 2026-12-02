@@ -26,8 +26,17 @@ export interface CountryModes {
 const COUNTRY = /^[A-Z]{2}$/;
 
 /**
+ * The "Everywhere else" row: stored under the opt-out code, and it answers
+ * only that: a member who said "Somewhere else" (at sign-up, or as their
+ * stored choice). Never a guess: a detected country off the list, or no
+ * country at all, is often a member in a censored country on a VPN abroad,
+ * so they get the default mode and the country question instead.
+ */
+export const EVERYWHERE_ELSE = ELSEWHERE;
+
+/**
  * Fail-safe read of the stored setting: entries with a two-letter country
- * (not the opt-out) and at least one mode slug; the first entry of a country
+ * (the opt-out code is the "Everywhere else" row) and at least one mode slug; the first entry of a country
  * wins, slugs are trimmed and de-duplicated in order, at most
  * MAX_MODES_PER_COUNTRY each. Anything else is dropped.
  */
@@ -39,7 +48,7 @@ export function parseCountryModes(raw: unknown): CountryModes[] {
     if (out.length >= MAX_COUNTRY_MODE_COUNTRIES) break;
     if (!entry || typeof entry !== 'object') continue;
     const { country, modes } = entry as { country?: unknown; modes?: unknown };
-    if (typeof country !== 'string' || !COUNTRY.test(country) || country === ELSEWHERE) continue;
+    if (typeof country !== 'string' || !COUNTRY.test(country)) continue;
     if (seen.has(country) || !Array.isArray(modes)) continue;
     const slugs: string[] = [];
     for (const m of modes) {
@@ -56,7 +65,12 @@ export function parseCountryModes(raw: unknown): CountryModes[] {
   return out;
 }
 
-/** The ordered mode slugs for a country, or null when it has no entry. */
+/**
+ * The ordered mode slugs that apply to a member in `country` (null: none
+ * known, `ZZ`: they answered "Somewhere else"), or null when no row does: a
+ * country gets its own row, "Somewhere else" gets the "Everywhere else" row,
+ * and nothing else gets any (the status page's matrix, then the default).
+ */
 export function preferredModesFor(
   entries: readonly CountryModes[],
   country: string | null,
