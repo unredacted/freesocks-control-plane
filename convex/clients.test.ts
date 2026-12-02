@@ -563,3 +563,77 @@ describe('clientCatalog resolve + project', () => {
     expect(cfg.clients[0]).not.toHaveProperty('enabled');
   });
 });
+
+describe('apps that refresh by themselves', () => {
+  test('the public list puts apps that refresh by themselves first, open source first within', () => {
+    const base = DEFAULT_CLIENTS[0]!;
+    const row = (name: string, extra: Partial<typeof base>) => ({
+      ...base,
+      name,
+      enabled: true,
+      priority: 1,
+      ...extra,
+    });
+    const names = publicClients([
+      row('Manual', { autoRefresh: 'never', priority: 0 }),
+      row('Unknown', { autoRefresh: undefined, priority: 0 }),
+      row('ClosedOn', { autoRefresh: 'on', openSource: false }),
+      row('Off', { autoRefresh: 'off', priority: 0 }),
+      row('OpenOn', { autoRefresh: 'on' }),
+    ]).map((c) => c.name);
+    expect(names).toEqual(['OpenOn', 'ClosedOn', 'Off', 'Manual', 'Unknown']);
+  });
+
+  test('every default app records a value or is deliberately unverified', () => {
+    // Shadowrocket is closed source with no official word on it: left unset.
+    const unset = DEFAULT_CLIENTS.filter((c) => c.autoRefresh === undefined).map((c) => c.name);
+    expect(unset).toEqual(['Shadowrocket']);
+  });
+
+  test('refreshDefaultClients writes autoRefresh, and publicConfig ships it', async () => {
+    const t = convexTest(schema, modules);
+    await t.mutation(internal.seed.seedClients, {});
+    const { clients } = await t.query(internal.clients.listForAdmin, {});
+    const v2rayng = clients.find((c) => c.name === 'v2rayNG')!;
+    // A deployment seeded before the field existed.
+    await t.mutation(internal.clients.update, {
+      id: v2rayng.id as Id<'clients'>,
+      autoRefresh: null,
+    });
+    await t.mutation(internal.seed.refreshDefaultClients, {});
+    const after = (await t.query(internal.clients.listForAdmin, {})).clients;
+    expect(after.find((c) => c.name === 'v2rayNG')!.autoRefresh).toBe('off');
+    expect(after.find((c) => c.name === 'Shadowrocket')!.autoRefresh).toBeNull();
+    const cfg = await t.query(api.publicConfig.get, {});
+    expect(cfg.clients.find((c) => c.name === 'sing-box')!.autoRefresh).toBe('on');
+    expect(cfg.clients.find((c) => c.name === 'Anywhere')!.autoRefresh).toBe('never');
+  });
+
+  test('the "Not recommended" wording: overrides only, blank resets, audited by field name', async () => {
+    const t = convexTest(schema, modules);
+    const empty = await t.query(internal.clients.getGuidance, {});
+    expect(empty.guidance).toEqual({});
+    expect(empty.defaults.title).toBe('Not recommended');
+    expect((await t.query(api.publicConfig.get, {})).clientGuidance).toEqual({});
+
+    const saved = await t.mutation(internal.clients.setGuidance, {
+      guidance: { title: ' Older apps ', intro: '   ' },
+    });
+    expect(saved.guidance).toEqual({ title: 'Older apps' });
+    expect((await t.query(api.publicConfig.get, {})).clientGuidance).toEqual({
+      title: 'Older apps',
+    });
+
+    await t.mutation(internal.clients.setGuidance, { guidance: {} });
+    expect((await t.query(internal.clients.getGuidance, {})).guidance).toEqual({});
+
+    const audits = await t.run((ctx) =>
+      ctx.db
+        .query('auditLog')
+        .filter((q) => q.eq(q.field('action'), 'admin.client.guidance.change'))
+        .collect(),
+    );
+    expect(audits).toHaveLength(2);
+    expect(JSON.stringify(audits[0]!.payload)).not.toContain('Older apps');
+  });
+});

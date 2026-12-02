@@ -14,6 +14,7 @@
 import type { DatabaseReader } from '../_generated/server';
 import type { BackendId } from './backendIds';
 import { mirrorFormatOfApp, type MirrorFormat } from './mirrorFormats';
+import { recommendationRank, type AutoRefresh } from '../../src/shared/clientRecommendation';
 
 export type ClientBackend = BackendId;
 
@@ -55,6 +56,15 @@ export interface CatalogClient {
   // allowlist: on a Hysteria mode only `true` is offered, because an app that
   // ignores the pin hands the member's password to whoever answers.
   hysteria2?: boolean;
+  // How the app refreshes an imported subscription, VERIFIED from its own code
+  // or official docs (docs/client-compatibility.md "Refresh behaviour"): 'on' =
+  // by itself with no settings changed (its own default, or it honours the
+  // `profile-update-interval` FCP sends), 'off' = only once the member turns it
+  // on, 'never' = by hand only, missing = not verified. Only 'on' apps are
+  // recommended; the rest go under "Not recommended"
+  // (src/shared/clientRecommendation.ts), because FCP retires blocked edges
+  // and an app that never refetches keeps dialing the dead ones.
+  autoRefresh?: AutoRefresh;
   // The subscription format the app reads: which of a mirror's objects it
   // imports (docs/mirrors.md "Formats"). Missing = from the app's name, by
   // the rules a User-Agent goes by (`mirrorFormatOfApp`); set it whenever the
@@ -83,6 +93,7 @@ export interface PublicClient {
   ipv6?: boolean;
   xhttp?: boolean;
   hysteria2?: boolean;
+  autoRefresh?: AutoRefresh;
   description?: string;
   /**
    * The subscription format the app reads (from its name, by the rules a
@@ -113,6 +124,7 @@ export const DEFAULT_CLIENTS: CatalogClient[] = [
     easeOfUse: 'easy',
     xhttp: true, // its sing-box fork carries XHTTP from app v4.0.4 (2026-02)
     hysteria2: false, // its link parser ignores pinSHA256, so the pin never reaches the core
+    autoRefresh: 'on', // on through the profile-update-interval FCP sends (re-read every update)
     enabled: true,
     priority: 10,
   },
@@ -129,6 +141,7 @@ export const DEFAULT_CLIENTS: CatalogClient[] = [
     sourceUrl: 'https://github.com/KaringX/karing',
     easeOfUse: 'moderate',
     xhttp: false, // FCP serves it sing-box bodies, which the panel builds without XHTTP
+    autoRefresh: 'on', // its own default: every 12 h, checked at launch, resume and connect
     enabled: true,
     priority: 20,
   },
@@ -150,6 +163,7 @@ export const DEFAULT_CLIENTS: CatalogClient[] = [
     easeOfUse: 'easy',
     ipv6: true, // IPv6 works (verified 2026-10-17; supersedes the 2026-08-30 v4-only reading)
     xhttp: true,
+    autoRefresh: 'never', // update buttons (and a Shortcuts action) only
     enabled: true,
     priority: 25,
   },
@@ -167,6 +181,7 @@ export const DEFAULT_CLIENTS: CatalogClient[] = [
     easeOfUse: 'advanced',
     ipv6: true, // dual-stack tun from the backend template (verified live 2026-08-30)
     xhttp: false, // sing-box has no XHTTP transport
+    autoRefresh: 'on', // new remote profiles: every 60 min
     enabled: true,
     priority: 30,
   },
@@ -187,6 +202,7 @@ export const DEFAULT_CLIENTS: CatalogClient[] = [
     xhttp: true, // Xray-core inside
     // Recorded: 2.3.15 against beta's Hysteria canary (CI, Hysteria in real apps).
     hysteria2: true,
+    autoRefresh: 'off', // per subscription, off until the member turns it on
     enabled: true,
     priority: 40,
   },
@@ -208,6 +224,7 @@ export const DEFAULT_CLIENTS: CatalogClient[] = [
     // Recorded: 7.25.6 on Linux against beta's Hysteria canary (CI, Hysteria in
     // real apps). Windows shares the link parser and config builder (ServiceLib).
     hysteria2: true,
+    autoRefresh: 'off', // per subscription interval, 0 (off) until the member sets one
     enabled: true,
     priority: 45,
   },
@@ -226,6 +243,7 @@ export const DEFAULT_CLIENTS: CatalogClient[] = [
     sourceUrl: 'https://github.com/clash-verge-rev/clash-verge-rev',
     easeOfUse: 'advanced',
     xhttp: true, // Mihomo v1.19.22+: Clash Verge Rev 2.5.0 or later
+    autoRefresh: 'on', // Clash Verge Rev takes FCP's profile-update-interval at import
     enabled: true,
     priority: 60,
   },
@@ -244,6 +262,7 @@ export const DEFAULT_CLIENTS: CatalogClient[] = [
     sourceUrl: 'https://github.com/chen08209/FlClash',
     easeOfUse: 'moderate',
     xhttp: true, // Mihomo v1.19.22+: FlClash 0.8.93 or later
+    autoRefresh: 'on', // its own default: every day
     enabled: true,
     priority: 62,
   },
@@ -264,6 +283,7 @@ export const DEFAULT_CLIENTS: CatalogClient[] = [
     sourceUrl: 'https://github.com/MetaCubeX/ClashMetaForAndroid',
     easeOfUse: 'moderate',
     xhttp: true, // Mihomo v1.19.22+: v2.11.37 bundles Mihomo v1.19.34
+    autoRefresh: 'on', // takes FCP's profile-update-interval at first import (v2.11.37)
     enabled: true,
     // After Clash Party: the app notice names the first two Clash apps, and a
     // legacy Clash core is as often on a desktop.
@@ -284,6 +304,7 @@ export const DEFAULT_CLIENTS: CatalogClient[] = [
     sourceUrl: 'https://github.com/mihomo-party-org/clash-party',
     easeOfUse: 'moderate',
     xhttp: true, // Mihomo v1.19.22+: Mihomo Party 1.9.5 or later
+    autoRefresh: 'on', // on through FCP's profile-update-interval (re-read every update)
     enabled: true,
     priority: 64,
   },
@@ -300,6 +321,7 @@ export const DEFAULT_CLIENTS: CatalogClient[] = [
     sourceUrl: 'https://github.com/throneproj/Throne',
     easeOfUse: 'advanced',
     xhttp: true, // Xray-core inside
+    autoRefresh: 'off', // off until the member turns it on (global or per group)
     enabled: true,
     priority: 70,
   },
@@ -317,6 +339,7 @@ export const DEFAULT_CLIENTS: CatalogClient[] = [
     license: 'Proprietary',
     easeOfUse: 'easy',
     // xhttp left unset: XHTTP since about 2.2.69, under REALITY unverified.
+    // autoRefresh left unset: closed source, nothing official says
     enabled: true,
     priority: 75,
   },
@@ -333,6 +356,7 @@ export const DEFAULT_CLIENTS: CatalogClient[] = [
     sourceUrl: 'https://github.com/Jigsaw-Code/outline-apps',
     easeOfUse: 'easy',
     xhttp: false, // Shadowsocks keys only
+    autoRefresh: 'on', // a dynamic key is fetched on every connect, nothing is cached
     enabled: true,
     priority: 80,
   },
@@ -369,6 +393,7 @@ export async function resolveClients(db: DatabaseReader): Promise<CatalogClient[
     ipv6: r.ipv6 ?? undefined,
     xhttp: r.xhttp ?? undefined,
     hysteria2: r.hysteria2 ?? undefined,
+    autoRefresh: r.autoRefresh ?? undefined,
     format: r.format ?? undefined,
     description: r.description ?? undefined,
     enabled: r.enabled,
@@ -376,15 +401,19 @@ export async function resolveClients(db: DatabaseReader): Promise<CatalogClient[
   }));
 }
 
-/** Public-safe, enabled-only list for publicConfig.get. Open-source apps rank
- *  ahead of proprietary ones (more trustworthy for this audience), then easier
- *  apps ahead of harder ones, then by the admin-set priority. */
+/** Public-safe, enabled-only list for publicConfig.get. Apps that refresh the
+ *  subscription by themselves come first (the only ones recommended), then the
+ *  rest by reason (src/shared/clientRecommendation.ts); within each group
+ *  open-source apps rank ahead of proprietary ones (more trustworthy for this
+ *  audience), then easier apps ahead of harder ones, then by the admin-set
+ *  priority. */
 export function publicClients(clients: CatalogClient[]): PublicClient[] {
   return clients
     .filter((c) => c.enabled)
     .slice()
     .sort(
       (a, b) =>
+        recommendationRank(a) - recommendationRank(b) ||
         Number(!!b.openSource) - Number(!!a.openSource) ||
         easeRank(a.easeOfUse) - easeRank(b.easeOfUse) ||
         a.priority - b.priority,
@@ -403,6 +432,7 @@ export function publicClients(clients: CatalogClient[]): PublicClient[] {
       ipv6: c.ipv6,
       xhttp: c.xhttp,
       hysteria2: c.hysteria2,
+      autoRefresh: c.autoRefresh,
       description: c.description,
       format: c.format ?? mirrorFormatOfApp(c.name),
     }));

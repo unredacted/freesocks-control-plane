@@ -1,7 +1,7 @@
 # FreeSocks translation review — Chinese (中文)
 
 Generated from `messages/en.json` (source of truth) vs `messages/zh.json`.
-**379 of 986 strings are missing** (the app currently shows English for
+**389 of 996 strings are missing** (the app currently shows English for
 those); the rest are first-pass machine translations that need a native speaker's
 review.
 
@@ -687,7 +687,7 @@ review.
 | `error.locationUnavailable` | That location cannot take your key right now. Please try again later. | ⚠️ **MISSING** |
 | `error.locationSame` | Your key is already in that location. | ⚠️ **MISSING** |
 
-## `setup` — The "set up your app" section: recommended VPN clients per platform, install steps. *(9 missing)*
+## `setup` — The "set up your app" section: recommended VPN clients per platform, install steps. *(19 missing)*
 
 | Key | English | Chinese (中文) |
 | --- | --- | --- |
@@ -707,6 +707,7 @@ review.
 | `setup.proprietary` | Proprietary | 专有软件 |
 | `setup.easeEasy` | Easy to use | 简单易用 |
 | `setup.easeAdvanced` | Advanced | 进阶 |
+| `setup.autoRefreshOn` | Updates by itself | ⚠️ **MISSING** |
 | `setup.viewSource` | Source | 源码 |
 | `setup.intro` | Copy your subscription link above, then add it to a compatible app: | 复制上方的订阅链接，然后添加到兼容的应用中： |
 | `setup.android` | Android | 安卓 |
@@ -740,6 +741,15 @@ review.
 | `setup.clientDesc.throne` | An advanced desktop client that honors your plan's device limit, with solid Linux support. Expect manual setup. | 进阶桌面客户端，能遵守你套餐的设备限制，Linux 支持良好。需要手动设置。 |
 | `setup.clientDesc.shadowrocket` | A paid, closed-source iOS app that is popular and reliable. Worth using if you already own it; the open-source apps above do the same job for free. | 一款付费、闭源的 iOS 应用，流行且可靠。如果你已购买，值得使用；上面的开源应用可以免费完成同样的工作。 |
 | `setup.clientDesc.outline` | The simplest experience there is: paste your access key and connect. Only works with Outline (Shadowsocks) access keys. | 体验最简单：粘贴访问密钥即可连接。仅适用于 Outline（Shadowsocks）访问密钥。 |
+| `setup.notRecommended.title` | Not recommended | ⚠️ **MISSING** |
+| `setup.notRecommended.intro` | We move to new server addresses often, so a block doesn't cut you off for long. Apps that update your key by themselves pick up the new addresses. The apps below don't, so after a move they keep trying servers that are already gone. | ⚠️ **MISSING** |
+| `setup.notRecommended.refreshOffTitle` | Automatic updates start off | ⚠️ **MISSING** |
+| `setup.notRecommended.refreshOffBody` | These apps can update your key by themselves, but only after you turn it on in the app's subscription settings. Once it's on, they work as well as the apps above. Until then, when the app stops connecting, update the subscription by hand. | ⚠️ **MISSING** |
+| `setup.notRecommended.manualOnlyTitle` | Updates only by hand | ⚠️ **MISSING** |
+| `setup.notRecommended.manualOnlyBody` | These apps never update your key by themselves. When we move to new servers, they keep trying the old ones. If you use one, update the subscription in the app whenever it stops connecting. | ⚠️ **MISSING** |
+| `setup.notRecommended.unverifiedTitle` | Not checked | ⚠️ **MISSING** |
+| `setup.notRecommended.unverifiedBody` | We couldn't confirm that these apps update your key by themselves. If you use one, update the subscription in the app whenever it stops connecting. | ⚠️ **MISSING** |
+| `setup.notRecommended.noneRecommended` | None of the apps for this device update your key by themselves. You can still use one: read its note below. | ⚠️ **MISSING** |
 
 ## `mirror` — The "trouble connecting? try a mirror" fallback flow. *(13 missing)*
 

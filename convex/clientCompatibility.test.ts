@@ -1,4 +1,6 @@
 // @vitest-environment node
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { describe, expect, test } from 'vitest';
 import YAML from 'yaml';
 import { clients, artifacts, type Format } from '../tests/compat/manifest';
@@ -49,6 +51,37 @@ describe('client compatibility coverage', () => {
     // Hiddify's link parser ignores pinSHA256: recorded as unable.
     expect(DEFAULT_CLIENTS.find((c) => c.name === 'Hiddify')?.hysteria2).toBe(false);
   });
+  test('every catalog autoRefresh value matches its recorded evidence in the docs', () => {
+    // docs/client-compatibility.md "Refresh behaviour" is the evidence: one row
+    // per app shell, with the catalog value and a pinned source link. A value
+    // changed without its row (or a row without a source) fails here.
+    const doc = readFileSync(resolve(__dirname, '../docs/client-compatibility.md'), 'utf8');
+    const section = doc.slice(
+      doc.indexOf('## Refresh behaviour'),
+      doc.indexOf('### Recommended apps'),
+    );
+    const rows = new Map<string, { value: string; source: string }>();
+    for (const line of section.split('\n')) {
+      const cells = line.split('|').map((c) => c.trim());
+      if (cells.length < 9 || !/^`[a-z]+`$|^unset$/.test(cells[3] ?? '')) continue;
+      rows.set(cells[1]!, { value: cells[3]!.replace(/`/g, ''), source: cells[8]! });
+    }
+    // Catalog name → the rows for its shells (all must agree).
+    const SHELLS: Record<string, string[]> = {
+      'sing-box': ['sing-box SFA (Android)', 'sing-box SFI / SFM / SFT', 'sing-box SFL / SFW'],
+      Clash: ['Clash Verge Rev'],
+    };
+    for (const c of DEFAULT_CLIENTS) {
+      for (const shell of SHELLS[c.name] ?? [c.name]) {
+        const row = rows.get(shell);
+        expect(row, `${shell}: no Refresh behaviour row`).toBeDefined();
+        expect(row!.value, shell).toBe(c.autoRefresh ?? 'unset');
+        if (c.autoRefresh)
+          expect(row!.source, shell).toMatch(/\]\(https:\/\/github\.com\/[^)]+\/(blob|tree)\//);
+      }
+    }
+  });
+
   test('every manifest User-Agent classifies to the format the manifest expects', () => {
     // The manifest says what the PANEL serves each UA; classifyClient is what
     // the /api/v1/sub handler expects for edge rendering. They must agree, or a

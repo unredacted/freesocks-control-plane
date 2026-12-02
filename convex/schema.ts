@@ -8,6 +8,7 @@ import { listenerProtoFields } from './lib/edgeProtocolIds';
 import { realityClientRefusalFields, realityClientRefusalV } from './lib/realityClients';
 import { edgeClientCheckV, sniAutoTestCheckV } from './lib/edges/clientCheck/validators';
 import { mirrorFormatValidator } from './lib/mirrorFormats';
+import { autoRefreshValidator } from './lib/autoRefresh';
 import { fleetStatsValidator } from './lib/fleetStats';
 import { directPaymentValidator } from './lib/directPayment';
 
@@ -5630,6 +5631,11 @@ export default defineSchema({
     // recorded evidence (offered on a Hysteria mode) / false = can't or drops
     // the pin / absent untested. Only true is offered there (lib/clientCatalog.ts).
     hysteria2: v.optional(v.boolean()),
+    // How the app refreshes an imported subscription, verified from its code
+    // or docs: 'on' by itself out of the box / 'off' only once the member turns
+    // it on / 'never' by hand only / absent not verified. Only 'on' apps are
+    // recommended (src/shared/clientRecommendation.ts).
+    autoRefresh: v.optional(autoRefreshValidator),
     // The subscription format the app reads, which of a mirror's objects it
     // imports (docs/mirrors.md "Formats"). Absent = from the app's name.
     format: v.optional(mirrorFormatValidator),

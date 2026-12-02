@@ -755,6 +755,7 @@
     "proprietary": "Proprietary",
     "easeEasy": "Easy to use",
     "easeAdvanced": "Advanced",
+    "autoRefreshOn": "Updates by itself",
     "viewSource": "Source",
     "intro": "Copy your subscription link above, then add it to a compatible app:",
     "android": "Android",
@@ -793,6 +794,17 @@
       "throne": "An advanced desktop client that honors your plan's device limit, with solid Linux support. Expect manual setup.",
       "shadowrocket": "A paid, closed-source iOS app that is popular and reliable. Worth using if you already own it; the open-source apps above do the same job for free.",
       "outline": "The simplest experience there is: paste your access key and connect. Only works with Outline (Shadowsocks) access keys."
+    },
+    "notRecommended": {
+      "title": "Not recommended",
+      "intro": "We move to new server addresses often, so a block doesn't cut you off for long. Apps that update your key by themselves pick up the new addresses. The apps below don't, so after a move they keep trying servers that are already gone.",
+      "refreshOffTitle": "Automatic updates start off",
+      "refreshOffBody": "These apps can update your key by themselves, but only after you turn it on in the app's subscription settings. Once it's on, they work as well as the apps above. Until then, when the app stops connecting, update the subscription by hand.",
+      "manualOnlyTitle": "Updates only by hand",
+      "manualOnlyBody": "These apps never update your key by themselves. When we move to new servers, they keep trying the old ones. If you use one, update the subscription in the app whenever it stops connecting.",
+      "unverifiedTitle": "Not checked",
+      "unverifiedBody": "We couldn't confirm that these apps update your key by themselves. If you use one, update the subscription in the app whenever it stops connecting.",
+      "noneRecommended": "None of the apps for this device update your key by themselves. You can still use one: read its note below."
     }
   },
   "mirror": {

@@ -23,6 +23,7 @@ import { readFreeUsersHelped } from './lib/statusCounters';
 import { resolveTheme } from './lib/themeConfig';
 import { resolveVerification } from './lib/verificationConfig';
 import { resolveSiteConfig } from './lib/siteConfig';
+import { resolveClientGuidance } from './lib/clientGuidance';
 import { publicAnalytics, resolveAnalyticsConfig } from './lib/analyticsConfig';
 import {
   resolveTelegramConfig,
@@ -117,6 +118,7 @@ export const get = query({
       analyticsCfg,
       locations,
       clientsCatalog,
+      clientGuidance,
       censored,
       telegramCfg,
       telegramSecrets,
@@ -164,6 +166,7 @@ export const get = query({
       resolveAnalyticsConfig(ctx.db),
       resolveLocations(ctx.db),
       resolveClients(ctx.db),
+      resolveClientGuidance(ctx.db),
       // Only for the country question's on/off bit: the list stays server-side.
       resolveCensoredCountries(ctx.db),
       resolveTelegramConfig(ctx.db),
@@ -366,6 +369,9 @@ export const get = query({
       // links, hwid flag, and the import scheme id (the SPA maps it to a deep-link
       // builder). No secrets. Drives the single "set up your app" section.
       clients: publicClients(clientsCatalog),
+      // The operator's wording for the "Not recommended" app group (only the
+      // fields set; the SPA's translated defaults fill the rest).
+      clientGuidance,
     };
   },
 });

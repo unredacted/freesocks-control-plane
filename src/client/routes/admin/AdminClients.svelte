@@ -2,6 +2,7 @@
   import type { z } from 'zod';
   import AdminLayout from './AdminLayout.svelte';
   import ClientEditor from './ClientEditor.svelte';
+  import ClientGuidanceCard from './ClientGuidanceCard.svelte';
   import { Card, CardHeader, CardTitle, CardContent } from '@client/components/ui/card';
   import { Skeleton } from '@client/components/ui/skeleton';
   import { Button } from '@client/components/ui/button';
@@ -135,6 +136,16 @@
               <strong class="text-foreground">
                 {c.hysteria2 === true ? 'works' : c.hysteria2 === false ? "can't" : 'untested'}
               </strong>
+              · Refresh:
+              <strong class="text-foreground">
+                {c.autoRefresh === 'on'
+                  ? 'on (recommended)'
+                  : c.autoRefresh === 'off'
+                    ? 'off until turned on'
+                    : c.autoRefresh === 'never'
+                      ? 'by hand only'
+                      : 'not checked'}
+              </strong>
             </div>
             <div class="text-muted-foreground">
               License:
@@ -169,6 +180,10 @@
       {/each}
     </div>
   {/if}
+
+  <div class="mt-8">
+    <ClientGuidanceCard />
+  </div>
 
   {#if creating}
     <ClientEditor

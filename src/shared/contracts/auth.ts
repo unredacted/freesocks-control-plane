@@ -3,6 +3,11 @@ import { TierFeatureSchema } from './tierFeatures';
 import { BackendId } from './backends';
 import { PublicConnectionMode, PublicConnectionModeFamily } from './connectionModes';
 import { MIRROR_FORMATS } from '../mirrorFormats';
+import {
+  AUTO_REFRESH_VALUES,
+  CLIENT_GUIDANCE_FIELDS,
+  type ClientGuidanceField,
+} from '../clientRecommendation';
 
 /**
  * CMS-sourced URL fields that flow to href: https-only or '' (unset). The
@@ -419,6 +424,10 @@ export const PublicConfig = z.object({
         /** Hysteria 2 with its pinned certificate, from recorded evidence;
          *  only true is offered on a Hysteria mode. */
         hysteria2: z.boolean().optional(),
+        /** How the app refreshes the subscription: on (by itself) / off (once
+         *  turned on) / never (by hand); absent = not verified. Only `on` apps
+         *  are recommended (src/shared/clientRecommendation.ts). */
+        autoRefresh: z.enum(AUTO_REFRESH_VALUES).optional(),
         /** Admin-set blurb (verbatim in every locale); absent = the SPA's
          *  built-in translated copy for known default apps. */
         description: z.string().optional(),
@@ -428,5 +437,17 @@ export const PublicConfig = z.object({
     )
     .optional()
     .default([]),
+  /** The operator's wording for the "Not recommended" app group: only the
+   *  fields set (src/shared/clientRecommendation.ts); the SPA's translated
+   *  defaults fill the rest. Defaulted for skew. */
+  clientGuidance: z
+    .object(
+      Object.fromEntries(CLIENT_GUIDANCE_FIELDS.map((f) => [f, z.string().optional()])) as Record<
+        ClientGuidanceField,
+        z.ZodOptional<z.ZodString>
+      >,
+    )
+    .optional()
+    .default({}),
 });
 export type PublicConfig = z.infer<typeof PublicConfig>;

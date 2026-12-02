@@ -302,6 +302,7 @@ export const seedClients = internalMutation({
         ipv6: c.ipv6 ?? undefined,
         xhttp: c.xhttp ?? undefined,
         hysteria2: c.hysteria2 ?? undefined,
+        autoRefresh: c.autoRefresh ?? undefined,
         format: c.format ?? undefined,
         enabled: c.enabled,
         priority: c.priority,
@@ -316,8 +317,8 @@ export const seedClients = internalMutation({
 /**
  * OPERATOR-RUN catalog refresh: upsert every DEFAULT_CLIENTS row by name,
  * OVERWRITING the default-managed fields (homepageUrl, easeOfUse, openSource,
- * license, sourceUrl, schemeId, hwid, ipv6, xhttp, hysteria2, format, platforms,
- * backends, priority) on rows that already exist - unlike seedClients, which is
+ * license, sourceUrl, schemeId, hwid, ipv6, xhttp, hysteria2, autoRefresh, format,
+ * platforms, backends, priority) on rows that already exist - unlike seedClients, which is
  * insert-if-missing only.
  * Use after a defaults change (e.g. the install-page URL repoints) to push it
  * to a deployed instance: `bunx convex run seed:refreshDefaultClients '{}'`.
@@ -352,6 +353,7 @@ export const refreshDefaultClients = internalMutation({
         ipv6: c.ipv6 ?? undefined,
         xhttp: c.xhttp ?? undefined,
         hysteria2: c.hysteria2 ?? undefined,
+        autoRefresh: c.autoRefresh ?? undefined,
         format: c.format ?? undefined,
         priority: c.priority,
         updatedAt: Date.now(),

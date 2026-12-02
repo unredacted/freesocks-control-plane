@@ -8,6 +8,7 @@
  * Member identity = the fs_session cookie OR an fsv1_ user token; admin identity
  * = the fs_admin_session cookie OR an fsv1_ admin-scoped token. No OIDC.
  */
+import { sanitizeClientGuidance } from '../src/shared/clientRecommendation';
 import { httpRouter } from 'convex/server';
 import { readBoundedBody } from './lib/readBoundedBody';
 import { MAX_IPN_BYTES } from './lib/processors/nowpayments';
@@ -3444,6 +3445,39 @@ http.route({
           slug,
           actorAdminId: admin.adminUserId,
         } as never),
+      );
+    } catch (err) {
+      return adminError(err);
+    }
+  }),
+});
+
+// --- the member "Not recommended" app group's wording (Admin → Client apps) ---
+// Its own path, not under /admin/clients/: that prefix's PATCH reads the last
+// segment as a client id.
+http.route({
+  path: '/api/v1/admin/client-guidance',
+  method: 'GET',
+  handler: httpAction(async (ctx, req) => {
+    if (!(await resolveAdmin(ctx, req, 'admin:settings:read'))) return ADMIN_UNAUTH();
+    return json(await ctx.runQuery(internal.clients.getGuidance, {}));
+  }),
+});
+
+http.route({
+  path: '/api/v1/admin/client-guidance',
+  method: 'PATCH',
+  handler: guard(async (ctx, req) => {
+    const admin = await resolveAdmin(ctx, req, 'admin:settings:write');
+    if (!admin) return ADMIN_UNAUTH();
+    const body = await readJson<{ guidance?: unknown }>(req);
+    try {
+      return json(
+        await ctx.runMutation(internal.clients.setGuidance, {
+          // Unknown fields and non-strings dropped here; the mutation trims and caps.
+          guidance: sanitizeClientGuidance(body.guidance),
+          actorAdminId: admin.adminUserId,
+        }),
       );
     } catch (err) {
       return adminError(err);
