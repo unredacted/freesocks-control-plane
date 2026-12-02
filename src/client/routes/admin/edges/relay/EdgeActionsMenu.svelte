@@ -4,6 +4,12 @@
    * (`variant="row"`, an icon trigger) and by the edge drawer footer
    * (`variant="drawer"`, an "Actions" button). Dialogs are mounted only while open.
    *
+   * This is where ONE address is taken out of use or deleted (the node page's
+   * Addresses list sends operators here with "Retire or remove"): Unpublish
+   * keeps it as a standby, Retire drains it then deletes it, Delete removes an
+   * address that is not in use (a retiring one early: members who have not
+   * refreshed lose it, worded by drainWords.ts `endNowWords`).
+   *
    * Props:
    *   origin: OriginAdmin
    *   edge: EdgeAdmin
@@ -41,6 +47,7 @@
   import SimulateBlockDialog from './SimulateBlockDialog.svelte';
   import { relayAction } from './actions.svelte';
   import { edgeAddress, operatorFactsRows } from './relayLogic';
+  import { endNowWords } from '../simple/drainWords';
 
   interface Props {
     relay: OriginAdmin;
@@ -60,7 +67,10 @@
     !published && ['destroying', 'failed', 'cancelled'].includes(edge.status),
   );
   const gone = $derived(edge.status === 'destroyed');
+  // Retiring (drained after an unpublish or a replace): Delete ends its drain early.
+  const draining = $derived(edge.publication === 'draining' && edge.status !== 'destroying');
   const name = $derived(edgeAddress(edge) || edge.name);
+  const endNow = $derived(endNowWords(edge, name));
   // Test block evidence (a test deployment only): offered while the origin's view says available.
   const simulations = relaySimulationsQuery({ slug: () => relay.slug, id: () => relay.id });
   // Only where the detector looks: an enabled origin that is not being deleted.
@@ -171,7 +181,16 @@
             unpublishOpen = true;
           }}
         >
-          Unpublish
+          Unpublish (keep as standby)
+        </DropdownMenu.Item>
+        <DropdownMenu.Item
+          variant="destructive"
+          onSelect={() => {
+            keepActive = false;
+            unpublishOpen = true;
+          }}
+        >
+          Retire (drain, then delete)
         </DropdownMenu.Item>
       {/if}
       {#if edge.layer === 'l7' && !gone}
@@ -224,7 +243,7 @@
           disabled={published}
           onSelect={() => (deleteOpen = true)}
         >
-          {published ? 'Delete (unpublish first)' : 'Delete'}
+          {published ? 'Delete (unpublish first)' : draining ? endNow.label : 'Delete'}
         </DropdownMenu.Item>
       {/if}
     </DropdownMenu.Content>
@@ -258,16 +277,16 @@
   {#if unpublishOpen}
     <ActionConfirm
       bind:open={unpublishOpen}
-      title={`Unpublish ${name}?`}
+      title={keepActive ? `Unpublish ${name}?` : `Retire ${name}?`}
       body="New subscriptions stop using this edge at once. Members who have it keep working until their app refreshes. If it is the last published edge, members on this origin lose service until another is published."
-      confirmLabel="Unpublish"
+      confirmLabel={keepActive ? 'Unpublish' : 'Retire'}
       danger
       run={() =>
         act.mutateAsync({
           run: () => unpublishEdge(edge.id, keepActive),
           success: keepActive
             ? 'Unpublished. The edge is a standby now.'
-            : 'Unpublished. Draining.',
+            : 'Retiring. It drains, then FCP deletes it.',
           also: (qc) => invalidateEdge(qc, edge.id),
           quiet: true,
         })}
@@ -318,17 +337,19 @@
   {#if deleteOpen}
     <ActionConfirm
       bind:open={deleteOpen}
-      title={`Delete edge ${name}?`}
-      body={edge.managed
-        ? 'FCP destroys the provider resources of this edge and removes it from the origin. This cannot be undone.'
-        : 'FCP does not manage this edge, so nothing is destroyed at the provider. It is only removed from the origin.'}
+      title={draining ? endNow.title : `Delete edge ${name}?`}
+      body={draining
+        ? endNow.body
+        : edge.managed
+          ? 'FCP destroys the provider resources of this edge and removes it from the origin. This cannot be undone.'
+          : 'FCP does not manage this edge, so nothing is destroyed at the provider. It is only removed from the origin.'}
       typed={name}
-      confirmLabel="Delete edge"
+      confirmLabel={draining ? endNow.label : 'Delete edge'}
       danger
       run={() =>
         act.mutateAsync({
           run: () => deleteEdge(edge.id),
-          success: 'Edge deleted.',
+          success: draining ? endNow.done : 'Edge deleted.',
           also: (qc) => invalidateEdge(qc, edge.id),
           quiet: true,
         })}

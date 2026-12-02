@@ -25,8 +25,9 @@
    * starts a run (new addresses, tested, reviewed when they are a new place)
    * whose progress opens. A WebSocket node is offered CDN accounts only: a
    * load balancer cannot front it (one it had from before reads "Not used").
-   * "Remove" drains that location's addresses, refused while what is left
-   * elsewhere would not serve every transport with a tested address.
+   * Removing a location, like retiring or deleting one address, is in the
+   * node's Technical details (Edges tab: relay/NodeLocationsCard.svelte and
+   * each edge's menu); "Retire or remove" here (`onRetireRemove`) goes there.
    * "Change options" protects the node again with other provider options at
    * that location: every address is replaced, members move at go-live.
    *
@@ -36,6 +37,7 @@
    *   onRunStarted: (runId) => void
    *   nameOf?: (listenerKey) => string    a transport in words
    *   upkeepAdds?: boolean     automatic upkeep provisions what the node lacks (upkeepAddsMissing)
+   *   onRetireRemove?: () => void  opens Technical details at the Edges tab (absent: no button)
    */
   import { DIALOG_FIT, STICKY_FOOTER } from '../lib/dialogLayout';
   import { tick, type Snippet } from 'svelte';
@@ -75,6 +77,7 @@
   import { providerPickWords } from './runWords';
   import PickWantDialog from './PickWantDialog.svelte';
   import { wantLine } from './pickWantWords';
+  import RetireRemoveButton from './RetireRemoveButton.svelte';
 
   interface Props {
     relay: { id: string; slug: string };
@@ -89,8 +92,18 @@
     nameOf?: (listenerKey: string) => string;
     /** Automatic upkeep provisions what the node lacks (`upkeepAddsMissing`). */
     upkeepAdds?: boolean;
+    /** "Retire or remove": Technical details at the Edges tab, where those actions live. */
+    onRetireRemove?: () => void;
   }
-  let { relay, busy, onRunStarted, rows, nameOf, upkeepAdds = false }: Props = $props();
+  let {
+    relay,
+    busy,
+    onRunStarted,
+    rows,
+    nameOf,
+    upkeepAdds = false,
+    onRetireRemove,
+  }: Props = $props();
 
   const uid = $props.id();
   const qc = useQueryClient();
@@ -145,9 +158,6 @@
     invalidateRelay(qc, relay.slug);
     chosen = [...chosen.filter((x) => x !== id), id];
   }
-  let removing = $state<ProviderSetView['picks'][number] | null>(null);
-  let removeOpen = $state(false);
-
   const change = createMutation(() => ({
     mutationFn: (body: { add?: string[]; remove?: string[] }) => changeProviderSet(relay.id, body),
     onSuccess: (r) => {
@@ -157,7 +167,7 @@
       if (r.runId) {
         toast.success('Adding the location. New addresses are tested before members get them.');
         onRunStarted(r.runId);
-      } else toast.success(r.drained > 0 ? 'Location removed. Its addresses drain.' : 'Saved.');
+      } else toast.success('Saved.');
     },
   }));
   const issue = $derived(change.error ? edgeErrorIssue(change.error) : null);
@@ -224,17 +234,22 @@
 <section aria-labelledby={`${uid}-providers`}>
   <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
     <h3 id={`${uid}-providers`} class="text-sm font-semibold">Addresses</h3>
-    {#if view}
-      <Button
-        size="sm"
-        variant="outline"
-        class="h-11 sm:h-8"
-        disabled={busy || change.isPending}
-        onclick={() => (adding = true)}
-      >
-        Add a location
-      </Button>
-    {/if}
+    <div class="flex flex-wrap items-center gap-2">
+      {#if onRetireRemove}
+        <RetireRemoveButton onclick={onRetireRemove} />
+      {/if}
+      {#if view}
+        <Button
+          size="sm"
+          variant="outline"
+          class="h-11 sm:h-8"
+          disabled={busy || change.isPending}
+          onclick={() => (adding = true)}
+        >
+          Add a location
+        </Button>
+      {/if}
+    </div>
   </div>
   {#if setQ.isPending || setQ.isError || !view || !words}
     <!-- The addresses never wait for the locations: while those load, or when
@@ -313,20 +328,6 @@
               {#if line?.cooling}<p class="text-xs">{line.cooling}</p>{/if}
               {#if line?.refused}<p class="text-xs">{line.refused}</p>{/if}
             </div>
-            {#if view.picks.length > 1}
-              <Button
-                size="sm"
-                variant="ghost"
-                class="text-destructive h-11 sm:h-8"
-                disabled={busy || change.isPending}
-                onclick={() => {
-                  removing = p;
-                  removeOpen = true;
-                }}
-              >
-                Remove
-              </Button>
-            {/if}
           </div>
           {@render rows?.(p.locationId, known)}
         </div>
@@ -534,16 +535,5 @@
         locationId: optionsFor.locationId,
         values: $state.snapshot(draft),
       });
-  }}
-/>
-
-<ConfirmDialog
-  bind:open={removeOpen}
-  title={`Stop using ${removing?.label ?? 'this location'}?`}
-  body="Its addresses drain, and members move to the node's other addresses at their next refresh. FCP refuses if that would leave a transport without a tested address."
-  confirmLabel="Remove location"
-  danger
-  onConfirm={async () => {
-    if (removing) await change.mutateAsync({ remove: [removing.locationId] });
   }}
 />

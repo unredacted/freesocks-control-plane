@@ -2,7 +2,9 @@
   /**
    * The Edges tab: every edge of the origin in one table, with names joined from
    * the provider accounts and the listeners. A row opens the edge drawer
-   * (`?edge=`); the row menu holds every edge action.
+   * (`?edge=`); the row menu holds every edge action (Unpublish, Retire,
+   * Delete, ...). A backend node's locations come first (NodeLocationsCard:
+   * Remove a location). The node page's "Retire or remove" opens this tab.
    *
    * Props: origin; edges; listeners; accounts; loading; error; onRetry; onOpenEdge; onRotationStarted
    */
@@ -30,6 +32,8 @@
   import ProvisionDialog from './ProvisionDialog.svelte';
   import { showsPublication } from '../lib/pool';
   import { edgeAddress } from './relayLogic';
+  import { originBusy } from '@client/lib/livePoll';
+  import NodeLocationsCard from './NodeLocationsCard.svelte';
 
   interface Props {
     relay: OriginAdmin;
@@ -115,6 +119,15 @@
 </script>
 
 <div class="space-y-3">
+  {#if relay.origin.kind === 'panel-node'}
+    <div class="mb-6">
+      <NodeLocationsCard
+        relay={{ id: relay.id, slug: relay.slug }}
+        {edges}
+        busy={originBusy(relay)}
+      />
+    </div>
+  {/if}
   <div class="flex flex-wrap items-center justify-between gap-3">
     <p class="text-sm text-muted-foreground">
       Members get published edges. Unpublished ones are standbys for the next rotation.

@@ -110,4 +110,27 @@ describe('AddressRow', () => {
     test.click();
     expect(onTest).toHaveBeenCalledWith('e1');
   });
+
+  test('a retiring address offers no Delete now: that is in Technical details', () => {
+    const onRetiring = vi.fn();
+    const text = mount({
+      edge: edge({
+        publication: 'draining',
+        drainUntil: new Date(Date.now() + 3_600_000).toISOString(),
+      }),
+      onRetiring,
+    });
+    expect(text).toContain('Retiring');
+    expect(text).not.toContain('Delete now');
+    const details = [...document.querySelectorAll('button')].find((b) =>
+      b.textContent?.includes('Details'),
+    )!;
+    details.click();
+    flushSync();
+    const keep = [...document.querySelectorAll('button')].find(
+      (b) => b.textContent?.trim() === 'Keep as a spare',
+    )!;
+    keep.click();
+    expect(onRetiring).toHaveBeenCalledWith(expect.objectContaining({ id: 'e1' }), 'keep');
+  });
 });

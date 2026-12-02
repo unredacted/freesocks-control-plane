@@ -617,7 +617,7 @@ describe('providerPickWords: who adds a missing address', () => {
   });
   it('with upkeep off it says nothing adds it on its own, and points to a spare or removing the location', () => {
     expect(providerPickWords(view, { upkeepAdds: false }).notes).toEqual([
-      '1 address is still missing (Region A). Nothing adds it on its own. Add a spare there, or remove the location.',
+      '1 address is still missing (Region A). Nothing adds it on its own. Add a spare there, or remove the location in Technical details.',
     ]);
     // The default is the safe one: never promise upkeep that does not run.
     expect(providerPickWords(view).notes[0]).toMatch(/Nothing adds it on its own/);
@@ -636,7 +636,7 @@ describe('providerPickWords: who adds a missing address', () => {
         { upkeepAdds: false },
       ).notes,
     ).toEqual([
-      '2 addresses are still missing (Region A, Region B). Nothing adds them on its own. Add a spare there, or remove those locations.',
+      '2 addresses are still missing (Region A, Region B). Nothing adds them on its own. Add a spare there, or remove those locations in Technical details.',
     ]);
     expect(
       providerPickWords(
@@ -694,7 +694,7 @@ describe('spareInUseWords', () => {
     // The beta case: 4 wanted, 3 in use, the free slot held for a location with nothing in use.
     const four = { ...node, desiredPublished: 4, publishedEdgeIds: ['e1', 'e2', 'e3'] };
     const words =
-      'It stays a spare. The free slot is held for an address in Region A (Acct A), which this node still lacks. To use it, choose Replace address on an address in use, or remove that location from the node.';
+      'It stays a spare. The free slot is held for an address in Region A (Acct A), which this node still lacks. To use it, choose Replace address on an address in use, or remove that location from the node in Technical details.';
     expect(spareInUseWords(on, four, held)).toBe(words);
     // Never "may go in use right away" for it, whatever the switches.
     expect(spareInUseWords({ ...on, autoPublishStandby: false }, four, held)).toBe(words);
@@ -719,7 +719,7 @@ describe('spareInUseWords', () => {
         held: 2,
       }),
     ).toBe(
-      'It stays a spare. The free slots are held for an address in Region A (Acct A) or Region B, which this node still lacks. To use it, choose Replace address on an address in use, or remove those locations from the node.',
+      'It stays a spare. The free slots are held for an address in Region A (Acct A) or Region B, which this node still lacks. To use it, choose Replace address on an address in use, or remove those locations from the node in Technical details.',
     );
     expect(
       heldSpareWords({ missing: [{ locationId: null, label: null, accountName: null }] }),

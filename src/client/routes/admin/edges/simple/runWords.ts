@@ -346,7 +346,7 @@ export function heldSpareWords(slot: Pick<SpareSlot, 'missing' | 'held'>): strin
   const slots = (slot.held ?? 1) > 1 ? 'free slots are' : 'free slot is';
   if (places.length === 0)
     return `It stays a spare. The ${slots} held for an address this node still lacks. To use it, choose Replace address on an address in use.`;
-  return `It stays a spare. The ${slots} held for an address in ${orList(places)}, which this node still lacks. To use it, choose Replace address on an address in use, or remove ${places.length === 1 ? 'that location' : 'those locations'} from the node.`;
+  return `It stays a spare. The ${slots} held for an address in ${orList(places)}, which this node still lacks. To use it, choose Replace address on an address in use, or remove ${places.length === 1 ? 'that location' : 'those locations'} from the node in Technical details.`;
 }
 
 /**
@@ -739,7 +739,7 @@ export function providerPickWords(
             : opts.upkeepAdds
               ? `${what}; automatic upkeep adds ${it}.`
               : places.length > 0
-                ? `${what}. Nothing adds ${it} on its own. Add a spare there, or remove ${places.length === 1 ? 'the location' : 'those locations'}.`
+                ? `${what}. Nothing adds ${it} on its own. Add a spare there, or remove ${places.length === 1 ? 'the location' : 'those locations'} in Technical details.`
                 : `${what}. Nothing adds ${it} on its own. Add a spare address.`,
     );
   }
