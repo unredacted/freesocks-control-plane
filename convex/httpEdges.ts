@@ -11,6 +11,7 @@
  * actor (`admin.edges.provider-call` / `admin.edges.probe`).
  * Responses are the shapes in src/shared/contracts/edges.ts.
  */
+import { ConvexError } from 'convex/values';
 import { mapBounded } from './lib/boundedMap';
 import type { HttpRouter } from 'convex/server';
 import { httpAction } from './_generated/server';
@@ -29,6 +30,8 @@ import { findLegacyField, LEGACY } from './lib/legacyFields';
 import { SniBindRequest, SniManageRequest } from '../src/shared/contracts/sni';
 
 const PREFIX = '/api/v1/admin/edges/';
+/** Targets one probe request takes (`probes.requestMany`). */
+const PROBE_BATCH = 50;
 
 type Handler = (
   ctx: ActionCtx,
@@ -1920,10 +1923,37 @@ const postHandler: Handler = async (ctx, _req, parts, admin, body) => {
           edges.map((e) => ({ kind: 'edge', ref: e as string }));
         if (relay.probeNode) targets.push({ kind: 'relay', ref: relayId as string });
         // The base domains of its fronts' names, so a refused name reads beside its domain.
-        for (const ref of await ctx.runQuery(internal.probeDomains.domainTargetsOf, { relayId }))
+        for (const ref of await ctx.runMutation(internal.probeDomains.domainTargetsOf, {
+          relayId,
+        }))
           targets.push({ kind: 'domain', ref });
         if (targets.length === 0) return json({ runIds: [], skipped: [] });
-        return json(await ctx.runMutation(internal.probes.requestMany, { targets, ...act }));
+        // One request takes at most 50 targets: a large pool goes in batches.
+        // A batch nothing of fits is skipped whole; only when none fits is the
+        // request refused, as one request would be.
+        const runIds: string[] = [];
+        const skipped: string[] = [];
+        let refusal: unknown = null;
+        for (let i = 0; i < targets.length; i += PROBE_BATCH) {
+          const batch = targets.slice(i, i + PROBE_BATCH);
+          try {
+            const r = await ctx.runMutation(internal.probes.requestMany, {
+              targets: batch,
+              ...act,
+            });
+            runIds.push(...r.runIds);
+            skipped.push(...r.skipped);
+          } catch (err) {
+            refusal ??= err;
+            const code =
+              err instanceof ConvexError
+                ? String((err.data as { code?: string }).code ?? 'error')
+                : 'error';
+            skipped.push(...batch.map((t) => `${t.kind}:${t.ref}: ${code}`));
+          }
+        }
+        if (runIds.length === 0 && refusal !== null) throw refusal;
+        return json({ runIds, skipped });
       }
       default:
         return notFound();

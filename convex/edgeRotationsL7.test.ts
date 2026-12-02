@@ -2031,6 +2031,14 @@ describe("edgeRotations: a front's whole domain refused spends no new name under
     vi.useRealTimers();
   }, 20_000);
 
+  test("refused too when only the replacement's domain is refused, not the target's own", async () => {
+    const { t, oldEdge, start } = await withBaseDomain(REFUSED);
+    // The front in use sits under another domain; the only zone left is the refused one.
+    await t.run((ctx) => ctx.db.patch(oldEdge, { addresses: { hostname: 'old.example.net' } }));
+    await expect(start(['IR'])).rejects.toThrow(/domain_blocked/);
+    vi.useRealTimers();
+  }, 20_000);
+
   test('a start that also answers to a country reaching the domain goes on', async () => {
     const { start } = await withBaseDomain(REFUSED);
     expect((await start(['IR', 'DE'])).rotationId).toBeTruthy();
@@ -2146,6 +2154,22 @@ describe("probes: a front's base domain is checked once for every front under it
       removed: 1,
     });
     expect(await t.run((ctx) => ctx.db.query('probeDomains').collect())).toEqual([]);
+  });
+
+  test('"Probe now" makes the row of a front published since the last tick', async () => {
+    const { t, relayId, listenerId } = await seed();
+    const a = await insertPublishedFront(t, relayId, listenerId, {
+      addresses: { hostname: `one.${ZONE}` },
+      listeners: [{ edgePort: 443, originAddress: ORIGIN, originPort: 443 }],
+    });
+    await t.run((ctx) => ctx.db.patch(relayId, { publishedEdgeIds: [a] }));
+    const refs = await t.mutation(internal.probeDomains.domainTargetsOf, { relayId });
+    const rows = await t.run((ctx) => ctx.db.query('probeDomains').collect());
+    expect(rows).toEqual([expect.objectContaining({ domain: ZONE, names: 1 })]);
+    expect(refs).toEqual([rows[0]!._id]);
+    // Asked again: the same row, never a second one.
+    expect(await t.mutation(internal.probeDomains.domainTargetsOf, { relayId })).toEqual(refs);
+    expect(await t.run((ctx) => ctx.db.query('probeDomains').collect())).toHaveLength(1);
   });
 
   test('the rollback purge leaves nothing a build without base domains cannot read', async () => {

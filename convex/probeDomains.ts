@@ -11,7 +11,7 @@
  * `readProbeDomains`.
  */
 import { v } from 'convex/values';
-import { internalMutation, internalQuery } from './_generated/server';
+import { internalMutation } from './_generated/server';
 import { internal } from './_generated/api';
 import type { QueryCtx } from './_generated/server';
 import type { Doc, Id } from './_generated/dataModel';
@@ -155,22 +155,45 @@ export const sync = internalMutation({
   },
 });
 
-/** The base-domain rows of one origin's published fronts (its "Probe now"). */
-export const domainTargetsOf = internalQuery({
+/**
+ * The base-domain rows of one origin's published fronts (its "Probe now"). A
+ * front published since the last probe tick has no row yet: it is made here
+ * (the next `sync` sets its count), so the manual round checks the base
+ * domain beside the name at once.
+ */
+export const domainTargetsOf = internalMutation({
   args: { relayId: v.id('relays') },
   handler: async (ctx, { relayId }): Promise<string[]> => {
     const relay = await ctx.db.get(relayId);
     if (!relay) return [];
-    const bases = new Set<string>();
+    const names: string[] = [];
     for (const edgeId of relay.publishedEdgeIds) {
       if (!edgeId) continue;
       const edge = await ctx.db.get(edgeId as Id<'edges'>);
-      const base = edge && edge.status === 'active' ? frontBaseDomainOf(edge) : null;
-      if (base) bases.add(base);
+      const name = edge && edge.status === 'active' ? frontNameOf(edge) : null;
+      if (name) names.push(name);
     }
-    if (bases.size === 0) return [];
+    const wanted = namesByBaseDomain(names);
+    if (wanted.size === 0) return [];
     const rows = await readProbeDomains(ctx.db);
-    return [...bases].flatMap((b) => (rows.get(b) ? [rows.get(b)!._id as string] : []));
+    const now = Date.now();
+    const out: string[] = [];
+    for (const [domain, under] of wanted) {
+      const row = rows.get(domain);
+      if (row) {
+        if (row.names === 0) await ctx.db.patch(row._id, { names: under.length, wantedAt: now });
+        out.push(row._id as string);
+      } else
+        out.push(
+          (await ctx.db.insert('probeDomains', {
+            domain,
+            names: under.length,
+            wantedAt: now,
+            updatedAt: now,
+          })) as string,
+        );
+    }
+    return out;
   },
 });
 

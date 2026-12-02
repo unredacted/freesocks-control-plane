@@ -652,10 +652,11 @@ async function selectedProviderOf(
 }
 
 /**
- * A detector replacement of a front whose base domain every country it answers
- * to refuses, with nothing else to take: no spare and no zone under another
- * domain (the selection says `domain_blocked`). Read only when the target's
- * own domain is refused, so any other start costs one small read.
+ * A detector replacement whose only candidates are under base domains every
+ * country it answers to refuses: no spare and no zone under another domain
+ * (the selection says `domain_blocked`), whether or not the target's own
+ * domain is one of them. The selection runs only while some domain is refused
+ * there, so any other start costs one small read.
  */
 async function domainBlockedStart(
   ctx: { db: QueryCtx['db'] },
@@ -666,15 +667,13 @@ async function domainBlockedStart(
   affected: readonly string[],
   now: number,
 ): Promise<boolean> {
-  const base = frontBaseDomainOf(targetEdge);
-  if (!base) return false;
   const blocked = await blockedDomainsFor(
     ctx.db,
     { kind: 'replace', trigger: 'detector', affectedCountries: [...affected] },
     cfg,
     now,
   );
-  if (!blocked.has(base)) return false;
+  if (blocked.size === 0) return false;
   const sel = await selectionContext(
     ctx,
     { ...a, listenerId: targetEdge.listenerId, requestedOptions: undefined },
