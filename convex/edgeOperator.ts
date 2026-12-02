@@ -10,6 +10,7 @@
  * gathers facts. Nothing here returns credentials or addresses a deployment
  * uses beyond what the admin views already carry.
  */
+import { nameBlockReader } from './probeDomains';
 import { publishedEdgesOf } from './edgeRender';
 import { ConvexError, v } from 'convex/values';
 import { internalAction, internalQuery } from './_generated/server';
@@ -1218,6 +1219,9 @@ export const attention = internalQuery({
     const countrySteer = (await resolveMemberCountryConfig(ctx.db)).steer;
     const items: AttentionItem[] = [];
     const now = Date.now();
+    // The fronts' base-domain rows, read once and only when a front needs them.
+    let nameReader: Awaited<ReturnType<typeof nameBlockReader>> | null = null;
+    const nameBlocks$ = async () => (nameReader ??= await nameBlockReader(ctx.db, now));
     const base = (relay: Relay) => ({
       relaySlug: relay.slug,
       relayId: relay._id as string,
@@ -1875,6 +1879,11 @@ export const attention = internalQuery({
           (c) => c.verdict === 'unreachable' && c.country !== 'XX',
         );
         if (unreachable.length > 0) {
+          // A front: whether only its name or its whole domain is blocked
+          // there (its base domain's own check, convex/probeDomains.ts).
+          const { nameBlocks } = (await nameBlocks$())(e);
+          const blockedAs = (k: 'subdomain_blocked' | 'domain_blocked') =>
+            nameBlocks.filter((n) => n.block === k).map((n) => n.country);
           items.push({
             ...base(relay),
             id: `edge_unreachable:${e._id}`,
@@ -1890,6 +1899,12 @@ export const attention = internalQuery({
                 ok: c.okVantages,
                 failed: c.failVantages,
               })),
+              ...(blockedAs('subdomain_blocked').length > 0
+                ? { nameBlockedIn: blockedAs('subdomain_blocked') }
+                : {}),
+              ...(blockedAs('domain_blocked').length > 0
+                ? { domainBlockedIn: blockedAs('domain_blocked') }
+                : {}),
             },
             action: 'open_edge',
             since: isoN(e.reachability?.updatedAt),

@@ -1916,10 +1916,12 @@ const postHandler: Handler = async (ctx, _req, parts, admin, body) => {
         const relay = await ctx.runQuery(internal.relays.get, { id: relayId });
         if (!relay) return notFound();
         const edges = await ctx.runQuery(internal.edgeAdmin.publishedEdgeIdsOf, { relayId });
-        const targets: Array<{ kind: 'edge' | 'relay' | 'custom'; ref: string }> = edges.map(
-          (e) => ({ kind: 'edge', ref: e as string }),
-        );
+        const targets: Array<{ kind: 'edge' | 'relay' | 'custom' | 'domain'; ref: string }> =
+          edges.map((e) => ({ kind: 'edge', ref: e as string }));
         if (relay.probeNode) targets.push({ kind: 'relay', ref: relayId as string });
+        // The base domains of its fronts' names, so a refused name reads beside its domain.
+        for (const ref of await ctx.runQuery(internal.probeDomains.domainTargetsOf, { relayId }))
+          targets.push({ kind: 'domain', ref });
         if (targets.length === 0) return json({ runIds: [], skipped: [] });
         return json(await ctx.runMutation(internal.probes.requestMany, { targets, ...act }));
       }
@@ -2179,7 +2181,7 @@ const postHandler: Handler = async (ctx, _req, parts, admin, body) => {
       const targets = raw
         .map((t) => (typeof t === 'string' ? parseTargetKey(t) : t))
         .filter(
-          (t): t is { kind: 'edge' | 'relay' | 'custom'; ref: string } =>
+          (t): t is { kind: 'edge' | 'relay' | 'custom' | 'domain'; ref: string } =>
             !!t && typeof t === 'object' && 'kind' in t && 'ref' in t,
         );
       if (targets.length === 0) return errorJson('validation', 'targets is required', 400);

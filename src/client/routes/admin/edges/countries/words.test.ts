@@ -163,6 +163,31 @@ describe('country view words', () => {
     );
   });
 
+  it("says whether a front's name or its whole domain is blocked", () => {
+    const front = (nameBlock: 'subdomain_blocked' | 'domain_blocked') =>
+      address({
+        state: 'blocked',
+        basis: 'probes',
+        evidence: {
+          ...address().evidence,
+          probes: {
+            country: 'IR',
+            verdict: 'unreachable',
+            okVantages: 0,
+            failVantages: 3,
+            lastAt: NOW - H,
+            nameBlock,
+          },
+        },
+      });
+    expect(W.probesLine(front('subdomain_blocked'), NOW)).toBe(
+      'Probes could not reach it (0 vantages reached it, 3 failed), 1 h ago. Only this name is blocked there: its base domain gets through.',
+    );
+    expect(W.probesLine(front('domain_blocked'), NOW)).toBe(
+      'Probes could not reach it (0 vantages reached it, 3 failed), 1 h ago. The whole domain is blocked there: its base domain fails too.',
+    );
+  });
+
   it('says why the probes alone decided nothing: too few vantages, or mixed answers', () => {
     const probes = (verdict: 'unknown' | 'mixed', ok: number, fail: number) =>
       address({

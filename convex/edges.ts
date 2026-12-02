@@ -14,6 +14,7 @@
  * The reconcile cron itself lives in edgeReconcile.ts (it needs the Node
  * provider actions and the rotation machine).
  */
+import { nameBlockReader, type NameBlockView } from './probeDomains';
 import { locationEdgeCapOf } from './lib/edges/providers/capabilities';
 import { parseOptionValues } from './lib/edges/providers/options';
 import { ConvexError, v } from 'convex/values';
@@ -129,7 +130,11 @@ export function frozenFrontOf(e: Pick<Edge, 'layer' | 'provisionIntent'>) {
  * lets the L4 verification view say whether the confirmation is CURRENT; a
  * caller without it gets `current: null` (unknown), never a guess.
  */
-export function mapEdgeAdmin(e: Edge, listener?: VerifiableListener | null) {
+export function mapEdgeAdmin(
+  e: Edge,
+  listener?: VerifiableListener | null,
+  names?: NameBlockView | null,
+) {
   const required = needsEndpointVerification(e);
   const rec = e.verification;
   const verification = {
@@ -262,6 +267,10 @@ export function mapEdgeAdmin(e: Edge, listener?: VerifiableListener | null) {
           updatedAt: new Date(e.reachability.updatedAt).toISOString(),
         }
       : null,
+    // A front's base domain, and where its name or its whole domain is blocked
+    // (convex/probeDomains.ts `nameBlockReader`); absent for a caller without it.
+    baseDomain: names?.baseDomain ?? null,
+    nameBlocks: names?.nameBlocks ?? [],
     destroyAttempts: e.destroyAttempts,
     failure: e.failure ?? null,
     burnedAt: e.burnedAt ? new Date(e.burnedAt).toISOString() : null,
@@ -315,6 +324,7 @@ export const listByRelayForAdmin = internalQuery({
       .withIndex('by_relay', (q) => q.eq('relayId', relayId))
       .collect();
     const listeners = relay ? await verificationListenersOf(ctx.db, relay, raw) : [];
+    const names = await nameBlockReader(ctx.db);
     return (
       await ctx.db
         .query('edges')
@@ -328,6 +338,7 @@ export const listByRelayForAdmin = internalQuery({
         mapEdgeAdmin(
           e,
           listeners.find((l) => l._id === e.listenerId),
+          names(e),
         ),
       );
   },

@@ -18,6 +18,7 @@
  * render keys. The response carries addresses and names (the admin pages
  * already show them); audit rows are untouched.
  */
+import { nameBlockReader, type NameBlockView } from './probeDomains';
 import { v } from 'convex/values';
 import { lanesOn } from './lib/edges/lanes';
 import { internalQuery, type QueryCtx } from './_generated/server';
@@ -67,7 +68,10 @@ const DAY = 86_400_000;
 const REPORT_ROWS = 8000;
 
 /** The same shape for every reachability summary (an edge, an origin). */
-function reachRows(r: Doc<'edges'>['reachability']): ReachRow[] {
+function reachRows(
+  r: Doc<'edges'>['reachability'],
+  blocks: NameBlockView['nameBlocks'] = [],
+): ReachRow[] {
   return (r?.byCountry ?? []).map((c) => ({
     country: c.country,
     verdict: c.verdict,
@@ -78,6 +82,10 @@ function reachRows(r: Doc<'edges'>['reachability']): ReachRow[] {
     lastAt: c.lastAt,
     ...(c.wasReachable !== undefined ? { wasReachable: c.wasReachable } : {}),
     ...(c.neverReached ? { neverReached: c.neverReached } : {}),
+    // A front: only its name, or its whole domain, is blocked there (convex/probeDomains.ts).
+    ...(blocks.find((b) => b.country === c.country)
+      ? { nameBlock: blocks.find((b) => b.country === c.country)!.block }
+      : {}),
   }));
 }
 
@@ -110,6 +118,7 @@ async function load(db: Db): Promise<Loaded> {
   };
   const names = new Set<string>();
   const origins: Loaded['origins'] = [];
+  const nameBlocks = await nameBlockReader(db);
   for (const relay of relays) {
     const listeners = (await listenersOf({ db }, relay._id))
       .filter((l) => !l.retired)
@@ -144,7 +153,7 @@ async function load(db: Db): Promise<Loaded> {
             ...(e.addresses.hostname ? { hostname: e.addresses.hostname } : {}),
           },
           countryState: e.countryState?.byCountry ?? [],
-          reachability: reachRows(e.reachability),
+          reachability: reachRows(e.reachability, nameBlocks(e).nameBlocks),
         },
       });
     }

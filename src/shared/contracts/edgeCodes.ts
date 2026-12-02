@@ -156,6 +156,9 @@ export const PREFLIGHT_BLOCKER_CODES = [
   'replacement_reblocked',
   'fresh_name_blocked',
   'cdn_refused',
+  // a front's whole domain refused in every country the start answers to, and no
+  // spare or zone under another domain to take (lib/edges/probes/baseDomain.ts)
+  'domain_blocked',
   // selection
   'no_compatible_listener',
   'no_compatible_layer',
@@ -790,6 +793,14 @@ export type CountryTrackState = (typeof COUNTRY_TRACK_STATES)[number];
 /** A provider location's grade in one country (lib/edges/country/group.ts `gradeOf`). */
 export const COUNTRY_GROUP_GRADES = ['proven', 'blocked', 'mixed', 'unknown'] as const;
 export type CountryGroupGrade = (typeof COUNTRY_GROUP_GRADES)[number];
+
+/**
+ * A CDN front's block in one country, read against its base domain's own
+ * check (docs/edges.md § "A front's base domain", convex/lib/edges/probes/baseDomain.ts):
+ * only the name is blocked (its base domain gets through), or the whole domain is.
+ */
+export const NAME_BLOCKS = ['subdomain_blocked', 'domain_blocked'] as const;
+export type NameBlockKind = (typeof NAME_BLOCKS)[number];
 
 /** Where an edge's effective state in a country comes from. */
 export const COUNTRY_STATE_FROM = ['edge', 'group', 'mark'] as const;

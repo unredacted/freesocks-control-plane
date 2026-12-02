@@ -154,6 +154,19 @@ describe('small labels', () => {
     expect(targetDetail({ kind: 'edge', detail: 'published · adopted' })).toContain('Imported');
     expect(targetDetail({ kind: 'custom', detail: '198.51.100.9:443' })).toBe('198.51.100.9:443');
   });
+  it('puts a base domain detail in words', () => {
+    expect(targetDetail({ kind: 'domain', detail: '1' })).toBe('Base domain of 1 front');
+    expect(targetDetail({ kind: 'domain', detail: '3' })).toBe('Base domain of 3 fronts');
+    expect(targetDetail({ kind: 'domain', detail: '0' })).toBe('No front uses it now');
+  });
+  it('groups base domains right after the edges', () => {
+    const g = groupTargets([
+      target('custom:c1', 'custom'),
+      target('domain:d1', 'domain'),
+      target('edge:e1', 'edge'),
+    ]);
+    expect(g.map((x) => x.kind)).toEqual(['edge', 'domain', 'custom']);
+  });
 });
 
 describe('groupRounds', () => {

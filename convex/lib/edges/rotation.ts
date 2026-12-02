@@ -417,6 +417,11 @@ export type AccountPickFailure =
   | 'set_picks_cooling'
   /** What would be picked is a location whose provider just refused a create for this node. */
   | 'locations_refused'
+  /**
+   * What would be picked is a CDN zone under a base domain every country a
+   * detector replacement answers to refuses (lib/edges/probes/baseDomain.ts).
+   */
+  | 'domain_blocked'
   /** An automatic fill: the free slots are held for a location no trusted pick lowers. */
   | 'pool_reserved';
 

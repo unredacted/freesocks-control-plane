@@ -6,6 +6,7 @@
  * raise suspicion, and — only with edge-level evidence, every gate open and the
  * operator's opt-in — start a burn rotation of the suspected edge.
  */
+import { frontBaseDomainOf, nameBlockReader } from './probeDomains';
 import {
   isOwnAddress,
   ownBudgetKey,
@@ -491,6 +492,17 @@ export const recordEvaluation = internalMutation({
     if (!origin) return null;
     const ev = a.evaluation as Evaluation;
     const prev = origin.suspicion;
+    let names: Awaited<ReturnType<typeof nameBlockReader>> | null = null;
+    const nameSplit = async (edgeId: string, countries: readonly string[]) => {
+      const edge = await ctx.db.get(edgeId as Id<'edges'>);
+      if (!edge || !frontBaseDomainOf(edge)) return null;
+      names ??= await nameBlockReader(ctx.db, a.now);
+      const blocks = names(edge).nameBlocks.filter((n) => countries.includes(n.country));
+      return {
+        nameBlocked: blocks.filter((n) => n.block === 'subdomain_blocked').map((n) => n.country),
+        domainBlocked: blocks.filter((n) => n.block === 'domain_blocked').map((n) => n.country),
+      };
+    };
     // The baseline describes NORMAL operation. A sample taken while the origin
     // is suspected, rotating, cooling down after a rotation or behind an
     // offline node would teach the detector that a block looks normal, so it
@@ -513,12 +525,23 @@ export const recordEvaluation = internalMutation({
       probeScore: round3(ev.probeScore),
       scope: ev.scope,
       countries: ev.countries.slice(0, 10),
-      edgeEvidence: ev.edgeEvidence.map((e) => ({
-        edgeId: e.edgeId as Id<'edges'>,
-        source: e.source,
-        countries: e.countries.slice(0, 10),
-        ...(e.neverReached ? { neverReached: e.neverReached.slice(0, 10) } : {}),
-      })),
+      edgeEvidence: await Promise.all(
+        ev.edgeEvidence.map(async (e) => {
+          // A front's probe evidence: where only its name is blocked, and
+          // where its whole domain is (convex/probeDomains.ts).
+          const split = e.source === 'probes' ? await nameSplit(e.edgeId, e.countries) : null;
+          return {
+            edgeId: e.edgeId as Id<'edges'>,
+            source: e.source,
+            countries: e.countries.slice(0, 10),
+            ...(e.neverReached ? { neverReached: e.neverReached.slice(0, 10) } : {}),
+            ...(split?.nameBlocked.length ? { nameBlocked: split.nameBlocked.slice(0, 10) } : {}),
+            ...(split?.domainBlocked.length
+              ? { domainBlocked: split.domainBlocked.slice(0, 10) }
+              : {}),
+          };
+        }),
+      ),
       firstSeenAt: ev.firstSeenAt,
       lastEvalAt: a.now,
       quietEvals: ev.quietEvals,
@@ -881,6 +904,8 @@ export const run = internalAction({
               // the re-block as well.
               // A provider refused outright (its reference site fails there
               // too): the node page says so; the start re-reads it next pass.
+              // A front's whole domain refused (its base domain fails there
+              // too) is no re-block either: the start re-reads it next pass.
               if (lastRotateError === 'edge.cdn_refused')
                 await ctx.runMutation(internal.edgeRotations.noteCdnRefused, {
                   relayId: o._id,
@@ -889,7 +914,8 @@ export const run = internalAction({
                 });
               else if (
                 lastRotateError !== 'edge.auto_replace_held' &&
-                lastRotateError !== 'edge.fresh_name_blocked'
+                lastRotateError !== 'edge.fresh_name_blocked' &&
+                lastRotateError !== 'edge.domain_blocked'
               )
                 await ctx.runMutation(internal.edgeRotations.holdAutoReplace, {
                   relayId: o._id,

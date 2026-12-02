@@ -679,6 +679,17 @@ const COPY = {
       "This CDN's reference site fails from that country but works elsewhere, so the network there blocks the whole CDN. FCP keeps the address in use until the reference site gets through.",
     fix: 'Nothing to replace. Members in that country need another way in, such as a load balancer address or another mode.',
   },
+  domain_blocked: {
+    label: 'Whole domain blocked',
+    explain:
+      "This front's base domain fails from that country too, while it works elsewhere, so the network there blocks every name under the domain. A new name under it would fail the same way, so FCP keeps the address in use.",
+    fix: 'Add a zone under another domain to the CDN account, so a replacement can get a name there.',
+  },
+  subdomain_blocked: {
+    label: 'Name blocked',
+    explain:
+      "This front's name fails from that country while its base domain gets through, so only this name is blocked. A new name under the same domain can work.",
+  },
   // --- FCP's own client check in a replacement (rotation events and outcomes) ---------------
   client_check: {
     label: "FCP's client check",
