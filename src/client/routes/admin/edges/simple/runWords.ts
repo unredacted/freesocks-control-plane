@@ -13,7 +13,7 @@
  *   nodeAutomationWords(config, node)  the node page's automatic-replacement card
  *   spareInUseWords(config, node, slot?), heldSpareWords(slot)  whether a spare would go in use
  *   upkeepAddsMissing(config, node)  whether automatic upkeep adds what a node still lacks
- *   providerPickWords(view, opts)    the node's provider set card in words
+ *   providerPickWords(view, opts)    the node's provider set card in words (notes as headline + facts)
  *   planWords(plan)                  the review sentence pieces of a plan
  *   hideButton(n), moreDirectWords(n)  the "hide the unsupported direct addresses" words
  */
@@ -23,6 +23,7 @@ import type {
   SetupPlanResponse,
 } from '../../../../../shared/contracts/edges';
 import { transportName } from '../lib/format';
+import type { StatusFact, StatusWords } from './statusWords';
 import type { RealityClientRefusal } from '../../../../../shared/contracts/realityClients';
 
 export interface TestItem {
@@ -669,10 +670,12 @@ export function providerPickWords(
     locationId: string;
     counts: string;
     cooling: string | null;
-    refused: string | null;
+    /** The provider refused to create an address here: headline, then what to do and what happens meanwhile. */
+    refused: StatusWords | null;
   }>;
   outside: Array<{ locationId: string; counts: string; why: string }>;
-  notes: string[];
+  /** What members miss and what is still missing, each a headline with its facts. */
+  notes: StatusWords[];
 } {
   const nameOf = opts.nameOf ?? ((k: string) => k);
   const now = opts.now ?? Date.now();
@@ -692,7 +695,16 @@ export function providerPickWords(
           : null,
       refused:
         refusedLeft > 0
-          ? `The provider refused to create an address here. Check its quota and settings. Automatic work uses other locations for about ${plural(refusedLeft, 'hour', 'hours')}, or until you add an address here by hand.`
+          ? {
+              headline: 'The provider refused to create an address here',
+              facts: [
+                { label: 'To fix', text: 'Check its quota and settings at the provider.' },
+                {
+                  label: 'Meanwhile',
+                  text: `Automatic work uses other locations for about ${plural(refusedLeft, 'hour', 'hours')}, or until you add an address here by hand.`,
+                },
+              ],
+            }
           : null,
     };
   });
@@ -705,14 +717,17 @@ export function providerPickWords(
         : "Not one of this node's locations. A run that never went live, or a hand-added spare, left it here. Add this location to keep it, or delete the spare.",
   }));
   const names = (keys: string[]) => [...new Set(keys)].map(nameOf).join(', ');
-  const notes: string[] = [];
+  const notes: StatusWords[] = [];
+  const short = (headline: string): StatusWords => ({ headline, facts: [] });
   if (view.uncarried.length > 0)
-    notes.push(`No location here carries ${names(view.uncarried)}. Add one that can.`);
+    notes.push(short(`No location here carries ${names(view.uncarried)}. Add one that can.`));
   if (view.coolingOnly.length > 0)
-    notes.push(`Every location for ${names(view.coolingOnly)} is cooling after a block.`);
+    notes.push(short(`Every location for ${names(view.coolingOnly)} is cooling after a block.`));
   if (view.reduced.length > 0)
     notes.push(
-      `Members on ${names(view.reduced.map((r) => r.listenerKey))} have no backup at another provider.`,
+      short(
+        `Members on ${names(view.reduced.map((r) => r.listenerKey))} have no backup at another provider.`,
+      ),
     );
   if (view.hasSet && view.deficit > 0) {
     const places = [...new Set((view.missing ?? []).map((m) => m.label).filter((l) => !!l))];
@@ -729,18 +744,36 @@ export function providerPickWords(
     const what = `${plural(view.deficit, 'address is', 'addresses are')} still missing${places.length > 0 ? ` (${places.join(', ')})` : ''}`;
     const it = view.deficit === 1 ? 'it' : 'them';
     const hold = opts.upkeepAdds ? (view.upkeepHold ?? null) : null;
+    const facts = (why: string, fix: string, ...more: StatusFact[]): StatusWords => ({
+      headline: what,
+      facts: [{ label: 'Why', text: why }, ...more, { label: 'To fix', text: fix }],
+    });
+    const room = hold?.code === 'account_spend_cap_reached' ? capRoomWords(hold) : '';
     notes.push(
       opts.upkeepAdds && untrusted.length > 0
-        ? `${what}. Automatic upkeep adds none in a location until an address there is tested. Add a spare in ${untrusted.join(', ')} and test it.`
+        ? facts(
+            'Automatic upkeep adds none in a location until an address there is tested.',
+            `Add a spare in ${untrusted.join(', ')} and test it.`,
+          )
         : hold?.code === 'account_spend_cap_reached'
-          ? `${what}. The account's monthly spend cap holds ${it} back. ${capRoomWords(hold)} Raise the cap on the account, or remove an address.`
+          ? facts(
+              `The account's monthly spend cap holds ${it} back.`,
+              'Raise the cap on the account, or remove an address.',
+              ...(room ? [{ label: 'Cap', text: room }] : []),
+            )
           : hold?.code === 'outside_approved_shape'
-            ? `${what}. Automatic upkeep cannot add ${it}: the node was not approved for an address there. Review and approve the node again.`
+            ? facts(
+                `The node was not approved for an address there, so automatic upkeep cannot add ${it}.`,
+                'Review and approve the node again.',
+              )
             : opts.upkeepAdds
-              ? `${what}; automatic upkeep adds ${it}.`
+              ? short(`${what}; automatic upkeep adds ${it}.`)
               : places.length > 0
-                ? `${what}. Nothing adds ${it} on its own. Add a spare there, or remove ${places.length === 1 ? 'the location' : 'those locations'} in Technical details.`
-                : `${what}. Nothing adds ${it} on its own. Add a spare address.`,
+                ? facts(
+                    `Nothing adds ${it} on its own.`,
+                    `Add a spare there, or remove ${places.length === 1 ? 'the location' : 'those locations'} in Technical details.`,
+                  )
+                : facts(`Nothing adds ${it} on its own.`, 'Add a spare address.'),
     );
   }
   return { picks, outside, notes };

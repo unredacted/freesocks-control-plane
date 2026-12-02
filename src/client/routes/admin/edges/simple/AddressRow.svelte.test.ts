@@ -70,6 +70,28 @@ afterEach(() => {
 });
 
 describe('AddressRow', () => {
+  test('a retiring address shows a short headline; Details lists its facts one per line', () => {
+    const text = mount({
+      edge: edge({
+        publication: 'draining',
+        drainUntil: new Date(Date.now() + 3_600_000).toISOString(),
+        burnedAt: new Date().toISOString(),
+      }),
+    });
+    expect(text).toContain('Retiring · replaced as blocked');
+    // The long sentences wait behind Details.
+    expect(text).not.toMatch(/moved off it|billing stops/);
+    const details = [...document.querySelectorAll('button')].find((b) =>
+      b.textContent?.includes('Details'),
+    )!;
+    details.click();
+    flushSync();
+    const terms = [...document.querySelectorAll('dt')].map((d) => d.textContent?.trim());
+    expect(terms).toEqual(['Why', 'Members', 'Deleted']);
+    const deleted = document.querySelectorAll('dd')[2]!.textContent!;
+    expect(deleted).toMatch(/^In (59 min|1 h) .*\(around \d\d:\d\d.*\), then billing stops\.$/);
+  });
+
   test('one line: both address forms, what it is, the countries by state', () => {
     const text = mount({ edge: edge(), countries });
     expect(text).toContain('192.0.2.10');

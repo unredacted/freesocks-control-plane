@@ -75,6 +75,7 @@
   import { providerLabel } from '../lib/format';
   import { accountText } from './addressWords';
   import { providerPickWords } from './runWords';
+  import StatusLine from './StatusLine.svelte';
   import PickWantDialog from './PickWantDialog.svelte';
   import { wantLine } from './pickWantWords';
   import RetireRemoveButton from './RetireRemoveButton.svelte';
@@ -326,7 +327,7 @@
                 {/if}
               </p>
               {#if line?.cooling}<p class="text-xs">{line.cooling}</p>{/if}
-              {#if line?.refused}<p class="text-xs">{line.refused}</p>{/if}
+              {#if line?.refused}<StatusLine status={line.refused} headlineClass="text-xs" />{/if}
             </div>
           </div>
           {@render rows?.(p.locationId, known)}
@@ -353,8 +354,8 @@
     </div>
     {#if words.notes.length > 0 || issue || change.error}
       <div class="mt-2 space-y-1">
-        {#each words.notes as note (note)}
-          <p class="text-muted-foreground text-sm">{note}</p>
+        {#each words.notes as note (note.headline)}
+          <StatusLine status={note} headlineClass="text-muted-foreground text-sm" />
         {/each}
         {#if issue}<CodeNote {issue} />{:else if change.error}<p class="text-destructive text-sm">
             {edgeErrorMessage(change.error)}
