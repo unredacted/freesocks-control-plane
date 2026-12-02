@@ -9,44 +9,55 @@
    * removing one is only here (its "Retire or remove" button links here).
    * A node keeps at least one location: removing the last is "Remove fronting".
    *
+   * The counts are the provider set's own (`inUse`/`spare` per pick), never
+   * the edges list, so a slow or failed edges read cannot show a location as
+   * empty. Remove is off while the origin is busy or a guided setup run works
+   * on it (the server refuses that with `edge.setup_owned`; the run is the
+   * one status the attention response judged, as on the node page).
+   *
    * Props:
    *   relay: { id, slug }   the origin
-   *   edges: EdgeAdmin[]    its edges (the counts per location)
-   *   busy: boolean         a run, a rotation, a restore or a delete holds the origin
+   *   busy: boolean         a rotation, a restore or a delete holds the origin
    */
   import { createMutation, useQueryClient } from '@tanstack/svelte-query';
   import { toast } from 'svelte-sonner';
-  import type { EdgeAdmin, ProviderSetView } from '@shared/contracts/edges';
+  import type { ProviderSetView } from '@shared/contracts/edges';
   import { Badge } from '@client/components/ui/badge';
   import { Button } from '@client/components/ui/button';
-  import { changeProviderSet, invalidateRelay, relayProvidersQuery } from '@client/lib/edgesApi';
+  import {
+    attentionQuery,
+    changeProviderSet,
+    invalidateRelay,
+    relayProvidersQuery,
+  } from '@client/lib/edgesApi';
   import AdminListState from '../../AdminListState.svelte';
   import ConfirmDialog from '../components/ConfirmDialog.svelte';
+  import { statusOf } from '../lib/statusWords';
   import { accountText } from '../simple/addressWords';
 
   interface Props {
     relay: { id: string; slug: string };
-    edges: EdgeAdmin[];
     busy: boolean;
   }
-  let { relay, edges, busy }: Props = $props();
+  let { relay, busy }: Props = $props();
 
   const uid = $props.id();
   const qc = useQueryClient();
+  // A guided setup run working on the origin (the server refuses a set change then).
+  const attention = attentionQuery();
+  const runLive = $derived(!!statusOf(attention.data?.origins, relay.slug)?.runId);
+  const held = $derived(busy || runLive);
   const setQ = relayProvidersQuery({
     slug: () => relay.slug,
     id: () => relay.id,
-    rotating: () => busy,
+    rotating: () => held,
   });
   const picks = $derived(setQ.data?.picks ?? []);
 
-  /** In use and spare at one location (retiring and deleted ones left out). */
-  function counts(locationId: string): string {
-    const here = edges.filter((e) => e.locationId === locationId && e.status !== 'destroyed');
-    const inUse = here.filter((e) => e.publication === 'published').length;
-    const spare = here.filter((e) => e.publication === 'unpublished').length;
-    if (inUse === 0 && spare === 0) return 'No address in use.';
-    return `${inUse} in use, ${spare} ${spare === 1 ? 'spare' : 'spares'}.`;
+  /** In use and spare at one location, as the provider set counts them. */
+  function counts(p: { inUse: number; spare: number }): string {
+    if (p.inUse === 0 && p.spare === 0) return 'No address in use.';
+    return `${p.inUse} in use, ${p.spare} ${p.spare === 1 ? 'spare' : 'spares'}.`;
   }
 
   let removing = $state<ProviderSetView['picks'][number] | null>(null);
@@ -85,14 +96,14 @@
               {#if !p.qualified}<Badge variant="muted">Not trusted yet</Badge>{/if}
               {#if !p.usable}<Badge variant="warning">Off</Badge>{/if}
             </p>
-            <p class="text-muted-foreground text-xs">{counts(p.locationId)}</p>
+            <p class="text-muted-foreground text-xs">{counts(p)}</p>
           </div>
           {#if picks.length > 1}
             <Button
               size="sm"
               variant="ghost"
               class="text-destructive h-11 sm:h-8"
-              disabled={busy || remove.isPending}
+              disabled={held || remove.isPending}
               onclick={() => {
                 removing = p;
                 removeOpen = true;
@@ -104,6 +115,11 @@
         </li>
       {/each}
     </ul>
+    {#if runLive}
+      <p class="text-muted-foreground text-xs">
+        A setup run is working on this node. Locations can be removed once it finishes.
+      </p>
+    {/if}
     {#if picks.length === 1}
       <p class="text-muted-foreground text-xs">
         A node keeps at least one location. To stop fronting it, use Remove fronting on the node's

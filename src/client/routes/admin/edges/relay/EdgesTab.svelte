@@ -121,11 +121,7 @@
 <div class="space-y-3">
   {#if relay.origin.kind === 'panel-node'}
     <div class="mb-6">
-      <NodeLocationsCard
-        relay={{ id: relay.id, slug: relay.slug }}
-        {edges}
-        busy={originBusy(relay)}
-      />
+      <NodeLocationsCard relay={{ id: relay.id, slug: relay.slug }} busy={originBusy(relay)} />
     </div>
   {/if}
   <div class="flex flex-wrap items-center justify-between gap-3">
