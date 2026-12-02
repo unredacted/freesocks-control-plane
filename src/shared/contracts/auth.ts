@@ -428,6 +428,9 @@ export const PublicConfig = z.object({
          *  turned on) / never (by hand); absent = not verified. Only `on` apps
          *  are recommended (src/shared/clientRecommendation.ts). */
         autoRefresh: z.enum(AUTO_REFRESH_VALUES).optional(),
+        /** An `on` app that refreshes only through FCP's profile-update-interval
+         *  header: on a mirror link (no headers) it counts as refresh off. */
+        refreshViaHeader: z.boolean().optional(),
         /** Admin-set blurb (verbatim in every locale); absent = the SPA's
          *  built-in translated copy for known default apps. */
         description: z.string().optional(),

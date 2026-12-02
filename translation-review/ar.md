@@ -1,7 +1,7 @@
 # FreeSocks translation review — Arabic (العربية)
 
 Generated from `messages/en.json` (source of truth) vs `messages/ar.json`.
-**389 of 996 strings are missing** (the app currently shows English for
+**390 of 997 strings are missing** (the app currently shows English for
 those); the rest are first-pass machine translations that need a native speaker's
 review.
 
@@ -688,7 +688,7 @@ review.
 | `error.locationUnavailable` | That location cannot take your key right now. Please try again later. | ⚠️ **MISSING** |
 | `error.locationSame` | Your key is already in that location. | ⚠️ **MISSING** |
 
-## `setup` — The "set up your app" section: recommended VPN clients per platform, install steps. *(19 missing)*
+## `setup` — The "set up your app" section: recommended VPN clients per platform, install steps. *(20 missing)*
 
 | Key | English | Arabic (العربية) |
 | --- | --- | --- |
@@ -709,6 +709,7 @@ review.
 | `setup.easeEasy` | Easy to use | سهل الاستخدام |
 | `setup.easeAdvanced` | Advanced | متقدم |
 | `setup.autoRefreshOn` | Updates by itself | ⚠️ **MISSING** |
+| `setup.noDeviceId` | Doesn't identify your device | ⚠️ **MISSING** |
 | `setup.viewSource` | Source | المصدر |
 | `setup.intro` | Copy your subscription link above, then add it to a compatible app: | انسخ رابط الاشتراك بالأعلى، ثم أضفه إلى تطبيق متوافق: |
 | `setup.android` | Android | أندرويد |

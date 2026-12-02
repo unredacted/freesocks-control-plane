@@ -418,6 +418,8 @@ export const ClientAdmin = z.object({
   /** How the app refreshes a subscription (src/shared/clientRecommendation.ts):
    *  on / off / never; null = not verified. Defaulted for skew. */
   autoRefresh: z.enum(AUTO_REFRESH_VALUES).nullable().optional().default(null),
+  /** true = refreshes only through FCP's header (off on a mirror link). */
+  refreshViaHeader: z.boolean().nullable().optional().default(null),
   /** The subscription format the app reads (which mirror object it imports);
    *  null = from its name. Defaulted for skew. */
   format: z.enum(MIRROR_FORMATS).nullable().optional().default(null),
@@ -447,6 +449,7 @@ export const ClientUpsert = z.object({
   xhttp: z.boolean().nullable().optional(),
   hysteria2: z.boolean().nullable().optional(),
   autoRefresh: z.enum(AUTO_REFRESH_VALUES).nullable().optional(),
+  refreshViaHeader: z.boolean().nullable().optional(),
   format: z.enum(MIRROR_FORMATS).nullable().optional(),
   description: z.string().max(280).nullable().optional(),
   enabled: z.boolean().default(true),

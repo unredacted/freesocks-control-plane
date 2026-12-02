@@ -123,16 +123,20 @@
   // Recommended = refreshes by itself; a raw-config mode has no link to
   // refresh, so every app stays in the main list there.
   let splitByRefresh = $derived(!rawConfigFirst);
+  // An app importing the picked mirror gets none of the main link's headers,
+  // so one that refreshes only through `profile-update-interval` has no
+  // schedule there (src/shared/clientRecommendation.ts).
+  function reasonFor(c: (typeof currentClients)[number]): NotRecommendedReason | null {
+    return notRecommendedReason(c, { noRefreshHeader: mirrorLinkFor(c.format) !== null });
+  }
   let recommendedClients = $derived(
-    splitByRefresh
-      ? currentClients.filter((c) => notRecommendedReason(c) === null)
-      : currentClients,
+    splitByRefresh ? currentClients.filter((c) => reasonFor(c) === null) : currentClients,
   );
   let notRecommendedGroups = $derived(
     splitByRefresh
       ? NOT_RECOMMENDED_REASONS.map((reason) => ({
           reason,
-          clients: currentClients.filter((c) => notRecommendedReason(c) === reason),
+          clients: currentClients.filter((c) => reasonFor(c) === reason),
         })).filter((g) => g.clients.length > 0)
       : [],
   );
@@ -310,7 +314,11 @@
            poles of ease-of-use ('moderate' would be noise), VERIFIED IPv6
            support only, and the source link. -->
       {@const facts = [
-        splitByRefresh && c.autoRefresh === 'on' ? t('setup.autoRefreshOn') : null,
+        splitByRefresh && reasonFor(c) === null ? t('setup.autoRefreshOn') : null,
+        // In the collapsed group the device-limit split doesn't apply, so say it per app.
+        splitByRefresh && gateDevices && !c.hwid && reasonFor(c) !== null
+          ? t('setup.noDeviceId')
+          : null,
         c.openSource ? t('setup.openSource') : t('setup.proprietary'),
         c.easeOfUse === 'easy'
           ? t('setup.easeEasy')
@@ -481,6 +489,11 @@
             </p>
           {/if}
           <p class="text-sm leading-relaxed text-muted-foreground">{guidance('intro')}</p>
+          {#if gateDevices && notRecommendedGroups.some((g) => g.clients.some((c) => !c.hwid))}
+            <p class="mt-2 text-sm leading-relaxed text-muted-foreground">
+              {t('setup.deviceIncompatibleNote')}
+            </p>
+          {/if}
           {#each notRecommendedGroups as g (g.reason)}
             <div class="mt-4 border-t border-border/70 pt-4">
               <p class="text-sm font-bold text-foreground">

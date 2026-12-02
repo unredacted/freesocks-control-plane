@@ -1,7 +1,7 @@
 # FreeSocks translation review — Chinese (中文)
 
 Generated from `messages/en.json` (source of truth) vs `messages/zh.json`.
-**389 of 996 strings are missing** (the app currently shows English for
+**390 of 997 strings are missing** (the app currently shows English for
 those); the rest are first-pass machine translations that need a native speaker's
 review.
 
@@ -687,7 +687,7 @@ review.
 | `error.locationUnavailable` | That location cannot take your key right now. Please try again later. | ⚠️ **MISSING** |
 | `error.locationSame` | Your key is already in that location. | ⚠️ **MISSING** |
 
-## `setup` — The "set up your app" section: recommended VPN clients per platform, install steps. *(19 missing)*
+## `setup` — The "set up your app" section: recommended VPN clients per platform, install steps. *(20 missing)*
 
 | Key | English | Chinese (中文) |
 | --- | --- | --- |
@@ -708,6 +708,7 @@ review.
 | `setup.easeEasy` | Easy to use | 简单易用 |
 | `setup.easeAdvanced` | Advanced | 进阶 |
 | `setup.autoRefreshOn` | Updates by itself | ⚠️ **MISSING** |
+| `setup.noDeviceId` | Doesn't identify your device | ⚠️ **MISSING** |
 | `setup.viewSource` | Source | 源码 |
 | `setup.intro` | Copy your subscription link above, then add it to a compatible app: | 复制上方的订阅链接，然后添加到兼容的应用中： |
 | `setup.android` | Android | 安卓 |

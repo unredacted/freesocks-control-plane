@@ -1,7 +1,7 @@
 # FreeSocks translation review — Russian (Русский)
 
 Generated from `messages/en.json` (source of truth) vs `messages/ru.json`.
-**389 of 996 strings are missing** (the app currently shows English for
+**390 of 997 strings are missing** (the app currently shows English for
 those); the rest are first-pass machine translations that need a native speaker's
 review.
 
@@ -687,7 +687,7 @@ review.
 | `error.locationUnavailable` | That location cannot take your key right now. Please try again later. | ⚠️ **MISSING** |
 | `error.locationSame` | Your key is already in that location. | ⚠️ **MISSING** |
 
-## `setup` — The "set up your app" section: recommended VPN clients per platform, install steps. *(19 missing)*
+## `setup` — The "set up your app" section: recommended VPN clients per platform, install steps. *(20 missing)*
 
 | Key | English | Russian (Русский) |
 | --- | --- | --- |
@@ -708,6 +708,7 @@ review.
 | `setup.easeEasy` | Easy to use | Простое в использовании |
 | `setup.easeAdvanced` | Advanced | Для продвинутых |
 | `setup.autoRefreshOn` | Updates by itself | ⚠️ **MISSING** |
+| `setup.noDeviceId` | Doesn't identify your device | ⚠️ **MISSING** |
 | `setup.viewSource` | Source | Исходный код |
 | `setup.intro` | Copy your subscription link above, then add it to a compatible app: | Скопируйте ссылку подписки выше и добавьте её в совместимое приложение: |
 | `setup.android` | Android | Android |

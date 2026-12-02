@@ -19,6 +19,15 @@ describe('which apps are recommended', () => {
     expect(notRecommendedReason({ autoRefresh: null })).toBe('unverified');
   });
 
+  test('an app that refreshes only through the header has refresh off on a mirror link', () => {
+    const viaHeader = { autoRefresh: 'on' as const, refreshViaHeader: true };
+    expect(notRecommendedReason(viaHeader)).toBeNull();
+    expect(notRecommendedReason(viaHeader, { noRefreshHeader: false })).toBeNull();
+    expect(notRecommendedReason(viaHeader, { noRefreshHeader: true })).toBe('refreshOff');
+    // An app with its own schedule refreshes a mirror too.
+    expect(notRecommendedReason({ autoRefresh: 'on' }, { noRefreshHeader: true })).toBeNull();
+  });
+
   test('recommended first, then by reason in display order', () => {
     const ranks = (['on', 'off', 'never', undefined] as const).map((autoRefresh) =>
       recommendationRank({ autoRefresh }),

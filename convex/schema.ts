@@ -5636,6 +5636,10 @@ export default defineSchema({
     // it on / 'never' by hand only / absent not verified. Only 'on' apps are
     // recommended (src/shared/clientRecommendation.ts).
     autoRefresh: v.optional(autoRefreshValidator),
+    // An 'on' app that refreshes only because it follows FCP's
+    // profile-update-interval header (no interval of its own): on a mirror
+    // link, which has no headers, it is treated as 'off'.
+    refreshViaHeader: v.optional(v.boolean()),
     // The subscription format the app reads, which of a mirror's objects it
     // imports (docs/mirrors.md "Formats"). Absent = from the app's name.
     format: v.optional(mirrorFormatValidator),

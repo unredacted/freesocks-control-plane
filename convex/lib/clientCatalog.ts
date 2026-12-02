@@ -65,6 +65,11 @@ export interface CatalogClient {
   // (src/shared/clientRecommendation.ts), because FCP retires blocked edges
   // and an app that never refetches keeps dialing the dead ones.
   autoRefresh?: AutoRefresh;
+  // true = an 'on' app that refreshes only because it follows the
+  // `profile-update-interval` FCP's own link sends (no interval of its own).
+  // A mirror link has no headers, so there it counts as 'off'
+  // (src/shared/clientRecommendation.ts). Missing = it has its own schedule.
+  refreshViaHeader?: boolean;
   // The subscription format the app reads: which of a mirror's objects it
   // imports (docs/mirrors.md "Formats"). Missing = from the app's name, by
   // the rules a User-Agent goes by (`mirrorFormatOfApp`); set it whenever the
@@ -94,6 +99,7 @@ export interface PublicClient {
   xhttp?: boolean;
   hysteria2?: boolean;
   autoRefresh?: AutoRefresh;
+  refreshViaHeader?: boolean;
   description?: string;
   /**
    * The subscription format the app reads (from its name, by the rules a
@@ -125,6 +131,7 @@ export const DEFAULT_CLIENTS: CatalogClient[] = [
     xhttp: true, // its sing-box fork carries XHTTP from app v4.0.4 (2026-02)
     hysteria2: false, // its link parser ignores pinSHA256, so the pin never reaches the core
     autoRefresh: 'on', // on through the profile-update-interval FCP sends (re-read every update)
+    refreshViaHeader: true, // no interval of its own: a mirror link leaves it off
     enabled: true,
     priority: 10,
   },
@@ -244,6 +251,7 @@ export const DEFAULT_CLIENTS: CatalogClient[] = [
     easeOfUse: 'advanced',
     xhttp: true, // Mihomo v1.19.22+: Clash Verge Rev 2.5.0 or later
     autoRefresh: 'on', // Clash Verge Rev takes FCP's profile-update-interval at import
+    refreshViaHeader: true, // no interval of its own: a mirror link leaves it off
     enabled: true,
     priority: 60,
   },
@@ -284,6 +292,7 @@ export const DEFAULT_CLIENTS: CatalogClient[] = [
     easeOfUse: 'moderate',
     xhttp: true, // Mihomo v1.19.22+: v2.11.37 bundles Mihomo v1.19.34
     autoRefresh: 'on', // takes FCP's profile-update-interval at first import (v2.11.37)
+    refreshViaHeader: true, // no interval of its own: a mirror link leaves it off
     enabled: true,
     // After Clash Party: the app notice names the first two Clash apps, and a
     // legacy Clash core is as often on a desktop.
@@ -305,6 +314,7 @@ export const DEFAULT_CLIENTS: CatalogClient[] = [
     easeOfUse: 'moderate',
     xhttp: true, // Mihomo v1.19.22+: Mihomo Party 1.9.5 or later
     autoRefresh: 'on', // on through FCP's profile-update-interval (re-read every update)
+    refreshViaHeader: true, // no interval of its own: a mirror link leaves it off
     enabled: true,
     priority: 64,
   },
@@ -394,6 +404,7 @@ export async function resolveClients(db: DatabaseReader): Promise<CatalogClient[
     xhttp: r.xhttp ?? undefined,
     hysteria2: r.hysteria2 ?? undefined,
     autoRefresh: r.autoRefresh ?? undefined,
+    refreshViaHeader: r.refreshViaHeader ?? undefined,
     format: r.format ?? undefined,
     description: r.description ?? undefined,
     enabled: r.enabled,
@@ -433,6 +444,7 @@ export function publicClients(clients: CatalogClient[]): PublicClient[] {
       xhttp: c.xhttp,
       hysteria2: c.hysteria2,
       autoRefresh: c.autoRefresh,
+      refreshViaHeader: c.refreshViaHeader,
       description: c.description,
       format: c.format ?? mirrorFormatOfApp(c.name),
     }));

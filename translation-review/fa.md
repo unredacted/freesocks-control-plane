@@ -1,7 +1,7 @@
 # FreeSocks translation review — Persian (فارسی)
 
 Generated from `messages/en.json` (source of truth) vs `messages/fa.json`.
-**389 of 996 strings are missing** (the app currently shows English for
+**390 of 997 strings are missing** (the app currently shows English for
 those); the rest are first-pass machine translations that need a native speaker's
 review.
 
@@ -688,7 +688,7 @@ review.
 | `error.locationUnavailable` | That location cannot take your key right now. Please try again later. | ⚠️ **MISSING** |
 | `error.locationSame` | Your key is already in that location. | ⚠️ **MISSING** |
 
-## `setup` — The "set up your app" section: recommended VPN clients per platform, install steps. *(19 missing)*
+## `setup` — The "set up your app" section: recommended VPN clients per platform, install steps. *(20 missing)*
 
 | Key | English | Persian (فارسی) |
 | --- | --- | --- |
@@ -709,6 +709,7 @@ review.
 | `setup.easeEasy` | Easy to use | آسان برای استفاده |
 | `setup.easeAdvanced` | Advanced | پیشرفته |
 | `setup.autoRefreshOn` | Updates by itself | ⚠️ **MISSING** |
+| `setup.noDeviceId` | Doesn't identify your device | ⚠️ **MISSING** |
 | `setup.viewSource` | Source | کد منبع |
 | `setup.intro` | Copy your subscription link above, then add it to a compatible app: | لینک اشتراک بالا را کپی کنید، سپس آن را به یک برنامهٔ سازگار اضافه کنید: |
 | `setup.android` | Android | اندروید |

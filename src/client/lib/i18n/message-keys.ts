@@ -795,6 +795,7 @@ export type MessageKey =
   | "setup.mirrorLinkForApp"
   | "setup.mirrorNotReady"
   | "setup.noApps"
+  | "setup.noDeviceId"
   | "setup.noDeviceLimit"
   | "setup.notRecommended.intro"
   | "setup.notRecommended.manualOnlyBody"

@@ -604,6 +604,8 @@ describe('apps that refresh by themselves', () => {
     const after = (await t.query(internal.clients.listForAdmin, {})).clients;
     expect(after.find((c) => c.name === 'v2rayNG')!.autoRefresh).toBe('off');
     expect(after.find((c) => c.name === 'Shadowrocket')!.autoRefresh).toBeNull();
+    expect(after.find((c) => c.name === 'Hiddify')!.refreshViaHeader).toBe(true);
+    expect(after.find((c) => c.name === 'FlClash')!.refreshViaHeader).toBeNull();
     const cfg = await t.query(api.publicConfig.get, {});
     expect(cfg.clients.find((c) => c.name === 'sing-box')!.autoRefresh).toBe('on');
     expect(cfg.clients.find((c) => c.name === 'Anywhere')!.autoRefresh).toBe('never');

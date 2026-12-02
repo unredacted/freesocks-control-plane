@@ -29,13 +29,22 @@ export type AutoRefresh = (typeof AUTO_REFRESH_VALUES)[number];
 export const NOT_RECOMMENDED_REASONS = ['refreshOff', 'manualOnly', 'unverified'] as const;
 export type NotRecommendedReason = (typeof NOT_RECOMMENDED_REASONS)[number];
 
-/** null = recommended (refreshes on its own by default). */
-export function notRecommendedReason(app: {
-  autoRefresh?: AutoRefresh | null;
-}): NotRecommendedReason | null {
+/**
+ * null = recommended (refreshes on its own by default).
+ *
+ * `refreshViaHeader` marks an `on` app that refreshes only because it follows
+ * the `profile-update-interval` header FCP's own link sends (with no interval
+ * of its own). A storage mirror cannot send that header (docs/mirrors.md
+ * "What a format's object cannot say"), so for a member importing a mirror
+ * (`noRefreshHeader`) such an app starts with refresh off, like `off`.
+ */
+export function notRecommendedReason(
+  app: { autoRefresh?: AutoRefresh | null; refreshViaHeader?: boolean | null },
+  opts: { noRefreshHeader?: boolean } = {},
+): NotRecommendedReason | null {
   switch (app.autoRefresh) {
     case 'on':
-      return null;
+      return opts.noRefreshHeader && app.refreshViaHeader ? 'refreshOff' : null;
     case 'off':
       return 'refreshOff';
     case 'never':

@@ -85,6 +85,7 @@ function mapClient(r: Doc<'clients'>) {
     xhttp: r.xhttp ?? null,
     hysteria2: r.hysteria2 ?? null,
     autoRefresh: r.autoRefresh ?? null,
+    refreshViaHeader: r.refreshViaHeader ?? null,
     format: r.format ?? null,
     description: r.description ?? null,
     enabled: r.enabled,
@@ -132,6 +133,8 @@ export const create = internalMutation({
     hysteria2: v.optional(v.union(v.boolean(), v.null())),
     // How it refreshes a subscription: on / off / never; null = not verified.
     autoRefresh: v.optional(v.union(autoRefreshValidator, v.null())),
+    // true = refreshes only through FCP's header (off on a mirror); null clears.
+    refreshViaHeader: v.optional(v.union(v.boolean(), v.null())),
     // The subscription format the app reads (its mirror object); null = from its name.
     format: v.optional(v.union(mirrorFormatValidator, v.null())),
     description: v.optional(v.union(v.string(), v.null())),
@@ -173,6 +176,7 @@ export const create = internalMutation({
       xhttp: a.xhttp ?? undefined,
       hysteria2: a.hysteria2 ?? undefined,
       autoRefresh: a.autoRefresh ?? undefined,
+      refreshViaHeader: a.refreshViaHeader ?? undefined,
       format: a.format ?? undefined,
       description: normalizeDescription(a.description),
       enabled: a.enabled ?? true,
@@ -211,6 +215,8 @@ export const update = internalMutation({
     hysteria2: v.optional(v.union(v.boolean(), v.null())),
     // How it refreshes a subscription: on / off / never; null = not verified.
     autoRefresh: v.optional(v.union(autoRefreshValidator, v.null())),
+    // true = refreshes only through FCP's header (off on a mirror); null clears.
+    refreshViaHeader: v.optional(v.union(v.boolean(), v.null())),
     // The subscription format the app reads (its mirror object); null = from its name.
     format: v.optional(v.union(mirrorFormatValidator, v.null())),
     description: v.optional(v.union(v.string(), v.null())),
@@ -256,6 +262,8 @@ export const update = internalMutation({
     if (patch.xhttp !== undefined) fields.xhttp = patch.xhttp ?? undefined;
     if (patch.hysteria2 !== undefined) fields.hysteria2 = patch.hysteria2 ?? undefined;
     if (patch.autoRefresh !== undefined) fields.autoRefresh = patch.autoRefresh ?? undefined;
+    if (patch.refreshViaHeader !== undefined)
+      fields.refreshViaHeader = patch.refreshViaHeader ?? undefined;
     if (patch.format !== undefined) fields.format = patch.format ?? undefined;
     if (patch.description !== undefined)
       fields.description = normalizeDescription(patch.description);
@@ -314,6 +322,8 @@ export const upsertByName = internalMutation({
     hysteria2: v.optional(v.union(v.boolean(), v.null())),
     // How it refreshes a subscription: on / off / never; null = not verified.
     autoRefresh: v.optional(v.union(autoRefreshValidator, v.null())),
+    // true = refreshes only through FCP's header (off on a mirror); null clears.
+    refreshViaHeader: v.optional(v.union(v.boolean(), v.null())),
     // The subscription format the app reads (its mirror object); null = from its name.
     format: v.optional(v.union(mirrorFormatValidator, v.null())),
     description: v.optional(v.union(v.string(), v.null())),
@@ -350,6 +360,7 @@ export const upsertByName = internalMutation({
         xhttp: a.xhttp ?? undefined,
         hysteria2: a.hysteria2 ?? undefined,
         autoRefresh: a.autoRefresh ?? undefined,
+        refreshViaHeader: a.refreshViaHeader ?? undefined,
         format: a.format ?? undefined,
         description: normalizeDescription(a.description),
         enabled: a.enabled ?? true,
@@ -382,6 +393,7 @@ export const upsertByName = internalMutation({
     if (a.xhttp !== undefined) fields.xhttp = a.xhttp ?? undefined;
     if (a.hysteria2 !== undefined) fields.hysteria2 = a.hysteria2 ?? undefined;
     if (a.autoRefresh !== undefined) fields.autoRefresh = a.autoRefresh ?? undefined;
+    if (a.refreshViaHeader !== undefined) fields.refreshViaHeader = a.refreshViaHeader ?? undefined;
     if (a.format !== undefined) fields.format = a.format ?? undefined;
     if (a.description !== undefined) fields.description = normalizeDescription(a.description);
     if (a.enabled !== undefined) fields.enabled = a.enabled;

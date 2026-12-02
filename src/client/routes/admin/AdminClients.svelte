@@ -139,7 +139,9 @@
               · Refresh:
               <strong class="text-foreground">
                 {c.autoRefresh === 'on'
-                  ? 'on (recommended)'
+                  ? c.refreshViaHeader
+                    ? "on through FCP's interval (recommended, not on a mirror)"
+                    : 'on (recommended)'
                   : c.autoRefresh === 'off'
                     ? 'off until turned on'
                     : c.autoRefresh === 'never'

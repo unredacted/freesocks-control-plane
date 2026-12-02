@@ -49,6 +49,7 @@
     hysteria2: c?.hysteria2 === true ? 'yes' : c?.hysteria2 === false ? 'no' : '',
     // '' = not verified; else on / off / never.
     autoRefresh: c?.autoRefresh ?? '',
+    refreshViaHeader: c?.refreshViaHeader ?? false,
     // '' = from the app's name.
     format: c?.format ?? '',
     description: c?.description ?? '',
@@ -70,6 +71,7 @@
   let xhttp = $state(init.xhttp);
   let hysteria2 = $state(init.hysteria2);
   let autoRefresh = $state<string>(init.autoRefresh);
+  let refreshViaHeader = $state(init.refreshViaHeader);
   let format = $state<string>(init.format);
   let description = $state(init.description);
   let enabled = $state(init.enabled);
@@ -98,6 +100,7 @@
       xhttp: xhttp === 'yes' ? true : xhttp === 'no' ? false : null,
       hysteria2: hysteria2 === 'yes' ? true : hysteria2 === 'no' ? false : null,
       autoRefresh: autoRefresh || null,
+      refreshViaHeader: autoRefresh === 'on' && refreshViaHeader ? true : null,
       format: format || null,
       description: description.trim() || null,
       enabled,
@@ -284,6 +287,18 @@
           that doesn't refetch keeps trying the old ones. "On" also counts an app that follows the
           update interval FCP sends. Set it from the app's own code or official docs, never a guess.
         </p>
+        {#if autoRefresh === 'on'}
+          <label class="mt-2 flex items-start gap-2 text-sm">
+            <input type="checkbox" class="mt-1" bind:checked={refreshViaHeader} />
+            <span>
+              Only through FCP's update interval (no schedule of its own)
+              <span class="block text-xs text-muted-foreground/80">
+                A mirror link can't send that interval, so a member importing a mirror sees this app
+                under "Not recommended".
+              </span>
+            </span>
+          </label>
+        {/if}
       </div>
       <div>
         <label class="text-xs text-muted-foreground mb-1 block" for="cl-format">

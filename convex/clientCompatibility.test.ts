@@ -60,11 +60,15 @@ describe('client compatibility coverage', () => {
       doc.indexOf('## Refresh behaviour'),
       doc.indexOf('### Recommended apps'),
     );
-    const rows = new Map<string, { value: string; source: string }>();
+    const rows = new Map<string, { value: string; own: string; source: string }>();
     for (const line of section.split('\n')) {
       const cells = line.split('|').map((c) => c.trim());
       if (cells.length < 9 || !/^`[a-z]+`$|^unset$/.test(cells[3] ?? '')) continue;
-      rows.set(cells[1]!, { value: cells[3]!.replace(/`/g, ''), source: cells[8]! });
+      rows.set(cells[1]!, {
+        value: cells[3]!.replace(/`/g, ''),
+        own: cells[5]!,
+        source: cells[8]!,
+      });
     }
     // Catalog name → the rows for its shells (all must agree).
     const SHELLS: Record<string, string[]> = {
@@ -76,6 +80,11 @@ describe('client compatibility coverage', () => {
         const row = rows.get(shell);
         expect(row, `${shell}: no Refresh behaviour row`).toBeDefined();
         expect(row!.value, shell).toBe(c.autoRefresh ?? 'unset');
+        // An app marked as refreshing only through FCP's header has no
+        // schedule of its own in its row ("... unless the header ...").
+        expect(/unless the header/.test(row!.own), `${shell}: refreshViaHeader`).toBe(
+          c.refreshViaHeader === true,
+        );
         if (c.autoRefresh)
           expect(row!.source, shell).toMatch(/\]\(https:\/\/github\.com\/[^)]+\/(blob|tree)\//);
       }

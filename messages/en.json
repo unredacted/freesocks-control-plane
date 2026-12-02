@@ -756,6 +756,7 @@
     "easeEasy": "Easy to use",
     "easeAdvanced": "Advanced",
     "autoRefreshOn": "Updates by itself",
+    "noDeviceId": "Doesn't identify your device",
     "viewSource": "Source",
     "intro": "Copy your subscription link above, then add it to a compatible app:",
     "android": "Android",

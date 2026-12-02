@@ -325,9 +325,11 @@ FCP retires blocked edges and fronts and keeps an old one up only until apps fet
 
 When a platform has no recommended app for the member's mode, the group opens by itself. A raw-config mode (no subscription link) skips the split: there is nothing to refresh.
 
+Four `on` apps have no schedule of their own and refresh only because they follow FCP's `profile-update-interval` (Hiddify, Clash Verge Rev, Clash Meta for Android, Clash Party): the catalog marks them `refreshViaHeader`. A storage mirror cannot send that header (`docs/mirrors.md` "What a format's object cannot say"), so when a member picks a mirror and an app imports it, that app is listed under "Automatic updates start off" instead. An app that keeps the main link (its format is not on the mirror yet) stays recommended. On a device-limited plan, apps in the group that don't send a device id say so on their card, and the group repeats the device-slot note.
+
 The group's heading, intro and each reason's title and explanation are operator copy: **Admin → Client apps → "Not recommended" wording** (`GET/PATCH /api/v1/admin/client-guidance`, `admin:settings:read|write`, stored as the `clients.guidance` setting, audited `admin.client.guidance.change` by field name). A blank field shows the member's translated default (`setup.notRecommended.*` in `messages/*.json`, whose English text is `CLIENT_GUIDANCE_DEFAULTS`); a filled one is shown word for word in every language.
 
-To change an app's value: verify it from the app's own code or official docs, record the source in the table above, set `autoRefresh` in `DEFAULT_CLIENTS` in the same pull request (or in **Client apps** for a CMS-only app), and run `seed:refreshDefaultClients` on a seeded deployment. Never mark an app `on` without evidence.
+To change an app's value: verify it from the app's own code or official docs, record the source in the table above, set `autoRefresh` (and `refreshViaHeader` for an app whose own auto-update cell says it has no interval unless the header sets one; a test checks the two agree) in `DEFAULT_CLIENTS` in the same pull request (or in **Client apps** for a CMS-only app), and run `seed:refreshDefaultClients` on a seeded deployment. Never mark an app `on` without evidence.
 
 ## Application certification and adding coverage
 
@@ -361,7 +363,7 @@ The member setup page (`ConnectClient.svelte`, on `/account` and `/get-account`)
 
 A deployment whose `clients` table is empty reads `DEFAULT_CLIENTS` directly and has the flags at once. A seeded one doesn't. Each deploy's `seedCutover` runs `seed:seedClients`, which only inserts missing apps, so existing rows stay untested and every app stays visible until one of these is done:
 
-- Run `seed:refreshDefaultClients` once through the deployer container (`docs/beta-deploy.md` § "One-off functions"). It rewrites every default-managed field on the default apps (install URL, platforms, backends, import scheme, HWID, open-source metadata, ease of use, `ipv6`, `xhttp`, `hysteria2`, `autoRefresh` and priority). It keeps each row's `enabled` flag, any admin description and admin-added apps. Look over **Client apps** in the admin first: the refresh undoes hand edits to those fields on default apps.
+- Run `seed:refreshDefaultClients` once through the deployer container (`docs/beta-deploy.md` § "One-off functions"). It rewrites every default-managed field on the default apps (install URL, platforms, backends, import scheme, HWID, open-source metadata, ease of use, `ipv6`, `xhttp`, `hysteria2`, `autoRefresh`, `refreshViaHeader` and priority). It keeps each row's `enabled` flag, any admin description and admin-added apps. Look over **Client apps** in the admin first: the refresh undoes hand edits to those fields on default apps.
 - Or set **XHTTP support** per app in **Client apps** → Edit. Nothing else changes.
 
 Do one of them before turning the `freedom-xhttp` mode on for members.

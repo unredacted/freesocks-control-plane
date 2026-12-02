@@ -190,6 +190,7 @@ export const publicConfigReturns = v.object({
       xhttp: v.optional(v.boolean()),
       hysteria2: v.optional(v.boolean()),
       autoRefresh: v.optional(autoRefreshValidator),
+      refreshViaHeader: v.optional(v.boolean()),
       description: v.optional(v.string()),
       format: literals(MIRROR_FORMATS),
     }),
