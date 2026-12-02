@@ -76,6 +76,9 @@ export const RATE_LIMIT_DEFAULTS = {
   // stampede-guarded, so this is hygiene against a hot polling loop.
   'account.node-status': { max: 20, windowMs: MINUTE, enabled: true },
   'account.connection-region': { max: 20, windowMs: MINUTE, enabled: true },
+  // The account page's Advanced settings (convex/profileSettings.ts): each change
+  // may rewrite the member's mirrors.
+  'account.profile-settings': { max: 20, windowMs: MINUTE, enabled: true },
   // A country chosen on the account page (another listed one than before): its
   // addresses only for that country follow it, so a day's changes are bounded
   // (docs/edges.md "Addresses only for some countries").

@@ -861,6 +861,21 @@
     "confirmBody": "These connection details are a snapshot and can change at any time, so a copied configuration may stop working without warning. In Freedom Mode, your subscription link is the best way to connect - it updates automatically when servers change.",
     "confirmCta": "Show configuration"
   },
+  "advanced": {
+    "disclosure": "Advanced settings",
+    "someOn": "Changed",
+    "explainer": "Options for the configuration your apps download through your subscription link and mirror links. They apply to Clash and Mihomo apps such as Clash Verge, FlClash, Clash Meta for Android, Clash Party and Stash.",
+    "confirmTitle": "Change advanced settings?",
+    "confirmBody": "These settings change the configuration your apps download. Leave them as they are unless you know you need them: the wrong setting can stop websites from loading while you are connected.",
+    "confirmCta": "Show advanced settings",
+    "ownResolver": {
+      "label": "I run my own DNS resolver",
+      "help": "For a DNS resolver on this device, such as dnscrypt-proxy. Your app then answers name lookups with real addresses instead of placeholder ones, so your resolver never keeps an address that stops working.",
+      "appHint": "Your app's own TUN setting still sends DNS (port 53) through the VPN. Apps such as FlClash and Clash Verge set this DNS hijack in their own settings, not in this configuration."
+    },
+    "applyHint": "Changes reach your app the next time it updates your subscription. To apply them sooner, wait a minute after saving, then update the subscription in your app.",
+    "saved": "Advanced settings saved"
+  },
   "region": {
     "title": "Where are you connecting from?",
     "help": "Leave this on Automatic unless connecting is unreliable. We use it only to choose what works where you are: the website names your key uses, the addresses it connects to first, the connection mode we suggest and, if you pick a country, the server location of a new key. It is kept with your key, deleted with it, and never shared.",

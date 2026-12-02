@@ -19,6 +19,7 @@ import { registerEdgeRoutes } from './httpEdges';
 import { appNoticeContent } from './appNotices';
 import { bodyIsCacheable, cacheIsServable } from './lib/edges/sni/country';
 import { checkInfraUrl } from './lib/urlSafety';
+import { applyProfileSettings, type ProfileSettings } from './lib/profileSettings';
 import { storedCountry, suggestionCountry, type CountryFields } from './lib/memberCountry';
 import { needsStoredCountry, nothingDue, planDelivery } from './lib/deliveryStamp';
 import { startAccountView } from './account';
@@ -416,8 +417,18 @@ async function subscriptionResponse(
     renderedEpoch?: number | null;
     validUntil?: number | null;
   },
-  opts: { hwid?: boolean; hints: ResponseHints; ifNoneMatch?: string | null },
+  opts: {
+    hwid?: boolean;
+    hints: ResponseHints;
+    ifNoneMatch?: string | null;
+    /** The member's own profile settings (lib/profileSettings.ts), applied here, after the cache. */
+    profile?: ProfileSettings | null;
+  },
 ): Promise<{ response: Response; notModified: boolean }> {
+  // The member's own settings go on last, on the answer only: the cached entry
+  // stays without them, so a change reaches the next fetch, and the ETag below
+  // is over what the app applies.
+  const content = applyProfileSettings(entry.content, opts.profile);
   // An edge-rendered body carries FCP's refresh hint, so a rotation reaches
   // apps that honour it in time; any other body keeps the backend's own value.
   const rendered = entry.renderedEpoch !== null && entry.renderedEpoch !== undefined;
@@ -449,7 +460,7 @@ async function subscriptionResponse(
     headers['vary'] = 'User-Agent';
   }
   headers['etag'] = await subscriptionEtag({
-    content: entry.content,
+    content,
     contentType: headers['content-type'],
     title: headers['profile-title'],
     updateInterval: headers['profile-update-interval'] ?? null,
@@ -460,7 +471,7 @@ async function subscriptionResponse(
       if (headers[name] !== undefined) kept[name] = headers[name];
     return { response: new Response(null, { status: 304, headers: kept }), notModified: true };
   }
-  return { response: new Response(entry.content, { status: 200, headers }), notModified: false };
+  return { response: new Response(content, { status: 200, headers }), notModified: false };
 }
 
 /**
@@ -1493,7 +1504,8 @@ http.route({
       // rendered against the entry's epoch token.
       await recordServed(fresh);
       // fresh + same format → cache hit
-      return (await subscriptionResponse(served.entry, { hints, ifNoneMatch })).response;
+      return (await subscriptionResponse(served.entry, { hints, ifNoneMatch, profile: dc.profile }))
+        .response;
     }
     // Revalidation fast path: a conditional request whose body is still cached
     // under the CURRENT edge token gets its 304 from that entry, with no panel
@@ -1507,6 +1519,7 @@ http.route({
         const answer = await subscriptionResponse(served.entry, {
           hints,
           ifNoneMatch,
+          profile: dc.profile,
         });
         if (answer.notModified) {
           await recordServed(held);
@@ -1555,7 +1568,7 @@ http.route({
         return (
           await subscriptionResponse(
             { content, contentType: fetched.contentType ?? 'text/plain', headers: fetched.headers },
-            { hwid: true, hints, ifNoneMatch },
+            { hwid: true, hints, ifNoneMatch, profile: dc.profile },
           )
         ).response;
       }
@@ -1612,7 +1625,12 @@ http.route({
       // hwid'd → `private, no-store` (device-specific); otherwise public + Vary: UA.
       // An inferred country shaped this body: it is this member's, here, now.
       return (
-        await subscriptionResponse(entry, { hwid: hasHwid || !cacheable, hints, ifNoneMatch })
+        await subscriptionResponse(entry, {
+          hwid: hasHwid || !cacheable,
+          hints,
+          ifNoneMatch,
+          profile: dc.profile,
+        })
       ).response;
     } catch (err) {
       // A HWID rejection (backend 404 for a device-limited key fetched without a
@@ -1635,7 +1653,9 @@ http.route({
         const served = await memberServed(stale);
         if ('refuse' in served) return unavailableResponse(served.refuse);
         await recordServed(stale);
-        return (await subscriptionResponse(served.entry, { hints, ifNoneMatch })).response;
+        return (
+          await subscriptionResponse(served.entry, { hints, ifNoneMatch, profile: dc.profile })
+        ).response;
       }
       console.error(
         `[subscription] fronted fetch failed: ${err instanceof Error ? err.message : String(err)}`,
@@ -1932,6 +1952,37 @@ http.route({
         );
       throw err;
     }
+  }),
+});
+
+// The member's own profile settings (the account page's "Advanced settings",
+// lib/profileSettings.ts): applied to every configuration their apps fetch from
+// the next fetch on. The body names every setting, as the member wants it. Not
+// sealed: a setting says how the member's device resolves names, nothing of
+// where they are or who they are.
+http.route({
+  path: '/api/v1/account/profile-settings',
+  method: 'POST',
+  handler: guard(async (ctx, req) => {
+    const member = await resolveMember(ctx, req, 'subscription:write');
+    if (!member) return errorJson('auth.unauthenticated', 'Authentication required', 401);
+    const rl = await ctx.runMutation(internal.rateLimits.enforce, {
+      policyKey: 'account.profile-settings',
+      subject: member.userId,
+    });
+    if (!rl.allowed) {
+      return errorJson('rate_limit.exceeded', 'Too many requests. Please slow down.', 429, {
+        retryAfterMs: rl.retryAfterMs,
+      });
+    }
+    const body = await readJson<{ ownResolver?: unknown }>(req);
+    if (typeof body.ownResolver !== 'boolean')
+      return errorJson('validation', 'ownResolver must be true or false', 400);
+    const profileSettings = await ctx.runMutation(internal.profileSettings.setForUser, {
+      userId: member.userId,
+      ownResolver: body.ownResolver,
+    });
+    return json({ profileSettings });
   }),
 });
 
