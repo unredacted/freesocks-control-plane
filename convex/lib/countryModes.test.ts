@@ -14,11 +14,10 @@ describe('parseCountryModes', () => {
     ]);
   });
 
-  test('drops the opt-out, bad codes, empty lists, repeats and non-lists', () => {
+  test('drops bad codes, empty lists, repeats and non-lists', () => {
     expect(parseCountryModes('nope')).toEqual([]);
     expect(
       parseCountryModes([
-        { country: 'ZZ', modes: ['a'] },
         { country: 'ir', modes: ['a'] },
         { country: 'RU', modes: [] },
         { country: 'RU', modes: [1, ''] },
@@ -29,10 +28,29 @@ describe('parseCountryModes', () => {
     ).toEqual([{ country: 'TR', modes: ['a'] }]);
   });
 
+  test('keeps the "Everywhere else" row (the opt-out code)', () => {
+    expect(parseCountryModes([{ country: 'ZZ', modes: ['privacy-reality'] }])).toEqual([
+      { country: 'ZZ', modes: ['privacy-reality'] },
+    ]);
+  });
+
   test('preferredModesFor', () => {
     const rows = [{ country: 'IR', modes: ['x'] }];
     expect(preferredModesFor(rows, 'IR')).toEqual(['x']);
     expect(preferredModesFor(rows, 'RU')).toBeNull();
     expect(preferredModesFor(rows, null)).toBeNull();
+  });
+
+  test('"Everywhere else" answers only "Somewhere else", never a guess', () => {
+    const rows = [
+      { country: 'IR', modes: ['freedom-xhttp'] },
+      { country: 'ZZ', modes: ['privacy-reality'] },
+    ];
+    expect(preferredModesFor(rows, 'IR')).toEqual(['freedom-xhttp']);
+    expect(preferredModesFor(rows, 'ZZ')).toEqual(['privacy-reality']);
+    // A detected country off the list, or none at all, may be a VPN abroad.
+    expect(preferredModesFor(rows, 'US')).toBeNull();
+    expect(preferredModesFor(rows, null)).toBeNull();
+    expect(preferredModesFor(rows, 'RU')).toBeNull();
   });
 });

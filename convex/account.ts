@@ -62,7 +62,7 @@ import { deliveryPolicyFor, rawUrlEdgeRequiredOf } from './edgeRender';
 import { freedomRawUrlWithheldOf } from './freedomDelivery';
 import { extraModeDegradedOf } from './lib/extraModeNodes';
 import { readingContextOf, memberViewOf } from './memberCountry';
-import { isListedOf, suggestModeOf } from './censoredCountries';
+import { isListedOf, suggestModesOf } from './censoredCountries';
 import { suggestionCountry } from './lib/memberCountry';
 import { pendingGiftRevealOf } from './billing';
 import type { OwnExits } from './lib/ownExits';
@@ -605,13 +605,14 @@ export interface AccountViewData {
   /**
    * The account route's part, present when the caller passed `geoCountry`: the
    * member-country reading context and the verdicts for this request's country.
-   * `suggestedModeId` is null when detection will store a reading first (the
-   * route asks again after it), since the suggestion reads the stored country.
+   * `suggestedModeIds` (most recommended first) is null when detection will
+   * store a reading first (the route asks again after it), since the
+   * suggestion reads the stored country.
    */
   route: {
     detect: boolean;
     ownExits: OwnExits;
-    suggestedModeId: string | null;
+    suggestedModeIds: string[] | null;
     geoCountryCensored: boolean;
   } | null;
 }
@@ -712,10 +713,10 @@ async function accountViewDataOf(
     // one of FCP's own exits may still be stored: the route compares the client
     // address (never passed in here) and asks again in that case.
     const reading = await readingContextOf(db);
-    const suggestedModeId =
+    const suggestedModeIds =
       reading.detect && geoCountry
         ? null
-        : await suggestModeOf(
+        : await suggestModesOf(
             db,
             tier.backend,
             suggestionCountry(await memberViewOf(db, userId), geoCountry),
@@ -723,7 +724,7 @@ async function accountViewDataOf(
     route = {
       detect: reading.detect,
       ownExits: reading.ownExits,
-      suggestedModeId,
+      suggestedModeIds,
       geoCountryCensored: await isListedOf(db, geoCountry),
     };
   }

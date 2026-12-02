@@ -502,7 +502,8 @@ export type DeliveryNoticeCode = (typeof DELIVERY_NOTICE_CODES)[number];
  * unpublish, a pool raised at registration (`pool_raised`, a warning), the
  * coverage cap (`listener_cap`: a ninth deployed, enabled listener;
  * `pool_below_coverage`: `desiredPublished` lowered under the coverage-listener
- * count), and the detector veto for a setup-owned relay.
+ * count; `pool_follows_locations`: a node whose pool follows its locations
+ * takes no count of its own), and the detector veto for a setup-owned relay.
  */
 export const POOL_CODES = [
   'pool_full',
@@ -510,6 +511,7 @@ export const POOL_CODES = [
   'pool_raised',
   'listener_cap',
   'pool_below_coverage',
+  'pool_follows_locations',
   'no_duplicate',
   'setup_owned',
   'not_live',

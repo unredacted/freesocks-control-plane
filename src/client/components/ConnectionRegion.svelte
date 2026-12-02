@@ -86,6 +86,9 @@
     try {
       const next = await setConnectionRegion(value === '' ? null : value);
       qc.setQueryData(queryKeys.connectionRegion, next);
+      // The account view's mode ranking follows the stored answer: refetch it
+      // so the picker's order and glow match the new country.
+      void qc.invalidateQueries({ queryKey: queryKeys.account, exact: true });
       changing = false;
       toast.success(
         t('region.saved'),

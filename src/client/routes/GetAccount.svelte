@@ -161,8 +161,11 @@
   const canSeal = sealingEnabled();
   // Signed in only: the view is a member route (before the account exists it
   // would answer 401 and stay errored).
+  // Keyed by the mode's family: another mode of the same family must not reload
+  // the view, or the question (and the answer in it) leaves the page meanwhile.
   const signupRegion = signupRegionQuery(
     () => baseModeId ?? null,
+    () => connectionModes.find((m) => m.id === baseModeId)?.family ?? null,
     () => isAuthed && canSeal && config.data?.countryQuestion === true && !subscription,
   );
   // Until the view answers, whether to ask is unknown: the key waits. A view
@@ -205,6 +208,23 @@
       : null,
   );
   let suggestedModeId = $derived(answerSuggestion?.modeId ?? account.data?.suggestedModeId ?? null);
+  // The picker's order (most recommended first) for the country answer. The
+  // answers' suggestions are kept from the last view that had them, so a pick
+  // never reorders the picker: picking a mode re-keys the region view (a
+  // refetch) and, for a mode that holds no country, hides the question.
+  let answerRankings = $state<Record<string, string[]>>({});
+  $effect(() => {
+    const s = signupRegion.data?.suggestions;
+    if (!s || Object.keys(s).length === 0) return;
+    answerRankings = Object.fromEntries(
+      Object.entries(s).map(([code, v]) => [code, v.modeIds.length ? v.modeIds : [v.modeId]]),
+    );
+  });
+  let modeRanking = $derived(
+    (!subscription && countryAnswer ? answerRankings[countryAnswer] : undefined) ??
+      account.data?.suggestedModeIds ??
+      [],
+  );
   let effectiveModeId = $derived(
     resolveEffectiveModeId({
       serverBacked: profileServerBacked,
@@ -701,6 +721,7 @@
           currentMode={account.data?.user.currentMode ?? null}
           selected={effectiveModeId}
           suggested={suggestedModeId}
+          ranking={modeRanking}
           serverBacked={profileServerBacked}
           deviceCount={0}
           disabled={actionsDisabled}

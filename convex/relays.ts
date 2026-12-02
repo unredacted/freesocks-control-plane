@@ -70,7 +70,12 @@ import {
   type PoolAdmit,
   type PoolListener,
 } from './lib/edges/pool';
-import { ensurePoolCapacity } from './lib/edges/poolCapacity';
+import {
+  ensurePoolCapacity,
+  followLocations,
+  followsLocations,
+  wantedPublished,
+} from './lib/edges/poolCapacity';
 import { laneForPublish } from './edgeLanes';
 import { admissionOf, publishedRefOf, setStateOf } from './lib/edges/setState';
 import { removableUnder } from './lib/edges/providerSet';
@@ -494,6 +499,10 @@ export function mapRelayAdmin(
       : null,
     providerPreference: r.providerPreference ?? null,
     desiredPublished: r.desiredPublished,
+    // How many addresses upkeep keeps in use, and whether that follows the
+    // node's locations (lib/edges/poolCapacity.ts) rather than its own setting.
+    wantedPublished: wantedPublished(r),
+    poolFollowsLocations: followsLocations(r),
     // The five per-origin knobs: the EFFECTIVE value (the origin's override,
     // else the fleet's) and which of them this origin overrides.
     standbyPerRelay: policy.standbyPerRelay,
@@ -1052,6 +1061,18 @@ export const update = internalMutation({
     // Capacity follows coverage (lib/edges/poolCapacity.ts): a pool that cannot
     // give every deployed, enabled listener a slot is refused rather than
     // silently raised back on the next tick.
+    // A node whose pool follows its locations is sized by them
+    // (lib/edges/poolCapacity.ts): its count is set per location instead.
+    if (
+      p.desiredPublished !== undefined &&
+      p.desiredPublished !== row.desiredPublished &&
+      followsLocations(row)
+    )
+      throw new ConvexError({
+        code: 'edge.pool_follows_locations',
+        message:
+          "This node's pool follows its locations: set how many addresses a location keeps on that location instead",
+      });
     if (p.desiredPublished !== undefined) {
       const coverage = coverageListeners(await poolListenersOf(ctx.db, id)).length;
       if (p.desiredPublished < coverage)
@@ -2154,7 +2175,31 @@ export const ensureCapacity = internalMutation({
   handler: async (ctx, { relayId }) => {
     const relay = await ctx.db.get(relayId);
     if (!relay) return null;
-    return ensurePoolCapacity(ctx, relay);
+    const r = await ensurePoolCapacity(ctx, relay);
+    // A node whose pool follows its locations (sized by `followLocations`
+    // earlier in the pass): upkeep fills to `wanted`, or while a location or
+    // transport has nothing in use.
+    const follows = followsLocations(relay) && relay.followWanted !== undefined;
+    return {
+      ...r,
+      wanted: follows ? relay.followWanted! : r.to,
+      followDeficit: follows ? r.deficit : 0,
+    };
+  },
+});
+
+/**
+ * Keep a node whose pool follows its locations on them (lib/edges/poolCapacity.ts
+ * `followLocations`): the reconcile runs it for every node it may touch, before
+ * the switches that hold automatic pool actions back, so the count the admin
+ * shows is current even while upkeep is off or the pass is out of starts.
+ */
+export const followPoolLocations = internalMutation({
+  args: { relayId: v.id('relays') },
+  handler: async (ctx, { relayId }) => {
+    const relay = await ctx.db.get(relayId);
+    if (!relay) return null;
+    return followLocations(ctx, relay);
   },
 });
 

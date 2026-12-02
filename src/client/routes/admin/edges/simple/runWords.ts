@@ -364,14 +364,14 @@ export function spareInUseWords(
   node: {
     enabled: boolean;
     setupOwned: boolean;
-    desiredPublished: number;
+    wantedPublished: number;
     publishedEdgeIds: ReadonlyArray<string | null>;
   },
   slot: SpareSlot | null = null,
 ): string | null {
   if (!node.enabled || node.setupOwned) return null;
   const published = node.publishedEdgeIds.filter(Boolean).length;
-  const wanted = node.desiredPublished;
+  const wanted = node.wantedPublished;
   if (wanted <= published) return null;
   if (slot?.takesSlot === false) return heldSpareWords(slot);
   if (!config.enabled || !config.autoPublishStandby) return null;

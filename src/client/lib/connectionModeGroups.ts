@@ -89,14 +89,77 @@ export function groupModesByFamily(modes: PickerMode[], families: PickerFamily[]
 }
 
 /**
- * The leaf a family selects when the member picks the parent card: its declared
- * default if that is selectable, else the first selectable child, else the first
- * child at all (so a click is never a no-op on a fully-unavailable family).
+ * The leaf a family selects when the member picks the parent card: its
+ * best-ranked selectable child when the member's country ranks any (so the
+ * card marked "Recommended for you" selects the recommended method, not the
+ * family default), else its declared default if that is selectable, else the
+ * first selectable child, else the first child at all (so a click is never a
+ * no-op on a fully-unavailable family).
  */
-export function familyTargetMode(children: PickerMode[]): PickerMode | undefined {
+export function familyTargetMode(
+  children: PickerMode[],
+  ranks: ReadonlyMap<string, number> = new Map(),
+): PickerMode | undefined {
+  const ranked = children
+    .filter((m) => m.available && ranks.has(m.id))
+    .sort((a, b) => ranks.get(a.id)! - ranks.get(b.id)!)[0];
   return (
+    ranked ??
     children.find((m) => m.isFamilyDefault && m.available) ??
     children.find((m) => m.available) ??
     children[0]
   );
+}
+
+/**
+ * Each recommended leaf's rank, 1 = most recommended, from the server's
+ * ranking (`suggestedModeIds`, or a sign-up answer's `modeIds`). Ids the
+ * picker isn't showing are skipped, so the ranks it does show have no gaps;
+ * a repeated id keeps its first place.
+ */
+export function modeRanks(
+  ranking: readonly string[],
+  modes: readonly PickerMode[],
+): Map<string, number> {
+  const out = new Map<string, number>();
+  for (const id of ranking) {
+    if (out.has(id) || !modes.some((m) => m.id === id)) continue;
+    out.set(id, out.size + 1);
+  }
+  return out;
+}
+
+/**
+ * The picker in the country's order, inside each family only: a family's
+ * ranked transports first (by rank), then the rest in catalog order. The
+ * families themselves keep the catalog order the operator set (Freedom
+ * before Privacy, say), whatever the country: a member on a VPN abroad is
+ * often in a censored country, so the family order never follows a guess.
+ * Never drops or adds a group or a leaf.
+ */
+export function orderTransportsByRank(
+  groups: readonly ModeGroup[],
+  ranks: ReadonlyMap<string, number>,
+): ModeGroup[] {
+  const rankOf = (id: string) => ranks.get(id) ?? Number.POSITIVE_INFINITY;
+  return groups.map((g) => ({
+    ...g,
+    children: g.children
+      .map((m, order) => ({ m, order, rank: rankOf(m.id) }))
+      .sort((a, b) => a.rank - b.rank || a.order - b.order)
+      .map((x) => x.m),
+  }));
+}
+
+/** A group's rank: its best-ranked leaf's, or undefined when none is ranked. */
+export function groupRank(
+  group: ModeGroup,
+  ranks: ReadonlyMap<string, number>,
+): number | undefined {
+  let best: number | undefined;
+  for (const m of group.children) {
+    const r = ranks.get(m.id);
+    if (r !== undefined && (best === undefined || r < best)) best = r;
+  }
+  return best;
 }

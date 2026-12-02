@@ -87,7 +87,7 @@
     {/if}
   </Table.Cell>
   <Table.Cell>
-    <div class="text-sm tabular-nums">{relay.publishedCount}/{relay.desiredPublished}</div>
+    <div class="text-sm tabular-nums">{relay.publishedCount}/{relay.wantedPublished}</div>
     <PoolStrip
       publishedEdgeIds={relay.publishedEdgeIds}
       desired={relay.desiredPublished}

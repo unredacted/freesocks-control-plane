@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { suggestModeFor, type SuggestibleMode } from './modeSuggestion';
+import { rankModesFor, suggestModeFor, type SuggestibleMode } from './modeSuggestion';
 
 const MODES: SuggestibleMode[] = [
   { id: 'ws', isCensorshipRecommended: false, available: true },
@@ -81,9 +81,43 @@ describe('suggestModeFor', () => {
     expect(
       suggestModeFor({ ...base, modes, country: 'IR', cells: null, preferred: ['xhttp', 'gone'] }),
     ).toBe('reality');
-    // No country: no preference applies.
+    // No country: the caller passes the "Everywhere else" row, and it applies.
     expect(suggestModeFor({ ...base, country: null, cells: null, preferred: ['xhttp'] })).toBe(
-      'ws',
+      'xhttp',
     );
+    expect(suggestModeFor({ ...base, country: null, cells: null, preferred: null })).toBe('ws');
+  });
+});
+
+describe('rankModesFor', () => {
+  test("the country's served modes, in the operator's order", () => {
+    expect(
+      rankModesFor({ ...base, country: 'IR', cells: null, preferred: ['xhttp', 'gone', 'ws'] }),
+    ).toEqual(['xhttp', 'ws']);
+  });
+
+  test('a mode the backend does not serve is left out, and the next one leads', () => {
+    const modes = MODES.map((m) => (m.id === 'xhttp' ? { ...m, available: false } : m));
+    expect(
+      rankModesFor({ ...base, modes, country: 'IR', cells: null, preferred: ['xhttp', 'reality'] }),
+    ).toEqual(['reality']);
+  });
+
+  test('without a list (or none of it served), only the verdict', () => {
+    expect(rankModesFor({ ...base, country: 'IR', cells: null })).toEqual(['reality']);
+    expect(rankModesFor({ ...base, country: null, cells: null, preferred: null })).toEqual(['ws']);
+    const modes = MODES.map((m) => (m.id === 'xhttp' ? { ...m, available: false } : m));
+    expect(
+      rankModesFor({ ...base, modes, country: 'IR', cells: null, preferred: ['xhttp'] }),
+    ).toEqual(['reality']);
+  });
+
+  test('the first entry is always the verdict', () => {
+    for (const preferred of [null, ['ws'], ['xhttp', 'reality'], ['nope']]) {
+      for (const country of [null, 'IR', 'DE']) {
+        const args = { ...base, country, cells: null, preferred };
+        expect(rankModesFor(args)[0]).toBe(suggestModeFor(args));
+      }
+    }
   });
 });

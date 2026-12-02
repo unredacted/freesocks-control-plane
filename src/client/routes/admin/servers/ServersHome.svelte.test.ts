@@ -71,6 +71,7 @@ const relay = (slug: string, origin: unknown, publishedCount: number) => ({
   enabled: true,
   publishedCount,
   desiredPublished: 2,
+  wantedPublished: 2,
   publishedEdgeIds: [],
   standbyEdgeIds: [],
   quarantine: null,

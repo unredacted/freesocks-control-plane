@@ -333,7 +333,11 @@ describe('suggestions for the sign-up question', () => {
       countries: ['IR', 'RU', 'ZZ'],
     });
     // A privacy-family suggestion: exit locations never place those keys.
-    expect(s.IR).toEqual({ modeId: 'privacy-reality', locations: [] });
+    expect(s.IR).toEqual({
+      modeId: 'privacy-reality',
+      modeIds: ['privacy-reality'],
+      locations: [],
+    });
     expect(s.RU!.locations).toEqual([]);
     expect(s.ZZ!.locations).toEqual([]);
     expect(s.RU!.modeId).not.toBe('no-such-mode');
@@ -352,7 +356,53 @@ describe('suggestions for the sign-up question', () => {
       userId: w.userId,
       countries: ['IR'],
     });
-    expect(s.IR).toEqual({ modeId: 'freedom-ws', locations: ['loc-gone', 'loc-b'] });
+    expect(s.IR).toEqual({
+      modeId: 'freedom-ws',
+      modeIds: ['freedom-ws'],
+      locations: ['loc-gone', 'loc-b'],
+    });
+  });
+
+  test("each answer carries the country's served modes in order, for the picker", async () => {
+    const w = await world();
+    await w.t.run((ctx) =>
+      upsertSettingRow(
+        ctx,
+        'delivery.country.modes',
+        JSON.stringify([
+          { country: 'IR', modes: ['privacy-reality', 'no-such-mode', 'freedom-ws'] },
+        ]),
+      ),
+    );
+    const s = await w.t.query(internal.censoredCountries.suggestionsForCountries, {
+      userId: w.userId,
+      countries: ['IR', 'ZZ'],
+    });
+    expect(s.IR!.modeIds).toEqual(['privacy-reality', 'freedom-ws']);
+    expect(s.IR!.modeId).toBe('privacy-reality');
+    // No list: only the verdict.
+    expect(s.ZZ!.modeIds).toEqual([s.ZZ!.modeId]);
+  });
+
+  test('"Everywhere else" answers "Somewhere else"; a censored country keeps its own rule', async () => {
+    const w = await world();
+    await w.t.run((ctx) =>
+      upsertSettingRow(
+        ctx,
+        'delivery.country.modes',
+        JSON.stringify([{ country: 'ZZ', modes: ['privacy-reality'] }]),
+      ),
+    );
+    const s = await w.t.query(internal.censoredCountries.suggestionsForCountries, {
+      userId: w.userId,
+      countries: ['RU', 'ZZ'],
+    });
+    expect(s.ZZ).toEqual({
+      modeId: 'privacy-reality',
+      modeIds: ['privacy-reality'],
+      locations: [],
+    });
+    expect(s.RU!.modeId).not.toBe('privacy-reality');
   });
 
   test('locations stay empty with ordering by country off', async () => {

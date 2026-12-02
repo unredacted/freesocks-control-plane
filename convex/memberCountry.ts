@@ -315,8 +315,12 @@ export const noteSeenCountryForUser = internalMutation({
   handler: async (
     ctx,
     a,
-  ): Promise<{ effective: string | null; source: 'choice' | 'guess' | 'none' }> => {
-    const nothing = { effective: null, source: 'none' as const };
+  ): Promise<{
+    effective: string | null;
+    source: 'choice' | 'guess' | 'none';
+    choice: string | null;
+  }> => {
+    const nothing = { effective: null, source: 'none' as const, choice: null };
     const user = await ctx.db.get(a.userId);
     if (!user) return nothing;
     const { cfg, listed } = await settingsAndList(ctx.db);
@@ -326,7 +330,11 @@ export const noteSeenCountryForUser = internalMutation({
       .withIndex('by_user_state', (q) => q.eq('userId', a.userId).eq('state', 'active'))
       .collect();
     const currentId = (subs.find((s) => s._id === user.currentSubscriptionId) ?? subs[0])?._id;
-    let current: { effective: string | null; source: 'choice' | 'guess' | 'none' } = nothing;
+    let current: {
+      effective: string | null;
+      source: 'choice' | 'guess' | 'none';
+      choice: string | null;
+    } = nothing;
     for (const s of subs) {
       const family = await memberFamilyOf(ctx.db, s, user);
       if (family !== 'freedom') continue;
@@ -339,7 +347,7 @@ export const noteSeenCountryForUser = internalMutation({
       );
       if (s._id === currentId) {
         const view = memberCountryView(family, fieldsOf(after), cfg, listed, now);
-        current = { effective: view.effective, source: view.source };
+        current = { effective: view.effective, source: view.source, choice: view.choice };
       }
     }
     return current;

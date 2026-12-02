@@ -1,7 +1,7 @@
 # FreeSocks translation review — Arabic (العربية)
 
 Generated from `messages/en.json` (source of truth) vs `messages/ar.json`.
-**427 of 1021 strings are missing** (the app currently shows English for
+**429 of 1022 strings are missing** (the app currently shows English for
 those); the rest are first-pass machine translations that need a native speaker's
 review.
 
@@ -873,7 +873,7 @@ review.
 | `region.alsoMirrors` | This also shapes your mirror links. | ⚠️ **MISSING** |
 | `region.automaticMirrorWarn` | Automatic doesn't apply to mirror links. They won't be set up for any country. | ⚠️ **MISSING** |
 
-## `delivery` — The connection-mode picker: "Beat censorship" (for censored countries) vs "Maximum privacy" (for open internet), plus the switch-confirmation dialog. *(28 missing)*
+## `delivery` — The connection-mode picker: "Beat censorship" (for censored countries) vs "Maximum privacy" (for open internet), plus the switch-confirmation dialog. *(30 missing)*
 
 | Key | English | Arabic (العربية) |
 | --- | --- | --- |
@@ -902,7 +902,8 @@ review.
 | `delivery.privacyHysteriaTitle` | Hysteria | ⚠️ **MISSING** |
 | `delivery.privacyHysteriaBody` | Uses UDP for quicker connections on Wi-Fi and mobile. Your configuration also includes a REALITY connection to use when UDP is blocked. | ⚠️ **MISSING** |
 | `delivery.transportLabel` | Connection method | ⚠️ **MISSING** |
-| `delivery.recommended` | Recommended | موصى به |
+| `delivery.recommendedForYou` | Recommended for you | ⚠️ **MISSING** |
+| `delivery.alsoRecommended` | Also recommended | ⚠️ **MISSING** |
 | `delivery.unavailable` | Not available yet | غير متوفر بعد |
 | `delivery.currentUnavailable` | Currently unavailable | ⚠️ **MISSING** |
 | `delivery.confirmTitle` | Switch to "{label}"? | التبديل إلى " {label} "? |

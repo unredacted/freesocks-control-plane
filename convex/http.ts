@@ -1168,10 +1168,10 @@ http.route({
     const { route } = data;
     // Always present: the route passes geoCountry (a country or null).
     if (!route) throw new Error('account view: no route part');
-    const suggestion = async (): Promise<string> => {
+    const suggestion = async (): Promise<string[]> => {
       const ownExit = isOwnExit(resolveClientIp(req), route.ownExits);
       const storing = route.detect && (!!geoCountry || ownExit);
-      if (!storing && route.suggestedModeId !== null) return route.suggestedModeId;
+      if (!storing && route.suggestedModeIds !== null) return route.suggestedModeIds;
       const stored = storing
         ? await ctx.runMutation(internal.memberCountry.noteSeenCountryForUser, {
             userId: member.userId,
@@ -1184,9 +1184,15 @@ http.route({
         country: suggestionCountry(stored, geoCountry),
       });
     };
-    const [view, suggestedModeId] = await Promise.all([started.finish(), suggestion()]);
+    const [view, suggestedModeIds] = await Promise.all([started.finish(), suggestion()]);
     const { geoCountryCensored } = route;
-    return json({ ...view, geoCountry, suggestedModeId, geoCountryCensored });
+    return json({
+      ...view,
+      geoCountry,
+      suggestedModeId: suggestedModeIds[0] ?? null,
+      suggestedModeIds,
+      geoCountryCensored,
+    });
   }),
 });
 
