@@ -18,6 +18,7 @@
    *   rank        its place in the current country's order (null: not preferred here)
    *   preferState the order's state for it here, when preferred
    *   ports       its list's ports
+   *   checksFrom  countries its list's checks from inside run from
    *   onClose
    */
   import { useQueryClient } from '@tanstack/svelte-query';
@@ -31,17 +32,22 @@
   import { edgeConfigQuery } from '@client/lib/edgesApi';
   import {
     actOnNames,
+    applyVantage,
+    checkNamesFrom,
     invalidateSni,
     judgeNames,
     useNamesAnyway,
     type NameAction,
   } from '@client/lib/sniApi';
   import {
-    EVERYWHERE,
-    fetchPreferences,
-    putPreferences,
-    type PreferenceState,
-  } from '@client/lib/sniPageApi';
+    fetchSniPreferences,
+    invalidateSniPreferences,
+    putSniPreferences,
+  } from '@client/lib/sniPreferencesApi';
+  import {
+    SNI_PREFERENCE_EVERYWHERE as EVERYWHERE,
+    type SniPreferenceState as PreferenceState,
+  } from '../../../../../shared/contracts/sniPreferences';
   import { transportName } from '@client/lib/transportName';
   import type { SniBinding } from '../../../../../shared/contracts/sni';
   import ConfirmDialog from '../components/ConfirmDialog.svelte';
@@ -49,12 +55,12 @@
   import { drainLength } from '../simple/drainWords';
   import StatusDot from '../simple/StatusDot.svelte';
   import MoveNameDialog from './MoveNameDialog.svelte';
+  import { preferLines } from './lib/huntWords';
   import { MOVE_WORDS, nameActionWords, strandedWords } from './lib/listWords';
   import {
     PREFERENCE_STATE_WORDS,
     checkSentence,
     countryStates,
-    countryTab,
     deliverySentence,
     deliveryStatus,
     historyLines,
@@ -73,6 +79,9 @@
     offersUseAnyway,
     sniErrorWords,
     useAnywayDoneWords,
+    vantageAppliedWords,
+    vantageRequestedWords,
+    vantageSuggestionWords,
   } from './lib/words';
 
   interface Props {
@@ -83,6 +92,8 @@
     rank?: number | null;
     preferState?: PreferenceState | null;
     ports?: readonly SniBinding[];
+    /** Countries the checks from inside run from for its list (empty: off). */
+    checksFrom?: readonly string[];
     onClose: () => void;
   }
   let {
@@ -93,6 +104,7 @@
     rank = null,
     preferState = null,
     ports = [],
+    checksFrom = [],
     onClose,
   }: Props = $props();
 
@@ -131,6 +143,8 @@
     } finally {
       busy = false;
       invalidateSni(qc);
+      // A block, retire or burn moves a preferred name's state too.
+      invalidateSniPreferences(qc);
     }
   }
 
@@ -148,13 +162,26 @@
     const n = name;
     if (!n) return;
     const r = await run(async () => {
-      const now = await fetchPreferences(cc);
+      const now = await fetchSniPreferences(cc);
       const before = [...now.names].sort((a, b) => a.rank - b.rank).map((x) => x.name);
       const after = on ? withPreferred(before, n) : withoutPreferred(before, n);
-      await putPreferences(cc, after);
+      await putSniPreferences(cc, after);
       return preferenceSavedWords(cc, before, after);
     });
     if (r) toast.success(r);
+  }
+
+  async function applyChecks(cc: string) {
+    const n = name;
+    if (!n || !page) return;
+    const r = await run(() => applyVantage(page.list.slug, [n], cc));
+    if (r) toast.success(vantageAppliedWords(r));
+  }
+  async function checkFrom(cc: string) {
+    const n = name;
+    if (!n || !page) return;
+    const r = await run(() => checkNamesFrom(page.list.slug, [n], cc));
+    if (r) toast.success(vantageRequestedWords(r));
   }
 
   async function judge(cc: string, state: 'blocked' | 'unknown') {
@@ -267,6 +294,8 @@
           {:else}
             <ul class="divide-y rounded-md border">
               {#each states as s (s.cc)}
+                {@const v = row.vantage.find((x) => x.country === s.cc)}
+                {@const said = v ? vantageSuggestionWords(v) : null}
                 <li class="px-2.5 py-1.5">
                   <p class="flex flex-wrap items-baseline gap-x-2">
                     <span class="w-7 font-medium">{s.cc}</span>
@@ -293,10 +322,46 @@
                   {#each s.evidence as line (line)}
                     <p class="text-muted-foreground text-xs">{line}</p>
                   {/each}
+                  {#if said}<p class="text-muted-foreground text-xs">{said}</p>{/if}
+                  {#if (v && (v.decision === 'suggest' || v.decision === 'conflict')) || checksFrom.includes(s.cc)}
+                    <p class="flex flex-wrap gap-x-3">
+                      {#if v && (v.decision === 'suggest' || v.decision === 'conflict')}
+                        <Button
+                          variant="link"
+                          size="sm"
+                          class="h-auto p-0 text-xs"
+                          disabled={busy}
+                          onclick={() => applyChecks(s.cc)}
+                        >
+                          {v.decision === 'conflict'
+                            ? v.provenance === 'list'
+                              ? 'Use the list instead'
+                              : 'Use the checks instead'
+                            : 'Apply what the checks suggest'}
+                        </Button>
+                      {/if}
+                      {#if checksFrom.includes(s.cc)}
+                        <Button
+                          variant="link"
+                          size="sm"
+                          class="h-auto p-0 text-xs"
+                          disabled={busy}
+                          onclick={() => checkFrom(s.cc)}
+                        >
+                          Check from there now
+                        </Button>
+                      {/if}
+                    </p>
+                  {/if}
                 </li>
               {/each}
             </ul>
           {/if}
+          {#each preferLines(row) as line (line.text)}
+            <p class={line.doubt ? 'text-amber-700 dark:text-amber-400' : 'text-muted-foreground'}>
+              {line.text}
+            </p>
+          {/each}
         </section>
 
         <section class="space-y-1.5">
@@ -361,7 +426,7 @@
                 disabled={busy || !name}
                 onclick={() => prefer(preferWhere, true)}
               >
-                Prefer in {countryTab(preferWhere)}
+                Prefer {whereWords(preferWhere)}
               </Button>
             {/if}
           </div>

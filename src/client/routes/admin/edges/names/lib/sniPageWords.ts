@@ -15,10 +15,10 @@ import type {
   SniVantageRow,
 } from '../../../../../../shared/contracts/sni';
 import {
-  EVERYWHERE,
-  type PreferenceState,
+  SNI_PREFERENCE_EVERYWHERE as EVERYWHERE,
+  type SniPreferenceState as PreferenceState,
   type SniPreferenceView,
-} from '../../../../../lib/sniPageContract';
+} from '../../../../../../shared/contracts/sniPreferences';
 import { CHECK_WORDS, ago, vantageLine, type Dot } from './words';
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;

@@ -24,15 +24,18 @@
   import { Skeleton } from '@client/components/ui/skeleton';
   import { ApiCallError } from '@client/lib/api';
   import { familiesQuery, sniConfigQuery } from '@client/lib/sniApi';
+  import { familyDetailsQueries } from '@client/lib/sniPageApi';
   import {
-    EVERYWHERE,
-    MAX_PREFERRED,
-    familyDetailsQueries,
-    preferencesQuery,
-    putPreferences,
-    sniPageKeys,
+    invalidateSniPreferences,
+    putSniPreferences,
+    sniPreferenceKeys,
+    sniPreferencesQuery,
+  } from '@client/lib/sniPreferencesApi';
+  import {
+    MAX_SNI_PREFERENCES,
+    SNI_PREFERENCE_EVERYWHERE as EVERYWHERE,
     type SniPreferenceView,
-  } from '@client/lib/sniPageApi';
+  } from '../../../../../shared/contracts/sniPreferences';
   import { searchParam } from '@client/lib/urlState.svelte';
   import { cn } from '@client/lib/utils';
   import NameLine from './NameLine.svelte';
@@ -72,11 +75,7 @@
   let names = $derived(pageNames(details.details));
 
   // --- the country's order: saved at once, shown at once ---------------------------------------
-  const prefs = preferencesQuery(() => country);
-  // A server without the order yet: the page still works, without Preferred.
-  let prefsMissing = $derived(
-    prefs.error instanceof ApiCallError && [404, 405].includes(prefs.error.status),
-  );
+  const prefs = sniPreferencesQuery(() => country);
   // The order while a save runs (null: the server's).
   let pending = $state<{ country: string; names: string[] } | null>(null);
   let shownPrefs = $derived.by((): SniPreferenceView | null => {
@@ -112,7 +111,7 @@
     try {
       while (pending && pending.country === cc && pending.names !== sent) {
         sent = pending.names;
-        qc.setQueryData(sniPageKeys.preferences(cc), await putPreferences(cc, sent));
+        qc.setQueryData(sniPreferenceKeys.country(cc), await putSniPreferences(cc, sent));
       }
       if (sent && before.length !== sent.length)
         toast.success(preferenceSavedWords(cc, before, sent));
@@ -121,7 +120,8 @@
     } finally {
       pending = null;
       saving = false;
-      void qc.invalidateQueries({ queryKey: sniPageKeys.preferences(cc) });
+      // Every country: a name's state elsewhere can move with this order.
+      invalidateSniPreferences(qc);
     }
   }
 
@@ -139,9 +139,11 @@
   let open = $derived(sniParam.value || null);
   let openPage = $derived(names.find((n) => n.row.name === open) ?? null);
   let openPref = $derived(groups.preferred.find((p) => p.name === open) ?? null);
-  let openPorts = $derived(
-    details.details.find((d) => d.family.slug === openPage?.list.slug)?.bindings ?? [],
+  let openDetail = $derived(
+    details.details.find((d) => d.family.slug === openPage?.list.slug) ?? null,
   );
+  let openPorts = $derived(openDetail?.bindings ?? []);
+  let openChecksFrom = $derived(openDetail?.vantage.enabled ? openDetail.vantage.countries : []);
   // "Find a list for it" from the sample: a name its list's cover site refuses.
   let fixing = $state<(typeof names)[number] | null>(null);
   let fixOpen = $state(false);
@@ -207,9 +209,7 @@
         </span>
       {/if}
     </div>
-    {#if prefsMissing}
-      <p class="text-muted-foreground text-sm">This server has no preference order yet.</p>
-    {:else if prefs.isPending}
+    {#if prefs.isPending}
       <Skeleton class="h-16 w-full" />
     {:else if prefs.isError}
       <p class="text-destructive text-sm">{sniErrorWords(codeOf(prefs.error))}</p>
@@ -256,11 +256,11 @@
               list={u.page.list.label}
               onOpen={() => (sniParam.value = u.name)}
             />
-            {#if !prefsMissing && prefs.data}
+            {#if prefs.data}
               <Button
                 variant="ghost"
                 size="sm"
-                disabled={saving || order.length >= MAX_PREFERRED}
+                disabled={saving || order.length >= MAX_SNI_PREFERENCES}
                 aria-label={`Prefer ${u.name} ${whereWords(country)}`}
                 onclick={() => void saveOrder(withPreferred(order, u.name))}
               >
@@ -329,6 +329,7 @@
   rank={openPref?.rank ?? null}
   preferState={openPref?.state ?? null}
   ports={openPorts}
+  checksFrom={openChecksFrom}
   onClose={() => (sniParam.value = null)}
 />
 {#if fixing}

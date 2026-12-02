@@ -230,14 +230,6 @@ describe('the SNIs page', () => {
     ]);
   });
 
-  test('without the order on the server, the names still show and nothing offers Prefer', async () => {
-    serve(null);
-    await mount('/admin/servers/snis?country=IR');
-    expect(document.body.textContent).toContain('This server has no preference order yet.');
-    expect(list('Usable').sort()).toEqual(['one.example', 'three.example', 'two.example']);
-    expect(buttons('Prefer one.example in IR')).toEqual([]);
-  });
-
   test('a name opens its sheet, and the address says which', async () => {
     serve(['two.example']);
     await mount('/admin/servers/snis?country=IR');

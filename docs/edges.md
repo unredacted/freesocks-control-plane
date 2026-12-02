@@ -4966,7 +4966,8 @@ list).
   Prefer in / Stop preferring, Block in / Unblock, Allow off-network, Move to another list
   (`names/MoveNameDialog.svelte`, which also finds a list that serves it; a name marked as working
   that no member gets says so and offers it as "Find a list for it"), Retire or Bring back, Burn,
-  Check again.
+  Check again; per country, the checks' suggestion with Apply (or "Use the checks instead" on a
+  conflict) and "Check from there now" where its list's checks run.
 - Ports (`names/SnisPorts.svelte`): each SNI list in one line (what its ports show a stranger: one
   cover site, or each SNI's own site; its counts, its network), and under it each port that uses it
   with the node page's status line and next step (`names/FamilyPort.svelte`); "Add an SNI list".
@@ -4988,8 +4989,10 @@ list).
   put on the port that no member gets, because no node behind its port is fronted (or, behind a
   fronted node, because no send FCP saw through carries it yet). Such a row never reads "goes to
   the node with the next send": that line is only for an SNI that is not on the node. Each row says
-  its state and why in one sentence; what was measured (the check, the handshakes, timing, countries, OONI, sources, the
-  score) is under Details. Three filters: Action needed (suggestions, waiting for a test or a send,
+  its state and why in one sentence. For a found name, what was measured (the check, the
+  handshakes, timing, countries, OONI, sources, the score) is under Details; a name of the list
+  links to its sheet on the SNIs page ("Details and actions"), which holds its checks, countries,
+  "Allow off-network" and its own actions. Three filters: Action needed (suggestions, waiting for a test or a send,
   failing, any name member reports or the checks from inside a country single out, and a name you
   marked "Works in" that its cover site refuses, with "Find a list for it"), In use,
   All. Picked names of the list can be checked again, retired (confirmed: it states the name drain,
