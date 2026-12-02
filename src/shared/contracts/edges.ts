@@ -3203,18 +3203,88 @@ export const QuarantineView = z.object({
 });
 export type QuarantineView = z.infer<typeof QuarantineView>;
 
+/** One merged timeline row: an audit row and which subject it came from. */
+export const TimelineEntry = AuditEntry.extend({
+  /** Which row the entry came from (for the icon and the link). */
+  subject: z.enum(['relay', 'edge', 'rotation', 'probe', 'listener', 'other']),
+});
+export type TimelineEntry = z.infer<typeof TimelineEntry>;
+
 /** `GET relays/{id}/timeline`: merged audit rows (relay, non-destroyed edges, rotations, probe verdicts), newest first. */
 export const TimelineResponse = z.object({
-  entries: z.array(
-    AuditEntry.extend({
-      /** Which row the entry came from (for the icon and the link). */
-      subject: z.enum(['relay', 'edge', 'rotation', 'probe', 'listener', 'other']),
-    }),
-  ),
+  entries: z.array(TimelineEntry),
   /** More rows exist beyond the cap. */
   truncated: z.boolean().default(false),
 });
 export type TimelineResponse = z.infer<typeof TimelineResponse>;
+
+const RotationTrigger = z.enum(['manual', 'detector', 'api', 'reconcile']);
+
+/**
+ * `GET relays/{id}/timeline/{auditId}`: one timeline row with what it was
+ * about (the node page's Activity details). 404 when the row is not this origin's.
+ * The payload is the stored one, already cut to the action's audit allowlist.
+ */
+export const TimelineEventDetail = z.object({
+  entry: TimelineEntry,
+  actor: z.object({
+    /** The admin who did it, or who started its run; null for FCP's own work. */
+    adminName: z.string().nullable(),
+    /** What started it: the row's own `trigger`, else its run's; null when neither names one. */
+    trigger: RotationTrigger.nullable(),
+  }),
+  /** The run the row belongs to (its target or its payload's `rotationId`). */
+  rotation: z
+    .object({
+      id: z.string(),
+      kind: z.enum(['provision', 'publish', 'replace']),
+      trigger: RotationTrigger,
+      phase: z.string(),
+      terminal: z.boolean(),
+      outcome: z.string().nullable(),
+      reason: z.string().nullable(),
+      burn: z.boolean(),
+      /** Host entries the run planned to re-point. */
+      hostsPlanned: z.number(),
+      startedAt: iso,
+      finishedAt: isoN,
+    })
+    .nullable(),
+  /** The addresses it names: `subject` (acted on), `from` (replaced), `to` (put in). */
+  edges: z.array(
+    z.object({
+      id: z.string(),
+      role: z.enum(['subject', 'from', 'to']),
+      name: z.string(),
+      addresses: z.object({
+        v4: z.string().nullable(),
+        v6: z.string().nullable(),
+        hostname: z.string().nullable(),
+      }),
+      layer: z.enum(['l4', 'l7']),
+      status: z.string(),
+      provider: z.string().nullable(),
+    }),
+  ),
+  /** The transport it names (or its run's); null when none. */
+  listener: z
+    .object({
+      id: z.string(),
+      listenerKey: z.string(),
+      protocol: ListenerProtocolId,
+      streamTransport: ListenerStreamTransport,
+      security: ListenerSecurity,
+      originPort: z.number(),
+      retired: z.boolean(),
+    })
+    .nullable(),
+  /** The run's other rows, or (with no run) the address's recent rows; oldest first. */
+  related: z.array(TimelineEntry),
+  relatedBy: z.enum(['rotation', 'edge']).nullable(),
+  /** More related rows exist than were read. */
+  relatedTruncated: z.boolean(),
+});
+export type TimelineEventDetail = z.infer<typeof TimelineEventDetail>;
 
 /** `GET providers/usage`: capacity and budget per account, desired vs published per relay. */
 export const ProvidersUsageResponse = z.object({

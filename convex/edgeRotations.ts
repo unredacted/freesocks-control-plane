@@ -908,15 +908,21 @@ export const getForAdmin = internalQuery({
  * operator's request, publish/unpublish, rotated, burned, quarantine and its
  * resolution). Rows created before `auditIds` existed fall back to scanning the
  * origin's and edges' newest rows for a matching `rotationId` payload
- * (`auditLog.payload` is untyped, so it cannot be indexed).
+ * (`auditLog.payload` is untyped, so it cannot be indexed). `truncated`: a
+ * bounded read came back full, so older rows may be missing. Shared by the
+ * rotation drawer and the node Activity details (edgeOperator.timelineEvent).
  */
-async function rotationAuditTrail(ctx: QueryCtx, r: Rotation) {
+export async function rotationAuditRows(
+  ctx: Pick<QueryCtx, 'db'>,
+  r: Rotation,
+): Promise<{ rows: Array<Doc<'auditLog'>>; truncated: boolean }> {
   const id = r._id as string;
   const own = await ctx.db
     .query('auditLog')
     .withIndex('by_target', (q) => q.eq('targetType', 'edge_rotation').eq('targetId', id))
     .order('desc')
     .take(100);
+  let truncated = own.length === 100;
   const related: Array<Doc<'auditLog'>> = [];
   if (r.auditIds) {
     for (const auditId of r.auditIds) {
@@ -930,6 +936,7 @@ async function rotationAuditTrail(ctx: QueryCtx, r: Rotation) {
         .withIndex('by_target', (q) => q.eq('targetType', targetType).eq('targetId', targetId))
         .order('desc')
         .take(take);
+      if (rows.length === take) truncated = true;
       for (const row of rows) {
         const p = row.payload as { rotationId?: unknown } | undefined;
         if (p && typeof p === 'object' && p.rotationId === id) related.push(row);
@@ -939,9 +946,14 @@ async function rotationAuditTrail(ctx: QueryCtx, r: Rotation) {
     for (const e of [r.toEdgeId, r.targetEdgeId]) if (e) await scan('edge', e as string, 100);
   }
   const seen = new Set<string>();
-  const all = [...own, ...related]
+  const rows = [...own, ...related]
     .filter((row) => (seen.has(row._id) ? false : (seen.add(row._id), true)))
     .sort((a, b) => a._creationTime - b._creationTime);
+  return { rows, truncated };
+}
+
+async function rotationAuditTrail(ctx: QueryCtx, r: Rotation) {
+  const { rows: all } = await rotationAuditRows(ctx, r);
   return all.map((row) => ({
     id: row._id as string,
     actorType: row.actorType,

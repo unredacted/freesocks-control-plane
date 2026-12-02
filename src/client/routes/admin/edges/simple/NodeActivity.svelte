@@ -2,15 +2,19 @@
   /**
    * A fronted node's recent activity in plain words (the origin's timeline
    * through `plainAuditActionLabel`), without probe runs (the Probes tab has
-   * them). A failed run is named by what it was
-   * (adding a spare is no replacement) with the provider's words, and links to
-   * the run (`runHref`). The node page shows it as its Activity section;
-   * NodeEdgesPanel shows it at its foot when the page has no such section.
+   * them). A failed run is named by what it was (adding a spare is no
+   * replacement) with the provider's words. Each event opens its details in a
+   * side sheet (ActivityEventSheet): what it acted on with links, who did it,
+   * how it ended and the other steps of its run. The node page shows it as its
+   * Activity section; NodeEdgesPanel shows it at its foot when the page has no
+   * such section.
    *
    * Props:
-   *   slug: string                                   the origin's slug
-   *   rotationHref?: (rotationId: string) => string  where a run's link goes (default: the origin's Rotations)
-   *   heading?: boolean                              its own "Recent activity" heading (default true)
+   *   slug: string                                 the origin's slug
+   *   detailsHref?: (p: DetailsLink) => string     where an address, run or transport link goes
+   *                                                (default: the origin's details page)
+   *   runHref?: (runId: string) => string          where a setup run link goes (none: no link)
+   *   heading?: boolean                            its own "Recent activity" heading (default true)
    */
   import { Skeleton } from '@client/components/ui/skeleton';
   import { plainAuditActionLabel } from '@client/lib/edgeCodes';
@@ -20,15 +24,17 @@
   import Timeline from '../components/Timeline.svelte';
   import { transportName } from '../lib/format';
   import { edgesPaths } from '../lib/routes';
-  import { timelineLinkParams } from '../relay/relayLogic';
   import { nodeActivityEntries } from '../lib/timeline';
+  import type { DetailsLink } from '../lib/eventDetails';
+  import ActivityEventSheet from './ActivityEventSheet.svelte';
 
   interface Props {
     slug: string;
-    rotationHref?: (rotationId: string) => string;
+    detailsHref?: (p: DetailsLink) => string;
+    runHref?: (runId: string) => string;
     heading?: boolean;
   }
-  let { slug, rotationHref, heading = true }: Props = $props();
+  let { slug, detailsHref, runHref, heading = true }: Props = $props();
   const uid = $props.id();
 
   const relayQ = relayLookupQuery(() => slug);
@@ -44,21 +50,10 @@
 
   const activity = $derived(nodeActivityEntries(timelineQ.data?.entries ?? []));
 
-  // A run that failed or kept its address a spare links to the run itself.
-  const runHref = (entry: {
-    action: string;
-    targetType: string | null;
-    targetId: string | null;
-    payload: unknown;
-  }) => {
-    if (entry.action !== 'edge.rotation_failed' && entry.action !== 'edge.publish_held')
-      return null;
-    const rotation = timelineLinkParams(entry)?.rotation;
-    if (!rotation) return null;
-    return rotationHref
-      ? rotationHref(rotation)
-      : edgesPaths.relay(slug, { tab: 'rotations', rotation });
-  };
+  // The event whose details are open (a related one may not be in the list).
+  let openId = $state<string | null>(null);
+  const openEntry = $derived(activity.find((e) => e.id === openId) ?? null);
+  const linkTo = (p: DetailsLink) => (detailsHref ? detailsHref(p) : edgesPaths.relay(slug, p));
 </script>
 
 <section
@@ -77,7 +72,8 @@
       entries={activity}
       max={8}
       labelFor={plainAuditActionLabel}
-      hrefFor={runHref}
+      onOpen={(e) => (openId = e.id)}
+      {openId}
       listenerName={(key) => {
         const l = listeners.find((x) => x.listenerKey === key);
         return l ? transportName(l) : 'a transport';
@@ -86,3 +82,15 @@
     />
   {/if}
 </section>
+
+<ActivityEventSheet
+  {slug}
+  relayId={relay?.id ?? null}
+  rotating={ref.rotating}
+  auditId={openId}
+  entry={openEntry}
+  onClose={() => (openId = null)}
+  onOpenEvent={(id) => (openId = id)}
+  detailsHref={linkTo}
+  {runHref}
+/>

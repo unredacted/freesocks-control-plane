@@ -96,6 +96,7 @@ import {
 import {
   mapRotationAdmin,
   collectStartBlockers,
+  rotationAuditRows,
   rotationListenerKey,
   selectionContext,
   upkeepFillHoldOf,
@@ -3068,19 +3069,244 @@ export const timeline = internalQuery({
       .sort((a, b) => b._creationTime - a._creationTime);
     if (merged.length > cap) truncated = true;
     return {
-      entries: merged.slice(0, cap).map((row) => ({
-        id: row._id as string,
-        actorType: row.actorType,
-        actorId: row.actorId ?? null,
-        action: row.action,
-        targetType: row.targetType ?? null,
-        targetId: row.targetId ?? null,
-        payload: row.payload ?? null,
-        requestId: row.requestId ?? null,
-        createdAt: iso(row._creationTime),
-        subject: subjectOf(row.targetType),
-      })),
+      entries: merged.slice(0, cap).map(timelineEntryOf),
       truncated,
+    };
+  },
+});
+
+type TimelineEntryOut = {
+  id: string;
+  actorType: Doc<'auditLog'>['actorType'];
+  actorId: string | null;
+  action: string;
+  targetType: string | null;
+  targetId: string | null;
+  payload: unknown;
+  requestId: string | null;
+  createdAt: string;
+  subject: ReturnType<typeof subjectOf>;
+};
+
+function timelineEntryOf(row: Doc<'auditLog'>): TimelineEntryOut {
+  return {
+    id: row._id as string,
+    actorType: row.actorType,
+    actorId: row.actorId ?? null,
+    action: row.action,
+    targetType: row.targetType ?? null,
+    targetId: row.targetId ?? null,
+    payload: row.payload ?? null,
+    requestId: row.requestId ?? null,
+    createdAt: iso(row._creationTime),
+    subject: subjectOf(row.targetType),
+  };
+}
+
+const payloadString = (payload: unknown, key: string): string | null => {
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return null;
+  const v = (payload as Record<string, unknown>)[key];
+  return typeof v === 'string' && v !== '' ? v : null;
+};
+
+/**
+ * One timeline row with what it was about (`GET relays/{id}/timeline/{auditId}`):
+ * the row itself, the run it belongs to, the addresses and the transport it
+ * names, who started it, and the other rows of the same run (or, for a row
+ * with no run, the address's own recent rows). Null when the row is not this
+ * origin's: a row is the origin's when its target is the origin, one of its
+ * addresses, runs or transports, a probe target of one of its addresses, or
+ * when its run is. Indexed reads only: one row by id, the run's `by_target`
+ * range and its bounded `auditIds`, each named id by `get`.
+ */
+export const timelineEvent = internalQuery({
+  args: { relayId: v.id('relays'), auditId: v.string() },
+  handler: async (ctx, { relayId, auditId }) => {
+    const relay = await ctx.db.get(relayId);
+    if (!relay) throw new ConvexError({ code: 'not_found', message: 'Origin not found' });
+    const rowId = ctx.db.normalizeId('auditLog', auditId);
+    const row = rowId ? await ctx.db.get(rowId) : null;
+    if (!row) return null;
+
+    const edgeOf = async (raw: string | null) => {
+      const id = raw ? ctx.db.normalizeId('edges', raw) : null;
+      const e = id ? await ctx.db.get(id) : null;
+      return e && e.relayId === relayId ? e : null;
+    };
+    const rotationOf = async (raw: string | null) => {
+      const id = raw ? ctx.db.normalizeId('edgeRotations', raw) : null;
+      const r = id ? await ctx.db.get(id) : null;
+      return r && r.relayId === relayId ? r : null;
+    };
+
+    // The run: the row's own target, else the id its payload names.
+    const rotation = await rotationOf(
+      row.targetType === 'edge_rotation'
+        ? (row.targetId ?? null)
+        : payloadString(row.payload, 'rotationId'),
+    );
+
+    // Whose row is it? The run settles it; else the target.
+    let owned = rotation !== null;
+    if (!owned) {
+      const t = row.targetType ?? null;
+      const id = row.targetId ?? null;
+      if (t === 'relay') owned = id === (relayId as string);
+      else if (t === 'edge') owned = (await edgeOf(id)) !== null;
+      else if (t === 'probe_target' && id?.startsWith('edge:'))
+        owned = (await edgeOf(id.slice(5))) !== null;
+      else if (t === 'relay_listener') {
+        const lid = id ? ctx.db.normalizeId('relayListeners', id) : null;
+        const l = lid ? await ctx.db.get(lid) : null;
+        owned = !!l && l.relayId === relayId;
+      }
+    }
+    if (!owned) return null;
+
+    // The addresses it names: the target, the payload's ids, and the run's own.
+    // The run's roles come first, so a step on its new or old address says
+    // "New address" / "Replaced address" rather than a bare "Address".
+    const named: Array<{ role: 'subject' | 'from' | 'to'; id: string | null }> = [
+      { role: 'from', id: rotation?.targetEdgeId ?? null },
+      { role: 'to', id: rotation?.toEdgeId ?? null },
+      { role: 'from', id: payloadString(row.payload, 'fromEdgeId') },
+      { role: 'to', id: payloadString(row.payload, 'toEdgeId') },
+      { role: 'subject', id: row.targetType === 'edge' ? (row.targetId ?? null) : null },
+      {
+        role: 'subject',
+        id:
+          row.targetType === 'probe_target' && row.targetId?.startsWith('edge:')
+            ? row.targetId.slice(5)
+            : null,
+      },
+      { role: 'subject', id: payloadString(row.payload, 'edgeId') },
+    ];
+    const edges: Array<{
+      id: string;
+      role: 'subject' | 'from' | 'to';
+      name: string;
+      addresses: { v4: string | null; v6: string | null; hostname: string | null };
+      layer: 'l4' | 'l7';
+      status: string;
+      provider: string | null;
+    }> = [];
+    for (const n of named) {
+      if (!n.id || edges.some((e) => e.id === n.id)) continue;
+      const e = await edgeOf(n.id);
+      if (!e) continue;
+      edges.push({
+        id: e._id as string,
+        role: n.role,
+        name: e.name,
+        addresses: {
+          v4: e.addresses.v4 ?? null,
+          v6: e.addresses.v6 ?? null,
+          hostname: e.addresses.hostname ?? null,
+        },
+        layer: (e.layer ?? edgeLayerOf(e.provider)) as 'l4' | 'l7',
+        status: e.status,
+        provider: e.provider ?? null,
+      });
+    }
+
+    // The transport: the row's target, the payload's key, else the run's.
+    let listenerDoc: Doc<'relayListeners'> | null = null;
+    if (row.targetType === 'relay_listener' && row.targetId) {
+      const lid = ctx.db.normalizeId('relayListeners', row.targetId);
+      listenerDoc = lid ? await ctx.db.get(lid) : null;
+    }
+    const key = payloadString(row.payload, 'listenerKey');
+    if (!listenerDoc && key) {
+      listenerDoc = await ctx.db
+        .query('relayListeners')
+        .withIndex('by_relay_key', (q) => q.eq('relayId', relayId).eq('listenerKey', key))
+        .first();
+    }
+    if (!listenerDoc && rotation?.listenerId) listenerDoc = await ctx.db.get(rotation.listenerId);
+    const listener =
+      listenerDoc && listenerDoc.relayId === relayId
+        ? {
+            id: listenerDoc._id as string,
+            listenerKey: listenerDoc.listenerKey,
+            protocol: listenerDoc.protocol,
+            streamTransport: listenerDoc.streamTransport,
+            security: listenerDoc.security,
+            originPort: listenerDoc.originPort,
+            retired: listenerDoc.retired,
+          }
+        : null;
+
+    // Who: an admin by name; else the row's trigger or its run's.
+    const adminId =
+      row.actorType === 'admin' && row.actorId
+        ? ctx.db.normalizeId('adminUsers', row.actorId)
+        : null;
+    const admin = adminId ? await ctx.db.get(adminId) : null;
+    const runAdmin = rotation?.actorAdminId ? await ctx.db.get(rotation.actorAdminId) : null;
+    // The row's own trigger first: a run's row may record a different start than the run.
+    const trigger = payloadString(row.payload, 'trigger') ?? rotation?.trigger ?? null;
+
+    // Related: the other rows of the same run, else the address's own recent rows.
+    const related: Doc<'auditLog'>[] = [];
+    let relatedBy: 'rotation' | 'edge' | null = null;
+    let relatedTruncated = false;
+    if (rotation) {
+      relatedBy = 'rotation';
+      // The rotation drawer's own trail (its rows, its `auditIds`, or for a run
+      // from before `auditIds` the origin's and its edges' rows naming it).
+      const trail = await rotationAuditRows(ctx, rotation);
+      related.push(...trail.rows);
+      relatedTruncated = trail.truncated;
+    } else {
+      const subject = edges.find((e) => e.role === 'subject');
+      if (subject) {
+        relatedBy = 'edge';
+        const got = await ctx.db
+          .query('auditLog')
+          .withIndex('by_target', (q) => q.eq('targetType', 'edge').eq('targetId', subject.id))
+          .order('desc')
+          .take(12);
+        related.push(...got);
+        if (got.length === 12) relatedTruncated = true;
+      }
+    }
+    const seen = new Set<string>([row._id as string]);
+    const relatedRows = related
+      .filter((r) => (seen.has(r._id) ? false : (seen.add(r._id), true)))
+      .sort((a, b) => a._creationTime - b._creationTime);
+
+    return {
+      entry: timelineEntryOf(row),
+      actor: {
+        adminName: admin?.displayName ?? runAdmin?.displayName ?? null,
+        trigger:
+          trigger === 'manual' ||
+          trigger === 'detector' ||
+          trigger === 'api' ||
+          trigger === 'reconcile'
+            ? trigger
+            : null,
+      },
+      rotation: rotation
+        ? {
+            id: rotation._id as string,
+            kind: rotation.kind,
+            trigger: rotation.trigger,
+            phase: rotation.phase,
+            terminal: isTerminalPhase(rotation.phase),
+            outcome: rotation.outcome ?? null,
+            reason: rotation.reason ?? null,
+            burn: rotation.burn,
+            hostsPlanned: rotation.hostPlan.length,
+            startedAt: iso(rotation.startedAt),
+            finishedAt: rotation.finishedAt ? iso(rotation.finishedAt) : null,
+          }
+        : null,
+      edges,
+      listener,
+      related: relatedRows.map(timelineEntryOf),
+      relatedBy,
+      relatedTruncated,
     };
   },
 });

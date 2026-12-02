@@ -660,6 +660,14 @@ const getHandler: Handler = async (ctx, _req, parts, _admin, _body, query) => {
           take: Number(query.get('take') ?? 100) || 100,
         }),
       );
+    // One timeline row with what it was about (the node page's Activity details).
+    if (c === 'timeline' && d) {
+      const r = await ctx.runQuery(internal.edgeOperator.timelineEvent, {
+        relayId: id<'relays'>(b),
+        auditId: d,
+      });
+      return r ? json(r) : notFound();
+    }
     if (c === 'quarantine' && !d)
       return json(
         await ctx.runQuery(internal.edgeOperator.quarantineView, { relayId: id<'relays'>(b) }),
