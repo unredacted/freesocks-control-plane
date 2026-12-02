@@ -774,6 +774,9 @@ export const AUDIT_PAYLOAD_ALLOWLIST: Readonly<Record<string, readonly string[]>
   // An operator's "use anyway" on server names that resolve off the list's network
   // (on) or taken back (off). Counts only: the reason is free text.
   'edge.sni.names.use_anyway': ['slug', 'on', 'count', 'withReason'],
+  // Names moved to another list (delete + insert in one mutation): the two slugs
+  // and counts only, never a hostname.
+  'edge.sni.names.move': ['slug', 'to', 'count', 'skipped', 'listeners', 'kept'],
   'edge.sni.inbound.bind': ['slug', 'backendSlug', 'inboundTag', 'imported', 'notImported'],
   'edge.sni.inbound.unbind': ['slug', 'backendSlug', 'inboundTag'],
   'edge.sni.transport.manage': [

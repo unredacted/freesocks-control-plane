@@ -164,3 +164,58 @@ describe("an SNI list's page follows the list's slug", () => {
     expect(router.pathname).toBe('/admin/servers/snis/lists/fam-a');
   });
 });
+
+describe('a name you marked "Works in" that no port can hand out', () => {
+  const stranded = {
+    name: 'marked.example',
+    seq: 1,
+    status: 'suspended',
+    qualification: 'failed',
+    code: 'q_unreachable',
+    tlsVersion: null,
+    alpn: null,
+    checkedAt: null,
+    offNetwork: false,
+    useAnyway: null,
+    blockedIn: [],
+    provenIn: ['AA'],
+    operatorProvenIn: ['AA'],
+    suspectIn: [],
+    probeMarkedIn: [],
+    vantage: [],
+    onLists: [],
+    preferredIn: [],
+    delivery: { state: 'failing', inUseOn: 0, nodes: 1, onNode: false },
+  };
+
+  test('is under Action needed, says why, and offers "Find a list for it"', async () => {
+    answers[`${BASE}/families/fam-a`] = { ...detail('fam-a', 'Family A'), names: [stranded] };
+    await mount('/admin/servers/snis/lists/fam-a', 'fam-a');
+    const text = document.body.textContent ?? '';
+    expect(text).toContain(
+      'You marked it works in AA, but no member gets it: this list’s cover site refuses it.',
+    );
+    expect(button('Action needed 1')).toBeTruthy();
+    expect(button('Find a list for it')).toBeTruthy();
+    // The sample render sits on the page too.
+    expect(text).toContain('What a member gets');
+  });
+
+  test('a name served by its cover site raises nothing', async () => {
+    answers[`${BASE}/families/fam-a`] = {
+      ...detail('fam-a', 'Family A'),
+      names: [
+        {
+          ...stranded,
+          status: 'active',
+          qualification: 'ok',
+          code: null,
+          delivery: { state: 'in_use', inUseOn: 1, nodes: 1, onNode: true },
+        },
+      ],
+    };
+    await mount('/admin/servers/snis/lists/fam-a', 'fam-a');
+    expect(document.body.textContent).not.toContain('no member gets it');
+    expect(button('Find a list for it')).toBeUndefined();
+  });
+});

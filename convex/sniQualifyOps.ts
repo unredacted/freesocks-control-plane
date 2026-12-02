@@ -11,6 +11,7 @@
  * connection goes to one of those verified literals (never to the name again).
  * At most two handshakes a second per run, so a target never sees a scan.
  */
+import { v } from 'convex/values';
 import { internalAction } from './_generated/server';
 import { internal } from './_generated/api';
 import { runWithCronOutcome } from './cronHeartbeat';
@@ -114,6 +115,61 @@ async function answersOf(name: string): Promise<string[]> {
     return [];
   }
 }
+
+/**
+ * "Find a list for it" (docs/edges.md "Finding a list for a name"): the name
+ * checked against every enabled list's cover site, by the same handshake and
+ * judgement as qualification (a list on a network: the name must resolve on
+ * it too). Nothing is written: the page offers the lists that pass, and a
+ * move then checks it again against the one picked before it is used.
+ */
+export const findList = internalAction({
+  args: { name: v.string() },
+  handler: async (
+    ctx,
+    { name },
+  ): Promise<{
+    name: string;
+    lists: { slug: string; label: string; holds: boolean; ok: boolean; code: string | null }[];
+  }> => {
+    const { name: norm, lists } = await ctx.runQuery(internal.sniFamilies.coverSites, { name });
+    const dialled = new Map<string, Awaited<ReturnType<typeof dialAddress>>>();
+    const shaken = new Map<string, HandshakeResult>();
+    const nameAnswers = lists.some((l) => l.network) ? await answersOf(norm) : [];
+    const out = [];
+    for (const l of lists) {
+      if (!dialled.has(l.address)) dialled.set(l.address, await dialAddress(l.address));
+      const at = dialled.get(l.address)!;
+      const network =
+        l.network && at.ok
+          ? qualificationNetworkVerdict(at.all, nameAnswers, l.network, { useAnyway: false })
+          : null;
+      let shake: HandshakeResult;
+      if (!at.ok) shake = { ok: false, error: at.error };
+      else if (network?.code) shake = { ok: false, error: network.code };
+      else {
+        // One handshake per cover site, however many lists share it.
+        const key = `${at.host}|${l.port}`;
+        if (!shaken.has(key)) {
+          if (shaken.size > 0) await new Promise((r) => setTimeout(r, GAP_MS));
+          shaken.set(key, await tlsInspect({ host: at.host, port: l.port, servername: norm }));
+        }
+        shake = shaken.get(key)!;
+      }
+      const verdict = judgeHandshake(shake, { requireH2: l.requireH2 });
+      out.push({
+        slug: l.slug,
+        label: l.label,
+        holds: l.holds,
+        ok: verdict.ok,
+        code: verdict.code ?? null,
+      });
+    }
+    // The lists that pass first, the one that holds it last.
+    out.sort((x, y) => Number(y.ok) - Number(x.ok) || Number(x.holds) - Number(y.holds));
+    return { name: norm, lists: out };
+  },
+});
 
 export const run = internalAction({
   args: {},

@@ -224,6 +224,8 @@ export function throttlePolicyFor(parts: string[]): RateLimitPolicyKey | null {
     return 'admin.edges.provider-call';
   if (a === 'sni' && b === 'hunt' && (c === 'ct' || c === 'sweep') && !d)
     return 'admin.edges.provider-call';
+  // Finding a list for a name: a handshake with every list's cover site.
+  if (a === 'sni' && b === 'names' && c === 'find-list' && !d) return 'admin.edges.provider-call';
   // Managing a transport's names resolves its target, and may read its certificate.
   if (a === 'sni' && b === 'transports' && c === 'manage' && !d) return 'admin.edges.provider-call';
   // Reading a network's announced ranges calls a third-party service.
@@ -475,6 +477,27 @@ const getHandler: Handler = async (ctx, _req, parts, _admin, _body, query) => {
     if (b === 'families' && !c) return json(await ctx.runQuery(internal.sniFamilies.list, {}));
     if (b === 'families' && c && !d)
       return json(await ctx.runQuery(internal.sniFamilies.detail, { slug: c }));
+    // "What a member gets": one sample member through the real assignment, per
+    // port, and why each other name was not handed (docs/edges.md).
+    if (b === 'sample' && !c) {
+      const opt = (k: string) => {
+        const x = query.get(k);
+        return x && x.trim() ? x.trim() : undefined;
+      };
+      const args = {
+        list: opt('list'),
+        country: opt('country'),
+        mode: opt('mode'),
+        client: opt('client'),
+        seed: opt('seed'),
+      };
+      return json(
+        await ctx.runQuery(
+          internal.sniPreview.sample,
+          Object.fromEntries(Object.entries(args).filter(([, x]) => x !== undefined)),
+        ),
+      );
+    }
     if (b === 'rollouts' && c && !d)
       return json(
         await ctx.runQuery(internal.sniRollouts.status, { rolloutId: id<'sniRollouts'>(c) }),
@@ -978,6 +1001,25 @@ const postHandler: Handler = async (ctx, _req, parts, admin, body) => {
           ...act,
         }),
       );
+    }
+    // Move names to another list: requalified there, drained here.
+    if (b === 'families' && c && d === 'names' && e === 'move' && !parts[5]) {
+      if (typeof body.to !== 'string' || !body.to)
+        return errorJson('validation', 'to is the slug of the list to move to', 400);
+      return json(
+        await ctx.runMutation(internal.sniFamilies.moveNames, {
+          slug: c,
+          names: snis(body),
+          to: body.to,
+          ...act,
+        }),
+      );
+    }
+    // "Find a list for it": the name against every list's cover site; nothing written.
+    if (b === 'names' && c === 'find-list' && !d) {
+      const name = snis(body)[0];
+      if (!name) return errorJson('validation', 'sni is required', 400);
+      return json(await ctx.runAction(internal.sniQualifyOps.findList, { name }));
     }
     // An operator's judgement of names in one curated country.
     if (b === 'families' && c && d === 'names' && e === 'country')
