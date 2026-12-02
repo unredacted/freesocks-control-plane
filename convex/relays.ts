@@ -2175,12 +2175,31 @@ export const ensureCapacity = internalMutation({
   handler: async (ctx, { relayId }) => {
     const relay = await ctx.db.get(relayId);
     if (!relay) return null;
-    // A node whose pool follows its locations is sized from them first (up or
-    // down), then coverage may still expand it; upkeep fills to `wanted`.
-    const followed = await followLocations(ctx, relay);
-    const fresh = followed === null ? relay : (await ctx.db.get(relayId))!;
-    const r = await ensurePoolCapacity(ctx, fresh);
-    return { ...r, wanted: followed?.wanted ?? r.to, followDeficit: followed?.deficit ?? 0 };
+    const r = await ensurePoolCapacity(ctx, relay);
+    // A node whose pool follows its locations (sized by `followLocations`
+    // earlier in the pass): upkeep fills to `wanted`, or while a location or
+    // transport has nothing in use.
+    const follows = followsLocations(relay) && relay.followWanted !== undefined;
+    return {
+      ...r,
+      wanted: follows ? relay.followWanted! : r.to,
+      followDeficit: follows ? r.deficit : 0,
+    };
+  },
+});
+
+/**
+ * Keep a node whose pool follows its locations on them (lib/edges/poolCapacity.ts
+ * `followLocations`): the reconcile runs it for every node it may touch, before
+ * the switches that hold automatic pool actions back, so the count the admin
+ * shows is current even while upkeep is off or the pass is out of starts.
+ */
+export const followPoolLocations = internalMutation({
+  args: { relayId: v.id('relays') },
+  handler: async (ctx, { relayId }) => {
+    const relay = await ctx.db.get(relayId);
+    if (!relay) return null;
+    return followLocations(ctx, relay);
   },
 });
 

@@ -133,11 +133,9 @@ describe('an address row', () => {
 describe('keepsWords', () => {
   test('the count and where it comes from, singular and plural', () => {
     expect(keepsWords(2)).toBe(
-      "Keeps 2 addresses in use: one per location, or a location's own count.",
+      'Keeps 2 addresses in use, set by its locations: at least one in each, more where a location has its own count.',
     );
-    expect(keepsWords(1)).toBe(
-      "Keeps 1 address in use: one per location, or a location's own count.",
-    );
+    expect(keepsWords(1)).toMatch(/^Keeps 1 address in use, set by its locations/);
     expect(keepsWords(4)).not.toMatch(/—/);
   });
 });

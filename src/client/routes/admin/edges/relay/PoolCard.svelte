@@ -49,7 +49,7 @@
     {
       label: 'Published',
       value: relay.poolFollowsLocations
-        ? `${relay.publishedCount} of ${relay.wantedPublished} wanted, one per location`
+        ? `${relay.publishedCount} of ${relay.wantedPublished} wanted, set by its locations`
         : `${relay.publishedCount} of ${relay.wantedPublished} wanted`,
       tone:
         relay.publishedCount === 0

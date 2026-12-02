@@ -68,11 +68,21 @@ export function wantedPublished(relay: {
 /**
  * Pure: the `desiredPublished` a following node keeps. Never below what its
  * locations want, nor below its highest pool index in use (a member's address
- * is found by its index, so indexes never move). A gap below that index is not
- * filled for its own sake: upkeep fills to the wanted count, not to this.
+ * is found by its index, so indexes never move), nor so small that the free
+ * slots cannot hold the coverage deficit (else `ensurePoolCapacity` would
+ * expand it again every tick). A gap below the highest index is not filled for
+ * its own sake: upkeep fills to the wanted count, not to this.
  */
-export function followingPoolSize(wanted: number, publishedEdgeIds: readonly unknown[]): number {
-  return Math.min(MAX_DESIRED_PUBLISHED, Math.max(wanted, publishedEdgeIds.length));
+export function followingPoolSize(
+  wanted: number,
+  publishedEdgeIds: readonly unknown[],
+  deficit = 0,
+): number {
+  const inUse = publishedEdgeIds.filter((e) => e !== null && e !== undefined).length;
+  return Math.min(
+    MAX_DESIRED_PUBLISHED,
+    Math.max(wanted, publishedEdgeIds.length, inUse + deficit),
+  );
 }
 
 /**
@@ -96,7 +106,7 @@ export async function followLocations(
   if (relay.deleting) return null;
   const state = await setStateOf(ctx.db, relay);
   const wanted = locationsWanted(state.requirement, state.listeners.length);
-  const size = followingPoolSize(wanted, relay.publishedEdgeIds);
+  const size = followingPoolSize(wanted, relay.publishedEdgeIds, state.deficit);
   if (relay.followWanted !== wanted || relay.desiredPublished !== size)
     await ctx.db.patch(relay._id, {
       followWanted: wanted,
@@ -110,6 +120,8 @@ export interface PoolCapacityResult {
   /** `desiredPublished` before / after (equal when nothing changed). */
   from: number;
   to: number;
+  /** The coverage deficit it was sized for (lib/edges/setState.ts `deficit`). */
+  deficit: number;
   /** Raised so every coverage listener has a slot (`edge.pool_raised`). */
   raised: boolean;
   /** Expanded a full pool to make room for an uncovered listener (`edge.pool_expanded`, audited). */
@@ -148,7 +160,7 @@ export function requiredPoolSize(input: {
     }
   }
   const blocked = Math.max(0, input.deficit - freeSlotCount(input.publishedEdgeIds, to));
-  return { from, to, raised, expanded, blocked };
+  return { from, to, raised, expanded, blocked, deficit: input.deficit };
 }
 
 /**

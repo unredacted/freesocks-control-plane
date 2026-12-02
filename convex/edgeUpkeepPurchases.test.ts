@@ -269,6 +269,35 @@ describe("a node's pool follows its locations", () => {
     expect(relay.followWanted).toBe(2);
   });
 
+  test('the count is written while upkeep is switched off, and nothing is bought', async () => {
+    const w = await twoLocations({ bTrusted: true, desired: 4 });
+    await w.t.run((ctx) => upsertSettingRow(ctx, 'edge.enabled', 'false'));
+    const r = await run(w.t);
+    expect(r.started).toBe(0);
+    const relay = (await w.t.run((c) => c.db.get(w.relayId)))!;
+    expect(relay.followWanted).toBe(2);
+  });
+
+  test('a location still waiting for its address keeps its room: no resize loop, and attention says so', async () => {
+    // Two addresses in A (the count is met), none in B, which is untrusted.
+    const w = await twoLocations({ bTrusted: false, desired: 3 });
+    await adoptL4Edge(w.t, w.relayId, w.listenerId, {
+      ipv4: '198.51.100.4',
+      publish: true,
+      accountId: w.accountA,
+    });
+    for (let i = 0; i < 3; i++) expect((await run(w.t)).started).toBe(0);
+    const relay = (await w.t.run((c) => c.db.get(w.relayId)))!;
+    expect(relay.followWanted).toBe(2);
+    expect(relay.desiredPublished).toBe(3);
+    const expanded = await w.t.run(async (c) =>
+      (await c.db.query('auditLog').collect()).filter((a) => a.action === 'edge.pool_expanded'),
+    );
+    expect(expanded).toEqual([]);
+    const { items } = await w.t.query(internal.edgeOperator.attention, {});
+    expect(items.find((i) => i.kind === 'pool_below_desired')).toBeTruthy();
+  });
+
   test('a total set by hand is refused on such a node, and the admin view says so', async () => {
     const w = await twoLocations({ bTrusted: true, desired: 2 });
     await run(w.t);

@@ -529,6 +529,11 @@ export async function reconcile(ctx: ActionCtx): Promise<ReconcileReport> {
         relayId: origin._id,
       });
       if (defaults.changed) continue;
+      // A pool that follows its locations is sized from them before any switch
+      // that holds automatic work back (it buys nothing, only writes the count),
+      // unless a run, a quarantine, a setup or a restore holds the pool still.
+      if (!origin.quarantine && !origin.activeRotationId && !origin.setupOwned && !origin.restore)
+        await ctx.runMutation(internal.relays.followPoolLocations, { relayId: origin._id });
       if (!origin.enabled || origin.quarantine || origin.activeRotationId) continue;
       // A guided setup owns the origin: nothing here publishes or provisions on it.
       if (origin.setupOwned) continue;

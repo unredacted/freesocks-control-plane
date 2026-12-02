@@ -694,12 +694,20 @@ empty one), and keeps spares once both hold; it never fills to `desiredPublished
 then only keeps pool indexes valid: `max(followWanted, highest index in use + 1)`, resized up
 and down, since a member's address is found by its index and indexes never move. So an address
 taken out of use by hand where its location keeps another is not replaced by a purchase
-elsewhere, adding a location adds its address, and removing one (or lowering a count) lowers the
-total with it. `relays.update` refuses a hand-set `desiredPublished` on such a node
+elsewhere, adding a location adds its address, and removing one lowers the total with it.
+Lowering a location's count lowers what upkeep buys but takes nothing out of use: the extra
+addresses there stay until the operator takes them out of use (nothing automatic retires an
+address members hold). `desiredPublished` also keeps room for the coverage deficit
+(`published + deficit`), so a location still waiting for its address (untrusted, capped) does
+not make `ensurePoolCapacity` expand the pool again on every tick. `relays.update` refuses a hand-set `desiredPublished` on such a node
 (`edge.pool_follows_locations`; resending the value it has is not refused); the admin relay view
 carries `wantedPublished` and `poolFollowsLocations`, and the pool card, the overview, the
 attention items (`single_address`, `pool_below_desired`) and the provider usage estimate read the
-wanted count. A node with lanes on is sized by its lanes; a node without a set keeps its own
+wanted count, and the attention item and the usage estimate also count a location or transport
+with nothing in use. The reconcile sizes such a node (`relays.followPoolLocations`) before the
+switches that hold automatic work back (master switch, maintenance, the per-pass start cap),
+skipping only a node that a run, a quarantine, a setup or a restore holds still, so the count the
+admin shows is current while upkeep is off. A node with lanes on is sized by its lanes; a node without a set keeps its own
 `desiredPublished`.
 
 **A held slot is said, never silent.** A publish run the pool refuses (`pool_reserved_standby`,

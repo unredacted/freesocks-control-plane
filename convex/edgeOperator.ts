@@ -129,7 +129,7 @@ import { pickUsable } from './lib/edges/assignedLocation';
 import { modeRefOf } from './nodeIntents';
 import { freedomAttention } from './freedomDelivery';
 import { resolveModeCatalog } from './lib/connectionModes';
-import { requiredPoolSize, wantedPublished } from './lib/edges/poolCapacity';
+import { followsLocations, requiredPoolSize, wantedPublished } from './lib/edges/poolCapacity';
 import { publishedRefOf, setStateOf, slotsOf, takesSlot } from './lib/edges/setState';
 import { withheldFresh } from './lib/edges/withheld';
 import { groupKeyOfLocation, liveGrade, meantForBlocked } from './lib/edges/meantFor';
@@ -2183,7 +2183,10 @@ export const attention = internalQuery({
             since: null,
           });
       }
-      if (relay.enabled && published < wantedPublished(relay)) {
+      // A node whose pool follows its locations is also short while a location
+      // or transport has nothing in use, whatever the count (its upkeep buys for it).
+      const followShort = followsLocations(relay) && setState.deficit > 0;
+      if (relay.enabled && (published < wantedPublished(relay) || followShort)) {
         const idle = edges.filter((e) => e.status === 'active' && e.publication === 'unpublished');
         const standbys = idle.length;
         // The publish action names the first standby that would actually pass
@@ -3572,8 +3575,12 @@ export const providersUsage = internalQuery({
       }
       const published = publishedCount(r.publishedEdgeIds);
       const wanted = wantedPublished(r);
-      const fillFromStandby = Math.min(standby, Math.max(0, wanted - published));
-      const provisionForPool = Math.max(0, wanted - published - fillFromStandby);
+      // A following node also fills a location or transport with nothing in use,
+      // even when its count is met elsewhere (lib/edges/poolCapacity.ts).
+      const followDeficit = followsLocations(r) ? (await setStateOf(ctx.db, r)).deficit : 0;
+      const poolNeed = Math.max(wanted - published, followDeficit, 0);
+      const fillFromStandby = Math.min(standby, poolNeed);
+      const provisionForPool = Math.max(0, poolNeed - fillFromStandby);
       const standbyLeft = standby - fillFromStandby;
       const provisionForStandby = r.enabled
         ? Math.max(0, originPolicy(r, cfg).standbyPerRelay - standbyLeft)

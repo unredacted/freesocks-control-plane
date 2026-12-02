@@ -159,5 +159,5 @@ export function accountText(accountName: string, provider: string): string {
  */
 export function keepsWords(wanted: number): string {
   const n = `${wanted} ${wanted === 1 ? 'address' : 'addresses'}`;
-  return `Keeps ${n} in use: one per location, or a location's own count.`;
+  return `Keeps ${n} in use, set by its locations: at least one in each, more where a location has its own count.`;
 }

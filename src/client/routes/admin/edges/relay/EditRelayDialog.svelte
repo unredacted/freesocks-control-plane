@@ -215,8 +215,9 @@
             <p class="text-sm font-medium">Published edges wanted</p>
             <p class="text-sm tabular-nums">{relay.wantedPublished}, set by its locations</p>
             <p class="text-xs text-muted-foreground">
-              One address per location, or a location's own count where it has one. To keep more
-              somewhere, raise that location's count on the node page.
+              At least one address in each location for each transport it carries, more where a
+              location has its own count. To keep more somewhere, raise that location's count on the
+              node page. To keep fewer, take the extra addresses out of use there.
             </p>
           </div>
         {:else}

@@ -77,4 +77,11 @@ describe('followingPoolSize', () => {
     expect(followingPoolSize(2, ['a', null, null, 'd'])).toBe(4);
     expect(followingPoolSize(3, ['a'])).toBe(3);
   });
+
+  test('keeps a free slot for each location still waiting for its address', () => {
+    // Count met by two addresses in one place, one location empty.
+    expect(followingPoolSize(2, ['a', 'b'], 1)).toBe(3);
+    // A gap below the highest index already holds it.
+    expect(followingPoolSize(2, ['a', null, 'c'], 1)).toBe(3);
+  });
 });
