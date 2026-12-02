@@ -82,6 +82,7 @@ function origin(slug: string, over: Record<string, unknown> = {}, rowOver = {}):
       autoRotate: false,
       providerPreference: null,
       desiredPublished: 2,
+      wantedPublished: 2,
       standbyPerRelay: 0,
       cooldownMinutes: 120,
       maxRotationsPerDay: 3,

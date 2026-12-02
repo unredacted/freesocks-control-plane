@@ -31,6 +31,7 @@ function relay(slug: string, over: Record<string, unknown> = {}) {
     autoRotate: false,
     providerPreference: null,
     desiredPublished: 2,
+    wantedPublished: 2,
     standbyPerRelay: 0,
     cooldownMinutes: 120,
     maxRotationsPerDay: 3,

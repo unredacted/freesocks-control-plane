@@ -770,6 +770,12 @@ export const OriginAdmin = z.object({
   providerPreference: EdgeProviderId.nullable(),
   desiredPublished: z.number(),
   /**
+   * How many addresses upkeep keeps in use: what the node's locations ask for
+   * when its pool follows them (`poolFollowsLocations`), else `desiredPublished`.
+   */
+  wantedPublished: z.number(),
+  poolFollowsLocations: z.boolean().default(false),
+  /**
    * The five per-origin knobs (`standbyPerRelay`, `standbyPerListener`,
    * `cooldownMinutes`, `maxRotationsPerDay`, `drainMinutes`) are EFFECTIVE
    * values: the origin's own override, else the fleet setting. `overrides`

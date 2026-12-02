@@ -724,7 +724,12 @@
       <p class="text-muted-foreground text-sm">This node has no transport FCP can front yet.</p>
     {:else if relay.origin.kind === 'panel-node'}
       <NodeProvidersCard
-        relay={{ id: relay.id, slug: relay.slug }}
+        relay={{
+          id: relay.id,
+          slug: relay.slug,
+          wanted: relay.wantedPublished,
+          follows: relay.poolFollowsLocations,
+        }}
         {busy}
         {upkeepAdds}
         nameOf={(key) => {
@@ -752,7 +757,7 @@
     {/if}
     {#if config.data?.config.clientCheck.enabled && published.length === 1}
       <p class="text-muted-foreground -mt-4 text-xs">
-        <MoreText text={oneAddressNote(relay.desiredPublished)} />
+        <MoreText text={oneAddressNote(relay.wantedPublished)} />
       </p>
     {/if}
 
