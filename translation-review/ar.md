@@ -1,7 +1,7 @@
 # FreeSocks translation review — Arabic (العربية)
 
 Generated from `messages/en.json` (source of truth) vs `messages/ar.json`.
-**390 of 997 strings are missing** (the app currently shows English for
+**404 of 1011 strings are missing** (the app currently shows English for
 those); the rest are first-pass machine translations that need a native speaker's
 review.
 
@@ -272,7 +272,7 @@ review.
 | `account.deviceRevokedBody` | The slot is free. That device loses access until it re-imports your subscription. | الفتحة مجانية. سيفقد هذا الجهاز إمكانية الوصول حتى يعيد استيراد اشتراكك. |
 | `account.deviceRevokeFailedTitle` | Couldn't revoke the device | تعذر إلغاء الجهاز |
 
-## `hero` — The subscription panel: the key/URL block, traffic + expiry stats, QR, status callouts. *(7 missing)*
+## `hero` — The subscription panel: the key/URL block, traffic + expiry stats, QR, status callouts. *(10 missing)*
 
 | Key | English | Arabic (العربية) |
 | --- | --- | --- |
@@ -321,6 +321,9 @@ review.
 | `hero.nodeUnknown` | Node status unknown | حالة العقدة غير معروفة |
 | `hero.nodeStatusLink` | Network status | حالة الشبكة |
 | `hero.relayRefreshSuggested` | New connection details are available. Update this subscription in your app to keep connecting. | ⚠️ **MISSING** |
+| `hero.manualRefreshApp` | {app} does not update by itself. Update this subscription in {app} by hand now, or switch to a recommended app that updates on its own. | ⚠️ **MISSING** |
+| `hero.manualRefreshAppOff` | {app} does not update by itself unless you turn that on in its settings. Update this subscription in {app} by hand now, or switch to a recommended app that updates on its own. | ⚠️ **MISSING** |
+| `hero.manualRefreshAppsLink` | See recommended apps | ⚠️ **MISSING** |
 | `hero.relayEntry` | Your app lists it as “{name}”. | ⚠️ **MISSING** |
 | `hero.relayEntries` | Your app lists “{primary}” and “{backup}”. If one stops working, pick the other. | ⚠️ **MISSING** |
 | `hero.nodeOnlineHint` | The server behind your config is up and responding. If you still can't connect, your network or ISP is likely filtering it - try another connection mode or location. | الخادم الذي يقف خلف إعدادك يعمل ويستجيب. إذا كنت ما زلت غير قادر على الاتصال، فمن المرجح أن شبكتك أو مزوّد الإنترنت يحجبه - جرّب وضع اتصال أو موقعًا آخر. |
@@ -814,6 +817,22 @@ review.
 | `rawconfig.confirmTitle` | Show the raw configuration? | ⚠️ **MISSING** |
 | `rawconfig.confirmBody` | These connection details are a snapshot and can change at any time, so a copied configuration may stop working without warning. In Freedom Mode, your subscription link is the best way to connect - it updates automatically when servers change. | ⚠️ **MISSING** |
 | `rawconfig.confirmCta` | Show configuration | ⚠️ **MISSING** |
+
+## `advanced` — Miscellaneous strings. *(11 missing)*
+
+| Key | English | Arabic (العربية) |
+| --- | --- | --- |
+| `advanced.disclosure` | Advanced settings | ⚠️ **MISSING** |
+| `advanced.someOn` | Changed | ⚠️ **MISSING** |
+| `advanced.explainer` | Options for the configuration your apps download through your subscription link and mirror links. They apply to Clash and Mihomo apps such as Clash Verge, FlClash, Clash Meta for Android, Clash Party and Stash. | ⚠️ **MISSING** |
+| `advanced.confirmTitle` | Change advanced settings? | ⚠️ **MISSING** |
+| `advanced.confirmBody` | These settings change the configuration your apps download. Leave them as they are unless you know you need them: the wrong setting can stop websites from loading while you are connected. | ⚠️ **MISSING** |
+| `advanced.confirmCta` | Show advanced settings | ⚠️ **MISSING** |
+| `advanced.ownResolver.label` | I run my own DNS resolver | ⚠️ **MISSING** |
+| `advanced.ownResolver.help` | For a DNS resolver on this device, such as dnscrypt-proxy. Your app then answers name lookups with real addresses instead of placeholder ones, so your resolver never keeps an address that stops working. | ⚠️ **MISSING** |
+| `advanced.ownResolver.appHint` | Your app's own TUN setting still sends DNS (port 53) through the VPN. Apps such as FlClash and Clash Verge set this DNS hijack in their own settings, not in this configuration. | ⚠️ **MISSING** |
+| `advanced.applyHint` | Changes reach your app the next time it updates your subscription. To apply them sooner, wait a minute after saving, then update the subscription in your app. | ⚠️ **MISSING** |
+| `advanced.saved` | Advanced settings saved | ⚠️ **MISSING** |
 
 ## `region` — Miscellaneous strings. *(24 missing)*
 

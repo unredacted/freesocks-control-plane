@@ -190,6 +190,16 @@ accidentally regress it).
   their own account page for 7 days, cleared by a mode switch, and deleted
   with the row. The refusal counter counts each notice by node and app family,
   never by key.
+- **Which app fetched a key, as a coarse id.** So the account page can tell a
+  member whose app never refreshes its subscription by itself to update it by
+  hand (`docs/edges.md` § "Apps that do not refresh by themselves"), the
+  subscription route reads the start of the User-Agent against a fixed list
+  of apps (`convex/lib/subscriptionApps.ts`) and records the app's short id
+  (`v2rayng`, `hiddify`, ...) and the time (`subscriptions.appsSeen`): never
+  the User-Agent itself, a version, a platform or an address, and nothing for
+  a User-Agent the list does not name. At most 4 apps per key, each rewritten
+  at most every 12 hours, read for 14 days, shown only to the member on their
+  own account page, and deleted with the row.
 - **Public fleet telemetry is deliberately coarse.** The public `/api/v1/status`
   projection (the `/status` page) exposes per-location online bits and **load
   bands** (`quiet/busy/crowded`) only — never raw online-user counts, per-node

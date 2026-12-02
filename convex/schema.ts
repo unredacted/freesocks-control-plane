@@ -972,6 +972,13 @@ export default defineSchema({
     // most every few hours; the account page shows a hint while it is recent.
     // A mode switch in place clears it.
     appNotice: v.optional(v.object({ family: appNoticeFamilyValidator, at: v.number() })),
+    // The apps that fetched this key's link lately (lib/subscriptionApps.ts):
+    // a coarse app id from the start of its User-Agent and when it was last
+    // noted, at most a few, newest first. Never the User-Agent itself, a
+    // version, a platform or an address (docs/privacy.md). Rewritten at most
+    // twice a day per app; the account page reads it to tell a member whose
+    // app never refreshes by itself to update it by hand.
+    appsSeen: v.optional(v.array(v.object({ app: v.string(), at: v.number() }))),
     state: subscriptionState,
     updatedAt: v.number(),
     deletedAt: v.optional(v.number()),

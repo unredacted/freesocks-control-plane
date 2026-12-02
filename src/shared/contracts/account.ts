@@ -144,6 +144,16 @@ export const AccountResponse = z.object({
         .nullable()
         .optional()
         .default(null),
+      /** An app that fetched this key's link lately and does not refresh its
+       *  subscription by itself as it ships: its client-catalog name, and
+       *  whether it can be turned on (`off`) or is by hand only (`never`). The
+       *  account page tells the member to update it by hand. Null when none
+       *  (an unknown app is none); optional/defaulted for rolling-deploy compat. */
+      manualRefreshApp: z
+        .object({ name: z.string(), refresh: z.enum(['off', 'never']) })
+        .nullable()
+        .optional()
+        .default(null),
       devices: z.array(
         z.object({
           hwid: z.string(),

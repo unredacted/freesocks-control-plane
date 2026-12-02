@@ -85,6 +85,14 @@
       refreshSuggested: boolean;
       connections: Array<{ label: string; base?: string; role: string; family: string }>;
     } | null;
+    /**
+     * An app on this key that does not refresh its subscription by itself
+     * (the account view's `manualRefreshApp`: its catalog name, and `off` =
+     * only once turned on, `never` = by hand only): with the refresh nudge
+     * showing, a red line tells the member to update it by hand or switch
+     * apps. Null/absent = no line (an unknown app is none).
+     */
+    manualRefreshApp?: { name: string; refresh: 'off' | 'never' } | null;
     /** Optional key-management actions (switch server / regenerate / switch
      *  backend), rendered in a hairline-separated footer of the pass - the
      *  pass owns its actions, and each action's modal owns its explanation. */
@@ -111,6 +119,7 @@
     nodeLabel,
     nodeLoad,
     nodeRelay = null,
+    manualRefreshApp = null,
     actions,
     linkLabel,
   }: Props = $props();
@@ -133,6 +142,16 @@
     if (!primary) return null;
     return backup && backup !== primary ? { primary, backup } : { primary, backup: null };
   });
+  // To the app list, reduced-motion-aware, focus following (as AppNoticeHint
+  // does); a page without the list keeps the link's own jump.
+  function showApps(e: MouseEvent) {
+    const target = document.getElementById('setup-apps');
+    if (!target) return;
+    e.preventDefault();
+    const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+    target.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' });
+    target.querySelector<HTMLElement>('[data-setup-title]')?.focus({ preventScroll: true });
+  }
   let isAccessKey = $derived(accessKeyOnly ?? backend === 'outline');
   let urlLabel = $derived(
     linkLabel ?? (isAccessKey ? t('hero.urlLabelAccessKey') : t('hero.urlLabelSubscription')),
@@ -276,6 +295,19 @@
         >
           {t('hero.relayRefreshSuggested')}
         </p>
+        {#if manualRefreshApp}
+          <!-- The member's app never updates by itself (convex/lib/subscriptionApps.ts):
+               the nudge above would go unanswered. The link goes to the app list
+               (ConnectClient, `#setup-apps`) on the account page. -->
+          <p class="text-[15px] font-medium text-destructive" data-manual-refresh>
+            {manualRefreshApp.refresh === 'off'
+              ? t('hero.manualRefreshAppOff', { app: manualRefreshApp.name })
+              : t('hero.manualRefreshApp', { app: manualRefreshApp.name })}
+            <a href="#setup-apps" class="underline underline-offset-2" onclick={showApps}>
+              {t('hero.manualRefreshAppsLink')}
+            </a>
+          </p>
+        {/if}
       {/if}
       <!-- One line: the names the app shows for this key. An app that imports a
            plain link list (Anywhere, v2rayNG...) shows the main and backup entries
