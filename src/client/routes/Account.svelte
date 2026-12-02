@@ -1347,8 +1347,13 @@
                   <!-- Options FCP applies to what the member's apps download
                        (opt-in, behind a warning), right above the raw config
                        they change. Link-delivery modes only: a rawConfig mode
-                       hands out no subscription link to apply them to. -->
-                  <AdvancedSettings settings={data.profileSettings} />
+                       hands out no subscription link to apply them to. And
+                       only for a key fronted by FCP (a subToken): a key
+                       without one shows the backend's own link, whose
+                       bodies never pass through them. -->
+                  {#if data.subscription.subToken}
+                    <AdvancedSettings settings={data.profileSettings} />
+                  {/if}
                   <RawConfig />
                 {/if}
                 {#if deviceLimitsShown(config.data) && data.subscription.devices.length > 0}

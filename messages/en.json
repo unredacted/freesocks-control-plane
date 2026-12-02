@@ -860,7 +860,7 @@
       "help": "For a DNS resolver on this device, such as dnscrypt-proxy. Your app then answers name lookups with real addresses instead of placeholder ones, so your resolver never keeps an address that stops working.",
       "appHint": "Your app's own TUN setting still sends DNS (port 53) through the VPN. Apps such as FlClash and Clash Verge set this DNS hijack in their own settings, not in this configuration."
     },
-    "applyHint": "Changes reach your app the next time it updates your subscription. Update it in your app to apply them now.",
+    "applyHint": "Changes reach your app the next time it updates your subscription. To apply them sooner, wait a minute after saving, then update the subscription in your app.",
     "saved": "Advanced settings saved"
   },
   "region": {

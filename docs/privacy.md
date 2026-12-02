@@ -533,6 +533,10 @@ Freedom XHTTP`, `profile-title`, `docs/backends.md`).
   `POST /api/v1/account/profile-settings`, and applied when a body is served: on the fronted
   route after the per-User-Agent cache (the cached body stays without them, and the answer's
   ETag moves with them), and on each mirror object, whose copies are rewritten on a change.
+  A shared cache may still answer with the earlier body for the route's short `max-age`
+  (`SUBSCRIPTION_MAX_AGE_SECONDS`), so the page asks a member to wait a minute before
+  updating by hand. The card shows only for a key fronted by FCP (one with a `subToken`): a
+  key without one hands out the backend's own link, which never passes through them.
   Only settings FCP itself controls belong there. The apps write their own TUN block, so its
   DNS hijack (`tun.dns-hijack`, `any:53` by default in FlClash, Clash Verge Rev, Clash Meta
   for Android and Clash Party) is the app's setting, never the profile's; the page says so
