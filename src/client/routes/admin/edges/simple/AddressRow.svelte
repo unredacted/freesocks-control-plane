@@ -4,7 +4,8 @@
    * its forms (IPv4 and IPv6 side by side, or the name a CDN front answers
    * on), what it is (In use, Spare, Retiring) and whether it is tested, and
    * every checked country in one short line grouped by what it counts as
-   * there. The main action sits on the row (Test it, Put in use, Delete now);
+   * there. The main action sits on the row (Test it, Put in use; retiring or
+   * deleting an address is in the node's Technical details, each edge's menu);
    * Details opens the rest: the provider's and the outside checks, FCP's
    * client check, each country in full with its Countries menu
    * (EdgeCountryActions), "Check with FCP's client" and "Keep as a spare".
@@ -17,7 +18,7 @@
    *   onTest: (edgeId) => void
    *   publishable?: boolean           the server names this spare as the one to put in use now
    *   onPublish?: () => void
-   *   onRetiring?: (edge, 'delete' | 'keep') => void   absent = no drain actions
+   *   onRetiring?: (edge, 'keep') => void   a retiring address's "Keep as a spare" (absent = none)
    */
   import type { EdgeAdmin, EdgeCountriesResponse } from '@shared/contracts/edges';
   import { useQueryClient } from '@tanstack/svelte-query';
@@ -40,7 +41,7 @@
     testedWord,
   } from './addressWords';
   import { clientCheckLine, clientCheckToast } from './clientCheckWords';
-  import { endNowWords, retiringWords } from './drainWords';
+  import { retiringWords } from './drainWords';
   import StatusDot from './StatusDot.svelte';
 
   interface Props {
@@ -51,7 +52,7 @@
     onTest: (edgeId: string) => void;
     publishable?: boolean;
     onPublish?: () => void;
-    onRetiring?: (edge: EdgeAdmin, action: 'delete' | 'keep') => void;
+    onRetiring?: (edge: EdgeAdmin, action: 'keep') => void;
   }
   let {
     edge: e,
@@ -151,16 +152,6 @@
       {#if publishable && onPublish}
         <Button variant="link" size="sm" class={LINK} onclick={onPublish}>
           {PLAIN_ATTENTION_ACTION_LABELS.publish}
-        </Button>
-      {/if}
-      {#if r && onRetiring && r.canDelete}
-        <Button
-          variant="link"
-          size="sm"
-          class={cn(LINK, 'text-destructive')}
-          onclick={() => onRetiring(e, 'delete')}
-        >
-          {endNowWords(e, forms.main).label}
         </Button>
       {/if}
       <Button

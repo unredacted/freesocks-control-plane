@@ -146,7 +146,7 @@ export function endNowWords(
     label: 'Delete now',
     title: `Delete ${address} now?`,
     body:
-      'Members whose app has not refreshed since the replace lose it now. Their app reconnects once it refreshes.' +
+      'Members whose app has not refreshed since it was taken out of use lose it now. Their app reconnects once it refreshes.' +
       (r.held
         ? ` Left alone it stays up ${left}.`
         : left
