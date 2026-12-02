@@ -11,7 +11,8 @@
    * Shown only where it applies: the node's mode has a twin on this backend,
    * or the node already serves one.
    *
-   * Props: slug, intent (NodeIntentView), canWrite
+   * Props: slug, intent (NodeIntentView), canWrite, onRow (the twin's status
+   * and Stop are on its transport's row under Transports: left out here)
    */
   import { useQueryClient } from '@tanstack/svelte-query';
   import { toast } from 'svelte-sonner';
@@ -26,8 +27,9 @@
     slug: string;
     intent: NodeIntentView;
     canWrite: boolean;
+    onRow?: boolean;
   }
-  let { slug, intent, canWrite }: Props = $props();
+  let { slug, intent, canWrite, onRow = false }: Props = $props();
   const qc = useQueryClient();
   const uid = $props.id();
   const setup = setupQuery(() => slug);
@@ -58,7 +60,7 @@
   }
 </script>
 
-{#if intent.twin || canAdd || intent.staleRoutes.length > 0}
+{#if (intent.twin && !onRow) || canAdd || intent.staleRoutes.length > 0}
   <section aria-labelledby={`${uid}-twin`} class="space-y-3">
     <h2 id={`${uid}-twin`} class="text-base font-semibold">Encrypted twin</h2>
     {#each intent.staleRoutes as r (`${r.path}:${r.port}`)}
@@ -69,7 +71,7 @@
         />
       </p>
     {/each}
-    {#if intent.twin && words}
+    {#if intent.twin && words && !onRow}
       <div class="space-y-2 rounded-md border p-3 text-sm">
         <p class="flex items-start gap-2" role="status">
           <StatusDot dot={words.dot} class="mt-1.5" />

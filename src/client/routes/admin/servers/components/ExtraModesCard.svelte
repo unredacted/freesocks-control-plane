@@ -7,7 +7,8 @@
    * node until its firewall lets the port in (the role's report, or an admin
    * for a node no role runs). Removing one takes its address away first.
    *
-   * Props: slug, intent (NodeIntentView), canWrite
+   * Props: slug, intent (NodeIntentView), canWrite, onRows (the extra modes
+   * whose status and Stop are on their transport's row: left out here)
    */
   import { useQueryClient } from '@tanstack/svelte-query';
   import { toast } from 'svelte-sonner';
@@ -23,8 +24,11 @@
     slug: string;
     intent: NodeIntentView;
     canWrite: boolean;
+    onRows?: readonly string[];
   }
-  let { slug, intent, canWrite }: Props = $props();
+  let { slug, intent, canWrite, onRows = [] }: Props = $props();
+  // Those whose transport is not on the node yet (waiting for its firewall, say).
+  let here = $derived(intent.extraModes.filter((m) => !onRows.includes(m.slug)));
   const qc = useQueryClient();
   const uid = $props.id();
   const setup = setupQuery(() => slug);
@@ -68,10 +72,10 @@
   }
 </script>
 
-{#if intent.extraModes.length > 0 || (canWrite && candidates.length > 0)}
+{#if here.length > 0 || (canWrite && candidates.length > 0)}
   <section aria-labelledby={`${uid}-extra`} class="space-y-3">
     <h2 id={`${uid}-extra`} class="text-base font-semibold">Also serves</h2>
-    {#each intent.extraModes as m (m.slug)}
+    {#each here as m (m.slug)}
       {@const w = extraModeWords(m)}
       <div class="space-y-2 rounded-md border p-3 text-sm">
         <p class="font-medium break-all">{nameOf[m.slug] ?? m.slug}</p>
