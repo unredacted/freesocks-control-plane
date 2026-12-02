@@ -3,7 +3,8 @@
    * Settings -> Backends (`/admin/servers/settings/backends[?backend=<slug>]`):
    * the backend servers FCP issues keys on (add, edit, remove), each with a
    * link to its nodes and, for a Remnawave server, its mode groups; then the
-   * node logging privacy check for every Remnawave config profile.
+   * node logging privacy check for every Remnawave config profile, and the
+   * egress routes (sites sent out through WARP).
    * `?backend=` (Mode pools links here) brings that server's row into view.
    */
   import { tick } from 'svelte';
@@ -26,6 +27,7 @@
   import { z as zod } from 'zod';
   import SectionHeader from '../edges/components/SectionHeader.svelte';
   import LoggingPrivacyCard from './components/LoggingPrivacyCard.svelte';
+  import EgressRoutesCard from './components/EgressRoutesCard.svelte';
   import { cn } from '@client/lib/utils';
   import { searchParam } from '@client/lib/urlState.svelte';
   import BackendModeGroups from './components/BackendModeGroups.svelte';
@@ -211,6 +213,7 @@
   {/if}
 
   <LoggingPrivacyCard />
+  <EgressRoutesCard />
 </div>
 
 {#if creating}

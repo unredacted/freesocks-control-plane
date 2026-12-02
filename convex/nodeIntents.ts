@@ -32,6 +32,7 @@ import { nodeGateOf, type NodeGate } from './lib/backend/deliveryGate';
 import { revisedForSettings } from './lib/backend/nodeRevision';
 import { CLAIM_LEASE_MS, claimAvailable, desiredHashOf, fenceHolds } from './lib/backend/fencing';
 import { ingressRoute, type IngressMapping, type IngressRoute } from './lib/backend/ingress';
+import { bootstrapEgressFor } from './egress';
 import { LABEL_RE, originHostname, originLabel } from './lib/backend/originDns';
 import {
   ADDRESS_SEP,
@@ -1247,6 +1248,8 @@ export const applied = internalMutation({
         v.object({ port: v.number(), protocol: v.union(v.literal('tcp'), v.literal('udp')) }),
       ),
     ),
+    /** The local WARP proxy as this run left it (convex/egress.ts). Absent = not handled. */
+    egressWarp: v.optional(v.object({ ready: v.boolean(), port: v.number() })),
   },
   handler: async (ctx, a) => {
     const intent = await ctx.db.get(a.intentId);
@@ -1267,6 +1270,10 @@ export const applied = internalMutation({
     if (a.appliedRevision > intent.machineRevision)
       refuse('servers.revision_unknown', 'That machine revision was never served for this node');
     const now = Date.now();
+    // A record of this role run, bound to the revision it applied.
+    const egressWarp = a.egressWarp
+      ? { ...a.egressWarp, appliedRevision: a.appliedRevision, verifiedAt: now }
+      : undefined;
     // The firewall report holds whatever the revision: a run that only opened
     // a port reports the same machine revision again.
     if (a.firewallPorts) {
@@ -1279,6 +1286,8 @@ export const applied = internalMutation({
         appliedReport: { certificateReady: a.certificateReady, nodeStarted: a.nodeStarted },
         appliedAt: now,
         updatedAt: now,
+        // Each run affirms WARP again: a report without it clears the last one.
+        egressWarp,
       });
       await scheduleReconcile(ctx, (await ctx.db.get(intent._id))!);
       return { stage: intent.activation.stage, repeated: true };
@@ -1295,6 +1304,7 @@ export const applied = internalMutation({
       appliedRevision: a.appliedRevision,
       appliedAt: now,
       appliedReport: { certificateReady: a.certificateReady, nodeStarted: a.nodeStarted },
+      egressWarp,
       activation: { ...intent.activation, evidence, stage },
       updatedAt: now,
     });
@@ -1380,6 +1390,7 @@ async function loadContext(ctx: QueryCtx, intent: Intent) {
     hostname,
     originAddress: originAddressOf(intent, hostname),
     ingress: ingressOf(intent, hostname),
+    egress: await bootstrapEgressFor(ctx, intent),
   };
 }
 export type IntentContext = NonNullable<Awaited<ReturnType<typeof loadContext>>>;
@@ -2185,6 +2196,8 @@ export interface BootstrapAnswer {
   origin: { hostname: string | null; dns: Intent['origin']['dns'] };
   /** Every port the node's firewall must let in (docs/servers.md "Firewall acknowledgement"). */
   firewall: { ports: FirewallPortRow[] };
+  /** The local WARP proxy to set up (convex/egress.ts); null: none. */
+  egress: { warp: { port: number } } | null;
 }
 
 type FirewallPortRow = { port: number; protocol: 'tcp' | 'udp'; reason: 'serving' | 'pending' };
@@ -2257,6 +2270,7 @@ export const bootstrap = internalAction({
           : null,
       origin: { hostname: c.hostname ?? null, dns: c.intent.origin.dns },
       firewall: { ports },
+      egress: c.egress,
     };
   },
 });
