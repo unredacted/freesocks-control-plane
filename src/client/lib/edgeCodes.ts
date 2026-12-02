@@ -3201,6 +3201,7 @@ const AUDIT_ACTION_LABELS: Record<string, string> = {
   'edge.sni.names.recheck': 'SNIs checked again',
   'edge.sni.names.use_anyway': 'SNIs used anyway switched',
   'edge.sni.names.country': 'SNIs marked for a country',
+  'edge.sni.names.displaced': 'SNIs drained to make room',
   'edge.sni.inbound.bind': 'SNI list tied to a transport',
   'edge.sni.inbound.unbind': 'SNI list untied from a transport',
   'edge.sni.transport.manage': "Transport's SNIs managed by FCP",

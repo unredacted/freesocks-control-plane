@@ -351,6 +351,7 @@ export function toPublishedEdge(
           ...(s.blockedIn?.length ? { blockedIn: s.blockedIn } : {}),
           ...(s.provenIn?.length ? { provenIn: s.provenIn } : {}),
           ...(s.listedIn?.length ? { listedIn: s.listedIn } : {}),
+          ...(s.preferredIn?.length ? { preferredIn: s.preferredIn } : {}),
         }))
       : [],
     ...(listener.sniPick ? { sniPick: listener.sniPick } : {}),

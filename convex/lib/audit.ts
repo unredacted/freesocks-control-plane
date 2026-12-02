@@ -781,6 +781,11 @@ export const AUDIT_PAYLOAD_ALLOWLIST: Readonly<Record<string, readonly string[]>
     'placeSet',
   ],
   'edge.sni.names.country': ['slug', 'country', 'state', 'count'],
+  // A rollout started draining names to make room for preferred ones (counts only).
+  'edge.sni.names.displaced': ['slug', 'count', 'listeners', 'skipped'],
+  // An operator's per-country order of names (`*` = Everywhere; `seed` = the
+  // one-time copy of "Works in" marks). Counts only: never the names.
+  'admin.sni.preference.change': ['country', 'count', 'added', 'moved', 'removed', 'listeners'],
   // `by: client_check` (actor system) when FCP's own test proved it; `engines` = `sing-box:ok xray:ok`.
   'edge.sni.names.accepted': [
     'relaySlug',

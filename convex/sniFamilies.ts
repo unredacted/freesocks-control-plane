@@ -53,6 +53,7 @@ import {
   marksOfName,
   pickForJudgedNames,
   preferContext,
+  withoutMarks,
 } from './lib/edges/sni/marks';
 import { edgeNetworkVerdict, type NetworkPrefixes } from './lib/edges/networks';
 import { listenersOfTransport, syncTransportNetwork } from './lib/edges/networkScope';
@@ -149,6 +150,9 @@ export const patchConfig = internalMutation({
       ...hunt.changedKeys,
     ];
     for (const w of writes) await upsertSettingRow(ctx, w.key, w.value, actorAdminId);
+    // A new spread moves the bands copied onto listener names (sniPreferences.ts).
+    if (base.changedKeys.includes('preferSpread'))
+      await ctx.scheduler.runAfter(0, internal.countryListFacts.applyPreference, {});
     if (changedKeys.length > 0)
       await audit(ctx, 'edge.sni.config.update', actorAdminId, { changedKeys });
     return { changedKeys };
@@ -947,8 +951,7 @@ export async function writeCountryMarks(
         next.push(n);
         continue;
       }
-      const { blockedIn: _b, provenIn: _p, listedIn: _l, ...rest } = n;
-      next.push({ ...rest, ...(await marksOfName(ctx.db, n.name, prefer)) });
+      next.push({ ...withoutMarks(n), ...(await marksOfName(ctx.db, n.name, prefer)) });
     }
     // A judged name only counts on the growth-stable pick (lib/edges/sni/marks.ts).
     const pick = pickForJudgedNames(l.sniPick, next);

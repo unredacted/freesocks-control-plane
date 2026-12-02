@@ -11,6 +11,7 @@
  * adding its replacement needs both on the backend at once.
  */
 import { normalizeName } from '../registration';
+import { DISPLACE_PER_ROLLOUT } from './preferences';
 
 /** Production Xray takes 1024 names on one transport (measured); this is the working cap. */
 export const PANEL_ALLOWLIST_MAX = 512;
@@ -127,6 +128,8 @@ export interface FamilyNameLike {
   seq: number;
   status: string;
   qualified: boolean;
+  /** A rollout is draining it to make room for a preferred name (`sniNames.displacedAt`). */
+  displaced?: boolean;
 }
 
 export interface AllowlistPlan {
@@ -136,32 +139,100 @@ export interface AllowlistPlan {
   overflow: number;
   /** How many slots the family could use. */
   familyBudget: number;
+  /**
+   * Preferred family names that are usable but did not fit: "waiting for
+   * room". Best rank first.
+   */
+  waiting: string[];
+  /**
+   * Family names this rollout should start draining so the waiting names get
+   * their slots (docs/edges.md "Names for the member's country"). Never a
+   * preferred or proven name, never one only an address holds.
+   */
+  displace: string[];
+}
+
+export interface PreferenceInputs {
+  /** Each preferred name's best rank in any country's order (`bestRanks`). */
+  preferred?: ReadonlyMap<string, number>;
+  /** Names proven to work in some country. */
+  proven?: ReadonlySet<string>;
+  /** Names an origin hands out now, with how many listeners do. Only these can be drained. */
+  handedOut?: ReadonlyMap<string, number>;
+  /** At most this many names start draining per rollout (default `DISPLACE_PER_ROLLOUT`). */
+  displaceMax?: number;
 }
 
 /**
  * The backend allowlist for one transport. `retained` = names on the transport today
  * that are not the family's but that an origin still hands out, or that are still
  * draining: they stay, whatever the family says. The family then fills what is
- * left under the cap minus the drain headroom, in `seq` order, so every node on
- * the transport and every listener sees the same choice.
+ * left under the cap minus the drain headroom, every node on the transport and
+ * every listener seeing the same choice: an operator's preferred names first
+ * (best rank, then `seq`), then the rest in `seq` order. A displaced name is
+ * never added back while it is marked.
+ *
+ * Retained names are never pushed out. When preferred names still do not fit,
+ * up to `displaceMax` retained family names that are neither preferred nor
+ * proven are named to drain (fewest listeners handing them out first, then
+ * the newest): once their drain ends they are no longer retained, and the
+ * preferred names take their slots at a later rollout.
  */
 export function planAllowlist(
   family: readonly FamilyNameLike[],
   retained: readonly string[],
-  opts: { max?: number; headroom?: number } = {},
+  opts: { max?: number; headroom?: number } & PreferenceInputs = {},
 ): AllowlistPlan {
   const max = opts.max ?? PANEL_ALLOWLIST_MAX;
   const headroom = opts.headroom ?? DRAIN_HEADROOM;
+  const preferred = opts.preferred ?? new Map<string, number>();
   const kept = [...new Set(retained)];
+  const keptSet = new Set(kept);
+  const priority = (n: FamilyNameLike): number => (preferred.has(n.name) ? 0 : 1);
+  // A displaced name whose drain has ended leaves the transport (the rollout
+  // that drops it clears the mark, and it is an ordinary name again).
   const eligible = family
-    .filter((n) => n.status === 'active' && n.qualified && !kept.includes(n.name))
-    .sort((a, b) => a.seq - b.seq);
+    .filter((n) => n.status === 'active' && n.qualified && !n.displaced && !keptSet.has(n.name))
+    .sort(
+      (a, b) =>
+        priority(a) - priority(b) ||
+        (preferred.get(a.name) ?? 0) - (preferred.get(b.name) ?? 0) ||
+        a.seq - b.seq,
+    );
   const familyBudget = Math.max(0, max - headroom - kept.length);
   const chosen = eligible.slice(0, familyBudget).map((n) => n.name);
+  const waiting = eligible
+    .slice(familyBudget)
+    .filter((n) => preferred.has(n.name))
+    .map((n) => n.name);
+  // Names already draining for room count towards the waiting ones.
+  const freeing = family.filter((n) => n.displaced && keptSet.has(n.name)).length;
+  const want = Math.min(opts.displaceMax ?? DISPLACE_PER_ROLLOUT, waiting.length - freeing);
+  const handedOut = opts.handedOut ?? new Map<string, number>();
+  const displace =
+    want > 0
+      ? family
+          .filter(
+            (n) =>
+              keptSet.has(n.name) &&
+              n.status === 'active' &&
+              !n.displaced &&
+              !preferred.has(n.name) &&
+              !opts.proven?.has(n.name) &&
+              (handedOut.get(n.name) ?? 0) > 0,
+          )
+          .sort(
+            (a, b) => (handedOut.get(a.name) ?? 0) - (handedOut.get(b.name) ?? 0) || b.seq - a.seq,
+          )
+          .slice(0, want)
+          .map((n) => n.name)
+      : [];
   return {
     names: [...kept, ...chosen],
     overflow: Math.max(0, eligible.length - chosen.length),
     familyBudget,
+    waiting,
+    displace,
   };
 }
 

@@ -16,18 +16,51 @@
  * allowlist that prefers its names holds the name (docs/edges.md "Names on a
  * country's allowlist"). It is not a judgement, but it shapes a body by
  * country exactly as a mark does, so everything here treats it alike.
+ *
+ * And `preferredIn`: where an operator ranked the name (`sniPreferences`,
+ * docs/edges.md "Names for the member's country"), with its band under the
+ * spread in force. A preference, too, shapes a body by country, so it counts
+ * as a judgement here, and a rank-only edit is a change of marks.
  */
 import type { Doc, Id } from '../../../_generated/dataModel';
 import type { DatabaseReader, MutationCtx } from '../../../_generated/server';
 import { writeAuditLog } from '../../audit';
 import { resolveEdgeConfig } from '../../edgeConfig';
 import { resolveSniConfig } from '../../sniConfig';
+import { preferenceBand } from './preferences';
 import { evidenceLists } from '../lists/facts';
 import { listedCountries, type PreferContext } from '../lists/prefer';
 import { protocolUsesSni } from '../protocols';
 import { bumpEpochAndRefresh } from '../relayGuards';
 
 export type ListenerName = NonNullable<Doc<'relayListeners'>['tlsNames']>[number];
+export type PreferredIn = NonNullable<ListenerName['preferredIn']>;
+
+/** An entry without any of the copies this file writes (they are put back from the tables). */
+export function withoutMarks(n: ListenerName): ListenerName {
+  const { blockedIn: _b, provenIn: _p, listedIn: _l, preferredIn: _r, ...rest } = n;
+  return rest;
+}
+
+/**
+ * Where an operator ranked one name, with its band under `spread` (read from
+ * the settings when the caller does not pass it). Sorted by country.
+ */
+export async function preferredInOf(
+  db: DatabaseReader,
+  name: string,
+  spread?: number,
+): Promise<PreferredIn> {
+  const rows = await db
+    .query('sniPreferences')
+    .withIndex('by_name', (q) => q.eq('name', name))
+    .collect();
+  if (rows.length === 0) return [];
+  const s = spread ?? (await resolveSniConfig(db)).preferSpread;
+  return rows
+    .map((r) => ({ cc: r.country, rank: r.rank, band: preferenceBand(r.rank, s) }))
+    .sort((a, b) => (a.cc < b.cc ? -1 : a.cc > b.cc ? 1 : 0));
+}
 
 /**
  * The allowlists whose names are preferred now: `edge.lists.preferNames` on,
@@ -60,7 +93,14 @@ export async function marksOfName(
   db: DatabaseReader,
   name: string,
   prefer?: PreferContext | null,
-): Promise<{ blockedIn?: string[]; provenIn?: string[]; listedIn?: string[] }> {
+  /** `edge.sni.preferSpread`, when the caller read it already. */
+  spread?: number,
+): Promise<{
+  blockedIn?: string[];
+  provenIn?: string[];
+  listedIn?: string[];
+  preferredIn?: PreferredIn;
+}> {
   const rows = await db
     .query('sniNameCountry')
     .withIndex('by_name', (q) => q.eq('name', name))
@@ -82,10 +122,12 @@ export async function marksOfName(
         .first()
     : null;
   const listedIn = listedCountries(row?.onLists, ctx);
+  const preferredIn = await preferredInOf(db, name, spread);
   return {
     ...(blockedIn.length ? { blockedIn } : {}),
     ...(provenIn.length ? { provenIn } : {}),
     ...(listedIn.length ? { listedIn } : {}),
+    ...(preferredIn.length ? { preferredIn } : {}),
   };
 }
 
@@ -99,16 +141,19 @@ export async function withCountryMarks(
   names: readonly ListenerName[],
   /** What the allowlists prefer, when the caller read it already (one read for many listeners). */
   known?: PreferContext | null,
+  /** `edge.sni.preferSpread`, when the caller read it already. */
+  knownSpread?: number,
 ): Promise<ListenerName[]> {
   const out: ListenerName[] = [];
   const prefer = known === undefined ? await preferContext(db, Date.now()) : known;
+  // Read only for a name an operator ranked (`preferredInOf`).
+  const spread = knownSpread;
   for (const n of names) {
     if (n.status !== 'active') {
       out.push(n);
       continue;
     }
-    const { blockedIn: _b, provenIn: _p, listedIn: _l, ...rest } = n;
-    out.push({ ...rest, ...(await marksOfName(db, n.name, prefer)) });
+    out.push({ ...withoutMarks(n), ...(await marksOfName(db, n.name, prefer, spread)) });
   }
   return out;
 }
@@ -116,14 +161,18 @@ export async function withCountryMarks(
 /** Whether two lists carry the same names with the same marks (order of keys aside). */
 export function sameCountryMarks(a: readonly ListenerName[], b: readonly ListenerName[]): boolean {
   const set = (c: readonly string[] | undefined) => [...(c ?? [])].sort().join(',');
+  const ranks = (p: PreferredIn | undefined) =>
+    set((p ?? []).map((r) => `${r.cc}:${r.rank}:${r.band}`));
   const key = (n: ListenerName) =>
-    `${n.name}|${n.status}|${set(n.blockedIn)}|${set(n.provenIn)}|${set(n.listedIn)}`;
+    `${n.name}|${n.status}|${set(n.blockedIn)}|${set(n.provenIn)}|${set(n.listedIn)}|${ranks(n.preferredIn)}`;
   return a.length === b.length && a.every((n, i) => key(n) === key(b[i]!));
 }
 
 /**
- * Whether any active entry is judged in some country, or preferred in one by
- * an allowlist: either way the member's country decides which names they get.
+ * Whether any active entry is judged in some country, preferred in one by an
+ * allowlist, or ranked by an operator (a country's order, or Everywhere's,
+ * which a member in a country with its own order does not get): any of them
+ * and the member's country decides which names they get.
  */
 export function namesJudged(names: readonly ListenerName[] | undefined): boolean {
   return (names ?? []).some(
@@ -131,7 +180,8 @@ export function namesJudged(names: readonly ListenerName[] | undefined): boolean
       n.status === 'active' &&
       ((n.blockedIn?.length ?? 0) > 0 ||
         (n.provenIn?.length ?? 0) > 0 ||
-        (n.listedIn?.length ?? 0) > 0),
+        (n.listedIn?.length ?? 0) > 0 ||
+        (n.preferredIn?.length ?? 0) > 0),
   );
 }
 
@@ -190,10 +240,11 @@ export async function reconcileListenerMarks(
   // Read once for every listener: the settings and the lists are many index
   // reads, and one mutation may make only so many.
   const prefer = await preferContext(ctx.db, now);
+  const { preferSpread } = await resolveSniConfig(ctx.db);
   // Small operator table (as `writeCountryMarks` reads it).
   for (const l of await ctx.db.query('relayListeners').collect()) {
     if (l.retired || !l.tlsNames?.length) continue;
-    const next = await withCountryMarks(ctx.db, l.tlsNames, prefer);
+    const next = await withCountryMarks(ctx.db, l.tlsNames, prefer, preferSpread);
     const pick = protocolUsesSni(l) ? pickForJudgedNames(l.sniPick, next) : l.sniPick;
     const namesMoved = !sameCountryMarks(l.tlsNames, next);
     if (!namesMoved && pick === l.sniPick) continue;
