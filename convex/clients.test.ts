@@ -319,6 +319,30 @@ describe('clients CRUD', () => {
     expect(rows).toHaveLength(DEFAULT_CLIENTS.length);
   });
 
+  test('the "Clash" row becomes "Clash Verge Rev" (the name the app goes by)', async () => {
+    const t = convexTest(schema, modules);
+    // A deployment seeded under the old name, then a deploy of this catalog.
+    await t.run(async (ctx) => {
+      for (const c of DEFAULT_CLIENTS)
+        await ctx.db.insert('clients', {
+          name: c.name === 'Clash Verge Rev' ? 'Clash' : c.name,
+          enabled: c.enabled,
+          platforms: c.platforms,
+          backends: c.backends,
+          homepageUrl: c.homepageUrl,
+          hwid: c.hwid,
+          openSource: c.openSource ?? false,
+          priority: c.priority,
+          updatedAt: Date.now(),
+        });
+    });
+    await t.mutation(internal.seed.seedClients, {});
+    const rows = (await t.query(internal.clients.listForAdmin, {})).clients;
+    expect(rows.some((c) => c.name === 'Clash')).toBe(false);
+    expect(rows.filter((c) => c.name === 'Clash Verge Rev')).toHaveLength(1);
+    expect(rows).toHaveLength(DEFAULT_CLIENTS.length);
+  });
+
   test('a rename never overwrites a row already under the new name', async () => {
     const t = convexTest(schema, modules);
     await t.mutation(internal.seed.seedClients, {});
@@ -458,7 +482,7 @@ describe('clientCatalog resolve + project', () => {
       v2rayN: true,
       Throne: true,
       Anywhere: true,
-      Clash: true,
+      'Clash Verge Rev': true,
       FlClash: true,
       'Clash Meta for Android': true,
       'Clash Party': true,

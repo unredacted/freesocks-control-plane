@@ -88,7 +88,7 @@ export const clients: CompatibilityClient[] = [
     limitation: 'Application and bundled Xray engine require device verification.',
   },
   {
-    name: 'Clash',
+    name: 'Clash Verge Rev',
     format: 'mihomo',
     userAgents: ['clash-verge/v2.5.10'],
     application: 'manual',

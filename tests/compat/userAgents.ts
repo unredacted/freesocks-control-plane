@@ -258,7 +258,7 @@ export const appUserAgents: AppUserAgent[] = [
   // --- Mihomo / Clash -------------------------------------------------------
   {
     app: 'Clash Verge Rev',
-    catalog: 'Clash',
+    catalog: 'Clash Verge Rev',
     userAgents: ['clash-verge/v2.5.10'],
     family: 'mihomo',
     format: 'clash-yaml',

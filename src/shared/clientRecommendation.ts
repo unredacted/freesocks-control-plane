@@ -91,16 +91,15 @@ export const CLIENT_GUIDANCE_MAX = 600;
 export const CLIENT_GUIDANCE_DEFAULTS: Record<ClientGuidanceField, string> = {
   title: 'Not recommended',
   intro:
-    "We move to new server addresses often, so a block doesn't cut you off for long. Apps that update your key by themselves pick up the new addresses. The apps below don't, so after a move they keep trying servers that are already gone.",
-  refreshOffTitle: 'Automatic updates start off',
+    "These apps don't pick up our new servers on their own. After we change servers they stop connecting until you refresh them.",
+  refreshOffTitle: 'Work after you change one setting',
   refreshOffBody:
-    "These apps can update your key by themselves, but only after you turn it on in the app's subscription settings. Once it's on, they work as well as the apps above. Until then, when the app stops connecting, update the subscription by hand.",
-  manualOnlyTitle: 'Updates only by hand',
-  manualOnlyBody:
-    'These apps never update your key by themselves. When we move to new servers, they keep trying the old ones. If you use one, update the subscription in the app whenever it stops connecting.',
-  unverifiedTitle: 'Not checked',
+    "Turn on automatic subscription updates in the app's settings. Then it works like the apps above.",
+  manualOnlyTitle: 'Need a manual refresh',
+  manualOnlyBody: 'When it stops connecting, open the app and refresh your subscription.',
+  unverifiedTitle: 'Not checked yet',
   unverifiedBody:
-    "We couldn't confirm that these apps update your key by themselves. If you use one, update the subscription in the app whenever it stops connecting.",
+    "We haven't confirmed it picks up new servers on its own. When it stops connecting, refresh your subscription in the app.",
 };
 
 /** Keep only known fields, as trimmed, capped, non-empty strings. */

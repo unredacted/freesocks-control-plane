@@ -312,8 +312,9 @@ report new issues via [`SECURITY.md`](../SECURITY.md).)
     `sourceUrl` metadata and install-page `homepageUrl`s, sorted OSS-first-then-easiest; tri-state
     `ipv6` and `xhttp` flags, the second hiding apps that can't use XHTTP from members on an
     XHTTP mode (`docs/client-compatibility.md`); a verified `autoRefresh` value (`on` / `off` /
-    `never` / unset): only `on` apps are recommended to members, the rest sit in a collapsed
-    "Not recommended" group by reason, with admin-editable wording (`clients.guidance`,
+    `never` / unset): only `on` apps are recommended to members (one "Our pick" per platform
+    with three numbered steps, the others folded under "Other apps that work"), the rest sit in
+    a collapsed "Not recommended" group by reason, with admin-editable wording (`clients.guidance`,
     `/api/v1/admin/client-guidance`; `docs/client-compatibility.md` § "Recommended apps"); the
     defaults are re-synced by operator-run `seed:refreshDefaultClients`, which preserves
     `enabled` flags + admin-added rows); **Theme** (preset gallery + hue slider + live preview; §1.7); **Rate-limit policies**

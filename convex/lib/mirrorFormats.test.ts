@@ -27,7 +27,7 @@ describe('mirror formats', () => {
       Karing: 'singbox',
       'sing-box': 'singbox',
       v2rayNG: 'links',
-      Clash: 'clash',
+      'Clash Verge Rev': 'clash',
       FlClash: 'clash',
       'Clash Meta for Android': 'clash',
       'Clash Party': 'clash',

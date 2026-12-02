@@ -1,7 +1,7 @@
 # FreeSocks translation review — Arabic (العربية)
 
 Generated from `messages/en.json` (source of truth) vs `messages/ar.json`.
-**413 of 1019 strings are missing** (the app currently shows English for
+**429 of 1022 strings are missing** (the app currently shows English for
 those); the rest are first-pass machine translations that need a native speaker's
 review.
 
@@ -290,8 +290,6 @@ review.
 | `hero.scanOther` | Scan with another device | امسحه بجهاز آخر |
 | `hero.importTitle` | Add to your app | أضف إلى تطبيقك |
 | `hero.importPlain` | Plain link | رابط عادي |
-| `hero.importOpen` | Open in {app} | فتح في {app} |
-| `hero.importScan` | Scan to add to {app} | امسح للإضافة إلى {app} |
 | `hero.importOpenHint` | Tap to import on this device, or scan the code from your phone. | اضغط للاستيراد على هذا الجهاز، أو امسح الرمز من هاتفك. |
 | `hero.scanFallback` | Scan the fallback on another device | امسح الرابط الاحتياطي بجهاز آخر |
 | `hero.fallbackLabel` | Fallback link | رابط احتياطي |
@@ -691,14 +689,11 @@ review.
 | `error.locationUnavailable` | That location cannot take your key right now. Please try again later. | ⚠️ **MISSING** |
 | `error.locationSame` | Your key is already in that location. | ⚠️ **MISSING** |
 
-## `setup` — The "set up your app" section: recommended VPN clients per platform, install steps. *(20 missing)*
+## `setup` — The "set up your app" section: recommended VPN clients per platform, install steps. *(36 missing)*
 
 | Key | English | Arabic (العربية) |
 | --- | --- | --- |
 | `setup.title` | Set up your VPN app | إعداد تطبيق الوكيل |
-| `setup.install` | Install | تثبيت |
-| `setup.mirrorLinkForApp` | Your mirror link for this app: | ⚠️ **MISSING** |
-| `setup.copyMirrorLink` | Copy your mirror link for {app} | ⚠️ **MISSING** |
 | `setup.mirrorNotReady` | Imports your main link for now: your mirror link for this app is still being set up. Check back in a few minutes. | ⚠️ **MISSING** |
 | `setup.xhttpOnly` | Only apps that work with XHTTP are shown. To use a different app, pick another connection mode. | ⚠️ **MISSING** |
 | `setup.hysteriaOnly` | Only apps we have checked with Hysteria are shown. To use a different app, pick another connection mode. | ⚠️ **MISSING** |
@@ -707,32 +702,20 @@ review.
 | `setup.openSource` | Open source | مفتوح المصدر |
 | `setup.ipv6Works` | IPv6 ready | ⚠️ **MISSING** |
 | `setup.ipv4Only` | IPv4 only | ⚠️ **MISSING** |
-| `setup.recommended` | Recommended | موصى به |
 | `setup.proprietary` | Proprietary | مغلق المصدر |
 | `setup.easeEasy` | Easy to use | سهل الاستخدام |
 | `setup.easeAdvanced` | Advanced | متقدم |
-| `setup.autoRefreshOn` | Updates by itself | ⚠️ **MISSING** |
-| `setup.noDeviceId` | Doesn't identify your device | ⚠️ **MISSING** |
 | `setup.viewSource` | Source | المصدر |
-| `setup.intro` | Copy your subscription link above, then add it to a compatible app: | انسخ رابط الاشتراك بالأعلى، ثم أضفه إلى تطبيق متوافق: |
 | `setup.android` | Android | أندرويد |
 | `setup.ios` | iPhone / iPad | آيفون / آيباد |
 | `setup.windows` | Windows | ويندوز |
 | `setup.desktop` | macOS / Linux | ماك / لينكس |
-| `setup.step.install` | Install the app | ثبّت التطبيق |
 | `setup.step.import` | Open it, add a subscription / profile, and paste your link | افتحه، أضف اشتراكًا/ملفًا شخصيًا، والصق رابطك |
 | `setup.step.importConfig` | Open it, choose to add servers manually, and enter the configuration shown below | افتحه، واختر إضافة الخوادم يدويًا، وأدخل التكوين الموضح أدناه. |
-| `setup.step.connect` | Select a server and connect | اختر خادمًا واتصل |
 | `setup.noDeviceLimit` | no device limit | لا يوجد حد للأجهزة |
 | `setup.hwidNote` | On a device-limited plan, turn on "device identification" (HWID) in the app's settings so your device is recognized. | في حال الاشتراك في باقة محدودة الأجهزة، قم بتشغيل "تحديد الجهاز" (HWID) في إعدادات التطبيق حتى يتم التعرف على جهازك. |
-| `setup.deviceCompatibleTitle` | Works with your device limit | متوافق مع حد الأجهزة في خطتك |
-| `setup.deviceIncompatibleTitle` | Not recommended for your plan | غير موصى به لخطتك |
-| `setup.deviceIncompatibleNote` | These apps don't identify your device, so each launch can use up a device slot - or fail to connect on a device-limited plan. Prefer an app above. | هذه التطبيقات لا تُعرّف جهازك، لذا قد يستهلك كل تشغيل خانة جهاز - أو يفشل الاتصال في باقة محدودة الأجهزة. فضّل تطبيقًا من الأعلى. |
 | `setup.linkKind.play` | Google Play | Google Play |
 | `setup.linkKind.appStore` | App Store | App Store |
-| `setup.linkKind.github` | GitHub | GitHub |
-| `setup.linkKind.apk` | APK | APK |
-| `setup.linkKind.website` | Website | الموقع الإلكتروني |
 | `setup.clientDesc.hiddify` | The easiest all-round choice: one-tap import, a clean interface, and builds for every platform. | الخيار الأسهل عمومًا: استيراد بلمسة واحدة، وواجهة نظيفة، وإصدارات لكل منصة. |
 | `setup.clientDesc.karing` | Feature-rich and honors your plan's device limit. Slightly busier than Hiddify, but works well everywhere. | غني بالميزات ويحترم حد الأجهزة في خطتك. أكثر ازدحامًا قليلًا من Hiddify، لكنه يعمل جيدًا في كل مكان. |
 | `setup.clientDesc.anywhere` | A polished, easy client for Apple devices only: iPhone, iPad, Apple TV, and Mac. No Android, Windows, or Linux version. | عميل أنيق وسهل لأجهزة Apple فقط: آيفون وآيباد وApple TV وماك. لا توجد نسخة لأندرويد أو ويندوز أو لينكس. |
@@ -747,14 +730,34 @@ review.
 | `setup.clientDesc.shadowrocket` | A paid, closed-source iOS app that is popular and reliable. Worth using if you already own it; the open-source apps above do the same job for free. | تطبيق iOS مدفوع ومغلق المصدر، شائع وموثوق. يستحق الاستخدام إن كنت تملكه أصلًا؛ وتطبيقات المصدر المفتوح بالأعلى تؤدي المهمة نفسها مجانًا. |
 | `setup.clientDesc.outline` | The simplest experience there is: paste your access key and connect. Only works with Outline (Shadowsocks) access keys. | أبسط تجربة ممكنة: الصق مفتاح الوصول واتصل. يعمل فقط مع مفاتيح وصول Outline (Shadowsocks). |
 | `setup.notRecommended.title` | Not recommended | ⚠️ **MISSING** |
-| `setup.notRecommended.intro` | We move to new server addresses often, so a block doesn't cut you off for long. Apps that update your key by themselves pick up the new addresses. The apps below don't, so after a move they keep trying servers that are already gone. | ⚠️ **MISSING** |
-| `setup.notRecommended.refreshOffTitle` | Automatic updates start off | ⚠️ **MISSING** |
-| `setup.notRecommended.refreshOffBody` | These apps can update your key by themselves, but only after you turn it on in the app's subscription settings. Once it's on, they work as well as the apps above. Until then, when the app stops connecting, update the subscription by hand. | ⚠️ **MISSING** |
-| `setup.notRecommended.manualOnlyTitle` | Updates only by hand | ⚠️ **MISSING** |
-| `setup.notRecommended.manualOnlyBody` | These apps never update your key by themselves. When we move to new servers, they keep trying the old ones. If you use one, update the subscription in the app whenever it stops connecting. | ⚠️ **MISSING** |
-| `setup.notRecommended.unverifiedTitle` | Not checked | ⚠️ **MISSING** |
-| `setup.notRecommended.unverifiedBody` | We couldn't confirm that these apps update your key by themselves. If you use one, update the subscription in the app whenever it stops connecting. | ⚠️ **MISSING** |
+| `setup.notRecommended.intro` | These apps don't pick up our new servers on their own. After we change servers they stop connecting until you refresh them. | ⚠️ **MISSING** |
+| `setup.notRecommended.refreshOffTitle` | Work after you change one setting | ⚠️ **MISSING** |
+| `setup.notRecommended.refreshOffBody` | Turn on automatic subscription updates in the app's settings. Then it works like the apps above. | ⚠️ **MISSING** |
+| `setup.notRecommended.manualOnlyTitle` | Need a manual refresh | ⚠️ **MISSING** |
+| `setup.notRecommended.manualOnlyBody` | When it stops connecting, open the app and refresh your subscription. | ⚠️ **MISSING** |
+| `setup.notRecommended.unverifiedTitle` | Not checked yet | ⚠️ **MISSING** |
+| `setup.notRecommended.unverifiedBody` | We haven't confirmed it picks up new servers on its own. When it stops connecting, refresh your subscription in the app. | ⚠️ **MISSING** |
 | `setup.notRecommended.noneRecommended` | None of the apps for this device update your key by themselves. You can still use one: read its note below. | ⚠️ **MISSING** |
+| `setup.pick.intro` | Install one of these apps, then add your key to it. They all pick up our new servers on their own, so you stay connected. | ⚠️ **MISSING** |
+| `setup.pick.ourPick` | Our pick for {platform} | ⚠️ **MISSING** |
+| `setup.pick.installApp` | Install {app} | ⚠️ **MISSING** |
+| `setup.pick.installFrom` | Get it on {store} | ⚠️ **MISSING** |
+| `setup.pick.addKey` | Add your key | ⚠️ **MISSING** |
+| `setup.pick.addTo` | Add to {app} | ⚠️ **MISSING** |
+| `setup.pick.pasteHint` | Open the app, add a subscription and paste your key. | ⚠️ **MISSING** |
+| `setup.pick.copyKey` | Copy key | ⚠️ **MISSING** |
+| `setup.pick.keyCopied` | Copied | ⚠️ **MISSING** |
+| `setup.pick.showQr` | Show QR code | ⚠️ **MISSING** |
+| `setup.pick.hideQr` | Hide QR code | ⚠️ **MISSING** |
+| `setup.pick.qrHint` | Scan with the phone you want to set up. It opens {app} and adds your key. | ⚠️ **MISSING** |
+| `setup.pick.connect` | Open {app} and tap Connect | ⚠️ **MISSING** |
+| `setup.pick.about` | About {app} | ⚠️ **MISSING** |
+| `setup.pick.otherApps` | Other apps that work | ⚠️ **MISSING** |
+| `setup.pick.noDeviceId` | This app doesn't identify your device, so each launch can use up one of your device slots. | ⚠️ **MISSING** |
+| `setup.pick.installGithub` | Download from GitHub | ⚠️ **MISSING** |
+| `setup.pick.installApk` | Download the app | ⚠️ **MISSING** |
+| `setup.pick.installWebsite` | Go to the download page | ⚠️ **MISSING** |
+| `setup.pick.introRawConfig` | Install one of these apps, then add the configuration from this page to it. | ⚠️ **MISSING** |
 
 ## `mirror` — The "trouble connecting? try a mirror" fallback flow. *(13 missing)*
 

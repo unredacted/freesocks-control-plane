@@ -237,8 +237,8 @@ export const DEFAULT_CLIENTS: CatalogClient[] = [
   },
   {
     // Clash Verge Rev: desktop only (no Android build); Android has Clash Meta
-    // for Android and FlClash.
-    name: 'Clash',
+    // for Android and FlClash. Formerly listed as "Clash" (RENAMED_DEFAULT_CLIENTS).
+    name: 'Clash Verge Rev',
     format: 'clash',
     platforms: ['windows', 'desktop'],
     backends: ['remnawave'],
@@ -380,6 +380,7 @@ export const DEFAULT_CLIENTS: CatalogClient[] = [
  */
 export const RENAMED_DEFAULT_CLIENTS: Readonly<Record<string, string>> = {
   'Mihomo Party': 'Clash Party',
+  Clash: 'Clash Verge Rev',
 };
 
 /**

@@ -114,9 +114,9 @@ Windows (or its macOS or Linux build).
 - Refresh: update the subscriptions again. v2rayN removes a subscription's servers before parsing the new body, so check the list carefully.
 - Version: the window title or Help, About.
 
-### Clash
+### Clash Verge Rev
 
-Clash Verge Rev on Windows, macOS or Linux.
+On Windows, macOS or Linux.
 
 - Import: the account page's Clash button, or Profiles, paste the URL, Import.
 - Connect: select the profile, then turn on System Proxy (or TUN mode) in Settings.

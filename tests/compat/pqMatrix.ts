@@ -130,7 +130,7 @@ const ENGINE_OF: Record<string, Pick<PqApp, 'engine' | 'engineLabel'>> = {
   Anywhere: { engine: 'unverified' },
   v2rayNG: { engine: 'xray' },
   v2rayN: { engine: 'xray' },
-  Clash: { engine: 'mihomo' },
+  'Clash Verge Rev': { engine: 'mihomo' },
   FlClash: { engine: 'mihomo' },
   'Clash Meta for Android': { engine: 'mihomo' },
   // Mihomo Party's new name (the catalog renamed it).
