@@ -3907,28 +3907,37 @@ an SNI list's page and in a country page's SNIs section) answers it for **one sa
   member, and "Try another member" takes the next seed. No member row is read.
 - **Ports:** on a list page, every port the list is bound to; on a country page, every port that
   presents names. A mode narrows them to the transports its groups hold (and its backup mode's),
-  as Servers last read the groups; a mode tied to no group shows every port and says so.
+  as Servers last read the groups, each group on its own backend (two backends that reuse an
+  inbound UUID never borrow each other's groups); a mode tied to no group shows every port and
+  says so.
 - **Per port** (`lib/edges/sni/preview.ts` `samplePort`, pure): the node's published addresses with
   every other port's out of the pool (a body carrying only this port, as the country view's
   "handed" does), run through the real `assignEndpoints` with the client's rule, the member's
   country (freedom-family modes only), "Order addresses by country" when it is on, lanes (the
-  sample is a trusted member), a country's own addresses and latency bands. It shows the address
-  tried first and the backup (the location, and whether it is set for the country), each with the
-  names handed on it, in order.
+  sample is a trusted member), a country's own addresses and latency bands. The body is then cut as
+  a render cuts it (the client's entry cap, `orderEndpoints`), so a further name or a backup the cap
+  drops is never shown as handed. It shows the address tried first and the backup (the location,
+  and whether it is set for the country), each with the names handed on it, in order. Rendering off
+  (everywhere, or for this client) hands nothing: the port says a member gets no configuration
+  from it, as the subscription route refuses one (`render_disabled`, `family_disabled`).
 - **Every other name of the port's list** (and any name the port carries that no list holds) with
   ONE reason, the first that holds: retired (or burned); its cover site refuses it (failing or
   suspended, with the check's own sentence); being checked; blocked there (a mark, the list's or
   the port's copy); over the port's limit (eligible, but `planAllowlist` leaves it out: the port's
   allowlist is full); not on the node yet (being sent, or waiting for a test there); blocked in
   another country (no judged country: offered only where nothing else is left); usable, not in this
-  member's slots (each member gets a few names, in an order of their own).
+  member's slots (each member gets a few names, in an order of their own). The most fixable
+  reasons come first, and the answer stays small whatever the lists hold: at most 200 per port and
+  1000 over the answer; each port counts what was left out (`notHandedMore`).
 
 `GET sni/sample?list=&country=&mode=&client=&seed=` (read scope; a GET, so it is sealed like every
 read). At most 40 ports are read per sample (`truncated` says so). Nothing is written or audited.
 
 **Action needed: marked "Works in", handed nowhere.** A name an operator marked "Works in XX"
 (`sniNameCountry`, `source: operator`; on the page as `operatorProvenIn`) whose list's cover site
-refuses it (failing or suspended) is an "Action needed" row on its list's page, saying so, with
+refuses it (failing or suspended), and that no node still hands out (a port keeps its last name
+even while it fails, and then members do get it), is an "Action needed" row on its list's page,
+saying so, with
 **Find a list for it** next to it. A mark only ranks names a port already carries: it never makes a
 port serve a name.
 
@@ -3954,6 +3963,9 @@ fleet-unique).
 - **Drained here:** on the old list's ports it is retired through the normal drain
   (`retireFamilyNames`), so configs already in circulation keep working until their apps refresh. A
   port's last name is kept, as a retire does.
+- A node the drain would skip (rotating, restoring, renamed, or being changed by Servers) refuses
+  the **whole** move (`edge.sni.move_busy`; the mutation rolls back), so no node keeps handing out
+  a name no list holds any more. Move it again once the node is settled.
 - A burned name never moves (it is counted as `skipped`); moving to the list it is on is refused
   (`edge.sni.move_same`); the new list's cap holds (`edge.sni.cap`).
 - Audited `edge.sni.names.move` with the two slugs and counts (`count`, `skipped`, and the drain's

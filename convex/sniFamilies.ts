@@ -960,7 +960,8 @@ export const coverSites = internalQuery({
  *    off-network" was about the old list's network, so it is dropped.
  *  - On the old list's ports it is retired through the normal drain: members
  *    holding it keep connecting until their app refreshes. A port's last name
- *    is kept (`retireFamilyNames`), as a retire does.
+ *    is kept (`retireFamilyNames`), as a retire does. A node the drain would
+ *    skip (busy) refuses the whole move, so nothing is left behind unmanaged.
  *
  * A burned name never moves (it is never used again, in any list).
  */
@@ -1011,6 +1012,15 @@ export const moveNames = internalMutation({
       moved.length > 0
         ? await retireFamilyNames(ctx, moved, { keepLast: true, by: 'admin' })
         : null;
+    // A node that is rotating, restoring or being changed is skipped by the
+    // drain and would keep handing the name out with no list left to retire it
+    // from: the whole move is refused (this mutation rolls back) and is made
+    // again once the node is settled.
+    if (left && left.skipped > 0)
+      refuse(
+        'edge.sni.move_busy',
+        'A node that hands out one of these names is busy. Move them again in a few minutes',
+      );
     // Counts and the two slugs only: never a hostname.
     await audit(ctx, 'edge.sni.names.move', a.actorAdminId, {
       slug: from.slug,

@@ -36,6 +36,7 @@ import { formatSupported, protocolUsesSni } from './lib/edges/protocols';
 import { planAllowlist } from './lib/edges/sni/family';
 import { sniFamilyBySlug } from './lib/edges/sni/slug';
 import {
+  boundExplanations,
   samplePort,
   type ListNameFacts,
   type PortSample,
@@ -45,6 +46,9 @@ import {
 type Db = QueryCtx['db'];
 /** Ports one sample reads at most (a country page over a big fleet). */
 const MAX_PORTS = 40;
+/** Names explained per port, and over the whole answer (the most fixable first). */
+const MAX_EXPLAINED_PER_PORT = 200;
+const MAX_EXPLAINED = 1000;
 
 /**
  * The sample member's render key from the page's seed: 64 hex characters, the
@@ -61,7 +65,11 @@ const refuse = (message: string): never => {
   throw new ConvexError({ code: 'validation', message });
 };
 
-/** The inbounds a mode's keys sit in (its groups, and its backup mode's); null = not known. */
+/**
+ * The inbounds a mode's keys sit in (its groups, and its backup mode's), per
+ * backend: a group's membership is its own backend's, so two backends that
+ * reuse an inbound UUID never borrow each other's. Null = not known.
+ */
 async function inboundsOfMode(db: Db, slug: string, fallback: string | null) {
   const pool = [
     ...(await resolveModeSquadPool(db, slug)),
@@ -69,9 +77,13 @@ async function inboundsOfMode(db: Db, slug: string, fallback: string | null) {
   ];
   if (pool.length === 0) return null;
   const wanted = new Set(pool);
-  const out = new Set<string>();
-  for (const sq of await db.query('panelSquads').collect())
-    if (wanted.has(sq.squadUuid)) for (const i of sq.inboundUuids) out.add(i);
+  const out = new Map<Id<'backendServers'>, Set<string>>();
+  for (const sq of await db.query('panelSquads').collect()) {
+    if (!wanted.has(sq.squadUuid)) continue;
+    const set = out.get(sq.backendServerId) ?? new Set<string>();
+    for (const i of sq.inboundUuids) set.add(i);
+    out.set(sq.backendServerId, set);
+  }
   return out;
 }
 
@@ -219,8 +231,13 @@ export const sample = internalQuery({
         if (family) {
           if (bound !== family._id) return false;
         } else if (!protocolUsesSni(l)) return false;
-        // The mode's keys sit only in its groups' transports.
-        return inbounds === null || (!!inbound && inbounds.has(inbound));
+        // The mode's keys sit only in its groups' transports, on that backend.
+        return (
+          inbounds === null ||
+          (!!inbound &&
+            !!relay.backendServerId &&
+            (inbounds.get(relay.backendServerId)?.has(inbound) ?? false))
+        );
       });
       if (listeners.length === 0) continue;
       const { published } = await publishedEdgesOf(
@@ -298,6 +315,8 @@ export const sample = internalQuery({
             preferDistinctProviders: cfg.render.preferDistinctProviders,
             minProvenForExclusive: cfg.country.minProvenForExclusive,
             now,
+            // Rendering off, and the body's entry cap, as a render applies them.
+            body: { rule, autoGroup },
           },
           locations,
         );
@@ -325,7 +344,7 @@ export const sample = internalQuery({
       // The countries names are judged in (the page's country choices).
       countries: censored.codes,
       truncated,
-      ports,
+      ports: boundExplanations(ports, MAX_EXPLAINED_PER_PORT, MAX_EXPLAINED),
     };
   },
 });

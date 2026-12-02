@@ -19,6 +19,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import schema from './schema';
 import { internal } from './_generated/api';
 import { signValue } from './lib/cookies';
+import { upsertSettingRow } from './appSettings';
 import { DEFAULT_CENSORED_COUNTRIES } from './lib/censoredCountries';
 import {
   FIXTURE_CONFIG_PROFILE as PROFILE,
@@ -95,6 +96,7 @@ async function seed() {
     listeners: [realityListener({ tlsNames: ['served.example', 'moving.example'] })],
   });
   await call('PATCH', 'config', { enabled: true, suspendAfterFails: 1 });
+  await t.run((ctx) => upsertSettingRow(ctx, 'edge.render.enabled', 'true'));
   await call('POST', 'families', {
     slug: 'fam-a',
     label: 'Family A',
@@ -172,6 +174,13 @@ describe('what a member gets', () => {
     expect(p.notHanded.map((r: { name: string }) => r.name)).not.toContain('b-one.example');
   });
 
+  test('rendering off: every port says members get no configuration from it', async () => {
+    const { t, call } = await seed();
+    await t.run((ctx) => upsertSettingRow(ctx, 'edge.render.enabled', 'false'));
+    const s = await (await call('GET', `sample?list=fam-a&country=${CC}`)).json();
+    expect(s.ports.map((p: { skip: string }) => p.skip)).toEqual(['render_off']);
+  });
+
   test('a country off the list and an unknown list are refused', async () => {
     const { call } = await seed();
     expect((await call('GET', 'sample?country=ZZ')).status).toBe(400);
@@ -241,6 +250,39 @@ describe('moving a name to another list', () => {
     expect(audit).toHaveLength(1);
     expect(audit[0]!.payload).toMatchObject({ slug: 'fam-a', to: 'fam-b', count: 1, skipped: 0 });
     expect(JSON.stringify(audit[0]!.payload)).not.toContain('.example');
+  });
+
+  test('a busy node the drain would skip refuses the whole move', async () => {
+    const { t, call, listenerId } = await seed();
+    await t.run(async (ctx) => {
+      const l = (await ctx.db.get(listenerId))!;
+      const relay = (await ctx.db.get(l.relayId))!;
+      const renameId = await ctx.db.insert('panelNodeRenames', {
+        backendServerId: relay.backendServerId!,
+        nodeUuid: 'n-1',
+        from: relay.slug,
+        to: 'node-two',
+        relayIds: [relay._id],
+        state: 'running',
+        step: 'subscriptions',
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+      });
+      await ctx.db.patch(relay._id, { renaming: { renameId, since: Date.now() } });
+    });
+    const res = await call('POST', 'families/fam-a/names/move', {
+      snis: ['served.example'],
+      to: 'fam-b',
+    });
+    expect(res.status).toBe(409);
+    expect((await res.json()).error.code).toBe('edge.sni.move_busy');
+    // Nothing moved: still on the old list, still handed out there.
+    const famA = await t.run(async (ctx) =>
+      (await ctx.db.query('sniFamilies').collect()).find((f) => f.slug === 'fam-a'),
+    );
+    expect((await nameRow(t, 'served.example'))!.familyId).toBe(famA!._id);
+    const l = (await t.run((ctx) => ctx.db.get(listenerId)))!;
+    expect(l.tlsNames!.find((n) => n.name === 'served.example')!.status).toBe('active');
   });
 
   test('to the same list is refused; a burned name stays where it is', async () => {

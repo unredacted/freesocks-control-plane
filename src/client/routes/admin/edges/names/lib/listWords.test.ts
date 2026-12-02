@@ -389,12 +389,27 @@ describe('a name marked "Works in" that no port can hand out', () => {
     expect(
       strandedWords(name('a.example', { ...refused, status: 'retired', operatorProvenIn: ['AA'] })),
     ).toBeNull();
-    // A first failure is enough: it is not handed out while it fails.
+    // A first failure is enough once no node hands it out.
     expect(
       strandedWords(
-        name('a.example', { qualification: 'failed', code: 'q_cert', operatorProvenIn: ['AA'] }),
+        name('a.example', {
+          qualification: 'failed',
+          code: 'q_cert',
+          operatorProvenIn: ['AA'],
+          delivery: { state: 'failing', inUseOn: 0, nodes: 1, onNode: false },
+        }),
       ),
     ).not.toBeNull();
+    // A port's last name stays handed out while it fails: members still get it.
+    expect(
+      strandedWords(
+        name('a.example', {
+          ...refused,
+          operatorProvenIn: ['AA'],
+          delivery: { state: 'failing', inUseOn: 1, nodes: 1, onNode: true },
+        }),
+      ),
+    ).toBeNull();
   });
 
   test('find a list: the ones that pass first, then why the others do not', () => {

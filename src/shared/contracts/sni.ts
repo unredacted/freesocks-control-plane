@@ -351,7 +351,7 @@ export const SniSamplePort = z.object({
   transportTag: z.string().nullable(),
   /** The SNI list on the port (null: its names were set by hand). */
   list: z.object({ slug: z.string(), label: z.string() }).nullable(),
-  skip: z.enum(['not_usable', 'no_names', 'no_address']).nullable(),
+  skip: z.enum(['not_usable', 'no_names', 'no_address', 'render_off']).nullable(),
   endpoints: z.array(SniSampleEndpoint),
   handed: z.array(z.string()),
   notHanded: z.array(
@@ -361,6 +361,8 @@ export const SniSamplePort = z.object({
       code: z.string().nullable(),
     }),
   ),
+  /** Explanations left out to keep the answer small (the most fixable are kept). */
+  notHandedMore: z.number().default(0),
 });
 export type SniSamplePort = z.infer<typeof SniSamplePort>;
 

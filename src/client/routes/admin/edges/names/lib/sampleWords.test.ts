@@ -9,6 +9,7 @@ import {
   NOT_HANDED_ORDER,
   endpointWords,
   groupNotHanded,
+  moreWords,
   noPortsWords,
   SAMPLE_UNLISTED,
   portTitle,
@@ -56,6 +57,8 @@ describe('reasons', () => {
       skipWords('not_usable')!,
       skipWords('no_address')!,
       skipWords('no_names')!,
+      skipWords('render_off')!,
+      moreWords(3)!,
       noPortsWords(true),
       noPortsWords(false),
       SAMPLE_UNLISTED,
@@ -104,5 +107,13 @@ describe('endpoints and the sample line', () => {
     expect(
       portTitle({ relayLabel: null, relaySlug: 'node-1', transportTag: null, listenerKey: 'a' }),
     ).toBe('node-1 · a');
+  });
+});
+
+describe('cut explanations', () => {
+  test('the count of what was left out, or nothing', () => {
+    expect(moreWords(0)).toBeNull();
+    expect(moreWords(1)).toBe('1 more SNI not shown.');
+    expect(moreWords(12)).toBe('12 more SNIs not shown.');
   });
 });

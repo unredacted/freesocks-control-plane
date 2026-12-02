@@ -4,7 +4,9 @@
  */
 import { describe, expect, test } from 'vitest';
 import type { AssignableSni, PublishedEdge } from '../assignment';
+import type { EffectiveRule } from '../render';
 import {
+  boundExplanations,
   reasonCounts,
   samplePort,
   whyNotHanded,
@@ -262,5 +264,86 @@ describe('samplePort', () => {
     );
     expect(s.handed).not.toContain('a.example');
     expect(s.notHanded.find((r) => r.name === 'a.example')?.reason).toBe('blocked_elsewhere');
+  });
+
+  const RULE: EffectiveRule = {
+    enabled: true,
+    autoGroup: true,
+    dropTemplateEntries: true,
+    maxEntries: 0,
+    order: 'primary-first',
+    includeBackup: true,
+    ipv6Mode: 'both',
+    namesPerEndpoint: 2,
+    backupNames: 1,
+  };
+
+  test('the body is cut as a render cuts it: a capped body carries no backup', () => {
+    const uncut = samplePort(
+      { published },
+      port(names),
+      list,
+      { ...SETTINGS, body: { rule: RULE, autoGroup: true } },
+      locations,
+    );
+    expect(uncut.endpoints.map((e) => e.role)).toEqual(['primary', 'backup']);
+    expect(uncut.handed).toHaveLength(3);
+    // One entry: the primary's first name alone (further names and the backup are cut first).
+    const capped = samplePort(
+      { published },
+      port(names),
+      list,
+      { ...SETTINGS, body: { rule: { ...RULE, maxEntries: 1 }, autoGroup: true } },
+      locations,
+    );
+    expect(capped.endpoints.map((e) => [e.role, e.names.length, e.first])).toEqual([
+      ['primary', 1, true],
+    ]);
+    expect(capped.handed).toHaveLength(1);
+    // A name the cap cut is explained, not shown as handed.
+    expect(capped.notHanded.filter((r) => r.reason === 'outside_slots')).toHaveLength(3);
+    // Backup first under a cap of one: the backup is the only address.
+    const backupFirst = samplePort(
+      { published },
+      port(names),
+      list,
+      {
+        ...SETTINGS,
+        rule: { ...SETTINGS.rule, backupFirst: true },
+        body: { rule: { ...RULE, maxEntries: 1, order: 'backup-first' }, autoGroup: true },
+      },
+      locations,
+    );
+    expect(backupFirst.endpoints.map((e) => [e.role, e.first])).toEqual([['backup', true]]);
+  });
+
+  test('rendering off for the app: no address and no SNI is handed, and the port says so', () => {
+    const s = samplePort(
+      { published },
+      port(names),
+      list,
+      { ...SETTINGS, body: { rule: { ...RULE, enabled: false }, autoGroup: true } },
+      locations,
+    );
+    expect(s).toMatchObject({ skip: 'render_off', endpoints: [], handed: [], notHanded: [] });
+  });
+
+  test('explanations: the most fixable first, cut per port and over the answer', () => {
+    const s = samplePort({ published }, port(names), list, SETTINGS, locations);
+    expect(s.notHanded[0]!.reason).toBe('cover_refuses');
+    const many = (n: number) => ({
+      notHanded: Array.from({ length: n }, (_, i) => ({
+        name: `n${i}.example`,
+        reason: 'outside_slots' as const,
+        code: null,
+      })),
+      notHandedMore: 0,
+    });
+    const cut = boundExplanations([many(5), many(5), many(5)], 3, 7);
+    expect(cut.map((p) => [p.notHanded.length, p.notHandedMore])).toEqual([
+      [3, 2],
+      [3, 2],
+      [1, 4],
+    ]);
   });
 });

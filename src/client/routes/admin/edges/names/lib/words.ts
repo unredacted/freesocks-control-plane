@@ -274,6 +274,8 @@ const ERROR_WORDS: Record<string, string> = {
   'edge.sni.cap': 'This SNI list is full.',
   // Moving a name to another list (docs/edges.md "Moving a name to another list").
   'edge.sni.move_same': 'The SNI is on that list already.',
+  'edge.sni.move_busy':
+    'A node that hands out this SNI is busy. Nothing moved. Try again in a few minutes.',
   'edge.sni.burned': 'That SNI is burned. It is never used again, in any list.',
   'edge.sni.disabled': 'SNI lists are turned off. Turn them on first.',
   'edge.sni.family_in_use': 'A port still uses this SNI list. Stop managing it there first.',

@@ -39,6 +39,8 @@ import {
 } from '../assignment';
 import { pathMsOf, type LatencyInputs } from '../latency';
 import { firstEndpointOf } from '../meantFor';
+import { renderEntries, type EffectiveRule } from '../render';
+import { orderEndpoints } from '../render/types';
 
 export type NotHandedReason =
   | 'retired'
@@ -49,6 +51,18 @@ export type NotHandedReason =
   | 'not_on_node'
   | 'blocked_elsewhere'
   | 'outside_slots';
+
+/** The order explanations are listed (and cut) in: what can be fixed first, the harmless one last. */
+export const REASON_ORDER: readonly NotHandedReason[] = [
+  'cover_refuses',
+  'blocked',
+  'over_cap',
+  'not_on_node',
+  'checking',
+  'blocked_elsewhere',
+  'retired',
+  'outside_slots',
+];
 
 /** One name of the port's list, as the list holds it. */
 export interface ListNameFacts {
@@ -105,6 +119,14 @@ export interface PreviewSettings {
   preferDistinctProviders: boolean;
   minProvenForExclusive: number;
   now: number;
+  /**
+   * The client's whole rule and whether its body has an auto group: the
+   * entries the body keeps are cut exactly as a render cuts them (the entry cap,
+   * `orderEndpoints`), so a name or a backup the cap drops is never shown as
+   * handed. Its `enabled` false (rendering off, or off for this client): the
+   * member gets no rendered body, and the port says so. Absent: no cut.
+   */
+  body?: { rule: EffectiveRule; autoGroup: boolean };
 }
 
 export interface SampleEndpoint {
@@ -129,7 +151,7 @@ export interface NotHanded {
   code: string | null;
 }
 
-export type PortSkip = 'not_usable' | 'no_names' | 'no_address';
+export type PortSkip = 'not_usable' | 'no_names' | 'no_address' | 'render_off';
 
 export interface PortSample {
   listenerKey: string;
@@ -138,7 +160,10 @@ export interface PortSample {
   endpoints: SampleEndpoint[];
   /** Every name handed on this port, in the order the member's app holds them. */
   handed: string[];
+  /** Most fixable first (`REASON_ORDER`); cut by `boundExplanations`. */
   notHanded: NotHanded[];
+  /** Explanations left out by the cut (`boundExplanations`). */
+  notHandedMore: number;
 }
 
 const activeOn = (names: readonly AssignableSni[]) =>
@@ -219,10 +244,18 @@ export function samplePort(
   const explain = (handed: ReadonlySet<string>) =>
     candidates
       .map((n) => whyNotHanded(n, list.get(n) ?? null, port, handed, where))
-      .filter((x): x is NotHanded => x !== null);
-  const base = { listenerKey: port.listenerKey, endpoints: [], handed: [] };
+      .filter((x): x is NotHanded => x !== null)
+      .map((x, i) => ({ x, i }))
+      .sort(
+        (p, q) => REASON_ORDER.indexOf(p.x.reason) - REASON_ORDER.indexOf(q.x.reason) || p.i - q.i,
+      )
+      .map(({ x }) => x);
+  const base = { listenerKey: port.listenerKey, endpoints: [], handed: [], notHandedMore: 0 };
   if (!port.usable) return { ...base, skip: 'not_usable', notHanded: explain(new Set()) };
   if (!port.presentsNames) return { ...base, skip: 'no_names', notHanded: [] };
+  // Rendering off (everywhere, or for this client): the member gets no
+  // rendered body at all, so no address and no name is handed here.
+  if (s.body && !s.body.rule.enabled) return { ...base, skip: 'render_off', notHanded: [] };
   const pool = poolFor(origin, port.listenerId);
   const listed = s.country !== null && s.curated.includes(s.country);
   const edgeCountry = s.steer && s.namesByCountry && s.country ? s.country : null;
@@ -245,21 +278,36 @@ export function samplePort(
     minProvenForExclusive: s.minProvenForExclusive,
     ...(pathMs ? { pathMs } : {}),
   });
-  const first = firstEndpointOf(a, s.rule.backupFirst === true);
+  // The entries the body keeps, in its order and under its cap (a render's own cut).
+  const kept = s.body
+    ? orderEndpoints(renderEntries(a, s.body.rule, s.body.autoGroup), s.body.rule)
+    : null;
+  const firstRole = kept
+    ? (kept[0]?.role ?? null)
+    : (firstEndpointOf(a, s.rule.backupFirst === true)?.role ?? null);
   const endpoints: SampleEndpoint[] = [];
   for (const [e, meant] of [
     [a.primary, a.primaryMeantFor === true],
     [a.backup, a.backupMeantFor === true],
   ] as const) {
     if (!e) continue;
+    const mine = kept?.filter((k) => k.role === e.role) ?? null;
+    // Cut by the cap: the body does not carry this endpoint at all.
+    if (mine && mine.length === 0) continue;
+    const front = edgeHostname(e.edge);
+    const names = front
+      ? []
+      : mine
+        ? [...new Set(mine.map((k) => k.sni).filter((n): n is string => n !== null))]
+        : namesOf(e);
     endpoints.push({
       role: e.role,
-      first: e === first,
+      first: e.role === firstRole,
       edgeId: e.edge.edgeId,
       location: locations.get(e.edge.edgeId) ?? null,
       meantFor: meant,
-      names: namesOf(e),
-      front: edgeHostname(e.edge),
+      names,
+      front,
     });
   }
   // The address tried first leads, as the member's app holds them.
@@ -272,7 +320,31 @@ export function samplePort(
     endpoints,
     handed,
     notHanded: explain(new Set(handed)),
+    notHandedMore: 0,
   };
+}
+
+/**
+ * Cut the explanations so one answer stays small whatever the lists hold (a
+ * list may hold thousands of names, and a sample reads many ports): at most
+ * `perPort` per port and `total` over the answer, in port order, the most
+ * fixable first (`REASON_ORDER`). What is cut is counted on its port.
+ */
+export function boundExplanations<P extends Pick<PortSample, 'notHanded' | 'notHandedMore'>>(
+  ports: readonly P[],
+  perPort: number,
+  total: number,
+): P[] {
+  let left = total;
+  return ports.map((p) => {
+    const keep = Math.max(0, Math.min(perPort, left, p.notHanded.length));
+    left -= keep;
+    return {
+      ...p,
+      notHanded: p.notHanded.slice(0, keep),
+      notHandedMore: p.notHandedMore + (p.notHanded.length - keep),
+    };
+  });
 }
 
 /** How many of each reason, for one line over the list (`outside_slots` last). */

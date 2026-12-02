@@ -24,6 +24,7 @@
   import {
     endpointWords,
     groupNotHanded,
+    moreWords,
     noPortsWords,
     portTitle,
     sampleFootnote,
@@ -145,6 +146,9 @@
                   </ul>
                 </div>
               {/each}
+              {#if moreWords(p.notHandedMore)}
+                <p class="text-muted-foreground">{moreWords(p.notHandedMore)}</p>
+              {/if}
             </div>
           {/if}
         </section>

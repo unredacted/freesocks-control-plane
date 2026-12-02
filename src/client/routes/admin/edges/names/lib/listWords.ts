@@ -348,15 +348,19 @@ export function checksWantWords(n: SniNameRow): string | null {
 
 /**
  * The "Action needed" line of a name an operator marked "Works in XX" that no
- * port can hand out: its list's cover site refuses it. Null otherwise. The fix
+ * port hands out: its list's cover site refuses it, and no node still hands it
+ * out as its last name. Null otherwise. The fix
  * offered is "Find a list for it" (another list whose cover site serves it).
  */
 export function strandedWords(
-  n: Pick<SniNameRow, 'status' | 'qualification' | 'operatorProvenIn' | 'code'>,
+  n: Pick<SniNameRow, 'status' | 'qualification' | 'operatorProvenIn' | 'code' | 'delivery'>,
 ): string | null {
   if (n.operatorProvenIn.length === 0) return null;
   if (n.status === 'retired' || n.status === 'burned') return null;
   if (n.status !== 'suspended' && n.qualification !== 'failed') return null;
+  // A port's last name stays handed out even when it fails (a port never
+  // goes without one): members still get it, so it is not stranded.
+  if (n.delivery.inUseOn > 0) return null;
   const where = n.operatorProvenIn.join(', ');
   return `You marked it works in ${where}, but no member gets it: this list’s cover site refuses it. Find a list whose cover site serves it.`;
 }

@@ -77,6 +77,8 @@ export function skipWords(skip: SniSamplePort['skip']): string | null {
       return 'This port presents no SNI.';
     case 'no_address':
       return 'No address on this port can be handed to this member.';
+    case 'render_off':
+      return 'Rendering is off for this app, so a member here gets no configuration from this port.';
     default:
       return null;
   }
@@ -132,3 +134,8 @@ export function noPortsWords(forList: boolean): string {
 /** The country page when the country is not one SNIs are judged in. */
 export const SAMPLE_UNLISTED =
   'This country is not on the censored-country list, so no member is sampled for it.';
+
+/** Under a port's list when some explanations were left out. */
+export function moreWords(n: number): string | null {
+  return n > 0 ? `${plural(n, 'more SNI')} not shown.` : null;
+}
