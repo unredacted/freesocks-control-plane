@@ -1,13 +1,16 @@
 import { describe, expect, test } from 'vitest';
 import type { SniFamilyDetail, SniNameRow } from '../../../../../../shared/contracts/sni';
+import { SNI_PREFERENCE_STATES } from '../../../../../../shared/contracts/sniPreferences';
 import {
   NOT_USABLE_WORD,
+  PREFERENCE_STATE_WORDS,
   checkSentence,
   countryChips,
   countryStates,
   countryTab,
   countryTabs,
   coverKindWords,
+  deliverySentence,
   deliveryStatus,
   groupNames,
   historyLines,
@@ -157,6 +160,27 @@ describe('status words', () => {
     expect(preferredStatus('unusable', p).word).toBe('Unusable');
     expect(preferredStatus('active', null).word).toBe('Unusable');
     expect(preferredStatus('active', p).word).toBe('In use');
+    // The step still missing: never "No room" unless it really does not fit.
+    expect(preferredStatus('waiting_test', p)).toEqual({ word: 'Testing', dot: 'amber' });
+    expect(preferredStatus('to_send', p)).toEqual({ word: 'To send', dot: 'amber' });
+    expect(preferredStatus('no_fronted_node', p)).toEqual({ word: 'Not fronted', dot: 'grey' });
+    expect(preferredStatus('no_fronted_node', null).word).toBe('Not fronted');
+  });
+
+  test("the sheet's two lines never contradict each other", () => {
+    for (const state of SNI_PREFERENCE_STATES) {
+      const words = PREFERENCE_STATE_WORDS[state];
+      expect(words, state).not.toMatch(/[–—]/);
+      if (state !== 'waiting_room') expect(words, state).not.toMatch(/full|room|drain/i);
+    }
+    // A name on the node with no fronted node behind its port.
+    const r = row('a', { delivery: { state: 'idle', inUseOn: 0, nodes: 0, onNode: true } });
+    expect(deliverySentence(r)).toBe(
+      'On the node. No node behind its port is fronted yet, so no member gets it.',
+    );
+    expect(PREFERENCE_STATE_WORDS.no_fronted_node).toMatch(/no node behind its port is fronted/);
+    const fronted = row('a', { delivery: { state: 'idle', inUseOn: 0, nodes: 2, onNode: true } });
+    expect(deliverySentence(fronted)).toBe('On the node. No member gets it yet.');
   });
 });
 

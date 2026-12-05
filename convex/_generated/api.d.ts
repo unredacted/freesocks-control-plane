@@ -336,6 +336,7 @@ import type * as lib_edges_setupStatus from "../lib/edges/setupStatus.js";
 import type * as lib_edges_sharedCertificate from "../lib/edges/sharedCertificate.js";
 import type * as lib_edges_simulation from "../lib/edges/simulation.js";
 import type * as lib_edges_sizeCheck from "../lib/edges/sizeCheck.js";
+import type * as lib_edges_sni_allowlist from "../lib/edges/sni/allowlist.js";
 import type * as lib_edges_sni_autoTest from "../lib/edges/sni/autoTest.js";
 import type * as lib_edges_sni_country from "../lib/edges/sni/country.js";
 import type * as lib_edges_sni_delivery from "../lib/edges/sni/delivery.js";
@@ -844,6 +845,7 @@ declare const fullApi: ApiFromModules<{
   "lib/edges/sharedCertificate": typeof lib_edges_sharedCertificate;
   "lib/edges/simulation": typeof lib_edges_simulation;
   "lib/edges/sizeCheck": typeof lib_edges_sizeCheck;
+  "lib/edges/sni/allowlist": typeof lib_edges_sni_allowlist;
   "lib/edges/sni/autoTest": typeof lib_edges_sni_autoTest;
   "lib/edges/sni/country": typeof lib_edges_sni_country;
   "lib/edges/sni/delivery": typeof lib_edges_sni_delivery;

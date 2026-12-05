@@ -87,6 +87,49 @@ async function inboundsOfMode(db: Db, slug: string, fallback: string | null) {
   return out;
 }
 
+/**
+ * The ports a sample could have shown but has no node for: the mode's REALITY
+ * transports (a list's, when one is asked for) that no listener of an enabled
+ * origin sits on, so no node behind them is fronted. Read only when a sample
+ * shows no port at all, to tell "no port" from "no fronted node".
+ */
+async function unfrontedPortsOf(
+  db: Db,
+  a: {
+    family: Doc<'sniFamilies'> | null;
+    inbounds: Map<Id<'backendServers'>, Set<string>> | null;
+    relays: readonly Doc<'relays'>[];
+  },
+): Promise<number> {
+  const fronted = new Set<string>();
+  for (const relay of a.relays) {
+    if (!relay.backendServerId) continue;
+    for (const l of await listenersOf({ db }, relay._id)) {
+      const inbound = l.panelBinding?.configProfileInboundUuid;
+      if (!l.retired && inbound) fronted.add(`${relay.backendServerId}|${inbound}`);
+    }
+  }
+  const candidates: Array<[Id<'backendServers'>, string]> = [];
+  if (a.family) {
+    const familyId = a.family._id;
+    for (const b of await db
+      .query('sniInboundBindings')
+      .withIndex('by_family', (q) => q.eq('familyId', familyId))
+      .collect())
+      candidates.push([b.backendServerId, b.inboundUuid]);
+  } else
+    for (const profile of await db.query('panelProfiles').collect())
+      for (const i of profile.inbounds)
+        if (i.reality) candidates.push([profile.backendServerId, i.inboundUuid]);
+  const seen = new Set<string>();
+  for (const [server, inbound] of candidates) {
+    if (a.inbounds !== null && !(a.inbounds.get(server)?.has(inbound) ?? false)) continue;
+    const key = `${server}|${inbound}`;
+    if (!fronted.has(key)) seen.add(key);
+  }
+  return seen.size;
+}
+
 /** A list's names as the sampler reads them, with their marks in one country. */
 async function listFacts(db: Db, familyId: Id<'sniFamilies'>, country: string | null) {
   const names = await db
@@ -344,6 +387,9 @@ export const sample = internalQuery({
       // The countries names are judged in (the page's country choices).
       countries: censored.codes,
       truncated,
+      // No port shown: the mode's ports that exist with no fronted node behind them.
+      unfrontedPorts:
+        ports.length === 0 ? await unfrontedPortsOf(db, { family, inbounds, relays }) : 0,
       ports: boundExplanations(ports, MAX_EXPLAINED_PER_PORT, MAX_EXPLAINED),
     };
   },

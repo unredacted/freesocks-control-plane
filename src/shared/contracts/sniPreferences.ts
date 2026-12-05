@@ -22,19 +22,27 @@ export const SniPreferenceCountry = z
 export type SniPreferenceCountry = z.infer<typeof SniPreferenceCountry>;
 
 /**
- * Where a preferred name stands now:
- *  - `active`: on a listener that hands names out, so it is offered.
- *  - `waiting_room`: usable, but no origin hands it out yet: its transport's
- *    allowlist is full (it goes on once a drain frees a slot; names that are
- *    neither preferred nor proven are drained first), or its rollout and
- *    proof are still to come.
+ * Where a preferred name stands now, in the order the page cares about:
+ *  - `active`: a node hands it out, so it is offered.
+ *  - `waiting_test`: on the node, in a confirmed send; a test on a node hands
+ *    it to that node's members.
+ *  - `to_send`: usable and bound, not on the node yet: the next send adds it.
+ *  - `no_fronted_node`: on the node, but no node behind its port is fronted, so
+ *    no member is handed it yet.
+ *  - `waiting_room`: it does not fit: its port's list is full (it goes on once
+ *    a drain frees a slot; names that are neither preferred nor proven are
+ *    drained first), or it is being drained there for room.
  *  - `blocked_there`: known blocked in this country, so never offered there.
  *    (Never for `*`.)
- *  - `unusable`: not a name any listener can hand out (unknown, retired,
- *    burned, suspended, or not qualified against its list's cover site).
+ *  - `unusable`: not a name any port can hand out (unknown, retired, burned,
+ *    suspended, not qualified against its list's cover site, or its list is
+ *    off or tied to no port).
  */
 export const SNI_PREFERENCE_STATES = [
   'active',
+  'waiting_test',
+  'to_send',
+  'no_fronted_node',
   'waiting_room',
   'blocked_there',
   'unusable',

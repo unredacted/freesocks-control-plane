@@ -25,7 +25,15 @@ import { writeAuditLog } from './lib/audit';
 import { normalizeName } from './lib/edges/registration';
 import { reconcileListenerMarks } from './lib/edges/sni/marks';
 import { bumpEpochAndRefresh } from './lib/edges/relayGuards';
-import { bestRanks, EVERYWHERE, preferenceCountry } from './lib/edges/sni/preferences';
+import {
+  EVERYWHERE,
+  preferenceCountry,
+  preferenceStateOfDelivery,
+} from './lib/edges/sni/preferences';
+import { allowlistOf, displacedOn } from './lib/edges/sni/allowlist';
+import { combineDeliveries, nameDelivery, type NameDeliveryView } from './lib/edges/sni/delivery';
+
+export { effectivePreferences } from './lib/edges/sni/allowlist';
 import { resolveSniConfig } from './lib/sniConfig';
 import { retireFamilyNames } from './relayListeners';
 import { listenersOfTransport } from './lib/edges/networkScope';
@@ -78,8 +86,63 @@ async function handedOutNames(db: Db): Promise<Set<string>> {
 }
 
 /**
+ * Where one family name stands on its way to members, transport by transport
+ * (lib/edges/sni/delivery.ts `nameDelivery`), and whether some transport has
+ * no room for it: the name is drained there for room, or its next rollout
+ * would leave it out over the list's budget (`planAllowlist`'s `waiting`).
+ */
+async function wayOf(
+  db: Db,
+  row: Doc<'sniNames'>,
+): Promise<{ noRoom: boolean; delivery: NameDeliveryView }> {
+  const bindings = await db
+    .query('sniInboundBindings')
+    .withIndex('by_family', (q) => q.eq('familyId', row.familyId))
+    .collect();
+  const names = bindings.length
+    ? await db
+        .query('sniNames')
+        .withIndex('by_family_seq', (q) => q.eq('familyId', row.familyId))
+        .collect()
+    : [];
+  const dn = { name: row.name, status: row.status, qualification: row.qualification.state };
+  let noRoom = false;
+  const views = [];
+  for (const b of bindings) {
+    const allowlist = await allowlistOf(db, b, names);
+    if (displacedOn(row, b._id) || allowlist?.planned.waiting.includes(row.name)) noRoom = true;
+    const newest = await db
+      .query('sniRollouts')
+      .withIndex('by_binding', (q) => q.eq('bindingId', b._id))
+      .order('desc')
+      .first();
+    const nodes = (await listenersOfTransport(db, b.backendServerId, b.inboundUuid)).map(
+      (l) => new Set((l.tlsNames ?? []).filter((n) => n.status === 'active').map((n) => n.name)),
+    );
+    views.push(
+      nameDelivery(dn, {
+        bound: true,
+        onBackend: new Set(allowlist?.onPanel ?? []),
+        provable: new Set(newest?.phase === 'panel_confirmed' ? newest.names : []),
+        nodes,
+      }),
+    );
+  }
+  const unbound = nameDelivery(dn, {
+    bound: false,
+    onBackend: new Set(),
+    provable: new Set(),
+    nodes: [],
+  });
+  return { noRoom, delivery: combineDeliveries(views, unbound) };
+}
+
+/**
  * Where one preferred name stands in one country's order
- * (src/shared/contracts/sniPreferences.ts `SNI_PREFERENCE_STATES`).
+ * (src/shared/contracts/sniPreferences.ts `SNI_PREFERENCE_STATES`): blocked
+ * there, offered, then the one step still missing, in the words the list page
+ * uses for a name's way to members. "No room" only when the name really does
+ * not fit on some transport.
  */
 async function stateOf(
   db: Db,
@@ -102,13 +165,9 @@ async function stateOf(
   if (!row || row.status !== 'active' || row.qualification.state !== 'ok') return 'unusable';
   const family = await db.get(row.familyId);
   if (!family?.enabled) return 'unusable';
-  const bound = await db
-    .query('sniInboundBindings')
-    .withIndex('by_family', (q) => q.eq('familyId', family._id))
-    .first();
-  // Usable, not handed out yet: no room on its transport, or its rollout and
-  // proof are still to come.
-  return bound ? 'waiting_room' : 'unusable';
+  const { noRoom, delivery } = await wayOf(db, row);
+  if (noRoom) return 'waiting_room';
+  return preferenceStateOfDelivery(delivery);
 }
 
 async function viewOf(db: Db, country: string): Promise<SniPreferenceView> {
@@ -221,67 +280,6 @@ export const put = internalMutation({
 });
 
 // --- transports ----------------------------------------------------------------------------------
-
-/**
- * The preference rows that can still reach a member: Everywhere's, and those
- * of a country still on the censored-country list (an order for a country
- * taken off it is kept, but no member is given it), less a country's row for
- * a name known blocked in that country (no member under that order can be
- * handed it). What a transport's allowlist ranks by.
- */
-export async function effectivePreferences(db: Db): Promise<Doc<'sniPreferences'>[]> {
-  // Small operator table: a few countries times at most `MAX_SNI_PREFERENCES`.
-  const rows = await db.query('sniPreferences').collect();
-  if (rows.length === 0) return rows;
-  const curated = new Set((await resolveSniConfig(db)).curatedCountries);
-  const out: Doc<'sniPreferences'>[] = [];
-  for (const r of rows) {
-    if (r.country !== EVERYWHERE) {
-      if (!curated.has(r.country)) continue;
-      const mark = await db
-        .query('sniNameCountry')
-        .withIndex('by_name_country', (q) => q.eq('name', r.name).eq('country', r.country))
-        .unique();
-      if (mark?.state === 'blocked') continue;
-    }
-    out.push(r);
-  }
-  return out;
-}
-
-/**
- * What `planAllowlist` needs about preferences for one family's transport:
- * each name's best rank in any order that can still reach a member, and which
- * retained family names are proven somewhere (those are never drained for
- * room). Nothing more is read when no name is preferred.
- */
-export async function preferenceInputs(
-  db: Db,
-  family: readonly Doc<'sniNames'>[],
-  retained: readonly string[],
-): Promise<{ preferred: Map<string, number>; proven: Set<string> }> {
-  const preferred = bestRanks(await effectivePreferences(db));
-  const proven = new Set<string>();
-  if (preferred.size === 0) return { preferred, proven };
-  const mine = new Set(family.map((n) => n.name));
-  for (const name of new Set(retained)) {
-    if (!mine.has(name)) continue;
-    const marks = await db
-      .query('sniNameCountry')
-      .withIndex('by_name', (q) => q.eq('name', name))
-      .collect();
-    if (marks.some((m) => m.state === 'proven')) proven.add(name);
-  }
-  return { preferred, proven };
-}
-
-/** Whether a rollout of this transport is draining the name for room. */
-export function displacedOn(
-  n: Pick<Doc<'sniNames'>, 'displacedOn'>,
-  bindingId: Id<'sniInboundBindings'>,
-): boolean {
-  return (n.displacedOn ?? []).some((d) => d.bindingId === bindingId);
-}
 
 /** A family name this transport's new list leaves off is an ordinary name there again. */
 export async function clearDisplaced(
