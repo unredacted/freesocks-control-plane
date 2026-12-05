@@ -98,7 +98,7 @@
         <CopyButton value={command} label="Copy the command" />
       </div>
       <p class="text-muted-foreground text-xs">
-        FCP accepts the run only from this machine, at these addresses, for this mode.
+        FCP accepts the run only from this machine name, at these addresses, for this mode.
       </p>
       {#if canWrite}
         <Button size="sm" variant="ghost" disabled={busy} onclick={cancel}>Cancel</Button>

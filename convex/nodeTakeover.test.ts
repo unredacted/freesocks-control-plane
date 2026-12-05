@@ -369,6 +369,22 @@ describe("the role's enrollment of an adopted node", () => {
     expect(after.takeover!.state).toBe('awaiting_role');
   });
 
+  test('only from the machine the admin named: a run naming another, or none, is refused', async () => {
+    const s = await seed();
+    const { intentId } = await adoptedDirect(s);
+    await s.t.mutation(internal.nodeTakeover.request, { intentId, machineName: 'node7' });
+    const right = registration(s, 'legacy-a', 'privacy-reality', '192.0.2.50', '203.0.113.50');
+    const { machineName: _m, ...unnamed } = right;
+    for (const reg of [{ ...right, machineName: 'node9' }, unnamed, { ...right, machineName: '' }])
+      expect(await codeOf(s.t.mutation(internal.nodeIntents.enroll, reg))).toBe(
+        'servers.takeover_mismatch',
+      );
+    expect((await intentOf(s.t, intentId))!.adopted).toBeDefined();
+    // Host names compare case-insensitively.
+    await s.t.mutation(internal.nodeIntents.enroll, { ...right, machineName: 'NODE7' });
+    expect((await idle(s.t, intentId)).takeover!.state).toBe('enrolled');
+  });
+
   test('a public IPv4 FCP has must match too', async () => {
     const s = await seed();
     const { intentId } = await adoptedDirect(s);
@@ -466,6 +482,86 @@ describe("the role's enrollment of an adopted node", () => {
 });
 
 describe('after the takeover', () => {
+  test('the role confirms the firewall the admin used to: a waiting extra mode and a waiting port change', async () => {
+    const s = await seed();
+    const { intentId } = await adoptedDirect(s);
+    const now = Date.now();
+    // An extra mode and a port change, both waiting on an admin's word (adopted).
+    await s.t.run((ctx) =>
+      ctx.db.patch(intentId, {
+        extraModes: [
+          {
+            slug: 'privacy-hysteria',
+            state: 'waiting_firewall',
+            firewall: { port: 443, protocol: 'udp', confirmedBy: 'operator' },
+            since: now,
+            updatedAt: now,
+          },
+        ],
+      }),
+    );
+    const requirementId = await s.t.run(async (ctx) => {
+      const changeId = await ctx.db.insert('panelPortChanges', {
+        backendServerId: s.serverId,
+        profileUuid: s.panel.profiles[0].uuid,
+        profileName: 'FreeSocks-Config',
+        inboundTag: TAG,
+        inboundUuid: s.reality.uuid,
+        fromPort: 443,
+        toPort: 8443,
+        protocol: 'tcp',
+        ops: '[]',
+        baseToken: 'a',
+        expectedToken: 'b',
+        inboundUuids: {},
+        state: 'waiting',
+        createdAt: now,
+        updatedAt: now,
+      });
+      return ctx.db.insert('panelPortRequirements', {
+        backendServerId: s.serverId,
+        changeId,
+        nodeName: 'legacy-a',
+        port: 8443,
+        protocol: 'tcp',
+        confirmedBy: 'operator',
+        state: 'waiting',
+        createdAt: now,
+        updatedAt: now,
+      });
+    });
+    await s.t.mutation(internal.nodeTakeover.request, { intentId, machineName: 'node7' });
+    await s.t.mutation(
+      internal.nodeIntents.enroll,
+      registration(s, 'legacy-a', 'privacy-reality', '192.0.2.50', '203.0.113.50'),
+    );
+    const taken = await idle(s.t, intentId);
+    expect(taken.extraModes![0]!.firewall.confirmedBy).toBe('role');
+    expect(await s.t.run((ctx) => ctx.db.get(requirementId))).toMatchObject({
+      confirmedBy: 'role',
+      intentId,
+      state: 'waiting',
+    });
+    const [row] = await auditOf(s.t, 'servers.node.taken_over');
+    expect(row!.payload).toMatchObject({ firewallHandedOver: 2 });
+    // Its first applied report confirms both, as for any role-run node.
+    await s.t.mutation(internal.nodeIntents.applied, {
+      intentId,
+      appliedRevision: 1,
+      nodeStarted: true,
+      firewallPorts: [
+        { port: 443, protocol: 'udp' },
+        { port: 8443, protocol: 'tcp' },
+      ],
+    });
+    expect(await s.t.run((ctx) => ctx.db.get(requirementId))).toMatchObject({
+      state: 'confirmed',
+    });
+    const after = (await intentOf(s.t, intentId))!;
+    expect(after.extraModes![0]!.firewall.confirmedAt).toEqual(expect.any(Number));
+    expect(after.takeover!.state).toBe('done');
+  });
+
   test('bootstrap serves it like any enrolled node, at its current backend port', async () => {
     const s = await seed();
     const { intentId } = await adoptedDirect(s);

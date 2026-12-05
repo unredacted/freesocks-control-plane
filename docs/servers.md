@@ -1034,19 +1034,24 @@ record (`panelNodeIntents`) and its backend node. Nothing members hold changes
    `servers.node.takeover_cancelled`); the node stays adopted.
 2. **The role enrolls** (`PUT {slug}/nodes/by-name/{name}`). An adopted node's registration is
    accepted only while `awaiting_role`, and only from the same machine, so the takeover itself
-   moves nothing (`nodeIntents.takeoverMismatch`): the same `mode`, the management address the
+   moves nothing (`nodeIntents.takeoverMismatch`): the run's `machineName` is the one the
+   admin gave (required; host names compare case-insensitively), the same `mode`, the management address the
    backend dials the node at, and the public IPv4 FCP has for it when it has one (an adopted
    node's is read from its addresses, so it may have none). Anything else is refused with
    `servers.takeover_mismatch`, naming what differed; without a takeover the old
    `servers.node_adopted` refusal stands. The page shows the run's command with FCP's values
-   (`-e node_management_address=… [-e node_public_address=…]`). Accepted, `adopted` moves to
+   (`-e node_machine_name=… -e node_management_address=… [-e node_public_address=…]`). Accepted, `adopted` moves to
    `takenOver` (with `takenOverAt`) and the takeover is `enrolled` (audited
    `servers.node.taken_over`). The intent, its `nodeUuid`, its backend node, machine revision,
    evidence, approval and delivery stay as they are: no second backend node, no close, no
    re-approval. The node port becomes the backend row's own if they ever differed. When the
    first public IPv4 the role reports would move what edges dial (`originAddressOf`: an
    L4-fronted node with no address of its own dialed its management address), that address is
-   kept as the node's `originAddressOverride` (the audit's `originPinned`). The report is never
+   kept as the node's `originAddressOverride` (the audit's `originPinned`). Whose report confirms the node's
+   firewall moves to the role: its extra modes' `firewall.confirmedBy` and every waiting
+   `panelPortRequirements` row of the node go from `operator` to `role` (the audit's
+   `firewallHandedOver` counts those still waiting), so the role's first applied report
+   confirms them. The report is never
    an endpoint move (§ Node registration): nothing it is reached at moved.
 3. **Bootstrap** serves the node like any enrolled node: the node secret, `node.port` (its
    backend row's port), its `ingress`, `origin`, `firewall` and `egress` (a Freedom node of a

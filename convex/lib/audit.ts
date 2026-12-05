@@ -366,7 +366,7 @@ export const AUDIT_PAYLOAD_ALLOWLIST: Readonly<Record<string, readonly string[]>
   // an address.
   'servers.node.takeover_requested': ['backendSlug', 'name'],
   'servers.node.takeover_cancelled': ['backendSlug', 'name'],
-  'servers.node.taken_over': ['backendSlug', 'name', 'mode', 'originPinned'],
+  'servers.node.taken_over': ['backendSlug', 'name', 'mode', 'originPinned', 'firewallHandedOver'],
   'servers.node.takeover_done': ['backendSlug', 'name', 'nodeStarted'],
   'servers.profile.transition': ['backendSlug', 'closed', 'held', 'acknowledged'],
   'servers.profile.transition_released': ['backendSlug', 'held'],

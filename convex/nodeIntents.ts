@@ -423,7 +423,7 @@ export const enroll = internalMutation({
           'This node was adopted as it was. The node role does not run its machine',
         );
       if (intent.adopted) {
-        const mismatch = takeoverMismatch(intent, a.mode, o);
+        const mismatch = takeoverMismatch(intent, a.mode, o, machineName);
         if (mismatch) refuse('servers.takeover_mismatch', mismatch);
       }
       if (modeSlug(intent) !== a.mode)
@@ -468,6 +468,7 @@ export const enroll = internalMutation({
             name: intent.name,
             mode: a.mode,
             originPinned: takeover.originPinned,
+            firewallHandedOver: takeover.firewallHandedOver,
           },
         });
       }
@@ -558,17 +559,24 @@ export const enroll = internalMutation({
  * Why a role registration is not the machine of an adopted node an admin
  * handed to the role (docs/servers.md "Handing an adopted node to the node
  * role"), or null when it is. Proof that it is the same machine, and that
- * taking it over moves nothing: the same mode; the management address the
+ * taking it over moves nothing: the machine name the admin gave (the run's
+ * `machineName`, required); the same mode; the management address the
  * backend dials it at; its public IPv4 when FCP has one (an adopted node's is
  * read from its addresses, so it may have none: then the reported one is
  * taken, and what edges dial is kept, `takeoverPatch`). The run's command on
  * the node page passes both addresses as FCP has them.
  */
 export function takeoverMismatch(
-  intent: Pick<Intent, 'mode' | 'observed'>,
+  intent: Pick<Intent, 'mode' | 'observed' | 'takeover'>,
   mode: string,
   o: Infer<typeof observed>,
+  machineName: string | undefined,
 ): string | null {
+  // The run the admin asked for: on the inventory host they named (host
+  // names compare case-insensitively). A run that sends none is not it.
+  const asked = intent.takeover?.machineName;
+  if (!asked || machineName?.toLowerCase() !== asked.toLowerCase())
+    return `This node was handed to the node role on ${asked ?? 'another machine'}, not ${machineName ?? 'a run that names no machine'}. Run the role against that inventory host`;
   if (modeSlug(intent) !== mode)
     return `This node serves ${modeSlug(intent)}, not ${mode}. Run the role with node_mode=${modeSlug(intent)}`;
   const was = intent.observed;
@@ -602,6 +610,7 @@ async function takeoverPatch(
   settings: Intent['settings'];
   observed: Infer<typeof observed>;
   originPinned: boolean;
+  firewallHandedOver: number;
 }> {
   const adopted = intent.adopted!;
   const settings: Intent['settings'] = { ...intent.settings };
@@ -619,12 +628,34 @@ async function takeoverPatch(
   const after = originAddressOf({ ...intent, settings, observed: { ...o, at: now } }, hostname);
   const originPinned = !sameAddress(before, after);
   if (originPinned) settings.originAddressOverride = before;
+  // Whose report confirms the node's firewall moves to the role: its extra
+  // modes (one still waiting, and any later port move of one), and every port
+  // change still waiting on it. The role's first applied report then confirms
+  // them, where an admin had to before.
+  let firewallHandedOver = 0;
+  const extraModes = intent.extraModes?.map((m) => {
+    if (m.firewall.confirmedBy === 'role') return m;
+    if (m.state === 'waiting_firewall') firewallHandedOver++;
+    return { ...m, firewall: { ...m.firewall, confirmedBy: 'role' as const }, updatedAt: now };
+  });
+  for (const r of await ctx.db
+    .query('panelPortRequirements')
+    .withIndex('by_server_node', (q) =>
+      q.eq('backendServerId', intent.backendServerId).eq('nodeName', intent.name),
+    )
+    .collect())
+    if (r.state === 'waiting' && r.confirmedBy === 'operator') {
+      await ctx.db.patch(r._id, { confirmedBy: 'role', intentId: intent._id, updatedAt: now });
+      firewallHandedOver++;
+    }
   return {
     settings,
     observed: o,
     originPinned,
+    firewallHandedOver,
     patch: {
       settings,
+      ...(extraModes ? { extraModes } : {}),
       adopted: undefined,
       takenOver: { ...adopted, takenOverAt: now },
       takeover: { ...intent.takeover!, state: 'enrolled', enrolledAt: now },

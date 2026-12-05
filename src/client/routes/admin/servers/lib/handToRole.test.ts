@@ -10,7 +10,7 @@ describe('handToRoleCommand', () => {
       ),
     ).toBe(
       'ansible-playbook playbook.yml -e target=node7 -e operation_mode=deploy' +
-        ' -e node_mode=freedom-reality -e node_name=quiet-falcon' +
+        ' -e node_mode=freedom-reality -e node_name=quiet-falcon -e node_machine_name=node7' +
         ' -e node_management_address=198.51.100.4 -e node_public_address=198.51.100.4',
     );
   });

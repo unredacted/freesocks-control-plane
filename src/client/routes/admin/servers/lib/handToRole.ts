@@ -11,8 +11,8 @@ function shellWord(s: string): string {
 }
 
 /**
- * The role run that takes this node over. It passes the node's name, its mode
- * and the addresses FCP has for it: FCP accepts the enrollment only from the
+ * The role run that takes this node over. It passes the node's name, its mode,
+ * the machine name the admin gave and the addresses FCP has for it: FCP accepts the enrollment only from the
  * same machine reporting those (`servers.takeover_mismatch` otherwise).
  */
 export function handToRoleCommand(
@@ -24,6 +24,8 @@ export function handToRoleCommand(
     ['operation_mode', 'deploy'],
     ['node_mode', node.mode],
     ['node_name', node.name],
+    // What FCP checks the run's machine name against, whatever the inventory says.
+    ['node_machine_name', t.machineName],
     ['node_management_address', t.managementAddress],
   ];
   if (t.publicV4) vars.push(['node_public_address', t.publicV4]);
