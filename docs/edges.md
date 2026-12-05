@@ -3437,12 +3437,12 @@ edge maps its own port to the transport's).
 
 Ships dormant: `edge.sni.enabled` is off. Off, nothing is qualified and no family can be bound.
 
-| Table                   | Holds                                                                                                                                                                                                                                                                                                                                       |
-| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `sniFamilies`           | `slug`, `label`, `target {kind: static, address, port}`, `enabled`, `requireH2`. The **target is immutable**: every name was checked against it, and an allowlist is only safe for the target it was built for. A different target is a new family. `sni-router` (a target on the node that follows the presented name) is a reserved kind. |
-| `sniNames`              | `name` (fleet-unique: one family per name), `seq` (monotonic per family, never reused: the order names are taken in), `status`, `qualification`.                                                                                                                                                                                            |
-| `sniInboundBindings`    | One family bound to one backend transport: the single authoritative allowlist for it, with its `generation`.                                                                                                                                                                                                                                |
-| `sniInboundNameHistory` | Every name a transport has **ever** listed, keyed by transport and name, independent of any binding (it survives unbind and rebind and is never reset). Binding records everything the transport lists at that moment as seen.                                                                                                              |
+| Table                   | Holds                                                                                                                                                                                                                                                                                                                                                                                                         |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `sniFamilies`           | `slug`, `label`, `target {kind: static, address, port}`, `enabled`, `requireH2`. The **target is immutable**: every name was checked against it, and an allowlist is only safe for the target it was built for. A different target is a new family. `sni-router`: each name is served by its own site through a router on the node; the target is the default cover site (see "A list with a site per name"). |
+| `sniNames`              | `name` (fleet-unique: one family per name), `seq` (monotonic per family, never reused: the order names are taken in), `status`, `qualification`.                                                                                                                                                                                                                                                              |
+| `sniInboundBindings`    | One family bound to one backend transport: the single authoritative allowlist for it, with its `generation`.                                                                                                                                                                                                                                                                                                  |
+| `sniInboundNameHistory` | Every name a transport has **ever** listed, keyed by transport and name, independent of any binding (it survives unbind and rebind and is never reset). Binding records everything the transport lists at that moment as seen.                                                                                                                                                                                |
 
 **Name states.** `active` (usable once it qualifies), `suspended` (it stopped qualifying; it
 comes back by itself when it qualifies again), `retired` (an operator took it out), `burned`
@@ -3645,6 +3645,134 @@ its test aside, or it stopped after four tries; on a name list's page, each node
 Servers' "Action needed", "FCP is testing one now". `GET sni/transports` carries `autoTest` per node
 (state, the name, how many did not pass, verdict or code, engines) and `switches.autoTest`
 (`ready`, `off`, `not_configured`, `unhealthy`).
+
+### A list with a site per name
+
+A list's transport has ONE target, so a list normally holds only names that one site serves.
+A **cover-site router list** (`target.kind: 'sni-router'`) lifts that: the transport's REALITY
+target points at a router on the node, which reads the presented name and connects to that
+name's **own** site; a name off the list goes to the list's target, now its **default cover
+site**. Lists become "names that work", each covered by its real site. Ships dormant
+(`edge.sni.router.enabled`, off): off, no router list can be created and no transport can be
+converted; a router already on keeps its checks and can still be turned off.
+
+**Qualification** of a router list's name dials the name itself (its own public answers, port
+443, the same guarded dial and the same verdicts), and records the networks its own site
+lives on (every network holding all its answers). Suspend and recover are unchanged.
+
+**The block** (`lib/backend/sniRouter.ts`, pure, one per bound transport `T`), all in the
+Xray config FCP already writes, so nothing is installed on a node:
+
+- inbound `fcp-sni-T`: `dokodemo-door` on `127.0.0.1`, a port of the reserved range
+  10400-10499 (below the ephemeral range, clear of the WARP proxy's 40000, the ingress routes'
+  8443/8444 and the node API's 2222), TLS sniffing that rewrites the destination
+  (`routeOnly: false`). The upstream port (443) is written out: sniffing replaces only the
+  address, and an unset dokodemo port would inherit the router's own;
+- outbounds `fcpsni-T-direct` (freedom, `AsIs`) and `fcpsni-T-default` (freedom with
+  `redirect` to the default cover site), appended after the profile's own (Xray sends
+  unmatched traffic to the FIRST outbound; a profile with none of its own is refused);
+- rules at the top of `routing.rules`, both scoped to the router inbound: `fcpsni-T-names`
+  (`full:<name>` for every listed name -> direct) and `fcpsni-T-default` (the rest ->
+  default). The allowlist is the transport's `serverNames`, written in the same patch.
+
+**The guard.** Both outbounds carry explicit `finalRules`: block the private, loopback,
+link-local, benchmark, multicast and reserved ranges (IPv4 and IPv6; not an IPv4-mapped /96, which
+Xray v26.7.28 refuses, stopping the node),
+block every public address of every node of the profile and of the backend's edges, allow the
+rest. A dokodemo inbound gets no default private-address block from freedom (Xray v26.7.28
+gives one only to vless, vmess, trojan, hysteria, wireguard and shadowsocks inbounds), so
+without these a listed name resolving to `127.0.0.1` would reach the node's own services. With
+a leading block rule freedom resolves the name on the node before dialing even under `AsIs`,
+checks the address it is about to dial, and dials that address; `redirect` applies before
+that, so the fallback is covered too. A routing `ip` rule is not the guard: under `AsIs`
+routing sees only the name.
+
+**Ownership.** `fcpsni-*` pieces count as FCP's only while the binding records a router write
+(`sniInboundBindings.router.written`); otherwise the profile is refused (`tag_collision`) and
+a strip leaves them alone. Egress never falls back to a router outbound, never counts one as
+the profile's own freedom, and never routes the router inbound (cover traffic never goes
+through WARP). The router inbound is never offered as a transport (discovery skips
+`fcp-sni-*`). The egress block and every router keep ONE order whichever was written first
+(`lib/backend/ownedBlocks.ts`): outbounds = the profile's own, then egress, then routers by
+tag; rules = routers first, by transport (names, then catch-all), then everything else as it
+was. Writing either again is no change.
+
+**Turning it on** (`POST sni/bindings/{id}/router {acknowledgeUnverified?}`) is its own op,
+never a names rollout:
+
+1. **Preflight.** The list is a router list and the transport forwards to its default site
+   now. Every name members hold qualified on its own site
+   (`edge.sni.router_held_unserved`). A port of the range is free on the profile, and every
+   role-run node of the profile reported it free on its current machine revision
+   (`routerPortsFree` in the applied report, `edge.sni.router_port_unreported` until then).
+   Adopted nodes, and nodes FCP never enrolled, cannot report: they need
+   `acknowledgeUnverified`. A router binds on **every** node of its profile (the backend keeps
+   unmanaged inbounds when it filters a profile down to a node's transports), even where its
+   transport is not active, and a failed bind stops that node's Xray: canary on a dedicated
+   profile.
+2. **One write** through the ledger: the router block and the target (`setSniRouter`). A
+   profile that cannot carry the block beside its egress block refuses at the preview.
+3. **`converting`** (30 minutes). The listener's site stays the default cover site, so the
+   endpoint confirmations members' names ride on still hold; that carry-over is provisional,
+   for the names members hold only, and audited (`edge.sni.router.carryover`). Names
+   rollouts wait. FCP proves every held name on every node, through the node and
+   authenticated (below).
+4. **`active`** once every node proved every held name. A node that did not come back after
+   the write (the ledger's node tracking, or the backend seeing it offline since), a held
+   name failing through a node, or the deadline: an **automatic revert**.
+
+**Proof per node, per name** (cron `sni-router`, every 5 min, idle without a router). The
+witness of a names rollout proves only that the generation landed. Each name is offered on a
+node after **both** (`sniRouterProofs`): a **through-node check** (an unauthenticated
+handshake through the node's tested address, presenting the name, gets a certificate valid
+for it) and FCP's **authenticated** client check (or a person's test link). A **fallback
+check** presents a random name no list holds, through the node and to the default site
+itself: the node must answer as the site does (the same certificate, covering the default
+cover host, or the same refusal). A conversion goes `active` only once the fallback passed on
+every node too, and a fallback that keeps failing on a node (three times over 30 minutes)
+reverts the router (`edge.sni.router.fallback_failed`). Three through failures of a name in a
+row over at least 30 minutes retire it **on that node** (drained, never its last name;
+audited `edge.sni.router.name_retired`); two passes in a row offer it again, after a fresh
+authenticated check. Proofs belong to one router: a new conversion starts with none, and
+turning a router off forgets them.
+
+**The guard follows the addresses.** The guard addresses a write carried are kept on the
+binding; the `sni-router` cron computes them again (node and edge addresses, hostnames
+resolved) and writes the block again when they moved, whether or not the names changed.
+
+A router list's name that qualifies again with its own site on other networks has the new
+networks copied onto the entries members get at once (coherence per front follows).
+
+**Front coherence.** A name looks most natural through a front on the network its own site
+lives on. Per name and front: the name's own networks against the front's location network.
+An off-network name is not offered through that front unless an operator allowed it
+("Allow off-network", `POST sni/families/{slug}/use-anyway`); a front or name with no network
+known is not checked. Ranking is unchanged.
+
+**Turning it off** (`POST sni/bindings/{id}/router-off`, or automatic): from `converting`
+the write follows at once (no name only the router serves was issued); a convert write still
+settling is waited for. From `active`, names the original site does not serve (checked against
+it now) stop being issued on every node and drain first; the write waits (and refuses) while
+any node still offers or drains one, retrying the retire each minute: an origin being
+rotated, or a node whose last name is router-only, holds the router on until it is not. Then one write: the target back, the
+block out; its rollout row carries the transport's new scope, so later tests are checked
+against what the backend holds. Members never lose a name meanwhile: an authenticated session
+does not use the target. The list stays a router list: its names are sent again only once its
+router is on again (`edge.sni.router_needed`), or the transport is bound to a list with one
+cover site.
+
+**Receipts survive unrelated writes.** A rollout records its transport's **scope**: a keyed
+digest of that transport's own entry and its router (`scopeToken` in the read cache), and a
+receipt is checked against it instead of the whole-profile token. An egress or logging write
+on the same profile leaves pending receipts valid. When the scope did move (an edit of the
+transport itself) and its names did not, **Re-prove** (`POST sni/bindings/{id}/reprove`)
+issues fresh receipts for what the backend holds, without a write; FCP's own test then tests
+the names each node already offers again, until each has a confirmed receipt of the Re-prove
+(a witness covers the generation, except under a router).
+
+Status: `GET sni/bindings/{id}/router`. Audited as `edge.sni.router.*` (convert, carryover,
+active, failed, revert, off, name_retired, name_reoffered, fallback_failed) and `edge.sni.reprove`: counts and
+codes only, never a name or an address.
 
 ### A transport's names
 
@@ -3887,10 +4015,16 @@ censored-country list), so a render reads no table and no setting.
   last name, or an origin busy rotating) stays marked but does not count as freeing a slot, and
   the next rollout tries it again. The preferred name takes the slot once one is free. Audited
   `edge.sni.names.displaced` (counts only).
-- **The view** answers each ranked name's state: `active` (an origin hands it out),
-  `waiting_room` (usable, waiting for room on its transport or for its rollout and proof),
-  `blocked_there`, or `unusable` (unknown, retired, burned, suspended, or not qualified). Only
-  names FCP knows (a list's, or one a listener carries) can be ranked.
+- **The view** answers each ranked name's state: `blocked_there`; `active` (an origin hands it
+  out); `waiting_room` only when it really does not fit (its next rollout would leave it out
+  over the list's budget, or it is being drained there for room); otherwise the step still
+  missing, from its way to members across its list's ports (`nameDelivery`): `waiting_test` (on
+  the node in a confirmed send, a test hands it out), `to_send` (the next send adds it), or
+  `no_fronted_node` (on the node, but no node behind its port is fronted, so no member gets it);
+  else `unusable` (unknown, retired, burned, suspended, not qualified, or its list is off or tied
+  to no port). Only names FCP knows (a list's, or one a listener carries) can be ranked. The
+  sample render ("What a member gets") likewise says when the mode's ports exist but no node
+  behind them is fronted (`unfrontedPorts`), and "no port" only when there is none.
 - **Seeded once.** On the first deploy with this, each operator "Works in XX" mark becomes a
   preferred name in XX, oldest first (`sniPreferences.seedFromMarks`, run by `seed:seedCutover`).
   An `appState` flag records that it ran, so a later deploy never undoes a reorder or removal.
@@ -4929,11 +5063,13 @@ address.
 
 Admin -> Servers -> SNIs. The admin copy calls a family an **SNI list** and its target the **cover
 site** (the real site a REALITY port shows anyone without a member's key), and never says "names"
-for SNIs. The tab has four views, as a row of small links under the tab bar (`names/SnisNav.svelte`):
-**Lists** (`/admin/servers/snis`), **Find more** (`/admin/servers/snis/find`), **Checks from inside
-countries** (`/admin/servers/snis/checks`) and **More settings** (`/admin/servers/snis/settings`). A
-list's page is `/admin/servers/snis/lists/{slug}`, its own namespace; `find`, `checks` and `settings`
-are still refused as list slugs, so a list never shares a name with an SNIs view (`SNI_LIST_RESERVED_SLUGS` in `src/shared/contracts/sni.ts`; a list made from a port's tag
+for SNIs. The tab has three views, as a row of small links under its header (`names/SnisHeader.svelte`):
+**SNIs** (`/admin/servers/snis`), **Ports** (`/admin/servers/snis/ports`) and **Settings**
+(`/admin/servers/snis/settings`; the old `/admin/servers/snis/checks` redirects there). **Find more**
+(`/admin/servers/snis/find`) and **Add SNIs** (pick a list, paste hostnames: `names/AddSnisDialog.svelte`)
+are buttons in the header. A list's page is `/admin/servers/snis/lists/{slug}`, its own namespace;
+`find`, `checks` and `settings` are still refused as list slugs, so a list never shares a name with an
+SNIs view (`SNI_LIST_RESERVED_SLUGS` in `src/shared/contracts/sni.ts`; a list made from a port's tag
 skips them).
 
 **One "Add an SNI list" dialog** (`names/AddSniListDialog.svelte`, checks in
@@ -4948,13 +5084,31 @@ the network.
 The cover site is fixed at creation; the short id follows the name on a rename (§ Renaming a
 list).
 
-- Lists: the switch for `edge.sni.enabled` ("SNI lists") at the top, its line saying what is
-  true now, and under it, while it is on, "Test new SNIs with FCP's client check"
+- SNIs (`names/SnisPage.svelte`, wording and grouping in `names/lib/sniPageWords.ts`): every SNI of
+  every list, seen from one country. A country bar (Everywhere, then the censored countries; `?country=`)
+  picks the view; "What a member gets" there sits on top (`names/MemberSample.svelte` with the country
+  fixed, `GET sni/sample`). Then three groups:
+  **Preferred**, that country's order (`GET/PUT sni/preferences`, § Names for the member's country),
+  numbered, with a drag handle and Up / Down (arrow keys on the handle) and saved whole on every move;
+  **Usable**, names a port can hand out there, each with Prefer (last in the order); **Not usable**,
+  folded, one short reason each (Blocked, Refused, Off-network, Checking, List off, No port, Retired,
+  Burned). One line per name: the name, one status word (In use, Testing, To send, Ready, On node,
+  No room for a preferred name waiting for room), and country chips (works, blocked, reported) plus an
+  off-network chip. A click opens the name's sheet (`names/NameSheet.svelte`, `?sni=`): where it
+  stands, its check against the cover site, each censored country (who marked it, the checks'
+  evidence, its place in the order), the ports and nodes that carry it, its history, and the actions:
+  Prefer in / Stop preferring, Block in / Unblock, Allow off-network, Move to another list
+  (`names/MoveNameDialog.svelte`, which also finds a list that serves it; a name marked as working
+  that no member gets says so and offers it as "Find a list for it"), Retire or Bring back, Burn,
+  Check again; per country, the checks' suggestion with Apply (or "Use the checks instead" on a
+  conflict) and "Check from there now" where its list's checks run.
+- Ports (`names/SnisPorts.svelte`): each SNI list in one line (what its ports show a stranger: one
+  cover site, or each SNI's own site; its counts, its network), and under it each port that uses it
+  with the node page's status line and next step (`names/FamilyPort.svelte`); "Add an SNI list".
+- Settings (`names/SnisSettingsView.svelte`): the switch for `edge.sni.enabled` ("SNI lists"), its
+  line saying what is true now, and under it, while it is on, "Test new SNIs with FCP's client check"
   (`edge.sni.autoConfirm`; its line says when the client-check service is not set up or not
-  answering); then each SNI list in one line with the same counts as its page and the node page
-  (`GET sni/families` gives every list its `delivery` counts and `suggestions`: SNIs in use,
-  waiting for a test, to send, being checked, checked, failing, suggestions, and how many ports use
-  it); "Add an SNI list".
+  answering); then Checks from inside countries and the numbers (both below) as its sections.
 - An SNI list's page: "Rename" by its title changes its name (`label`, up to 80 characters; only
   admins see it; `components/NameDialog.svelte`). The page's address follows the name (§ Renaming
   a list): the page lands on the new address, the old one keeps working, and a name whose address
@@ -4969,8 +5123,10 @@ list).
   put on the port that no member gets, because no node behind its port is fronted (or, behind a
   fronted node, because no send FCP saw through carries it yet). Such a row never reads "goes to
   the node with the next send": that line is only for an SNI that is not on the node. Each row says
-  its state and why in one sentence; what was measured (the check, the handshakes, timing, countries, OONI, sources, the
-  score) is under Details. Three filters: Action needed (suggestions, waiting for a test or a send,
+  its state and why in one sentence. For a found name, what was measured (the check, the
+  handshakes, timing, countries, OONI, sources, the score) is under Details; a name of the list
+  links to its sheet on the SNIs page ("Details and actions"), which holds its checks, countries,
+  "Allow off-network" and its own actions. Three filters: Action needed (suggestions, waiting for a test or a send,
   failing, any name member reports or the checks from inside a country single out, and a name you
   marked "Works in" that its cover site refuses, with "Find a list for it"), In use,
   All. Picked names of the list can be checked again, retired (confirmed: it states the name drain,
@@ -4981,10 +5137,10 @@ list).
   certificate logs. "Add names by hand" (the answer says what happened to every kind of line) and
   Settings ("Use this list", whose line says what is true now; the network; HTTP/2 only; using the
   list on another port with the same cover site; removing it) are folded away below.
-- Checks from inside countries (`/admin/servers/snis/checks`, `names/CountryChecksCard.svelte`):
+- Checks from inside countries (a section of Settings, `names/CountryChecksCard.svelte`):
   the switch for `edge.sni.vantage.enabled`, the countries they run from (read only: changed on
   Servers -> Countries), the services, "Apply suggestions by themselves", real-site checks,
-  the budget in one line (with a link to its numbers under More settings), and the residual risk
+  the budget in one line (with a link to its numbers further down Settings), and the residual risk
   next to the switch. On a list, every name shows under Details one line per country it was checked from (what
   the checks saw, then what they suggest against the mark standing today) with **Apply** (or "Use
   the checks instead" on a conflict); a block suggestion or a conflict also puts the name under
@@ -5010,7 +5166,7 @@ list).
   list on the network (its normal path), ignored (the name or the whole site), checked again,
   measured now, or looked up in certificate logs. On an SNI list's page its own finds are rows of
   its one list (above). Wording is in `names/lib/huntWords.ts`.
-- More settings (`/admin/servers/snis/settings`, `names/SniSettings.svelte`, catalog in
+- The numbers (a section of Settings, `names/SniSettings.svelte`, catalog in
   `names/lib/sniKnobs.ts`): every numeric `edge.sni.*` knob, one card per block of
   `PATCH sni/config`: checking SNIs on lists (`qualifyPerTick`, `requalifyHours`,
   `suspendAfterFails`, `reportWindowDays`), finding SNIs (`hunt.*`: depth, www. depth, lookups a

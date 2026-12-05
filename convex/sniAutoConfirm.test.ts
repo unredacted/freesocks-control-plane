@@ -642,7 +642,12 @@ describe('guards', () => {
     await t.mutation(internal.sniAutoConfirm.sweep, {});
     const [issued] = await receipts(t);
     const profile = (await t.run((ctx) => ctx.db.query('panelProfiles').collect()))[0]!;
-    await t.run((ctx) => ctx.db.patch(profile._id, { changeToken: 'someone-else-wrote' }));
+    // The transport's own scope moved (its entry was edited on the backend).
+    await t.run((ctx) =>
+      ctx.db.patch(profile._id, {
+        inbounds: profile.inbounds.map((i) => ({ ...i, scopeToken: 'someone-else-wrote' })),
+      }),
+    );
     await t.action(internal.sniAutoConfirm.run, { receiptId: issued!._id });
     expect(await activeNames(t, listenerId)).toEqual(['a.example', 'b.example']);
     expect((await receipts(t))[0]).toMatchObject({
@@ -805,5 +810,55 @@ describe('rollback', () => {
       done: true,
     });
     expect((await receipts(t)).map((r) => r.evidenceKind)).toEqual(['operator_test_link']);
+  });
+});
+
+describe('re-prove', () => {
+  test('a Re-prove tests the names a node already offers again, once each', async () => {
+    const { t, bindingId, listenerId, edgeId } = await seed();
+    const { rolloutId } = await t.action(internal.sniRollouts.start, { bindingId });
+    // A person proved the send (the witness): every name is offered on the node.
+    const c = await t.query(internal.sniRollouts.receiptContext, {
+      rolloutId: rolloutId!,
+      edgeId,
+    });
+    const receiptId = await t.mutation(internal.sniRollouts.recordReceipt, {
+      rolloutId: rolloutId!,
+      generation: c.generation,
+      relayId: c.relayId,
+      listenerId: c.listenerId,
+      edgeId,
+      sni: c.sni,
+      isWitness: c.isWitness,
+      expectedToken: c.expectedToken,
+      endpoint: c.binding.endpoint,
+      listenerRevision: c.binding.listenerRevision,
+      configHash: c.binding.configHash,
+    });
+    await t.mutation(internal.sniRollouts.confirmReceipt, { receiptId });
+    expect(await activeNames(t, listenerId)).toContain('fresh-1.example');
+    // The transport's own scope moved (its entry was edited on the backend).
+    await t.run(async (ctx) => {
+      const p = (await ctx.db.query('panelProfiles').first())!;
+      await ctx.db.patch(p._id, {
+        inbounds: p.inbounds.map((i) => ({ ...i, scopeToken: 'moved-scope' })),
+      });
+    });
+    const re = await t.mutation(internal.sniRouter.reprove, { bindingId });
+    expect(re.already).toBe(false);
+    // Every name is active already; the Re-prove still gets its fresh receipt.
+    const first = await t.mutation(internal.sniAutoConfirm.sweep, { rolloutId: re.rolloutId });
+    expect(first.started).toBe(1);
+    const issued = (await receipts(t)).filter(
+      (r) => r.rolloutId === re.rolloutId && r.state === 'issued',
+    );
+    for (const r of issued) await t.action(internal.sniAutoConfirm.run, { receiptId: r._id });
+    expect(
+      (await receipts(t)).filter((r) => r.rolloutId === re.rolloutId && r.state === 'confirmed'),
+    ).toHaveLength(1);
+    // Proven (a witness covers the generation): nothing more to test.
+    expect(
+      (await t.mutation(internal.sniAutoConfirm.sweep, { rolloutId: re.rolloutId })).started,
+    ).toBe(0);
   });
 });

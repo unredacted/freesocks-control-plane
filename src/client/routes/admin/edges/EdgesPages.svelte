@@ -19,13 +19,12 @@
   import EdgesTemplates from './EdgesTemplates.svelte';
   import EdgesProbes from './EdgesProbes.svelte';
   import EdgesSettings from './EdgesSettings.svelte';
-  import NamesHome from './names/NamesHome.svelte';
+  import SnisPage from './names/SnisPage.svelte';
+  import SnisPorts from './names/SnisPorts.svelte';
+  import SnisSettingsView from './names/SnisSettingsView.svelte';
   import FamilyPage from './names/FamilyPage.svelte';
   import NamesAdvanced from './names/NamesAdvanced.svelte';
   import FindNetwork from './names/FindNetwork.svelte';
-  import SnisNav from './names/SnisNav.svelte';
-  import CountryChecksCard from './names/CountryChecksCard.svelte';
-  import SniSettings from './names/SniSettings.svelte';
   import CountriesPage from './countries/CountriesPage.svelte';
   import CountryPage from './countries/CountryPage.svelte';
   import ListsPage from './countries/ListsPage.svelte';
@@ -55,21 +54,22 @@
   <SettingsNav current="settings" />
   <EdgesSettings />
 {:else if route.page === 'names'}
-  <SnisNav current="lists" />
-  <NamesHome />
+  <SnisPage />
+{:else if route.page === 'sniPorts'}
+  <SnisPorts />
 {:else if route.page === 'family'}
   <FamilyPage slug={route.slug} />
 {:else if route.page === 'findNames'}
-  <SnisNav current="find" />
+  <p class="mb-2 text-sm">
+    <Link href={edgesPaths.names()} class="text-muted-foreground underline underline-offset-4">
+      SNIs
+    </Link>
+  </p>
   <NamesAdvanced />
 {:else if route.page === 'findNetwork'}
   {#key route.slug}<FindNetwork slug={route.slug} />{/key}
-{:else if route.page === 'sniChecks'}
-  <SnisNav current="checks" />
-  <CountryChecksCard />
 {:else if route.page === 'sniSettings'}
-  <SnisNav current="settings" />
-  <SniSettings />
+  <SnisSettingsView />
 {:else if route.page === 'countries'}
   <CountriesPage />
 {:else if route.page === 'country'}

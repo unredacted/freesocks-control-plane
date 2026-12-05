@@ -12,7 +12,8 @@
    *
    * Props:
    *   list?: string     an SNI list's slug
-   *   country?: string  a fixed country (the country page); absent: a picker
+   *   country?: string | null  a fixed country (the country page, the SNIs page's
+   *                     country bar); null: fixed to no country; absent: a picker
    *   onFix?: (sni) => void  "Find a list for it" on an SNI its cover site refuses
    * Wording lives in ./lib/sampleWords.ts (pure, unit-tested).
    */
@@ -37,7 +38,7 @@
     list,
     country: fixedCountry,
     onFix,
-  }: { list?: string; country?: string; onFix?: (sni: string) => void } = $props();
+  }: { list?: string; country?: string | null; onFix?: (sni: string) => void } = $props();
   const uid = $props.id();
   const SELECT = 'border-border bg-background min-h-9 rounded-md border px-2 py-1.5 text-sm';
   const codeOf = (e: unknown) => (e instanceof ApiCallError ? e.payload.error.code : null);
@@ -46,7 +47,7 @@
   let mode = $state('');
   let client = $state('');
   let seed = $state(1);
-  let country = $derived(fixedCountry ?? picked);
+  let country = $derived(fixedCountry === undefined ? picked : (fixedCountry ?? ''));
   const sample = sampleQuery(() => ({
     ...(list ? { list } : {}),
     ...(country ? { country } : {}),
@@ -64,7 +65,7 @@
   </CardHeader>
   <CardContent class="space-y-3 text-sm">
     <div class="flex flex-wrap items-center gap-3">
-      {#if !fixedCountry}
+      {#if fixedCountry === undefined}
         <label class="flex items-center gap-2" for={`${uid}-country`}>
           <span class="text-muted-foreground">Country</span>
           <select id={`${uid}-country`} bind:value={picked} class={SELECT}>
@@ -153,7 +154,7 @@
           {/if}
         </section>
       {:else}
-        <p class="text-muted-foreground">{noPortsWords(!!list)}</p>
+        <p class="text-muted-foreground">{noPortsWords(!!list, s.unfrontedPorts)}</p>
       {/each}
       {#each sampleFootnote(s) as line (line)}
         <p class="text-muted-foreground">{line}</p>

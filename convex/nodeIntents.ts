@@ -12,6 +12,7 @@
  * live. Nothing reaches a member before the delivery commit
  * (nodeActivation.ts); until then the node's gate is closed.
  */
+import { ROUTER_PORT_RANGE } from './lib/backend/sniRouter';
 import { ConvexError, v, type Infer } from 'convex/values';
 import { internalAction, internalMutation, internalQuery } from './_generated/server';
 import type { ActionCtx, MutationCtx, QueryCtx } from './_generated/server';
@@ -1364,6 +1365,11 @@ export const applied = internalMutation({
     ),
     /** The local WARP proxy as this run left it (convex/egress.ts). Absent = not handled. */
     egressWarp: v.optional(v.object({ ready: v.boolean(), port: v.number() })),
+    /**
+     * The cover-site router ports (lib/backend/sniRouter.ts `ROUTER_PORT_RANGE`)
+     * nothing listens on after this run (convex/sniRouter.ts). Absent = not handled.
+     */
+    routerPortsFree: v.optional(v.array(v.number())),
   },
   handler: async (ctx, a) => {
     const intent = await ctx.db.get(a.intentId);
@@ -1402,6 +1408,15 @@ export const applied = internalMutation({
     const egressWarp = a.egressWarp
       ? { ...a.egressWarp, appliedRevision: a.appliedRevision, verifiedAt: now }
       : undefined;
+    const routerPorts = a.routerPortsFree
+      ? {
+          free: a.routerPortsFree.filter(
+            (p) => p >= ROUTER_PORT_RANGE.min && p <= ROUTER_PORT_RANGE.max,
+          ),
+          appliedRevision: a.appliedRevision,
+          verifiedAt: now,
+        }
+      : undefined;
     // The firewall report holds whatever the revision: a run that only opened
     // a port reports the same machine revision again.
     if (a.firewallPorts) {
@@ -1416,6 +1431,7 @@ export const applied = internalMutation({
         updatedAt: now,
         // Each run affirms WARP again: a report without it clears the last one.
         egressWarp,
+        routerPorts,
       });
       await scheduleReconcile(ctx, (await ctx.db.get(intent._id))!);
       return { stage: intent.activation.stage, repeated: true };
@@ -1433,6 +1449,7 @@ export const applied = internalMutation({
       appliedAt: now,
       appliedReport: { certificateReady: a.certificateReady, nodeStarted: a.nodeStarted },
       egressWarp,
+      routerPorts,
       activation: { ...intent.activation, evidence, stage },
       updatedAt: now,
     });

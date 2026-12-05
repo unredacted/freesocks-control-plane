@@ -444,6 +444,9 @@ const ERROR_WORDS: Record<string, string> = {
   'servers.tag_taken':
     'A transport with that tag already exists on this backend. Pick another tag.',
   'servers.template_invalid': 'The transport template does not fit. Check the fields.',
+  'servers.router_invalid': "The port's router change does not fit. Reload and try again.",
+  'servers.router_refused':
+    'The profile cannot carry the router: something on it already uses its names, its port or its routing.',
   'servers.profile_malformed': 'The profile on the backend is not in a shape this can edit safely.',
   'servers.inbound_uuid_changed':
     'The backend replaced a transport while this was applied. Look at the backend before anything else.',

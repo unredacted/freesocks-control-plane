@@ -20,7 +20,7 @@ echo '{"log":{"loglevel":"none"},"inbounds":[],"outbounds":[{"protocol":"freedom
 
 cleanup() {
   echo "[node-integration] tearing down"
-  RW_TEST_NODE_SECRET="${RW_TEST_NODE_SECRET:-x}" "${COMPOSE[@]}" --profile client down -v >/dev/null 2>&1 || true
+  RW_TEST_NODE_SECRET="${RW_TEST_NODE_SECRET:-x}" "${COMPOSE[@]}" --profile client --profile router down -v >/dev/null 2>&1 || true
 }
 trap cleanup EXIT
 
@@ -45,6 +45,9 @@ export RW_TEST_NODE_SECRET
 
 echo "[node-integration] starting the node and the target"
 "${COMPOSE[@]}" up -d rw-test-node rw-test-origin
+# The cover-site router run's sites (docker-compose.remnawave-node-test.yml).
+"${COMPOSE[@]}" --profile router up -d rw-test-site-a rw-test-site-b rw-test-site-cover \
+  rw-test-site-private rw-test-node-local
 
 export REMNAWAVE_TEST_NODE=1
 echo "[node-integration] running the node-side tests"

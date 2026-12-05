@@ -84,7 +84,12 @@ describe('resolveEdgesRoute / edgesPaths', () => {
       slug: 'net a',
     });
     // The other SNIs views: their own addresses, never an SNI list's slug.
-    expect(resolveEdgesRoute(edgesPaths.sniChecks())).toEqual({ page: 'sniChecks' });
+    expect(resolveEdgesRoute(edgesPaths.sniPorts())).toEqual({ page: 'sniPorts' });
+    expect(resolveEdgesRoute('/admin/servers/snis/checks')).toEqual({ page: 'not-found' });
+    // The SNIs view keeps its country and open SNI in the query string.
+    expect(edgesPaths.names({ country: 'IR', sni: 'a.example' })).toBe(
+      '/admin/servers/snis?country=IR&sni=a.example',
+    );
     expect(resolveEdgesRoute(edgesPaths.sniSettings())).toEqual({ page: 'sniSettings' });
     // Lists live under /snis/lists/, so even a reserved word stays a list there.
     for (const slug of SNI_LIST_RESERVED_SLUGS)

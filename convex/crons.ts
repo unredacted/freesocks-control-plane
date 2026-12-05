@@ -227,6 +227,8 @@ crons.daily(
 // and start FCP's own test of sends that wait on a node (`edge.sni.autoConfirm`, off by default).
 // Gated in V8 (cronGates.ts): the Node checks start only when a name is due.
 crons.interval('sni-qualify', { minutes: 5 }, internal.cronGates.sniQualify, {});
+// Cover-site routers (convex/sniRouter.ts): idle unless a transport has one.
+crons.interval('sni-router', { minutes: 5 }, internal.cronGates.sniRouter, {});
 // Attributed report counts are a short-lived hint: delete what left the window.
 crons.interval('sni-report-sweep', { hours: 24 }, internal.sniReports.sweep, {});
 // Checks of names from inside opted-in countries: sweep, then at most one batch

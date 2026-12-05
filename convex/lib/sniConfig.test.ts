@@ -25,7 +25,7 @@ const BLOCKS = [
     name: 'base',
     keys: SNI_KEYS as Record<string, string>,
     bounds: SNI_BOUNDS as Bounds,
-    bools: ['enabled', 'autoConfirm'],
+    bools: ['enabled', 'autoConfirm', 'routerEnabled'],
     writes: sniConfigWrites,
   },
   {

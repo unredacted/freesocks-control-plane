@@ -28,6 +28,13 @@
  * observation, so a node without WARP never sends a site to it at all.
  */
 import { canonicalJson } from './digest';
+import { orderOwnedBlocks } from './ownedBlocks';
+
+/**
+ * The per-name cover-site routers' outbounds (lib/backend/sniRouter.ts): never
+ * a fallback for routed sites, and never counted as the profile's own freedom.
+ */
+const ROUTER_OUT_PREFIX = 'fcpsni-';
 
 export const EGRESS_OUT_WARP = 'fcpwarp';
 export const EGRESS_OUT_SOCKS = 'fcpsocks';
@@ -157,7 +164,14 @@ function refusalOf(c: Obj): EgressRefusal | undefined {
 function fallbackTagOf(c: Obj): string | undefined {
   const outbounds = Array.isArray(c.outbounds) ? c.outbounds : [];
   for (const o of outbounds)
-    if (isObj(o) && o.protocol === 'freedom' && typeof o.tag === 'string' && o.tag) return o.tag;
+    if (
+      isObj(o) &&
+      o.protocol === 'freedom' &&
+      typeof o.tag === 'string' &&
+      o.tag &&
+      !o.tag.startsWith(ROUTER_OUT_PREFIX)
+    )
+      return o.tag;
   return undefined;
 }
 
@@ -222,7 +236,9 @@ function transportsOf(c: Obj, wanted: readonly string[]) {
   const unsniffed: string[] = [];
   for (const i of inbounds) {
     const t = tagOf(i);
-    if (!t || !wanted.includes(t) || present.includes(t)) continue;
+    // A cover-site router (lib/backend/sniRouter.ts) is never a transport:
+    // its traffic is cover traffic and never goes through WARP.
+    if (!t || !wanted.includes(t) || present.includes(t) || t.startsWith('fcp-sni-')) continue;
     present.push(t);
     if (!sniffsSites(i)) unsniffed.push(t);
   }
@@ -337,12 +353,12 @@ export function applyEgressRoute(
       : { config, changed: false, unsniffed: [] };
   const before = canonicalJson(config);
   const { config: stripped } = stripEgress(config);
-  const finish = (out: Obj, extra: Partial<EgressMergeResult> = {}): EgressMergeResult => ({
-    config: out,
-    changed: canonicalJson(out) !== before,
-    unsniffed: [],
-    ...extra,
-  });
+  // Owned blocks in their one order (ownedBlocks.ts): the same config
+  // whether egress or a router was written first.
+  const finish = (raw: Obj, extra: Partial<EgressMergeResult> = {}): EgressMergeResult => {
+    const out = orderOwnedBlocks(raw);
+    return { config: out, changed: canonicalJson(out) !== before, unsniffed: [], ...extra };
+  };
   if (!desired) return finish(stripped);
   const refused = refusalOf(stripped);
   if (refused) return { config, changed: false, refused, unsniffed: [] };

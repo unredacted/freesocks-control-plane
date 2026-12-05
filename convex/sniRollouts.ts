@@ -41,10 +41,12 @@ import { bumpEpochAndRefresh } from './lib/edges/relayGuards';
 import { AUTO_FIRST_DELAY_MS } from './lib/edges/sni/autoTest';
 import { planAllowlist } from './lib/edges/sni/family';
 import { countryMarks } from './sniFamilies';
-import { clearDisplaced, displacedOn, preferenceInputs } from './sniPreferences';
+import { clearDisplaced } from './sniPreferences';
+import { allowlistOf, displacedOn } from './lib/edges/sni/allowlist';
 import { verificationBinding, verificationCurrent } from './lib/edges/verification';
 import { resolveSniConfig } from './lib/sniConfig';
-import { adoptionOf } from './lib/backend/adoption';
+import { ROUTER_UPSTREAM_PORT, routerTarget } from './lib/backend/sniRouter';
+import { routerNameFacts } from './sniRouter';
 
 const refuse = (code: string, message: string): never => {
   throw new ConvexError({ code, message });
@@ -82,75 +84,24 @@ export const plan = internalQuery({
     const family = await ctx.db.get(b.familyId);
     if (!family || !family.enabled)
       return refuse('edge.sni.disabled', 'This family is switched off');
-    const profile = await ctx.db
-      .query('panelProfiles')
-      .withIndex('by_server_uuid', (q) =>
-        q.eq('backendServerId', b.backendServerId).eq('profileUuid', b.profileUuid),
-      )
-      .unique();
-    const onPanel =
-      profile?.inbounds.find((i) => i.inboundUuid === b.inboundUuid)?.reality?.serverNames ?? null;
-    if (!onPanel)
-      return refuse(
-        'servers.unknown_inbound',
-        'The transport is not on the backend. Refresh Servers',
+    // A list that follows each name's own site is served only through its
+    // router: without one on this transport its names have no cover site.
+    if (family.target.kind === 'sni-router' && !b.router?.written)
+      refuse(
+        'edge.sni.router_needed',
+        'This list sends each name to its own site. Turn its router on for this transport first',
       );
     const names = await ctx.db
       .query('sniNames')
       .withIndex('by_family_seq', (q) => q.eq('familyId', family._id))
       .collect();
-    // A name stays on the backend for as long as an origin hands it out or it is
-    // still draining, whoever it belongs to and whatever its family says now.
-    const now = Date.now();
-    const inUse = new Set<string>();
-    // How many listeners hand each name out now (what a displacement drains first).
-    const handedOut = new Map<string, number>();
-    for (const { listener } of await boundListeners(ctx as never, b))
-      for (const n of listener.tlsNames ?? []) {
-        if (n.status === 'active') handedOut.set(n.name, (handedOut.get(n.name) ?? 0) + 1);
-        if (n.status === 'active' || (n.drainUntil !== undefined && n.drainUntil > now))
-          inUse.add(n.name);
-      }
-    // So does a name an address members hold presents: the node refuses every
-    // connection presenting a name its transport no longer lists. An address
-    // FCP writes per name (an enrolled node's own) is removed once its name
-    // has left, so it holds nothing; an adopted node's and an operator's are
-    // never rewritten.
-    const perName = new Set<string>();
-    for (const i of await ctx.db
-      .query('panelNodeIntents')
-      .withIndex('by_server', (q) => q.eq('backendServerId', b.backendServerId))
-      .collect())
-      if (!adoptionOf(i)) for (const u of i.addressUuids ?? []) perName.add(u);
-    const presented = new Set<string>();
-    for (const h of await ctx.db
-      .query('panelHosts')
-      .withIndex('by_server', (q) => q.eq('backendServerId', b.backendServerId))
-      .collect())
-      if (
-        !h.isDisabled &&
-        h.configProfileInboundUuid === b.inboundUuid &&
-        h.sni &&
-        !perName.has(h.hostUuid)
-      )
-        presented.add(h.sni.toLowerCase());
-    const retained = onPanel.filter((n) => inUse.has(n) || presented.has(n.toLowerCase()));
-    const offered = new Set(
-      names
-        .filter((n) => n.status === 'active' && n.qualification.state === 'ok')
-        .map((n) => n.name),
-    );
-    const planned = planAllowlist(
-      names.map((n) => ({
-        name: n.name,
-        seq: n.seq,
-        status: n.status,
-        qualified: n.qualification.state === 'ok',
-        ...(displacedOn(n, b._id) ? { displaced: true } : {}),
-      })),
-      retained,
-      { ...(await preferenceInputs(ctx.db, names, retained)), handedOut },
-    );
+    const allowlist = await allowlistOf(ctx.db, b, names);
+    if (!allowlist)
+      return refuse(
+        'servers.unknown_inbound',
+        'The transport is not on the backend. Refresh Servers',
+      );
+    const { onPanel, planned, retained, inUse, offered } = allowlist;
     const before = new Set(onPanel);
     const after = new Set(planned.names);
     const added = planned.names.filter((n) => !before.has(n));
@@ -175,6 +126,17 @@ export const plan = internalQuery({
       backendServerId: b.backendServerId,
       profileUuid: b.profileUuid,
       inboundTag: b.inboundTag,
+      // A transport with its cover-site router: the names go into the router
+      // too, in the same patch (lib/backend/sniRouter.ts). Null: none.
+      router: b.router?.written
+        ? {
+            state: b.router.state,
+            port: b.router.port,
+            upstreamPort: b.router.upstreamPort,
+            defaultHost: family.target.address,
+            defaultPort: family.target.port,
+          }
+        : null,
       generation: b.generation + 1,
       names: planned.names,
       added,
@@ -191,47 +153,84 @@ export const plan = internalQuery({
   },
 });
 
+const beginArgs = {
+  bindingId: v.id('sniInboundBindings'),
+  generation: v.number(),
+  names: v.array(v.string()),
+  added: v.array(v.string()),
+  removed: v.array(v.string()),
+  witness: v.optional(v.string()),
+  expectedToken: v.string(),
+  expectedScope: v.optional(v.string()),
+  opId: v.id('panelOps'),
+  guard: v.optional(v.array(v.string())),
+};
+
+/**
+ * Record a rollout row for a write about to be sent (`opId`), superseding
+ * whatever was still waiting for proof. Shared with the cover-site router's
+ * convert and revert (convex/sniRouter.ts), whose rows carry their `kind`.
+ */
+export async function beginRollout(
+  ctx: MutationCtx,
+  a: {
+    bindingId: Id<'sniInboundBindings'>;
+    generation: number;
+    names: string[];
+    added: string[];
+    removed: string[];
+    witness?: string;
+    expectedToken: string;
+    expectedScope?: string;
+    opId: Id<'panelOps'>;
+    kind?: 'router_on' | 'router_off';
+    /** A router write: the guard addresses it carries (`sniInboundBindings.router.guard`). */
+    guard?: string[];
+  },
+): Promise<Id<'sniRollouts'>> {
+  const b = await ctx.db.get(a.bindingId);
+  if (!b) return refuse('not_found', 'No such binding');
+  if (a.generation !== b.generation + 1) refuse('conflict', 'Another rollout got there first');
+  // A conversion is its own op: no names rollout while it is proving.
+  if (!a.kind && b.router?.state === 'converting')
+    refuse('edge.sni.router_converting', 'The cover-site router is being proven. Try again after');
+  // A newer generation supersedes whatever was still waiting for proof.
+  const earlier = await ctx.db
+    .query('sniRollouts')
+    .withIndex('by_binding', (q) => q.eq('bindingId', a.bindingId))
+    .collect();
+  const now = Date.now();
+  for (const r of earlier)
+    if (r.phase === 'writing' || r.phase === 'panel_confirmed')
+      await ctx.db.patch(r._id, { phase: 'superseded', updatedAt: now });
+  await ctx.db.patch(b._id, {
+    generation: a.generation,
+    ...(a.guard && b.router ? { router: { ...b.router, guard: [...a.guard].sort() } } : {}),
+    updatedAt: now,
+  });
+  // Names displaced for room (sniPreferences) that this write keeps listing are no longer owed a drain here.
+  await clearDisplaced(ctx, b.familyId, b._id, a.names);
+  return ctx.db.insert('sniRollouts', {
+    bindingId: a.bindingId,
+    backendServerId: b.backendServerId,
+    generation: a.generation,
+    names: a.names,
+    added: a.added,
+    removed: a.removed,
+    witness: a.witness,
+    expectedToken: a.expectedToken,
+    ...(a.expectedScope ? { expectedScope: a.expectedScope } : {}),
+    ...(a.kind ? { kind: a.kind } : {}),
+    opId: a.opId,
+    phase: 'writing',
+    startedAt: now,
+    updatedAt: now,
+  });
+}
+
 export const begin = internalMutation({
-  args: {
-    bindingId: v.id('sniInboundBindings'),
-    generation: v.number(),
-    names: v.array(v.string()),
-    added: v.array(v.string()),
-    removed: v.array(v.string()),
-    witness: v.optional(v.string()),
-    expectedToken: v.string(),
-    opId: v.id('panelOps'),
-  },
-  handler: async (ctx, a) => {
-    const b = await ctx.db.get(a.bindingId);
-    if (!b) return refuse('not_found', 'No such binding');
-    if (a.generation !== b.generation + 1) refuse('conflict', 'Another rollout got there first');
-    // A newer generation supersedes whatever was still waiting for proof.
-    const earlier = await ctx.db
-      .query('sniRollouts')
-      .withIndex('by_binding', (q) => q.eq('bindingId', a.bindingId))
-      .collect();
-    const now = Date.now();
-    for (const r of earlier)
-      if (r.phase === 'writing' || r.phase === 'panel_confirmed')
-        await ctx.db.patch(r._id, { phase: 'superseded', updatedAt: now });
-    await ctx.db.patch(b._id, { generation: a.generation, updatedAt: now });
-    await clearDisplaced(ctx, b.familyId, b._id, a.names);
-    return ctx.db.insert('sniRollouts', {
-      bindingId: a.bindingId,
-      backendServerId: b.backendServerId,
-      generation: a.generation,
-      names: a.names,
-      added: a.added,
-      removed: a.removed,
-      witness: a.witness,
-      expectedToken: a.expectedToken,
-      opId: a.opId,
-      phase: 'writing',
-      startedAt: now,
-      updatedAt: now,
-    });
-  },
+  args: beginArgs,
+  handler: (ctx, a) => beginRollout(ctx, a),
 });
 
 /**
@@ -292,7 +291,20 @@ async function syncRollout(ctx: MutationCtx, rolloutId: Id<'sniRollouts'>) {
           changeToken: r.expectedToken,
           inbounds: cached.inbounds.map((i) =>
             i.inboundUuid === b.inboundUuid && i.reality
-              ? { ...i, reality: { ...i.reality, serverNames: r.names } }
+              ? {
+                  ...i,
+                  reality: {
+                    ...i.reality,
+                    serverNames: r.names,
+                    // A router's convert or revert moves the target too.
+                    ...(r.kind === 'router_on' && b.router
+                      ? { target: routerTarget(b.router.port) }
+                      : r.kind === 'router_off' && b.router
+                        ? { target: b.router.originalTarget }
+                        : {}),
+                  },
+                  ...(r.expectedScope ? { scopeToken: r.expectedScope } : {}),
+                }
               : i,
           ),
         });
@@ -333,10 +345,18 @@ export const syncByOp = internalMutation({
  * transport), then follow it. Members get nothing from this; see `issueReceipt`.
  */
 export const start = internalAction({
-  args: { bindingId: v.id('sniInboundBindings'), ...actor },
+  args: {
+    bindingId: v.id('sniInboundBindings'),
+    /**
+     * The `sni-router` cron: a router's guard addresses moved (a node or an
+     * edge got another address). Written even with the names unchanged.
+     */
+    refreshGuard: v.optional(v.boolean()),
+    ...actor,
+  },
   handler: async (
     ctx,
-    { bindingId, actorAdminId },
+    { bindingId, refreshGuard, actorAdminId },
   ): Promise<{
     rolloutId: Id<'sniRollouts'> | null;
     phase: string;
@@ -351,10 +371,37 @@ export const start = internalAction({
         names: p.displace,
         actorAdminId,
       });
-    if (!p.changed) return { rolloutId: null, phase: 'nothing_to_change', added: 0, removed: 0 };
-    const ops = [
-      { op: 'setRealityServerNames' as const, inboundTag: p.inboundTag, names: p.names },
-    ];
+    if (!p.changed && !(refreshGuard && p.router))
+      return { rolloutId: null, phase: 'nothing_to_change', added: 0, removed: 0 };
+    if (p.router?.state === 'converting')
+      refuse(
+        'edge.sni.router_converting',
+        'The cover-site router is being proven. Try again after',
+      );
+    // With a router the names are its allowlist as well: one patch writes both,
+    // with the guard addresses as they are now.
+    const guard = p.router
+      ? await ctx.runAction(internal.sniRouterChecks.guardAddresses, { bindingId })
+      : undefined;
+    const ops = p.router
+      ? [
+          {
+            op: 'setSniRouter' as const,
+            inboundTag: p.inboundTag,
+            target: routerTarget(p.router.port),
+            names: p.names,
+            router: {
+              port: p.router.port,
+              upstreamPort: p.router.upstreamPort ?? ROUTER_UPSTREAM_PORT,
+              defaultHost: p.router.defaultHost,
+              defaultPort: p.router.defaultPort,
+              names: p.names,
+              guardAddresses: guard ?? [],
+            },
+            owned: true,
+          },
+        ]
+      : [{ op: 'setRealityServerNames' as const, inboundTag: p.inboundTag, names: p.names }];
     const preview = await ctx.runAction(internal.backendWrites.previewProfilePatch, {
       backendServerId: p.backendServerId,
       profileUuid: p.profileUuid,
@@ -382,7 +429,9 @@ export const start = internalAction({
       removed: p.removed,
       witness: p.witness ?? undefined,
       expectedToken,
+      expectedScope: preview.expectedScopes?.[p.inboundTag],
       opId,
+      guard,
     });
     await ctx.runAction(internal.backendWrites.run, { opId });
     const phase = await ctx.runMutation(internal.sniRollouts.sync, { rolloutId });
@@ -567,7 +616,14 @@ export async function acceptReceipt(
       q.eq('backendServerId', b.backendServerId).eq('profileUuid', b.profileUuid),
     )
     .unique();
-  if (!profile || profile.changeToken !== rc.expectedToken)
+  // The bound transport's own scope (its entry and its router) where the
+  // rollout knows it, so an egress or logging write elsewhere on the profile
+  // leaves the receipt valid; the whole-profile token on rows from before.
+  const scope = profile?.inbounds.find((i) => i.inboundUuid === b.inboundUuid)?.scopeToken;
+  const held = r.expectedScope
+    ? !!profile && scope === r.expectedScope
+    : !!profile && profile.changeToken === rc.expectedToken;
+  if (!held)
     return no(
       'superseded',
       'edge.sni.profile_moved',
@@ -606,7 +662,17 @@ export async function acceptReceipt(
       )
       .map((n) => n.name),
   );
-  const proven = (rc.isWitness ? r.names : [rc.sni]).filter((n) => usable.has(n));
+  // A cover-site router: the witness proves only that the generation landed.
+  // Each name is offered on a node after its OWN through-node check there, and
+  // this receipt (the authenticated check) is recorded on that name's proof.
+  const routed = !!b.router?.written;
+  let routerFacts: Awaited<ReturnType<typeof routerNameFacts>> | null = null;
+  if (routed) {
+    routerFacts = await routerNameFacts(ctx, b, listener._id, [rc.sni], { auth: now });
+  }
+  const proven = routed
+    ? [rc.sni].filter((n) => usable.has(n) && routerFacts!.throughOk.has(n))
+    : (rc.isWitness ? r.names : [rc.sni]).filter((n) => usable.has(n));
   const existing = listener.tlsNames ?? [];
   const wasActive = new Set(existing.filter((n) => n.status === 'active').map((n) => n.name));
   const activated = proven.filter((n) => !wasActive.has(n)).length;
@@ -632,7 +698,12 @@ export async function acceptReceipt(
       return { ok: true, activated: 0, witness: rc.isWitness, already: true };
   }
   const marks = new Map<string, Awaited<ReturnType<typeof countryMarks>>>();
-  for (const name of proven) marks.set(name, await countryMarks(ctx, name));
+  for (const name of proven)
+    marks.set(name, {
+      ...(await countryMarks(ctx, name)),
+      // Coherence per front (lib/edges/sni/coherence in router.ts): where its own site lives.
+      ...(routerFacts?.coherence.get(name) ?? {}),
+    });
   const next = existing.map((n) =>
     proven.includes(n.name) && n.status !== 'active'
       ? {

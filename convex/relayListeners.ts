@@ -805,6 +805,50 @@ export async function retireFamilyNames(
   return out;
 }
 
+/**
+ * Retire names on ONE listener (one node), with the drain: a cover-site
+ * router's per-node retire after repeated failures, and its revert's
+ * router-only names (convex/sniRouter.ts). Never the listener's last active
+ * name; an origin being rotated or changed is skipped. Returns how many left.
+ */
+export async function retireNamesOnListener(
+  ctx: MutationCtx,
+  listenerId: Id<'relayListeners'>,
+  names: readonly string[],
+): Promise<number> {
+  const l = await ctx.db.get(listenerId);
+  if (!l || l.retired) return 0;
+  const relay = await ctx.db.get(l.relayId);
+  if (!relay) return 0;
+  try {
+    await assertNoRotationOrQuarantine(ctx.db, relay);
+  } catch {
+    return 0;
+  }
+  const active = activeNames(l);
+  let mine = new Set(names.filter((n) => active.includes(n)));
+  if (active.every((n) => mine.has(n))) {
+    const keep = hostSniOf(l) ?? active[0];
+    mine = new Set([...mine].filter((n) => n !== keep));
+  }
+  if (mine.size === 0) return 0;
+  const cfg = await resolveEdgeConfig(ctx.db);
+  const before = hostSniOf(l);
+  let retired: unknown[];
+  try {
+    retired = await retireOn(ctx, l, relay, mine, 'admin', Date.now(), edgeMs.sniDrain(cfg), {
+      allowLast: false,
+    });
+  } catch (e) {
+    if (e instanceof ConvexError && (e.data as { code?: string }).code === 'conflict') return 0;
+    throw e;
+  }
+  const after = await ctx.db.get(l._id);
+  if (after && before !== hostSniOf(after) && after.host?.uuid && relay.hostMode === 'fcp')
+    await ctx.scheduler.runAfter(0, internal.hostOps.resyncSni, { listenerId: l._id });
+  return retired.length;
+}
+
 export const retireName = internalMutation({
   args: {
     id: v.id('relayListeners'),

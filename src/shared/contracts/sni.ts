@@ -10,6 +10,8 @@ export const SniConfig = z.object({
   enabled: z.boolean(),
   /** `edge.sni.autoConfirm`: FCP's own client check tests a send's names on each node. */
   autoConfirm: z.boolean().default(false),
+  /** `edge.sni.router.enabled`: a list may carry a per-name cover-site router. Ships off. */
+  routerEnabled: z.boolean().default(false),
   qualifyPerTick: z.number(),
   requalifyHours: z.number(),
   suspendAfterFails: z.number(),
@@ -385,6 +387,11 @@ export const SniSample = z.object({
   countries: z.array(z.string()),
   /** More ports than one sample reads: the rest are left out. */
   truncated: z.boolean(),
+  /**
+   * With no port shown: how many of the mode's ports (the list's, for a list)
+   * exist with no fronted node behind them. 0: there is no such port at all.
+   */
+  unfrontedPorts: z.number().default(0),
   ports: z.array(SniSamplePort),
 });
 export type SniSample = z.infer<typeof SniSample>;

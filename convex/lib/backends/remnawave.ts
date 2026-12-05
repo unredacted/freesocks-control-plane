@@ -62,6 +62,7 @@ import {
   vlessEncryptionAuthDigest,
 } from '../backend/digest';
 import { applyPatchOps, type PatchOp } from '../backend/patchOps';
+import { ROUTER_INBOUND_PREFIX, inboundScope } from '../backend/sniRouter';
 import {
   applyEgressRoute,
   carriesEgress,
@@ -1209,7 +1210,7 @@ export async function remnawaveListNodeInbounds(
   const out: BackendTransport[] = [];
   for (const raw of rawInbounds) {
     const tag = str(obj(raw)?.tag);
-    if (!tag) continue;
+    if (!tag || tag.startsWith(ROUTER_INBOUND_PREFIX)) continue;
     const inboundUuid = uuidByTag.get(tag);
     // No derived row = the backend has not indexed this inbound; a Host cannot
     // bind to it, so there is nothing a listener could map to.
@@ -1724,7 +1725,9 @@ export async function observeConfigProfile(
   const inbounds: ObservedTransport[] = [];
   for (const raw of rawInbounds) {
     const tag = str(obj(raw)?.tag);
-    if (!tag) continue;
+    // A cover-site router (lib/backend/sniRouter.ts) is FCP's plumbing, never
+    // a transport: it shows in its transport's `scopeToken` instead.
+    if (!tag || tag.startsWith(ROUTER_INBOUND_PREFIX)) continue;
     const projected = projectXrayTransport(raw, {
       configProfileUuid: profile.uuid,
       configProfileInboundUuid: uuidByTag.get(tag) ?? '',
@@ -1737,6 +1740,7 @@ export async function observeConfigProfile(
       const rs = obj(obj(obj(raw)?.streamSettings)?.realitySettings);
       out.realityAuth = await realityAuthDigest(rs, digestKey);
       out.realityClients = realityClientBoundsOf(rs);
+      out.scopeToken = await changeToken(inboundScope(profile.config, tag), digestKey);
     }
     // Hysteria 2 (Xray's `hysteria` inbound): its certificate's pins, read back
     // from the profile, are what members verify the node by.
@@ -2140,6 +2144,18 @@ export async function remnawavePreviewProfilePatch(
     changes: out.changes,
     touchedTags: out.touchedTags,
     inboundUuids: Object.fromEntries((full.inbounds ?? []).map((i) => [i.tag, i.uuid])),
+    ...(out.needsMaterial
+      ? {}
+      : {
+          expectedScopes: Object.fromEntries(
+            await Promise.all(
+              out.touchedTags.map(
+                async (t) =>
+                  [t, await changeToken(inboundScope(out.config, t), digestKey)] as const,
+              ),
+            ),
+          ),
+        }),
   };
 }
 

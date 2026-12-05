@@ -246,7 +246,12 @@ export function throttlePolicyFor(parts: string[]): RateLimitPolicyKey | null {
   if (
     a === 'sni' &&
     (b === 'bindings' || b === 'rollouts') &&
-    (d === 'rollout' || d === 'test-link' || d === 'test-again')
+    (d === 'rollout' ||
+      d === 'test-link' ||
+      d === 'test-again' ||
+      d === 'router' ||
+      d === 'router-off' ||
+      d === 'reprove')
   )
     return 'admin.edges.provider-call';
   if (a === 'providers' && (b === 'discover' || b === 'test-credentials') && !c) {
@@ -513,6 +518,11 @@ const getHandler: Handler = async (ctx, _req, parts, _admin, _body, query) => {
     if (b === 'rollouts' && c && !d)
       return json(
         await ctx.runQuery(internal.sniRollouts.status, { rolloutId: id<'sniRollouts'>(c) }),
+      );
+    // A transport's cover-site router (docs/edges.md "A list with a site per name").
+    if (b === 'bindings' && c && d === 'router' && !parts[4])
+      return json(
+        await ctx.runQuery(internal.sniRouter.status, { bindingId: id<'sniInboundBindings'>(c) }),
       );
     // A backend's REALITY transports and their names (docs/edges.md "A transport's names").
     if (b === 'transports' && !c) {
@@ -976,6 +986,7 @@ const postHandler: Handler = async (ctx, _req, parts, admin, body) => {
           targetPort: Number(body.targetPort ?? 443),
           requireH2: body.requireH2 === true,
           ...(typeof body.network === 'string' && body.network ? { network: body.network } : {}),
+          ...(body.targetKind === 'sni-router' ? { targetKind: 'sni-router' as const } : {}),
           ...act,
         }),
       );
@@ -1113,6 +1124,30 @@ const postHandler: Handler = async (ctx, _req, parts, admin, body) => {
     if (b === 'bindings' && c && d === 'rollout' && !e)
       return json(
         await ctx.runAction(internal.sniRollouts.start, {
+          bindingId: id<'sniInboundBindings'>(c),
+          ...act,
+        }),
+      );
+    // A cover-site router: on (its own op, then proven node by node), off, and
+    // fresh receipts without a write.
+    if (b === 'bindings' && c && d === 'router' && !e)
+      return json(
+        await ctx.runAction(internal.sniRouter.convert, {
+          bindingId: id<'sniInboundBindings'>(c),
+          acknowledgeUnverified: body.acknowledgeUnverified === true,
+          ...act,
+        }),
+      );
+    if (b === 'bindings' && c && d === 'router-off' && !e)
+      return json(
+        await ctx.runAction(internal.sniRouter.revert, {
+          bindingId: id<'sniInboundBindings'>(c),
+          ...act,
+        }),
+      );
+    if (b === 'bindings' && c && d === 'reprove' && !e)
+      return json(
+        await ctx.runMutation(internal.sniRouter.reprove, {
           bindingId: id<'sniInboundBindings'>(c),
           ...act,
         }),
