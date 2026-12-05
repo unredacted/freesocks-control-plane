@@ -9,7 +9,7 @@
    * missing SNI lists open the one "Add an SNI list" dialog, prefilled).
    * Sources are passive only: no address range is ever scanned. Nothing found
    * is added by itself. Checks from inside countries and the numeric knobs
-   * are sub-views of their own (SnisNav).
+   * are under SNIs -> Settings (SnisSettingsView).
    *
    * Wording lives in ./lib/huntWords.ts and ./lib/words.ts (pure, unit-tested).
    */

@@ -28,6 +28,8 @@
  *   /admin/edges/probes                    -> /admin/servers/probes
  *   /admin/edges/settings                  -> /admin/servers/settings
  *   .../settings?section=S                 -> /admin/servers/settings?group=<S's group> (an unknown S is dropped)
+ *   /admin/servers/snis/checks             -> /admin/servers/snis/settings (Checks from inside countries
+ *                                             is a section of the SNIs tab's Settings now)
  *   /admin/edges/names                     -> /admin/servers/snis
  *   /admin/edges/names/:slug               -> /admin/servers/snis/lists/:slug
  *   /admin/edges/find-names[/:slug]        -> /admin/servers/snis/find[/:slug]
@@ -123,6 +125,7 @@ export function legacyRedirect(pathname: string, search = ''): string | null {
   // All origins is the Nodes table with its technical columns now.
   if (path === '/admin/servers/origins')
     return `${serversPaths.nodes()}${originsToNodesSearch(search)}`;
+  if (path === '/admin/servers/snis/checks') return `${edgesPaths.sniSettings()}${search}`;
   if (path === '/admin/servers/settings' && new URLSearchParams(search).has('section'))
     return `${edgesPaths.settings()}${sectionToGroup(search)}`;
 

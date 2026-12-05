@@ -132,6 +132,7 @@ import type * as lib_backend_key from "../lib/backend/key.js";
 import type * as lib_backend_modeTwin from "../lib/backend/modeTwin.js";
 import type * as lib_backend_nodeAliases from "../lib/backend/nodeAliases.js";
 import type * as lib_backend_nodeRename from "../lib/backend/nodeRename.js";
+import type * as lib_backend_nodeRevision from "../lib/backend/nodeRevision.js";
 import type * as lib_backend_nodeTwin from "../lib/backend/nodeTwin.js";
 import type * as lib_backend_obligations from "../lib/backend/obligations.js";
 import type * as lib_backend_ops from "../lib/backend/ops.js";
@@ -634,6 +635,7 @@ declare const fullApi: ApiFromModules<{
   "lib/backend/modeTwin": typeof lib_backend_modeTwin;
   "lib/backend/nodeAliases": typeof lib_backend_nodeAliases;
   "lib/backend/nodeRename": typeof lib_backend_nodeRename;
+  "lib/backend/nodeRevision": typeof lib_backend_nodeRevision;
   "lib/backend/nodeTwin": typeof lib_backend_nodeTwin;
   "lib/backend/obligations": typeof lib_backend_obligations;
   "lib/backend/ops": typeof lib_backend_ops;

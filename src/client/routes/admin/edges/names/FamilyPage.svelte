@@ -5,11 +5,14 @@
    * ONE list of its SNIs and the SNIs found for it, each with one state on
    * the way to members (lib/listWords.ts): Suggested, Being checked, Waiting
    * to be sent, Waiting for a test, In use; Failing, Retired, Burned,
-   * Ignored, Not usable. Three filters. What was measured is under Details.
+   * Ignored, Not usable. Three filters. What was measured for a found SNI is
+   * under Details.
    *
+   * Each SNI's row says where it stands in one sentence; its detail and its
+   * own actions are in its sheet on the SNIs page ("Details and actions").
    * Picked SNIs can be checked again, retired (confirmed: it states the SNI
-   * drain, `edge.sniDrainMinutes`), brought back, burned (typed), or marked
-   * for a curated country. Adding SNIs by hand and the list's settings sit
+   * drain, `edge.sniDrainMinutes`), brought back, burned (typed), moved, or
+   * marked for a curated country. Adding SNIs by hand and the list's settings sit
    * below, folded away. "Rename" by the title changes the list's name
    * (components/NameDialog), and its slug with it: the page moves to the new
    * address (replacing this history entry). An address the list had before
@@ -29,7 +32,6 @@
   import { Button } from '@client/components/ui/button';
   import { Card, CardContent, CardHeader, CardTitle } from '@client/components/ui/card';
   import { Checkbox } from '@client/components/ui/checkbox';
-  import { Input } from '@client/components/ui/input';
   import * as Collapsible from '@client/components/ui/collapsible';
   import { Label } from '@client/components/ui/label';
   import { Skeleton } from '@client/components/ui/skeleton';
@@ -56,7 +58,6 @@
     removeFamily,
     sniConfigQuery,
     updateFamily,
-    useNamesAnyway,
     type NameAction,
   } from '@client/lib/sniApi';
   import { router } from '@client/stores/router.svelte';
@@ -70,15 +71,7 @@
   import FamilyPort from './FamilyPort.svelte';
   import MemberSample from './MemberSample.svelte';
   import MoveNameDialog from './MoveNameDialog.svelte';
-  import {
-    countryWords,
-    extraWords,
-    listWords,
-    nearWords,
-    preferLines,
-    scoreWords,
-    sourcesWords,
-  } from './lib/huntWords';
+  import { countryWords, extraWords, nearWords, scoreWords, sourcesWords } from './lib/huntWords';
   import {
     LIST_FILTERS,
     LIST_FILTER_LABEL,
@@ -95,17 +88,10 @@
   import { addedWords, lookedWords } from './lib/transportWords';
   import {
     CHECK_WORDS,
-    OFF_NETWORK_WORDS,
-    ago,
-    offersUseAnyway,
     sniErrorWords,
-    useAnywayDoneWords,
-    useAnywayWords,
     suspectWords,
     vantageAppliedWords,
-    vantageLine,
     vantageRequestedWords,
-    vantageSuggestionWords,
   } from './lib/words';
 
   let { slug }: { slug: string } = $props();
@@ -192,27 +178,6 @@
   function askMove(names: string[]) {
     moving = names;
     moveOpen = true;
-  }
-
-  // --- "Allow off-network" (wire: use-anyway): a server name off the list's network -----------
-  let anywayName = $state<string | null>(null);
-  let anywayOn = $state(true);
-  let anywayReason = $state('');
-  let anywayOpen = $state(false);
-  function askUseAnyway(name: string, on: boolean) {
-    anywayName = name;
-    anywayOn = on;
-    anywayReason = '';
-    anywayOpen = true;
-  }
-  async function setUseAnyway() {
-    const name = anywayName;
-    if (!name) return;
-    const on = anywayOn;
-    const reason = anywayReason.trim();
-    anywayOpen = false;
-    const r = await run(() => useNamesAnyway(slug, [name], on, on ? reason : undefined));
-    if (r) toast.success(useAnywayDoneWords(on, (r as { count: number }).count));
   }
 
   // --- a found name: add it, ignore it, or take it back ---------------------------------------
@@ -567,32 +532,6 @@
                       </Button>
                     </p>
                   {/if}
-                  {#if useAnywayWords(n)}
-                    <p class="text-amber-700 dark:text-amber-400">
-                      {useAnywayWords(n)}
-                      <Button
-                        variant="link"
-                        size="sm"
-                        class="h-auto p-0 align-baseline"
-                        disabled={busy}
-                        onclick={() => askUseAnyway(n.name, false)}
-                      >
-                        {OFF_NETWORK_WORDS.stop}
-                      </Button>
-                    </p>
-                  {:else if offersUseAnyway(n)}
-                    <p>
-                      <Button
-                        variant="link"
-                        size="sm"
-                        class="h-auto p-0 align-baseline"
-                        disabled={busy}
-                        onclick={() => askUseAnyway(n.name, true)}
-                      >
-                        {OFF_NETWORK_WORDS.allow}
-                      </Button>
-                    </p>
-                  {/if}
                   {#if n.suspectIn.length > 0}
                     <p class="text-amber-700 dark:text-amber-400">{suspectWords(n.suspectIn)}</p>
                   {/if}
@@ -607,55 +546,12 @@
                       {/if}
                     </p>
                   {/if}
-                  {#each preferLines(n) as line (line.text)}
-                    <p
-                      class={line.doubt
-                        ? 'text-amber-700 dark:text-amber-400'
-                        : 'text-muted-foreground'}
-                    >
-                      {line.text}
-                    </p>
-                  {/each}
-                  <Collapsible.Root>
-                    {@render details('Details')}
-                    <Collapsible.Content class="text-muted-foreground mt-1 space-y-1 text-xs">
-                      <p>
-                        {n.qualification === 'ok'
-                          ? `The cover site serves it${n.tlsVersion === 'TLSv1.3' ? ' over TLS 1.3' : ''}${n.alpn === 'h2' ? ' and HTTP/2' : ''}. Checked ${ago(n.checkedAt)}.`
-                          : n.qualification === 'pending'
-                            ? 'Waiting for its first check against the cover site.'
-                            : `Not served by the cover site at its last check, ${ago(n.checkedAt)}.`}
-                      </p>
-                      {#if n.probeMarkedIn.length > 0}
-                        <p>Marked by the checks from inside {n.probeMarkedIn.join(', ')}.</p>
-                      {/if}
-                      {#if n.onLists.length > 0}
-                        <p>{listWords(n.onLists).join(' · ')}.</p>
-                      {/if}
-                      {#each n.vantage as v (v.country)}
-                        {@const said = vantageSuggestionWords(v)}
-                        <p>
-                          {vantageLine(v)}
-                          {#if said}{said}{/if}
-                          {#if v.decision === 'suggest' || v.decision === 'conflict'}
-                            <Button
-                              variant="link"
-                              size="sm"
-                              class="h-auto p-0 align-baseline text-xs"
-                              disabled={busy}
-                              onclick={() => applyChecks([n.name], v.country)}
-                            >
-                              {v.decision === 'conflict'
-                                ? v.provenance === 'list'
-                                  ? 'Use the list instead'
-                                  : 'Use the checks instead'
-                                : 'Apply'}
-                            </Button>
-                          {/if}
-                        </p>
-                      {/each}
-                    </Collapsible.Content>
-                  </Collapsible.Root>
+                  <Link
+                    href={edgesPaths.names({ sni: n.name })}
+                    class="text-primary text-xs underline underline-offset-4"
+                  >
+                    Details and actions
+                  </Link>
                 </div>
               {:else}
                 {@const c = r.row.found}
@@ -922,27 +818,6 @@
     void act('burn');
   }}
 />
-<ConfirmDialog
-  bind:open={anywayOpen}
-  title={anywayOn ? OFF_NETWORK_WORDS.askTitle : OFF_NETWORK_WORDS.stopTitle}
-  body={anywayOn ? OFF_NETWORK_WORDS.askBody : OFF_NETWORK_WORDS.stopBody}
-  confirmLabel={anywayOn ? OFF_NETWORK_WORDS.allow : OFF_NETWORK_WORDS.stop}
-  danger={!anywayOn}
-  onConfirm={setUseAnyway}
->
-  <p class="font-mono text-sm break-words">{anywayName}</p>
-  {#if anywayOn}
-    <div class="space-y-1">
-      <Label for={`${uid}-anyway-reason`}>Reason (optional)</Label>
-      <Input
-        id={`${uid}-anyway-reason`}
-        bind:value={anywayReason}
-        maxlength={300}
-        placeholder="Works from inside the country"
-      />
-    </div>
-  {/if}
-</ConfirmDialog>
 <MoveNameDialog bind:open={moveOpen} {slug} names={moving} onMoved={() => (picked = [])} />
 <ConfirmDialog
   bind:open={removeOpen}
