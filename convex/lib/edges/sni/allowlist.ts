@@ -11,6 +11,7 @@ import { resolveSniConfig } from '../../sniConfig';
 import { listenersOfTransport } from '../networkScope';
 import { planAllowlist } from './family';
 import { bestRanks, EVERYWHERE } from './preferences';
+import { adoptionOf } from '../../backend/adoption';
 
 type Db = QueryCtx['db'];
 
@@ -118,7 +119,7 @@ export async function allowlistOf(
     .query('panelNodeIntents')
     .withIndex('by_server', (q) => q.eq('backendServerId', b.backendServerId))
     .collect())
-    if (!i.adopted) for (const u of i.addressUuids ?? []) perName.add(u);
+    if (!adoptionOf(i)) for (const u of i.addressUuids ?? []) perName.add(u);
   const presented = new Set<string>();
   for (const h of await db
     .query('panelHosts')

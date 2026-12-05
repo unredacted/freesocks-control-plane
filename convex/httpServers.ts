@@ -44,6 +44,7 @@ import {
   NodeRenameRequest,
   ExtraModeRequest,
   NodeTwinRequest,
+  NodeHandToRoleRequest,
   PortChangeAcknowledge,
   ProfilePatchApply,
   ProfilePatchPreviewRequest,
@@ -78,6 +79,9 @@ function statusFromCode(code: string): number {
 }
 
 const fail = makeFail('servers', statusFromCode);
+
+/** `{slug}/nodes/{intentId}/hand-to-role`: an adopted node handed to the node role. */
+const HAND_TO_ROLE = 'hand-to-role';
 
 /** POSTs that read or compute only: the read scope, like every GET. */
 function isReadOnlyPost(parts: string[]): boolean {
@@ -146,7 +150,7 @@ function wrap(handler: Handler, sealedRoute: boolean) {
       ? method === 'POST' && parts[1] !== 'placements'
       : byName
         ? parts[4] === 'bootstrap'
-        : parts[0] !== 'config' && parts[3] !== 'acknowledge';
+        : parts[0] !== 'config' && parts[3] !== 'acknowledge' && parts[3] !== HAND_TO_ROLE;
     if (reachesPanel) {
       const limited = await throttle(
         ctx,
@@ -659,6 +663,25 @@ const postHandler: Handler = async (ctx, parts, admin, body) => {
       }),
     );
   }
+  // Handing an adopted node to the node role (docs/servers.md "Handing an
+  // adopted node to the node role"). Before the generic node writes: `c` is
+  // the node's FCP id here, not its backend uuid.
+  if (a && b === 'nodes' && c && d === HAND_TO_ROLE && parts.length === 4) {
+    const intentId = await ctx.runQuery(internal.serverAdmin.intentOnServer, {
+      slug: a,
+      intentId: c,
+    });
+    if (!intentId) return notFound();
+    const w = parseWrite(NodeHandToRoleRequest, body, {});
+    if (!w.ok) return w.res;
+    return json(
+      await ctx.runMutation(internal.nodeTakeover.request, {
+        intentId,
+        machineName: w.data.machineName,
+        ...actorOf(admin),
+      }),
+    );
+  }
   // Releasing the hold a shared change put on nodes FCP does not manage.
   if (a && b === 'holds' && c && d === 'release')
     return json(
@@ -979,6 +1002,16 @@ const patchHandler: Handler = async (ctx, parts, admin, body) => {
 
 const deleteHandler: Handler = async (ctx, parts, admin, _body, query) => {
   const [a, b, c, d] = parts;
+  // Cancel a hand-over the node role has not enrolled for yet.
+  if (a && b === 'nodes' && c && d === HAND_TO_ROLE && parts.length === 4) {
+    const intentId = await ctx.runQuery(internal.serverAdmin.intentOnServer, {
+      slug: a,
+      intentId: c,
+    });
+    if (!intentId) return notFound();
+    await ctx.runMutation(internal.nodeTakeover.cancel, { intentId, ...actorOf(admin) });
+    return json({ ok: true });
+  }
   if (a && b === 'nodes' && c && !d) {
     const instance = await ctx.runQuery(internal.serverAdmin.instanceBySlug, { slug: a });
     const { opId } = await ctx.runMutation(internal.backendWrites.requestNodeDelete, {

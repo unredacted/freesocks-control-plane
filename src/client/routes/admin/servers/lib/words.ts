@@ -584,6 +584,10 @@ const ERROR_WORDS: Record<string, string> = {
   'servers.retirement_stage': 'The node is not at that point of its retirement.',
   'servers.node_adopted':
     'This node was adopted as it was. The node role does not run its machine.',
+  'servers.takeover_mismatch':
+    'The node role ran on a machine that does not match this node. Run the command shown on the node page.',
+  'servers.node_not_adopted': 'The node role already runs this machine.',
+  'servers.takeover_not_pending': 'This node is not waiting for the node role.',
   'servers.adopt_addresses_missing':
     "No address on this node's transport carries its name or address. Tick the addresses members use for it.",
   'servers.adopt_address_unknown':

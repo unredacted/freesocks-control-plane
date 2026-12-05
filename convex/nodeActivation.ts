@@ -76,6 +76,7 @@ import {
 import { bumpGateVersion, setupReady, type Setup } from './backendSetup';
 import { deliveryBindingFor, relayForBackendNode, scheduleMirrorRefresh } from './relays';
 import { isCandidateEdge, type NodeGate } from './lib/backend/deliveryGate';
+import { adoptionOf } from './lib/backend/adoption';
 
 const refuse = (code: string, message: string): never => {
   throw new ConvexError({ code, message });
@@ -160,7 +161,7 @@ async function adoptedTargetsOf(
   intent: Intent,
   names: readonly string[],
 ): Promise<{ address: string; port: number; sni: string }[] | null> {
-  if (!intent.adopted) return null;
+  if (!adoptionOf(intent)) return null;
   const hosts = await ctx.db
     .query('panelHosts')
     .withIndex('by_server', (q) => q.eq('backendServerId', intent.backendServerId))
@@ -326,7 +327,7 @@ export const review = internalQuery({
         standbys: direct ? [] : await standbyDisplayOf(ctx, intent, standbys),
         atOnce: direct
           ? null
-          : intent.adopted?.externallyFronted
+          : adoptionOf(intent)?.externallyFronted
             ? ('external' as const)
             : standbys?.kept
               ? ('kept' as const)
@@ -491,7 +492,7 @@ async function keptAddressesOf(
   ctx: { db: QueryCtx['db'] },
   intent: Intent,
 ): Promise<Standbys | null> {
-  if (intent.adopted?.externallyFronted) return null;
+  if (adoptionOf(intent)?.externallyFronted) return null;
   if (intent.delivery.disposition === 'live' || !intent.delivery.exposure.everLive) return null;
   const relay = await relayForBackendNode(ctx.db, intent.backendServerId, intent.name);
   if (!relay || relay.origin.kind !== 'panel-node' || relay.origin.nodeName !== intent.name)
@@ -588,7 +589,7 @@ function approvalStageOf(intent: Intent, direct: boolean, standbys: Standbys | n
   const stage = intent.activation.stage;
   if (stage === 'candidates_verified' || stage === 'awaiting_approval') return stage;
   // An adopted node whose edge FCP does not run has no standbys to wait for.
-  const ready = !!intent.adopted?.externallyFronted || (!!standbys && !standbys.code);
+  const ready = !!adoptionOf(intent)?.externallyFronted || (!!standbys && !standbys.code);
   if (!direct && ready && (stage === 'machine_ready' || stage === 'live'))
     return 'candidates_verified';
   return null;
@@ -648,7 +649,7 @@ async function activationBlockers(
   // Every other fronted approval is driven by its open setup run (without
   // one, nothing would publish the candidate), or reuses the addresses the
   // node already has (`keptAddressesOf`).
-  if (!direct && !intent.adopted?.externallyFronted && standbys?.code)
+  if (!direct && !adoptionOf(intent)?.externallyFronted && standbys?.code)
     out.push(
       standbys.keyChanged
         ? `${standbys.code}:key_changed`
@@ -707,7 +708,7 @@ async function credentialContextOf(ctx: QueryCtx, intentId: Id<'panelNodeIntents
     groupUuid: modeEntry(setup, modeSlug(intent)).groupUuid ?? null,
     originAddress: originAddressOf(intent, hostname),
     // An adopted node is tested where its members dial it.
-    adoptedTargets: intent.adopted
+    adoptedTargets: adoptionOf(intent)
       ? await adoptedTargetsOf(ctx, intent, await liveNamesOf(ctx, intent, transport.uuid))
       : null,
     reusable: reusable
@@ -1223,7 +1224,7 @@ export const approve = internalMutation({
         activationRunId: runId,
         generation: setupRun.generation,
       });
-    } else if (intent.adopted?.externallyFronted || standbys?.kept) {
+    } else if (adoptionOf(intent)?.externallyFronted || standbys?.kept) {
       // An adopted node whose edge FCP does not run, or a node taken live
       // again on the addresses it already has: nothing publishes for it, so
       // nothing would ever wake a run waiting at publish. Members reach it
@@ -1656,7 +1657,7 @@ export async function promoteCandidate(
   if (isDirect(modeEntry(setup, modeSlug(intent)).shape)) {
     if (!has('direct_confirmed')) return { ok: false, code: 'servers.direct_unconfirmed' };
     if (!run.rehearsal?.ok) return { ok: false, code: 'servers.rehearsal_missing' };
-  } else if (!has('standbys_verified') && !intent.adopted?.externallyFronted)
+  } else if (!has('standbys_verified') && !adoptionOf(intent)?.externallyFronted)
     return { ok: false, code: 'servers.standbys_unverified' };
   const open = (
     await ctx.db

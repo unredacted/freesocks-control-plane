@@ -8,7 +8,8 @@
    *   Summary      the profile it runs, a rename, its notes, what its origin
    *                says first (quarantine, deleting, a running rotation),
    *                a fronting run's progress INLINE (`?run=<id>`), and its
-   *                activation and approval (ActivationSection)
+   *                activation and approval (ActivationSection), and
+   *                handing an adopted node to the node role (HandToRoleCard)
    *   Addresses    the Edges panel when an origin fronts it (loaded lazily;
    *                `?test=<edgeId>` opens its test card), else "Front this
    *                node", which opens the protect sheet here (`?front=1`)
@@ -63,6 +64,7 @@
   import ActivationSection from './components/ActivationSection.svelte';
   import DetailsFold from './components/DetailsFold.svelte';
   import ExtraModesCard from './components/ExtraModesCard.svelte';
+  import HandToRoleCard from './components/HandToRoleCard.svelte';
   import EncryptedTwinCard from './components/EncryptedTwinCard.svelte';
   import HostDialog from './components/HostDialog.svelte';
   import NamesDialog from './components/NamesDialog.svelte';
@@ -302,6 +304,7 @@
           onOpenRun={openRun}
           inlineRunId={runParam.value || null}
         />
+        <HandToRoleCard {slug} {intent} {canWrite} />
       {/if}
     </section>
 

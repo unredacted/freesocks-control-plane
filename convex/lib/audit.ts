@@ -361,6 +361,13 @@ export const AUDIT_PAYLOAD_ALLOWLIST: Readonly<Record<string, readonly string[]>
   'servers.setup.templates_installed': ['backendSlug', 'templates', 'written'],
   'servers.node.registered': ['backendSlug', 'name', 'mode'],
   'servers.node.adopted': ['backendSlug', 'name', 'mode', 'addresses', 'originName', 'carried'],
+  // An adopted node handed to the node role (nodeTakeover.ts): asked,
+  // cancelled, enrolled by the role, first report. Never the machine name or
+  // an address.
+  'servers.node.takeover_requested': ['backendSlug', 'name'],
+  'servers.node.takeover_cancelled': ['backendSlug', 'name'],
+  'servers.node.taken_over': ['backendSlug', 'name', 'mode', 'originPinned', 'firewallHandedOver'],
+  'servers.node.takeover_done': ['backendSlug', 'name', 'nodeStarted'],
   'servers.profile.transition': ['backendSlug', 'closed', 'held', 'acknowledged'],
   'servers.profile.transition_released': ['backendSlug', 'held'],
   'servers.node.settings': ['backendSlug', 'name', 'change'],

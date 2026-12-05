@@ -777,6 +777,17 @@ export const NodeModeRef = z.object({ slug: z.string(), name: z.string(), shape:
 export type NodeModeRef = z.infer<typeof NodeModeRef>;
 
 /** What the role may read about its own node. Never a secret, never another node. */
+/** An adopted node handed to the node role: waiting for its run, enrolled, or done. */
+export const NodeTakeoverView = z.object({
+  state: z.enum(['awaiting_role', 'enrolled', 'done']),
+  machineName: z.string(),
+  requestedAt: z.string(),
+  doneAt: z.string().nullable(),
+  managementAddress: z.string(),
+  publicV4: z.string().nullable(),
+});
+export type NodeTakeoverView = z.infer<typeof NodeTakeoverView>;
+
 export const NodeRoleView = z.object({
   name: z.string(),
   mode: NodeModeRef,
@@ -794,6 +805,14 @@ export const NodeRoleView = z.object({
   retirement: z.object({ stage: z.string(), code: z.string().nullable() }).nullable(),
   /** Every port the node's firewall must let in (the node's own API port is the role's business). */
   firewall: z.object({ ports: z.array(FirewallPort) }).default({ ports: [] }),
+  /**
+   * An adopted node an admin handed to the node role (docs/servers.md
+   * "Handing an adopted node to the node role"), or null: where the hand-over
+   * is, and the addresses the role's enrollment must report to be accepted.
+   */
+  takeover: NodeTakeoverView.pick({ state: true, managementAddress: true, publicV4: true })
+    .nullable()
+    .default(null),
   updatedAt: z.string(),
 });
 export type NodeRoleView = z.infer<typeof NodeRoleView>;
@@ -909,6 +928,13 @@ export const NodeIntentView = z.object({
     })
     .nullable()
     .default(null),
+  /**
+   * Handing this adopted node to the node role (docs/servers.md "Handing an
+   * adopted node to the node role"), or null when none was asked for.
+   * `managementAddress` / `publicV4`: what the role's run must report, as
+   * FCP has them (the page's command passes both).
+   */
+  takeover: NodeTakeoverView.nullable().default(null),
   registeredAt: z.string(),
   updatedAt: z.string(),
 });
@@ -920,6 +946,15 @@ export const ExtraModeRequest = z.object({
   action: z.enum(['add', 'firewall-confirmed', 'remove']),
 });
 export type ExtraModeRequest = z.infer<typeof ExtraModeRequest>;
+/** `POST {slug}/nodes/{intentId}/hand-to-role`: hand an adopted node to the node role (`DELETE` cancels). */
+export const NodeHandToRoleRequest = z.object({
+  /** The inventory host the role will run on. */
+  machineName: z
+    .string()
+    .trim()
+    .regex(/^[A-Za-z0-9._-]{1,253}$/),
+});
+export type NodeHandToRoleRequest = z.infer<typeof NodeHandToRoleRequest>;
 /** `POST {slug}/nodes/intents/{id}/encrypted-twin`: serve the mode's encrypted twin on this node, or stop. */
 export const NodeTwinRequest = z.object({ action: z.enum(['add', 'remove']) });
 export type NodeTwinRequest = z.infer<typeof NodeTwinRequest>;

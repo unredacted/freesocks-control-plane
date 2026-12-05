@@ -5335,6 +5335,39 @@ export default defineSchema({
         ),
       }),
     ),
+    // An adopted node handed to the node role (`takeover`): its adoption
+    // record, kept once `adopted` is cleared at the role's enrollment
+    // (`takenOverAt`). Every rule about what the node CAME WITH still reads it
+    // (lib/backend/adoption.ts `adoptionOf`: its transports, its recorded
+    // addresses and their port moves, an edge FCP does not run); no rule about
+    // who runs the machine does (the role does now).
+    takenOver: v.optional(
+      v.object({
+        at: v.number(),
+        takenOverAt: v.number(),
+        externallyFronted: v.boolean(),
+        activeInboundUuids: v.optional(v.array(v.string())),
+        portMoves: v.optional(
+          v.array(v.object({ inboundUuid: v.string(), from: v.number(), to: v.number() })),
+        ),
+      }),
+    ),
+    // Handing an adopted node to the node role (docs/servers.md "Handing an
+    // adopted node to the node role"). `awaiting_role`: an admin asked for it
+    // (`machineName`: the inventory host the role runs on); the role's
+    // enrollment is accepted for this node only now, and only from the same
+    // machine. `enrolled`: the role took it over (`adopted` moved to
+    // `takenOver`), same backend node; `done`: its first applied report came.
+    takeover: v.optional(
+      v.object({
+        state: v.union(v.literal('awaiting_role'), v.literal('enrolled'), v.literal('done')),
+        requestedAt: v.number(),
+        machineName: v.string(),
+        actorAdminId: v.optional(v.id('adminUsers')),
+        enrolledAt: v.optional(v.number()),
+        doneAt: v.optional(v.number()),
+      }),
+    ),
     // Modes the node serves BESIDE its own (`mode`), each with its own staged
     // lifecycle (convex/nodeExtraModes.ts, docs/servers.md "A node serving an
     // extra mode"): today a Hysteria 2 transport on UDP 443 next to a direct

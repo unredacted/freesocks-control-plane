@@ -490,8 +490,9 @@ of FCP being reachable.
 One contract: the role bootstraps the **machine** of a NEW node and reports (below, "Node
 lifecycle"); FCP writes the backend and releases to members. Nothing the role sends is a write
 to the backend, and FCP never waits on the role for anything on it. A backend that already has
-nodes is **adopted** (below), never re-bootstrapped: the role is not run for an existing
-machine.
+nodes is **adopted** (below), never re-bootstrapped by FCP on its own: the role is refused for
+an adopted node's machine until an admin **hands that node to the node role** (§ Handing an
+adopted node to the node role), which keeps its record and its backend node.
 
 The one thing FCP waits on the role for is a **firewall**: a port change is not sent until the
 role (or, for a node no role runs, an admin) has confirmed the new port is let in (§ Firewall
@@ -957,7 +958,8 @@ is refused (`servers.node_adopted`), since the role never runs there to apply it
 would stay closed for good. Its country, which the backend row carries, still changes. The role is never run for an adopted
 machine, which is also why its retirement is closed by an admin rather than by a report
 (below): a role `PUT`, `bootstrap` (the node secret is never read for it) or `applied` under its
-name is refused (`servers.node_adopted`).
+name is refused (`servers.node_adopted`), unless an admin handed the node to the role (§ Handing
+an adopted node to the node role).
 
 A node Edges already protect while FCP does not manage it (docs/edges.md § "Protecting a node
 FCP does not manage") keeps what its members hold. Each L4 address of its origin whose
@@ -1011,6 +1013,68 @@ v26.7.11 to v26.7.28 refuses every sing-box and Mihomo client, and from v26.9.8 
 refuses sing-box whatever the transport sets; adopting puts members on it at once, so the dialog
 names the families, each reason and its fix (`"minClientVer": "1.8.1"` in its `realitySettings`,
 for the first). A warning: Adopt still works.
+
+### Handing an adopted node to the node role
+
+An adopted node can be handed to the node role, so the role runs its machine like any node it
+set up (the same machine setup, the role's firewall, front server and kernel settings, and
+egress routes, § Egress routes, which an adopted node never gets) while FCP keeps the node's
+record (`panelNodeIntents`) and its backend node. Nothing members hold changes
+(`convex/nodeTakeover.ts`; the node page's **Hand this node to the node role**).
+
+1. **An admin asks** (`POST {slug}/nodes/{intentId}/hand-to-role {machineName}`,
+   `admin:servers:manage`, audited `servers.node.takeover_requested` without the machine name):
+   `takeover = {state: 'awaiting_role', requestedAt, machineName, actorAdminId}`.
+   `machineName` is the inventory host the role will run on. Refused with server changes off
+   (`servers.manage_disabled`), for a node that is not adopted (`servers.node_not_adopted`), is
+   being retired (`servers.node_retiring`), or that a server change holds right now (a
+   backend-write op claiming its row, `servers.op_running`; a rename,
+   `servers.node_rename_running`). `DELETE` on the same path cancels while it is
+   `awaiting_role` (`servers.takeover_not_pending` otherwise; audited
+   `servers.node.takeover_cancelled`); the node stays adopted.
+2. **The role enrolls** (`PUT {slug}/nodes/by-name/{name}`). An adopted node's registration is
+   accepted only while `awaiting_role`, and only from the same machine, so the takeover itself
+   moves nothing (`nodeIntents.takeoverMismatch`): the run's `machineName` is the one the
+   admin gave (required; host names compare case-insensitively), the same `mode`, the management address the
+   backend dials the node at, and the public IPv4 FCP has for it when it has one (an adopted
+   node's is read from its addresses, so it may have none). Anything else is refused with
+   `servers.takeover_mismatch`, naming what differed; without a takeover the old
+   `servers.node_adopted` refusal stands. The page shows the run's command with FCP's values
+   (`-e node_machine_name=… -e node_management_address=… [-e node_public_address=…]`). Accepted, `adopted` moves to
+   `takenOver` (with `takenOverAt`) and the takeover is `enrolled` (audited
+   `servers.node.taken_over`). The intent, its `nodeUuid`, its backend node, machine revision,
+   evidence, approval and delivery stay as they are: no second backend node, no close, no
+   re-approval. The node port becomes the backend row's own if they ever differed. When the
+   first public IPv4 the role reports would move what edges dial (`originAddressOf`: an
+   L4-fronted node with no address of its own dialed its management address), that address is
+   kept as the node's `originAddressOverride` (the audit's `originPinned`). Whose report confirms the node's
+   firewall moves to the role: its extra modes' `firewall.confirmedBy` and every waiting
+   `panelPortRequirements` row of the node go from `operator` to `role` (the audit's
+   `firewallHandedOver` counts those still waiting), so the role's first applied report
+   confirms them. The report is never
+   an endpoint move (§ Node registration): nothing it is reached at moved.
+3. **Bootstrap** serves the node like any enrolled node: the node secret, `node.port` (its
+   backend row's port), its `ingress`, `origin`, `firewall` and `egress` (a Freedom node of a
+   backend with egress routes provisioned gets `egress.warp`).
+4. **The first applied report** completes it (`takeover.state = 'done'`, audited
+   `servers.node.takeover_done`). An adopted node's `appliedRevision` already equals its
+   machine revision, so the report takes the same-revision path: no stage moves. Its
+   `egressWarp` counts for egress readiness like any role-run node's.
+
+**What the node came with still rules it.** An adopted node's record carries two facts
+(`lib/backend/adoption.ts`). Who runs the machine is read from `adopted` itself, so after the
+takeover the role's routes, a machine-settings change, the firewall confirmation of a port
+change or an extra mode (now the role's report), the twin's route and egress treat it as a
+role-run node. What it came with is read through `adoptionOf` (`adopted`, else `takenOver`), so
+a reconcile keeps every transport it served (`activeInboundUuids`), its recorded addresses under
+the operator's remarks (never one per server name, none deleted), their port moves
+(`portMoves`), and an edge FCP does not run (`externallyFronted`); the test link and the review
+still test the addresses members dial, a rename still refuses foreign remarks, and its origin
+name is still held across a zone move.
+
+The role's first run recreates the node container (open sessions drop once) and rewrites the
+machine's firewall, front server and kernel settings: the dialog says so. On the Egress routes
+card, the nodes the role does not run are named, not only counted.
 
 ### Moving to modes
 
@@ -1457,7 +1521,7 @@ boundary the answer is 403 `servers.registration_boundary`. Only `bootstrap` is 
 | Route              | What                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `PUT`              | Enroll or report observations (`NodeRegistration`): `{roleContractVersion: 2, mode, label?, machineName?, observed: {management: {address, port}, publicIps: {v4?, v6?}, capabilities: {caddy, ipv6}}}`. `mode` and `label` are taken once; observations every run. `machineName` is the machine's own name (the role sends its inventory host name), shown to operators next to the node and matched by the Nodes filter; it is never member-facing (the node name stays in address remarks and subscription bodies), never part of the desired hash, kept when a run omits it, and ignored when it is not a plain host name. The role never sends FCP-owned settings. Answers the view. |
-| `GET`              | The node's own view (`NodeRoleView`): `name` (the current one), `mode {slug, name, shape}`, `registration {state, code, generation}`, `stage`, `delivery`, `machineRevision`, `appliedRevision`, `node {uuid, port}`, `origin {hostname, dns}`, `retirement`, `firewall.ports`, `updatedAt`.                                                                                                                                                                                                                                                                                                                                                                                              |
+| `GET`              | The node's own view (`NodeRoleView`): `name` (the current one), `mode {slug, name, shape}`, `registration {state, code, generation}`, `stage`, `delivery`, `machineRevision`, `appliedRevision`, `node {uuid, port}`, `origin {hostname, dns}`, `retirement`, `firewall.ports`, `takeover {state, managementAddress, publicV4}` or null (an adopted node handed to the role, with the addresses its enrollment must report: § Handing an adopted node to the node role), `updatedAt`.                                                                                                                                                                                                     |
 | `POST …/bootstrap` | The machine configuration and the node secret: `machineRevision`, `secretKey` (read from the backend per call, never stored, logged or audited), `node {port, name, mode}`, `ingress {hostname, externalPort, routes[{path, port, upstream?: 'h2c'}]}` or null (`upstream: 'h2c'` for a gRPC transport, proxied over HTTP/2 cleartext), `origin {hostname, dns}`, `firewall.ports`. `SEAL_BOTH`; bearer callers get plaintext over TLS as on every IaC route.                                                                                                                                                                                                                             |
 | `POST …/applied`   | `NodeAppliedReport`: `{appliedRevision, caddy?: {certificateReady}, nodeStarted, firewall?: {ports: [{port, protocol?}]}}` (at most 64 ports; `protocol` is `tcp` or `udp`, absent = `tcp`). `appliedRevision` must equal the current `machineRevision`; the same revision again is idempotent. The listed ports confirm this node's waiting port requirements for the protocol each names (§ Firewall acknowledgement).                                                                                                                                                                                                                                                                  |
 | `DELETE`           | A retirement request (below). Answers the view.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
@@ -1494,7 +1558,8 @@ reopens only through Finish maintenance, the checks and a fresh approval.
 Refusals. `PUT`: `servers.manage_disabled`, `servers.contract_version`,
 `servers.panel_not_set_up`, `servers.mode_unknown`, `servers.node_retiring`,
 `servers.mode_change_needs_admin`, `servers.node_adopted` (the node was adopted: no role runs its
-machine), `servers.node_exists_unowned` (a backend node or Host of that
+machine), `servers.takeover_mismatch` (an adopted node handed to the role, registered from
+another machine, § Handing an adopted node to the node role), `servers.node_exists_unowned` (a backend node or Host of that
 name no intent owns: an admin adopts first), `servers.tombstoned` (an admin restores),
 `servers.origin_label_invalid`, `validation`. `bootstrap`: `servers.node_retiring`,
 `servers.node_adopted` (before the backend is asked for the secret),
@@ -1505,7 +1570,9 @@ configuration moved on: run the role again), `servers.revision_unknown`. Every v
 A shared change (a profile edit, `POST {slug}/profiles/{uuid}/apply`) takes an `unmanaged`
 treatment (`hold` | `acknowledge`) whenever nodes FCP does not manage run the touched transports
 (`servers.unmanaged_nodes_affected` otherwise); `GET {slug}/nodes/intents` lists the open holds
-and `POST {slug}/holds/{id}/release` ends one. `POST {slug}/nodes/adopt` adopts a node (above).
+and `POST {slug}/holds/{id}/release` ends one. `POST {slug}/nodes/adopt` adopts a node (above);
+`POST` / `DELETE {slug}/nodes/{intentId}/hand-to-role` hands an adopted node to the node role or
+cancels that (§ Handing an adopted node to the node role).
 
 Admin routes on `{slug}/nodes/intents/{id}`: `GET review`, `POST test-link`, `POST confirm`,
 `POST approve {reviewHash, closeGate?}`, `POST settings {patch, maintenance}`, `POST maintenance {start:
