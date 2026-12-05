@@ -239,6 +239,45 @@ describe('egress staging', () => {
     expect(await egressOf(adopted)).toBeNull();
   });
 
+  test('a Privacy-mode node that serves a Freedom transport gets WARP and counts once ready', async () => {
+    const t = convexTest(schema, modules);
+    const sid = await managed(t);
+    // Like an adopted direct node handed to the role: its own mode is
+    // Privacy, but its panel node still serves the Freedom transport.
+    const priv = await roleNode(t, sid, { nodeUuid: 'n-2', mode: 'privacy-reality' });
+    await panelNode(t, sid, 'n-2', ['in-priv', 'in-free']);
+    await setState(t, sid, 'provision');
+    const answer = await t.run(async (ctx) => bootstrapEgressFor(ctx, (await ctx.db.get(priv))!));
+    expect(answer).toEqual({ warp: { port: EGRESS_WARP_PORT } });
+
+    // Readiness counts it; once the role reports WARP, routing can go on.
+    const view = async () =>
+      (await t.query(internal.egress.view, {})).backends.find((b) => b.id === sid)!;
+    expect((await view()).nodes).toEqual([
+      expect.objectContaining({ name: 'node-n-2', state: 'waiting' }),
+    ]);
+    expect(await codeOf(setState(t, sid, 'active'))).toBe('egress.not_ready');
+    await t.mutation(internal.nodeIntents.applied, {
+      intentId: priv,
+      appliedRevision: 3,
+      nodeStarted: true,
+      egressWarp: { ready: true, port: EGRESS_WARP_PORT },
+    });
+    expect(await setState(t, sid, 'active')).toMatchObject({ state: 'active' });
+
+    // The same node no longer serving the Freedom transport needs no WARP.
+    await t.run(async (ctx) => {
+      const n = await ctx.db
+        .query('panelNodes')
+        .withIndex('by_server_uuid', (q) => q.eq('backendServerId', sid).eq('nodeUuid', 'n-2'))
+        .unique();
+      await ctx.db.patch(n!._id, { activeInboundUuids: ['in-priv'] });
+    });
+    expect(
+      await t.run(async (ctx) => bootstrapEgressFor(ctx, (await ctx.db.get(priv))!)),
+    ).toBeNull();
+  });
+
   test('activation waits for every role-run Freedom node, and asks about the others', async () => {
     const t = convexTest(schema, modules);
     const sid = await managed(t);
