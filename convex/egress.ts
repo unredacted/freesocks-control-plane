@@ -124,8 +124,29 @@ async function bumpRevision(ctx: MutationCtx, actorAdminId?: Id<'adminUsers'>): 
 // --- the node role's side ---------------------------------------------------------------------------
 
 /**
+ * Whether a panel node on the backend's profile serves a Freedom transport
+ * (its active inbounds): the one test both WARP provisioning and readiness
+ * use, so a node counted as needing WARP is always told to set it up. A
+ * Privacy-mode node can serve Freedom transports too (an adopted node keeps
+ * every inbound it served when adopted).
+ */
+function servesFreedomTransport(
+  node: Pick<Doc<'panelNodes'>, 'isDisabled' | 'configProfileUuid' | 'activeInboundUuids'>,
+  setup: Setup,
+  uuids: Set<string>,
+): boolean {
+  return (
+    !node.isDisabled &&
+    !!setup.profileUuid &&
+    node.configProfileUuid === setup.profileUuid &&
+    node.activeInboundUuids.some((u) => uuids.has(u))
+  );
+}
+
+/**
  * What a node's bootstrap answer carries for egress: the WARP proxy to set up,
- * on a role-run Freedom node of a backend that is provisioned or active.
+ * on a role-run node of a backend that is provisioned or active, when the
+ * node's mode is a Freedom mode or its panel node serves a Freedom transport.
  * Null otherwise (the role then removes WARP if it set it up before).
  */
 export async function bootstrapEgressFor(
@@ -136,10 +157,22 @@ export async function bootstrapEgressFor(
   const state = await egressBackendState(ctx.db, intent.backendServerId);
   if (state === 'off') return null;
   const freedom = freedomSlugs(await resolveModeCatalog(ctx.db));
-  const serves =
+  const byMode =
     freedom.has(intent.mode) ||
     (intent.extraModes ?? []).some((m) => m.state !== 'removing' && freedom.has(m.slug));
-  return serves ? { warp: { port: EGRESS_WARP_PORT } } : null;
+  if (byMode) return { warp: { port: EGRESS_WARP_PORT } };
+  if (!intent.nodeUuid) return null;
+  const setup = await setupOf(ctx.db, intent.backendServerId);
+  if (!setup) return null;
+  const node = await ctx.db
+    .query('panelNodes')
+    .withIndex('by_server_uuid', (q) =>
+      q.eq('backendServerId', intent.backendServerId).eq('nodeUuid', intent.nodeUuid!),
+    )
+    .unique();
+  return node && servesFreedomTransport(node, setup, freedomTransportUuidsOf(setup, freedom))
+    ? { warp: { port: EGRESS_WARP_PORT } }
+    : null;
 }
 
 // --- readiness ----------------------------------------------------------------------------------------
@@ -182,8 +215,7 @@ async function readinessOf(
   ]);
   const out: EgressNodeReadiness[] = [];
   for (const n of nodes) {
-    if (n.isDisabled || n.configProfileUuid !== setup.profileUuid) continue;
-    if (!n.activeInboundUuids.some((u) => uuids.has(u))) continue;
+    if (!servesFreedomTransport(n, setup, uuids)) continue;
     const intent = intents.find(
       (i) => i.nodeUuid === n.nodeUuid && i.state !== 'retired' && i.state !== 'retiring',
     );
