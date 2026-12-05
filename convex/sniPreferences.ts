@@ -108,6 +108,7 @@ async function wayOf(
   const dn = { name: row.name, status: row.status, qualification: row.qualification.state };
   let noRoom = false;
   const views = [];
+  const origins = new Map<string, boolean>();
   for (const b of bindings) {
     const allowlist = await allowlistOf(db, b, names);
     if (displacedOn(row, b._id) || allowlist?.planned.waiting.includes(row.name)) noRoom = true;
@@ -116,9 +117,19 @@ async function wayOf(
       .withIndex('by_binding', (q) => q.eq('bindingId', b._id))
       .order('desc')
       .first();
-    const nodes = (await listenersOfTransport(db, b.backendServerId, b.inboundUuid)).map(
-      (l) => new Set((l.tlsNames ?? []).filter((n) => n.status === 'active').map((n) => n.name)),
-    );
+    // Only a node that serves counts (as `handedOutNames` and the render read it):
+    // a listener disabled or not deployed, or on an origin switched off, hands
+    // nothing out, whatever its names say.
+    const nodes = [];
+    for (const l of await listenersOfTransport(db, b.backendServerId, b.inboundUuid)) {
+      if (!l.enabled || !l.deployed) continue;
+      if (!origins.has(l.relayId))
+        origins.set(l.relayId, (await db.get(l.relayId))?.enabled === true);
+      if (!origins.get(l.relayId)) continue;
+      nodes.push(
+        new Set((l.tlsNames ?? []).filter((n) => n.status === 'active').map((n) => n.name)),
+      );
+    }
     views.push(
       nameDelivery(dn, {
         bound: true,

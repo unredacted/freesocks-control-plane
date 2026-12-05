@@ -218,6 +218,25 @@ describe('preference states', () => {
     expect(await stateOf(t, 'fresh-1.example')).toBe('no_fronted_node');
   });
 
+  test('a node that does not serve is no node: disabled listener, or its origin off', async () => {
+    const { t, bindingId, listenerId, relayId, edgeId } = await seed();
+    await t.mutation(internal.sniPreferences.put, {
+      country: 'CN',
+      names: ['fresh-1.example'],
+    });
+    const { rolloutId } = await t.action(internal.sniRollouts.start, { bindingId });
+    const rc = await receipt(t, rolloutId!, edgeId);
+    await t.mutation(internal.sniRollouts.confirmReceipt, { receiptId: rc.receiptId });
+    expect(await stateOf(t, 'fresh-1.example')).toBe('active');
+    await t.run((ctx) => ctx.db.patch(listenerId, { enabled: false }));
+    expect(await stateOf(t, 'fresh-1.example')).toBe('no_fronted_node');
+    await t.run(async (ctx) => {
+      await ctx.db.patch(listenerId, { enabled: true });
+      await ctx.db.patch(relayId, { enabled: false });
+    });
+    expect(await stateOf(t, 'fresh-1.example')).toBe('no_fronted_node');
+  });
+
   test('"No room" when the name is drained there for room', async () => {
     const { t, bindingId } = await seed();
     await t.mutation(internal.sniPreferences.put, {
