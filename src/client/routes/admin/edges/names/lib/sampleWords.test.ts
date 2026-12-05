@@ -61,9 +61,21 @@ describe('reasons', () => {
       moreWords(3)!,
       noPortsWords(true),
       noPortsWords(false),
+      noPortsWords(false, 2),
       SAMPLE_UNLISTED,
     ];
     for (const w of all) expect(w).not.toMatch(/—|q_[a-z]|\bundefined\b/);
+  });
+});
+
+describe('no port shown', () => {
+  test('ports with no fronted node say so; "no port" only when there is none', () => {
+    const unfronted =
+      "No node behind this mode's ports is fronted yet, so members get the panel's own SNI.";
+    expect(noPortsWords(false, 3)).toBe(unfronted);
+    expect(noPortsWords(true, 1)).toBe(unfronted);
+    expect(noPortsWords(false, 0)).toBe('No port of this mode presents SNIs.');
+    expect(noPortsWords(true)).toBe('No port of this mode uses this list.');
   });
 });
 

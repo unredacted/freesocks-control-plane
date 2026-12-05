@@ -4015,10 +4015,16 @@ censored-country list), so a render reads no table and no setting.
   last name, or an origin busy rotating) stays marked but does not count as freeing a slot, and
   the next rollout tries it again. The preferred name takes the slot once one is free. Audited
   `edge.sni.names.displaced` (counts only).
-- **The view** answers each ranked name's state: `active` (an origin hands it out),
-  `waiting_room` (usable, waiting for room on its transport or for its rollout and proof),
-  `blocked_there`, or `unusable` (unknown, retired, burned, suspended, or not qualified). Only
-  names FCP knows (a list's, or one a listener carries) can be ranked.
+- **The view** answers each ranked name's state: `blocked_there`; `active` (an origin hands it
+  out); `waiting_room` only when it really does not fit (its next rollout would leave it out
+  over the list's budget, or it is being drained there for room); otherwise the step still
+  missing, from its way to members across its list's ports (`nameDelivery`): `waiting_test` (on
+  the node in a confirmed send, a test hands it out), `to_send` (the next send adds it), or
+  `no_fronted_node` (on the node, but no node behind its port is fronted, so no member gets it);
+  else `unusable` (unknown, retired, burned, suspended, not qualified, or its list is off or tied
+  to no port). Only names FCP knows (a list's, or one a listener carries) can be ranked. The
+  sample render ("What a member gets") likewise says when the mode's ports exist but no node
+  behind them is fronted (`unfrontedPorts`), and "no port" only when there is none.
 - **Seeded once.** On the first deploy with this, each operator "Works in XX" mark becomes a
   preferred name in XX, oldest first (`sniPreferences.seedFromMarks`, run by `seed:seedCutover`).
   An `appState` flag records that it ran, so a later deploy never undoes a reorder or removal.

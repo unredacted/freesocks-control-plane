@@ -154,7 +154,7 @@
           {/if}
         </section>
       {:else}
-        <p class="text-muted-foreground">{noPortsWords(!!list)}</p>
+        <p class="text-muted-foreground">{noPortsWords(!!list, s.unfrontedPorts)}</p>
       {/each}
       {#each sampleFootnote(s) as line (line)}
         <p class="text-muted-foreground">{line}</p>

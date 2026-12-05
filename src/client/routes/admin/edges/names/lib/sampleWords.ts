@@ -126,8 +126,13 @@ export function portTitle(
   return `${p.relayLabel ?? p.relaySlug} · ${p.transportTag ?? p.listenerKey}`;
 }
 
-/** When no port is shown. */
-export function noPortsWords(forList: boolean): string {
+/**
+ * When no port is shown: the mode's ports exist but no node behind them is
+ * fronted (`unfronted` > 0), or there really is no such port.
+ */
+export function noPortsWords(forList: boolean, unfronted = 0): string {
+  if (unfronted > 0)
+    return "No node behind this mode's ports is fronted yet, so members get the panel's own SNI.";
   return forList ? 'No port of this mode uses this list.' : 'No port of this mode presents SNIs.';
 }
 

@@ -41,7 +41,8 @@ import { bumpEpochAndRefresh } from './lib/edges/relayGuards';
 import { AUTO_FIRST_DELAY_MS } from './lib/edges/sni/autoTest';
 import { planAllowlist } from './lib/edges/sni/family';
 import { countryMarks } from './sniFamilies';
-import { clearDisplaced, displacedOn, preferenceInputs } from './sniPreferences';
+import { clearDisplaced } from './sniPreferences';
+import { allowlistOf, displacedOn } from './lib/edges/sni/allowlist';
 import { verificationBinding, verificationCurrent } from './lib/edges/verification';
 import { resolveSniConfig } from './lib/sniConfig';
 import { ROUTER_UPSTREAM_PORT, routerTarget } from './lib/backend/sniRouter';
@@ -90,75 +91,17 @@ export const plan = internalQuery({
         'edge.sni.router_needed',
         'This list sends each name to its own site. Turn its router on for this transport first',
       );
-    const profile = await ctx.db
-      .query('panelProfiles')
-      .withIndex('by_server_uuid', (q) =>
-        q.eq('backendServerId', b.backendServerId).eq('profileUuid', b.profileUuid),
-      )
-      .unique();
-    const onPanel =
-      profile?.inbounds.find((i) => i.inboundUuid === b.inboundUuid)?.reality?.serverNames ?? null;
-    if (!onPanel)
-      return refuse(
-        'servers.unknown_inbound',
-        'The transport is not on the backend. Refresh Servers',
-      );
     const names = await ctx.db
       .query('sniNames')
       .withIndex('by_family_seq', (q) => q.eq('familyId', family._id))
       .collect();
-    // A name stays on the backend for as long as an origin hands it out or it is
-    // still draining, whoever it belongs to and whatever its family says now.
-    const now = Date.now();
-    const inUse = new Set<string>();
-    // How many listeners hand each name out now (what a displacement drains first).
-    const handedOut = new Map<string, number>();
-    for (const { listener } of await boundListeners(ctx as never, b))
-      for (const n of listener.tlsNames ?? []) {
-        if (n.status === 'active') handedOut.set(n.name, (handedOut.get(n.name) ?? 0) + 1);
-        if (n.status === 'active' || (n.drainUntil !== undefined && n.drainUntil > now))
-          inUse.add(n.name);
-      }
-    // So does a name an address members hold presents: the node refuses every
-    // connection presenting a name its transport no longer lists. An address
-    // FCP writes per name (an enrolled node's own) is removed once its name
-    // has left, so it holds nothing; an adopted node's and an operator's are
-    // never rewritten.
-    const perName = new Set<string>();
-    for (const i of await ctx.db
-      .query('panelNodeIntents')
-      .withIndex('by_server', (q) => q.eq('backendServerId', b.backendServerId))
-      .collect())
-      if (!i.adopted) for (const u of i.addressUuids ?? []) perName.add(u);
-    const presented = new Set<string>();
-    for (const h of await ctx.db
-      .query('panelHosts')
-      .withIndex('by_server', (q) => q.eq('backendServerId', b.backendServerId))
-      .collect())
-      if (
-        !h.isDisabled &&
-        h.configProfileInboundUuid === b.inboundUuid &&
-        h.sni &&
-        !perName.has(h.hostUuid)
-      )
-        presented.add(h.sni.toLowerCase());
-    const retained = onPanel.filter((n) => inUse.has(n) || presented.has(n.toLowerCase()));
-    const offered = new Set(
-      names
-        .filter((n) => n.status === 'active' && n.qualification.state === 'ok')
-        .map((n) => n.name),
-    );
-    const planned = planAllowlist(
-      names.map((n) => ({
-        name: n.name,
-        seq: n.seq,
-        status: n.status,
-        qualified: n.qualification.state === 'ok',
-        ...(displacedOn(n, b._id) ? { displaced: true } : {}),
-      })),
-      retained,
-      { ...(await preferenceInputs(ctx.db, names, retained)), handedOut },
-    );
+    const allowlist = await allowlistOf(ctx.db, b, names);
+    if (!allowlist)
+      return refuse(
+        'servers.unknown_inbound',
+        'The transport is not on the backend. Refresh Servers',
+      );
+    const { onPanel, planned, retained, inUse, offered } = allowlist;
     const before = new Set(onPanel);
     const after = new Set(planned.names);
     const added = planned.names.filter((n) => !before.has(n));

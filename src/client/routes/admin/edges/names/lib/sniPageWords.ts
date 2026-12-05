@@ -171,6 +171,10 @@ export function deliveryStatus(r: SniNameRow): Status {
 export function preferredStatus(state: PreferenceState, n: PageName | null): Status {
   if (state === 'waiting_room') return { word: 'No room', dot: 'amber' };
   if (state === 'blocked_there') return { word: 'Blocked', dot: 'red' };
+  // The step still missing, across every port of its list (the server's answer).
+  if (state === 'waiting_test') return { word: 'Testing', dot: 'amber' };
+  if (state === 'to_send') return { word: 'To send', dot: 'amber' };
+  if (state === 'no_fronted_node') return { word: 'Not fronted', dot: 'grey' };
   if (state === 'unusable' || !n) return { word: 'Unusable', dot: 'red' };
   return deliveryStatus(n.row);
 }
@@ -178,6 +182,10 @@ export function preferredStatus(state: PreferenceState, n: PageName | null): Sta
 /** The sheet's sentence for a preferred name's state. */
 export const PREFERENCE_STATE_WORDS: Record<PreferenceState, string> = {
   active: 'Preferred and offered.',
+  waiting_test: 'Preferred and on the node. A test there hands it to members.',
+  to_send: 'Preferred. It goes to the node with the next send.',
+  no_fronted_node:
+    'Preferred and on the node, but no node behind its port is fronted yet, so no member gets it.',
   waiting_room:
     'Preferred, waiting for room. Its port’s list is full: it goes on once a drain frees a slot.',
   blocked_there: 'Preferred, but blocked here, so it is never offered here.',
@@ -378,7 +386,10 @@ export function deliverySentence(r: SniNameRow): string {
     case 'to_send':
       return 'Checked. It goes to the node with the next send.';
     case 'idle':
-      return d.onNode ? 'On the node. No member gets it yet.' : 'Checked. Not on a node yet.';
+      if (!d.onNode) return 'Checked. Not on a node yet.';
+      return d.nodes === 0
+        ? 'On the node. No node behind its port is fronted yet, so no member gets it.'
+        : 'On the node. No member gets it yet.';
     case 'checking':
       return 'Being checked against the cover site.';
     case 'failing':

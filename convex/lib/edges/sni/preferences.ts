@@ -15,6 +15,9 @@
  *  - A name blocked where the member is is never offered, ranked or not.
  */
 
+import type { NameDeliveryView } from './delivery';
+import type { SniPreferenceState } from '../../../../src/shared/contracts/sniPreferences';
+
 /** The country code that stands for Everywhere. */
 export const EVERYWHERE = '*';
 
@@ -71,4 +74,31 @@ export function bestRanks(rows: readonly { name: string; rank: number }[]): Map<
     if (had === undefined || r.rank < had) out.set(r.name, r.rank);
   }
   return out;
+}
+
+/**
+ * A usable, bound preferred name that no node hands out yet and that fits on
+ * its transports: the step still missing, from its way to members
+ * (`nameDelivery`, combined over its transports).
+ *
+ *  - on the backend in a confirmed rollout, a node still to prove it: a test;
+ *  - not on the backend yet, or listed outside any confirmed rollout: a send;
+ *  - on the backend with no fronted node behind the port: nobody to hand it to;
+ *  - handed out somewhere after all: offered;
+ *  - anything else (no transport, not qualified): unusable.
+ */
+export function preferenceStateOfDelivery(d: NameDeliveryView): SniPreferenceState {
+  switch (d.state) {
+    case 'in_use':
+      return 'active';
+    case 'waiting_test':
+      return 'waiting_test';
+    case 'to_send':
+      return 'to_send';
+    case 'idle':
+      if (!d.onNode) return 'unusable';
+      return d.nodes === 0 ? 'no_fronted_node' : 'to_send';
+    default:
+      return 'unusable';
+  }
 }
