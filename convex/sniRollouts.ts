@@ -41,6 +41,7 @@ import { bumpEpochAndRefresh } from './lib/edges/relayGuards';
 import { AUTO_FIRST_DELAY_MS } from './lib/edges/sni/autoTest';
 import { planAllowlist } from './lib/edges/sni/family';
 import { countryMarks } from './sniFamilies';
+import { clearDisplaced, displacedOn, preferenceInputs } from './sniPreferences';
 import { verificationBinding, verificationCurrent } from './lib/edges/verification';
 import { resolveSniConfig } from './lib/sniConfig';
 import { ROUTER_UPSTREAM_PORT, routerTarget } from './lib/backend/sniRouter';
@@ -110,10 +111,14 @@ export const plan = internalQuery({
     // still draining, whoever it belongs to and whatever its family says now.
     const now = Date.now();
     const inUse = new Set<string>();
+    // How many listeners hand each name out now (what a displacement drains first).
+    const handedOut = new Map<string, number>();
     for (const { listener } of await boundListeners(ctx as never, b))
-      for (const n of listener.tlsNames ?? [])
+      for (const n of listener.tlsNames ?? []) {
+        if (n.status === 'active') handedOut.set(n.name, (handedOut.get(n.name) ?? 0) + 1);
         if (n.status === 'active' || (n.drainUntil !== undefined && n.drainUntil > now))
           inUse.add(n.name);
+      }
     // So does a name an address members hold presents: the node refuses every
     // connection presenting a name its transport no longer lists. An address
     // FCP writes per name (an enrolled node's own) is removed once its name
@@ -149,8 +154,10 @@ export const plan = internalQuery({
         seq: n.seq,
         status: n.status,
         qualified: n.qualification.state === 'ok',
+        ...(displacedOn(n, b._id) ? { displaced: true } : {}),
       })),
       retained,
+      { ...(await preferenceInputs(ctx.db, names, retained)), handedOut },
     );
     const before = new Set(onPanel);
     const after = new Set(planned.names);
@@ -195,6 +202,9 @@ export const plan = internalQuery({
       held: retained.filter((n) => !inUse.has(n) && !offered.has(n)),
       witness: witness ?? null,
       overflow: planned.overflow,
+      // Preferred names that do not fit yet, and the names to drain for them.
+      waiting: planned.waiting,
+      displace: planned.displace,
       changed: added.length > 0 || onPanel.some((n) => !after.has(n)),
     };
   },
@@ -255,6 +265,8 @@ export async function beginRollout(
     ...(a.guard && b.router ? { router: { ...b.router, guard: [...a.guard].sort() } } : {}),
     updatedAt: now,
   });
+  // Names displaced for room (sniPreferences) that this write keeps listing are no longer owed a drain here.
+  await clearDisplaced(ctx, b.familyId, b._id, a.names);
   return ctx.db.insert('sniRollouts', {
     bindingId: a.bindingId,
     backendServerId: b.backendServerId,
@@ -409,6 +421,13 @@ export const start = internalAction({
     removed: number;
   }> => {
     const p = await ctx.runQuery(internal.sniRollouts.plan, { bindingId });
+    // Room for preferred names: drained like a retire, whether or not the list changes now.
+    if (p.displace.length > 0)
+      await ctx.runMutation(internal.sniPreferences.displaceForRoom, {
+        bindingId,
+        names: p.displace,
+        actorAdminId,
+      });
     if (!p.changed && !(refreshGuard && p.router))
       return { rolloutId: null, phase: 'nothing_to_change', added: 0, removed: 0 };
     if (p.router?.state === 'converting')
@@ -694,7 +713,10 @@ export async function acceptReceipt(
     .collect();
   const usable = new Set(
     family
-      .filter((n) => n.status === 'active' && n.qualification.state === 'ok')
+      // A name drained for room is never handed out again by this generation.
+      .filter(
+        (n) => n.status === 'active' && n.qualification.state === 'ok' && !displacedOn(n, b._id),
+      )
       .map((n) => n.name),
   );
   // A cover-site router: the witness proves only that the generation landed.

@@ -14,12 +14,15 @@
  *   /admin/servers/origins/:slug/details            an origin's technical details (`?tab=`)
  *   /admin/servers/countries[/:CC]                  Countries (`/:CC?section=` one section of a country)
  *   /admin/servers/countries/lists[/:id]            Countries -> Lists
- *   /admin/servers/snis                             SNIs: the SNI lists
+ *   /admin/servers/snis                             SNIs: every SNI seen from one country (`?country=`,
+ *                                                   `?sni=` opens one in a sheet)
+ *   /admin/servers/snis/ports                       SNIs -> Ports: every SNI list and the ports using it
  *   /admin/servers/snis/lists/:slug                 one SNI list (its own namespace, so no slug
  *                                                   can collide with Find more)
  *   /admin/servers/snis/find[/:slug]                SNIs -> Find more: every network, one network
- *   /admin/servers/snis/checks                      SNIs -> Checks from inside countries
- *   /admin/servers/snis/settings                    SNIs -> More settings (the numeric `edge.sni.*` knobs)
+ *   /admin/servers/snis/settings                    SNIs -> Settings: the switches, checks from inside
+ *                                                   countries and the numeric `edge.sni.*` knobs (the old
+ *                                                   `/snis/checks` redirects here)
  *   /admin/servers/probes                           Probes
  *   /admin/servers/providers[/:id]                  Providers (`?add=1`), one account (`?tab=`)
  *   /admin/servers/providers/templates              Providers -> All templates
@@ -58,7 +61,7 @@ export type EdgesRoute =
   | { page: 'family'; slug: string }
   | { page: 'findNames' }
   | { page: 'findNetwork'; slug: string }
-  | { page: 'sniChecks' }
+  | { page: 'sniPorts' }
   | { page: 'sniSettings' }
   | { page: 'countries' }
   | { page: 'country'; code: string }
@@ -82,7 +85,7 @@ export const EDGES_ROUTES = [
   [`${R}/snis/lists/:slug`, 'family'],
   [`${R}/snis/find`, 'findNames'],
   [`${R}/snis/find/:slug`, 'findNetwork'],
-  [`${R}/snis/checks`, 'sniChecks'],
+  [`${R}/snis/ports`, 'sniPorts'],
   [`${R}/snis/settings`, 'sniSettings'],
   [`${R}/countries`, 'countries'],
   // Before `:code`: "lists" is no country.
@@ -175,15 +178,17 @@ export const edgesPaths = {
       field: params?.field,
       q: params?.q,
     }),
-  /** SNI lists (the SNIs tab), and one list. */
-  names: () => `${R}/snis`,
+  /** The SNIs tab: every SNI from one country (`country`), one open in its sheet (`sni`). */
+  names: (params?: { country?: string | null; sni?: string | null }) =>
+    withSearch(`${R}/snis`, params),
+  /** Every SNI list and the ports using it. */
+  sniPorts: () => `${R}/snis/ports`,
+  /** One SNI list. */
   family: (slug: string) => `${R}/snis/lists/${enc(slug)}`,
   /** Finding more SNIs: every network, and one network's candidates. */
   findNames: () => `${R}/snis/find`,
   findNetwork: (slug: string) => `${R}/snis/find/${enc(slug)}`,
-  /** Checks of SNIs from inside countries. */
-  sniChecks: () => `${R}/snis/checks`,
-  /** The numeric `edge.sni.*` knobs ("More settings"). */
+  /** The switches, checks from inside countries, and the numeric `edge.sni.*` knobs. */
   sniSettings: () => `${R}/snis/settings`,
   /**
    * The Countries tab: every censored country (with the list editor and the

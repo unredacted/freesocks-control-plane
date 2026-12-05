@@ -85,6 +85,7 @@ const RULES: ReadonlyArray<readonly [string, string, string]> = [
   ['/admin/edges/settings', '', '/admin/servers/settings'],
   ['/admin/edges/settings', '?section=delivery', '/admin/servers/settings?group=delivery'],
   ['/admin/edges/settings', '?section=rotation', '/admin/servers/settings?group=replacement'],
+  ['/admin/servers/snis/checks', '', '/admin/servers/snis/settings'],
   ['/admin/edges/names', '', '/admin/servers/snis'],
   ['/admin/edges/names/fam-a', '', '/admin/servers/snis/lists/fam-a'],
   // An SNI list may be called "find": it never lands on Find more.

@@ -54,6 +54,7 @@ import {
   marksOfName,
   pickForJudgedNames,
   preferContext,
+  withoutMarks,
 } from './lib/edges/sni/marks';
 import { edgeNetworkVerdict, type NetworkPrefixes } from './lib/edges/networks';
 import { listenersOfTransport, syncTransportNetwork } from './lib/edges/networkScope';
@@ -150,6 +151,9 @@ export const patchConfig = internalMutation({
       ...hunt.changedKeys,
     ];
     for (const w of writes) await upsertSettingRow(ctx, w.key, w.value, actorAdminId);
+    // A new spread moves the bands copied onto listener names (sniPreferences.ts).
+    if (base.changedKeys.includes('preferSpread'))
+      await ctx.scheduler.runAfter(0, internal.countryListFacts.applyPreference, {});
     if (changedKeys.length > 0)
       await audit(ctx, 'edge.sni.config.update', actorAdminId, { changedKeys });
     return { changedKeys };
@@ -457,6 +461,13 @@ export const detail = internalQuery({
         vantage: (vantage.get(n.name) ?? []).sort((a, b) => a.country.localeCompare(b.country)),
         blockedIn: (judged.get(n.name)?.blockedIn ?? []).sort(),
         provenIn: (judged.get(n.name)?.provenIn ?? []).sort(),
+        // An operator's own "Works in XX" (not the checks'): a name marked so
+        // that no port can hand out is worth an alert (docs/edges.md "What a
+        // member gets").
+        operatorProvenIn: [...(judged.get(n.name)?.marks ?? new Map<string, Mark>())]
+          .filter(([, m]) => m.state === 'proven' && m.source === 'operator')
+          .map(([c]) => c)
+          .sort(),
         // Not where it is already judged blocked: that hint has been acted on.
         suspectIn: (suspects.get(n.name) ?? []).filter(
           (c) => !(judged.get(n.name)?.blockedIn ?? []).includes(c),
@@ -913,6 +924,141 @@ export const setUseAnyway = internalMutation({
   },
 });
 
+/** Lists "Find a list for it" tests at most (one handshake each). */
+const FIND_LIST_MAX = 30;
+
+/**
+ * Every enabled list's cover site, for "Find a list for it"
+ * (sniQualifyOps.ts `findList`): what a name would be checked against there,
+ * and which list holds the name now. A list on a network carries its ranges
+ * (none yet: it cannot be judged, and is left out).
+ */
+export const coverSites = internalQuery({
+  args: { name: v.string() },
+  handler: async (ctx, { name }) => {
+    const norm = normalizeName(name);
+    if (!norm) return refuse('validation', 'That is not a hostname');
+    const row = await ctx.db
+      .query('sniNames')
+      .withIndex('by_name', (q) => q.eq('name', norm))
+      .unique();
+    if (row?.status === 'burned')
+      refuse('edge.sni.burned', 'That SNI is burned. It is never used again, in any list');
+    const out = [];
+    for (const f of (await ctx.db.query('sniFamilies').collect()).sort((a, b) =>
+      a.slug.localeCompare(b.slug),
+    )) {
+      if (!f.enabled) continue;
+      const network = f.networkId ? await networkPrefixes(ctx.db, f.networkId) : null;
+      if (f.networkId && !network) continue;
+      out.push({
+        slug: f.slug,
+        label: f.label,
+        address: f.target.address,
+        port: f.target.port,
+        requireH2: f.requireH2,
+        ...(network ? { network } : {}),
+        holds: row?.familyId === f._id,
+      });
+      if (out.length >= FIND_LIST_MAX) break;
+    }
+    return { name: norm, lists: out };
+  },
+});
+
+/**
+ * Move names to another list (docs/edges.md "Moving a name to another list"):
+ * for a name its list's cover site refuses but another list's serves. One
+ * mutation deletes each row and inserts it into the other list, so a name
+ * still belongs to exactly one list at every moment.
+ *
+ *  - What is said about the NAME goes with it: its country marks (keyed by
+ *    name, never touched here), what the country lists say about it, and what
+ *    the checks from inside a country found (their evidence row follows it).
+ *  - What was said about it against the old cover site does not: it is
+ *    checked against the new one before it is offered there (active, waiting
+ *    for its first check, like a pasted name), and an operator's "Allow
+ *    off-network" was about the old list's network, so it is dropped.
+ *  - On the old list's ports it is retired through the normal drain: members
+ *    holding it keep connecting until their app refreshes. A port's last name
+ *    is kept (`retireFamilyNames`), as a retire does. A node the drain would
+ *    skip (busy) refuses the whole move, so nothing is left behind unmanaged.
+ *
+ * A burned name never moves (it is never used again, in any list).
+ */
+export const moveNames = internalMutation({
+  args: { slug: v.string(), names: v.array(v.string()), to: v.string(), ...actor },
+  handler: async (ctx, a) => {
+    const from = await familyBySlug(ctx, a.slug);
+    const to = await familyBySlug(ctx, a.to);
+    if (from._id === to._id) refuse('edge.sni.move_same', 'The names are on that list already');
+    const wanted = new Set(a.names.map((n) => normalizeName(n)).filter((n): n is string => !!n));
+    const rows = (await namesOf(ctx, from._id)).filter((n) => wanted.has(n.name));
+    const movable = rows.filter((n) => n.status !== 'burned');
+    const held = (await namesOf(ctx, to._id)).length;
+    if (held + movable.length > MAX_NAMES_PER_FAMILY)
+      refuse('edge.sni.cap', `A family holds at most ${MAX_NAMES_PER_FAMILY} names`);
+    const now = Date.now();
+    let seq = to.nextSeq;
+    const moved: string[] = [];
+    for (const n of movable) {
+      await ctx.db.delete(n._id);
+      await ctx.db.insert('sniNames', {
+        familyId: to._id,
+        name: n.name,
+        seq: seq++,
+        status: 'active',
+        qualification: { state: 'pending', consecutiveFails: 0 },
+        checkedAt: 0,
+        ...(n.onLists ? { onLists: n.onLists } : {}),
+        ...(n.onListsGen !== undefined ? { onListsGen: n.onListsGen } : {}),
+        updatedAt: now,
+      });
+      // What the checks from inside a country found is about the name.
+      for (const ev of await ctx.db
+        .query('sniVantageEvidence')
+        .withIndex('by_name_country', (q) => q.eq('name', n.name))
+        .collect())
+        if (ev.familyId === from._id) await ctx.db.patch(ev._id, { familyId: to._id });
+      moved.push(n.name);
+    }
+    if (moved.length > 0) {
+      await ctx.db.patch(to._id, { nextSeq: seq, updatedAt: now });
+      await ctx.db.patch(from._id, { updatedAt: now });
+      // A found name a list now holds is no longer a candidate anywhere.
+      await markCandidatesAdded(ctx.db, moved, now);
+    }
+    // Off the old list's ports through the drain; never a port's last name.
+    const left =
+      moved.length > 0
+        ? await retireFamilyNames(ctx, moved, { keepLast: true, by: 'admin' })
+        : null;
+    // A node that is rotating, restoring or being changed is skipped by the
+    // drain and would keep handing the name out with no list left to retire it
+    // from: the whole move is refused (this mutation rolls back) and is made
+    // again once the node is settled.
+    if (left && left.skipped > 0)
+      refuse(
+        'edge.sni.move_busy',
+        'A node that hands out one of these names is busy. Move them again in a few minutes',
+      );
+    // Counts and the two slugs only: never a hostname.
+    await audit(ctx, 'edge.sni.names.move', a.actorAdminId, {
+      slug: from.slug,
+      to: to.slug,
+      count: moved.length,
+      skipped: rows.length - moved.length,
+      ...(left ? { listeners: left.listeners, kept: left.kept } : {}),
+    });
+    return {
+      count: moved.length,
+      skipped: rows.length - moved.length,
+      to: to.slug,
+      relays: left,
+    };
+  },
+});
+
 // --- per-country judgement ----------------------------------------------------------------------------
 
 /** The marks of one name, as they are copied onto a listener's entry for it. */
@@ -964,8 +1110,7 @@ export async function writeCountryMarks(
         next.push(n);
         continue;
       }
-      const { blockedIn: _b, provenIn: _p, listedIn: _l, ...rest } = n;
-      next.push({ ...rest, ...(await marksOfName(ctx.db, n.name, prefer)) });
+      next.push({ ...withoutMarks(n), ...(await marksOfName(ctx.db, n.name, prefer)) });
     }
     // A judged name only counts on the growth-stable pick (lib/edges/sni/marks.ts).
     const pick = pickForJudgedNames(l.sniPick, next);

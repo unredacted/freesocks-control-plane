@@ -308,6 +308,14 @@ const listenerName = v.object({
   // (docs/edges.md "Names on a country's allowlist"). A copy of what the
   // name's stored list facts say, kept ON the name like the marks.
   listedIn: v.optional(v.array(v.string())),
+  // Where an operator ranked this name (`sniPreferences`; docs/edges.md "Names
+  // for the member's country"): `cc` a curated country or `*` (Everywhere),
+  // `rank` 1-based, `band` = (rank - 1) / `edge.sni.preferSpread`, rounded
+  // down. A copy kept ON the name like the marks, so a render reads no table
+  // and no setting, and a reorder or a new spread moves the publication epoch.
+  preferredIn: v.optional(
+    v.array(v.object({ cc: v.string(), rank: v.number(), band: v.number() })),
+  ),
   name: v.string(),
   status: v.union(v.literal('active'), v.literal('retired')),
   retiredAt: v.optional(v.number()),
@@ -3734,6 +3742,15 @@ export default defineSchema({
       ),
     ),
     onListsGen: v.optional(v.number()),
+    // The transports (bindings) where a rollout started draining this name to
+    // make room for a preferred one (docs/edges.md "Names for the member's
+    // country"). While a binding is listed, no receipt of its rollouts hands
+    // the name out again; the rollout of that binding that leaves it off the
+    // transport removes the entry, and there it is an ordinary name again.
+    // The family's other transports are untouched.
+    displacedOn: v.optional(
+      v.array(v.object({ bindingId: v.id('sniInboundBindings'), at: v.number() })),
+    ),
     updatedAt: v.number(),
   })
     .index('by_family_seq', ['familyId', 'seq'])
@@ -3822,6 +3839,21 @@ export default defineSchema({
   })
     .index('by_name', ['name'])
     .index('by_name_country', ['name', 'country']),
+
+  // An operator's order of names for one curated country, or `*` (Everywhere:
+  // a member with no country, and the fill-in on an endpoint with none of the
+  // country's names). docs/edges.md "Names for the member's country". Copied
+  // onto listener names as `preferredIn`; renders never read this table.
+  // `rank` is 1-based and dense per country.
+  sniPreferences: defineTable({
+    country: v.string(),
+    name: v.string(),
+    rank: v.number(),
+    by: v.optional(v.id('adminUsers')),
+    updatedAt: v.number(),
+  })
+    .index('by_country_rank', ['country', 'rank'])
+    .index('by_name', ['name']),
 
   // One push of a family's allowlist to its transport. `names` is the COMPLETE list
   // written (family names + names an origin still hands out + names still

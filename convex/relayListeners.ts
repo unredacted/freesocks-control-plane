@@ -749,7 +749,12 @@ async function retireOn(
 export async function retireFamilyNames(
   ctx: MutationCtx,
   names: readonly string[],
-  opts: { keepLast: boolean; by: 'admin' },
+  opts: {
+    keepLast: boolean;
+    by: 'admin';
+    /** Only these listeners (one transport's); absent = every listener. */
+    only?: ReadonlySet<Id<'relayListeners'>>;
+  },
 ): Promise<{ listeners: number; retired: number; skipped: number; kept: number }> {
   const targets = new Set(names);
   const out = { listeners: 0, retired: 0, skipped: 0, kept: 0 };
@@ -757,7 +762,7 @@ export async function retireFamilyNames(
   const cfg = await resolveEdgeConfig(ctx.db);
   const now = Date.now();
   for (const l of await ctx.db.query('relayListeners').collect()) {
-    if (l.retired) continue;
+    if (l.retired || (opts.only && !opts.only.has(l._id))) continue;
     const hit = (l.tlsNames ?? []).filter((n) => n.status === 'active' && targets.has(n.name));
     if (hit.length === 0) continue;
     const relay = await ctx.db.get(l.relayId);

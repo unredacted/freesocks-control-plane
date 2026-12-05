@@ -3978,11 +3978,63 @@ content cache, is served `private, no-store`, and a cached body is never handed 
 infers a curated country (`convex/lib/edges/sni/country.ts`). When no listener has any judged
 name, caching is exactly as before.
 
+**The operator's order.** An operator can rank names for one curated country, and for
+**Everywhere** (`*`): `PUT sni/preferences {country, names}` replaces that country's whole order,
+best first (at most 64; an empty list clears it), and `GET sni/preferences?country=XX|*` reads it
+back (contract: `src/shared/contracts/sniPreferences.ts`). The order lives in `sniPreferences`
+(one row per country and name, `rank` 1-based) and is **copied onto the listener names** as
+`preferredIn: [{cc, rank, band}]` like the marks (Everywhere and the countries still on the
+censored-country list), so a render reads no table and no setting.
+`band` is `(rank - 1) / edge.sni.preferSpread`, rounded down (default 3).
+
+- **On one endpoint** (`rankSniHrwTiered`), the member's country's order applies when it ranks
+  at least one name usable there; otherwise Everywhere's. A member with no country, or in a
+  country with no order, gets Everywhere's. So with ports on different lists Everywhere fills in
+  per endpoint, and the front choice (§ Delivery by country, "meant for") always comes first:
+  names follow the front, never the other way round.
+- **Ranked names come first, band by band**, each member's own rendezvous order inside a band,
+  so a band's names are shared out across members; with the default three names per endpoint a
+  member gets the top three. The unranked names follow in the tiers above (proven, listed,
+  unjudged). A name **blocked there is never offered**, ranked or not; for a member with no
+  country, a name blocked in any curated country stays out while a universal one is left.
+- **Publishing.** A write that moves any row (a new name, a rank-only edit, a removal) copies the
+  order at once (`reconcileListenerMarks`), and every origin whose names change moves its
+  publication epoch, so the next body follows. A new spread does the same. An order counts as a
+  judgement: the listener moves onto `hrw1`, and a body shaped by an inferred country is never
+  cached.
+- **A full transport.** A transport's allowlist (`planAllowlist`) keeps every retained name
+  first (handed out, draining, or held by an address); preferred names take the **free** slots
+  first, best rank first. Only orders that can still reach a member count: Everywhere's, and
+  those of countries still on the censored-country list, less a country's row for a name known
+  blocked in that country. When a usable preferred name still does not fit, the rollout starts
+  draining up to 8 family names that are neither preferred nor proven anywhere (those handed out
+  by the fewest listeners first, then the newest), on **that transport's listeners only**, with
+  the normal drain. A drained name is marked for that transport (`sniNames.displacedOn`): no
+  receipt of its rollouts hands it out again, and its rollout after the drain ends drops it and
+  clears the mark. The family's other transports are untouched. A name a listener keeps (its
+  last name, or an origin busy rotating) stays marked but does not count as freeing a slot, and
+  the next rollout tries it again. The preferred name takes the slot once one is free. Audited
+  `edge.sni.names.displaced` (counts only).
+- **The view** answers each ranked name's state: `active` (an origin hands it out),
+  `waiting_room` (usable, waiting for room on its transport or for its rollout and proof),
+  `blocked_there`, or `unusable` (unknown, retired, burned, suspended, or not qualified). Only
+  names FCP knows (a list's, or one a listener carries) can be ranked.
+- **Seeded once.** On the first deploy with this, each operator "Works in XX" mark becomes a
+  preferred name in XX, oldest first (`sniPreferences.seedFromMarks`, run by `seed:seedCutover`).
+  An `appState` flag records that it ran, so a later deploy never undoes a reorder or removal.
+
+Every change is audited `admin.sni.preference.change` with the country and counts, never a name.
+Before rolling back to a build without the order, run `sniPreferences:clearForRollback`: it strips
+`preferredIn` and `displacedOn` (an older schema refuses both) and moves each origin that
+changes; the orders are kept and copied again by the next deploy that has them.
+
 Routes, under `/api/v1/admin/edges/sni/`: `GET|PATCH config` (settings scope),
 `GET|POST families`, `GET|PATCH|DELETE families/{slug}`, `POST families/{slug}/names` (a pasted
 list, up to 1000 lines, answered with a verdict per line: `added`, `duplicate`, `invalid`,
 `in_other_family`, `burned`), `POST families/{slug}/names/{retire|reactivate|burn|recheck}`,
-`POST families/{slug}/names/use-anyway`, `POST families/{slug}/names/country`,
+`POST families/{slug}/names/use-anyway`, `POST families/{slug}/names/move`,
+`POST names/find-list`, `GET sample` (§ What a member gets, § Moving a name to another list),
+`POST families/{slug}/names/country`, `GET|PUT preferences` (an order of names per country),
 `POST families/{slug}/bind`, `DELETE bindings/{id}`, `POST qualify`,
 `POST bindings/{id}/plan`, `POST bindings/{id}/rollout`, `GET rollouts/{id}`,
 `POST rollouts/{id}/test-link`, `POST receipts/{id}/confirm`,
@@ -4018,6 +4070,84 @@ or before, is not free: a new list cannot take it and no other list can be renam
 list may take back a slug it held (the one it leaves joins the former ones). Deleting the list
 frees them all. Stored rows are not rewritten: audit rows stay as written, and the setup sheet
 shows the list a saved setup names by whichever slug it was saved with.
+
+### What a member gets
+
+A list's names can look fine on its page and still never reach a member: the cover site refuses
+one, a mark keeps one out of a country, a port's allowlist is full, a send has not reached the
+node, or the member simply got other names. "What a member gets" (`names/MemberSample.svelte`, on
+an SNI list's page and in a country page's SNIs section) answers it for **one sample member**:
+
+- **Inputs:** a country (fixed on a country page; any censored-country code, or none, on a list
+  page), a connection mode (the default when not picked), the app (a client family, which decides
+  the format and so how many names an endpoint carries), and a stable sample member. The member is
+  a key derived from a seed the page holds (`sniPreview.sampleKeyOf`): the same seed is the same
+  member, and "Try another member" takes the next seed. No member row is read.
+- **Ports:** on a list page, every port the list is bound to; on a country page, every port that
+  presents names. A mode narrows them to the transports its groups hold (and its backup mode's),
+  as Servers last read the groups, each group on its own backend (two backends that reuse an
+  inbound UUID never borrow each other's groups); a mode tied to no group shows every port and
+  says so.
+- **Per port** (`lib/edges/sni/preview.ts` `samplePort`, pure): the node's published addresses with
+  every other port's out of the pool (a body carrying only this port, as the country view's
+  "handed" does), run through the real `assignEndpoints` with the client's rule, the member's
+  country (freedom-family modes only), "Order addresses by country" when it is on, lanes (the
+  sample is a trusted member), a country's own addresses and latency bands. The body is then cut as
+  a render cuts it (the client's entry cap, `orderEndpoints`), so a further name or a backup the cap
+  drops is never shown as handed. It shows the address tried first and the backup (the location,
+  and whether it is set for the country), each with the names handed on it, in order. Rendering off
+  (everywhere, or for this client) hands nothing: the port says a member gets no configuration
+  from it, as the subscription route refuses one (`render_disabled`, `family_disabled`).
+- **Every other name of the port's list** (and any name the port carries that no list holds) with
+  ONE reason, the first that holds: retired (or burned); its cover site refuses it (failing or
+  suspended, with the check's own sentence); being checked; blocked there (a mark, the list's or
+  the port's copy); over the port's limit (eligible, but `planAllowlist` leaves it out: the port's
+  allowlist is full); not on the node yet (being sent, or waiting for a test there); blocked in
+  another country (no judged country: offered only where nothing else is left); usable, not in this
+  member's slots (each member gets a few names, in an order of their own). The most fixable
+  reasons come first, and the answer stays small whatever the lists hold: at most 200 per port and
+  1000 over the answer; each port counts what was left out (`notHandedMore`).
+
+`GET sni/sample?list=&country=&mode=&client=&seed=` (read scope; a GET, so it is sealed like every
+read). At most 40 ports are read per sample (`truncated` says so). Nothing is written or audited.
+
+**Action needed: marked "Works in", handed nowhere.** A name an operator marked "Works in XX"
+(`sniNameCountry`, `source: operator`; on the page as `operatorProvenIn`) whose list's cover site
+refuses it (failing or suspended), and that no node still hands out (a port keeps its last name
+even while it fails, and then members do get it), is an "Action needed" row on its list's page,
+saying so, with
+**Find a list for it** next to it. A mark only ranks names a port already carries: it never makes a
+port serve a name.
+
+### Moving a name to another list
+
+**Find a list for it** (`POST sni/names/find-list {sni}`, `sniQualifyOps.findList`; the write
+scope and the provider-call limit, since it dials out) checks the name against every enabled
+list's cover site (at most 30), by the same handshake and judgement as qualification
+(`judgeHandshake`; a list on a network: the name must resolve on it too), one handshake per cover
+site. Nothing is written: the page lists the lists that pass first, each with "Move here", and the
+others with the check's own sentence. A burned name is refused (`edge.sni.burned`).
+
+**Move** (`POST sni/families/{slug}/names/move {snis, to}`, `sniFamilies.moveNames`; also "Move to
+another list" on picked names, to any list) deletes each row and inserts it into the other list
+**in one mutation**, so a name belongs to exactly one list at every moment (names stay
+fleet-unique).
+
+- **Kept:** its country marks (keyed by name), what the country lists say about it, and what the
+  checks from inside a country found (the evidence row follows it).
+- **Checked again:** it arrives active and waiting for its first check against the new cover site
+  (a new `seq` at the end of the list), so no rollout offers it there until it passes. An "Allow
+  off-network" is dropped: it was said about the old list's network.
+- **Drained here:** on the old list's ports it is retired through the normal drain
+  (`retireFamilyNames`), so configs already in circulation keep working until their apps refresh. A
+  port's last name is kept, as a retire does.
+- A node the drain would skip (rotating, restoring, renamed, or being changed by Servers) refuses
+  the **whole** move (`edge.sni.move_busy`; the mutation rolls back), so no node keeps handing out
+  a name no list holds any more. Move it again once the node is settled.
+- A burned name never moves (it is counted as `skipped`); moving to the list it is on is refused
+  (`edge.sni.move_same`); the new list's cap holds (`edge.sni.cap`).
+- Audited `edge.sni.names.move` with the two slugs and counts (`count`, `skipped`, and the drain's
+  `listeners` and `kept`), never a hostname.
 
 ### What members' reports say about a name
 
@@ -4402,8 +4532,9 @@ family switched back on, the network's ranges moving.
 
 **Using a server name off the network anyway.** An operator may know better than the network
 check: a server name (SNI) that resolves outside the family's network can still be confirmed to
-work from inside a country. "Use anyway" on that entry (the family page, a row failing with
-`q_off_network`; `POST sni/families/{slug}/names/use-anyway {snis, on, reason?}`, audited
+work from inside a country. "Allow off-network" on that entry (the family page, a row failing with
+`q_off_network`; the page called it "Use anyway" before, and the wire ids keep that name:
+`POST sni/families/{slug}/names/use-anyway {snis, on, reason?}`, audited
 `edge.sni.names.use_anyway` with the admin, `on`, the count and whether a reason was given, never
 the hostname or the reason) stores `sniNames.networkOverride {by, at, reason?}` (a reason is at
 most 300 characters) and marks the name due. Qualification then lifts the name's own network check
@@ -4414,8 +4545,9 @@ qualified name: rollouts, auto-confirm, the checks from inside a country, per-co
 the renderer treat it as they treat every name (blocked or failing verdicts still apply). Each
 check under the override records `qualification.offNetwork` when the name resolved outside the
 network, and the row
-keeps saying so ("Used anyway: it resolves outside the list's network", who set it, when, the
-reason) with "Stop using anyway" next to it.
+keeps saying so ("Allowed off-network: it resolves outside the list's network. The other checks
+still apply.", who set it, when, the reason) with "Stop allowing off-network" next to it. The
+dialog says the other checks still apply: the cover site must serve it, and it must resolve.
 
 - **Never automatic.** Only the admin route writes `networkOverride`; finding names
   (`sniHuntOps`) and the qualification pass without it refuse an off-network name exactly as
@@ -4437,7 +4569,7 @@ reason) with "Stop using anyway" next to it.
   the operator asked for still happens.
 - A family with no network refuses it (`edge.sni.no_network`). A burned name never gets one, and
   a burn clears it; taking it back works on any name.
-- "Use anyway" is offered only for `q_off_network`, which means the name was seen resolving
+- "Allow off-network" is offered only for `q_off_network`, which means the name was seen resolving
   elsewhere: a name that does not resolve at all is `q_name_unresolved`, with or without it.
 
 **A transport scoped to a network.** Binding a family on a network to a transport scopes it:
@@ -4925,11 +5057,13 @@ address.
 
 Admin -> Servers -> SNIs. The admin copy calls a family an **SNI list** and its target the **cover
 site** (the real site a REALITY port shows anyone without a member's key), and never says "names"
-for SNIs. The tab has four views, as a row of small links under the tab bar (`names/SnisNav.svelte`):
-**Lists** (`/admin/servers/snis`), **Find more** (`/admin/servers/snis/find`), **Checks from inside
-countries** (`/admin/servers/snis/checks`) and **More settings** (`/admin/servers/snis/settings`). A
-list's page is `/admin/servers/snis/lists/{slug}`, its own namespace; `find`, `checks` and `settings`
-are still refused as list slugs, so a list never shares a name with an SNIs view (`SNI_LIST_RESERVED_SLUGS` in `src/shared/contracts/sni.ts`; a list made from a port's tag
+for SNIs. The tab has three views, as a row of small links under its header (`names/SnisHeader.svelte`):
+**SNIs** (`/admin/servers/snis`), **Ports** (`/admin/servers/snis/ports`) and **Settings**
+(`/admin/servers/snis/settings`; the old `/admin/servers/snis/checks` redirects there). **Find more**
+(`/admin/servers/snis/find`) and **Add SNIs** (pick a list, paste hostnames: `names/AddSnisDialog.svelte`)
+are buttons in the header. A list's page is `/admin/servers/snis/lists/{slug}`, its own namespace;
+`find`, `checks` and `settings` are still refused as list slugs, so a list never shares a name with an
+SNIs view (`SNI_LIST_RESERVED_SLUGS` in `src/shared/contracts/sni.ts`; a list made from a port's tag
 skips them).
 
 **One "Add an SNI list" dialog** (`names/AddSniListDialog.svelte`, checks in
@@ -4944,19 +5078,38 @@ the network.
 The cover site is fixed at creation; the short id follows the name on a rename (§ Renaming a
 list).
 
-- Lists: the switch for `edge.sni.enabled` ("SNI lists") at the top, its line saying what is
-  true now, and under it, while it is on, "Test new SNIs with FCP's client check"
+- SNIs (`names/SnisPage.svelte`, wording and grouping in `names/lib/sniPageWords.ts`): every SNI of
+  every list, seen from one country. A country bar (Everywhere, then the censored countries; `?country=`)
+  picks the view; "What a member gets" there sits on top (`names/MemberSample.svelte` with the country
+  fixed, `GET sni/sample`). Then three groups:
+  **Preferred**, that country's order (`GET/PUT sni/preferences`, § Names for the member's country),
+  numbered, with a drag handle and Up / Down (arrow keys on the handle) and saved whole on every move;
+  **Usable**, names a port can hand out there, each with Prefer (last in the order); **Not usable**,
+  folded, one short reason each (Blocked, Refused, Off-network, Checking, List off, No port, Retired,
+  Burned). One line per name: the name, one status word (In use, Testing, To send, Ready, On node,
+  No room for a preferred name waiting for room), and country chips (works, blocked, reported) plus an
+  off-network chip. A click opens the name's sheet (`names/NameSheet.svelte`, `?sni=`): where it
+  stands, its check against the cover site, each censored country (who marked it, the checks'
+  evidence, its place in the order), the ports and nodes that carry it, its history, and the actions:
+  Prefer in / Stop preferring, Block in / Unblock, Allow off-network, Move to another list
+  (`names/MoveNameDialog.svelte`, which also finds a list that serves it; a name marked as working
+  that no member gets says so and offers it as "Find a list for it"), Retire or Bring back, Burn,
+  Check again; per country, the checks' suggestion with Apply (or "Use the checks instead" on a
+  conflict) and "Check from there now" where its list's checks run.
+- Ports (`names/SnisPorts.svelte`): each SNI list in one line (what its ports show a stranger: one
+  cover site, or each SNI's own site; its counts, its network), and under it each port that uses it
+  with the node page's status line and next step (`names/FamilyPort.svelte`); "Add an SNI list".
+- Settings (`names/SnisSettingsView.svelte`): the switch for `edge.sni.enabled` ("SNI lists"), its
+  line saying what is true now, and under it, while it is on, "Test new SNIs with FCP's client check"
   (`edge.sni.autoConfirm`; its line says when the client-check service is not set up or not
-  answering); then each SNI list in one line with the same counts as its page and the node page
-  (`GET sni/families` gives every list its `delivery` counts and `suggestions`: SNIs in use,
-  waiting for a test, to send, being checked, checked, failing, suggestions, and how many ports use
-  it); "Add an SNI list".
+  answering); then Checks from inside countries and the numbers (both below) as its sections.
 - An SNI list's page: "Rename" by its title changes its name (`label`, up to 80 characters; only
   admins see it; `components/NameDialog.svelte`). The page's address follows the name (§ Renaming
   a list): the page lands on the new address, the old one keeps working, and a name whose address
   is taken or reserved is refused in the dialog. Nothing is sent to a node. Then where it is used, one block per port
   (`names/FamilyPort.svelte`) with the node page's status line and next step for every node at once, then each node behind the
   port with what its members get and, where names wait for a test there, "Test one name". Then
+  "What a member gets" (§ What a member gets). Then
   **one list** of its names and the names found for it (`names/lib/listWords.ts`), each with one
   state on the way to members: Suggested (with Add and Ignore on the row), Being checked, Waiting
   to be sent, Waiting for a test, In use (on how many nodes), and off the way Failing, Retired,
@@ -4964,20 +5117,24 @@ list).
   put on the port that no member gets, because no node behind its port is fronted (or, behind a
   fronted node, because no send FCP saw through carries it yet). Such a row never reads "goes to
   the node with the next send": that line is only for an SNI that is not on the node. Each row says
-  its state and why in one sentence; what was measured (the check, the handshakes, timing, countries, OONI, sources, the
-  score) is under Details. Three filters: Action needed (suggestions, waiting for a test or a send,
-  failing, and any name member reports or the checks from inside a country single out), In use,
+  its state and why in one sentence. For a found name, what was measured (the check, the
+  handshakes, timing, countries, OONI, sources, the score) is under Details; a name of the list
+  links to its sheet on the SNIs page ("Details and actions"), which holds its checks, countries,
+  "Allow off-network" and its own actions. Three filters: Action needed (suggestions, waiting for a test or a send,
+  failing, any name member reports or the checks from inside a country single out, and a name you
+  marked "Works in" that its cover site refuses, with "Find a list for it"), In use,
   All. Picked names of the list can be checked again, retired (confirmed: it states the name drain,
-  `edge.sniDrainMinutes`), brought back, burned (typed), or, under "For a country", recorded for a
+  `edge.sniDrainMinutes`), brought back, burned (typed), moved to another list (§ Moving a name to
+  another list), or, under "For a country", recorded for a
   curated country as working or blocked there, checked from an opted-in country now, or have the
   checks' suggestions applied. "Look for more names" reads the cover site's certificate and its
   certificate logs. "Add names by hand" (the answer says what happened to every kind of line) and
   Settings ("Use this list", whose line says what is true now; the network; HTTP/2 only; using the
   list on another port with the same cover site; removing it) are folded away below.
-- Checks from inside countries (`/admin/servers/snis/checks`, `names/CountryChecksCard.svelte`):
+- Checks from inside countries (a section of Settings, `names/CountryChecksCard.svelte`):
   the switch for `edge.sni.vantage.enabled`, the countries they run from (read only: changed on
   Servers -> Countries), the services, "Apply suggestions by themselves", real-site checks,
-  the budget in one line (with a link to its numbers under More settings), and the residual risk
+  the budget in one line (with a link to its numbers further down Settings), and the residual risk
   next to the switch. On a list, every name shows under Details one line per country it was checked from (what
   the checks saw, then what they suggest against the mark standing today) with **Apply** (or "Use
   the checks instead" on a conflict); a block suggestion or a conflict also puts the name under
@@ -5003,7 +5160,7 @@ list).
   list on the network (its normal path), ignored (the name or the whole site), checked again,
   measured now, or looked up in certificate logs. On an SNI list's page its own finds are rows of
   its one list (above). Wording is in `names/lib/huntWords.ts`.
-- More settings (`/admin/servers/snis/settings`, `names/SniSettings.svelte`, catalog in
+- The numbers (a section of Settings, `names/SniSettings.svelte`, catalog in
   `names/lib/sniKnobs.ts`): every numeric `edge.sni.*` knob, one card per block of
   `PATCH sni/config`: checking SNIs on lists (`qualifyPerTick`, `requalifyHours`,
   `suspendAfterFails`, `reportWindowDays`), finding SNIs (`hunt.*`: depth, www. depth, lookups a
@@ -5025,7 +5182,7 @@ The three facts stay separate in the copy: the cover site serves a name (checked
 it (tested), it works from a country (judged; the checks from inside a country only ever
 suggest). "Ready" is never used: a found name is usable or not (`usableCandidate`), a list's name
 has one state on the way to members. Wording is in `src/client/routes/admin/edges/names/lib/`
-(`words.ts`, `listWords.ts`, `transportWords.ts`, `huntWords.ts`); tests pin that every
+(`words.ts`, `listWords.ts`, `transportWords.ts`, `huntWords.ts`, `sampleWords.ts`); tests pin that every
 `edge.sni.*` refusal and every check code the server can record has its own sentence.
 
 ## Probes and the block detector
@@ -6158,7 +6315,9 @@ section bar (`sections.ts`; Summary when `?section=` is missing or unknown):
   its lists (a warning icon on the row when it left one) and the evidence. Whose numbers these
   are sits behind a small disclosure at the top. The per-country edges design's card
   goes in its `perCountry` slot, between the locations and the origins.
-- **SNIs**: first the country's own list (`CountrySnisCard`: each SNI once over every node, with
+- **SNIs**: first "What a member gets" for one sample member there (§ What a member gets; a
+  country off the censored-country list says it is not sampled), then the country's own list
+  (`CountrySnisCard`: each SNI once over every node, with
   its state here and whether it is shared, only for this country or not used there), then each
   REALITY transport's SNIs from here, with the name-check probe note.
 - **Lists**: the country lists FCP follows for it.
@@ -8749,6 +8908,13 @@ a network now uses for a name that does not resolve, formerly `q_off_network`): 
 migration, no env change. Nothing changes until an operator says "use anyway". To roll back,
 take back every override first (`on: false`, which clears both fields): the older schema has
 neither.
+
+**What a member gets, moving a name** (§ "What a member gets", § "Moving a name to another list")
+add three routes (`GET sni/sample`, `POST sni/names/find-list`, `POST
+sni/families/{slug}/names/move`), one audit action (`edge.sni.names.move`) and one field on the
+list page's rows (`operatorProvenIn`, read from the existing marks): no schema change, no
+migration, no env change. The sample and "Find a list for it" write nothing. Rolling back is a
+plain deploy: a moved name stays in the list it was moved to.
 
 **Country delivery, walk fixes** change what members receive, nothing in the schema: a listener
 whose names carry a per-country mark is on `hrw1` (each move audited `relay.listener.sni_pick`,

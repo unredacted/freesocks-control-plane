@@ -192,7 +192,7 @@
         <p class="text-muted-foreground">
           <MoreText text={stepWords(step, transport)} />
           {#if step.kind === 'names_off'}
-            <Link href={edgesPaths.names()} class="text-primary underline underline-offset-4">
+            <Link href={edgesPaths.sniSettings()} class="text-primary underline underline-offset-4">
               Turn them on
             </Link>
           {:else if step.kind === 'send_blocked' && step.why === 'backend_changes_off'}

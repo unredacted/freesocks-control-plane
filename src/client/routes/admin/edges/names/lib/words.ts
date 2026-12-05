@@ -94,7 +94,23 @@ export const CHECK_WORDS: Record<string, string> = {
     'This SNI does not resolve, so it is not a site on the list’s network. It is not used until it resolves.',
 };
 
-/** The few fields of a row "Use anyway" reads (`SniNameRow`). */
+/**
+ * "Allow off-network" (the wire id stays `use-anyway` / `useAnyway`): an
+ * operator lets a name qualify although it resolves outside the list's
+ * network. Every other check still applies.
+ */
+export const OFF_NETWORK_WORDS = {
+  allow: 'Allow off-network',
+  stop: 'Stop allowing off-network',
+  askTitle: 'Allow this SNI off-network?',
+  stopTitle: 'Stop allowing it off-network?',
+  askBody:
+    'It resolves outside the list’s network, so it does not match the network of the address it is shown on. Allow it only if you know it works where members are. The other checks still apply: the cover site must serve it, and it must resolve. If it stops resolving, it is not used until it resolves again.',
+  stopBody:
+    'It is checked against the list’s network again, like any other SNI. If it still resolves outside it, it fails and leaves members like any failing SNI.',
+} as const;
+
+/** The few fields of a row "Allow off-network" reads (`SniNameRow`). */
 interface UseAnywayRow {
   status: string;
   code: string | null;
@@ -103,8 +119,8 @@ interface UseAnywayRow {
 }
 
 /**
- * Whether a row offers "Use anyway": it failed only because it resolves
- * outside the list's network, and nobody said "use anyway" yet. A burned or
+ * Whether a row offers "Allow off-network": it failed only because it
+ * resolves outside the list's network, and nobody allowed it yet. A burned or
  * retired server name is out of use for other reasons.
  */
 export function offersUseAnyway(n: UseAnywayRow): boolean {
@@ -116,24 +132,24 @@ export function offersUseAnyway(n: UseAnywayRow): boolean {
 }
 
 /**
- * The line that keeps a "use anyway" in sight on its row, or null without one:
- * what it is, who said so and when, and the reason they gave.
+ * The line that keeps an "Allow off-network" in sight on its row, or null
+ * without one: what it is, who said so and when, and the reason they gave.
  */
 export function useAnywayWords(n: UseAnywayRow, now = Date.now()): string | null {
   const u = n.useAnyway;
   if (!u) return null;
   const head = n.offNetwork
-    ? 'Used anyway: it resolves outside the list’s network.'
-    : 'Use anyway is on: it may resolve outside the list’s network.';
+    ? 'Allowed off-network: it resolves outside the list’s network. The other checks still apply.'
+    : 'Allowed off-network: it may resolve outside the list’s network. The other checks still apply.';
   const who = `Set by ${u.by ?? 'an admin'} ${ago(u.at, now)}.`;
   return [head, who, u.reason ? `Reason: ${u.reason}` : null].filter(Boolean).join(' ');
 }
 
-/** What "Use anyway" or "Stop using anyway" did. */
+/** What "Allow off-network" or "Stop allowing off-network" did. */
 export function useAnywayDoneWords(on: boolean, count: number): string {
   if (count === 0) return 'Nothing changed.';
   return on
-    ? 'Used anyway. It is checked again in a few minutes.'
+    ? 'Allowed off-network. It is checked again in a few minutes.'
     : 'Back to the normal check. It is checked again in a few minutes.';
 }
 
@@ -258,6 +274,11 @@ const ERROR_WORDS: Record<string, string> = {
   ...ROUTER_ERROR_WORDS,
   'edge.sni.bad_target': 'The cover site has to be a public hostname and a port.',
   'edge.sni.cap': 'This SNI list is full.',
+  // Moving a name to another list (docs/edges.md "Moving a name to another list").
+  'edge.sni.move_same': 'The SNI is on that list already.',
+  'edge.sni.move_busy':
+    'A node that hands out this SNI is busy. Nothing moved. Try again in a few minutes.',
+  'edge.sni.burned': 'That SNI is burned. It is never used again, in any list.',
   'edge.sni.disabled': 'SNI lists are turned off. Turn them on first.',
   'edge.sni.family_in_use': 'A port still uses this SNI list. Stop managing it there first.',
   // Renaming a list moves its address (docs/edges.md "Renaming a list").

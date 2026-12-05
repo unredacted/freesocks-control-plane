@@ -28,6 +28,7 @@ import { namedSpareWaivesTrust } from './lib/edges/rotation';
 import { parseTargetKey } from './probes';
 import { findLegacyField, LEGACY } from './lib/legacyFields';
 import { SniBindRequest, SniManageRequest } from '../src/shared/contracts/sni';
+import { SniPreferencePut } from '../src/shared/contracts/sniPreferences';
 
 const PREFIX = '/api/v1/admin/edges/';
 /** Targets one probe request takes (`probes.requestMany`). */
@@ -224,6 +225,8 @@ export function throttlePolicyFor(parts: string[]): RateLimitPolicyKey | null {
     return 'admin.edges.provider-call';
   if (a === 'sni' && b === 'hunt' && (c === 'ct' || c === 'sweep') && !d)
     return 'admin.edges.provider-call';
+  // Finding a list for a name: a handshake with every list's cover site.
+  if (a === 'sni' && b === 'names' && c === 'find-list' && !d) return 'admin.edges.provider-call';
   // Managing a transport's names resolves its target, and may read its certificate.
   if (a === 'sni' && b === 'transports' && c === 'manage' && !d) return 'admin.edges.provider-call';
   // Reading a network's announced ranges calls a third-party service.
@@ -359,6 +362,12 @@ function wrap(handler: Handler, sealedRoute: boolean) {
     if (!seg) return errorJson('validation', 'Malformed path encoding', 400);
     const { parts, query } = seg;
     const method = req.method.toUpperCase();
+    // PUT has one route (an SNI order): any other PUT is unrouted, before any auth.
+    if (
+      method === 'PUT' &&
+      !(parts.length === 2 && parts[0] === 'sni' && parts[1] === 'preferences')
+    )
+      return notFound();
     const admin = await resolveAdmin(ctx, req, scopeFor(parts, method));
     if (!admin) return unauth();
     if (method === 'POST' || method === 'GET') {
@@ -477,9 +486,35 @@ const getHandler: Handler = async (ctx, _req, parts, _admin, _body, query) => {
   // Server-name families (docs/edges.md "Server-name families").
   if (a === 'sni') {
     if (b === 'config' && !c) return json(await ctx.runQuery(internal.sniFamilies.configView, {}));
+    // A country's order of names (`?country=XX`, `*` = Everywhere; sniPreferences.ts).
+    if (b === 'preferences' && !c)
+      return json(
+        await ctx.runQuery(internal.sniPreferences.view, { country: query.get('country') ?? '' }),
+      );
     if (b === 'families' && !c) return json(await ctx.runQuery(internal.sniFamilies.list, {}));
     if (b === 'families' && c && !d)
       return json(await ctx.runQuery(internal.sniFamilies.detail, { slug: c }));
+    // "What a member gets": one sample member through the real assignment, per
+    // port, and why each other name was not handed (docs/edges.md).
+    if (b === 'sample' && !c) {
+      const opt = (k: string) => {
+        const x = query.get(k);
+        return x && x.trim() ? x.trim() : undefined;
+      };
+      const args = {
+        list: opt('list'),
+        country: opt('country'),
+        mode: opt('mode'),
+        client: opt('client'),
+        seed: opt('seed'),
+      };
+      return json(
+        await ctx.runQuery(
+          internal.sniPreview.sample,
+          Object.fromEntries(Object.entries(args).filter(([, x]) => x !== undefined)),
+        ),
+      );
+    }
     if (b === 'rollouts' && c && !d)
       return json(
         await ctx.runQuery(internal.sniRollouts.status, { rolloutId: id<'sniRollouts'>(c) }),
@@ -989,6 +1024,25 @@ const postHandler: Handler = async (ctx, _req, parts, admin, body) => {
           ...act,
         }),
       );
+    }
+    // Move names to another list: requalified there, drained here.
+    if (b === 'families' && c && d === 'names' && e === 'move' && !parts[5]) {
+      if (typeof body.to !== 'string' || !body.to)
+        return errorJson('validation', 'to is the slug of the list to move to', 400);
+      return json(
+        await ctx.runMutation(internal.sniFamilies.moveNames, {
+          slug: c,
+          names: snis(body),
+          to: body.to,
+          ...act,
+        }),
+      );
+    }
+    // "Find a list for it": the name against every list's cover site; nothing written.
+    if (b === 'names' && c === 'find-list' && !d) {
+      const name = snis(body)[0];
+      if (!name) return errorJson('validation', 'sni is required', 400);
+      return json(await ctx.runAction(internal.sniQualifyOps.findList, { name }));
     }
     // An operator's judgement of names in one curated country.
     if (b === 'families' && c && d === 'names' && e === 'country')
@@ -2730,6 +2784,26 @@ async function postList(
   return notFound();
 }
 
+// --- PUT ------------------------------------------------------------------------------------------
+
+/** `PUT sni/preferences`: a country's whole order of names (src/shared/contracts/sniPreferences.ts). */
+const putHandler: Handler = async (ctx, _req, parts, admin, body) => {
+  const [a, b, c] = parts;
+  if (a === 'sni' && b === 'preferences' && !c) {
+    const parsed = SniPreferencePut.safeParse(body);
+    if (!parsed.success)
+      return errorJson('validation', 'country (XX or *) and names (a list) are required', 400);
+    return json(
+      await ctx.runMutation(internal.sniPreferences.put, {
+        country: parsed.data.country,
+        names: parsed.data.names,
+        ...actor(admin),
+      }),
+    );
+  }
+  return notFound();
+};
+
 function dispositionOf(query: URLSearchParams): 'restore-direct' | 'keep-dark' | undefined {
   const d = query.get('disposition');
   return d === 'restore-direct' || d === 'keep-dark' ? d : undefined;
@@ -2739,5 +2813,6 @@ export function registerEdgeRoutes(http: HttpRouter): void {
   http.route({ pathPrefix: PREFIX, method: 'GET', handler: wrap(getHandler, true) });
   http.route({ pathPrefix: PREFIX, method: 'POST', handler: wrap(postHandler, true) });
   http.route({ pathPrefix: PREFIX, method: 'PATCH', handler: wrap(patchHandler, true) });
+  http.route({ pathPrefix: PREFIX, method: 'PUT', handler: wrap(putHandler, true) });
   http.route({ pathPrefix: PREFIX, method: 'DELETE', handler: wrap(deleteHandler, false) });
 }

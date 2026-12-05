@@ -1,6 +1,6 @@
 <script lang="ts">
   /**
-   * SNIs -> More settings (`/admin/servers/snis/settings`; docs/edges.md "The
+   * SNIs -> Settings, its last section (`/admin/servers/snis/settings`; docs/edges.md "The
    * page"): the numeric `edge.sni.*` knobs that have no place on the other
    * views, one card per block of `PATCH sni/config` (checking SNIs on lists,
    * finding SNIs, checks from inside countries). Each field says its default
@@ -40,6 +40,8 @@
   import { sniErrorWords } from './lib/words';
 
   const qc = useQueryClient();
+  /** `level`: 2 under the SNIs tab's Settings view, where they sit as sections. */
+  let { level = 1 }: { level?: 1 | 2 } = $props();
   const uid = $props.id();
   const config = sniConfigQuery();
   const codeOf = (e: unknown) => (e instanceof ApiCallError ? e.payload.error.code : null);
@@ -85,6 +87,7 @@
 </script>
 
 <SectionHeader
+  {level}
   title="More settings"
   description="The numbers behind SNI lists, finding SNIs and the checks from inside countries. The defaults suit most setups. The switches are on the other views."
 />
