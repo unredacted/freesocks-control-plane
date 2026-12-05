@@ -461,6 +461,49 @@ describe('adopting a direct node the node role set up', () => {
     ).rejects.toThrow(/servers\.node_rename_foreign_hosts/);
   });
 
+  test("the role's view carries an adopted front node's origin name, as the bootstrap answer does", async () => {
+    const s = await seed();
+    s.panel.nodes.push({
+      uuid: UUID(410),
+      name: 'legacy-w',
+      address: '192.0.2.61',
+      port: 2222,
+      countryCode: 'XX',
+      isDisabled: false,
+      lastStatusChange: 't0',
+      configProfile: {
+        activeConfigProfileUuid: s.panel.profiles[0].uuid,
+        activeInbounds: [s.ws],
+      },
+    });
+    await s.t.action(internal.backendObserve.refresh, { backendServerId: s.serverId });
+    await s.t.mutation(internal.nodeIntents.adoptNode, {
+      backendServerId: s.serverId,
+      nodeUuid: UUID(410),
+      mode: 'freedom-ws',
+      externallyFronted: true,
+      originHostname: 'origin-w.example.net',
+    });
+    // FCP never wrote a DNS record for it: the name comes from its settings.
+    const view = await s.t.query(internal.nodeIntents.roleViewByName, {
+      backendServerId: s.serverId,
+      name: 'legacy-w',
+    });
+    expect(view!.origin).toEqual({ hostname: 'origin-w.example.net', dns: 'none' });
+    // A direct node has no origin name at all.
+    const { nodeUuid } = await legacyDirect(s);
+    await s.t.mutation(internal.nodeIntents.adoptNode, {
+      backendServerId: s.serverId,
+      nodeUuid,
+      mode: 'privacy-reality',
+    });
+    const direct = await s.t.query(internal.nodeIntents.roleViewByName, {
+      backendServerId: s.serverId,
+      name: 'legacy-a',
+    });
+    expect(direct!.origin.hostname).toBeNull();
+  });
+
   test("its retirement takes the operator's Host out with it", async () => {
     const s = await seed();
     const { nodeUuid, hostUuid } = await legacyDirect(s);

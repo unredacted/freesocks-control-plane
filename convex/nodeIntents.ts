@@ -2978,12 +2978,20 @@ export const originZoneOf = internalQuery({
     )?.originDns ?? null,
 });
 
-/** The role-facing view: what the role may know (never a secret, never another node). */
+/**
+ * The role-facing view: what the role may know (never a secret, never another node).
+ * `originHostname` is the name the bootstrap answer hands out (originHostnameOf):
+ * `intent.origin.hostname` is only set once FCP's own origin DNS record
+ * resolves, so a node whose name is set in its settings (an adopted front node,
+ * an explicit name) would otherwise read as having no front at all, and the
+ * role's takeover guard would plan to take its front server down.
+ */
 export function roleView(
   intent: Intent,
   retirement: Doc<'panelRetirements'> | null,
   mode: { slug: string; name: string; shape: ModeShape },
   firewall: FirewallPortRow[] = [],
+  originHostname?: string,
 ) {
   return {
     name: intent.name,
@@ -2994,7 +3002,7 @@ export function roleView(
     machineRevision: intent.machineRevision,
     appliedRevision: intent.appliedRevision ?? null,
     node: { uuid: intent.nodeUuid ?? null, port: intent.settings.nodePort },
-    origin: { hostname: intent.origin.hostname ?? null, dns: intent.origin.dns },
+    origin: { hostname: intent.origin.hostname ?? originHostname ?? null, dns: intent.origin.dns },
     retirement: retirement ? { stage: retirement.stage, code: retirement.code ?? null } : null,
     firewall: { ports: firewall },
     // A hand-over to the role (`takeoverMismatch` reads the same addresses).
@@ -3015,11 +3023,16 @@ export const roleViewByName = internalQuery({
     const intent = await intentByName(ctx, backendServerId, name);
     if (!intent) return null;
     const retirement = intent.retirementId ? await ctx.db.get(intent.retirementId) : null;
+    const setup = await ctx.db
+      .query('panelSetups')
+      .withIndex('by_server', (q) => q.eq('backendServerId', backendServerId))
+      .unique();
     return roleView(
       intent,
       retirement,
       await modeRefOf(ctx, intent),
       await firewallPortsFor(ctx, intent),
+      originHostnameOf(intent, setup),
     );
   },
 });
