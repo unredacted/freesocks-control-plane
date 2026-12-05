@@ -214,6 +214,9 @@ export async function mapTransportsToListeners(
 
   for (const ib of applyIngress(inbounds, opts.ingress)) {
     const tag = ib.tag;
+    // A cover-site router (lib/backend/sniRouter.ts) is FCP's own plumbing on
+    // the node, never a transport members connect to: not offered at all.
+    if (tag.startsWith('fcp-sni-')) continue;
     if (!ib.active) {
       unsupported.push(skip(tag, 'inactive'));
       continue;

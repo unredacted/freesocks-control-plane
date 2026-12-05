@@ -750,6 +750,11 @@ export const NodeAppliedReport = z.object({
    * `port` during this run. Absent: the run did not handle it.
    */
   egressWarp: z.object({ ready: z.boolean(), port: z.number().int().min(1).max(65535) }).optional(),
+  /**
+   * The cover-site router ports nothing listens on after this run (FCP's
+   * reserved loopback range): a router binds on every node of its profile.
+   */
+  routerPortsFree: z.array(z.number().int().min(1).max(65535)).max(200).optional(),
 });
 export type NodeAppliedReport = z.infer<typeof NodeAppliedReport>;
 

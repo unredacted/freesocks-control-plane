@@ -26,6 +26,7 @@ import { internalAction, internalMutation, type MutationCtx } from './_generated
 import { internal } from './_generated/api';
 import { recordSkippedRun, runWithCronOutcome } from './cronHeartbeat';
 import { hasDueQualification } from './sniFamilies';
+import { hasRouterWork } from './sniRouter';
 import { hasDueRepair } from './mirrorUploads';
 import { hasDueVerify } from './mirrorCopies';
 import { MAX_LISTS } from './lib/edges/lists/facts';
@@ -97,6 +98,13 @@ export const sniQualify = internalMutation({
         await ctx.scheduler.runAfter(0, internal.sniAutoConfirm.sweep, {});
       },
     ),
+});
+
+/** `sni-router`: cover-site routers' converts, reverts and through-node checks (sniRouterChecks.run, Node). */
+export const sniRouter = internalMutation({
+  args: {},
+  handler: (ctx): Promise<GateResult> =>
+    gate(ctx, 'sni-router', internal.sniRouterChecks.run, () => hasRouterWork(ctx.db)),
 });
 
 /** `mirror-barrier-repair`: unfinished mirror uploads (storage.repairMirrorUploads, Node). */

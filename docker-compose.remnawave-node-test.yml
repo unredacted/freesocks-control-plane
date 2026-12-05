@@ -25,7 +25,24 @@ services:
       # The panel's node key (GET /api/keygen), exported by the run script.
       - SECRET_KEY=${RW_TEST_NODE_SECRET:?set by scripts/remnawave-node-integration.sh}
     cap_add: [NET_ADMIN]
-    networks: [rw-node-control, rw-node-data]
+    networks:
+      rw-node-control: {}
+      rw-node-data: { ipv4_address: 11.11.11.10 }
+      rw-node-private: { ipv4_address: 10.99.0.2, ipv6_address: 'fd99::2' }
+    # The cover-site router run (remnawave.sni-router.node-integration.test.ts):
+    # what each listed name resolves to ON THE NODE, where the router dials it.
+    # Two real sites, a default cover site, and names that resolve to places
+    # the router's guard must never dial: loopback, a private v4 and v6 site,
+    # and the node's own address.
+    extra_hosts:
+      - 'a.example=11.11.11.21'
+      - 'b.example=11.11.11.22'
+      - 'cover.example=11.11.11.23'
+      - 'loop4.example=127.0.0.1'
+      - 'loop6.example=::1'
+      - 'priv4.example=10.99.0.10'
+      - 'priv6.example=fd99::10'
+      - 'own.example=11.11.11.10'
 
   # The site REALITY forwards unauthenticated handshakes to. Caddy's internal CA
   # issues a certificate for ANY name on demand, so every server name a test
@@ -39,6 +56,62 @@ services:
     volumes:
       - ./docker/remnawave-node-test/origin.Caddyfile:/etc/caddy/Caddyfile:ro
     networks: [rw-node-data]
+
+  # The cover-site router run's sites: one fixed certificate each
+  # (router-certs.sh), presented whatever name is asked for, so the names on
+  # it say which site answered. Started with `--profile router`.
+  rw-test-router-certs:
+    image: alpine/openssl
+    container_name: rw-test-router-certs
+    restart: 'no'
+    profiles: [router]
+    entrypoint: [sh, /certs.sh]
+    volumes:
+      - ./docker/remnawave-node-test/router-certs.sh:/certs.sh:ro
+      - router-certs:/certs
+  rw-test-site-a: &router-site
+    image: caddy:2-alpine
+    container_name: rw-test-site-a
+    restart: 'no'
+    profiles: [router]
+    environment: [SITE=a.example]
+    volumes: &router-site-volumes
+      - ./docker/remnawave-node-test/router-site.Caddyfile:/etc/caddy/Caddyfile:ro
+      - router-certs:/certs:ro
+    depends_on:
+      rw-test-router-certs: { condition: service_completed_successfully }
+    networks: { rw-node-data: { ipv4_address: 11.11.11.21 } }
+  rw-test-site-b:
+    <<: *router-site
+    container_name: rw-test-site-b
+    environment: [SITE=b.example]
+    networks: { rw-node-data: { ipv4_address: 11.11.11.22 } }
+  rw-test-site-cover:
+    <<: *router-site
+    container_name: rw-test-site-cover
+    environment: [SITE=cover.example]
+    networks: { rw-node-data: { ipv4_address: 11.11.11.23 } }
+  # A site on PRIVATE addresses (v4 and v6) the node can reach: the guard must
+  # keep the router from dialing it.
+  rw-test-site-private:
+    <<: *router-site
+    container_name: rw-test-site-private
+    environment: [SITE=priv4.example]
+    networks:
+      rw-node-private: { ipv4_address: 10.99.0.10, ipv6_address: 'fd99::10' }
+  # A site INSIDE the node's own network namespace, on every address of it
+  # (loopback v4 and v6, and the node's public address): what a listed name
+  # resolving to the node itself would reach without the guard.
+  rw-test-node-local:
+    image: caddy:2-alpine
+    container_name: rw-test-node-local
+    restart: 'no'
+    profiles: [router]
+    environment: [SITE=loop4.example]
+    volumes: *router-site-volumes
+    depends_on:
+      rw-test-router-certs: { condition: service_completed_successfully }
+    network_mode: 'service:rw-test-node'
 
   # The CLIENT is the Xray binary of the node image itself: the exact core the
   # fleet runs, so a session failing here is a contract finding and never a
@@ -70,3 +143,13 @@ networks:
     ipam:
       config:
         - subnet: 11.11.11.0/24
+  # Private on purpose (v4 and v6): the router's guard must refuse it.
+  rw-node-private:
+    enable_ipv6: true
+    ipam:
+      config:
+        - subnet: 10.99.0.0/24
+        - subnet: fd99::/64
+
+volumes:
+  router-certs:

@@ -46,6 +46,13 @@ import {
   type ModeTemplateInput,
 } from './profileTemplate';
 import type { VlessEncryptionMaterial } from './vlessEncryption';
+import {
+  applySniRouter,
+  checkRouterDesired,
+  routerPortOf,
+  routerTarget,
+  type RouterDesired,
+} from './sniRouter';
 
 /**
  * The catalogue a new transport is made from: the shapes nodes are built for
@@ -74,6 +81,22 @@ export type TransportTemplate =
 export type PatchOp =
   | { op: 'setRealityServerNames'; inboundTag: string; names: string[] }
   | { op: 'setRealityTarget'; inboundTag: string; target: string }
+  /**
+   * A transport's per-name cover-site router (lib/backend/sniRouter.ts) and
+   * its REALITY settings in ONE patch: the names, the target (the router's
+   * loopback address while `router` is set, the site it returns to when
+   * `router` is null) and the router block itself. `owned`: the binding
+   * records a router write here (its pieces are FCP's to replace or strip).
+   * Written only by the server-name rollout and the router's convert/revert.
+   */
+  | {
+      op: 'setSniRouter';
+      inboundTag: string;
+      target: string;
+      names: string[];
+      router: RouterDesired | null;
+      owned: boolean;
+    }
   | { op: 'setInboundPort'; inboundTag: string; port: number }
   | { op: 'addInboundFromTemplate'; inboundTag: string; template: TransportTemplate };
 
@@ -300,6 +323,13 @@ export function checkPatchOps(ops: readonly PatchOp[]): PatchOp[] {
     ops.some((o) => o?.op === 'setInboundPort' || o?.op === 'addInboundFromTemplate')
   )
     refuse('validation', 'A port change or a new transport is made on its own');
+  // A router edit is the transport's whole REALITY edit: never beside another one of it.
+  for (const o of ops)
+    if (
+      o?.op === 'setSniRouter' &&
+      ops.some((x) => x !== o && x?.inboundTag === o.inboundTag && x?.op !== 'setInboundPort')
+    )
+      refuse('validation', `${o.inboundTag} has its router and another edit at once`);
   const seen = new Set<string>();
   return ops.map((raw) => {
     const tag = typeof raw?.inboundTag === 'string' ? raw.inboundTag : '';
@@ -321,6 +351,40 @@ export function checkPatchOps(ops: readonly PatchOp[]): PatchOp[] {
       if (names.length > MAX_SERVER_NAMES)
         refuse('servers.too_many_names', `At most ${MAX_SERVER_NAMES} server names per inbound`);
       return { op: raw.op, inboundTag: tag, names };
+    }
+    if (raw.op === 'setSniRouter') {
+      const target = typeof raw.target === 'string' ? raw.target.trim() : '';
+      if (!parseRealityTarget(target)) refuse('validation', 'A target is host:port');
+      const names: string[] = [];
+      for (const n of Array.isArray(raw.names) ? raw.names : []) {
+        const norm = normalizeName(n);
+        if (!norm)
+          return refuse('validation', `Not a valid server name: ${String(n).slice(0, 80)}`);
+        if (!names.includes(norm)) names.push(norm);
+      }
+      if (names.length === 0)
+        refuse('validation', 'A REALITY transport needs at least one server name');
+      if (names.length > MAX_SERVER_NAMES)
+        refuse('servers.too_many_names', `At most ${MAX_SERVER_NAMES} server names per inbound`);
+      const router = raw.router ?? null;
+      if (router) {
+        const bad = checkRouterDesired(router);
+        if (bad) refuse('servers.router_invalid', `The cover-site router is not valid (${bad})`);
+        // The router's allowlist IS the transport's: one list, written together.
+        if (router.names.length !== names.length || router.names.some((n, i) => n !== names[i]))
+          refuse('servers.router_invalid', 'The router and the transport list different names');
+        if (target !== routerTarget(router.port))
+          refuse('servers.router_invalid', "The target must be the router's own address");
+      } else if (routerPortOf(target) !== null)
+        refuse('servers.router_invalid', 'Without a router the target is a real site');
+      return {
+        op: raw.op,
+        inboundTag: tag,
+        target,
+        names,
+        router: router ? { ...router, names } : null,
+        owned: raw.owned === true,
+      };
     }
     if (raw.op === 'setRealityTarget') {
       const target = typeof raw.target === 'string' ? raw.target.trim() : '';
@@ -365,6 +429,7 @@ export function applyPatchOps(
   const next = [...inbounds];
   const changes: PatchChange[] = [];
   let needsMaterial = false;
+  const routers: Extract<PatchOp, { op: 'setSniRouter' }>[] = [];
 
   for (const op of ops) {
     if (op.op === 'addInboundFromTemplate') {
@@ -423,7 +488,7 @@ export function applyPatchOps(
       return refuse('servers.not_reality', `${op.inboundTag} is not a REALITY inbound`);
 
     let nextRs: Record<string, unknown> = rs;
-    if (op.op === 'setRealityServerNames') {
+    if (op.op === 'setRealityServerNames' || op.op === 'setSniRouter') {
       const before = Array.isArray(rs.serverNames)
         ? rs.serverNames.filter((n): n is string => typeof n === 'string')
         : [];
@@ -431,7 +496,18 @@ export function applyPatchOps(
         nextRs = { ...rs, serverNames: op.names };
         changes.push({ inboundTag: op.inboundTag, field: 'serverNames', before, after: op.names });
       }
-    } else {
+    }
+    if (op.op === 'setSniRouter') {
+      const keys = (['target', 'dest'] as const).filter((k) => typeof rs[k] === 'string');
+      const use = keys.length > 0 ? keys : (['target'] as const);
+      const before = typeof rs[use[0]] === 'string' ? (rs[use[0]] as string) : null;
+      if (use.some((k) => rs[k] !== op.target)) {
+        nextRs = { ...nextRs };
+        for (const k of use) nextRs[k] = op.target;
+        changes.push({ inboundTag: op.inboundTag, field: 'target', before, after: op.target });
+      }
+      routers.push(op);
+    } else if (op.op === 'setRealityTarget') {
       // Write the key the transport already uses; a config carrying both keeps both in step.
       const keys = (['target', 'dest'] as const).filter((k) => typeof rs[k] === 'string');
       const use = keys.length > 0 ? keys : (['target'] as const);
@@ -446,9 +522,32 @@ export function applyPatchOps(
       next[index] = { ...ib, streamSettings: { ...stream, realitySettings: nextRs } };
   }
 
-  const changed = changes.length > 0;
+  // The router blocks go in (or out) after the transports are edited: a
+  // router refused by the profile refuses the whole edit, nothing half-written.
+  let out: Record<string, unknown> = changes.length > 0 ? { ...config, inbounds: next } : config;
+  let routed = false;
+  for (const op of routers) {
+    const r = applySniRouter(out, op.inboundTag, op.router, { owned: op.owned });
+    if (r.refused)
+      refuse(
+        'servers.router_refused',
+        `The profile cannot carry the cover-site router (${r.refused})`,
+      );
+    if (r.changed) {
+      out = r.config;
+      routed = true;
+      if (!changes.some((c) => c.inboundTag === op.inboundTag))
+        changes.push({
+          inboundTag: op.inboundTag,
+          field: 'target',
+          before: op.target,
+          after: op.target,
+        });
+    }
+  }
+  const changed = changes.length > 0 || routed;
   return {
-    config: changed ? { ...config, inbounds: next } : config,
+    config: changed ? out : config,
     changed,
     changes,
     touchedTags: [...new Set(changes.map((c) => c.inboundTag))],

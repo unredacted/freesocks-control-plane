@@ -64,6 +64,8 @@ const observedInbound = v.object({
       encryption: nullableString,
     }),
   ),
+  // A REALITY transport's receipt scope (lib/backend/sniRouter.ts `inboundScope`).
+  scopeToken: v.optional(v.string()),
 });
 
 /** One Host as the provider reads it (`ObservedAddress`). */
@@ -111,6 +113,7 @@ export function toStoredInbound(i: ObservedTransport): StoredInbound {
   if (i.realityClients) out.realityClients = i.realityClients;
   if (i.hysteriaAuth) out.hysteriaAuth = i.hysteriaAuth;
   if (i.vlessEncryption) out.vlessEncryption = i.vlessEncryption;
+  if (i.scopeToken) out.scopeToken = i.scopeToken;
   return out;
 }
 

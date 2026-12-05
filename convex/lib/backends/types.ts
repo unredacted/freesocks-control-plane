@@ -445,6 +445,8 @@ export type ObservedTransport = Omit<BackendTransport, 'active'> & {
   vlessEncryption?: PanelVlessEncryption;
   /** A REALITY transport's `minClientVer` / `maxClientVer` (version numbers, never key material). */
   realityClients?: RealityClientBounds;
+  /** A REALITY transport's receipt scope (lib/backend/sniRouter.ts `inboundScope`), keyed. */
+  scopeToken?: string;
 };
 
 export interface ObservedProfile {
@@ -538,6 +540,11 @@ export interface ProfilePatchPreview {
   touchedTags: string[];
   /** tag -> inbound uuid as read: a settled edit must leave every one of them as it was. */
   inboundUuids: Record<string, string>;
+  /**
+   * tag -> the receipt scope each touched REALITY transport has once the edit
+   * lands (lib/backend/sniRouter.ts `inboundScope`). Absent where unknown.
+   */
+  expectedScopes?: Record<string, string>;
 }
 
 /** What turning logging off on one profile would do (the logging-privacy cron's ledger op). */

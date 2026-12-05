@@ -137,6 +137,7 @@ import type * as lib_backend_nodeTwin from "../lib/backend/nodeTwin.js";
 import type * as lib_backend_obligations from "../lib/backend/obligations.js";
 import type * as lib_backend_ops from "../lib/backend/ops.js";
 import type * as lib_backend_originDns from "../lib/backend/originDns.js";
+import type * as lib_backend_ownedBlocks from "../lib/backend/ownedBlocks.js";
 import type * as lib_backend_patchOpArgs from "../lib/backend/patchOpArgs.js";
 import type * as lib_backend_patchOps from "../lib/backend/patchOps.js";
 import type * as lib_backend_portRequirements from "../lib/backend/portRequirements.js";
@@ -144,6 +145,7 @@ import type * as lib_backend_profileCompat from "../lib/backend/profileCompat.js
 import type * as lib_backend_profileTemplate from "../lib/backend/profileTemplate.js";
 import type * as lib_backend_realityKeys from "../lib/backend/realityKeys.js";
 import type * as lib_backend_rehearsal from "../lib/backend/rehearsal.js";
+import type * as lib_backend_sniRouter from "../lib/backend/sniRouter.js";
 import type * as lib_backend_subscriptionTemplates_CLASH from "../lib/backend/subscriptionTemplates/CLASH.js";
 import type * as lib_backend_subscriptionTemplates_MIHOMO from "../lib/backend/subscriptionTemplates/MIHOMO.js";
 import type * as lib_backend_subscriptionTemplates_SINGBOX from "../lib/backend/subscriptionTemplates/SINGBOX.js";
@@ -352,6 +354,7 @@ import type * as lib_edges_sni_ownAddresses from "../lib/edges/sni/ownAddresses.
 import type * as lib_edges_sni_preferences from "../lib/edges/sni/preferences.js";
 import type * as lib_edges_sni_preview from "../lib/edges/sni/preview.js";
 import type * as lib_edges_sni_realHost from "../lib/edges/sni/realHost.js";
+import type * as lib_edges_sni_router from "../lib/edges/sni/router.js";
 import type * as lib_edges_sni_slug from "../lib/edges/sni/slug.js";
 import type * as lib_edges_sni_vantage from "../lib/edges/sni/vantage.js";
 import type * as lib_edges_testing_fakeBackend from "../lib/edges/testing/fakeBackend.js";
@@ -487,6 +490,8 @@ import type * as sniPreview from "../sniPreview.js";
 import type * as sniQualifyOps from "../sniQualifyOps.js";
 import type * as sniReports from "../sniReports.js";
 import type * as sniRollouts from "../sniRollouts.js";
+import type * as sniRouter from "../sniRouter.js";
+import type * as sniRouterChecks from "../sniRouterChecks.js";
 import type * as sniTransportOps from "../sniTransportOps.js";
 import type * as sniTransports from "../sniTransports.js";
 import type * as sniVantage from "../sniVantage.js";
@@ -640,6 +645,7 @@ declare const fullApi: ApiFromModules<{
   "lib/backend/obligations": typeof lib_backend_obligations;
   "lib/backend/ops": typeof lib_backend_ops;
   "lib/backend/originDns": typeof lib_backend_originDns;
+  "lib/backend/ownedBlocks": typeof lib_backend_ownedBlocks;
   "lib/backend/patchOpArgs": typeof lib_backend_patchOpArgs;
   "lib/backend/patchOps": typeof lib_backend_patchOps;
   "lib/backend/portRequirements": typeof lib_backend_portRequirements;
@@ -647,6 +653,7 @@ declare const fullApi: ApiFromModules<{
   "lib/backend/profileTemplate": typeof lib_backend_profileTemplate;
   "lib/backend/realityKeys": typeof lib_backend_realityKeys;
   "lib/backend/rehearsal": typeof lib_backend_rehearsal;
+  "lib/backend/sniRouter": typeof lib_backend_sniRouter;
   "lib/backend/subscriptionTemplates/CLASH": typeof lib_backend_subscriptionTemplates_CLASH;
   "lib/backend/subscriptionTemplates/MIHOMO": typeof lib_backend_subscriptionTemplates_MIHOMO;
   "lib/backend/subscriptionTemplates/SINGBOX": typeof lib_backend_subscriptionTemplates_SINGBOX;
@@ -855,6 +862,7 @@ declare const fullApi: ApiFromModules<{
   "lib/edges/sni/preferences": typeof lib_edges_sni_preferences;
   "lib/edges/sni/preview": typeof lib_edges_sni_preview;
   "lib/edges/sni/realHost": typeof lib_edges_sni_realHost;
+  "lib/edges/sni/router": typeof lib_edges_sni_router;
   "lib/edges/sni/slug": typeof lib_edges_sni_slug;
   "lib/edges/sni/vantage": typeof lib_edges_sni_vantage;
   "lib/edges/testing/fakeBackend": typeof lib_edges_testing_fakeBackend;
@@ -990,6 +998,8 @@ declare const fullApi: ApiFromModules<{
   sniQualifyOps: typeof sniQualifyOps;
   sniReports: typeof sniReports;
   sniRollouts: typeof sniRollouts;
+  sniRouter: typeof sniRouter;
+  sniRouterChecks: typeof sniRouterChecks;
   sniTransportOps: typeof sniTransportOps;
   sniTransports: typeof sniTransports;
   sniVantage: typeof sniVantage;

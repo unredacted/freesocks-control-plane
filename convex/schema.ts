@@ -321,6 +321,14 @@ const listenerName = v.object({
   retiredAt: v.optional(v.number()),
   drainUntil: v.optional(v.number()),
   retiredBy: v.optional(v.union(v.literal('admin'), v.literal('role'))),
+  // A name of a cover-site router list (docs/edges.md "A list with a site per
+  // name"): the networks its own site resolves on (`edgeNetworks` ids), copied
+  // from its qualification, and whether an operator allowed it off-network
+  // ("Allow off-network", `sniNames.networkOverride`). A front on a network not
+  // listed is not offered the name unless allowed (lib/edges/sni/coherence.ts).
+  // Absent = no check (a list with one cover site, or nothing known yet).
+  siteNetworks: v.optional(v.array(v.string())),
+  offNetworkOk: v.optional(v.boolean()),
 });
 // How the renderer finds a listener's entry in a subscription body.
 const listenerMatchRule = v.union(
@@ -3701,6 +3709,9 @@ export default defineSchema({
       // Under `networkOverride` only: the last check saw the name resolve
       // outside its family's network (the page keeps it marked).
       offNetwork: v.optional(v.boolean()),
+      // A cover-site router list's name: the networks its OWN site resolved
+      // on at the last check (`edgeNetworks` ids; empty = none known).
+      networks: v.optional(v.array(v.id('edgeNetworks'))),
     }),
     // An operator's "use anyway" (docs/edges.md "Using a server name off the
     // network anyway"): the name may qualify although it resolves outside its
@@ -3760,6 +3771,44 @@ export default defineSchema({
     generation: v.number(),
     // The generation the PANEL was last seen to hold (a read-back, not a node).
     panelConfirmedGeneration: v.number(),
+    // The transport's per-name cover-site router (convex/sniRouter.ts,
+    // lib/backend/sniRouter.ts), present from a convert until its revert has
+    // landed. Explicit states, each its own op (never a names rollout):
+    //   converting  the router write was asked for; held names are carried
+    //               over provisionally (audited) until every node proved
+    //               them through the router, or `deadline` reverts it
+    //   active      every node proved every held name
+    //   reverting   router-only names stop being issued and drain, then the
+    //               target goes back to `originalTarget` and the block leaves
+    router: v.optional(
+      v.object({
+        state: v.union(v.literal('converting'), v.literal('active'), v.literal('reverting')),
+        port: v.number(),
+        upstreamPort: v.number(),
+        // The REALITY target before the convert (`host:port`), restored by the revert.
+        originalTarget: v.string(),
+        // A router write was sent: its pieces on the profile are FCP's own.
+        written: v.boolean(),
+        // Names members held when the convert started.
+        heldNames: v.array(v.string()),
+        startedAt: v.number(),
+        deadline: v.number(),
+        // The convert's (or the revert's) ledger op and its rollout row.
+        opId: v.optional(v.id('panelOps')),
+        rolloutId: v.optional(v.id('sniRollouts')),
+        // Nodes that cannot report the port free, acknowledged by an operator.
+        acknowledgedNodes: v.array(v.string()),
+        // reverting: why, until when router-only names drain, and which names
+        // only the router serves (the write waits until no node offers one).
+        revertReason: v.optional(v.string()),
+        drainUntil: v.optional(v.number()),
+        routerOnly: v.optional(v.array(v.string())),
+        // The guard addresses last written (node and edge addresses): the
+        // `sni-router` cron writes the block again when they move.
+        guard: v.optional(v.array(v.string())),
+        updatedAt: v.number(),
+      }),
+    ),
     updatedAt: v.number(),
   })
     .index('by_server_inbound', ['backendServerId', 'inboundUuid'])
@@ -3824,6 +3873,18 @@ export default defineSchema({
     witness: v.optional(v.string()),
     // The token the profile must have once the write has landed.
     expectedToken: v.string(),
+    // The bound transport's receipt scope once the write has landed (its own
+    // entry and its router: lib/backend/sniRouter.ts `inboundScope`). A
+    // receipt is checked against it, so an egress or logging write elsewhere
+    // on the profile leaves it valid. Absent on rows from before: the
+    // whole-profile token is checked then.
+    expectedScope: v.optional(v.string()),
+    // What made the row: a names rollout (absent), the router's convert or
+    // revert write, or a Re-prove (no write: fresh receipts for what the
+    // backend holds).
+    kind: v.optional(
+      v.union(v.literal('router_on'), v.literal('router_off'), v.literal('reprove')),
+    ),
     opId: v.optional(v.id('panelOps')),
     phase: v.union(
       v.literal('writing'),
@@ -3884,6 +3945,33 @@ export default defineSchema({
   })
     .index('by_rollout', ['rolloutId'])
     .index('by_listener', ['listenerId']),
+
+  // Per node, per name proof for a cover-site router (convex/sniRouter.ts):
+  // the witness proves only that a generation landed, so every router name is
+  // proven on every node on its own. `through`: an unauthenticated handshake
+  // through the node's tested address presenting the name returned a
+  // certificate valid for it. `auth`: FCP's (or an operator's) authenticated
+  // check with the name passed. A name is offered on a node only with both.
+  // Repeated through failures retire it on that node; passes re-offer it.
+  sniRouterProofs: defineTable({
+    bindingId: v.id('sniInboundBindings'),
+    listenerId: v.id('relayListeners'),
+    name: v.string(),
+    through: v.union(v.literal('pending'), v.literal('ok'), v.literal('failed')),
+    passes: v.number(),
+    fails: v.number(),
+    firstFailAt: v.optional(v.number()),
+    // A code word (`q_cert`, `timeout`, `fallback_wrong_site`), never an error text.
+    code: v.optional(v.string()),
+    checkedAt: v.number(),
+    auth: v.boolean(),
+    authAt: v.optional(v.number()),
+    // Taken off this node after repeated failures (drained, never its last name).
+    retiredAt: v.optional(v.number()),
+  })
+    .index('by_binding_listener_name', ['bindingId', 'listenerId', 'name'])
+    .index('by_binding', ['bindingId'])
+    .index('by_checked', ['checkedAt']),
 
   // --- Backend observation (server management) ---------------------------------
   // What an operator sees of a backend BEFORE any write: its nodes, config
@@ -3991,6 +4079,10 @@ export default defineSchema({
             encryption: v.union(v.string(), v.null()),
           }),
         ),
+        // A REALITY transport's receipt scope: a keyed digest of its own entry
+        // and its cover-site router (lib/backend/sniRouter.ts `inboundScope`),
+        // so a write elsewhere on the profile leaves a pending receipt valid.
+        scopeToken: v.optional(v.string()),
       }),
     ),
     observedAt: v.number(),
@@ -5127,6 +5219,12 @@ export default defineSchema({
         appliedRevision: v.number(),
         verifiedAt: v.number(),
       }),
+    ),
+    // The loopback ports of the cover-site router range (lib/backend/sniRouter.ts
+    // `ROUTER_PORT_RANGE`) the role found free on this run: a router binds on
+    // every node of its profile, and a failed bind stops that node's Xray.
+    routerPorts: v.optional(
+      v.object({ free: v.array(v.number()), appliedRevision: v.number(), verifiedAt: v.number() }),
     ),
     // The profile token and transport uuid this node runs, and the REALITY
     // authentication digest of its transport, as last derived.

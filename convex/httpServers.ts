@@ -252,6 +252,7 @@ async function byNameHandler(
         protocol: p.protocol,
       })),
       egressWarp: parsed.data.egressWarp,
+      routerPortsFree: parsed.data.routerPortsFree,
     });
     return view();
   }
@@ -362,6 +363,9 @@ function opToContract(o: PatchOp): ProfilePatchOp {
     return { op: o.op, transportTag: o.inboundTag, names: o.names };
   if (o.op === 'setRealityTarget')
     return { op: o.op, transportTag: o.inboundTag, target: o.target };
+  // A cover-site router edit (lib/backend/sniRouter.ts) reads as the target it sets.
+  if (o.op === 'setSniRouter')
+    return { op: 'setRealityTarget', transportTag: o.inboundTag, target: o.target };
   if (o.op === 'setInboundPort') return { op: o.op, transportTag: o.inboundTag, port: o.port };
   return { op: o.op, transportTag: o.inboundTag, template: o.template };
 }
