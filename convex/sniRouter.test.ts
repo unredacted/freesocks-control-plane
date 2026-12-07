@@ -533,6 +533,34 @@ describe('site networks', () => {
     expect(l.tlsNames!.find((n) => n.name === 'a.example')!.offNetworkOk).toBeUndefined();
   });
 
+  test("moving a port's names into the list it was moved to keeps them on that port", async () => {
+    // The switch-on flow: the port is bound to the router list first, then the
+    // names it hands out move from their old list. They are the port's list's
+    // now: the move's drain is for the old list's ports, never this one.
+    const { t, listenerId } = await seed();
+    await t.mutation(internal.sniFamilies.create, {
+      slug: 'old',
+      label: 'Old',
+      targetAddress: 'target.example',
+      targetPort: 443,
+    });
+    await t.mutation(internal.sniFamilies.importNames, { slug: 'old', lines: ['c.example'] });
+    await t.run(async (ctx) => {
+      const l = (await ctx.db.get(listenerId))!;
+      await ctx.db.patch(listenerId, {
+        tlsNames: [...(l.tlsNames ?? []), { name: 'c.example', status: 'active' as const }],
+      });
+    });
+    const out = await t.mutation(internal.sniFamilies.moveNames, {
+      slug: 'old',
+      to: 'fam',
+      names: ['c.example'],
+    });
+    expect(out.count).toBe(1);
+    const l = (await t.run((ctx) => ctx.db.get(listenerId)))!;
+    expect(l.tlsNames!.find((n) => n.name === 'c.example')!.status).toBe('active');
+  });
+
   test('a router list takes no network: its SNIs are judged per front', async () => {
     const { t } = await seed();
     await t.run((ctx) =>

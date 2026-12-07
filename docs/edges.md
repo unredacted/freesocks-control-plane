@@ -3769,18 +3769,19 @@ a network such a list carried before.
    node so its applied report lists the free router ports (`routerPortsFree`); an adopted
    node cannot report and asks for an acknowledgement instead.
 3. "Add an SNI list" with **Send each SNI to its own site** ticked. Its default site is the
-   port's cover site now (the convert refuses another, `edge.sni.target_mismatch`). Add the
-   names the port lists now, so members keep theirs, and wait for each to pass against its own
-   site.
-4. Use the list on the port (it takes the names the port lists now). Its send waits for the
-   router (`edge.sni.router_needed`).
-5. On the list's page, the port's card: **Turn the router on**. It reads "being proven on
+   port's cover site now (the convert refuses another, `edge.sni.target_mismatch`).
+4. Use the list on the port. Its send waits for the router (`edge.sni.router_needed`).
+5. Move the names members hold on the port into the router list ("Move to another list"), after
+   step 4 so the port keeps handing them out, and wait for each to pass against its own site
+   (`edge.sni.router_held_unserved` until then). A name is on one list only: every other port of
+   their old list drains them, so give such a port its own list first.
+6. On the list's page, the port's card: **Turn the router on**. It reads "being proven on
    every node" (`converting`) for up to 30 minutes, then "Router on" (`active`), or turns
    itself off and says why.
-6. Add the names only their own site serves, and send them as usual. Each is offered on a node
+7. Add the names only their own site serves, and send them as usual. Each is offered on a node
    once it passed through that node and FCP's own client check. Allow off-network on a name's
    sheet where you choose to.
-7. Check "What a member gets" for the port's mode and a country, then a fetched subscription.
+8. Check "What a member gets" for the port's mode and a country, then a fetched subscription.
 
 **Turning it off**: **Turn the router off** on the same card. Names only their own site serves
 drain first (the SNI drain time), then the cover site is the port's target again.
@@ -4186,7 +4187,8 @@ fleet-unique).
   off-network" is dropped: it was said about the old list's network.
 - **Drained here:** on the old list's ports it is retired through the normal drain
   (`retireFamilyNames`), so configs already in circulation keep working until their apps refresh. A
-  port's last name is kept, as a retire does.
+  port's last name is kept, as a retire does. A port already bound to the new list keeps it (it is
+  that list's name now): a port moved to a new list, then its names after it, loses none.
 - A node the drain would skip (rotating, restoring, renamed, or being changed by Servers) refuses
   the **whole** move (`edge.sni.move_busy`; the mutation rolls back), so no node keeps handing out
   a name no list holds any more. Move it again once the node is settled.

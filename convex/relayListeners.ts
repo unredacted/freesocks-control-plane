@@ -754,6 +754,8 @@ export async function retireFamilyNames(
     by: 'admin';
     /** Only these listeners (one transport's); absent = every listener. */
     only?: ReadonlySet<Id<'relayListeners'>>;
+    /** Never these listeners (a move's destination ports: the name is theirs now). */
+    skip?: ReadonlySet<Id<'relayListeners'>>;
   },
 ): Promise<{ listeners: number; retired: number; skipped: number; kept: number }> {
   const targets = new Set(names);
@@ -762,7 +764,7 @@ export async function retireFamilyNames(
   const cfg = await resolveEdgeConfig(ctx.db);
   const now = Date.now();
   for (const l of await ctx.db.query('relayListeners').collect()) {
-    if (l.retired || (opts.only && !opts.only.has(l._id))) continue;
+    if (l.retired || (opts.only && !opts.only.has(l._id)) || opts.skip?.has(l._id)) continue;
     const hit = (l.tlsNames ?? []).filter((n) => n.status === 'active' && targets.has(n.name));
     if (hit.length === 0) continue;
     const relay = await ctx.db.get(l.relayId);

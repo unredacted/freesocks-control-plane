@@ -1075,9 +1075,19 @@ export const moveNames = internalMutation({
       await markCandidatesAdded(ctx.db, moved, now);
     }
     // Off the old list's ports through the drain; never a port's last name.
+    // A port already bound to the new list keeps them: they are its list's now
+    // (a port moved to a new list, then its names after it).
+    const theirs = new Set<Id<'relayListeners'>>();
+    if (moved.length > 0)
+      for (const b of await ctx.db
+        .query('sniInboundBindings')
+        .withIndex('by_family', (q) => q.eq('familyId', to._id))
+        .collect())
+        for (const l of await listenersOfTransport(ctx.db, b.backendServerId, b.inboundUuid))
+          theirs.add(l._id);
     const left =
       moved.length > 0
-        ? await retireFamilyNames(ctx, moved, { keepLast: true, by: 'admin' })
+        ? await retireFamilyNames(ctx, moved, { keepLast: true, by: 'admin', skip: theirs })
         : null;
     // A node that is rotating, restoring or being changed is skipped by the
     // drain and would keep handing the name out with no list left to retire it
