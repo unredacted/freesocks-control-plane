@@ -3763,7 +3763,8 @@ a network such a list carried before.
 **Switching it on for a port** (admin pages; every step is also an API call):
 
 1. SNIs, Settings: turn on **Lists with a site per SNI** (`edge.sni.router.enabled`).
-2. Choose the port and its profile. The router listens on every node of the profile, even
+2. Choose a port something fronts: every proof runs through a fronted address of the port,
+   so a direct port is refused (`edge.sni.router_unfronted`). Then its profile. The router listens on every node of the profile, even
    where the port is not used: canary on a profile with one node. Run the node role on that
    node so its applied report lists the free router ports (`routerPortsFree`); an adopted
    node cannot report and asks for an acknowledgement instead.

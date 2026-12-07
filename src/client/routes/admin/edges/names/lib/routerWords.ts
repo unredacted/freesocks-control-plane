@@ -18,6 +18,8 @@ export const ROUTER_ERROR_WORDS: Record<string, string> = {
   'edge.sni.router_held_unserved':
     'Some SNIs members hold are not checked against their own site yet. Wait for the checks.',
   'edge.sni.router_no_nodes': 'No node serves this profile.',
+  'edge.sni.router_unfronted':
+    'Nothing fronts this port, so the router cannot be proven on it. Front a node behind it first.',
   'edge.sni.router_no_port': 'No router port is free on every node of this profile.',
   'edge.sni.router_port_unreported':
     'Some nodes have not reported the router port free. Run the node role on them.',

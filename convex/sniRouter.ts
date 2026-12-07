@@ -230,6 +230,16 @@ export const convertPlan = internalQuery({
       );
     const names = inbound.reality.serverNames;
     if (names.length === 0) refuse('validation', 'The transport lists no names');
+    // Every proof (through the node, the fallback, FCP's client check) runs
+    // through a fronted address of the port: a port nothing fronts could never
+    // go active, and would only revert at the deadline.
+    if (
+      !(await boundListeners({ db: ctx.db } as never, b)).some(({ listener }) => listener.deployed)
+    )
+      refuse(
+        'edge.sni.router_unfronted',
+        'Nothing fronts this port, so the router cannot be proven. Front a node behind it first',
+      );
     // The port: free on the profile (every transport and every other router),
     // and reported free by every role-run node; the others acknowledged.
     const taken = new Set<number>();

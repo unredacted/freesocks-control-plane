@@ -227,6 +227,14 @@ describe('dormant', () => {
 });
 
 describe('convert', () => {
+  test('a port nothing fronts is refused: the router could never be proven there', async () => {
+    const { t, bindingId, listenerId } = await seed();
+    await t.run((ctx) => ctx.db.patch(listenerId, { deployed: false }));
+    await expect(
+      t.action(internal.sniRouter.convert, { bindingId, acknowledgeUnverified: true }),
+    ).rejects.toThrow(/router_unfronted/);
+  });
+
   test('a node that cannot report the port needs an acknowledgement', async () => {
     const { t, bindingId } = await seed();
     await expect(t.action(internal.sniRouter.convert, { bindingId })).rejects.toThrow(
