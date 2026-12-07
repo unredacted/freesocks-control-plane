@@ -267,6 +267,20 @@ export const SniNameRow = z.object({
   preferredIn: z.array(z.string()).default([]),
   /** Where it stands on its way to members, across the family's transports. */
   delivery: SniNameDelivery.default({ state: 'idle', inUseOn: 0, nodes: 0, onNode: false }),
+  /**
+   * A cover-site router list's name (null on a list with one cover site): the
+   * networks its own site lives on (null: not checked yet), and the fronts its
+   * ports are published through, with how many sit on another network (none
+   * of those offers it unless it is allowed off-network).
+   */
+  site: z
+    .object({
+      networks: z.array(z.string()).nullable(),
+      fronts: z.number(),
+      offNetwork: z.number(),
+    })
+    .nullable()
+    .default(null),
 });
 export type SniNameRow = z.infer<typeof SniNameRow>;
 
@@ -910,6 +924,36 @@ export const SniTransport = z.object({
 export type SniTransport = z.infer<typeof SniTransport>;
 
 /** `GET sni/transports?backend=<slug>`. */
+/** `GET sni/bindings/{id}/router`: a port's cover-site router (docs/edges.md "A list with a site per name"). */
+export const SniRouterNode = z.object({
+  relaySlug: z.string(),
+  listenerKey: z.string(),
+  /** Names proven through this node and by FCP's authenticated check. */
+  proven: z.number(),
+  /** Names whose through-node check passed. */
+  through: z.number(),
+  failing: z.number(),
+  retired: z.number(),
+  /** The fallback check (a name off the list reaches the default site): ok, a code, or null (not yet). */
+  fallback: z.string().nullable(),
+});
+export type SniRouterNode = z.infer<typeof SniRouterNode>;
+export const SniRouterStatus = z.object({
+  /** `edge.sni.router.enabled`. */
+  enabled: z.boolean(),
+  state: z.enum(['off', 'converting', 'active', 'reverting']),
+  port: z.number().optional(),
+  /** Names members held when it was turned on. */
+  held: z.number().optional(),
+  deadline: z.number().nullable().optional(),
+  drainUntil: z.number().nullable().optional(),
+  /** Why it is being turned off: operator, deadline, node_not_back, proof_failed, fallback_failed. */
+  revertReason: z.string().nullable().optional(),
+  acknowledgedNodes: z.number().optional(),
+  nodes: z.array(SniRouterNode),
+});
+export type SniRouterStatus = z.infer<typeof SniRouterStatus>;
+
 export const SniTransportsView = z.object({
   switches: z.object({
     /** `edge.sni.enabled` */

@@ -25,12 +25,14 @@ import {
   FIXTURE_CONFIG_PROFILE as PROFILE,
   FIXTURE_INBOUND as INBOUND,
   adoptL4Edge,
+  createAccount,
   insertPanelServer,
   markBackendSetUp,
   realityListener,
   registerRelay,
 } from './lib/edges/testing/fixtures';
 import { RETIRE_AFTER_MS } from './lib/edges/sni/router';
+import { patchDefaultLocation } from './lib/edges/testing/reads';
 
 const modules = import.meta.glob('./**/*.*s');
 type T = TestConvex<typeof schema>;
@@ -227,6 +229,56 @@ describe('dormant', () => {
 });
 
 describe('convert', () => {
+  test('held names on another network than a front need an off-network allow first', async () => {
+    const { t, bindingId, edgeId } = await seed();
+    const net = (slug: string) =>
+      t.run((ctx) =>
+        ctx.db.insert('edgeNetworks', {
+          slug,
+          label: slug,
+          asns: [],
+          announced: { v4: [], v6: [] },
+          manualPrefixes: [],
+          prefixes: { v4: [], v6: [] },
+          updatedAt: Date.now(),
+        } as never),
+      );
+    const front = await net('front-net');
+    const site = await net('site-net');
+    // The front's location is on one network, the held names' own site on another.
+    const accountId = await createAccount(t);
+    const locationId = await patchDefaultLocation(t, accountId, { networkId: front });
+    await t.run((ctx) => ctx.db.patch(edgeId, { locationId }));
+    await t.run(async (ctx) => {
+      for (const n of await ctx.db.query('sniNames').collect())
+        await ctx.db.patch(n._id, { qualification: { ...n.qualification, networks: [site] } });
+    });
+    const detail = await t.query(internal.sniFamilies.detail, { slug: 'fam' });
+    expect(detail.names.find((n) => n.name === 'a.example')!.site).toMatchObject({
+      fronts: 1,
+      offNetwork: 1,
+    });
+    await expect(
+      t.action(internal.sniRouter.convert, { bindingId, acknowledgeUnverified: true }),
+    ).rejects.toThrow(/router_held_off_network/);
+    await t.mutation(internal.sniFamilies.setUseAnyway, {
+      slug: 'fam',
+      names: ['a.example', 'b.example'],
+      on: true,
+    });
+    await expect(
+      t.action(internal.sniRouter.convert, { bindingId, acknowledgeUnverified: true }),
+    ).resolves.toMatchObject({ state: 'converting' });
+  });
+
+  test('a port nothing fronts is refused: the router could never be proven there', async () => {
+    const { t, bindingId, listenerId } = await seed();
+    await t.run((ctx) => ctx.db.patch(listenerId, { deployed: false }));
+    await expect(
+      t.action(internal.sniRouter.convert, { bindingId, acknowledgeUnverified: true }),
+    ).rejects.toThrow(/router_unfronted/);
+  });
+
   test('a node that cannot report the port needs an acknowledgement', async () => {
     const { t, bindingId } = await seed();
     await expect(t.action(internal.sniRouter.convert, { bindingId })).rejects.toThrow(
@@ -301,7 +353,10 @@ describe('convert', () => {
     await prove(t, bindingId, listenerId, 'b.example');
     // The names alone are not enough: a name off the list must still get the default site.
     expect((await t.mutation(internal.sniRouter.advance, { bindingId })).state).toBe('converting');
-    await prove(t, bindingId, listenerId, '*');
+    // Its through-node check alone: no member ever authenticates its random name.
+    await t.mutation(internal.sniRouter.recordChecks, {
+      results: [{ bindingId, listenerId, name: '*', ok: true }],
+    });
     expect((await t.mutation(internal.sniRouter.advance, { bindingId })).state).toBe('active');
     expect((await bindingOf(t, bindingId))!.router!.state).toBe('active');
   });
@@ -376,7 +431,11 @@ async function activeRouter() {
     bindingId: s.bindingId,
     acknowledgeUnverified: true,
   });
-  for (const n of ['a.example', 'b.example', '*']) await prove(s.t, s.bindingId, s.listenerId, n);
+  for (const n of ['a.example', 'b.example']) await prove(s.t, s.bindingId, s.listenerId, n);
+  // The fallback's random name is no member's: only its through-node check proves it.
+  await s.t.mutation(internal.sniRouter.recordChecks, {
+    results: [{ bindingId: s.bindingId, listenerId: s.listenerId, name: '*', ok: true }],
+  });
   expect((await s.t.mutation(internal.sniRouter.advance, { bindingId: s.bindingId })).state).toBe(
     'active',
   );
@@ -491,6 +550,104 @@ describe('site networks', () => {
     });
     const l = (await t.run((ctx) => ctx.db.get(listenerId)))!;
     expect(l.tlsNames!.find((n) => n.name === 'a.example')!.siteNetworks).toEqual([net]);
+    // The name's sheet: where its own site lives and the fronts of its port
+    // (this front's location has no network, so it is never off).
+    const detail = await t.query(internal.sniFamilies.detail, { slug: 'fam' });
+    expect(detail.names.find((n) => n.name === 'a.example')!.site).toEqual({
+      networks: ['Net A'],
+      fronts: 1,
+      offNetwork: 0,
+    });
+  });
+
+  test('"Allow off-network" on a router list reaches the entries members get, and back', async () => {
+    const { t, listenerId } = await activeRouter();
+    await t.mutation(internal.sniFamilies.setUseAnyway, {
+      slug: 'fam',
+      names: ['a.example'],
+      on: true,
+      reason: 'Works from inside',
+    });
+    let l = (await t.run((ctx) => ctx.db.get(listenerId)))!;
+    expect(l.tlsNames!.find((n) => n.name === 'a.example')!.offNetworkOk).toBe(true);
+    expect(l.tlsNames!.find((n) => n.name === 'b.example')!.offNetworkOk).toBeUndefined();
+    const detail = await t.query(internal.sniFamilies.detail, { slug: 'fam' });
+    expect(detail.names.find((n) => n.name === 'a.example')!.useAnyway).toMatchObject({
+      reason: 'Works from inside',
+    });
+    await t.mutation(internal.sniFamilies.setUseAnyway, {
+      slug: 'fam',
+      names: ['a.example'],
+      on: false,
+    });
+    l = (await t.run((ctx) => ctx.db.get(listenerId)))!;
+    expect(l.tlsNames!.find((n) => n.name === 'a.example')!.offNetworkOk).toBeUndefined();
+  });
+
+  test("moving a port's names into the list it was moved to keeps them on that port", async () => {
+    // The switch-on flow: the port is bound to the router list first, then the
+    // names it hands out move from their old list. They are the port's list's
+    // now: the move's drain is for the old list's ports, never this one.
+    const { t, listenerId } = await seed();
+    await t.mutation(internal.sniFamilies.create, {
+      slug: 'old',
+      label: 'Old',
+      targetAddress: 'target.example',
+      targetPort: 443,
+    });
+    await t.mutation(internal.sniFamilies.importNames, { slug: 'old', lines: ['c.example'] });
+    await t.run(async (ctx) => {
+      const l = (await ctx.db.get(listenerId))!;
+      await ctx.db.patch(listenerId, {
+        tlsNames: [...(l.tlsNames ?? []), { name: 'c.example', status: 'active' as const }],
+      });
+    });
+    const out = await t.mutation(internal.sniFamilies.moveNames, {
+      slug: 'old',
+      to: 'fam',
+      names: ['c.example'],
+    });
+    expect(out.count).toBe(1);
+    const l = (await t.run((ctx) => ctx.db.get(listenerId)))!;
+    expect(l.tlsNames!.find((n) => n.name === 'c.example')!.status).toBe('active');
+  });
+
+  test('a router list takes no network: its SNIs are judged per front', async () => {
+    const { t } = await seed();
+    await t.run((ctx) =>
+      ctx.db.insert('edgeNetworks', {
+        slug: 'net-a',
+        label: 'Net A',
+        asns: [],
+        announced: { v4: [], v6: [] },
+        manualPrefixes: ['192.0.2.0/24'],
+        prefixes: { v4: ['192.0.2.0/24'], v6: [] },
+        updatedAt: Date.now(),
+      } as never),
+    );
+    await expect(
+      t.mutation(internal.sniFamilies.create, {
+        slug: 'r2',
+        label: 'R2',
+        targetAddress: 'target.example',
+        targetPort: 443,
+        targetKind: 'sni-router',
+        network: 'net-a',
+      }),
+    ).rejects.toThrow(/router_no_network/);
+    await expect(
+      t.mutation(internal.sniFamilies.update, { slug: 'fam', network: 'net-a' }),
+    ).rejects.toThrow(/router_no_network/);
+    // A list with one cover site keeps no `site` on its rows.
+    await t.mutation(internal.sniFamilies.create, {
+      slug: 'plain',
+      label: 'Plain',
+      targetAddress: 'target.example',
+      targetPort: 443,
+    });
+    await t.mutation(internal.sniFamilies.importNames, { slug: 'plain', lines: ['p.example'] });
+    const plain = await t.query(internal.sniFamilies.detail, { slug: 'plain' });
+    expect(plain.names[0]!.site).toBeNull();
   });
 });
 

@@ -72,6 +72,7 @@
     offNetworkChip,
     preferenceSavedWords,
     retireBody,
+    siteSentence,
     whereWords,
     withPreferred,
     withoutPreferred,
@@ -160,6 +161,7 @@
   );
   let history = $derived(row ? historyLines(row) : []);
   let offChip = $derived(row ? offNetworkChip(row) : null);
+  let site = $derived(row ? siteSentence(row) : null);
 
   let busy = $state(false);
   async function run<T>(work: () => Promise<T>): Promise<T | null> {
@@ -277,7 +279,10 @@
     <Sheet.Header class="border-b">
       <Sheet.Title class="font-mono break-all">{name ?? 'SNI'}</Sheet.Title>
       <Sheet.Description>
-        {#if page}
+        {#if page?.list.router}
+          On the list {page.list.label}: each SNI is covered by its own site, and SNIs off the list
+          by {page.list.cover}.
+        {:else if page}
           On the list {page.list.label}, cover site {page.list.cover}{page.list.network
             ? `, on ${page.list.network}`
             : ''}.
@@ -317,8 +322,34 @@
         <section class="space-y-1.5">
           {@render section('Checks')}
           <p>{checkSentence(row)}</p>
-          <!-- Not allowed: the check's own sentence above says it already. -->
-          {#if offChip && row.useAnyway}
+          {#if site}
+            <!-- A router list's SNI: off-network is per front, by its own site's network. -->
+            <p class={offChip ? 'text-amber-700 dark:text-amber-400' : ''}>{site}</p>
+            {#if row.useAnyway}
+              <p class="text-amber-700 dark:text-amber-400">
+                Allowed off-network by {row.useAnyway.by ?? 'an admin'}{row.useAnyway.reason
+                  ? `, "${row.useAnyway.reason}"`
+                  : ''}. Its own checks still apply.
+              </p>
+            {/if}
+            {#if row.useAnyway || offersUseAnyway(row)}
+              <div>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={busy}
+                  onclick={() => {
+                    offOn = !row.useAnyway;
+                    offReason = '';
+                    offOpen = true;
+                  }}
+                >
+                  {row.useAnyway ? OFF_NETWORK_WORDS.stop : OFF_NETWORK_WORDS.allow}
+                </Button>
+              </div>
+            {/if}
+          {:else if offChip && row.useAnyway}
+            <!-- Not allowed: the check's own sentence above says it already. -->
             <p class="text-amber-700 dark:text-amber-400">
               {offChip}: allowed by {row.useAnyway.by ?? 'an admin'}{row.useAnyway.reason
                 ? `, "${row.useAnyway.reason}"`
@@ -504,7 +535,8 @@
             </div>
           {/if}
 
-          {#if row.useAnyway || offersUseAnyway(row)}
+          <!-- A router list's SNI has it under its checks, beside where its own site lives. -->
+          {#if !row.site && (row.useAnyway || offersUseAnyway(row))}
             <div>
               <Button
                 variant="outline"
@@ -585,7 +617,13 @@
 <ConfirmDialog
   bind:open={offOpen}
   title={offOn ? OFF_NETWORK_WORDS.askTitle : OFF_NETWORK_WORDS.stopTitle}
-  body={offOn ? OFF_NETWORK_WORDS.askBody : OFF_NETWORK_WORDS.stopBody}
+  body={row?.site
+    ? offOn
+      ? OFF_NETWORK_WORDS.routerAskBody
+      : OFF_NETWORK_WORDS.routerStopBody
+    : offOn
+      ? OFF_NETWORK_WORDS.askBody
+      : OFF_NETWORK_WORDS.stopBody}
   confirmLabel={offOn ? OFF_NETWORK_WORDS.allow : OFF_NETWORK_WORDS.stop}
   danger={!offOn}
   onConfirm={setOffNetwork}

@@ -108,6 +108,11 @@ export const OFF_NETWORK_WORDS = {
     'It resolves outside the list’s network, so it does not match the network of the address it is shown on. Allow it only if you know it works where members are. The other checks still apply: the cover site must serve it, and it must resolve. If it stops resolving, it is not used until it resolves again.',
   stopBody:
     'It is checked against the list’s network again, like any other SNI. If it still resolves outside it, it fails and leaves members like any failing SNI.',
+  /** A cover-site router list's SNI: off-network is per front, by its own site's network. */
+  routerAskBody:
+    'Its own site is on another network than some fronts of its port, so those fronts do not offer it: a prober comparing the SNI with the address it reaches may find the pair odd. Allow it only if you know it works where members are. Its own checks still apply: if its own site stops serving it, it leaves members like any failing SNI.',
+  routerStopBody:
+    'Fronts on another network than its own site stop offering it. Members keep it through the fronts on its network.',
 } as const;
 
 /** The few fields of a row "Allow off-network" reads (`SniNameRow`). */
@@ -116,6 +121,8 @@ interface UseAnywayRow {
   code: string | null;
   offNetwork: boolean;
   useAnyway: { at: string; by: string | null; reason: string | null } | null;
+  /** A cover-site router list's SNI: its fronts, and how many are on another network. */
+  site?: { fronts: number; offNetwork: number } | null;
 }
 
 /**
@@ -124,11 +131,11 @@ interface UseAnywayRow {
  * retired server name is out of use for other reasons.
  */
 export function offersUseAnyway(n: UseAnywayRow): boolean {
-  return (
-    !n.useAnyway &&
-    n.code === 'q_off_network' &&
-    (n.status === 'active' || n.status === 'suspended')
-  );
+  if (n.useAnyway || (n.status !== 'active' && n.status !== 'suspended')) return false;
+  // A router list's SNI: some front of its port is on another network than its
+  // own site. Its own checks stay as they are, so a failing SNI still fails.
+  if (n.site) return n.site.offNetwork > 0;
+  return n.code === 'q_off_network';
 }
 
 /**
@@ -138,9 +145,11 @@ export function offersUseAnyway(n: UseAnywayRow): boolean {
 export function useAnywayWords(n: UseAnywayRow, now = Date.now()): string | null {
   const u = n.useAnyway;
   if (!u) return null;
-  const head = n.offNetwork
-    ? 'Allowed off-network: it resolves outside the list’s network. The other checks still apply.'
-    : 'Allowed off-network: it may resolve outside the list’s network. The other checks still apply.';
+  const head = n.site
+    ? 'Allowed off-network: fronts on another network than its own site offer it too. Its own checks still apply.'
+    : n.offNetwork
+      ? 'Allowed off-network: it resolves outside the list’s network. The other checks still apply.'
+      : 'Allowed off-network: it may resolve outside the list’s network. The other checks still apply.';
   const who = `Set by ${u.by ?? 'an admin'} ${ago(u.at, now)}.`;
   return [head, who, u.reason ? `Reason: ${u.reason}` : null].filter(Boolean).join(' ');
 }

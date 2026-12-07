@@ -78,6 +78,7 @@ describe('draftFrom', () => {
       port: '443',
       requireH2: false,
       network: '',
+      router: false,
     });
   });
 
@@ -90,6 +91,7 @@ describe('draftFrom', () => {
         port: '443',
         requireH2: true,
         network: 'net-a',
+        router: false,
       },
     );
     expect(

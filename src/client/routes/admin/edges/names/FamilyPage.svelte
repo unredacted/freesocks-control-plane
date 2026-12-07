@@ -335,7 +335,7 @@
       </p>
     {/if}
     {#each family.data.bindings as b (b.id)}
-      <FamilyPort binding={b} />
+      <FamilyPort binding={b} router={f.target.kind === 'sni-router'} />
     {:else}
       <p class="text-muted-foreground text-sm">
         Not used by any port yet. Open a node under Nodes and choose "Add an SNI list" on its

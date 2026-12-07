@@ -4,7 +4,9 @@ import {
   certCovers,
   coherenceOf,
   convertStep,
+  fallbackVerdict,
   foldThrough,
+  frontsOffNetwork,
   guardMoved,
   heldVerdicts,
   nodePortVerdict,
@@ -126,6 +128,16 @@ describe('convertStep', () => {
   });
 });
 
+describe('fallbackVerdict', () => {
+  it('needs only its through-node check: no member authenticates a random name', () => {
+    expect(fallbackVerdict(undefined)).toBe('waiting');
+    expect(fallbackVerdict({ through: 'pending', fails: 0 })).toBe('waiting');
+    expect(fallbackVerdict({ through: 'ok', fails: 0 })).toBe('ok');
+    expect(fallbackVerdict({ through: 'failed', fails: 1 })).toBe('waiting');
+    expect(fallbackVerdict({ through: 'failed', fails: 3 })).toBe('failed');
+  });
+});
+
 describe('heldVerdicts', () => {
   it('needs both proofs, and fails only on a retire-worthy run', () => {
     const proofs = new Map([
@@ -153,6 +165,15 @@ describe('coherence', () => {
     expect(offeredThrough({ siteNetworks: ['n1'] }, 'n1')).toBe(true);
     expect(offeredThrough({}, 'n2')).toBe(true);
     expect(offeredThrough({ siteNetworks: ['n1'] }, undefined)).toBe(true);
+  });
+  it("counts the fronts of a port on another network than the name's own site", () => {
+    expect(frontsOffNetwork(['n1'], ['n1', 'n2', undefined, 'n3'])).toEqual({
+      fronts: 4,
+      offNetwork: 2,
+    });
+    expect(frontsOffNetwork(undefined, ['n2'])).toEqual({ fronts: 1, offNetwork: 0 });
+    expect(frontsOffNetwork([], ['n2'])).toEqual({ fronts: 1, offNetwork: 1 });
+    expect(frontsOffNetwork(['n1'], [])).toEqual({ fronts: 0, offNetwork: 0 });
   });
 });
 

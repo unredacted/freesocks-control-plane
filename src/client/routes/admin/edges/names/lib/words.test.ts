@@ -44,6 +44,7 @@ const name = (over: Record<string, unknown> = {}) => ({
   preferredIn: [],
   vantage: [] as SniVantageRow[],
   delivery: { state: 'in_use' as const, inUseOn: 1, nodes: 1, onNode: true },
+  site: null,
   ...over,
 });
 describe('networks', () => {
@@ -255,6 +256,24 @@ describe('allow off-network', () => {
     expect(offersUseAnyway(name({ code: 'q_off_network', status: 'retired' }))).toBe(false);
     // Already on: the row offers to stop instead.
     expect(offersUseAnyway(name({ code: 'q_off_network', useAnyway: anyway }))).toBe(false);
+  });
+
+  test('a router list SNI: offered when a front of its port is on another network', () => {
+    const site = (offNetwork: number) => ({ networks: ['Net A'], fronts: 2, offNetwork });
+    expect(offersUseAnyway(name({ site: site(1) }))).toBe(true);
+    expect(offersUseAnyway(name({ site: site(0) }))).toBe(false);
+    // Its own checks are not lifted: a failing SNI is still offered the allow,
+    // and still fails (the page says the failure first).
+    expect(
+      offersUseAnyway(name({ site: site(2), code: 'q_unreachable', status: 'suspended' })),
+    ).toBe(true);
+    expect(offersUseAnyway(name({ site: site(2), status: 'burned' }))).toBe(false);
+    expect(offersUseAnyway(name({ site: site(2), useAnyway: anyway }))).toBe(false);
+    expect(useAnywayWords(name({ site: site(1), useAnyway: anyway }), NOW)).toMatch(
+      /fronts on another network than its own site offer it too/,
+    );
+    expect(OFF_NETWORK_WORDS.routerAskBody).not.toMatch(/—/);
+    expect(OFF_NETWORK_WORDS.routerStopBody).not.toMatch(/—/);
   });
 
   test('an allow stays in sight: what, who, when and why', () => {

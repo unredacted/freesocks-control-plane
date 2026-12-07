@@ -24,6 +24,7 @@ import {
   SniRolloutPlan,
   SniRolloutStarted,
   SniRolloutStatus,
+  SniRouterStatus,
   SniTestLink,
   SniVantageApplied,
   SniVantageRequested,
@@ -61,6 +62,11 @@ export const createFamily = (family: {
   requireH2: boolean;
   /** A network's slug: the target and every name must resolve inside it. */
   network?: string;
+  /**
+   * `sni-router`: each SNI is served by its own site through a router on the
+   * node, and the target is the default site for SNIs off the list.
+   */
+  targetKind?: 'static' | 'sni-router';
 }) => apiClient.post(`${BASE}/families`, family, Loose);
 /** Answers the list's slug after the change: a new `label` moves it (the old one keeps resolving). */
 export const updateFamily = (
@@ -99,6 +105,20 @@ export const useNamesAnyway = (slug: string, snis: string[], on: boolean, reason
     { snis, on, ...(reason ? { reason } : {}) },
     Loose,
   );
+// --- a port's cover-site router (docs/edges.md "A list with a site per name") ---------------
+export const fetchRouterStatus = (bindingId: string) =>
+  apiClient.get(`${BASE}/bindings/${enc(bindingId)}/router`, SniRouterStatus);
+/** Turn it on: its own op, then proven node by node (`converting`, then `active`). */
+export const turnRouterOn = (bindingId: string, acknowledgeUnverified = false) =>
+  apiClient.post(
+    `${BASE}/bindings/${enc(bindingId)}/router`,
+    acknowledgeUnverified ? { acknowledgeUnverified: true } : {},
+    Loose,
+  );
+/** Turn it off: SNIs only their own site serves drain first, then the cover site comes back. */
+export const turnRouterOff = (bindingId: string) =>
+  apiClient.post(`${BASE}/bindings/${enc(bindingId)}/router-off`, {}, Loose);
+
 /** Move SNIs to another list: checked against its cover site there, drained here. */
 export const moveNames = (slug: string, snis: string[], to: string) =>
   apiClient.post(`${BASE}/families/${enc(slug)}/names/move`, { snis, to }, SniMoved);
@@ -237,7 +257,18 @@ export const sniKeys = {
   huntFamily: (slug: string) => [...ROOT, 'hunt', 'family', slug] as const,
   transports: (backendSlug: string) => [...ROOT, 'transports', backendSlug] as const,
   sample: (ask: SampleAsk) => [...ROOT, 'sample', ask] as const,
+  router: (bindingId: string) => [...ROOT, 'router', bindingId] as const,
 };
+
+/** A port's cover-site router: every 15 s while it changes, else every minute. */
+export const routerQuery = (bindingId: () => string, enabled: () => boolean = () => true) =>
+  createQuery(() => ({
+    queryKey: sniKeys.router(bindingId()),
+    queryFn: () => fetchRouterStatus(bindingId()),
+    enabled: enabled(),
+    refetchInterval: (q: { state: { data?: SniRouterStatus } }) =>
+      q.state.data?.state === 'converting' || q.state.data?.state === 'reverting' ? 15_000 : 60_000,
+  }));
 
 /** One sample member's ports (a new seed is a new member). */
 export const sampleQuery = (ask: () => SampleAsk, enabled: () => boolean = () => true) =>
