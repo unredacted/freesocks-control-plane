@@ -77,6 +77,23 @@ type KnownCode =
   | FreedomWithheldReason;
 
 const COPY = {
+  // --- a setup run's own errors (convex/lib/edges/stepErrors.ts) ----------------------
+  internal_error: {
+    label: 'FCP error',
+    explain:
+      'An error inside FCP stopped this step, not the provider. FCP tried it several times. The addresses made so far are kept.',
+    fix: 'Try again.',
+  },
+  write_conflict: {
+    label: 'Busy database',
+    explain: 'Another job kept changing the same records, so the step could not save.',
+    fix: 'Try again.',
+  },
+  system_error: {
+    label: 'Temporary error',
+    explain: 'The database had a temporary problem while the step ran.',
+    fix: 'Try again.',
+  },
   // --- origin --------------------------------------------------------------------------
   no_origin: {
     label: 'No origin chosen',
@@ -2805,6 +2822,12 @@ export const SETUP_RUN_NEED_COPY: Record<SetupRunNeed, CodeCopy> = {
     label: 'Provider step failed',
     explain: 'The provider could not create or publish the address. The detail names the step.',
     fix: 'Try again (Choose another account).',
+  },
+  internal_error: {
+    label: 'FCP error',
+    explain:
+      'An error inside FCP stopped this step, not the provider. FCP tried it several times. The addresses made so far are kept.',
+    fix: 'Try again.',
   },
   address_unreachable: {
     label: 'Address unreachable',

@@ -359,6 +359,7 @@ import type * as lib_edges_sni_realHost from "../lib/edges/sni/realHost.js";
 import type * as lib_edges_sni_router from "../lib/edges/sni/router.js";
 import type * as lib_edges_sni_slug from "../lib/edges/sni/slug.js";
 import type * as lib_edges_sni_vantage from "../lib/edges/sni/vantage.js";
+import type * as lib_edges_stepErrors from "../lib/edges/stepErrors.js";
 import type * as lib_edges_testing_fakeBackend from "../lib/edges/testing/fakeBackend.js";
 import type * as lib_edges_testing_fakeCloudFront from "../lib/edges/testing/fakeCloudFront.js";
 import type * as lib_edges_testing_fakeEdgeOne from "../lib/edges/testing/fakeEdgeOne.js";
@@ -870,6 +871,7 @@ declare const fullApi: ApiFromModules<{
   "lib/edges/sni/router": typeof lib_edges_sni_router;
   "lib/edges/sni/slug": typeof lib_edges_sni_slug;
   "lib/edges/sni/vantage": typeof lib_edges_sni_vantage;
+  "lib/edges/stepErrors": typeof lib_edges_stepErrors;
   "lib/edges/testing/fakeBackend": typeof lib_edges_testing_fakeBackend;
   "lib/edges/testing/fakeCloudFront": typeof lib_edges_testing_fakeCloudFront;
   "lib/edges/testing/fakeEdgeOne": typeof lib_edges_testing_fakeEdgeOne;

@@ -3199,6 +3199,10 @@ export default defineSchema({
     stageEnteredAt: v.number(),
     stepStartedAt: v.optional(v.number()),
     nextStepAt: v.optional(v.number()),
+    // Temporary errors in a row (a write conflict, a system error): the step is
+    // run again up to TRANSIENT_STEP_RETRIES times (lib/edges/stepErrors.ts).
+    // Cleared whenever the run moves on (`scheduleStep`, `transition`).
+    transientErrors: v.optional(v.number()),
     // When the current attempt began (a retry starts a new one); absent = the
     // first attempt, which began at `startedAt`.
     attemptStartedAt: v.optional(v.number()),

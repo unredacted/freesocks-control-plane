@@ -244,6 +244,8 @@ export function needButtons(code: string): NeedButtons {
       return { primary: B('Open its origin', 'manual_setup') };
     case 'choose_mode':
       return { primary: B('Choose connection mode', 'choose_mode') };
+    case 'internal_error':
+      return { primary: B('Try again', 'retry') };
     case 'provider_failed':
       return {
         primary: B('Try again', 'retry'),

@@ -38,6 +38,12 @@ import type { ActionCtx, MutationCtx, QueryCtx } from './_generated/server';
 import { internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import { writeAuditLog } from './lib/audit';
+import {
+  TRANSIENT_STEP_RETRIES,
+  isTransientStepError,
+  transientRetryDelayMs,
+  transientStepClass,
+} from './lib/edges/stepErrors';
 import { upsertSettingRow } from './appSettings';
 import {
   EDGE_KEYS,
@@ -414,7 +420,7 @@ async function scheduleStep(ctx: MutationCtx, runId: Id<'edgeSetupRuns'>, delayM
     runId,
     stepVersion: run.stepVersion,
   });
-  await ctx.db.patch(runId, { nextStepAt: Date.now() + delayMs });
+  await ctx.db.patch(runId, { nextStepAt: Date.now() + delayMs, transientErrors: undefined });
 }
 
 async function guard(
@@ -1171,6 +1177,7 @@ export const transition = internalMutation({
       stepVersion: r.stepVersion + 1,
       updatedAt: now,
       nextStepAt: undefined,
+      transientErrors: undefined,
       ...(a.need === null ? { need: undefined } : a.need ? { need: a.need } : {}),
       ...(a.listeners ? { listeners: a.listeners } : {}),
       ...(a.testLinks === null
@@ -1421,6 +1428,70 @@ export const markStepStarted = internalMutation({
     if (!r || r.stepVersion !== stepVersion) return null;
     await ctx.db.patch(runId, { stepStartedAt: Date.now() });
     return null;
+  },
+});
+
+/**
+ * A step threw a temporary error (lib/edges/stepErrors.ts): a write conflict
+ * another function kept winning, or a system error. Nothing of the step was
+ * written (each mutation is atomic), so the step runs again after a growing
+ * wait. After TRANSIENT_STEP_RETRIES in a row the run fails as
+ * `internal_error`: FCP's own error, never the provider's.
+ */
+export const retryAfterTransient = internalMutation({
+  args: {
+    runId: v.id('edgeSetupRuns'),
+    stepVersion: v.number(),
+    kind: v.union(v.literal('write_conflict'), v.literal('system_error')),
+    detail: v.string(),
+  },
+  handler: async (ctx, a) => {
+    const r = await guard(ctx, a.runId, a.stepVersion);
+    if (!r) return { retried: false as const };
+    const attempt = (r.transientErrors ?? 0) + 1;
+    const now = Date.now();
+    if (attempt > TRANSIENT_STEP_RETRIES) {
+      await ctx.db.patch(r._id, {
+        state: 'failed',
+        need: { code: 'internal_error', detail: a.kind },
+        stepVersion: r.stepVersion + 1,
+        nextStepAt: undefined,
+        transientErrors: undefined,
+        finishedAt: now,
+        expect: undefined,
+        updatedAt: now,
+        events: appendRunEvent(r.events, {
+          at: now,
+          level: 'error',
+          code: 'step_error',
+          detail: a.detail.slice(0, 200),
+        }),
+      });
+      const after = (await ctx.db.get(r._id))!;
+      await auditRun(ctx, after, 'edge.setup_run.finished', {
+        outcome: 'failed',
+        stage: r.stage,
+        code: 'internal_error',
+        verdicts: verdictsOf(after),
+      });
+      await onSetupRunEnded(ctx, r, r.generation);
+      return { retried: false as const };
+    }
+    const delayMs = transientRetryDelayMs(attempt);
+    await ctx.db.patch(r._id, {
+      stepVersion: r.stepVersion + 1,
+      updatedAt: now,
+      events: appendRunEvent(r.events, {
+        at: now,
+        level: 'warn',
+        code: 'step_retry',
+        detail: `${a.kind}, try ${attempt} of ${TRANSIENT_STEP_RETRIES} in ${Math.round(delayMs / 1000)} s`,
+      }),
+    });
+    await scheduleStep(ctx, r._id, delayMs);
+    // After scheduleStep, which clears the count when a run moves on.
+    await ctx.db.patch(r._id, { transientErrors: attempt });
+    return { retried: true as const, attempt, delayMs };
   },
 });
 
@@ -1795,6 +1866,17 @@ export const step = internalAction({
       }
     } catch (err) {
       const { code, message } = errCode(err);
+      // A write conflict or a system error says nothing about the run: run
+      // the step again (bounded), never call it the provider's failure.
+      if (isTransientStepError(err)) {
+        await ctx.runMutation(internal.edgeSetupRuns.retryAfterTransient, {
+          runId,
+          stepVersion: run.stepVersion,
+          kind: transientStepClass(err),
+          detail: `${code}: ${message}`.slice(0, 200),
+        });
+        return null;
+      }
       await ctx.runMutation(internal.edgeSetupRuns.transition, {
         runId,
         stepVersion: run.stepVersion,

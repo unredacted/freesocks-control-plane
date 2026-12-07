@@ -143,6 +143,8 @@ async function seed(
     realityClients?: StageOps['realityClients'];
     /** FCP's own client check of an address (default: not due, the card is shown). */
     clientConfirm?: StageOps['clientConfirm'];
+    /** Thrown by the nth request for verification probes (from 1) instead of asking. */
+    probeError?: (nth: number) => Error | null;
   } = {},
 ) {
   vi.useFakeTimers();
@@ -172,6 +174,7 @@ async function seed(
     hide: [] as Array<{ approvedUuids: string[] }>,
     restore: [] as string[],
     probes: [] as string[],
+    probeAttempts: 0,
     reapplied: [] as string[],
   };
   let hideResult: Partial<Awaited<ReturnType<StageOps['hideHosts']>>> = {};
@@ -181,6 +184,8 @@ async function seed(
   const ops: Partial<StageOps> = {
     ensureCredential: async () => ({ ok: true, reused: false }),
     requestVerificationProbes: async (_ctx, edgeId) => {
+      const refused = opts.probeError?.(++calls.probeAttempts);
+      if (refused) throw refused;
       calls.probes.push(edgeId as string);
       const evidence = opts.evidence?.(calls.probes.length) ?? 'partial';
       if (evidence === 'partial') await landPartialEvidence(t, edgeId);
@@ -1031,6 +1036,63 @@ describe('edgeSetupRuns: per-country checks before use', () => {
     const { runId } = await startRun(t, serverId, accountId);
     const r = await pump(t, runId, settled);
     expect(r.need?.code).toBe('try_it');
+  });
+});
+
+describe('edgeSetupRuns: a temporary error inside FCP', () => {
+  const conflict = () =>
+    new Error(
+      'Documents read from or written to the "probeRuns" table changed while this mutation was being run and on every subsequent retry.',
+    );
+
+  test('a write conflict runs the step again after a wait; the run goes on with the same address', async () => {
+    const { t, world, serverId, accountId, calls } = await seed({
+      probeError: (nth) => (nth <= 2 ? conflict() : null),
+    });
+    const { runId } = await startRun(t, serverId, accountId);
+    const r = await pump(t, runId, settled);
+    expect(r.need?.code).toBe('try_it');
+    expect(calls.probeAttempts).toBe(3);
+    const retries = r.events.filter((e) => e.code === 'step_retry');
+    expect(retries.map((e) => e.level)).toEqual(['warn', 'warn']);
+    expect(retries[0]!.detail).toContain('write_conflict, try 1 of 6');
+    expect(r.events.some((e) => e.code === 'step_error')).toBe(false);
+    expect(r.transientErrors).toBeUndefined();
+    expect(world.lbCreates()).toBe(1);
+  });
+
+  test('still failing after six tries: FCP error, not the provider; the address is kept and Try again goes on', async () => {
+    let failing = true;
+    const { t, world, serverId, accountId } = await seed({
+      probeError: () => (failing ? conflict() : null),
+    });
+    const { runId } = await startRun(t, serverId, accountId);
+    let r = await pump(t, runId, settled);
+    expect(r.state).toBe('failed');
+    expect(r.stage).toBe('verify');
+    expect(r.need).toMatchObject({ code: 'internal_error', detail: 'write_conflict' });
+    expect(r.events.filter((e) => e.code === 'step_retry')).toHaveLength(6);
+    expect(r.events.at(-1)).toMatchObject({ level: 'error', code: 'step_error' });
+    const edgeId = r.listeners[0]!.edgeId!;
+    expect((await t.run((ctx) => ctx.db.get(edgeId)))!.status).not.toBe('cancelled');
+    failing = false;
+    await t.mutation(internal.edgeSetupRuns.retry, { runId });
+    r = await pump(t, runId, settled);
+    expect(r.need?.code).toBe('try_it');
+    expect(r.listeners[0]!.edgeId).toBe(edgeId);
+    expect(world.lbCreates()).toBe(1);
+  });
+
+  test('a refusal FCP raised on purpose still ends the step at once', async () => {
+    const { t, serverId, accountId, calls } = await seed({
+      probeError: () => new ConvexError({ code: 'edge.not_offered', message: 'no' }),
+    });
+    const { runId } = await startRun(t, serverId, accountId);
+    const r = await pump(t, runId, settled);
+    expect(r.state).toBe('failed');
+    expect(r.need).toMatchObject({ code: 'provider_failed', detail: 'edge.not_offered' });
+    expect(calls.probeAttempts).toBe(1);
+    expect(r.events.some((e) => e.code === 'step_retry')).toBe(false);
   });
 });
 
