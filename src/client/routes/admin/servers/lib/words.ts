@@ -898,6 +898,11 @@ export function retirementSteps(
   }));
 }
 
+/** The line beside "Open progress" when the node's newest fronting run stopped. */
+export function stoppedRunWords(need: string | null): string {
+  return `Its fronting stopped. ${runNeedStep(need)}`;
+}
+
 /** The line beside "Open progress" on a fronted node's page, while its protection is open. */
 export function protectionWords(p: ProtectionLike, stage?: string): string {
   if (stage === 'activating') return 'Approved. Its fronting carries on in a moment.';

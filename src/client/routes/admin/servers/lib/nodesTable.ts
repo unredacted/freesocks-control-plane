@@ -199,12 +199,11 @@ export function addressesWords(origin: OriginRow | null, status: OriginStatus | 
   return parts.join(', ');
 }
 
+// The live run, else a stopped one nothing replaced: whatever outranks it in
+// the row's status, its card (with Try again) must stay one click away.
 function runOf(status: OriginStatus | null): string | null {
   if (!status) return null;
-  return (
-    status.runId ??
-    (status.kind === 'needs-you' && status.code === 'setup_run_failed' ? status.failedRunId : null)
-  );
+  return status.runId ?? status.failedRunId;
 }
 
 function originStatusWords(status: OriginStatus | null): { dot: RowDot; sentence: string } | null {

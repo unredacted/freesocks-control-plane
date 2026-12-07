@@ -102,16 +102,23 @@ export const intentsView = internalQuery({
       const retirement = i.retirementId ? await ctx.db.get(i.retirementId) : null;
       const run = i.activation.currentRunId ? await ctx.db.get(i.activation.currentRunId) : null;
       // The guided setup run protecting this node right now (fronted nodes).
+      const runs = await ctx.db
+        .query('edgeSetupRuns')
+        .withIndex('by_origin', (q) =>
+          q.eq('backendServerId', backendServerId).eq('nodeName', i.name),
+        )
+        .collect();
       const protection =
-        (
-          await ctx.db
-            .query('edgeSetupRuns')
-            .withIndex('by_origin', (q) =>
-              q.eq('backendServerId', backendServerId).eq('nodeName', i.name),
-            )
-            .collect()
-        ).find((r) => r.state === 'running' || r.state === 'waiting' || r.state === 'needs_you') ??
-        null;
+        runs.find(
+          (r) => r.state === 'running' || r.state === 'waiting' || r.state === 'needs_you',
+        ) ?? null;
+      // The newest run stopped and nothing replaced it: its card (with Try again)
+      // is the way on, so the page links to it (edgeOperator's setupRunsOf rule).
+      const newest = runs.reduce<(typeof runs)[number] | null>(
+        (a, r) => (!a || r._creationTime > a._creationTime ? r : a),
+        null,
+      );
+      const stopped = !protection && newest?.state === 'failed' ? newest : null;
       out.push({
         id: i._id as string,
         name: i.name,
@@ -141,6 +148,13 @@ export const intentsView = internalQuery({
               stage: protection.stage,
               state: protection.state,
               need: protection.need?.code ?? null,
+            }
+          : null,
+        stoppedRun: stopped
+          ? {
+              runId: stopped._id as string,
+              stage: stopped.stage,
+              need: stopped.need?.code ?? null,
             }
           : null,
         // Where the ladder is, and since when it waits there (the page words the steps).

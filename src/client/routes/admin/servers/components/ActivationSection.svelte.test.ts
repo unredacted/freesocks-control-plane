@@ -146,3 +146,38 @@ describe('a protection waiting for go-live approval', () => {
     expect(buttons()).toContain('Open progress');
   });
 });
+
+describe('a fronting run that stopped', () => {
+  const buttons = () => [...document.querySelectorAll('button')].map((b) => b.textContent?.trim());
+
+  test('says it stopped, what to do, and links to its card', () => {
+    const onOpenRun = vi.fn();
+    mount(
+      null,
+      closedNode({
+        stage: 'machine_ready',
+        stoppedRun: { runId: 'run-7', stage: 'verify', need: 'internal_error' },
+      }),
+      { onOpenRun },
+    );
+    expect(document.body.textContent).toMatch(/Its fronting stopped\. An error inside FCP/);
+    const open = [...document.querySelectorAll('button')].find(
+      (b) => b.textContent?.trim() === 'Open progress',
+    )!;
+    open.click();
+    expect(onOpenRun).toHaveBeenCalledWith('run-7');
+  });
+
+  test('a run in progress wins over a stopped one', () => {
+    mount(
+      null,
+      closedNode({
+        stage: 'machine_ready',
+        protection: { runId: 'run-8', stage: 'provision', state: 'running', need: null },
+        stoppedRun: { runId: 'run-7', stage: 'verify', need: 'internal_error' },
+      }),
+    );
+    expect(document.body.textContent).not.toMatch(/Its fronting stopped/);
+    expect(buttons().filter((b) => b === 'Open progress')).toHaveLength(1);
+  });
+});

@@ -31,12 +31,8 @@
   let { row, status, href, onOpenRun }: Props = $props();
 
   const relay = $derived(row.relay);
-  const runId = $derived(
-    status?.runId ??
-      (status?.kind === 'needs-you' && status.code === 'setup_run_failed'
-        ? status.failedRunId
-        : null),
-  );
+  // A stopped run stays linked whatever outranks it in the status.
+  const runId = $derived(status?.runId ?? status?.failedRunId ?? null);
   const name = $derived(
     relay.label ?? (relay.origin.kind === 'panel-node' ? relay.origin.nodeName : relay.slug),
   );

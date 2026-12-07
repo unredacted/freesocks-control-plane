@@ -376,6 +376,25 @@ describe('buildNodeRows', () => {
     });
     expect(row!.runId).toBe('run-9');
   });
+
+  test('a stopped run stays reachable when another problem outranks it', () => {
+    const [row] = buildNodeRows({
+      backends: [],
+      origins: [origin('m')],
+      statuses: new Map([
+        [
+          'm',
+          status({
+            kind: 'needs-you',
+            dot: 'amber',
+            code: 'node_awaiting_approval',
+            failedRunId: 'run-9',
+          }),
+        ],
+      ]),
+    });
+    expect(row!.runId).toBe('run-9');
+  });
 });
 
 describe('filters', () => {

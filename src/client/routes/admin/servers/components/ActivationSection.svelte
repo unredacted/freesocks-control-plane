@@ -54,7 +54,13 @@
   import { edgesPaths } from '../../edges/lib/routes';
   import StatusDot from '../../edges/simple/StatusDot.svelte';
   import { codeOf } from '../lib/run';
-  import { protectionWords, retirementSteps, serverErrorWords, stageWords } from '../lib/words';
+  import {
+    protectionWords,
+    retirementSteps,
+    serverErrorWords,
+    stageWords,
+    stoppedRunWords,
+  } from '../lib/words';
   import NodeApprovalCard from './NodeApprovalCard.svelte';
 
   let {
@@ -286,6 +292,17 @@
           Build a test link
         </Button>
       {/if}
+    </div>
+  {/if}
+
+  {#if !direct && !intent.protection && !intent.retirement && intent.stoppedRun}
+    <!-- The newest fronting run stopped: its card (with Try again) is the way on. -->
+    {@const r = intent.stoppedRun}
+    <div
+      class="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-sm"
+    >
+      <span>{stoppedRunWords(r.need)}</span>
+      <Button size="sm" variant="outline" onclick={() => openRun(r.runId)}>Open progress</Button>
     </div>
   {/if}
 
