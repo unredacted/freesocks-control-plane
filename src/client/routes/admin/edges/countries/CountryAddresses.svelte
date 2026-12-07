@@ -136,7 +136,9 @@
         <span class="text-muted-foreground block truncate text-xs" title={where(a)}>
           {#if a.v6}
             <span class="font-mono">{a.v6.address}</span>
-            {#if a.v6.state !== a.state}
+            {#if a.v6.serves}
+              (works here, members are handed it first)
+            {:else if a.v6.state !== a.state}
               ({a.v6.state ? STATE_WORDS[a.v6.state].label.toLowerCase() : 'not known'})
             {/if}
             <span aria-hidden="true"> · </span>

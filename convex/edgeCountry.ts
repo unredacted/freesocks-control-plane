@@ -40,17 +40,21 @@ import {
   combinedState,
   expireAddressTrack,
   expireHandshakeTrack,
+  expireV6Track,
   nextAddressTrack,
   nextHandshakeTrack,
+  nextV6Track,
   roundVerdict,
   stateUntil,
   trackUntil,
+  v6ServesIn,
   type AddressTrack,
   type BatchMeasurement,
   type HandshakeTrack,
   type PathFamily,
   type RoundRun,
   type TrackState,
+  type V6Track,
 } from './lib/edges/country/verdict';
 import {
   countryGroupKey,
@@ -192,6 +196,8 @@ async function writeEvidence(
   next: {
     address: AddressTrack;
     handshake: HandshakeTrack;
+    /** The IPv6 track; absent = the row's own, unchanged. */
+    v6?: V6Track;
     lastRound?: Evidence['lastRound'];
     paths?: Evidence['paths'];
     lastRoundAt?: number;
@@ -199,7 +205,8 @@ async function writeEvidence(
   now: number,
 ): Promise<{ before: TrackState; after: TrackState }> {
   const combined = combinedState(next.address, next.handshake);
-  const until = trackUntil(next.address, next.handshake);
+  const v6 = next.v6 ?? prev?.v6;
+  const until = trackUntil(next.address, next.handshake, v6);
   const row = {
     edgeId: edge._id,
     relayId: edge.relayId,
@@ -207,6 +214,7 @@ async function writeEvidence(
     country,
     address: next.address,
     handshake: next.handshake,
+    ...(v6 ? { v6 } : {}),
     combined,
     stateUntil: stateUntil(next.address, next.handshake),
     until,
@@ -318,6 +326,12 @@ export async function settleRoundIfDone(
       },
     );
     const handshake = expireHandshakeTrack(prev?.handshake ?? EMPTY_HANDSHAKE_TRACK, now);
+    // The IPv6 path beside IPv4, on its own track (never a block of its own).
+    const v6 = nextV6Track(
+      expireV6Track(prev?.v6, now),
+      { result: verdict.v6Result, at },
+      windowMs,
+    );
     const t = await writeEvidence(
       ctx,
       edge,
@@ -326,6 +340,7 @@ export async function settleRoundIfDone(
       {
         address,
         handshake,
+        v6,
         lastRound: {
           roundId,
           at,
@@ -464,7 +479,15 @@ export async function noteNameBatch(
   let address = expireAddressTrack(prev?.address ?? EMPTY_ADDRESS_TRACK, now);
   if (reading === 'path' && !paired)
     address = { ...address, repeatAt: Math.min(address.repeatAt ?? now, now) };
-  const t = await writeEvidence(ctx, edge, b.country, prev, { address, handshake }, now);
+  const v6 = expireV6Track(prev?.v6, now);
+  const t = await writeEvidence(
+    ctx,
+    edge,
+    b.country,
+    prev,
+    { address, handshake, ...(v6 ? { v6 } : {}) },
+    now,
+  );
   await auditState(ctx, edge, b.country, 'handshake', t, handshake.reason ?? null);
   await refreshGroup(ctx, groupKey, b.country, now);
   await refreshEdgeCountryState(ctx, edge._id, now);
@@ -608,11 +631,14 @@ export async function refreshEdgeCountryState(
       now,
     });
     if (eff.state === 'unknown' || !eff.from) continue;
+    // Blocked over IPv4 while its own IPv6 is proven there: served over IPv6.
+    const v6Works = v6ServesIn({ state: eff.state, from: eff.from }, o ?? null, now);
     byCountry.push({
       country,
       state: eff.state,
       from: eff.from,
       ...(eff.until !== undefined ? { until: eff.until } : {}),
+      ...(v6Works ? { v6Works } : {}),
     });
   }
   const before = JSON.stringify(edge.countryState?.byCountry ?? []);
@@ -815,14 +841,16 @@ export const expire = internalMutation({
     for (const row of due) {
       const address = expireAddressTrack(row.address, now);
       const handshake = expireHandshakeTrack(row.handshake, now);
+      const v6 = expireV6Track(row.v6, now);
       const edge = await ctx.db.get(row.edgeId);
       const combined = combinedState(address, handshake);
       await ctx.db.patch(row._id, {
         address,
         handshake,
+        ...(v6 ? { v6 } : {}),
         combined,
         stateUntil: stateUntil(address, handshake),
-        until: trackUntil(address, handshake),
+        until: trackUntil(address, handshake, v6),
         updatedAt: now,
       });
       if (edge && combined !== row.combined)
@@ -859,7 +887,13 @@ export const expire = internalMutation({
     // grade moved elsewhere, or a pass was missed) is rewritten too.
     const active = await activeEdges(ctx.db);
     for (const e of active)
-      if ((e.countryState?.byCountry ?? []).some((c) => c.until !== undefined && c.until <= now))
+      if (
+        (e.countryState?.byCountry ?? []).some(
+          (c) =>
+            (c.until !== undefined && c.until <= now) ||
+            (c.v6Works?.until !== undefined && c.v6Works.until <= now),
+        )
+      )
         edges.add(e._id);
     await settleGroupsAndEdges(ctx, [...groups], [...edges], now, active);
     if (full && rounds < MAX_EXPIRY_ROUNDS)
@@ -1199,5 +1233,68 @@ export const purgeForRollback = internalMutation({
         cursor: done ? null : cursor,
       });
     return { step, done };
+  },
+});
+
+/**
+ * Before deploying a build without the IPv6 track (docs/edges.md "Served over
+ * IPv6", Rollback): strips `edgeCountryEvidence.v6` and every
+ * `edges.countryState` entry's `v6Works`, page by page, so the older schema
+ * accepts what is left. Round settles keep writing them meanwhile: run it
+ * right before the push, and again if the push is refused.
+ */
+export const stripV6ForRollback = internalMutation({
+  args: {
+    step: v.optional(v.union(v.literal('evidence'), v.literal('edges'))),
+    cursor: v.optional(v.union(v.string(), v.null())),
+  },
+  handler: async (ctx, a) => {
+    const step = a.step ?? 'evidence';
+    const PAGE = 200;
+    let stripped = 0;
+    let done: boolean;
+    let cursor: string | null;
+    if (step === 'evidence') {
+      const page = await ctx.db
+        .query('edgeCountryEvidence')
+        .paginate({ cursor: a.cursor ?? null, numItems: PAGE });
+      for (const r of page.page) {
+        if (r.v6 === undefined) continue;
+        await ctx.db.patch(r._id, {
+          v6: undefined,
+          until: trackUntil(r.address, r.handshake),
+        });
+        stripped++;
+      }
+      done = page.isDone;
+      cursor = page.continueCursor;
+    } else {
+      const page = await ctx.db
+        .query('edges')
+        .paginate({ cursor: a.cursor ?? null, numItems: PAGE });
+      for (const e of page.page) {
+        const byCountry = e.countryState?.byCountry ?? [];
+        if (!byCountry.some((c) => c.v6Works !== undefined)) continue;
+        await ctx.db.patch(e._id, {
+          countryState: {
+            ...e.countryState!,
+            byCountry: byCountry.map(({ v6Works, ...rest }) => {
+              void v6Works;
+              return rest;
+            }),
+          },
+        });
+        stripped++;
+      }
+      done = page.isDone;
+      cursor = page.continueCursor;
+    }
+    const following = done ? (step === 'evidence' ? 'edges' : null) : step;
+    if (following)
+      await ctx.scheduler.runAfter(0, internal.edgeCountry.stripV6ForRollback, {
+        step: following,
+        cursor: done ? null : cursor,
+      });
+    return { step, done, stripped };
   },
 });

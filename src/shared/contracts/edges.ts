@@ -1656,6 +1656,8 @@ export const EdgeCountryRow = z.object({
       from: z.enum(COUNTRY_STATE_FROM),
       /** Epoch ms the state stands until (absent for a mark). */
       until: z.number().optional(),
+      /** Blocked over IPv4 while its own IPv6 is proven there: served over IPv6 (until when). */
+      v6Works: z.object({ until: z.number().optional() }).optional(),
     })
     .nullable(),
   address: z.object({
@@ -1858,7 +1860,14 @@ export const CountryViewAddress = z.object({
   /** The hostname of an L7 front, else IPv4, else IPv6. */
   address: z.string(),
   /** The IPv6 address beside an IPv4 one, with its own state from there (null = not known). */
-  v6: z.object({ address: z.string(), state: ViewState.nullable() }).nullable(),
+  v6: z
+    .object({
+      address: z.string(),
+      state: ViewState.nullable(),
+      /** Blocked here over IPv4 while this IPv6 is proven here: a working address (IPv6 first). */
+      serves: z.boolean().default(false),
+    })
+    .nullable(),
   state: ViewState,
   basis: z.enum(COUNTRY_VIEW_ADDRESS_BASES),
   /** How long a graded state holds (null: a mark, or not graded). */
@@ -2039,6 +2048,8 @@ export const CountryViewHanded = z.object({
   onBlockedName: z.number(),
   /** Members whose first address is at a location meant for this country (steered only). */
   onMeantFirst: z.number().default(0),
+  /** Members handed IPv6 first on an address blocked here over IPv4 (served over IPv6; not blocked). */
+  onV6First: z.number().default(0),
 });
 export type CountryViewHanded = z.infer<typeof CountryViewHanded>;
 
@@ -2104,8 +2115,10 @@ const CountryViewCounts = z.object({
   unknown: z.number(),
 });
 export const CountryViewTotals = z.object({
-  /** Published addresses. */
+  /** Published addresses (one served over IPv6 there counts as proven). */
   addresses: CountryViewCounts,
+  /** Published addresses blocked there over IPv4 but served over IPv6 (part of `proven`). */
+  servedOverV6: z.number().default(0),
   /** Active names, each counted once. */
   names: CountryViewCounts,
   originsAtRisk: z.number(),

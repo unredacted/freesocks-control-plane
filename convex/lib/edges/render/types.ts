@@ -80,6 +80,12 @@ export interface RenderEndpoint {
    * one by hand). Ranked after every first-name entry and before further names.
    */
   fallback?: boolean;
+  /**
+   * The endpoint is served over IPv6 in the member's country (its IPv4 is
+   * blocked there, `AssignedEndpoint.v6Lead`): its IPv6 entry ranks first,
+   * then its name, then its IPv4 (docs/edges.md "Served over IPv6").
+   */
+  v6Lead?: boolean;
 }
 
 export interface RenderRuleInput {
@@ -167,13 +173,18 @@ export function orderEndpoints(
     // Every first-name entry (both roles, both families) outranks every
     // further-name entry, so a cap cuts the extra names first; a named
     // address's raw IPs sit between them (a blocked name takes its further
-    // names with it, never its IPs), IPv4 before IPv6.
-    return (
-      (variant > 0 ? 1000 : e.fallback ? 500 : 0) +
-      roleRank * 100 +
-      variant * 2 +
-      (e.family === 'v6' ? 1 : 0)
-    );
+    // names with it, never its IPs), IPv4 before IPv6. An endpoint served
+    // over IPv6 (`v6Lead`) puts its IPv6 first, then its name, then its IPv4.
+    const family = e.v6Lead
+      ? e.family === 'v6'
+        ? 0
+        : e.family === 'name'
+          ? 1
+          : 2
+      : e.family === 'v6'
+        ? 1
+        : 0;
+    return (variant > 0 ? 1000 : e.fallback ? 500 : 0) + roleRank * 100 + variant * 3 + family;
   };
   const sorted = [...endpoints].sort((a, b) => rank(a) - rank(b));
   return rule.maxEntries > 0 ? sorted.slice(0, rule.maxEntries) : sorted;

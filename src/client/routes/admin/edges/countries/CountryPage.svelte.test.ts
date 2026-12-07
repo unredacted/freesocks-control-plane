@@ -99,6 +99,7 @@ function view(over: Partial<CountryViewResponse> = {}): CountryViewResponse {
     curated: false,
     totals: {
       addresses: ZERO,
+      servedOverV6: 0,
       names: ZERO,
       originsAtRisk: 0,
       lastEvidenceAt: null,

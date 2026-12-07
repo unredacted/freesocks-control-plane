@@ -197,6 +197,11 @@ export function ruleCanEmitV6(
  * room for an alternative. Further server names (`alternates`) become entries
  * only in a body with an auto group (`namesInBody`).
  *
+ * Served over IPv6 (`AssignedEndpoint.v6Lead`: the member's country blocks the
+ * address over IPv4 while its IPv6 works there): the IPv6 entry comes first in
+ * every format, then the name, and the IPv4 stays behind them as a fallback,
+ * never dropped (a member whose network has no IPv6 still holds it).
+ *
  * Leak guard: an endpoint whose address is the origin itself is never emitted,
  * whatever the pool says; `leaked` counts them so the caller can refuse.
  */
@@ -250,6 +255,9 @@ export function renderEntriesChecked(
   const label = '';
   const push = (ep: AssignedEndpoint | null) => {
     if (!ep) return;
+    // IPv6 first only where this render emits it (the assignment never marks
+    // an endpoint otherwise; a fixed rule could still say no).
+    const v6Lead = ep.v6Lead === true && wantV6 && !!ep.edge.addresses.v6;
     const base = {
       role: ep.role,
       edgeId: ep.edge.edgeId,
@@ -257,6 +265,7 @@ export function renderEntriesChecked(
       port: ep.edge.edgePort,
       sni: ep.sni,
       hostHeader: ep.hostHeader,
+      ...(v6Lead ? { v6Lead: true } : {}),
     };
     const hostname = edgeHostname(ep.edge);
     if (hostname) {
@@ -289,7 +298,13 @@ export function renderEntriesChecked(
       };
       const ipv6: RenderEndpoint | null =
         v6 && wantV6 ? { ...base, label, address: v6, family: 'v6' } : null;
-      if (hasAutoGroup) {
+      if (v6Lead && ipv6) {
+        // Served over IPv6 there: the IPv6 entry leads (before the name, which
+        // a client may dial over the blocked IPv4 first), the IPv4 is the
+        // fallback behind every first entry, in every format.
+        out.push(ipv6);
+        out.push(ipv4);
+      } else if (hasAutoGroup) {
         // The IPv6 entry ranks as without a name; the IPv4 is the fallback.
         if (ipv6) out.push(ipv6);
         out.push(ipv4);
