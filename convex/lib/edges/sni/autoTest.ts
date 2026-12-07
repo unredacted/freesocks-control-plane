@@ -12,7 +12,11 @@ import type {
 export const AUTO_FIRST_DELAY_MS = 60_000;
 /** A test that did not pass is tried again no sooner than this (the sweep runs every 5 minutes). */
 export const AUTO_RETRY_MS = 10 * 60_000;
-/** Tests of one send on one node that may not pass before FCP leaves it to a person. */
+/**
+ * Tests of one send on one node that may not pass in one round before FCP
+ * stops. A person's "Test again", or FCP itself once
+ * `edge.sni.autoTest.retryAfterHours` have passed, starts another round.
+ */
 export const AUTO_MAX_FAILURES = 4;
 /**
  * How long FCP's receipt holds: the runs a sweep staggers, the check's 90 s
@@ -34,7 +38,7 @@ export interface AutoReceipt {
   sni: string;
   issuedAt: number;
   expiresAt: number;
-  /** A person asked FCP to test again: this one no longer counts toward its tries. */
+  /** FCP was asked to test again (by a person, or by itself after a pause): this one no longer counts toward its tries. */
   setAsideAt?: number;
   check?: {
     at: number;
@@ -55,6 +59,8 @@ export interface AutoTestView {
   verdict: ClientCheckVerdict | null;
   code: string | null;
   engines: Array<{ engine: ClientCheckEngine; code: string }>;
+  /** `stopped` only: when FCP starts another round by itself (null: it does not). */
+  retryAt: number | null;
 }
 
 const running = (r: AutoReceipt, now: number) => r.state === 'issued' && now <= r.expiresAt;
@@ -70,8 +76,16 @@ export function autoFailures(rows: readonly AutoReceipt[], now: number): number 
   ).length;
 }
 
-/** Where FCP's test of one send stands on one node (null: it never tested there). */
-export function autoTestOf(rows: readonly AutoReceipt[], now: number): AutoTestView | null {
+/**
+ * Where FCP's test of one send stands on one node (null: it never tested
+ * there). `retryAfterMs`: `edge.sni.autoTest.retryAfterHours` (0: never), for
+ * `retryAt` once it stopped.
+ */
+export function autoTestOf(
+  rows: readonly AutoReceipt[],
+  now: number,
+  retryAfterMs = 0,
+): AutoTestView | null {
   if (rows.length === 0) return null;
   const newest = rows.reduce((a, b) => (b.issuedAt > a.issuedAt ? b : a));
   const failures = autoFailures(rows, now);
@@ -82,10 +96,16 @@ export function autoTestOf(rows: readonly AutoReceipt[], now: number): AutoTestV
     verdict: newest.check?.verdict ?? null,
     code: newest.check?.code ?? null,
     engines: newest.check?.engines ?? [],
+    retryAt: null,
   };
   if (running(newest, now)) return { ...base, state: 'testing' };
   if (newest.state === 'confirmed') return { ...base, state: 'passed' };
-  if (failures >= AUTO_MAX_FAILURES) return { ...base, state: 'stopped' };
+  if (failures >= AUTO_MAX_FAILURES)
+    return {
+      ...base,
+      state: 'stopped',
+      retryAt: retryAfterMs > 0 ? autoStoppedAt(rows, now) + retryAfterMs : null,
+    };
   if (newest.state === 'superseded') return { ...base, state: 'voided' };
   if (newest.state === 'failed' && newest.check?.verdict && FAILING.has(newest.check.verdict))
     return { ...base, state: 'failed' };
@@ -107,4 +127,38 @@ export function autoTestDue(rows: readonly AutoReceipt[], now: number): boolean 
   if (live.length === 0) return true;
   const newest = live.reduce((a, b) => (b.issuedAt > a.issuedAt ? b : a));
   return newest.state === 'confirmed' || now - newest.issuedAt >= AUTO_RETRY_MS;
+}
+
+/**
+ * When the round that stopped ended: the newest try that counted and did not
+ * pass (its verdict, its lapse). FCP's own restart waits from here, so a
+ * person's "Test again" that ends in another stop starts the wait over.
+ */
+export function autoStoppedAt(rows: readonly AutoReceipt[], now: number): number {
+  let at = 0;
+  for (const r of counted(rows))
+    if (
+      r.state === 'failed' ||
+      r.state === 'expired' ||
+      (r.state === 'issued' && now > r.expiresAt)
+    )
+      at = Math.max(at, r.check?.at ?? r.expiresAt);
+  return at;
+}
+
+/**
+ * Whether the sweep starts another round of a stopped test by itself now: FCP
+ * stopped (`autoTestOf` says `stopped`), restarting is on (`retryAfterMs` > 0)
+ * and the round ended at least that long ago. One round per wait: the restart
+ * sets the round aside and starts its first test in the same write, so the
+ * next sweep sees a test running, then a fresh round.
+ */
+export function autoRetryDue(
+  rows: readonly AutoReceipt[],
+  now: number,
+  retryAfterMs: number,
+): boolean {
+  if (retryAfterMs <= 0) return false;
+  const t = autoTestOf(rows, now, retryAfterMs);
+  return t?.state === 'stopped' && t.retryAt !== null && now >= t.retryAt;
 }

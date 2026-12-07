@@ -835,6 +835,8 @@ export const AUDIT_PAYLOAD_ALLOWLIST: Readonly<Record<string, readonly string[]>
   ],
   // "Test again" after FCP stopped testing a send on a node: its used tries set aside.
   'edge.sni.names.test_again': ['relaySlug', 'listenerKey', 'generation', 'count'],
+  // FCP started another round by itself, `hours` (edge.sni.autoTest.retryAfterHours) after it stopped.
+  'edge.sni.names.auto_retry': ['relaySlug', 'listenerKey', 'generation', 'count', 'hours'],
   // Checks from inside a country: slugs, the country, the source and counts, never a name or an address.
   'edge.sni.vantage.batch': ['country', 'source', 'targetKind', 'count', 'trigger'],
   'edge.sni.vantage.request': ['slug', 'country', 'count', 'batches'],

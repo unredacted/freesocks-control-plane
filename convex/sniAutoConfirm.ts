@@ -28,9 +28,12 @@
  * A test that does not pass changes nothing for members: the receipt is
  * `failed` with the verdict or the code, the node's page says why, and the
  * operator's "Test one name" stays where it was. It is tried again on the
- * `sni-qualify` cron's cadence, at most `AUTO_MAX_FAILURES` times per send and
- * node; after that a person may ask for more tries (`testAgain`). A node with no such address stays manual (its page says so): the check
- * never dials a node's own address.
+ * `sni-qualify` cron's cadence, at most `AUTO_MAX_FAILURES` times in a round
+ * per send and node; after that a person may ask for another round
+ * (`testAgain`), and FCP starts one by itself once
+ * `edge.sni.autoTest.retryAfterHours` have passed (0: never). A node with no
+ * such address stays manual (its page says so): the check never dials a node's
+ * own address.
  */
 import { ConvexError, v, type Infer } from 'convex/values';
 import { internal } from './_generated/api';
@@ -56,6 +59,7 @@ import {
   AUTO_PER_SWEEP,
   AUTO_RECEIPT_TTL_MS,
   AUTO_STAGGER_MS,
+  autoRetryDue,
   autoTestDue,
   autoTestOf,
 } from './lib/edges/sni/autoTest';
@@ -113,6 +117,14 @@ export async function testAddress(
  * `AUTO_PER_SWEEP` per sweep. A node it started is not due again for minutes,
  * so the next sweep reaches the ones after it. Nothing while either switch is
  * off, the send's name list is off, or the service is not set up and answering.
+ *
+ * Where FCP stopped testing a send on a node and its wait is over
+ * (`autoRetryDue`), the sweep starts another round as "Test again" does, as
+ * the system: the round's tries set aside (`setAsideRound`), audit
+ * `edge.sni.names.auto_retry`, and the first test of the new round, all in one
+ * write, so the next sweep sees a test running and never starts a second
+ * round. Only once a test can start (an address, a receipt), so a wait that
+ * ends while nothing can test is not used up.
  */
 export const sweep = internalMutation({
   args: {
@@ -129,6 +141,7 @@ export const sweep = internalMutation({
     if (!clientCheckService(process.env)) return { started: 0, why: 'not_configured' as const };
     if (!(await clientCheckServiceReady(ctx.db))) return { started: 0, why: 'unhealthy' as const };
     const now = Date.now();
+    const retryAfterMs = cfg.autoTestRetryAfterHours * 3_600_000;
     let next: string | null = null;
     let rollouts: Doc<'sniRollouts'>[];
     if (rolloutId)
@@ -209,7 +222,8 @@ export const sweep = internalMutation({
             ? r.names.filter((n) => usable.has(n) && !reprove.proven.has(n))
             : r.names.filter((n) => usable.has(n) && !active.has(n));
         if (pending.length === 0) continue;
-        if (!autoTestDue(mine, now)) continue;
+        const restart = autoRetryDue(mine, now, retryAfterMs);
+        if (!restart && !autoTestDue(mine, now)) continue;
         const edge = await testAddress(ctx, relay, listener);
         if (!edge) continue;
         const sni = r.witness && pending.includes(r.witness) ? r.witness : pending[0]!;
@@ -219,6 +233,22 @@ export const sweep = internalMutation({
         } catch (err) {
           if (err instanceof ConvexError) continue;
           throw err;
+        }
+        if (restart) {
+          const count = await setAsideRound(ctx, mine, now);
+          await writeAuditLog(ctx, {
+            actorType: 'system',
+            action: 'edge.sni.names.auto_retry',
+            targetType: 'relay_listener',
+            targetId: listener._id,
+            payload: {
+              relaySlug: relay.slug,
+              listenerKey: listener.listenerKey,
+              generation: r.generation,
+              count,
+              hours: cfg.autoTestRetryAfterHours,
+            },
+          });
         }
         const receiptId = await ctx.db.insert('sniAcceptanceReceipts', {
           rolloutId: r._id,
@@ -250,9 +280,45 @@ export const sweep = internalMutation({
 });
 
 /**
+ * Set a stopped round of FCP's tries aside ("Test again", by a person or by
+ * FCP after its wait): they stay as history, marked `setAsideAt`, and no
+ * longer count. History stays bounded: one earlier round kept (the one set
+ * aside now), any round set aside before it deleted (the audit row says how
+ * many it held). A run that died left its receipt `issued` past its expiry: it
+ * counted as a try, so it lapses and is set aside too. Stopped means none is
+ * running. Returns how many were set aside.
+ */
+async function setAsideRound(
+  ctx: MutationCtx,
+  rows: readonly Doc<'sniAcceptanceReceipts'>[],
+  now: number,
+): Promise<number> {
+  let setAside = 0;
+  for (const x of rows) {
+    if (x.setAsideAt !== undefined) {
+      await ctx.db.delete(x._id);
+      continue;
+    }
+    if (x.state === 'issued' && now <= x.expiresAt) continue;
+    await ctx.db.patch(x._id, {
+      setAsideAt: now,
+      ...(x.state === 'issued'
+        ? {
+            state: 'expired' as const,
+            check: { at: now, verdict: null, code: 'lapsed', engines: [], control: false },
+          }
+        : {}),
+    });
+    setAside++;
+  }
+  return setAside;
+}
+
+/**
  * "Test again" on a node where FCP stopped testing a send: the tries it used are
  * set aside (kept as history, no longer counted) and a sweep of the send starts
- * now, so the node gets `AUTO_MAX_FAILURES` more. Only while testing by FCP is
+ * now, so the node gets `AUTO_MAX_FAILURES` more (and FCP's own wait for its
+ * next round starts over from wherever this one stops). Only while testing by FCP is
  * on and the send is still the one the backend holds; only where it stopped
  * (a test still running or still due needs nothing). The test is the same as
  * the sweep's, with every guard: this only gives it more tries.
@@ -287,28 +353,7 @@ export const testAgain = internalMutation({
     const before = autoTestOf(rows, now);
     if (before?.state !== 'stopped')
       return no('conflict', 'FCP has not stopped testing this send on this node');
-    // History stays bounded: one earlier round kept (the one set aside now), any
-    // round set aside before it deleted (the audit row says how many it held).
-    // A run that died left its receipt `issued` past its expiry: it counted as a
-    // try, so it lapses and is set aside too. Stopped means none is running.
-    let setAside = 0;
-    for (const x of rows) {
-      if (x.setAsideAt !== undefined) {
-        await ctx.db.delete(x._id);
-        continue;
-      }
-      if (x.state === 'issued' && now <= x.expiresAt) continue;
-      await ctx.db.patch(x._id, {
-        setAsideAt: now,
-        ...(x.state === 'issued'
-          ? {
-              state: 'expired' as const,
-              check: { at: now, verdict: null, code: 'lapsed', engines: [], control: false },
-            }
-          : {}),
-      });
-      setAside++;
-    }
+    const setAside = await setAsideRound(ctx, rows, now);
     await writeAuditLog(ctx, {
       ...(actorAdminId
         ? { actorType: 'admin' as const, actorId: actorAdminId }

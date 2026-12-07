@@ -76,9 +76,15 @@ const deliveryName = (n: Doc<'sniNames'>): DeliveryName => ({
 });
 
 /** A node's `client_check` receipts of one send, as its page shows them (dates as ISO text). */
-function autoTestView(rows: Doc<'sniAcceptanceReceipts'>[], now: number) {
-  const t = autoTestOf(rows, now);
-  return t ? { ...t, at: new Date(t.at).toISOString() } : null;
+function autoTestView(rows: Doc<'sniAcceptanceReceipts'>[], now: number, retryAfterMs: number) {
+  const t = autoTestOf(rows, now, retryAfterMs);
+  return t
+    ? {
+        ...t,
+        at: new Date(t.at).toISOString(),
+        retryAt: t.retryAt === null ? null : new Date(t.retryAt).toISOString(),
+      }
+    : null;
 }
 
 /** The newest rollout of a binding, and the names a test can prove with it. */
@@ -224,6 +230,7 @@ export const status = internalQuery({
             autoTest: autoTestView(
               autoReceipts.filter((x) => x.listenerId === listener._id),
               now,
+              sni.autoTestRetryAfterHours * 3_600_000,
             ),
           });
         }

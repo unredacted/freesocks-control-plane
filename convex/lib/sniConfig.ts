@@ -17,6 +17,14 @@ export interface SniConfig {
    */
   autoConfirm: boolean;
   /**
+   * `edge.sni.autoTest.retryAfterHours`: once FCP's test of a send stopped on
+   * a node (`AUTO_MAX_FAILURES` that did not pass), FCP starts one more round
+   * by itself this long after the last of them, as a person's "Test again"
+   * does. Every wait that ends in another stop starts the next wait; a pass
+   * ends it. 0: never (only a person's "Test again").
+   */
+  autoTestRetryAfterHours: number;
+  /**
    * `edge.sni.router.enabled`: a list may carry a per-name cover-site router
    * (docs/edges.md "A list with a site per name"), converted per transport by
    * an operator. Off: no convert is accepted and no router check runs; a
@@ -53,6 +61,7 @@ export interface SniConfig {
 export const SNI_DEFAULTS: SniConfig = {
   enabled: false,
   autoConfirm: false,
+  autoTestRetryAfterHours: 24,
   routerEnabled: false,
   qualifyPerTick: 40,
   requalifyHours: 24,
@@ -63,6 +72,7 @@ export const SNI_DEFAULTS: SniConfig = {
 };
 
 export const SNI_BOUNDS = {
+  autoTestRetryAfterHours: { min: 0, max: 24 * 30 },
   qualifyPerTick: { min: 1, max: 200 },
   requalifyHours: { min: 1, max: 24 * 30 },
   suspendAfterFails: { min: 1, max: 10 },
@@ -73,6 +83,7 @@ export const SNI_BOUNDS = {
 export const SNI_KEYS = {
   enabled: 'edge.sni.enabled',
   autoConfirm: 'edge.sni.autoConfirm',
+  autoTestRetryAfterHours: 'edge.sni.autoTest.retryAfterHours',
   routerEnabled: 'edge.sni.router.enabled',
   qualifyPerTick: 'edge.sni.qualifyPerTick',
   requalifyHours: 'edge.sni.requalifyHours',
@@ -107,6 +118,12 @@ export async function resolveSniConfig(db: DatabaseReader): Promise<SniConfig> {
   return {
     enabled: sanitizeBool(raw.enabled, D.enabled),
     autoConfirm: sanitizeBool(raw.autoConfirm, D.autoConfirm),
+    autoTestRetryAfterHours: sanitizeInt(
+      raw.autoTestRetryAfterHours,
+      B.autoTestRetryAfterHours.min,
+      B.autoTestRetryAfterHours.max,
+      D.autoTestRetryAfterHours,
+    ),
     routerEnabled: sanitizeBool(raw.routerEnabled, D.routerEnabled),
     qualifyPerTick: sanitizeInt(
       raw.qualifyPerTick,

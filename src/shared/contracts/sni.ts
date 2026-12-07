@@ -10,6 +10,11 @@ export const SniConfig = z.object({
   enabled: z.boolean(),
   /** `edge.sni.autoConfirm`: FCP's own client check tests a send's names on each node. */
   autoConfirm: z.boolean().default(false),
+  /**
+   * `edge.sni.autoTest.retryAfterHours`: once FCP stopped testing a send on a
+   * node, it starts one more round by itself this long after. 0: never.
+   */
+  autoTestRetryAfterHours: z.number().default(24),
   /** `edge.sni.router.enabled`: a list may carry a per-name cover-site router. Ships off. */
   routerEnabled: z.boolean().default(false),
   qualifyPerTick: z.number(),
@@ -841,7 +846,7 @@ export const SniHuntChanged = z.object({ changed: z.number() });
  * the session came out somewhere else), `could_not_check` (nothing was learned:
  * the service, the link, the time), `voided` (something it was bound to changed
  * while it ran, or a person proved it first). `stopped`: it tried as often as it
- * may for this send; a person's test is next.
+ * may in one round; a person's test is next, or FCP's next round at `retryAt`.
  */
 export const SniAutoTest = z.object({
   state: z.enum(['testing', 'passed', 'failed', 'could_not_check', 'voided', 'stopped']),
@@ -856,6 +861,8 @@ export const SniAutoTest = z.object({
   code: z.string().nullable(),
   /** Each engine's session with the name. */
   engines: z.array(z.object({ engine: z.enum(CLIENT_CHECK_ENGINES), code: z.string() })),
+  /** `stopped` only: when FCP starts another round by itself (null: it does not). */
+  retryAt: z.string().nullable().default(null),
 });
 export type SniAutoTest = z.infer<typeof SniAutoTest>;
 
