@@ -826,10 +826,11 @@ describe('stack isolation', () => {
     expect(read('../scripts/bootstrap-secrets.mjs')).toContain("['BACKUP_DB_PASSWORD', 24]");
   });
 
-  test('HTTP actions get the backend default of 64 V8 action slots', () => {
-    // HTTP actions count against this limit and hold a slot while they wait.
+  test('HTTP actions get 128 V8 action slots, twice the backend default', () => {
+    // HTTP actions count against this limit and hold a slot while they wait;
+    // at 64 a busy stack queued every /api call for seconds.
     expect(envOf(services.backend).APPLICATION_MAX_CONCURRENT_V8_ACTIONS).toBe(
-      '${APPLICATION_MAX_CONCURRENT_V8_ACTIONS:-64}',
+      '${APPLICATION_MAX_CONCURRENT_V8_ACTIONS:-128}',
     );
   });
 
