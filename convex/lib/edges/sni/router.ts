@@ -220,6 +220,23 @@ export function offeredThrough(
   );
 }
 
+/**
+ * A router list's name across the fronts its ports are published through
+ * (one network per front, undefined = not known): how many fronts, and how
+ * many sit on a network its own site does not (none of those offers it unless
+ * an operator allowed it off-network). A front or name with no network known
+ * is never off.
+ */
+export function frontsOffNetwork(
+  siteNetworks: readonly string[] | undefined,
+  frontNetworks: readonly (string | undefined)[],
+): { fronts: number; offNetwork: number } {
+  return {
+    fronts: frontNetworks.length,
+    offNetwork: frontNetworks.filter((f) => coherenceOf(siteNetworks, f) === 'off_network').length,
+  };
+}
+
 /** Whether a freshly computed guard (node and edge addresses) differs from the one written. */
 export function guardMoved(written: readonly string[], now: readonly string[]): boolean {
   const a = [...written].sort();

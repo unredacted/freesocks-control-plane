@@ -48,6 +48,7 @@ function name(n: string, o: Partial<SniNameRow> = {}): SniNameRow {
     probeMarkedIn: [],
     vantage: [],
     delivery: { state: 'in_use', inUseOn: 1, nodes: 1, onNode: true },
+    site: null,
     ...o,
   };
 }

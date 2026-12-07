@@ -15,6 +15,7 @@
   import SniSettings from './SniSettings.svelte';
   import SnisHeader from './SnisHeader.svelte';
   import { autoTestSwitchLine, namesSwitchLine } from './lib/listWords';
+  import { routerSwitchLine } from './lib/routerWords';
   import { sniErrorWords } from './lib/words';
 
   const qc = useQueryClient();
@@ -24,8 +25,12 @@
 
   let on = $derived(config.data?.config.enabled ?? false);
   let autoOn = $derived(config.data?.config.autoConfirm ?? false);
+  let routerOn = $derived(config.data?.config.routerEnabled ?? false);
   let saving = $state(false);
-  async function patch(p: { enabled?: boolean; autoConfirm?: boolean }, done: string) {
+  async function patch(
+    p: { enabled?: boolean; autoConfirm?: boolean; routerEnabled?: boolean },
+    done: string,
+  ) {
     saving = true;
     try {
       await patchSniConfig(p);
@@ -78,6 +83,26 @@
         <p id={`${uid}-auto-help`} class="text-muted-foreground">
           {autoTestSwitchLine(autoOn, config.data?.clientCheck)}
         </p>
+      </div>
+    </div>
+    <div class="flex items-start gap-3">
+      <Switch
+        id={`${uid}-router`}
+        class="mt-0.5"
+        checked={routerOn}
+        disabled={saving || config.isPending}
+        aria-describedby={`${uid}-router-help`}
+        onCheckedChange={(v) =>
+          void patch(
+            { routerEnabled: v },
+            v
+              ? 'Lists with a site per SNI are on. A port uses one only once you turn its router on.'
+              : 'Lists with a site per SNI are off. Routers already on keep running until you turn them off.',
+          )}
+      />
+      <div>
+        <Label for={`${uid}-router`} class="font-medium">Lists with a site per SNI</Label>
+        <p id={`${uid}-router-help`} class="text-muted-foreground">{routerSwitchLine(routerOn)}</p>
       </div>
     </div>
   {/if}

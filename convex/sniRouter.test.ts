@@ -491,6 +491,76 @@ describe('site networks', () => {
     });
     const l = (await t.run((ctx) => ctx.db.get(listenerId)))!;
     expect(l.tlsNames!.find((n) => n.name === 'a.example')!.siteNetworks).toEqual([net]);
+    // The name's sheet: where its own site lives and the fronts of its port
+    // (this front's location has no network, so it is never off).
+    const detail = await t.query(internal.sniFamilies.detail, { slug: 'fam' });
+    expect(detail.names.find((n) => n.name === 'a.example')!.site).toEqual({
+      networks: ['Net A'],
+      fronts: 1,
+      offNetwork: 0,
+    });
+  });
+
+  test('"Allow off-network" on a router list reaches the entries members get, and back', async () => {
+    const { t, listenerId } = await activeRouter();
+    await t.mutation(internal.sniFamilies.setUseAnyway, {
+      slug: 'fam',
+      names: ['a.example'],
+      on: true,
+      reason: 'Works from inside',
+    });
+    let l = (await t.run((ctx) => ctx.db.get(listenerId)))!;
+    expect(l.tlsNames!.find((n) => n.name === 'a.example')!.offNetworkOk).toBe(true);
+    expect(l.tlsNames!.find((n) => n.name === 'b.example')!.offNetworkOk).toBeUndefined();
+    const detail = await t.query(internal.sniFamilies.detail, { slug: 'fam' });
+    expect(detail.names.find((n) => n.name === 'a.example')!.useAnyway).toMatchObject({
+      reason: 'Works from inside',
+    });
+    await t.mutation(internal.sniFamilies.setUseAnyway, {
+      slug: 'fam',
+      names: ['a.example'],
+      on: false,
+    });
+    l = (await t.run((ctx) => ctx.db.get(listenerId)))!;
+    expect(l.tlsNames!.find((n) => n.name === 'a.example')!.offNetworkOk).toBeUndefined();
+  });
+
+  test('a router list takes no network: its SNIs are judged per front', async () => {
+    const { t } = await seed();
+    await t.run((ctx) =>
+      ctx.db.insert('edgeNetworks', {
+        slug: 'net-a',
+        label: 'Net A',
+        asns: [],
+        announced: { v4: [], v6: [] },
+        manualPrefixes: ['192.0.2.0/24'],
+        prefixes: { v4: ['192.0.2.0/24'], v6: [] },
+        updatedAt: Date.now(),
+      } as never),
+    );
+    await expect(
+      t.mutation(internal.sniFamilies.create, {
+        slug: 'r2',
+        label: 'R2',
+        targetAddress: 'target.example',
+        targetPort: 443,
+        targetKind: 'sni-router',
+        network: 'net-a',
+      }),
+    ).rejects.toThrow(/router_no_network/);
+    await expect(
+      t.mutation(internal.sniFamilies.update, { slug: 'fam', network: 'net-a' }),
+    ).rejects.toThrow(/router_no_network/);
+    // A list with one cover site keeps no `site` on its rows.
+    await t.mutation(internal.sniFamilies.create, {
+      slug: 'plain',
+      label: 'Plain',
+      targetAddress: 'target.example',
+      targetPort: 443,
+    });
+    await t.mutation(internal.sniFamilies.importNames, { slug: 'plain', lines: ['p.example'] });
+    const plain = await t.query(internal.sniFamilies.detail, { slug: 'plain' });
+    expect(plain.names[0]!.site).toBeNull();
   });
 });
 
