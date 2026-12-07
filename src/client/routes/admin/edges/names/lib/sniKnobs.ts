@@ -89,6 +89,15 @@ export const KNOBS: readonly Knob[] = [
     default: 2,
   }),
   knob('lists', {
+    key: 'autoRetireAfterDays',
+    label: 'Retire an SNI still out of use after',
+    help: 'An SNI its cover site has refused this many days in a row is retired, as Retire does. One with a Works in mark or a place in a country order stays for you to judge. 0 never retires one.',
+    unit: 'days',
+    min: 0,
+    max: 365,
+    default: 0,
+  }),
+  knob('lists', {
     key: 'reportWindowDays',
     label: 'Member reports count for',
     help: 'How many days of member reports count toward "this SNI looks blocked there". Older counts are deleted.',

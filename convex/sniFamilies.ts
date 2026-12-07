@@ -25,6 +25,7 @@ import { isPublicIpLiteral } from './lib/edges/ip';
 import { bumpEpochAndRefresh } from './lib/edges/relayGuards';
 import { normalizeName } from './lib/edges/registration';
 import { hostSniOf, retireFamilyNames } from './relayListeners';
+import { dropPreferencesOf } from './sniPreferences';
 import { syncOffNetwork, syncSiteNetworks } from './sniRouter';
 import {
   MAX_NAMES_PER_FAMILY,
@@ -819,25 +820,31 @@ export const setNames = internalMutation({
     const f = await familyBySlug(ctx, a.slug);
     const wanted = new Set(a.names.map((n) => normalizeName(n)).filter((n): n is string => !!n));
     let count = 0;
+    // The family's names this retire or burn takes out of use for good (one
+    // already retired included: its preferences go too).
+    const outOfUse: string[] = [];
     for (const n of await namesOf(ctx, f._id)) {
       if (!wanted.has(n.name) || n.status === 'burned') continue;
       const now = Date.now();
+      if (a.action === 'burn' || a.action === 'retire') outOfUse.push(n.name);
       if (a.action === 'burn') {
         // Never used again: a "use anyway" on it goes too.
         const { offNetwork: _off, ...qualification } = n.qualification;
         await ctx.db.patch(n._id, {
           status: 'burned',
+          suspendedAt: undefined,
           ...(n.networkOverride || n.qualification.offNetwork
             ? { networkOverride: undefined, qualification }
             : {}),
           updatedAt: now,
         });
       } else if (a.action === 'retire' && n.status !== 'retired')
-        await ctx.db.patch(n._id, { status: 'retired', updatedAt: now });
+        await ctx.db.patch(n._id, { status: 'retired', suspendedAt: undefined, updatedAt: now });
       else if (a.action === 'reactivate' && n.status !== 'active')
         await ctx.db.patch(n._id, {
           status: 'active',
           qualification: { state: 'pending', consecutiveFails: 0 },
+          suspendedAt: undefined,
           checkedAt: 0,
           updatedAt: now,
         });
@@ -851,10 +858,15 @@ export const setNames = internalMutation({
       a.action === 'burn' || a.action === 'retire'
         ? await retireFamilyNames(ctx, [...wanted], { keepLast: a.action !== 'burn', by: 'admin' })
         : null;
+    // Out of use for good: out of every country's order too (a move keeps them).
+    const preferences =
+      a.action === 'burn' || a.action === 'retire'
+        ? await dropPreferencesOf(ctx, outOfUse, a.action, a.actorAdminId)
+        : 0;
     await audit(ctx, `edge.sni.names.${a.action}`, a.actorAdminId, {
       slug: f.slug,
       count,
-      ...(left ? { listeners: left.listeners, skipped: left.skipped } : {}),
+      ...(left ? { listeners: left.listeners, skipped: left.skipped, preferences } : {}),
     });
     return { count, relays: left };
   },
@@ -972,9 +984,10 @@ export const coverSites = internalQuery({
  * mutation deletes each row and inserts it into the other list, so a name
  * still belongs to exactly one list at every moment.
  *
- *  - What is said about the NAME goes with it: its country marks (keyed by
- *    name, never touched here), what the country lists say about it, and what
- *    the checks from inside a country found (their evidence row follows it).
+ *  - What is said about the NAME goes with it: its country marks and its
+ *    places in country orders (keyed by name, never touched here), what the
+ *    country lists say about it, and what the checks from inside a country
+ *    found (their evidence row follows it).
  *  - What was said about it against the old cover site does not: it is
  *    checked against the new one before it is offered there (active, waiting
  *    for its first check, like a pasted name), and an operator's "Allow
@@ -1310,6 +1323,56 @@ export const deferQualification = internalMutation({
   },
 });
 
+const DAY_MS = 86_400_000;
+
+/**
+ * An operator vouched for the name: a "Works in" mark in some country, or a
+ * place in some country's order (Everywhere's included). The automatic retire
+ * leaves such a name suspended for the operator to judge: retiring it would
+ * drop that order silently (`dropPreferencesOf`).
+ */
+async function vouchedFor(db: QueryCtx['db'], name: string): Promise<boolean> {
+  const preferred = await db
+    .query('sniPreferences')
+    .withIndex('by_name', (q) => q.eq('name', name))
+    .first();
+  if (preferred) return true;
+  const marks = await db
+    .query('sniNameCountry')
+    .withIndex('by_name', (q) => q.eq('name', name))
+    .collect();
+  return marks.some((m) => m.source === 'operator' && m.state === 'proven');
+}
+
+/**
+ * `edge.sni.autoRetireAfterDays`: the qualify cron retires a name suspended
+ * that long, through an operator's Retire path (`setNames`): off the origins
+ * with the normal drain, never a listener's last name (`keepLast`), and out of
+ * every country's order (none, since a preferred name is never retired here).
+ * The status is already written by the caller. Audited as automatic, with the
+ * family's slug and counts only.
+ */
+async function autoRetire(ctx: MutationCtx, n: Doc<'sniNames'>, afterDays: number) {
+  const left = await retireFamilyNames(ctx, [n.name], { keepLast: true, by: 'admin' });
+  const preferences = await dropPreferencesOf(ctx, [n.name], 'auto_retire');
+  const f = await ctx.db.get(n.familyId);
+  await writeAuditLog(ctx, {
+    actorType: 'system',
+    action: 'edge.sni.names.auto_retire',
+    targetType: 'sni_family',
+    targetId: n.familyId,
+    payload: {
+      slug: f?.slug ?? '',
+      count: 1,
+      afterDays,
+      listeners: left.listeners,
+      skipped: left.skipped,
+      kept: left.kept,
+      preferences,
+    },
+  });
+}
+
 export const recordQualification = internalMutation({
   args: {
     id: v.id('sniNames'),
@@ -1350,8 +1413,23 @@ export const recordQualification = internalMutation({
     // origin's last name (a doubtful name still serves members; none serves nobody).
     if (status === 'suspended' && n.status !== 'suspended')
       await retireFamilyNames(ctx, [n.name], { keepLast: true, by: 'admin' });
+    const now = Date.now();
+    // Since when it is out (a name suspended before `suspendedAt` existed
+    // counts from now). Any other status clears it.
+    const suspendedAt =
+      status === 'suspended'
+        ? n.status === 'suspended'
+          ? (n.suspendedAt ?? now)
+          : now
+        : undefined;
+    const retire =
+      suspendedAt !== undefined &&
+      cfg.autoRetireAfterDays > 0 &&
+      now - suspendedAt >= cfg.autoRetireAfterDays * DAY_MS &&
+      !(await vouchedFor(ctx.db, n.name));
     await ctx.db.patch(a.id, {
-      status,
+      status: retire ? 'retired' : status,
+      suspendedAt: retire ? undefined : suspendedAt,
       qualification: {
         state: q.state,
         consecutiveFails: fails,
@@ -1361,9 +1439,10 @@ export const recordQualification = internalMutation({
         ...(a.offNetwork ? { offNetwork: true } : {}),
         ...(a.networks ? { networks: a.networks } : {}),
       },
-      checkedAt: Date.now(),
-      updatedAt: Date.now(),
+      checkedAt: now,
+      updatedAt: now,
     });
+    if (retire) await autoRetire(ctx, n, cfg.autoRetireAfterDays);
     // A router list's name whose own site moved networks: the copies members'
     // entries carry (coherence per front) follow.
     if (a.networks) {
@@ -1542,5 +1621,26 @@ export const unbind = internalMutation({
       inboundTag: b.inboundTag,
     });
     return { ok: true as const };
+  },
+});
+
+/**
+ * Rollback (docs/edges.md "Deploy notes"): a build from before
+ * `edge.sni.autoRetireAfterDays` has no `sniNames.suspendedAt` in its schema,
+ * so a row carrying one refuses the push. Clears it everywhere; the next
+ * deploy with this build starts each suspended name's clock again at its next
+ * failed check. Run with no arguments.
+ */
+export const clearSuspendedAtForRollback = internalMutation({
+  args: {},
+  handler: async (ctx) => {
+    let cleared = 0;
+    // Operator-curated lists: a few hundred rows at most.
+    for (const n of await ctx.db.query('sniNames').collect()) {
+      if (n.suspendedAt === undefined) continue;
+      await ctx.db.patch(n._id, { suspendedAt: undefined });
+      cleared++;
+    }
+    return { cleared };
   },
 });

@@ -30,6 +30,14 @@ export interface SniConfig {
   /** Consecutive failures after which an active name is suspended. */
   suspendAfterFails: number;
   /**
+   * `edge.sni.autoRetireAfterDays`: a name suspended this many days in a row
+   * is retired by the qualify cron, as an operator's Retire does (docs/edges.md
+   * "Retiring names the cover site stopped serving"). A name an operator
+   * vouched for (a "Works in" mark, or a place in a country's order) is left
+   * for the operator. 0 = never (the default).
+   */
+  autoRetireAfterDays: number;
+  /**
    * How many days of attributed member reports count towards "this name looks
    * blocked there". Older counts are deleted, so this is also their retention.
    */
@@ -57,6 +65,7 @@ export const SNI_DEFAULTS: SniConfig = {
   qualifyPerTick: 40,
   requalifyHours: 24,
   suspendAfterFails: 2,
+  autoRetireAfterDays: 0,
   reportWindowDays: 14,
   preferSpread: 3,
   curatedCountries: DEFAULT_CENSORED_COUNTRIES.codes,
@@ -66,6 +75,7 @@ export const SNI_BOUNDS = {
   qualifyPerTick: { min: 1, max: 200 },
   requalifyHours: { min: 1, max: 24 * 30 },
   suspendAfterFails: { min: 1, max: 10 },
+  autoRetireAfterDays: { min: 0, max: 365 },
   reportWindowDays: { min: 1, max: 60 },
   preferSpread: { min: 1, max: 16 },
 } as const;
@@ -77,6 +87,7 @@ export const SNI_KEYS = {
   qualifyPerTick: 'edge.sni.qualifyPerTick',
   requalifyHours: 'edge.sni.requalifyHours',
   suspendAfterFails: 'edge.sni.suspendAfterFails',
+  autoRetireAfterDays: 'edge.sni.autoRetireAfterDays',
   reportWindowDays: 'edge.sni.reportWindowDays',
   preferSpread: 'edge.sni.preferSpread',
 } as const;
@@ -125,6 +136,12 @@ export async function resolveSniConfig(db: DatabaseReader): Promise<SniConfig> {
       B.suspendAfterFails.min,
       B.suspendAfterFails.max,
       D.suspendAfterFails,
+    ),
+    autoRetireAfterDays: sanitizeInt(
+      raw.autoRetireAfterDays,
+      B.autoRetireAfterDays.min,
+      B.autoRetireAfterDays.max,
+      D.autoRetireAfterDays,
     ),
     reportWindowDays: sanitizeInt(
       raw.reportWindowDays,

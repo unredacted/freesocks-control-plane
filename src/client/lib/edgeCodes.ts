@@ -3196,6 +3196,7 @@ const AUDIT_ACTION_LABELS: Record<string, string> = {
   'edge.sni.family.delete': 'SNI list deleted',
   'edge.sni.names.import': 'SNIs imported',
   'edge.sni.names.retire': 'SNIs retired',
+  'edge.sni.names.auto_retire': 'SNI retired automatically after a long suspension',
   'edge.sni.names.reactivate': 'SNIs back in use',
   'edge.sni.names.burn': 'SNIs marked blocked',
   'edge.sni.names.recheck': 'SNIs checked again',

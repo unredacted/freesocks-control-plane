@@ -290,6 +290,60 @@ export const put = internalMutation({
   },
 });
 
+/**
+ * Names taken out of use for good (a retire, a burn, or the qualify cron's
+ * automatic retire) leave every country's order, Everywhere's included, in
+ * the same mutation: an order that kept them would hold a slot no member can
+ * be given, and "Works in" seeding never runs twice (`seedFromMarks`). Each
+ * order closes its gaps (ranks stay dense) and the listeners' copies follow
+ * (`reconcileListenerMarks`, which moves the epoch of each origin that
+ * changes). A move to another list is not a retire: preferences are keyed by
+ * name, so they go with it.
+ *
+ * `how` is recorded as the audit's `country` (as the seed records `seed`).
+ * Returns how many rows went.
+ */
+export async function dropPreferencesOf(
+  ctx: MutationCtx,
+  names: readonly string[],
+  how: 'retire' | 'burn' | 'auto_retire',
+  actorAdminId?: Id<'adminUsers'>,
+): Promise<number> {
+  const countries = new Set<string>();
+  let removed = 0;
+  for (const name of new Set(names))
+    for (const r of await ctx.db
+      .query('sniPreferences')
+      .withIndex('by_name', (q) => q.eq('name', name))
+      .collect()) {
+      await ctx.db.delete(r._id);
+      countries.add(r.country);
+      removed++;
+    }
+  if (removed === 0) return 0;
+  const now = Date.now();
+  let moved = 0;
+  for (const country of countries)
+    for (const [i, r] of (await orderOf(ctx.db, country)).entries())
+      if (r.rank !== i + 1) {
+        await ctx.db.patch(r._id, { rank: i + 1, updatedAt: now });
+        moved++;
+      }
+  const r = await reconcileListenerMarks(ctx);
+  await writeAuditLog(ctx, {
+    ...(actorAdminId
+      ? { actorType: 'admin' as const, actorId: actorAdminId }
+      : how === 'auto_retire'
+        ? { actorType: 'system' as const }
+        : { actorType: 'admin' as const }),
+    action: 'admin.sni.preference.change',
+    targetType: 'sni_preference',
+    // Counts only: the names stay out of the log.
+    payload: { country: how, count: removed, added: 0, moved, removed, listeners: r.changed },
+  });
+  return removed;
+}
+
 // --- transports ----------------------------------------------------------------------------------
 
 /** A family name this transport's new list leaves off is an ordinary name there again. */
@@ -403,6 +457,12 @@ export const seedFromMarks = internalMutation({
       if (!orders.has(m.country)) orders.set(m.country, await orderOf(ctx.db, m.country));
       const order = orders.get(m.country)!;
       if (order.length >= MAX_SNI_PREFERENCES || order.some((r) => r.name === m.name)) continue;
+      // A name taken out of use for good is never preferred (`dropPreferencesOf`).
+      const row = await ctx.db
+        .query('sniNames')
+        .withIndex('by_name', (q) => q.eq('name', m.name))
+        .first();
+      if (row && (row.status === 'retired' || row.status === 'burned')) continue;
       const rank = (order.at(-1)?.rank ?? 0) + 1;
       const id = await ctx.db.insert('sniPreferences', {
         country: m.country,

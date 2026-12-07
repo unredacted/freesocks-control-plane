@@ -3727,6 +3727,11 @@ export default defineSchema({
     ),
     // 0 = never checked; the qualify cron takes the oldest first.
     checkedAt: v.number(),
+    // When the name was suspended (set while `status` is suspended, cleared on
+    // any other status). A name suspended before the field existed counts from
+    // its first failed check after the deploy. `edge.sni.autoRetireAfterDays`
+    // reads it. Rollback: `sniFamilies:clearSuspendedAtForRollback`.
+    suspendedAt: v.optional(v.number()),
     // What the country lists say about this name (lib/edges/lists/facts.ts):
     // the enabled, fresh lists holding it, as of the list-facts generation
     // `onListsGen`. Stored so a scope's rescore reads no list (a query may read
