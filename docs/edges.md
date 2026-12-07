@@ -3576,13 +3576,30 @@ old). A sweep walks every send still confirmed on its backend, 25 a page, the ne
 until it has started its tests; a node it started is not due again for minutes, so the next sweep
 reaches the ones after it. One sweep starts at most three tests, 100 s apart (the service runs one session at a time and a test holds it for at
 most its 90 s); a test that did not pass is tried again no sooner than 10 minutes later, and after
-**4** that did not pass on one node FCP leaves that send there to a person. There, "Test again"
+**4** that did not pass on one node (a round) FCP stops testing that send there. There, "Test again"
 on the node's SNIs step (`POST /api/v1/admin/edges/sni/rollouts/{rolloutId}/test-again`,
 `{relaySlug}`, `admin:servers:manage`, audit `edge.sni.names.test_again`) sets the tries it used
 aside (the receipts stay, marked `setAsideAt`, and no longer count; a run that died lapses and
 is set aside too; a round set aside earlier is deleted, so one round of history is kept) and
 starts a sweep of that node's listener at once: 4 more tries, with every guard of the sweep. Only where FCP stopped, and only
 while the send is still the one the backend holds.
+
+**FCP tries again by itself.** A round can stop for a reason that later clears (an edge in front of
+the node that resets the first connection from an idle source, a node that restarted late), so
+**`edge.sni.autoTest.retryAfterHours`** (default 24, 0..720, 0 = never) lets FCP start one more
+round by itself that long after the round ended (the newest try that counted settled, or lapsed:
+`autoStoppedAt` in `convex/lib/edges/sni/autoTest.ts`). The sweep does it as "Test again" does,
+as the system: the round set aside (same rules, one round of history), audit
+`edge.sni.names.auto_retry` (`count` set aside, `hours`), and the first test of the new round,
+all in one write, so the next sweep sees a test running and never starts a second round
+(`autoRetryDue`). Only once a test can start there (the gates above, an address, a receipt), so a
+wait that ends while the service is not answering is not used up. A pass behaves as any pass. It
+keeps going, one round per wait, for as long as the send waits on that node, without a cap: a
+round is at most 4 tests of 90 s, the receipts stay bounded at two rounds, and a cap would only
+bring back the stop that needs a person, for a cause that is outside the node. A person's "Test
+again" stays; its round, if it stops, starts the wait over. The node's line on the Ports page says
+when ("FCP stopped testing: tries again in about 6 h"), and so does the line under its "Test one
+SNI" step; with 0 they say "test one yourself" as before.
 
 **What it tests.** The same receipt an operator's test link makes (`receiptContextOf`, every
 check of it): the binding's newest send, confirmed on the backend, through an **L4 address of
@@ -5169,7 +5186,7 @@ list).
 - The numbers (a section of Settings, `names/SniSettings.svelte`, catalog in
   `names/lib/sniKnobs.ts`): every numeric `edge.sni.*` knob, one card per block of
   `PATCH sni/config`: checking SNIs on lists (`qualifyPerTick`, `requalifyHours`,
-  `suspendAfterFails`, `reportWindowDays`), finding SNIs (`hunt.*`: depth, www. depth, lookups a
+  `suspendAfterFails`, `reportWindowDays`, `preferSpread`, `autoTestRetryAfterHours`), finding SNIs (`hunt.*`: depth, www. depth, lookups a
   second, search interval, checks per run, recheck, shortlist, certificate log requests and pages,
   timing), and the checks from inside countries (`vantage.*`: interval, hourly budget, vantages per
   check, SNIs per batch, window, vantages and networks a suggestion needs). Each field says its
@@ -6415,7 +6432,9 @@ its health check; `render.enabled` and `l7.autoSelect` stay manual.
 
 Server-name settings are `edge.sni.*` (`GET/PATCH /api/v1/admin/edges/sni/config`, defaults and
 bounds in `convex/lib/sniConfig.ts`). `edge.sni.autoConfirm` (default `false`) lets FCP's own
-client check test a send on each node and confirm it (§ "FCP's own test of a send"); the config
+client check test a send on each node and confirm it, and `edge.sni.autoTest.retryAfterHours`
+(default 24, 0 = never) is how long after it stopped on a node it starts another round by itself
+(§ "FCP's own test of a send"); the config
 read says whether the client-check service could run one now (`clientCheck`). The checks from inside a country are a nested `vantage`
 block in that body, read by their own resolver so the render path never reads them:
 
@@ -9029,6 +9048,12 @@ engines the service lists, so either order is safe. To roll back, turn the switc
 `sniAutoConfirm:clearForRollback` with no arguments before deploying the older build (it deletes
 FCP's receipts, a page per run; what they activated stays on the listeners and an operator's
 receipts are untouched).
+
+**FCP tries again by itself** adds one setting (`edge.sni.autoTest.retryAfterHours`, default 24)
+and one audit action (`edge.sni.names.auto_retry`); no schema change. Once deployed, a node where
+FCP already stopped gets its next round a day after its last try (sooner if that was over a day
+ago: at the next sweep). Set it to 0 first to keep today's behaviour. An older build ignores the
+setting row, so a rollback needs nothing.
 
 **FCP's own client check** adds a service (`edge-client-check`, built from
 `docker/edge-client-check/`), one optional field (`edges.clientCheck`), a test-credential purpose

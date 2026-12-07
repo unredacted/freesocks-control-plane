@@ -9,7 +9,8 @@
  *    service holds (Mihomo too), against the same address with a name members
  *    get now; a pass hands the names to that node's members as the system;
  *  - a test that does not pass hands out nothing, says why, and is tried
- *    again a bounded number of times;
+ *    again a bounded number of times, then a day later once more by itself
+ *    (`edge.sni.autoTest.retryAfterHours`), one round per wait;
  *  - a change to the live rows while the test runs voids it;
  *  - an operator's tick and FCP's test never both confirm.
  *
@@ -613,6 +614,145 @@ describe('a test that does not pass', () => {
     const node = (await t.query(internal.sniTransports.status, { backendSlug: 'panel-a' }))
       .transports[0]!.nodes[0]!;
     expect(node.autoTest).toMatchObject({ state: 'could_not_check', code: 'not_configured' });
+  });
+});
+
+describe('FCP tries again by itself after it stopped', () => {
+  const HOUR = 3_600_000;
+  const tick = async (t: T, ms: number) =>
+    vi.setSystemTime((await t.run(async () => Date.now())) + ms);
+  /** One sweep a little later, the service's health fresh (the real reconcile keeps it so). */
+  async function later(t: T, ms: number) {
+    await tick(t, ms);
+    await t.action(internal.edgeClientCheck.refreshHealth, {});
+    return sweepAndRun(t);
+  }
+  /** A round of tries that do not pass, from its first test: FCP stops. */
+  async function failRound(t: T) {
+    await later(t, 1000);
+    for (let i = 1; i < AUTO_MAX_FAILURES; i++) await later(t, AUTO_RETRY_MS);
+  }
+  const nodeView = async (t: T) =>
+    (await t.query(internal.sniTransports.status, { backendSlug: 'panel-a' })).transports[0]!
+      .nodes[0]!;
+  const counted = async (t: T) => (await receipts(t)).filter((r) => r.setAsideAt === undefined);
+
+  test('a day after it stopped: one more round, as the system, never two at once; a pass hands out', async () => {
+    const node = { taken: false };
+    const { t, bindingId, listenerId } = await seed({ auto: true, script: nodeScript(node) });
+    await t.action(internal.sniRollouts.start, { bindingId });
+    await failRound(t);
+    const stopped = (await nodeView(t)).autoTest!;
+    expect(stopped).toMatchObject({ state: 'stopped', failures: AUTO_MAX_FAILURES });
+    const stoppedAt = Math.max(...(await receipts(t)).map((r) => r.check!.at));
+    expect(stopped.retryAt).toBe(new Date(stoppedAt + 24 * HOUR).toISOString());
+
+    // Not before the wait is over.
+    expect((await later(t, 24 * HOUR - 10 * 60_000)).swept.started).toBe(0);
+    expect(await audits(t, 'edge.sni.names.auto_retry')).toEqual([]);
+
+    // Then one round: the stopped one set aside, its first test started, in one write.
+    expect((await later(t, 10 * 60_000)).swept.started).toBe(1);
+    const audit = await audits(t, 'edge.sni.names.auto_retry');
+    expect(audit.map((a) => [a.actorType, a.actorId, a.payload])).toEqual([
+      [
+        'system',
+        undefined,
+        expect.objectContaining({ relaySlug: 'node-one', count: AUTO_MAX_FAILURES, hours: 24 }),
+      ],
+    ]);
+    expect(await audits(t, 'edge.sni.names.test_again')).toEqual([]);
+    expect((await receipts(t)).filter((r) => r.setAsideAt !== undefined)).toHaveLength(
+      AUTO_MAX_FAILURES,
+    );
+    expect((await counted(t)).map((r) => r.state)).toEqual(['failed']);
+
+    // Still failing: the new round stops after its own tries, and waits a day again.
+    for (let i = 1; i < AUTO_MAX_FAILURES; i++) await later(t, AUTO_RETRY_MS);
+    expect((await nodeView(t)).autoTest).toMatchObject({ state: 'stopped' });
+    // Hours later nothing more: one round per wait, never a second.
+    expect((await later(t, 6 * HOUR)).swept.started).toBe(0);
+    expect(await audits(t, 'edge.sni.names.auto_retry')).toHaveLength(1);
+    // History stays bounded: the newest round set aside, the one before it deleted.
+    expect(await receipts(t)).toHaveLength(2 * AUTO_MAX_FAILURES);
+
+    // The next day the node takes the names: the round's first test passes.
+    node.taken = true;
+    const third = await later(t, 18 * HOUR);
+    expect(third.swept.started).toBe(1);
+    expect(await audits(t, 'edge.sni.names.auto_retry')).toHaveLength(2);
+    expect(await receipts(t)).toHaveLength(AUTO_MAX_FAILURES + 1);
+    expect(await activeNames(t, listenerId)).toContain('fresh-1.example');
+    expect((await nodeView(t)).autoTest).toMatchObject({ state: 'passed', retryAt: null });
+  });
+
+  test('a test in the restarted round runs once: the sweep right after starts nothing', async () => {
+    const { t, bindingId } = await seed({ auto: true, script: nodeScript({ taken: false }) });
+    await t.action(internal.sniRollouts.start, { bindingId });
+    await failRound(t);
+    await tick(t, 24 * HOUR);
+    await t.action(internal.edgeClientCheck.refreshHealth, {});
+    expect((await t.mutation(internal.sniAutoConfirm.sweep, {})).started).toBe(1);
+    expect((await t.mutation(internal.sniAutoConfirm.sweep, {})).started).toBe(0);
+    expect((await nodeView(t)).autoTest).toMatchObject({ state: 'testing', failures: 0 });
+    expect(await audits(t, 'edge.sni.names.auto_retry')).toHaveLength(1);
+  });
+
+  test('0: never by itself, the page says so; a person\'s "Test again" still works', async () => {
+    const { t, bindingId } = await seed({ auto: true, script: nodeScript({ taken: false }) });
+    await t.mutation(internal.sniFamilies.patchConfig, { patch: { autoTestRetryAfterHours: 0 } });
+    const { rolloutId } = await t.action(internal.sniRollouts.start, { bindingId });
+    await failRound(t);
+    expect((await nodeView(t)).autoTest).toMatchObject({ state: 'stopped', retryAt: null });
+    expect((await later(t, 30 * 24 * HOUR)).swept.started).toBe(0);
+    expect(await audits(t, 'edge.sni.names.auto_retry')).toEqual([]);
+    expect(
+      await t.mutation(internal.sniAutoConfirm.testAgain, {
+        rolloutId: rolloutId as Id<'sniRollouts'>,
+        relaySlug: 'node-one',
+      }),
+    ).toEqual({ ok: true, setAside: AUTO_MAX_FAILURES });
+    expect((await later(t, 1000)).swept.started).toBe(1);
+  });
+
+  test('a person\'s "Test again" starts the wait over from where its round stops', async () => {
+    const { t, bindingId } = await seed({ auto: true, script: nodeScript({ taken: false }) });
+    const { rolloutId } = await t.action(internal.sniRollouts.start, { bindingId });
+    await failRound(t);
+    const firstRetry = Date.parse((await nodeView(t)).autoTest!.retryAt!);
+    await tick(t, 12 * HOUR);
+    await t.mutation(internal.sniAutoConfirm.testAgain, {
+      rolloutId: rolloutId as Id<'sniRollouts'>,
+      relaySlug: 'node-one',
+    });
+    await failRound(t);
+    const view = (await nodeView(t)).autoTest!;
+    expect(view.state).toBe('stopped');
+    const secondRetry = Date.parse(view.retryAt!);
+    expect(secondRetry).toBeGreaterThan(firstRetry + 12 * HOUR);
+    // The first wait's end passes with nothing: the person's round reset it.
+    vi.setSystemTime(firstRetry + 60_000);
+    await t.action(internal.edgeClientCheck.refreshHealth, {});
+    expect((await sweepAndRun(t)).swept.started).toBe(0);
+    vi.setSystemTime(secondRetry);
+    await t.action(internal.edgeClientCheck.refreshHealth, {});
+    expect((await sweepAndRun(t)).swept.started).toBe(1);
+    expect(await audits(t, 'edge.sni.names.auto_retry')).toHaveLength(1);
+    expect(await audits(t, 'edge.sni.names.test_again')).toHaveLength(1);
+  });
+
+  test('a wait that ends while the service is not answering is not used up', async () => {
+    const { t, bindingId } = await seed({ auto: true, script: nodeScript({ taken: false }) });
+    await t.action(internal.sniRollouts.start, { bindingId });
+    await failRound(t);
+    // No health check for a day: the gate is closed, nothing is set aside.
+    await tick(t, 24 * HOUR);
+    expect(await t.mutation(internal.sniAutoConfirm.sweep, {})).toEqual({
+      started: 0,
+      why: 'unhealthy',
+    });
+    expect((await receipts(t)).every((r) => r.setAsideAt === undefined)).toBe(true);
+    expect((await later(t, 5 * 60_000)).swept.started).toBe(1);
   });
 });
 

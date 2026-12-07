@@ -106,6 +106,15 @@ export const KNOBS: readonly Knob[] = [
     max: 16,
     default: 3,
   }),
+  knob('lists', {
+    key: 'autoTestRetryAfterHours',
+    label: 'FCP tests new SNIs on a node again after',
+    help: "When FCP's own test fails 4 times on a node, it stops. After this long it tries 4 more times, and again each time it stops. 0 leaves it to you.",
+    unit: 'hours',
+    min: 0,
+    max: 720,
+    default: 24,
+  }),
   // --- finding SNIs (`edge.sni.hunt.*`) -------------------------------------------------------
   knob('find', {
     key: 'depth',
