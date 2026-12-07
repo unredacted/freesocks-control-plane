@@ -459,6 +459,10 @@ export function handedWords(m: CountryViewHanded): string[] {
     out.push(
       `${percent(m.onMeantFirst)} of members here start on a location set for this country.`,
     );
+  if (m.steered && m.onV6First > 0)
+    out.push(
+      `${percent(m.onV6First)} of members here start on IPv6, on an address whose IPv4 is blocked here. Its IPv4 stays as their fallback.`,
+    );
   return out;
 }
 

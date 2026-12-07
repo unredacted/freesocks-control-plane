@@ -453,9 +453,12 @@ export function steeringVeto(
   );
   if (countries.length === 0) return null;
   if (!edge || !s.freedomListeners.includes(edge.listenerKey)) return null;
-  // Blocked in every checked country it serves: replace it.
+  // Blocked in every checked country it serves: replace it. One where it is
+  // still served over IPv6 (a delivery path can emit IPv6) is not blocked for
+  // its steered members there.
   const served = audience ? s.checked.filter((c) => audience.includes(c)) : s.checked;
-  if (served.length > 0 && served.every((c) => edgeTier(edge, c) === 2)) return null;
+  const canEmitV6 = s.paths.some((p) => p.canEmitV6);
+  if (served.length > 0 && served.every((c) => edgeTier(edge, c, { canEmitV6 }) === 2)) return null;
   // Each evidence country must be covered on its own: under the country-wide
   // guard (an outage, not a block), or routed around by the steering. A mix is
   // as good as either: neither kind of country justifies a global burn.

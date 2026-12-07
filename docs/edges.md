@@ -1984,7 +1984,11 @@ mirrors and the cached and stale bodies of `/api/v1/sub`, which all go through t
   backup's. An
   entry cap cuts from the end: the raw IPs first, and the backup stays as long as there is room
   for two entries;
-- a single key (Outline) keeps the IP: it has no room for an alternative.
+- a single key (Outline) keeps the IP: it has no room for an alternative;
+- an address **served over IPv6** in a steered member's country (its IPv4 blocked there, its
+  IPv6 proven there: § "Served over IPv6") leads with the IPv6 in every format, then the name,
+  and keeps the raw IPv4 behind them as a fallback: link list `· IPv6`, `· Domain`, backup,
+  `· IPv4`; auto group the same order.
 
 **The cost of a raw IP.** A member who picked a raw-IP entry dials that IP, not the name, so a
 replacement does not reach them: the name moves to the new address (below), the IP does not.
@@ -5511,7 +5515,8 @@ with `delivery.country.steer` on (next section).
   check with the real name passed; `blocked` when every vantage fails with the spread met AND
   at least `minControls` (2) controls reach the edge in the same round; `down` when they fail
   too (broken, not blocked). The worst port decides; the result follows IPv4 (or the name of an
-  L7 front), IPv6 beside it is kept apart.
+  L7 front), IPv6 beside it is kept apart on its own track (`edgeCountryEvidence.v6`, § "Served
+  over IPv6"), which never blocks anything.
 - **The address track** (`edgeCountryEvidence.address`) keeps the newest DECIDED result for
   `windowDays` (14). `unknown` and `down` never override it. Proven to blocked needs
   `blockedRounds` (2) blocked rounds at least 30 minutes apart: the first sets `repeatAt` and
@@ -5656,7 +5661,8 @@ the names and the edges (`locateMember` / `locateAt`).
 - **Tiers** (`lib/edges/assignment.ts`): per edge, from `edges.countryState` (entries past their
   `until` dropped at read): 0 proven there, 1 not known, 2 blocked there (by a round, a
   handshake, a mark, its location, or as never reached from there: § "Block evidence from
-  probes"). The primary is the
+  probes"). An address blocked there over IPv4 whose own IPv6 is proven there is tier 1 on a
+  body that can carry IPv6, handed IPv6 first (§ "Served over IPv6"). The primary is the
   first assignable edge from the member's seeded pool index whose tier is the best any
   assignable edge has: a member moves only when a tier changes, the modulus spread holds inside
   a tier, and a blocked edge is used only when nothing else is assignable. With fewer proven
@@ -5701,7 +5707,11 @@ the names and the edges (`locateMember` / `locateAt`).
     in any listed country that carries a universal name (mirrors without a choice walk those
     first); a path that hands out the backup first
     needs two of each (`steeringAvoids`, built from the assignment's own rules and
-    cross-checked against it).
+    cross-checked against it). On a path that can carry IPv6, a chosen edge served over IPv6
+    there needs no way around for steered members (they are handed its IPv6 first), and an
+    address served over IPv6 counts as a way around; the universal clause is unchanged (a mirror
+    without a choice is never led by IPv6). An edge served over IPv6 in every checked country it
+    serves is not "blocked everywhere".
 
   Only an edge on a listener whose transport only freedom-family modes use (the backend
   setup's modes) can be vetoed: privacy-family members are never steered. The vetoes wait one
@@ -5715,6 +5725,62 @@ the names and the edges (`locateMember` / `locateAt`).
   a member whose stored country that is (a listed one, or any real country while latency
   ordering makes guesses of any): names chosen for it and, with steering on, addresses ordered
   for it, with the tier each endpoint came from.
+
+### Served over IPv6
+
+An L4 address can be blocked in a country over IPv4 while its own IPv6 works there (a
+censor's blocklist of IPv4 ranges; testers have seen REALITY over IPv6 work on networks where
+it is blocked over IPv4). Such an address is a WORKING address for members there whose app can
+use IPv6, so delivery hands it to them IPv6 first instead of ranking it with the blocked ones,
+and the admin no longer reports it as no working address. Nothing new is bought.
+
+- **The IPv6 track** (`edgeCountryEvidence.v6`, `lib/edges/country/verdict.ts` `nextV6Track`):
+  every round of a dual-stack edge already measures its IPv6 path beside IPv4
+  (`lastRound.v6Result`). The newest DECIDED IPv6 result stands for `windowDays`; `unknown` and
+  `down` never override it, and it lapses with the other tracks (the expiry worker's clock
+  includes it). It must be PROVEN, with the same rule as IPv4 (enough vantages on enough
+  networks, the controls, FCP's own TLS check where the edge presents a name): IPv6 coverage is
+  thin (check-host.net never takes an IPv6 literal, § "Probe sources and verdicts"), and thin
+  evidence is `unknown`, which proves nothing. The track never blocks anything on its own.
+- **Served over IPv6** (`v6ServesIn`, copied onto `edges.countryState.byCountry[].v6Works`
+  with its `until`): the effective state there is blocked by the checks (the edge's own rounds
+  or its location's grade, never an operator's mark, which wins over every check), no name batch
+  stopped names getting through the address (a handshake block says nothing good about the
+  other family), and the IPv6 track is proven there and not past its `until`. The render reads
+  it as `PublishedEdge.v6ProvenIn` (a subset of `blockedIn`).
+- **The tier** (`edgeTier` with `canEmitV6`): on a body whose rule emits IPv6 (`ruleCanEmitV6`:
+  `ipv6Mode` both, or auto-group-only in a body with an auto group), such an address is tier 1,
+  with the ones nothing is known about: it works for a member whose network has IPv6, and many
+  networks there have none, so it never outranks an address proven there over IPv4 (whose tier
+  0 stays exclusive by the usual floor). On a body without IPv6 it stays tier 2, as do an L7
+  front and an IPv6-only address. Only the tiered walk of a steered member reads it
+  (`delivery.country.steer`, a freedom-family key with a stored country); without a country the
+  walk is byte for byte the one before.
+- **The order** (`AssignedEndpoint.v6Lead`, `lib/edges/render.ts`, `render/types.ts`
+  `orderEndpoints`): the endpoint's IPv6 entry comes first in every format (links, sing-box,
+  Clash / Mihomo, mirrors with the member's choice), then its name if it has one (a client may
+  dial the name over the blocked IPv4 first, § "Why the IPv6 entry stays"), and the raw IPv4
+  stays behind every first entry as a fallback. The IPv4 is never dropped: a member whose network
+  has no IPv6 still holds it (a cap cuts from the end as ever). The backup follows the same rule
+  on its own endpoint.
+- **Caching.** Like any change of an edge's tier, a change of this state moves no publication
+  epoch: the route's cache entries live 30 seconds and a held copy answers a 304 for at most 10
+  minutes (§ "Delivery by country", Caching), so members there get the IPv6 first at their
+  next refresh. The account labels replay the order from the snapshot's country
+  (`leadWithV6`).
+- **The detector.** The probes summary the detector reads still judges the IPv4 path (what an
+  unsteered member, a mirror without a choice and a privacy-family member are handed first).
+  The steering veto knows the new tier per delivery path (§ "Delivery by country", The
+  detector), so a replacement is held back only where every member it would serve is covered.
+- **In the admin** (Countries -> a country): an address served over IPv6 shows its IPv6 as
+  "works here, members are handed it first"; it counts as a working address (the totals count
+  it as proven, `servedOverV6` says how many) so its node is not "No working address here" and
+  the overview raises no "No working address in a country" for it while the body carries IPv6.
+  Members steered there who start on it are not counted as starting on a blocked address
+  (`onBlockedFirst`); `onV6First` says how many start on IPv6.
+- **Rollback.** Before deploying a build without it, run `edgeCountry:stripV6ForRollback` (it
+  strips `edgeCountryEvidence.v6` and every `v6Works`, page by page), right before the push and
+  again if the push is refused.
 
 ### Locations meant for a country
 

@@ -46,12 +46,13 @@ import {
   effectiveRule,
   namesInBody,
   renderEntries,
+  ruleCanEmitV6,
   snapshotRuleOf,
   type DeliveryStyle,
   type RenderMatcher,
 } from './lib/edges/render';
 import { orderEndpoints } from './lib/edges/render/types';
-import { assignEndpoints, endpointsFor } from './lib/edges/assignment';
+import { assignEndpoints, endpointsFor, leadWithV6 } from './lib/edges/assignment';
 import type { CountryContext, PublishedEdge } from './lib/edges/assignment';
 import { protocolUsesSni } from './lib/edges/protocols';
 import { parseIntent } from './lib/edges/intent';
@@ -316,6 +317,16 @@ export function toPublishedEdge(
   const country = liveCountryState(edge.countryState?.byCountry, now);
   const provenIn = country.filter((c) => c.state === 'proven').map((c) => c.country);
   const blockedIn = country.filter((c) => c.state === 'blocked').map((c) => c.country);
+  // Blocked there over IPv4 while its own IPv6 is proven there (a subset of
+  // `blockedIn`): a steered member there is handed the IPv6 first.
+  const v6ProvenIn = country
+    .filter(
+      (c) =>
+        c.state === 'blocked' &&
+        !!c.v6Works &&
+        (c.v6Works.until === undefined || c.v6Works.until > now),
+    )
+    .map((c) => c.country);
   const proto = {
     protocol: listener.protocol,
     streamTransport: listener.streamTransport,
@@ -367,6 +378,7 @@ export function toPublishedEdge(
     ...(listener.sniPick ? { sniPick: listener.sniPick } : {}),
     ...(provenIn.length > 0 ? { provenIn } : {}),
     ...(blockedIn.length > 0 ? { blockedIn } : {}),
+    ...(v6ProvenIn.length > 0 && edge.addresses.v6 ? { v6ProvenIn } : {}),
     ...(meantFor.length > 0 ? { meantFor: [...meantFor] } : {}),
     ...(edge.lane === 'trusted' ? { lane: 'trusted' as const } : {}),
     ...(edge.audience && edge.audience.length > 0 ? { audience: [...edge.audience] } : {}),
@@ -862,11 +874,17 @@ export const memberView = internalQuery({
     const { rule, hasAutoGroup } = snapshotRuleOf(cfg.render, snap);
     // The snapshot's roles as they were: a seed over just these two edges could
     // swap them (the member's primary would read as their backup).
-    const assigned = endpointsFor(
-      sub.renderKey ?? '',
-      primary,
-      rule.includeBackup ? (backup ?? null) : null,
-      namesInBody(rule, hasAutoGroup),
+    // A steered body (it recorded its tiers) led an address served over IPv6
+    // in its country with the IPv6: listed in that order here too.
+    const assigned = leadWithV6(
+      endpointsFor(
+        sub.renderKey ?? '',
+        primary,
+        rule.includeBackup ? (backup ?? null) : null,
+        namesInBody(rule, hasAutoGroup),
+      ),
+      snap.primaryTier !== undefined ? (snap.country ?? null) : null,
+      ruleCanEmitV6(rule, hasAutoGroup),
     );
     const entries = orderEndpoints(
       renderEntries(assigned, rule, hasAutoGroup, origin.originAddress, {

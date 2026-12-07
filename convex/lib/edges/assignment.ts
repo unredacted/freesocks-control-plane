@@ -138,6 +138,15 @@ export interface PublishedEdge {
   provenIn?: string[];
   blockedIn?: string[];
   /**
+   * Checked countries where this edge is blocked over IPv4 (a subset of
+   * `blockedIn`) but its own IPv6 path is PROVEN to work there
+   * (`edges.countryState.byCountry[].v6Works`; docs/edges.md "Served over
+   * IPv6"). Where the render can emit IPv6, a member there gets it as a
+   * working address (`edgeTier`), IPv6 first and IPv4 kept behind it as the
+   * fallback (`AssignedEndpoint.v6Lead`). Read only with an `edgeCountry`.
+   */
+  v6ProvenIn?: string[];
+  /**
    * The countries the operator meant the edge's LOCATION for
    * (`edgeLocations.forCountries`, docs/edges.md "Locations meant for a
    * country"). Read only when the assignment is given an `edgeCountry`: a
@@ -186,6 +195,13 @@ export interface AssignedEndpoint {
    * absent everywhere else.
    */
   alternates?: { sni: string; hostHeader: string | null }[];
+  /**
+   * The member's country blocks this edge over IPv4 while its IPv6 is proven
+   * there (`servedOverV6`): the render puts the IPv6 entry first and keeps the
+   * IPv4 behind it as a fallback, never dropped. Only ever set by the tiered
+   * walk for a member with an `edgeCountry` on a render that can emit IPv6.
+   */
+  v6Lead?: true;
 }
 
 export interface AssignableOptions {
@@ -357,15 +373,47 @@ export interface Assignment {
   backupBand?: LatencyBand;
 }
 
-/** 0 = proven in the country, 1 = nothing known, 2 = blocked there. */
+/**
+ * 0 = proven in the country, 1 = nothing known (or blocked over IPv4 but served
+ * over IPv6, `servedOverV6`), 2 = blocked there.
+ */
 export type EdgeTier = 0 | 1 | 2;
 
-/** An edge's tier in one country (its effective per-country state). */
+type TierInput = Pick<PublishedEdge, 'provenIn' | 'blockedIn'> &
+  Partial<Pick<PublishedEdge, 'v6ProvenIn' | 'addresses' | 'layer'>>;
+
+/**
+ * An L4 edge blocked in `country` over IPv4 whose IPv6 is proven there, on a
+ * render that can emit IPv6: a member there can still use it, IPv6 first.
+ * Never on a render without IPv6 (the member would only hold the blocked IPv4)
+ * and never for an L7 front (one hostname, no family of its own).
+ */
+export function servedOverV6(e: TierInput, country: string, canEmitV6: boolean): boolean {
+  return (
+    canEmitV6 &&
+    (e.layer ?? (e.addresses?.hostname ? 'l7' : 'l4')) === 'l4' &&
+    !!e.addresses?.v4 &&
+    !!e.addresses?.v6 &&
+    (e.blockedIn ?? []).includes(country) &&
+    (e.v6ProvenIn ?? []).includes(country)
+  );
+}
+
+/**
+ * An edge's tier in one country (its effective per-country state). An edge
+ * blocked there but served over IPv6 (`servedOverV6`, only when the caller
+ * says the render can emit IPv6) is a working one, ranked with the ones
+ * nothing is known about: it works for a member whose network has IPv6, and
+ * many networks there have none, so it never outranks an address proven over
+ * IPv4. Without `canEmitV6` the tier is the IPv4 one, as ever.
+ */
 export function edgeTier(
-  e: Pick<PublishedEdge, 'provenIn' | 'blockedIn'>,
+  e: TierInput,
   country: string,
+  opts: { canEmitV6?: boolean } = {},
 ): EdgeTier {
-  if ((e.blockedIn ?? []).includes(country)) return 2;
+  if ((e.blockedIn ?? []).includes(country))
+    return servedOverV6(e, country, opts.canEmitV6 === true) ? 1 : 2;
   return (e.provenIn ?? []).includes(country) ? 0 : 1;
 }
 
@@ -711,11 +759,20 @@ export function assignEndpoints(
     opts.memberLane === 'trusted'
       ? (e: PublishedEdge): 0 | 1 => (e.lane === 'trusted' ? 0 : 1)
       : undefined;
-  if (opts.edgeCountry)
-    return assignByTier(subscriberKey, pool, opts, (e) => edgeTier(e, opts.edgeCountry!), {
-      dropBlockedBackup: true,
-      laneRank,
-    });
+  if (opts.edgeCountry) {
+    // Where IPv4 is blocked but IPv6 works there, the edge still works for the
+    // member on a render that can emit IPv6: IPv6 first, IPv4 behind it.
+    const country = opts.edgeCountry;
+    const canEmitV6 = opts.canEmitV6 !== false;
+    return leadWithV6(
+      assignByTier(subscriberKey, pool, opts, (e) => edgeTier(e, country, { canEmitV6 }), {
+        dropBlockedBackup: true,
+        laneRank,
+      }),
+      country,
+      canEmitV6,
+    );
+  }
   if (opts.avoidBlockedIn && opts.avoidBlockedIn.length > 0) {
     const avoid = opts.avoidBlockedIn;
     return assignByTier(
@@ -761,6 +818,23 @@ export function assignEndpoints(
             ordered.find((e) => differentLocation(e, primaryEdge)))
           : undefined) ?? ordered[0]);
   return endpointsFor(subscriberKey, primaryEdge, backupEdge, opts);
+}
+
+/**
+ * Mark each endpoint served over IPv6 in `country` (`servedOverV6`) as led by
+ * its IPv6 (`v6Lead`). What the tiered walk does for a member with a country,
+ * and what a REPLAY of a stored snapshot (account labels) does with the
+ * snapshot's country, so the replay lists the entries in the body's order.
+ */
+export function leadWithV6<T extends Pick<Assignment, 'primary' | 'backup'>>(
+  a: T,
+  country: string | null,
+  canEmitV6: boolean,
+): T {
+  if (!country) return a;
+  const lead = (ep: AssignedEndpoint | null): AssignedEndpoint | null =>
+    ep && servedOverV6(ep.edge, country, canEmitV6) ? { ...ep, v6Lead: true } : ep;
+  return { ...a, primary: lead(a.primary), backup: lead(a.backup) };
 }
 
 /**
@@ -992,6 +1066,16 @@ export interface DeliveryPath {
  * name: a mirror reader walks those first (`universalNameOn`), so an edge
  * whose names are all blocked somewhere is no way around the chosen one. An
  * edge that serves no path proves nothing (false: no veto).
+ *
+ * Served over IPv6 (`servedOverV6`): on a path that can emit IPv6, a chosen
+ * edge whose IPv6 is proven there is a WORKING address for members there (they
+ * are handed its IPv6 first), so that path needs no way around it: it is
+ * covered for them (a mirror without the member's choice is not led by IPv6,
+ * so the universal clause still holds it to its ways around). The ways around
+ * are judged with the same per-path tier, so an address served over IPv6
+ * counts as one on a path that can emit IPv6 and never on one that cannot.
+ * The global clause (blocked there at all) still reads the IPv4 state: an
+ * edge not blocked there is never vetoed.
  */
 export function steeringAvoids(
   chosen: PublishedEdge,
@@ -1028,7 +1112,12 @@ export function steeringAvoids(
   return served.every((p) => {
     const need = p.backupFirst ? 2 : 1;
     const others = published.filter((e) => e.edgeId !== chosen.edgeId && on(e, p) && laneOk(e));
-    if (others.filter((e) => edgeTier(e, country) < 2).length < need) return false;
+    // Members there are handed its working IPv6 first on this path: no way
+    // around it is needed for them (a mirror without a choice still is).
+    const steeredOk =
+      servedOverV6(chosen, country, p.canEmitV6) ||
+      others.filter((e) => edgeTier(e, country, { canEmitV6: p.canEmitV6 }) < 2).length >= need;
+    if (!steeredOk) return false;
     // Mirrors without a choice never carry a contained address: for one, the
     // universal clause has nothing to prove, and none is ever a way around.
     return (

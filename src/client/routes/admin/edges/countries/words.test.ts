@@ -69,6 +69,7 @@ const handed = (over: Partial<CountryViewHanded> = {}): CountryViewHanded => ({
   onBlockedFirst: 0.5,
   onBlockedName: 0,
   onMeantFirst: 0,
+  onV6First: 0,
   ...over,
 });
 
@@ -601,7 +602,7 @@ describe('country view words', () => {
     expect(
       W.addressListsLine(
         address({
-          v6: { address: '2001:db8::1', state: null },
+          v6: { address: '2001:db8::1', state: null, serves: false },
           lists: [
             { label: 'Works', family: 'v4', state: 'left', at: NOW - 2 * H },
             { label: 'Works', family: 'v6', state: 'not_listed', at: null },
@@ -665,6 +666,7 @@ describe('country view words', () => {
   it('counts in words that agree', () => {
     const totals = (p: number, b: number, u: number, np: number) => ({
       addresses: { proven: p, blocked: b, unknown: u },
+      servedOverV6: 0,
       names: { proven: np, blocked: 0, unknown: 2 },
       originsAtRisk: 0,
       lastEvidenceAt: null,
@@ -695,6 +697,7 @@ describe('country view words', () => {
     expect(
       W.countryDot({
         addresses: { proven: 1, blocked: 1, unknown: 0 },
+        servedOverV6: 0,
         names: { proven: 0, blocked: 0, unknown: 0 },
         originsAtRisk: 0,
         lastEvidenceAt: null,

@@ -462,6 +462,10 @@ const edgeCountryStateV = v.object({
       state: countryDecided,
       until: v.optional(v.number()),
       from: v.union(v.literal('edge'), v.literal('group'), v.literal('mark')),
+      // Blocked there over IPv4, but the edge's own IPv6 path is proven there
+      // (lib/edges/country/verdict.ts `v6ServesIn`): a steered member there is
+      // handed the IPv6 first. Until when that holds (past it: absent).
+      v6Works: v.optional(v.object({ until: v.optional(v.number()) })),
     }),
   ),
   updatedAt: v.number(),
@@ -3543,6 +3547,16 @@ export default defineSchema({
       pathBatches: v.array(v.number()),
       lastBatchAt: v.optional(v.number()),
     }),
+    // The IPv6 path of a dual-stack edge (the address track follows IPv4): the
+    // newest decided IPv6 result of a round, for the window. Never blocks
+    // anything; only lets delivery lead with IPv6 where IPv4 is blocked.
+    v6: v.optional(
+      v.object({
+        state: v.union(v.literal('proven'), v.literal('blocked'), v.literal('unknown')),
+        decidedAt: v.optional(v.number()),
+        until: v.optional(v.number()),
+      }),
+    ),
     combined: v.union(v.literal('proven'), v.literal('blocked'), v.literal('unknown')),
     // How long `combined` itself holds (a block: its latest blocking track; a
     // proof: the address proof): what every copy of the state carries.

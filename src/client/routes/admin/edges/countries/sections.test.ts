@@ -23,6 +23,7 @@ import {
 
 const totals = (over: Partial<CountryViewTotals> = {}): CountryViewTotals => ({
   addresses: { proven: 2, blocked: 1, unknown: 0 },
+  servedOverV6: 0,
   names: { proven: 3, blocked: 1, unknown: 2 },
   originsAtRisk: 0,
   lastEvidenceAt: null,

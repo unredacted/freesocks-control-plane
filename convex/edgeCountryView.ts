@@ -667,6 +667,7 @@ function viewOf(
   const origins = [];
   const totals = {
     addresses: { proven: 0, blocked: 0, unknown: 0 },
+    servedOverV6: 0,
     names: { proven: 0, blocked: 0, unknown: 0 },
     originsAtRisk: 0,
     lastEvidenceAt: null as number | null,
@@ -687,6 +688,7 @@ function viewOf(
     origins.push(...r.origins);
     for (const k of ['proven', 'blocked', 'unknown'] as const)
       totals.addresses[k] += r.totals.addresses[k];
+    totals.servedOverV6 += r.totals.servedOverV6;
     totals.originsAtRisk += r.totals.originsAtRisk;
     if (r.totals.lastEvidenceAt !== null)
       totals.lastEvidenceAt = Math.max(totals.lastEvidenceAt ?? 0, r.totals.lastEvidenceAt);
