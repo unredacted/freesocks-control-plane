@@ -12,6 +12,7 @@ import {
   groupSubjects,
   mergeAttention,
   overviewTiles,
+  splitLater,
   statusSentence,
   type BackendInput,
   type CountryInput,
@@ -19,6 +20,8 @@ import {
   type ProviderInput,
   type TilesInput,
 } from './overviewModel';
+import type { SniTransport, SniTransportsView } from '@shared/contracts/sni';
+import { LATER_WORDS, namesNeedsYou } from '../../edges/names/lib/transportWords';
 
 const NOW = Date.parse('2026-11-09T12:00:00Z');
 
@@ -326,6 +329,125 @@ describe('mergeAttention', () => {
         text: 'It spends about €81.00 a month of its €90.00 cap.',
       },
     ]);
+  });
+});
+
+describe('For later', () => {
+  const switches: SniTransportsView['switches'] = {
+    names: true,
+    findNames: true,
+    backendChanges: true,
+    backendSetUp: true,
+    autoTest: 'off',
+  };
+  /** A port with SNIs to send, suggestions and SNIs the cover site dropped; `fronted`: a node serves members behind it. */
+  const port = (fronted: boolean): SniTransport => ({
+    transportUuid: 't1',
+    tag: 'VLESS_REALITY',
+    profileUuid: 'p1',
+    profileName: 'Main',
+    port: 443,
+    coverSite: null,
+    listed: 3,
+    profileNodes: [{ nodeUuid: 'n1', name: 'node-a' }],
+    list: {
+      slug: 'list-a',
+      label: 'List A',
+      enabled: true,
+      bindingId: 'b1',
+      counts: { inUse: 0, waitingTest: 0, toSend: 2, idle: 0, checking: 0, failing: 1, off: 0 },
+      suggestions: 3,
+    },
+    send: null,
+    nodes: fronted
+      ? [
+          {
+            relaySlug: 'node-a',
+            nodeUuid: 'n1',
+            nodeName: 'node-a',
+            serving: true,
+            inUse: 0,
+            waitingTest: 0,
+            pending: [],
+            testable: [],
+            autoTest: null,
+          },
+        ]
+      : [],
+    sameCoverSite: [],
+  });
+  const rowsFor = (fronted: boolean) =>
+    merge({
+      edge: [edge('e1', 'warning')],
+      backends: [backend({ names: namesNeedsYou({ switches, transports: [port(fronted)] }) })],
+    });
+  const keys = (rows: OverviewRow[]) =>
+    rows.map((r) => (r.source === 'edge' ? `edge:${r.item.id}` : r.key));
+
+  test('no fronted node behind the port: sending and suggestions wait for later', () => {
+    const { now, later } = splitLater(rowsFor(false));
+    expect(keys(now)).toEqual(['edge:e1', 'main:names-failing:t1']);
+    expect(keys(later)).toEqual(['main:names-send:t1', 'main:names-suggest:t1']);
+    expect(later).toMatchObject([
+      {
+        title: 'SNIs to send',
+        later: true,
+        detail: expect.stringMatching(/no member would get them\.$/),
+      },
+      { title: 'Suggested SNIs', later: true },
+    ]);
+    expect(LATER_WORDS).toMatch(/no member would get them\.$/);
+  });
+
+  test('a fronted node behind the port brings them back to Action needed', () => {
+    const { now, later } = splitLater(rowsFor(true));
+    expect(later).toEqual([]);
+    expect(keys(now)).toEqual([
+      'edge:e1',
+      'main:names-failing:t1',
+      'main:names-send:t1',
+      'main:names-suggest:t1',
+    ]);
+  });
+
+  test('the actions needed count leaves "For later" out', () => {
+    const count = (fronted: boolean) =>
+      statusSentence({
+        nodes: { online: 1, total: 1 },
+        fleet: { protected: 0, total: 1 },
+        rows: groupRows(splitLater(rowsFor(fronted)).now),
+      }).text;
+    expect(count(false)).toBe('1 node online, 0 fronted. 2 actions needed.');
+    expect(count(true)).toBe('1 node online, 0 fronted. 4 actions needed.');
+    // Only "For later" left: nothing is needed, and the dot stays green.
+    expect(
+      statusSentence({
+        nodes: { online: 1, total: 1 },
+        fleet: { protected: 0, total: 1 },
+        rows: groupRows(
+          splitLater(
+            merge({
+              backends: [
+                backend({
+                  names: namesNeedsYou({
+                    switches,
+                    transports: [
+                      {
+                        ...port(false),
+                        list: {
+                          ...port(false).list!,
+                          counts: { ...port(false).list!.counts, failing: 0 },
+                        },
+                      },
+                    ],
+                  }),
+                }),
+              ],
+            }),
+          ).now,
+        ),
+      }),
+    ).toEqual({ dot: 'green', text: '1 node online, 0 fronted. No action needed.' });
   });
 });
 

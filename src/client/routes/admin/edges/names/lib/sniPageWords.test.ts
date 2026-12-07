@@ -19,6 +19,7 @@ import {
   notUsableSentence,
   notUsableSummary,
   offNetworkChip,
+  siteSentence,
   pageNames,
   preferenceSavedWords,
   preferredStatus,
@@ -51,6 +52,7 @@ function row(name: string, over: Partial<SniNameRow> = {}): SniNameRow {
     preferredIn: [],
     operatorProvenIn: [],
     delivery: { state: 'in_use', inUseOn: 1, nodes: 1, onNode: true },
+    site: null,
     ...over,
   };
 }
@@ -61,6 +63,7 @@ const LIST = {
   ports: 1,
   cover: 'cover.example:443',
   network: null,
+  router: false,
 };
 const page = (r: SniNameRow, list: Partial<PageName['list']> = {}): PageName => ({
   row: r,
@@ -90,6 +93,7 @@ describe('pageNames', () => {
       ports: 0,
       cover: 'b.example:443',
       network: 'Net N',
+      router: false,
     });
     expect(out[1]!.list.ports).toBe(2);
   });
@@ -117,6 +121,69 @@ describe('notUsableReason', () => {
     expect(notUsableReason(page(row('a', { status: 'suspended' })), '*')).toBe('refused');
     expect(notUsableReason(page(row('a'), { enabled: false }), '*')).toBe('list_off');
     expect(notUsableReason(page(row('a'), { ports: 0 }), '*')).toBe('no_port');
+  });
+  test('a router list SNI: off-network only when no front offers it, after its own checks', () => {
+    const site = (offNetwork: number) => ({ networks: ['Net A'], fronts: 2, offNetwork });
+    const router = { router: true };
+    expect(notUsableReason(page(row('a', { site: site(1) }), router), '*')).toBeNull();
+    expect(notUsableReason(page(row('a', { site: site(2) }), router), '*')).toBe('off_network');
+    const allowed = { at: daysAgo(0), by: null, reason: null };
+    expect(
+      notUsableReason(page(row('a', { site: site(2), useAnyway: allowed }), router), '*'),
+    ).toBeNull();
+    // A real failure is said first, allowed off-network or not.
+    for (const useAnyway of [null, allowed])
+      expect(
+        notUsableReason(
+          page(
+            row('a', { site: site(2), useAnyway, status: 'suspended', code: 'q_unreachable' }),
+            router,
+          ),
+          '*',
+        ),
+      ).toBe('refused');
+    const failing = page(
+      row('a', { site: site(0), qualification: 'failed', code: 'q_unreachable' }),
+      router,
+    );
+    expect(notUsableSentence('refused', failing, '*')).toMatch(
+      /^Its own site does not serve it.*Its own site could not be reached\.$/,
+    );
+    expect(
+      notUsableSentence('off_network', page(row('a', { site: site(2) }), router), '*'),
+    ).toMatch(/Allow it off-network/);
+  });
+  test('a router list SNI: its checks and where its own site lives', () => {
+    const r = (over: Partial<SniNameRow>) =>
+      row('a', { site: { networks: ['Net A'], fronts: 3, offNetwork: 0 }, ...over });
+    expect(checkSentence(r({}), NOW)).toMatch(/^Its own site serves it over TLS 1.3/);
+    expect(checkSentence(r({ qualification: 'failed', code: 'q_cert' }), NOW)).toMatch(
+      /^Its own site has no valid certificate/,
+    );
+    expect(siteSentence(r({}))).toBe(
+      'Its own site is on Net A. Every front of its port is on its network.',
+    );
+    expect(siteSentence(r({ site: { networks: ['Net A'], fronts: 3, offNetwork: 2 } }))).toBe(
+      'Its own site is on Net A. 2 of 3 fronts of its port are on another network, so those fronts do not offer it.',
+    );
+    expect(
+      siteSentence(
+        r({
+          site: { networks: ['Net A'], fronts: 1, offNetwork: 1 },
+          useAnyway: { at: daysAgo(0), by: null, reason: null },
+        }),
+      ),
+    ).toBe(
+      'Its own site is on Net A. Every front of its port (1) is on another network, and it is allowed there.',
+    );
+    expect(siteSentence(r({ site: { networks: null, fronts: 1, offNetwork: 0 } }))).toMatch(
+      /not known yet/,
+    );
+    expect(siteSentence(row('a'))).toBeNull();
+    expect(offNetworkChip(r({ site: { networks: ['Net A'], fronts: 3, offNetwork: 2 } }))).toBe(
+      'Off-network on 2 fronts',
+    );
+    expect(offNetworkChip(r({}))).toBeNull();
   });
   test('blocked counts only in that country, never Everywhere', () => {
     const r = page(row('a', { blockedIn: ['IR'] }));

@@ -45,6 +45,7 @@
     invalidateSni,
     manageTransport,
     networksQuery,
+    sniConfigQuery,
     previewManage,
   } from '@client/lib/sniApi';
   import { router } from '@client/stores/router.svelte';
@@ -76,6 +77,9 @@
   const uid = $props.id();
   const codeOf = (e: unknown) => (e instanceof ApiCallError ? e.payload.error.code : null);
   const networks = networksQuery();
+  const sniConfig = sniConfigQuery();
+  // Lists with a site per SNI (`edge.sni.router.enabled`): only while that switch is on.
+  let routerAllowed = $derived(sniConfig.data?.config.routerEnabled === true);
   const SELECT = 'border-input bg-background h-11 w-full rounded-md border px-2 text-sm sm:h-9';
 
   let busy = $state(false);
@@ -292,7 +296,7 @@
       >
         <div class="grid grid-cols-3 gap-3">
           <div class="col-span-2 space-y-1.5">
-            <Label for={`${uid}-target`}>Cover site</Label>
+            <Label for={`${uid}-target`}>{draft.router ? 'Default site' : 'Cover site'}</Label>
             <Input
               id={`${uid}-target`}
               value={draft.coverSite}
@@ -365,7 +369,22 @@
             Only use SNIs the cover site serves over HTTP/2
           </Label>
         </div>
-        <div class="space-y-1.5">
+        {#if routerAllowed}
+          <div class="flex items-start gap-2">
+            <Checkbox id={`${uid}-router`} bind:checked={draft.router} />
+            <div>
+              <Label for={`${uid}-router`} class="leading-snug font-normal">
+                Send each SNI to its own site
+              </Label>
+              <p class="text-muted-foreground text-sm">
+                The list can then hold SNIs the cover site does not serve: a router on the node
+                sends each one to its own site, and the cover site answers the rest. A port uses it
+                only once you turn its router on.
+              </p>
+            </div>
+          </div>
+        {/if}
+        <div class="space-y-1.5" class:hidden={draft.router}>
           <Label for={`${uid}-network`}>Network (optional)</Label>
           <select
             id={`${uid}-network`}

@@ -26,7 +26,7 @@ import { bumpEpochAndRefresh } from './lib/edges/relayGuards';
 import { normalizeName } from './lib/edges/registration';
 import { hostSniOf, retireFamilyNames } from './relayListeners';
 import { dropPreferencesOf } from './sniPreferences';
-import { syncOffNetwork, syncSiteNetworks } from './sniRouter';
+import { frontNetworksOf, syncOffNetwork, syncSiteNetworks } from './sniRouter';
 import {
   MAX_NAMES_PER_FAMILY,
   judgeImport,
@@ -36,6 +36,7 @@ import {
 import { parseRealityTarget } from './lib/edges/inboundMapping';
 import { SNI_LIST_SLUG, isReservedSniListSlug } from '../src/shared/contracts/sni';
 import { renamedSlug, sniFamilyBySlug, withFormerSlug } from './lib/edges/sni/slug';
+import { frontsOffNetwork } from './lib/edges/sni/router';
 import {
   resolveSniConfig,
   resolveSniHuntConfig,
@@ -436,6 +437,26 @@ export const detail = internalQuery({
         preferredIn.set(n.name, at);
       }
     }
+    // A cover-site router list: the network of every front its ports are
+    // published through (front coherence, lib/edges/sni/router.ts), so each
+    // name's sheet says where its own site lives and which fronts it misses.
+    const router = f.target.kind === 'sni-router';
+    const frontNetworks: (string | undefined)[] = [];
+    const networkLabels = new Map<string, string>();
+    if (router) {
+      for (const b of bindings)
+        frontNetworks.push(...(await frontNetworksOf(ctx.db, b.backendServerId, b.inboundUuid)));
+      for (const n of await ctx.db.query('edgeNetworks').collect())
+        networkLabels.set(n._id as string, n.label);
+    }
+    const siteOf = (n: Doc<'sniNames'>) => {
+      if (!router) return null;
+      const nets = n.qualification.networks?.map((x) => x as string);
+      return {
+        networks: nets ? nets.map((x) => networkLabels.get(x) ?? x).sort() : null,
+        ...frontsOffNetwork(nets, frontNetworks),
+      };
+    };
     // Who said "use anyway" (an admin's display name, for the page).
     const admins = new Map<Id<'adminUsers'>, string>();
     for (const n of names) {
@@ -492,6 +513,7 @@ export const detail = internalQuery({
             }
           : null,
         delivery: deliveryOf(n),
+        site: siteOf(n),
       })),
       suggestions: await familyUsable(ctx.db, f._id),
       bindings: bindings.map((b) => ({
@@ -547,6 +569,13 @@ export async function insertFamily(
 ): Promise<Doc<'sniFamilies'>> {
   if (a.targetKind === 'sni-router' && !(await resolveSniConfig(ctx.db)).routerEnabled)
     refuse('edge.sni.router_disabled', 'Cover-site routers are switched off');
+  // Each SNI of a router list is checked against its own site, and per front
+  // (front coherence): a list network would judge every SNI by one network.
+  if (a.targetKind === 'sni-router' && a.network)
+    refuse(
+      'edge.sni.router_no_network',
+      'A list with a site per SNI is checked per front. It takes no network',
+    );
   if (!SNI_LIST_SLUG.test(a.slug))
     refuse('validation', 'A slug is lowercase letters, digits and dashes');
   // The SNIs tab's own views sit beside the lists at /admin/servers/snis/<slug>.
@@ -638,6 +667,11 @@ export const update = internalMutation({
       recheck = true;
       changed.push('requireH2');
     }
+    if (a.network && f.target.kind === 'sni-router')
+      refuse(
+        'edge.sni.router_no_network',
+        'A list with a site per SNI is checked per front. It takes no network',
+      );
     if (a.network !== undefined) {
       const networkId = await networkIdOfSlug(ctx.db, a.network);
       if ((networkId ?? undefined) !== f.networkId) {
@@ -1042,9 +1076,19 @@ export const moveNames = internalMutation({
       await markCandidatesAdded(ctx.db, moved, now);
     }
     // Off the old list's ports through the drain; never a port's last name.
+    // A port already bound to the new list keeps them: they are its list's now
+    // (a port moved to a new list, then its names after it).
+    const theirs = new Set<Id<'relayListeners'>>();
+    if (moved.length > 0)
+      for (const b of await ctx.db
+        .query('sniInboundBindings')
+        .withIndex('by_family', (q) => q.eq('familyId', to._id))
+        .collect())
+        for (const l of await listenersOfTransport(ctx.db, b.backendServerId, b.inboundUuid))
+          theirs.add(l._id);
     const left =
       moved.length > 0
-        ? await retireFamilyNames(ctx, moved, { keepLast: true, by: 'admin' })
+        ? await retireFamilyNames(ctx, moved, { keepLast: true, by: 'admin', skip: theirs })
         : null;
     // A node that is rotating, restoring or being changed is skipped by the
     // drain and would keep handing the name out with no list left to retire it
@@ -1262,7 +1306,9 @@ export const dueForQualification = internalQuery({
         skip();
         continue;
       }
-      if (f.networkId) {
+      // A router list's SNI is judged per front, never by a list network.
+      const own = f.target.kind === 'sni-router';
+      if (f.networkId && !own) {
         const nk = f.networkId as string;
         if (!networks.has(nk)) networks.set(nk, await networkPrefixes(ctx.db, f.networkId));
         // Nothing to compare with yet: the name waits (it is never failed for it).
@@ -1277,9 +1323,9 @@ export const dueForQualification = internalQuery({
         address: f.target.address,
         port: f.target.port,
         requireH2: f.requireH2,
-        ...(f.networkId ? { network: f.networkId as string } : {}),
-        ...(f.networkId && n.networkOverride ? { useAnyway: true as const } : {}),
-        ...(f.target.kind === 'sni-router' ? { own: true as const } : {}),
+        ...(f.networkId && !own ? { network: f.networkId as string } : {}),
+        ...(f.networkId && !own && n.networkOverride ? { useAnyway: true as const } : {}),
+        ...(own ? { own: true as const } : {}),
       });
       if (out.length >= cfg.qualifyPerTick) break;
     }

@@ -1984,7 +1984,11 @@ mirrors and the cached and stale bodies of `/api/v1/sub`, which all go through t
   backup's. An
   entry cap cuts from the end: the raw IPs first, and the backup stays as long as there is room
   for two entries;
-- a single key (Outline) keeps the IP: it has no room for an alternative.
+- a single key (Outline) keeps the IP: it has no room for an alternative;
+- an address **served over IPv6** in a steered member's country (its IPv4 blocked there, its
+  IPv6 proven there: § "Served over IPv6") leads with the IPv6 in every format, then the name,
+  and keeps the raw IPv4 behind them as a fallback: link list `· IPv6`, `· Domain`, backup,
+  `· IPv4`; auto group the same order.
 
 **The cost of a raw IP.** A member who picked a raw-IP entry dials that IP, not the name, so a
 replacement does not reach them: the name moves to the new address (below), the IP does not.
@@ -2505,7 +2509,10 @@ qualified -> trusted, quarantine -> paused for safety; `PLAIN_WORDS` in
     line, when it started and the button; why, the reason, what to do and the full facts wait
     behind the row's chevron. A non-edge row carries a `title` (its kind in a few words), a
     one-sentence `text` and an optional `detail`; the heading counts lines by severity, and the
-    status sentence counts lines, not items. Six lines, then "Show all".
+    status sentence counts lines, not items. Six lines, then "Show all". Rows whose one step
+    reaches no member yet (`overviewModel.ts` `splitLater`, flagged `later` by `namesNeedsYou`)
+    are not in the list or any count: they sit under ONE quiet "For later" line below it,
+    closed by default, and come back by themselves once a node behind their port serves members.
   - **Readiness** (the fleet `setup-status` checklist), only while setup is incomplete.
   - **Automatic work**: the fleet switches in one place, each with one line saying what it does
     and calling what its Settings card calls: Automatic replacement (`POST automation`; the line
@@ -3576,13 +3583,30 @@ old). A sweep walks every send still confirmed on its backend, 25 a page, the ne
 until it has started its tests; a node it started is not due again for minutes, so the next sweep
 reaches the ones after it. One sweep starts at most three tests, 100 s apart (the service runs one session at a time and a test holds it for at
 most its 90 s); a test that did not pass is tried again no sooner than 10 minutes later, and after
-**4** that did not pass on one node FCP leaves that send there to a person. There, "Test again"
+**4** that did not pass on one node (a round) FCP stops testing that send there. There, "Test again"
 on the node's SNIs step (`POST /api/v1/admin/edges/sni/rollouts/{rolloutId}/test-again`,
 `{relaySlug}`, `admin:servers:manage`, audit `edge.sni.names.test_again`) sets the tries it used
 aside (the receipts stay, marked `setAsideAt`, and no longer count; a run that died lapses and
 is set aside too; a round set aside earlier is deleted, so one round of history is kept) and
 starts a sweep of that node's listener at once: 4 more tries, with every guard of the sweep. Only where FCP stopped, and only
 while the send is still the one the backend holds.
+
+**FCP tries again by itself.** A round can stop for a reason that later clears (an edge in front of
+the node that resets the first connection from an idle source, a node that restarted late), so
+**`edge.sni.autoTest.retryAfterHours`** (default 24, 0..720, 0 = never) lets FCP start one more
+round by itself that long after the round ended (the newest try that counted settled, or lapsed:
+`autoStoppedAt` in `convex/lib/edges/sni/autoTest.ts`). The sweep does it as "Test again" does,
+as the system: the round set aside (same rules, one round of history), audit
+`edge.sni.names.auto_retry` (`count` set aside, `hours`), and the first test of the new round,
+all in one write, so the next sweep sees a test running and never starts a second round
+(`autoRetryDue`). Only once a test can start there (the gates above, an address, a receipt), so a
+wait that ends while the service is not answering is not used up. A pass behaves as any pass. It
+keeps going, one round per wait, for as long as the send waits on that node, without a cap: a
+round is at most 4 tests of 90 s, the receipts stay bounded at two rounds, and a cap would only
+bring back the stop that needs a person, for a cause that is outside the node. A person's "Test
+again" stays; its round, if it stops, starts the wait over. The node's line on the Ports page says
+when ("FCP stopped testing: tries again in about 6 h"), and so does the line under its "Test one
+SNI" step; with 0 they say "test one yourself" as before.
 
 **What it tests.** The same receipt an operator's test link makes (`receiptContextOf`, every
 check of it): the binding's newest send, confirmed on the backend, through an **L4 address of
@@ -3749,6 +3773,50 @@ An off-network name is not offered through that front unless an operator allowed
 ("Allow off-network", `POST sni/families/{slug}/use-anyway`); a front or name with no network
 known is not checked. Ranking is unchanged.
 
+Coherence is preferred, not required. The name's sheet on the SNIs page says, under its
+checks, where its own site lives and how many fronts of its port sit on another network
+(`site: {networks, fronts, offNetwork}` on the list's rows, from the published fronts of its
+bound ports), with the chip "Off-network on N fronts". **Allow off-network** sits right there,
+with its warning, for a router list's name that misses at least one front. It lifts only
+that per-front filter: the name's own checks are untouched, so a name its own site refuses
+(`q_unreachable`, `q_cert`, ...) stays suspended and the page says that failure first.
+A router list takes no list network (`edge.sni.router_no_network` on create and on a
+change): its names are judged per front, never by one network, and qualification ignores
+a network such a list carried before.
+
+**Switching it on for a port** (admin pages; every step is also an API call):
+
+1. SNIs, Settings: turn on **Lists with a site per SNI** (`edge.sni.router.enabled`).
+2. Choose a port something fronts: every proof runs through a fronted address of the port,
+   so a direct port is refused (`edge.sni.router_unfronted`). Then its profile. The router listens on every node of the profile, even
+   where the port is not used: canary on a profile with one node. Run the node role on that
+   node so its applied report lists the free router ports (`routerPortsFree`); an adopted
+   node cannot report and asks for an acknowledgement instead.
+3. "Add an SNI list" with **Send each SNI to its own site** ticked. Its default site is the
+   port's cover site now (the convert refuses another, `edge.sni.target_mismatch`).
+4. Use the list on the port. Its send waits for the router (`edge.sni.router_needed`).
+5. Move the names members hold on the port into the router list ("Move to another list"), after
+   step 4 so the port keeps handing them out, and wait for each to pass against its own site
+   (`edge.sni.router_held_unserved` until then). A name is on one list only: every other port of
+   their old list drains them, so give such a port its own list first.
+   Then look at each held name's sheet: one whose own site lives on another network than a
+   front of the port is not offered through that front under a router. Allow it off-network
+   or retire it first; the convert refuses until then (`edge.sni.router_held_off_network`).
+6. On the list's page, the port's card: **Turn the router on**. It reads "being proven on
+   every node" (`converting`) for up to 30 minutes, then "Router on" (`active`), or turns
+   itself off and says why.
+7. Add the names only their own site serves, and send them as usual. Each is offered on a node
+   once it passed through that node and FCP's own client check. Allow off-network on a name's
+   sheet where you choose to.
+8. Check "What a member gets" for the port's mode and a country, then a fetched subscription.
+
+**Turning it off**: **Turn the router off** on the same card. Names only their own site serves
+drain first (the SNI drain time), then the cover site is the port's target again.
+
+Costs and risks: the port's address answers as many sites; every handshake also connects to
+that name's real site from the node; a node that cannot bind the router port stops serving
+(the automatic revert puts the target back once a node does not come back).
+
 **Turning it off** (`POST sni/bindings/{id}/router-off`, or automatic): from `converting`
 the write follows at once (no name only the router serves was issued); a convert write still
 settling is waited for. From `active`, names the original site does not serve (checked against
@@ -3872,7 +3940,11 @@ manage offers editing its names by hand there instead.
 Servers -> Nodes, "Action needed", adds one line per transport that waits for someone: checked names
 a switch keeps from the backend (which switch), checked names to send, a node whose names wait for
 a test, suggestions to add, names the cover site no longer serves. A line about sending or adding
-SNIs for a port with no fronted node says that no member would get them.
+SNIs for a port with no fronted node says that no member would get them, and is "For later"
+rather than Action needed: SNIs held back by a switch, to send, or suggested, on a port where no
+fronted node is in service, and a test on a node that is not in service. Names the cover site no
+longer serves always stay Action needed. These lines are built in the browser only, so they never
+reach the operator alerts.
 
 ### When a name leaves
 
@@ -4180,7 +4252,8 @@ fleet-unique).
   off-network" is dropped: it was said about the old list's network.
 - **Drained here:** on the old list's ports it is retired through the normal drain
   (`retireFamilyNames`), so configs already in circulation keep working until their apps refresh. A
-  port's last name is kept, as a retire does.
+  port's last name is kept, as a retire does. A port already bound to the new list keeps it (it is
+  that list's name now): a port moved to a new list, then its names after it, loses none.
 - A node the drain would skip (rotating, restoring, renamed, or being changed by Servers) refuses
   the **whole** move (`edge.sni.move_busy`; the mutation rolls back), so no node keeps handing out
   a name no list holds any more. Move it again once the node is settled.
@@ -5203,7 +5276,7 @@ list).
 - The numbers (a section of Settings, `names/SniSettings.svelte`, catalog in
   `names/lib/sniKnobs.ts`): every numeric `edge.sni.*` knob, one card per block of
   `PATCH sni/config`: checking SNIs on lists (`qualifyPerTick`, `requalifyHours`,
-  `suspendAfterFails`, `autoRetireAfterDays`, `reportWindowDays`, `preferSpread`), finding SNIs (`hunt.*`: depth, www. depth, lookups a
+  `suspendAfterFails`, `autoRetireAfterDays`, `reportWindowDays`, `preferSpread`, `autoTestRetryAfterHours`), finding SNIs (`hunt.*`: depth, www. depth, lookups a
   second, search interval, checks per run, recheck, shortlist, certificate log requests and pages,
   timing), and the checks from inside countries (`vantage.*`: interval, hourly budget, vantages per
   check, SNIs per batch, window, vantages and networks a suggestion needs). Each field says its
@@ -5545,7 +5618,8 @@ with `delivery.country.steer` on (next section).
   check with the real name passed; `blocked` when every vantage fails with the spread met AND
   at least `minControls` (2) controls reach the edge in the same round; `down` when they fail
   too (broken, not blocked). The worst port decides; the result follows IPv4 (or the name of an
-  L7 front), IPv6 beside it is kept apart.
+  L7 front), IPv6 beside it is kept apart on its own track (`edgeCountryEvidence.v6`, § "Served
+  over IPv6"), which never blocks anything.
 - **The address track** (`edgeCountryEvidence.address`) keeps the newest DECIDED result for
   `windowDays` (14). `unknown` and `down` never override it. Proven to blocked needs
   `blockedRounds` (2) blocked rounds at least 30 minutes apart: the first sets `repeatAt` and
@@ -5690,7 +5764,8 @@ the names and the edges (`locateMember` / `locateAt`).
 - **Tiers** (`lib/edges/assignment.ts`): per edge, from `edges.countryState` (entries past their
   `until` dropped at read): 0 proven there, 1 not known, 2 blocked there (by a round, a
   handshake, a mark, its location, or as never reached from there: § "Block evidence from
-  probes"). The primary is the
+  probes"). An address blocked there over IPv4 whose own IPv6 is proven there is tier 1 on a
+  body that can carry IPv6, handed IPv6 first (§ "Served over IPv6"). The primary is the
   first assignable edge from the member's seeded pool index whose tier is the best any
   assignable edge has: a member moves only when a tier changes, the modulus spread holds inside
   a tier, and a blocked edge is used only when nothing else is assignable. With fewer proven
@@ -5735,7 +5810,11 @@ the names and the edges (`locateMember` / `locateAt`).
     in any listed country that carries a universal name (mirrors without a choice walk those
     first); a path that hands out the backup first
     needs two of each (`steeringAvoids`, built from the assignment's own rules and
-    cross-checked against it).
+    cross-checked against it). On a path that can carry IPv6, a chosen edge served over IPv6
+    there needs no way around for steered members (they are handed its IPv6 first), and an
+    address served over IPv6 counts as a way around; the universal clause is unchanged (a mirror
+    without a choice is never led by IPv6). An edge served over IPv6 in every checked country it
+    serves is not "blocked everywhere".
 
   Only an edge on a listener whose transport only freedom-family modes use (the backend
   setup's modes) can be vetoed: privacy-family members are never steered. The vetoes wait one
@@ -5749,6 +5828,62 @@ the names and the edges (`locateMember` / `locateAt`).
   a member whose stored country that is (a listed one, or any real country while latency
   ordering makes guesses of any): names chosen for it and, with steering on, addresses ordered
   for it, with the tier each endpoint came from.
+
+### Served over IPv6
+
+An L4 address can be blocked in a country over IPv4 while its own IPv6 works there (a
+censor's blocklist of IPv4 ranges; testers have seen REALITY over IPv6 work on networks where
+it is blocked over IPv4). Such an address is a WORKING address for members there whose app can
+use IPv6, so delivery hands it to them IPv6 first instead of ranking it with the blocked ones,
+and the admin no longer reports it as no working address. Nothing new is bought.
+
+- **The IPv6 track** (`edgeCountryEvidence.v6`, `lib/edges/country/verdict.ts` `nextV6Track`):
+  every round of a dual-stack edge already measures its IPv6 path beside IPv4
+  (`lastRound.v6Result`). The newest DECIDED IPv6 result stands for `windowDays`; `unknown` and
+  `down` never override it, and it lapses with the other tracks (the expiry worker's clock
+  includes it). It must be PROVEN, with the same rule as IPv4 (enough vantages on enough
+  networks, the controls, FCP's own TLS check where the edge presents a name): IPv6 coverage is
+  thin (check-host.net never takes an IPv6 literal, § "Probe sources and verdicts"), and thin
+  evidence is `unknown`, which proves nothing. The track never blocks anything on its own.
+- **Served over IPv6** (`v6ServesIn`, copied onto `edges.countryState.byCountry[].v6Works`
+  with its `until`): the effective state there is blocked by the checks (the edge's own rounds
+  or its location's grade, never an operator's mark, which wins over every check), no name batch
+  stopped names getting through the address (a handshake block says nothing good about the
+  other family), and the IPv6 track is proven there and not past its `until`. The render reads
+  it as `PublishedEdge.v6ProvenIn` (a subset of `blockedIn`).
+- **The tier** (`edgeTier` with `canEmitV6`): on a body whose rule emits IPv6 (`ruleCanEmitV6`:
+  `ipv6Mode` both, or auto-group-only in a body with an auto group), such an address is tier 1,
+  with the ones nothing is known about: it works for a member whose network has IPv6, and many
+  networks there have none, so it never outranks an address proven there over IPv4 (whose tier
+  0 stays exclusive by the usual floor). On a body without IPv6 it stays tier 2, as do an L7
+  front and an IPv6-only address. Only the tiered walk of a steered member reads it
+  (`delivery.country.steer`, a freedom-family key with a stored country); without a country the
+  walk is byte for byte the one before.
+- **The order** (`AssignedEndpoint.v6Lead`, `lib/edges/render.ts`, `render/types.ts`
+  `orderEndpoints`): the endpoint's IPv6 entry comes first in every format (links, sing-box,
+  Clash / Mihomo, mirrors with the member's choice), then its name if it has one (a client may
+  dial the name over the blocked IPv4 first, § "Why the IPv6 entry stays"), and the raw IPv4
+  stays behind every first entry as a fallback. The IPv4 is never dropped: a member whose network
+  has no IPv6 still holds it (a cap cuts from the end as ever). The backup follows the same rule
+  on its own endpoint.
+- **Caching.** Like any change of an edge's tier, a change of this state moves no publication
+  epoch: the route's cache entries live 30 seconds and a held copy answers a 304 for at most 10
+  minutes (§ "Delivery by country", Caching), so members there get the IPv6 first at their
+  next refresh. The account labels replay the order from the snapshot's country
+  (`leadWithV6`).
+- **The detector.** The probes summary the detector reads still judges the IPv4 path (what an
+  unsteered member, a mirror without a choice and a privacy-family member are handed first).
+  The steering veto knows the new tier per delivery path (§ "Delivery by country", The
+  detector), so a replacement is held back only where every member it would serve is covered.
+- **In the admin** (Countries -> a country): an address served over IPv6 shows its IPv6 as
+  "works here, members are handed it first"; it counts as a working address (the totals count
+  it as proven, `servedOverV6` says how many) so its node is not "No working address here" and
+  the overview raises no "No working address in a country" for it while the body carries IPv6.
+  Members steered there who start on it are not counted as starting on a blocked address
+  (`onBlockedFirst`); `onV6First` says how many start on IPv6.
+- **Rollback.** Before deploying a build without it, run `edgeCountry:stripV6ForRollback` (it
+  strips `edgeCountryEvidence.v6` and every `v6Works`, page by page), right before the push and
+  again if the push is refused.
 
 ### Locations meant for a country
 
@@ -6449,7 +6584,9 @@ its health check; `render.enabled` and `l7.autoSelect` stay manual.
 
 Server-name settings are `edge.sni.*` (`GET/PATCH /api/v1/admin/edges/sni/config`, defaults and
 bounds in `convex/lib/sniConfig.ts`). `edge.sni.autoConfirm` (default `false`) lets FCP's own
-client check test a send on each node and confirm it (§ "FCP's own test of a send"); the config
+client check test a send on each node and confirm it, and `edge.sni.autoTest.retryAfterHours`
+(default 24, 0 = never) is how long after it stopped on a node it starts another round by itself
+(§ "FCP's own test of a send"); the config
 read says whether the client-check service could run one now (`clientCheck`). The checks from inside a country are a nested `vantage`
 block in that body, read by their own resolver so the render path never reads them:
 
@@ -9071,6 +9208,12 @@ engines the service lists, so either order is safe. To roll back, turn the switc
 `sniAutoConfirm:clearForRollback` with no arguments before deploying the older build (it deletes
 FCP's receipts, a page per run; what they activated stays on the listeners and an operator's
 receipts are untouched).
+
+**FCP tries again by itself** adds one setting (`edge.sni.autoTest.retryAfterHours`, default 24)
+and one audit action (`edge.sni.names.auto_retry`); no schema change. Once deployed, a node where
+FCP already stopped gets its next round a day after its last try (sooner if that was over a day
+ago: at the next sweep). Set it to 0 first to keep today's behaviour. An older build ignores the
+setting row, so a rollback needs nothing.
 
 **FCP's own client check** adds a service (`edge-client-check`, built from
 `docker/edge-client-check/`), one optional field (`edges.clientCheck`), a test-credential purpose

@@ -425,6 +425,64 @@ export function expireHandshakeTrack(prev: HandshakeTrack, now: number): Handsha
   };
 }
 
+// --- the IPv6 track ----------------------------------------------------------------------------
+
+/**
+ * The IPv6 path of a dual-stack edge, kept apart from the address track (which
+ * follows IPv4): the newest DECIDED result of the round's IPv6 path stands for
+ * the window; `unknown` and `down` never override it. Thin IPv6 coverage (a
+ * source that never takes an IPv6 literal) therefore never proves anything: it
+ * must be PROVEN from enough vantages, exactly as IPv4 is. It only ever lets
+ * delivery lead with IPv6 where IPv4 is blocked (docs/edges.md "Served over
+ * IPv6"); it never blocks anything on its own, so it needs no repeat.
+ */
+export interface V6Track {
+  state: TrackState;
+  decidedAt?: number;
+  until?: number;
+}
+
+export function nextV6Track(
+  prev: V6Track | undefined,
+  round: { result: RoundResult | undefined; at: number },
+  windowMs: number,
+): V6Track | undefined {
+  const r = round.result;
+  if (r === 'proven' || r === 'blocked')
+    return { state: r, decidedAt: round.at, until: round.at + windowMs };
+  return prev;
+}
+
+/** A decided IPv6 state past its `until` lapses to unknown. */
+export function expireV6Track(prev: V6Track | undefined, now: number): V6Track | undefined {
+  if (!prev || prev.state === 'unknown' || prev.until === undefined || prev.until > now)
+    return prev;
+  return {
+    state: 'unknown',
+    ...(prev.decidedAt !== undefined ? { decidedAt: prev.decidedAt } : {}),
+  };
+}
+
+/**
+ * Whether an edge blocked in a country is still served there over IPv6: its
+ * own IPv6 path is proven there and not past its `until`, the block is the
+ * checks' (an operator's mark wins over every check, so a marked block stays
+ * whole) and no name batch stopped names getting through it (the handshake
+ * track: such a block says nothing good about the other family). The returned
+ * `until` is how long that holds.
+ */
+export function v6ServesIn(
+  block: { state: 'proven' | 'blocked'; from: 'edge' | 'group' | 'mark' },
+  own: { handshake: { state: 'blocked' | 'none' }; v6?: V6Track } | null,
+  now: number,
+): { until?: number } | null {
+  if (block.state !== 'blocked' || block.from === 'mark' || !own) return null;
+  if (own.handshake.state === 'blocked') return null;
+  const v6 = own.v6;
+  if (!v6 || v6.state !== 'proven' || (v6.until !== undefined && v6.until <= now)) return null;
+  return v6.until !== undefined ? { until: v6.until } : {};
+}
+
 /** Blocked if either track is; proven only when the address is and the handshake is not blocked. */
 export function combinedState(a: AddressTrack, h: HandshakeTrack): TrackState {
   if (a.state === 'blocked' || h.state === 'blocked') return 'blocked';
@@ -450,10 +508,11 @@ export function stateUntil(a: AddressTrack, h: HandshakeTrack): number | undefin
 }
 
 /** The earliest expiry among the decided tracks (the expiry worker's clock). */
-export function trackUntil(a: AddressTrack, h: HandshakeTrack): number | undefined {
+export function trackUntil(a: AddressTrack, h: HandshakeTrack, v6?: V6Track): number | undefined {
   const xs = [
     a.state !== 'unknown' ? a.until : undefined,
     h.state === 'blocked' ? h.until : undefined,
+    v6 && v6.state !== 'unknown' ? v6.until : undefined,
   ].filter((x): x is number => x !== undefined);
   return xs.length > 0 ? Math.min(...xs) : undefined;
 }

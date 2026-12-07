@@ -209,6 +209,64 @@ describe('The merged Action needed list', () => {
     expect(onSetUp).toHaveBeenCalledOnce();
   });
 
+  test('"For later" rows sit under one closed line, never counted', () => {
+    client = new QueryClient();
+    const later = (key: string, title: string, text: string): OverviewRow => ({
+      key,
+      source: 'snis',
+      severity: 'info',
+      title,
+      chip: { kind: 'sni', label: 'VLESS REALITY' },
+      text,
+      detail: 'No node behind this port is fronted, so no member would get them.',
+      action: { kind: 'link', label: 'Open node', href: '/admin/servers/nodes/n1' },
+      later: true,
+    });
+    app = mountWithQuery(client, ActionNeeded, {
+      rows: [
+        rows[1]!,
+        later('main:names-send:t1', 'SNIs to send', '2 checked SNIs to send to the node.'),
+        later('main:names-suggest:t1', 'Suggested SNIs', '3 suggested SNIs to add.'),
+      ],
+      onAction: vi.fn(),
+    });
+    flushSync();
+    expect(document.querySelectorAll('ul[aria-label="Action needed"] > li')).toHaveLength(1);
+    expect(document.body.textContent).toMatch(/1 warning/);
+    expect(document.body.textContent).not.toMatch(/note/);
+    const quiet = document.querySelector('ul[aria-label="For later"]')!;
+    expect(quiet.textContent).toMatch(/For later/);
+    expect(quiet.textContent).toMatch(/no member would get them\./);
+    // Closed until opened.
+    expect(quiet.textContent).not.toMatch(/2 checked SNIs to send/);
+    quiet.querySelector<HTMLButtonElement>('button[aria-expanded]')!.click();
+    flushSync();
+    expect(quiet.textContent).toMatch(/2 checked SNIs to send/);
+    expect(quiet.textContent).toMatch(/3 suggested SNIs to add/);
+  });
+
+  test('with only "For later" rows, no action is needed', () => {
+    client = new QueryClient();
+    app = mountWithQuery(client, ActionNeeded, {
+      rows: [
+        {
+          key: 'main:names-send:t1',
+          source: 'snis',
+          severity: 'info',
+          title: 'SNIs to send',
+          chip: null,
+          text: '2 checked SNIs to send to the node.',
+          action: null,
+          later: true,
+        },
+      ] as OverviewRow[],
+      onAction: vi.fn(),
+    });
+    flushSync();
+    expect(document.body.textContent).toMatch(/No action needed/);
+    expect(document.querySelector('ul[aria-label="For later"]')).not.toBeNull();
+  });
+
   test('beyond max, the rest wait behind Show all', () => {
     mount(2);
     expect(document.querySelectorAll('ul[aria-label="Action needed"] > li')).toHaveLength(2);

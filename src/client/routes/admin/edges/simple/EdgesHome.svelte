@@ -71,6 +71,7 @@
     atRiskCount,
     frontedCount,
     oldestRead,
+    splitLater,
     statusSentence,
     type TimelineEntryInput,
   } from '../../servers/overview/overviewModel';
@@ -158,8 +159,8 @@
     statusSentence({
       nodes: nodeCounts,
       fleet,
-      // One per line of Action needed: a kind on three nodes is one action.
-      rows: groupRows(actionRows),
+      // One per line of Action needed: a kind on three nodes is one action. "For later" is not counted.
+      rows: groupRows(splitLater(actionRows).now),
       incomplete: attention.isError,
       nodesUnread: backendReports.some((r) => r.input.readFailed),
     }),

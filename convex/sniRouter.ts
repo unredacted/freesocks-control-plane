@@ -48,9 +48,12 @@ import { isIpv4Literal, isIpv6Literal } from './lib/edges/ip';
 import { parseRealityTarget } from './lib/edges/inboundMapping';
 import { bumpEpochAndRefresh } from './lib/edges/relayGuards';
 import { ROUTER_UPSTREAM_PORT, routerPortOf, routerTarget } from './lib/backend/sniRouter';
+import { listenersOfTransport } from './lib/edges/networkScope';
 import {
   FALLBACK_PROOF,
   convertStep,
+  fallbackVerdict,
+  frontsOffNetwork,
   foldThrough,
   heldVerdicts,
   nodePortVerdict,
@@ -119,6 +122,33 @@ async function heldNamesOf(db: Db, b: Doc<'sniInboundBindings'>): Promise<string
   for (const { listener } of await boundListeners({ db } as never, b))
     for (const n of listener.tlsNames ?? []) if (n.status === 'active') out.add(n.name);
   return [...out].sort();
+}
+
+// --- front coherence ---------------------------------------------------------------------------------
+
+/**
+ * The network of every front a transport is published through (one entry per
+ * published, active edge of its listeners; undefined = its location has none):
+ * what a name's own site is compared with (lib/edges/sni/router.ts `coherenceOf`).
+ */
+export async function frontNetworksOf(
+  db: Db,
+  backendServerId: Id<'backendServers'>,
+  inboundUuid: string,
+): Promise<(string | undefined)[]> {
+  const out: (string | undefined)[] = [];
+  const locations = new Map<string, Doc<'edgeLocations'> | null>();
+  for (const l of await listenersOfTransport(db, backendServerId, inboundUuid))
+    for (const e of await db
+      .query('edges')
+      .withIndex('by_relay_status', (q) => q.eq('relayId', l.relayId).eq('status', 'active'))
+      .collect()) {
+      if (e.listenerId !== l._id || e.publication !== 'published') continue;
+      const at = e.locationId as string | undefined;
+      if (at && !locations.has(at)) locations.set(at, await db.get(e.locationId!));
+      out.push(at ? (locations.get(at)?.networkId as string | undefined) : undefined);
+    }
+  return out;
 }
 
 // --- guard addresses ------------------------------------------------------------------------------
@@ -228,8 +258,37 @@ export const convertPlan = internalQuery({
           count: unserved.length,
         },
       );
+    // Under a router each name is offered through a front only where its own
+    // site lives on the front's network, unless allowed off-network: a name
+    // members hold that would stop being offered is the operator's call first.
+    const fronts = await frontNetworksOf(ctx.db, b.backendServerId, b.inboundUuid);
+    const offNetwork = rows.filter(
+      (n) =>
+        held.includes(n.name) &&
+        !n.networkOverride &&
+        frontsOffNetwork(
+          n.qualification.networks?.map((x) => x as string),
+          fronts,
+        ).offNetwork > 0,
+    );
+    if (offNetwork.length)
+      refuse(
+        'edge.sni.router_held_off_network',
+        'Some names members hold live on another network than a front of this port. Allow them off-network first, or members lose them there',
+        { count: offNetwork.length },
+      );
     const names = inbound.reality.serverNames;
     if (names.length === 0) refuse('validation', 'The transport lists no names');
+    // Every proof (through the node, the fallback, FCP's client check) runs
+    // through a fronted address of the port: a port nothing fronts could never
+    // go active, and would only revert at the deadline.
+    if (
+      !(await boundListeners({ db: ctx.db } as never, b)).some(({ listener }) => listener.deployed)
+    )
+      refuse(
+        'edge.sni.router_unfronted',
+        'Nothing fronts this port, so the router cannot be proven. Front a node behind it first',
+      );
     // The port: free on the profile (every transport and every other router),
     // and reported free by every role-run node; the others acknowledged.
     const taken = new Set<number>();
@@ -530,9 +589,8 @@ export const advance = internalMutation({
         const held = router.heldNames.filter((n) => active.has(n));
         // The fallback (a name off the list gets the default site) is proven
         // on every node too: a router that only serves its listed names is broken.
-        nodes.push(
-          heldVerdicts([...held, FALLBACK_PROOF], await proofsOf(ctx.db, b._id, listener._id)),
-        );
+        const proofs = await proofsOf(ctx.db, b._id, listener._id);
+        nodes.push([...heldVerdicts(held, proofs), fallbackVerdict(proofs.get(FALLBACK_PROOF))]);
       }
       const step = convertStep({
         now,

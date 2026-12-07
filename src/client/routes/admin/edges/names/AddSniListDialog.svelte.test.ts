@@ -45,6 +45,8 @@ beforeEach(() => {
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   // The network picker reads the networks: fresh in the cache, never fetched.
   client.setQueryData(sniKeys.networks, { networks: [{ slug: 'net-a', label: 'Network A' }] });
+  // The router option reads the SNI switches: fresh in the cache, never fetched.
+  setRouter(false);
   props.open = true;
   onAdded.mockReset();
 });
@@ -55,6 +57,9 @@ afterEach(() => {
   vi.mocked(createFamily).mockReset();
 });
 
+function setRouter(on: boolean) {
+  client.setQueryData(sniKeys.config, { config: { enabled: true, routerEnabled: on } });
+}
 const text = () => document.body.textContent ?? '';
 const input = (label: string) => {
   const l = [...document.querySelectorAll('label')].find((x) => x.textContent?.trim() === label)!;
@@ -93,6 +98,27 @@ describe('Add an SNI list', () => {
       targetPort: 443,
       requireH2: true,
       network: 'net-a',
+    });
+  });
+
+  test('a list with a site per SNI: offered only while its switch is on, and takes no network', async () => {
+    show({ kind: 'site', prefill: { coverSite: 'site.example', network: 'net-a' } });
+    expect(text()).not.toContain('Send each SNI to its own site');
+    if (app) unmount(app);
+    setRouter(true);
+    show({ kind: 'site', prefill: { coverSite: 'site.example', network: 'net-a' } });
+    input('Send each SNI to its own site').click();
+    flushSync();
+    expect(input('Default site').value).toBe('site.example');
+    button('Add').click();
+    await vi.waitFor(() => expect(onAdded).toHaveBeenCalledWith('site-example'));
+    expect(createFamily).toHaveBeenCalledWith({
+      slug: 'site-example',
+      label: 'site.example',
+      targetAddress: 'site.example',
+      targetPort: 443,
+      requireH2: false,
+      targetKind: 'sni-router',
     });
   });
 

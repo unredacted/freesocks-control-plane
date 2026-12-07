@@ -178,6 +178,19 @@ export function convertStep(a: {
   return { kind: 'wait' };
 }
 
+/**
+ * The fallback check of one node as `convertStep` reads it. Only a through-node
+ * check proves it: the random name it presents is no member's, so no
+ * authenticated check ever covers it.
+ */
+export function fallbackVerdict(
+  p: { through: ThroughProof['through']; fails: number } | undefined,
+): 'ok' | 'failed' | 'waiting' {
+  if (!p) return 'waiting';
+  if (p.through === 'failed' && p.fails >= RETIRE_AFTER_FAILS) return 'failed';
+  return p.through === 'ok' ? 'ok' : 'waiting';
+}
+
 /** The held names of one node as `convertStep` reads them. */
 export function heldVerdicts(
   held: readonly string[],
@@ -218,6 +231,23 @@ export function offeredThrough(
   return (
     entry.offNetworkOk === true || coherenceOf(entry.siteNetworks, frontNetwork) !== 'off_network'
   );
+}
+
+/**
+ * A router list's name across the fronts its ports are published through
+ * (one network per front, undefined = not known): how many fronts, and how
+ * many sit on a network its own site does not (none of those offers it unless
+ * an operator allowed it off-network). A front or name with no network known
+ * is never off.
+ */
+export function frontsOffNetwork(
+  siteNetworks: readonly string[] | undefined,
+  frontNetworks: readonly (string | undefined)[],
+): { fronts: number; offNetwork: number } {
+  return {
+    fronts: frontNetworks.length,
+    offNetwork: frontNetworks.filter((f) => coherenceOf(siteNetworks, f) === 'off_network').length,
+  };
 }
 
 /** Whether a freshly computed guard (node and edge addresses) differs from the one written. */

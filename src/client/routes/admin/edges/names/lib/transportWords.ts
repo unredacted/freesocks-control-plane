@@ -160,7 +160,10 @@ export function namesStatus(t: SniTransport, nodeUuid: string | null): { dot: Do
 }
 
 /** One node behind a port, on the SNI list's page. */
-export function nodeLineWords(n: SniTransportNode): { dot: Dot; text: string } {
+export function nodeLineWords(
+  n: SniTransportNode,
+  now: number = Date.now(),
+): { dot: Dot; text: string } {
   const parts = [`${plural(n.inUse, 'SNI')} in use`];
   if (n.waitingTest)
     parts.push(
@@ -168,7 +171,12 @@ export function nodeLineWords(n: SniTransportNode): { dot: Dot; text: string } {
         ? `${n.waitingTest} waiting for a test`
         : `${n.waitingTest} waiting for a test: try one of its addresses first`,
     );
-  const auto = n.waitingTest > 0 && n.autoTest ? AUTO_SHORT[n.autoTest.state] : null;
+  const auto =
+    n.waitingTest > 0 && n.autoTest
+      ? n.autoTest.state === 'stopped' && n.autoTest.retryAt
+        ? `FCP stopped testing: tries again ${retryWhen(n.autoTest.retryAt, now)}`
+        : AUTO_SHORT[n.autoTest.state]
+      : null;
   if (auto) parts.push(auto);
   return {
     dot: n.waitingTest > 0 ? 'amber' : n.inUse > 0 ? 'green' : 'grey',
@@ -360,6 +368,18 @@ function couldNotWords(t: SniAutoTest): string {
 const AGAIN = 'It tries again in about 10 minutes. You can test one now.';
 
 /**
+ * When FCP starts its next round by itself (`retryAt`), from now: "in about
+ * 6 h", "within the hour", or "shortly" once it is due (the next sweep that
+ * can run a test starts it).
+ */
+export function retryWhen(retryAt: string, now: number): string {
+  const ms = Date.parse(retryAt) - now;
+  if (!(ms > 0)) return 'shortly';
+  if (ms < 3_600_000) return 'within the hour';
+  return `in about ${Math.round(ms / 3_600_000)} h`;
+}
+
+/**
  * The line about FCP's own test under a node's "Test one SNI" step, or null
  * when testing by FCP is off. A person's "Test one SNI" stays the button
  * whatever FCP's test says.
@@ -367,6 +387,7 @@ const AGAIN = 'It tries again in about 10 minutes. You can test one now.';
 export function autoTestWords(
   step: NamesStep,
   service: SniTransportsView['switches']['autoTest'],
+  now: number = Date.now(),
 ): string | null {
   if (service === 'off') return null;
   if (step.kind === 'test_needs_address')
@@ -392,7 +413,9 @@ export function autoTestWords(
     case 'voided':
       return `FCP set its last test aside: ${VOID_WORDS[t.code ?? ''] ?? 'something it was bound to changed'}. ${AGAIN}`;
     case 'stopped':
-      return `FCP's test did not pass ${plural(t.failures, 'time')}, so it stopped trying for this send. Test one SNI yourself, or have FCP test again.`;
+      return t.retryAt
+        ? `FCP's test did not pass ${plural(t.failures, 'time')}, so it stopped for now. It tries again by itself ${retryWhen(t.retryAt, now)}. Test one SNI yourself, or have FCP test again now.`
+        : `FCP's test did not pass ${plural(t.failures, 'time')}, so it stopped trying for this send. Test one SNI yourself, or have FCP test again.`;
   }
 }
 
@@ -485,7 +508,17 @@ export interface NamesAttention {
   nodeUuid?: string;
   /** The SNI list page it leads to. */
   family?: string;
+  /**
+   * Its one step reaches no member now: no node behind the port (or this node,
+   * for a test) serves members through a fronted address. Listed under "For
+   * later", never counted in Action needed; it comes back once one is fronted.
+   */
+  later?: true;
 }
+
+/** Said under "For later": why none of it is worth doing yet. */
+export const LATER_WORDS =
+  'Until a fronted node behind their port is in service, no member would get them.';
 
 /** What a backend's transports need from an operator, one line each. */
 export function namesNeedsYou(view: SniTransportsView): NamesAttention[] {
@@ -495,8 +528,10 @@ export function namesNeedsYou(view: SniTransportsView): NamesAttention[] {
     if (!t.list || !t.list.enabled) continue;
     const c = t.list.counts;
     const first = t.nodes[0]?.nodeUuid ?? t.profileNodes[0]?.nodeUuid ?? undefined;
-    // A step that would put SNIs on a port handing them to nobody says so.
-    const nobody = reachesNobody(t) ? ` ${nobodyWords(t)}` : '';
+    // A step that would put SNIs on a port handing them to nobody says so, and waits for later.
+    const quiet = reachesNobody(t);
+    const nobody = quiet ? ` ${nobodyWords(t)}` : '';
+    const later = quiet ? ({ later: true } as const) : {};
     if (c.toSend > 0 && (!view.switches.backendChanges || !view.switches.backendSetUp))
       out.push({
         transport: transportName(t.tag),
@@ -507,6 +542,7 @@ export function namesNeedsYou(view: SniTransportsView): NamesAttention[] {
             : 'changes to the backend are off'
         }.${nobody}`,
         ...(first ? { nodeUuid: first } : {}),
+        ...later,
       });
     else if (c.toSend > 0 && t.send?.phase !== 'writing')
       out.push({
@@ -514,6 +550,7 @@ export function namesNeedsYou(view: SniTransportsView): NamesAttention[] {
         key: `names-send:${t.transportUuid}`,
         text: `${transportName(t.tag)}: ${plural(c.toSend, 'checked SNI')} to send to the node.${nobody}`,
         ...(first ? { nodeUuid: first } : {}),
+        ...later,
       });
     if (t.send?.phase === 'panel_confirmed')
       for (const n of t.nodes)
@@ -521,8 +558,10 @@ export function namesNeedsYou(view: SniTransportsView): NamesAttention[] {
           out.push({
             transport: transportName(t.tag),
             key: `names-test:${t.transportUuid}:${n.relaySlug}`,
-            text: `${transportName(t.tag)} on ${n.nodeName}: ${plural(n.waitingTest, 'SNI')} ${n.waitingTest === 1 ? 'waits' : 'wait'} for a test.${n.autoTest?.state === 'testing' ? ' FCP is testing one now.' : ''}`,
+            text: `${transportName(t.tag)} on ${n.nodeName}: ${plural(n.waitingTest, 'SNI')} ${n.waitingTest === 1 ? 'waits' : 'wait'} for a test.${n.autoTest?.state === 'testing' ? ' FCP is testing one now.' : ''}${n.serving ? '' : ' This node is not in service, so no member would get them.'}`,
             ...(n.nodeUuid ? { nodeUuid: n.nodeUuid } : {}),
+            // A test proves SNIs for this node's members only: none while it is out of service.
+            ...(n.serving ? {} : { later: true as const }),
           });
     if (t.list.suggestions > 0)
       out.push({
@@ -530,7 +569,9 @@ export function namesNeedsYou(view: SniTransportsView): NamesAttention[] {
         key: `names-suggest:${t.transportUuid}`,
         text: `${transportName(t.tag)}: ${plural(t.list.suggestions, 'suggested SNI')} to add.${nobody}`,
         ...(first ? { nodeUuid: first } : {}),
+        ...later,
       });
+    // Never quiet: the cover site stopped serving SNIs members may hold now.
     if (c.failing > 0)
       out.push({
         transport: transportName(t.tag),

@@ -1831,7 +1831,8 @@ name. Above the table, **Backends** lists each backend on one line
 (`servers/components/BackendStatus.svelte`): its dot, name, status sentence and when its panel was
 read (amber once regular reading has fallen an hour behind), then two disclosures, closed by
 default. **Action needed (N)** opens its rows (the Overview's `backendRows`, grouped the same way;
-it opens by itself when one is critical), and **Details** opens `BackendDetails.svelte`: its
+it opens by itself when one is critical; "For later" rows are not counted, and a backend with only
+those reads **For later**), and **Details** opens `BackendDetails.svelte`: its
 quiet one-line notes (a transport nobody uses on three nodes is one line, not six), **Backend
 setup**, which says how a ready backend is set up (its modes, the generation, the zone for origin
 names) and, with changes from here allowed, carries **Change setup** ("Changing a backend's

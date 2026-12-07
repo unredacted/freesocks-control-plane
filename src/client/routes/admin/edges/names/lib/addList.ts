@@ -52,6 +52,12 @@ export interface ListDraft {
   requireH2: boolean;
   /** '' = anywhere. */
   network: string;
+  /**
+   * Each SNI is served by its own site through a router on the node; the
+   * cover site is then the default site for SNIs off the list, and the list
+   * takes no network (it is checked per front).
+   */
+  router: boolean;
 }
 
 const IPV4 = /^(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(\.(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}$/;
@@ -103,6 +109,7 @@ export function draftFrom(p: ListPrefill = {}): ListDraft {
     port: String(p.port ?? 443),
     requireH2: p.requireH2 ?? false,
     network: p.network ?? '',
+    router: false,
   };
 }
 
@@ -136,6 +143,7 @@ export function createBody(d: ListDraft): {
   targetPort: number;
   requireH2: boolean;
   network?: string;
+  targetKind?: 'sni-router';
 } {
   return {
     slug: d.slug.trim(),
@@ -143,7 +151,7 @@ export function createBody(d: ListDraft): {
     targetAddress: unbracket(d.coverSite),
     targetPort: Number(d.port.trim()),
     requireH2: d.requireH2,
-    ...(d.network ? { network: d.network } : {}),
+    ...(d.router ? { targetKind: 'sni-router' as const } : d.network ? { network: d.network } : {}),
   };
 }
 

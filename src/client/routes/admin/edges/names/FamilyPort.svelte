@@ -8,7 +8,11 @@
    * A port the backend no longer lists (as Servers last read it) says so and
    * keeps "Stop managing", so the list can still change network or be removed.
    *
-   * Props: binding (the list's binding to that port).
+   * A list with a site per SNI shows the port's router under the status
+   * (RouterPanel): its names reach members only while it is on.
+   *
+   * Props: binding (the list's binding to that port); router (the list sends
+   * each SNI to its own site).
    */
   import { transportName } from '@client/lib/transportName';
   import { useQueryClient } from '@tanstack/svelte-query';
@@ -25,9 +29,10 @@
   import StatusDot from '../simple/StatusDot.svelte';
   import TestNameDialog from './TestNameDialog.svelte';
   import TransportNames from './TransportNames.svelte';
+  import RouterPanel from './RouterPanel.svelte';
   import { nodeLineWords } from './lib/transportWords';
 
-  let { binding }: { binding: SniBinding } = $props();
+  let { binding, router = false }: { binding: SniBinding; router?: boolean } = $props();
   const view = transportsQuery(() => binding.backendSlug);
   let transport = $derived(view.data?.transports.find((t) => t.list?.bindingId === binding.id));
 
@@ -83,6 +88,9 @@
       names={[]}
       serversHref={serversPaths.nodes({ backend: binding.backendSlug })}
     />
+    {#if router}
+      <RouterPanel bindingId={binding.id} />
+    {/if}
     {#if !transport}
       <Skeleton class="mt-2 h-5 w-48" />
     {:else if transport.nodes.length === 0}

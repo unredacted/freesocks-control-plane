@@ -122,6 +122,8 @@ export interface EdgeInput {
     state: 'proven' | 'blocked';
     until?: number;
     from: 'edge' | 'group' | 'mark';
+    /** Blocked over IPv4 while its own IPv6 is proven there (until when). */
+    v6Works?: { until?: number };
   }>;
   reachability: readonly ReachRow[];
   /**
@@ -487,12 +489,35 @@ export function addressState(
 }
 
 /**
+ * Blocked there over IPv4 while its own IPv6 is proven there
+ * (`edges.countryState`'s `v6Works`, live): delivery treats it as a working
+ * address there wherever the render emits IPv6, IPv6 first.
+ */
+export function v6WorksIn(
+  e: Pick<EdgeInput, 'countryState' | 'addresses'>,
+  country: string,
+  now: number,
+): boolean {
+  if (!e.addresses.v4 || !e.addresses.v6) return false;
+  const live = e.countryState.find(
+    (c) => c.country === country && (c.until === undefined || c.until > now),
+  );
+  return (
+    live?.state === 'blocked' &&
+    !!live.v6Works &&
+    (live.v6Works.until === undefined || live.v6Works.until > now)
+  );
+}
+
+/**
  * The IPv6 path from there, when the edge has one: the round's v6 result, else
  * the probes' by the same rule as `probesState` (failing there is a block only
  * while another country reaches it over IPv6; failing everywhere is broken).
  */
-function v6StateOf(e: EdgeInput, country: string): ViewState | null {
+function v6StateOf(e: EdgeInput, country: string, now: number): ViewState | null {
   if (!e.addresses.v6 || !e.addresses.v4) return null;
+  // The IPv6 track's proof (what delivery acts on) first.
+  if (v6WorksIn(e, country, now)) return 'proven';
   const r = e.evidence?.lastRound?.v6Result;
   if (r === 'proven' || r === 'blocked') return r;
   const v6 = reachIn(e.reachability, country)?.v6Verdict;
@@ -572,6 +597,11 @@ export interface Handed {
   onBlockedName: number;
   /** Members whose first address is at a location meant for this country (steered only). */
   onMeantFirst: number;
+  /**
+   * Members whose first address is blocked here over IPv4 and handed to them
+   * IPv6 first (served over IPv6, steered only). Not counted as blocked.
+   */
+  onV6First: number;
 }
 
 const round3 = (x: number) => Math.round(x * 1000) / 1000;
@@ -615,6 +645,7 @@ export function handedOn(
     onBlockedFirst: 0,
     onBlockedName: 0,
     onMeantFirst: 0,
+    onV6First: 0,
   };
   if (!s.render) return { ...base, reason: 'render_off' };
   if (!origin.enabled) return { ...base, reason: 'origin_disabled' };
@@ -635,6 +666,7 @@ export function handedOn(
   let onBlockedFirst = 0;
   let onBlockedName = 0;
   let onMeantFirst = 0;
+  let onV6First = 0;
   const namesOf = (e: Assignment['primary']) =>
     e ? [e.sni, ...(e.alternates ?? []).map((x) => x.sni)].filter((x): x is string => !!x) : [];
   for (let i = 0; i < n; i++) {
@@ -662,11 +694,16 @@ export function handedOn(
     bump(primary, a.primary.edge.edgeId);
     if (a.backup) bump(backup, a.backup.edge.edgeId);
     // The address handed out first: the backup where the rule puts it first.
+    // One handed IPv6 first because IPv4 is blocked here works for the member
+    // (served over IPv6): never counted as a blocked address.
     const first = firstEndpointOf(a, s.rule.backupFirst === true)!;
-    const firstBlocked = blockedEdges.has(first.edge.edgeId);
+    const blockedFor = (ep: NonNullable<Assignment['primary']>) =>
+      blockedEdges.has(ep.edge.edgeId) && !ep.v6Lead;
+    const firstBlocked = blockedFor(first);
     if (firstBlocked) onBlockedFirst++;
+    if (first.v6Lead) onV6First++;
     if (firstMeantFor(a, s.rule.backupFirst === true)) onMeantFirst++;
-    if (firstBlocked || (a.backup && blockedEdges.has(a.backup.edge.edgeId))) onBlockedAddress++;
+    if (firstBlocked || (a.backup && blockedFor(a.backup))) onBlockedAddress++;
     const held = namesOf(a.primary);
     for (const name of new Set(held)) bump(names, name);
     if ([...held, ...namesOf(a.backup)].some((x) => blockedNames.has(x))) onBlockedName++;
@@ -683,6 +720,7 @@ export function handedOn(
     onBlockedFirst: round3(onBlockedFirst / n),
     onBlockedName: round3(onBlockedName / n),
     onMeantFirst: round3(onMeantFirst / n),
+    onV6First: round3(onV6First / n),
   };
 }
 
@@ -698,8 +736,13 @@ export interface AddressView {
   poolIndex: number | null;
   /** The member-facing address: the hostname of an L7 front, else IPv4, else IPv6. */
   address: string;
-  /** The IPv6 address beside an IPv4 one, with its own state from there (null = not known). */
-  v6: { address: string; state: ViewState | null } | null;
+  /**
+   * The IPv6 address beside an IPv4 one, with its own state from there (null =
+   * not known). `serves`: blocked here over IPv4 while this IPv6 is proven
+   * here, on a render that emits IPv6: a working address here (members
+   * steered here are handed the IPv6 first).
+   */
+  v6: { address: string; state: ViewState | null; serves: boolean } | null;
   state: ViewState;
   basis: AddressBasis;
   until: number | null;
@@ -779,12 +822,18 @@ export interface OriginView {
   listeners: ListenerView[];
   /** The origin itself, when it opted into probing (null otherwise). */
   direct: AddressView | null;
-  /** Every published address of it is blocked there (or it has none while edges cover it). */
+  /**
+   * Every published address of it is blocked there (or it has none while edges
+   * cover it). One served over IPv6 there is a working address.
+   */
   atRisk: boolean;
 }
 
 export interface Totals {
+  /** Published addresses by state; one served over IPv6 here counts as proven. */
   addresses: Record<ViewState, number>;
+  /** Published addresses blocked here over IPv4 but served over IPv6 (counted as proven). */
+  servedOverV6: number;
   names: Record<ViewState, number>;
   originsAtRisk: number;
   /** The newest piece of evidence of any kind from there (null = none). */
@@ -803,6 +852,7 @@ function edgeView(
   now: number,
   handed: { primary: Map<string, number>; backup: Map<string, number> },
   realHost: AddressRealHost | null,
+  canEmitV6: boolean,
 ): AddressView {
   const st = addressState(e, country, now);
   const v6 = e.addresses.v4 && e.addresses.v6 ? e.addresses.v6 : null;
@@ -816,7 +866,13 @@ function edgeView(
     publication: e.publication,
     poolIndex: e.poolIndex,
     address: edgeAddress(e),
-    v6: v6 ? { address: v6, state: v6StateOf(e, country) } : null,
+    v6: v6
+      ? {
+          address: v6,
+          state: v6StateOf(e, country, now),
+          serves: canEmitV6 && v6WorksIn(e, country, now),
+        }
+      : null,
     ...st,
     evidence: {
       mark: e.mark
@@ -922,6 +978,7 @@ export function buildCountryView(
 ): CountryViewResult {
   const totals: Totals = {
     addresses: zero(),
+    servedOverV6: 0,
     names: zero(),
     originsAtRisk: 0,
     lastEvidenceAt: null,
@@ -947,6 +1004,8 @@ export function buildCountryView(
             a.edgeId.localeCompare(b.edgeId)
           );
         });
+      // Blocked here (over IPv4, as delivery reads it); one served over IPv6
+      // is told apart per member by the assignment itself (`v6Lead`).
       const blockedEdges = new Set(
         edges
           .filter((e) => addressState(e, s.country, s.now).state === 'blocked')
@@ -983,6 +1042,7 @@ export function buildCountryView(
           s.now,
           { primary: primaryShare, backup: backupShare },
           realHostOn(`edge:${e.edgeId}:`, nameViews0),
+          s.rule.canEmitV6,
         );
         const inPool = poolOf.get(e.edgeId);
         return {
@@ -992,9 +1052,12 @@ export function buildCountryView(
       });
       for (const a of addresses) {
         if (a.publication === 'published') {
-          totals.addresses[a.state]++;
+          // Served over IPv6 here: a working address (its IPv6 is proven here).
+          const working = a.state === 'blocked' && !!a.v6?.serves;
+          totals.addresses[working ? 'proven' : a.state]++;
+          if (working) totals.servedOverV6++;
           published++;
-          if (a.state === 'blocked') publishedBlocked++;
+          if (a.state === 'blocked' && !working) publishedBlocked++;
         }
         noteAt(newestOf(a));
       }

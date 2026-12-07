@@ -35,6 +35,12 @@ export interface NameList {
   /** The cover site, `host:port`. */
   cover: string;
   network: string | null;
+  /**
+   * A cover-site router list: each SNI is served by its own site, and `cover`
+   * is the default site for SNIs off the list (docs/edges.md "A list with a
+   * site per name").
+   */
+  router: boolean;
 }
 
 /** One name with its list. */
@@ -55,6 +61,7 @@ export function pageNames(details: readonly SniFamilyDetail[]): PageName[] {
       ports: d.bindings.length,
       cover: `${f.target.address}:${f.target.port}`,
       network: f.network?.label ?? null,
+      router: f.target.kind === 'sni-router',
     };
     for (const row of d.names) out.push({ row, list });
   }
@@ -109,14 +116,20 @@ export function notUsableSentence(reason: NotUsable, n: PageName, cc: string): s
     case 'retired':
       return 'Retired. It is no longer given out.';
     case 'refused':
+      if (n.list.router)
+        return `Its own site does not serve it, so no port can hand it out. ${checkWords(n.row)}`.trim();
       return `Its list's cover site does not serve it, so a port with that cover site cannot hand it out. ${
         (n.row.code && CHECK_WORDS[n.row.code]) || ''
       }`.trim();
     case 'checking':
-      return 'Waiting for its first check against the cover site.';
+      return n.list.router
+        ? 'Waiting for its first check against its own site.'
+        : 'Waiting for its first check against the cover site.';
     case 'blocked':
       return `Blocked ${whereWords(cc)}. Members there never get it.`;
     case 'off_network':
+      if (n.row.site)
+        return 'Its own site is on another network than every front of its port, so no front offers it. Allow it off-network to hand it out anyway.';
       return 'It resolves outside its list’s network. Allow it off-network to use it anyway.';
     case 'list_off':
       return `Its list, ${n.list.label}, is off.`;
@@ -131,9 +144,13 @@ export function notUsableReason(n: PageName, cc: string): NotUsable | null {
   if (r.status === 'burned') return 'burned';
   if (r.status === 'retired') return 'retired';
   if (cc !== EVERYWHERE && r.blockedIn.includes(cc)) return 'blocked';
-  if (r.offNetwork && !r.useAnyway) return 'off_network';
+  if (!r.site && r.offNetwork && !r.useAnyway) return 'off_network';
   if (r.qualification === 'pending') return 'checking';
   if (r.status === 'suspended' || r.qualification === 'failed') return 'refused';
+  // A router list's SNI: off-network only once no front of its port offers it,
+  // and only after its own site's checks (a real failure is said first).
+  if (r.site && !r.useAnyway && r.site.fronts > 0 && r.site.offNetwork === r.site.fronts)
+    return 'off_network';
   if (!n.list.enabled) return 'list_off';
   if (n.list.ports === 0) return 'no_port';
   return null;
@@ -220,6 +237,11 @@ export function countryChips(r: SniNameRow, curated: readonly string[]): Chip[] 
  * sight.
  */
 export function offNetworkChip(r: SniNameRow, fronts: number | null = null): string | null {
+  // A router list's SNI: off-network per front, by its own site's network.
+  if (r.site) {
+    if (r.site.offNetwork === 0) return null;
+    return `${r.useAnyway ? 'Allowed off-network' : 'Off-network'} on ${plural(r.site.offNetwork, 'front')}`;
+  }
   if (!r.offNetwork && !r.useAnyway) return null;
   const head = r.useAnyway ? 'Allowed off-network' : 'Off-network';
   return fronts && fronts > 0 ? `${head} on ${plural(fronts, 'front')}` : head;
@@ -361,16 +383,50 @@ export const coverKindWords = (kind: string) =>
 
 /** What the last check against the cover site found. */
 export function checkSentence(r: SniNameRow, now = Date.now()): string {
-  if (r.qualification === 'pending') return 'Waiting for its first check against the cover site.';
+  // A router list's SNI is checked against its own site, not the list's.
+  const site = r.site ? 'its own site' : 'the cover site';
+  if (r.qualification === 'pending') return `Waiting for its first check against ${site}.`;
   if (r.qualification === 'ok') {
     const extras = [
       r.tlsVersion === 'TLSv1.3' ? 'TLS 1.3' : null,
       r.alpn === 'h2' ? 'HTTP/2' : null,
     ].filter(Boolean);
-    return `The cover site serves it${extras.length ? ` over ${extras.join(' and ')}` : ''}. Checked ${ago(r.checkedAt, now)}.`;
+    return `${r.site ? 'Its own site' : 'The cover site'} serves it${extras.length ? ` over ${extras.join(' and ')}` : ''}. Checked ${ago(r.checkedAt, now)}.`;
   }
-  const why = (r.code && CHECK_WORDS[r.code]) || 'The cover site does not serve it.';
+  const why =
+    checkWords(r) ||
+    (r.site ? 'Its own site does not serve it.' : 'The cover site does not serve it.');
   return `${why} Checked ${ago(r.checkedAt, now)}.`;
+}
+
+/** A failed check in words: a router list's SNI is checked against its own site. */
+function checkWords(r: SniNameRow): string {
+  const w = (r.code && CHECK_WORDS[r.code]) || '';
+  return r.site ? w.replace(/^The cover site/, 'Its own site') : w;
+}
+
+/**
+ * A router list's SNI: where its own site lives against the fronts of its
+ * port (front coherence, docs/edges.md "A list with a site per name"). Null on
+ * a list with one cover site.
+ */
+export function siteSentence(r: SniNameRow): string | null {
+  const s = r.site;
+  if (!s) return null;
+  if (!s.networks)
+    return 'Where its own site lives is not known yet. Every front offers it until it is.';
+  const where = s.networks.length
+    ? `Its own site is on ${s.networks.join(', ')}.`
+    : 'Its own site is on no network FCP knows.';
+  if (s.fronts === 0) return `${where} No front of its port is published yet.`;
+  if (s.offNetwork === 0) return `${where} Every front of its port is on its network.`;
+  const off =
+    s.offNetwork === s.fronts
+      ? `Every front of its port (${s.fronts}) is on another network`
+      : `${s.offNetwork} of ${plural(s.fronts, 'front')} of its port are on another network`;
+  return r.useAnyway
+    ? `${where} ${off}, and it is allowed there.`
+    : `${where} ${off}, so ${s.offNetwork === 1 ? 'that front does' : 'those fronts do'} not offer it.`;
 }
 
 /** How far it got on the way to members, in a sentence. */

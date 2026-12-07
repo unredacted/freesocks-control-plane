@@ -10,6 +10,11 @@ export const SniConfig = z.object({
   enabled: z.boolean(),
   /** `edge.sni.autoConfirm`: FCP's own client check tests a send's names on each node. */
   autoConfirm: z.boolean().default(false),
+  /**
+   * `edge.sni.autoTest.retryAfterHours`: once FCP stopped testing a send on a
+   * node, it starts one more round by itself this long after. 0: never.
+   */
+  autoTestRetryAfterHours: z.number().default(24),
   /** `edge.sni.router.enabled`: a list may carry a per-name cover-site router. Ships off. */
   routerEnabled: z.boolean().default(false),
   qualifyPerTick: z.number(),
@@ -269,6 +274,20 @@ export const SniNameRow = z.object({
   preferredIn: z.array(z.string()).default([]),
   /** Where it stands on its way to members, across the family's transports. */
   delivery: SniNameDelivery.default({ state: 'idle', inUseOn: 0, nodes: 0, onNode: false }),
+  /**
+   * A cover-site router list's name (null on a list with one cover site): the
+   * networks its own site lives on (null: not checked yet), and the fronts its
+   * ports are published through, with how many sit on another network (none
+   * of those offers it unless it is allowed off-network).
+   */
+  site: z
+    .object({
+      networks: z.array(z.string()).nullable(),
+      fronts: z.number(),
+      offNetwork: z.number(),
+    })
+    .nullable()
+    .default(null),
 });
 export type SniNameRow = z.infer<typeof SniNameRow>;
 
@@ -829,7 +848,7 @@ export const SniHuntChanged = z.object({ changed: z.number() });
  * the session came out somewhere else), `could_not_check` (nothing was learned:
  * the service, the link, the time), `voided` (something it was bound to changed
  * while it ran, or a person proved it first). `stopped`: it tried as often as it
- * may for this send; a person's test is next.
+ * may in one round; a person's test is next, or FCP's next round at `retryAt`.
  */
 export const SniAutoTest = z.object({
   state: z.enum(['testing', 'passed', 'failed', 'could_not_check', 'voided', 'stopped']),
@@ -844,6 +863,8 @@ export const SniAutoTest = z.object({
   code: z.string().nullable(),
   /** Each engine's session with the name. */
   engines: z.array(z.object({ engine: z.enum(CLIENT_CHECK_ENGINES), code: z.string() })),
+  /** `stopped` only: when FCP starts another round by itself (null: it does not). */
+  retryAt: z.string().nullable().default(null),
 });
 export type SniAutoTest = z.infer<typeof SniAutoTest>;
 
@@ -912,6 +933,36 @@ export const SniTransport = z.object({
 export type SniTransport = z.infer<typeof SniTransport>;
 
 /** `GET sni/transports?backend=<slug>`. */
+/** `GET sni/bindings/{id}/router`: a port's cover-site router (docs/edges.md "A list with a site per name"). */
+export const SniRouterNode = z.object({
+  relaySlug: z.string(),
+  listenerKey: z.string(),
+  /** Names proven through this node and by FCP's authenticated check. */
+  proven: z.number(),
+  /** Names whose through-node check passed. */
+  through: z.number(),
+  failing: z.number(),
+  retired: z.number(),
+  /** The fallback check (a name off the list reaches the default site): ok, a code, or null (not yet). */
+  fallback: z.string().nullable(),
+});
+export type SniRouterNode = z.infer<typeof SniRouterNode>;
+export const SniRouterStatus = z.object({
+  /** `edge.sni.router.enabled`. */
+  enabled: z.boolean(),
+  state: z.enum(['off', 'converting', 'active', 'reverting']),
+  port: z.number().optional(),
+  /** Names members held when it was turned on. */
+  held: z.number().optional(),
+  deadline: z.number().nullable().optional(),
+  drainUntil: z.number().nullable().optional(),
+  /** Why it is being turned off: operator, deadline, node_not_back, proof_failed, fallback_failed. */
+  revertReason: z.string().nullable().optional(),
+  acknowledgedNodes: z.number().optional(),
+  nodes: z.array(SniRouterNode),
+});
+export type SniRouterStatus = z.infer<typeof SniRouterStatus>;
+
 export const SniTransportsView = z.object({
   switches: z.object({
     /** `edge.sni.enabled` */

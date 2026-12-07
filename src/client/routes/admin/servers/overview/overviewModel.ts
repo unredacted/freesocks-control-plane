@@ -5,6 +5,9 @@
  *
  *   groupRows(rows)           rows of one kind and severity as one line (groupSubjects
  *                             names who it is about).
+ *   splitLater(rows)          Action needed apart from "For later": SNI steps that reach
+ *                             no member until a node behind their port is fronted. Only
+ *                             the first are counted anywhere.
  *   mergeAttention(input)     ONE ranked Action needed list from edge attention
  *                             (the server's ranking kept), each backend's own
  *                             rows (holds, setup, key mismatches, edits made on
@@ -81,6 +84,8 @@ export type OverviewRow =
       /** Anything longer, shown only when the row is opened. */
       detail?: string;
       action: RowAction | null;
+      /** Its action reaches no member yet: "For later", never counted (`splitLater`). */
+      later?: true;
     };
 
 /** A port change as the backend lists it (`PortChangeView`, the fields read here). */
@@ -178,6 +183,7 @@ export function backendRows(b: BackendInput, multi: boolean, now: number): Overv
     action: RowAction | null,
     source: 'servers' | 'snis' = 'servers',
     rowChip: Chip | null = chip,
+    later = false,
   ) => {
     const { lead, rest } = splitLead(words);
     out.push({
@@ -189,6 +195,7 @@ export function backendRows(b: BackendInput, multi: boolean, now: number): Overv
       text: lead,
       ...(rest ? { detail: rest } : {}),
       action,
+      ...(later ? { later: true as const } : {}),
     });
   };
 
@@ -318,6 +325,7 @@ export function backendRows(b: BackendInput, multi: boolean, now: number): Overv
             ? b.name
             : 'SNIs',
       },
+      n.later === true,
     );
   }
   return out;
@@ -422,6 +430,19 @@ export function mergeAttention(input: AttentionInput): OverviewRow[] {
     .map((row, i) => ({ row, i }))
     .sort((a, b) => RANK[a.row.severity] - RANK[b.row.severity] || a.i - b.i)
     .map(({ row }) => row);
+}
+
+/**
+ * Action needed apart from "For later": rows whose action reaches no member
+ * yet (an SNI step on a port no fronted node serves). Only `now` is counted,
+ * in the heading, the status sentence and a backend's badge. A row moves back
+ * by itself once a node behind its port is fronted (namesNeedsYou drops the flag).
+ */
+export function splitLater<R extends OverviewRow>(rows: readonly R[]): { now: R[]; later: R[] } {
+  const now: R[] = [];
+  const later: R[] = [];
+  for (const r of rows) (r.source !== 'edge' && r.later ? later : now).push(r);
+  return { now, later };
 }
 
 // --- groups ---------------------------------------------------------------------------------------

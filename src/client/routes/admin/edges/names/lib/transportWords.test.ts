@@ -353,6 +353,61 @@ describe('Action needed', () => {
     // It still leads to a node of the profile, so the operator can front one.
     expect(namesNeedsYou({ switches: on, transports: [bare] })[0]!.nodeUuid).toBe(NODE);
   });
+
+  test('steps that reach no member wait for later; failing SNIs never do', () => {
+    const bare = transport({ nodes: [] }, { inUse: 0, toSend: 6, failing: 2 });
+    bare.list!.suggestions = 4;
+    const later = (v: SniTransportsView) =>
+      namesNeedsYou(v).map((r) => [r.key.slice(0, r.key.indexOf(':')), r.later ?? false]);
+    expect(later({ switches: on, transports: [bare] })).toEqual([
+      ['names-send', true],
+      ['names-suggest', true],
+      ['names-failing', false],
+    ]);
+    // Held back by a switch: still nothing a member would get.
+    expect(later({ switches: { ...on, backendChanges: false }, transports: [bare] })[0]).toEqual([
+      'names-blocked',
+      true,
+    ]);
+    // A fronted node out of service hands them to nobody either.
+    const idle = transport({}, { toSend: 1 });
+    idle.nodes[0]!.serving = false;
+    expect(later({ switches: on, transports: [idle] })).toEqual([['names-send', true]]);
+    // Once a node behind the port serves members, the same steps are Action needed again.
+    const fronted = transport({}, { toSend: 6, failing: 2 });
+    fronted.list!.suggestions = 4;
+    expect(later({ switches: on, transports: [fronted] })).toEqual([
+      ['names-send', false],
+      ['names-suggest', false],
+      ['names-failing', false],
+    ]);
+  });
+
+  test('a test on a node out of service waits for later, one in service does not', () => {
+    const t = transport({}, { waitingTest: 2 });
+    t.nodes = [
+      { ...t.nodes[0]!, waitingTest: 1 },
+      {
+        ...t.nodes[0]!,
+        relaySlug: 'node-two',
+        nodeName: 'node-two',
+        serving: false,
+        waitingTest: 1,
+      },
+    ];
+    expect(namesNeedsYou({ switches: on, transports: [t] })).toMatchObject([
+      {
+        key: 'names-test:t-1:node-one',
+        text: 'VLESS REALITY on node-one: 1 SNI waits for a test.',
+      },
+      {
+        key: 'names-test:t-1:node-two',
+        text: 'VLESS REALITY on node-two: 1 SNI waits for a test. This node is not in service, so no member would get them.',
+        later: true,
+      },
+    ]);
+    expect(namesNeedsYou({ switches: on, transports: [t] })[0]!.later).toBeUndefined();
+  });
 });
 
 describe('what each action did, in words', () => {
@@ -557,6 +612,7 @@ describe("FCP's own test of a send", () => {
       { engine: 'xray' as const, code: 'reality_refused' },
       { engine: 'mihomo' as const, code: 'ok' },
     ],
+    retryAt: null,
     ...o,
   });
   const stepOf = (t: SniTransport) => namesStep(t, on, NODE);
@@ -592,7 +648,26 @@ describe("FCP's own test of a send", () => {
     expect(s({ state: 'stopped', failures: 4 })).toBe(
       "FCP's test did not pass 4 times, so it stopped trying for this send. Test one SNI yourself, or have FCP test again.",
     );
-    for (const line of [s({}), s({ state: 'stopped' }), s({ state: 'voided', code: 'x' })])
+    // FCP tries again by itself (edge.sni.autoTest.retryAfterHours): the line says when.
+    const now = Date.parse('2026-10-31T10:00:00.000Z');
+    const later = (h: number) => new Date(now + h * 3_600_000).toISOString();
+    const r = (retryAt: string) =>
+      autoTestWords(
+        stepOf(waiting(test1({ state: 'stopped', failures: 4, retryAt }))),
+        'ready',
+        now,
+      );
+    expect(r(later(6))).toBe(
+      "FCP's test did not pass 4 times, so it stopped for now. It tries again by itself in about 6 h. Test one SNI yourself, or have FCP test again now.",
+    );
+    expect(r(later(0.5))).toMatch(/tries again by itself within the hour\./);
+    expect(r(later(-1))).toMatch(/tries again by itself shortly\./);
+    for (const line of [
+      s({}),
+      s({ state: 'stopped' }),
+      s({ state: 'voided', code: 'x' }),
+      r(later(6)),
+    ])
       expect(line).not.toMatch(/\u2014|address_failed|reality_refused/);
   });
 
@@ -618,6 +693,11 @@ describe("FCP's own test of a send", () => {
     );
     expect(nodeLineWords(waiting(test1({ state: 'stopped' })).nodes[0]!).text).toMatch(
       /FCP stopped testing: test one yourself$/,
+    );
+    const now = Date.parse('2026-10-31T10:00:00.000Z');
+    const retryAt = new Date(now + 6 * 3_600_000 + 60_000).toISOString();
+    expect(nodeLineWords(waiting(test1({ state: 'stopped', retryAt })).nodes[0]!, now).text).toBe(
+      '4 SNIs in use · 2 waiting for a test · FCP stopped testing: tries again in about 6 h',
     );
     const lines = namesNeedsYou({ switches: { ...on, autoTest: 'ready' }, transports: [t] });
     expect(lines.find((l) => l.key.startsWith('names-test'))?.text).toBe(
