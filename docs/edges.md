@@ -3960,6 +3960,39 @@ the origins by itself, with the normal drain (`retireFamilyNames`). Two rules:
 The backend keeps the name until nothing hands it out and its drain is over (§ Rollout and
 acceptance), so members who have not refreshed are not cut off.
 
+A **retire** or a **burn** (`sniFamilies.setNames`) also takes the name out of **every country's
+order** (§ "Names for the member's country"), Everywhere's included, in the same mutation
+(`sniPreferences.dropPreferencesOf`): each order closes its gaps, the listeners' copies
+(`preferredIn`) follow and each origin that changes moves its epoch. Audited
+`admin.sni.preference.change` with `country` = `retire` / `burn` / `auto_retire` and counts, and
+the retire or burn row carries `preferences` (rows removed). A retire of a name already retired
+clears what a retire from before this rule left behind. "Works in" seeding never prefers a retired
+or burned name. A **move** is not a retire: preferences are keyed by name and go with it.
+
+### Retiring names the cover site stopped serving
+
+A suspended name is checked again every `requalifyHours` and comes back by itself once it passes,
+so a name its cover site refuses for good stays suspended, keeps being checked, and keeps the
+"SNIs no longer served" item on each port of its list until an operator retires or burns it.
+`edge.sni.autoRetireAfterDays` (0 = never, the default; up to 365; "Retire an SNI still out of
+use after" under SNI settings) lets the qualify cron do it:
+
+- `sniNames.suspendedAt` records when the name was suspended (any other status clears it). A name
+  suspended before the field existed counts from its first failed check after the deploy, never
+  from earlier.
+- When a failed check finds the name suspended for at least that many days, `recordQualification`
+  retires it **through the operator's path**: off the origins with the normal drain, never a
+  listener's last active name (`keepLast`, as § "When a name leaves"), out of every order (none,
+  see below). It is not checked again (a retired name is walked past).
+- **A name an operator vouched for is left alone:** one with a "Works in" mark in any country, or
+  a place in any country's order (Everywhere's included). Retiring it would drop that order
+  silently, so it stays suspended, its item stays, and the operator decides (retire it, or take
+  the mark or the place away and the next check after the delay retires it).
+- Audited `edge.sni.names.auto_retire` (actor system) with the list's slug and counts (`count`,
+  `afterDays`, the drain's `listeners`, `skipped`, `kept`), never the name. It shows in the admin
+  Audit log as "SNI retired automatically after a long suspension". Reactivate brings it back as
+  for any retired name.
+
 **The one name of a Host.** A backend Host carries one server name. It is what a member gets who
 copies a raw config from the backend (no per-member selection happens there), what the shape
 probes present, and what an endpoint shows as its name. `hostSniOf` chooses it: the first active
@@ -4211,8 +4244,9 @@ another list" on picked names, to any list) deletes each row and inserts it into
 **in one mutation**, so a name belongs to exactly one list at every moment (names stay
 fleet-unique).
 
-- **Kept:** its country marks (keyed by name), what the country lists say about it, and what the
-  checks from inside a country found (the evidence row follows it).
+- **Kept:** its country marks and its places in country orders (both keyed by name), what the
+  country lists say about it, and what the checks from inside a country found (the evidence row
+  follows it).
 - **Checked again:** it arrives active and waiting for its first check against the new cover site
   (a new `seq` at the end of the list), so no rollout offers it there until it passes. An "Allow
   off-network" is dropped: it was said about the old list's network.
@@ -5242,7 +5276,7 @@ list).
 - The numbers (a section of Settings, `names/SniSettings.svelte`, catalog in
   `names/lib/sniKnobs.ts`): every numeric `edge.sni.*` knob, one card per block of
   `PATCH sni/config`: checking SNIs on lists (`qualifyPerTick`, `requalifyHours`,
-  `suspendAfterFails`, `reportWindowDays`, `preferSpread`, `autoTestRetryAfterHours`), finding SNIs (`hunt.*`: depth, www. depth, lookups a
+  `suspendAfterFails`, `autoRetireAfterDays`, `reportWindowDays`, `preferSpread`, `autoTestRetryAfterHours`), finding SNIs (`hunt.*`: depth, www. depth, lookups a
   second, search interval, checks per run, recheck, shortlist, certificate log requests and pages,
   timing), and the checks from inside countries (`vantage.*`: interval, hourly budget, vantages per
   check, SNIs per batch, window, vantages and networks a suggestion needs). Each field says its
@@ -8896,6 +8930,14 @@ lifecycle runs in that test and its rows appear here.
 | edgeone            | POST   | `^/$ X-TC-Action: DeleteDnsRecords`                                                 | a zone EdgeOne hosts: remove a record left at the name after the domain                                                                                                     | https://www.tencentcloud.com/document/api/1145/50456 (Request Structure) and the EdgeOne API 2022-09-01 reference (https://www.tencentcloud.com/document/api/1145/54134 CreateAccelerationDomain, https://cloud.tencent.com/document/api/1552/80764 ModifyHostsCertificate, https://cloud.tencent.com/document/product/1552/115817 site acceleration settings), via tencentcloud-sdk-nodejs-teo 4.1.333, 2026-11-15; every call is `POST /` with its action in `X-TC-Action` and a JSON body (the body keys are the request's top-level fields); the CNAME a zone connected by CNAME needs is a DNS account's call, listed under `cloudflare` or `gandi` |
 
 ## Deploy notes
+
+**Retiring names the cover site stopped serving** (2026-12-07, § "Retiring names the cover site
+stopped serving") adds one optional field (`sniNames.suspendedAt`) and the setting
+`edge.sni.autoRetireAfterDays` (0, off): one deploy, no migration, no env change. Nothing is
+retired until an operator sets a number of days; suspended names start their clock at their next
+failed check. A retire or burn from this build on also removes the name's country-order rows. To
+roll back, run `sniFamilies:clearSuspendedAtForRollback` with no arguments before deploying the
+older build (its schema has no `suspendedAt`).
 
 **Base domains of fronts** (2026-12-01, § "A front's base domain") add the table
 `probeDomains`, the probe target kind `domain` and the optional detector evidence fields

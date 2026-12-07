@@ -774,9 +774,21 @@ export const AUDIT_PAYLOAD_ALLOWLIST: Readonly<Record<string, readonly string[]>
     'capped',
     'wildcards',
   ],
-  'edge.sni.names.retire': ['slug', 'count', 'listeners', 'skipped'],
+  // `preferences` = country-order rows the retire or burn removed (counts only).
+  'edge.sni.names.retire': ['slug', 'count', 'listeners', 'skipped', 'preferences'],
   'edge.sni.names.reactivate': ['slug', 'count'],
-  'edge.sni.names.burn': ['slug', 'count', 'listeners', 'skipped'],
+  'edge.sni.names.burn': ['slug', 'count', 'listeners', 'skipped', 'preferences'],
+  // The qualify cron retired a name suspended `afterDays` in a row
+  // (`edge.sni.autoRetireAfterDays`; actor system). Counts only, never the name.
+  'edge.sni.names.auto_retire': [
+    'slug',
+    'count',
+    'afterDays',
+    'listeners',
+    'skipped',
+    'kept',
+    'preferences',
+  ],
   'edge.sni.names.recheck': ['slug', 'count'],
   // An operator's "use anyway" on server names that resolve off the list's network
   // (on) or taken back (off). Counts only: the reason is free text.

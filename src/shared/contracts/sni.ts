@@ -20,6 +20,8 @@ export const SniConfig = z.object({
   qualifyPerTick: z.number(),
   requalifyHours: z.number(),
   suspendAfterFails: z.number(),
+  /** `edge.sni.autoRetireAfterDays`: retire a name suspended this many days in a row. 0 = never. */
+  autoRetireAfterDays: z.number().default(0),
   reportWindowDays: z.number(),
   /** `edge.sni.preferSpread`: preferred names are handed out in bands of this many. */
   preferSpread: z.number().default(3),
