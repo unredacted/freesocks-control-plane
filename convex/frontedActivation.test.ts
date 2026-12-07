@@ -2338,6 +2338,13 @@ describe('the operator hears about a node that waits on them', () => {
     });
     expect(plan.modesOff).toEqual([{ slug: 'freedom-reality', label: null }]);
     const runId = await protectToPark(w, { nodeName: NODE, accountId: accts.l4 });
+    const viewOf = async () =>
+      (await t.query(internal.serverAdmin.intentsView, { backendServerId: w.serverId })).find(
+        (i) => i.id === intentId,
+      )!;
+    // A run in progress is the protection; nothing stopped.
+    expect((await viewOf()).protection?.runId).toBe(runId);
+    expect((await viewOf()).stoppedRun).toBeNull();
     expect(await nodeItems()).toEqual([
       expect.objectContaining({
         kind: 'node_awaiting_approval',
@@ -2346,6 +2353,18 @@ describe('the operator hears about a node that waits on them', () => {
         facts: expect.objectContaining({ runId }),
       }),
     ]);
+    // The same run stopped: the page links to it as stopped, not as in progress.
+    const parked = (await t.run((c) => c.db.get(runId)))!;
+    await t.run((c) =>
+      c.db.patch(runId, { state: 'failed', need: { code: 'internal_error', detail: 'x' } }),
+    );
+    expect((await viewOf()).protection).toBeNull();
+    expect((await viewOf()).stoppedRun).toEqual({
+      runId,
+      stage: parked.stage,
+      need: 'internal_error',
+    });
+    await t.run((c) => c.db.patch(runId, { state: parked.state, need: parked.need }));
     await approveOverHttp(t, cookie, intentId);
     await drive(t, () => setupRun(t, runId), movedOn, 'setup run after approval');
     // Live and protected, yet nobody is given it: the mode is still off.

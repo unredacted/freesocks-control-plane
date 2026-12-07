@@ -858,6 +858,14 @@ export const NodeIntentView = z.object({
     .nullable()
     .default(null),
   /**
+   * The newest guided setup run of a fronted node when it stopped (failed) and
+   * nothing replaced it: the page links to its card, which has Try again.
+   */
+  stoppedRun: z
+    .object({ runId: z.string(), stage: z.string(), need: z.string().nullable() })
+    .nullable()
+    .default(null),
+  /**
    * The retirement, if any: its stage, why it waits (`code`), where `draining`
    * stopped (`step`: origin | credentials | addresses | dns | panel_row), who
    * asked, whether it waited for (or got) an admin's decision (`decision`),
