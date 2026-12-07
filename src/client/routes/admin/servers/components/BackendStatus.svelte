@@ -8,7 +8,8 @@
    *                       (overviewModel.ts `backendRows` + ../overview/ActionNeeded):
    *                       held nodes, setup, a key that does not match, a
    *                       profile edited elsewhere, SNIs that wait. Opens by
-   *                       itself when one is critical.
+   *                       itself when one is critical. "For later" rows are
+   *                       not counted; with only those it reads "For later".
    *   Details             BackendDetails: setup, encryption, mode groups,
    *                       recent changes.
    *
@@ -35,7 +36,7 @@
   import { namesNeedsYou } from '../../edges/names/lib/transportWords';
   import StatusDot from '../../edges/simple/StatusDot.svelte';
   import ActionNeeded from '../overview/ActionNeeded.svelte';
-  import { backendRows, groupRows } from '../overview/overviewModel';
+  import { backendRows, groupRows, splitLater } from '../overview/overviewModel';
   import BackendDetails from './BackendDetails.svelte';
   import PortChangesCard from './PortChangesCard.svelte';
   import { codeOf } from '../lib/run';
@@ -105,7 +106,8 @@
         )
       : [],
   );
-  const groups = $derived(groupRows(rows));
+  // "For later" rows (overviewModel.ts `splitLater`) are listed but never counted.
+  const groups = $derived(groupRows(splitLater(rows).now));
   const hasCritical = $derived(groups.some((g) => g.severity === 'critical'));
   const worst = $derived(
     hasCritical ? 'danger' : groups.some((g) => g.severity === 'warning') ? 'warning' : 'info',
@@ -170,7 +172,7 @@
         </p>
       </div>
       <div class="flex shrink-0 flex-wrap items-center gap-1">
-        {#if groups.length > 0}
+        {#if rows.length > 0}
           <button
             type="button"
             class={TOGGLE}
@@ -178,8 +180,13 @@
             aria-controls={`${uid}-actions`}
             onclick={() => (actionsOpen = !actionsShown)}
           >
-            Action needed
-            <Badge variant={worst} class="tabular-nums">{groups.length}</Badge>
+            {#if groups.length > 0}
+              Action needed
+              <Badge variant={worst} class="tabular-nums">{groups.length}</Badge>
+            {:else}
+              <!-- Only "For later" rows: nothing to count, still one click away. -->
+              For later
+            {/if}
             <ChevronDown
               class={cn('size-4 transition-transform', actionsShown && 'rotate-180')}
               aria-hidden="true"

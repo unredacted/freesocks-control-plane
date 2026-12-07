@@ -485,7 +485,17 @@ export interface NamesAttention {
   nodeUuid?: string;
   /** The SNI list page it leads to. */
   family?: string;
+  /**
+   * Its one step reaches no member now: no node behind the port (or this node,
+   * for a test) serves members through a fronted address. Listed under "For
+   * later", never counted in Action needed; it comes back once one is fronted.
+   */
+  later?: true;
 }
+
+/** Said under "For later": why none of it is worth doing yet. */
+export const LATER_WORDS =
+  'Until a fronted node behind their port is in service, no member would get them.';
 
 /** What a backend's transports need from an operator, one line each. */
 export function namesNeedsYou(view: SniTransportsView): NamesAttention[] {
@@ -495,8 +505,10 @@ export function namesNeedsYou(view: SniTransportsView): NamesAttention[] {
     if (!t.list || !t.list.enabled) continue;
     const c = t.list.counts;
     const first = t.nodes[0]?.nodeUuid ?? t.profileNodes[0]?.nodeUuid ?? undefined;
-    // A step that would put SNIs on a port handing them to nobody says so.
-    const nobody = reachesNobody(t) ? ` ${nobodyWords(t)}` : '';
+    // A step that would put SNIs on a port handing them to nobody says so, and waits for later.
+    const quiet = reachesNobody(t);
+    const nobody = quiet ? ` ${nobodyWords(t)}` : '';
+    const later = quiet ? ({ later: true } as const) : {};
     if (c.toSend > 0 && (!view.switches.backendChanges || !view.switches.backendSetUp))
       out.push({
         transport: transportName(t.tag),
@@ -507,6 +519,7 @@ export function namesNeedsYou(view: SniTransportsView): NamesAttention[] {
             : 'changes to the backend are off'
         }.${nobody}`,
         ...(first ? { nodeUuid: first } : {}),
+        ...later,
       });
     else if (c.toSend > 0 && t.send?.phase !== 'writing')
       out.push({
@@ -514,6 +527,7 @@ export function namesNeedsYou(view: SniTransportsView): NamesAttention[] {
         key: `names-send:${t.transportUuid}`,
         text: `${transportName(t.tag)}: ${plural(c.toSend, 'checked SNI')} to send to the node.${nobody}`,
         ...(first ? { nodeUuid: first } : {}),
+        ...later,
       });
     if (t.send?.phase === 'panel_confirmed')
       for (const n of t.nodes)
@@ -521,8 +535,10 @@ export function namesNeedsYou(view: SniTransportsView): NamesAttention[] {
           out.push({
             transport: transportName(t.tag),
             key: `names-test:${t.transportUuid}:${n.relaySlug}`,
-            text: `${transportName(t.tag)} on ${n.nodeName}: ${plural(n.waitingTest, 'SNI')} ${n.waitingTest === 1 ? 'waits' : 'wait'} for a test.${n.autoTest?.state === 'testing' ? ' FCP is testing one now.' : ''}`,
+            text: `${transportName(t.tag)} on ${n.nodeName}: ${plural(n.waitingTest, 'SNI')} ${n.waitingTest === 1 ? 'waits' : 'wait'} for a test.${n.autoTest?.state === 'testing' ? ' FCP is testing one now.' : ''}${n.serving ? '' : ' This node is not in service, so no member would get them.'}`,
             ...(n.nodeUuid ? { nodeUuid: n.nodeUuid } : {}),
+            // A test proves SNIs for this node's members only: none while it is out of service.
+            ...(n.serving ? {} : { later: true as const }),
           });
     if (t.list.suggestions > 0)
       out.push({
@@ -530,7 +546,9 @@ export function namesNeedsYou(view: SniTransportsView): NamesAttention[] {
         key: `names-suggest:${t.transportUuid}`,
         text: `${transportName(t.tag)}: ${plural(t.list.suggestions, 'suggested SNI')} to add.${nobody}`,
         ...(first ? { nodeUuid: first } : {}),
+        ...later,
       });
+    // Never quiet: the cover site stopped serving SNIs members may hold now.
     if (c.failing > 0)
       out.push({
         transport: transportName(t.tag),
