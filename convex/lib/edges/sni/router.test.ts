@@ -4,6 +4,7 @@ import {
   certCovers,
   coherenceOf,
   convertStep,
+  fallbackVerdict,
   foldThrough,
   frontsOffNetwork,
   guardMoved,
@@ -124,6 +125,16 @@ describe('convertStep', () => {
       kind: 'failed',
       code: 'x',
     });
+  });
+});
+
+describe('fallbackVerdict', () => {
+  it('needs only its through-node check: no member authenticates a random name', () => {
+    expect(fallbackVerdict(undefined)).toBe('waiting');
+    expect(fallbackVerdict({ through: 'pending', fails: 0 })).toBe('waiting');
+    expect(fallbackVerdict({ through: 'ok', fails: 0 })).toBe('ok');
+    expect(fallbackVerdict({ through: 'failed', fails: 1 })).toBe('waiting');
+    expect(fallbackVerdict({ through: 'failed', fails: 3 })).toBe('failed');
   });
 });
 

@@ -178,6 +178,19 @@ export function convertStep(a: {
   return { kind: 'wait' };
 }
 
+/**
+ * The fallback check of one node as `convertStep` reads it. Only a through-node
+ * check proves it: the random name it presents is no member's, so no
+ * authenticated check ever covers it.
+ */
+export function fallbackVerdict(
+  p: { through: ThroughProof['through']; fails: number } | undefined,
+): 'ok' | 'failed' | 'waiting' {
+  if (!p) return 'waiting';
+  if (p.through === 'failed' && p.fails >= RETIRE_AFTER_FAILS) return 'failed';
+  return p.through === 'ok' ? 'ok' : 'waiting';
+}
+
 /** The held names of one node as `convertStep` reads them. */
 export function heldVerdicts(
   held: readonly string[],

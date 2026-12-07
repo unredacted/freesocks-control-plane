@@ -353,7 +353,10 @@ describe('convert', () => {
     await prove(t, bindingId, listenerId, 'b.example');
     // The names alone are not enough: a name off the list must still get the default site.
     expect((await t.mutation(internal.sniRouter.advance, { bindingId })).state).toBe('converting');
-    await prove(t, bindingId, listenerId, '*');
+    // Its through-node check alone: no member ever authenticates its random name.
+    await t.mutation(internal.sniRouter.recordChecks, {
+      results: [{ bindingId, listenerId, name: '*', ok: true }],
+    });
     expect((await t.mutation(internal.sniRouter.advance, { bindingId })).state).toBe('active');
     expect((await bindingOf(t, bindingId))!.router!.state).toBe('active');
   });
@@ -428,7 +431,11 @@ async function activeRouter() {
     bindingId: s.bindingId,
     acknowledgeUnverified: true,
   });
-  for (const n of ['a.example', 'b.example', '*']) await prove(s.t, s.bindingId, s.listenerId, n);
+  for (const n of ['a.example', 'b.example']) await prove(s.t, s.bindingId, s.listenerId, n);
+  // The fallback's random name is no member's: only its through-node check proves it.
+  await s.t.mutation(internal.sniRouter.recordChecks, {
+    results: [{ bindingId: s.bindingId, listenerId: s.listenerId, name: '*', ok: true }],
+  });
   expect((await s.t.mutation(internal.sniRouter.advance, { bindingId: s.bindingId })).state).toBe(
     'active',
   );

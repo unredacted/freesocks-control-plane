@@ -52,6 +52,7 @@ import { listenersOfTransport } from './lib/edges/networkScope';
 import {
   FALLBACK_PROOF,
   convertStep,
+  fallbackVerdict,
   frontsOffNetwork,
   foldThrough,
   heldVerdicts,
@@ -588,9 +589,8 @@ export const advance = internalMutation({
         const held = router.heldNames.filter((n) => active.has(n));
         // The fallback (a name off the list gets the default site) is proven
         // on every node too: a router that only serves its listed names is broken.
-        nodes.push(
-          heldVerdicts([...held, FALLBACK_PROOF], await proofsOf(ctx.db, b._id, listener._id)),
-        );
+        const proofs = await proofsOf(ctx.db, b._id, listener._id);
+        nodes.push([...heldVerdicts(held, proofs), fallbackVerdict(proofs.get(FALLBACK_PROOF))]);
       }
       const step = convertStep({
         now,
