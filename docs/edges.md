@@ -2505,7 +2505,10 @@ qualified -> trusted, quarantine -> paused for safety; `PLAIN_WORDS` in
     line, when it started and the button; why, the reason, what to do and the full facts wait
     behind the row's chevron. A non-edge row carries a `title` (its kind in a few words), a
     one-sentence `text` and an optional `detail`; the heading counts lines by severity, and the
-    status sentence counts lines, not items. Six lines, then "Show all".
+    status sentence counts lines, not items. Six lines, then "Show all". Rows whose one step
+    reaches no member yet (`overviewModel.ts` `splitLater`, flagged `later` by `namesNeedsYou`)
+    are not in the list or any count: they sit under ONE quiet "For later" line below it,
+    closed by default, and come back by themselves once a node behind their port serves members.
   - **Readiness** (the fleet `setup-status` checklist), only while setup is incomplete.
   - **Automatic work**: the fleet switches in one place, each with one line saying what it does
     and calling what its Settings card calls: Automatic replacement (`POST automation`; the line
@@ -3872,7 +3875,11 @@ manage offers editing its names by hand there instead.
 Servers -> Nodes, "Action needed", adds one line per transport that waits for someone: checked names
 a switch keeps from the backend (which switch), checked names to send, a node whose names wait for
 a test, suggestions to add, names the cover site no longer serves. A line about sending or adding
-SNIs for a port with no fronted node says that no member would get them.
+SNIs for a port with no fronted node says that no member would get them, and is "For later"
+rather than Action needed: SNIs held back by a switch, to send, or suggested, on a port where no
+fronted node is in service, and a test on a node that is not in service. Names the cover site no
+longer serves always stay Action needed. These lines are built in the browser only, so they never
+reach the operator alerts.
 
 ### When a name leaves
 

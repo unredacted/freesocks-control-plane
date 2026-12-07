@@ -12,6 +12,10 @@
    * server calls through `onAction`); every other row runs a link or one of two
    * backend calls here (Release a hold, Seen it for an edit made on the backend).
    *
+   * Rows whose action reaches no member yet (overviewModel.ts `splitLater`: SNI
+   * steps on a port no fronted node serves) are not counted: they sit under ONE
+   * quiet "For later" line below the list, closed by default.
+   *
    * Props:
    *   rows: OverviewRow[]
    *   onAction?: (item: AttentionItem) => void | Promise<unknown>   edge attention calls
@@ -38,9 +42,11 @@
   import type { AttentionItem } from '../../edges/lib/attention';
   import { codeOf } from '../lib/run';
   import { serverErrorWords } from '../lib/words';
+  import { LATER_WORDS } from '../../edges/names/lib/transportWords';
   import {
     groupRows,
     groupSubjects,
+    splitLater,
     type OverviewGroup,
     type OverviewRow,
     type RowAction,
@@ -69,7 +75,8 @@
 
   const uid = $props.id();
   const qc = useQueryClient();
-  const groups = $derived(groupRows(rows));
+  const split = $derived(splitLater(rows));
+  const groups = $derived(groupRows(split.now));
   let showAll = $state(false);
   const shown = $derived(showAll ? groups : groups.slice(0, max));
   let busyKey = $state<string | null>(null);
@@ -175,9 +182,9 @@
       <!-- The edge attention read failed: said here, while every other source still lists. -->
       <AdminListState error={edgeError} onRetry={onEdgeRetry} />
     {/if}
-    {#if rows.length === 0 && edgeError}
+    {#if split.now.length === 0 && edgeError}
       <!-- Nothing else to list; never "No action needed" while a source is unread. -->
-    {:else if rows.length === 0}
+    {:else if split.now.length === 0}
       <p class="text-muted-foreground rounded-lg border border-dashed p-6 text-center text-sm">
         No action needed.
       </p>
@@ -241,6 +248,29 @@
           Show all {groups.length}
         </Button>
       {/if}
+    {/if}
+    {#if split.later.length > 0}
+      {#snippet laterDetails()}
+        <ul class="bg-background mt-1 divide-y rounded-md border">
+          {#each split.later as row (row.key)}
+            {#if row.source !== 'edge'}
+              <li>{@render otherRow(row, true)}</li>
+            {/if}
+          {/each}
+        </ul>
+      {/snippet}
+      <ul class="divide-y rounded-lg border border-dashed" aria-label="For later">
+        <li>
+          <IssueRow
+            severity={null}
+            title="For later"
+            count={split.later.length}
+            subject={groupSubjects({ rows: split.later })}
+            line={LATER_WORDS}
+            details={laterDetails}
+          />
+        </li>
+      </ul>
     {/if}
   </div>
 </section>

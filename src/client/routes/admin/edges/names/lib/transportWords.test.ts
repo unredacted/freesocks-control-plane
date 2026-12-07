@@ -353,6 +353,61 @@ describe('Action needed', () => {
     // It still leads to a node of the profile, so the operator can front one.
     expect(namesNeedsYou({ switches: on, transports: [bare] })[0]!.nodeUuid).toBe(NODE);
   });
+
+  test('steps that reach no member wait for later; failing SNIs never do', () => {
+    const bare = transport({ nodes: [] }, { inUse: 0, toSend: 6, failing: 2 });
+    bare.list!.suggestions = 4;
+    const later = (v: SniTransportsView) =>
+      namesNeedsYou(v).map((r) => [r.key.slice(0, r.key.indexOf(':')), r.later ?? false]);
+    expect(later({ switches: on, transports: [bare] })).toEqual([
+      ['names-send', true],
+      ['names-suggest', true],
+      ['names-failing', false],
+    ]);
+    // Held back by a switch: still nothing a member would get.
+    expect(later({ switches: { ...on, backendChanges: false }, transports: [bare] })[0]).toEqual([
+      'names-blocked',
+      true,
+    ]);
+    // A fronted node out of service hands them to nobody either.
+    const idle = transport({}, { toSend: 1 });
+    idle.nodes[0]!.serving = false;
+    expect(later({ switches: on, transports: [idle] })).toEqual([['names-send', true]]);
+    // Once a node behind the port serves members, the same steps are Action needed again.
+    const fronted = transport({}, { toSend: 6, failing: 2 });
+    fronted.list!.suggestions = 4;
+    expect(later({ switches: on, transports: [fronted] })).toEqual([
+      ['names-send', false],
+      ['names-suggest', false],
+      ['names-failing', false],
+    ]);
+  });
+
+  test('a test on a node out of service waits for later, one in service does not', () => {
+    const t = transport({}, { waitingTest: 2 });
+    t.nodes = [
+      { ...t.nodes[0]!, waitingTest: 1 },
+      {
+        ...t.nodes[0]!,
+        relaySlug: 'node-two',
+        nodeName: 'node-two',
+        serving: false,
+        waitingTest: 1,
+      },
+    ];
+    expect(namesNeedsYou({ switches: on, transports: [t] })).toMatchObject([
+      {
+        key: 'names-test:t-1:node-one',
+        text: 'VLESS REALITY on node-one: 1 SNI waits for a test.',
+      },
+      {
+        key: 'names-test:t-1:node-two',
+        text: 'VLESS REALITY on node-two: 1 SNI waits for a test. This node is not in service, so no member would get them.',
+        later: true,
+      },
+    ]);
+    expect(namesNeedsYou({ switches: on, transports: [t] })[0]!.later).toBeUndefined();
+  });
 });
 
 describe('what each action did, in words', () => {
