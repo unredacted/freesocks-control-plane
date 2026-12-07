@@ -650,6 +650,8 @@ export const SETUP_RUN_NEEDS = [
   'use_manual_setup',
   'choose_mode',
   'provider_failed',
+  // FCP's own error stopped a step after its retries (a write conflict, a system error).
+  'internal_error',
   'address_unreachable',
   'coverage_incomplete',
   'try_it',

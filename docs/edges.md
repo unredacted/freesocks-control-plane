@@ -2235,7 +2235,13 @@ cancel can be pressed again (a run left `running` is re-kicked by the reconcile)
 that a binding names is never deleted or restored by a cancel: the run only ends (disposition
 `none`). Go-live itself waits while a restore workflow runs on the origin (the run asks,
 `provider_failed` / `restore_in_progress`), and `edgeRestore.start` refuses `cancel_setup` on an
-origin no setup owns (`edge.origin_live`). Try again on a FAILED run is accepted only while it
+origin no setup owns (`edge.origin_live`). A step that throws a temporary error (a write
+conflict Convex gave up on, a system error; `lib/edges/stepErrors.ts`) is run again after a
+growing wait (5 s doubling to 2 min) instead of ending the run: nothing of the step was written,
+and steps are re-entrant (the re-kick already runs one again). Six in a row (`transientErrors`,
+cleared whenever the run moves on) fail the run as `internal_error` ("FCP error"), never
+`provider_failed`; its addresses are kept, so Try again goes on with them. A `ConvexError`
+refusal still ends the step at once. Try again on a FAILED run is accepted only while it
 is still the node's run: no newer run of the node, none open, and its origin still owned by a
 setup and serving no member; otherwise `edge.setup_run_superseded` (open the newer run, or start
 a new one). An origin a failed or cancelled run left owned (no run live

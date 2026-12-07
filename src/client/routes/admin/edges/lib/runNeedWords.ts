@@ -20,6 +20,7 @@ export const RUN_NEED_STEP: Record<SetupRunNeed, string> = {
   use_manual_setup: 'This node is set up by hand. Give it a first address on its origin page.',
   choose_mode: 'The test account has no connection mode. Choose one.',
   provider_failed: 'The provider could not make the address. Try again, or choose another account.',
+  internal_error: 'An error inside FCP stopped the run. Try again.',
   address_unreachable: 'The new address cannot be reached. Check it again.',
   blocked_in: 'The new address is blocked in a country. Try another address.',
   coverage_incomplete: 'A transport got no address. Try again.',
