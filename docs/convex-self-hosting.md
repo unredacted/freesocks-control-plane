@@ -203,7 +203,9 @@ with the CLI's own esbuild and runs in CI, so this fails on the pull request rat
 ### Background work in lanes
 
 The backend runs every function kind from a small pool (`APPLICATION_MAX_CONCURRENT_*`, 16
-each in `docker-compose.stack.yml`; HTTP actions share the V8-action pool), and it runs at most
+each in `docker-compose.stack.yml`, except V8 actions at 128; HTTP actions share the V8-action
+pool and hold a slot for their whole life, so a full pool makes every `/api` call wait before it
+starts), and it runs at most
 `SCHEDULED_JOB_EXECUTION_PARALLELISM` scheduled jobs at once (upstream default 8, not set
 here), first due first. A cron that schedules one job per row fills both: member requests wait
 for a permit (and fail after 5 s for a query or mutation, 10 s for an action), and every other
