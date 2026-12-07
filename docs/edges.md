@@ -3775,6 +3775,9 @@ a network such a list carried before.
    step 4 so the port keeps handing them out, and wait for each to pass against its own site
    (`edge.sni.router_held_unserved` until then). A name is on one list only: every other port of
    their old list drains them, so give such a port its own list first.
+   Then look at each held name's sheet: one whose own site lives on another network than a
+   front of the port is not offered through that front under a router. Allow it off-network
+   or retire it first; the convert refuses until then (`edge.sni.router_held_off_network`).
 6. On the list's page, the port's card: **Turn the router on**. It reads "being proven on
    every node" (`converting`) for up to 30 minutes, then "Router on" (`active`), or turns
    itself off and says why.

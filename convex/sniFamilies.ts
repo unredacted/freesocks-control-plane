@@ -25,7 +25,7 @@ import { isPublicIpLiteral } from './lib/edges/ip';
 import { bumpEpochAndRefresh } from './lib/edges/relayGuards';
 import { normalizeName } from './lib/edges/registration';
 import { hostSniOf, retireFamilyNames } from './relayListeners';
-import { syncOffNetwork, syncSiteNetworks } from './sniRouter';
+import { frontNetworksOf, syncOffNetwork, syncSiteNetworks } from './sniRouter';
 import {
   MAX_NAMES_PER_FAMILY,
   judgeImport,
@@ -443,20 +443,8 @@ export const detail = internalQuery({
     const frontNetworks: (string | undefined)[] = [];
     const networkLabels = new Map<string, string>();
     if (router) {
-      const locations = new Map<string, Doc<'edgeLocations'> | null>();
       for (const b of bindings)
-        for (const l of await listenersOfTransport(ctx.db, b.backendServerId, b.inboundUuid))
-          for (const e of await ctx.db
-            .query('edges')
-            .withIndex('by_relay_status', (q) => q.eq('relayId', l.relayId).eq('status', 'active'))
-            .collect()) {
-            if (e.listenerId !== l._id || e.publication !== 'published') continue;
-            const at = e.locationId as string | undefined;
-            if (at && !locations.has(at)) locations.set(at, await ctx.db.get(e.locationId!));
-            frontNetworks.push(
-              at ? (locations.get(at)?.networkId as string | undefined) : undefined,
-            );
-          }
+        frontNetworks.push(...(await frontNetworksOf(ctx.db, b.backendServerId, b.inboundUuid)));
       for (const n of await ctx.db.query('edgeNetworks').collect())
         networkLabels.set(n._id as string, n.label);
     }

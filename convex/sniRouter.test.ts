@@ -25,12 +25,14 @@ import {
   FIXTURE_CONFIG_PROFILE as PROFILE,
   FIXTURE_INBOUND as INBOUND,
   adoptL4Edge,
+  createAccount,
   insertPanelServer,
   markBackendSetUp,
   realityListener,
   registerRelay,
 } from './lib/edges/testing/fixtures';
 import { RETIRE_AFTER_MS } from './lib/edges/sni/router';
+import { patchDefaultLocation } from './lib/edges/testing/reads';
 
 const modules = import.meta.glob('./**/*.*s');
 type T = TestConvex<typeof schema>;
@@ -227,6 +229,48 @@ describe('dormant', () => {
 });
 
 describe('convert', () => {
+  test('held names on another network than a front need an off-network allow first', async () => {
+    const { t, bindingId, edgeId } = await seed();
+    const net = (slug: string) =>
+      t.run((ctx) =>
+        ctx.db.insert('edgeNetworks', {
+          slug,
+          label: slug,
+          asns: [],
+          announced: { v4: [], v6: [] },
+          manualPrefixes: [],
+          prefixes: { v4: [], v6: [] },
+          updatedAt: Date.now(),
+        } as never),
+      );
+    const front = await net('front-net');
+    const site = await net('site-net');
+    // The front's location is on one network, the held names' own site on another.
+    const accountId = await createAccount(t);
+    const locationId = await patchDefaultLocation(t, accountId, { networkId: front });
+    await t.run((ctx) => ctx.db.patch(edgeId, { locationId }));
+    await t.run(async (ctx) => {
+      for (const n of await ctx.db.query('sniNames').collect())
+        await ctx.db.patch(n._id, { qualification: { ...n.qualification, networks: [site] } });
+    });
+    const detail = await t.query(internal.sniFamilies.detail, { slug: 'fam' });
+    expect(detail.names.find((n) => n.name === 'a.example')!.site).toMatchObject({
+      fronts: 1,
+      offNetwork: 1,
+    });
+    await expect(
+      t.action(internal.sniRouter.convert, { bindingId, acknowledgeUnverified: true }),
+    ).rejects.toThrow(/router_held_off_network/);
+    await t.mutation(internal.sniFamilies.setUseAnyway, {
+      slug: 'fam',
+      names: ['a.example', 'b.example'],
+      on: true,
+    });
+    await expect(
+      t.action(internal.sniRouter.convert, { bindingId, acknowledgeUnverified: true }),
+    ).resolves.toMatchObject({ state: 'converting' });
+  });
+
   test('a port nothing fronts is refused: the router could never be proven there', async () => {
     const { t, bindingId, listenerId } = await seed();
     await t.run((ctx) => ctx.db.patch(listenerId, { deployed: false }));
