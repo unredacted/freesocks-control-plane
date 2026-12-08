@@ -78,6 +78,8 @@ import { PROBE_COUNTS_KEY, freshProbeCounts } from './lib/edges/probes/networks'
 import { shapeProtocolFor } from './lib/edges/verifyRung';
 import { hostSniOf } from './relayListeners';
 import { refreshPartialRung } from './edgeVerification';
+import { probeVerdictMark } from './lib/checkHistory';
+import { recordCheckResult, scopeOfEdge, scopeOfOriginPort } from './checkHistory';
 import { DOMAIN_PROBE_PORT, frontBaseDomainOf, readProbeDomains } from './probeDomains';
 
 const MIN = 60_000;
@@ -1073,6 +1075,17 @@ export const finishRun = internalMutation({
         q.eq('targetKind', run.targetKind).eq('targetRef', run.targetRef),
       )
       .collect();
+    // What the 24-hour check bars file this run under (convex/checkHistory.ts):
+    // only addresses in front of a node, an edge or an origin, and only the
+    // path members are given (IPv4 or the name; an IPv6 path is a side reading).
+    const historyScope =
+      run.ipVersion === 6
+        ? null
+        : run.targetKind === 'edge'
+          ? await scopeOfEdge(ctx.db, run.targetRef as Id<'edges'>)
+          : run.targetKind === 'relay'
+            ? await scopeOfOriginPort(ctx.db, run.targetRef as Id<'relays'>, portOfRun(run))
+            : null;
     for (const [country, rs] of byCountry) {
       // The internal probe is one authoritative vantage (FCP's own host); the
       // agreement rule is for third-party vantage sets.
@@ -1124,6 +1137,18 @@ export const finishRun = internalMutation({
         verdict: summary.verdict,
         updatedAt: now,
       };
+      const mark = probeVerdictMark(summary.verdict);
+      if (historyScope && mark && (run.targetKind === 'edge' || run.targetKind === 'relay'))
+        await recordCheckResult(ctx, {
+          lane: 'probe',
+          targetKind: run.targetKind,
+          targetRef: run.targetRef,
+          port,
+          country,
+          scope: historyScope,
+          mark,
+          at: now,
+        });
       if (row) await ctx.db.patch(row._id, patch);
       else
         await ctx.db.insert('probeReachability', {

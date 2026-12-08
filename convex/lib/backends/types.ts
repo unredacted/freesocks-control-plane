@@ -387,6 +387,8 @@ export interface NodeInventoryRow {
    *  them (the public load bands, lib/loadBands). */
   cpuLoad5?: number;
   cpuCores?: number;
+  /** Bytes the node moved so far on `day` (UTC, YYYY-MM-DD), when the backend reports them. */
+  trafficToday?: { bytes: number; day: string };
 }
 
 import type { PatchChange, PatchMaterial, PatchOp } from '../backend/patchOps';

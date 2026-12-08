@@ -47,6 +47,7 @@ import {
 } from './lib/backend/nodeRename';
 import { assertNoRotationOrQuarantine } from './lib/edges/relayGuards';
 import { assertNoPanelClaim, assertWritable, claimOp } from './backendLedger';
+import { bumpNodeKeysForRow } from './lib/nodeKeyCounts';
 
 const refuse = (code: string, message: string): never => {
   throw new ConvexError({ code, message });
@@ -491,6 +492,8 @@ export const drainPage = internalMutation({
       if (sub.excludeNode && map.has(sub.excludeNode)) patch.excludeNode = map.get(sub.excludeNode);
       if (Object.keys(patch).length > 0) {
         await ctx.db.patch(sub._id, patch);
+        // The key's count follows its node to the new name (lib/nodeKeyCounts.ts).
+        await bumpNodeKeysForRow(ctx, sub, { ...sub, ...patch });
         moved++;
       }
     }
