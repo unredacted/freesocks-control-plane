@@ -1876,6 +1876,15 @@ top bar build that list with `servers/lib/actionNeeded.svelte.ts` from the same 
 are still one per node. With nothing listed the chip says "All working" (or "Not all read",
 "Not checked yet", "No nodes"). `fleetModel.test.ts` "one problem count" pins it.
 
+**One node count.** The hero's headline ("8 nodes online"), its "Nodes online" stat, the verdict's
+"nodes offline" and the Nodes card ("Nodes 8", "All 8 nodes") all read `fleetModel.ts`
+`fleetNodeCounts` over the card's own rows (`buildNodeRows`): every listed row counts, an origin
+added by hand included. A panel node is online when its panel says so (a switched-off node is
+listed, never offline); an origin added by hand by its checks (green or amber online, red
+offline); a node or origin of a panel that could not be read is listed but neither, and with
+nothing known the hero says "Node status could not be read". `nodesTable.test.ts` "one node
+count" and the Overview test pin it.
+
 **The top bar** (`components/ServersTopbar.svelte`, above the tab bar on every Servers page):
 the search (⌘K or Ctrl+K: nodes, censored countries, addresses, `fleetModel.ts` `searchFleet`)
 and the fleet chip, which opens the Overview when something is listed, else Nodes. Its fleet is
