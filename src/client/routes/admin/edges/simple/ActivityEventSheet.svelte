@@ -233,7 +233,7 @@
                 <li class="flex flex-wrap items-baseline gap-x-2">
                   <span class="text-muted-foreground">Probe target</span>
                   <Link
-                    href={edgesPaths.probes({ target: probeTarget })}
+                    href={edgesPaths.reachability({ target: probeTarget })}
                     class={linkClass}
                     onclick={onClose}
                   >

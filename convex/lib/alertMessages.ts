@@ -162,7 +162,8 @@ export const adminPaths = {
   provider: (id: string) => `${S}/providers/${enc(id)}`,
   /** Settings; `group` opens one group. */
   settings: (params?: Params) => withSearch(`${S}/settings`, params),
-  probes: () => `${S}/probes`,
+  /** Countries -> Reachability (the old Probes page). */
+  reachability: () => `${S}/countries/reachability`,
   family: (slug: string) => `${S}/snis/lists/${enc(slug)}`,
   findNames: () => `${S}/snis/find`,
   country: (code: string) => `${S}/countries/${enc(code.toUpperCase())}`,
@@ -238,7 +239,7 @@ export function alertPath(s: AlertSource): string {
     case 'open_modes':
       return adminPaths.modes();
     case 'open_probes':
-      return adminPaths.probes();
+      return adminPaths.reachability();
     case 'open_run': {
       const run = fact(s, 'runId');
       if (run) return adminPaths.edges({ run });

@@ -17,7 +17,7 @@
   import EdgesProviders from './EdgesProviders.svelte';
   import ProviderAccountPage from './ProviderAccountPage.svelte';
   import EdgesTemplates from './EdgesTemplates.svelte';
-  import EdgesProbes from './EdgesProbes.svelte';
+  import ReachabilityPage from './probes/ReachabilityPage.svelte';
   import EdgesSettings from './EdgesSettings.svelte';
   import SnisPage from './names/SnisPage.svelte';
   import SnisPorts from './names/SnisPorts.svelte';
@@ -48,8 +48,8 @@
   <ProviderAccountPage id={route.id} />
 {:else if route.page === 'templates'}
   <EdgesTemplates />
-{:else if route.page === 'probes'}
-  <EdgesProbes />
+{:else if route.page === 'reachability'}
+  <ReachabilityPage />
 {:else if route.page === 'settings'}
   <SettingsNav current="settings" />
   <EdgesSettings />

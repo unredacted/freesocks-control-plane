@@ -8,7 +8,7 @@
  *
  * Exports:
  *   keysLine      one country's count, for its row and its page
- *   keysNotes     under the countries: the opt-out, keys with neither, what is not counted
+ *   keysCard      under the countries: tiles for the keys no listed country holds, and a lead
  *   KEYS_SCOPE    the one-line reminder of what the count leaves out
  *   KEYS_UNLISTED / KEYS_NOT_COUNTED   why a page gives no number
  */
@@ -49,24 +49,42 @@ export function keysLine(
   return `${head}: ${num(keys.answered)} by the member's own answer, ${num(keys.guessed)} by FCP's guess.`;
 }
 
+/** One tile of "Keys by country" (the shape StatTiles draws). */
+export interface KeyTile {
+  label: string;
+  /** Null before the first count: a dash, never 0. */
+  value: number | null;
+  sub?: string;
+}
+
 /**
- * Under the countries: the keys no country owns, and what none of the numbers
- * count. Before the first count: that it has not run yet.
+ * The "Keys by country" card under the countries: three tiles for the keys no
+ * listed country holds, and one paragraph whose first sentence is the lead
+ * (the rest goes behind More). Before the first count the tiles are dashes
+ * and the lead says the count has not run.
  */
-export function keysNotes(totals: CountryKeyTotals, now: number): string[] {
-  if (!totals.counted) return [KEYS_NOT_COUNTED, KEYS_SCOPE];
-  const out: string[] = [];
-  out.push(
-    `${num(totals.optOut)} ${totals.optOut === 1 ? 'key has' : 'keys have'} the opt-out: the member chose not to give a country.`,
-  );
-  const when = totals.countedAt ? ` (last ${relativeTime(totals.countedAt, now)})` : '';
-  out.push(
-    `${num(totals.neither)} ${totals.neither === 1 ? 'key' : 'keys'} of freedom modes ${totals.neither === 1 ? 'has' : 'have'} no answer and no guess. That number is counted once a day${when}. The numbers per country move as members answer.`,
-  );
-  if (totals.otherGuessed > 0)
-    out.push(
-      `${num(totals.otherGuessed)} ${totals.otherGuessed === 1 ? 'key is' : 'keys are'} guessed in a country that is not on this list.`,
-    );
-  out.push(KEYS_SCOPE);
-  return out;
+export function keysCard(
+  totals: CountryKeyTotals,
+  now: number,
+): { stats: KeyTile[]; text: string } {
+  const counted = totals.counted;
+  const when = totals.countedAt ? `, last ${relativeTime(totals.countedAt, now)}` : '';
+  const stats: KeyTile[] = [
+    { label: 'Opted out', value: counted ? totals.optOut : null, sub: 'chose no country' },
+    {
+      label: 'No answer or guess',
+      value: counted ? totals.neither : null,
+      sub: counted ? `counted daily${when}` : 'counted daily',
+    },
+    {
+      label: 'Guessed elsewhere',
+      value: counted ? totals.otherGuessed : null,
+      sub: 'not on this list',
+    },
+  ];
+  if (!counted) return { stats, text: `${KEYS_NOT_COUNTED} ${KEYS_SCOPE}` };
+  return {
+    stats,
+    text: `Keys no country on the list holds; each country's own count is on its page. Opted out: the member chose not to give a country. Keys with no answer and no guess are counted once a day, and the numbers per country move as members answer. ${KEYS_SCOPE}`,
+  };
 }

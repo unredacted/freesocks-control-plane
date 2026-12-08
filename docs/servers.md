@@ -1827,7 +1827,7 @@ can share a backend type, and a uuid missing on this backend may live on another
 
 Admin -> **Servers** is ONE sidebar leaf (the Servers group has four: Servers, Connection
 modes, Storage mirrors, Status page). Every Servers page lives under `/admin/servers`, with one
-tab bar, `Overview | Nodes | Countries | SNIs | Probes | Providers | Settings`
+tab bar, `Overview | Nodes | Countries | SNIs | Providers | Settings`
 (`components/ServersNav.svelte`; which tab a page lights is `tabOf` in `servers/lib/routes.ts`).
 The paths are spelled only in `src/client/routes/admin/servers/lib/routes.ts` (the section's own
 pages) and `src/client/routes/admin/edges/lib/routes.ts` (the pages that came from the old Edges
@@ -1837,9 +1837,8 @@ section, docs/edges.md "Admin section"):
 | --------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Overview  | `/admin/servers`                                                                                                                                                                 | Below ("The Overview"): verdict, figures, ONE Action needed list, nodes, countries, Getting started (`?protect=1`: Front a node, `?run=<id>`: its Run step, `?account=new`: Add a provider account).                                                                                                        |
 | Nodes     | `/admin/servers/nodes[?backend=<slug>][&show=][&sort=][&columns=technical][&add=backend]`                                                                                        | Below. Every node of every backend in one table, worst first, under a strip of backend cards; **Technical details** (Columns menu) is the old All origins. An origin's details are at `/admin/servers/origins/<slug>/details`.                                                                              |
-| Countries | `/admin/servers/countries[/<CC>]`, `/admin/servers/countries/lists`                                                                                                              | Every censored country, the list editor and the Delivery card; one country by section (`?section=`); the country lists.                                                                                                                                                                                     |
+| Countries | `/admin/servers/countries[/<CC>][?tab=]`, `/admin/servers/countries/reachability`, `/admin/servers/countries/lists`                                                              | Sub-views Countries, Reachability and Country lists (below, "Countries and Reachability").                                                                                                                                                                                                                  |
 | SNIs      | `/admin/servers/snis[?country=][&sni=]`, `/admin/servers/snis/ports`, `/admin/servers/snis/lists/<slug>`, `/admin/servers/snis/find[/<network>]`, `/admin/servers/snis/settings` | Every SNI as seen from one country (`?sni=` opens one in a sheet), **Ports** (each SNI list and the transports using it), one SNI list, **Find more** (every network, one network) and **Settings** (the switches, checks from inside countries and the SNI knobs; the old `/snis/checks` redirects there). |
-| Probes    | `/admin/servers/probes`                                                                                                                                                          | Outside reachability: the matrix, runs, probe now, custom targets.                                                                                                                                                                                                                                          |
 | Providers | `/admin/servers/providers[/<id>]`, `/admin/servers/providers/templates`                                                                                                          | Accounts with spend against caps (`?add=1` adds one), one account (`?tab=`, docs/edges.md), and all templates.                                                                                                                                                                                              |
 | Settings  | `/admin/servers/settings[?group=][&q=][&changed=1][&field=]`                                                                                                                     | Every setting, in groups, with a search (docs/edges.md "Admin section"). Its sub-views: **Backends** (`/admin/servers/settings/backends[?backend=<slug>]`) and **Mode pools** (`/admin/servers/settings/mode-pools`).                                                                                       |
 
@@ -1923,9 +1922,61 @@ them, and on a `title` / `line` of more than one sentence. A provider's own prod
 
 Old addresses redirect through ONE table, `servers/lib/legacyRoutes.ts`, with a test for every
 rule: the whole old `/admin/edges/...` tree, `/admin/backend-servers`, `/admin/remnawave`,
-`/admin/telemetry/probes`, `/admin/servers/backends`, `/admin/servers/pools`, and the old
-`?instance=` (now `?backend=`). `/admin/servers?instance=X` (the root used to be Nodes) lands on
+`/admin/telemetry/probes`, `/admin/servers/probes`, `/admin/servers/backends`,
+`/admin/servers/pools`, a country's old `?section=` (now `?tab=`), and the old `?instance=` (now
+`?backend=`). `/admin/servers?instance=X` (the root used to be Nodes) lands on
 `/admin/servers/nodes?backend=X`.
+
+#### Countries and Reachability
+
+The Countries tab has three sub-views, a row of chips under the tab bar
+(`edges/countries/CountriesNav.svelte`): **Countries | Reachability | Country lists**.
+
+- **Countries** (`edges/countries/CountriesPage.svelte`): one card per censored country (its
+  flag, a pill, "8 of 9 ways in reachable · 5 networks checked", its 24-hour bars, and the ways in
+  that fail there), then **Ways in by country**: every address in use against every censored
+  country, a dot each, worst row first; the first 8 rows show and the head says so ("8 of 9 shown ·
+  Show all", `matrixMore`), `?all=1` shows the rest. Under them, **Keys by country**: three tiles
+  for the keys no listed country holds (opted out, no answer or guess, guessed elsewhere) and one
+  lead line, the rest behind More (`keyWords.ts` `keysCard`). A card opens the country.
+- **One count.** A country's "ways in" are its addresses in use (published edge addresses), the
+  server's `totals.addresses`. The card's pill and line read the summary's totals; the matrix
+  reads each country's view (`GET countries/{CC}`, fetched for every listed country under the
+  same keys the country page uses), which the server builds from the same addresses. So a card and
+  its column agree: green cells are `proven`, red ones `blocked`, the rest `unknown`. A node's own
+  address is not a way in here (it is not in the totals). "Networks checked" is the most networks
+  one check round reached over its ways in; the bars are `GET probes/history` (below). Pinned by
+  `convex/edgeCountryView.test.ts` ("one count") and `edges/countries/countriesWords.test.ts`.
+- **The censored-country list and Delivery** move to Settings. Until then they are at
+  `/admin/servers/countries?manage=1`, one line ("Edit the list and Delivery") under the cards and
+  in the header's More menu; every "edit the list" link elsewhere points there.
+- **One country** (`edges/countries/CountryPage.svelte`, `?tab=`): a header (flag, name, pill, one
+  meta line, one sentence; **Check now** asks a probe round of its ways in; Mark an address), then
+  tabs **Overview | Addresses | SNIs | Reachability**, and under **More**: Country lists, Checks
+  from here, Exit. Overview: four tiles (ways in reachable, blocked here, networks checked, keys
+  set to it), the country's 24-hour bars, **What fails here** (each blocked way in opens into why;
+  a node with no working way in left; what is switched off; outside checks that fall short) and
+  one line per other tab. Addresses: every address from here, ways in first and worst first, one
+  pill each, opening into why and the evidence; then the provider locations set for it. Models:
+  `edges/countries/countryWords.ts`, `countriesWords.ts`.
+- **Reachability** (`edges/probes/ReachabilityPage.svelte`, the old Probes page): the checks from
+  outside. **Sources** as master and detail (`?source=`); the **matrix** of every address FCP
+  watches (ways in, nodes' own addresses, base domains, custom targets; grouped, worst first)
+  against every country the checks ask, the **App check** (FCP's own connect check) last; tick rows
+  and **Probe now**; a row's address opens its **Run history** (`?target=`: its bars per country,
+  then its rounds, each naming the countries it was compared with), then **Results over time**
+  (`?range=`; chip filters Failed by country / Reached and failed, tiles counted in networks, the
+  failed share only when some network answered), Custom targets and Recent activity. Words:
+  `edges/probes/reachWords.ts`. The country page's Reachability tab is the same matrix with one
+  column, plus each row's 24-hour bars from there.
+
+**Bars by country** (`GET /api/v1/admin/edges/probes/history`, `checkHistory.byCountry`, pure
+fold `countryHistory` in `convex/lib/checkHistory.ts`): one indexed read of the series written in
+the last day (`by_updated`, at most 2,500; `truncated` says when the cap was hit). Probe series
+are summed per country (a card's bars) and per address and country across ports (a matrix row's
+bars); app check series stand per address. Anything with no result in the window is left out, so
+a page hides that line. The matrix rows carry `address` (an edge's name or IP, a node's own
+address, a host) and `node`, so no page shows a raw id.
 
 **Nodes** (`servers/ServersHome.svelte`, rows from `servers/lib/nodesTable.ts`, the page's
 other words in `servers/lib/nodesPageWords.ts`) is ONE table across every backend: one row per

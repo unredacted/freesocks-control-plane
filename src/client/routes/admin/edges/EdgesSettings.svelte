@@ -433,7 +433,7 @@
             ? `${form.list('probe.countries').join(', ')}.`
             : 'None.'}
           The censored countries with "Check addresses from here" on.
-          <Link href={edgesPaths.countries()} class="underline underline-offset-2">
+          <Link href={edgesPaths.countries({ manage: '1' })} class="underline underline-offset-2">
             Change them on the Countries tab.
           </Link>
         </p>

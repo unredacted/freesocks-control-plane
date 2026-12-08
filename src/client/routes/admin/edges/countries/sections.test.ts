@@ -1,6 +1,7 @@
 /**
- * The country page's sections: `?section=` picks one (Summary otherwise), the
- * address picker lists each edge once, and the Summary lines read plainly.
+ * The country page's tabs: `?tab=` picks one (Overview otherwise), an old
+ * `?section=` maps to its tab, the address picker lists each edge once, and
+ * the Overview lines read plainly.
  */
 import { describe, expect, it } from 'vitest';
 import type {
@@ -12,10 +13,12 @@ import type {
 } from '@shared/contracts/edges';
 import { edgesPaths, resolveEdgesRoute } from '../lib/routes';
 import {
-  COUNTRY_SECTIONS,
+  COUNTRY_MORE,
+  COUNTRY_TABS,
   addressesDigest,
   checksDigest,
-  countrySectionOf,
+  countrySearch,
+  countryTabOf,
   exitDigest,
   markableAddresses,
   snisDigest,
@@ -52,32 +55,40 @@ const origin = (
     })),
   }) as unknown as CountryViewOrigin;
 
-describe('?section=', () => {
-  it('picks a known section, else Summary', () => {
-    expect(countrySectionOf('checks')).toBe('checks');
-    expect(countrySectionOf('exit')).toBe('exit');
-    expect(countrySectionOf(null)).toBe('summary');
-    expect(countrySectionOf('')).toBe('summary');
-    expect(countrySectionOf('nope')).toBe('summary');
+describe('?tab=', () => {
+  it('picks a known tab, else the Overview', () => {
+    expect(countryTabOf('checks')).toBe('checks');
+    expect(countryTabOf('reachability')).toBe('reachability');
+    expect(countryTabOf(null)).toBe('overview');
+    expect(countryTabOf('')).toBe('overview');
+    expect(countryTabOf('probes')).toBe('overview');
   });
 
-  it('runs in the order the design gives', () => {
-    expect(COUNTRY_SECTIONS.map((s) => s.label)).toEqual([
-      'Summary',
-      'Addresses for this country',
+  it('has four tabs and three more under More, in the order the design gives', () => {
+    expect(COUNTRY_TABS.map((s) => s.label)).toEqual([
+      'Overview',
+      'Addresses',
       'SNIs',
-      'Lists',
-      'Probes',
-      'Checks from here',
-      'Exit',
+      'Reachability',
     ]);
+    expect(COUNTRY_MORE.map((s) => s.label)).toEqual(['Country lists', 'Checks from here', 'Exit']);
   });
 
   it('is a search param on the country page, which still resolves to the country', () => {
-    const href = edgesPaths.country('ir', { section: 'checks' });
-    expect(href).toBe('/admin/servers/countries/IR?section=checks');
-    expect(edgesPaths.country('IR', { section: null })).toBe('/admin/servers/countries/IR');
+    const href = edgesPaths.country('ir', { tab: 'checks' });
+    expect(href).toBe('/admin/servers/countries/IR?tab=checks');
+    expect(edgesPaths.country('IR', { tab: null })).toBe('/admin/servers/countries/IR');
     expect(resolveEdgesRoute(href.split('?')[0]!)).toEqual({ page: 'country', code: 'IR' });
+  });
+
+  it('maps each old section to its tab; Summary and unknown ones open the Overview', () => {
+    expect(countrySearch('?section=probes')).toBe('?tab=reachability');
+    expect(countrySearch('?section=addresses')).toBe('?tab=addresses');
+    expect(countrySearch('?section=lists&x=1')).toBe('?tab=lists&x=1');
+    expect(countrySearch('?section=summary')).toBe('');
+    expect(countrySearch('?section=nope&x=1')).toBe('?x=1');
+    expect(countrySearch('?tab=snis&section=exit')).toBe('?tab=snis');
+    expect(countrySearch('?x=1')).toBe('?x=1');
   });
 });
 
@@ -138,11 +149,11 @@ describe('Summary lines', () => {
   it('checks', () => {
     expect(checksDigest(null)).toContain('Not on the censored-country list');
     expect(checksDigest({ checkEdges: true, checkNamesInside: false })).toBe(
-      'Edges are checked from here. SNIs are not checked from inside.',
+      'Addresses are checked from here. SNIs are not checked from inside.',
     );
     // On for the country, but no source runs: the digest says so, as the Checks section does.
     expect(checksDigest({ checkEdges: true, checkNamesInside: true, nameChecksRun: false })).toBe(
-      'Edges are checked from here. SNI checks from inside are on, but none runs now.',
+      'Addresses are checked from here. SNI checks from inside are on, but none runs now.',
     );
   });
 
@@ -158,7 +169,8 @@ describe('Summary lines', () => {
       snisDigest(totals()),
       checksDigest(null),
       exitDigest(['A'], false),
-      ...COUNTRY_SECTIONS.map((s) => s.label),
+      ...COUNTRY_TABS.map((s) => s.label),
+      ...COUNTRY_MORE.map((s) => s.label),
     ];
     for (const s of all) {
       expect(s).not.toMatch(/[–—]/);

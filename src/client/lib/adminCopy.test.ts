@@ -28,6 +28,8 @@ const FILES = [
     .flatMap(walk)
     .filter((p) => /words\.ts$/i.test(p) && !p.endsWith('.test.ts')),
   join(ADMIN, 'edges/settings/fields.ts'),
+  // The country page's tab labels and its Overview's digests.
+  join(ADMIN, 'edges/countries/sections.ts'),
   // The attention rows' own sentences (subjects, facts, confirms, toasts).
   join(ADMIN, 'edges/lib/attention.ts'),
   join(ADMIN, 'edges/lib/attentionCalls.ts'),
