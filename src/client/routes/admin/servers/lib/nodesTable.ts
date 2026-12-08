@@ -168,18 +168,21 @@ export function setupsStopped(
 }
 
 /**
- * The status column's pill: one word for the row's dot (StatusPill, servers/ui);
- * the sentence beside it says why.
+ * The status column's pill (StatusPill, servers/ui): how urgent the row is,
+ * and nothing more. A row's colour comes from several kinds of state (the
+ * node's connection, a safety pause, a critical attention item, a disabled or
+ * retiring node, a run under way), so the pill never claims which one; the
+ * sentence beside it says what the state is.
  */
 export const ROW_PILL: Record<
   RowDot,
   { kind: 'ok' | 'warn' | 'bad' | 'busy' | 'muted'; label: string }
 > = {
-  green: { kind: 'ok', label: 'Working' },
-  amber: { kind: 'warn', label: 'Needs a look' },
-  red: { kind: 'bad', label: 'Down' },
-  blue: { kind: 'busy', label: 'Setting up' },
-  grey: { kind: 'muted', label: 'Not checked' },
+  green: { kind: 'ok', label: 'OK' },
+  amber: { kind: 'warn', label: 'Warning' },
+  red: { kind: 'bad', label: 'Critical' },
+  blue: { kind: 'busy', label: 'In progress' },
+  grey: { kind: 'muted', label: 'No alerts' },
 };
 
 const RANK: Record<RowDot, number> = { red: 4, amber: 3, blue: 2, grey: 1, green: 0 };
