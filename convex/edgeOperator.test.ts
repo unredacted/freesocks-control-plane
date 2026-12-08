@@ -32,6 +32,7 @@ import {
   AttentionResponse,
   DeliveryBindingsResponse,
   EdgeMaintenanceView,
+  EdgeSummary,
   PreflightResponse,
   EdgeRotationDetail,
   ProvidersUsageResponse,
@@ -791,6 +792,34 @@ describe('attention, timeline, usage, lookups, maintenance', () => {
     ]);
     expect(u.accounts[0]).toMatchObject({ name: 'acct-a', published: 1, standby: 0, fake: false });
     expect(u.totals).toMatchObject({ published: 1, standby: 1 });
+  });
+
+  test('one count: an account and its locations split in use / spare the same way, and its in-use addresses are the pool entries carrying its id', async () => {
+    const { t, get, relayId, listenerId, accountId } = await seed();
+    const loc = await t.run(async (ctx) =>
+      (await ctx.db.query('edgeLocations').collect()).find((l) => l.accountId === accountId),
+    );
+    expect(loc).toBeDefined();
+    const inUse = await adoptL4Edge(t, relayId, listenerId, { publish: true, accountId });
+    const spare = await adoptL4Edge(t, relayId, listenerId, {
+      ipv4: '198.51.100.9',
+      publish: false,
+      accountId,
+    });
+    await t.run(async (ctx) => {
+      for (const e of [inUse, spare]) await ctx.db.patch(e.edgeId, { locationId: loc!._id });
+    });
+    const u = await get('providers/usage', ProvidersUsageResponse);
+    const acct = u.accounts.find((a) => a.id === accountId)!;
+    expect(acct).toMatchObject({ published: 1, standby: 1 });
+    const l = acct.locations.find((x) => x.id === loc!._id)!;
+    expect(l).toMatchObject({ published: 1, standby: 1, draining: 0 });
+    const sum = acct.locations.reduce((n, x) => n + x.published, 0);
+    expect(sum).toBe(acct.published);
+    const s = await get('summary', EdgeSummary);
+    const mine = s.relays.flatMap((r) => r.pool).filter((p) => p.accountId === accountId);
+    expect(mine).toHaveLength(acct.published);
+    expect(mine[0]).toMatchObject({ edgeId: inUse.edgeId, locationId: loc!._id });
   });
 
   test('origins/lookup returns the full admin view by slug (404 when absent); delivery bindings list the registered node', async () => {

@@ -621,6 +621,43 @@ export const adminAuditQuery = (filtersRef: () => AuditFilters) =>
   });
 
 /**
+ * The newest audit rows about a few things at once (a provider account and its
+ * locations): one read per thing through the by-target index, merged newest
+ * first and cut to `take`. Same ['admin','audit'] prefix as the Audit log.
+ */
+export const targetAuditQuery = (
+  targetsRef: () => readonly { type: string; id: string }[],
+  take = 8,
+) =>
+  createQuery(() => {
+    const targets = targetsRef();
+    return {
+      queryKey: [
+        ...queryKeys.adminAudit,
+        'targets',
+        take,
+        ...targets.map((t) => `${t.type}:${t.id}`),
+      ],
+      enabled: targets.length > 0,
+      queryFn: async () => {
+        const pages = await Promise.all(
+          targets.map((t) =>
+            apiClient.get(
+              `/api/v1/admin/audit?${new URLSearchParams({ targetType: t.type, targetId: t.id, limit: String(take) })}`,
+              AuditPage,
+            ),
+          ),
+        );
+        return pages
+          .flatMap((p) => p.entries)
+          .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+          .slice(0, take);
+      },
+      staleTime: 30_000,
+    };
+  });
+
+/**
  * Global admin-editable settings (outline.enabled, default_backend, etc.).
  * Used by AdminSettings.svelte for the form, and by the public surface
  * (/get-account chooser, AppHeader nudges) to read the toggles. Read straight from

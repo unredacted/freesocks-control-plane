@@ -3544,11 +3544,24 @@ export const providersUsage = internalQuery({
       a.slug.localeCompare(b.slug),
     );
     const perAccount = new Map<string, { published: number; standby: number; draining: number }>();
-    const bump = (id: string | undefined, k: 'published' | 'standby' | 'draining') => {
+    // The same split per location, so an account page's locations add up to its total.
+    const perLocation = new Map<string, { published: number; standby: number; draining: number }>();
+    const bumpIn = (
+      map: Map<string, { published: number; standby: number; draining: number }>,
+      id: string | undefined,
+      k: 'published' | 'standby' | 'draining',
+    ) => {
       if (!id) return;
-      const row = perAccount.get(id) ?? { published: 0, standby: 0, draining: 0 };
+      const row = map.get(id) ?? { published: 0, standby: 0, draining: 0 };
       row[k]++;
-      perAccount.set(id, row);
+      map.set(id, row);
+    };
+    const bump = (
+      e: { accountId?: unknown; locationId?: unknown },
+      k: 'published' | 'standby' | 'draining',
+    ) => {
+      bumpIn(perAccount, e.accountId as string | undefined, k);
+      bumpIn(perLocation, e.locationId as string | undefined, k);
     };
     const relayRows = [];
     const totals = {
@@ -3565,12 +3578,11 @@ export const providersUsage = internalQuery({
       for (const e of edges) {
         if (e.status === 'draining' || e.publication === 'draining') {
           draining++;
-          bump(e.accountId as string | undefined, 'draining');
-        } else if (e.publication === 'published')
-          bump(e.accountId as string | undefined, 'published');
+          bump(e, 'draining');
+        } else if (e.publication === 'published') bump(e, 'published');
         else if (e.status === 'active') {
           standby++;
-          bump(e.accountId as string | undefined, 'standby');
+          bump(e, 'standby');
         }
       }
       const published = publishedCount(r.publishedEdgeIds);
@@ -3618,6 +3630,7 @@ export const providersUsage = internalQuery({
           qualified: loc.qualified,
           liveEdges: managed.atLocation(loc._id),
           maxLiveEdges: locationEdgeCapOf(a.provider, loc.maxLiveEdges),
+          ...(perLocation.get(loc._id as string) ?? { published: 0, standby: 0, draining: 0 }),
         });
       accountRows.push({
         id: a._id as string,

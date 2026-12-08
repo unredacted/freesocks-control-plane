@@ -102,28 +102,31 @@
   <CardContent class="space-y-4">
     <div class="grid gap-4 sm:grid-cols-3">
       <NumberField
+        rangeInHelp={false}
         bind:value={maxLiveEdges}
         bind:invalid={badMax}
-        label="Live edges, at most"
-        unit="edges"
+        label="Live addresses, at most"
+        unit="addresses"
         min={1}
         max={MAX_LIVE_EDGES_CEILING}
-        helper="Provisioning skips the account once this many edges exist in it."
+        helper="No new address is made here once this many live in it."
       />
       <NumberField
+        rangeInHelp={false}
         bind:value={dailyAllocationBudget}
         bind:invalid={badBudget}
-        label="Allocations per day"
+        label="New addresses a day, at most"
         unit="per day"
         min={0}
         max={DAILY_ALLOCATION_CEILING}
-        helper={`New edges FCP may create here per day. ${account.allocationsToday} used today. Zero means no limit, allowed only in development.`}
+        helper={`New addresses FCP may make here per day. ${account.allocationsToday} used today. Zero means no limit, allowed only in development.`}
       />
       <NumberField
+        rangeInHelp={false}
         bind:value={priority}
         bind:invalid={badPriority}
         label="Priority"
-        helper="Among accounts that fit, the lower number goes first. On a tie, the cheaper edge."
+        helper="Among accounts that fit, the lower number goes first. On a tie, the cheaper address."
       />
     </div>
 
@@ -151,7 +154,7 @@
       </Select.Root>
       {#if templateMoves}
         <p class="text-xs text-amber-700 dark:text-amber-300">
-          New edges here will use different parameters, so saving clears the qualification.
+          New addresses here will use different parameters, so saving clears the trust.
         </p>
       {/if}
     </div>

@@ -2347,6 +2347,9 @@ export const RelayPoolEntry = z.object({
   status: z.string(),
   unreachableIn: z.array(z.string()),
   mixedIn: z.array(z.string()),
+  /** The provider account and location it lives in (null: adopted by hand, or older rows). */
+  accountId: z.string().nullable().default(null),
+  locationId: z.string().nullable().default(null),
 });
 export const RelayPoolSummary = z.object({
   relay: OriginAdmin,
@@ -3346,6 +3349,10 @@ export const ProvidersUsageResponse = z.object({
             qualified: z.boolean(),
             liveEdges: z.number(),
             maxLiveEdges: z.number().nullable(),
+            /** The account's in use / spare / retiring split, per location (same rule as the account's). */
+            published: z.number().default(0),
+            standby: z.number().default(0),
+            draining: z.number().default(0),
           }),
         )
         .default([]),

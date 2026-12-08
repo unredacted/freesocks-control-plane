@@ -62,6 +62,8 @@ const entry = (edgeId: string, layer: 'l4' | 'l7', health = 'online') => ({
   status: 'active',
   unreachableIn: [],
   mixedIn: [],
+  accountId: null,
+  locationId: null,
 });
 function row(slug: string, pool: ReturnType<typeof entry>[], over: Record<string, unknown> = {}) {
   return {

@@ -2598,38 +2598,58 @@ The section has the simple screens and the technical pages.
   runs, and a removal held at the direct check says why and offers **Skip restoring direct**,
   § "Direct-Host hides and the restore workflow"). The node's activity is its Activity tab.
   `?test=<edgeId>` opens the test card.
-- **Providers** (`/admin/servers/providers`, `EdgesProviders`): the header says how many addresses
-  are used of the accounts' limits and what they cost against their monthly caps, from the
-  accounts' `cost` (`providers/spendWords.ts`: "Spend: about ... a month", "Against caps: ... of
-  ... on N accounts", and the accounts at their cap); then one card per account (Connected /
-  Problem / Not tested, "3 of 6 addresses used" from `providers/usage`, its spend against its cap,
-  and the trust line: "Trusted automatically, checked with a real session on <date>" / "Tried
-  with a real session by you on <date>" / "Reached from outside. Not yet tried with a real
-  session"). **Add account** (Add a provider account, `?add=1[&provider=]`; the old `?edit=new`
-  redirects) and **All
-  templates**. A card opens the account page (`/admin/servers/providers/<id>?tab=`, tabs in
-  `providers/accountList.ts`):
-  - **Overview**: readiness (credentials, qualification, capacity), the record, the Cost card
-    (what you pay and the monthly cap), the Limits card, and availability (enable, disable,
-    delete).
-  - **Locations**: each location with its trust, addresses and cost note (Add location, Switch
-    off, Make default, Remove, and the per-location **Trust override**).
-  - **Countries**: each location graded from each checked country (Works, Blocked, Some
-    addresses blocked, Not checked yet, with the age), with the location marks (**Mark for a
-    country**: Works there, Blocked there, Use the checks) and a conflict line where a mark
-    disagrees with the checks.
-  - **Templates**: the templates this account can use (its own and its provider's shared ones),
-    which one is in use, and the same editor and actions as All templates (`?template=<id>`,
-    `templates/TemplatesPanel.svelte`).
-  - **Inventory**: what lives at the provider, one location at a time.
-  - **Credentials and DNS**: the credentials (write-only), the account's settings and what the
-    last test saw, what it reaches, what a DNS account does, certificates and domains.
+- **Providers** (`/admin/servers/providers`, `EdgesProviders`): the header line says how many
+  accounts there are and what they cost this month ("3 accounts · about 64 EUR this month", the
+  accounts' `cost` estimates summed per currency), with **+ Account** (Add a provider account,
+  `?add=1[&provider=]`; the old `?edit=new` redirects) and More -> **All templates**. Then one card
+  per account (`providers/AccountCard.svelte`, words in `providers/providerWords.ts`): its name and
+  ONE pill (Off / Can't connect / Not tested / At its limit / Trusted / Not trusted; a DNS-only
+  account is Connected), what it makes and where ("Load balancers · 4 locations", "CDN names · 1
+  zone"), **In use** with its spares and **This month** against its monthly limit ("41 of 80
+  EUR", a bar under it when there is a limit). An account that is not ready says one line and has
+  one button: "Make one test address to trust it." · **Test it** opens Front a node
+  (`?front=1&account=<id>`, the Where step picks that account's place, so the run makes the test
+  address that trusts it); untested or failing credentials: **Test it** / **Test again** runs the
+  credential test; off: **Turn on**. ONE rule for the numbers everywhere: in use / spare / retiring
+  = `providers/usage` `published` / `standby` / `draining` per account, and per location the same
+  split of the same addresses (they add up; pinned in `convex/edgeOperator.test.ts` "one count").
+
+  A card opens the account page (`/admin/servers/providers/<id>`), in the node page's pattern: the
+  header (back to Providers, the name, its pill, the provider and dev chips, "Load balancers · 3
+  locations · Tested 2 min ago", a one-sentence verdict, one primary button, More: Rename, Replace
+  credentials, Trust this account / Remove trust (one location only; else per location), Turn
+  off, Delete) and three tabs (`?tab=`, `providers/accountList.ts`, `servers/ui/TabBar.svelte`
+  shared with the node page):
+  - **Overview** (`providers/AccountOverview.svelte`): Action needed (only when something is
+    wrong: credentials that failed, the monthly limit reached, a location whose check failed; one
+    button each), Use and cost (In use, This month, Made today against the daily budget), the
+    addresses in use (address, node, location, ONE pill: In use / Offline / Blocked in IR; each
+    opens its node's Ways in at that address; the fleet summary's pool entries carry `accountId` /
+    `locationId`), the locations in short and Recent activity (the audit rows of the account and
+    its locations: `GET /api/v1/admin/audit?targetType=&targetId=`, the `by_target` index).
+  - **Locations** (`providers/AccountLocations.svelte`): one compact row per location (zone for a
+    CDN): flag of where members are told it is, name, Default, ONE pill (Off / Check failed /
+    Trusted / Trust removed / Not trusted), "2 in use · 1 spare · limit 8 · 9 EUR a month each",
+    how each checked country sees it (flag + dot), a load meter and a More menu with every action
+    (Trust this location / Remove trust, Check again, Change plan, Read prices again, Rename, Make
+    default, Switch off, Remove). A row opens into its details: trust, plan, Meant for (and Only
+    for these countries), Name in apps, Network, Seen from (with **Mark for a country**), the
+    zone's checks and shared certificate, template values, inventory. `?location=<id>` opens one.
+  - **Settings** (`providers/AccountSettings.svelte`): Credentials (stored or missing, Test,
+    Replace), Cost and monthly limit (`CostCard`), On or off (Turn off, Delete); then **Advanced**:
+    limits and selection, what a DNS account does, domains, certificate defaults, what it reaches,
+    what it was made with and what the provider showed, templates (`?template=<id>` opens the
+    editor), inventory and the record. `?part=templates|inventory` opens Advanced at that part.
+
+  The old six tabs redirect (`servers/lib/legacyRoutes.ts`, `accountSearch`): `?tab=countries` ->
+  Locations, `credentials` -> Settings, `templates` / `inventory` -> Settings with
+  `?part=templates` / `?part=inventory` (other params kept).
 
   **All templates** (`/admin/servers/providers/templates`) lists every provider's templates.
   The old provider-filtered view (`?provider=P[&template=T]`, also from
   `/admin/edges/templates`) lands on the first account of P (the Providers list order) on its
-  Templates tab, or on the account T is only for; with no account of P the page shows P only
-  (`templates/list.ts` `templateRedirect`).
+  Settings tab at its templates, or on the account T is only for; with no account of P the page
+  shows P only (`templates/list.ts` `templateRedirect`).
 
 - **Countries** (`/admin/edges/countries`, `countries/CountriesPage`): every censored country in
   one line each (addresses and names that work or are blocked there, nodes with no working

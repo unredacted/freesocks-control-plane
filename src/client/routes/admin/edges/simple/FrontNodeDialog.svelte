@@ -35,7 +35,8 @@
    * Done steps keep a one-line summary in the rail. The node list is read
    * again from the backend once each time the dialog opens, and on "Read the
    * nodes again". A link that names the node (`server` = the backend's slug
-   * or id, `node` = its node uuid) picks it for you; when the list does not
+   * or id, `node` = its node uuid) picks it for you, and one that names an
+   * `account` picks that account's place on Where; when the list does not
    * have it yet the list is read again once.
    *
    * Props:
@@ -132,10 +133,21 @@
     runId: string | null;
     server?: string | null;
     node?: string | null;
+    /** A provider account whose place the Where step picks for you (Providers' "Test it"). */
+    account?: string | null;
     onRunCreated: (runId: string) => void;
     onClose: () => void;
   }
-  let { open, runId, server = null, node = null, onRunCreated, onClose }: Props = $props();
+  let {
+    open,
+    runId,
+    server = null,
+    node = null,
+    account = null,
+    onRunCreated,
+    onClose,
+  }: Props = $props();
+  const presetAccount = untrack(() => account);
   const qc = useQueryClient();
 
   let shown = $state(true);
@@ -439,8 +451,20 @@
     setPicks(on ? [...picks.filter((x) => x !== id), id] : picks.filter((x) => x !== id));
   }
   // Exactly one place can carry the node: it is the answer, picked for you.
+  // Opened for an account ("Test it" on Providers): its place is picked, the
+  // default one first, so the run makes the account's test address.
   $effect(() => {
     if (step !== 'where' || picks.length > 0 || autoPicked || !plan) return;
+    const mine = presetAccount
+      ? rows
+          .filter((r) => r.accountId === presetAccount && offered.includes(r.locationId))
+          .sort((x, y) => Number(y.isDefault) - Number(x.isDefault))
+      : [];
+    if (mine.length > 0) {
+      autoPicked = true;
+      untrack(() => setPicks([mine[0]!.locationId]));
+      return;
+    }
     if (offered.length === 1) {
       autoPicked = true;
       untrack(() => setPicks([offered[0]!]));
