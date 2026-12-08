@@ -6,10 +6,14 @@
    * SNIs typed here (never a default), which makes the list, turns SNI checks
    * on (`edge.sni.enabled`) and checks its SNIs at once (`sni/start-list`).
    * The step goes on once one SNI has passed: the set-up run needs a usable one.
+   * A WebSocket pick asks for the DNS account and zone its nodes get their
+   * hostnames in (../components/OriginDnsFields.svelte, the setup form's own
+   * fields): without one a WebSocket node's setup stops for want of a name.
    *
    * Props:
    *   modes: string[]              (bindable) the picked seeded modes (URL `?modes=`)
    *   listSlug: string | null      (bindable) the SNI list (URL `?list=`)
+   *   origin: { accountId, zoneId } (bindable) the zone for node hostnames (URL `?dns=&zone=`)
    *   setUp: boolean               the backend is set up already: read-only
    *   onNext: () => void
    *   footer, head                 (bindable, out)
@@ -31,11 +35,15 @@
     sniKeys,
     startList,
   } from '@client/lib/sniApi';
+  import { providersQuery } from '@client/lib/edgesApi';
   import { adminConnectionModesQuery } from '@client/lib/queries';
   import { cn } from '@client/lib/utils';
   import { checkSentence } from '../../edges/names/lib/sniPageWords';
   import { sniErrorWords } from '../../edges/names/lib/words';
+  import ProviderAccountDialog from '../../edges/forms/ProviderAccountDialog.svelte';
+  import OriginDnsFields from '../components/OriginDnsFields.svelte';
   import { codeOf } from '../lib/run';
+  import { originAccountsOf } from '../lib/setupChange';
   import AdvancedFold from '../ui/AdvancedFold.svelte';
   import {
     MEMBER_CARDS,
@@ -43,6 +51,7 @@
     listCheckWords,
     listNameFor,
     membersProblem,
+    needsOriginDns,
     needsSniList,
     parseCoverSite,
     parseSnis,
@@ -55,6 +64,7 @@
   interface Props {
     modes: string[];
     listSlug: string | null;
+    origin: { accountId: string; zoneId: string };
     setUp: boolean;
     onNext: () => void;
     footer?: StepFooter;
@@ -63,6 +73,7 @@
   let {
     modes = $bindable([]),
     listSlug = $bindable(null),
+    origin = $bindable({ accountId: '', zoneId: '' }),
     setUp,
     onNext,
     footer = $bindable(EMPTY_FOOTER),
@@ -78,6 +89,17 @@
   const catalog = adminConnectionModesQuery();
   const nameOf = (mode: string) => setupModeName(mode, catalog.data);
   const usable = $derived((families.data?.families ?? []).filter((f) => f.enabled));
+
+  // --- the zone for WebSocket node hostnames
+  const wantsOrigin = $derived(needsOriginDns(modes) && !setUp);
+  const providers = providersQuery();
+  const dnsAccounts = $derived(originAccountsOf(providers.data?.accounts ?? []));
+  let accountOpen = $state(false);
+  // A lone DNS account is picked (its lone zone then is too, in the fields).
+  $effect(() => {
+    if (wantsOrigin && !origin.accountId && dnsAccounts.length === 1)
+      origin = { accountId: dnsAccounts[0]!.id, zoneId: '' };
+  });
 
   const toggle = (mode: string) =>
     (modes = modes.includes(mode) ? modes.filter((m) => m !== mode) : [...modes, mode]);
@@ -121,26 +143,37 @@
   );
   const listReady = $derived(!!listSlug && !!check?.ready);
 
+  // The set-up run binds the list's SNIs, and that is refused while SNI checks
+  // are off: they are turned on for a list made here AND one picked or kept.
+  async function sniOn() {
+    const c = config.data ?? (await config.refetch()).data;
+    if (!c?.config.enabled) {
+      await patchSniConfig({ enabled: true });
+      invalidateSni(qc);
+    }
+  }
+
   async function make() {
     tried = true;
     makeError = null;
-    if (way === 'existing') {
-      if (picked) listSlug = picked;
-      return;
-    }
-    if (siteProblem || sniProblem || 'problem' in cover) return;
+    if (way === 'existing' && !picked) return;
+    const target = cover;
+    if (way === 'new' && (siteProblem || sniProblem || 'problem' in target)) return;
     making = true;
     try {
-      // The check only runs while SNI checks are on.
-      if (config.data && !config.data.config.enabled) await patchSniConfig({ enabled: true });
+      await sniOn();
+      if (way === 'existing' || 'problem' in target) {
+        listSlug = picked;
+        return;
+      }
       const name = listNameFor(
-        cover.address,
+        target.address,
         (families.data?.families ?? []).flatMap((f) => [f.slug, ...f.formerSlugs]),
       );
       const made = await startList({
         ...name,
-        targetAddress: cover.address,
-        targetPort: cover.port,
+        targetAddress: target.address,
+        targetPort: target.port,
         names: snis,
       });
       listSlug = made.slug;
@@ -152,13 +185,29 @@
     }
   }
 
+  // Continue with a list (one kept in the URL from an earlier visit too): SNI checks on first.
+  let continuing = $state(false);
+  async function next() {
+    makeError = null;
+    if (!wantsList) return onNext();
+    continuing = true;
+    try {
+      await sniOn();
+      onNext();
+    } catch (e) {
+      makeError = codeOf(e) ? sniErrorWords(codeOf(e)) : apiErrorMessage(e);
+    } finally {
+      continuing = false;
+    }
+  }
+
   $effect(() => {
     head = { heading: W.heading, description: setUp ? W.alreadySetUp : W.description };
     if (setUp) {
       footer = { ...EMPTY_FOOTER, primary: { label: 'Continue', run: onNext } };
       return;
     }
-    const problem = membersProblem(modes, listReady);
+    const problem = membersProblem(modes, listReady, !!origin.accountId && !!origin.zoneId);
     footer =
       wantsList && !listSlug
         ? {
@@ -172,7 +221,12 @@
           }
         : {
             ...EMPTY_FOOTER,
-            primary: { label: 'Continue', run: onNext, disabled: problem !== null },
+            primary: {
+              label: 'Continue',
+              run: () => void next(),
+              busy: continuing,
+              disabled: problem !== null,
+            },
             note: null,
           };
   });
@@ -361,7 +415,33 @@
             <button type="submit" class="hidden" tabindex="-1" aria-hidden="true"></button>
           </form>
         {/if}
-        {#if makeError}<p class="text-destructive text-sm" role="alert">{makeError}</p>{/if}
+      {/if}
+      {#if makeError}<p class="text-destructive text-sm" role="alert">{makeError}</p>{/if}
+    </section>
+  {/if}
+
+  {#if wantsOrigin}
+    <section
+      class="bg-muted/30 space-y-3 rounded-[10px] border p-3.5"
+      aria-label={W.origin.heading}
+      data-slot="origin-dns"
+    >
+      {#if providers.isPending}
+        <p class="text-muted-foreground text-sm">Loading…</p>
+      {:else if dnsAccounts.length === 0}
+        <p class="text-sm">{W.origin.none}</p>
+        <Button variant="outline" size="sm" onclick={() => (accountOpen = true)}>
+          {W.origin.add}
+        </Button>
+      {:else}
+        <OriginDnsFields
+          accounts={dnsAccounts}
+          current={null}
+          active={wantsOrigin}
+          required
+          bind:accountId={origin.accountId}
+          bind:zoneId={origin.zoneId}
+        />
       {/if}
     </section>
   {/if}
@@ -374,3 +454,5 @@
     </div>
   </AdvancedFold>
 </div>
+
+<ProviderAccountDialog bind:open={accountOpen} onCreated={() => (accountOpen = false)} />

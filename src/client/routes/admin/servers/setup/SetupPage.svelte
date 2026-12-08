@@ -14,7 +14,7 @@
    * It opens on its own after sign-in while no backend exists
    * (./setupAutoOpen.svelte.ts), the Overview's Getting started resumes it, and
    * it can be run again. A closed tab keeps its place: the step and what step 2
-   * picked are in the URL (`?step=&backend=&modes=&list=&adopt=`; Add a node
+   * picked are in the URL (`?step=&backend=&modes=&list=&dns=&zone=&adopt=`; Add a node
    * keeps its own under `?nodeStep=&server=&mode=&name=`), and with no step in
    * the URL it opens on the first one not done (`resumeStep`). Closing it goes
    * to the Overview; nothing it started stops.
@@ -46,6 +46,7 @@
     SETUP_RAIL,
     STEP_TITLES,
     isSetupStep,
+    originDnsFor,
     parseModes,
     resumeStep,
     setupModesFor,
@@ -66,6 +67,8 @@
   const modesParam = searchParam('modes');
   const listParam = searchParam('list');
   const adoptParam = searchParam('adopt');
+  const dnsParam = searchParam('dns');
+  const zoneParam = searchParam('zone');
 
   // --- what is there
   const summary = serverSummaryQuery();
@@ -122,6 +125,15 @@
     untrack(() => (modesParam.value ? parseModes(modesParam.value) : ['privacy-reality'])),
   );
   let listSlug = $state<string | null>(untrack(() => listParam.value || null));
+  // The zone for WebSocket node hostnames (step 2 asks for it when WebSocket is picked).
+  let origin = $state(
+    untrack(() => ({ accountId: dnsParam.value || '', zoneId: zoneParam.value || '' })),
+  );
+  $effect(() => {
+    const { accountId, zoneId } = origin;
+    if (untrack(() => dnsParam.value) !== accountId) dnsParam.value = accountId;
+    if (untrack(() => zoneParam.value) !== zoneId) zoneParam.value = zoneId;
+  });
   // Written once step 2 has been seen, so step 1's address stays clean.
   $effect(() => {
     const v = modes.join(',');
@@ -299,6 +311,7 @@
         <MembersStep
           bind:modes
           bind:listSlug
+          bind:origin
           {setUp}
           onNext={() => go('setup')}
           bind:footer
@@ -308,6 +321,7 @@
         <RunStep
           slug={panelSlug}
           modes={setupModesFor(modes, listSlug)}
+          originDns={originDnsFor(modes, origin)}
           adopt={adoptParam.value === '1'}
           onNext={() => go('node')}
           bind:footer

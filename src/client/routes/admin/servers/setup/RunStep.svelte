@@ -9,6 +9,7 @@
    * Props:
    *   slug: string                 the backend
    *   modes: ModeSetupInput[]      what to set up (setupModel.ts `setupModesFor`)
+   *   originDns                    the zone for WebSocket node hostnames, or null (`originDnsFor`)
    *   adopt: boolean               the panel's nodes are taken over (confirmed in step 1)
    *   onNext: () => void
    *   footer, head                 (bindable, out)
@@ -37,6 +38,7 @@
   interface Props {
     slug: string;
     modes: ModeSetupInput[];
+    originDns: { accountId: string; zoneId: string } | null;
     adopt: boolean;
     onNext: () => void;
     footer?: StepFooter;
@@ -45,6 +47,7 @@
   let {
     slug,
     modes,
+    originDns,
     adopt,
     onNext,
     footer = $bindable(EMPTY_FOOTER),
@@ -69,7 +72,7 @@
       await startSetup(slug, {
         profileName: 'FreeSocks-Config',
         modes,
-        originDns: null,
+        originDns,
         adopt,
       });
     } catch (e) {

@@ -145,10 +145,32 @@ export function setupModesFor(modes: readonly string[], listSlug: string | null)
 }
 
 /** What keeps step 2 from going on, or null. */
-export function membersProblem(modes: readonly string[], listReady: boolean): string | null {
+/**
+ * The picks that need a zone for node hostnames: a WebSocket node is reached
+ * through its origin name (`<label>.<zone>`), and with no zone its setup stops
+ * at `servers.origin_hostname_missing`.
+ */
+export function needsOriginDns(modes: readonly string[]): boolean {
+  return DEFAULT_MODE_SETUP.some((m) => modes.includes(m.slug) && m.shape.transport === 'ws');
+}
+
+export function membersProblem(
+  modes: readonly string[],
+  listReady: boolean,
+  originPicked: boolean,
+): string | null {
   if (modes.length === 0) return 'Pick at least one way.';
   if (needsSniList(modes) && !listReady) return 'Make the SNI list first.';
+  if (needsOriginDns(modes) && !originPicked) return 'Pick the zone for node hostnames.';
   return null;
+}
+
+/** The zone for node hostnames, as the set-up run takes it: only when a pick needs one. */
+export function originDnsFor(
+  modes: readonly string[],
+  pick: { accountId: string; zoneId: string },
+): { accountId: string; zoneId: string } | null {
+  return needsOriginDns(modes) && pick.accountId && pick.zoneId ? { ...pick } : null;
 }
 
 /** The modes in the URL (`?modes=a,b`): known seeded slugs only, in seeded order. */

@@ -48,7 +48,6 @@
   import { Label } from '@client/components/ui/label';
   import { Skeleton } from '@client/components/ui/skeleton';
   import Link from '@client/components/Link.svelte';
-  import { EDGE_PROVIDER_META } from '@client/lib/edgeProviderMeta';
   import {
     attentionQuery,
     edgeSummaryQuery,
@@ -115,6 +114,7 @@
   } from './lib/nodesTable';
   import { CHANGES_OFF, EMPTY_WORDS, READING_OFF, backendCardWords } from './lib/nodesPageWords';
   import { backendOf } from './lib/routes';
+  import { originAccountsOf } from './lib/setupChange';
   import { intentRestarting, needsYou, nodesBeingChanged, serverErrorWords } from './lib/words';
 
   const qc = useQueryClient();
@@ -370,12 +370,7 @@
 
   // Every DNS account can hold origin names in one of its zones (the setup
   // sheet lists them); switched-on accounts first.
-  const originAccounts = $derived(
-    (providers.data?.accounts ?? [])
-      .filter((a) => EDGE_PROVIDER_META[a.provider].providesDns)
-      .sort((a, b) => Number(b.enabled) - Number(a.enabled))
-      .map((a) => ({ id: a.id, name: a.name, enabled: a.enabled, locations: a.locations })),
-  );
+  const originAccounts = $derived(originAccountsOf(providers.data?.accounts ?? []));
 
   const originActions = originRowActions(qc);
 

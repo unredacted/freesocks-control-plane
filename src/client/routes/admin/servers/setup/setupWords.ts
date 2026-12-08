@@ -59,6 +59,11 @@ export const SETUP_WORDS = {
       checking: 'Checking the SNIs…',
     },
     alreadySetUp: 'This backend is set up already. Change its modes from its card on Nodes.',
+    origin: {
+      heading: 'Node hostnames',
+      none: 'Add a DNS account first, so FCP can name WebSocket nodes.',
+      add: 'Add a DNS account',
+    },
   },
   setup: {
     heading: 'Set it up',

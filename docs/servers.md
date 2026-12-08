@@ -598,7 +598,7 @@ is the whole page (no admin header or menu behind it, `StepDialog` `page`) with 
 rail and one primary button each. It opens on its own after sign-in
 while no backend exists (once per tab, `setupAutoOpen.svelte.ts`), the Overview's Getting started
 resumes it (Add a backend and Add a node link here), and it can be run again. A closed tab keeps
-its place: the step and step 2's picks are in the URL (`?step=&backend=&modes=&list=&adopt=`; the
+its place: the step and step 2's picks are in the URL (`?step=&backend=&modes=&list=&dns=&zone=&adopt=`; the
 embedded Add a node keeps its own under `?nodeStep=&server=&mode=&name=`), and with no step the
 flow opens on the first one not done (`setupModel.ts` `resumeStep`: no backend -> 1, not set up ->
 2, set-up running or stopped -> 3, no node -> 4, else 5).
@@ -617,7 +617,11 @@ flow opens on the first one not done (`setupModel.ts` `resumeStep`: no backend -
 2. **How members connect.** The seeded modes as cards (`MEMBER_CARDS`): `privacy-reality`
    (recommended), `freedom-ws` (needs a provider account) and `freedom-reality` (needs a load
    balancer account); `freedom-xhttp` under Advanced. Each card carries the mode catalogue's own
-   name (`setupNames.ts`, the name Connection modes shows, renames included). A REALITY pick asks for its SNI list inline: one the deployment has, or a cover
+   name (`setupNames.ts`, the name Connection modes shows, renames included). A WebSocket pick
+   also asks for the DNS account and zone its nodes get their hostnames in
+   (`components/OriginDnsFields.svelte`, the setup form's own fields; "Add a DNS account" when
+   there is none), kept in the URL as `?dns=&zone=` and sent as the run's `originDns`: without it
+   a WebSocket node's setup stops at `servers.origin_hostname_missing`. A REALITY pick asks for its SNI list inline: one the deployment has, or a cover
    site and SNIs typed here. There is no default cover site or SNI anywhere. Making it turns on
    `edge.sni.enabled` (`PATCH edges/sni/config`) and calls `POST edges/sni/start-list`, which
    makes the list and its SNIs in one write (no SNI usable: refused, no empty list left) and

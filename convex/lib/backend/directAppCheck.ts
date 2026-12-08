@@ -22,6 +22,7 @@
  *   handTestAllowed(check, svc)   whether an operator's "Works" tick may stand in
  *   appCheckOf(intent)            the stored check while it applies to what the node serves now
  *   APP_CHECK_LEASE_MS            a running check older than this is taken for lost
+ *   appCheckAsOf(check, now)      the check as the page and the tick see it (a lost run is unchecked)
  */
 import type {
   ClientCheckEngine,
@@ -100,6 +101,21 @@ export function handTestAllowed(
 
 /** A check that started this long ago and never finished is taken for lost. */
 export const APP_CHECK_LEASE_MS = 3 * 60_000;
+
+/**
+ * The check as the node page shows it and the operator's tick judges it: a run
+ * whose action died is lost after its lease and reads as `unchecked`
+ * (`unavailable`), so the hand test the page then offers can also be confirmed.
+ */
+export function appCheckAsOf<C extends { state: DirectAppCheckState; code?: string; at: number }>(
+  check: C | null,
+  now: number,
+): C | null {
+  if (!check) return null;
+  if (check.state === 'running' && now - check.at > APP_CHECK_LEASE_MS)
+    return { ...check, state: 'unchecked', code: 'unavailable' };
+  return check;
+}
 
 export interface StoredAppCheck {
   state: DirectAppCheckState;

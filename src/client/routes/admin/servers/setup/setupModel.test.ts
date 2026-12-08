@@ -5,6 +5,8 @@ import {
   listCheckWords,
   listNameFor,
   membersProblem,
+  needsOriginDns,
+  originDnsFor,
   needsSniList,
   parseCoverSite,
   parseModes,
@@ -87,10 +89,19 @@ describe('how members connect', () => {
   });
 
   test('what keeps the step from going on', () => {
-    expect(membersProblem([], false)).toBe('Pick at least one way.');
-    expect(membersProblem(['privacy-reality'], false)).toBe('Make the SNI list first.');
-    expect(membersProblem(['privacy-reality'], true)).toBeNull();
-    expect(membersProblem(['freedom-ws'], false)).toBeNull();
+    expect(membersProblem([], false, false)).toBe('Pick at least one way.');
+    expect(membersProblem(['privacy-reality'], false, false)).toBe('Make the SNI list first.');
+    expect(membersProblem(['privacy-reality'], true, false)).toBeNull();
+    // A WebSocket node needs a zone for its hostname, or its setup stops.
+    expect(membersProblem(['freedom-ws'], false, false)).toBe('Pick the zone for node hostnames.');
+    expect(membersProblem(['freedom-ws'], false, true)).toBeNull();
+    expect(needsOriginDns(['privacy-reality', 'freedom-reality'])).toBe(false);
+    expect(originDnsFor(['freedom-ws'], { accountId: 'a', zoneId: 'z' })).toEqual({
+      accountId: 'a',
+      zoneId: 'z',
+    });
+    expect(originDnsFor(['freedom-ws'], { accountId: 'a', zoneId: '' })).toBeNull();
+    expect(originDnsFor(['privacy-reality'], { accountId: 'a', zoneId: 'z' })).toBeNull();
   });
 });
 
