@@ -68,6 +68,19 @@ export const createFamily = (family: {
    */
   targetKind?: 'static' | 'sni-router';
 }) => apiClient.post(`${BASE}/families`, family, Loose);
+/** Set up FCP: a list with its SNIs in one write, checked at once (needs `edge.sni.enabled`). */
+export const startList = (list: {
+  slug: string;
+  label: string;
+  targetAddress: string;
+  targetPort: number;
+  names: string[];
+}) =>
+  apiClient.post(
+    `${BASE}/start-list`,
+    list,
+    z.object({ slug: z.string(), added: z.number() }).passthrough(),
+  );
 /** Answers the list's slug after the change: a new `label` moves it (the old one keeps resolving). */
 export const updateFamily = (
   slug: string,

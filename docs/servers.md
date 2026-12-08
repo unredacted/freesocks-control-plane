@@ -591,6 +591,68 @@ The role repository implements this; FCP only describes it.
   gains the new one; the view's `name` is the current one. Switch the inventory's node name to it
   when convenient.
 
+## Set up FCP
+
+`/admin/setup` (`src/client/routes/admin/servers/setup/`): the first-run flow, a step dialog that
+is the whole page (no admin header or menu behind it, `StepDialog` `page`) with five steps on its
+rail and one primary button each. It opens on its own after sign-in
+while no backend exists (once per tab, `setupAutoOpen.svelte.ts`), the Overview's Getting started
+resumes it (Add a backend and Add a node link here), and it can be run again. A closed tab keeps
+its place: the step and step 2's picks are in the URL (`?step=&backend=&modes=&list=&adopt=`; the
+embedded Add a node keeps its own under `?nodeStep=&server=&mode=&name=`), and with no step the
+flow opens on the first one not done (`setupModel.ts` `resumeStep`: no backend -> 1, not set up ->
+2, set-up running or stopped -> 3, no node -> 4, else 5).
+
+1. **Connect your backend.** Add a backend's own fields and requests
+   (`components/BackendConnectFields.svelte`, `lib/backendConnector.svelte.ts`, shared with Nodes'
+   Add a backend): panel address and API token, Test connection, and under Advanced the name and
+   slug (both `remnawave-primary`, the node role's default), place, map, priority, key cap and
+   tiers. "Other backend types" switches to Outline (Outline then goes straight to Done). The
+   consent line **Let FCP manage this backend** is on by default: Connect then calls
+   `POST {slug}/manage-consent`, which turns on `servers.manage.observe` and
+   `servers.manage.enabled` together, writes only what was off, and is audited as
+   `servers.manage.consented {backendSlug, changedKeys}`. A panel that already has nodes branches
+   into Adopt: one sentence, then its slug typed to confirm; the set-up run is then asked with
+   `adopt: true` (§ Adopting a backend).
+2. **How members connect.** The seeded modes as cards (`MEMBER_CARDS`): `privacy-reality`
+   (recommended), `freedom-ws` (needs a provider account) and `freedom-reality` (needs a load
+   balancer account); `freedom-xhttp` under Advanced. Each card carries the mode catalogue's own
+   name (`setupNames.ts`, the name Connection modes shows, renames included). A REALITY pick asks for its SNI list inline: one the deployment has, or a cover
+   site and SNIs typed here. There is no default cover site or SNI anywhere. Making it turns on
+   `edge.sni.enabled` (`PATCH edges/sni/config`) and calls `POST edges/sni/start-list`, which
+   makes the list and its SNIs in one write (no SNI usable: refused, no empty list left) and
+   starts their check at once (`cronGates.sniQualifyNow`, the `sni-qualify` lease; a run already
+   going is looked at again every 20 s, ten times). The step goes on once one SNI has passed: the
+   set-up run needs a usable one (`servers.family_empty`).
+3. **Set it up.** `POST {slug}/setup` with the picked modes (`setupModesFor`, the REALITY ones on
+   the list) and no origin zone, then the run line by line in plain words (`runLines` over the
+   setup view's `step`). Closing never stops it. While changes from here are off, one line turns
+   them on.
+4. **Add your first node.** Add a node (`components/AddNodeDialog.svelte`) inside this rail: its
+   `frame` prop puts Set up FCP's title and steps on the rail and its own place as the note on
+   step 4 ("Name, 2 of 4"); Online ends on Continue instead of Close.
+5. **Reach censored countries** (optional; "Later" skips it): Add a provider account, then Front
+   a node, through the dialogs Overview and Nodes use.
+
+**Done.** `POST /api/v1/admin/connection-modes/served-default` (`setupFlow.finish`, settings
+scope): the default becomes the first mode, in catalog order, that members can get and that a
+read says a node serves (`lib/setupFlow.ts` `pickServedDefault` over
+`lib/remnawavePlacement.ts` `servedNodeCounts`). An unread pool never counts (availability lets
+it serve so a fresh deployment is not locked out; a default must rest on a read), the admin's own
+pick stays while it is served, and with no served mode nothing changes. A change is audited as
+`admin.connection_mode.default_picked {mode, previous}`. Links: Overview, Connection modes.
+
+## Connection modes
+
+`/admin/connection-modes` (`AdminConnectionModes.svelte`, its own leaf under Servers). One
+sentence, what a new member gets (`lib/connectionModesWords.ts` `modesVerdict`; it says so when
+the default's pool has no node and members get another mode), then one card per mode by group:
+its name, one line (`modeLine`), ONE state pill (`servedPill`: "Served by N nodes", Not read yet,
+No node yet, Off; N = the nodes a read saw in its pools, `servedNodes` on the admin catalog read)
+and Make default / Edit. Under Advanced: the groups and modes as the editor lists them (placement
+per backend, order, the fallback and the censorship pick live in the mode editor) and the country
+preferences.
+
 ## Setting up a backend
 
 `convex/backendSetup.ts`. One durable workflow per backend server (`panelSetups`), started from
@@ -1800,6 +1862,7 @@ surface (`src/shared/crypto/envelope.ts`): the responses carry node and Host add
 | `POST {slug}/placements/validate`                                                                                | `admin:servers:read`   | Check the mode group pools in mode placements against the mode groups the backend has.                                                                           |
 | `GET {slug}/setup`, `POST {slug}/setup`                                                                          | read / manage          | The backend's setup workflow (§ Setting up a backend): its view, and start / resume / adopt.                                                                     |
 | `GET config`, `PATCH config`                                                                                     | `admin:settings:*`     | The switches. Audited as `servers.config.update {changedKeys}`.                                                                                                  |
+| `POST {slug}/manage-consent`                                                                                     | `admin:settings:write` | Set up FCP's "Let FCP manage this backend": both switches on, only what was off. Audited as `servers.manage.consented {backendSlug, changedKeys}`.               |
 | `POST {slug}/addresses`, `PATCH` / `DELETE {slug}/addresses/{uuid}`, `POST {slug}/addresses/reorder`             | `admin:servers:manage` | Address writes. Answer the op. Rate-limited (`admin.servers.panel-write`).                                                                                       |
 | `POST {slug}/modeGroups`, `PATCH` / `DELETE {slug}/modeGroups/{uuid}`                                            | `admin:servers:manage` | Mode group writes.                                                                                                                                               |
 | `POST {slug}/nodes`, `PATCH` / `DELETE {slug}/nodes/{uuid}`, `POST {slug}/nodes/{uuid}/enable\|disable\|restart` | `admin:servers:manage` | Node writes. `DELETE ...?removeOnly=1` is "remove from backend".                                                                                                 |

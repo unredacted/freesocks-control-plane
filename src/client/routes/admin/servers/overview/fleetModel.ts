@@ -428,14 +428,15 @@ const START_STEPS: ReadonlyArray<{
     id: 'backend',
     title: 'Add a backend',
     line: 'The panel FCP gives out keys from.',
-    action: { kind: 'link', label: 'Add a backend', href: serversPaths.backends() },
+    // Set up FCP resumes where it stopped (`/admin/setup`).
+    action: { kind: 'link', label: 'Set up FCP', href: serversPaths.setup() },
     done: (i) => (i.backends ?? 0) > 0,
   },
   {
     id: 'node',
     title: 'Add a node',
     line: 'A machine members connect to.',
-    action: { kind: 'link', label: 'Open Nodes', href: serversPaths.nodes() },
+    action: { kind: 'link', label: 'Add a node', href: serversPaths.setup('node') },
     done: (i) => (i.nodes ?? 0) > 0,
   },
   {

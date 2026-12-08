@@ -3443,6 +3443,14 @@ most two handshakes a second, oldest-checked first, `qualifyPerTick` per run, ag
 words (`q_cert`, `q_tls12`, `q_no_h2`, `q_timeout`, `q_resolve`, `q_private_target`,
 `q_unreachable`), never a handshake error string.
 
+**A list checked now** (`POST sni/start-list {slug, label, targetAddress, targetPort, names}`,
+`sniFamilies.startList`, rate-limited like `sni/qualify`): Set up FCP's step 2 (docs/servers.md
+"Set up FCP") makes a list and its names in one write (no usable name: refused
+`edge.sni.no_names`, nothing left behind) and schedules `cronGates.sniQualifyNow`, which starts
+the `sni-qualify` run at once under the cron's own lease; while a run is already going it looks
+again every 20 s, ten times, since that run may have listed its names before these were added.
+Like the cron, it checks nothing while `edge.sni.enabled` is off.
+
 **Binding** (`POST sni/families/{slug}/bind {backendSlug, transportTag, transportUuid?,
 takeNames?}`; `transportUuid` names the exact transport, since a tag is unique per profile only)
 is refused unless the transport is REALITY, is on the backend as Servers last read it, has no

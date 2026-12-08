@@ -42,6 +42,7 @@
   import type { LucideIcon } from '@lucide/svelte';
   import * as Collapsible from '@client/components/ui/collapsible';
   import { adminStatusQuery } from '../../lib/queries';
+  import { useSetupAutoOpen } from './servers/setup/setupAutoOpen.svelte';
 
   interface Props {
     children?: import('svelte').Snippet;
@@ -50,6 +51,8 @@
 
   // Test tools this deployment accepts (never production): said on every page
   // while on. The status query is already running for the router's PoP probe.
+  // Set up FCP opens on its own after sign-in while no backend exists (once per tab).
+  useSetupAutoOpen();
   const status = adminStatusQuery();
   const blockSimulatorOn = $derived(status.data?.testTools.blockSimulator === true);
 

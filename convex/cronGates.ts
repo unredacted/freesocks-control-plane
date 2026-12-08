@@ -22,6 +22,7 @@
  * (sni-qualify spaces its handshakes, so a big due list outlasts 5 minutes).
  */
 import type { FunctionReference } from 'convex/server';
+import { v } from 'convex/values';
 import { internalAction, internalMutation, type MutationCtx } from './_generated/server';
 import { internal } from './_generated/api';
 import { recordSkippedRun, runWithCronOutcome } from './cronHeartbeat';
@@ -99,6 +100,32 @@ export const sniQualify = internalMutation({
       },
     ),
 });
+
+/**
+ * The SNI check now, instead of at the next `sni-qualify` tick: Set up FCP
+ * makes an SNI list and its first set-up waits for one of its SNIs to pass.
+ * The same lease as the cron (one run at a time). A run already going may have
+ * listed its names before the new ones were added, so this looks again a few
+ * times until it can start one of its own; each look is cheap.
+ */
+export const sniQualifyNow = internalMutation({
+  args: { attempt: v.optional(v.number()) },
+  handler: async (ctx, { attempt = 0 }): Promise<GateResult> => {
+    if (await previousRunActive(ctx, 'sni-qualify')) {
+      if (attempt < QUALIFY_NOW_TRIES)
+        await ctx.scheduler.runAfter(QUALIFY_NOW_WAIT_MS, internal.cronGates.sniQualifyNow, {
+          attempt: attempt + 1,
+        });
+      return { scheduled: false, running: true };
+    }
+    if (!(await hasDueQualification(ctx.db, Date.now()))) return { scheduled: false };
+    await scheduleRun(ctx, 'sni-qualify', internal.sniQualifyOps.run);
+    return { scheduled: true };
+  },
+});
+/** How often, and how far apart, "check now" looks again while a run is going. */
+const QUALIFY_NOW_TRIES = 10;
+const QUALIFY_NOW_WAIT_MS = 20_000;
 
 /** `sni-router`: cover-site routers' converts, reverts and through-node checks (sniRouterChecks.run, Node). */
 export const sniRouter = internalMutation({

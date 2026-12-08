@@ -52,7 +52,7 @@ import { CAPABILITIES } from './lib/backends/capabilities';
 import { MAX_SPEED_LIMIT_MBPS } from './lib/backends/types';
 import { tierCanSwitchLocation } from './lib/locationAccess';
 import { resolveCatalogWithAvailability, resolverFor } from './lib/placement';
-import { resolveBoundModeIds } from './lib/remnawavePlacement';
+import { resolveBoundModeIds, servedNodeCounts } from './lib/remnawavePlacement';
 import { sanitizeHttpsUrl, sanitizeOnion } from './lib/verificationConfig';
 import { sanitizeBannerText, sanitizeEmail, sanitizeHeroTitles } from './lib/siteConfig';
 import {
@@ -2727,6 +2727,7 @@ export const getConnectionModes = internalQuery({
     const { families, modes, servedByBackend, configuredDefaultId } =
       await resolveCatalogWithAvailability(ctx.db);
     const summaries = await placementSummariesFor(ctx.db, modes, servedByBackend);
+    const served = await servedNodeCounts(ctx.db);
     return {
       families: families.map((f) => ({
         id: f.id,
@@ -2759,6 +2760,9 @@ export const getConnectionModes = internalQuery({
         builtIn: m.builtIn,
         fallbackModeSlug: m.fallbackModeSlug,
         placements: summaries[m.id] ?? [],
+        // "Served by N nodes": the nodes a read saw in its pool (lib/remnawavePlacement.ts).
+        servedNodes: served.get(m.id)?.nodes ?? 0,
+        servedUnknown: served.get(m.id)?.unknown ?? false,
       })),
     };
   },
