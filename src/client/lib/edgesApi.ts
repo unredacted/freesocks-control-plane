@@ -32,7 +32,7 @@
  */
 import { createQueries, createQuery, type QueryClient } from '@tanstack/svelte-query';
 import { z } from 'zod';
-import { apiClient } from './api';
+import { ApiCallError, apiClient } from './api';
 import { noteOrigins } from './edgesLive';
 import { edgeInFlight, liveInterval, originBusy, originStamp, originStatusStamp } from './livePoll';
 import {
@@ -856,12 +856,41 @@ export const fetchProbeTargets = () =>
   apiClient.get(`${BASE}/probes/targets`, ProbeTargetsResponse);
 export const fetchProbeAudit = (take = 100) =>
   apiClient.get(`${BASE}/probes/audit?take=${take}`, ProbeAuditResponse);
-export const requestProbes = (targets: string[], sources?: string[]) =>
-  apiClient.post(
-    `${BASE}/probes`,
-    sources ? { targets, sources } : { targets },
-    ProbeManyRequestedResponse,
-  );
+/** The most targets one `POST probes` takes (`probes.requestMany`). */
+export const PROBE_REQUEST_MAX = 50;
+/**
+ * Ask probe runs for these targets. The list is deduplicated and sent in
+ * batches of at most `PROBE_REQUEST_MAX`, one after another, and the answers
+ * are joined. If a later batch is refused after an earlier one started runs,
+ * its targets and every one after it come back in `skipped` with the refusal's
+ * code (the hourly budget, usually), so the runs already asked are never lost.
+ * A refusal of the first batch is thrown as before.
+ */
+export async function requestProbes(
+  targets: string[],
+  sources?: string[],
+): Promise<ProbeManyRequestedResponse> {
+  const unique = [...new Set(targets)];
+  const out: ProbeManyRequestedResponse = { runIds: [], skipped: [] };
+  for (let i = 0; i < unique.length; i += PROBE_REQUEST_MAX) {
+    const batch = unique.slice(i, i + PROBE_REQUEST_MAX);
+    try {
+      const res = await apiClient.post(
+        `${BASE}/probes`,
+        sources ? { targets: batch, sources } : { targets: batch },
+        ProbeManyRequestedResponse,
+      );
+      out.runIds.push(...res.runIds);
+      out.skipped.push(...res.skipped);
+    } catch (err) {
+      if (i === 0) throw err;
+      const code = err instanceof ApiCallError ? err.payload.error.code : 'probe.request_failed';
+      out.skipped.push(...unique.slice(i).map((k) => `${k}: ${code}`));
+      break;
+    }
+  }
+  return out;
+}
 export const createProbeTarget = (body: ProbeTargetBody) =>
   apiClient.post(`${BASE}/probes/targets`, body, ProbeTargetCreatedResponse);
 export const updateProbeTarget = (id: string, body: Partial<ProbeTargetBody>) =>

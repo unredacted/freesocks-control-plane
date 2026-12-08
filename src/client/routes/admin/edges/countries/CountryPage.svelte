@@ -76,7 +76,7 @@
   );
 
   const checkNow = createMutation(() => ({
-    mutationFn: () => requestProbes([...new Set(wayKeys)]),
+    mutationFn: () => requestProbes(wayKeys),
     onSuccess: (res) => {
       invalidateCountries(qc);
       toast.success(probeRequestSummary(res));
