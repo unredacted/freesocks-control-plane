@@ -17,6 +17,7 @@
  *   ?layer=    all | l4 | l7 (technical columns only)
  *   ?backend=  one backend's slug (the Backend chip)
  *   ?columns=technical   the Technical columns (the old All origins table)
+ *   ?sort=     worst (default) | name | online
  *
  * Exports:
  *   NODE_FILTERS, TECH_FILTERS, FILTER_LABELS, parseShow, parseLayer
@@ -27,6 +28,10 @@
  *   pickStatus(candidates) -> the most urgent { dot, sentence }
  *   waitsForWipe(intent), tableState(queries), setupsStopped(before, now)
  *   rowHref(row) -> the node's page, or the origin's own page
+ *   NODE_SORTS, parseSort, sortNodeRows(rows, sort) -> worst first (default), by name, by online
+ *   waysIn(row) -> the Ways in chip: "Fronted · 3" or "Direct"
+ *   fleetLine(rows) -> "9 online · 1,284 people" under the page title
+ *   NODE_COLUMNS, COLUMN_LABELS, parseHiddenColumns -> the Columns menu
  *
  * The old All origins query becomes the Nodes query in ../../edges/lib/routes.ts
  * (`originsToNodesSearch`), next to `edgesPaths.overview`.
@@ -40,6 +45,7 @@ import { nodeMatches } from './nodeFilter';
 import { serversPaths } from './routes';
 import { machineNameShown } from './machineName';
 import { nodeWords, stageWords } from './words';
+import type { CheckState } from '../ui/parts';
 
 export type OriginRow = z.infer<typeof RelayPoolSummary>;
 export type RowDot = 'green' | 'amber' | 'red' | 'blue' | 'grey';
@@ -99,6 +105,12 @@ export interface NodeRow {
   countryCode: string | null;
   modes: string[];
   usersOnline: number | null;
+  /** The backend says the node is connected; null for a row that is not a backend node. */
+  online: boolean | null;
+  /** The last 24 hours of checks (48 half hours, oldest first); null when nothing was checked. */
+  bars: CheckState[] | null;
+  /** The 5-minute load over the cores (0 to 1 and past it); null when the backend gave none. */
+  load: number | null;
   origin: OriginRow | null;
   status: OriginStatus | null;
   dot: RowDot;
@@ -287,7 +299,10 @@ export function buildNodeRows(input: BuildInput): NodeRow[] {
         nodeUuid: node.nodeUuid,
         countryCode: node.countryCode,
         modes: modesOf(node, intent),
-        usersOnline: node.usersOnline,
+        usersOnline: node.numbers.online?.now ?? node.usersOnline,
+        online: node.isDisabled ? false : node.online,
+        bars: node.checks?.bars ?? null,
+        load: node.numbers.cpu ? node.numbers.cpu.percent / 100 : null,
         origin,
         status,
         dot: picked.dot,
@@ -324,6 +339,9 @@ export function buildNodeRows(input: BuildInput): NodeRow[] {
         countryCode: null,
         modes: modesOf(null, intent),
         usersOnline: null,
+        online: null,
+        bars: null,
+        load: null,
         origin,
         status,
         dot: st.dot,
@@ -358,6 +376,9 @@ export function buildNodeRows(input: BuildInput): NodeRow[] {
       countryCode: origin.relay.locationCode,
       modes: [],
       usersOnline: null,
+      online: null,
+      bars: null,
+      load: null,
       origin,
       status,
       dot: words?.dot ?? 'grey',
@@ -438,4 +459,96 @@ export function rowHref(row: NodeRow): string | null {
     return serversPaths.node(row.nodeUuid, { backend: row.backend?.slug });
   if (row.origin) return edgesPaths.node(row.origin.relay.slug);
   return null;
+}
+
+/* ------------------------------------------------------------- sort */
+
+export const NODE_SORTS = ['worst', 'name', 'online'] as const;
+export type NodeSort = (typeof NODE_SORTS)[number];
+export const parseSort = (raw: string | null | undefined): NodeSort =>
+  (NODE_SORTS as readonly string[]).includes(raw ?? '') ? (raw as NodeSort) : 'worst';
+
+/** How bad a row is, worst first: red, amber, a run under way, no alerts, OK. */
+const WORST_FIRST: Record<RowDot, number> = { red: 0, amber: 1, blue: 2, grey: 3, green: 4 };
+const byName = (a: NodeRow, b: NodeRow) =>
+  a.name.localeCompare(b.name, 'en', { numeric: true }) || a.key.localeCompare(b.key);
+
+/**
+ * The table's order. `worst` (the default): the worst status first, then a
+ * row that waits for someone, then a retiring row last among equals, then by
+ * name. `name`: by name. `online`: the most people first, rows with no figure
+ * last. A new array; the input is left as it is.
+ */
+export function sortNodeRows(rows: readonly NodeRow[], sort: NodeSort = 'worst'): NodeRow[] {
+  const out = [...rows];
+  if (sort === 'name') return out.sort(byName);
+  if (sort === 'online')
+    return out.sort((a, b) => (b.usersOnline ?? -1) - (a.usersOnline ?? -1) || byName(a, b));
+  return out.sort(
+    (a, b) =>
+      WORST_FIRST[a.dot] - WORST_FIRST[b.dot] ||
+      Number(b.attention) - Number(a.attention) ||
+      Number(a.retiring) - Number(b.retiring) ||
+      byName(a, b),
+  );
+}
+
+/* ------------------------------------------------------------ ways in */
+
+/**
+ * The Ways in chip: how members reach the node. A fronted node counts the
+ * addresses members are given ("Fronted · 3"; none yet is a warning); any
+ * other node is "Direct". `title` is the longer count with spares.
+ */
+export function waysIn(row: Pick<NodeRow, 'origin' | 'status'>): {
+  label: string;
+  tone: 'accent' | 'muted' | 'warn';
+  title: string;
+} {
+  if (!row.origin)
+    return { label: 'Direct', tone: 'muted', title: 'Members reach it at its own address.' };
+  const published = row.status?.published ?? row.origin.relay.publishedCount;
+  return {
+    label: `Fronted · ${published}`,
+    tone: published > 0 ? 'accent' : 'warn',
+    title: addressesWords(row.origin, row.status),
+  };
+}
+
+/* ------------------------------------------------------------- the header line */
+
+/**
+ * The line under the page title: nodes connected and people on them
+ * ("9 online · 1,284 people"). Only backend nodes count; null with none.
+ */
+export function fleetLine(rows: readonly Pick<NodeRow, 'online' | 'usersOnline'>[]): string | null {
+  const nodes = rows.filter((r) => r.online !== null);
+  if (nodes.length === 0) return null;
+  const online = nodes.filter((r) => r.online);
+  const people = online.reduce((n, r) => n + (r.usersOnline ?? 0), 0);
+  const fmt = (n: number) => n.toLocaleString('en-US');
+  return `${fmt(online.length)} online · ${fmt(people)} ${people === 1 ? 'person' : 'people'}`;
+}
+
+/* ------------------------------------------------------------- columns */
+
+/** The columns the Columns menu can hide (Node and Status always show). */
+export const NODE_COLUMNS = ['checks', 'online', 'load', 'modes', 'ways'] as const;
+export type NodeColumn = (typeof NODE_COLUMNS)[number];
+export const COLUMN_LABELS: Record<NodeColumn, string> = {
+  checks: 'Checks, 24 h',
+  online: 'Online',
+  load: 'Load',
+  modes: 'Modes',
+  ways: 'Ways in',
+};
+
+/** The hidden columns as kept in the browser (a JSON list); anything unknown is dropped. */
+export function parseHiddenColumns(raw: string | null | undefined): NodeColumn[] {
+  try {
+    const v: unknown = JSON.parse(raw ?? '[]');
+    return Array.isArray(v) ? NODE_COLUMNS.filter((c) => v.includes(c)) : [];
+  } catch {
+    return [];
+  }
 }

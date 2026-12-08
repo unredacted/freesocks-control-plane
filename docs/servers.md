@@ -1834,13 +1834,61 @@ section, docs/edges.md "Admin section"):
 
 | Tab       | Path                                                                                                                                                                             | What                                                                                                                                                                                                                                                                                                        |
 | --------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Overview  | `/admin/servers`                                                                                                                                                                 | Status, ONE Action needed list, Automatic work, tiles, readiness, fronted nodes, activity (`?protect=1`: protect sheet, `?run=<id>`: progress).                                                                                                                                                             |
-| Nodes     | `/admin/servers/nodes[?backend=<slug>][&show=][&columns=technical]`                                                                                                              | Below. Every node of every backend in one table; **Technical columns** is the old All origins. An origin's details are at `/admin/servers/origins/<slug>/details`.                                                                                                                                          |
+| Overview  | `/admin/servers`                                                                                                                                                                 | Below ("The Overview"): verdict, figures, ONE Action needed list, nodes, countries, Getting started (`?protect=1`: protect sheet, `?run=<id>`: progress).                                                                                                                                                   |
+| Nodes     | `/admin/servers/nodes[?backend=<slug>][&show=][&sort=][&columns=technical][&add=backend]`                                                                                        | Below. Every node of every backend in one table, worst first, under a strip of backend cards; **Technical details** (Columns menu) is the old All origins. An origin's details are at `/admin/servers/origins/<slug>/details`.                                                                              |
 | Countries | `/admin/servers/countries[/<CC>]`, `/admin/servers/countries/lists`                                                                                                              | Every censored country, the list editor and the Delivery card; one country by section (`?section=`); the country lists.                                                                                                                                                                                     |
 | SNIs      | `/admin/servers/snis[?country=][&sni=]`, `/admin/servers/snis/ports`, `/admin/servers/snis/lists/<slug>`, `/admin/servers/snis/find[/<network>]`, `/admin/servers/snis/settings` | Every SNI as seen from one country (`?sni=` opens one in a sheet), **Ports** (each SNI list and the transports using it), one SNI list, **Find more** (every network, one network) and **Settings** (the switches, checks from inside countries and the SNI knobs; the old `/snis/checks` redirects there). |
 | Probes    | `/admin/servers/probes`                                                                                                                                                          | Outside reachability: the matrix, runs, probe now, custom targets.                                                                                                                                                                                                                                          |
 | Providers | `/admin/servers/providers[/<id>]`, `/admin/servers/providers/templates`                                                                                                          | Accounts with spend against caps (`?add=1` adds one), one account (`?tab=`, docs/edges.md), and all templates.                                                                                                                                                                                              |
 | Settings  | `/admin/servers/settings[?group=][&q=][&changed=1][&field=]`                                                                                                                     | Every setting, in groups, with a search (docs/edges.md "Admin section"). Its sub-views: **Backends** (`/admin/servers/settings/backends[?backend=<slug>]`) and **Mode pools** (`/admin/servers/settings/mode-pools`).                                                                                       |
+
+#### The Overview
+
+`/admin/servers` (`edges/simple/EdgesHome.svelte`) answers "is anything wrong, and what do I do?"
+from what the other tabs already read. The pure parts are `servers/overview/fleetModel.ts` (the
+hero, the Nodes card, the country cards, Getting started, the top bar) and
+`servers/overview/overviewModel.ts` (the Action needed rows), both unit-tested. A figure not known
+is left out, never shown as 0. Top to bottom:
+
+- **The hero**: a verdict line ("Works", "Works, 3 to look at", "10 to look at, 2 critical",
+  "Down, no node online"; a source that could not be read never reads "Works" alone) with when it
+  was read and a Check again button; the headline ("6 nodes online · 1,284 people connected",
+  people from each node's `numbers.online.now`); and up to three figures: Nodes online (of N,
+  n fronted), Traffic today (since 00:00 UTC), Countries with a block (which).
+- **Action needed**, beside the hero: ONE list, worst first, one line per kind
+  (`groupRows`), four lines then "Show all". Its foot holds Automatic replacement (Pause, or
+  Turn on behind a confirm), a Resume line while new work is paused, and "All switches"
+  (Settings).
+- **Nodes**: the worst five nodes (status, 24 h checks from members' side, people online, load,
+  how members reach it: Direct, Fronted · N, Added by hand), "All N nodes", "+ Node" and Front a
+  node.
+- **One card per censored country**: a pill (at risk, blocked, reachable, not known), one line
+  ("8 of 9 ways in work, 1 blocked") and the country's 24 h bars across every node.
+- **Getting started**, only until the first node is fronted: add a backend, a node, the
+  censored countries, a provider account, then Front a node (the fleet readiness checklist
+  folds under that step). On a first run the empty Nodes card and country cards are left out.
+
+**One problem count.** The verdict, the Action needed badge and the Servers top bar's fleet
+chip all show the number of lines Action needed lists ("For later" left out, notes included):
+`fleetModel.ts` `actionSummary`, worded `toLookAt` ("10 to look at"). Both the Overview and the
+top bar build that list with `servers/lib/actionNeeded.svelte.ts` from the same cached queries
+(each renders one `BackendFeed` per backend), never a second way of counting; the chip's dots
+are still one per node. With nothing listed the chip says "All working" (or "Not all read",
+"Not checked yet", "No nodes"). `fleetModel.test.ts` "one problem count" pins it.
+
+**One node count.** The hero's headline ("8 nodes online"), its "Nodes online" stat, the verdict's
+"nodes offline" and the Nodes card ("Nodes 8", "All 8 nodes") all read `fleetModel.ts`
+`fleetNodeCounts` over the card's own rows (`buildNodeRows`): every listed row counts, an origin
+added by hand included. A panel node is online when its panel says so (a switched-off node is
+listed, never offline); an origin added by hand by its checks (green or amber online, red
+offline); a node or origin of a panel that could not be read is listed but neither, and with
+nothing known the hero says "Node status could not be read". `nodesTable.test.ts` "one node
+count" and the Overview test pin it.
+
+**The top bar** (`components/ServersTopbar.svelte`, above the tab bar on every Servers page):
+the search (⌘K or Ctrl+K: nodes, censored countries, addresses, `fleetModel.ts` `searchFleet`)
+and the fleet chip, which opens the Overview when something is listed, else Nodes. Its fleet is
+`servers/lib/fleet.svelte.ts` (the Nodes table's rows).
 
 **Backends** lists the backend servers keys are issued on (add, edit, remove; a link to each
 Remnawave server's nodes), each Remnawave server's **Mode groups** (the same card as on Nodes: add,
@@ -1887,46 +1935,83 @@ rule: the whole old `/admin/edges/...` tree, `/admin/backend-servers`, `/admin/r
 `?instance=` (now `?backend=`). `/admin/servers?instance=X` (the root used to be Nodes) lands on
 `/admin/servers/nodes?backend=X`.
 
-**Nodes** (`servers/ServersHome.svelte`, rows from `servers/lib/nodesTable.ts`) is ONE table
-across every backend: one row per node, one per enrolled node whose panel row is gone while it
-retires, and one per origin that is not a backend node row (**Added by hand**: a manual address or
-a whole server; also a backend node no panel lists any more). Columns: the node (a dot, its name,
-its machine name), Country, Modes (its enrolled mode and
-extra modes, else its mode groups), **Addresses** ("3 fronted, 1 spare", "Direct", "None yet"),
-**Users online** and one status sentence (its first sentence; the rest on hover and on the node
-page): the most urgent of the node's own words, its activation
-stage and its origin's status (the server's one judgement, docs/edges.md "Admin section"). A row
-opens the node's page (an origin added by hand opens `/admin/servers/origins/<slug>`); a live or
-stopped fronting run offers **Show progress**, and a node without an enrolled node offers **Adopt
-as an enrolled node**.
+**Nodes** (`servers/ServersHome.svelte`, rows from `servers/lib/nodesTable.ts`, the page's
+other words in `servers/lib/nodesPageWords.ts`) is ONE table across every backend: one row per
+node, one per enrolled node whose panel row is gone while it retires, and one per origin that is
+not a backend node row (**Added by hand**: a manual address or a whole server; also a backend node
+no panel lists any more).
 
-The header holds the search (node name, machine name, origin slug or label), the filter chips
-(`?show=`: All, Action needed, Fronted, Direct, Retiring, Added by hand, each with its count), the
-**Backend** chip (`?backend=`, only with more than one backend), the **Technical columns** switch
-(`?columns=technical`), Refresh (re-reads every shown backend) and **Add**: **Front a node** (the
-protect sheet, on this page: `?front=1[&backend=&node=]`, and `?run=<id>` for a run's progress),
-**Add a node by hand** (per backend that allows it) and **Add an origin by hand** (`?add=origin`).
-Technical columns add the old All origins columns (origin slug and kind, layers, pool, provider
+The header says how many nodes are online and how many people are on them ("9 online · 1,284
+people", `fleetLine`), and holds **+ Backend** (Add a backend, below), **+ Node** (Add a node on the
+one backend that allows it, or a menu of them; with none, a menu that sets one up or adds a
+backend) and **More** (Front a node: the fronting sheet on this page, `?front=1[&backend=&node=]`
+and `?run=<id>` for a run's progress; Add an origin by hand, `?add=origin`; Read the backends now).
+While regular reading or changes from here are off, one line each says so with a link to the
+switch in Settings (the switches themselves live only there).
+
+Under it, the backends as a strip of cards (`servers/components/BackendCard.svelte`, a row you
+swipe on a phone): a dot (the worst of its rows in the table; amber once its read has fallen an
+hour behind while regular reading is on), its name, its type and node count ("Remnawave · 6
+nodes"), one line ("read 2 min ago · changes from here on", "switched off", "not read yet",
+"could not be read"; `backendCardWords`), how many of its nodes need action (which filters the
+table to them), **Set up** while it is not set up (whatever the changes switch says: the form turns
+it on after one line, `servers/components/ChangesConsent.svelte`), and **Details**, which opens its
+sheet (`BackendSheet.svelte`): Show only its nodes (`?backend=`), a link to its connection in
+Settings, Backends, and the old per-backend line with both disclosures open
+(`BackendStatus.svelte`: Action needed, the Overview's `backendRows`; and Details,
+`BackendDetails.svelte`: Backend setup with Change setup, encrypted twins, mode groups, Recent
+changes), and its port changes while there are any. The card reads only the Servers summary and
+the trees the table already reads, so a card never reads a backend the table does not show.
+
+Then the filter chips with counts (`?show=`: All, Action needed, Fronted, Direct, Retiring, Added by
+hand; `Only <backend> ×` while `?backend=` keeps one), the search (node name, machine name, origin
+slug or label) and the **Columns** menu: hide Checks, Online, Load, Modes or Ways in (kept in this
+browser only) and **Technical details** (`?columns=technical`). The table is sorted worst first
+(`sortNodeRows`: red, amber, a run under way, no alerts, OK; then a row that waits for someone,
+then a retiring one last, then by name); the Node, Status and Online headers sort by name, worst
+first or most people (`?sort=name|online`). Columns: a flag, the name in mono, and under it the
+country, the machine name and, with more than one backend, the backend; **Status**, a pill
+(`ROW_PILL`) with, on a row that is not fine, its first sentence (the most urgent of the node's
+own words, its activation stage and its origin's status, the server's one judgement, docs/edges.md
+"Admin section"; a fine row keeps it on hover); **Checks, 24 h** (the node's 48 half-hour bars,
+"Node numbers"); **Online** (people on it now); **Load** (the 5-minute load over the cores, in three
+steps); **Modes** (its enrolled mode and extra modes, else its mode groups); **Ways in** ("Fronted ·
+3", the addresses members get, with spares on hover; "Direct"); and a chevron. A number the server
+does not know leaves its cell empty, never a zero. A row opens the node's page (an origin added by
+hand opens `/admin/servers/origins/<slug>`); a live or stopped fronting run offers **Show
+progress**, and a node without an enrolled node offers **Adopt as an enrolled node**.
+
+Technical details add the old All origins columns (origin slug and kind, layers, pool, provider
 check, qualification, delivery, detector, and a row menu with Technical details, Provision an edge
-and Probe now), its filters (Members dark, Quarantined, Nothing published; `?layer=` l4 / l7), and
-the rest of that page: the "New edge work is paused" banner, the fleet tiles, Needs attention,
-Readiness and the Reachability chart. `/admin/servers/origins` (and the older
-`/admin/edges/advanced/origins`) redirect here with the technical columns on (`?filter=` becomes
-`?show=`, `?new=1` becomes `?add=origin`), and `/admin/edges` lands on the fronted nodes.
+and Probe now), its filters (Members dark, Quarantined, Nothing published; `?layer=` l4 / l7), the
+"New edge work is paused" banner, the fleet tiles and the Reachability chart. Needs attention and
+Readiness are not repeated there: the Overview lists the same rows and checklist.
+`/admin/servers/origins` (and the older `/admin/edges/advanced/origins`) redirect here with the
+technical details on (`?filter=` becomes `?show=`, `?new=1` becomes `?add=origin`), and
+`/admin/edges` lands on the fronted nodes.
 
-With more than one backend the table puts each backend's nodes under a heading row with its
-name. Above the table, **Backends** lists each backend on one line
-(`servers/components/BackendStatus.svelte`): its dot, name, status sentence and when its panel was
-read (amber once regular reading has fallen an hour behind), then two disclosures, closed by
-default. **Action needed (N)** opens its rows (the Overview's `backendRows`, grouped the same way;
-it opens by itself when one is critical; "For later" rows are not counted, and a backend with only
-those reads **For later**), and **Details** opens `BackendDetails.svelte`: its
-quiet one-line notes (a transport nobody uses on three nodes is one line, not six), **Backend
-setup**, which says how a ready backend is set up (its modes, the generation, the zone for origin
-names) and, with changes from here allowed, carries **Change setup** ("Changing a backend's
-setup"), its encrypted twins, its mode groups and Recent changes. Its port changes show under
-the line while there are any. The two switches (regular reading, changes from here) sit in the
-footer, and in Settings, Maintenance.
+With no backend, Nodes is one empty state whose button opens Add a backend; with backends but no
+node, one that adds a node (or sets a backend up first).
+
+**Add a backend** (`servers/components/AddBackendDialog.svelte`, `?add=backend`) is a step dialog
+(`servers/ui/StepDialog.svelte`) in three steps (`servers/lib/addBackendWords.ts`):
+
+1. **Connect**: the type on the rail's toggle (Remnawave panel or Outline), a name, the address and
+   its token (a Remnawave panel) or the Manager API URL (Outline). The slug (from the name until it
+   is typed), the place members see and its code, the map position, priority, the key cap, tiers,
+   Prometheus (Outline) and "Give out new keys from it" sit under **Advanced**, which says how many
+   of them differ from a new backend's. The form's logic is the editor's under Settings, Backends
+   (`servers/lib/backendForm.ts`: test body, payload, slug, what changed).
+2. **Check**: FCP reaches it (`POST backend-servers/test-connection`; a Remnawave panel reports no
+   key count, so none is shown), then **Add backend** saves it (`POST backend-servers`) and reads its
+   nodes once (`POST {slug}/refresh`; a read that fails is not the end, the regular read follows).
+3. **Set up modes** (a Remnawave panel only): the setup form (`servers/components/SetupForm.svelte`,
+   the same form the setup sheet holds), with the consent line when changes from here are off.
+   **Skip for now** leaves it to its card's Set up. Once set up, the step lists the profile and its
+   modes and **See its nodes** closes the dialog.
+
+Closing never undoes anything: a backend once added stays, and a setup run keeps going. The editor
+under Settings, Backends still adds and edits backends with every field on one form.
 
 **Add a node** (with changes allowed and the backend set up) writes one node row by hand: name,
 where the backend reaches it, country, the profile it runs and the transports it serves. The

@@ -67,6 +67,9 @@ const base: NodeRow = {
   countryCode: 'NL',
   modes: ['Freedom'],
   usersOnline: 412,
+  online: true,
+  bars: [...Array.from({ length: 46 }, () => 'ok' as const), 'warn', 'bad'],
+  load: 0.3,
   origin: null,
   status: null,
   dot: 'green',
@@ -105,14 +108,24 @@ afterEach(() => {
 });
 
 describe('NodesTable', () => {
-  test('a direct node: name, machine name, mode, Direct, users online, its sentence, a link', () => {
+  test('a direct node: flag, name, place, machine name, mode, Direct, users online, bars, load, a link', () => {
     const text = mount({ rows: [base] });
     expect(text).toContain('node-one');
+    expect(text).toContain('Netherlands');
     expect(text).toContain('vm-a1');
     expect(text).toContain('Freedom');
     expect(text).toContain('Direct');
     expect(text).toContain('412');
-    expect(text).toContain('Online, 412 people connected.');
+    expect(text).toContain('OK');
+    // A fine row keeps its sentence on hover only.
+    expect(text).not.toContain('Online, 412 people connected.');
+    expect(document.querySelector('[title="Online, 412 people connected."]')).not.toBeNull();
+    expect(
+      document.querySelector('[data-slot="check-bars"] [aria-label^="Last 24 hours: 46 passed"]'),
+    ).not.toBeNull();
+    expect(document.querySelector('[data-slot="load-meter"]')?.getAttribute('aria-label')).toBe(
+      'Load low',
+    );
     expect(text).not.toContain('Panel A');
     const link = document.querySelector('a[href="/admin/servers/nodes/n-1?backend=panel-a"]');
     expect(link?.textContent?.trim()).toBe('node-one');
@@ -150,7 +163,8 @@ describe('NodesTable', () => {
     });
     expect(text).toContain('Panel A');
     expect(text).toContain('Added by hand');
-    expect(text).toContain('3 fronted, 1 spare');
+    expect(text).toContain('Fronted · 3');
+    expect(document.querySelector('[title="3 fronted, 1 spare"]')).not.toBeNull();
     expect(text).toContain('Provider check');
     expect(text).toContain('manual-a');
     expect(text).toContain('No origin: members connect directly.');
@@ -174,5 +188,38 @@ describe('NodesTable', () => {
     expect(mount({ rows: [{ ...base, adoptable: true }], canAdopt: () => false })).not.toContain(
       'Adopt',
     );
+  });
+
+  test('a number the server does not know leaves its cell empty', () => {
+    const text = mount({ rows: [{ ...base, usersOnline: null, bars: null, load: null }] });
+    expect(text).not.toContain('412');
+    expect(document.querySelector('[data-slot="check-bars"]')).toBeNull();
+    expect(document.querySelector('[data-slot="load-meter"]')).toBeNull();
+    expect(document.querySelectorAll('[data-slot="nodes-table"] tbody td').length).toBeGreaterThan(
+      5,
+    );
+  });
+
+  test('a row that is not fine says its sentence under the pill', () => {
+    const text = mount({
+      rows: [{ ...base, dot: 'amber', sentence: 'No config profile, so it serves nothing.' }],
+    });
+    expect(text).toContain('Warning');
+    expect(text).toContain('No config profile, so it serves nothing.');
+  });
+
+  test('the Columns menu hides columns; the headers sort', () => {
+    const onSort = vi.fn();
+    const text = mount({ rows: [base], hidden: ['checks', 'load', 'modes'], onSort });
+    expect(text).not.toContain('Checks, 24 h');
+    expect(text).not.toContain('Freedom');
+    expect(document.querySelector('[data-slot="load-meter"]')).toBeNull();
+    expect(document.querySelector('[data-slot="check-bars"]')).toBeNull();
+    expect(text).toContain('Ways in');
+    const online = [...document.querySelectorAll('th button')].find((b) =>
+      b.textContent?.includes('Online'),
+    ) as HTMLButtonElement;
+    online.click();
+    expect(onSort).toHaveBeenCalledWith('online');
   });
 });

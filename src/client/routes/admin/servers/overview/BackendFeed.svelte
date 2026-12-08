@@ -1,6 +1,6 @@
 <script lang="ts" module>
   import type { BackendInput } from './overviewModel';
-  import type { OpView } from '../../../../../shared/contracts/servers';
+  import type { NodeIntentView, NodeView, OpView } from '../../../../../shared/contracts/servers';
 
   /** What one backend tells the Overview: its Action needed input, its node counts, its changes. */
   export interface BackendReport {
@@ -8,6 +8,8 @@
     /** Nodes switched on, and how many are online (null until read, or when the panel read failed). */
     nodes: { online: number; total: number } | null;
     ops: readonly OpView[];
+    /** Its nodes and enrolled nodes, for the Nodes card and the hero (null until the tree is read). */
+    view: { nodes: readonly NodeView[]; intents: readonly NodeIntentView[] } | null;
     /** When the oldest of its queries was read (ms; 0 before any). */
     updatedAt: number;
   }
@@ -17,7 +19,8 @@
   /**
    * One backend server's own queries for the Overview, drawn as nothing: the
    * same ones the Nodes page reads (tree, intents, setup, SNI transports, port
-   * changes, recent changes), so the cache is shared. What they say is handed
+   * changes, recent changes), so the cache is shared (and the Servers top bar's
+   * fleet chip reads the same tree and intents). What they say is handed
    * up through `onReport` (null when this backend goes away), where
    * overviewModel.ts merges every backend into one Action needed list.
    *
@@ -83,6 +86,7 @@
       },
       nodes: backendNodeCounts(tree.isError ? null : (t ?? null)),
       ops: ops.data?.ops ?? [],
+      view: t && !tree.isError ? { nodes: t.nodes, intents: intents.data?.intents ?? [] } : null,
       updatedAt: oldestRead([
         tree.dataUpdatedAt,
         intents.dataUpdatedAt,
