@@ -21,6 +21,7 @@ import {
   runTestLines,
   isRealityLink,
   TEST_PROFILE_NOTE,
+  runCountryTable,
 } from './runWords';
 import { statusText } from './statusWords';
 
@@ -408,7 +409,7 @@ describe('planWords', () => {
       'Main account',
     );
     expect(w.sentence).toBe(
-      'FCP creates 2 addresses in Main account, checks each one from outside and with you, then moves node-a behind them.',
+      'FCP creates 2 addresses in Main account, checks each one from outside and with the app check, then moves node-a behind them.',
     );
     expect(w.uncovered).toMatchObject({ count: 1, uuids: ['u2'], remarks: ['B'] });
     expect(w.button).toBe('Front and hide 1 direct address');
@@ -791,6 +792,61 @@ describe('spareInUseWords', () => {
       heldSpareWords({ missing: [{ locationId: null, label: null, accountName: null }] }),
     ).toBe(
       'It stays a spare. The free slot is held for an address this node still lacks. To use it, choose Replace address on an address in use.',
+    );
+  });
+});
+
+describe('runCountryTable', () => {
+  const t = (protocol: string, security: string) => ({
+    protocol,
+    streamTransport: security === 'reality' ? 'raw' : 'ws',
+    security,
+    originPort: 443,
+  });
+  const run = {
+    listeners: [
+      { listenerKey: 'r', edgeId: 'e1', locationId: 'fra', transport: t('vless', 'reality') },
+      { listenerKey: 'w', edgeId: 'e2', locationId: 'fra', transport: t('vless', 'tls') },
+      { listenerKey: 'w', edgeId: 'e3', locationId: 'sto', transport: t('vless', 'tls') },
+      { listenerKey: 'x', edgeId: null, locationId: 'sto', transport: t('vless', 'tls') },
+    ],
+    picks: [
+      { locationId: 'fra', accountId: 'a', accountName: 'A', provider: 'p', label: 'Frankfurt' },
+      { locationId: 'sto', accountId: 'b', accountName: 'B', provider: 'p', label: 'Stockholm' },
+    ],
+  } as unknown as Parameters<typeof runCountryTable>[0];
+  const chips: Record<
+    string,
+    Array<{ country: string; label: string; tone: 'ok' | 'bad' | 'muted'; title: string }>
+  > = {
+    e1: [
+      { country: 'IR', label: 'works', tone: 'ok', title: '' },
+      { country: 'RU', label: 'checking', tone: 'muted', title: '' },
+    ],
+    e2: [{ country: 'IR', label: 'works', tone: 'ok', title: '' }],
+    e3: [
+      { country: 'IR', label: 'blocked', tone: 'bad', title: 'Reset after hello' },
+      { country: 'RU', label: 'works', tone: 'ok', title: '' },
+    ],
+  };
+
+  it('one row per transport, one column per country, the worst answer per cell', () => {
+    const table = runCountryTable(run, (id) => chips[id] ?? []);
+    expect(table.countries).toEqual(['IR', 'RU']);
+    expect(table.rows.map((r) => r.listenerKey)).toEqual(['r', 'w']);
+    expect(table.rows[0]!.where).toBe('Frankfurt');
+    expect(table.rows[1]!.where).toBe('2 places');
+    expect(table.rows[1]!.cells['IR']).toMatchObject({ tone: 'bad', word: 'blocked' });
+    expect(table.rows[1]!.cells['IR']!.title).toContain('Stockholm: blocked. Reset after hello');
+    expect(table.rows[1]!.cells['IR']!.title).toContain('Frankfurt: works');
+    expect(table.rows[0]!.cells['RU']).toMatchObject({ tone: 'muted', word: 'checking' });
+  });
+
+  it('empty until an address answers; no place on a one-place run', () => {
+    expect(runCountryTable(run, () => [])).toEqual({ countries: [], rows: [] });
+    const one = { ...run, picks: [run.picks![0]!] } as typeof run;
+    expect(runCountryTable(one, (id) => chips[id] ?? []).rows.every((r) => r.where === null)).toBe(
+      true,
     );
   });
 });

@@ -76,7 +76,7 @@
   import OriginNotices from '../edges/relay/OriginNotices.svelte';
   import OriginDrawers from '../edges/relay/OriginDrawers.svelte';
   import DeleteRelayDialog from '../edges/relay/DeleteRelayDialog.svelte';
-  import ProtectSheet from '../edges/simple/ProtectSheet.svelte';
+  import FrontNodeDialog from '../edges/simple/FrontNodeDialog.svelte';
   import CopyButton from '../edges/components/CopyButton.svelte';
   import { runAttentionCall } from '../edges/lib/attentionCalls';
   import { attentionCallDeps } from '../edges/lib/attentionCallDeps';
@@ -190,6 +190,8 @@
   );
   // No answer yet, or a failed read: whether an origin fronts it is unknown.
   let frontingUnknown = $derived(!relaySlug && (edgeSummary.isPending || edgeSummary.isError));
+  /** Nothing fronts it yet (known): the header's More menu offers Front this node. */
+  let canFront = $derived(!relaySlug && !frontingUnknown && !!slug);
   const relayQ = relayLookupQuery(() => relaySlug);
   const relay = $derived(relaySlug ? (relayQ.data ?? null) : null);
   const edgesQ = relayEdgesQuery({
@@ -220,7 +222,8 @@
   };
   const openFront = () => setSearchParams({ front: '1', run: null, tab });
   const closeFront = () => {
-    setSearchParams({ front: null });
+    // A run started here goes on showing on the Overview.
+    setSearchParams(runParam.value ? { front: null, tab: 'overview' } : { front: null });
     invalidateOverview(qc);
   };
   const openEdge = (edgeId: string) => setSearchParams({ edge: edgeId, rotation: null, tab });
@@ -571,8 +574,8 @@
       <Button variant="outline" disabled={checking} onclick={checkNow}>
         {checking ? 'Checking…' : 'Check now'}
       </Button>
-      {#if canWrite || (intent && !intent.retirement)}
-        <NodeActions {slug} {node} {canWrite} {intent} />
+      {#if canWrite || (intent && !intent.retirement) || canFront}
+        <NodeActions {slug} {node} {canWrite} {intent} onFront={canFront ? openFront : undefined} />
       {/if}
     {/snippet}
 
@@ -837,12 +840,14 @@
     />
   {/if}
   {#if frontParam.value === '1'}
-    <ProtectSheet
+    <!-- The run stays in the dialog as its Run step (`front=1&run=`); closing it
+         leaves `run`, so the Overview shows the same progress inline. -->
+    <FrontNodeDialog
       open={true}
-      runId={null}
+      runId={runParam.value || null}
       server={slug}
       node={uuid}
-      onRunCreated={(id) => openRun(id)}
+      onRunCreated={(id) => setSearchParams({ run: id })}
       onClose={closeFront}
     />
   {/if}

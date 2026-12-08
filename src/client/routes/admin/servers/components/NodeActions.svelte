@@ -11,7 +11,10 @@
    * its activation section. Retiring is offered even when backend changes are
    * off (`canWrite` false): the menu then holds only that.
    *
-   * Props: slug, node, canWrite, intent (the enrolled node behind it, if any)
+   * With `onFront` the menu opens on "Front this node…" (a node nothing fronts
+   * yet): the Front a node dialog, the same one Ways in opens.
+   *
+   * Props: slug, node, canWrite, intent (the enrolled node behind it, if any), onFront?
    */
   import { useQueryClient } from '@tanstack/svelte-query';
   import ChevronDown from '@lucide/svelte/icons/chevron-down';
@@ -40,6 +43,7 @@
     canWrite = true,
     intent = null,
     layout = 'menu',
+    onFront,
   }: {
     slug: string;
     node: NodeView;
@@ -47,6 +51,8 @@
     intent?: NodeIntentView | null;
     /** 'menu': the header's More menu; 'list': Advanced, Pause or remove (each action explained). */
     layout?: 'menu' | 'list';
+    /** Front this node (the menu's first item; absent: not offered). */
+    onFront?: () => void;
   } = $props();
   const qc = useQueryClient();
   const uid = $props.id();
@@ -238,7 +244,7 @@
       </li>
     {/if}
   </ul>
-{:else if canWrite || retirable}
+{:else if canWrite || retirable || onFront}
   <DropdownMenu.Root>
     <DropdownMenu.Trigger>
       {#snippet child({ props })}
@@ -248,6 +254,10 @@
       {/snippet}
     </DropdownMenu.Trigger>
     <DropdownMenu.Content align="end" class="w-64">
+      {#if onFront}
+        <DropdownMenu.Item onSelect={onFront}>Front this node…</DropdownMenu.Item>
+        {#if canWrite || retirable}<DropdownMenu.Separator />{/if}
+      {/if}
       {#if canWrite}
         <DropdownMenu.Item onSelect={startEdit}>Edit…</DropdownMenu.Item>
         {#if node.isDisabled}

@@ -41,6 +41,8 @@
   import CodeNote from '../components/CodeNote.svelte';
   import { edgeErrorCode, edgeErrorIssue, edgeErrorMessage } from '../lib/edgeErrors';
   import LocationPicker from './LocationPicker.svelte';
+  import Flag from '../../servers/ui/Flag.svelte';
+  import { regionCountry } from './providerAccountWords';
   import { regionPlacement } from './providerFields';
 
   interface Props {
@@ -128,7 +130,12 @@
               }}
             />
             <span class="min-w-0 flex-1">
-              <span class="block text-sm">{r.label}</span>
+              <span class="flex items-center gap-1.5 text-sm">
+                {#if regionCountry(provider, r.id)}
+                  <Flag code={regionCountry(provider, r.id)} decorative />
+                {/if}
+                {r.label}
+              </span>
               <span class="text-muted-foreground block text-xs" aria-live="polite">
                 {adding ? 'Adding the location.' : 'New location.'}
               </span>

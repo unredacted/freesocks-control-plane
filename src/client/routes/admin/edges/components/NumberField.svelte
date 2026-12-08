@@ -18,6 +18,8 @@
    *   onchange?: (next: number) => void     fires with every valid change
    *   class?: string
    *   labelExtra?: Snippet                  shown after the label (a "Changed" badge)
+   *   rangeInHelp?: boolean                 default true; false keeps the range out of the helper
+   *                                         line (the input's min / max and its message still say it)
    */
   import { untrack, type Snippet } from 'svelte';
   import RotateCcw from '@lucide/svelte/icons/rotate-ccw';
@@ -42,6 +44,7 @@
     onchange?: (next: number) => void;
     class?: string;
     labelExtra?: Snippet;
+    rangeInHelp?: boolean;
   }
   let {
     value = $bindable(),
@@ -58,6 +61,7 @@
     onchange,
     class: className,
     labelExtra,
+    rangeInHelp = true,
   }: Props = $props();
 
   const uid = $props.id();
@@ -158,7 +162,9 @@
       <span class="text-destructive" role="alert">{parsed.message}</span>
     {:else}
       <span class="text-muted-foreground">
-        {helper ?? ''}{helper && range ? ' ' : ''}{range ? `Allowed: ${range}.` : ''}
+        {helper ?? ''}{helper && range && rangeInHelp ? ' ' : ''}{range && rangeInHelp
+          ? `Allowed: ${range}.`
+          : ''}
       </span>
     {/if}
   </p>

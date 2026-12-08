@@ -312,6 +312,10 @@ describe('guided setup run vocabularies', () => {
 });
 
 describe('code helpers', () => {
+  test("a run's live line says a new address was made, in plain words", () => {
+    expect(codeLabel('provisioned')).toBe('Address made');
+    expect(humanizeCode('edge.provisioned')).toBe('Address made');
+  });
   test('the CDN zone and DNS account answers are worded', () => {
     for (const code of [
       'location_check_failed',

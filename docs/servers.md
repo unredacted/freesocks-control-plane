@@ -1291,7 +1291,7 @@ and setup publishes alike.
 ### A fronted node's activation
 
 A node behind edges is taken live by its guided setup run (docs/edges.md "Guided setup runs")
-and its approval, all in one place, the protect sheet: **Start** (from the ready node), **Try
+and its approval, all in one place, the Front a node dialog (its Run step): **Start** (from the ready node), **Try
 it** (one tick per new L4 address; an L7 front is proven by its own session) and **Approve
 go-live** (the review card, `NodeApprovalCard`; the Servers node page shows the same card as a
 mirror). FCP never starts a run by itself.
@@ -1704,9 +1704,10 @@ From an empty machine to a member connecting through an edge, for an L4 mode
    reports `applied` with the ports it opened. The node reaches `machine_ready` once its applied
    revision is current and the evidence in § Node lifecycle holds; its page (Servers → Nodes)
    words each step and what it waits for.
-6. **Protect it**: "Protect this node" on the node's page (also offered on the Edges home and as
-   attention `node_ready_to_protect`). The protect sheet preselects the node and a sole
-   compatible account; Start. The Autopilot run (`docs/edges.md` "Guided setup runs") creates
+6. **Front it**: "Front this node" on the node's page (its header's More menu and its Ways in
+   tab; also on the Overview and as attention `node_ready_to_protect`). Front a node (Node, Where,
+   Review, Run; docs/edges.md "Admin section") preselects the node and a sole usable place;
+   Front this node. The Autopilot run (`docs/edges.md` "Guided setup runs") creates
    the origin and provisions one edge per transport (at most 8: a node with more asks which).
 7. **Try it** (L4): each new address shows a test link and a QR code. Import it into a client,
    connect, and tick "Works" per address; "Doesn't work" replaces just that address. An L7
@@ -1834,7 +1835,7 @@ section, docs/edges.md "Admin section"):
 
 | Tab       | Path                                                                                                                                                                             | What                                                                                                                                                                                                                                                                                                        |
 | --------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Overview  | `/admin/servers`                                                                                                                                                                 | Below ("The Overview"): verdict, figures, ONE Action needed list, nodes, countries, Getting started (`?protect=1`: protect sheet, `?run=<id>`: progress).                                                                                                                                                   |
+| Overview  | `/admin/servers`                                                                                                                                                                 | Below ("The Overview"): verdict, figures, ONE Action needed list, nodes, countries, Getting started (`?protect=1`: Front a node, `?run=<id>`: its Run step, `?account=new`: Add a provider account).                                                                                                        |
 | Nodes     | `/admin/servers/nodes[?backend=<slug>][&show=][&sort=][&columns=technical][&add=backend]`                                                                                        | Below. Every node of every backend in one table, worst first, under a strip of backend cards; **Technical details** (Columns menu) is the old All origins. An origin's details are at `/admin/servers/origins/<slug>/details`.                                                                              |
 | Countries | `/admin/servers/countries[/<CC>]`, `/admin/servers/countries/lists`                                                                                                              | Every censored country, the list editor and the Delivery card; one country by section (`?section=`); the country lists.                                                                                                                                                                                     |
 | SNIs      | `/admin/servers/snis[?country=][&sni=]`, `/admin/servers/snis/ports`, `/admin/servers/snis/lists/<slug>`, `/admin/servers/snis/find[/<network>]`, `/admin/servers/snis/settings` | Every SNI as seen from one country (`?sni=` opens one in a sheet), **Ports** (each SNI list and the transports using it), one SNI list, **Find more** (every network, one network) and **Settings** (the switches, checks from inside countries and the SNI knobs; the old `/snis/checks` redirects there). |
@@ -1865,8 +1866,8 @@ is left out, never shown as 0. Top to bottom:
 - **One card per censored country**: a pill (at risk, blocked, reachable, not known), one line
   ("8 of 9 ways in work, 1 blocked") and the country's 24 h bars across every node.
 - **Getting started**, only until the first node is fronted: add a backend, a node, the
-  censored countries, a provider account, then Front a node (the fleet readiness checklist
-  folds under that step). On a first run the empty Nodes card and country cards are left out.
+  censored countries, a provider account (its button opens Add a provider account right there),
+  then Front a node (the fleet readiness checklist folds under that step). On a first run the empty Nodes card and country cards are left out.
 
 **One problem count.** The verdict, the Action needed badge and the Servers top bar's fleet
 chip all show the number of lines Action needed lists ("For later" left out, notes included):
@@ -1935,8 +1936,8 @@ no panel lists any more).
 The header says how many nodes are online and how many people are on them ("9 online · 1,284
 people", `fleetLine`), and holds **+ Backend** (Add a backend, below), **+ Node** (Add a node on the
 one backend that allows it, or a menu of them; with none, a menu that sets one up or adds a
-backend) and **More** (Front a node: the fronting sheet on this page, `?front=1[&backend=&node=]`
-and `?run=<id>` for a run's progress; Add an origin by hand, `?add=origin`; Read the backends now).
+backend) and **More** (Front a node: the step dialog on this page, `?front=1[&backend=&node=]`
+and `?run=<id>` for its Run step; Add an origin by hand, `?add=origin`; Read the backends now).
 While regular reading or changes from here are off, one line each says so with a link to the
 switch in Settings (the switches themselves live only there).
 
@@ -2027,8 +2028,9 @@ shares with an origin added by hand (`servers/node/NodeShell.svelte`):
   when the backend routes through WARP and this node confirmed it, Encrypted twin), one line of
   facts (country, backend, the node's address with a copy button, Xray version, load), the
   verdict sentence, **Check now** (a fronted node: a reachability check from every country, and
-  for every node the backend is read again) and **More** (`components/NodeActions.svelte`: Edit,
-  Restart or Turn on, Pause, Retire, Stop and remove, Remove from the backend only).
+  for every node the backend is read again) and **More** (`components/NodeActions.svelte`: Front
+  this node while nothing fronts it, Edit, Restart or Turn on, Pause, Retire, Stop and remove,
+  Remove from the backend only).
 - **Tabs** (`?tab=`, `servers/lib/nodeSections.ts`; none is Overview): Overview, Ways in,
   Transports, Checks, Activity, Advanced. They are links: a click changes the address in place.
   On a phone the bar scrolls sideways and every card stacks in one column.
@@ -2067,7 +2069,10 @@ The tabs:
   replacement, a run on the node, removing fronting and Paused for safety show above, only while
   there is something to say; the test card is `?test=<edgeId>`. The node's status sentence is the
   header's, never repeated here. A node nothing fronts draws its one direct path with "Front this
-  node" (`?front=1`) in the card head. Under 640 px the diagram is a list of the same ways in.
+  node" (`?front=1`) in the card head. Front a node (docs/edges.md "Admin section": Node, Where,
+  Review, Run) opens on this page with the node picked; a run it starts stays in the dialog as its
+  Run step (`?front=1&run=<id>`), and closing the dialog leaves `?run=` so the Overview tab shows
+  the same progress inline. Under 640 px the diagram is a list of the same ways in.
 - **Transports** (`servers/node/TransportCards.svelte`, the rows from `lib/transportRows.ts`):
   one card per transport: a letter tile, its name and port line, a state pill
   (`transportPill`), its 24 h bars, **Edit** (Change port, Edit SNIs by hand, Add an address)
