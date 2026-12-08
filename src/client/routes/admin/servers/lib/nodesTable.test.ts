@@ -1,15 +1,24 @@
 import { describe, expect, test } from 'vitest';
 import { OriginAdmin, OriginStatus } from '../../../../../shared/contracts/edges';
-import type { NodeIntentView, NodeView } from '../../../../../shared/contracts/servers';
+import {
+  NODE_NUMBERS_UNKNOWN,
+  type NodeIntentView,
+  type NodeView,
+} from '../../../../../shared/contracts/servers';
 import {
   ROW_PILL,
   addressesWords,
   buildNodeRows,
   filterCounts,
   filterNodeRows,
+  fleetLine,
+  parseHiddenColumns,
   parseLayer,
   parseShow,
+  parseSort,
   pickStatus,
+  sortNodeRows,
+  waysIn,
   rowHref,
   rowMatches,
   searchMatches,
@@ -36,6 +45,8 @@ const node = (over: Partial<NodeView> = {}): NodeView =>
     tags: [],
     xrayVersion: null,
     frontKeys: null,
+    numbers: NODE_NUMBERS_UNKNOWN,
+    checks: null,
     profile: { profileUuid: 'p', name: 'Default', transportCount: 1, changedAt: null },
     transports: [{ modeGroups: [{ groupUuid: 'g', name: 'free' }] }],
     ...over,
@@ -564,5 +575,159 @@ describe('status pill words', () => {
     for (const l of labels) {
       expect(l).not.toMatch(/down|offline|online|working|checked|setting up/i);
     }
+  });
+});
+
+describe('the numbers on a row', () => {
+  const build = (n: NodeView) =>
+    buildNodeRows({
+      backends: [{ instance: { id: 'b', slug: 'panel-a', name: 'A' }, nodes: [n], intents: [] }],
+      origins: [],
+      statuses: new Map(),
+    })[0]!;
+
+  test('people online, load and the check bars come from the node numbers', () => {
+    const bars = Array.from({ length: 48 }, (_, i) => (i === 47 ? 'bad' : 'ok') as 'ok' | 'bad');
+    const row = build(
+      node({
+        usersOnline: 4,
+        numbers: {
+          ...NODE_NUMBERS_UNKNOWN,
+          online: { now: 9, peak24h: 12, peakAt: NOW, line: [] },
+          cpu: { load5: 1.2, cores: 2, percent: 60 },
+        },
+        checks: { from: NOW, bars, transports: [], addresses: [] },
+      } as Partial<NodeView>),
+    );
+    expect(row.usersOnline).toBe(9);
+    expect(row.load).toBeCloseTo(0.6);
+    expect(row.bars).toEqual(bars);
+    expect(row.online).toBe(true);
+  });
+
+  test('unknown numbers stay null, so the cells stay empty', () => {
+    const row = build(node());
+    expect(row.load).toBeNull();
+    expect(row.bars).toBeNull();
+    // The backend's own figure stands in for people online.
+    expect(row.usersOnline).toBe(4);
+  });
+
+  test('a disabled node is not online', () => {
+    expect(build(node({ isDisabled: true })).online).toBe(false);
+  });
+});
+
+describe('sortNodeRows', () => {
+  const rows = buildNodeRows({
+    backends: [
+      {
+        instance: { id: 'b', slug: 'panel-a', name: 'A' },
+        nodes: [
+          node({ nodeUuid: 'a', name: 'b-fine', usersOnline: 50 }),
+          node({ nodeUuid: 'b', name: 'a-fine', usersOnline: 5 }),
+          node({ nodeUuid: 'c', name: 'z-down', online: false, usersOnline: 0 }),
+          node({ nodeUuid: 'd', name: 'm-noprofile', profile: null, usersOnline: 20 }),
+        ],
+        intents: [],
+      },
+    ],
+    origins: [],
+    statuses: new Map(),
+  });
+
+  test('worst first by default, then by name', () => {
+    const sorted = sortNodeRows(rows);
+    expect(sorted.map((r) => r.dot)).toEqual(
+      [...sorted.map((r) => r.dot)].sort(
+        (a, b) =>
+          ['red', 'amber', 'blue', 'grey', 'green'].indexOf(a) -
+          ['red', 'amber', 'blue', 'grey', 'green'].indexOf(b),
+      ),
+    );
+    expect(sorted[0]!.name).toBe('z-down');
+    const fine = sorted.filter((r) => r.dot === 'green').map((r) => r.name);
+    expect(fine).toEqual([...fine].sort());
+  });
+
+  test('by name, and by people online (most first)', () => {
+    expect(sortNodeRows(rows, 'name').map((r) => r.name)).toEqual([
+      'a-fine',
+      'b-fine',
+      'm-noprofile',
+      'z-down',
+    ]);
+    expect(sortNodeRows(rows, 'online').map((r) => r.name)).toEqual([
+      'b-fine',
+      'm-noprofile',
+      'a-fine',
+      'z-down',
+    ]);
+  });
+
+  test('a tie on the dot puts the row that waits for someone first, a retiring one last', () => {
+    const r = rows.find((x) => x.name === 'a-fine')!;
+    const a = { ...r, key: '1', name: 'a', attention: false, retiring: true };
+    const b = { ...r, key: '2', name: 'b', attention: false, retiring: false };
+    const c = { ...r, key: '3', name: 'c', attention: true, retiring: false };
+    expect(sortNodeRows([a, b, c]).map((x) => x.name)).toEqual(['c', 'b', 'a']);
+  });
+
+  test('leaves its input as it is', () => {
+    const before = rows.map((r) => r.key);
+    sortNodeRows(rows, 'name');
+    expect(rows.map((r) => r.key)).toEqual(before);
+  });
+
+  test('parseSort falls back to worst', () => {
+    expect(parseSort('online')).toBe('online');
+    expect(parseSort('name')).toBe('name');
+    expect(parseSort('bogus')).toBe('worst');
+    expect(parseSort(null)).toBe('worst');
+  });
+});
+
+describe('waysIn', () => {
+  test('Direct without an origin; Fronted with how many addresses members get', () => {
+    expect(waysIn({ origin: null, status: null })).toMatchObject({
+      label: 'Direct',
+      tone: 'muted',
+    });
+    const o = origin('s', { publishedCount: 2 }, { standbys: 1 });
+    expect(waysIn({ origin: o, status: null })).toEqual({
+      label: 'Fronted · 2',
+      tone: 'accent',
+      title: '2 fronted, 1 spare',
+    });
+    const none = origin('s');
+    expect(waysIn({ origin: none, status: null })).toMatchObject({
+      label: 'Fronted · 0',
+      tone: 'warn',
+    });
+  });
+});
+
+describe('fleetLine', () => {
+  test('nodes online and the people on them; origins do not count', () => {
+    expect(
+      fleetLine([
+        { online: true, usersOnline: 1000 },
+        { online: true, usersOnline: 284 },
+        { online: false, usersOnline: 7 },
+        { online: null, usersOnline: null },
+      ]),
+    ).toBe('2 online · 1,284 people');
+    expect(fleetLine([{ online: true, usersOnline: 1 }])).toBe('1 online · 1 person');
+    expect(fleetLine([{ online: null, usersOnline: null }])).toBeNull();
+    expect(fleetLine([])).toBeNull();
+  });
+});
+
+describe('parseHiddenColumns', () => {
+  test('keeps known columns, in order, and survives junk', () => {
+    expect(parseHiddenColumns('["load","bogus","checks"]')).toEqual(['checks', 'load']);
+    expect(parseHiddenColumns('nope')).toEqual([]);
+    expect(parseHiddenColumns('{"a":1}')).toEqual([]);
+    expect(parseHiddenColumns(null)).toEqual([]);
   });
 });

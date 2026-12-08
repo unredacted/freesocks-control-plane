@@ -339,7 +339,9 @@
       data-slot="step-dialog"
       class={cn(
         DIALOG_FIT,
-        'grid max-h-[min(40rem,calc(100dvh-2rem))] min-h-[26rem] grid-cols-[230px_minmax(0,1fr)] gap-0 overflow-hidden rounded-[14px] p-0 sm:max-w-[860px]',
+        // One row held to the dialog's height: a long step scrolls inside the
+        // pane and the footer stays in view (an auto row grew past it).
+        'grid max-h-[min(40rem,calc(100dvh-2rem))] min-h-[26rem] grid-cols-[230px_minmax(0,1fr)] grid-rows-[minmax(0,1fr)] gap-0 overflow-hidden rounded-[14px] p-0 sm:max-w-[860px]',
       )}
     >
       {@render frame()}

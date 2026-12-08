@@ -48,6 +48,8 @@ const node = (nodeUuid: string, name: string, usersOnline: number) => ({
   tags: [],
   xrayVersion: null,
   frontKeys: null,
+  numbers: { keys: null, online: null, trafficToday: null, cpu: null, statsAt: null },
+  checks: null,
   profile: { profileUuid: 'p', name: 'Default', transportCount: 1, changedAt: null },
   transports: [{ tag: 't', realityPublicKeyMismatch: false, modeGroups: [], addresses: [] }],
 });
@@ -196,13 +198,40 @@ describe('Nodes', () => {
     const text = await mount('/admin/servers/nodes');
     for (const name of ['node-direct', 'node-fronted', 'node-b', 'office-box'])
       expect(text).toContain(name);
-    expect(text).toContain('3 fronted, 1 spare');
+    expect(text).toContain('Fronted · 3');
     expect(text).toContain('Direct');
     expect(text).toContain('Added by hand');
-    expect(text).toContain('Backend: all');
     expect(text).toContain('Panel A');
-    expect(text).toContain('Technical columns');
+    expect(text).toContain('Columns');
     expect(text).not.toContain('Provider check');
+    // The header: people online across both backends; one card per backend.
+    expect(text).toContain('3 online · 47 people');
+    expect(document.querySelectorAll('[data-slot="backend-card"]').length).toBe(2);
+    expect(text).toContain('Remnawave');
+  });
+
+  test('worst first: a node that is not online comes before the fine ones', async () => {
+    const tree = ANSWERS['/api/v1/admin/servers/panel-a/tree'] as { nodes: { online: boolean }[] };
+    tree.nodes[1]!.online = false;
+    try {
+      await mount('/admin/servers/nodes');
+      const names = [...document.querySelectorAll('[data-slot="nodes-table"] tbody tr')].map((tr) =>
+        tr.querySelector('.font-mono')?.textContent?.trim(),
+      );
+      expect(names[0]).toBe('node-fronted');
+    } finally {
+      tree.nodes[1]!.online = true;
+    }
+  });
+
+  test('changes from here off: one line with a link to Settings, no switches', async () => {
+    const text = await mount('/admin/servers/nodes');
+    expect(text).toContain('Changes from here are off');
+    const link = [...document.querySelectorAll('a')].find((a) =>
+      a.textContent?.includes('Turn them on in Settings'),
+    );
+    expect(link?.getAttribute('href')).toContain('/settings');
+    expect(document.querySelector('[role="switch"]')).toBeNull();
   });
 
   test('filters: Fronted, Added by hand and one backend', async () => {
@@ -217,21 +246,23 @@ describe('Nodes', () => {
     text = await mount('/admin/servers/nodes?backend=panel-b');
     expect(text).toContain('node-b');
     expect(text).not.toContain('node-direct');
-    expect(text).toContain('Backend: Panel B');
+    expect(text).toContain('Only Panel B');
   });
 
-  test('technical columns bring the All origins columns', async () => {
+  test('Technical details bring the All origins columns, without a second Action needed', async () => {
     const text = await mount('/admin/servers/nodes?columns=technical');
     expect(text).toContain('Provider check');
     expect(text).toContain('Qualification');
     expect(text).toContain('Members dark');
     expect(text).toContain('No origin: members connect directly.');
+    expect(text).not.toContain('Needs attention');
+    expect(text).not.toContain('Readiness');
   });
 
   test('a failed origin status read is an error with Retry, not an empty status', async () => {
     failing.add('/api/v1/admin/edges/attention');
     const text = await mount('/admin/servers/nodes');
-    expect(text).not.toContain('3 fronted, 1 spare');
+    expect(text).not.toContain('Fronted · 3');
     const buttons = [...document.querySelectorAll('button')].map((b) => b.textContent ?? '');
     expect(buttons.some((b) => /Retry|Try again/.test(b))).toBe(true);
   });
@@ -242,5 +273,30 @@ describe('Nodes', () => {
     expect(asked.some((p) => p.startsWith('/api/v1/admin/servers/panel-a/'))).toBe(false);
     // The other backend's fronted node is not listed as a stray origin.
     expect(text).not.toContain('node-fronted');
+  });
+
+  test('no backend: one empty state that opens Add a backend', async () => {
+    const summary = ANSWERS['/api/v1/admin/servers/summary'] as { instances: unknown[] };
+    const kept = summary.instances;
+    summary.instances = [];
+    try {
+      const text = await mount('/admin/servers/nodes');
+      expect(text).toContain('No backend yet');
+      // An origin added by hand needs no backend: it is still listed.
+      expect(text).toContain('office-box');
+      const add = [...document.querySelectorAll('button')].find(
+        (b) => b.textContent?.trim() === 'Add a backend',
+      );
+      expect(add).toBeDefined();
+    } finally {
+      summary.instances = kept;
+    }
+  });
+
+  test('?add=backend opens Add a backend', async () => {
+    await mount('/admin/servers/nodes?add=backend');
+    const text = (document.body.textContent ?? '').replace(/\s+/g, ' ');
+    expect(text).toContain('Connect your Remnawave panel');
+    expect(text).toContain('Step 1 of 3');
   });
 });
