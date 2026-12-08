@@ -1834,13 +1834,52 @@ section, docs/edges.md "Admin section"):
 
 | Tab       | Path                                                                                                                                                                             | What                                                                                                                                                                                                                                                                                                        |
 | --------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Overview  | `/admin/servers`                                                                                                                                                                 | Status, ONE Action needed list, Automatic work, tiles, readiness, fronted nodes, activity (`?protect=1`: protect sheet, `?run=<id>`: progress).                                                                                                                                                             |
+| Overview  | `/admin/servers`                                                                                                                                                                 | Below ("The Overview"): verdict, figures, ONE Action needed list, nodes, countries, Getting started (`?protect=1`: protect sheet, `?run=<id>`: progress).                                                                                                                                                   |
 | Nodes     | `/admin/servers/nodes[?backend=<slug>][&show=][&columns=technical]`                                                                                                              | Below. Every node of every backend in one table; **Technical columns** is the old All origins. An origin's details are at `/admin/servers/origins/<slug>/details`.                                                                                                                                          |
 | Countries | `/admin/servers/countries[/<CC>]`, `/admin/servers/countries/lists`                                                                                                              | Every censored country, the list editor and the Delivery card; one country by section (`?section=`); the country lists.                                                                                                                                                                                     |
 | SNIs      | `/admin/servers/snis[?country=][&sni=]`, `/admin/servers/snis/ports`, `/admin/servers/snis/lists/<slug>`, `/admin/servers/snis/find[/<network>]`, `/admin/servers/snis/settings` | Every SNI as seen from one country (`?sni=` opens one in a sheet), **Ports** (each SNI list and the transports using it), one SNI list, **Find more** (every network, one network) and **Settings** (the switches, checks from inside countries and the SNI knobs; the old `/snis/checks` redirects there). |
 | Probes    | `/admin/servers/probes`                                                                                                                                                          | Outside reachability: the matrix, runs, probe now, custom targets.                                                                                                                                                                                                                                          |
 | Providers | `/admin/servers/providers[/<id>]`, `/admin/servers/providers/templates`                                                                                                          | Accounts with spend against caps (`?add=1` adds one), one account (`?tab=`, docs/edges.md), and all templates.                                                                                                                                                                                              |
 | Settings  | `/admin/servers/settings[?group=][&q=][&changed=1][&field=]`                                                                                                                     | Every setting, in groups, with a search (docs/edges.md "Admin section"). Its sub-views: **Backends** (`/admin/servers/settings/backends[?backend=<slug>]`) and **Mode pools** (`/admin/servers/settings/mode-pools`).                                                                                       |
+
+#### The Overview
+
+`/admin/servers` (`edges/simple/EdgesHome.svelte`) answers "is anything wrong, and what do I do?"
+from what the other tabs already read. The pure parts are `servers/overview/fleetModel.ts` (the
+hero, the Nodes card, the country cards, Getting started, the top bar) and
+`servers/overview/overviewModel.ts` (the Action needed rows), both unit-tested. A figure not known
+is left out, never shown as 0. Top to bottom:
+
+- **The hero**: a verdict line ("Works", "Works, 3 to look at", "10 to look at, 2 critical",
+  "Down, no node online"; a source that could not be read never reads "Works" alone) with when it
+  was read and a Check again button; the headline ("6 nodes online · 1,284 people connected",
+  people from each node's `numbers.online.now`); and up to three figures: Nodes online (of N,
+  n fronted), Traffic today (since 00:00 UTC), Countries with a block (which).
+- **Action needed**, beside the hero: ONE list, worst first, one line per kind
+  (`groupRows`), four lines then "Show all". Its foot holds Automatic replacement (Pause, or
+  Turn on behind a confirm), a Resume line while new work is paused, and "All switches"
+  (Settings).
+- **Nodes**: the worst five nodes (status, 24 h checks from members' side, people online, load,
+  how members reach it: Direct, Fronted · N, Added by hand), "All N nodes", "+ Node" and Front a
+  node.
+- **One card per censored country**: a pill (at risk, blocked, reachable, not known), one line
+  ("8 of 9 ways in work, 1 blocked") and the country's 24 h bars across every node.
+- **Getting started**, only until the first node is fronted: add a backend, a node, the
+  censored countries, a provider account, then Front a node (the fleet readiness checklist
+  folds under that step). On a first run the empty Nodes card and country cards are left out.
+
+**One problem count.** The verdict, the Action needed badge and the Servers top bar's fleet
+chip all show the number of lines Action needed lists ("For later" left out, notes included):
+`fleetModel.ts` `actionSummary`, worded `toLookAt` ("10 to look at"). Both the Overview and the
+top bar build that list with `servers/lib/actionNeeded.svelte.ts` from the same cached queries
+(each renders one `BackendFeed` per backend), never a second way of counting; the chip's dots
+are still one per node. With nothing listed the chip says "All working" (or "Not all read",
+"Not checked yet", "No nodes"). `fleetModel.test.ts` "one problem count" pins it.
+
+**The top bar** (`components/ServersTopbar.svelte`, above the tab bar on every Servers page):
+the search (⌘K or Ctrl+K: nodes, censored countries, addresses, `fleetModel.ts` `searchFleet`)
+and the fleet chip, which opens the Overview when something is listed, else Nodes. Its fleet is
+`servers/lib/fleet.svelte.ts` (the Nodes table's rows).
 
 **Backends** lists the backend servers keys are issued on (add, edit, remove; a link to each
 Remnawave server's nodes), each Remnawave server's **Mode groups** (the same card as on Nodes: add,

@@ -73,7 +73,11 @@ vi.mock('@client/lib/edgesApi', async (importOriginal) => ({
       countries: [
         {
           country: 'XA',
-          totals: { originsAtRisk: 0, addresses: { blocked: 1 }, names: { blocked: 0 } },
+          totals: {
+            originsAtRisk: 0,
+            addresses: { proven: 2, blocked: 1, unknown: 0 },
+            names: { proven: 1, blocked: 0, unknown: 0 },
+          },
           meantFor: { locations: 0, blocked: 0 },
         },
       ],
@@ -95,13 +99,61 @@ vi.mock('@client/lib/serversApi', async (importOriginal) => ({
   serverTreeQuery: () =>
     q({
       state: { ok: flags.panelOk },
-      nodes: [{ nodeUuid: 'n1', name: 'node-a', online: true, isDisabled: false, transports: [] }],
+      nodes: [
+        {
+          nodeUuid: 'n1',
+          name: 'node-a',
+          countryCode: 'DE',
+          online: true,
+          isDisabled: false,
+          usersOnline: 12,
+          transports: [],
+          numbers: {
+            keys: null,
+            online: { now: 1284, peak24h: null, peakAt: null, line: [] },
+            trafficToday: null,
+            cpu: { load5: 1, cores: 4, percent: 25 },
+            statsAt: null,
+          },
+          checks: {
+            from: new Date().toISOString(),
+            bars: Array(48).fill('ok'),
+            transports: [
+              { tag: 't', app: null, countries: [{ country: 'XA', bars: Array(48).fill('warn') }] },
+            ],
+            addresses: [],
+          },
+        },
+      ],
       profiles: [],
       unattached: { addresses: [] },
     }),
   intentsQuery: () =>
     q({
-      intents: [{ nodeUuid: 'n1', name: 'node-a' }],
+      intents: [
+        {
+          nodeUuid: 'n1',
+          name: 'node-a',
+          id: 'i-1',
+          machineName: null,
+          mode: {
+            slug: 'freedom',
+            name: 'Freedom',
+            shape: { transport: 'reality', fronting: 'direct' },
+          },
+          modeEnabled: true,
+          state: 'ready',
+          code: null,
+          stage: 'live',
+          disposition: 'live',
+          adopted: false,
+          maintenance: false,
+          run: null,
+          protection: null,
+          retirement: null,
+          extraModes: [],
+        },
+      ],
       holds: [{ id: 'h1', heldNodeNames: ['node-a'], since: new Date().toISOString() }],
     }),
   setupQuery: () => q({ exists: true, state: 'ready', running: false, code: null }),
@@ -133,30 +185,57 @@ async function mountHome() {
 }
 
 describe('Overview', () => {
-  test('one sentence, one merged Action needed list, the switches and the tiles', async () => {
+  test('the hero: verdict, headline, stats, and one merged Action needed list', async () => {
     await mountHome();
 
-    const text = document.body.textContent ?? '';
-    expect(document.querySelector('[role="status"]')?.textContent).toMatch(
-      /1 node online\. 2 actions needed\./,
+    const status = document.querySelector('[role="status"]:not([aria-label])');
+    expect(status?.textContent).toMatch(/Works, 2 to look at · checked just now/);
+    expect(document.querySelector('h1')?.textContent?.replace(/\s+/g, ' ').trim()).toBe(
+      '1 node online · 1,284 people connected',
     );
+    const stats = [...document.querySelectorAll('[data-slot="stat-tiles"] dt')].map(
+      (d) => d.textContent,
+    );
+    // Traffic is not reported by the node: its stat is left out.
+    expect(stats).toEqual(['Nodes online', 'Countries with a block']);
     // Edge attention and the backend's hold, in one list.
     const rows = document.querySelectorAll('ul[aria-label="Action needed"] > li');
     expect(rows).toHaveLength(2);
+    // The badge counts the same lines as the verdict (and the top bar's chip).
+    expect(document.querySelector('[data-slot="count-badge"]')?.textContent?.trim()).toBe('2');
+    expect(rows[0]?.textContent).toMatch(/Block suspected/);
     expect(rows[1]?.textContent).toMatch(/node-a is held closed since a profile change/);
-    // Automatic work: new work, Freedom, and both panel switches.
-    expect(text).toMatch(/New work is running/);
-    expect(text).toMatch(/Freedom modes only through fronted addresses/);
-    expect(text).toMatch(/Read backends every 10 minutes/);
-    expect(text).toMatch(/Changes from here/);
-    // Tiles.
-    const tiles = [...document.querySelectorAll('ul[aria-label="Figures"] > li')].map((li) =>
-      li.textContent?.replace(/\s+/g, ' ').trim(),
+    // The fleet switches moved out: Settings has them.
+    const text = document.body.textContent ?? '';
+    expect(text).not.toMatch(/Read backends every 10 minutes/);
+    expect(text).toMatch(/All switches/);
+  });
+
+  test('the Nodes card and the country cards', async () => {
+    await mountHome();
+    const table = document.querySelector('table');
+    const row = table?.querySelector('tbody tr');
+    expect(row?.textContent).toMatch(/node-a/);
+    expect(row?.textContent).toMatch(/Germany/);
+    expect(row?.querySelector('a')?.getAttribute('href')).toBe(
+      '/admin/servers/nodes/n1?backend=main',
     );
-    expect(tiles[0]).toMatch(/Nodes 1 · \? · 0/);
-    expect(tiles[1]).toMatch(/Countries 1 of 1/);
-    // No fronted node yet: the offer to front one.
-    expect(text).toMatch(/A fronted node gives members a provider address/);
+    const card = document.querySelector('a[href="/admin/servers/countries/XA"]');
+    expect(card?.textContent).toMatch(/1 blocked/);
+    expect(card?.textContent).toMatch(/2 of 3 ways in work, 1 blocked/);
+  });
+
+  test('Getting started shows until a node is fronted', async () => {
+    await mountHome();
+    const steps = [...document.querySelectorAll('ol > li')];
+    expect(steps.map((li) => li.getAttribute('aria-current'))).toEqual([
+      null,
+      null,
+      null,
+      'step',
+      null,
+    ]);
+    expect(steps[3]?.textContent).toMatch(/Connect a provider account/);
   });
 
   test('a failed edge attention read shows inline; the backend rows still list', async () => {
@@ -173,9 +252,7 @@ describe('Overview', () => {
   test('a failed panel read is not counted as online and is listed as Action needed', async () => {
     flags.panelOk = false;
     await mountHome();
-    expect(document.querySelector('[role="status"]')?.textContent).toMatch(
-      /Node status could not be read\. 3 actions needed\./,
-    );
+    expect(document.querySelector('h1')?.textContent).toMatch(/Node status could not be read/);
     expect(document.body.textContent).toMatch(/The panel could not be read/);
   });
 });

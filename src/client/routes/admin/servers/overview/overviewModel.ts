@@ -15,21 +15,17 @@
  *                             outcome, nodes not enrolled), SNI lists that need
  *                             you, countries where a node has no working address,
  *                             and provider accounts at their cost cap.
- *   statusSentence(input)     the one status sentence and its dot.
- *   overviewTiles(input)      the four tiles: Nodes, Countries, Spend, Probes.
- *   mergeActivity(input)      one timeline from every fronted node's timeline
- *                             and every backend's recent changes, newest first.
- *   freedomSummary(preview)   what "Freedom only through edges" holds back.
- *   backendNodeCounts(tree), unadoptedCount(nodes, intents), atRiskCount(origins),
+ *   backendNodeCounts(tree), unadoptedCount(nodes, intents), frontedCount(origins),
  *   oldestRead(times)         the per-source figures the page and BackendFeed feed in.
+ *
+ * The verdict, headline, stats, node rows, country cards and Getting started
+ * are fleetModel.ts.
  *
  * Words follow docs/servers.md: plain, short, "fronted", "Action needed",
  * never "names" for SNIs, no dashes.
  */
-import type { AttentionItem, FleetStatus, FreedomPreview } from '@shared/contracts/edges';
-import { auditActionLabel, type Tone } from '@client/lib/edgeCodes';
+import type { AttentionItem } from '@shared/contracts/edges';
 import { attentionHeading, attentionSubject, attentionWho } from '../../edges/lib/attention';
-import { collapseRepeats } from '@client/lib/collapseRepeats';
 import { splitLead } from '@client/lib/splitLead';
 import { edgesPaths } from '../../edges/lib/routes';
 import { countryLabel } from '../../edges/countries/words';
@@ -38,13 +34,11 @@ import type { NamesAttention } from '../../edges/names/lib/transportWords';
 import { serversPaths } from '../lib/routes';
 import {
   ago,
-  opRepeatKey,
   opTitle,
   opWords,
   portChangeTitle,
   portChangeWords,
   type AttentionRow,
-  type Dot,
   type OpLike,
   type PortChangeLike,
 } from '../lib/words';
@@ -542,13 +536,6 @@ export function frontedCount(
   ).length;
 }
 
-/** Fronted nodes with no working address: a fronted origin whose status dot is red. */
-export function atRiskCount(
-  origins: readonly { status: { fronted: boolean; dot: string } }[],
-): number {
-  return origins.filter((o) => o.status.fronted && o.status.dot === 'red').length;
-}
-
 /**
  * When the oldest data shown was read (ms), from every source that has data;
  * 0 while none has. "Updated N s ago" uses it, so it never claims fresher data.
@@ -556,303 +543,4 @@ export function atRiskCount(
 export function oldestRead(times: readonly number[]): number {
   const read = times.filter((t) => t > 0);
   return read.length > 0 ? Math.min(...read) : 0;
-}
-
-export interface StatusInput {
-  /** Nodes switched on across every backend, and how many are online; null before any backend answered. */
-  nodes: { online: number; total: number } | null;
-  /** The edge fleet status (the attention response), null before it answered. */
-  fleet: Pick<FleetStatus, 'protected' | 'total'> | null;
-  rows: readonly Pick<OverviewRow, 'severity'>[];
-  /** A source of Action needed could not be read: the dot is never green then. */
-  incomplete?: boolean;
-  /** A backend's panel read failed, so its nodes are not counted. */
-  nodesUnread?: boolean;
-}
-
-/** "6 nodes online, 4 fronted. 2 actions needed." and its dot. */
-export function statusSentence(s: StatusInput): { dot: Dot; text: string } {
-  const parts: string[] = [];
-  // A loaded empty fleet is "0 fronted", not "not known".
-  const fronted = s.fleet ? s.fleet.protected : null;
-  if (s.nodes && s.nodes.total > 0) {
-    const n = s.nodes;
-    const online =
-      n.online === n.total
-        ? `${plural(n.total, 'node')} online`
-        : `${n.online} of ${plural(n.total, 'node')} online`;
-    parts.push(fronted !== null ? `${online}, ${fronted} fronted.` : `${online}.`);
-  } else if (s.fleet && s.fleet.total > 0) {
-    parts.push(`${plural(s.fleet.protected, 'node')} fronted.`);
-  } else if (s.nodesUnread) {
-    parts.push('Node status could not be read.');
-  } else {
-    parts.push('No nodes yet.');
-  }
-  const count = s.rows.length;
-  parts.push(count === 0 ? 'No action needed.' : `${plural(count, 'action')} needed.`);
-  const empty = !(s.nodes && s.nodes.total > 0) && !(s.fleet && s.fleet.total > 0);
-  let dot: Dot = 'green';
-  if (
-    s.rows.some((r) => r.severity === 'critical') ||
-    (s.nodes && s.nodes.total > 0 && s.nodes.online === 0)
-  )
-    dot = 'red';
-  else if (count > 0 || s.incomplete || (s.nodes && s.nodes.online < s.nodes.total)) dot = 'amber';
-  else if (empty) dot = 'grey';
-  return { dot, text: parts.join(' ') };
-}
-
-// --- tiles ------------------------------------------------------------------------------------------
-
-export interface Tile {
-  id: 'nodes' | 'countries' | 'spend' | 'probes';
-  label: string;
-  value: string;
-  hint: string;
-  tone: Tone;
-  href: string;
-}
-
-export interface TilesInput {
-  nodes: { online: number; total: number } | null;
-  fleet: Pick<FleetStatus, 'protected' | 'total'> | null;
-  /** Fronted nodes whose status dot is red (no working address). */
-  atRisk: number | null;
-  countries: readonly CountryInput[] | null;
-  providers: readonly ProviderInput[] | null;
-  probe: { usedLastHour: number | null; hourlyBudget: number | null; enabled: boolean | null };
-}
-
-const q = (n: number | null | undefined) => (n === null || n === undefined ? '?' : String(n));
-
-/** Amounts per currency, never added across currencies. */
-function sumByCurrency(pairs: Iterable<[string, number]>): Map<string, number> {
-  const out = new Map<string, number>();
-  for (const [cur, n] of pairs) out.set(cur, (out.get(cur) ?? 0) + n);
-  return out;
-}
-
-function spendTile(providers: readonly ProviderInput[] | null): Omit<Tile, 'id' | 'href'> {
-  const label = 'Spend a month';
-  if (!providers)
-    return { label, value: '?', hint: 'Estimated from live addresses.', tone: 'muted' };
-  // A switched-off account still pays for its live addresses, so its spend
-  // counts; only switched-on accounts' caps do, as only they make new ones.
-  const priced = providers.filter((p) => p.cost);
-  const enabled = priced.filter((p) => p.enabled);
-  const spend = sumByCurrency(
-    priced.flatMap((p) =>
-      p.cost!.spend.totals.map((t): [string, number] => [t.currency, t.monthly]),
-    ),
-  );
-  const caps = sumByCurrency(
-    enabled
-      .filter((p) => p.cost!.monthlyCap !== null && p.cost!.currency)
-      .map((p): [string, number] => [p.cost!.currency!, p.cost!.monthlyCap!]),
-  );
-  const unpriced = priced.reduce((a, p) => a + p.cost!.spend.unpriced, 0);
-  const atCap = enabled.some((p) => p.cost!.spend.atCap);
-  const currencies = [...new Set([...spend.keys(), ...caps.keys()])].sort();
-  if (currencies.length === 0)
-    return {
-      label,
-      value: unpriced > 0 ? 'Not known' : 'None',
-      hint:
-        unpriced > 0
-          ? `${plural(unpriced, 'address', 'addresses')} without a known price.`
-          : 'No live address costs anything now.',
-      tone: 'muted',
-    };
-  const value = currencies
-    .map((cur) => {
-      const s = money(spend.get(cur) ?? 0, cur);
-      const cap = caps.get(cur);
-      return cap !== undefined ? `${s} / ${money(cap, cur)}` : s;
-    })
-    .join(' + ');
-  const capWords =
-    caps.size > 0
-      ? 'Estimated from live addresses, against the caps.'
-      : 'Estimated from live addresses. No cap is set.';
-  return {
-    label,
-    value,
-    hint:
-      unpriced > 0
-        ? `${capWords} ${plural(unpriced, 'address', 'addresses')} without a price.`
-        : capWords,
-    tone: atCap ? 'warning' : 'neutral',
-  };
-}
-
-function probeTile(p: TilesInput['probe']): Omit<Tile, 'id' | 'href'> {
-  const label = 'Probe budget';
-  if (p.enabled === false)
-    return {
-      label,
-      value: 'Off',
-      hint: 'Reachability checks are off in the settings.',
-      tone: 'muted',
-    };
-  if (p.hourlyBudget === null)
-    return { label, value: '?', hint: 'Probe runs in the last hour.', tone: 'muted' };
-  if (p.hourlyBudget <= 0)
-    return {
-      label,
-      value: 'None',
-      hint: 'The hourly budget allows no probe runs.',
-      tone: 'warning',
-    };
-  if (p.usedLastHour === null)
-    return {
-      label,
-      value: `of ${p.hourlyBudget}`,
-      hint: 'Probe runs in the last hour.',
-      tone: 'muted',
-    };
-  const ratio = p.usedLastHour / p.hourlyBudget;
-  return {
-    label,
-    value: `${Math.round(ratio * 100)}%`,
-    hint: `${p.usedLastHour} of ${p.hourlyBudget} probe runs used in the last hour.`,
-    tone: ratio >= 1 ? 'danger' : ratio >= 0.8 ? 'warning' : 'neutral',
-  };
-}
-
-/** The four tiles. A figure not loaded yet reads "?". */
-export function overviewTiles(t: TilesInput): Tile[] {
-  const fronted = t.fleet ? t.fleet.protected : null;
-  const blocked = t.countries
-    ? t.countries.filter(
-        (c) =>
-          c.totals.originsAtRisk > 0 ||
-          c.totals.addresses.blocked > 0 ||
-          c.totals.names.blocked > 0,
-      ).length
-    : null;
-  return [
-    {
-      id: 'nodes',
-      label: 'Nodes',
-      value: `${q(t.nodes?.online)} · ${q(fronted)} · ${q(t.atRisk)}`,
-      hint: 'Online · fronted · at risk',
-      tone: (t.atRisk ?? 0) > 0 ? 'danger' : 'neutral',
-      href: serversPaths.nodes(),
-    },
-    {
-      id: 'countries',
-      label: 'Countries',
-      value: t.countries ? `${blocked} of ${t.countries.length}` : '?',
-      hint: 'With a block now',
-      tone: (blocked ?? 0) > 0 ? 'warning' : 'neutral',
-      href: edgesPaths.countries(),
-    },
-    { id: 'spend', ...spendTile(t.providers), href: edgesPaths.providers() },
-    { id: 'probes', ...probeTile(t.probe), href: edgesPaths.probes() },
-  ];
-}
-
-// --- recent activity --------------------------------------------------------------------------------
-
-/** An audit row of a fronted node's timeline (`TimelineResponse.entries`, the fields read here). */
-export interface TimelineEntryInput {
-  id: string;
-  action: string;
-  payload: unknown;
-  createdAt: string;
-  subject?: string;
-}
-
-export interface ActivityInput {
-  timelines: readonly {
-    slug: string;
-    /** The node's name as the Overview shows it. */
-    name: string;
-    href: string;
-    entries: readonly TimelineEntryInput[];
-  }[];
-  backends: readonly {
-    slug: string;
-    name: string;
-    ops: readonly (OpLike & {
-      id: string;
-      open: boolean;
-      createdAt: string;
-      settledAt: string | null;
-    })[];
-  }[];
-  max?: number;
-}
-
-export interface ActivityEntry {
-  key: string;
-  /** ISO time. */
-  at: string;
-  /** Whose activity it is: a node, or a backend for its changes. */
-  who: string;
-  text: string;
-  href: string | null;
-  dot: Dot | null;
-}
-
-/**
- * Check results (outside probes, results from countries) are left out: they
- * come every few minutes and have their own pages (Probes, Countries).
- */
-const QUIET_ACTION = /^(probe\.|edge\.country\.)/;
-
-/** One timeline, newest first: runs and replacements from the nodes, changes from the backends. */
-export function mergeActivity(input: ActivityInput): ActivityEntry[] {
-  const out: ActivityEntry[] = [];
-  for (const t of input.timelines)
-    for (const e of t.entries) {
-      if (e.subject === 'probe' || QUIET_ACTION.test(e.action)) continue;
-      out.push({
-        key: `t:${t.slug}:${e.id}`,
-        at: e.createdAt,
-        who: t.name,
-        text: auditActionLabel(e.action, e.payload),
-        href: t.href,
-        dot: null,
-      });
-    }
-  const multi = input.backends.length > 1;
-  for (const b of input.backends)
-    for (const g of collapseRepeats(b.ops, opRepeatKey)) {
-      const op = g.item;
-      const w = opWords(op);
-      out.push({
-        key: `o:${b.slug}:${op.id}`,
-        at: op.settledAt ?? op.createdAt,
-        who: multi ? b.name : 'Backend',
-        text: `${opTitle(op)}${g.count > 1 ? ` (${g.count} times)` : ''}. ${w.sentence}`,
-        href: serversPaths.nodes(multi ? { backend: b.slug } : {}),
-        dot: w.dot,
-      });
-    }
-  out.sort((a, b) => Date.parse(b.at) - Date.parse(a.at) || a.key.localeCompare(b.key));
-  return out.slice(0, input.max ?? 10);
-}
-
-// --- Freedom delivery -------------------------------------------------------------------------------
-
-/** What "Freedom only through edges" holds back, in one or two sentences (the confirm dialog). */
-export function freedomSummary(p: Pick<FreedomPreview, 'on' | 'approximate' | 'totals'>): string {
-  const { withheldNodes, affectedMembers, cutOffMembers } = p.totals;
-  if (withheldNodes === 0) return 'Every node of a freedom mode is fronted.';
-  const nodes = `${plural(withheldNodes, 'node')} ${p.on ? (withheldNodes === 1 ? 'is' : 'are') : 'would be'} held back from freedom members.`;
-  if (affectedMembers === 0) return `${nodes} No member is on them now.`;
-  const moved = affectedMembers - cutOffMembers;
-  const parts = [
-    ...(moved > 0
-      ? [`${plural(moved, 'member moves', 'members move')} to a fronted node at their next refresh`]
-      : []),
-    ...(cutOffMembers > 0
-      ? [
-          `${plural(cutOffMembers, 'member gets', 'members get')} nothing until their node is fronted`,
-        ]
-      : []),
-  ];
-  return `${nodes} ${parts.join(', and ')}.${p.approximate ? ' At least, as the count stopped early.' : ''}`;
 }

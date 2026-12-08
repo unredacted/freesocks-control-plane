@@ -6,6 +6,9 @@
    *
    * Props:
    *   tones: UiTone[]        one per node (ok / warn / bad; info and muted count as not checked)
+   *   words?: { label, tone }  what it says instead of counting the dots (the Servers
+   *                          top bar passes the Action needed count, so the chip
+   *                          and the Overview say the same number)
    *   href?: string
    *   class?: string
    */
@@ -15,10 +18,11 @@
 
   interface Props {
     tones: readonly UiTone[];
+    words?: { label: string; tone: UiTone };
     href?: string;
     class?: string;
   }
-  let { tones, href, class: className }: Props = $props();
+  let { tones, words: given, href, class: className }: Props = $props();
 
   const MAX = 12;
   const RANK: Record<UiTone, number> = { muted: 0, info: 1, ok: 2, warn: 3, bad: 4 };
@@ -28,7 +32,7 @@
     bad: tones.filter((t) => t === 'bad').length,
     unknown: tones.filter((t) => t === 'info' || t === 'muted').length,
   });
-  const words = $derived(fleetWords(counts));
+  const words = $derived(given ?? fleetWords(counts));
   // The worst MAX, drawn best first: a problem's dot sits next to its words.
   const shown = $derived(
     [...tones]
