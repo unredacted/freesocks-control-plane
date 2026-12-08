@@ -2491,64 +2491,14 @@ The section has the simple screens and the technical pages.
 **The simple screens** (`simple/`):
 
 - **Overview** (`/admin/servers`, `EdgesHome`, the Overview tab): "Is anything wrong, and what do I
-  do?" It asks nothing of the server for itself: it reads what the other tabs read, and
-  `servers/overview/overviewModel.ts` (pure, unit-tested) merges it. Each backend's own queries
-  and each fronted node's timeline run in a component that draws nothing (`BackendFeed`,
-  `TimelineFeed`) and hand their data up, sharing the other pages' cache. Top to bottom:
-  - **One status sentence** with a dot and "Updated N s ago": nodes online across every
-    backend, how many are fronted (the attention response's `fleet`), and how many actions are
-    needed ("6 nodes online, 4 fronted. 2 actions needed.", or "No action needed."; a loaded
-    empty fleet reads "0 fronted"). A backend whose last panel read failed is not counted (its cached `online` flags
-    are not current). Red for a critical row or no node reachable, amber for any row, a node
-    offline, or a source that could not be read. "Updated N s ago" is the oldest read of
-    everything shown (edge summary and attention, countries, providers, each backend's queries).
-  - **Action needed**, ONE list, most urgent first (critical, warning, info; within one
-    severity the server's order of edge attention is kept, then the backends, countries and
-    providers): every `attention` item (drawn by `AttentionList`, so its words, confirms and
-    calls are unchanged; the endpoint test opens the test card at the top of the list, go-live
-    calls `require-edges` and renders the same card for whatever comes back pending; when
-    `attention` cannot be read, its error and Retry show inline and the other rows still list);
-    each backend's failed panel read ("The panel could not be read"), holds (Release), setup, stored keys that do not match, edits made on the backend
-    (Seen it), addresses that point at nothing, changes of unknown outcome, port changes waiting
-    on you, and switched-on nodes that serve members without being enrolled; SNI lists with a next
-    step (`namesNeedsYou`); countries where a node has no working address or a location set for it is
-    blocked; provider accounts at or close to their cost cap. Rows of one kind and severity are
-    ONE line (`overviewModel.ts` `groupRows`: "Address unreachable (4) node-a, node-b"), opening to
-    the items with their own buttons; the kind's explanation and fix (and a reason every item
-    shares) are said once on the group. Every line is an `IssueRow`
-    (`edges/components/IssueRow.svelte`): severity icon, title, who it is about, at most one short
-    line, when it started and the button; why, the reason, what to do and the full facts wait
-    behind the row's chevron. A non-edge row carries a `title` (its kind in a few words), a
-    one-sentence `text` and an optional `detail`; the heading counts lines by severity, and the
-    status sentence counts lines, not items. Six lines, then "Show all". Rows whose one step
-    reaches no member yet (`overviewModel.ts` `splitLater`, flagged `later` by `namesNeedsYou`)
-    are not in the list or any count: they sit under ONE quiet "For later" line below it,
-    closed by default, and come back by themselves once a node behind their port serves members.
-  - **Readiness** (the fleet `setup-status` checklist), only while setup is incomplete.
-  - **Automatic work**: the fleet switches in one place, each with one line saying what it does
-    and calling what its Settings card calls: Automatic replacement (`POST automation`; the line
-    under it says when spares or probes are left to you), New work running or paused (`POST
-maintenance/freeze` / `thaw`, behind a confirm; a reason is given from Settings), Freedom
-    modes only through edges (`POST freedom`; turning it on reads `freedom/preview` first and the
-    confirm says what it holds back), and, with a backend, Read panels every 10 minutes and
-    Changes from here (`PATCH servers config`, `manage.observe` / `manage.enabled`).
-  - **Four tiles**, each opening its tab: Nodes (online · fronted · at risk, a fronted node
-    whose status dot is red), Countries (with a block now), Spend a month (each account's
-    monthly estimate over its live addresses, switched-off accounts included as their live
-    addresses still bill, against the switched-on accounts' caps, per currency, never added
-    across currencies; there is no month-to-date figure), Probe budget (runs in the last hour against
-    `probe.hourlyBudget`).
-  - **Fronted nodes**: one row per fronted node (name, country, one sentence, dot; a live run
-    shows "Setting up, step N of 4" and opens its progress; a backend node's row opens its
-    Servers node page). A row that waits on the operator says what is wrong and what to do (the
-    item's label, then the first sentence of its fix, or the run's next step from
-    `lib/runNeedWords.ts`), never only that action is needed. With none, the primary **Front a
-    node** offer. While automatic replacement is off, a card with the cost and limitation
-    sentences shows once a node is live (the same offer sits on a run's Live card).
-  - **Recent activity**: one timeline, newest first, of every fronted node's runs and
-    replacements (its `timeline`, without probe and country results) and every backend's recent
-    changes (repeats folded), ten lines.
-    `?protect=1` opens the protect sheet, `?run=<id>` a run's progress.
+  do?" Described in docs/servers.md "The Overview": a hero (verdict, headline, three figures and
+  ONE Action needed list, the same list and count the Servers top bar's fleet chip shows), the
+  Nodes card, one card per censored country and Getting started until the first node is fronted.
+  It asks nothing of the server for itself: each backend's queries run in a component that draws
+  nothing (`BackendFeed`) and hand their data up, sharing the other pages' cache. The Action
+  needed rows and their grouping (`servers/overview/overviewModel.ts` `mergeAttention`,
+  `groupRows`, `splitLater`) are described there too. The fleet switches live in Settings.
+  `?protect=1` opens the protect sheet, `?run=<id>` a run's progress.
 - **Front a node** (`ProtectSheet` + `ProtectProgress`): three questions and then the
   progress. Which node (a backend's nodes; already fronted ones greyed; the plan from `POST
 setup-runs/plan` lists the transports in words, a closed "Not supported yet" disclosure and a
@@ -2572,68 +2522,48 @@ setup-runs/plan` lists the transports in words, a closed "Not supported yet" dis
   render rule on through the config PATCH, then continues. With the checks from each country
   on, each new address shows a chip per checked country ("IR: checking", then what its first
   round found), the checks read every 4 s while the run is live.
-- **A node's edges** (`NodeEdgesPanel`, no tabs), part of the node's ONE page: a backend node's
-  Servers node page embeds it (docs/servers.md "The page") and `/admin/servers/origins/<slug>`
-  redirects there (`nodeHomeOf`, keeping its query); an origin that is not a backend node (manual,
-  a whole Outline server) keeps it at that address, in the same section layout. On a node page
-  it sits in the Addresses section, a run's progress opens inline in Summary (`runHref`), and
-  its recent activity is the Activity section (`NodeActivity`). The status sentence, then **Addresses**
-  (`NodeProvidersCard` + `AddressRow`, words in `simple/addressWords.ts`): one group per
-  location of the node's provider set (its name and provider once, how many addresses are in
-  use and spare there, the count it wants and its options with Change), each holding
-  that location's addresses as one row apiece (a health dot, IPv4 and IPv6 side by side or the
-  name a CDN front answers on, In use / Spare / Retiring and whether it is tested, the transport
-  when the node has several, and every checked country in one line grouped by what the address
-  counts as there, "Works: CN RU IR · Not known: AE"); a location outside the set that holds
-  one of its addresses closes the groups, then any address of no listed location. The row
-  keeps its main action (Test it, Put it in use); **Details** slides open the rest:
-  the provider's and the outside checks, FCP's client check and "Check with FCP's client",
-  "Keep as a spare", and each country in full. A retiring address says
-  when it is deleted, from `drainUntil` and the 5-minute reconcile, and offers **Keep as a
-  spare** (the operator `reactivate`; never for a burned one), only while no rotation, restore
-  or pause holds the origin. **Removing is only in Technical details**: taking one address out
-  of use, deleting one and removing a location are not on this list. **Retire or remove**
-  beside its heading (`simple/RetireRemoveButton.svelte`) opens the node's Technical details at
-  the Edges tab (`?section=details&tab=edges`), where the edge menu has **Unpublish (keep as
-  standby)**, **Retire (drain, then delete)** (unpublish without `keepActive`: it drains for the
-  origin's drain time, then the reconcile deletes it), and **Delete** for an address not in use
-  (a retiring one reads **Delete now**: `DELETE edges/{id}`, the drain ends early, audited
-  `edge.delete` with `drainEndedEarly`; members who have not refreshed lose it), and a backend
-  node's **Locations** card (`relay/NodeLocationsCard.svelte`) has **Remove** (drains that
-  location's addresses, § "Provider sets"; never the last location);
-  each address in use or spare says what it counts as from every checked country, works /
-  blocked since / down / not checked yet, why, and whether that comes from its own checks, its
-  location or a mark, with a **Countries** menu: **Mark for a country** and **Check from every
-  country now**),
-  the primary **Replace address** (`ReplaceDialog`, which states the drain: the origin's
-  `drainMinutes`, or `edge.burnedDrainMinutes` for "Replace now, address is blocked" under
-  More; with no tested spare to switch to it says where Automatic would create the new
-  address and prices it as "The new address", never "This address", which reads as the one
-  being replaced), **Put it in use** on the spare the `pool_below_desired` item names (a
+- **A node's edges** are its node page's **Ways in** tab (`servers/node/WaysTab.svelte`,
+  docs/servers.md "The page"): a backend node's Servers node page, and for an origin that is not
+  a backend node (manual, a whole Outline server) the same shell at
+  `/admin/servers/origins/<slug>` (a backend node's origin address redirects to its node page,
+  `nodeHomeOf`, keeping its query). The tab draws countries, ways in and the node with lines
+  coloured by each country's verdict (`edgeCountryLines` + `countryLine`, the networks of the
+  newest round), the open address (`?address=`) with its actions, and **Every address**: one
+  row and one state each (In use, Spare, Replacing while a `replace` rotation of it runs,
+  Retiring), then Replace automatically (origin `autoRotate`, captioned when the global switch
+  is off), Locations and Trusted addresses as settings rows. The node's status sentence is the
+  page header's. Its actions: **Replace** (`ReplaceDialog`, which states the drain: the
+  origin's `drainMinutes`, or `edge.burnedDrainMinutes` for "Replace now, it is blocked" under
+  More; with no tested spare to switch to it says where Automatic would create the new address
+  and prices it as "The new address"), **Retire** (unpublish without `keepActive`: it drains for
+  the origin's drain time, then the reconcile deletes it) and **Take out of use** (unpublish
+  with `keepActive`, the address waits as a spare), **Check now** (one round from every checked
+  country, `POST countries/check`), **Check with FCP's app** on an L4 address while the client
+  check is configured; on a spare **Put in use** where the `pool_below_desired` item names it (a
   publish; when that spare would stay a spare because the free slot is held for a location the
-  node still lacks, the confirm says so, names the location, and offers Replace address or
-  removing the location instead), **Add a spare address** (`SpareDialog`: "Once tested, it may
-  be put in use at once" only when the dry run's `takesSlot` allows it, else that it stays a
-  spare and why), the per-node
-  "Replace addresses automatically" switch (origin `autoRotate`, captioned when the global
-  switch is off), the location groups of **Addresses** above (each pick with its addresses in
-  use and spare, cooling, untrusted; a location outside the set that holds one of its
-  addresses; what members miss; the addresses still missing, with their locations, added by
-  automatic upkeep only while `edge.enabled` and `edge.autoProvisionToDesired` are on for an
-  enabled node no setup owns (`upkeepAddsMissing`; otherwise "Nothing adds it on its own: add a
-  spare address there, or remove the location") and only in a trusted location (else "add a
-  spare address in ... and test it", § "Provider sets"); Add a location, with the regions an account
-  reaches, and Remove, § "Provider sets"; Replace and Add a spare take a "Where" choice),
-  "Recent activity" (the
-  timeline through `auditActionLabel`; each event opens its details in a side sheet, from
-  `GET relays/{id}/timeline/{auditId}`: who or what did it, how it ended, the addresses, run,
-  transport, probe target or setup run it names as links, its other recorded facts, and the
-  other steps of its run), and More: add
-  a spare address, **Front again** (an enrolled node live behind edges: a re-protect run, see
-  "Guided setup runs"; the primary action while the node waits to be fronted again), Technical
-  details, **Remove fronting** (`restore-direct`; the restore workflow's phase is shown while it
+  node still lacks, the confirm says so and offers Replace address, asking which address when
+  several of its transport are in use) or **Test it**, and **Delete**; on a retiring address
+  (it says when it is deleted, from `drainUntil` and the 5-minute reconcile) **Keep as a spare**
+  (the operator `reactivate`; never for a burned one) and **Delete now** (`DELETE edges/{id}`,
+  the drain ends early, audited `edge.delete` with `drainEndedEarly`; members who have not
+  refreshed lose it), only while no rotation, restore or pause holds the origin. "All details"
+  opens the address's sheet (`?edge=`, its menu and its **Countries** menu: **Mark for a
+  country**). **Add an address** (`SpareDialog`: "Once tested, it may be put in use at once"
+  only when the dry run's `takesSlot` allows it, else that it stays a spare and why) sits in
+  Every address's head and the ⋯ menu; the ⋯ menu also has **Bring in an address you already
+  run** (`ImportFrontDialog`: an existing load balancer or CDN name), **Add or remove a location** (one
+  dialog: the provider set's picks with their addresses in use and spare, cooling, untrusted,
+  what members miss, the addresses still missing, added by automatic upkeep only while
+  `edge.enabled` and `edge.autoProvisionToDesired` are on for an enabled node no setup owns
+  (`upkeepAddsMissing`) and only in a trusted location, Add a location with the regions an
+  account reaches, then the Locations card's **Remove**, which drains that location's
+  addresses and never removes the last, § "Provider sets"), **Front again** (an enrolled node
+  live behind edges: a re-protect run, see "Guided setup runs"; the primary action in the card
+  head while the node waits to be fronted again, as are Go live and Continue setup) and
+  **Remove fronting** (`restore-direct`; the restore's phase shows above the diagram while it
   runs, and a removal held at the direct check says why and offers **Skip restoring direct**,
-  § "Direct-Host hides and the restore workflow"). `?test=<edgeId>` opens the test card.
+  § "Direct-Host hides and the restore workflow"). The node's activity is its Activity tab.
+  `?test=<edgeId>` opens the test card.
 - **Providers** (`/admin/servers/providers`, `EdgesProviders`): the header says how many addresses
   are used of the accounts' limits and what they cost against their monthly caps, from the
   accounts' `cost` (`providers/spendWords.ts`: "Spend: about ... a month", "Against caps: ... of
@@ -2674,12 +2604,12 @@ setup-runs/plan` lists the transports in words, a closed "Not supported yet" dis
   (§ "The country view"). Read only: marks and checks stay on the node and name pages.
 - **Advanced** (`/admin/edges/advanced`): a plain list of links to the technical pages.
 
-**The technical pages**: **All origins** is the Nodes table with **Technical columns** on
-(`/admin/servers/nodes?columns=technical`, docs/servers.md "Nodes"; the old
+**The technical pages**: **All origins** is the Nodes table with **Technical details** on (its
+Columns menu; `/admin/servers/nodes?columns=technical`, docs/servers.md "Nodes"; the old
 `/admin/servers/origins` and `/admin/edges/advanced/origins` redirect there): the origin columns
 of the former dashboard's table (`overview/OriginCells.svelte`), and above and below it the fleet
-tiles, attention list, readiness whose steps link to where each is done (`setupStepTarget`) and
-probe chart (`overview/OriginsTechnical.svelte`); Nodes -> Add -> **Add an origin by hand**
+tiles and probe chart (`overview/OriginsTechnical.svelte`; the attention list and readiness are
+the Overview's, not repeated here); Nodes -> More -> **Add an origin by hand**
 (`?add=origin`) opens `NewRelayDialog` for a manual address or a whole Outline server. **Technical details**, the fold at the foot of a node's page (`relay/TechnicalDetails.svelte`; the old `/admin/servers/origins/<slug>/details` and `/admin/edges/relays/<slug>` redirect there, docs/servers.md "The page"):
 overview, edges (a backend node's Locations with Remove first, then the table; an edge being
 destroyed, or gone, shows no publication badge: it is neither in use nor a standby,

@@ -1,6 +1,6 @@
 <script lang="ts">
   /**
-   * One backend on Nodes, as one line of the Backends list: its dot and name,
+   * One backend, in its sheet on Nodes (./BackendSheet.svelte): its dot and name,
    * its one status sentence and when its panel was read (amber when reading
    * has fallen behind), then two disclosures, both closed by default:
    *
@@ -26,6 +26,7 @@
    *   observeOn: boolean                regular reading is on
    *   canChangeSetup: boolean           changes from here are on and the backend can be written to
    *   onSetUp: () => void               opens the setup sheet for this backend
+   *   expanded?: boolean                both disclosures start open (its sheet on Nodes)
    */
   import ChevronDown from '@lucide/svelte/icons/chevron-down';
   import { Badge } from '@client/components/ui/badge';
@@ -60,9 +61,20 @@
     observeOn: boolean;
     canChangeSetup: boolean;
     onSetUp: () => void;
+    expanded?: boolean;
   }
-  let { slug, name, canWrite, manageOn, setUp, active, observeOn, canChangeSetup, onSetUp }: Props =
-    $props();
+  let {
+    slug,
+    name,
+    canWrite,
+    manageOn,
+    setUp,
+    active,
+    observeOn,
+    canChangeSetup,
+    onSetUp,
+    expanded = false,
+  }: Props = $props();
 
   const uid = $props.id();
   const tree = serverTreeQuery(() => slug);
@@ -113,9 +125,11 @@
     hasCritical ? 'danger' : groups.some((g) => g.severity === 'warning') ? 'warning' : 'info',
   );
 
-  let actionsOpen = $state<boolean | null>(null);
+  // svelte-ignore state_referenced_locally
+  let actionsOpen = $state<boolean | null>(expanded ? true : null);
   const actionsShown = $derived(actionsOpen ?? hasCritical);
-  let detailsOpen = $state(false);
+  // svelte-ignore state_referenced_locally
+  let detailsOpen = $state(expanded);
 
   /** Panels are read every ten minutes; an hour without a read is worth a look. */
   const STALE_MS = 3_600_000;

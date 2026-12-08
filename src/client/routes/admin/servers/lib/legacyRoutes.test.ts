@@ -7,7 +7,11 @@ const RULES: ReadonlyArray<readonly [string, string, string]> = [
   // The Servers section's own moves.
   ['/admin/servers', '?instance=panel-a', '/admin/servers/nodes?backend=panel-a'],
   ['/admin/servers', '?instance=a&x=1', '/admin/servers/nodes?backend=a&x=1'],
-  ['/admin/servers/nodes/u1', '?instance=p&test=e1', '/admin/servers/nodes/u1?backend=p&test=e1'],
+  [
+    '/admin/servers/nodes/u1',
+    '?instance=p&test=e1',
+    '/admin/servers/nodes/u1?backend=p&test=e1&tab=ways',
+  ],
   ['/admin/servers/backends', '', '/admin/servers/settings/backends'],
   ['/admin/servers/pools', '?a=b', '/admin/servers/settings/mode-pools?a=b'],
   ['/admin/backend-servers', '', '/admin/servers/settings/backends'],
@@ -47,7 +51,7 @@ const RULES: ReadonlyArray<readonly [string, string, string]> = [
   ['/admin/edges/', '?protect=1&server=p&node=u', '/admin/servers/nodes?backend=p&front=1&node=u'],
   ['/admin/edges', '?protect=1', '/admin/servers/nodes?front=1'],
   ['/admin/edges', '?run=r1', '/admin/servers/nodes?run=r1'],
-  ['/admin/edges/nodes/node-a', '?test=e1', '/admin/servers/origins/node-a?test=e1'],
+  ['/admin/edges/nodes/node-a', '?test=e1', '/admin/servers/origins/node-a?test=e1&tab=ways'],
   ['/admin/edges/advanced', '', '/admin/servers'],
   [
     '/admin/edges/advanced/origins',

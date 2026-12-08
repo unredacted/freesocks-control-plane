@@ -8,8 +8,8 @@ import RelayPage from '../edges/RelayPage.svelte';
 import OriginPage from '../edges/simple/NodePage.svelte';
 
 /**
- * A node's page end to end against canned API answers: the section bar, the
- * fold closed by default, and the old origin details address finding the
+ * A node's page end to end against canned API answers: the header and its six
+ * tabs, the transport cards, and the old origin details address finding the
  * node page (or an origin added by hand's own page) at runtime.
  */
 vi.hoisted(() => {
@@ -174,39 +174,70 @@ afterEach(() => {
 });
 
 describe('the node page', () => {
-  test('a section bar over one scroll; Technical details closed by default', async () => {
+  test('a header and six tabs; Overview by default', async () => {
     const text = await mount('/admin/servers/nodes/n-1?backend=panel-a', NodePage as never, {
       uuid: 'n-1',
     });
-    const bar = document.querySelector('nav[aria-label="Sections"]')!;
-    expect([...bar.querySelectorAll('a')].map((a) => a.textContent?.trim())).toEqual([
-      'Summary',
-      'Addresses',
-      'Transports',
-      'SNIs',
-      'Modes',
-      'Activity',
-      'Technical details',
-    ]);
-    for (const id of ['summary', 'addresses', 'transports', 'snis', 'modes', 'activity', 'details'])
-      expect(document.getElementById(`node-${id}`), id).not.toBeNull();
+    const bar = document.querySelector('nav[aria-label="Node"]')!;
+    expect(
+      [...bar.querySelectorAll('a')].map((a) => a.textContent?.replace(/\d+/g, '').trim()),
+    ).toEqual(['Overview', 'Ways in', 'Transports', 'Checks', 'Activity', 'Advanced']);
+    expect(bar.querySelector('[aria-current="page"]')?.textContent).toContain('Overview');
+    expect(document.querySelector('h1')?.textContent?.trim()).toBe('node-a');
     expect(text).toContain('Online, 7 people connected.');
-    expect(text).toContain('Runs the profile Default.');
+    expect(text).toContain('Fronted');
+    expect(text).toContain('Netherlands');
+    expect(text).toContain('Backend Panel A');
+    expect(document.querySelector('[data-testid="ways-strip"]')).not.toBeNull();
+    expect(text).toContain('Modes it serves');
     expect(text).toContain('free-group');
-    const fold = [...document.querySelectorAll('button')].find((b) =>
-      b.textContent?.includes('Technical details'),
-    )!;
-    expect(fold.getAttribute('aria-expanded')).toBe('false');
+    expect(text).toContain('Action needed');
+    expect(text).toContain('Check now');
   });
 
-  test('?section=details opens the fold', async () => {
-    await mount('/admin/servers/nodes/n-1?backend=panel-a&section=details', NodePage as never, {
+  test('a tab link carries the page query and names the tab', async () => {
+    await mount('/admin/servers/nodes/n-1?backend=panel-a', NodePage as never, { uuid: 'n-1' });
+    const hrefs = [...document.querySelectorAll('nav[aria-label="Node"] a')].map((a) =>
+      a.getAttribute('href'),
+    );
+    expect(hrefs[1]).toBe('/admin/servers/nodes/n-1?backend=panel-a&tab=ways');
+    expect(hrefs[5]).toBe('/admin/servers/nodes/n-1?backend=panel-a&tab=advanced');
+    (document.querySelectorAll('nav[aria-label="Node"] a')[4] as HTMLAnchorElement).click();
+    await tick();
+    expect(router.search).toBe('?backend=panel-a&tab=activity');
+  });
+
+  test('Advanced opens on Identity, with the raw ids in mono', async () => {
+    const text = await mount(
+      '/admin/servers/nodes/n-1?backend=panel-a&tab=advanced',
+      NodePage as never,
+      { uuid: 'n-1' },
+    );
+    const menu = document.querySelector('nav[aria-label="Advanced"]')!;
+    expect([...menu.querySelectorAll('a')].map((a) => a.textContent?.trim())).toEqual([
+      'Identity',
+      'Hosts',
+      'Transports, raw',
+      'Replacements',
+      'What apps receive',
+      'Overrides',
+      'Logging and egress',
+      'Pause or remove',
+    ]);
+    expect(menu.querySelector('[aria-current="page"]')?.textContent?.trim()).toBe('Identity');
+    expect(text).toContain('Node id');
+    expect(text).toContain('n-1');
+  });
+
+  test('?tab=transports shows a card per transport', async () => {
+    await mount('/admin/servers/nodes/n-1?backend=panel-a&tab=transports', NodePage as never, {
       uuid: 'n-1',
     });
-    const fold = [...document.querySelectorAll('button')].find((b) =>
-      b.textContent?.includes('Technical details'),
-    )!;
-    expect(fold.getAttribute('aria-expanded')).toBe('true');
+    expect(document.querySelectorAll('[data-testid="transport-card"]')).toHaveLength(1);
+    const facts = document.querySelector('[data-testid="transport-facts"]')!.textContent ?? '';
+    expect(facts.replace(/\s+/g, ' ')).toMatch(
+      /Mode free-group.*Reached .*SNI list .*Encryption Off/,
+    );
   });
 });
 
@@ -291,8 +322,10 @@ describe('a fronted transport: what members get', () => {
     summary.config['manage.enabled'] = true;
     ANSWERS[SUMMARY] = summary;
     if (over.sni !== undefined) ANSWERS[SNI] = over.sni;
-    await mount('/admin/servers/nodes/n-1?backend=panel-a', NodePage as never, { uuid: 'n-1' });
-    const section = document.getElementById('node-transports')!;
+    await mount('/admin/servers/nodes/n-1?backend=panel-a&tab=transports', NodePage as never, {
+      uuid: 'n-1',
+    });
+    const section = document.querySelector<HTMLElement>('[data-testid="node-transports"]')!;
     return {
       section,
       text: (section.textContent ?? '').replace(/\s+/g, ' '),
@@ -309,7 +342,7 @@ describe('a fronted transport: what members get', () => {
   test("the Host FCP keeps is not an address to edit: one line says the node's addresses and its SNI list", async () => {
     const p = await page([address('node-a-relay', { fcpOwned: true })], { sni: managed });
     expect(p.line?.textContent?.replace(/\s+/g, ' ').trim()).toBe(
-      "One of this node's addresses above, with an SNI from the SNI list Shared cover.",
+      "One of this node's addresses under Ways in, with an SNI from the SNI list Shared cover.",
     );
     // The template's own remark, address and SNI are not shown as what members get.
     expect(p.text).not.toContain('node-a-relay');
@@ -321,25 +354,24 @@ describe('a fronted transport: what members get', () => {
       a.getAttribute('href'),
     ]);
     expect(links).toEqual([
-      ["this node's addresses above", '#node-addresses'],
+      ["this node's addresses under Ways in", '/admin/servers/nodes/n-1?backend=panel-a&tab=ways'],
       ['Shared cover', '/admin/servers/snis/lists/shared-cover'],
     ]);
-    // The first link goes to the Addresses section of this page.
-    p.line!.querySelector('a')!.click();
-    await tick();
-    expect(router.search).toContain('section=addresses');
+    // The SNI list is a fact on the card, a link to the list.
+    expect(p.text).toContain('SNI list Shared cover');
   });
 
-  test('no SNI list manages the transport: its SNIs are set by hand, in the SNIs section', async () => {
+  test('no SNI list manages the transport: its SNIs are set by hand, on its card', async () => {
     const byHand = { ...managed, transports: [{ ...managed.transports[0]!, list: null }] };
     const p = await page([address('node-a-relay', { fcpOwned: true })], { sni: byHand });
     expect(p.line?.textContent?.replace(/\s+/g, ' ').trim()).toBe(
-      "One of this node's addresses above, with one of the SNIs set on it by hand.",
+      "One of this node's addresses under Ways in, with one of the SNIs set on it by hand.",
     );
     expect([...p.line!.querySelectorAll('a')].map((a) => a.getAttribute('href'))).toEqual([
-      '#node-addresses',
-      '#node-snis',
+      '/admin/servers/nodes/n-1?backend=panel-a&tab=ways',
     ]);
+    expect(p.text).toContain('SNI list 1 SNI, set by hand');
+    expect(p.section.querySelector('[data-testid="transport-snis"]')).not.toBeNull();
   });
 
   test('a failed SNI read is never said as set by hand', async () => {
@@ -351,19 +383,20 @@ describe('a fronted transport: what members get', () => {
     }
     const line = p.section.querySelector('[data-testid="fronted-addresses"]')!;
     expect(line.textContent?.replace(/\s+/g, ' ').trim()).toBe(
-      "One of this node's addresses above, with one of its SNIs.",
+      "One of this node's addresses under Ways in, with one of its SNIs.",
     );
     expect(line.textContent).not.toMatch(/by hand|SNI list/);
     expect([...line.querySelectorAll('a')].map((a) => a.getAttribute('href'))).toEqual([
-      '#node-addresses',
-      '#node-snis',
+      '/admin/servers/nodes/n-1?backend=panel-a&tab=ways',
     ]);
+    const facts = p.section.querySelector('[data-testid="transport-facts"]')!.textContent ?? '';
+    expect(facts).not.toMatch(/by hand/);
   });
 
   test('a transport without SNIs says the addresses only', async () => {
     const p = await page([address('node-a-relay', { fcpOwned: true })], { security: 'tls' });
     expect(p.line?.textContent?.replace(/\s+/g, ' ').trim()).toBe(
-      "One of this node's addresses above.",
+      "One of this node's addresses under Ways in.",
     );
   });
 
@@ -389,20 +422,22 @@ describe('a fronted transport: what members get', () => {
     expect(inDetails).toContain('Add an address');
     expect(p.text).toContain('1 old front is left out of subscriptions.');
     expect(p.text).toContain('Old fronts');
-    expect(p.text).toContain('Fronted');
+    expect(p.text).toContain('Reached Fronted');
   });
 
-  test('a node nothing fronts: direct, its addresses in Details, Add an address on the row', async () => {
+  test('a node nothing fronts: direct, its addresses in Details, Edit and ⋯ on the card', async () => {
     const p = await page([address('by-hand')]);
     expect(p.line).toBeNull();
-    expect(p.text).toContain('Direct');
+    expect(p.text).toContain('Reached Direct, 1 address');
     expect(p.text).toContain('Members get 1 address of this node.');
     expect(p.text).toContain('by-hand.example:443 · template-sni.example');
-    const row = p.section.querySelector('[data-testid="transport-row"]')!;
-    const onRow = [...row.querySelectorAll(':scope > div button')].map((b) =>
-      b.textContent?.trim(),
+    expect(p.text).toContain('Running');
+    expect(p.text).toContain('tcp/443');
+    const card = p.section.querySelector('[data-testid="transport-card"]')!;
+    const head = [...card.querySelectorAll(':scope > div:first-child button')].map(
+      (b) => b.textContent?.trim() || b.getAttribute('aria-label'),
     );
-    expect(onRow).toEqual(['Add an address', 'Change port']);
+    expect(head).toEqual(['Edit', 'More for reality-in']);
   });
 });
 
@@ -514,98 +549,100 @@ describe('Transports grouped by mode: the encrypted twin on its row', () => {
     summary.config['manage.enabled'] = manage;
     ANSWERS[SUMMARY] = summary;
     ANSWERS[INTENTS] = { intents: [intent], holds: [] };
-    await mount('/admin/servers/nodes/n-1?backend=panel-a', NodePage as never, { uuid: 'n-1' });
-    const section = document.getElementById('node-transports')!;
-    const rows = [...section.querySelectorAll('[data-testid="transport-row"]')];
+    await mount('/admin/servers/nodes/n-1?backend=panel-a&tab=transports', NodePage as never, {
+      uuid: 'n-1',
+    });
+    const section = document.querySelector<HTMLElement>('[data-testid="node-transports"]')!;
+    const rows = [...section.querySelectorAll('[data-testid="transport-card"]')];
     return {
       section,
       rows,
       rowText: rows.map((r) => (r.textContent ?? '').replace(/\s+/g, ' ')),
-      modes: (document.getElementById('node-modes')!.textContent ?? '').replace(/\s+/g, ' '),
     };
   }
 
-  test("one group for the node's mode, the plain transport first, the twin's status and Stop on its row", async () => {
+  test("the node's mode on each card, the plain transport first, the twin's status on its card", async () => {
     const p = await page(true);
-    const groups = [...p.section.querySelectorAll('[data-testid="transport-mode"]')];
-    expect(groups.map((g) => g.getAttribute('aria-label'))).toEqual(['Freedom-WebSocket mode']);
-    expect(p.section.textContent).toContain("this node's mode");
-    expect(p.rowText[0]).toContain('Freedom-WebSocket Fronted');
+    expect(p.rows).toHaveLength(2);
+    expect(p.rowText[0]).toContain("Mode Freedom-WebSocket · this node's mode");
     expect(p.rowText[0]).toContain("Members get it through this node's fronts.");
-    expect(p.rowText[1]).toContain('Freedom-WebSocket, encrypted Encrypted twin');
+    expect(p.rowText[0]).toContain('Encryption Twin on, old apps plain');
+    expect(p.rowText[1]).toContain('Freedom-WebSocket, encrypted');
+    expect(p.rowText[1]).toContain('Encryption Encrypted twin');
     expect(p.rowText[1]).toContain('Serving. Members get it through 3 fronts.');
     expect(p.rowText[1]).toContain('Route on the node’s front server: /wse to 127.0.0.1:8444.');
-    const twinButtons = [...p.rows[1]!.querySelectorAll('button')].map((b) =>
-      b.textContent?.trim(),
+    expect(p.rowText[1]).toContain('path /wse · port 8444 behind the front server');
+    // Its Stop is in the card's ⋯ menu; no address by hand on the twin.
+    const twinButtons = [...p.rows[1]!.querySelectorAll('button')].map(
+      (b) => b.textContent?.trim() || b.getAttribute('aria-label'),
     );
-    expect(twinButtons).toContain('Stop serving it');
+    expect(twinButtons).toContain('More for Freedom-WebSocket, encrypted');
     expect(twinButtons).not.toContain('Add an address');
-    // Modes says it once, on the row: no second "Encrypted twin" card there.
-    expect(p.modes).toContain('Enrolled for the Freedom-WebSocket mode.');
-    expect(p.modes).not.toContain('Encrypted twin');
-    expect(p.modes).not.toContain('Stop serving it');
   });
 
-  test('changes off: the same rows, no actions', async () => {
+  test('changes off: the same cards, no Edit', async () => {
     const p = await page(false);
     expect(p.rows).toHaveLength(2);
-    expect(p.section.querySelectorAll('button').length).toBe(0);
+    const labels = [...p.section.querySelectorAll('button')].map((b) => b.textContent?.trim());
+    expect(labels).not.toContain('Edit');
+    expect(labels).not.toContain('Add a transport');
   });
 });
 
 describe('review fixes', () => {
   test('a failed edge summary read is an error with Retry, never "reach this node directly"', async () => {
     failing.add('/api/v1/admin/edges/summary');
-    await mount('/admin/servers/nodes/n-1?backend=panel-a', NodePage as never, { uuid: 'n-1' });
+    await mount('/admin/servers/nodes/n-1?backend=panel-a&tab=ways', NodePage as never, {
+      uuid: 'n-1',
+    });
+    for (let i = 0; i < 5; i++) {
+      await new Promise((r) => setTimeout(r, 20));
+      await tick();
+    }
+    const text = (document.body.textContent ?? '').replace(/\s+/g, ' ');
+    expect(text).not.toContain('Members reach this node directly');
+    expect(text).not.toContain('Front this node');
+    const buttons = [...document.querySelectorAll('button')].map((b) => b.textContent ?? '');
+    expect(buttons.some((b) => /Retry|Try again/.test(b))).toBe(true);
+  });
+
+  test('Activity says the fronting read failed, never that nothing fronts the node', async () => {
+    failing.add('/api/v1/admin/edges/summary');
+    await mount('/admin/servers/nodes/n-1?backend=panel-a&tab=activity', NodePage as never, {
+      uuid: 'n-1',
+    });
     for (let i = 0; i < 5; i++) {
       await new Promise((r) => setTimeout(r, 20));
       await tick();
     }
     const text = (document.body.textContent ?? '').replace(/\s+/g, ' ');
     expect(text).toContain('Whether anything fronts this node could not be read yet.');
-    expect(text).not.toContain('Members reach this node directly');
-    expect(text).not.toContain('Front this node');
-    expect(text).not.toContain('Nothing fronts this node');
-    const buttons = [...document.querySelectorAll('button')].map((b) => b.textContent ?? '');
-    expect(buttons.some((b) => /Retry|Try again/.test(b))).toBe(true);
-  });
-
-  test('a link that names a section later still scrolls there', async () => {
-    const scroll = vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(() => {});
-    await mount('/admin/servers/nodes/n-1?backend=panel-a', NodePage as never, { uuid: 'n-1' });
-    expect(scroll).not.toHaveBeenCalled();
-    router.navigate('/admin/servers/nodes/n-1?backend=panel-a&section=details');
-    for (let i = 0; i < 5; i++) {
-      await new Promise((r) => setTimeout(r, 20));
-      await tick();
-    }
-    expect(scroll).toHaveBeenCalled();
-    expect((scroll.mock.contexts.at(-1) as HTMLElement).id).toBe('node-details');
+    expect(text).not.toContain('A node nobody fronts');
   });
 });
 
 describe('the old origin details address', () => {
-  test('a backend node lands on its node page, the tab in the fold', async () => {
+  test('a backend node lands on its node page, at the tab that holds it now', async () => {
     await mount('/admin/servers/origins/node-a/details?tab=edges&edge=e1', RelayPage as never, {
       slug: 'node-a',
     });
     expect(router.pathname).toBe('/admin/servers/nodes/n-1');
-    expect(router.search).toBe('?backend=panel-a&section=details&tab=edges&edge=e1');
+    expect(router.search).toBe('?backend=panel-a&edge=e1&tab=ways');
   });
 
-  test('the Overview tab lands on Summary', async () => {
+  test('the Overview tab lands on Overview', async () => {
     await mount('/admin/servers/origins/node-a/details?tab=overview', RelayPage as never, {
       slug: 'node-a',
     });
-    expect(router.search).toBe('?backend=panel-a&section=summary');
+    expect(router.search).toBe('?backend=panel-a');
   });
 
-  test('an origin added by hand lands on its own page, which has the shorter bar', async () => {
+  test('an origin added by hand lands on its own page, which has no Transports tab', async () => {
     await mount('/admin/servers/origins/office-box/details', RelayPage as never, {
       slug: 'office-box',
     });
     expect(router.pathname).toBe('/admin/servers/origins/office-box');
-    expect(router.search).toBe('?section=details');
+    expect(router.search).toBe('?tab=advanced');
     unmount(app!);
     app = null;
     document.body.innerHTML = '';
@@ -613,12 +650,9 @@ describe('the old origin details address', () => {
       slug: 'office-box',
     });
     expect(text).toContain('Added by hand');
-    const bar = document.querySelector('nav[aria-label="Sections"]')!;
-    expect([...bar.querySelectorAll('a')].map((a) => a.textContent?.trim())).toEqual([
-      'Summary',
-      'Addresses',
-      'Activity',
-      'Technical details',
-    ]);
+    const bar = document.querySelector('nav[aria-label="Node"]')!;
+    expect(
+      [...bar.querySelectorAll('a')].map((a) => a.textContent?.replace(/\d+/g, '').trim()),
+    ).toEqual(['Overview', 'Ways in', 'Checks', 'Activity', 'Advanced']);
   });
 });

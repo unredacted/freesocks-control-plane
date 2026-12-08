@@ -139,13 +139,23 @@
       {age}
     </time>
   {/if}
-  {#if action}<div class="-my-0.5 shrink-0">{@render action()}</div>{/if}
+  {#if action}
+    <!-- In a row narrower than 512px the button drops under the text, so the title keeps its width. -->
+    <div
+      class={cn(
+        '-my-0.5 shrink-0 @max-lg:order-last @max-lg:col-span-full @max-lg:my-0',
+        tile && '@max-lg:ps-[42px]',
+      )}
+    >
+      {@render action()}
+    </div>
+  {/if}
 {/snippet}
 
 <div
   data-slot="problem-row"
   data-open={toggles ? open : undefined}
-  class={cn(!flush && 'border-border/70 border-t', toggles && open && 'bg-accent/60')}
+  class={cn('@container', !flush && 'border-border/70 border-t', toggles && open && 'bg-accent/60')}
 >
   {#if href}
     <Link
@@ -155,7 +165,7 @@
     >
       {@render cells()}
       <ChevronRight
-        class="text-muted-foreground/80 size-4 justify-self-center rtl:rotate-180"
+        class="text-muted-foreground/80 size-4 justify-self-center [grid-column:-2/-1] rtl:rotate-180"
         aria-hidden="true"
       />
     </Link>
@@ -168,7 +178,7 @@
       {#if toggles}
         <button
           type="button"
-          class="text-muted-foreground/80 hover:text-foreground hover:bg-accent focus-visible:ring-ring/50 inline-flex size-7 items-center justify-center rounded-md outline-none focus-visible:ring-3"
+          class="text-muted-foreground/80 hover:text-foreground hover:bg-accent focus-visible:ring-ring/50 inline-flex size-7 items-center justify-center rounded-md outline-none [grid-column:-2/-1] focus-visible:ring-3"
           aria-expanded={open}
           aria-controls={`${uid}-body`}
           aria-label={`${open ? 'Hide' : 'Show'} details: ${title}`}

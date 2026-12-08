@@ -15,7 +15,7 @@ vi.mock('@client/lib/edgesApi', async (importOriginal) => ({
 
 let app: ReturnType<typeof mountWithQuery> | null = null;
 
-/** The node's address rows, as NodeEdgesPanel hands them (one line per call here). */
+/** The node's address rows, as a caller may hand them (one line per call here). */
 const calls: Array<[string | null, string[]]> = [];
 const rows = createRawSnippet((location: () => string | null, known: () => string[]) => {
   calls.push([location(), known()]);

@@ -275,43 +275,43 @@ describe('what the page says', () => {
     // A mode's encrypted twin: the same addresses, encrypted inside, where checked.
     const twin = { reality: false, list: null, twin: true };
     expect(text(twin)).toBe(
-      "One of this node's addresses above, encrypted inside the connection. Only through fronts it was checked on.",
+      "One of this node's addresses under Ways in, encrypted inside the connection. Only through fronts it was checked on.",
     );
-    expect(links(twin)).toEqual([["this node's addresses above", 'addresses']]);
+    expect(links(twin)).toEqual([["this node's addresses under Ways in", 'addresses']]);
     expect(text({ ...twin, encrypted: true })).toBe(text(twin));
     // A twin someone edited back to plain on the backend is never called encrypted.
     const plainTwin = text({ ...twin, encrypted: false });
     expect(plainTwin).toContain('no longer encrypts');
     expect(plainTwin).not.toContain('encrypted inside the connection');
-    // A REALITY transport an SNI list manages: the addresses above and the list.
+    // A REALITY transport an SNI list manages: the addresses under Ways in and the list.
     const managed = { reality: true, list: { label: 'Shared cover' } };
     expect(text(managed)).toBe(
-      "One of this node's addresses above, with an SNI from the SNI list Shared cover.",
+      "One of this node's addresses under Ways in, with an SNI from the SNI list Shared cover.",
     );
     expect(links(managed)).toEqual([
-      ["this node's addresses above", 'addresses'],
+      ["this node's addresses under Ways in", 'addresses'],
       ['Shared cover', 'list'],
     ]);
     // Known to have no list: its SNIs are set by hand, in the SNIs section of the page.
     const byHand = { reality: true, list: null };
     expect(text(byHand)).toBe(
-      "One of this node's addresses above, with one of the SNIs set on it by hand.",
+      "One of this node's addresses under Ways in, with one of the SNIs set on it by hand.",
     );
     expect(links(byHand)).toEqual([
-      ["this node's addresses above", 'addresses'],
+      ["this node's addresses under Ways in", 'addresses'],
       ['the SNIs set on it by hand', 'snis'],
     ]);
     // Not read yet, or the read failed: never said as set by hand.
     const unknown = { reality: true, list: 'unknown' as const };
-    expect(text(unknown)).toBe("One of this node's addresses above, with one of its SNIs.");
+    expect(text(unknown)).toBe("One of this node's addresses under Ways in, with one of its SNIs.");
     expect(text(unknown)).not.toMatch(/by hand|SNI list/);
     expect(links(unknown)).toEqual([
-      ["this node's addresses above", 'addresses'],
+      ["this node's addresses under Ways in", 'addresses'],
       ['its SNIs', 'snis'],
     ]);
     // No SNIs of its own (a WebSocket transport behind its edges).
     const plain = { reality: false, list: null };
-    expect(text(plain)).toBe("One of this node's addresses above.");
+    expect(text(plain)).toBe("One of this node's addresses under Ways in.");
     for (const o of [managed, byHand, unknown, plain])
       expect(text(o)).not.toMatch(/—|\bnames?\b|needs you/i);
   });

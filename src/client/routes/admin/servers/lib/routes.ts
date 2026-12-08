@@ -7,7 +7,7 @@
  * This file spells the section's own pages; the pages that came from the old
  * Edges section are spelled in ../../edges/lib/routes.ts (same root).
  *
- *   /admin/servers/nodes[?backend=<slug>][&show=][&columns=technical][&add=origin][&front=1][&node=][&run=]
+ *   /admin/servers/nodes[?backend=<slug>][&show=][&sort=][&columns=technical][&add=backend|origin][&front=1][&node=][&run=]
  *                                                   Nodes: every node of every backend in one table (lib/nodesTable.ts);
  *                                                   `backend` keeps one backend, `show` a filter, `columns=technical`
  *                                                   the old All origins columns, `add=origin` opens "Add an origin by hand",
@@ -32,9 +32,10 @@ const withBackend = (path: string, backend?: string) =>
 export interface NodesParams {
   backend?: string;
   show?: string;
+  sort?: 'name' | 'online';
   columns?: 'technical';
-  /** `origin`: Add an origin by hand; `node`: the Add a node dialog. */
-  add?: 'origin' | 'node';
+  /** `backend`: Add a backend; `origin`: Add an origin by hand; `node`: the Add a node dialog. */
+  add?: 'backend' | 'origin' | 'node';
   front?: '1';
   node?: string;
   run?: string;
@@ -45,7 +46,7 @@ export const serversPaths = {
   overview: () => SERVERS_ROOT,
   /** The Nodes tab; `backend` keeps one backend server (by slug), the rest as in NodesParams. */
   nodes: (opts: NodesParams = {}) => {
-    const qs = (['backend', 'show', 'columns', 'add', 'front', 'node', 'run'] as const)
+    const qs = (['backend', 'show', 'sort', 'columns', 'add', 'front', 'node', 'run'] as const)
       .filter((k) => opts[k])
       .map((k) => `${k}=${encodeURIComponent(opts[k]!)}`)
       .join('&');

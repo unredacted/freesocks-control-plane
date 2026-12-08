@@ -11,6 +11,7 @@ import { internal } from './_generated/api';
 import { v } from 'convex/values';
 import { PROVIDERS, type BackendConfig } from './lib/backends/registry';
 import type { NodeInventoryRow } from './lib/backends/types';
+import { foldOnline } from './lib/nodeNumbers';
 
 /**
  * The rows as this cache keeps them: the node's Xray version is read live
@@ -35,6 +36,7 @@ export const markNodeInventory = internalMutation({
         countryCode: v.optional(v.string()),
         cpuLoad5: v.optional(v.number()),
         cpuCores: v.optional(v.number()),
+        trafficToday: v.optional(v.object({ bytes: v.number(), day: v.string() })),
       }),
     ),
   },
@@ -64,8 +66,15 @@ export const markNodeInventory = internalMutation({
         cpuCores: n.cpuCores,
       };
       const prev = byUuid.get(n.nodeUuid);
-      if (prev) await ctx.db.patch(prev._id, row);
-      else await ctx.db.insert('backendNodeInventory', row);
+      // The node page's numbers (lib/nodeNumbers.ts): today's traffic (kept
+      // through a cycle without a report), and the most users online per half
+      // hour over the last day.
+      const numbers = {
+        trafficToday: n.trafficToday ? { ...n.trafficToday, at: now } : prev?.trafficToday,
+        onlineSlots: foldOnline(prev?.onlineSlots, n.usersOnline, now),
+      };
+      if (prev) await ctx.db.patch(prev._id, { ...row, ...numbers });
+      else await ctx.db.insert('backendNodeInventory', { ...row, ...numbers });
     }
     // A node the backend no longer lists is gone (retired/renamed): drop its row so
     // the detector reads "unknown" rather than a frozen snapshot.
