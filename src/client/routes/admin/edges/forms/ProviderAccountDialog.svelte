@@ -387,14 +387,20 @@
       }
     },
   }));
+  // Test again belongs to the opening that started it: an answer that comes
+  // back after the dialog was closed and opened again changes nothing there.
   const retest = createMutation(() => ({
-    mutationFn: () => testProviderCredentials(createdId!),
-    onSuccess: (t) => {
-      testOutcome = { ok: t.ok, code: t.code, detail: t.detail };
+    mutationFn: async (v: { id: string; mine: number }) => ({
+      ...v,
+      t: await testProviderCredentials(v.id),
+    }),
+    onSuccess: ({ id, mine, t }) => {
       invalidateProviders(qc);
+      if (mine !== session) return;
+      testOutcome = { ok: t.ok, code: t.code, detail: t.detail };
       if (t.ok) {
         toast.success('The keys work');
-        finish(createdId!);
+        finish(id);
       }
     },
   }));
@@ -582,7 +588,7 @@
     : step === 'connect'
       ? connect
       : failedTest
-        ? () => retest.mutate()
+        ? () => createdId && retest.mutate({ id: createdId, mine: session })
         : add}
   continueLabel={step === 'provider'
     ? 'Continue'
