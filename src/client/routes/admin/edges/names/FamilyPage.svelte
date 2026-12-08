@@ -1,98 +1,88 @@
 <script lang="ts">
   /**
-   * One SNI list (`/admin/servers/snis/:slug`; docs/edges.md "The page"): the
-   * ports it is used on, each with its status and next step (FamilyPort), then
-   * ONE list of its SNIs and the SNIs found for it, each with one state on
-   * the way to members (lib/listWords.ts): Suggested, Being checked, Waiting
-   * to be sent, Waiting for a test, In use; Failing, Retired, Burned,
-   * Ignored, Not usable. Three filters. What was measured for a found SNI is
-   * under Details.
+   * One SNI list (`/admin/servers/snis/lists/:slug`; docs/edges.md "The
+   * page"). The header: back to SNI lists, the list's name with ONE pill (the
+   * same as its card), its cover site, and "Add SNIs" (More: Find more SNIs,
+   * Rename, Remove). Then:
    *
-   * Each SNI's row says where it stands in one sentence; its detail and its
-   * own actions are in its sheet on the SNIs page ("Details and actions").
-   * Picked SNIs can be checked again, retired (confirmed: it states the SNI
-   * drain, `edge.sniDrainMinutes`), brought back, burned (typed), moved, or
-   * marked for a curated country. Adding SNIs by hand and the list's settings sit
-   * below, folded away. "Rename" by the title changes the list's name
-   * (components/NameDialog), and its slug with it: the page moves to the new
-   * address (replacing this history entry). An address the list had before
-   * still opens it and lands on the one it has now.
+   *   Action needed   the list itself (off; SNIs found for it), then the
+   *                   problems of its own SNIs (lib/snisModel.ts listProblems)
+   *   Transports      each transport that uses it, with its status and ONE
+   *                   next step (FamilyPort, the node page's TransportNames
+   *                   for every node at once)
+   *   SNIs            its SNIs as Preferred (in any country) / Usable /
+   *                   Blocked / Not in use, one pill each and a cell per
+   *                   censored country; chips filter by group; a click opens
+   *                   the SNI on the SNIs view, where every action is
+   *   What a member gets, Settings   folded
    *
-   * "What a member gets" (MemberSample) shows one sample member's SNIs per
-   * port and why each other SNI was not handed. A name you marked "Works in"
-   * that its cover site refuses is under "Action needed", with "Find a list
-   * for it" (MoveNameDialog); picked SNIs can be moved to another list.
+   * "Rename" changes the list's name (components/NameDialog) and its slug with
+   * it: the page moves to the new address (replacing this history entry). An
+   * address the list had before still opens it and lands on the one it has now.
    *
-   * Wording lives in ./lib/listWords.ts, ./lib/transportWords.ts,
-   * ./lib/sampleWords.ts and ./lib/words.ts (pure, unit-tested).
+   * Wording: ./lib/snisModel.ts, ./lib/listWords.ts, ./lib/transportWords.ts.
    */
   import { useQueryClient } from '@tanstack/svelte-query';
   import { toast } from 'svelte-sonner';
-  import ChevronRight from '@lucide/svelte/icons/chevron-right';
+  import Ellipsis from '@lucide/svelte/icons/ellipsis';
+  import ListChecks from '@lucide/svelte/icons/list-checks';
+  import Waypoints from '@lucide/svelte/icons/waypoints';
   import { Button } from '@client/components/ui/button';
-  import { Card, CardContent, CardHeader, CardTitle } from '@client/components/ui/card';
   import { Checkbox } from '@client/components/ui/checkbox';
-  import * as Collapsible from '@client/components/ui/collapsible';
+  import * as DropdownMenu from '@client/components/ui/dropdown-menu';
   import { Label } from '@client/components/ui/label';
   import { Skeleton } from '@client/components/ui/skeleton';
   import { Switch } from '@client/components/ui/switch';
-  import Link from '@client/components/Link.svelte';
   import { ApiCallError } from '@client/lib/api';
-  import { fetchServerSummary, fetchServerTree } from '@client/lib/serversApi';
   import { edgeConfigQuery } from '@client/lib/edgesApi';
+  import { fetchServerSummary, fetchServerTree } from '@client/lib/serversApi';
   import {
-    actOnCandidates,
     actOnNames,
-    addCandidates,
     applyVantage,
     bindFamily,
-    checkNamesFrom,
-    familyFindsQuery,
+    familiesQuery,
     familyQuery,
-    importNames,
     invalidateSni,
-    judgeNames,
-    lookUpCt,
     networksQuery,
-    readTargetCert,
     removeFamily,
-    sniConfigQuery,
     updateFamily,
-    type NameAction,
   } from '@client/lib/sniApi';
+  import { searchParam, setSearchParams } from '@client/lib/urlState.svelte';
   import { router } from '@client/stores/router.svelte';
   import ConfirmDialog from '../components/ConfirmDialog.svelte';
   import NameDialog from '../components/NameDialog.svelte';
-  import SectionHeader from '../components/SectionHeader.svelte';
   import { edgesPaths } from '../lib/routes';
   import { drainLength } from '../simple/drainWords';
-  import StatusDot from '../simple/StatusDot.svelte';
+  import AdvancedFold from '../../servers/ui/AdvancedFold.svelte';
+  import Card from '../../servers/ui/Card.svelte';
+  import Chip from '../../servers/ui/Chip.svelte';
+  import PageHeader from '../../servers/ui/PageHeader.svelte';
+  import AddSnisDialog from './AddSnisDialog.svelte';
   import AddSuggestionsDialog from './AddSuggestionsDialog.svelte';
   import FamilyPort from './FamilyPort.svelte';
+  import FindMoreDialog from './FindMoreDialog.svelte';
   import MemberSample from './MemberSample.svelte';
   import MoveNameDialog from './MoveNameDialog.svelte';
-  import { countryWords, extraWords, nearWords, scoreWords, sourcesWords } from './lib/huntWords';
+  import SniProblems from './SniProblems.svelte';
+  import SniTable from './SniTable.svelte';
   import {
-    LIST_FILTERS,
-    LIST_FILTER_LABEL,
-    MOVE_WORDS,
-    strandedWords,
-    checksWantWords,
-    STATE_LABEL,
-    listRows,
-    listSwitchLine,
-    matchesListFilter,
-    nameActionWords,
-    type ListFilter,
-  } from './lib/listWords';
-  import { addedWords, lookedWords } from './lib/transportWords';
-  import {
-    CHECK_WORDS,
-    sniErrorWords,
-    suspectWords,
-    vantageAppliedWords,
-    vantageRequestedWords,
-  } from './lib/words';
+    GROUP_LABEL,
+    SNI_GROUPS,
+    listPill,
+    listProblems,
+    listView,
+    sniProblems,
+    usedByWords,
+    type SniFix,
+    type SniGroup,
+    type SniProblem,
+    type SniRow,
+  } from './lib/snisModel';
+  import { snisReader } from './lib/snisReader.svelte';
+  import { listSwitchLine } from './lib/listWords';
+  import { pageNames, retireBody } from './lib/sniPageWords';
+  import { addedWords } from './lib/transportWords';
+  import { sniErrorWords, vantageAppliedWords } from './lib/words';
 
   let { slug }: { slug: string } = $props();
   const qc = useQueryClient();
@@ -105,7 +95,8 @@
     const current = family.data?.family.slug;
     if (current && current !== slug) here(current);
   });
-  const config = sniConfigQuery();
+  const read = snisReader();
+  const families = familiesQuery();
   const codeOf = (e: unknown) => (e instanceof ApiCallError ? e.payload.error.code : null);
   const SELECT = 'border-border bg-background min-h-9 rounded-md border px-2 py-1.5 text-sm';
 
@@ -123,129 +114,92 @@
     }
   }
 
-  // --- the one list ------------------------------------------------------------------------------
-  let filter = $state<ListFilter>('needs_you');
-  // Suggestions and finds being checked; everything found only under All.
-  const suggestions = familyFindsQuery(
-    () => slug,
-    () => 'new',
+  // --- its SNIs, in the SNIs view's groups --------------------------------------------------
+  let view = $derived(family.data ? listView(family.data, read.curated, read.ranks) : null);
+  // Its own SNIs' problems (the same rules as the SNIs view, which counts every list's).
+  let problems = $derived(
+    family.data
+      ? listProblems(family.data, sniProblems(pageNames([family.data]), read.orders))
+      : [],
   );
-  const everything = familyFindsQuery(
-    () => slug,
-    () => 'all',
-    () => filter === 'all',
-  );
-  let found = $derived(
-    (filter === 'all' ? everything.data?.candidates : suggestions.data?.candidates) ?? [],
-  );
+  let group = $state<SniGroup | null>(null);
   let rows = $derived(
-    listRows(family.data?.names ?? [], found, (family.data?.bindings.length ?? 0) > 0),
+    view ? (group ? view.rows[group] : SNI_GROUPS.flatMap((g) => view!.rows[g])) : [],
   );
-  let counts = $derived(
-    Object.fromEntries(
-      LIST_FILTERS.map((f) => [f, rows.filter((r) => matchesListFilter(r, f)).length]),
-    ) as Record<ListFilter, number>,
-  );
-  let shown = $derived(rows.filter((r) => matchesListFilter(r, filter)));
-  let suggestionCount = $derived(rows.filter((r) => r.state === 'suggested').length);
+  const openSni = (name: string) => router.navigate(edgesPaths.names({ sni: name }));
 
-  // Picking is for the list's own names (the finds have their own buttons).
-  let picked = $state<string[]>([]);
-  let pickable = $derived(shown.filter((r) => r.row.kind === 'name').map((r) => r.name));
-  let allPicked = $derived(pickable.length > 0 && pickable.every((n) => picked.includes(n)));
-  const toggle = (name: string, on: boolean) =>
-    (picked = on ? [...picked, name] : picked.filter((n) => n !== name));
-
-  let burnOpen = $state(false);
-  let retireOpen = $state(false);
-  const edgeConfig = edgeConfigQuery();
-  let nameDrain = $derived(
-    edgeConfig.data ? drainLength(edgeConfig.data.config.sniDrainMinutes) : 'the SNI drain time',
-  );
-  async function act(action: NameAction) {
-    const names = [...picked];
-    const r = await run(() => actOnNames(slug, action, names));
-    if (r === null) return;
-    picked = [];
-    const words = nameActionWords(action, r as Parameters<typeof nameActionWords>[1]);
-    if (words.includes('busy')) toast.warning(words);
-    else toast.success(words);
-  }
-
-  // --- another list: "Find a list for it" (one SNI), "Move to another list" (picked) ----------
+  // --- what opens over the page -------------------------------------------------------------
+  const find = searchParam('find');
+  let addOpen = $state(false);
+  let suggestOpen = $state(false);
+  let renameOpen = $state(false);
+  let removeOpen = $state(false);
   let moveOpen = $state(false);
   let moving = $state<string[]>([]);
-  function askMove(names: string[]) {
-    moving = names;
-    moveOpen = true;
-  }
-
-  // --- a found name: add it, ignore it, or take it back ---------------------------------------
-  async function addOne(name: string) {
-    const r = await run(() => addCandidates(slug, [name]));
-    if (r) toast.success(addedWords(r, (family.data?.bindings.length ?? 0) > 0));
-  }
-  const findAction = (id: string, action: 'ignore' | 'unignore' | 'recheck') =>
-    run(() => actOnCandidates(action, [id], action === 'ignore' ? 'name' : undefined));
-
-  let addOpen = $state(false);
-  async function lookForMore() {
-    const f = family.data?.family;
-    if (!f) return;
-    const r = await run(async () => {
-      const cert = await readTargetCert(slug);
-      const host = f.target.address;
-      const literal = /^[\d.]+$/.test(host) || host.includes(':');
-      const ct = literal ? null : await lookUpCt([host], { family: slug });
-      return { cert, ct };
-    });
-    if (!r) return;
-    if (r.cert.ok) toast.success(lookedWords(r.cert, r.ct));
-    else toast.error(CHECK_WORDS[r.cert.code ?? ''] ?? 'The cover site could not be read.');
-  }
-
-  // --- a curated country: marks, and checks from inside it -------------------------------------
-  let country = $state('');
-  async function judge(state: 'proven' | 'blocked' | 'unknown') {
-    if (!country) return;
-    const names = [...picked];
-    if ((await run(() => judgeNames(slug, names, country, state))) !== null) picked = [];
-  }
-  let canCheck = $derived(
-    !!family.data?.vantage.enabled && (family.data?.vantage.countries ?? []).includes(country),
+  let retireOpen = $state(false);
+  let retiring = $state<string | null>(null);
+  const edgeConfig = edgeConfigQuery();
+  let drain = $derived(
+    edgeConfig.data ? drainLength(edgeConfig.data.config.sniDrainMinutes) : 'the SNI drain time',
   );
-  async function checkNow() {
-    if (!country) return;
-    const r = await run(() => checkNamesFrom(slug, [...picked], country));
-    if (r) toast.success(vantageRequestedWords(r));
-  }
-  async function applyChecks(names: string[], where: string) {
-    const r = await run(() => applyVantage(slug, names, where));
-    if (r) toast.success(vantageAppliedWords(r));
-  }
+  let lists = $derived(
+    (families.data?.families ?? []).map((f) => ({
+      slug: f.slug,
+      label: f.label,
+      cover: `${f.target.address}:${f.target.port}`,
+    })),
+  );
 
-  // --- adding by hand ---------------------------------------------------------------------------
-  let importText = $state('');
-  async function doImport() {
-    const r = await run(() => importNames(slug, importText));
-    if (!r) return;
-    toast.success(addedWords(r, (family.data?.bindings.length ?? 0) > 0));
-    importText = '';
+  function onFix(p: SniProblem, fix: SniFix) {
+    const name = p.subject;
+    switch (fix) {
+      case 'turn_on':
+        void run(() => updateFamily(slug, { enabled: true }));
+        return;
+      case 'add_suggestions':
+        suggestOpen = true;
+        return;
+      case 'recheck':
+        if (name) void run(() => actOnNames(slug, 'recheck', [name]));
+        return;
+      case 'retire':
+        if (name) {
+          retiring = name;
+          retireOpen = true;
+        }
+        return;
+      case 'move':
+        if (name) {
+          moving = [name];
+          moveOpen = true;
+        }
+        return;
+      case 'apply_checks':
+        if (name && p.country) {
+          const cc = p.country;
+          void run(() => applyVantage(slug, [name], cc)).then(
+            (r) => r && toast.success(vantageAppliedWords(r)),
+          );
+        }
+        return;
+      case 'unprefer':
+      case 'details':
+        if (name) openSni(name);
+        return;
+    }
   }
 
   // --- the list itself -------------------------------------------------------------------------
-  let renameOpen = $state(false);
-  let removeOpen = $state(false);
   const setEnabled = (enabled: boolean) => run(() => updateFamily(slug, { enabled }));
   const setRequireH2 = (requireH2: boolean) => run(() => updateFamily(slug, { requireH2 }));
   const networks = networksQuery();
   const setNetwork = (network: string | null) => run(() => updateFamily(slug, { network }));
   async function remove() {
     removeOpen = false;
-    if ((await run(() => removeFamily(slug))) !== null) router.navigate(edgesPaths.names());
+    if ((await run(() => removeFamily(slug))) !== null) router.navigate(edgesPaths.sniLists());
   }
 
-  // --- using it on a port by hand (the node page's "Manage" is the usual way) ------------------
+  // --- using it on a transport by hand (a node's "Add an SNI list" is the usual way) ----------
   let bindOpen = $state(false);
   let backends = $state<{ slug: string; name: string }[]>([]);
   let backendSlug = $state('');
@@ -290,494 +244,269 @@
     bindOpen = false;
     if (done.imported) toast.message(addedWords(done.imported));
   }
+  let changed = $derived(
+    family.data
+      ? [
+          !family.data.family.enabled,
+          !!family.data.family.network,
+          family.data.family.requireH2,
+        ].filter(Boolean).length
+      : 0,
+  );
 </script>
 
-{#snippet details(title: string)}
-  <Collapsible.Trigger
-    class="group text-muted-foreground hover:text-foreground flex min-h-11 items-center gap-1 text-xs sm:min-h-0"
-  >
-    <ChevronRight
-      class="size-3.5 transition-transform group-data-[state=open]:rotate-90"
-      aria-hidden="true"
-    />
-    {title}
-  </Collapsible.Trigger>
+{#snippet rowAction(r: SniRow)}
+  <DropdownMenu.Root>
+    <DropdownMenu.Trigger>
+      {#snippet child({ props })}
+        <Button {...props} variant="ghost" size="icon-sm" aria-label={`More for ${r.name}`}>
+          <Ellipsis class="size-4" />
+        </Button>
+      {/snippet}
+    </DropdownMenu.Trigger>
+    <DropdownMenu.Content align="end">
+      <DropdownMenu.Item onSelect={() => openSni(r.name)}>Open</DropdownMenu.Item>
+      {#if r.page && r.page.row.status !== 'burned' && r.page.row.status !== 'retired'}
+        <DropdownMenu.Item onSelect={() => void run(() => actOnNames(slug, 'recheck', [r.name]))}>
+          Check it again
+        </DropdownMenu.Item>
+        <DropdownMenu.Item
+          onSelect={() => {
+            moving = [r.name];
+            moveOpen = true;
+          }}
+        >
+          Move to another list
+        </DropdownMenu.Item>
+      {:else if r.page?.row.status === 'retired'}
+        <DropdownMenu.Item
+          onSelect={() => void run(() => actOnNames(slug, 'reactivate', [r.name]))}
+        >
+          Bring it back
+        </DropdownMenu.Item>
+      {/if}
+    </DropdownMenu.Content>
+  </DropdownMenu.Root>
 {/snippet}
-
-<p class="mb-2 text-sm">
-  <Link href={edgesPaths.names()} class="text-muted-foreground underline underline-offset-4">
-    SNIs
-  </Link>
-</p>
 
 {#if family.isPending}
   <div class="space-y-3"><Skeleton class="h-6 w-72" /><Skeleton class="h-32 w-full" /></div>
 {:else if family.isError}
   <p class="text-destructive text-sm">{sniErrorWords(codeOf(family.error))}</p>
-{:else if family.data}
+{:else if family.data && view}
   {@const f = family.data.family}
-  <SectionHeader
+  {@const d = family.data}
+  <PageHeader
     title={f.label}
-    description={`SNIs the cover site ${f.target.address}:${f.target.port} serves${f.requireH2 ? ', over HTTP/2' : ''}${f.network ? `, on ${f.network.label}` : ''}.`}
+    back={{ href: edgesPaths.sniLists(), label: 'SNI lists' }}
+    status={listPill(f.enabled, d.bindings.length, view)}
+    class="mb-6"
   >
-    {#snippet actions()}
-      <Button size="sm" variant="outline" disabled={busy} onclick={() => (renameOpen = true)}>
-        Rename
-      </Button>
+    {#snippet meta()}
+      <span class="font-mono">{f.target.address}:{f.target.port}</span>
+      {#if f.requireH2}<span>HTTP/2 only</span>{/if}
+      {#if f.network}<span>{f.network.label}</span>{/if}
+      <span>{usedByWords(d.bindings.length, null)}</span>
     {/snippet}
-  </SectionHeader>
+    {#snippet primary()}
+      <Button size="sm" disabled={busy} onclick={() => (addOpen = true)}>Add SNIs</Button>
+    {/snippet}
+    {#snippet menu()}
+      <DropdownMenu.Item onSelect={() => setSearchParams({ find: '1', list: f.slug })}>
+        Find more SNIs
+      </DropdownMenu.Item>
+      <DropdownMenu.Item onSelect={() => (renameOpen = true)}>Rename</DropdownMenu.Item>
+      <DropdownMenu.Item onSelect={() => (removeOpen = true)}>Remove this list</DropdownMenu.Item>
+    {/snippet}
+  </PageHeader>
 
-  <section class="space-y-3" aria-labelledby={`${uid}-ports`}>
-    <h2 id={`${uid}-ports`} class="text-base font-semibold">Where it is used</h2>
-    {#if !f.enabled}
-      <p class="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm">
-        {listSwitchLine(false)} Turn it on under Settings below.
-      </p>
-    {/if}
-    {#each family.data.bindings as b (b.id)}
-      <FamilyPort binding={b} router={f.target.kind === 'sni-router'} />
-    {:else}
-      <p class="text-muted-foreground text-sm">
-        Not used by any port yet. Open a node under Nodes and choose "Add an SNI list" on its
-        REALITY transport, or use it on a port under Settings below.
-      </p>
-    {/each}
-  </section>
+  <div class="space-y-6">
+    <SniProblems {problems} {busy} {onFix} />
 
-  <div class="mt-6">
-    <MemberSample list={f.slug} onFix={(name) => askMove([name])} />
-  </div>
-
-  <Card class="mt-6">
-    <CardHeader class="flex flex-row flex-wrap items-center justify-between gap-2">
-      <CardTitle class="text-base">SNIs</CardTitle>
-      <div class="flex flex-wrap gap-2">
-        <!-- A port using the list offers it as its next step already. -->
-        {#if suggestionCount > 0 && family.data.bindings.length === 0}
-          <Button size="sm" disabled={busy} onclick={() => (addOpen = true)}>
-            Add suggestions ({suggestionCount})
-          </Button>
-        {/if}
-        <Button
-          variant="outline"
-          size="sm"
-          disabled={busy || !config.data?.hunt?.enabled}
-          title={config.data?.hunt?.enabled ? undefined : 'Finding SNIs is off'}
-          onclick={lookForMore}
-        >
-          Look for more SNIs
-        </Button>
-      </div>
-    </CardHeader>
-    <CardContent class="space-y-3 text-sm">
-      <div class="flex flex-wrap gap-2" role="group" aria-label="Show">
-        {#each LIST_FILTERS as id (id)}
-          <Button
-            variant={filter === id ? 'default' : 'outline'}
-            size="sm"
-            aria-pressed={filter === id}
-            onclick={() => {
-              filter = id;
-              picked = [];
-            }}
-          >
-            {LIST_FILTER_LABEL[id]}{id === 'all' && !everything.data ? '' : ` ${counts[id]}`}
-          </Button>
+    <Card label="Transports using it" icon={Waypoints} count={d.bindings.length}>
+      <div class="divide-y border-t p-4 sm:px-[18px]">
+        {#each d.bindings as b (b.id)}
+          <FamilyPort binding={b} router={f.target.kind === 'sni-router'} />
+        {:else}
+          <p class="text-muted-foreground text-sm">
+            No transport uses it yet. Open a node's REALITY transport and choose Add an SNI list, or
+            pick one under Settings below.
+          </p>
         {/each}
       </div>
+    </Card>
 
-      {#if picked.length > 0}
-        <div class="bg-muted/30 space-y-2 rounded-md border p-2">
-          <div class="flex flex-wrap items-center gap-2">
-            <span class="px-1">{picked.length} picked</span>
-            <Button variant="outline" size="sm" disabled={busy} onclick={() => act('recheck')}>
-              Check again
-            </Button>
-            <Button variant="outline" size="sm" disabled={busy} onclick={() => (retireOpen = true)}>
-              Retire
-            </Button>
-            <Button variant="outline" size="sm" disabled={busy} onclick={() => act('reactivate')}>
-              Bring back
-            </Button>
-            <Button variant="outline" size="sm" disabled={busy} onclick={() => (burnOpen = true)}>
-              Burn
-            </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={busy}
-              onclick={() => askMove([...picked])}
-            >
-              {MOVE_WORDS.moveMany}
-            </Button>
-          </div>
-          {#if family.data.curatedCountries.length > 0}
-            <Collapsible.Root>
-              {@render details('For a country')}
-              <Collapsible.Content class="mt-2 flex flex-wrap items-center gap-2">
-                <select bind:value={country} class={SELECT} aria-label="Country">
-                  <option value="" disabled>country</option>
-                  {#each family.data.curatedCountries as c (c)}
-                    <option value={c}>{c}</option>
-                  {/each}
-                </select>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  disabled={busy || !country}
-                  onclick={() => judge('proven')}
-                >
-                  Works there
-                </Button>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  disabled={busy || !country}
-                  onclick={() => judge('blocked')}
-                >
-                  Blocked there
-                </Button>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  disabled={busy || !country}
-                  onclick={() => judge('unknown')}
-                >
-                  Not known
-                </Button>
-                {#if family.data.vantage.enabled}
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    disabled={busy || !canCheck || picked.length > 6}
-                    title={canCheck ? undefined : 'Pick a country turned on for checks'}
-                    onclick={checkNow}
-                  >
-                    Check from there now
-                  </Button>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    disabled={busy || !country}
-                    onclick={() => applyChecks([...picked], country)}
-                  >
-                    Apply what the checks suggest
-                  </Button>
-                {/if}
-              </Collapsible.Content>
-            </Collapsible.Root>
-          {/if}
-        </div>
-      {/if}
-
-      {#if (filter === 'all' ? everything : suggestions).isError}
-        <p class="text-destructive">
-          The SNIs found for this list could not be read: {sniErrorWords(
-            codeOf((filter === 'all' ? everything : suggestions).error),
-          )}
-        </p>
-      {/if}
-      {#if filter === 'all' && everything.isPending}
-        <Skeleton class="h-24 w-full" />
-      {:else if shown.length === 0 && !(filter === 'all' ? everything : suggestions).isError}
-        <p class="text-muted-foreground">
-          {filter === 'needs_you'
-            ? 'Nothing to do here.'
-            : filter === 'in_use'
-              ? 'No SNI from this list is in use yet.'
-              : 'No SNIs yet.'}
+    <Card label="SNIs" icon={ListChecks} count={view.total}>
+      {#snippet right()}
+        <span class="flex flex-wrap justify-end gap-1.5" role="group" aria-label="Show">
+          {#each SNI_GROUPS as g (g)}
+            {#if view.counts[g] > 0}
+              <Chip
+                label={GROUP_LABEL[g]}
+                count={view.counts[g]}
+                tone={g === 'blocked' ? 'warn' : g === 'preferred' ? 'accent' : 'muted'}
+                pressed={group === g}
+                onclick={() => (group = group === g ? null : g)}
+              />
+            {/if}
+          {/each}
+        </span>
+      {/snippet}
+      {#if rows.length === 0}
+        <p class="text-muted-foreground border-t px-4 py-4 text-sm">
+          No SNIs yet. Add some, or find more its cover site serves.
         </p>
       {:else}
-        {#if pickable.length > 0}
-          <div class="flex items-center gap-2 border-b pb-2">
-            <Checkbox
-              id={`${uid}-all`}
-              checked={allPicked}
-              onCheckedChange={(v) => (picked = v === true ? [...pickable] : [])}
-            />
-            <Label for={`${uid}-all`} class="font-normal">
-              {pickable.length === 1 ? 'Select it' : `Select all ${pickable.length}`}
-            </Label>
-          </div>
-        {/if}
-        <ul class="divide-y" aria-label="SNIs">
-          {#each shown as r (r.key)}
-            <li class="flex items-start gap-3 py-2">
-              {#if r.row.kind === 'name'}
-                {@const n = r.row.name}
-                <Checkbox
-                  class="mt-0.5"
-                  checked={picked.includes(r.name)}
-                  onCheckedChange={(v) => toggle(r.name, v === true)}
-                  aria-label={`Pick ${r.name}`}
-                />
-                <div class="min-w-0 flex-1">
-                  <p class="flex flex-wrap items-center gap-2">
-                    <StatusDot dot={r.dot} />
-                    <span class="font-mono break-words">{r.name}</span>
-                    <span class="text-muted-foreground text-xs">{STATE_LABEL[r.state]}</span>
-                  </p>
-                  <p class="text-muted-foreground">{r.sentence}</p>
-                  {#if strandedWords(n)}
-                    <p class="text-amber-700 dark:text-amber-400">
-                      {strandedWords(n)}
-                      <Button
-                        variant="link"
-                        size="sm"
-                        class="h-auto p-0 align-baseline"
-                        disabled={busy}
-                        onclick={() => askMove([n.name])}
-                      >
-                        {MOVE_WORDS.find}
-                      </Button>
-                    </p>
-                  {/if}
-                  {#if n.suspectIn.length > 0}
-                    <p class="text-amber-700 dark:text-amber-400">{suspectWords(n.suspectIn)}</p>
-                  {/if}
-                  {#if checksWantWords(n)}
-                    <p class="text-amber-700 dark:text-amber-400">{checksWantWords(n)}</p>
-                  {/if}
-                  {#if n.provenIn.length > 0 || n.blockedIn.length > 0}
-                    <p>
-                      {#if n.provenIn.length > 0}Works in {n.provenIn.join(', ')}.{/if}
-                      {#if n.blockedIn.length > 0}
-                        <span class="text-destructive">Blocked in {n.blockedIn.join(', ')}.</span>
-                      {/if}
-                    </p>
-                  {/if}
-                  <Link
-                    href={edgesPaths.names({ sni: n.name })}
-                    class="text-primary text-xs underline underline-offset-4"
-                  >
-                    Details and actions
-                  </Link>
-                </div>
-              {:else}
-                {@const c = r.row.found}
-                {@const extra = extraWords(c)}
-                {@const places = countryWords(c)}
-                <span class="w-4 shrink-0" aria-hidden="true"></span>
-                <div class="min-w-0 flex-1">
-                  <p class="flex flex-wrap items-center gap-2">
-                    <StatusDot dot={r.dot} />
-                    <span class="font-mono break-words">{r.name}</span>
-                    <span class="text-muted-foreground text-xs">{STATE_LABEL[r.state]}</span>
-                  </p>
-                  <p class="text-muted-foreground">{r.sentence}</p>
-                  <Collapsible.Root>
-                    {@render details('Details')}
-                    <Collapsible.Content class="text-muted-foreground mt-1 space-y-0.5 text-xs">
-                      {#if extra}<p>{extra}</p>{/if}
-                      <p>{nearWords(c, true)}</p>
-                      {#if places.length > 0}<p>{places.join(' · ')}</p>{/if}
-                      <p>Found in: {sourcesWords(c)}.</p>
-                      <p>{scoreWords(c)}</p>
-                    </Collapsible.Content>
-                  </Collapsible.Root>
-                </div>
-                <div class="flex shrink-0 flex-wrap gap-2">
-                  {#if r.state === 'suggested'}
-                    <Button size="sm" disabled={busy} onclick={() => addOne(c.name)}>Add</Button>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      disabled={busy}
-                      onclick={() => findAction(c.id, 'ignore')}
-                    >
-                      Ignore
-                    </Button>
-                  {:else if r.state === 'ignored'}
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      disabled={busy}
-                      onclick={() => findAction(c.id, 'unignore')}
-                    >
-                      Stop ignoring
-                    </Button>
-                  {:else if r.state === 'not_usable'}
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      disabled={busy}
-                      onclick={() => findAction(c.id, 'recheck')}
-                    >
-                      Check again
-                    </Button>
-                  {/if}
-                </div>
-              {/if}
-            </li>
-          {/each}
-        </ul>
+        <div class="border-t">
+          <SniTable
+            {rows}
+            curated={read.curated}
+            label={group ? GROUP_LABEL[group] : 'SNIs'}
+            showList={false}
+            onOpen={openSni}
+            action={rowAction}
+          />
+        </div>
       {/if}
-    </CardContent>
-  </Card>
+    </Card>
 
-  <Collapsible.Root class="mt-6 rounded-lg border p-4 text-sm">
-    <Collapsible.Trigger
-      class="group flex min-h-11 w-full items-center gap-2 font-medium sm:min-h-0"
-    >
-      <ChevronRight
-        class="size-4 transition-transform group-data-[state=open]:rotate-90"
-        aria-hidden="true"
+    <AdvancedFold label="What a member gets" hint="one sample member, on this list's transports">
+      <MemberSample
+        list={f.slug}
+        onFix={(name) => {
+          moving = [name];
+          moveOpen = true;
+        }}
       />
-      Add SNIs by hand
-    </Collapsible.Trigger>
-    <Collapsible.Content class="mt-3 space-y-3">
-      <Label for={`${uid}-import`}>One hostname per line</Label>
-      <textarea
-        id={`${uid}-import`}
-        bind:value={importText}
-        rows="6"
-        spellcheck="false"
-        autocapitalize="off"
-        class="border-input focus-visible:ring-ring/50 w-full rounded-md border bg-transparent px-3 py-2 font-mono text-sm outline-none focus-visible:ring-3"
-      ></textarea>
-      <p class="text-muted-foreground">
-        Each SNI is checked against the cover site before it can be used.
-      </p>
-      <Button size="sm" disabled={busy || importText.trim() === ''} onclick={doImport}>Add</Button>
-    </Collapsible.Content>
-  </Collapsible.Root>
+    </AdvancedFold>
 
-  <Collapsible.Root class="mt-3 rounded-lg border p-4 text-sm">
-    <Collapsible.Trigger
-      class="group flex min-h-11 w-full items-center gap-2 font-medium sm:min-h-0"
+    <AdvancedFold
+      label="Settings"
+      {changed}
+      hint="on or off, network, HTTP/2, use it on a transport"
     >
-      <ChevronRight
-        class="size-4 transition-transform group-data-[state=open]:rotate-90"
-        aria-hidden="true"
-      />
-      Settings
-    </Collapsible.Trigger>
-    <Collapsible.Content class="mt-3 space-y-5">
-      <div class="flex items-start gap-3">
-        <Switch
-          id={`${uid}-enabled`}
-          class="mt-0.5"
-          disabled={busy}
-          aria-describedby={`${uid}-enabled-help`}
-          bind:checked={() => f.enabled, (v) => void setEnabled(v)}
-        />
-        <div>
-          <label for={`${uid}-enabled`} class="font-medium">Use this list</label>
-          <p id={`${uid}-enabled-help`} class="text-muted-foreground">
-            {listSwitchLine(f.enabled)}
+      <div class="bg-card space-y-5 rounded-xl border p-4 text-sm sm:p-[18px]">
+        <div class="flex items-start gap-3">
+          <Switch
+            id={`${uid}-enabled`}
+            class="mt-0.5"
+            disabled={busy}
+            aria-describedby={`${uid}-enabled-help`}
+            bind:checked={() => f.enabled, (v) => void setEnabled(v)}
+          />
+          <div>
+            <label for={`${uid}-enabled`} class="font-medium">Use this list</label>
+            <p id={`${uid}-enabled-help`} class="text-muted-foreground">
+              {listSwitchLine(f.enabled)}
+            </p>
+          </div>
+        </div>
+
+        <div class="space-y-1">
+          <label class="flex flex-wrap items-center gap-2">
+            <span class="font-medium">Network</span>
+            <select
+              class={SELECT}
+              value={f.network?.slug ?? ''}
+              disabled={busy || f.bindings > 0}
+              aria-describedby={`${uid}-network-help`}
+              onchange={(e) => void setNetwork(e.currentTarget.value || null)}
+            >
+              <option value="">Anywhere</option>
+              {#each networks.data?.networks ?? [] as n (n.slug)}
+                <option value={n.slug}>{n.label}</option>
+              {/each}
+            </select>
+          </label>
+          <p id={`${uid}-network-help`} class="text-muted-foreground">
+            {f.bindings > 0
+              ? 'A transport uses this list. Stop managing its SNIs there to change the network.'
+              : 'On a network, the cover site and every SNI must resolve inside it, and a transport using the list gets addresses only from it. Changing it checks every SNI again.'}
           </p>
         </div>
-      </div>
 
-      <div class="space-y-1">
-        <label class="flex flex-wrap items-center gap-2">
-          <span class="font-medium">Network</span>
-          <select
-            class={SELECT}
-            value={f.network?.slug ?? ''}
-            disabled={busy || f.bindings > 0}
-            aria-describedby={`${uid}-network-help`}
-            onchange={(e) => void setNetwork(e.currentTarget.value || null)}
-          >
-            <option value="">Anywhere</option>
-            {#each networks.data?.networks ?? [] as n (n.slug)}
-              <option value={n.slug}>{n.label}</option>
-            {/each}
-          </select>
+        <label class="flex items-start gap-2">
+          <Checkbox
+            class="mt-0.5"
+            checked={f.requireH2}
+            disabled={busy}
+            onCheckedChange={(v) => void setRequireH2(v === true)}
+          />
+          <span>
+            Only use SNIs the cover site serves over HTTP/2
+            <span class="text-muted-foreground block">Changing it checks every SNI again.</span>
+          </span>
         </label>
-        <p id={`${uid}-network-help`} class="text-muted-foreground">
-          {f.bindings > 0
-            ? 'A port uses this list. Stop managing its SNIs on that port to change the network.'
-            : 'On a network, the cover site and every SNI must resolve inside it, and a port using the list gets addresses only from it. Changing it checks every SNI again.'}
-        </p>
-      </div>
 
-      <label class="flex items-start gap-2">
-        <Checkbox
-          class="mt-0.5"
-          checked={f.requireH2}
-          disabled={busy}
-          onCheckedChange={(v) => void setRequireH2(v === true)}
-        />
-        <span>
-          Only use SNIs the cover site serves over HTTP/2
-          <span class="text-muted-foreground block">Changing it checks every SNI again.</span>
-        </span>
-      </label>
-
-      <div class="space-y-2">
-        <p class="font-medium">Use it on a port</p>
-        {#if !bindOpen}
-          <p class="text-muted-foreground">
-            Usually done with "Add an SNI list" on a node's page. Here you can pick any REALITY port
-            with the same cover site.
-          </p>
-          <Button variant="outline" size="sm" disabled={busy} onclick={startBind}>
-            Pick a port
-          </Button>
-        {:else}
-          <form
-            class="bg-muted/30 flex flex-wrap items-end gap-3 rounded-md border p-3"
-            onsubmit={(e) => {
-              e.preventDefault();
-              void bind();
-            }}
-          >
-            <label>
-              <span class="text-muted-foreground mb-1 block">Server</span>
-              <select bind:value={backendSlug} onchange={loadInbounds} class={SELECT}>
-                {#each backends as b (b.slug)}
-                  <option value={b.slug}>{b.name}</option>
-                {/each}
-              </select>
-            </label>
-            <label>
-              <span class="text-muted-foreground mb-1 block">REALITY port</span>
-              <select bind:value={transportUuid} class={SELECT}>
-                {#each transports as i (i.uuid)}
-                  <option value={i.uuid}>{i.tag}{i.target ? ` (${i.target})` : ''}</option>
-                {/each}
-              </select>
-            </label>
-            <Button type="submit" size="sm" disabled={busy || !chosen}>Use it there</Button>
-            <Button type="button" variant="ghost" size="sm" onclick={() => (bindOpen = false)}>
-              Cancel
-            </Button>
-            {#if backendSlug && !busy && transports.length === 0}
-              <p class="basis-full rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2">
-                No REALITY port has been read from this server yet. Refresh it under Servers, then
-                come back.
-              </p>
-            {/if}
-            {#if chosen && chosen.names.length > 0}
-              <div class="flex basis-full items-start gap-2">
-                <Checkbox id={`${uid}-take`} bind:checked={takeNames} />
-                <Label for={`${uid}-take`} class="leading-snug font-normal">
-                  Take the {chosen.names.length === 1 ? 'SNI' : `${chosen.names.length} SNIs`} it lists
-                  now into this list. They are checked against the cover site and stay on the port.
-                </Label>
-              </div>
-            {/if}
-            <p class="text-muted-foreground basis-full">
-              The port's cover site has to be this list's. Nothing is sent to the node yet.
+        <div class="space-y-2">
+          <p class="font-medium">Use it on a transport</p>
+          {#if !bindOpen}
+            <p class="text-muted-foreground">
+              Usually done with Add an SNI list on a node's REALITY transport. Here you can pick any
+              REALITY transport with the same cover site.
             </p>
-          </form>
-        {/if}
+            <Button variant="outline" size="sm" disabled={busy} onclick={startBind}>
+              Pick a transport
+            </Button>
+          {:else}
+            <form
+              class="bg-muted/30 flex flex-wrap items-end gap-3 rounded-md border p-3"
+              onsubmit={(e) => {
+                e.preventDefault();
+                void bind();
+              }}
+            >
+              <label>
+                <span class="text-muted-foreground mb-1 block">Backend</span>
+                <select bind:value={backendSlug} onchange={loadInbounds} class={SELECT}>
+                  {#each backends as b (b.slug)}
+                    <option value={b.slug}>{b.name}</option>
+                  {/each}
+                </select>
+              </label>
+              <label>
+                <span class="text-muted-foreground mb-1 block">REALITY transport</span>
+                <select bind:value={transportUuid} class={SELECT}>
+                  {#each transports as i (i.uuid)}
+                    <option value={i.uuid}>{i.tag}{i.target ? ` (${i.target})` : ''}</option>
+                  {/each}
+                </select>
+              </label>
+              <Button type="submit" size="sm" disabled={busy || !chosen}>Use it there</Button>
+              <Button type="button" variant="ghost" size="sm" onclick={() => (bindOpen = false)}>
+                Cancel
+              </Button>
+              {#if backendSlug && !busy && transports.length === 0}
+                <p class="bg-warning-soft basis-full rounded-md px-3 py-2">
+                  No REALITY transport has been read from this backend yet. Refresh it under Nodes,
+                  then come back.
+                </p>
+              {/if}
+              {#if chosen && chosen.names.length > 0}
+                <div class="flex basis-full items-start gap-2">
+                  <Checkbox id={`${uid}-take`} bind:checked={takeNames} />
+                  <Label for={`${uid}-take`} class="leading-snug font-normal">
+                    Take the {chosen.names.length === 1 ? 'SNI' : `${chosen.names.length} SNIs`} it lists
+                    now into this list. They are checked against the cover site and stay on the transport.
+                  </Label>
+                </div>
+              {/if}
+              <p class="text-muted-foreground basis-full">
+                The transport's cover site has to be this list's. Nothing is sent to the node yet.
+              </p>
+            </form>
+          {/if}
+        </div>
       </div>
+    </AdvancedFold>
+  </div>
 
-      <div class="border-t pt-4">
-        <Button variant="outline" size="sm" disabled={busy} onclick={() => (removeOpen = true)}>
-          Remove this list
-        </Button>
-      </div>
-    </Collapsible.Content>
-  </Collapsible.Root>
-
+  <AddSnisDialog bind:open={addOpen} {lists} listsHref={edgesPaths.sniLists()} preset={f.slug} />
   <AddSuggestionsDialog
-    bind:open={addOpen}
+    bind:open={suggestOpen}
     family={slug}
     label={f.label}
-    onPort={family.data.bindings.length > 0}
+    onPort={d.bindings.length > 0}
   />
   <NameDialog
     bind:open={renameOpen}
@@ -795,34 +524,27 @@
   />
 {/if}
 
+<FindMoreDialog
+  open={find.value === '1'}
+  onClose={() => setSearchParams({ find: null, list: null, network: null })}
+/>
+<MoveNameDialog bind:open={moveOpen} {slug} names={moving} />
 <ConfirmDialog
   bind:open={retireOpen}
-  title={`Retire ${picked.length} ${picked.length === 1 ? 'SNI' : 'SNIs'}?`}
-  body={`New subscriptions stop presenting ${picked.length === 1 ? 'it' : 'them'} at once. Each node keeps accepting ${picked.length === 1 ? 'it' : 'them'} for ${nameDrain}, so members who hold ${picked.length === 1 ? 'it' : 'one'} stay connected until their app refreshes. An origin keeps its last active SNI, and a busy origin is skipped. Bring ${picked.length === 1 ? 'it' : 'them'} back any time.`}
+  title={`Retire ${retiring ?? 'this SNI'}?`}
+  body={retireBody(drain)}
   confirmLabel="Retire"
   danger
   onConfirm={() => {
     retireOpen = false;
-    void act('retire');
+    const name = retiring;
+    if (name) void run(() => actOnNames(slug, 'retire', [name]));
   }}
 />
-<ConfirmDialog
-  bind:open={burnOpen}
-  title={`Burn ${picked.length} ${picked.length === 1 ? 'SNI' : 'SNIs'}?`}
-  body="A burned SNI leaves every member's list at once and can never be used again."
-  typed="burn"
-  confirmLabel="Burn"
-  danger
-  onConfirm={() => {
-    burnOpen = false;
-    void act('burn');
-  }}
-/>
-<MoveNameDialog bind:open={moveOpen} {slug} names={moving} onMoved={() => (picked = [])} />
 <ConfirmDialog
   bind:open={removeOpen}
   title="Remove this list?"
-  body="Stop managing its SNIs on every port first."
+  body="Stop managing its SNIs on every transport first."
   confirmLabel="Remove"
   danger
   onConfirm={remove}

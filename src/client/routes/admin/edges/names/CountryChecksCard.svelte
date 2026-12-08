@@ -1,12 +1,12 @@
 <script lang="ts">
   /**
-   * Checks from inside countries (docs/edges.md "Checks from inside a
-   * country"), a section of the SNIs tab's Settings view
-   * (`/admin/servers/snis/settings`, SnisSettingsView): the switch for `edge.sni.vantage.enabled`
+   * Checks from inside (docs/edges.md "Checks from inside a country"), a
+   * section of the SNI settings sheet (`/admin/servers/snis?settings=1`,
+   * SniSettingsSheet): the switch for `edge.sni.vantage.enabled`
    * with its residual risk beside it, the countries they run from (read only:
    * changed on the Countries tab), the services, "Apply suggestions by
    * themselves", real-site checks, and the budget in one line (its numbers
-   * are further down the same view).
+   * are further down the same sheet).
    */
   import { useQueryClient } from '@tanstack/svelte-query';
   import { toast } from 'svelte-sonner';
@@ -50,7 +50,7 @@
 
 <SectionHeader
   {level}
-  title="Checks from inside countries"
+  title="Checks from inside"
   description="Measurement services try each SNI on one of your published addresses from inside the countries you turn on. SNI list pages then suggest where an SNI works or is blocked, and you decide what is applied."
 />
 

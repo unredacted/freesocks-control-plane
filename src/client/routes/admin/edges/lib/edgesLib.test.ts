@@ -77,20 +77,31 @@ describe('resolveEdgesRoute / edgesPaths', () => {
     });
     // An SNI list called "find" is still that list, never Find more.
     expect(resolveEdgesRoute(edgesPaths.family('find'))).toEqual({ page: 'family', slug: 'find' });
-    // Finding more SNIs: its own address, never an SNI list's slug.
-    expect(resolveEdgesRoute(edgesPaths.findNames())).toEqual({ page: 'findNames' });
-    expect(resolveEdgesRoute(edgesPaths.findNetwork('net a'))).toEqual({
-      page: 'findNetwork',
-      slug: 'net a',
-    });
-    // The other SNIs views: their own addresses, never an SNI list's slug.
-    expect(resolveEdgesRoute(edgesPaths.sniPorts())).toEqual({ page: 'sniPorts' });
-    expect(resolveEdgesRoute('/admin/servers/snis/checks')).toEqual({ page: 'not-found' });
+    // SNI lists: the view of every list, beside each list's own page.
+    expect(edgesPaths.sniLists()).toBe('/admin/servers/snis/lists');
+    expect(resolveEdgesRoute(edgesPaths.sniLists())).toEqual({ page: 'sniLists' });
+    // Find more SNIs and the SNI settings open over the SNIs view, never as a page.
+    expect(edgesPaths.findNames()).toBe('/admin/servers/snis?find=1');
+    expect(edgesPaths.findNames({ network: 'net a' })).toBe(
+      '/admin/servers/snis?find=1&network=net+a',
+    );
+    expect(edgesPaths.findNames({ list: 'fam-a' })).toBe('/admin/servers/snis?find=1&list=fam-a');
+    expect(edgesPaths.sniSettings()).toBe('/admin/servers/snis?settings=1');
+    // Their old addresses are pages no more (legacyRoutes.ts redirects them).
+    for (const old of [
+      '/admin/servers/snis/ports',
+      '/admin/servers/snis/find',
+      '/admin/servers/snis/find/n',
+      '/admin/servers/snis/settings',
+      '/admin/servers/snis/checks',
+    ])
+      expect(resolveEdgesRoute(old)).toEqual({ page: 'not-found' });
     // The SNIs view keeps its country and open SNI in the query string.
     expect(edgesPaths.names({ country: 'IR', sni: 'a.example' })).toBe(
       '/admin/servers/snis?country=IR&sni=a.example',
     );
-    expect(resolveEdgesRoute(edgesPaths.sniSettings())).toEqual({ page: 'sniSettings' });
+    // The SNI settings sheet opens over the SNIs view.
+    expect(resolveEdgesRoute(edgesPaths.sniSettings().split('?')[0]!)).toEqual({ page: 'names' });
     // Lists live under /snis/lists/, so even a reserved word stays a list there.
     for (const slug of SNI_LIST_RESERVED_SLUGS)
       expect(resolveEdgesRoute(edgesPaths.family(slug))).toEqual({ page: 'family', slug });

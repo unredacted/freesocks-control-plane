@@ -119,10 +119,7 @@ export function tabOf(r: SectionRoute): ServersTab {
       return 'countries';
     case 'names':
     case 'family':
-    case 'findNames':
-    case 'findNetwork':
-    case 'sniPorts':
-    case 'sniSettings':
+    case 'sniLists':
       return 'snis';
     case 'probes':
       return 'probes';

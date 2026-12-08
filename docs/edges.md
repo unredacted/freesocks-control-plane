@@ -5180,120 +5180,132 @@ address.
 ### The page
 
 Admin -> Servers -> SNIs. The admin copy calls a family an **SNI list** and its target the **cover
-site** (the real site a REALITY port shows anyone without a member's key), and never says "names"
-for SNIs. The tab has three views, as a row of small links under its header (`names/SnisHeader.svelte`):
-**SNIs** (`/admin/servers/snis`), **Ports** (`/admin/servers/snis/ports`) and **Settings**
-(`/admin/servers/snis/settings`; the old `/admin/servers/snis/checks` redirects there). **Find more**
-(`/admin/servers/snis/find`) and **Add SNIs** (pick a list, paste hostnames: `names/AddSnisDialog.svelte`)
-are buttons in the header. A list's page is `/admin/servers/snis/lists/{slug}`, its own namespace;
-`find`, `checks` and `settings` are still refused as list slugs, so a list never shares a name with an
-SNIs view (`SNI_LIST_RESERVED_SLUGS` in `src/shared/contracts/sni.ts`; a list made from a port's tag
-skips them).
+site** (the real site a REALITY transport shows anyone without a member's key), never says "names"
+or "family" for SNIs or lists, and calls the in-country checks **Checks from inside**. The tab has
+two views, as a segmented pair of links under its header (`names/SnisHeader.svelte`, built from the
+Servers parts in `servers/ui/`: `PageHeader`, `Card`, `StatusPill`, `ProblemRow`, `Flag`,
+`CheckBars`, `StepDialog`): **SNIs** (`/admin/servers/snis`) and **SNI lists**
+(`/admin/servers/snis/lists`). A list's page is `/admin/servers/snis/lists/{slug}`. Three things open
+over either view: **Find more SNIs** (`?find=1`, a guided dialog), **SNI settings** (`?settings=1`, a
+sheet, reached from one quiet line under the views until its knobs move to Settings) and **Add SNIs**
+(pick a list, paste hostnames: `names/AddSnisDialog.svelte`). The old addresses redirect
+(`servers/lib/legacyRoutes.ts`): `/snis/ports` to SNI lists, `/snis/settings` and `/snis/checks` to
+`?settings=1`, `/snis/find[/{network}]` to `?find=1[&network=]`. `find`, `checks` and `settings`
+are still refused as list slugs (`SNI_LIST_RESERVED_SLUGS` in `src/shared/contracts/sni.ts`; a list
+made from a transport's tag skips them).
+
+**One reader, one count.** Both views and the header read through `names/lib/snisReader.svelte.ts`
+(the SNI settings for the censored countries, every list and its SNIs, every country's order) and
+group through the pure `names/lib/snisModel.ts`. The problem count (the header line's "N to look
+at", the SNIs link's badge, the Action needed card) is one list (`sniProblems`), and a list card's
+pill counts the same Blocked group its page shows (`listView`); `snisModel.test.ts` and the views'
+tests pin both.
 
 **One "Add an SNI list" dialog** (`names/AddSniListDialog.svelte`, checks in
-`names/lib/addList.ts`) is opened from everywhere, prefilled from where it was opened: blank on the
-Lists view; from a port on a node's page (§ A transport's names: the port's own cover site, the
-suggested network, an unused list with the same cover site; `POST sni/transports/manage`); with a
-found site's cover site, port 443, HTTP/2 only and the network on a network's page; with the seed's
-values for a seed's missing list on Find more (its short id locked: importing the seed again finds
-the list by it). The form (`POST sni/families`) has the cover site (a hostname, or an IPv4 or IPv6
-literal) and port, a name and a short id that follow the cover site until edited, HTTP/2 only, and
-the network.
-The cover site is fixed at creation; the short id follows the name on a rename (§ Renaming a
-list).
+`names/lib/addList.ts`) is opened from everywhere, prefilled from where it was opened: blank from
+SNI lists ("+ SNI list"); from a transport on a node's page (§ A transport's names: its own cover
+site, the suggested network, an unused list with the same cover site;
+`POST sni/transports/manage`); with a found site's cover site, port 443, HTTP/2 only and the network
+from Find more on a network; with the seed's values for a seed's missing list (its short id locked:
+importing the seed again finds the list by it). The form (`POST sni/families`) has the cover site
+(a hostname, or an IPv4 or IPv6 literal) and port, a name and a short id that follow the cover site
+until edited, HTTP/2 only, and the network. The cover site is fixed at creation; the short id
+follows the name on a rename (§ Renaming a list).
 
-- SNIs (`names/SnisPage.svelte`, wording and grouping in `names/lib/sniPageWords.ts`): every SNI of
-  every list, seen from one country. A country bar (Everywhere, then the censored countries; `?country=`)
-  picks the view; "What a member gets" there sits on top (`names/MemberSample.svelte` with the country
-  fixed, `GET sni/sample`). Then three groups:
-  **Preferred**, that country's order (`GET/PUT sni/preferences`, § Names for the member's country),
-  numbered, with a drag handle and Up / Down (arrow keys on the handle) and saved whole on every move;
-  **Usable**, names a port can hand out there, each with Prefer (last in the order); **Not usable**,
-  folded, one short reason each (Blocked, Refused, Off-network, Checking, List off, No port, Retired,
-  Burned). One line per name: the name, one status word (In use, Testing, To send, Ready, On node,
-  No room for a preferred name waiting for room), and country chips (works, blocked, reported) plus an
-  off-network chip. A click opens the name's sheet (`names/NameSheet.svelte`, `?sni=`): where it
-  stands, its check against the cover site, each censored country (who marked it, the checks'
-  evidence, its place in the order), the ports and nodes that carry it, its history, and the actions:
-  Prefer in / Stop preferring, Block in / Unblock, Allow off-network, Move to another list
-  (`names/MoveNameDialog.svelte`, which also finds a list that serves it; a name marked as working
-  that no member gets says so and offers it as "Find a list for it"), Retire or Bring back, Burn,
-  Check again; per country, the checks' suggestion with Apply (or "Use the checks instead" on a
-  conflict) and "Check from there now" where its list's checks run.
-- Ports (`names/SnisPorts.svelte`): each SNI list in one line (what its ports show a stranger: one
-  cover site, or each SNI's own site; its counts, its network), and under it each port that uses it
-  with the node page's status line and next step (`names/FamilyPort.svelte`); "Add an SNI list".
-- Settings (`names/SnisSettingsView.svelte`): the switch for `edge.sni.enabled` ("SNI lists"), its
+- SNIs (`names/SnisPage.svelte`): every SNI of every list, seen from one country. First **Action
+  needed** (`names/SniProblems.svelte`), one problem row per SNI and reason, worst first, across every
+  country's order (so it does not change with the country picked): preferred somewhere but blocked
+  there, or preferred where no transport can hand it out (fix: Stop preferring it there); marked
+  works in a country but refused by its cover site (Find a list for it); its cover site stopped
+  serving it (Check it again, Retire it); the Checks from inside a country call it blocked (Mark it
+  blocked there, `POST …/vantage/apply`) or disagree with your mark; members there report it. Each
+  row opens into why it matters and its fix as buttons. Then a row of flags picks the country
+  (Everywhere, then the censored countries; `?country=`). Then the groups, each a card of rows
+  (`names/SniTable.svelte`) with ONE state pill per SNI and a cell per censored country under its
+  flag (a dot: green works, amber reported, red blocked, a hollow ring when nothing is known; or the
+  SNI's place in that country's order when it is preferred there):
+  **Preferred** in that country (`GET/PUT sni/preferences`, § Names for the member's country),
+  numbered, with a drag handle and Up / Down (arrow keys on the handle), saved whole on every move;
+  **Usable**, what a transport can hand out there (pill: In use, Testing, Not sent to nodes yet, Ready, On node),
+  each with a ⋯ menu (Open, Prefer: last in the order); **Blocked**, what will not work (Marked blocked, Blocked in
+  XX, Refused, Off-network); and, folded, **Not in use** (Checking, List off, No transport,
+  Retired). "What a member gets" there is folded at the foot (`names/MemberSample.svelte` with the
+  country fixed, `GET sni/sample`). A click on an SNI opens its sheet (`names/NameSheet.svelte`,
+  `?sni=`): where it stands, its check against the cover site, each censored country (who marked it,
+  the checks' evidence, its place in the order), the transports and nodes that carry it, its history,
+  and the actions: Prefer in / Stop preferring, Block in / Unblock, Allow off-network, Move to
+  another list (`names/MoveNameDialog.svelte`, which also finds a list that serves it), Retire or
+  Bring back, Burn, Check again; per country, the checks' suggestion with Apply (or "Use the
+  checks instead" on a conflict) and "Check from there now" where its list's checks run. There are
+  no 24 h bars per SNI: FCP keeps only the latest checks from inside per SNI and country.
+- SNI lists (`names/SniListsPage.svelte`; this replaced the Ports view): each list as a card, the
+  whole card a link to its page. Its head is the list's name and ONE pill (Off; N blocked; Not used
+  yet; N work), then "Used by N transports on M nodes" (from every backend's
+  `GET sni/transports`), its cover site, and per censored country how many of its SNIs work there
+  (amber where some are blocked there). Under it each transport that uses it: its name, backend,
+  port and node count, one pill from its next step (`transportPill`: In use, Not sent to nodes yet, Testing,
+  Sending, Send failed, Off), and its 24 h check bars where the node checks have them
+  (`transportBars`: the worst of the app check and every country's checks of that transport on
+  each node behind it, from the node checks in the server tree, docs/servers.md "Node checks").
+- An SNI list's page (`names/FamilyPage.svelte`, cut down): a header with the way back to SNI lists,
+  the name and the card's pill, its cover site, HTTP/2 only, its network and how many transports
+  use it; "Add SNIs" (the dialog with this list picked); More: Find more SNIs (this list), Rename,
+  Remove this list. Rename changes its name (`label`, up to 80 characters; only admins see it;
+  `components/NameDialog.svelte`); the page's address follows the name (§ Renaming a list): the page
+  lands on the new address, the old one keeps working, and a name whose address is taken or
+  reserved is refused in the dialog. Nothing is sent to a node. Then Action needed: the list itself
+  (off: Turn it on; SNIs found for it: Add suggestions, `names/AddSuggestionsDialog.svelte`) and
+  its own SNIs' problems (the SNIs view's rules). Then **Transports using it**, one block per
+  transport (`names/FamilyPort.svelte`): its pill and 24 h bars, the node page's status line and
+  next step for every node at once (`TransportNames`), then each node behind it with what its
+  members get and, where SNIs wait for a test there, "Test one SNI". Then **SNIs**, its SNIs in the
+  same groups (Preferred here means preferred in any country; the cells say where), chips that filter
+  by group, a menu per row (Open, Check it again, Move to another list, Bring it back). Folded: "What
+  a member gets" on its transports, and Settings ("Use this list", whose line says what is true
+  now; the network; HTTP/2 only; using the list on another transport with the same cover site).
+  Picking many SNIs at once and the "Needs you / In use / All" filters are gone: each SNI's actions
+  are in its sheet, and finding more is the dialog.
+- Find more SNIs (`names/FindMoreDialog.svelte`, a `StepDialog`): **Where to look** (an SNI list,
+  the usual: more SNIs its cover site serves; or a network: sites whose every address is on it;
+  with a line and "Turn it on" while finding SNIs is off), **Look** (for a list, "Look now" reads
+  the cover site's certificate and its certificate logs; for either, paste hostnames, `POST
+sni/hunt/import`; looking is optional), **Pick** (`names/HuntTable.svelte`: the found SNIs with
+  three filters, Usable, Not usable, All, each with a one-line reason and what was measured under
+  Details; picked SNIs are added to a list through its normal path, ignored, checked again,
+  measured now, or looked up in certificate logs; on a network also its sites by address, with
+  "Make an SNI list here"). `?list=` or `?network=` picks where and opens on Look. Sources are public
+  only, and nothing found is used until it is added to an SNI list. Wording is in
+  `names/lib/huntWords.ts`.
+- SNI settings (`names/SniSettingsSheet.svelte`, `?settings=1`; the SNIs tab's old Settings view,
+  until these knobs move to Settings): the switch for `edge.sni.enabled` ("SNI lists"), its
   line saying what is true now, and under it, while it is on, "Test new SNIs with FCP's client check"
   (`edge.sni.autoConfirm`; its line says when the client-check service is not set up or not
-  answering); then Checks from inside countries and the numbers (both below) as its sections.
-- An SNI list's page: "Rename" by its title changes its name (`label`, up to 80 characters; only
-  admins see it; `components/NameDialog.svelte`). The page's address follows the name (§ Renaming
-  a list): the page lands on the new address, the old one keeps working, and a name whose address
-  is taken or reserved is refused in the dialog. Nothing is sent to a node. Then where it is used, one block per port
-  (`names/FamilyPort.svelte`) with the node page's status line and next step for every node at once, then each node behind the
-  port with what its members get and, where names wait for a test there, "Test one name". Then
-  "What a member gets" (§ What a member gets). Then
-  **one list** of its names and the names found for it (`names/lib/listWords.ts`), each with one
-  state on the way to members: Suggested (with Add and Ignore on the row), Being checked, Waiting
-  to be sent, Waiting for a test, In use (on how many nodes), and off the way Failing, Retired,
-  Burned, Ignored (Stop ignoring), Not usable (Check again), and On the node: an SNI a send already
-  put on the port that no member gets, because no node behind its port is fronted (or, behind a
-  fronted node, because no send FCP saw through carries it yet). Such a row never reads "goes to
-  the node with the next send": that line is only for an SNI that is not on the node. Each row says
-  its state and why in one sentence. For a found name, what was measured (the check, the
-  handshakes, timing, countries, OONI, sources, the score) is under Details; a name of the list
-  links to its sheet on the SNIs page ("Details and actions"), which holds its checks, countries,
-  "Allow off-network" and its own actions. Three filters: Action needed (suggestions, waiting for a test or a send,
-  failing, any name member reports or the checks from inside a country single out, and a name you
-  marked "Works in" that its cover site refuses, with "Find a list for it"), In use,
-  All. Picked names of the list can be checked again, retired (confirmed: it states the name drain,
-  `edge.sniDrainMinutes`), brought back, burned (typed), moved to another list (§ Moving a name to
-  another list), or, under "For a country", recorded for a
-  curated country as working or blocked there, checked from an opted-in country now, or have the
-  checks' suggestions applied. "Look for more names" reads the cover site's certificate and its
-  certificate logs. "Add names by hand" (the answer says what happened to every kind of line) and
-  Settings ("Use this list", whose line says what is true now; the network; HTTP/2 only; using the
-  list on another port with the same cover site; removing it) are folded away below.
-- Checks from inside countries (a section of Settings, `names/CountryChecksCard.svelte`):
-  the switch for `edge.sni.vantage.enabled`, the countries they run from (read only: changed on
-  Servers -> Countries), the services, "Apply suggestions by themselves", real-site checks,
-  the budget in one line (with a link to its numbers further down Settings), and the residual risk
-  next to the switch. On a list, every name shows under Details one line per country it was checked from (what
-  the checks saw, then what they suggest against the mark standing today) with **Apply** (or "Use
-  the checks instead" on a conflict); a block suggestion or a conflict also puts the name under
-  "Action needed".
-
-- Find more (`/admin/servers/snis/find`; `names/NamesAdvanced.svelte`):
-  what most setups never need, in one place. Finding SNIs: its switch (its line says what is true
-  now), each network's "Include it in the top-sites search" and where its nodes are, in one line
-  ("Timed from <city> (<cc>), taken from a node on it" when it came from managing a port, § A
-  transport's names; Change opens the country and city), and what was found for each SNI list.
-  The top-sites search: how far the last one got, its cost said before it starts (the sites, up to
-  how many lookups, about how many hours: `sweepCostWords`), and a secondary "Search the top sites"
-  that confirms with the same words; "Stop the search" while one runs. Networks (add, edit, read
-  ranges again, remove). Import (a pasted list into a network or an SNI list, or a seed file, whose
-  missing networks are offered to create, and whose missing SNI lists open the "Add an SNI list"
-  dialog with the seed's values). A network's page (`/admin/servers/snis/find/{slug}`) groups the
-  sites by the address they live on ("Make an SNI list with this cover site" opens the "Add an SNI
-  list" dialog, prefilled), lists what was found for the SNI lists on it, and its found SNIs with
-  three filters (Usable, Not
-  usable, All), each with a one-line reason, the rest (qualification's verdict, the extra
-  handshakes, near the node, the checks from inside countries and OONI, sources, the score) under
-  Details, and a site's other SNIs folded behind its best one. Picked SNIs can be added to an SNI
-  list on the network (its normal path), ignored (the name or the whole site), checked again,
-  measured now, or looked up in certificate logs. On an SNI list's page its own finds are rows of
-  its one list (above). Wording is in `names/lib/huntWords.ts`.
-- The numbers (a section of Settings, `names/SniSettings.svelte`, catalog in
-  `names/lib/sniKnobs.ts`): every numeric `edge.sni.*` knob, one card per block of
-  `PATCH sni/config`: checking SNIs on lists (`qualifyPerTick`, `requalifyHours`,
-  `suspendAfterFails`, `autoRetireAfterDays`, `reportWindowDays`, `preferSpread`, `autoTestRetryAfterHours`), finding SNIs (`hunt.*`: depth, www. depth, lookups a
-  second, search interval, checks per run, recheck, shortlist, certificate log requests and pages,
-  timing), and the checks from inside countries (`vantage.*`: interval, hourly budget, vantages per
-  check, SNIs per batch, window, vantages and networks a suggestion needs). Each field says its
-  default and range; a card saves only what changed in it. The server clamps every value to the
-  same bounds (`SNI_BOUNDS`, `SNI_HUNT_BOUNDS`, `SNI_VANTAGE_BOUNDS` in `convex/lib/sniConfig.ts`;
-  `sniKnobs.test.ts` pins the page to them). The switches stay on the views they belong to.
+  answering) and "Lists with a site per SNI"; then these sections:
+  - **Checks from inside** (`names/CountryChecksCard.svelte`): the switch for
+    `edge.sni.vantage.enabled`, the countries they run from (read only: changed on Servers ->
+    Countries), the services, "Apply suggestions by themselves", real-site checks, the budget in
+    one line, and the residual risk next to the switch.
+  - **Finding SNIs** (`names/NamesAdvanced.svelte`): its switch (its line says what is true now),
+    each network's "Include it in the top-sites search" and where its nodes are, in one line
+    ("Timed from <city> (<cc>), taken from a node on it" when it came from managing a transport,
+    § A transport's names; Change opens the country and city) with "Look at what was found" (Find
+    more on that network), and what was found for each SNI list. The top-sites search: how far the
+    last one got, its cost said before it starts (the sites, up to how many lookups, about how many
+    hours: `sweepCostWords`), and a secondary "Search the top sites" that confirms with the same
+    words; "Stop the search" while one runs. Networks (add, edit, read ranges again, remove).
+    Import (a pasted list into a network or an SNI list, or a seed file, whose missing networks are
+    offered to create, and whose missing SNI lists open the "Add an SNI list" dialog with the
+    seed's values).
+  - **The numbers** (`names/SniSettings.svelte`, catalog in `names/lib/sniKnobs.ts`): every numeric
+    `edge.sni.*` knob, one card per block of `PATCH sni/config`: checking SNIs on lists
+    (`qualifyPerTick`, `requalifyHours`, `suspendAfterFails`, `autoRetireAfterDays`,
+    `reportWindowDays`, `preferSpread`, `autoTestRetryAfterHours`), finding SNIs (`hunt.*`: depth,
+    www. depth, lookups a second, search interval, checks per run, recheck, shortlist, certificate
+    log requests and pages, timing), and the checks from inside countries (`vantage.*`: interval,
+    hourly budget, vantages per check, SNIs per batch, window, vantages and networks a suggestion
+    needs). Each field says its default and range; a card saves only what changed in it. The
+    server clamps every value to the same bounds (`SNI_BOUNDS`, `SNI_HUNT_BOUNDS`,
+    `SNI_VANTAGE_BOUNDS` in `convex/lib/sniConfig.ts`; `sniKnobs.test.ts` pins the page to them).
 - Attention `sni_family_thin` (info, "Find names", worded "Few names in a name list"): a family on
   a network, bound to a transport, with fewer than three active names that qualify. A name blocked in one country is a last resort
   elsewhere (§ Names for the member's country), so a family that small runs out fast. Counting

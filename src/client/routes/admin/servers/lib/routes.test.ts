@@ -69,10 +69,9 @@ describe('the Servers section', () => {
     expect(tab(edgesPaths.list('l1'))).toBe('countries');
     expect(tab(edgesPaths.names())).toBe('snis');
     expect(tab(edgesPaths.family('f1'))).toBe('snis');
-    expect(tab(edgesPaths.findNames())).toBe('snis');
-    expect(tab(edgesPaths.findNetwork('n1'))).toBe('snis');
-    expect(tab(edgesPaths.sniPorts())).toBe('snis');
-    expect(tab(edgesPaths.sniSettings())).toBe('snis');
+    expect(tab(edgesPaths.sniLists())).toBe('snis');
+    expect(tab(edgesPaths.findNames().split('?')[0]!)).toBe('snis');
+    expect(tab(edgesPaths.sniSettings().split('?')[0]!)).toBe('snis');
     expect(tab(edgesPaths.probes())).toBe('probes');
     expect(tab(edgesPaths.providers())).toBe('providers');
     expect(tab(edgesPaths.provider('a1'))).toBe('providers');

@@ -28,11 +28,15 @@
  *   /admin/edges/probes                    -> /admin/servers/probes
  *   /admin/edges/settings                  -> /admin/servers/settings
  *   .../settings?section=S                 -> /admin/servers/settings?group=<S's group> (an unknown S is dropped)
- *   /admin/servers/snis/checks             -> /admin/servers/snis/settings (Checks from inside countries
- *                                             is a section of the SNIs tab's Settings now)
+ *   /admin/servers/snis/settings, /admin/servers/snis/checks
+ *                                          -> /admin/servers/snis?settings=1 (the SNI settings sheet: the
+ *                                             SNIs tab has no Settings view any more)
+ *   /admin/servers/snis/ports              -> /admin/servers/snis/lists (SNI lists, each with its transports)
+ *   /admin/servers/snis/find[/:slug], /admin/edges/find-names[/:slug]
+ *                                          -> /admin/servers/snis?find=1[&network=:slug] (Find more SNIs,
+ *                                             a guided dialog now)
  *   /admin/edges/names                     -> /admin/servers/snis
  *   /admin/edges/names/:slug               -> /admin/servers/snis/lists/:slug
- *   /admin/edges/find-names[/:slug]        -> /admin/servers/snis/find[/:slug]
  *   /admin/edges/countries[/...]           -> /admin/servers/countries[/...]
  */
 import { edgesPaths, originsToNodesSearch } from '../../edges/lib/routes';
@@ -97,9 +101,26 @@ function sectionToGroup(search: string): string {
   return s ? `?${s}` : '';
 }
 
+/** `search` with these params set (after the ones it has, which they replace). */
+function withParams(search: string, set: Record<string, string>): string {
+  const params = new URLSearchParams(search);
+  for (const [k, v] of Object.entries(set)) params.set(k, v);
+  return `?${params.toString()}`;
+}
+
+/**
+ * Find more was a page (every network) with a page per network; it is a
+ * dialog over the SNIs tab now, the network picked when the address named one.
+ */
+function findRedirect(rest: string, search: string): string | null {
+  const m = /^(?:\/([^/]+))?$/.exec(rest);
+  if (!m) return null;
+  const network = m[1] ? decodeURIComponent(m[1]) : null;
+  return `${edgesPaths.names()}${withParams(search, network ? { find: '1', network } : { find: '1' })}`;
+}
+
 /** Old Edges prefixes that only changed their prefix: old -> new, most specific first. */
 const PREFIXES: ReadonlyArray<readonly [string, string]> = [
-  ['/admin/edges/find-names', '/admin/servers/snis/find'],
   ['/admin/edges/names', '/admin/servers/snis'],
   ['/admin/edges/countries', '/admin/servers/countries'],
   ['/admin/edges/providers', '/admin/servers/providers'],
@@ -125,7 +146,11 @@ export function legacyRedirect(pathname: string, search = ''): string | null {
   // All origins is the Nodes table with its technical columns now.
   if (path === '/admin/servers/origins')
     return `${serversPaths.nodes()}${originsToNodesSearch(search)}`;
-  if (path === '/admin/servers/snis/checks') return `${edgesPaths.sniSettings()}${search}`;
+  if (path === '/admin/servers/snis/checks' || path === '/admin/servers/snis/settings')
+    return `${edgesPaths.names()}${withParams(search, { settings: '1' })}`;
+  if (path === '/admin/servers/snis/ports') return `${edgesPaths.sniLists()}${search}`;
+  if (path === '/admin/servers/snis/find' || path.startsWith('/admin/servers/snis/find/'))
+    return findRedirect(path.slice('/admin/servers/snis/find'.length), search);
   if (path === '/admin/servers/settings' && new URLSearchParams(search).has('section'))
     return `${edgesPaths.settings()}${sectionToGroup(search)}`;
 
@@ -145,6 +170,8 @@ export function legacyRedirect(pathname: string, search = ''): string | null {
   if (path === '/admin/edges/templates') return `${edgesPaths.templates()}${search}`;
   if (path === '/admin/edges/probes') return `${edgesPaths.probes()}${search}`;
   if (path === '/admin/edges/settings') return `${edgesPaths.settings()}${sectionToGroup(search)}`;
+  if (path === '/admin/edges/find-names' || path.startsWith('/admin/edges/find-names/'))
+    return findRedirect(path.slice('/admin/edges/find-names'.length), search);
   // One SNI list: its own namespace now, so a list called "find" stays a list.
   const list = /^\/admin\/edges\/names\/([^/]+)$/.exec(path);
   if (list) return `/admin/servers/snis/lists/${list[1]}${search}`;
