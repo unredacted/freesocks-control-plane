@@ -1,5 +1,5 @@
 /**
- * The words of one address row on a node page (AddressRow.svelte), pure and
+ * The words of one address on a node page (servers/node/WaysTab.svelte), pure and
  * unit-tested. A row is one line: its addresses (IPv4, IPv6 or a name), what
  * it is (In use, Spare, Retiring), whether it is tested, and the countries in
  * one short line grouped by what it counts as there. The full per-country

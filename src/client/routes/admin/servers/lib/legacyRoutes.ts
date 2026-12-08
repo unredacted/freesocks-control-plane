@@ -37,10 +37,15 @@
  *   /admin/edges/names/:slug               -> /admin/servers/snis/lists/:slug
  *   /admin/edges/find-names[/:slug]        -> /admin/servers/snis/find[/:slug]
  *   /admin/edges/countries[/...]           -> /admin/servers/countries[/...] (a country's ?section= as above)
+ *   /admin/servers/nodes/:uuid, /admin/servers/origins/:slug with the old one-scroll
+ *     query (?section=, the origin details ?tab=edges|listeners|rotations|probes, or a
+ *     bare ?edge= / ?rotation= / ?listener= / ?test= / ?front=1)
+ *                                          -> the same page at its tab (nodeSections.ts `nodeSearch`)
  */
 import { edgesPaths, originsToNodesSearch } from '../../edges/lib/routes';
 import { countrySearch } from '../../edges/countries/sections';
 import { groupOfSection } from '../../edges/settings/groups';
+import { nodeSearch } from './nodeSections';
 import { serversPaths } from './routes';
 
 /** `search` with `from` renamed to `to` (other params kept, in order). */
@@ -113,15 +118,35 @@ const PREFIXES: ReadonlyArray<readonly [string, string]> = [
   ['/admin/edges/nodes', '/admin/servers/origins'],
 ];
 
+const NODE_PAGE = /^\/admin\/servers\/(nodes|origins)\/[^/?]+$/;
+
 /** The new address of a moved page, or null when `pathname` did not move. */
 export function legacyRedirect(pathname: string, search = ''): string | null {
+  const to = movedTo(pathname, search);
+  if (!to) return null;
+  // A page that moved onto a node page lands on its tab in the same move (no chains).
+  const q = to.indexOf('?');
+  const path = q === -1 ? to : to.slice(0, q);
+  if (!NODE_PAGE.test(path) || q === -1) return to;
+  const tabbed = nodeSearch(to.slice(q));
+  return tabbed === null ? to : `${path}${tabbed}`;
+}
+
+function movedTo(pathname: string, search: string): string | null {
   const path = pathname.replace(/\/+$/, '') || '/';
 
   // The Servers section's own moves.
   if (path === '/admin/servers' && new URLSearchParams(search).has('instance'))
     return `${serversPaths.nodes()}${renameParam(search, 'instance', 'backend')}`;
-  if (/^\/admin\/servers\/nodes\/[^/]+$/.test(path) && new URLSearchParams(search).has('instance'))
-    return `${path}${renameParam(search, 'instance', 'backend')}`;
+  // A node's page: `?instance=` is `?backend=`, and the old one-scroll query lands on a tab.
+  if (/^\/admin\/servers\/(nodes|origins)\/[^/]+$/.test(path)) {
+    const renamed = path.startsWith('/admin/servers/nodes/')
+      ? renameParam(search, 'instance', 'backend')
+      : search;
+    const tabbed = nodeSearch(renamed);
+    if (tabbed !== null) return `${path}${tabbed}`;
+    if (renamed !== search) return `${path}${renamed}`;
+  }
   if (path === '/admin/servers/backends' || path === '/admin/backend-servers')
     return `${serversPaths.backends()}${search}`;
   if (path === '/admin/servers/pools' || path === '/admin/remnawave')

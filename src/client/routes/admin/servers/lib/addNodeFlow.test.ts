@@ -1,0 +1,155 @@
+import { describe, expect, it } from 'vitest';
+import { CreateTokenRequest } from '../../../../../shared/contracts/tokens';
+import { parseNewTokenParams } from '../../tokenPrefill';
+import {
+  nodeNameProblem,
+  nodeTokenHref,
+  nodeTokenRequest,
+  onlineStages,
+  publicAddressProblem,
+  stageProgress,
+  type StageIntent,
+} from './addNodeFlow';
+
+describe('nodeNameProblem', () => {
+  it("takes the node role's DNS-label rule", () => {
+    expect(nodeNameProblem('sin-direct-2')).toBeNull();
+    expect(nodeNameProblem('abc')).toBeNull();
+    expect(nodeNameProblem('')).toMatch(/Give the node a name/);
+    expect(nodeNameProblem('ab')).toMatch(/3 to 30/);
+    expect(nodeNameProblem('a'.repeat(31))).toMatch(/3 to 30/);
+    for (const bad of ['Sin-1', 'sin--1', '-sin', 'sin-', 'sin_1', 'sin 1', 'sin.1'])
+      expect(nodeNameProblem(bad)).toMatch(/lowercase/);
+  });
+  it('refuses a name another node has', () => {
+    expect(nodeNameProblem('node-a', ['Node-A'])).toMatch(/already/);
+  });
+});
+
+describe('publicAddressProblem', () => {
+  it('is optional, and an IPv4 when given', () => {
+    expect(publicAddressProblem('')).toBeNull();
+    expect(publicAddressProblem(' 203.0.113.7 ')).toBeNull();
+    expect(publicAddressProblem('203.0.113.256')).toMatch(/IPv4/);
+    expect(publicAddressProblem('2001:db8::1')).toMatch(/IPv4/);
+    expect(publicAddressProblem('node.example.org')).toMatch(/IPv4/);
+  });
+});
+
+describe('the node token', () => {
+  const input = { backendId: 'srv1', backendName: 'eu-1', nodeName: 'sin-direct-2' };
+  it('registers this node only: the register scope, this backend, this name, no expiry', () => {
+    const body = nodeTokenRequest(input);
+    expect(CreateTokenRequest.parse(body)).toEqual({
+      name: 'Node role: sin-direct-2 on eu-1',
+      scopes: ['admin:edges:register'],
+      subjectType: 'service',
+      expiresInDays: null,
+      edgeRegistration: { backendServerIds: ['srv1'], nodeNames: ['sin-direct-2'] },
+    });
+  });
+  it('the Tokens page link presets the same boundary', () => {
+    const href = nodeTokenHref(input);
+    expect(href.startsWith('/admin/tokens?')).toBe(true);
+    expect(parseNewTokenParams(new URLSearchParams(href.split('?')[1]))).toEqual({
+      scopes: ['admin:edges:register'],
+      name: 'Node role: sin-direct-2 on eu-1',
+      servers: ['srv1'],
+      nodes: ['sin-direct-2'],
+    });
+  });
+});
+
+const intent = (over: Partial<StageIntent> = {}): StageIntent => ({
+  stage: 'registered',
+  state: 'pending',
+  code: null,
+  registeredAt: '2026-12-07T11:19:00Z',
+  appCheck: null,
+  protection: null,
+  ...over,
+});
+const states = (i: StageIntent | null, fronted = false) =>
+  onlineStages(i, { fronted }).map((s) => `${s.key}:${s.state}`);
+
+describe('onlineStages', () => {
+  it('waits for the node to call in before it enrolls', () => {
+    expect(states(null)).toEqual([
+      'called_in:current',
+      'fetched:todo',
+      'machine:todo',
+      'proof:todo',
+      'members:todo',
+    ]);
+  });
+
+  it('follows the enrollment stage by stage', () => {
+    expect(states(intent())[1]).toBe('fetched:current');
+    expect(states(intent({ stage: 'bootstrap_available' }))[2]).toBe('machine:current');
+    expect(states(intent({ stage: 'machine_applied' }))[2]).toBe('machine:current');
+    expect(states(intent({ stage: 'machine_ready' }))[3]).toBe('proof:current');
+    expect(states(intent({ stage: 'candidates_verified' }))[4]).toBe('members:current');
+    expect(states(intent({ stage: 'live', state: 'ready' }))).toEqual([
+      'called_in:done',
+      'fetched:done',
+      'machine:done',
+      'proof:done',
+      'members:done',
+    ]);
+  });
+
+  it("a direct node's proof is FCP's app check", () => {
+    const at = (appCheck: StageIntent['appCheck']) =>
+      onlineStages(intent({ stage: 'machine_ready', appCheck }), { fronted: false })[3]!;
+    expect(at(null)).toMatchObject({ label: 'App check from FCP', detail: 'running' });
+    expect(at({ state: 'running', code: null })).toMatchObject({ state: 'current' });
+    expect(at({ state: 'failed', code: 'timeout' })).toMatchObject({
+      state: 'failed',
+      detail: 'failed',
+    });
+    expect(at({ state: 'unchecked', code: 'not_configured' })).toMatchObject({
+      state: 'current',
+      detail: 'test by hand',
+    });
+    expect(
+      onlineStages(intent({ stage: 'candidates_verified' }), { fronted: false })[3],
+    ).toMatchObject({ state: 'done', detail: 'passed' });
+  });
+
+  it("a fronted node's proof is fronting it, done once its approval waits", () => {
+    const ready = onlineStages(intent({ stage: 'machine_ready' }), { fronted: true });
+    expect(ready[3]).toMatchObject({ label: 'Fronted, its addresses tested', detail: 'your turn' });
+    const waiting = onlineStages(
+      intent({
+        stage: 'machine_ready',
+        protection: { state: 'needs_you', need: 'node_not_approved' },
+      }),
+      { fronted: true },
+    );
+    expect(waiting.map((s) => s.state)).toEqual(['done', 'done', 'done', 'done', 'current']);
+    expect(waiting[4]).toMatchObject({ detail: 'approve it' });
+  });
+
+  it('a stopped node marks where it stopped', () => {
+    expect(states(intent({ stage: 'bootstrap_available', state: 'blocked', code: 'x' }))[2]).toBe(
+      'machine:failed',
+    );
+  });
+});
+
+describe('stageProgress', () => {
+  it('counts done stages, the one under way at half', () => {
+    expect(stageProgress(onlineStages(null, { fronted: false }))).toEqual({
+      done: 0,
+      total: 5,
+      percent: 10,
+      at: 1,
+    });
+    expect(
+      stageProgress(onlineStages(intent({ stage: 'machine_ready' }), { fronted: false })),
+    ).toEqual({ done: 3, total: 5, percent: 70, at: 4 });
+    expect(
+      stageProgress(onlineStages(intent({ stage: 'live', state: 'ready' }), { fronted: false })),
+    ).toEqual({ done: 5, total: 5, percent: 100, at: 6 });
+  });
+});

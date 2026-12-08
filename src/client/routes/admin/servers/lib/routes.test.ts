@@ -32,6 +32,10 @@ describe('the Servers section', () => {
       '/admin/servers/nodes?backend=panel%20a',
     );
     expect(resolveServersRoute(serversPaths.nodes()).page).toBe('nodes');
+    expect(serversPaths.nodes({ add: 'backend' })).toBe('/admin/servers/nodes?add=backend');
+    expect(serversPaths.nodes({ show: 'attention', sort: 'online' })).toBe(
+      '/admin/servers/nodes?show=attention&sort=online',
+    );
     expect(resolveServersRoute(serversPaths.backends()).page).toBe('backends');
     expect(resolveServersRoute(serversPaths.pools()).page).toBe('pools');
     expect(serversPaths.backends({ backend: 'panel a' })).toBe(

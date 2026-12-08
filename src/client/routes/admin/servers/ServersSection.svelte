@@ -1,6 +1,7 @@
 <script lang="ts">
   /**
-   * Admin -> Servers section shell: the admin chrome, the tab bar
+   * Admin -> Servers section shell: the admin chrome, the top bar (search and
+   * fleet chip, components/ServersTopbar.svelte), the tab bar
    * (components/ServersNav.svelte) and the page. AdminRouter lazy-imports this
    * file for every `/admin/servers` path (and first replaces any moved address,
    * lib/legacyRoutes.ts), so the section is one chunk outside the main admin
@@ -17,6 +18,7 @@
   import PoolsPage from './PoolsPage.svelte';
   import ServersHome from './ServersHome.svelte';
   import ServersNav from './components/ServersNav.svelte';
+  import ServersTopbar from './components/ServersTopbar.svelte';
   import SettingsNav from './components/SettingsNav.svelte';
   import { backendOf, resolveSectionRoute, tabOf } from './lib/routes';
 
@@ -30,6 +32,7 @@
 </script>
 
 <AdminLayout>
+  <ServersTopbar />
   <ServersNav current={tabOf(section)} {backend} />
   <!-- Every control 44px tall on a phone (globals.css `.touch-44`). -->
   <div class="touch-44">
