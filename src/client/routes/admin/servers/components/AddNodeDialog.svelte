@@ -144,8 +144,22 @@
     frontServer: mode?.shape.transport === 'ws',
   });
 
+  // The token is bound to one backend and one node name: a change of either
+  // (Back, then a new name) makes it useless, so it is dropped, and a mint
+  // that answers after the change is thrown away.
+  const boundary = $derived(tokenInput ? `${tokenInput.backendId}|${tokenInput.nodeName}` : null);
+  let tokenFor = $state<string | null>(null);
+  $effect(() => {
+    if (token !== null && tokenFor !== boundary) {
+      token = null;
+      tokenFor = null;
+      mintError = null;
+    }
+  });
+
   async function mint() {
     if (!tokenInput || minting) return;
+    const asked = boundary;
     minting = true;
     mintError = null;
     try {
@@ -154,11 +168,13 @@
         nodeTokenRequest(tokenInput),
         CreateTokenResponse,
       );
+      void qc.invalidateQueries({ queryKey: queryKeys.adminTokens });
+      if (asked !== boundary) return;
+      tokenFor = asked;
       token = res.plaintext;
       ownToken = false;
-      void qc.invalidateQueries({ queryKey: queryKeys.adminTokens });
     } catch (e) {
-      mintError = apiErrorMessage(e);
+      if (asked === boundary) mintError = apiErrorMessage(e);
     } finally {
       minting = false;
     }
@@ -202,6 +218,7 @@
   );
   function close() {
     token = null;
+    tokenFor = null;
     onClose();
   }
 

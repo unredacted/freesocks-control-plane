@@ -184,6 +184,33 @@ describe("FCP's app check on a direct node", () => {
     expect(view[0]!.appCheck).toMatchObject({ state: 'passed', code: null });
   });
 
+  test('a change that discards the confirmation drops the old check and runs it again', async () => {
+    const { t, intentId, intent, calls } = await seed(() => 'ok');
+    expect(intent.activation.stage).toBe('candidates_verified');
+    await t.run((c) =>
+      c.db.patch(intentId, { claim: { attemptId: 'a-1', expiresAt: Date.now() + 60_000 } }),
+    );
+    const r = await t.mutation(internal.nodeIntents.observeRevisions, {
+      intentId,
+      generation: intent.generation,
+      attemptId: 'a-1',
+      configRevision: intent.configRevision!,
+      authRevision: intent.authRevision ?? null,
+      hostMoved: true,
+      ownChange: false,
+    });
+    expect(r).toEqual({ ok: true, drift: true });
+    await t.run((c) => c.db.patch(intentId, { claim: undefined }));
+    // Never left reading `passed` at machine_ready: the check runs again and re-earns the proof.
+    const after = await until(
+      () => t.run((ctx) => ctx.db.get(intentId)),
+      (i) => !!i && i.activation.stage === 'candidates_verified',
+    );
+    expect(calls).toHaveLength(4);
+    expect(after!.appCheck).toMatchObject({ state: 'passed' });
+    expect((await auditOf(t, 'servers.node.app_check')).length).toBe(2);
+  });
+
   test('a failure keeps the node off the ladder and the hand tick off; Check again re-runs it', async () => {
     let code: ClientCheckSessionCode = 'timeout';
     const { t, intentId, intent } = await seed(() => code);

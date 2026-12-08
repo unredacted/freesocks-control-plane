@@ -10,6 +10,10 @@
    * this deployment, no app for the transport, the service busy). The server
    * refuses a tick anywhere else (`handTestAllowed`).
    *
+   * With no check yet (a node that was ready before the check existed) it
+   * offers "Check now"; the server records `unchecked` at once where no check
+   * service exists, which brings the hand test up.
+   *
    * Shared by the node page (ActivationSection) and Add a node's Online step.
    *
    * Props: slug, intent (NodeIntentView), compact? (no box around it)
@@ -95,7 +99,7 @@
           : 'Tested. It works for members.'}
       </span>
     </p>
-  {:else if !check || check.state === 'running'}
+  {:else if check?.state === 'running'}
     <p class="flex items-start gap-2 text-sm" role="status">
       <LoaderCircle
         class="text-muted-foreground mt-0.5 size-4 shrink-0 animate-spin"
@@ -103,6 +107,16 @@
       />
       <span>FCP is testing the node with real apps. This takes about a minute.</span>
     </p>
+  {:else if !check || check.state === 'passed'}
+    <!-- No check for this machine yet (a node that was ready before the check
+         existed), or a pass whose proof a later change took away: start it. -->
+    <div class="space-y-2">
+      <p class="text-sm">
+        <span class="font-medium">FCP has not tested this node with real apps yet.</span>
+        <span class="text-muted-foreground block">It takes about a minute.</span>
+      </p>
+      <Button size="sm" variant="outline" disabled={busy} onclick={again}>Check now</Button>
+    </div>
   {:else if check.state === 'failed'}
     <div class="space-y-2" role="alert">
       <p class="flex items-start gap-2 text-sm">
