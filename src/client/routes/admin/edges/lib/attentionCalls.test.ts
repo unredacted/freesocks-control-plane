@@ -1,6 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
 import { ATTENTION_ACTIONS } from '../../../../../shared/contracts/edgeCodes';
-import { plainWords } from '../../../../lib/edgeCodes';
 import { ATTENTION_ACTION_PLAN, attentionCallable, type AttentionItem } from './attention';
 import { runAttentionCall, type AttentionCallApi, type AttentionCallDeps } from './attentionCalls';
 
@@ -33,7 +32,7 @@ const spareReady = item({
 type Item = (item: AttentionItem) => void;
 
 /** Fake deps: every call and effect a mock; `host` adds the in-place test card and go-live. */
-function fakes({ plain = true, host = false } = {}) {
+function fakes({ host = false } = {}) {
   const api = {
     publish: vi.fn<AttentionCallApi['publish']>(async () => ({ rotationId: 'rot-publish' })),
     rotate: vi.fn<AttentionCallApi['rotate']>(async () => ({ rotationId: 'rot-rotate' })),
@@ -47,7 +46,6 @@ function fakes({ plain = true, host = false } = {}) {
   const goLive = vi.fn<(item: AttentionItem) => Promise<void>>(async () => {});
   const deps = {
     api,
-    plain,
     navigate: vi.fn<(href: string) => void>(),
     openRotation: vi.fn<(item: AttentionItem, rotationId: string) => void>(),
     success: vi.fn<(message: string) => void>(),
@@ -83,13 +81,11 @@ describe('runAttentionCall', () => {
       return plan.type === 'call' && plan.confirm !== null;
     });
     expect(confirmed.length).toBeGreaterThan(0);
-    for (const plain of [true, false]) {
-      for (const action of confirmed) {
-        const { deps, api } = fakes({ plain });
-        await runAttentionCall(item({ ...full, action }), deps);
-        expect({ action, plain, calls: apiCalls(api) }).toEqual({ action, plain, calls: 1 });
-        expect(deps.navigate).not.toHaveBeenCalled();
-      }
+    for (const action of confirmed) {
+      const { deps, api } = fakes();
+      await runAttentionCall(item({ ...full, action }), deps);
+      expect({ action, calls: apiCalls(api) }).toEqual({ action, calls: 1 });
+      expect(deps.navigate).not.toHaveBeenCalled();
     }
   });
 
@@ -157,30 +153,30 @@ describe('runAttentionCall', () => {
   });
 
   it('words a refused check', async () => {
-    const { deps, api } = fakes({ plain: false });
+    const { deps, api } = fakes();
     api.qualify.mockResolvedValueOnce({ ok: false });
     await runAttentionCall(item({ action: 'qualify_front', edgeId: 'e1' }), deps);
-    expect(deps.error).toHaveBeenCalledWith('The front did not qualify.');
+    expect(deps.error).toHaveBeenCalledWith('The address did not pass the check.');
   });
 });
 
-describe('confirm copy in both vocabularies', () => {
+describe('confirm copy in the glossary words', () => {
   const copies = ATTENTION_ACTIONS.flatMap((a) => {
     const plan = ATTENTION_ACTION_PLAN[a];
     return plan.type === 'call' && plan.confirm ? [plan.confirm] : [];
   });
 
-  it('reads the publish confirm in plain words', () => {
+  it('reads the publish confirm in the glossary words', () => {
     const { title, body } = ATTENTION_ACTION_PLAN.publish.confirm;
-    expect(plainWords(title)).toBe('Put this address in use?');
-    expect(plainWords(body)).toBe(
-      'Members of this fronted node start receiving this address on their next subscription refresh.',
+    expect(title).toBe('Put this address in use?');
+    expect(body).toBe(
+      'Members of this node start receiving this address on their next subscription refresh.',
     );
   });
 
-  it('never repeats a word, has no em-dash and no API path, technical or plain', () => {
+  it('never repeats a word, has no em-dash and no API path', () => {
     for (const c of copies) {
-      for (const s of [c.title, c.body, plainWords(c.title), plainWords(c.body)]) {
+      for (const s of [c.title, c.body]) {
         expect(s).not.toMatch(/\b(\w+) \1\b/i);
         expect(s).not.toContain('—');
         expect(s).not.toContain('/api/');

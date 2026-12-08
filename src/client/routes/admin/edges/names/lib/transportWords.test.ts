@@ -137,13 +137,15 @@ describe('the next step', () => {
     });
     expect(namesStatus(transport(), 'n-unprotected')).toEqual({
       dot: 'grey',
-      text: '4 SNIs on this port',
+      text: '4 SNIs on this transport',
     });
     // A port nobody protects, on the SNI list's page.
     const bare = transport({ nodes: [] }, { inUse: 0, idle: 4 });
     expect(namesStep(bare, on, null)).toEqual({ kind: 'unprotected', here: false });
-    expect(namesStatus(bare, null).text).toBe('4 SNIs on this port');
-    expect(stepWords({ kind: 'unprotected', here: false }, bare)).toMatch(/^No node behind/);
+    expect(namesStatus(bare, null).text).toBe('4 SNIs on this transport');
+    expect(stepWords({ kind: 'unprotected', here: false }, bare)).toMatch(
+      /^No node here is fronted/,
+    );
   });
 
   test('a step that feeds a port with no fronted node says no member would get the SNIs', () => {
@@ -153,11 +155,11 @@ describe('the next step', () => {
     // The send is still the step (an operator may front a node next), but it says what it reaches.
     expect(kind(namesStep(bare, on, NODE))).toBe('send');
     expect(stepWords({ kind: 'send' }, bare)).toBe(
-      '6 checked SNIs are not on the node yet. No node behind this port is fronted, so no member would get them. A send only restarts Xray.',
+      '6 checked SNIs are not on the node yet. No node here is fronted, so no member would get them. A send only restarts Xray.',
     );
     expect(stepWords({ kind: 'send_again' }, bare)).toMatch(/no member would get them\.$/);
     expect(stepWords({ kind: 'add_suggestions', count: 3 }, bare)).toBe(
-      'FCP found 3 more SNIs the cover site serves. No node behind this port is fronted, so no member would get them.',
+      'FCP found 3 more SNIs the cover site serves. No node here is fronted, so no member would get them.',
     );
     // A fronted node that is out of service (its origin disabled, its listener
     // not deployed or switched off) hands SNIs to nobody either, and it says which.
@@ -165,7 +167,7 @@ describe('the next step', () => {
     down.nodes[0]!.serving = false;
     expect(reachesNobody(down)).toBe(true);
     expect(stepWords({ kind: 'send' }, down)).toBe(
-      '6 checked SNIs are not on the node yet. No fronted node behind this port is in service, so no member would get them. A send only restarts Xray.',
+      '6 checked SNIs are not on the node yet. No fronted node here is in service, so no member would get them. A send only restarts Xray.',
     );
     // One node in service is enough for a send to reach members.
     down.nodes.push({ ...down.nodes[0]!, relaySlug: 'node-two', serving: true });
@@ -341,14 +343,14 @@ describe('Action needed', () => {
     const bare = transport({ nodes: [] }, { inUse: 0, toSend: 6 });
     bare.list!.suggestions = 4;
     expect(namesNeedsYou({ switches: on, transports: [bare] }).map((r) => r.text)).toEqual([
-      'VLESS REALITY: 6 checked SNIs to send to the node. No node behind this port is fronted, so no member would get them.',
-      'VLESS REALITY: 4 suggested SNIs to add. No node behind this port is fronted, so no member would get them.',
+      'VLESS REALITY: 6 checked SNIs to send to the node. No node here is fronted, so no member would get them.',
+      'VLESS REALITY: 4 suggested SNIs to add. No node here is fronted, so no member would get them.',
     ]);
     // Held back by a switch as well: both are said.
     expect(
       namesNeedsYou({ switches: { ...on, backendChanges: false }, transports: [bare] })[0]!.text,
     ).toBe(
-      'VLESS REALITY: 6 checked SNIs cannot reach the nodes: changes to the backend are off. No node behind this port is fronted, so no member would get them.',
+      'VLESS REALITY: 6 checked SNIs cannot reach the nodes: changes to the backend are off. No node here is fronted, so no member would get them.',
     );
     // It still leads to a node of the profile, so the operator can front one.
     expect(namesNeedsYou({ switches: on, transports: [bare] })[0]!.nodeUuid).toBe(NODE);
@@ -510,27 +512,27 @@ describe('what each action did, in words', () => {
       'Every node on the profile Main (2 nodes) restarts Xray once. People connected there reconnect within a few seconds.',
     ]);
     expect(sendReachWords(plan, bare)).toBe(
-      'All 2 nodes restart and no member gets these SNIs. No node behind this port is fronted, and SNIs reach members only through fronted addresses.',
+      'All 2 nodes restart and no member gets these SNIs. No node here is fronted, and SNIs reach members only through fronted addresses.',
     );
     expect(sendReachWords(plan, transport({ nodes: [] }))).toBe(
-      'The node restarts and no member gets these SNIs. No node behind this port is fronted, and SNIs reach members only through fronted addresses.',
+      'The node restarts and no member gets these SNIs. No node here is fronted, and SNIs reach members only through fronted addresses.',
     );
     expect(sendReachWords({ ...plan, added: [], removed: ['a.example'] }, bare)).toBe(
-      'All 2 nodes restart and nothing changes for members. No node behind this port is fronted, and SNIs reach members only through fronted addresses.',
+      'All 2 nodes restart and nothing changes for members. No node here is fronted, and SNIs reach members only through fronted addresses.',
     );
     // Fronted, but no fronted node is in service: the same warning, with that reason.
     const down = { ...two, nodes: two.nodes.map((n) => ({ ...n, serving: false })) };
     expect(sendReachWords(plan, down)).toBe(
-      'All 2 nodes restart and no member gets these SNIs. No fronted node behind this port is in service, and SNIs reach members only through fronted addresses.',
+      'All 2 nodes restart and no member gets these SNIs. No fronted node here is in service, and SNIs reach members only through fronted addresses.',
     );
     expect(sendPlanWords(plan, down)).toHaveLength(2);
     expect(sentWords(true, down)).toBe(
-      'Sent. No member gets these SNIs until a fronted node behind this port is in service.',
+      'Sent. No member gets these SNIs until a fronted node on this transport is in service.',
     );
     // Nothing to send: nothing restarts, so nothing to warn about.
     expect(sendReachWords({ ...plan, changed: false }, bare)).toBeNull();
     expect(sentWords(true, bare)).toBe(
-      'Sent. No member gets these SNIs until a node behind this port is fronted.',
+      'Sent. No member gets these SNIs until a node on this transport is fronted.',
     );
     expect(sentWords(false, bare)).toBe('The backend already had exactly these SNIs.');
     // A name an address members hold presents is kept, and the sheet says why.

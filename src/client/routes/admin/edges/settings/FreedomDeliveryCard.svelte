@@ -103,10 +103,12 @@
   aria-labelledby="settings-freedom-title"
 >
   <header class="px-4 py-3">
-    <h2 id="settings-freedom-title" class="font-medium">Freedom modes only through edges</h2>
+    <h2 id="settings-freedom-title" class="font-medium">
+      Freedom modes only through fronted addresses
+    </h2>
     <p class="text-muted-foreground mt-0.5 text-sm">
-      Freedom members get edge addresses or nothing, never a node's own address. A node with no live
-      edge is held back from them, and a freedom mode cannot be set up direct.
+      Freedom members get fronted addresses or nothing, never a node's own address. A node with no
+      live fronted address is held back from them, and a freedom mode cannot be set up direct.
     </p>
   </header>
   <div class="space-y-4 border-t px-4 py-4">
@@ -131,7 +133,7 @@
       />
       {#if !s.on}
         <p class="text-muted-foreground text-sm">
-          Off: a freedom member whose node has no edge gets that node directly.
+          Off: a freedom member whose node has no fronted address gets that node directly.
         </p>
       {/if}
 
@@ -231,7 +233,7 @@
 <ConfirmDialog
   bind:open={offOpen}
   title="Let freedom members be handed a node directly?"
-  body="A freedom member whose node has no edge gets that node's own address again at their next refresh. A freedom mode can be set up direct again."
+  body="A freedom member whose node has no fronted address gets that node's own address again at their next refresh. A freedom mode can be set up direct again."
   confirmLabel="Turn off"
   danger
   onConfirm={turnOff}

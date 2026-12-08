@@ -35,7 +35,7 @@ export function openRotationOf(slug: string | null, rotationId: string): void {
 
 export function attentionCallDeps(
   qc: QueryClient,
-  opts: Pick<AttentionCallDeps, 'plain' | 'openTest' | 'goLive'>,
+  opts: Pick<AttentionCallDeps, 'openTest' | 'goLive'> = {},
 ): AttentionCallDeps {
   return {
     ...opts,

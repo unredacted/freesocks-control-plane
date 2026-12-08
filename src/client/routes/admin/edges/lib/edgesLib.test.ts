@@ -294,7 +294,7 @@ describe('attention', () => {
       attentionFactsLine(
         item({ facts: { published: 1, desired: 3, countries: ['IR', 'CN'], secretish: 'x' } }),
       ),
-    ).toBe('1 of 3 published · in IR, CN');
+    ).toBe('1 of 3 in use · in IR, CN');
     expect(attentionFactsLine(item({ facts: { ageMs: 120_000 } }))).toBe('for 2 min');
     // A per-location trust item names its location when the account has several.
     expect(attentionFactsLine(item({ facts: { name: 'acct-a', location: 'Region B' } }))).toBe(
@@ -307,9 +307,9 @@ describe('attention', () => {
     // A thin family is named, with how many of its names qualify.
     expect(
       attentionFactsLine(item({ facts: { family: 'fam-a', familyLabel: 'Fam A', qualifying: 1 } })),
-    ).toBe('Family Fam A · 1 SNI qualifies');
+    ).toBe('SNI list Fam A · 1 SNI passes its check');
     expect(attentionFactsLine(item({ facts: { family: 'fam-b', qualifying: 0 } }))).toBe(
-      'Family fam-b · 0 SNIs qualify',
+      'SNI list fam-b · 0 SNIs pass their check',
     );
     // A REALITY transport that refuses clients: which (the row words the rest).
     expect(attentionFactsLine(item({ facts: { count: 1, refuses: ['singbox', 'mihomo'] } }))).toBe(
@@ -334,10 +334,10 @@ describe('attention', () => {
     );
     // A failed run's kind is its title, never a "Provision run" fact.
     expect(attentionFactsLine(item({ facts: { kind: 'provision', phase: 'failed' } }))).toBe('');
-    expect(attentionSubject(item({ listenerKey: 'main' }))).toBe('Origin relay-a, listener main');
+    expect(attentionSubject(item({ listenerKey: 'main' }))).toBe('Node relay-a, transport main');
     expect(
       attentionSubject(item({ listenerKey: 'freedomweb2hl30v', listenerTag: 'FREEDOM_WEBSOCKET' })),
-    ).toBe('Origin relay-a, transport Freedom WebSocket');
+    ).toBe('Node relay-a, transport Freedom WebSocket');
     expect(attentionSubject(item({ relaySlug: null }))).toBe('');
   });
 });
@@ -387,8 +387,8 @@ describe('format', () => {
     expect(
       auditDetailLine({ code: 'step_retries_exhausted', answer: '1 input is not valid' }),
     ).toBe('Step retries exhausted · The provider answered: 1 input is not valid.');
-    // Advanced keeps the key; the simple face names the listener in words.
-    expect(auditDetailLine({ listenerKey: 'freedomrea55ng1t' })).toBe('listener freedomrea55ng1t');
+    // Without a namer the key shows; the node page names the transport in words.
+    expect(auditDetailLine({ listenerKey: 'freedomrea55ng1t' })).toBe('transport freedomrea55ng1t');
     expect(auditDetailLine({ listenerKey: 'freedomrea55ng1t' }, () => 'VLESS + REALITY')).toBe(
       'VLESS + REALITY',
     );
@@ -514,18 +514,17 @@ describe('a failed run in the attention list', () => {
       since: null,
     }) as AttentionItem;
   it('is named by what it was, and its button opens the run', () => {
-    expect(attentionHeading(failed({ kind: 'provision', spare: true }), true)).toEqual({
+    expect(attentionHeading(failed({ kind: 'provision', spare: true }))).toEqual({
       label: 'Adding a spare failed',
-      explain: 'A new spare address for this fronted node could not be created.',
-      final: true,
+      explain: 'A new spare address for this node could not be created.',
+      own: true,
     });
-    // A replacement keeps the kind's own copy (worded by the screen).
-    expect(attentionHeading(failed({ kind: 'replace' }), true)).toMatchObject({
-      label: 'Rotation failed',
-      final: false,
+    // A replacement keeps the kind's own copy.
+    expect(attentionHeading(failed({ kind: 'replace' }))).toMatchObject({
+      label: 'Address replacement failed',
+      own: false,
     });
-    expect(attentionActionLabel(failed({ kind: 'provision' }), true)).toBe('Open the run');
-    expect(attentionActionLabel(failed({ kind: 'provision' }), false)).toBe('Open run');
+    expect(attentionActionLabel(failed({ kind: 'provision' }))).toBe('Open the run');
     expect(attentionTarget(failed({ kind: 'provision' }))).toContain('rotation=r1');
   });
 });
@@ -536,27 +535,26 @@ describe('an unused operator front row', () => {
   it("says how many of the node's keys still hold it, and how a member moves over", () => {
     const h = attentionHeading(
       row({ count: 3, remarks: ['lb-a', 'lb-b', 'lb-c'], staleKeys: 1204, keys: 2050 }),
-      true,
     );
-    expect(h).toMatchObject({ label: 'Old front no longer used', final: true });
+    expect(h).toMatchObject({ label: 'Old front no longer used', own: true });
     expect(h.explain).toMatch(
       /1,204 of the node's 2,050 keys have not fetched since go-live\. Those apps use it until the member updates the subscription\./,
     );
     expect(h.explain).toMatch(/Once its traffic stops, delete it at its provider/);
-    expect(attentionHeading(row({ count: 1, staleKeys: 1, keys: 1 }), true).explain).toMatch(
+    expect(attentionHeading(row({ count: 1, staleKeys: 1, keys: 1 })).explain).toMatch(
       /1 of the node's 1 key has not fetched/,
     );
   });
   it('says when every key has fetched since, and still asks for the traffic to stop', () => {
-    const explain = attentionHeading(row({ count: 1, staleKeys: 0, keys: 12 }), true).explain;
+    const explain = attentionHeading(row({ count: 1, staleKeys: 0, keys: 12 })).explain;
     expect(explain).toMatch(
       /Every key on the node has fetched since go-live, but an app sharing a key/,
     );
     expect(explain).toMatch(/Once its traffic stops, delete it at its provider/);
   });
   it("falls back to the kind's words before a count", () => {
-    expect(attentionHeading(row({ count: 1, remarks: ['lb-a'] }), true)).toMatchObject({
-      final: false,
+    expect(attentionHeading(row({ count: 1, remarks: ['lb-a'] }))).toMatchObject({
+      own: false,
     });
   });
 });
@@ -585,9 +583,8 @@ describe('a REALITY refusal row', () => {
           },
         ],
       }),
-      true,
     );
-    expect(h.final).toBe(true);
+    expect(h.own).toBe(true);
     expect(h.label).toBe('REALITY refuses sing-box or Mihomo');
     expect(h.explain).toMatch(/^VLESS_IN: Refuses sing-box .* and Mihomo .* clients\./);
     expect(h.explain).toMatch(/minClientVer is 1\.8\.2, above what sing-box sends \(1\.8\.1\)/);
@@ -595,7 +592,7 @@ describe('a REALITY refusal row', () => {
     expect(h.explain).toMatch(/Remove "maxClientVer"/);
   });
   it("falls back to the kind's words when it carries no verdict", () => {
-    expect(attentionHeading(row({ count: 1 }), true)).toMatchObject({ final: false });
+    expect(attentionHeading(row({ count: 1 }))).toMatchObject({ own: false });
   });
 });
 

@@ -198,7 +198,7 @@ export function fleetTiles(
   let budgetTone: Tone = 'neutral';
   if (probe.enabled === false) {
     budgetValue = 'Off';
-    budgetHint = 'Probes are switched off in the settings.';
+    budgetHint = 'Reachability checks are off in the settings.';
     budgetTone = 'muted';
   } else if (probe.hourlyBudget !== null) {
     const used = probe.usedLastHour;

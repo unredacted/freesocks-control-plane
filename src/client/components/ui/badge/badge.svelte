@@ -6,7 +6,8 @@
   /**
    * Plain (no bits-ui) status chip. `tone` variants map the shared `Tone` union
    * of lib/edgeCodes.ts (neutral/muted/info/success/warning/danger) plus the
-   * shadcn `default`/`secondary`/`outline`/`destructive` names.
+   * shadcn `default`/`secondary`/`outline`/`destructive` names. info / success /
+   * warning use the status tokens of globals.css (StatusBadge, StatusPill).
    */
   export const badgeVariants = tv({
     base: 'inline-flex items-center justify-center gap-1 rounded-sm border px-1.5 py-0.5 text-xs font-medium whitespace-nowrap shrink-0 [&>svg]:size-3 [&>svg]:pointer-events-none transition-colors',
@@ -18,9 +19,9 @@
         destructive: 'border-transparent bg-destructive/15 text-destructive',
         neutral: 'border-transparent bg-secondary text-secondary-foreground',
         muted: 'border-transparent bg-muted text-muted-foreground',
-        info: 'border-transparent bg-sky-500/15 text-sky-700 dark:text-sky-300',
-        success: 'border-transparent bg-emerald-500/15 text-emerald-700 dark:text-emerald-300',
-        warning: 'border-transparent bg-amber-500/15 text-amber-700 dark:text-amber-300',
+        info: 'border-transparent bg-info-soft text-info',
+        success: 'border-transparent bg-success-soft text-success',
+        warning: 'border-transparent bg-warning-soft text-warning',
         danger: 'border-transparent bg-destructive/15 text-destructive',
       },
     },

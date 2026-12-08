@@ -146,8 +146,8 @@ describe('Overview', () => {
     expect(rows[1]?.textContent).toMatch(/node-a is held closed since a profile change/);
     // Automatic work: new work, Freedom, and both panel switches.
     expect(text).toMatch(/New work is running/);
-    expect(text).toMatch(/Freedom modes only through edges/);
-    expect(text).toMatch(/Read panels every 10 minutes/);
+    expect(text).toMatch(/Freedom modes only through fronted addresses/);
+    expect(text).toMatch(/Read backends every 10 minutes/);
     expect(text).toMatch(/Changes from here/);
     // Tiles.
     const tiles = [...document.querySelectorAll('ul[aria-label="Figures"] > li')].map((li) =>

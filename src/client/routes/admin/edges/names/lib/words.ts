@@ -110,7 +110,7 @@ export const OFF_NETWORK_WORDS = {
     'It is checked against the list’s network again, like any other SNI. If it still resolves outside it, it fails and leaves members like any failing SNI.',
   /** A cover-site router list's SNI: off-network is per front, by its own site's network. */
   routerAskBody:
-    'Its own site is on another network than some fronts of its port, so those fronts do not offer it: a prober comparing the SNI with the address it reaches may find the pair odd. Allow it only if you know it works where members are. Its own checks still apply: if its own site stops serving it, it leaves members like any failing SNI.',
+    'Its own site is on another network than some fronts of its transport, so those fronts do not offer it: a prober comparing the SNI with the address it reaches may find the pair odd. Allow it only if you know it works where members are. Its own checks still apply: if its own site stops serving it, it leaves members like any failing SNI.',
   routerStopBody:
     'Fronts on another network than its own site stop offering it. Members keep it through the fronts on its network.',
 } as const;
@@ -249,7 +249,7 @@ export function vantageWantsLook(n: SniNameRow): boolean {
 
 export function vantageRequestedWords(r: SniVantageRequested): string {
   const skipped = r.skipped
-    ? ` ${plural(r.skipped, 'SNI')} skipped: checked in the last hour, or on no published address.`
+    ? ` ${plural(r.skipped, 'SNI')} skipped: checked in the last hour, or on no address in use.`
     : '';
   return `${plural(r.measurements, 'check')} started. Results arrive in a few minutes.${skipped}`;
 }
@@ -272,7 +272,7 @@ export function importWords(r: SniImportResult): string[] {
   const other = count('in_other_family');
   if (other) out.push(`${plural(other, 'SNI')} skipped: already in another list.`);
   const burned = count('burned');
-  if (burned) out.push(`${plural(burned, 'SNI')} skipped: burned SNIs are never used again.`);
+  if (burned) out.push(`${plural(burned, 'SNI')} skipped: blocked SNIs are never used again.`);
   const invalid = count('invalid');
   if (invalid) out.push(`${plural(invalid, 'line')} skipped: not a plain hostname.`);
   return out;
@@ -287,16 +287,17 @@ const ERROR_WORDS: Record<string, string> = {
   'edge.sni.move_same': 'The SNI is on that list already.',
   'edge.sni.move_busy':
     'A node that hands out this SNI is busy. Nothing moved. Try again in a few minutes.',
-  'edge.sni.burned': 'That SNI is burned. It is never used again, in any list.',
+  'edge.sni.burned': 'That SNI is blocked. It is never used again, in any list.',
   'edge.sni.disabled': 'SNI lists are turned off. Turn them on first.',
-  'edge.sni.family_in_use': 'A port still uses this SNI list. Stop managing it there first.',
+  'edge.sni.family_in_use': 'A transport still uses this SNI list. Stop managing it there first.',
   // Renaming a list moves its address (docs/edges.md "Renaming a list").
   'edge.sni.slug_taken':
     'Another SNI list has, or had, the address this name gives. Pick another name.',
   'edge.sni.slug_reserved': 'That name gives the address of an SNIs page. Pick another name.',
   'edge.sni.slug_empty': "The list's address comes from its name. Use a letter or a digit in it.",
-  'edge.sni.target_mismatch': "The port's cover site is not this list's cover site.",
-  'edge.sni.binding_changed': 'This port changed since the page loaded. Reload and look again.',
+  'edge.sni.target_mismatch': "The transport's cover site is not this list's cover site.",
+  'edge.sni.binding_changed':
+    'This transport changed since the page loaded. Reload and look again.',
   'edge.sni.profile_moved':
     'The profile changed on the backend. Send the SNIs again before testing.',
   'edge.sni.rollout_not_confirmed': 'The SNIs are not on the backend yet.',
@@ -309,20 +310,20 @@ const ERROR_WORDS: Record<string, string> = {
   'edge.sni.vantage_no_source':
     'No measurement service can run. Turn one on, and for RIPE Atlas set its key under Settings.',
   'edge.sni.vantage_too_soon': 'Those SNIs were checked from there in the last hour.',
-  'edge.sni.vantage_no_target': 'None of those SNIs is on a published address yet.',
+  'edge.sni.vantage_no_target': 'None of those SNIs is on an address in use yet.',
   'edge.sni.vantage_budget': 'The hourly budget for checks is spent. Try again later.',
   // Networks (docs/edges.md "Networks").
   'edge.sni.network_bound':
-    'A port uses this SNI list. Stop managing it there before changing its network.',
+    'A transport uses this SNI list. Stop managing it there before changing its network.',
   'edge.sni.network_unknown':
     "The list's network has no address ranges yet. Read them again, or add ranges by hand.",
   'edge.sni.network_edges_off':
-    "Some addresses in use on this port are not on the list's network. Replace them first.",
+    "Some addresses in use on this transport are not on the list's network. Replace them first.",
   'edge.sni.no_network': 'This list has no network, so every SNI is on it already.',
   'edge.network.bad_asn': 'Each ASN is a number, at most eight of them.',
   'edge.network.bad_prefix': 'Each range is an address and a length, like 192.0.2.0/24.',
   'edge.network.empty': 'A network needs an ASN or a range.',
-  'edge.network.in_use': 'An SNI list or a port is on this network. Change them first.',
+  'edge.network.in_use': 'An SNI list or a transport is on this network. Change them first.',
   'edge.network.bad_place': 'A place is a two-letter country code and, if you like, a city.',
   // Finding names (docs/edges.md "Finding names").
   'edge.sni.hunt.off': 'Finding SNIs is turned off. Turn it on first.',
@@ -336,7 +337,7 @@ const ERROR_WORDS: Record<string, string> = {
   'edge.sni.hunt.no_servername':
     'The cover site is an IP address and the list has no SNI yet. Add one SNI first.',
   'edge.sni.hunt.ct_off': 'Certificate log reads are set to zero an hour.',
-  'edge.maintenance': 'Edges are in maintenance. Nothing new starts until it ends.',
+  'edge.maintenance': 'Address work is paused for maintenance. Nothing new starts until it ends.',
   'servers.manage_disabled': 'Changing backends is turned off under Servers.',
   'servers.handoff_missing': 'The node role has not handed this backend over yet.',
   'servers.op_running': 'Another change to this profile is still running.',
@@ -345,9 +346,9 @@ const ERROR_WORDS: Record<string, string> = {
   'servers.name_in_use': 'Members are still given one of the SNIs being removed.',
   // Binding to a transport reads the Servers cache.
   'servers.unknown_inbound':
-    'That port is not on this backend as last read. Refresh under Servers, then pick again.',
-  'servers.not_reality': 'Only a REALITY port takes an SNI list.',
-  'edge.panel_op_running': 'A server change is still running on this origin.',
+    'That transport is not on this backend as last read. Refresh under Servers, then pick again.',
+  'servers.not_reality': 'Only a REALITY transport takes an SNI list.',
+  'edge.panel_op_running': 'A server change is still running on this node.',
   conflict: 'That already exists, or it is already settled. Reload and look again.',
   not_found: 'That no longer exists. Reload and look again.',
   validation: 'Something in the form is not valid.',

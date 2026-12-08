@@ -18,10 +18,10 @@ describe('edgeErrorMessage', () => {
   it('words a refusal code from the shared table as what happened plus what to do', () => {
     const line = edgeErrorMessage(refused('edge.listener_in_use'));
     expect(line).toBe(
-      'Edges still use this listener. Destroy or delete those edges first (Edges tab), then try again.',
+      'Addresses still use this transport. Destroy or delete those addresses first (Addresses tab), then try again.',
     );
     expect(edgeErrorMessage(new EdgeRefusalError('edge.node_already_bound'))).toBe(
-      'Another origin already covers this node.',
+      'This node is already fronted.',
     );
   });
 
@@ -53,7 +53,7 @@ describe('edgeErrorMessage', () => {
   });
 
   it('keeps label plus fix for the status codes', () => {
-    expect(edgeErrorMessage(refused('edge.pool_empty'))).toBe('Pool empty. Publish an edge.');
+    expect(edgeErrorMessage(refused('edge.pool_empty'))).toBe('Pool empty. Put an address in use.');
   });
 });
 

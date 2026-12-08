@@ -346,14 +346,14 @@ export function frontsHint(
   // A key counts once any app on it fetched: a zero is no proof that no app
   // still uses the fronts, so the traffic check stays.
   if (keys && keys.stale === 0)
-    return `Members now get this node's edges, and every key on it has fetched since go-live. An app sharing a key, or reading the backend's own subscription address, may still use ${it}. When ${one ? 'its' : 'their'} traffic stops, delete ${it} at the provider and ${one ? 'its address' : 'their addresses'} here.`;
+    return `Members now get this node's new addresses, and every key on it has fetched since go-live. An app sharing a key, or reading the backend's own subscription address, may still use ${it}. When ${one ? 'its' : 'their'} traffic stops, delete ${it} at the provider and ${one ? 'its address' : 'their addresses'} here.`;
   const holding =
     keys && keys.stale > 0
       ? ` ${keysHolding(keys)} not fetched since go-live, so their apps still use ${it} until updated.`
       : '';
   return one
-    ? `Members now get this node's edges.${holding} When its traffic stops, delete this front at the provider and its address here.`
-    : `Members now get this node's edges.${holding} When their traffic stops, delete these fronts at the provider and their addresses here.`;
+    ? `Members now get this node's new addresses.${holding} When its traffic stops, delete this front at the provider and its address here.`
+    : `Members now get this node's new addresses.${holding} When their traffic stops, delete these fronts at the provider and their addresses here.`;
 }
 
 /** "1 of its 3 keys has" / "40 of its 2,050 keys have". */
@@ -383,12 +383,13 @@ const ERROR_WORDS: Record<string, string> = {
   'servers.op_uncertain':
     'An earlier change to this has an unknown outcome. Settle it under Recent changes first.',
   'servers.relay_setup_running':
-    'An origin setup is using this right now. Try again when it is done.',
+    "A node's fronting setup is using this right now. Try again when it is done.",
   'servers.tombstoned': 'This was removed on purpose. Tick "bring it back" to create it again.',
   'servers.exists': 'This already exists on the backend.',
   // Addresses and mode groups.
-  'servers.host_edge_owned': 'This address belongs to an origin. Change it from Edges.',
-  'servers.relay_remark': 'Names ending in -origin are kept for origins. Pick another name.',
+  'servers.host_edge_owned':
+    "This address belongs to a fronted node. Change it on that node's page.",
+  'servers.relay_remark': "That name ending is kept for FCP's own nodes. Pick another name.",
   'servers.unknown_inbound': 'That transport is not on this backend. Refresh and pick again.',
   'servers.duplicate_object': 'The backend has more than one of these. Remove the extra one there.',
   'servers.squad_in_placement':
@@ -398,16 +399,16 @@ const ERROR_WORDS: Record<string, string> = {
   // Nodes.
   'servers.node_name_taken': 'A node has, or had, that name. Pick another one.',
   'servers.node_relay_origin':
-    'An origin in Edges covers this node. Change its address, port and transports there. It is not turned off or removed here.',
+    'This node is fronted, so its address, port and transports change with its fronting. It is not turned off or removed here.',
   'servers.node_rename_separate': 'A node is renamed on its own. Use Rename.',
   'servers.node_rename_running': 'This node is being renamed. Wait for that to finish.',
   'servers.node_rename_not_running': 'That rename is not running any more.',
   'servers.rename_host_refused':
     'The backend refused to rename one of its addresses. Fix what it refused, then press Retry.',
   'servers.node_rename_foreign_hosts':
-    'Hosts you named yourself carry this node, from an origin you write or from adoption. FCP does not change their remarks, so it cannot rename the node.',
+    'Hosts you named yourself carry this node, from a node set up by hand or from adoption. FCP does not change their remarks, so it cannot rename the node.',
   'servers.node_name_origin':
-    "An origin uses this node's name as a DNS label. Use only lower-case letters, digits and dashes.",
+    "This node's name is used as a DNS label. Use only lower-case letters, digits and dashes.",
   'servers.node_name_too_long':
     'That name makes a Host remark too long for the backend. Pick a shorter name.',
   'servers.node_still_on': 'Turn the node off first, and wait for that to finish.',
@@ -418,7 +419,7 @@ const ERROR_WORDS: Record<string, string> = {
     'The profile changed on the backend since the preview. Preview again before applying.',
   'servers.nothing_to_change': 'The backend already had exactly this, so nothing was sent.',
   'servers.name_in_use':
-    'Members still get one of the SNIs being removed. Retire it on the origin first.',
+    'Members still get one of the SNIs being removed. Retire it on the node first.',
   'servers.inbound_sni_managed':
     "An SNI list manages this transport's SNIs. Change them under Advanced, Server names.",
   'servers.not_reality': 'That transport does not use REALITY.',
@@ -430,7 +431,7 @@ const ERROR_WORDS: Record<string, string> = {
   'servers.port_not_single':
     'This transport listens on more than one port. Only a single port is changed here.',
   'servers.port_edge_bound':
-    'An origin in Edges forwards to this transport at its port. Remove that fronting before moving it.',
+    'A fronted address forwards to this transport at its port. Remove that fronting before moving it.',
   'servers.port_taken': 'A node on this transport already uses that port. Pick another one.',
   'servers.port_change_staged':
     "A port change waits until every node's firewall lets the new port in. Use Change port.",
@@ -442,7 +443,7 @@ const ERROR_WORDS: Record<string, string> = {
   'servers.firewall_role_confirms':
     'The node role confirms this node once it opens the port. Run the role on it.',
   'servers.tag_taken':
-    'A transport with that tag already exists on this backend. Pick another tag.',
+    'A transport with that name already exists on this backend. Pick another name.',
   'servers.template_invalid': 'The transport template does not fit. Check the fields.',
   'servers.router_invalid': "The port's router change does not fit. Reload and try again.",
   'servers.router_refused':
@@ -468,13 +469,13 @@ const ERROR_WORDS: Record<string, string> = {
   'servers.setup_mode_drifted':
     "A mode's group was edited on the backend and no longer carries exactly its transport. Check it under Mode groups, then change the setup.",
   'servers.setup_transport_missing':
-    "The profile has no transport for the new mode yet. Use Add a transport on a node's page, tagged with the group name in capitals, then add the mode.",
+    "The profile has no transport for the new mode yet. Use Add a transport on a node's page, named after the group in capitals, then add the mode.",
   'servers.origin_zone_in_use':
-    'WebSocket nodes that are live or fronted have origin hostnames in this zone. Keep it, on this or another account, or retire those nodes first.',
+    'WebSocket nodes that are live or fronted have node hostnames in this zone. Keep it, on this or another account, or retire those nodes first.',
   'servers.origin_account_unusable':
-    'Origin hostnames need a DNS account that is on. Turn it on under Edge providers, or pick another account.',
+    'Node hostnames need a DNS account that is on. Turn it on under Providers, or pick another account.',
   'servers.origin_zone_required':
-    'This account reaches several zones. Pick the one for origin hostnames.',
+    'This account reaches several zones. Pick the one for node hostnames.',
   'servers.origin_zone_unknown':
     'That zone is not one this account reaches. Refresh its zones, then pick it again.',
   'servers.origin_zone_inactive':
@@ -552,7 +553,7 @@ const ERROR_WORDS: Record<string, string> = {
     'No such connection mode exists yet, or this backend is not set up for it. Add it under Connection modes first.',
   'servers.family_missing': 'A REALITY mode uses an SNI list that does not exist or is off.',
   'servers.family_empty':
-    'That SNI list has no usable SNI yet. Add SNIs and let them qualify first.',
+    'That SNI list has no usable SNI yet. Add SNIs and let them pass their check first.',
   'servers.family_target_mismatch':
     'The backend forwards this mode to a different site than its SNI list checks. Pick the matching SNI list, or change the site in the profile.',
   'servers.family_unbound': 'The mode is not bound to its SNI list yet. Set up the backend again.',
@@ -570,8 +571,7 @@ const ERROR_WORDS: Record<string, string> = {
   'servers.observe_lag': 'The backend does not show it yet. It is looked at again shortly.',
   'servers.profile_incompatible':
     'A profile with this name exists but is not the shape nodes need. Rename it on the backend or pick another name.',
-  'servers.privacy_drifted':
-    'The profile logs more than it may. Harden it from the backend server page.',
+  'servers.privacy_drifted': 'The profile logs more than it may. Harden it from the backend page.',
   'servers.placement_skipped':
     'A connection mode this backend feeds does not exist, so its group is not bound.',
   'servers.template_drifted':
@@ -613,16 +613,16 @@ const ERROR_WORDS: Record<string, string> = {
   'servers.foreign_profile_edit': 'The profile was edited outside FCP. See it, then try again.',
   'servers.node_offline': 'The node is not connected to the backend.',
   'servers.origin_hostname_missing':
-    'This front node has no origin hostname yet. Give the backend a zone for them with Change setup, or set a hostname under Settings.',
+    'This fronted node has no node hostname yet. Give the backend a zone for them with Change setup, or set a hostname under Settings.',
   'servers.adopt_origin_name_required':
-    'A WebSocket node needs the origin hostname its CDN fronts dial. Fill it in, then adopt.',
+    'A WebSocket node needs the node hostname its CDN fronts dial. Fill it in, then adopt.',
   'servers.origin_name_in_use':
-    'Another node of this backend already has this origin hostname. Each node needs its own.',
+    'Another node of this backend already has this node hostname. Each node needs its own.',
   'servers.origin_name_taken':
-    'Another DNS record already uses this origin hostname. Free it in the zone, then try again.',
-  'servers.origin_not_resolving': 'The origin hostname does not resolve to the node yet.',
+    'Another DNS record already uses this node hostname. Free it in the zone, then try again.',
+  'servers.origin_not_resolving': 'The node hostname does not resolve to the node yet.',
   'servers.origin_certificate':
-    'The node does not present a valid certificate for its origin hostname yet.',
+    'The node does not present a valid certificate for its node hostname yet.',
   'servers.ingress_path': 'The WebSocket path is not proxied to the transport.',
   'servers.ingress_host_header': 'The node does not answer a foreign Host header.',
   // Activation.
@@ -646,15 +646,15 @@ const ERROR_WORDS: Record<string, string> = {
     'An address members would keep changed since the last check. It is checked again, then goes live.',
   'servers.node_not_approved':
     'The node is waiting for your approval to go live. Approve it in its fronting progress.',
-  'servers.standbys_missing': 'Front this node in Edges first. Its new addresses come from there.',
+  'servers.standbys_missing': 'Front this node first. Its new addresses come from its fronting.',
   'servers.standbys_unverified':
-    'Some addresses of this node have no current test. Test each one in its fronting progress or on the node in Edges.',
+    "Some addresses of this node have no current test. Test each one in its fronting progress or on the node's page.",
   'servers.credential_unresolved':
     'A test credential of this node has an unknown outcome on the backend. Look at its users.',
-  'servers.delete_not_applied': 'An origin record was not removed. It is tried again.',
-  'servers.create_not_observed': 'An origin record was not created. It is tried again.',
+  'servers.delete_not_applied': 'A DNS record of the node was not removed. It is tried again.',
+  'servers.create_not_observed': 'A DNS record of the node was not created. It is tried again.',
   // Retirement.
-  'servers.relay_draining': 'Its edges are still being taken down.',
+  'servers.relay_draining': 'Its fronts are still being taken down.',
   'servers.credentials_pending': 'Its test credentials are still being removed from the backend.',
   'servers.retirement_failed': 'Retiring stopped on an error. It is tried again shortly.',
   'servers.migration_not_built':
@@ -663,7 +663,7 @@ const ERROR_WORDS: Record<string, string> = {
 // --- the bootstrap contract: enrolled nodes and their ladder -----------------------------------
 // (stageWords / setupWords / shapeWords; tested in words.test.ts)
 
-/** "REALITY, direct" / "WebSocket, fronted through an edge": a mode's shape in words. */
+/** "REALITY, direct" / "WebSocket, fronted": a mode's shape in words. */
 export function shapeWords(s: { transport: string; fronting: string }): string {
   const transport =
     s.transport === 'ws'
@@ -673,7 +673,7 @@ export function shapeWords(s: { transport: string; fronting: string }): string {
         : s.transport === 'hysteria'
           ? 'Hysteria 2 (UDP)'
           : 'REALITY';
-  const fronting = s.fronting === 'direct' ? 'direct' : 'fronted through an edge';
+  const fronting = s.fronting === 'direct' ? 'direct' : 'fronted';
   return `${transport}, ${fronting}`;
 }
 
@@ -734,11 +734,11 @@ export function stageWords(i: {
       dot: 'amber',
       sentence:
         i.stage === 'live'
-          ? `Live. Its fronting in Edges is waiting. ${runNeedStep(p.need)}`
-          : `Being fronted in Edges. ${runNeedStep(p.need)}`,
+          ? `Live. Its fronting is waiting. ${runNeedStep(p.need)}`
+          : `Being fronted. ${runNeedStep(p.need)}`,
     };
   }
-  if (p && i.stage !== 'live') return { dot: 'amber', sentence: 'Being fronted in Edges.' };
+  if (p && i.stage !== 'live') return { dot: 'amber', sentence: 'Being fronted.' };
   switch (i.stage) {
     case 'registered':
       return {
@@ -751,7 +751,7 @@ export function stageWords(i: {
       return { dot: 'amber', sentence: 'The role applied it. Checking the machine.' };
     case 'machine_ready':
       return fronted
-        ? { dot: 'amber', sentence: 'The machine is ready. Front it from Edges to go live.' }
+        ? { dot: 'amber', sentence: 'The machine is ready. Front it to go live.' }
         : { dot: 'amber', sentence: 'The machine is ready. Test the connection, then approve.' };
     case 'candidates_verified':
       return fronted
@@ -811,7 +811,7 @@ const RETIRE_SWEEP = 'FCP looks again every 5 minutes';
 export function retireConfirmWords(i: { adopted: boolean }): string {
   return (
     'Members lose this node at once. Those whose key is on it get the unavailable answer and are not moved. ' +
-    'FCP then takes down its edges and removes its addresses, origin hostname and panel row, retrying every 5 minutes. ' +
+    'FCP then takes down its fronts and removes its addresses, node hostname and its row in the backend, retrying every 5 minutes. ' +
     (i.adopted
       ? 'You clean up the machine yourself, then confirm here.'
       : 'Then the node role wipes the machine.') +
@@ -847,10 +847,10 @@ export function retirementSteps(
   const LABEL: Record<string, string> = {
     closed: 'Closed to members',
     decision: 'Your decision',
-    edges: 'Edges taken down, test credentials released',
-    addresses: 'Its own addresses deleted from the panel',
-    dns: 'Its origin hostname withdrawn from DNS',
-    panel: 'Removed from the panel, its name marked retired',
+    edges: 'Fronts taken down, test credentials released',
+    addresses: 'Its own addresses deleted from the backend',
+    dns: 'Its node hostname withdrawn from DNS',
+    panel: 'Removed from the backend, its name marked retired',
     wipe: i.adopted ? 'You confirm the machine is gone' : 'The node role wipes the machine',
     retired: 'Retired',
   };
@@ -910,7 +910,7 @@ export function protectionWords(p: ProtectionLike, stage?: string): string {
     return p.need === 'node_not_approved'
       ? 'Its new addresses are tested. Approve go-live below, or in its fronting progress.'
       : runNeedStep(p.need);
-  return 'Being fronted in Edges. It carries on by itself.';
+  return 'Being fronted. It carries on by itself.';
 }
 
 /**
@@ -978,9 +978,9 @@ const BLOCKER_WORDS: Record<string, string> = {
   'servers.maintenance_required':
     'Approving closes this node to members for about a minute while it gets its new address. Members who refresh meanwhile get another node or keep their configuration.',
   'servers.standbys_unverified:key_changed':
-    'The node’s REALITY key changed since its addresses were tested. Test each again in its fronting progress or on the node in Edges, then approve.',
+    "The node’s REALITY key changed since its addresses were tested. Test each again in its fronting progress or on the node's page, then approve.",
   'servers.standbys_unverified:retest':
-    'An address or transport of this node changed since its test. Test one again on the node in Edges, or front it again, then approve.',
+    "An address or transport of this node changed since its test. Test one again on the node's page, or front it again, then approve.",
 };
 export function blockerWords(code: string): string {
   return BLOCKER_WORDS[code] ?? BLOCKER_WORDS[code.split(':')[0] ?? ''] ?? serverErrorWords(code);

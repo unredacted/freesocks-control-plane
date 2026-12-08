@@ -15,9 +15,8 @@
    *   openId?: string | null                the entry whose details are open (aria-expanded)
    *   max?: number                          show at most this many, with a "Show all" button
    *   label?: string                        accessible name (default 'Timeline')
-   *   labelFor?: (action, payload) => string the words for an action (default auditActionLabel;
-   *                                         the simple node page passes plainAuditActionLabel); the
-   *                                         payload names a failed run by its kind
+   *   labelFor?: (action, payload) => string the words for an action (default auditActionLabel);
+   *                                         the payload names a failed run by its kind
    *   listenerName?: (key: string) => string a listener in words (the simple node page; else its key)
    *   class?: string
    */

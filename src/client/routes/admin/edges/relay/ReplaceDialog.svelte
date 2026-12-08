@@ -4,8 +4,8 @@
    * address believed blocked), behind a dry run that says whether the run would
    * start and what it would pick. Mount it while wanted (`{#if}`) with `open={true}`.
    *
-   * `plain` is the node page's wording (address, replace, spare) with only what
-   * blocks the start; the Advanced pages keep the full dry run. Both say how
+   * `brief` (the node page) shows only what blocks the start; elsewhere the
+   * full dry run shows. The words are the same on both. Both say how
    * long the old address drains: the origin's drain (`drainMinutes`, its own or
    * `edge.drainMinutes`), or `edge.burnedDrainMinutes` for a burn.
    *
@@ -19,7 +19,7 @@
    *
    * Props: kind 'rotate' | 'burn'; origin; edge; edges? (the origin's, for the
    * spares); spareEdgeId? (a tested spare to start on instead of Automatic: the
-   * held spare a node page's "Put it in use" sends here); plain?; onClose();
+   * held spare a node page's "Put it in use" sends here); brief?; onClose();
    * onStarted(rotationId)
    */
   import { createQuery, useQueryClient } from '@tanstack/svelte-query';
@@ -54,7 +54,7 @@
     edges?: EdgeAdmin[];
     /** A tested spare of the same transport to start on (else Automatic). */
     spareEdgeId?: string | null;
-    plain?: boolean;
+    brief?: boolean;
     onClose: () => void;
     onStarted: (rotationId: string) => void;
   }
@@ -65,7 +65,7 @@
     edge,
     edges = [],
     spareEdgeId = null,
-    plain = false,
+    brief = false,
     onClose,
     onStarted,
   }: Props = $props();
@@ -152,30 +152,19 @@
     const res = await (kind === 'burn'
       ? burnRelayEdge(relay.id, body)
       : rotateRelayEdge(relay.id, body));
-    if (!plain) toast.success(kind === 'burn' ? 'Burn started.' : 'Rotation started.');
+    if (!brief) toast.success('Replacement started.');
     invalidateRelay(qc, relay.slug);
     onStarted(res.rotationId);
   }
 
-  const copy = $derived(
-    plain
-      ? {
-          title: kind === 'burn' ? `Replace ${name} now?` : `Replace ${name}?`,
-          body:
-            kind === 'burn'
-              ? `Use this when the address looks blocked. A tested spare or a new address takes its place and members move at their next refresh. This one keeps working ${drainFor}, then it is deleted and its billing stops. A new address is billed by your provider.`
-              : `A tested spare or a new address takes its place and members move at their next refresh. This one keeps working ${drainFor}, then it is deleted and its billing stops. A new address is billed by your provider.`,
-          confirm: kind === 'burn' ? 'Replace now' : 'Replace address',
-        }
-      : {
-          title: kind === 'burn' ? `Burn ${name}?` : `Rotate ${name}?`,
-          body:
-            kind === 'burn'
-              ? `For an address you believe is blocked. A new edge takes its pool position and members switch over. The old edge drains ${drainFor}, then it is destroyed. A replacement costs provider budget unless a matching standby exists.`
-              : `A new edge takes its pool position and members switch over. The old edge drains ${drainFor}, then it is destroyed. A replacement costs provider budget unless a matching standby exists.`,
-          confirm: kind === 'burn' ? 'Burn and replace' : 'Rotate',
-        },
-  );
+  const copy = $derived({
+    title: kind === 'burn' ? `Replace ${name} now?` : `Replace ${name}?`,
+    body:
+      kind === 'burn'
+        ? `Use this when the address looks blocked. A tested spare or a new address takes its place and members move at their next refresh. This one keeps working ${drainFor}, then it is deleted and its billing stops. A new address is billed by your provider.`
+        : `A tested spare or a new address takes its place and members move at their next refresh. This one keeps working ${drainFor}, then it is deleted and its billing stops. A new address is billed by your provider.`,
+    confirm: kind === 'burn' ? 'Replace now' : 'Replace address',
+  });
 </script>
 
 <ActionConfirm
@@ -244,7 +233,7 @@
         ?.options ?? null}
     />
   {/if}
-  {#if !plain}
+  {#if !brief}
     <PreflightPanel
       result={preflight.data}
       pending={preflight.isPending}
@@ -270,17 +259,12 @@
     <div class="mt-3 flex items-start gap-2">
       <Checkbox id={`force-${edge.id}`} bind:checked={force} class="mt-0.5" />
       <div>
-        <Label for={`force-${edge.id}`}>
-          {plain ? 'Start anyway' : 'Override and start anyway'}
-        </Label>
+        <Label for={`force-${edge.id}`}>Start anyway</Label>
         <p class="text-xs text-muted-foreground">
           The limits above protect budget and members. Overriding is recorded in the audit log.
-          {#if blockers.some((b) => b.code === 'hosts_operator_managed') && plain}
+          {#if blockers.some((b) => b.code === 'hosts_operator_managed')}
             FCP does not update the backend for this node. Change the address there right after, or
             members keep the old one.
-          {:else if blockers.some((b) => b.code === 'hosts_operator_managed')}
-            FCP does not write this origin's panel Hosts. Apply the new Hosts plan right after, or
-            members keep using the old edge.
           {/if}
         </p>
       </div>

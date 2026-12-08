@@ -47,7 +47,6 @@ import {
   codeFix,
   codeLabel,
   humanizeCode,
-  plainWords,
   type Tone,
 } from '../../../../lib/edgeCodes';
 import type { EdgeCountryLine, LocationGradeCell } from './countryChecks';
@@ -75,7 +74,7 @@ function runSentence(s: OriginStatus): string {
  */
 function nextStep(code: string, onNode: boolean): string {
   const fix = codeFix(code);
-  const first = fix ? /^.+?[.!?](?=\s|$)/.exec(plainWords(fix))?.[0] : undefined;
+  const first = fix ? /^.+?[.!?](?=\s|$)/.exec(fix)?.[0] : undefined;
   return (
     first ??
     (onNode ? 'The address rows below say what to do.' : 'Open the node to see what to do.')
@@ -104,7 +103,7 @@ export function originSentence(s: OriginStatus, opts: { onNode?: boolean } = {})
           : 'The last run on this node failed. Open the node to see which step.';
       // What is wrong, then what to do: never only that something waits.
       const code = s.code ?? 'needs_operator';
-      return `${plainWords(codeLabel(code))}. ${nextStep(code, onNode)}`;
+      return `${codeLabel(code)}. ${nextStep(code, onNode)}`;
     }
     case 'off':
       return 'Fronting is switched off for this node.';
@@ -177,7 +176,7 @@ export function deliveryWords(d: OriginDelivery): DeliveryWords {
         tone: 'muted',
         headline: 'Nothing to deliver',
         detail:
-          'FCP serves no subscriptions for a manual origin. Wire clients from the connection plan on this page.',
+          'FCP serves no subscriptions for a node set up by hand. Wire clients from the connection plan on this page.',
         reason: null,
         fix: null,
       };
@@ -186,15 +185,15 @@ export function deliveryWords(d: OriginDelivery): DeliveryWords {
         tone: 'muted',
         headline: 'Members use the direct address',
         detail:
-          "Nothing is live through edges yet, so members get the node's own address. Going live switches them over.",
+          "Nothing is live through fronted addresses yet, so members get the node's own address. Going live switches them over.",
         reason: null,
         fix: null,
       };
     case 'serving':
       return {
         tone: 'success',
-        headline: 'Serving through edges',
-        detail: 'Members get edge addresses only. The origin address is never handed out.',
+        headline: 'Serving through fronted addresses',
+        detail: "Members get fronted addresses only. The node's own address is never handed out.",
         reason: null,
         fix: null,
       };
@@ -203,7 +202,7 @@ export function deliveryWords(d: OriginDelivery): DeliveryWords {
         tone: 'warning',
         headline: 'Serving, with a problem',
         detail:
-          'Edges are published, but a sample subscription did not render cleanly. Members who hit the same problem get "temporarily unavailable".',
+          'Fronted addresses are in use, but a sample subscription did not render cleanly. Members who hit the same problem get "temporarily unavailable".',
         reason: why(d.code),
         fix: d.code ? (codeFix(d.code) ?? null) : null,
       };
@@ -261,7 +260,7 @@ export const ROUND_RESULT_WORDS: Record<CountryRoundResult, WordsWithTone> = {
 /** Every reason the server records on a round or a track, as one sentence. */
 export const COUNTRY_REASON_WORDS: Record<CountryReason, string> = {
   too_few: 'Too few vantages or networks there answered to decide.',
-  no_evidence: 'No vantage there answered. The probe services failed or had no probe there.',
+  no_evidence: 'No vantage there answered. The check services failed or had no vantage there.',
   mixed: 'Some vantages there reached it and over a third failed. Nothing is decided.',
   controls_failed:
     'Every vantage there failed, and so did the control countries. It looks broken, not blocked.',
@@ -273,7 +272,7 @@ export const COUNTRY_REASON_WORDS: Record<CountryReason, string> = {
   group_blocked:
     'Blocked on its first check, because other addresses in its location are blocked there too.',
   country_wide:
-    'Held as not known. Most addresses checked from there failed at once, which looks like an outage or a probe problem.',
+    'Held as not known. Most addresses checked from there failed at once, which looks like an outage or a problem with the checks.',
   expired: 'Its last decided result has lapsed, so it is not known again.',
   handshake:
     'Connections reach it from there, but no SNI gets through the handshake. It is blocked by SNI.',
@@ -317,7 +316,7 @@ export const PROBE_FAILURE_WORDS: Record<ProbeFailureClass, { label: string; sen
   network: { label: 'Not reachable', sentence: 'FCP could not reach the service.' },
   no_route: {
     label: 'Not tested',
-    sentence: 'FCP’s server has no route for this address family, so it could not test it.',
+    sentence: 'FCP’s server has no route for this IP version, so it could not test it.',
   },
   error: { label: 'Failed', sentence: 'The run failed for another reason.' },
   no_results: { label: 'Nothing came back', sentence: 'The run finished without a single result.' },
@@ -559,9 +558,9 @@ function capSentence(c: GlobalpingCap): string {
   const part = probePart(c);
   if (part < c.perRun)
     return c.reserved > 0
-      ? `Its hourly cap of ${c.perHour} tests, less ${c.reserved} kept for SNI checks, leaves the probes ${part}. One run needs ${c.perRun}, so it never runs.`
+      ? `Its hourly cap of ${c.perHour} tests, less ${c.reserved} kept for SNI checks, leaves reachability checks ${part}. One run needs ${c.perRun}, so it never runs.`
       : `Its hourly cap of ${c.perHour} tests is less than one run of ${c.perRun}, so it never runs.`;
-  const use = `${c.used} of the ${part} tests the probes may use an hour${shareNote(c)} were used in the last hour, and a run asks ${c.perRun}`;
+  const use = `${c.used} of the ${part} tests reachability checks may use an hour${shareNote(c)} were used in the last hour, and a run asks ${c.perRun}`;
   return c.skipped > 0
     ? `${c.skipped} of the ${c.rounds} rounds in the last hour ran without it: ${use}.`
     : `The next round runs without it: ${use}.`;

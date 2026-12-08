@@ -147,7 +147,7 @@ describe('automation state and words', () => {
     const checks = { ...walk, clientCheck: { enabled: true } };
     expect(automationNote(automationState(checks))).toBeNull();
     expect(automationNote(automationState({ ...checks, probe: { enabled: false } }))).toMatch(
-      /probes are off/,
+      /Reachability checks are off/,
     );
     const words = nodeAutomationWords(checks, { autoRotate: true, setupOwned: false });
     expect(words.line).toMatch(/makes a new one in one of this node's locations/);
@@ -160,11 +160,11 @@ describe('automation state and words', () => {
     expect(automationNote(automationState({ ...on, enabled: false }))).toBeNull();
     expect(automationNote(automationState(walk))).toMatch(/makes no spares/);
     expect(automationNote(automationState({ ...on, probe: { enabled: false } }))).toMatch(
-      /probes are off/,
+      /Reachability checks are off/,
     );
     const both = automationNote(automationState({ ...walk, probe: { enabled: false } }));
     expect(both).toMatch(/spares/);
-    expect(both).toMatch(/probes/);
+    expect(both).toMatch(/reachability checks/);
     for (const c of [walk, { ...on, probe: { enabled: false } }])
       noEmDash(automationNote(automationState(c)));
   });
@@ -183,15 +183,15 @@ describe('automation state and words', () => {
 
   it('names the gate that actually holds this node', () => {
     expect(nodeAutomationWords({ ...on, enabled: false }, node).line).toMatch(
-      /Edge automation is off for every node/,
+      /Address automation is off for every node/,
     );
     expect(nodeAutomationWords({ ...on, autoRotate: false }, node).line).toMatch(
-      /Automatic rotation is off for every node/,
+      /Automatic replacement is off for every node/,
     );
     expect(nodeAutomationWords(on, { ...node, setupOwned: true }).line).toMatch(/setup run/);
     // A cancelled or failed setup left it owned, but no run works on it.
     expect(nodeAutomationWords(on, { ...node, setupOwned: true, runLive: false }).line).toMatch(
-      /not live yet/,
+      /once this node goes live/,
     );
     expect(nodeAutomationWords(on, { ...node, autoRotate: false }).line).toMatch(
       /Off for this node/,

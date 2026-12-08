@@ -7,9 +7,9 @@
    *   Automatic replacement        POST automation (the host page owns it: its
    *                                offer card turns it on too)
    *   New work (Running / Paused)  POST maintenance/freeze | maintenance/thaw
-   *   Freedom modes only through edges  POST freedom {on, confirm}; turning it on
+   *   Freedom modes only through fronted addresses  POST freedom {on, confirm}; turning it on
    *                                reads the preview first and says what it holds back
-   *   Read panels every 10 minutes PATCH servers config `manage.observe`
+   *   Read backends every 10 minutes PATCH servers config `manage.observe`
    *   Changes from here            PATCH servers config `manage.enabled`
    *                                (only when a backend can be written to)
    *
@@ -207,7 +207,7 @@
             disabled={freedomBusy}
             onCheckedChange={(v) => void askFreedom(v)}
           />
-          <Label for="ow-freedom">Freedom modes only through edges</Label>
+          <Label for="ow-freedom">Freedom modes only through fronted addresses</Label>
         </div>
         <p class="text-muted-foreground mt-1 text-xs">
           {freedom.data.on
@@ -226,7 +226,7 @@
             disabled={panelBusy}
             onCheckedChange={(v) => void setPanel('manage.observe', v)}
           />
-          <Label for="ow-observe">Read panels every 10 minutes</Label>
+          <Label for="ow-observe">Read backends every 10 minutes</Label>
         </div>
         <p class="text-muted-foreground mt-1 text-xs">Keeps node status current.</p>
       </li>

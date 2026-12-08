@@ -182,7 +182,7 @@ describe('one list', () => {
       [],
       false,
     );
-    expect(r[0]!.sentence).toBe('Checked. Not used by any port yet.');
+    expect(r[0]!.sentence).toBe('Checked. Not used by any transport yet.');
   });
 
   test('an SNI already on the node never reads "goes with the next send"', () => {
@@ -193,7 +193,7 @@ describe('one list', () => {
     expect(sent.state).toBe('on_node');
     expect(STATE_LABEL[sent.state]).toBe('On the node');
     expect(sent.sentence).toBe(
-      'On the node. No member gets it, because no node behind its port is fronted.',
+      'On the node. No member gets it, because no node on its transport is fronted.',
     );
     expect(sent.dot).toBe('grey');
     // Nothing to do about the SNI itself, and no member has it.
@@ -209,7 +209,7 @@ describe('one list', () => {
     expect(waits.sentence).toBe('Checked. It goes to the node with the next send.');
     // Waiting for a send that would reach nobody says so; behind a fronted node it does not.
     expect(row({ state: 'to_send', inUseOn: 0, nodes: 0, onNode: false }).sentence).toBe(
-      'Checked. Waiting to be sent to the node. No node behind its port is fronted, so no member would get it.',
+      'Checked. Waiting to be sent to the node. No node on its transport is fronted, so no member would get it.',
     );
     expect(row({ state: 'to_send', inUseOn: 0, nodes: 1, onNode: false }).sentence).toBe(
       'Checked. Waiting to be sent to the node.',
@@ -236,7 +236,7 @@ describe('the SNIs page', () => {
   });
   test('the same counts as the list page, and its dot', () => {
     expect(listLine(summary())).toBe(
-      '4 SNIs in use · 2 waiting for a test · 11 suggestions · used by 1 port',
+      '4 SNIs in use · 2 waiting for a test · 11 suggestions · used by 1 transport',
     );
     expect(
       listLine(
@@ -254,7 +254,7 @@ describe('the SNIs page', () => {
           },
         }),
       ),
-    ).toBe('No SNIs yet · not used by any port');
+    ).toBe('No SNIs yet · not used by any transport');
     // Every name retired or burned: not an empty list.
     expect(
       listLine(
@@ -271,7 +271,7 @@ describe('the SNIs page', () => {
           },
         }),
       ),
-    ).toBe('No SNI in use (3 retired or burned) · used by 1 port');
+    ).toBe('No SNI in use (3 retired or blocked) · used by 1 transport');
     expect(listDot(summary())).toBe('amber');
     expect(
       listDot(
@@ -366,7 +366,7 @@ describe('why the checks want a look', () => {
   });
 });
 
-describe('a name marked "Works in" that no port can hand out', () => {
+describe('a name marked "Works in" that no transport can hand out', () => {
   const refused = {
     status: 'suspended' as const,
     qualification: 'failed' as const,
@@ -442,7 +442,7 @@ describe('a name marked "Works in" that no port can hand out', () => {
       '1 SNI moved. It is checked against the new list’s cover site before it is used there. Members who hold it here keep connecting until their app refreshes.',
     );
     expect(movedWords({ count: 0, skipped: 1, to: 'b', relays: null })).toBe(
-      'Nothing moved: a burned SNI never moves.',
+      'Nothing moved: a blocked SNI never moves.',
     );
   });
 

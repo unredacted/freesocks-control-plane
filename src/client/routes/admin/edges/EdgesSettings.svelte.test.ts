@@ -94,11 +94,11 @@ describe('Settings, one searchable page', () => {
       'Block detection',
       'Country checks',
       'Address hostnames',
-      'Freedom modes only through edges',
-      'Edge-required places',
+      'Freedom modes only through fronted addresses',
+      'Places that get fronted addresses only',
       "FCP's own client check",
-      'Backend panels',
-      'Read panels every ten minutes',
+      'Backends',
+      'Read backends every ten minutes',
       'Changes from here',
     ]) {
       expect(t).toContain(label);
@@ -108,10 +108,10 @@ describe('Settings, one searchable page', () => {
 
   test('a search looks in every group and leaves only what matches', async () => {
     const t = await mount('/admin/servers/settings?group=maintenance&q=drain');
-    expect(t).toContain('Drain time');
-    expect(t).toContain('Drain time of a burned edge');
+    expect(t).toContain('Retiring time');
+    expect(t).toContain('Retiring time of a blocked address');
     expect(t).not.toContain('Evaluation window');
-    expect(t).not.toContain('Backend panels');
+    expect(t).not.toContain('Read backends every ten minutes');
     expect(t).toMatch(/\d+ settings match, in every group\./);
     expect(rowIds()).toContain('drainMinutes');
   });
@@ -119,7 +119,7 @@ describe('Settings, one searchable page', () => {
   test('one group without a search', async () => {
     const t = await mount('/admin/servers/settings?group=detection');
     expect(t).toContain('Evaluation window');
-    expect(t).not.toContain('Drain time');
+    expect(t).not.toContain('Retiring time');
     expect(rowIds().every((id) => id.startsWith('detect-'))).toBe(true);
   });
 

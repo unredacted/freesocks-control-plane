@@ -237,17 +237,17 @@ describe('what the page says', () => {
       owned: [],
     });
     expect(frontsHint(1)).toBe(
-      "Members now get this node's edges. When its traffic stops, delete this front at the provider and its address here.",
+      "Members now get this node's new addresses. When its traffic stops, delete this front at the provider and its address here.",
     );
     expect(frontsHint(2)).toMatch(/delete these fronts at the provider/);
     // With the count of the node's keys that have not fetched since it went live.
     expect(frontsHint(3, { stale: 1204, total: 2050 })).toBe(
-      "Members now get this node's edges. 1,204 of its 2,050 keys have not fetched since go-live, so their apps still use these fronts until updated. When their traffic stops, delete these fronts at the provider and their addresses here.",
+      "Members now get this node's new addresses. 1,204 of its 2,050 keys have not fetched since go-live, so their apps still use these fronts until updated. When their traffic stops, delete these fronts at the provider and their addresses here.",
     );
     expect(frontsHint(1, { stale: 1, total: 1 })).toMatch(/1 of its 1 key has not fetched/);
     // A zero keeps the traffic check: a shared key or a direct backend fetch is not counted.
     expect(frontsHint(1, { stale: 0, total: 9 })).toBe(
-      "Members now get this node's edges, and every key on it has fetched since go-live. An app sharing a key, or reading the backend's own subscription address, may still use this front. When its traffic stops, delete this front at the provider and its address here.",
+      "Members now get this node's new addresses, and every key on it has fetched since go-live. An app sharing a key, or reading the backend's own subscription address, may still use this front. When its traffic stops, delete this front at the provider and its address here.",
     );
   });
 
@@ -603,7 +603,7 @@ describe('retiring a node', () => {
     const c = current(steps)!;
     expect(c.key).toBe('edges');
     expect(c.why).toBe(
-      'Its edges are still being taken down. FCP looks again every 5 minutes (this step started 12 minutes ago).',
+      'Its fronts are still being taken down. FCP looks again every 5 minutes (this step started 12 minutes ago).',
     );
     expect(steps.filter((s) => s.state === 'todo').map((s) => s.key)).toEqual([
       'addresses',
@@ -749,7 +749,7 @@ describe('enrolled nodes', () => {
   test('a fronted node goes live through its fronting in Edges', () => {
     const fronted = { ...base, mode: { shape: { fronting: 'edge-l4' } } };
     expect(stageWords({ ...fronted, stage: 'machine_ready' }).sentence).toBe(
-      'The machine is ready. Front it from Edges to go live.',
+      'The machine is ready. Front it to go live.',
     );
     expect(
       stageWords({
@@ -757,7 +757,7 @@ describe('enrolled nodes', () => {
         stage: 'machine_ready',
         protection: { state: 'running', need: null },
       }).sentence,
-    ).toBe('Being fronted in Edges.');
+    ).toBe('Being fronted.');
     expect(
       stageWords({
         ...fronted,
@@ -796,7 +796,7 @@ describe('enrolled nodes', () => {
         stage: 'machine_ready',
         protection: { state: 'needs_you', need: 'try_it' },
       }).sentence,
-    ).toBe('Being fronted in Edges. Test each new address.');
+    ).toBe('Being fronted. Test each new address.');
     expect(
       stageWords({
         ...fronted,
@@ -804,9 +804,7 @@ describe('enrolled nodes', () => {
         disposition: 'live',
         protection: { state: 'needs_you', need: 'address_unreachable' },
       }).sentence,
-    ).toBe(
-      'Live. Its fronting in Edges is waiting. The new address cannot be reached. Check it again.',
-    );
+    ).toBe('Live. Its fronting is waiting. The new address cannot be reached. Check it again.');
     expect(protectionWords({ state: 'needs_you', need: 'try_it' })).toBe('Test each new address.');
     expect(protectionWords({ state: 'needs_you', need: null })).toBe(
       'Open its progress to see what to do.',

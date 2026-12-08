@@ -68,10 +68,9 @@
   aria-labelledby={`${uid}-title`}
 >
   <header class="px-4 py-3">
-    <h2 id={`${uid}-title`} class="font-medium">Backend panels</h2>
+    <h2 id={`${uid}-title`} class="font-medium">Backends</h2>
     <p class="text-muted-foreground mt-0.5 text-sm">
-      Whether FCP reads the backend panels, and whether it may change them. They apply to every
-      backend.
+      Whether FCP reads the backends, and whether it may change them. They apply to every backend.
     </p>
   </header>
   <div class="space-y-5 border-t px-4 py-4">
@@ -93,10 +92,10 @@
               onCheckedChange={(v) => void setConfig('manage.observe', v)}
             />
             <div class="min-w-0 flex-1">
-              <Label for={`${uid}-observe`}>Read panels every ten minutes</Label>
+              <Label for={`${uid}-observe`}>Read backends every ten minutes</Label>
               <p id={`${uid}-observe-help`} class="text-muted-foreground mt-1 text-xs">
-                On: each backend panel is read with the health check, so node status stays current.
-                Off: FCP makes no extra call to the panels.
+                On: each backend is read with the health check, so node status stays current. Off:
+                FCP makes no extra call to the backends.
                 {#if !observable}No backend here can be read yet.{/if}
               </p>
             </div>
@@ -117,8 +116,8 @@
             <div class="min-w-0 flex-1">
               <Label for={`${uid}-manage`}>Changes from here</Label>
               <p id={`${uid}-manage-help`} class="text-muted-foreground mt-1 text-xs">
-                On: FCP may change nodes, Hosts and mode groups on the backend panels. Off: every
-                change from here is refused, and Servers only shows them.
+                On: FCP may change nodes, Hosts and mode groups on the backends. Off: every change
+                from here is refused, and Servers only shows them.
                 {#if !writable}No backend here can be changed yet.{/if}
               </p>
             </div>

@@ -78,7 +78,7 @@ export const STATE_LABEL: Record<ListRowState, string> = {
   in_use: 'In use',
   failing: 'Failing',
   retired: 'Retired',
-  burned: 'Burned',
+  burned: 'Marked blocked',
   ignored: 'Ignored',
   not_usable: 'Not usable',
 };
@@ -102,7 +102,7 @@ function nameRow(n: SniNameRow, bound: boolean): ListRow {
       row,
       state: 'burned',
       dot: 'red',
-      sentence: 'Burned. Never used again, in any list.',
+      sentence: 'Marked blocked. Never used again, in any list.',
     };
   if (n.status === 'retired')
     return {
@@ -137,18 +137,18 @@ function nameRow(n: SniNameRow, bound: boolean): ListRow {
         'amber',
         // Bound, and no port it is used on has a fronted node: a send reaches nobody.
         d.nodes === 0
-          ? 'Checked. Waiting to be sent to the node. No node behind its port is fronted, so no member would get it.'
+          ? 'Checked. Waiting to be sent to the node. No node on its transport is fronted, so no member would get it.'
           : 'Checked. Waiting to be sent to the node.',
       );
     case 'idle':
-      if (!bound) return make('idle', 'grey', 'Checked. Not used by any port yet.');
+      if (!bound) return make('idle', 'grey', 'Checked. Not used by any transport yet.');
       // Sent already: it never reads "goes with the next send" once it is there.
       if (d.onNode)
         return d.nodes === 0
           ? make(
               'on_node',
               'grey',
-              'On the node. No member gets it, because no node behind its port is fronted.',
+              'On the node. No member gets it, because no node on its transport is fronted.',
             )
           : make(
               'on_node',
@@ -254,8 +254,10 @@ export function listLine(f: SniFamilySummary): string {
   if (d.failing) parts.push(`${d.failing} failing`);
   if (f.suggestions) parts.push(plural(f.suggestions, 'suggestion'));
   if (parts.length === 0)
-    parts.push(d.off > 0 ? `No SNI in use (${d.off} retired or burned)` : 'No SNIs yet');
-  parts.push(f.bindings === 0 ? 'not used by any port' : `used by ${plural(f.bindings, 'port')}`);
+    parts.push(d.off > 0 ? `No SNI in use (${d.off} retired or blocked)` : 'No SNIs yet');
+  parts.push(
+    f.bindings === 0 ? 'not used by any transport' : `used by ${plural(f.bindings, 'transport')}`,
+  );
   return parts.join(' · ');
 }
 
@@ -308,7 +310,7 @@ export function nameActionWords(
   const done = {
     retire: 'retired',
     reactivate: 'brought back',
-    burn: 'burned',
+    burn: 'marked blocked',
     recheck: 'checked again soon',
   }[action];
   const parts = [`${plural(r.count, 'SNI')} ${done}.`];
@@ -321,7 +323,7 @@ export function nameActionWords(
   // it hands the names out until the action is made again.
   if (relays?.skipped)
     parts.push(
-      `${plural(relays.skipped, 'node')} ${relays.skipped === 1 ? 'was' : 'were'} busy and still ${relays.skipped === 1 ? 'hands' : 'hand'} ${r.count === 1 ? 'it' : 'them'} out. ${action === 'burn' ? 'Burn' : 'Retire'} ${r.count === 1 ? 'it' : 'them'} again in a few minutes.`,
+      `${plural(relays.skipped, 'node')} ${relays.skipped === 1 ? 'was' : 'were'} busy and still ${relays.skipped === 1 ? 'hands' : 'hand'} ${r.count === 1 ? 'it' : 'them'} out. ${action === 'burn' ? 'Mark' : 'Retire'} ${r.count === 1 ? 'it' : 'them'} again in a few minutes.`,
     );
   return parts.join(' ');
 }
@@ -373,7 +375,7 @@ export function movedWords(r: {
   relays: { kept: number } | null;
 }): string {
   if (r.count === 0)
-    return r.skipped > 0 ? 'Nothing moved: a burned SNI never moves.' : 'Nothing moved.';
+    return r.skipped > 0 ? 'Nothing moved: a blocked SNI never moves.' : 'Nothing moved.';
   const parts = [
     `${plural(r.count, 'SNI')} moved. ${r.count === 1 ? 'It is' : 'They are'} checked against the new list’s cover site before ${r.count === 1 ? 'it is' : 'they are'} used there.`,
     `Members who hold ${r.count === 1 ? 'it' : 'one'} here keep connecting until their app refreshes.`,
@@ -382,7 +384,7 @@ export function movedWords(r: {
     parts.push(
       `${plural(r.relays.kept, 'node')} ${r.relays.kept === 1 ? 'keeps' : 'keep'} handing out its last SNI here.`,
     );
-  if (r.skipped > 0) parts.push(`${plural(r.skipped, 'burned SNI')} stayed.`);
+  if (r.skipped > 0) parts.push(`${plural(r.skipped, 'blocked SNI')} stayed.`);
   return parts.join(' ');
 }
 
@@ -423,7 +425,7 @@ export const MOVE_WORDS = {
   pick: 'Or move it to',
   pickNone: 'a list',
   after:
-    'Here it drains: members who hold it keep connecting until their app refreshes. A port keeps its last SNI.',
+    'Here it is retiring: members who hold it keep connecting until their app refreshes. A transport keeps its last SNI.',
   move: 'Move',
   find: 'Find a list for it',
   moveMany: 'Move to another list',

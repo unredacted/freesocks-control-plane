@@ -70,7 +70,7 @@
     thawMaintenance,
     updateRelay,
   } from '@client/lib/edgesApi';
-  import { codeLabel, plainWords, setupRunNeedCopy } from '@client/lib/edgeCodes';
+  import { codeLabel, setupRunNeedCopy } from '@client/lib/edgeCodes';
   import type { SetupRunContinueBody, SetupRunRetryBody } from '@client/lib/edgesApi';
   import AdminListState from '../../AdminListState.svelte';
   import NodeApprovalCard from '../../servers/components/NodeApprovalCard.svelte';
@@ -383,7 +383,7 @@
       {elapsed} so far.
       <!-- While the run needs you, the card below says what; the raw event would repeat it.
            The event's detail is internal (keys, ids): Advanced shows it, this face does not. -->
-      {#if latest && run.state !== 'needs_you'}{plainWords(codeLabel(latest.code))}.{/if}
+      {#if latest && run.state !== 'needs_you'}{codeLabel(latest.code)}.{/if}
     {/if}
   </p>
 

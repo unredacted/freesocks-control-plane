@@ -160,7 +160,7 @@ describe('country view words', () => {
     const broken = address({ ...blocked, state: 'unknown' });
     expect(W.addressWhy(broken)).toContain('broken, not blocked');
     expect(W.probesLine(blocked, NOW)).toBe(
-      'Probes could not reach it (0 vantages reached it, 3 failed), 1 h ago.',
+      'Outside checks could not reach it (0 vantages reached it, 3 failed), 1 h ago.',
     );
   });
 
@@ -182,10 +182,10 @@ describe('country view words', () => {
         },
       });
     expect(W.probesLine(front('subdomain_blocked'), NOW)).toBe(
-      'Probes could not reach it (0 vantages reached it, 3 failed), 1 h ago. Only this name is blocked there: its base domain gets through.',
+      'Outside checks could not reach it (0 vantages reached it, 3 failed), 1 h ago. Only this name is blocked there: its base domain gets through.',
     );
     expect(W.probesLine(front('domain_blocked'), NOW)).toBe(
-      'Probes could not reach it (0 vantages reached it, 3 failed), 1 h ago. The whole domain is blocked there: its base domain fails too.',
+      'Outside checks could not reach it (0 vantages reached it, 3 failed), 1 h ago. The whole domain is blocked there: its base domain fails too.',
     );
   });
 
@@ -226,9 +226,7 @@ describe('country view words', () => {
         ],
       },
     });
-    expect(W.addressWhy(aged)).toBe(
-      'No probe answer about it from there is recent enough to count.',
-    );
+    expect(W.addressWhy(aged)).toBe('No outside check from there is recent enough to count.');
     expect(W.staleAnswersLine(aged, NOW)).toBe(
       'Globalping last answered about it from here 2 h ago, too long ago to count.',
     );
@@ -291,18 +289,18 @@ describe('country view words', () => {
         ['checkhost', null, false],
       ]);
       expect(W.coverageNote(cn, [capped], true, NOW)).toBe(
-        'No probe has answered from here in the last 1 h: Globalping last answered 3 h ago, and its hourly cap leaves no room for another run (399 of 400 tests used in the last hour, 21 a run).',
+        'No outside check has answered from here in the last 1 h: Globalping last answered 3 h ago, and its hourly cap leaves no room for another run (399 of 400 tests used in the last hour, 21 a run).',
       );
       // Left out of rounds of several runs while one run would still fit.
       expect(W.coverageNote(cn, [leftOut], true, NOW)).toBe(
-        'No probe has answered from here in the last 1 h: Globalping last answered 3 h ago, and its hourly cap left it out of 2 of the 4 rounds in the last hour.',
+        'No outside check has answered from here in the last 1 h: Globalping last answered 3 h ago, and its hourly cap left it out of 2 of the 4 rounds in the last hour.',
       );
       const failing = health('globalping', { failing: true, lastError: 'auth', streak: 4 });
       expect(W.coverageNote(cn, [failing], true, NOW)).toBe(
-        'No probe has answered from here in the last 1 h: Globalping last answered 3 h ago, and it is failing (credential refused).',
+        'No outside check has answered from here in the last 1 h: Globalping last answered 3 h ago, and it is failing (credential refused).',
       );
       expect(W.coverageLines(cn, [capped], true, NOW)).toEqual([
-        'No probe has answered from here in the last 1 h, so the probes judge nothing here.',
+        'No outside check has answered from here in the last 1 h, so they judge nothing here.',
         'Globalping last answered 3 h ago, and its hourly cap leaves no room for another run (399 of 400 tests used in the last hour, 21 a run); an answer counts for 1 h.',
         'check-host.net has never answered from here: it may have no vantage here.',
       ]);
@@ -338,19 +336,19 @@ describe('country view words', () => {
 
     it('a country not asked, one nobody answers from, and probes off', () => {
       const mm = coverage([['globalping', null, false]], false);
-      expect(W.coverageNote(mm, [], true, NOW)).toBe('Edges are not checked from here.');
+      expect(W.coverageNote(mm, [], true, NOW)).toBe('Addresses are not checked from here.');
       expect(W.coverageLines(mm, [], true, NOW)[0]).toContain(
-        '"Check edges from here" is off for this country',
+        '"Check addresses from here" is off for this country',
       );
       const by = coverage([
         ['globalping', null, false],
         ['checkhost', null, false],
       ]);
       expect(W.coverageNote(by, [], true, NOW)).toBe(
-        'No probe has answered from here yet: the sources in use may have no vantage here.',
+        'No outside check has answered from here yet: the sources in use may have no vantage here.',
       );
       expect(W.coverageNote(coverage([]), [], true, NOW)).toBe(
-        'No outside probe source is in use.',
+        'No outside check source is in use.',
       );
       // Probes off: the page says so once (switchNotes), not per country.
       expect(W.coverageNote(by, [], false, NOW)).toBeNull();
@@ -672,14 +670,14 @@ describe('country view words', () => {
       lastEvidenceAt: null,
     });
     expect(W.totalsLine(totals(1, 1, 1, 1))).toBe(
-      '1 of 3 published addresses works, 1 blocked, 1 not known. 1 SNI works, 0 blocked, 2 not judged.',
+      '1 of 3 addresses in use works, 1 blocked, 1 not known. 1 SNI works, 0 blocked, 2 not judged.',
     );
     // "0 of 1 works, 0 blocked" alone reads as a contradiction: the rest is not known.
     expect(W.totalsLine(totals(0, 0, 1, 2))).toBe(
-      '0 of 1 published address work, 0 blocked, 1 not known. 2 SNIs work, 0 blocked, 2 not judged.',
+      '0 of 1 address in use work, 0 blocked, 1 not known. 2 SNIs work, 0 blocked, 2 not judged.',
     );
     expect(W.totalsLine(totals(1, 0, 0, 0))).toBe(
-      '1 of 1 published address works, 0 blocked. 0 SNIs work, 0 blocked, 2 not judged.',
+      '1 of 1 address in use works, 0 blocked. 0 SNIs work, 0 blocked, 2 not judged.',
     );
     expect(W.handedWords(handed({ primary: [{ id: 'a', share: 1 }] }))[0]).toContain(
       'spread over 1 address,',
@@ -803,7 +801,7 @@ describe('namePoolLines', () => {
       total: 9,
     });
     expect(lines).toEqual([
-      'Globalping has only 2 home-network probes here, fewer than the 3 vantages a verdict needs. Probes come from home networks only, so checks from here may not reach a verdict. "Home networks first" in the probe settings tops them up with data centres.',
+      'Globalping has only 2 home-network probes here, fewer than the 3 vantages a verdict needs. Probes come from home networks only, so checks from here may not reach a verdict. "Home networks first" in the Reachability settings tops them up with data centres.',
     ]);
     for (const l of lines) expect(l).not.toMatch(/—|_|names|meant for/);
   });

@@ -1,8 +1,12 @@
 /**
- * Codes -> words for the Admin -> Edges section. The server speaks the code
+ * Codes -> words for the Servers admin area. The server speaks the code
  * vocabularies in `src/shared/contracts/edgeCodes.ts`; the CMS never shows an
- * operator a bare identifier. `edgeCodes.test.ts` pins that every tuple
- * literal has an entry and that no copy contains an em-dash or an API path.
+ * operator a bare identifier. Every word is the glossary's (docs/servers.md,
+ * "Words": node, address, transport, in use / spare / retiring, replace, trusted,
+ * paused for safety), on every screen: there is one set of words, not a plain
+ * and a technical one. `edgeCodes.test.ts` pins that every tuple literal has an
+ * entry; `adminCopy.test.ts` that no copy uses a word the glossary retires or
+ * an em-dash.
  *
  * Exports:
  *   EDGE_CODE_COPY                  code -> { label, explain, fix? } (typed complete over
@@ -11,15 +15,17 @@
  *                                   plus `throttled`), shown as explain + fix in error lines
  *   codeLabel / codeExplain / codeFix(code)   with a humanised fallback for unknown codes
  *   humanizeCode(code)              'l7_auto_select_blocked' -> 'L7 auto select blocked'
+ *                                   (code words in the glossary's: 'edge_x' -> 'Address x')
  *   ROTATION_PHASE_LABELS, phaseLabel
  *   EDGE_STATUS_LABELS, edgeStatusLabel, edgeStatusTone
  *   EDGE_HEALTH_LABELS, healthTone  the PROVIDER's own check of the node behind an edge
  *   outsideReachOf, OUTSIDE_REACH_LABELS, outsideReachTone   reachability from outside (probes)
  *   PUBLICATION_LABELS, publicationTone
- *   failedRunLabel(facts, plain), providerAnswerWords(facts)   a failed run by its kind, the provider's words
+ *   failedRunLabel(facts), providerAnswerWords(facts)   a failed run by its kind, the provider's words
  *   HOST_STATE_LABELS, SETUP_STEP_TITLES, SETUP_STATUS_LABELS
  *   ATTENTION_ACTION_LABELS, severityTone
  *   auditActionLabel(action)        audit `action` -> short sentence (small map + fallback)
+ *   RESTORE_PHASE_WORDS, restorePhaseWords, SKIP_DIRECT, skipDirectHeldWords
  *   Tone                            the badge tone union the components share
  */
 import type {
@@ -96,25 +102,25 @@ const COPY = {
   },
   // --- origin --------------------------------------------------------------------------
   no_origin: {
-    label: 'No origin chosen',
-    explain: 'The origin has no target, so FCP does not know what the edges should dial.',
-    fix: 'Pick a backend node, a backend server or describe the address by hand.',
+    label: 'No node chosen',
+    explain: 'The node has no target, so FCP does not know what the addresses should dial.',
+    fix: 'Pick a node from a backend, pick a backend, or type the address by hand.',
   },
   no_backend_server: {
-    label: 'Backend server missing',
-    explain: 'The origin points at a backend server that is not registered any more.',
-    fix: 'Register the backend server under Servers, or choose another origin.',
+    label: 'Backend missing',
+    explain: 'The node points at a backend that is not registered any more.',
+    fix: 'Add the backend again under Servers, or choose another node.',
   },
   backend_unreachable: {
     label: 'Backend unreachable',
     explain:
-      'The last health check of the origin backend failed, so its nodes and Hosts cannot be read.',
-    fix: 'Check the backend server entry and its network path, then retry.',
+      "The last health check of the node's backend failed, so its nodes and Hosts cannot be read.",
+    fix: 'Check the backend under Settings, Backends and its network path, then retry.',
   },
   backend_no_host_management: {
     label: 'Backend cannot manage Hosts',
     explain: 'This backend type has no Hosts for FCP to flip.',
-    fix: 'Nothing to change. Members follow rotations through their subscriptions.',
+    fix: 'Nothing to change. Members follow address replacements through their subscriptions.',
   },
   backend_no_node_inventory: {
     label: 'No node inventory',
@@ -124,13 +130,13 @@ const COPY = {
   // --- account -------------------------------------------------------------------------
   no_provider_account: {
     label: 'No provider account',
-    explain: 'No cloud or CDN account is registered, so nothing can provision an edge.',
+    explain: 'No cloud or CDN account is registered, so nothing can create an address.',
     fix: 'Add a provider account under Providers.',
   },
   no_compatible_account: {
     label: 'No compatible account',
-    explain: 'No enabled account can carry this listener on any layer it allows.',
-    fix: 'Add an account of a matching provider, or change what the listener speaks.',
+    explain: 'No enabled account can carry this transport with any kind of address it allows.',
+    fix: 'Add an account of a matching provider, or change what the transport speaks.',
   },
   credentials_untested: {
     label: 'Credentials untested',
@@ -140,7 +146,7 @@ const COPY = {
   credentials_failed: {
     label: 'Credentials failed',
     explain: 'The last credential test against the provider was refused.',
-    fix: 'Rotate the credentials on the account and test again.',
+    fix: 'Replace the credentials on the account and test again.',
   },
   // credential test answers (an adapter's short codes)
   token_rejected: {
@@ -198,7 +204,7 @@ const COPY = {
   },
   zone_websockets_off: {
     label: 'Zone has WebSockets off',
-    explain: 'The CDN zone refuses WebSocket upgrades, so it cannot front a WebSocket listener.',
+    explain: 'The CDN zone refuses WebSocket upgrades, so it cannot front a WebSocket transport.',
     fix: 'Turn WebSockets on for the zone at the provider, then test the account again.',
   },
   // a CDN location's zone check (what the provider said about the zone)
@@ -253,7 +259,8 @@ const COPY = {
   // --- template ------------------------------------------------------------------------
   no_default_template: {
     label: 'No default template',
-    explain: 'The account has no default edge template, so provisioning has no parameters.',
+    explain:
+      'The account has no default address template, so creating an address has no parameters.',
     fix: 'Create a template for the provider, or seed the compiled defaults under Templates.',
   },
   template_invalid: {
@@ -263,47 +270,47 @@ const COPY = {
   },
   // --- origin and listener --------------------------------------------------------------
   no_relay: {
-    label: 'No origin yet',
-    explain: 'The origin has not been registered yet.',
-    fix: 'Finish the origin step, or front the node from Edges.',
+    label: 'No node yet',
+    explain: 'The node has not been registered yet.',
+    fix: 'Finish the node step, or front the node from its page.',
   },
   relay_deleting: {
-    label: 'Origin is deleting',
-    explain: 'The origin is being deleted, so new work on it is refused.',
+    label: 'Node is deleting',
+    explain: 'The node is being deleted, so new work on it is refused.',
   },
   relay_without_listener: {
-    label: 'No listener',
-    explain: 'The origin has no listener, so edges have no port or protocol to carry.',
-    fix: 'Add a listener, or front the node from Edges.',
+    label: 'No transport',
+    explain: 'The node has no transport, so addresses have no port or protocol to carry.',
+    fix: 'Add a transport, or front the node from its page.',
   },
   listener_not_deployed: {
-    label: 'Listener not deployed',
-    explain: 'This listener is not marked as live on the node yet.',
-    fix: 'Mark the listener deployed once the transport is up.',
+    label: 'Transport not deployed',
+    explain: 'This transport is not marked as live on the node yet.',
+    fix: 'Mark the transport deployed once it is up.',
   },
   listener_disabled: {
-    label: 'Listener disabled',
-    explain: 'The listener is switched off, so no edge can be published for it.',
-    fix: 'Enable the listener.',
+    label: 'Transport disabled',
+    explain: 'The transport is switched off, so no address can be in use for it.',
+    fix: 'Enable the transport.',
   },
   needs_target: {
     label: 'REALITY target missing',
-    explain: 'A REALITY listener needs the address and port it impersonates.',
-    fix: 'Set the REALITY target on the listener.',
+    explain: 'A REALITY transport needs the address and port it impersonates.',
+    fix: 'Set the REALITY target on the transport.',
   },
   needs_names: {
     label: 'SNIs missing',
-    explain: 'A listener that presents an SNI needs at least one active SNI.',
-    fix: 'Add SNIs to the listener.',
+    explain: 'A transport that presents an SNI needs at least one active SNI.',
+    fix: 'Add SNIs to the transport.',
   },
   no_udp_provider: {
     label: 'No UDP-capable provider',
-    explain: 'No provider adapter forwards UDP, so this listener cannot be fronted today.',
-    fix: 'Use a TCP listener, or wait for a UDP-capable provider.',
+    explain: 'No provider adapter forwards UDP, so this transport cannot be fronted today.',
+    fix: 'Use a TCP transport, or wait for a UDP-capable provider.',
   },
   invalid_combination: {
     label: 'Invalid combination',
-    explain: 'The protocol, stream transport and security fields do not form a supported listener.',
+    explain: 'The protocol, stream type and security fields do not form a supported transport.',
     fix: 'Choose one of the catalogued combinations.',
   },
   reality_refuses_clients: {
@@ -343,7 +350,7 @@ const COPY = {
     label: 'Check client not answering',
     explain:
       'The client-check service did not answer its last health check, so no address can be checked with a real client.',
-    fix: 'Make sure the edge-client-check container is running with the same EDGE_CLIENT_CHECK_SECRET as the deployment.',
+    fix: "Make sure FCP's client check container is running with the same EDGE_CLIENT_CHECK_SECRET as the deployment.",
   },
   // Each reason (a setup-status warning's detail; the attention row words the verdict itself).
   reality_min_above: {
@@ -378,23 +385,23 @@ const COPY = {
   },
   members_dark: {
     label: 'Members get nothing',
-    explain: 'Members of this origin need an edge, and none can be served yet.',
-    fix: 'Publish an edge and turn rendering on.',
+    explain: 'Members of this node need an address, and none can be served yet.',
+    fix: 'Put an address in use and turn rendering on.',
   },
   binding_deferred: {
     label: 'Go-live pending',
-    explain: 'This origin has not gone live, so members still get the direct address.',
+    explain: 'This node has not gone live, so members still get the direct address.',
     fix: 'Finish the guided setup to go live.',
   },
   // --- first edge ----------------------------------------------------------------------
   no_edge: {
-    label: 'No edge yet',
-    explain: 'The origin has no edge, so nothing fronts it.',
-    fix: 'Provision or import an edge.',
+    label: 'No address yet',
+    explain: 'The node has no address, so nothing fronts it.',
+    fix: 'Create or import an address.',
   },
   rotation_running: {
-    label: 'Rotation running',
-    explain: 'A rotation is running on this origin. Wait for it to finish.',
+    label: 'Address replacement running',
+    explain: 'An address replacement is running on this node. Wait for it to finish.',
   },
   account_budget_exhausted: {
     label: 'Daily budget spent',
@@ -403,92 +410,93 @@ const COPY = {
   },
   account_capacity_reached: {
     label: 'Account at capacity',
-    explain: 'The account already runs its maximum number of live edges.',
-    fix: 'Raise the live-edge cap on the account or destroy an edge you no longer need.',
+    explain: 'The account already runs its maximum number of live addresses.',
+    fix: 'Raise the live-address cap on the account or destroy an address you no longer need.',
   },
   provision_failed: {
-    label: 'Provisioning failed',
-    explain: 'The last provisioning run on this origin failed.',
-    fix: 'Open the rotation for the failing step, then retry.',
+    label: 'Creating an address failed',
+    explain: 'The last try to create an address for this node failed.',
+    fix: 'Open the run to see the failing step, then retry.',
   },
   // --- qualification -------------------------------------------------------------------
   account_unqualified: {
-    label: 'Account not qualified',
+    label: 'Account not trusted',
     explain: 'The account has not yet proven it can carry traffic end to end.',
-    fix: 'Run a test provision through the account, then mark it qualified.',
+    fix: 'Create a test address through the account, then mark it trusted.',
   },
   qualification_stale: {
-    label: 'Qualification stale',
-    explain: 'The account was qualified with a template that has since changed.',
-    fix: 'Re-qualify the account with the current template.',
+    label: 'Trust stale',
+    explain: 'The account was trusted with a template that has since changed.',
+    fix: 'Trust the account again with the current template.',
   },
   qualification_credential_missing: {
     label: 'Test credential missing',
-    explain: 'No qualification credential exists for this origin, so a front cannot be proven.',
-    fix: 'Mint the qualification credential on the origin.',
+    explain: 'No test credential exists for this node, so a front cannot be proven.',
+    fix: 'Make the test credential on the node page.',
   },
   credential_unsupported: {
     label: 'Credential unsupported',
-    explain: 'The origin backend cannot mint a test credential of the kind the proof needs.',
+    explain: "The node's backend cannot make a test credential of the kind the proof needs.",
   },
   front_unqualified: {
     label: 'Front not proven',
-    explain: 'The CDN front has no current end-to-end proof, so it cannot be published.',
-    fix: 'Run Qualify front on the edge.',
+    explain: 'The CDN front has no current end-to-end proof, so it cannot be put in use.',
+    fix: 'Check the address.',
   },
   front_failed: {
     label: 'Front proof failed',
     explain: 'The last end-to-end test through the CDN front failed.',
-    fix: 'Check the listener transport and the zone settings, then qualify again.',
+    fix: 'Check the transport and the zone settings, then check the address again.',
   },
   // --- publish -------------------------------------------------------------------------
   pool_empty: {
     label: 'Pool empty',
-    explain: 'No edge is published for this origin.',
-    fix: 'Publish an edge.',
+    explain: 'No address is in use for this node.',
+    fix: 'Put an address in use.',
   },
   quarantined: {
-    label: 'Quarantined',
-    explain: 'A rotation left the backend Hosts in an unknown state, so the origin is frozen.',
-    fix: 'Open the quarantine view and keep either the previous or the current binding.',
+    label: 'Paused for safety',
+    explain:
+      'An address replacement left the backend Hosts in an unknown state, so the node is frozen.',
+    fix: 'Open the safety pause and keep either the previous or the current binding.',
   },
   hosts_operator_managed: {
-    label: 'Hosts operator-managed',
-    explain: 'FCP never writes the backend Hosts for this origin, so it cannot flip them.',
-    fix: 'Apply the addresses plan by hand, or hand Host ownership to FCP.',
+    label: 'Hosts managed by hand',
+    explain: 'FCP never writes the backend Hosts for this node, so it cannot flip them.',
+    fix: 'Apply the plan by hand, or let FCP manage the Hosts.',
   },
   no_publishable_edge: {
-    label: 'Nothing publishable',
-    explain: 'No standby edge meets the publish preconditions.',
-    fix: 'Provision a new edge or fix the blocked one.',
+    label: 'Nothing to put in use',
+    explain: 'No spare address is ready to be put in use.',
+    fix: 'Create a new address or fix the blocked one.',
   },
   // --- rendering -----------------------------------------------------------------------
   render_disabled: {
     label: 'Rendering off',
     explain:
-      'FCP is not rewriting subscriptions, so edge-required members get an unavailable response.',
+      'FCP is not rewriting subscriptions, so members who must get fronted addresses get an unavailable response.',
     fix: 'Turn rendering on under Settings.',
   },
   relay_disabled: {
-    label: 'Origin disabled',
-    explain: 'The origin is switched off, so its members get an unavailable response.',
-    fix: 'Enable the origin.',
+    label: 'Node disabled',
+    explain: 'The node is switched off, so its members get an unavailable response.',
+    fix: 'Enable the node.',
   },
   no_family_carries: {
     label: 'No app carries this node',
     explain:
-      'No app FCP serves can carry a live listener of this node, so no sample subscription was checked.',
-    fix: 'Check that the node has a deployed, enabled listener.',
+      'No app FCP serves can carry a live transport of this node, so no sample subscription was checked.',
+    fix: 'Check that the node has a deployed, enabled transport.',
   },
   preview_not_applied: {
     label: 'Preview did not apply',
-    explain: 'A render preview produced no rewritten entry for at least one listener.',
-    fix: 'Check the listener match rule against the backend body.',
+    explain: 'A render preview produced no rewritten entry for at least one transport.',
+    fix: 'Check the transport match rule against the backend body.',
   },
   entry_mismatch: {
     label: 'Entry mismatch',
-    explain: 'The template entry found in the body disagrees with what the listener declares.',
-    fix: 'Align the listener fields with the backend transport, or fix the match rule.',
+    explain: 'The template entry found in the body disagrees with what the transport declares.',
+    fix: 'Align the transport fields with the backend transport, or fix the match rule.',
   },
   mirrors_unvalidated: {
     label: 'Mirrors not validated',
@@ -497,29 +505,29 @@ const COPY = {
   },
   // --- automation ----------------------------------------------------------------------
   probes_disabled: {
-    label: 'Probes off',
-    explain: 'Reachability probes are off, so the detector sees only reports and load.',
-    fix: 'Turn probes on under Settings.',
+    label: 'Reachability checks off',
+    explain: 'Reachability checks are off, so the detector sees only reports and load.',
+    fix: 'Turn reachability checks on under Settings.',
   },
   probe_sources_none: {
-    label: 'No probe sources',
-    explain: 'Every probe source is switched off.',
-    fix: 'Enable at least one probe source under Settings.',
+    label: 'No reachability sources',
+    explain: 'Every reachability source is switched off.',
+    fix: 'Turn on at least one reachability source under Settings.',
   },
   probe_countries_none: {
-    label: 'No probe countries',
-    explain: 'No country on the censored-country list has "Check edges from here" on.',
+    label: 'No countries checked',
+    explain: 'No country on the censored-country list has "Check addresses from here" on.',
     fix: 'Turn it on for a country under Servers, Countries: open the country, then Checks from here.',
   },
   edge_layer_disabled: {
-    label: 'Edges switched off',
-    explain: 'The edges master switch is off, so the detector and the reconcile cron do nothing.',
-    fix: 'Turn edges on under Settings.',
+    label: 'Address automation off',
+    explain: 'Address automation is off, so the detector and the upkeep job do nothing.',
+    fix: 'Turn on Address automation under Settings.',
   },
   auto_rotate_off: {
-    label: 'Auto-rotate off',
-    explain: 'Automatic replacement is off globally or for this origin.',
-    fix: 'Turn auto-rotate on under Settings and on the origin.',
+    label: 'Automatic replacement off',
+    explain: 'Automatic replacement is off globally or for this node.',
+    fix: 'Turn on automatic replacement under Settings and on the node.',
   },
   l7_auto_select_blocked: {
     label: 'CDN auto-select off',
@@ -531,57 +539,57 @@ const COPY = {
   maintenance: {
     label: 'Maintenance freeze',
     explain:
-      'The maintenance switch is on, so no new edge job starts. Jobs already running finish.',
-    fix: 'Thaw under Settings when the maintenance is over.',
+      'The maintenance switch is on, so no new address job starts. Jobs already running finish.',
+    fix: 'Resume new work under Settings when the maintenance is over.',
   },
   not_found: {
     label: 'Not found',
-    explain: 'The origin, edge or rotation named by the request does not exist.',
+    explain: 'The node, address or replacement named by the request does not exist.',
   },
   deleting: {
     label: 'Deleting',
-    explain: 'The origin is being deleted, so no new operation is accepted.',
+    explain: 'The node is being deleted, so no new operation is accepted.',
   },
   busy: {
-    label: 'Origin busy',
-    explain: 'Another rotation is already running on this origin.',
+    label: 'Node busy',
+    explain: 'Another address replacement is already running on this node.',
   },
   auto_rotate_disabled: {
-    label: 'Auto-rotate disabled',
-    explain: 'The detector asked for a rotation but automatic replacement is off.',
-    fix: 'Rotate by hand, or turn auto-rotate on.',
+    label: 'Automatic replacement is off',
+    explain: 'The detector asked for a replacement, but automatic replacement is off.',
+    fix: 'Replace the address by hand, or turn on automatic replacement.',
   },
   concurrency: {
-    label: 'Too many rotations',
-    explain: 'The fleet-wide limit on concurrent rotations is reached.',
-    fix: 'Wait for a rotation to finish or raise the limit under Settings.',
+    label: 'Too many replacements',
+    explain: 'The fleet-wide limit on replacements running at once is reached.',
+    fix: 'Wait for a replacement to finish or raise the limit under Settings.',
   },
   target_not_published: {
-    label: 'Target not published',
-    explain: 'The edge to replace is not in the published pool.',
+    label: 'Target not in use',
+    explain: 'The address to replace is not in use.',
   },
   cooldown: {
     label: 'In cooldown',
-    explain: 'The origin rotated recently and is inside its cooldown window.',
-    fix: 'Wait for the cooldown, or force the rotation.',
+    explain: 'An address of this node was replaced recently, so it is inside its cooldown window.',
+    fix: 'Wait for the cooldown, or force the replacement.',
   },
   daily_cap: {
     label: 'Daily cap reached',
-    explain: 'The origin has already rotated as often as allowed today.',
+    explain: 'This node has had as many replacements today as allowed.',
     fix: 'Wait for the next UTC day, or raise the cap.',
   },
   listener_not_found: {
-    label: 'Listener not found',
-    explain: 'The listener key does not exist on this origin.',
+    label: 'Transport not found',
+    explain: 'The transport key does not exist on this node.',
   },
   panel_op_running: {
     label: 'A server change is running',
-    explain: "Servers is updating this origin's node and holds its listeners until it finishes.",
+    explain: 'Servers is updating this node and holds its transports until it finishes.',
     fix: 'Wait for the change under Servers to finish, then try again.',
   },
   listener_unusable: {
-    label: 'Listener unusable',
-    explain: 'The listener is retired, disabled or not deployed.',
+    label: 'Transport unusable',
+    explain: 'The transport is retired, disabled or not deployed.',
   },
   l7_auto_select_disabled: {
     label: 'CDN auto-select disabled',
@@ -590,7 +598,8 @@ const COPY = {
   },
   l7_replacement_cap: {
     label: 'CDN replacement cap',
-    explain: 'The origin already replaced a same-provider CDN front as often as allowed today.',
+    explain:
+      'This node already replaced a CDN front with one at the same provider as often as allowed today.',
   },
   validation: {
     label: 'Invalid request',
@@ -598,54 +607,54 @@ const COPY = {
   },
   // --- preflight: publishability --------------------------------------------------------
   edge_not_active: {
-    label: 'Edge not active',
-    explain: 'Only an active edge can be published.',
+    label: 'Address not active',
+    explain: 'Only an active address can be put in use.',
   },
   already_published: {
-    label: 'Already published',
-    explain: 'The edge is already in the pool.',
+    label: 'Already in use',
+    explain: 'The address is already in use.',
   },
   no_address: {
     label: 'No address',
-    explain: 'The edge has no address of its layer yet.',
+    explain: 'The provider has not given this address its IP or hostname yet.',
   },
   listener_retired: {
-    label: 'Listener retired',
-    explain: 'The listener behind this edge is retired.',
+    label: 'Transport retired',
+    explain: 'The transport behind this address is retired.',
   },
   listener_no_active_name: {
     label: 'No active SNI',
-    explain: 'Every SNI of this listener is retired.',
+    explain: 'Every SNI of this transport is retired.',
     fix: 'Reactivate or add an SNI.',
   },
   provider_mismatch: {
     label: 'Provider mismatch',
-    explain: 'The listener is scoped to another provider than the edge.',
+    explain: 'The transport is scoped to another provider than the address.',
   },
   transport_not_carried: {
     label: 'Transport not carried',
-    explain: 'The edge layer cannot carry the listener stream transport.',
+    explain: "This kind of address cannot carry the transport's stream type.",
   },
   protocol_not_carried: {
     label: 'Protocol not carried',
-    explain: 'The edge layer cannot carry the listener protocol.',
+    explain: "This kind of address cannot carry the transport's protocol.",
   },
   layer_mismatch: {
-    label: 'Layer mismatch',
-    explain: 'The edge layer is not one the listener allows.',
+    label: 'Wrong kind of address',
+    explain: 'The transport does not allow this kind of address.',
   },
   origin_tls_mismatch: {
-    label: 'Origin TLS mismatch',
-    explain: 'The CDN front would dial the origin with a TLS mode the listener does not declare.',
+    label: 'Node TLS mismatch',
+    explain: 'The CDN front would dial the node with a TLS mode the transport does not declare.',
   },
   front_stale: {
     label: 'Front proof stale',
     explain: 'The end-to-end proof of the CDN front has expired.',
-    fix: 'Qualify the front again.',
+    fix: 'Check the address again.',
   },
   account_mismatch: {
     label: 'Account mismatch',
-    explain: 'The listener is scoped to another account than the edge.',
+    explain: 'The transport is scoped to another account than the address.',
   },
   edge_unhealthy: {
     label: 'Provider check failing',
@@ -726,26 +735,26 @@ const COPY = {
   },
   // --- preflight: selection -------------------------------------------------------------
   no_compatible_listener: {
-    label: 'No compatible listener',
-    explain: 'No listener on the origin can be fronted by any layer.',
+    label: 'No compatible transport',
+    explain: 'No transport on the node can be fronted by any kind of address.',
   },
   no_compatible_layer: {
-    label: 'No compatible layer',
-    explain: 'The listener chain allows no edge layer.',
+    label: 'No kind of address fits',
+    explain: 'The transport allows no kind of address.',
   },
   no_account_for_layer: {
-    label: 'No account for layer',
-    explain: 'No enabled account provides the layer the listener needs.',
+    label: 'No account for this kind',
+    explain: 'No enabled account provides the kind of address the transport needs.',
     fix: 'Add an account of a matching provider.',
   },
   no_account_for_provider: {
     label: 'No account for provider',
-    explain: 'The listener is scoped to a provider that has no enabled account.',
+    explain: 'The transport is scoped to a provider that has no enabled account.',
   },
   no_qualified_account: {
-    label: 'No qualified account',
-    explain: 'No enabled account is qualified for this layer.',
-    fix: 'Qualify an account with a test provision.',
+    label: 'No trusted account',
+    explain: 'No enabled account is trusted for this kind of address.',
+    fix: 'Trust an account by creating a test address through it.',
   },
   accounts_exhausted: {
     label: 'Accounts exhausted',
@@ -785,7 +794,7 @@ const COPY = {
     label: 'Shared token refused',
     explain:
       "Another provider account uses this account's token, and the new token failed that account's own test.",
-    fix: 'Give the new token the permissions that account needs too, then rotate again.',
+    fix: 'Give the new token the permissions that account needs too, then replace the credentials again.',
   },
   location_unreachable: {
     label: 'A location is not reachable',
@@ -808,13 +817,13 @@ const COPY = {
   },
   account_incompatible: {
     label: 'Account incompatible',
-    explain: 'The named account cannot carry this listener.',
+    explain: 'The named account cannot carry this transport.',
   },
   dns_account_not_fronting: {
     label: 'DNS account, not a front',
     explain:
       'This is a DNS-only account. It holds the records for L7 fronts and carries no member traffic.',
-    fix: 'Pick an edge provider account, or set this account to DNS and fronting on its page.',
+    fix: 'Pick an address provider account, or set this account to DNS and fronting on its page.',
   },
   template_not_found: {
     label: 'Template not found',
@@ -832,33 +841,33 @@ const COPY = {
     fix: 'Add a location in one of the zones the account reaches.',
   },
   origin_transport_missing: {
-    label: 'Origin transport missing',
-    explain: 'The listener does not declare how a CDN front should dial the origin.',
-    fix: 'Edit the listener and turn on "A CDN front can reach this transport", or front the node from Edges.',
+    label: 'No way to reach the node',
+    explain: 'The transport does not declare how a CDN front should dial the node.',
+    fix: 'Edit the transport and turn on "A CDN front can reach this transport", or front the node from its page.',
   },
   origin_cert_not_public: {
-    label: 'Origin certificate not public',
+    label: 'Node certificate not public',
     explain:
-      'A front that dials the origin over TLS needs a publicly trusted certificate on the origin.',
-    fix: 'Give the origin a publicly trusted certificate, or let the front dial it over plain HTTP.',
+      'A front that dials the node over TLS needs a publicly trusted certificate on the node.',
+    fix: 'Give the node a publicly trusted certificate, or let the front dial it over plain HTTP.',
   },
   origin_cert_name_uncovered: {
-    label: 'Origin hostname not on certificate',
+    label: 'Node hostname not on certificate',
     explain:
-      'Over TLS the front dials the origin by a hostname its certificate must cover, never by IP address.',
-    fix: 'Address the origin by a hostname on its certificate, or add the hostname to the certificate.',
+      'Over TLS the front dials the node by a hostname its certificate must cover, never by IP address.',
+    fix: 'Address the node by a hostname on its certificate, or add the hostname to the certificate.',
   },
   origin_port_unsupported: {
-    label: 'Origin port not supported',
+    label: 'Node port not supported',
     explain:
-      'This front cannot dial the origin on that port. Fastly dials only 443 over TLS or 80 over plain HTTP, CloudFront 80, 443 or 1024 and up, EdgeOne 1 to 65535.',
-    fix: 'Move the origin listener to a port this front dials.',
+      'This front cannot dial the node on that port. Fastly dials only 443 over TLS or 80 over plain HTTP, CloudFront 80, 443 or 1024 and up, EdgeOne 1 to 65535.',
+    fix: "Move the node's transport to a port this front dials.",
   },
   origin_not_a_name: {
-    label: 'Origin is an IP address',
+    label: 'Node is an IP address',
     explain:
-      'A CloudFront front dials its origin by hostname, never by IP address. An EdgeOne front that sends the node address as Host needs a hostname too.',
-    fix: 'Give the node a hostname, the one on its certificate for TLS, and register the origin by it.',
+      'A CloudFront front dials its node by hostname, never by IP address. An EdgeOne front that sends the node address as Host needs a hostname too.',
+    fix: 'Give the node a hostname, the one on its certificate for TLS, and register the node by it.',
   },
   retest_required: {
     label: 'Test again',
@@ -872,13 +881,13 @@ const COPY = {
     fix: "Allow the authority under issue, or issuewild for the shared wildcard, then test again. Certainly is certainly.com, Let's Encrypt letsencrypt.org, GlobalSign globalsign.com, and a Cloudflare zone uses letsencrypt.org, pki.goog or ssl.com.",
   },
   edge_certificate_missing: {
-    label: 'No edge certificate',
+    label: 'No address certificate',
     explain:
       'The zone has no certificate for its first-level subdomains, so a front there cannot serve HTTPS.',
     fix: 'Turn on Universal SSL for the zone at the provider, or order a wildcard certificate, then check the location again.',
   },
   edge_certificate_pending: {
-    label: 'Edge certificate on its way',
+    label: 'Address certificate on its way',
     explain: "The zone's certificate for its first-level subdomains is still being issued.",
     fix: 'Nothing to do. The front carries on once it is issued.',
   },
@@ -939,12 +948,12 @@ const COPY = {
   },
   // --- preflight warnings ---------------------------------------------------------------
   edge_disabled: {
-    label: 'Edges switched off',
-    explain: 'The master switch is off, so this runs but nothing automatic follows.',
+    label: 'Address automation off',
+    explain: 'Address automation is off, so this runs but nothing automatic follows.',
   },
   probe_disabled: {
-    label: 'Probes off',
-    explain: 'The new edge will not be probed until probes are turned on.',
+    label: 'Reachability checks off',
+    explain: 'The new address is not checked from outside until reachability checks are on.',
   },
   mark_pepper_missing: {
     label: 'Report pepper missing',
@@ -953,8 +962,8 @@ const COPY = {
     fix: 'Set the mark pepper environment variable on the backend.',
   },
   unpublished_result: {
-    label: 'Result stays unpublished',
-    explain: 'The edge will be provisioned as a standby and not published.',
+    label: 'Result stays a spare',
+    explain: 'The address is created as a spare and not put in use.',
   },
   l7_manual_only: {
     label: 'CDN fronts are manual',
@@ -962,49 +971,49 @@ const COPY = {
   },
   // --- attention kinds ------------------------------------------------------------------
   quarantine: {
-    label: 'Quarantine',
+    label: 'Paused for safety',
     explain:
-      'A rotation left the backend Hosts in an unknown state, so the origin is frozen until you resolve it.',
+      'An address replacement left the backend Hosts in an unknown state, so the node is frozen until you resolve it.',
     fix: 'Inspect the live Hosts and keep the previous or the current binding.',
   },
   needs_operator: {
     label: 'Address stuck',
-    explain: 'An edge ended in a state FCP cannot resolve on its own.',
-    fix: 'Destroy, forget or reactivate the edge.',
+    explain: 'An address ended in a state FCP cannot resolve on its own.',
+    fix: 'Destroy, forget or reactivate the address.',
   },
   host_unresolved: {
     label: 'Host unresolved',
     explain: 'A backend Host operation had an uncertain outcome and blocks further Host writes.',
-    fix: 'Look at the listener Host and adopt or release the backend object.',
+    fix: "Look at the transport's Host and adopt or release it in the backend.",
   },
   rotation_failed: {
-    label: 'Rotation failed',
-    explain: 'The last rotation on this origin ended in failure.',
-    fix: 'Open the rotation to see the failing step.',
+    label: 'Address replacement failed',
+    explain: 'The last address replacement on this node ended in failure.',
+    fix: 'Open the replacement to see the failing step.',
   },
   qualification_lapsed: {
     label: 'Front proof lapsed',
-    explain: 'A published CDN front has lost its end-to-end proof.',
-    fix: 'Qualify the front again.',
+    explain: 'A CDN front in use has lost its end-to-end proof.',
+    fix: 'Check the address again.',
   },
   block_suspected: {
     label: 'Block suspected',
-    explain: 'The detector suspects a censor is blocking a published edge.',
-    fix: 'Rotate the edge, or wait for corroboration.',
+    explain: 'The detector suspects a censor is blocking an address in use.',
+    fix: 'Replace the address, or wait for corroboration.',
   },
   block_simulated: {
     label: 'Test block running',
     explain:
       'A test block is running, and the detector may really replace the address it treats as blocked.',
-    fix: 'End the test on the origin page when you are done.',
+    fix: 'End the test on the node page when you are done.',
   },
   edge_unreachable: {
-    label: 'Edge unreachable',
-    explain: 'Probes cannot reach a published edge from at least one country.',
-    fix: 'Probe it again, or replace the address if it stays unreachable.',
+    label: 'Address unreachable',
+    explain: 'Reachability checks cannot reach an address in use from at least one country.',
+    fix: 'Check it again, or replace the address if it stays unreachable.',
   },
   probe_source_failing: {
-    label: 'A probe source is failing',
+    label: 'A reachability source is failing',
     explain:
       'A reachability source has returned nothing for hours, so countries only it covers read as not known.',
     fix: 'Check its credential and budget in Settings, Probes.',
@@ -1012,8 +1021,8 @@ const COPY = {
   country_wide_failure: {
     label: 'Failing from a whole country',
     explain:
-      'Most addresses checked from this country failed at once, which points at an outage or a probe problem, so FCP reads them as not known.',
-    fix: 'Look at the probe sources on the Probes page, then check again later.',
+      'Most addresses checked from this country failed at once, which points at an outage or a problem with the checks, so FCP reads them as not known.',
+    fix: 'Look at the reachability sources on the Probes page, then check again later.',
   },
   new_edge_blocked_in: {
     label: 'Spare blocked in a country',
@@ -1033,21 +1042,21 @@ const COPY = {
     fix: 'Open the run and try again, or remove fronting to start over.',
   },
   pool_below_desired: {
-    label: 'Pool below desired',
-    explain: 'Fewer edges are published than the origin wants.',
-    fix: 'Provision or publish an edge.',
+    label: 'Fewer addresses in use than wanted',
+    explain: 'Fewer addresses are in use than the node wants.',
+    fix: 'Create an address or put one in use.',
   },
   go_live_pending: {
     label: 'Go-live pending',
     explain:
-      'An edge is published but this origin has not gone live, so members keep the direct address.',
+      'An address is in use but this node has not gone live, so members keep the direct address.',
     fix: 'Finish the guided setup to go live.',
   },
   pool_rebalance: {
     label: 'Make room in the pool',
     explain:
-      'A transport or provider of this node has no published address, and the pool is full at its cap.',
-    fix: 'Rebalance to send one redundant address back to standby and publish the missing one.',
+      'A transport or provider of this node has no address in use, and the pool is full at its cap.',
+    fix: 'Make room: send one extra address back to spare, then put the missing one in use.',
   },
   pick_cooling: {
     label: 'A location is cooling',
@@ -1111,7 +1120,7 @@ const COPY = {
   location_short: {
     label: 'Location short of addresses',
     explain:
-      'This location holds fewer addresses of a transport than it is set to. Upkeep publishes a spare there first, then buys one, unless something below holds it back.',
+      'This location holds fewer addresses of a transport than it is set to. Upkeep puts a spare there in use first, then buys one, unless something below holds it back.',
     fix: 'Clear what holds it back, add a spare address there, or lower the count on the node page.',
   },
   location_refused: {
@@ -1147,7 +1156,7 @@ const COPY = {
     label: 'Only one address in use',
     explain:
       'Only one address is in use where more are wanted, so a block leaves members with nothing for the 10 to 15 minutes a replacement takes.',
-    fix: 'Put a second address in use. If one is enough, set Published edges wanted to 1.',
+    fix: 'Put a second address in use. If one is enough, set Addresses wanted in use to 1.',
   },
   spare_untested: {
     label: 'Spare address untested',
@@ -1157,7 +1166,7 @@ const COPY = {
   retest_needed: {
     label: 'Retest needed',
     explain:
-      'The listener or the address changed since you tested it, so the test no longer counts.',
+      'The transport or the address changed since you tested it, so the test no longer counts.',
     fix: 'Test the address again against its current configuration.',
   },
   address_name_stuck: {
@@ -1174,13 +1183,13 @@ const COPY = {
   direct_host_reappeared: {
     label: 'Direct address reappeared',
     explain:
-      "A backend Host handing out a fronted node's own address was re-enabled or added. Until it is hidden, members get no body or one without that entry.",
-    fix: 'Hide it in the backend, or add it to the fronted node so FCP hides it for you.',
+      "A backend Host handing out a node's own address was re-enabled or added. Until it is hidden, members get no body or one without that entry.",
+    fix: 'Hide it in the backend, or add it to the node so FCP hides it for you.',
   },
   front_host_unused: {
     label: 'Old front no longer used',
     explain:
-      'A backend Host on a fronted node dials a front FCP did not build, such as a hand-made load balancer. Members no longer get it, but apps not refreshed since go-live still use it.',
+      'A backend Host on a node dials a front FCP did not build, such as a hand-made load balancer. Members no longer get it, but apps not refreshed since go-live still use it.',
     fix: 'Once its traffic stops, delete the front at its provider and its Host in the backend. Members whose app stops connecting should update their subscription.',
   },
   restore_in_progress: {
@@ -1191,8 +1200,8 @@ const COPY = {
   maintenance_frozen: {
     label: 'Maintenance freeze on',
     explain:
-      'No new edge job starts while the maintenance switch is on. Jobs already running finish.',
-    fix: 'Thaw when the maintenance is over.',
+      'No new address job starts while the maintenance switch is on. Jobs already running finish.',
+    fix: 'Resume new work when the maintenance is over.',
   },
   // --- layer exclusions -----------------------------------------------------------------
   protocol_not_http_transport: {
@@ -1201,32 +1210,32 @@ const COPY = {
   },
   l7_proof_unsupported: {
     label: 'No CDN proof',
-    explain: 'Only a VLESS HTTP-transport TLS listener has an authenticated end-to-end proof.',
+    explain: 'Only a VLESS transport over HTTP and TLS has an authenticated end-to-end proof.',
   },
   host_header_rejected: {
     label: 'Host header rejected',
     explain:
       'The node accepts only its own hostnames in the Host header, so the CDN hostname is refused.',
-    fix: 'Let the transport accept any Host header, or add the edge hostnames to the certificate.',
+    fix: 'Let the transport accept any Host header, or add the address hostnames to the certificate.',
   },
   origin_plaintext: {
-    label: 'Origin is plaintext',
+    label: 'Node is plaintext',
     explain:
-      'The origin speaks plaintext HTTP behind the CDN, so it cannot be reached directly on L4.',
+      'The node speaks plaintext HTTP behind the CDN, so it cannot be reached directly on L4.',
   },
   no_server_names: {
     label: 'No SNIs',
-    explain: 'The listener has no SNI, so a CDN front cannot dial it over TLS.',
+    explain: 'The transport has no SNI, so a CDN front cannot dial it over TLS.',
   },
   cert_not_public: {
     label: 'Certificate not public',
-    explain: 'The origin certificate is not publicly trusted, so a CDN front cannot verify it.',
+    explain: 'The node certificate is not publicly trusted, so a CDN front cannot verify it.',
     fix: 'Use a publicly trusted certificate on the node.',
   },
   cert_name_uncovered: {
     label: 'SNI not on certificate',
-    explain: 'An active SNI is not covered by the origin certificate.',
-    fix: 'Add the SNI to the certificate or retire it on the listener.',
+    explain: 'An active SNI is not covered by the node certificate.',
+    fix: 'Add the SNI to the certificate or retire it on the transport.',
   },
   project_unresolved: {
     label: 'No project to create in',
@@ -1258,9 +1267,9 @@ const COPY = {
   },
   // --- delivery unavailable -------------------------------------------------------------
   relay_missing: {
-    label: 'Origin missing',
-    explain: 'A delivery binding still covers this origin but the origin row is gone.',
-    fix: 'Release the binding under Settings, or register the origin again.',
+    label: 'Node missing',
+    explain: 'A delivery binding still covers this node but the node row is gone.',
+    fix: 'Release the binding under Settings, or register the node again.',
   },
   no_render_key: {
     label: 'No render key',
@@ -1268,17 +1277,17 @@ const COPY = {
   },
   empty_pool: {
     label: 'Empty pool',
-    explain: 'No edge is published, so nothing can be rendered for members.',
-    fix: 'Publish an edge.',
+    explain: 'No address is in use, so nothing can be rendered for members.',
+    fix: 'Put an address in use.',
   },
   unsupported_format: {
     label: 'Format unsupported',
-    explain: 'The renderer has no codec for this client format and listener combination.',
+    explain: 'The renderer has no codec for this client format and transport combination.',
   },
   no_entries: {
     label: 'App gets no connection',
     explain:
-      "The panel served this app no connection because its format cannot carry the node's protocol, such as VLESS on an old Clash app or XHTTP on sing-box.",
+      "The backend served this app no connection because its format cannot carry the node's protocol, such as VLESS on an old Clash app or XHTTP on sing-box.",
     fix: 'Members need an app that supports the mode, such as a Mihomo (Clash Meta) app. Where FCP can tell, it sends the app a notice instead.',
   },
   // Counted beside the refusals: the app got the notice config in place of a connection.
@@ -1289,24 +1298,24 @@ const COPY = {
   },
   // A preview's per-listener note: the family's format has no way to carry the listener.
   family_cannot_carry: {
-    label: 'App cannot carry this listener',
+    label: 'App cannot carry this transport',
     explain:
-      'This app cannot speak what the listener speaks, such as XHTTP on sing-box, so the panel gives it no entry.',
+      'This app cannot speak what the transport speaks, such as XHTTP on sing-box, so the backend gives it no entry.',
     fix: 'Members on such an app need one that speaks it, such as a Mihomo (Clash Meta) app.',
   },
   no_match: {
     label: 'No template entry',
-    explain: 'No entry in the backend body matched the listener match rule.',
+    explain: 'No entry in the backend body matched the transport match rule.',
     fix: 'Check the Host remark or the address match rule.',
   },
   ambiguous_match: {
     label: 'Ambiguous match',
-    explain: 'More than one entry in the backend body matched the listener.',
+    explain: 'More than one entry in the backend body matched the transport.',
     fix: 'Tighten the match rule or remove the duplicate Host.',
   },
   leak_detected: {
-    label: 'Origin leak detected',
-    explain: 'An outgoing entry still carried the origin address, so the body was withheld.',
+    label: 'Node address leaked',
+    explain: "An outgoing entry still carried the node's own address, so the body was withheld.",
   },
   render_failed: {
     label: 'Could not rewrite',
@@ -1316,12 +1325,12 @@ const COPY = {
   // --- extra server codes the components may meet (vetoes, host states) ------------------
   node_offline: {
     label: 'Node offline',
-    explain: 'The origin node is offline, so the suspicion is an outage rather than a block.',
+    explain: 'The node is offline, so the suspicion is an outage rather than a block.',
   },
   protocol_level_block: {
     label: 'Protocol-level block',
     explain:
-      'Every edge suffers alike, which points at the protocol being blocked, not the address.',
+      'Every address suffers alike, which points at the protocol being blocked, not the address.',
   },
   own_pool: {
     label: 'Country on its own addresses',
@@ -1348,11 +1357,12 @@ const COPY = {
   country_wide: {
     label: 'Everything fails there at once',
     explain:
-      'Every address fails at once from the reporting countries, which points at an outage or a probe problem, so nothing is replaced.',
+      'Every address fails at once from the reporting countries, which points at an outage or a problem with the checks, so nothing is replaced.',
   },
   no_load_signal: {
     label: 'No load signal',
-    explain: 'This origin kind reports no user load, so the detector uses reports and probes only.',
+    explain:
+      'This node kind reports no user load, so the detector uses reports and reachability checks only.',
   },
   // A load balancer applies each change after the call answers (Scaleway): every step waits for it.
   lb_busy: {
@@ -1390,44 +1400,45 @@ const COPY = {
   ddos_unavailable: {
     label: 'No DDoS protection here',
     explain: "The provider's region this address is in does not offer Advanced DDoS protection.",
-    fix: 'Use a location in a region that offers it, or set the protection to "On where the region offers it".',
+    fix: 'Use a location in a region that offers it, or set DDoS protection to "On where the region offers it".',
   },
   ddos_no_templates: {
-    label: 'No protection profiles',
-    explain: 'The region lists no DDoS protection profiles to protect the address with.',
-    fix: 'Ask the provider to enable Advanced DDoS protection for the account, or set the protection to Off.',
+    label: 'No DDoS protection profiles',
+    explain: 'The region lists no DDoS protection profiles for the address.',
+    fix: 'Ask the provider to enable Advanced DDoS protection for the account, or set DDoS protection to Off.',
   },
   ddos_template_required: {
-    label: 'Pick a protection profile',
+    label: 'Pick a DDoS protection profile',
     explain: 'The region lists more than one DDoS protection profile and the template names none.',
-    fix: "Name one in the template's Protection profile. An edge's DDoS card lists the region's profiles.",
+    fix: "Name one in the template's DDoS protection profile setting. An address's DDoS card lists the region's profiles.",
   },
   ddos_template_unknown: {
-    label: 'Protection profile not found',
+    label: 'DDoS protection profile not found',
     explain:
       'The region has no DDoS protection profile with the name or number the template gives.',
-    fix: "Check the template's Protection profile against the region's list on an edge's DDoS card.",
+    fix: "Check the template's DDoS protection profile against the region's list on an address's DDoS card.",
   },
   ddos_template_needs_fields: {
     label: 'Profile needs settings',
     explain:
-      'The protection profile has required settings without a default, which FCP has no values for.',
+      'The DDoS protection profile has required settings without a default, which FCP has no values for.',
     fix: "Pick another profile, or set this one up in the provider's console.",
   },
   ddos_refused: {
-    label: 'Protection refused',
-    explain: 'The provider refused to protect the address, so a retry would fail the same way.',
+    label: 'DDoS protection refused',
+    explain:
+      'The provider refused DDoS protection for the address, so a retry would fail the same way.',
     fix: "Read the provider's reason, then fix the account, quota or profile it names.",
   },
   ddos_create_failed: {
-    label: 'Protection not created',
-    explain: 'The provider could not create the protection for the address.',
+    label: 'DDoS protection not created',
+    explain: 'The provider could not create DDoS protection for the address.',
     fix: "Look at DDoS protection in the provider's console, then try again.",
   },
   ddos_activate_failed: {
-    label: 'Protection not turned on',
-    explain: 'The protection was created but the provider could not turn it on.',
-    fix: "Look at DDoS protection in the provider's console, then turn it on from the edge's DDoS card.",
+    label: 'DDoS protection not turned on',
+    explain: 'DDoS protection was created but the provider could not turn it on.',
+    fix: "Look at DDoS protection in the provider's console, then turn it on from the address's DDoS card.",
   },
   ddos_task_failed: {
     label: 'Provider could not apply it',
@@ -1436,11 +1447,12 @@ const COPY = {
   },
   ddos_no_lb: {
     label: 'No load balancer yet',
-    explain: 'The address has no load balancer recorded, so there is nothing to protect yet.',
+    explain:
+      'The address has no load balancer recorded, so there is nothing for DDoS protection yet.',
   },
   ddos_no_address: {
     label: 'No public IPv4',
-    explain: 'The load balancer has no public IPv4 address to protect.',
+    explain: 'The load balancer has no public IPv4 address for DDoS protection.',
   },
   ddos_unsupported: {
     label: 'No DDoS protection at this provider',
@@ -1449,7 +1461,7 @@ const COPY = {
   'edge.ddos_not_live': {
     label: 'Address not up',
     explain:
-      'Protection changes only on an address that is up: being checked, live, draining or held.',
+      'DDoS protection changes only on an address that is up: being checked, live, retiring or held.',
   },
   // A provider refused the arguments of an address allocation (a 400): retrying cannot help.
   ip_allocation_refused: {
@@ -1491,8 +1503,8 @@ const COPY = {
   origin_request_policies_full: {
     label: 'No room in the policies',
     explain:
-      'Every origin request policy FCP may use in this AWS account serves 100 distributions, and the account is at its limit of 20 policies.',
-    fix: 'Delete fronts this account no longer needs, or remove custom origin request policies nothing uses.',
+      'Every CloudFront request policy FCP may use in this AWS account serves 100 distributions, and the account is at its limit of 20 policies.',
+    fix: 'Delete fronts this account no longer needs, or remove custom request policies nothing uses.',
   },
   certificate_listing_truncated: {
     label: 'Too many certificates',
@@ -1542,7 +1554,7 @@ const COPY = {
     label: 'Permission missing',
     explain:
       "The CAM sub-user may not call one of the EdgeOne actions FCP uses. The provider's answer names the action.",
-    fix: "Add that teo action to the sub-user's policy (docs/edges.md lists them all), then test again.",
+    fix: "Add that teo action to the sub-user's policy (the EdgeOne section of the docs lists them all), then test again.",
   },
   plan_limit: {
     label: 'Plan limit reached',
@@ -1600,24 +1612,24 @@ const COPY = {
   spectrum_one_port: {
     label: 'One port only',
     explain:
-      'A Spectrum application forwards one TCP port to one node, and this edge asked for more listeners or members.',
-    fix: 'Give the listener its own edge.',
+      'A Spectrum application forwards one TCP port to one node, and this address asked for more transports or members.',
+    fix: 'Give the transport its own address.',
   },
   origin_port_blocked: {
     label: 'Port a Worker cannot reach',
     explain:
-      'Cloudflare Workers may not connect to this node port (25), so a Spectrum edge would take connections and fail every one.',
-    fix: 'Serve the listener on another node port.',
+      'Cloudflare Workers may not connect to this node port (25), so a Spectrum address would take connections and fail every one.',
+    fix: 'Serve the transport on another node port.',
   },
   worker_origin_missing: {
-    label: 'Relay Worker gone',
+    label: 'Forwarding Worker gone',
     explain:
-      'The Spectrum application is there, but Cloudflare says its relay Worker is not, so every connection fails.',
-    fix: 'Replace the edge. FCP uploads a new Worker with the new one.',
+      'The Spectrum application is there, but Cloudflare says its forwarding Worker is not, so every connection fails.',
+    fix: 'Replace the address. FCP uploads a new Worker with the new one.',
   },
   worker_origin_unknown: {
-    label: 'Relay Worker unconfirmed',
-    explain: "Cloudflare could not say whether the application's relay Worker is there.",
+    label: 'Forwarding Worker unconfirmed',
+    explain: "Cloudflare could not say whether the application's forwarding Worker is there.",
     fix: 'Nothing to change if the next look confirms it.',
   },
   zone_plan_free: {
@@ -1628,13 +1640,13 @@ const COPY = {
   zone_account_unknown: {
     label: 'Zone has no account',
     explain:
-      "Cloudflare did not say which account the zone belongs to, so FCP cannot tell where the zone's relay Worker must live.",
+      "Cloudflare did not say which account the zone belongs to, so FCP cannot tell where the zone's forwarding Worker must live.",
     fix: 'Check that the token can read the zone, then try again.',
   },
   worker_tag_unknown: {
     label: 'Worker id missing',
     explain:
-      'The relay Worker was uploaded, but Cloudflare did not give its id, which the application needs as its origin.',
+      'The forwarding Worker was uploaded, but Cloudflare did not give its id, which the application needs as its target.',
     fix: 'Try again. If it repeats, check the Worker in the Cloudflare dashboard.',
   },
   dns_lookup_failed: {
@@ -1645,7 +1657,7 @@ const COPY = {
   addresses_not_resolved: {
     label: 'Addresses not out yet',
     explain:
-      "The application exists, but its name does not point at Cloudflare's Spectrum address yet, so there is nothing to publish.",
+      "The application exists, but its name does not point at Cloudflare's Spectrum address yet, so there is nothing to put in use.",
     fix: 'Wait a minute. Cloudflare usually answers within seconds of the application being made.',
   },
   zone_dns_at_edgeone: {
@@ -1673,14 +1685,14 @@ const COPY = {
   // --- published pool (reserved allocation, capacity, rebalance) -------------------------
   pool_full: {
     label: 'Pool full',
-    explain: 'Every pool slot of this origin is taken.',
-    fix: 'Raise the published edges wanted on the origin, or unpublish an edge first.',
+    explain: 'Every pool slot of this node is taken.',
+    fix: 'Raise the number of addresses in use on the node, or take an address out of use first.',
   },
   pool_reserved: {
     label: 'Slot held',
     explain:
-      'The free pool slots are held for a listener with no published edge, or a location in the provider set with nothing published, so this edge stays a standby.',
-    fix: 'Replace a published edge with it, publish an edge where one is missing, or remove that location from the provider set.',
+      'The free pool slots are held for a transport with no address in use, or a location in the provider set with nothing in use, so this address stays a spare.',
+    fix: 'Replace an address in use with it, put an address in use where one is missing, or remove that location from the provider set.',
   },
   location_untrusted: {
     label: 'Missing location not trusted yet',
@@ -1691,19 +1703,19 @@ const COPY = {
   pool_raised: {
     label: 'Pool size raised',
     explain:
-      'The published edges wanted were raised so every deployed listener has a slot of its own.',
+      'The addresses wanted in use were raised so every deployed transport has a slot of its own.',
   },
   listener_cap: {
-    label: 'Listener cap reached',
+    label: 'Transport cap reached',
     explain:
-      'An origin can carry at most eight deployed, enabled listeners, and this would be the ninth.',
-    fix: 'Retire or disable a listener you do not need, or register the listener on another origin.',
+      'A node can carry at most eight deployed, enabled transports, and this would be the ninth.',
+    fix: 'Retire or disable a transport you do not need, or register the transport on another node.',
   },
   pool_below_coverage: {
     label: 'Pool below coverage',
     explain:
-      'The published edges wanted cannot go below the number of deployed, enabled listeners.',
-    fix: 'Retire or disable a listener first, then lower the published edges wanted.',
+      'The addresses wanted in use cannot go below the number of deployed, enabled transports.',
+    fix: 'Retire or disable a transport first, then lower the addresses wanted in use.',
   },
   pool_follows_locations: {
     label: 'Set by its locations',
@@ -1714,18 +1726,18 @@ const COPY = {
   no_duplicate: {
     label: 'Nothing to rebalance',
     explain:
-      "Every published edge is its listener's template edge, so there is no duplicate to unpublish.",
-    fix: 'Raise the published edges wanted, or retire a listener you do not need.',
+      "Every address in use is its transport's template address, so there is no extra one to take out of use.",
+    fix: 'Raise the number of addresses in use, or retire a transport you do not need.',
   },
   setup_owned: {
     label: 'Owned by a setup run',
-    explain: 'A guided setup owns this origin, so automatic replacement leaves it alone.',
+    explain: 'A guided setup owns this node, so automatic replacement leaves it alone.',
     fix: 'Finish or cancel the setup run.',
   },
   not_live: {
     label: 'Not live yet',
     explain:
-      'No setup run is working on this origin, but it never went live, so automatic replacement leaves it alone.',
+      'No setup run is working on this node, but it never went live, so automatic replacement leaves it alone.',
     fix: 'Go live from the node page, or front it again.',
   },
   // A guided run's event: it parked at publish until the enrolled node is approved.
@@ -1739,7 +1751,7 @@ const COPY = {
     label: 'Automatic replacement held',
     explain:
       'Many nodes look blocked at once, which points at a provider or protocol block, so FCP holds all automatic replacement.',
-    fix: 'Check the probes and the reports. It releases by itself once fewer nodes look blocked.',
+    fix: 'Check reachability and the reports. It releases by itself once fewer nodes look blocked.',
   },
   fleet_rotation_cap: {
     label: 'Daily replacement cap reached',
@@ -1755,32 +1767,32 @@ const COPY = {
   outside_approved_shape: {
     label: 'Outside the approved setup',
     explain:
-      'No account or spare fits what this node was approved for, so nothing is published without a new review.',
+      'No account or spare fits what this node was approved for, so nothing is in use without a new review.',
     fix: 'Review the node and approve it again with the account it should use.',
   },
   rotation_stuck: {
     label: 'Replacement stuck',
     explain:
-      'A rotation has run for over an hour, so a provider or the backend may not be answering.',
+      'An address replacement has run for over an hour, so a provider or the backend may not be answering.',
     fix: 'Open the node to see the step it is waiting on.',
   },
   account_api_failing: {
     label: 'Provider not answering',
     explain:
-      'Several calls in a row to this provider account failed, so new edges, health checks and clean-ups stall.',
+      'Several calls in a row to this provider account failed, so new addresses, health checks and clean-ups stall.',
     fix: 'Check the provider status and the account credentials, then test them.',
   },
   health_stale: {
     label: 'Health not refreshed',
     explain:
-      'FCP could not refresh the health of some live edges of this account for over an hour.',
+      'FCP could not refresh the health of some live addresses of this account for over an hour.',
     fix: 'Open the account: the provider may be refusing the reads.',
   },
   billable_idle: {
     label: 'Paid for, serving nobody',
     explain:
-      'Paid edges serve no member until you act, because the node is paused for safety or an edge waits for you.',
-    fix: 'Resolve the pause or the edge so the resources are used or removed.',
+      'Paid addresses serve no member until you act, because the node is paused for safety or an address waits for you.',
+    fix: 'Resolve the pause or the address so the resources are used or removed.',
   },
   delivery_refusals: {
     label: 'Members refused',
@@ -1789,10 +1801,10 @@ const COPY = {
     fix: 'Check the reasons: a switch that is off, an empty pool or a node not live. An app with no connection needs another app, not another address.',
   },
   family_rule_disabled: {
-    label: 'App family switched off',
+    label: 'Apps switched off',
     explain:
-      'A client app family has its render rule off, so members using those apps get nothing from a fronted node.',
-    fix: 'Turn the family back on under Settings, unless that is intended.',
+      'Some apps have their render rule off, so members using them get nothing from a fronted node.',
+    fix: 'Turn those apps back on under Settings, unless that is intended.',
   },
   node_ready_to_protect: {
     label: 'Node ready to front',
@@ -1824,7 +1836,8 @@ const COPY = {
   // --- freedom modes only through edges (a node held back from a freedom mode's members) ---
   freedom_node_withheld: {
     label: 'Freedom node held back',
-    explain: 'This freedom-mode node has no live edge, and freedom members only get fronted nodes.',
+    explain:
+      'This freedom-mode node has no live address, and freedom members only get fronted nodes.',
   },
   withheld_unmanaged: {
     label: 'Not enrolled or fronted',
@@ -1837,15 +1850,15 @@ const COPY = {
     fix: 'Front the node.',
   },
   withheld_no_edge: {
-    label: 'No live edge',
-    explain: 'The node is fronted, but none of its edges of the kind the mode needs is live.',
-    fix: 'Publish a tested edge on the node.',
+    label: 'No live address',
+    explain: 'The node is fronted, but none of its addresses of the kind the mode needs is live.',
+    fix: 'Put a tested address in use on the node.',
   },
   withheld_direct_mode: {
     label: 'Mode set up direct',
     explain:
-      "The node's mode is in the freedom family, but its backend sets it up direct, so nothing fronts its nodes.",
-    fix: 'Move the mode to another family, or move its members to a fronted mode.',
+      "The node's mode is a Freedom mode, but its backend sets it up direct, so nothing fronts its nodes.",
+    fix: 'Move the mode to another group in Connection modes, or move its members to a fronted mode.',
   },
   policy_moved: {
     label: 'Changed while answering',
@@ -1855,13 +1868,13 @@ const COPY = {
   account_spend_cap: {
     label: 'Monthly spend cap reached',
     explain:
-      "This account's monthly estimate has reached the spend cap set on it, so FCP creates no new edge in it.",
-    fix: 'Raise the cap on the account, or remove edges it no longer needs.',
+      "This account's monthly estimate has reached the spend cap set on it, so FCP creates no new address in it.",
+    fix: 'Raise the cap on the account, or remove addresses it no longer needs.',
   },
   account_spend_cap_reached: {
     label: 'Over the monthly spend cap',
-    explain: 'A new edge here would take the account past the monthly spend cap set on it.',
-    fix: 'Raise the cap on the account, pick another account, or remove an edge.',
+    explain: 'A new address here would take the account past the monthly spend cap set on it.',
+    fix: 'Raise the cap on the account, pick another account, or remove an address.',
   },
   // a transport scoped to a network (docs/edges.md "Networks")
   off_network: {
@@ -1873,7 +1886,7 @@ const COPY = {
   sni_family_thin: {
     label: 'Few SNIs in a list',
     explain:
-      'An SNI list a port uses has fewer than three active SNIs that pass their cover site check, so it runs out fast.',
+      'An SNI list a transport uses has fewer than three active SNIs that pass their cover site check, so it runs out fast.',
     fix: "Open the list and find more SNIs in its cover site's certificate, certificate logs or sites on its network.",
   },
   edge_off_network: {
@@ -1918,23 +1931,23 @@ const COPY = {
     fix: 'Try the address again from a client with the new key.',
   },
   family_disabled: {
-    label: 'App family off',
+    label: 'Apps switched off',
     explain:
-      'The render rule for this client app family is off, so its members get nothing from a fronted node.',
-    fix: 'Turn the family on under Settings.',
+      'The render rule for these apps is off, so members using them get nothing from a fronted node.',
+    fix: 'Turn those apps on under Settings.',
   },
   // --- settings notices (a save answers with them; nothing was refused) ------------------
   drain_below_refresh: {
-    label: 'Drain shorter than refreshes',
+    label: 'Retiring shorter than refreshes',
     explain:
       'A replaced address is removed before apps that refresh at the interval get two chances to move.',
-    fix: 'Keep the drain time at two refresh intervals or more, or shorten the refresh interval.',
+    fix: 'Keep the retiring time at two refresh intervals or more, or shorten the refresh interval.',
   },
   burned_drain_below_refresh: {
-    label: 'Burned drain too short',
+    label: 'Blocked address kept too briefly',
     explain:
-      'A burned address is removed before apps outside the blocking country have refreshed to the new one.',
-    fix: 'Keep the burned drain time at one refresh interval plus 30 minutes or more.',
+      'An address replaced as blocked is removed before apps outside the blocking country have refreshed to the new one.',
+    fix: 'Keep the retiring time of a blocked address at one refresh interval plus 30 minutes or more.',
   },
 } as const satisfies Record<KnownCode, CodeCopy> & Record<string, CodeCopy>;
 
@@ -1952,30 +1965,30 @@ export const INBOUND_UNSUPPORTED_COPY: Record<InboundUnsupportedCode, CodeCopy> 
     label: 'Reached only inside the node',
     explain:
       'The transport listens on loopback, so a provider address cannot dial it. Something on the node, usually a TLS terminator, forwards outside connections to it.',
-    fix: 'Add the listener with the port and transport the terminator exposes, or make the transport listen publicly with its own TLS.',
+    fix: 'Add the transport with the port and stream type the terminator exposes, or make the transport listen publicly with its own TLS.',
   },
   tag: {
-    label: 'Tag cannot be bound',
+    label: 'Transport name cannot be bound',
     explain:
-      'The transport tag has characters a backend Host cannot bind to. Only letters, digits and underscores work.',
-    fix: 'Rename the transport tag in the config profile.',
+      "The transport's name has characters a backend Host cannot bind to. Only letters, digits and underscores work.",
+    fix: 'Rename the transport in the config profile.',
   },
   protocol: {
     label: 'Protocol not supported',
-    explain: 'Edges carry only VLESS, Trojan and Shadowsocks.',
+    explain: 'Addresses carry only VLESS, Trojan and Shadowsocks.',
   },
   transport: {
     label: 'Transport not supported',
-    explain: 'Edges carry only raw TCP, WebSocket, HTTP Upgrade, gRPC and XHTTP streams.',
+    explain: 'Addresses carry only raw TCP, WebSocket, HTTP Upgrade, gRPC and XHTTP streams.',
   },
   security: {
     label: 'Security layer not supported',
-    explain: 'Edges carry only REALITY, TLS and plain transports.',
+    explain: 'Addresses carry only REALITY, TLS and plain transports.',
   },
   invalid: {
     label: 'Transport cannot be described',
     explain:
-      'The transport looks supported, but its settings could not become a listener. The detail says why.',
+      'The transport looks supported, but FCP could not read its settings. The detail says why.',
     fix: 'Check the port, the REALITY target and the SNIs in the config profile.',
   },
 };
@@ -2101,58 +2114,58 @@ const REFUSAL_COPY = {
   host_adopt_required: {
     label: 'Hosts not adopted yet',
     explain: 'FCP can only take over the Hosts once it has adopted every one of them.',
-    fix: 'On the Listeners tab, use "Adopt a Host" on each listener with a backend Host, then switch again.',
+    fix: 'On the Transports tab, use "Adopt a Host" on each transport with a backend Host, then switch again.',
   },
   host_adopt_mismatch: {
     label: 'Host does not fit',
-    explain: 'That Host does not fit this listener.',
-    fix: 'Pick a Host that carries the transport of this listener and dials one of its published edges.',
+    explain: 'That Host does not fit this transport.',
+    fix: 'Pick a Host that carries this transport and dials one of its addresses in use.',
   },
   listener_in_use: {
-    label: 'Listener still in use',
-    explain: 'Edges still use this listener.',
-    fix: 'Destroy or delete those edges first (Edges tab), then try again.',
+    label: 'Transport still in use',
+    explain: 'Addresses still use this transport.',
+    fix: 'Destroy or delete those addresses first (Addresses tab), then try again.',
   },
   needs_rotation: {
-    label: 'Needs a rotation',
-    explain: "Publishing this as its listener's first edge means writing the backend Host.",
-    fix: 'Use Publish so the rotation does the switch.',
+    label: 'Needs a replacement',
+    explain: "Putting this in use as its transport's first address means writing the backend Host.",
+    fix: 'Use Put it in use, so a run does the switch.',
   },
   origin_address_locked: {
-    label: 'Origin address locked',
-    explain: 'Edges still dial this origin address.',
-    fix: 'Drain or destroy every edge of the origin before changing it.',
+    label: 'Node address locked',
+    explain: 'Addresses still dial this node address.',
+    fix: 'Retire or destroy every address of the node before changing it.',
   },
   match_rule_overlap: {
     label: 'Match rules overlap',
-    explain: 'Another listener of this origin would match the same subscription entries.',
-    fix: 'Give each listener its own match rule.',
+    explain: 'Another transport of this node would match the same subscription entries.',
+    fix: 'Give each transport its own match rule.',
   },
   node_already_bound: {
-    label: 'Node already covered',
-    explain: 'Another origin already covers this node.',
+    label: 'Node already fronted',
+    explain: 'This node is already fronted.',
   },
   mode_groups_unknown: {
     label: 'Mode groups not read yet',
-    explain: "FCP could not read the panel's mode groups yet, so it makes no test account.",
-    fix: 'It retries by itself. If it keeps waiting, check that the panel answers.',
+    explain: "FCP could not read the backend's mode groups yet, so it makes no test account.",
+    fix: 'It retries by itself. If it keeps waiting, check that the backend answers.',
   },
   no_group_holds_transports: {
     label: 'A transport in no group',
     explain:
-      "A transport this fronting covers is in no mode group on the panel, so FCP's test account cannot reach it.",
-    fix: 'Put the transport in a mode group on the panel, or choose the mode whose group the test account should use.',
+      "A transport this fronting covers is in no mode group on the backend, so FCP's test account cannot reach it.",
+    fix: 'Put the transport in a mode group on the backend, or choose the mode whose group the test account should use.',
   },
   node_mode_direct: {
     label: "Node's mode is direct",
     explain:
-      'Members reach a node of this mode at its own address, so a fronted node could never be approved to go live in it.',
+      'Members reach a node of this mode at its own address, so a node could never be approved to go live in it.',
     fix: 'Give the node a fronted mode first, then front it.',
   },
   origin_deleting: {
     label: 'Old fronting still going',
     explain: "The node's earlier fronting is still being removed.",
-    fix: 'Wait until it is gone from the Edges page, then front the node again.',
+    fix: "Wait until it is gone from the node's Addresses, then front the node again.",
   },
   test_link_unavailable: {
     label: 'New address cannot be tested',
@@ -2161,8 +2174,8 @@ const REFUSAL_COPY = {
     fix: "Add a Host at the node's own address for this transport, or pick a CDN location.",
   },
   server_already_bound: {
-    label: 'Backend server already covered',
-    explain: 'Another origin already covers this backend server.',
+    label: 'Backend already fronted',
+    explain: 'Another fronted node already covers this backend.',
   },
   throttled: {
     label: 'Asked too often',
@@ -2171,7 +2184,7 @@ const REFUSAL_COPY = {
   },
   verification_stale: {
     label: 'Configuration changed',
-    explain: 'The address or its listener changed since this test link was shown.',
+    explain: 'The address or its transport changed since this test link was shown.',
     fix: 'Fetch the test link again and retest the address.',
   },
   l7_proof_required: {
@@ -2197,7 +2210,7 @@ const REFUSAL_COPY = {
   plan_changed: {
     label: 'Node changed since setup',
     explain:
-      'The transports on this node differ from the ones the earlier setup made listeners for, so the run cannot resume safely.',
+      'The transports on this node differ from the ones the earlier setup covered, so the run cannot resume safely.',
     fix: 'Remove fronting from the node, then front it again.',
   },
   consent_withdrawn_hidden: {
@@ -2207,8 +2220,8 @@ const REFUSAL_COPY = {
     fix: 'Keep it approved, or remove fronting to put every host back.',
   },
   account_switch_late: {
-    label: 'Account fixed after publish',
-    explain: 'The account can only change while nothing is published for this node yet.',
+    label: 'Account fixed once in use',
+    explain: 'The account can only change while nothing is in use for this node yet.',
     fix: 'Cancel the run and start again with the other account.',
   },
   test_link_no_match: {
@@ -2220,12 +2233,12 @@ const REFUSAL_COPY = {
   test_link_render_failed: {
     label: 'Test link not rendered',
     explain: 'The candidate address could not be rendered into a connection for this transport.',
-    fix: 'Check the listener SNIs and the address, then fetch the test link again.',
+    fix: 'Check the transport SNIs and the address, then fetch the test link again.',
   },
   use_manual_setup: {
     label: 'Set up by hand',
     explain: 'Outline servers with no members have no test credential path.',
-    fix: 'Give its origin a first edge on its Origin details page, or front it once it has members.',
+    fix: 'Give the node a first address on its page, or front it once it has members.',
   },
   choose_mode: {
     label: 'Choose a connection mode',
@@ -2251,7 +2264,7 @@ const REFUSAL_COPY = {
   },
   node_address_unknown: {
     label: 'Node address unknown',
-    explain: 'The backend reports no address for this node, so its origin cannot be probed.',
+    explain: 'The backend reports no address for this node, so it cannot be checked from outside.',
     fix: 'Set the node address on the backend, then refresh the node list.',
   },
   keep_direct_enrolled: {
@@ -2284,14 +2297,14 @@ const REFUSAL_COPY = {
     fix: 'Pick a country from the list, or turn its address checks on under Settings.',
   },
   simulation_origin_off: {
-    label: 'Origin not watched',
-    explain: 'The detector does not look at a disabled origin or one being deleted.',
-    fix: 'Enable the origin first.',
+    label: 'Node not watched',
+    explain: 'The detector does not look at a disabled node or one being deleted.',
+    fix: 'Enable the node first.',
   },
   simulation_needs_probes: {
-    label: 'Probes are off',
-    explain: 'A test block needs reachability probes on.',
-    fix: 'Turn reachability probes on under Settings.',
+    label: 'Reachability checks are off',
+    explain: 'A test block needs reachability checks on.',
+    fix: 'Turn reachability checks on under Settings.',
   },
   simulation_limit: {
     label: 'Too many tests',
@@ -2314,22 +2327,22 @@ const REFUSAL_COPY = {
   reprotect_not_enrolled: {
     label: 'Not an enrolled node',
     explain: 'Only a node the node role enrolled is fronted again from here.',
-    fix: 'Use Replace address on its addresses instead.',
+    fix: 'Use Replace on its addresses instead.',
   },
   reprotect_mixed_accounts: {
     label: 'More than one account',
     explain: 'This node is served through addresses from more than one provider account.',
-    fix: 'Replace its addresses one at a time from Origin details instead.',
+    fix: "Replace its addresses one at a time from the node's page instead.",
   },
   reprotect_no_room: {
     label: 'No room for new addresses',
-    explain: 'The node already uses as many addresses as one origin may.',
-    fix: 'Remove an address from Origin details first, then front it again.',
+    explain: 'The node already uses as many addresses as one node may.',
+    fix: "Remove an address on the node's page first, then front it again.",
   },
   // provider sets
   pick_switch_late: {
     label: 'Already in use',
-    explain: 'That location already has a published address in this run, so it cannot be swapped.',
+    explain: 'That location already has an address in use in this run, so it cannot be swapped.',
     fix: "Let the run finish, then change the node's locations.",
   },
   set_uncovered_listener: {
@@ -2339,13 +2352,13 @@ const REFUSAL_COPY = {
   },
   set_too_large: {
     label: 'Too many addresses',
-    explain: 'These locations would need more addresses than one node can publish.',
+    explain: 'These locations would need more addresses than one node can have in use.',
     fix: 'Pick fewer locations.',
   },
   set_would_uncover: {
     label: 'Would leave members without',
     explain: 'Removing it would leave a transport without a tested address in another location.',
-    fix: 'Publish a tested address elsewhere first, then remove it.',
+    fix: 'Put a tested address in use elsewhere first, then remove it.',
   },
   // provider locations (where an account creates its addresses)
   no_location: {
@@ -2376,7 +2389,7 @@ const REFUSAL_COPY = {
   },
   location_in_use: {
     label: 'Location still in use',
-    explain: 'An address still lives in this location, or a fronted node uses it.',
+    explain: 'An address still lives in this location, or a node uses it.',
     fix: 'Remove or replace those addresses first.',
   },
   shared_certificate_in_use: {
@@ -2403,7 +2416,7 @@ const REFUSAL_COPY = {
   },
   placement_on_location: {
     label: 'Region is set per location',
-    explain: 'Where edges are created is part of a location, not of the account.',
+    explain: 'Where addresses are created is part of a location, not of the account.',
     fix: 'Add a location on the provider page instead.',
   },
   // a CDN location (a DNS zone) and what an import must match there
@@ -2460,12 +2473,52 @@ const ACRONYMS: Record<string, string> = {
   reality: 'REALITY',
 };
 
+/**
+ * The code words a humanised fallback swaps for the glossary word
+ * (docs/servers.md, "Words"), so an unknown code never shows "edge" or "origin".
+ */
+const CODE_WORDS: Record<string, string> = {
+  edge: 'address',
+  edges: 'addresses',
+  origin: 'node',
+  origins: 'nodes',
+  relay: 'node',
+  relays: 'nodes',
+  listener: 'transport',
+  listeners: 'transports',
+  inbound: 'transport',
+  inbounds: 'transports',
+  probe: 'reachability',
+  probes: 'reachability',
+  rotation: 'replacement',
+  rotations: 'replacements',
+  rotate: 'replace',
+  rotated: 'replaced',
+  burn: 'blocked',
+  burned: 'blocked',
+  quarantine: 'safety pause',
+  quarantined: 'paused for safety',
+  qualification: 'trust',
+  qualify: 'trust',
+  qualified: 'trusted',
+  standby: 'spare',
+  published: 'in use',
+  unpublished: 'out of use',
+  provision: 'create',
+  family: 'list',
+  tag: 'name',
+  panel: 'backend',
+};
+
 /** `snake_case`, `dotted.path` or `kebab-case` -> words, first word capitalised. */
 export function humanizeCode(code: string): string {
   const words = code
     .split(/[._\-\s]+/)
     .filter(Boolean)
-    .map((w) => ACRONYMS[w.toLowerCase()] ?? w.toLowerCase());
+    .map((w) => {
+      const lower = w.toLowerCase();
+      return ACRONYMS[lower] ?? CODE_WORDS[lower] ?? lower;
+    });
   if (words.length === 0) return '';
   const first = words[0]!;
   words[0] = ACRONYMS[first.toLowerCase()] ?? first[0]!.toUpperCase() + first.slice(1);
@@ -2497,17 +2550,17 @@ export function codeFix(code: string | null | undefined): string | undefined {
 
 export const ROTATION_PHASE_LABELS: Record<string, string> = {
   select: 'Selecting',
-  provisioning: 'Provisioning',
+  provisioning: 'Creating an address',
   verifying: 'Verifying',
-  publishing: 'Publishing',
-  host_flipping: 'Flipping Hosts',
+  publishing: 'Putting in use',
+  host_flipping: 'Updating the backend',
   confirming: 'Confirming',
   finalizing: 'Finalizing',
   rolling_back: 'Rolling back',
   done: 'Done',
   failed: 'Failed',
   rolled_back: 'Rolled back',
-  quarantined: 'Quarantined',
+  quarantined: 'Paused for safety',
   cancelled: 'Cancelled',
 };
 
@@ -2525,16 +2578,16 @@ export function phaseTone(phase: string): Tone {
 
 export const EDGE_STATUS_LABELS: Record<string, string> = {
   planning: 'Planning',
-  provisioning: 'Provisioning',
+  provisioning: 'Creating an address',
   verifying: 'Verifying',
   active: 'Active',
-  draining: 'Draining',
+  draining: 'Retiring',
   destroying: 'Destroying',
   destroyed: 'Destroyed',
   failed: 'Failed',
   cancelled: 'Cancelled',
-  quarantined: 'Quarantined',
-  needs_operator: 'Needs operator',
+  quarantined: 'Paused for safety',
+  needs_operator: 'Needs you',
 };
 export const edgeStatusLabel = (status: string): string =>
   EDGE_STATUS_LABELS[status] ?? humanizeCode(status);
@@ -2629,9 +2682,9 @@ export function outsideReachTone(reach: string): Tone {
 }
 
 export const PUBLICATION_LABELS: Record<string, string> = {
-  unpublished: 'Standby',
-  published: 'Published',
-  draining: 'Draining',
+  unpublished: 'Spare',
+  published: 'In use',
+  draining: 'Retiring',
 };
 export const publicationLabel = (p: string): string => PUBLICATION_LABELS[p] ?? humanizeCode(p);
 export function publicationTone(p: string): Tone {
@@ -2671,26 +2724,26 @@ export function hostStateTone(s: string): Tone {
 // --- guided setup ------------------------------------------------------------------------------
 
 export const SETUP_STEP_TITLES: Record<SetupStepId, string> = {
-  origin: 'Origin',
+  origin: 'Node',
   account: 'Provider account',
-  template: 'Edge template',
-  relay: 'Origin and listeners',
-  edge: 'First edge',
-  qualification: 'Qualification',
-  publish: 'Publish',
+  template: 'Address template',
+  relay: 'Node and transports',
+  edge: 'First address',
+  qualification: 'Trust',
+  publish: 'In use',
   rendering: 'Rendering',
   automation: 'Automation',
 };
 export const SETUP_STEP_HINTS: Record<SetupStepId, string> = {
-  origin: 'What the edges dial: a backend node, a backend server or an address.',
+  origin: 'What the addresses dial: a node from a backend, a backend, or an address.',
   account: 'A cloud or CDN account with tested credentials.',
-  template: 'The provisioning parameters the account uses.',
-  relay: 'The origin row and at least one deployed listener.',
-  edge: 'One provisioned or imported edge.',
+  template: 'The settings the account uses to create an address.',
+  relay: 'The node and at least one deployed transport.',
+  edge: 'One created or imported address.',
   qualification: 'Proof the account (and a CDN front) carries traffic end to end.',
-  publish: 'At least one edge in the published pool.',
+  publish: 'At least one address in use.',
   rendering: 'Members receive rewritten subscriptions.',
-  automation: 'Probes and the detector watch the origin.',
+  automation: 'Reachability checks and the detector watch the node.',
 };
 export const SETUP_STATUS_LABELS: Record<SetupStepStatus, string> = {
   done: 'Done',
@@ -2707,11 +2760,8 @@ export function setupStatusTone(s: SetupStepStatus): Tone {
 
 // --- attention -----------------------------------------------------------------------------
 
-/**
- * The button labels the simple screens show (AttentionList `plain`): plain verbs,
- * never the Advanced terms (Thaw, Qualify front, Publish).
- */
-export const PLAIN_ATTENTION_ACTION_LABELS: Record<AttentionAction, string> = {
+/** The button of each attention action: plain verbs in the glossary words (docs/servers.md, "Words"). */
+export const ATTENTION_ACTION_LABELS: Record<AttentionAction, string> = {
   resolve_quarantine: 'Review the pause',
   resolve_operator: 'Look at the address',
   look_at_host: 'Look at the backend',
@@ -2734,32 +2784,6 @@ export const PLAIN_ATTENTION_ACTION_LABELS: Record<AttentionAction, string> = {
   open_modes: 'Open Connection modes',
   open_probes: 'See the checks',
   open_run: 'Open the run',
-  find_names: 'Find SNIs',
-};
-
-export const ATTENTION_ACTION_LABELS: Record<AttentionAction, string> = {
-  resolve_quarantine: 'Resolve quarantine',
-  resolve_operator: 'Resolve edge',
-  look_at_host: 'Look at Host',
-  open_setup: 'Resume setup',
-  open_relay: 'Open origin',
-  open_edge: 'Open edge',
-  open_account: 'Open account',
-  open_settings: 'Open settings',
-  publish: 'Publish',
-  provision: 'Provision',
-  qualify_front: 'Qualify front',
-  rotate: 'Rotate',
-  test_credentials: 'Test credentials',
-  verify_endpoint: 'Test the address',
-  thaw: 'Thaw',
-  rebalance: 'Make room',
-  require_edges: 'Go live',
-  protect_node: 'Front node',
-  open_node: 'Open node',
-  open_modes: 'Connection modes',
-  open_probes: 'Open probes',
-  open_run: 'Open run',
   find_names: 'Find SNIs',
 };
 
@@ -2800,7 +2824,7 @@ export const SETUP_RUN_NEED_COPY: Record<SetupRunNeed, CodeCopy> = {
   },
   maintenance: {
     label: 'New work is paused',
-    explain: 'Edges are in maintenance, so the run cannot start new work.',
+    explain: 'New work is paused for maintenance, so the run cannot start any.',
     fix: 'Resume new work.',
   },
   too_many_inbounds: {
@@ -2811,7 +2835,7 @@ export const SETUP_RUN_NEED_COPY: Record<SetupRunNeed, CodeCopy> = {
   use_manual_setup: {
     label: 'Set up by hand',
     explain: 'Outline servers with no members are outside the guided setup.',
-    fix: 'Open its origin and give it a first edge there.',
+    fix: 'Open its node and give it a first address there.',
   },
   choose_mode: {
     label: 'Connection mode needed',
@@ -2820,7 +2844,8 @@ export const SETUP_RUN_NEED_COPY: Record<SetupRunNeed, CodeCopy> = {
   },
   provider_failed: {
     label: 'Provider step failed',
-    explain: 'The provider could not create or publish the address. The detail names the step.',
+    explain:
+      'The provider could not create the address or put it in use. The detail names the step.',
     fix: 'Try again (Choose another account).',
   },
   internal_error: {
@@ -2843,7 +2868,7 @@ export const SETUP_RUN_NEED_COPY: Record<SetupRunNeed, CodeCopy> = {
   },
   coverage_incomplete: {
     label: 'Not every transport covered',
-    explain: 'The published pool had no room for one of the listeners.',
+    explain: 'The addresses in use had no room for one of the transports.',
     fix: 'Try again.',
   },
   try_it: {
@@ -2869,9 +2894,9 @@ export const SETUP_RUN_NEED_COPY: Record<SetupRunNeed, CodeCopy> = {
     fix: 'Check again (Hide them in the backend yourself).',
   },
   family_disabled: {
-    label: 'Client family off',
-    explain: 'Rendering is turned off for one client family, so its members would get nothing.',
-    fix: 'Turn on for that family.',
+    label: 'Apps switched off',
+    explain: 'Rendering is off for some apps, so members using them would get nothing.',
+    fix: 'Turn on for those apps.',
   },
   rehearsal_failed: {
     label: 'Rehearsal failed',
@@ -2882,7 +2907,7 @@ export const SETUP_RUN_NEED_COPY: Record<SetupRunNeed, CodeCopy> = {
     label: 'No backup elsewhere',
     explain:
       'A member would get a backup address from the same provider as the main one, though another provider is available.',
-    fix: 'Try again. If it stays, check the render rules for that client family.',
+    fix: 'Try again. If it stays, check the render rules for those apps.',
   },
   node_not_approved: {
     label: 'Approve go-live',
@@ -2905,16 +2930,16 @@ export const SETUP_ACCOUNT_REASON_COPY: Record<SetupAccountReason, CodeCopy> = {
   account_disabled: { label: 'Disabled', explain: 'The account is disabled.' },
   layer_mismatch: {
     label: 'Cannot carry every transport',
-    explain: 'The account fronts at a layer one of the transports cannot use.',
+    explain: 'The account makes a kind of address one of the transports cannot use.',
   },
   origin_unreachable: {
-    label: 'Could not reach the origin',
+    label: 'Could not reach the node',
     explain:
       'The node did not answer the check of its WebSocket or HTTP transport, which is usually a passing network fault.',
     fix: 'Check again in a moment.',
   },
   origin_not_public: {
-    label: 'Origin address is not public',
+    label: 'Node address is not public',
     explain:
       "The node's address or hostname leads to no public address, so no CDN can reach its WebSocket or HTTP transport.",
     fix: 'Give the node a public address or point its hostname at one, then plan again.',
@@ -2922,13 +2947,13 @@ export const SETUP_ACCOUNT_REASON_COPY: Record<SetupAccountReason, CodeCopy> = {
   origin_private: {
     label: 'Node address is private',
     explain:
-      'The panel lists a private address for this node, so a load balancer at a provider cannot reach it.',
+      'The backend lists a private address for this node, so a load balancer at a provider cannot reach it.',
     fix: "Give the node's public IP address on the first step.",
   },
   origin_name: {
     label: 'Node address is a hostname',
     explain:
-      'The panel lists a hostname for this node, and a load balancer forwards only to an IP address.',
+      'The backend lists a hostname for this node, and a load balancer forwards only to an IP address.',
     fix: "Give the node's public IP address on the first step.",
   },
   test_link_unavailable: {
@@ -2950,8 +2975,8 @@ export const SETUP_ACCOUNT_REASON_COPY: Record<SetupAccountReason, CodeCopy> = {
   },
   account_capacity_reached: {
     label: 'No room',
-    explain: 'The account has fewer free edges than this node needs.',
-    fix: 'Raise its edge limit or free an edge.',
+    explain: 'The account has fewer free addresses than this node needs.',
+    fix: 'Raise its address limit or free an address.',
   },
   account_budget_exhausted: {
     label: 'Daily budget used',
@@ -2971,7 +2996,7 @@ export const SETUP_ACCOUNT_REASON_COPY: Record<SetupAccountReason, CodeCopy> = {
   },
   provider_mismatch: {
     label: 'Other provider pinned',
-    explain: 'A listener on this node is pinned to another provider.',
+    explain: 'A transport on this node is pinned to another provider.',
   },
   dns_zone_missing: {
     label: 'No DNS zone',
@@ -3060,100 +3085,100 @@ export function setupRunNeedCopy(code: string | null | undefined): CodeCopy {
 // --- audit actions (Timeline) ----------------------------------------------------------------
 
 const AUDIT_ACTION_LABELS: Record<string, string> = {
-  'relay.create': 'Origin created',
-  'relay.registered': 'Origin registered by the node role',
-  'relay.upsert': 'Origin registered',
-  'relay.update': 'Origin settings changed',
-  'relay.delete': 'Origin deleted',
+  'relay.create': 'Node added',
+  'relay.registered': 'Node registered',
+  'relay.upsert': 'Node registered',
+  'relay.update': 'Settings changed',
+  'relay.delete': 'Fronting removed',
   'relay.delivery.released': 'Delivery binding released',
-  'edge.restore.direct_skipped': 'Direct check skipped to finish the delete',
-  'relay.listener.upsert': 'Listener registered',
-  'relay.listener.update': 'Listener changed',
-  'relay.listener.retire': 'Listener retired',
+  'edge.restore.direct_skipped': 'Removal finished without restoring direct',
+  'relay.listener.upsert': 'Transport registered',
+  'relay.listener.update': 'Transport changed',
+  'relay.listener.retire': 'Transport retired',
   'relay.listener.name.retire': 'SNI retired',
   'relay.listener.name.reactivate': 'SNI reactivated',
   'relay.listener.sni_pick': 'SNI selection changed',
-  'edge.sni.names.accepted': 'New SNIs proven on the node',
-  'edge.sni.names.tested': "New SNIs tested by FCP's client check",
+  'edge.sni.names.accepted': 'New SNIs given to members',
+  'edge.sni.names.tested': "FCP's client check tested new SNIs",
   'edge.sni.names.test_again': "FCP's client check asked to test again",
   'edge.sni.names.auto_retry': "FCP's client check started testing again by itself",
-  'relay.edge_pick': 'Address selection changed',
-  'relay.lanes': 'Address lanes changed',
-  'edge.lane_retired': 'Old open address retired',
-  'edge.drain_hold.started': 'Replaced front kept up for apps that have not refreshed',
-  'edge.drain_hold.released': 'Replaced front let go',
-  'relay.host.created': 'Backend Host created',
-  'relay.host.deleted': 'Backend Host deleted',
+  'relay.edge_pick': 'Members spread over the addresses',
+  'relay.lanes': 'Trusted addresses changed',
+  'edge.lane_retired': 'Old open address taken out of use',
+  'edge.drain_hold.started': 'Old address kept up for apps that have not refreshed',
+  'edge.drain_hold.released': 'Old address no longer kept up',
+  'relay.host.created': 'Backend updated with the new address',
+  'relay.host.deleted': 'Old address removed from the backend',
   'relay.host.adopted': 'Backend Host adopted',
   'relay.host.adopt_requested': 'Host adoption requested',
   'relay.host.released': 'Backend Host released',
-  'relay.qualification_credential': 'Qualification credential changed',
+  'relay.qualification_credential': 'Trust credential changed',
   'relay.qualification_reset': 'Test account reset',
-  'edge.published': 'Edge published',
-  'edge.unpublished': 'Edge unpublished',
-  'edge.publish_held': 'Edge kept as a standby',
-  'edge.rotated': 'Edge replaced',
-  'edge.burned': 'Edge burned',
-  'edge.rolled_back': 'Rotation rolled back',
-  'edge.rotation_failed': 'Rotation failed',
-  'edge.quarantined': 'Origin quarantined',
-  'edge.quarantine_resolved': 'Quarantine resolved',
-  'edge.destroy': 'Edge destroy requested',
-  'edge.destroyed': 'Edge destroyed',
-  'edge.destroy_failed': 'Edge destroy failed',
+  'edge.published': 'Address in use',
+  'edge.unpublished': 'Address taken out of use',
+  'edge.publish_held': 'Address kept as a spare',
+  'edge.rotated': 'Address replaced',
+  'edge.burned': 'Address replaced (blocked)',
+  'edge.rolled_back': 'Replacement rolled back',
+  'edge.rotation_failed': 'Replacement failed',
+  'edge.quarantined': 'Paused for safety',
+  'edge.quarantine_resolved': 'Safety pause lifted',
+  'edge.destroy': 'Address destroy requested',
+  'edge.destroyed': 'Address destroyed',
+  'edge.destroy_failed': 'Address destroy failed',
   'edge.retry_destroy': 'Destroy retried',
-  'edge.delete': 'Edge deleted',
-  'edge.forget': 'Edge forgotten',
-  'edge.reactivate': 'Edge reactivated',
-  'edge.adopted': 'Edge imported',
+  'edge.delete': 'Address deleted',
+  'edge.forget': 'Address forgotten',
+  'edge.reactivate': 'Address reactivated',
+  'edge.adopted': 'Address imported',
   'edge.drift': 'Drift observed',
   'edge.orphan_suspected': 'Orphaned resource suspected',
   'edge.live.pulled': 'Live snapshot refreshed',
-  'edge.block_suspected': 'Block suspected',
-  'edge.block_cleared': 'Block suspicion cleared',
+  'edge.block_suspected': 'Address looks blocked',
+  'edge.block_cleared': 'Address no longer looks blocked',
   'edge.block_simulation.started': 'Test block started',
   'edge.block_simulation.ended': 'Test block ended',
   'edge.delivery.binding_released': 'Delivery binding released',
   'edge.provider_account.create': 'Provider account created',
   'edge.provider_account.update': 'Provider account changed',
   'edge.provider_account.delete': 'Provider account deleted',
-  'edge.provider_account.qualified': 'Account qualification changed',
-  'edge.provider_account.credentials_rotated': 'Account credentials rotated',
+  'edge.provider_account.qualified': 'Account trust changed',
+  'edge.provider_account.credentials_rotated': 'Account credentials replaced',
   'edge.provider_account.cost_changed': 'Account cost settings changed',
   'edge.template.create': 'Template created',
   'edge.template.update': 'Template changed',
   'edge.template.delete': 'Template deleted',
-  'admin.edge.provision': 'Provision requested',
-  'admin.edge.test_provision': 'Test provision requested',
+  'admin.edge.provision': 'Address requested',
+  'admin.edge.test_provision': 'Test address requested',
   'admin.edge.ddos.change': 'DDoS protection changed',
-  'admin.edge.publish': 'Publish requested',
-  'admin.edge.rotate': 'Rotation requested',
-  'admin.edge.burn': 'Burn requested',
+  'admin.edge.publish': 'Put in use requested',
+  'admin.edge.rotate': 'Replacement requested',
+  'admin.edge.burn': 'Replacement requested (blocked)',
   'admin.edge.cancel': 'Cancel requested',
-  'admin.edge.config.change': 'Edge settings changed',
+  'admin.edge.config.change': 'Address settings changed',
   'admin.edge.render.change': 'Rendering settings changed',
-  'admin.edge.probe.change': 'Probe settings changed',
+  'admin.edge.probe.change': 'Reachability settings changed',
   'admin.edge.maintenance': 'Maintenance switch changed',
-  'admin.edge.reset': 'Edge tables reset',
+  'admin.edge.reset': 'Address tables reset',
   'admin.edge.limits_raised': 'Account limits raised to the new defaults',
-  'edge.pool_expanded': 'Pool expanded for an uncovered listener',
-  'edge.relay.rebalanced': 'Duplicate edge sent back to standby',
+  'edge.pool_expanded': 'Pool expanded for an uncovered transport',
+  'edge.relay.rebalanced': 'Duplicate address sent back to spare',
   'edge.automation.set': 'Automatic replacement switched',
-  'edge.setup_run.started': 'Guided setup started',
-  'edge.setup_run.needs_operator': 'Guided setup waiting for you',
-  'edge.setup_run.go_live': 'Guided setup went live',
-  'edge.setup_run.finished': 'Guided setup finished',
-  'edge.setup_run.cancelled': 'Guided setup cancelled',
+  'edge.setup_run.started': 'Fronting started',
+  'edge.setup_run.needs_operator': 'Fronting waiting for you',
+  'edge.setup_run.go_live': 'Fronting live',
+  'edge.setup_run.finished': 'Fronting finished',
+  'edge.setup_run.cancelled': 'Fronting cancelled',
   'edge.render.enabled_by_setup': 'Rendering turned on by a guided setup',
-  'probe.requested': 'Probe requested',
-  'probe.run': 'Probe run finished',
-  'probe.verdict': 'Reachability verdict changed',
+  'probe.requested': 'Reachability check requested',
+  'probe.run': 'Reachability check finished',
+  'probe.verdict': 'Reachability changed',
   'edge.country.state': 'Result from a country changed',
   'edge.country.mark': 'Marked for a country',
   'edge.country.check': 'Checked from every country',
-  'probe.target.create': 'Probe target created',
-  'probe.target.update': 'Probe target changed',
-  'probe.target.delete': 'Probe target deleted',
+  'probe.target.create': 'Reachability target created',
+  'probe.target.update': 'Reachability target changed',
+  'probe.target.delete': 'Reachability target deleted',
   // Every other action the server audits (convex/lib/audit.ts; the test keeps them in step).
   'edge.provider_account.options_changed': 'Account options changed',
   'edge.provider_account.options_migrated': 'Account options moved to the new format',
@@ -3278,44 +3303,26 @@ const AUDIT_ACTION_LABELS: Record<string, string> = {
  * A failed run named by what it was: adding a spare or a new address is no
  * replacement, and putting a spare in use is neither (`kind` / `spare` of the
  * `edge.rotation_failed` payload or the `rotation_failed` attention facts).
- * Null for a replace, or when the kind is not known: the plain label stands.
+ * Null for a replace, or when the kind is not known: the action's own label stands.
  */
-export function failedRunLabel(
-  facts: unknown,
-  plain: boolean,
-): { label: string; explain: string } | null {
+export function failedRunLabel(facts: unknown): { label: string; explain: string } | null {
   if (!facts || typeof facts !== 'object') return null;
   const f = facts as Record<string, unknown>;
   if (f['kind'] === 'provision')
     return f['spare'] === false
-      ? plain
-        ? {
-            label: 'Adding an address failed',
-            explain: 'A new address for this fronted node could not be created.',
-          }
-        : {
-            label: 'Provision failed',
-            explain: 'A new edge for this origin could not be created.',
-          }
-      : plain
-        ? {
-            label: 'Adding a spare failed',
-            explain: 'A new spare address for this fronted node could not be created.',
-          }
-        : {
-            label: 'Standby provision failed',
-            explain: 'A new standby edge for this origin could not be created.',
-          };
-  if (f['kind'] === 'publish')
-    return plain
       ? {
-          label: 'Putting an address in use failed',
-          explain: 'A spare address of this fronted node could not be put in use.',
+          label: 'Adding an address failed',
+          explain: 'A new address for this node could not be created.',
         }
       : {
-          label: 'Publish failed',
-          explain: 'A standby edge of this origin could not be published.',
+          label: 'Adding a spare failed',
+          explain: 'A new spare address for this node could not be created.',
         };
+  if (f['kind'] === 'publish')
+    return {
+      label: 'Putting an address in use failed',
+      explain: 'A spare address of this node could not be put in use.',
+    };
   return null;
 }
 
@@ -3335,194 +3342,17 @@ export function hasAuditActionWords(action: string): boolean {
 
 export function auditActionLabel(action: string, payload?: unknown): string {
   if (action === 'edge.rotation_failed') {
-    const run = failedRunLabel(payload, false);
+    const run = failedRunLabel(payload);
     if (run) return run.label;
   }
   const known = AUDIT_ACTION_LABELS[action];
   if (known) return known;
-  // 'edge.foo_bar' -> 'Edge foo bar'; 'admin.edge.x' -> 'Edge x'.
+  // 'edge.foo_bar' -> 'Address foo bar'; 'admin.edge.x' -> 'Address x'.
   const stripped = action.replace(/^admin\./, '');
   return humanizeCode(stripped);
 }
 
-// --- plain words (the simple screens) ---------------------------------------------------------
-// The home, node, providers and protect screens speak in plain words; the Advanced
-// pages keep the technical terms. `PLAIN_WORDS` is the table (technical -> plain),
-// `plainWords(text)` rewrites a technical sentence with it (whole words, case kept
-// on the first letter), `plainAuditActionLabel` is the Timeline map of the node page,
-// `RESTORE_PHASE_WORDS` the restore workflow's phases in words.
-
-export const PLAIN_WORDS: Record<string, string> = {
-  origin: 'fronted node',
-  origins: 'fronted nodes',
-  edge: 'address',
-  edges: 'addresses',
-  published: 'in use',
-  standby: 'spare',
-  standbys: 'spares',
-  draining: 'retiring',
-  rotate: 'replace address',
-  rotation: 'address replacement',
-  rotated: 'replaced',
-  burn: 'replace now (blocked)',
-  burned: 'replaced now (blocked)',
-  provision: 'create address',
-  provisioned: 'created',
-  provisioning: 'creating an address',
-  qualified: 'trusted',
-  qualification: 'trust',
-  quarantine: 'paused for safety',
-  quarantined: 'paused for safety',
-  'host flip': 'update the backend',
-  listener: 'transport',
-  listeners: 'transports',
-  inbound: 'transport',
-  inbounds: 'transports',
-  rotations: 'address replacements',
-  endpoint: 'address',
-  endpoints: 'addresses',
-  thaw: 'resume new work',
-  // Whole fix phrases whose verb has no plain one-word swap (longest match wins).
-  'run qualify front on the edge': 'check the address',
-  'qualify the front again': 'check the address again',
-  'publish an edge': 'put an address in use',
-  'publish this edge': 'put this address in use',
-  'provision or import an edge': 'create or import an address',
-  'provision or publish an edge': 'create an address or put one in use',
-  'provision a new edge': 'create a new address',
-  'raise the published edges wanted': 'raise the number of addresses in use',
-  'published edges wanted': 'addresses wanted in use',
-  'the transport of this listener': 'this transport',
-  'edge work': 'new work',
-};
-
-// A verb swapped for "<verb> address" keeps its own object ("Rotate the
-// credentials" is "Replace the credentials", never "Replace address the ...").
-const VERB_OBJECT = /\b(replace|create) address (the|this|that|an?|its|one)\b/gi;
-
-// "In use" and "paused for safety" follow their noun in English ("an address in
-// use", never "a in use address"): a plain phrase spliced in front of one of
-// these nouns is moved behind it.
-const AFTER_NOUN =
-  /\b(in use|paused for safety) (CDN fronts?|fronts?|address(?:es)?|fronted nodes?|spares?|transports?)\b/gi;
-// The article before a plain word whose first sound differs from the word it
-// replaced ("a published edge", "an origin").
-const AN_WORDS = new Set(['address', 'addresses', 'update']);
-const A_WORDS = new Set([
-  'fronted',
-  'spare',
-  'spares',
-  'retiring',
-  'replace',
-  'replaced',
-  'create',
-  'created',
-  'creating',
-  'trusted',
-  'trust',
-  'paused',
-  'transport',
-  'transports',
-  'resume',
-  'check',
-  'put',
-  'raise',
-  'new',
-]);
-
-/** Rewrite a technical sentence in plain words (whole-word, longest match first). */
-export function plainWords(text: string): string {
-  const keys = Object.keys(PLAIN_WORDS).sort((a, b) => b.length - a.length);
-  let out = text;
-  for (const k of keys) {
-    const re = new RegExp(`\\b${k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'gi');
-    out = out.replace(re, (m) => {
-      const plain = PLAIN_WORDS[k]!;
-      return m[0] === m[0]!.toUpperCase() ? plain[0]!.toUpperCase() + plain.slice(1) : plain;
-    });
-  }
-  out = out.replace(VERB_OBJECT, '$1 $2');
-  out = out.replace(AFTER_NOUN, (m, phrase: string, noun: string) => {
-    const head = m[0] === m[0]!.toUpperCase() ? noun[0]!.toUpperCase() + noun.slice(1) : noun;
-    return `${head} ${phrase.toLowerCase()}`;
-  });
-  return out.replace(/\b(a|an)(\s+)([a-z]+)/gi, (m, article: string, gap: string, word: string) => {
-    const w = word.toLowerCase();
-    const want = AN_WORDS.has(w) ? 'an' : A_WORDS.has(w) ? 'a' : null;
-    if (!want || want === article.toLowerCase()) return m;
-    const cased = article[0] === 'A' ? want[0]!.toUpperCase() + want.slice(1) : want;
-    return `${cased}${gap}${word}`;
-  });
-}
-
-/** The node page's timeline: the audit action in plain words. */
-const PLAIN_AUDIT_LABELS: Record<string, string> = {
-  'admin.edge.ddos.change': 'DDoS protection changed',
-  'relay.create': 'Node added',
-  'relay.registered': 'Node registered',
-  'relay.upsert': 'Node registered',
-  'relay.update': 'Settings changed',
-  'relay.delete': 'Fronting removed',
-  'relay.edge_pick': 'Members spread over the addresses',
-  'relay.lanes': 'Trusted addresses changed',
-  'edge.lane_retired': 'Old open address taken out of use',
-  'edge.drain_hold.started': 'Old address kept up for apps that have not refreshed',
-  'edge.drain_hold.released': 'Old address no longer kept up',
-  'relay.host.created': 'Backend updated with the new address',
-  'relay.host.deleted': 'Old address removed from the backend',
-  'edge.published': 'Address in use',
-  'edge.unpublished': 'Address taken out of use',
-  'edge.publish_held': 'Address kept as a spare',
-  'edge.rotated': 'Address replaced',
-  'edge.burned': 'Address replaced (blocked)',
-  'edge.rolled_back': 'Replacement rolled back',
-  'edge.rotation_failed': 'Replacement failed',
-  'edge.quarantined': 'Paused for safety',
-  'edge.quarantine_resolved': 'Safety pause lifted',
-  'edge.destroyed': 'Address destroyed',
-  'edge.verified': 'Address tested with a real session',
-  'edge.client_check': "Address checked with FCP's client",
-  'edge.sni.names.accepted': 'New SNIs given to members',
-  'edge.sni.names.tested': "FCP's client check tested new SNIs",
-  'edge.sni.names.test_again': "FCP's client check asked to test again",
-  'edge.sni.names.auto_retry': "FCP's client check started testing again by itself",
-  'edge.auto_replace_held': 'Automatic replacement held',
-  'edge.fresh_name_blocked': 'New hostname blocked before use',
-  'edge.cdn_refused': 'CDN refused in a country',
-  'edge.auto_replace_resumed': 'Automatic replacement resumed',
-  'edge.block_suspected': 'Address looks blocked',
-  'edge.block_cleared': 'Address no longer looks blocked',
-  'edge.block_simulation.started': 'Test block started',
-  'edge.block_simulation.ended': 'Test block ended',
-  'edge.host.hidden': 'Direct address hidden in the backend',
-  'edge.host.restored': 'Direct address restored in the backend',
-  'edge.render.withheld': 'Unplaced entry left out for members',
-  'edge.relay.restore_started': 'Removing fronting',
-  'edge.restore.direct_skipped': 'Removal finished without restoring direct',
-  'edge.relay.restore_finished': 'Direct address steps finished',
-  'edge.setup_run.started': 'Fronting started',
-  'edge.setup_run.needs_operator': 'Fronting waiting for you',
-  'edge.setup_run.go_live': 'Fronting live',
-  'edge.setup_run.finished': 'Fronting finished',
-  'edge.setup_run.cancelled': 'Fronting cancelled',
-  'admin.edge.provision': 'Address requested',
-  'admin.edge.test_provision': 'Test address requested',
-  'admin.edge.rotate': 'Replacement requested',
-  'admin.edge.burn': 'Replacement requested (blocked)',
-  'probe.verdict': 'Reachability changed',
-  'edge.country.state': 'Result from a country changed',
-  'edge.country.mark': 'Marked for a country',
-  'edge.country.check': 'Checked from every country',
-};
-export function plainAuditActionLabel(action: string, payload?: unknown): string {
-  if (action === 'edge.rotation_failed') {
-    const run = failedRunLabel(payload, true);
-    if (run) return run.label;
-  }
-  return PLAIN_AUDIT_LABELS[action] ?? plainWords(auditActionLabel(action));
-}
-
-/** The restore workflow (removing protection) phase, as the node page shows it. */
+/** The restore workflow (removing fronting) phase, as the node page shows it. */
 export const RESTORE_PHASE_WORDS: Record<string, string> = {
   freeze: 'Pausing changes on this node',
   settle: 'Waiting for the backend to settle',

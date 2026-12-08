@@ -56,7 +56,7 @@
   <header class="px-4 py-3">
     <h2 id="settings-maintenance-title" class="font-medium">Maintenance</h2>
     <p class="text-muted-foreground mt-0.5 text-sm">
-      Pause new edge work before a risky change, like a backend upgrade.
+      Pause new address work before a risky change, like a backend upgrade.
     </p>
   </header>
   <div class="space-y-4 border-t px-4 py-4">
@@ -113,16 +113,16 @@
 
 <ConfirmDialog
   bind:open={freezeOpen}
-  title="Pause new edge work?"
-  body="Running rotations finish. No provisioning, publishing or rotation starts until you resume, by hand or automatically. A blocked edge is not replaced while paused."
+  title="Pause new address work?"
+  body="Running replacements finish. No new address, spare put in use or replacement starts until you resume, by hand or automatically. A blocked address is not replaced while paused."
   confirmLabel="Pause new work"
   danger
   onConfirm={freeze}
 />
 <ConfirmDialog
   bind:open={thawOpen}
-  title="Resume new edge work?"
-  body="Provisioning, publishing and automatic rotation are allowed again for the whole fleet."
+  title="Resume new address work?"
+  body="New addresses, putting spares in use and automatic replacement are allowed again for the whole fleet."
   confirmLabel="Resume new work"
   onConfirm={thaw}
 />

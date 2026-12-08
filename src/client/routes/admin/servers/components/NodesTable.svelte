@@ -23,12 +23,12 @@
   import { Button } from '@client/components/ui/button';
   import Link from '@client/components/Link.svelte';
   import { router } from '@client/stores/router.svelte';
-  import StatusDot from '../../edges/simple/StatusDot.svelte';
+  import StatusPill from '../ui/StatusPill.svelte';
   import OriginCells from '../../edges/overview/OriginCells.svelte';
   import OriginHeads from '../../edges/overview/OriginHeads.svelte';
   import type { OriginRow } from '../../edges/overview/derive';
   import { splitLead } from '@client/lib/splitLead';
-  import { addressesWords, rowHref, type NodeRow } from '../lib/nodesTable';
+  import { addressesWords, ROW_PILL, rowHref, type NodeRow } from '../lib/nodesTable';
   import { countryLabel } from '../lib/words';
 
   interface Props {
@@ -96,7 +96,6 @@
       <Table.Row class={href ? 'cursor-pointer' : undefined} onclick={(e) => openRow(e, href)}>
         <Table.Cell>
           <div class="flex items-start gap-2">
-            <StatusDot dot={row.dot} class="mt-1.5" />
             <div class="min-w-0">
               {#if href}
                 <Link
@@ -128,8 +127,13 @@
           {#if row.usersOnline !== null}{row.usersOnline}{/if}
         </Table.Cell>
         <Table.Cell class="min-w-56 text-sm">
-          <!-- One sentence; the node page says the rest. -->
-          <span class="text-muted-foreground" title={sentence.rest ? row.sentence : undefined}>
+          <!-- One word as a pill, then one sentence; the node page says the rest. -->
+          {@const pill = ROW_PILL[row.dot]}
+          <StatusPill kind={pill.kind} label={pill.label} />
+          <span
+            class="text-muted-foreground mt-0.5 block"
+            title={sentence.rest ? row.sentence : undefined}
+          >
             {sentence.lead}
           </span>
           {#if row.runId || (row.adoptable && canAdopt(row))}

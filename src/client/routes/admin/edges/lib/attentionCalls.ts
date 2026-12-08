@@ -2,10 +2,10 @@
  * The server-call attention actions, run (pure: every call and effect is injected).
  *
  * AttentionList confirms a call action (lib/attention.ts ATTENTION_ACTION_PLAN)
- * and hands it to the host page's `onAction`. Both host pages, the Nodes home
- * (plain words) and All origins, run it here, so a confirmed call does what its
- * confirm said: a publish publishes the standby the item names and opens the
- * rotation, it never only navigates. The switch covers every AttentionAction
+ * and hands it to the host page's `onAction`. Both host pages, the Overview and
+ * the Nodes table's technical columns, run it here, so a confirmed call does
+ * what its confirm said: a publish puts the spare the item names in use and
+ * opens the run, it never only navigates. The switch covers every AttentionAction
  * (a new one fails typecheck).
  *
  *   publish, rotate, provision  the call, then the host opens the rotation
@@ -40,8 +40,6 @@ export interface AttentionCallApi {
 
 export interface AttentionCallDeps {
   api: AttentionCallApi;
-  /** The simple screens: toasts in plain words. */
-  plain: boolean;
   navigate: (href: string) => void;
   /** A started rotation (publish, rotate, provision): where the operator follows it. */
   openRotation: (item: AttentionItem, rotationId: string) => void;
@@ -62,18 +60,9 @@ export interface AttentionCallDeps {
 }
 
 const STARTED = {
-  publish: {
-    advanced: 'Publishing started. Follow the run on the origin page.',
-    plain: 'Putting the address in use. Its progress opens now.',
-  },
-  rotate: {
-    advanced: 'Replacement started. Follow the run on the origin page.',
-    plain: 'Replacing the address. Its progress opens now.',
-  },
-  provision: {
-    advanced: 'Provisioning started. Follow the run on the origin page.',
-    plain: 'Creating an address. Its progress opens now.',
-  },
+  publish: 'Putting the address in use. Its progress opens now.',
+  rotate: 'Replacing the address. Its progress opens now.',
+  provision: 'Creating an address. Its progress opens now.',
 } as const;
 
 /** Run one attention item's action (see the header for what each one does). */
@@ -81,7 +70,6 @@ export async function runAttentionCall(
   item: AttentionItem,
   deps: AttentionCallDeps,
 ): Promise<void> {
-  const words = deps.plain ? 'plain' : 'advanced';
   const plan = ATTENTION_ACTION_PLAN[item.action];
   if (plan.type === 'navigate' || !attentionCallable(item)) {
     deps.navigate(attentionTarget(item));
@@ -96,21 +84,16 @@ export async function runAttentionCall(
           item.action === 'provision'
             ? await deps.api.provision(item.relayId!)
             : await deps.api[item.action](item.relayId!, item.edgeId!);
-        deps.success(STARTED[item.action][words]);
+        deps.success(STARTED[item.action]);
         deps.refresh.item(item);
         deps.openRotation(item, res.rotationId);
         return;
       }
       case 'qualify_front': {
         const res = await deps.api.qualify(item.edgeId!);
-        if (res.ok)
-          deps.success(
-            deps.plain ? 'The address passed the check.' : 'The front passed qualification.',
-          );
+        if (res.ok) deps.success('The address passed the check.');
         else {
-          const lead = deps.plain
-            ? 'The address did not pass the check'
-            : 'The front did not qualify';
+          const lead = 'The address did not pass the check';
           deps.error(res.code ? `${lead}: ${codeLabel(res.code)}.` : `${lead}.`);
         }
         deps.refresh.item(item);
@@ -130,16 +113,12 @@ export async function runAttentionCall(
       }
       case 'thaw':
         await deps.api.thaw();
-        deps.success(deps.plain ? 'New work is allowed again.' : 'New edge work is allowed again.');
+        deps.success('New work is allowed again.');
         deps.refresh.config();
         return;
       case 'rebalance':
         await deps.api.rebalance(item.relayId!);
-        deps.success(
-          deps.plain
-            ? 'Made room. The uncovered transport gets its address next.'
-            : 'Made room. The uncovered listener gets its edge next.',
-        );
+        deps.success('Made room. The uncovered transport gets its address next.');
         deps.refresh.item(item);
         return;
       case 'verify_endpoint':

@@ -83,7 +83,7 @@
       value: `${relay.rotationsToday} of ${relay.maxRotationsPerDay} allowed`,
       tone: relay.rotationsToday >= relay.maxRotationsPerDay ? 'warning' : undefined,
     },
-    { label: 'Drain time', value: `${relay.drainMinutes} min` },
+    { label: 'Retiring time', value: `${relay.drainMinutes} min` },
   ]);
 </script>
 

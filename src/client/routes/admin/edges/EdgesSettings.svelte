@@ -361,7 +361,7 @@
   {@const coverage = show(E.probeCountries) || anyShown(PROBE_FIELDS)}
   {#if !form.bool('probe.enabled')}
     <p class="text-muted-foreground mb-4 text-sm">
-      Probes are switched off in Automatic work. These settings apply once they are on.
+      Reachability checks are switched off in Automatic work. These settings apply once they are on.
     </p>
   {/if}
   {#if anyShown(PROBE_SOURCE_FIELDS)}
@@ -427,12 +427,12 @@
         id={fieldDomId(E.probeCountries)}
         class={cn('space-y-1 text-sm', rowClass(E.probeCountries))}
       >
-        <p class="font-medium">Countries to probe from</p>
+        <p class="font-medium">Countries to check from</p>
         <p class="text-muted-foreground">
           {form.list('probe.countries').length > 0
             ? `${form.list('probe.countries').join(', ')}.`
             : 'None.'}
-          The censored countries with "Check edges from here" on.
+          The censored countries with "Check addresses from here" on.
           <Link href={edgesPaths.countries()} class="underline underline-offset-2">
             Change them on the Countries tab.
           </Link>
@@ -449,7 +449,7 @@
       id={fieldDomId(E.runCost)}
       class={cn('text-muted-foreground mb-4 text-sm', rowClass(E.runCost))}
     >
-      One Globalping run of an IPv4 edge asks {globalpingTestsPerRun} vantage points ({form.list(
+      One Globalping run for an IPv4 address asks {globalpingTestsPerRun} vantage points ({form.list(
         'probe.countries',
       ).length} countries, {form.num('probe.perCountryLimit')} each{form.bool('country.enabled')
         ? `, plus ${controlCount} controls`
@@ -463,7 +463,7 @@
   {@render grid(RENDER_GLOBAL_FIELDS)}
   {#if show(E.clientRules)}
     <div id={fieldDomId(E.clientRules)} class={rowClass(E.clientRules)}>
-      {@render subhead('Client families', !anyShown(RENDER_GLOBAL_FIELDS))}
+      {@render subhead('Apps', !anyShown(RENDER_GLOBAL_FIELDS))}
       <RenderRules {form} families={config.data?.families ?? []} />
     </div>
   {/if}
@@ -572,7 +572,7 @@
 
 <SectionHeader
   title="Settings"
-  description="Every knob for edges and the backend panels, in groups. Search finds a setting by its name, its words or its key."
+  description="Every knob for addresses and the backends, in groups. Search finds a setting by its name, its words or its key."
 />
 
 {#if config.isPending}

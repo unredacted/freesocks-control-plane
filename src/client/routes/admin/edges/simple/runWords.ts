@@ -241,7 +241,7 @@ export function needButtons(code: string): NeedButtons {
       return { primary: B('Resume new work', 'thaw') };
     case 'too_many_inbounds':
     case 'use_manual_setup':
-      return { primary: B('Open its origin', 'manual_setup') };
+      return { primary: B('Open its node page', 'manual_setup') };
     case 'choose_mode':
       return { primary: B('Choose connection mode', 'choose_mode') };
     case 'internal_error':
@@ -284,7 +284,7 @@ export function needButtons(code: string): NeedButtons {
         hint: 'Or hide them in the backend yourself, then check again.',
       };
     case 'family_disabled':
-      return { primary: B('Turn on for that family', 'family') };
+      return { primary: B('Turn on for those apps', 'family') };
     case 'quarantined':
       return { primary: B('Review', 'quarantine') };
     case 'node_not_approved':
@@ -431,12 +431,12 @@ export function automationNote(state: AutomationState): string | null {
   if (state.checksItself)
     return state.probes
       ? null
-      : 'Reachability probes are off. Only member reports can flag a block.';
+      : 'Reachability checks are off. Only member reports can flag a block.';
   if (!state.makesSpares && !state.probes)
-    return 'FCP makes no spares on its own, and reachability probes are off.';
+    return 'FCP makes no spares on its own, and reachability checks are off.';
   if (!state.makesSpares)
     return 'FCP makes no spares on its own. Each replacement uses a spare you added and tested.';
-  if (!state.probes) return 'Reachability probes are off. Only member reports can flag a block.';
+  if (!state.probes) return 'Reachability checks are off. Only member reports can flag a block.';
   return null;
 }
 
@@ -457,27 +457,27 @@ export function nodeAutomationWords(
     : 'FCP makes no spares on its own (Settings, Automatic work). After each replacement, the next spare has to be added.';
   if (!config.enabled)
     return {
-      line: 'Edge automation is off for every node. Turn on automatic replacement on Servers, Overview.',
+      line: 'Address automation is off for every node: turn on automatic replacement on Servers, Overview.',
       spares: null,
     };
   if (!config.autoRotate)
     return {
-      line: 'Automatic rotation is off for every node (Settings, Automatic work). This switch does nothing until it is on.',
+      line: 'Automatic replacement is off for every node (Settings, Automatic work), so this switch does nothing yet.',
       spares: null,
     };
   if (node.setupOwned && node.runLive === false)
     return {
-      line: 'This node is not live yet. Automatic replacement starts once it goes live.',
+      line: 'Automatic replacement starts once this node goes live.',
       spares: null,
     };
   if (node.setupOwned)
     return {
-      line: 'A setup run is working on this node. Automatic replacement starts once it is done.',
+      line: 'Automatic replacement starts once the setup run on this node is done.',
       spares: null,
     };
   if (!node.autoRotate)
     return {
-      line: 'Off for this node. A blocked address shows under Action needed for you to replace.',
+      line: 'Off for this node: a blocked address shows under Action needed for you to replace.',
       spares: null,
     };
   if (config.clientCheck?.enabled)

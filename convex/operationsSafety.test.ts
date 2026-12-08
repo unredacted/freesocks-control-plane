@@ -779,7 +779,7 @@ describe('operator alerts', () => {
       tags: ['warning', 'block_suspected'],
       title: `Looks blocked, not replaced: ${FIXTURE_NODE}`,
     });
-    expect(String(r.posts.at(-1)!.body.message)).toContain('edges switched off');
+    expect(String(r.posts.at(-1)!.body.message)).toContain('address automation off');
     const sent = JSON.stringify(r.posts.at(-1)!.body);
     expect(sent).not.toContain(FIXTURE_ORIGIN);
     expect(sent).not.toContain(fx.relayId);

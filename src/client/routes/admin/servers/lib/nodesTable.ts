@@ -167,6 +167,21 @@ export function setupsStopped(
   return [...before].filter(([slug, was]) => was && !now.get(slug)).map(([slug]) => slug);
 }
 
+/**
+ * The status column's pill: one word for the row's dot (StatusPill, servers/ui);
+ * the sentence beside it says why.
+ */
+export const ROW_PILL: Record<
+  RowDot,
+  { kind: 'ok' | 'warn' | 'bad' | 'busy' | 'muted'; label: string }
+> = {
+  green: { kind: 'ok', label: 'Working' },
+  amber: { kind: 'warn', label: 'Needs a look' },
+  red: { kind: 'bad', label: 'Down' },
+  blue: { kind: 'busy', label: 'Setting up' },
+  grey: { kind: 'muted', label: 'Not checked' },
+};
+
 const RANK: Record<RowDot, number> = { red: 4, amber: 3, blue: 2, grey: 1, green: 0 };
 
 /**

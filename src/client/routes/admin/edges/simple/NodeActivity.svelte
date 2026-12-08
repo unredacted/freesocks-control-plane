@@ -1,7 +1,7 @@
 <script lang="ts">
   /**
    * A fronted node's recent activity in plain words (the origin's timeline
-   * through `plainAuditActionLabel`), without probe runs (the Probes tab has
+   * through `auditActionLabel`), without probe runs (the Probes tab has
    * them). A failed run is named by what it was (adding a spare is no
    * replacement) with the provider's words. Each event opens its details in a
    * side sheet (ActivityEventSheet): what it acted on with links, who did it,
@@ -17,7 +17,7 @@
    *   heading?: boolean                            its own "Recent activity" heading (default true)
    */
   import { Skeleton } from '@client/components/ui/skeleton';
-  import { plainAuditActionLabel } from '@client/lib/edgeCodes';
+  import { auditActionLabel } from '@client/lib/edgeCodes';
   import { relayListenersQuery, relayLookupQuery, relayTimelineQuery } from '@client/lib/edgesApi';
   import { originBusy } from '@client/lib/livePoll';
   import AdminListState from '../../AdminListState.svelte';
@@ -71,7 +71,7 @@
     <Timeline
       entries={activity}
       max={8}
-      labelFor={plainAuditActionLabel}
+      labelFor={auditActionLabel}
       onOpen={(e) => (openId = e.id)}
       {openId}
       listenerName={(key) => {
