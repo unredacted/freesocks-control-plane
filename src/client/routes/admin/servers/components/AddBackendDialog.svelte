@@ -89,10 +89,14 @@
   let s = $state<AddBackendState>(fresh());
   let added = $state<{ slug: string; name: string } | null>(null);
 
-  // Opened again after a close: a blank form.
+  // Opened again after a close: a blank form. `session` counts the openings, so a
+  // request still in flight from an earlier opening finishes (the backend is
+  // added, caches refresh) without writing into the new form.
   let wasOpen = false;
+  let session = 0;
   $effect(() => {
     if (open && !wasOpen) {
+      session += 1;
       v = { ...NEW_BACKEND };
       slugTyped = false;
       advancedOpen = false;
@@ -116,6 +120,7 @@
       s.test = { phase: 'failed', error: body.error as string };
       return;
     }
+    const mine = session;
     s.test = { phase: 'running' };
     try {
       const r = await apiClient.post(
@@ -123,39 +128,48 @@
         body,
         TestResponse,
       );
+      if (mine !== session) return;
       s.test = r.ok ? { phase: 'ok', keyCount: r.keyCount } : { phase: 'failed', error: r.error };
     } catch (e) {
+      if (mine !== session) return;
       s.test = { phase: 'failed', error: apiErrorMessage(e) };
     }
   }
 
   async function add() {
+    const mine = session;
+    const backend = v.backend;
     s.added = 'running';
+    let saved: { slug: string; name: string };
     try {
-      const saved = await apiClient.post(
+      saved = await apiClient.post(
         '/api/v1/admin/backend-servers',
-        { backend: v.backend, ...backendPayload(values()) },
+        { backend, ...backendPayload(values()) },
         BackendServerAdmin,
       );
-      added = { slug: saved.slug, name: saved.name };
-      s.added = 'yes';
       void qc.invalidateQueries({ queryKey: queryKeys.adminBackendServers });
     } catch (e) {
+      if (mine !== session) return;
       s.added = 'failed';
       problem = apiErrorMessage(e);
       return;
     }
-    if (v.backend !== 'remnawave') {
+    const current = mine === session;
+    if (current) {
+      added = { slug: saved.slug, name: saved.name };
+      s.added = 'yes';
+    }
+    if (backend !== 'remnawave') {
       invalidateServers(qc);
       return;
     }
-    s.read = { phase: 'running' };
+    if (current) s.read = { phase: 'running' };
     try {
-      const tree = await refreshServer(added.slug);
-      qc.setQueryData(serverKeys.tree(added.slug), tree);
-      s.read = { phase: 'done', nodes: tree.nodes.length };
+      const tree = await refreshServer(saved.slug);
+      qc.setQueryData(serverKeys.tree(saved.slug), tree);
+      if (mine === session) s.read = { phase: 'done', nodes: tree.nodes.length };
     } catch {
-      s.read = { phase: 'failed' };
+      if (mine === session) s.read = { phase: 'failed' };
     } finally {
       invalidateServers(qc);
     }
@@ -164,6 +178,8 @@
   function toCheck() {
     problem = newBackendProblem(values());
     if (problem) return;
+    // Back from a failed add: the next press of Add backend tries again.
+    if (s.added === 'failed') s.added = 'no';
     try {
       backendPayload(values());
     } catch (e) {
@@ -245,8 +261,12 @@
     },
   );
 
+  // Back to Connect until the backend is added (a failed add included: on a
+  // phone the step rail is not clickable, so Back is the only way to fix a field).
   const back = $derived(
-    step === 'check' && s.added === 'no' ? () => (step = 'connect') : undefined,
+    step === 'check' && (s.added === 'no' || s.added === 'failed')
+      ? () => (step = 'connect')
+      : undefined,
   );
   const typeMode = $derived(
     step === 'connect' && !added
