@@ -54,6 +54,13 @@
   const hunt = huntQuery();
   // The lists' cover sites (the hunt overview names the lists only).
   const families = familiesQuery();
+  // Every list on a network is a place to add what was found there, whether or
+  // not the search has found anything for it yet (the network answer only
+  // names lists with something found).
+  const onNetwork = (net: string) =>
+    (families.data?.families ?? [])
+      .filter((f) => f.network?.slug === net)
+      .map((f) => ({ slug: f.slug, label: f.label }));
 
   type Where = { kind: 'family' | 'network'; slug: string } | null;
   let where = $state<Where>(null);
@@ -322,11 +329,7 @@
             </ul>
           </div>
         {/if}
-        <HuntTable
-          kind="network"
-          slug={chosen.slug}
-          families={(network.data?.families ?? []).map((f) => ({ slug: f.slug, label: f.label }))}
-        />
+        <HuntTable kind="network" slug={chosen.slug} families={onNetwork(chosen.slug)} />
       {:else}
         <HuntTable
           kind="family"

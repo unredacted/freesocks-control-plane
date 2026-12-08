@@ -51,6 +51,7 @@ const detail = (slug: string, label: string, formerSlugs: string[] = []) => ({
 
 const answers: Record<string, unknown> = {};
 const patched: Array<{ path: string; body: unknown }> = [];
+const puts: Array<{ path: string; body: unknown }> = [];
 let patchAnswer: () => Promise<unknown> = () => Promise.reject(new Error('no writes'));
 
 vi.mock('@client/lib/api', async (importOriginal) => ({
@@ -65,7 +66,18 @@ vi.mock('@client/lib/api', async (importOriginal) => ({
       patched.push({ path, body });
       return patchAnswer();
     },
-    put: () => Promise.reject(new Error('no writes')),
+    put: (path: string, body: unknown) => {
+      puts.push({ path, body });
+      return Promise.resolve({
+        country: (body as { country: string }).country,
+        spread: 3,
+        names: (body as { names: string[] }).names.map((n, i) => ({
+          name: n,
+          rank: i + 1,
+          state: 'active',
+        })),
+      });
+    },
     delete: () => Promise.reject(new Error('no writes')),
   },
 }));
@@ -92,6 +104,7 @@ afterEach(() => {
   document.body.innerHTML = '';
   for (const k of Object.keys(answers)) delete answers[k];
   patched.length = 0;
+  puts.length = 0;
   patchAnswer = () => Promise.reject(new Error('no writes'));
 });
 
@@ -277,5 +290,55 @@ describe('its SNIs, and its pill', () => {
       ...document.querySelectorAll('[role="table"] [role="rowgroup"] > [role="row"]'),
     ].map((r) => r.querySelector('button')?.textContent?.trim());
     expect(shown).toEqual(['gone.example', 'off.example']);
+  });
+});
+
+describe('a name preferred in a country where it is blocked', () => {
+  test('"Stop preferring it in IR" takes it out of that country\'s order', async () => {
+    const blocked = {
+      name: 'gone.example',
+      seq: 1,
+      status: 'active',
+      qualification: 'ok',
+      code: null,
+      tlsVersion: 'TLSv1.3',
+      alpn: 'h2',
+      checkedAt: null,
+      offNetwork: false,
+      useAnyway: null,
+      blockedIn: ['IR'],
+      provenIn: [],
+      operatorProvenIn: [],
+      suspectIn: [],
+      probeMarkedIn: [],
+      vantage: [],
+      onLists: [],
+      preferredIn: [],
+      delivery: { state: 'in_use', inUseOn: 1, nodes: 1, onNode: true },
+    };
+    const d = { ...detail('fam-a', 'Family A'), names: [blocked], curatedCountries: ['IR'] };
+    answers[`${BASE}/config`] = { config: { enabled: true, curatedCountries: ['IR'] } };
+    answers[`${BASE}/families`] = { families: [d.family] };
+    answers[`${BASE}/families/fam-a`] = d;
+    answers[`${BASE}/preferences?country=IR`] = {
+      country: 'IR',
+      spread: 3,
+      names: [
+        { name: 'kept.example', rank: 1, state: 'active' },
+        { name: 'gone.example', rank: 2, state: 'blocked_there' },
+      ],
+    };
+    await mount('/admin/servers/snis/lists/fam-a', 'fam-a');
+    const card = document.querySelector('section[aria-labelledby]')!;
+    expect(card.textContent).toContain('Preferred in Iran, but blocked there');
+    [...card.querySelectorAll('button')].find((b) => b.getAttribute('aria-expanded'))!.click();
+    await settle(3);
+    button('Stop preferring it in IR').click();
+    await settle();
+    expect(puts).toEqual([
+      { path: `${BASE}/preferences`, body: { country: 'IR', names: ['kept.example'] } },
+    ]);
+    // It did not just open the SNI's sheet.
+    expect(router.search).not.toContain('sni=');
   });
 });

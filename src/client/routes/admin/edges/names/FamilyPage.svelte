@@ -47,6 +47,7 @@
     removeFamily,
     updateFamily,
   } from '@client/lib/sniApi';
+  import { putSniPreferences, sniPreferenceKeys } from '@client/lib/sniPreferencesApi';
   import { searchParam, setSearchParams } from '@client/lib/urlState.svelte';
   import { router } from '@client/stores/router.svelte';
   import ConfirmDialog from '../components/ConfirmDialog.svelte';
@@ -80,7 +81,12 @@
   } from './lib/snisModel';
   import { snisReader } from './lib/snisReader.svelte';
   import { listSwitchLine } from './lib/listWords';
-  import { pageNames, retireBody } from './lib/sniPageWords';
+  import {
+    pageNames,
+    preferenceSavedWords,
+    retireBody,
+    withoutPreferred,
+  } from './lib/sniPageWords';
   import { addedWords } from './lib/transportWords';
   import { sniErrorWords, vantageAppliedWords } from './lib/words';
 
@@ -183,10 +189,25 @@
         }
         return;
       case 'unprefer':
+        if (name && p.country) void unprefer(p.country, name);
+        return;
       case 'details':
         if (name) openSni(name);
         return;
     }
+  }
+
+  /** Take a name out of one country's order (the server's order as read), as the SNIs view does. */
+  async function unprefer(cc: string, name: string) {
+    const was = (read.orders.find((o) => o.country === cc)?.names ?? [])
+      .slice()
+      .sort((a, b) => a.rank - b.rank)
+      .map((n) => n.name);
+    const next = withoutPreferred(was, name);
+    const saved = await run(() => putSniPreferences(cc, next));
+    if (!saved) return;
+    qc.setQueryData(sniPreferenceKeys.country(cc), saved);
+    toast.success(preferenceSavedWords(cc, was, next));
   }
 
   // --- the list itself -------------------------------------------------------------------------
