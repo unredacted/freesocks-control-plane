@@ -1724,6 +1724,65 @@ From an empty machine to a member connecting through an edge, for an L4 mode
     "Front again" on the node's page replaces every address of a live node; "Serve this node
     directly again" ends edge-required delivery and gives members the direct address.
 
+## Node numbers
+
+Each node in the tree (`GET {slug}/tree`, so both the node page and the Nodes list) carries
+`numbers` and `checks` (`NodeNumbers` / `NodeChecks` in `src/shared/contracts/servers.ts`; built
+by `convex/nodeNumbers.ts` from `convex/lib/nodeNumbers.ts`, whose Convex validators name the same
+fields, and `nodeNumbers.forServer` returns them on their own under those validators). Every
+figure is `null` when it is not known, and a page drops that line rather than show a zero.
+
+| Number                    | Read from                                                                                                                                             | Fresh                                    |
+| ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------- |
+| `keys` (total, per group) | the maintained `stats:nodeKeys` counter (`lib/nodeKeyCounts.ts`)                                                                                      | live; recounted daily and after a deploy |
+| `online.now`              | the backend's `usersOnline` for the node, in `backendNodeInventory`                                                                                   | every 10 min (`backend-healthcheck`)     |
+| `online.peak24h`, `line`  | the most online per half hour over the last day, folded into the same row at each read (`onlineSlots`)                                                | every 10 min                             |
+| `trafficToday`            | `GET /api/bandwidth-stats/nodes?start=<today>&end=<today>` (UTC days, up and down together), kept through a cycle without an answer, shown only today | every 10 min                             |
+| `cpu`                     | the node's `system.stats.loadAvg` (5 minutes) over `system.info.cpus` from `GET /api/nodes`; a panel before 2.7 has no figure                         | every 10 min                             |
+| `checks`                  | the `checkHistory` series (below)                                                                                                                     | as each check lands                      |
+
+**Keys on a node.** A key is on a node once its app fetched through FCP and the body was pinned to
+that node (`subscriptions.pinnedNode`). A key that never fetched is on no node, so the node numbers
+add up to fewer than the backend's keys. Only active keys count. The counter is kept per (backend,
+mode group, node), so a node page can say how many keys each of its modes holds; it moves in the
+same transaction as every write that moves a key's state, server, placement or pin (issue does
+not: a new key has no pin), and the daily recount rebuilds it exactly with the protocol of
+`lib/statusCounters.ts`. Before the first recount the number is unknown. "New today" is not kept.
+
+**The panel numbers.** Both panel lines answer the usage route with the same shape
+(`series[].{uuid,total}` as numbers; a node that moved nothing is left out and reads 0). Neither
+reports a node's upload and download apart, nor a peak of users online: the peak is FCP's own,
+from its 10-minute readings, so a burst between two readings is missed. The best-effort
+`GET /api/bandwidth-stats/nodes/realtime` that node placement asks for has no handler since panel
+2.7, so placement scores on users online alone there.
+
+**Check bars.** The last 24 hours as 48 half-hour bars, oldest first. One row per SERIES in
+`checkHistory`: FCP's own app check of one address (`edgeClientCheck.record`), or one country's
+probe verdict of one address at one port (`probes.finishRun`: an edge, or the node's own origin
+address; only the IPv4 or by-name path members are given, never the IPv6 side reading). Each
+series keeps, per half hour, how many results were ok (`reachable`, `passed`), warn (`mixed`,
+`passed_with_refusals`) and bad (`unreachable`, any other app check verdict); `unknown` is no
+result. The node and the transport (the backend inbound tag of the address's listener; for an
+origin address, the listener on that port, TCP first) are stamped on the row at each write, so a
+node's series are one indexed read and nothing rescans a run.
+
+A bar's mark sums the counts of every series under it, then:
+
+- **none**: no result in that half hour;
+- **ok**: every result ok;
+- **bad**: at least half of the results bad;
+- **warn**: anything else (a partial result, or a minority of failures).
+
+So one network failing among several reads as a warning, and a bar turns red only when most of
+what was checked in that half hour failed. `checks.bars` is the whole node; `transports[]` gives
+each transport its app check bars and one row per country; `addresses[]` the same per address
+(an edge is one address, the origin one per port). FCP's app check runs when an operator or a
+replacement asks for it, not on a schedule, so its bars are mostly empty until it does.
+
+**Retention.** A series keeps only the half hours inside the window. The daily
+`retention-check-history` cron deletes a series nothing wrote to for 24.5 hours, and a removed
+backend's series go with its other rows.
+
 ## Admin surface
 
 `/api/v1/admin/servers/*` (`convex/httpServers.ts`), sealed by verb class like the edges
@@ -1733,7 +1792,7 @@ surface (`src/shared/crypto/envelope.ts`): the responses carry node and Host add
 | Route                                                                                                            | Scope                  | What                                                                                                                                                             |
 | ---------------------------------------------------------------------------------------------------------------- | ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `GET summary`                                                                                                    | `admin:servers:read`   | Every instance: observable or not, last look, counts, the switches.                                                                                              |
-| `GET {slug}/tree`                                                                                                | `admin:servers:read`   | One instance as a tree, from the cache (no backend call).                                                                                                        |
+| `GET {slug}/tree`                                                                                                | `admin:servers:read`   | One instance as a tree, from the cache (no backend call), with each node's numbers.                                                                              |
 | `POST {slug}/refresh`                                                                                            | `admin:servers:read`   | Look now, then return the tree. Rate-limited (`admin.servers.panel-read`, shared with the profile preview and op observe, the other reads that reach a backend). |
 | `POST {slug}/placements/validate`                                                                                | `admin:servers:read`   | Check the mode group pools in mode placements against the mode groups the backend has.                                                                           |
 | `GET {slug}/setup`, `POST {slug}/setup`                                                                          | read / manage          | The backend's setup workflow (§ Setting up a backend): its view, and start / resume / adopt.                                                                     |
