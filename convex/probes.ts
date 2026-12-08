@@ -379,6 +379,15 @@ function sourceFamilies(source: ProbeSource, families: RequestedFamily[]): Reque
   );
 }
 
+/**
+ * Whether a target's IPv6 path is a side reading for the check history: true
+ * when the target also has an IPv4 address or a name (that is its main path),
+ * false when it is IPv6-only (or gone: nothing to file either way).
+ */
+export function isSideV6(resolved: Pick<ResolvedTarget, 'addresses'> | null): boolean {
+  return !!resolved && !!(resolved.addresses.v4 || resolved.addresses.name);
+}
+
 /** The rollup key a run or a row belongs to: the observed family, else the name path. */
 export function familyKeyOf(r: {
   ipVersion?: 4 | 6;
@@ -1077,9 +1086,11 @@ export const finishRun = internalMutation({
       .collect();
     // What the 24-hour check bars file this run under (convex/checkHistory.ts):
     // only addresses in front of a node, an edge or an origin, and only the
-    // path members are given (IPv4 or the name; an IPv6 path is a side reading).
+    // path members are given (IPv4 or the name). IPv6 is a side reading when
+    // the target also has one of those, and the path itself when it is
+    // IPv6-only.
     const historyScope =
-      run.ipVersion === 6
+      run.ipVersion === 6 && isSideV6(await resolveTarget(ctx, target))
         ? null
         : run.targetKind === 'edge'
           ? await scopeOfEdge(ctx.db, run.targetRef as Id<'edges'>)
