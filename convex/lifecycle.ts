@@ -33,6 +33,7 @@ import {
   type SessionBump,
 } from './lib/statusCounters';
 import { bumpCountryKeysForRow } from './lib/countryKeyCounts';
+import { bumpNodeKeysForRow } from './lib/nodeKeyCounts';
 import { resolvePlacementTarget } from './lib/remnawavePlacement';
 import { placementSetOf } from './lib/placementSet';
 import { resolveDefaultFreeTier } from './tiers';
@@ -1333,6 +1334,7 @@ export const deleteInactiveUser = internalMutation({
       // A key still counted for a country leaves the count with its row
       // (lib/countryKeyCounts.ts).
       await bumpCountryKeysForRow(ctx, s, null);
+      await bumpNodeKeysForRow(ctx, s, null);
     }
     await deleteByUser('subscriptions');
     await deleteByUser('tierHistory');
