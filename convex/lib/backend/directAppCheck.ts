@@ -21,6 +21,7 @@
  *   judgeDirectAppCheck(input)    -> { state, code }
  *   handTestAllowed(check, svc)   whether an operator's "Works" tick may stand in
  *   appCheckOf(intent)            the stored check while it applies to what the node serves now
+ *   appCheckSeen(check, now)      that check as the page shows it: a lost running one is unchecked
  *   APP_CHECK_LEASE_MS            a running check older than this is taken for lost
  */
 import type {
@@ -123,4 +124,15 @@ export function appCheckOf(intent: {
   if (c.machineRevision !== intent.machineRevision) return null;
   if ((c.configRevision ?? '') !== (intent.configRevision ?? '')) return null;
   return c;
+}
+
+/**
+ * A stored check as the page shows it and the hand test reads it: a running
+ * check older than its lease died without an answer, so it is `unchecked`
+ * (`unavailable`) and an operator's tick may stand in for it.
+ */
+export function appCheckSeen(check: StoredAppCheck | null, now: number): StoredAppCheck | null {
+  if (!check) return null;
+  if (check.state !== 'running' || now - check.at <= APP_CHECK_LEASE_MS) return check;
+  return { ...check, state: 'unchecked', code: 'unavailable' };
 }

@@ -18,7 +18,9 @@
  */
 import { ConvexError, v } from 'convex/values';
 import { internal } from './_generated/api';
+import type { Id } from './_generated/dataModel';
 import { internalAction, internalMutation, internalQuery } from './_generated/server';
+import type { ActionCtx } from './_generated/server';
 import { writeAuditLog } from './lib/audit';
 import {
   APP_CHECK_LEASE_MS,
@@ -40,8 +42,16 @@ import {
 } from './edgeClientCheck';
 import type { ClientCheckEngine } from '../src/shared/contracts/edgeCodes';
 import { setupReady } from './backendSetup';
-import { isDirect, modeEntry, modeSlug, originAddressOf, originHostnameOf } from './nodeIntents';
+import {
+  isDirect,
+  modeEntry,
+  modeSlug,
+  originAddressOf,
+  originHostnameOf,
+  transportFor,
+} from './nodeIntents';
 import { relayForBackendNode } from './relays';
+import { checkTransports } from './edgeRealityClients';
 import { directBindingV, recordDirectConfirmation, type DirectBindingArg } from './nodeActivation';
 
 /** The stages where a direct node waits for its proof. */
@@ -69,18 +79,23 @@ export const context = internalQuery({
     ]
       .map((a) => (a ? canonicalIp(a) : null))
       .filter((a): a is string => !!a);
-    const expectedRefusals = [
-      ...new Set(
-        (relay?.realityClients?.refusals ?? [])
-          .flatMap((r) => r.refuses)
-          .map((f) => REALITY_FAMILY_ENGINE[f])
-          .filter((e): e is ClientCheckEngine => !!e),
-      ),
-    ];
+    const checkable = isDirect(shape) && shape.transport === 'reality';
     return {
-      checkable: isDirect(shape) && shape.transport === 'reality',
+      checkable,
       expectedEgress: [...new Set(expectedEgress)],
-      expectedRefusals,
+      // An origin's cached verdict, where the node has one; `run` adds the
+      // node's own prediction, read live (a fresh node has no origin).
+      relayRefusals: (relay?.realityClients?.refusals ?? []).flatMap((r) => r.refuses),
+      transport:
+        checkable && setup.profileUuid
+          ? {
+              backendServerId: intent.backendServerId,
+              ...(intent.nodeUuid ? { nodeUuid: intent.nodeUuid } : {}),
+              nodeName: intent.name,
+              profileUuid: setup.profileUuid,
+              tag: transportFor(setup, modeSlug(intent)).tag,
+            }
+          : null,
       engines: await serviceEngines(ctx.db),
     };
   },
@@ -220,7 +235,7 @@ export const run = internalAction({
       const outcome = judgeDirectAppCheck({
         links,
         expectedEgress: c.expectedEgress,
-        expectedRefusals: c.expectedRefusals,
+        expectedRefusals: await expectedRefusals(ctx, c),
       });
       const { intentId: _i, issuedAt: _at, ...binding } = built.binding;
       return await done(outcome, outcome.state === 'passed' ? binding : undefined);
@@ -231,3 +246,39 @@ export const run = internalAction({
     }
   },
 });
+
+/**
+ * The engines this node's REALITY transport is predicted to refuse: its own
+ * client bounds against its Xray version, read from the panel now (as an
+ * origin's reconcile does), plus an origin's cached verdict where it has one.
+ * Predicting a refusal only excuses that engine; it never fails a pass.
+ */
+async function expectedRefusals(
+  ctx: Pick<ActionCtx, 'runQuery'>,
+  c: {
+    relayRefusals: readonly string[];
+    transport: {
+      backendServerId: Id<'backendServers'>;
+      nodeUuid?: string;
+      nodeName: string;
+      profileUuid: string;
+      tag: string;
+    } | null;
+  },
+): Promise<ClientCheckEngine[]> {
+  const own = c.transport
+    ? await checkTransports(ctx, {
+        backendServerId: c.transport.backendServerId,
+        ...(c.transport.nodeUuid ? { nodeUuid: c.transport.nodeUuid } : {}),
+        nodeName: c.transport.nodeName,
+        transports: [{ key: 'node', profileUuid: c.transport.profileUuid, tag: c.transport.tag }],
+      })
+    : [];
+  return [
+    ...new Set(
+      [...c.relayRefusals, ...own.flatMap((t) => t.refusal?.refuses ?? [])]
+        .map((f) => REALITY_FAMILY_ENGINE[f])
+        .filter((e): e is ClientCheckEngine => !!e),
+    ),
+  ];
+}

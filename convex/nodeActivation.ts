@@ -77,7 +77,7 @@ import { bumpGateVersion, setupReady, type Setup } from './backendSetup';
 import { deliveryBindingFor, relayForBackendNode, scheduleMirrorRefresh } from './relays';
 import { isCandidateEdge, type NodeGate } from './lib/backend/deliveryGate';
 import { adoptionOf } from './lib/backend/adoption';
-import { appCheckOf, handTestAllowed } from './lib/backend/directAppCheck';
+import { appCheckOf, appCheckSeen, handTestAllowed } from './lib/backend/directAppCheck';
 import { clientCheckService } from './lib/edges/clientCheck/client';
 
 const refuse = (code: string, message: string): never => {
@@ -986,7 +986,11 @@ export const confirmDirect = internalMutation({
   handler: async (ctx, a) => {
     const intent = await ctx.db.get(a.intentId);
     if (!intent) return refuse('not_found', 'No such node');
-    const allowed = handTestAllowed(appCheckOf(intent), clientCheckService(process.env) !== null);
+    // Read as the page shows it: a lost running check is one the tick may stand in for.
+    const allowed = handTestAllowed(
+      appCheckSeen(appCheckOf(intent), Date.now()),
+      clientCheckService(process.env) !== null,
+    );
     if (!allowed.ok)
       refuse(allowed.code, 'FCP checks this node with real apps: wait for its check');
     return recordDirectConfirmation(ctx, intent, a.binding, {

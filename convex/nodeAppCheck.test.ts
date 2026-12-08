@@ -14,6 +14,7 @@ import type { Id } from './_generated/dataModel';
 import { insertPanelServer } from './lib/edges/testing/fixtures';
 import { installFakeBackend } from './lib/edges/testing/fakeBackend';
 import { DEFAULT_CLIENT_CHECK_URL } from './lib/edges/clientCheck/client';
+import { APP_CHECK_LEASE_MS } from './lib/backend/directAppCheck';
 import type { ClientCheckEngine, ClientCheckSessionCode } from '../src/shared/contracts/edgeCodes';
 
 const modules = import.meta.glob('./**/*.*s');
@@ -33,7 +34,7 @@ afterEach(() => {
 });
 
 /** The check service in front of the fake backend: every session answers `code`. */
-function fakeService(code: () => ClientCheckSessionCode) {
+function fakeService(code: (engine: ClientCheckEngine) => ClientCheckSessionCode) {
   const calls: ClientCheckEngine[] = [];
   const panelFetch = globalThis.fetch;
   vi.stubGlobal('fetch', async (input: string | URL | Request, init: RequestInit = {}) => {
@@ -41,7 +42,7 @@ function fakeService(code: () => ClientCheckSessionCode) {
     if (!url.startsWith(DEFAULT_CLIENT_CHECK_URL)) return panelFetch(input, init);
     const req = JSON.parse(String(init.body ?? '{}')) as { engine: ClientCheckEngine };
     calls.push(req.engine);
-    const c = code();
+    const c = code(req.engine);
     return Response.json({
       ok: c === 'ok',
       engine: req.engine,
@@ -64,7 +65,10 @@ async function until<R>(get: () => Promise<R>, done: (r: R) => boolean): Promise
 }
 
 /** A direct REALITY node at machine_ready; `service` installs the check service first. */
-async function seed(service?: () => ClientCheckSessionCode) {
+async function seed(
+  service?: (engine: ClientCheckEngine) => ClientCheckSessionCode,
+  opts: { xray?: string } = {},
+) {
   const t = convexTest(schema, modules);
   const serverId = await insertPanelServer(t);
   const panel = installFakeBackend();
@@ -130,6 +134,8 @@ async function seed(service?: () => ClientCheckSessionCode) {
     () => t.run((ctx) => ctx.db.get(intentId)),
     (i) => !!i && !i.claim,
   );
+  // The node's Xray version as the panel reports it (3.x: under `versions`).
+  if (opts.xray) for (const n of panel.nodes) n.versions = { xray: opts.xray, node: '3.4.2' };
   await t.mutation(internal.nodeIntents.applied, {
     intentId,
     appliedRevision: 1,
@@ -226,6 +232,39 @@ describe("FCP's app check on a direct node", () => {
     });
     const after = await t.run((ctx) => ctx.db.get(intentId));
     expect(after!.activation.stage).toBe('candidates_verified');
+  });
+
+  test('a fresh node with no origin: the refusal its own Xray predicts is excused', async () => {
+    // From Xray 26.9.8 on sing-box is refused whatever the transport sets; no
+    // origin (relay) holds that verdict for a node that was just enrolled.
+    const { intent, calls } = await seed((e) => (e === 'sing-box' ? 'timeout' : 'ok'), {
+      xray: '26.10.21',
+    });
+    expect(calls).toEqual(['xray', 'sing-box']);
+    expect(intent.appCheck).toMatchObject({ state: 'passed' });
+    expect(intent.activation.stage).toBe('candidates_verified');
+  });
+
+  test('without that prediction the same refusal fails the check', async () => {
+    const { intent } = await seed((e) => (e === 'sing-box' ? 'timeout' : 'ok'), {
+      xray: '26.6.27',
+    });
+    expect(intent.appCheck).toMatchObject({ state: 'failed', code: 'timeout' });
+  });
+
+  test('a running check whose action died: unchecked after its lease, and the hand tick counts', async () => {
+    const { t, intentId, intent } = await seed(() => 'timeout');
+    const lost = { ...intent.appCheck!, state: 'running' as const, code: undefined };
+    await t.run((c) => c.db.patch(intentId, { appCheck: { ...lost, at: Date.now() } }));
+    await expect(handTick(t, intentId)).rejects.toThrow(/servers\.app_check_running/);
+    await t.run((c) =>
+      c.db.patch(intentId, { appCheck: { ...lost, at: Date.now() - APP_CHECK_LEASE_MS - 1_000 } }),
+    );
+    const view = await t.query(internal.serverAdmin.intentsView, {
+      backendServerId: intent.backendServerId,
+    });
+    expect(view[0]!.appCheck).toMatchObject({ state: 'unchecked', code: 'unavailable' });
+    expect((await handTick(t, intentId)).stage).toBe('candidates_verified');
   });
 
   test('no check service: unchecked, and the hand tick is the fallback', async () => {
