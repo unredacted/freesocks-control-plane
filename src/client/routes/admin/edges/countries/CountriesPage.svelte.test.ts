@@ -1,11 +1,9 @@
 import { QueryClient } from '@tanstack/svelte-query';
 import { flushSync, unmount } from 'svelte';
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { apiClient } from '@client/lib/api';
 import { mountWithQuery } from '../../../../testing/mountWithQuery';
 import { router } from '@client/stores/router.svelte';
 import CountriesPage from './CountriesPage.svelte';
-import { DELIVERY_KEYS } from './delivery';
 
 const loaded = <T>(data: T) => ({
   isPending: false,
@@ -97,31 +95,6 @@ vi.mock('@client/lib/edgesApi', async (importOriginal) => ({
     }),
 }));
 
-const SETTINGS = {
-  'delivery.country.detect': false,
-  'delivery.country.ask': false,
-  'delivery.country.steer': true,
-  'delivery.country.latency': false,
-  'delivery.country.stickyDays': 30,
-  'delivery.country.refreshHours': 6,
-  'delivery.country.ownExitRanges': [],
-  'delivery.country.exits': [],
-  'subscription.siteName': 'Svc',
-};
-
-vi.mock('@client/lib/queries', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@client/lib/queries')>()),
-  adminCensoredCountriesQuery: () =>
-    loaded({
-      countries: [{ code: 'AA', checkEdges: true, checkNamesInside: false }],
-      stored: true,
-      max: 40,
-      legacyChanged: [],
-    }),
-  appSettingsQuery: () => loaded(SETTINGS),
-  configQuery: () => loaded({ locations: [{ code: 'loc-a', label: 'Alpha' }] }),
-}));
-
 let app: ReturnType<typeof mountWithQuery> | null = null;
 afterEach(() => {
   if (app) unmount(app);
@@ -208,32 +181,19 @@ describe('CountriesPage', () => {
     expect(head()).toContain('All 9 shown · Show fewer');
   });
 
-  test('the list editor and Delivery are one line away (they move to Settings)', () => {
+  test('the list editor and Delivery are one line away, in Settings', () => {
     router.navigate('/admin/servers/countries', { replace: true, scroll: false });
     app = mountWithQuery(new QueryClient(), CountriesPage, {});
     flushSync();
     expect(document.body.textContent).toContain(
       'Which countries are censored, and how members there get keys.',
     );
-    button('Edit the list and Delivery')!.click();
-    flushSync();
-    expect(router.search).toContain('manage=1');
-  });
-
-  test('?manage=1 holds the list editor, with what the list drives, and the Delivery card', () => {
-    router.navigate('/admin/servers/countries?manage=1', { replace: true, scroll: false });
-    app = mountWithQuery(new QueryClient(), CountriesPage, {});
-    flushSync();
-    const text = document.body.textContent ?? '';
-    expect(text).toContain(
-      'This list also drives the sign-up "Where are you connecting from?" choice, the status page matrix and the mode suggestion.',
+    const link = [...document.querySelectorAll('a')].find(
+      (a) => a.textContent?.trim() === 'Settings',
     );
-    expect(text).toContain('Censored countries');
-    expect(text).toContain('Check SNIs from inside');
-    expect(text).toContain('Delivery: where members connect from');
-    expect(text).toContain('Exit location for each country');
-    expect(button('Add a country')).toBeDefined();
-    expect(button('Save delivery')?.disabled).toBe(true);
+    expect(link?.getAttribute('href')).toBe('/admin/servers/settings/advanced?group=countries');
+    // The old view is gone from this page (legacyRoutes.ts sends ?manage=1 to Settings).
+    expect(document.body.textContent).not.toContain('Save delivery');
   });
 
   test('the keys no country owns are shown under the cards; counts only', () => {
@@ -286,22 +246,5 @@ describe('CountriesPage', () => {
     app = mountWithQuery(new QueryClient(), CountriesPage, {});
     flushSync();
     expect(document.body.textContent).toContain('Keys by country are not counted yet.');
-  });
-
-  test('Delivery saves only its own settings', async () => {
-    router.navigate('/admin/servers/countries?manage=1', { replace: true, scroll: false });
-    const patch = vi.spyOn(apiClient, 'patch').mockResolvedValue({ settings: SETTINGS } as never);
-    app = mountWithQuery(new QueryClient(), CountriesPage, {});
-    flushSync();
-    const ask = [...document.querySelectorAll('label')].find((l) =>
-      l.textContent?.includes('Ask members where they connect from'),
-    );
-    ask!.querySelector<HTMLButtonElement>('button[role="checkbox"]')!.click();
-    flushSync();
-    button('Save delivery')!.click();
-    await vi.waitFor(() => expect(patch).toHaveBeenCalled());
-    const body = patch.mock.calls[0]![1] as Record<string, unknown>;
-    expect(Object.keys(body).sort()).toEqual([...DELIVERY_KEYS].sort());
-    expect(body['delivery.country.ask']).toBe(true);
   });
 });

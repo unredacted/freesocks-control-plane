@@ -160,7 +160,7 @@ export const adminPaths = {
   relay: (slug: string, params?: Params) => withSearch(`${S}/origins/${enc(slug)}/details`, params),
   providers: () => `${S}/providers`,
   provider: (id: string) => `${S}/providers/${enc(id)}`,
-  /** Settings; `group` opens one group. */
+  /** Settings -> Everyday; `field` marks one of its rows. */
   settings: (params?: Params) => withSearch(`${S}/settings`, params),
   /** Countries -> Reachability (the old Probes page). */
   reachability: () => `${S}/countries/reachability`,
@@ -224,7 +224,7 @@ export function alertPath(s: AlertSource): string {
     case 'open_settings':
       return adminPaths.settings();
     case 'thaw':
-      return adminPaths.settings({ group: 'maintenance' });
+      return adminPaths.settings({ field: 'maintenance.pause' });
     case 'protect_node':
       if (slug) return adminPaths.node(slug);
       return adminPaths.edges({

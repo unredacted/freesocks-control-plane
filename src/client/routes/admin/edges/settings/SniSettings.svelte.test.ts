@@ -5,7 +5,7 @@ import type { SniConfigView } from '../../../../../shared/contracts/sni';
 import { patchSniConfig, sniKeys } from '@client/lib/sniApi';
 import { mountWithQuery } from '../../../../testing/mountWithQuery';
 import SniSettings from './SniSettings.svelte';
-import { KNOBS } from './lib/sniKnobs';
+import { KNOBS } from '../names/lib/sniKnobs';
 
 vi.mock('@client/lib/sniApi', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@client/lib/sniApi')>()),

@@ -47,7 +47,7 @@
     deliveryPatch,
     parseExitRanges,
     type DeliveryDraft,
-  } from './delivery';
+  } from '../countries/delivery';
 
   let { id }: { id?: string } = $props();
   const uid = $props.id();

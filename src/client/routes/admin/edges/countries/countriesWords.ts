@@ -242,6 +242,7 @@ export function matrixMore(
 
 export const MATRIX_EMPTY = 'No way in is in use yet. Front a node and its addresses show here.';
 
-/** The one line that leads to the censored-country list and Delivery (they move to Settings). */
+/** The one line that leads to the censored-country list and Delivery (Settings -> Advanced -> Countries). */
 export const COUNTRY_MANAGE_LINE = 'Which countries are censored, and how members there get keys.';
-export const COUNTRY_MANAGE_LINK = 'Edit the list and Delivery';
+export const COUNTRY_MANAGE_LINK = 'Settings';
+export const COUNTRY_MANAGE_MENU = 'Edit the list and Delivery';

@@ -1,13 +1,18 @@
 <script lang="ts">
   /**
-   * Settings (`/admin/servers/settings`): every knob for edges and the backend
-   * panels on one page, in groups (settings/groups.ts), with a search.
+   * Settings -> Advanced (`/admin/servers/settings/advanced`): every knob that
+   * is not on Everyday (settings/everyday.ts), in groups (settings/groups.ts),
+   * each folded, with a search. Countries (the censored-country list and
+   * Delivery) and SNIs (switches, checks from inside, finding SNIs and the
+   * numbers) are groups here too.
    * URL state:
-   *   ?group=<id>      one group (default: all of them); the old `?section=`
-   *                    addresses are rewritten to it (servers/lib/legacyRoutes.ts)
-   *   ?q=<words>       search over label, helper, key and keywords, in every group
-   *   ?changed=1       only what differs from its default
-   *   ?field=<path>    scroll to one setting and mark it (a deep link)
+   *   ?group=<id>      open one group; the old `?section=` addresses are
+   *                    rewritten to it (servers/lib/legacyRoutes.ts)
+   *   ?q=<words>       search over label, helper, key and keywords: every group
+   *                    with a match opens, showing only what matches, and an
+   *                    Everyday line that matches is named with a link
+   *   ?changed=1       only what differs from its default (groups open)
+   *   ?field=<path>    open its group, scroll to one setting and mark it
    * What shows is decided by settings/search.ts (pure); the knobs, their copy and
    * their group live in settings/fields.ts, bounds and defaults come from the
    * server view. Each group saves only its own changed keys (flat patch). A
@@ -21,14 +26,12 @@
   import { Badge } from '@client/components/ui/badge';
   import { Button } from '@client/components/ui/button';
   import { Checkbox } from '@client/components/ui/checkbox';
-  import * as Select from '@client/components/ui/select';
   import { cn } from '@client/lib/utils';
   import { searchParam } from '@client/lib/urlState.svelte';
-  import { edgeConfigQuery, freedomDeliveryQuery, maintenanceQuery } from '@client/lib/edgesApi';
-  import { serverSummaryQuery } from '@client/lib/serversApi';
+  import { edgeConfigQuery, freedomDeliveryQuery } from '@client/lib/edgesApi';
   import { drainWarningCodes } from '@shared/contracts/edgeCodes';
   import AdminListState from '../AdminListState.svelte';
-  import SectionHeader from './components/SectionHeader.svelte';
+  import PageHeader from '../servers/ui/PageHeader.svelte';
   import Link from '@client/components/Link.svelte';
   import { edgesPaths } from './lib/routes';
   import CodeNote from './components/CodeNote.svelte';
@@ -36,10 +39,16 @@
   import SettingsSectionCard, { type ExtraChanges } from './settings/SettingsSectionCard.svelte';
   import RenderRules from './settings/RenderRules.svelte';
   import DeliveryBindingsCard from './settings/DeliveryBindingsCard.svelte';
-  import MaintenanceCard from './settings/MaintenanceCard.svelte';
   import FreedomDeliveryCard from './settings/FreedomDeliveryCard.svelte';
   import ClientCheckCard from './settings/ClientCheckCard.svelte';
-  import PanelSwitchesCard from './settings/PanelSwitchesCard.svelte';
+  import CensoredCountriesCard from './settings/CensoredCountriesCard.svelte';
+  import CountryDeliveryCard from './settings/CountryDeliveryCard.svelte';
+  import CountryChecksCard from './settings/CountryChecksCard.svelte';
+  import NamesAdvanced from './settings/NamesAdvanced.svelte';
+  import SniSettings from './settings/SniSettings.svelte';
+  import SniSwitches from './settings/SniSwitches.svelte';
+  import { EVERYDAY_IDS, everydayMatches } from './settings/everyday';
+  import { CENSORED_LIST_USES } from './countries/censored';
   import CountryBudgets from './settings/CountryBudgets.svelte';
   import TrustCounts from './settings/TrustCounts.svelte';
   import { ConfigForm } from './settings/form.svelte';
@@ -49,7 +58,6 @@
     SETTINGS_GROUPS,
     groupLabel,
     parseGroup,
-    type GroupChoice,
     type SettingsGroupId,
   } from './settings/groups';
   import {
@@ -70,6 +78,7 @@
     TRUST_FIELDS,
     groupPaths,
     settingEntries,
+    sniKnobEntryId,
     type Field,
     type SettingEntry,
   } from './settings/fields';
@@ -77,14 +86,12 @@
 
   const config = edgeConfigQuery();
   const form = new ConfigForm(() => config.data);
-  // The switches outside the edge config, for "Changed" (both default to off).
+  // The switch outside the edge config, for "Changed" (it defaults to off).
   const freedom = freedomDeliveryQuery();
-  const servers = serverSummaryQuery();
-  // Paused new work is off its normal state too: "changed only" keeps the card and its Resume.
-  const maintenance = maintenanceQuery();
 
   const families = $derived(config.data?.families ?? []);
-  const entries = $derived(settingEntries(families));
+  // Everyday's lines are not here (a search names them, with a link).
+  const entries = $derived(settingEntries(families).filter((e) => !EVERYDAY_IDS.has(e.id)));
   const entryById = $derived(new Map(entries.map((e) => [e.id, e])));
 
   // A country's own replacement budget: one number per listed country, blank = the fleet's.
@@ -110,19 +117,31 @@
     query = v;
     qParam.value = v;
   }
-  const pickGroup = (g: GroupChoice) => {
-    groupParam.value = g;
-  };
   const searching = $derived(query.trim() !== '');
+  // Groups opened by hand; `?group=`, a search and "changed only" open groups too.
+  let opened = $state<Set<SettingsGroupId>>(new Set());
+  const isOpen = (g: SettingsGroupId) =>
+    searching || changedOnly || group === g || opened.has(g) || unsaved.has(g);
+  function toggle(g: SettingsGroupId, open: boolean) {
+    const next = new Set(opened);
+    if (open) next.add(g);
+    else next.delete(g);
+    opened = next;
+    if (!open && group === g) groupParam.value = ALL_GROUPS;
+  }
+  function openGroup(g: SettingsGroupId) {
+    toggle(g, true);
+    void tick().then(() =>
+      document.getElementById(`settings-${g}`)?.scrollIntoView({ block: 'start' }),
+    );
+  }
+  const onEveryday = $derived(searching ? everydayMatches(query) : []);
 
   // --- what shows ---------------------------------------------------------------
   const current = $derived({ ...form.base, ...form.edits });
   const defaults = $derived(config.data?.defaults ?? {});
   function isChanged(e: SettingEntry): boolean {
     if (e.id === E.freedom) return freedom.data?.on === true;
-    if (e.id === E.panelRead) return servers.data?.config['manage.observe'] === true;
-    if (e.id === E.panelChanges) return servers.data?.config['manage.enabled'] === true;
-    if (e.id === E.pause) return maintenance.data?.frozen === true;
     // The stored value or the one typed: neither drops out while it is edited.
     return (
       changedFromDefault(current, defaults, e.paths) ||
@@ -143,7 +162,10 @@
       ...(ripeAtlasKey.trim() ? [E.ripeAtlasKey] : []),
     ]),
   );
-  const view = $derived(settingsView(entries, { group, query, changedOnly, isChanged, pinned }));
+  // Every group is listed (folded); `?group=` only opens one.
+  const view = $derived(
+    settingsView(entries, { group: ALL_GROUPS, query, changedOnly, isChanged, pinned }),
+  );
   const show = (id: string) => view.shown.has(id);
   const anyShown = (fields: readonly Field[]) => fields.some((f) => show(f.path));
 
@@ -157,16 +179,6 @@
       }),
     ),
   );
-  const unsavedHidden = $derived([...unsaved].filter((g) => !view.groups.includes(g)));
-
-  const choices = $derived([
-    { id: ALL_GROUPS as GroupChoice, label: 'All', count: view.total },
-    ...SETTINGS_GROUPS.map((g) => ({
-      id: g.id as GroupChoice,
-      label: g.label,
-      count: view.counts[g.id],
-    })),
-  ]);
 
   // --- a deep link to one setting (`?field=`) ----------------------------------
   let flash = $state<string | null>(null);
@@ -177,8 +189,7 @@
     handledField = raw;
     const entry = untrack(() => entryById.get(raw.replace(/^edge\./, '')));
     if (!entry) return;
-    // Make sure nothing hides it: its group open (from All too), no other search,
-    // not "changed only".
+    // Make sure nothing hides it: its group open, no other search, not "changed only".
     untrack(() => {
       if (group !== entry.group) groupParam.value = entry.group;
       if (query) setQuery('');
@@ -255,8 +266,14 @@
 
   const descriptionOf = (g: SettingsGroupId) =>
     SETTINGS_GROUPS.find((x) => x.id === g)?.description ?? '';
-  const NAV_ITEM =
-    'focus-visible:ring-ring/50 flex min-h-9 w-full items-center gap-2 rounded-md px-3 text-start text-sm outline-none focus-visible:ring-3';
+  /** "12 settings", "3 match", "2 changed": the folded group's one line. */
+  function groupMeta(g: SettingsGroupId): string {
+    const n = view.counts[g];
+    if (searching) return `${n} ${n === 1 ? 'match' : 'matches'}`;
+    const changed = entries.filter((e) => e.group === g && isChanged(e)).length;
+    const base = `${n} ${n === 1 ? 'setting' : 'settings'}`;
+    return changed > 0 ? `${base} · ${changed} changed` : base;
+  }
 </script>
 
 {#snippet row(field: Field)}
@@ -294,6 +311,10 @@
     id={g}
     title={groupLabel(g)}
     description={descriptionOf(g)}
+    meta={groupMeta(g)}
+    collapsible
+    open={isOpen(g)}
+    onToggle={(o) => toggle(g, o)}
     {form}
     paths={groupPaths(g, families)}
     note={extra?.note}
@@ -361,7 +382,7 @@
   {@const coverage = show(E.probeCountries) || anyShown(PROBE_FIELDS)}
   {#if !form.bool('probe.enabled')}
     <p class="text-muted-foreground mb-4 text-sm">
-      Reachability checks are switched off in Automatic work. These settings apply once they are on.
+      Reachability checks are switched off on Everyday. These settings apply once they are on.
     </p>
   {/if}
   {#if anyShown(PROBE_SOURCE_FIELDS)}
@@ -433,9 +454,13 @@
             ? `${form.list('probe.countries').join(', ')}.`
             : 'None.'}
           The censored countries with "Check addresses from here" on.
-          <Link href={edgesPaths.countries({ manage: '1' })} class="underline underline-offset-2">
-            Change them on the Countries tab.
-          </Link>
+          <button
+            type="button"
+            class="underline underline-offset-2"
+            onclick={() => openGroup('countries')}
+          >
+            Change them under Countries.
+          </button>
         </p>
       </div>
     {/if}
@@ -520,6 +545,67 @@
   {@render grid(LIST_FIELDS)}
 {/snippet}
 
+{#snippet countriesGroup()}
+  <div class="space-y-5">
+    <p class="text-muted-foreground m-0 text-sm">{CENSORED_LIST_USES}</p>
+    {#if show(E.censored)}
+      <div id={fieldDomId(E.censored)} class={rowClass(E.censored)}>
+        <CensoredCountriesCard id="censored-countries" />
+      </div>
+    {/if}
+    {#if show(E.countryDelivery)}
+      <div id={fieldDomId(E.countryDelivery)} class={rowClass(E.countryDelivery)}>
+        <CountryDeliveryCard id="country-delivery" />
+      </div>
+    {/if}
+  </div>
+{/snippet}
+
+{#snippet snisGroup()}
+  {@const knobShown = (id: string) => show(sniKnobEntryId(id))}
+  <div class="space-y-8">
+    {#if show(E.sniAutoTest) || show(E.sniRouter)}
+      <SniSwitches
+        showAuto={show(E.sniAutoTest)}
+        showRouter={show(E.sniRouter)}
+        autoId={fieldDomId(E.sniAutoTest)}
+        routerId={fieldDomId(E.sniRouter)}
+      />
+    {/if}
+    {#if show(E.sniChecksInside)}
+      <div id={fieldDomId(E.sniChecksInside)} class={rowClass(E.sniChecksInside)}>
+        <CountryChecksCard level={2} />
+      </div>
+    {/if}
+    {#if show(E.sniFinding)}
+      <div id={fieldDomId(E.sniFinding)} class={rowClass(E.sniFinding)}>
+        {@render subhead('Finding SNIs', true)}
+        <NamesAdvanced />
+      </div>
+    {/if}
+    {#if entries.some((e) => e.id.startsWith('sni.knob.') && show(e.id))}
+      <SniSettings level={2} visible={knobShown} />
+    {/if}
+  </div>
+{/snippet}
+
+{#snippet deliveryGroup()}
+  <div class="space-y-5">
+    {#if show(E.freedom)}
+      <div id={fieldDomId(E.freedom)} class={rowClass(E.freedom)}><FreedomDeliveryCard /></div>
+    {/if}
+    {#if show(E.deliveryPlaces)}
+      <div id={fieldDomId(E.deliveryPlaces)} class={rowClass(E.deliveryPlaces)}>
+        <DeliveryBindingsCard />
+      </div>
+    {/if}
+  </div>
+{/snippet}
+
+{#snippet clientCheckGroup()}
+  <div id={fieldDomId(E.clientCheck)} class={rowClass(E.clientCheck)}><ClientCheckCard /></div>
+{/snippet}
+
 {#snippet group_(g: SettingsGroupId)}
   {#if g === 'automatic'}
     {@render card(g, automatic)}
@@ -543,171 +629,94 @@
     {@render card(g, hostnames)}
   {:else if g === 'country-lists'}
     {@render card(g, countryLists)}
+  {:else if g === 'countries'}
+    {@render card(g, countriesGroup)}
+  {:else if g === 'snis'}
+    {@render card(g, snisGroup)}
   {:else if g === 'delivery'}
-    {#if show(E.freedom)}
-      <div id={fieldDomId(E.freedom)} class={rowClass(E.freedom)}><FreedomDeliveryCard /></div>
-    {/if}
-    {#if show(E.deliveryPlaces)}
-      <div id={fieldDomId(E.deliveryPlaces)} class={rowClass(E.deliveryPlaces)}>
-        <DeliveryBindingsCard />
-      </div>
-    {/if}
+    {@render card(g, deliveryGroup)}
   {:else if g === 'client-check'}
-    <div id={fieldDomId(E.clientCheck)} class={rowClass(E.clientCheck)}><ClientCheckCard /></div>
-  {:else if g === 'maintenance'}
-    {#if show(E.pause)}
-      <div id={fieldDomId(E.pause)} class={rowClass(E.pause)}><MaintenanceCard /></div>
-    {/if}
-    {#if show(E.panelRead) || show(E.panelChanges)}
-      <PanelSwitchesCard
-        readId={fieldDomId(E.panelRead)}
-        changesId={fieldDomId(E.panelChanges)}
-        showRead={show(E.panelRead)}
-        showChanges={show(E.panelChanges)}
-        {rowClass}
-      />
-    {/if}
+    {@render card(g, clientCheckGroup)}
   {/if}
 {/snippet}
 
-<SectionHeader
-  title="Settings"
-  description="Every knob for addresses and the backends, in groups. Search finds a setting by its name, its words or its key."
-/>
+<PageHeader title="Advanced settings">
+  {#snippet meta()}
+    <span>Every other knob, in groups. Search finds one by its name, its words or its key.</span>
+  {/snippet}
+</PageHeader>
 
 {#if config.isPending}
   <div class="space-y-4">
     <Skeleton class="h-10 max-w-md" />
-    <Skeleton class="h-64" />
+    <Skeleton class="h-16" />
+    <Skeleton class="h-16" />
     <Skeleton class="h-16" />
   </div>
 {:else if config.isError}
   <AdminListState error={config.error} onRetry={() => config.refetch()} />
 {:else if config.data}
-  <div class="grid gap-6 md:grid-cols-[13rem_minmax(0,1fr)]">
-    <nav aria-label="Setting groups" class="hidden md:block">
-      <ul class="sticky top-20 space-y-0.5">
-        {#each choices as c (c.id)}
-          {@const on = group === c.id && !searching}
-          <li>
-            <button
-              type="button"
-              aria-current={on ? 'true' : undefined}
-              class={cn(
-                NAV_ITEM,
-                on
-                  ? 'bg-accent text-accent-foreground font-medium'
-                  : 'text-muted-foreground hover:bg-accent/50 hover:text-foreground',
-              )}
-              onclick={() => pickGroup(c.id)}
-            >
-              <span class="min-w-0 flex-1 truncate">{c.label}</span>
-              {#if c.id !== ALL_GROUPS && unsaved.has(c.id as SettingsGroupId)}
-                <span class="size-2 shrink-0 rounded-full bg-amber-500" aria-hidden="true"></span>
-                <span class="sr-only">(unsaved changes)</span>
-              {/if}
-              <span class="text-muted-foreground shrink-0 text-xs tabular-nums">{c.count}</span>
-            </button>
-          </li>
-        {/each}
-      </ul>
-    </nav>
-
-    <div class="min-w-0 space-y-4">
-      <div class="space-y-1.5 md:hidden">
-        <Label for="settings-group">Group</Label>
-        <Select.Root type="single" bind:value={() => group, (v) => pickGroup(parseGroup(v))}>
-          <Select.Trigger id="settings-group" class="w-full">
-            {choices.find((c) => c.id === group)?.label ?? 'All'}
-          </Select.Trigger>
-          <Select.Content>
-            {#each choices as c (c.id)}
-              <Select.Item value={c.id} label={c.label}>
-                {c.label}{c.id !== ALL_GROUPS && unsaved.has(c.id as SettingsGroupId)
-                  ? ' (unsaved)'
-                  : ''}
-              </Select.Item>
-            {/each}
-          </Select.Content>
-        </Select.Root>
+  <div class="min-w-0 space-y-3">
+    <div class="flex flex-wrap items-center gap-x-6 gap-y-3">
+      <div class="w-full max-w-md">
+        <Label for="settings-search" class="sr-only">Search settings</Label>
+        <Input
+          id="settings-search"
+          type="search"
+          autocomplete="off"
+          placeholder="Search settings: drain, IPv6, Globalping, strike"
+          value={query}
+          oninput={(e) => setQuery(e.currentTarget.value)}
+        />
       </div>
-
-      <div class="flex flex-wrap items-center gap-x-6 gap-y-3">
-        <div class="w-full max-w-md">
-          <Label for="settings-search" class="sr-only">Search settings</Label>
-          <Input
-            id="settings-search"
-            type="search"
-            autocomplete="off"
-            placeholder="Search settings: drain, IPv6, Globalping, strike, pause"
-            value={query}
-            oninput={(e) => setQuery(e.currentTarget.value)}
-          />
-        </div>
-        <div class="flex items-center gap-2">
-          <Checkbox
-            id="settings-changed"
-            checked={changedOnly}
-            onCheckedChange={(v) => (changedParam.value = v === true ? '1' : '')}
-          />
-          <Label for="settings-changed" class="font-normal">Show changed only</Label>
-        </div>
+      <div class="flex items-center gap-2">
+        <Checkbox
+          id="settings-changed"
+          checked={changedOnly}
+          onCheckedChange={(v) => (changedParam.value = v === true ? '1' : '')}
+        />
+        <Label for="settings-changed" class="font-normal">Show changed only</Label>
       </div>
-
-      {#if searching || changedOnly}
-        <p class="text-muted-foreground text-sm" role="status">
-          {view.total === 0
-            ? 'No setting matches.'
-            : `${view.total} ${view.total === 1 ? 'setting matches' : 'settings match'}${searching ? ', in every group' : ''}.`}
-        </p>
-      {/if}
-
-      {#if unsavedHidden.length > 0}
-        <div
-          class="rounded-md border border-amber-500/40 bg-amber-500/5 px-3 py-2 text-sm"
-          role="status"
-        >
-          Unsaved changes in
-          {#each unsavedHidden as g, i (g)}
-            {i > 0 ? (i === unsavedHidden.length - 1 ? ' and ' : ', ') : ''}<button
-              type="button"
-              class="underline underline-offset-2"
-              onclick={() => {
-                setQuery('');
-                changedParam.value = '';
-                pickGroup(g);
-              }}
-            >
-              {groupLabel(g)}
-            </button>
-          {/each}.
-        </div>
-      {/if}
-
-      {#each view.groups as g (g)}
-        {@render group_(g)}
-      {/each}
-
-      {#if view.groups.length === 0}
-        <div class="text-muted-foreground rounded-lg border border-dashed p-6 text-center text-sm">
-          <p>
-            {changedOnly && !searching
-              ? 'Every setting here is at its default.'
-              : 'No setting matches. Try another word.'}
-          </p>
-          <Button
-            variant="outline"
-            size="sm"
-            class="mt-3"
-            onclick={() => {
-              setQuery('');
-              changedParam.value = '';
-            }}
-          >
-            Show every setting
-          </Button>
-        </div>
-      {/if}
     </div>
+
+    {#if searching || changedOnly}
+      <p class="text-muted-foreground text-sm" role="status">
+        {view.total === 0
+          ? 'No setting here matches.'
+          : `${view.total} ${view.total === 1 ? 'setting matches' : 'settings match'}.`}
+        {#if onEveryday.length > 0}
+          On Everyday:
+          {#each onEveryday as r, i (r.id)}{i > 0 ? ', ' : ''}<Link
+              href={edgesPaths.settings({ field: r.id })}
+              class="text-primary underline underline-offset-4">{r.label}</Link
+            >{/each}.
+        {/if}
+      </p>
+    {/if}
+
+    {#each view.groups as g (g)}
+      {@render group_(g)}
+    {/each}
+
+    {#if view.groups.length === 0}
+      <div class="text-muted-foreground rounded-xl border border-dashed p-6 text-center text-sm">
+        <p>
+          {changedOnly && !searching
+            ? 'Every setting here is at its default.'
+            : 'No setting here matches. Try another word.'}
+        </p>
+        <Button
+          variant="outline"
+          size="sm"
+          class="mt-3"
+          onclick={() => {
+            setQuery('');
+            changedParam.value = '';
+          }}
+        >
+          Show every setting
+        </Button>
+      </div>
+    {/if}
   </div>
 {/if}

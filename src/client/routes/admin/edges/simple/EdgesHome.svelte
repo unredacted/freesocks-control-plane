@@ -7,7 +7,7 @@
    *                   the headline ("9 nodes online · 1,284 people connected"),
    *                   three stats, and beside them ONE Action needed list,
    *                   worst first, one button per line, with the automation
-   *                   line at its foot ("Automatic replacement: on · Pause")
+   *                   line at its foot ("Automatic replacement: on · Settings")
    *   Getting started the first-run steps, only until the first node is fronted
    *                   (the fleet readiness checklist nests in "Front a node")
    *   Nodes           the worst five nodes with their 24 h check bars
@@ -26,8 +26,9 @@
    * backend's queries run in a component that draws nothing (BackendFeed) and
    * hands its data up. A number not known is left out, never shown as 0.
    *
-   * The switches that run the fleet live in Settings; the hero keeps the one
-   * that matters day to day (automatic replacement) and a paused-work line.
+   * The switches that run the fleet live in Settings -> Everyday; the hero
+   * only says where automatic replacement and paused work stand, each with a
+   * link to its line there.
    */
   import { untrack } from 'svelte';
   import { useQueryClient } from '@tanstack/svelte-query';
@@ -38,21 +39,17 @@
   import { searchParam, setSearchParams } from '@client/lib/urlState.svelte';
   import {
     attentionQuery,
-    clientCheckStatusQuery,
     countryViewSummaryQuery,
     edgeConfigQuery,
     edgeKeys,
     edgeSummaryQuery,
-    invalidateConfig,
     invalidateOverview,
     invalidateRelay,
     maintenanceQuery,
     providersQuery,
     requireRelayEdges,
     retrySetupRun,
-    setEdgeAutomation,
     setupStatusQuery,
-    thawMaintenance,
   } from '@client/lib/edgesApi';
   import { serverKeys, serverSummaryQuery } from '@client/lib/serversApi';
   import { actionNeededReader } from '../../servers/lib/actionNeeded.svelte';
@@ -76,7 +73,6 @@
   import { frontedCount, oldestRead } from '../../servers/overview/overviewModel';
   import { buildNodeRows, type BackendInput } from '../../servers/lib/nodesTable';
   import AdminListState from '../../AdminListState.svelte';
-  import ConfirmDialog from '../components/ConfirmDialog.svelte';
   import type { AttentionItem } from '../lib/attention';
   import { runAttentionCall } from '../lib/attentionCalls';
   import { attentionCallDeps } from '../lib/attentionCallDeps';
@@ -245,43 +241,6 @@
   const autoState = $derived(config.data ? automationState(config.data.config) : null);
   const automation = $derived(autoState ? autoState.replaces : null);
   const autoNote = $derived(autoState ? automationNote(autoState) : null);
-  const anyLive = $derived(
-    (attention.data?.origins ?? []).some((o) => o.status.kind === 'protected'),
-  );
-  // FCP's own client check is set up and answering: the switch then turns on
-  // replacement without spares (edgeAdmin.setAutomation).
-  const clientCheckStatus = clientCheckStatusQuery();
-  const clientCheckReady = $derived(
-    clientCheckStatus.data?.configured === true && clientCheckStatus.data.health?.ok === true,
-  );
-  let automationBusy = $state(false);
-  let confirmOn = $state(false);
-  async function setAutomation(on: boolean): Promise<void> {
-    automationBusy = true;
-    try {
-      await setEdgeAutomation(on);
-      toast.success(on ? 'Automatic replacement is on.' : 'Automatic replacement is paused.');
-      invalidateConfig(qc);
-    } catch (e) {
-      toast.error(edgeErrorMessage(e));
-    } finally {
-      automationBusy = false;
-    }
-  }
-  let thawBusy = $state(false);
-  async function resumeWork(): Promise<void> {
-    thawBusy = true;
-    try {
-      await thawMaintenance();
-      toast.success('New work resumed.');
-      void qc.invalidateQueries({ queryKey: edgeKeys.maintenance });
-    } catch (e) {
-      toast.error(edgeErrorMessage(e));
-    } finally {
-      thawBusy = false;
-    }
-  }
-
   // --- the test card opened from an Action needed row (a spare, a retest, a go-live check)
   let testEdgeIds = $state<string[]>([]);
   let testRelayId = $state<string | null>(null);
@@ -407,31 +366,13 @@
       />
     {/snippet}
     {#snippet foot()}
+      <!-- The switches themselves are on Settings -> Everyday; here only where they stand. -->
       {#if automation !== null}
         <p class="m-0">
           Automatic replacement:
           <b class="text-foreground">{automation ? 'on' : 'off'}</b>
-          {#if automation}
-            ·
-            <button
-              type="button"
-              class={LINKISH}
-              disabled={automationBusy}
-              onclick={() => void setAutomation(false)}
-            >
-              Pause
-            </button>
-          {:else if anyLive}
-            ·
-            <button
-              type="button"
-              class={LINKISH}
-              disabled={automationBusy}
-              onclick={() => (confirmOn = true)}
-            >
-              Turn on
-            </button>
-          {/if}
+          ·
+          <Link href={edgesPaths.settings({ field: 'automation' })} class={LINKISH}>Settings</Link>
         </p>
         {#if automation && autoNote}<p class="m-0">{autoNote}</p>{/if}
       {/if}
@@ -439,19 +380,11 @@
         <p class="m-0">
           New work: <b class="text-warning">paused</b>
           ·
-          <button
-            type="button"
-            class={LINKISH}
-            disabled={thawBusy}
-            onclick={() => void resumeWork()}
-          >
-            Resume
-          </button>
+          <Link href={edgesPaths.settings({ field: 'maintenance.pause' })} class={LINKISH}>
+            Settings
+          </Link>
         </p>
       {/if}
-      <p class="m-0">
-        <Link href={edgesPaths.settings()} class={LINKISH}>All switches</Link>
-      </p>
     {/snippet}
     <OverviewHero
       {verdict}
@@ -489,35 +422,6 @@
     {/if}
   {/if}
 </div>
-
-<ConfirmDialog
-  bind:open={confirmOn}
-  title="Turn on automatic replacement?"
-  confirmLabel="Turn on"
-  busy={automationBusy}
-  onConfirm={() => setAutomation(true)}
->
-  {#if clientCheckReady}
-    <p>
-      When an address looks blocked, FCP makes a new one in a tested location, checks it with its
-      own sing-box and Xray clients, and moves members to it. Nothing extra is billed until an
-      address is blocked.
-    </p>
-    <p>
-      With 2 addresses in use, members use the other one during a replacement. With 1, members in
-      the blocking country wait about 10 to 15 minutes.
-    </p>
-  {:else}
-    <p>
-      FCP replaces an address that looks blocked on any fronted node. It keeps one spare per
-      listener, billed by your provider.
-    </p>
-    <p>
-      It switches to a spare you have tested. Test each new spare from Action needed before it can
-      be used.
-    </p>
-  {/if}
-</ConfirmDialog>
 
 <ProviderAccountDialog bind:open={accountOpen} onCreated={() => (accountParam.value = null)} />
 

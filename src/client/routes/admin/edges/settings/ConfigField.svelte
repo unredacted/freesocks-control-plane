@@ -2,7 +2,8 @@
   /**
    * One knob of the edge config, rendered from its descriptor (settings/fields.ts)
    * against the shared ConfigForm: a switch with its consequence, a NumberField
-   * with the server bounds and default, a select, or a short text. A value off
+   * with the server bounds (in the input's min / max and its message, never in
+   * the helper) and default, a select, or a short text. A value off
    * its default says "Changed" beside the label and offers the reset.
    *
    * Props:
@@ -94,6 +95,7 @@
     bind:value={() => form.num(field.path), (v) => form.set(field.path, v)}
     bind:invalid={() => form.invalid[field.path] ?? false, (v) => form.setInvalid(field.path, v)}
     labelExtra={changed}
+    rangeInHelp={false}
   />
 {:else if field.kind === 'select'}
   <div class="space-y-1.5">

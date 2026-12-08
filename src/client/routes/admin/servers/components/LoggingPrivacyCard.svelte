@@ -4,25 +4,24 @@
    * every Remnawave config profile (docs/privacy.md §5). Check is a dry run
    * (read-only); Apply writes the log/policy block and restarts the affected
    * nodes. The hourly `logging-privacy` cron does the same as Apply on its own;
-   * the newest check (whoever ran it) is shown as one line. Lives on Servers ->
-   * Backends.
+   * the newest check (whoever ran it) is the card's pill and its last line.
+   * Lives on Settings -> Backends, under "For every backend"; its copy is in
+   * ../lib/backendSettingsWords.ts (one sentence shows, the rest under More).
    */
   import type { z } from 'zod';
   import { createMutation, useQueryClient } from '@tanstack/svelte-query';
   import { toast } from 'svelte-sonner';
-  import {
-    Card,
-    CardHeader,
-    CardTitle,
-    CardDescription,
-    CardContent,
-  } from '@client/components/ui/card';
+  import ShieldCheck from '@lucide/svelte/icons/shield-check';
   import { Button } from '@client/components/ui/button';
   import { apiClient } from '@client/lib/api';
   import { apiErrorMessage } from '@client/lib/errors';
   import { adminLoggingLastCheckQuery, queryKeys } from '@client/lib/queries';
   import { RemnawaveLoggingReport, type RemnawaveLoggingLastCheck } from '@shared/contracts/admin';
   import { ago } from '../lib/words';
+  import { LOGGING_ABOUT, loggingStatus } from '../lib/backendSettingsWords';
+  import Card from '../ui/Card.svelte';
+  import StatusPill from '../ui/StatusPill.svelte';
+  import MoreText from '../../edges/components/MoreText.svelte';
 
   const qc = useQueryClient();
   const lastCheck = adminLoggingLastCheckQuery();
@@ -95,32 +94,21 @@
   }));
 </script>
 
-<Card>
-  <CardHeader>
-    <CardTitle class="text-base">Node logging privacy</CardTitle>
-    <CardDescription>
-      Keeps client IPs out of node logs on every Remnawave config profile. It turns off the Xray
-      <code>log</code> access and error logs and the per-user online-IP tracker,
-      <code>statsUserOnline</code>. Transports, REALITY keys and routing are kept. See
-      docs/privacy.md §5. Applying briefly restarts the affected nodes. FCP checks every hour and
-      turns logging off on its own wherever it finds it.
-    </CardDescription>
-  </CardHeader>
-  <CardContent class="space-y-4 text-sm">
+<Card label="Node logging privacy" icon={ShieldCheck}>
+  {#snippet right()}
     {#if lastCheck.data}
-      <p class="text-muted-foreground">
-        {lastCheck.data.lastCheck
-          ? lastCheckLine(lastCheck.data.lastCheck, now)
-          : 'Not checked yet. The first automatic check runs within the hour.'}
-      </p>
-    {:else if lastCheck.isError}
-      <p class="text-muted-foreground">Could not load the last check.</p>
+      {@const pill = loggingStatus(lastCheck.data.lastCheck)}
+      <StatusPill kind={pill.kind} label={pill.label} />
     {/if}
+  {/snippet}
+  <div class="flex flex-col gap-3 px-4 pb-4 text-sm sm:px-[18px]">
+    <p class="text-muted-foreground m-0"><MoreText text={LOGGING_ABOUT} /></p>
     <div class="flex flex-wrap gap-2">
       <Button
+        size="sm"
         variant="outline"
         onclick={() => {
-          // A fresh check disarms a pending apply — the admin should re-arm
+          // A fresh check disarms a pending apply: the admin should re-arm
           // against the NEW report, not fire on a stale one.
           armApply = false;
           checkLogging.mutate();
@@ -130,6 +118,7 @@
         {checkLogging.isPending ? 'Checking…' : 'Check current logging'}
       </Button>
       <Button
+        size="sm"
         variant={armApply ? 'destructive' : 'default'}
         disabled={applyLogging.isPending || checkLogging.isPending}
         onclick={() => {
@@ -144,50 +133,52 @@
         {applyLogging.isPending
           ? 'Applying…'
           : armApply
-            ? 'Confirm - restarts nodes'
+            ? 'Confirm, restarts nodes'
             : 'Disable IP logging on all nodes'}
       </Button>
     </div>
-    {#if logReport}
-      {#if logReport.instances.length === 0}
-        <p class="text-muted-foreground">No active Remnawave instances to configure.</p>
-      {/if}
-      {#each logReport.instances as inst (inst.serverId)}
-        <div class="space-y-1">
-          <div class="font-medium">{inst.name}</div>
-          {#if !inst.ok}
-            <p class="text-xs text-destructive">Couldn't reach this panel: {inst.error}</p>
-          {:else if inst.profiles.length === 0}
-            <p class="text-xs text-muted-foreground">No config profiles.</p>
-          {:else}
-            {#each inst.profiles as p (p.uuid)}
-              <div class="flex items-center justify-between gap-2">
-                <span class="truncate">{p.name}</span>
-                {#if p.error}
-                  <span
-                    class="shrink-0 rounded-full bg-muted px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground"
-                    title={p.error}
-                  >
-                    skipped
-                  </span>
-                {:else if p.hardened}
-                  <span
-                    class="shrink-0 rounded-full bg-emerald-500/10 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-emerald-600 dark:text-emerald-400"
-                  >
-                    {p.changed ? 'hardened now' : 'no logging'}
-                  </span>
-                {:else}
-                  <span
-                    class="shrink-0 rounded-full bg-amber-500/10 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-amber-600 dark:text-amber-400"
-                  >
-                    logs IPs
-                  </span>
-                {/if}
-              </div>
-            {/each}
-          {/if}
-        </div>
-      {/each}
+  </div>
+  {#if logReport}
+    {#if logReport.instances.length === 0}
+      <p
+        class="text-muted-foreground border-border/70 m-0 border-t px-4 py-2.5 text-[13px] sm:px-[18px]"
+      >
+        No active Remnawave backends to configure.
+      </p>
     {/if}
-  </CardContent>
+    {#each logReport.instances as inst (inst.serverId)}
+      <div class="border-border/70 space-y-1 border-t px-4 py-2.5 text-[13px] sm:px-[18px]">
+        <div class="font-medium">{inst.name}</div>
+        {#if !inst.ok}
+          <p class="text-destructive m-0 text-xs">Couldn't reach this panel: {inst.error}</p>
+        {:else if inst.profiles.length === 0}
+          <p class="text-muted-foreground m-0 text-xs">No config profiles.</p>
+        {:else}
+          {#each inst.profiles as p (p.uuid)}
+            <div class="flex items-center justify-between gap-2">
+              <span class="truncate">{p.name}</span>
+              {#if p.error}
+                <span title={p.error}><StatusPill kind="muted" label="Skipped" /></span>
+              {:else if p.hardened}
+                <StatusPill kind="ok" label={p.changed ? 'Turned off now' : 'No logging'} />
+              {:else}
+                <StatusPill kind="warn" label="Logs IPs" />
+              {/if}
+            </div>
+          {/each}
+        {/if}
+      </div>
+    {/each}
+  {/if}
+  {#snippet foot()}
+    {#if lastCheck.data}
+      {lastCheck.data.lastCheck
+        ? lastCheckLine(lastCheck.data.lastCheck, now)
+        : 'Not checked yet. The first automatic check runs within the hour.'}
+    {:else if lastCheck.isError}
+      Could not load the last check.
+    {:else}
+      Loading the last check.
+    {/if}
+  {/snippet}
 </Card>

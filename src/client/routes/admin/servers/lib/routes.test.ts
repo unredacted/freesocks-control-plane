@@ -74,7 +74,9 @@ describe('the Servers section', () => {
     expect(tab(edgesPaths.family('f1'))).toBe('snis');
     expect(tab(edgesPaths.sniLists())).toBe('snis');
     expect(tab(edgesPaths.findNames().split('?')[0]!)).toBe('snis');
-    expect(tab(edgesPaths.sniSettings().split('?')[0]!)).toBe('snis');
+    expect(tab(edgesPaths.settings({ group: 'snis' }).split('?')[0]!)).toBe('settings');
+    expect(tab(edgesPaths.advancedSettings())).toBe('settings');
+    expect(tab(edgesPaths.settings())).toBe('settings');
     // Reachability (the old Probes tab) is a sub-view of Countries.
     expect(tab(edgesPaths.reachability())).toBe('countries');
     expect(tab(edgesPaths.providers())).toBe('providers');

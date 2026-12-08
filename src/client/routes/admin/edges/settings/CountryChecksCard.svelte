@@ -20,7 +20,7 @@
   import type { SniConfigPatch } from '../../../../../shared/contracts/sni';
   import SectionHeader from '../components/SectionHeader.svelte';
   import { edgesPaths } from '../lib/routes';
-  import { sniErrorWords, vantageState } from './lib/words';
+  import { sniErrorWords, vantageState } from '../names/lib/words';
 
   const qc = useQueryClient();
   /** `level`: 2 under the SNIs tab's Settings view, where they sit as sections. */
@@ -88,8 +88,11 @@
         <p class="text-muted-foreground">
           {checkedIn.length > 0 ? `${checkedIn.join(', ')}.` : 'None.'}
           These are the countries on the censored-country list with "Check SNIs from inside" on.
-          <Link href={edgesPaths.countries({ manage: '1' })} class="underline underline-offset-2">
-            Change them on the Countries tab.
+          <Link
+            href={edgesPaths.settings({ group: 'countries' })}
+            class="underline underline-offset-2"
+          >
+            Change them under Countries.
           </Link>
         </p>
       </div>
@@ -165,7 +168,7 @@
       <p class="text-muted-foreground">
         At most {vantage.hourlyBudget} checks an hour, each SNI again after
         {vantage.intervalHours} hours, from up to {vantage.perCountryLimit} vantages.
-        <Link href={edgesPaths.sniSettings()} class="underline underline-offset-2">
+        <Link href={edgesPaths.settings({ group: 'snis' })} class="underline underline-offset-2">
           Change these numbers.
         </Link>
       </p>

@@ -21,8 +21,10 @@
   import { createMutation, createQueries, useQueryClient } from '@tanstack/svelte-query';
   import { toast } from 'svelte-sonner';
   import { RemnawavePlacementUpdateResponse } from '@shared/contracts/admin';
-  import SectionHeader from '../edges/components/SectionHeader.svelte';
+  import Info from '@lucide/svelte/icons/info';
+  import PageHeader from './ui/PageHeader.svelte';
   import {
+    POOLS_HOW_SET,
     UUID_RE,
     canonicalUuid,
     indexModeGroups,
@@ -45,7 +47,9 @@
    * (and which grant no transport), a typed uuid is named from the mode groups
    * every backend reports, and so is each row of the live node-load view.
    * Every group name links to its backend's row on Settings -> Backends.
-   * English-only (admin CMS convention).
+   * An expert view: Set up a backend (convex/backendSetup.ts, its placements
+   * step) adds each mode's group to its mode's pool, and the one line at the
+   * top says so (POOLS_HOW_SET). English-only (admin CMS convention).
    */
   const nodeStats = adminNodeStatsQuery();
   const qc = useQueryClient();
@@ -169,10 +173,16 @@
   }));
 </script>
 
-<SectionHeader
-  title="Mode pools"
-  description="Which mode groups each connection mode issues new keys into. A new key goes to the least-loaded node of its mode's pool."
-/>
+<PageHeader title="Mode pools">
+  {#snippet meta()}
+    <span>Which mode groups each connection mode gives new keys from.</span>
+  {/snippet}
+</PageHeader>
+
+<p class="text-muted-foreground -mt-2 mb-5 flex items-start gap-2 text-[13px]" role="note">
+  <Info class="mt-[3px] size-3.5 shrink-0" aria-hidden="true" />
+  <span>{POOLS_HOW_SET}</span>
+</p>
 
 <div class="space-y-6">
   <Card>
@@ -181,8 +191,7 @@
       <CardDescription>
         Give each connection mode a pool of Remnawave mode group UUIDs, one per line and one group
         per node. Two or more make a load-balanced pool. The UUIDs are write-only. Leave a field
-        blank to keep its current pool. The node role's backend bootstrap sets these for you. The
-        modes themselves are under
+        blank to keep its current pool. The modes themselves are under
         <Link href="/admin/connection-modes" class="underline underline-offset-2">
           Connection modes
         </Link>.

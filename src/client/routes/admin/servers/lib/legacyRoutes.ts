@@ -29,11 +29,16 @@
  *   /admin/{edges,servers}/providers?edit=new -> /admin/servers/providers?add=1 (the add-account flow)
  *   /admin/edges/templates                 -> /admin/servers/providers/templates (with ?provider=P
  *                                             that page lands on P's first account, Templates tab)
- *   /admin/edges/settings                  -> /admin/servers/settings
- *   .../settings?section=S                 -> /admin/servers/settings?group=<S's group> (an unknown S is dropped)
- *   /admin/servers/snis/settings, /admin/servers/snis/checks
- *                                          -> /admin/servers/snis?settings=1 (the SNI settings sheet: the
- *                                             SNIs tab has no Settings view any more)
+ *   /admin/edges/settings                  -> /admin/servers/settings (Everyday)
+ *   .../settings?group= | ?q= | ?changed= | ?field=<not an Everyday row>
+ *                                          -> /admin/servers/settings/advanced (same query)
+ *   .../settings?section=S                 -> /admin/servers/settings/advanced?group=<S's group> (an unknown
+ *                                             S is dropped)
+ *   .../settings?group=maintenance | ?section=maintenance
+ *                                          -> /admin/servers/settings?field=maintenance.pause (Everyday)
+ *   /admin/servers/snis/settings, /admin/servers/snis/checks, /admin/servers/snis?settings=1
+ *                                          -> /admin/servers/settings/advanced?group=snis
+ *   /admin/servers/countries?manage=1      -> /admin/servers/settings/advanced?group=countries
  *   /admin/servers/snis/ports              -> /admin/servers/snis/lists (SNI lists, each with its transports)
  *   /admin/servers/snis/find[/:slug], /admin/edges/find-names[/:slug]
  *                                          -> /admin/servers/snis?find=1[&network=:slug] (Find more SNIs,
@@ -49,6 +54,7 @@
 import { edgesPaths, originsToNodesSearch } from '../../edges/lib/routes';
 import { countrySearch } from '../../edges/countries/sections';
 import { groupOfSection } from '../../edges/settings/groups';
+import { isEverydayField } from '../../edges/settings/everyday';
 import { nodeSearch } from './nodeSections';
 import { serversPaths } from './routes';
 
@@ -108,6 +114,38 @@ function sectionToGroup(search: string): string {
   }
   const s = out.toString();
   return s ? `?${s}` : '';
+}
+
+/**
+ * The old one-page Settings is Everyday and Advanced now: a search, a group,
+ * "changed only" or a field that is no Everyday row lands on Advanced (an old
+ * `section` made its group first). Null when the address already is Everyday's.
+ */
+function settingsRedirect(search: string, always: boolean): string | null {
+  let mapped = sectionToGroup(search);
+  const p = new URLSearchParams(mapped);
+  // The old Maintenance card (and alerts sent before the move) is Everyday's pause line now.
+  if (
+    p.get('group') === 'maintenance' ||
+    new URLSearchParams(search).get('section') === 'maintenance'
+  ) {
+    p.delete('group');
+    p.set('field', 'maintenance.pause');
+    mapped = `?${p.toString()}`;
+  }
+  const field = p.get('field');
+  const advanced =
+    p.has('group') || p.has('q') || p.has('changed') || (field !== null && !isEverydayField(field));
+  if (advanced) return `${edgesPaths.advancedSettings()}${mapped}`;
+  return always || mapped !== search ? `${edgesPaths.settings()}${mapped}` : null;
+}
+
+/** `search` without `drop`, with `group` set (an old view that is a Settings group now). */
+function toAdvancedGroup(search: string, drop: string, group: string): string {
+  const params = new URLSearchParams(search);
+  params.delete(drop);
+  params.set('group', group);
+  return `${edgesPaths.advancedSettings()}?${params.toString()}`;
 }
 
 /** One country's page (a two-letter code; `lists` and `reachability` are no country). */
@@ -187,12 +225,16 @@ function movedTo(pathname: string, search: string): string | null {
   if (path === '/admin/servers/origins')
     return `${serversPaths.nodes()}${originsToNodesSearch(search)}`;
   if (path === '/admin/servers/snis/checks' || path === '/admin/servers/snis/settings')
-    return `${edgesPaths.names()}${withParams(search, { settings: '1' })}`;
+    return toAdvancedGroup(search, 'settings', 'snis');
+  // The SNI settings sheet and the censored-country editor are Settings groups now.
+  if (path === '/admin/servers/snis' && new URLSearchParams(search).get('settings') === '1')
+    return toAdvancedGroup(search, 'settings', 'snis');
+  if (path === '/admin/servers/countries' && new URLSearchParams(search).get('manage') === '1')
+    return toAdvancedGroup(search, 'manage', 'countries');
   if (path === '/admin/servers/snis/ports') return `${edgesPaths.sniLists()}${search}`;
   if (path === '/admin/servers/snis/find' || path.startsWith('/admin/servers/snis/find/'))
     return findRedirect(path.slice('/admin/servers/snis/find'.length), search);
-  if (path === '/admin/servers/settings' && new URLSearchParams(search).has('section'))
-    return `${edgesPaths.settings()}${sectionToGroup(search)}`;
+  if (path === '/admin/servers/settings') return settingsRedirect(search, false);
 
   // The old Edges section, page by page.
   if (path !== '/admin/edges' && !path.startsWith('/admin/edges/')) return null;
@@ -208,7 +250,7 @@ function movedTo(pathname: string, search: string): string | null {
   if (relay) return `/admin/servers/origins/${relay[1]}/details${search}`;
   if (path === '/admin/edges/providers') return `${edgesPaths.providers()}${editNewToAdd(search)}`;
   if (path === '/admin/edges/templates') return `${edgesPaths.templates()}${search}`;
-  if (path === '/admin/edges/settings') return `${edgesPaths.settings()}${sectionToGroup(search)}`;
+  if (path === '/admin/edges/settings') return settingsRedirect(search, true);
   if (path === '/admin/edges/find-names' || path.startsWith('/admin/edges/find-names/'))
     return findRedirect(path.slice('/admin/edges/find-names'.length), search);
   // One SNI list: its own namespace now, so a list called "find" stays a list.

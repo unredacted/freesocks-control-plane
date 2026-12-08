@@ -35,9 +35,9 @@
   } from '@client/lib/sniApi';
   import type { SniHuntImported, SniHuntOverview } from '../../../../../shared/contracts/sni';
   import ConfirmDialog from '../components/ConfirmDialog.svelte';
-  import AddSniListDialog from './AddSniListDialog.svelte';
-  import NetworksCard from './NetworksCard.svelte';
-  import { seedFrom, type AddListFrom } from './lib/addList';
+  import AddSniListDialog from '../names/AddSniListDialog.svelte';
+  import NetworksCard from '../names/NetworksCard.svelte';
+  import { seedFrom, type AddListFrom } from '../names/lib/addList';
   import { edgesPaths } from '../lib/routes';
   import {
     huntImportWords,
@@ -46,8 +46,8 @@
     placeLine,
     sweepCostWords,
     sweepWords,
-  } from './lib/huntWords';
-  import { sniErrorWords } from './lib/words';
+  } from '../names/lib/huntWords';
+  import { sniErrorWords } from '../names/lib/words';
 
   const qc = useQueryClient();
   const uid = $props.id();

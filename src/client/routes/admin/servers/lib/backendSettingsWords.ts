@@ -1,0 +1,120 @@
+/**
+ * Settings -> Backends, the compact cards (pure; unit-tested in
+ * backendSettingsWords.test.ts). A card reads like a Nodes backend card: a
+ * dot, the name, its type at the right, and one muted line. The dot is the
+ * health check FCP runs every ten minutes (fresh within 15 minutes, late
+ * within the hour, else not reached).
+ *
+ * Exports:
+ *   backendHealth(lastOkAt, isActive, now)   -> { tone, word }   the dot and its word
+ *   backendFacts(s)                          -> the card's one line
+ *   BACKENDS_PAGE                            the page's own words
+ *   LOGGING_ABOUT, EGRESS_ABOUT, EGRESS_SITES_HELP, EGRESS_QUIC_HELP
+ *                                            the "For every backend" cards' copy (one sentence
+ *                                            shows, the rest is behind More)
+ *   loggingStatus(lastCheck)                 -> { kind, label }   Node logging privacy's pill
+ *   notSetUpLine(names)                      -> the one line for backends FCP has not set up
+ */
+import type { PillKind, UiTone } from '../ui/parts';
+
+const FRESH_MS = 15 * 60_000;
+const LATE_MS = 60 * 60_000;
+
+export function backendHealth(
+  lastOkAt: string | null,
+  isActive: boolean,
+  now: number,
+): { tone: UiTone; word: string } {
+  if (!isActive) return { tone: 'muted', word: 'Switched off' };
+  if (!lastOkAt) return { tone: 'muted', word: 'Not checked yet' };
+  const age = now - Date.parse(lastOkAt);
+  if (age < FRESH_MS) return { tone: 'ok', word: 'Reached' };
+  if (age < LATE_MS) return { tone: 'warn', word: 'Check is late' };
+  return { tone: 'bad', word: 'Not reached' };
+}
+
+export interface BackendFactsInput {
+  locationLabel?: string | null;
+  location?: string | null;
+  priority: number;
+  keyCount: number;
+  maxKeys?: number | null;
+  lastHealthRttMs?: number | null;
+}
+
+const n = (x: number) => x.toLocaleString('en-US');
+
+/** "Kansas City, MO · 1,204 keys · priority 1 · 84 ms": what an operator scans for. */
+export function backendFacts(s: BackendFactsInput): string {
+  const place = s.locationLabel ?? s.location ?? null;
+  const keys =
+    s.maxKeys != null
+      ? `${n(s.keyCount)} of ${n(s.maxKeys)} keys${s.keyCount >= s.maxKeys ? ', full' : ''}`
+      : `${n(s.keyCount)} ${s.keyCount === 1 ? 'key' : 'keys'}`;
+  return [
+    ...(place ? [place] : []),
+    keys,
+    `priority ${s.priority}`,
+    ...(s.lastHealthRttMs != null ? [`${s.lastHealthRttMs} ms`] : []),
+  ].join(' · ');
+}
+
+export const BACKENDS_PAGE = {
+  title: 'Backends',
+  meta: 'Where keys are issued: each tier uses the best active backend of its type.',
+  add: 'Add a backend',
+  empty: {
+    title: 'No backend yet',
+    body: 'Add your Remnawave panel and FCP gives out keys from its nodes.',
+  },
+  modeGroups: 'Mode groups',
+  hideModeGroups: 'Hide mode groups',
+  nodes: 'Its nodes',
+  edit: 'Edit',
+  remove: 'Remove',
+  everyBackend: 'For every backend',
+} as const;
+
+export const LOGGING_ABOUT =
+  'Keeps client IPs out of node logs on every Remnawave config profile. It turns off the Xray access and error logs and the per-user online-IP tracker (statsUserOnline), and keeps transports, REALITY keys and routing. Applying briefly restarts the affected nodes. FCP checks every hour and turns logging off on its own wherever it finds it.';
+
+export const EGRESS_ABOUT =
+  "Sends the sites below from Freedom modes out through Cloudflare WARP on each node, instead of the node's own address. Some sites, Google among them, refuse datacenter addresses. Privacy modes never use it. If WARP stops answering on a node, new connections to these sites go out directly within about a minute, and connections already open stay where they are.";
+
+export const EGRESS_SITES_HELP =
+  'Write domain:example.com for a site and everything under it. Write full:www.example.com for that name only.';
+
+export const EGRESS_QUIC_HELP =
+  'WARP here carries TCP only. With this on, QUIC to these sites is always dropped, even while WARP is down, and apps fall back to TCP.';
+
+/** The newest logging check, as Node logging privacy's head pill. */
+export function loggingStatus(
+  c: {
+    panels: number;
+    panelsUnreadable: number;
+    profilesLogging: number;
+    profilesTurnedOff: number;
+    profilesSkipped: number;
+  } | null,
+): { kind: PillKind; label: string } {
+  if (!c) return { kind: 'muted', label: 'Not checked' };
+  if (c.panels === 0) return { kind: 'muted', label: 'No backends' };
+  if (c.profilesLogging - c.profilesTurnedOff > 0) return { kind: 'warn', label: 'Logging' };
+  if (c.panelsUnreadable > 0 || c.profilesSkipped > 0)
+    return { kind: 'warn', label: 'Partly checked' };
+  return { kind: 'ok', label: 'No logging' };
+}
+
+/** `a`, `a and b`, `a, b and c`. */
+function listOf(names: readonly string[]): string {
+  return names.length < 2
+    ? (names[0] ?? '')
+    : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
+}
+
+/** Every backend FCP has not set up, as one line (null when there is none). */
+export function notSetUpLine(names: readonly string[]): string | null {
+  if (names.length === 0) return null;
+  if (names.length === 1) return `FCP has not set up ${names[0]}.`;
+  return `FCP has not set up ${names.length} backends: ${listOf(names)}.`;
+}

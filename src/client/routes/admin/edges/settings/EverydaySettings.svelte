@@ -1,0 +1,414 @@
+<script lang="ts">
+  /**
+   * Settings -> Everyday (`/admin/servers/settings`): about fifteen switches and
+   * numbers, one line each under small headings (./everyday.ts; which ones is
+   * the owner's pick). Each saves on its own: a switch when it is flipped, a
+   * number on Enter or when its field is left. Turning automatic replacement on
+   * and pausing new work ask first. Everything else is under Advanced.
+   *
+   * URL state: `?field=<id>` scrolls to one line and marks it (a deep link from
+   * Overview, Nodes or an alert).
+   *
+   * Writes: `POST edges/automation`, `PATCH edges/config` (one key),
+   * `POST edges/maintenance/freeze|thaw`, `PATCH servers/config`,
+   * `PATCH sni/config {enabled}`. The spending limit is read here and set on
+   * each provider account.
+   */
+  import { tick } from 'svelte';
+  import { useQueryClient } from '@tanstack/svelte-query';
+  import { toast } from 'svelte-sonner';
+  import Bot from '@lucide/svelte/icons/bot';
+  import Radar from '@lucide/svelte/icons/radar';
+  import Users from '@lucide/svelte/icons/users';
+  import Server from '@lucide/svelte/icons/server';
+  import { Input } from '@client/components/ui/input';
+  import { Label } from '@client/components/ui/label';
+  import { Skeleton } from '@client/components/ui/skeleton';
+  import { Switch } from '@client/components/ui/switch';
+  import Link from '@client/components/Link.svelte';
+  import { searchParam } from '@client/lib/urlState.svelte';
+  import { codeExplain, codeFix, codeLabel } from '@client/lib/edgeCodes';
+  import {
+    clientCheckStatusQuery,
+    edgeConfigQuery,
+    edgeKeys,
+    freezeMaintenance,
+    invalidateConfig,
+    invalidateOverview,
+    maintenanceQuery,
+    patchEdgeConfig,
+    providersQuery,
+    setEdgeAutomation,
+    thawMaintenance,
+  } from '@client/lib/edgesApi';
+  import { invalidateServers, patchServerConfig, serverSummaryQuery } from '@client/lib/serversApi';
+  import { invalidateSni, patchSniConfig, sniConfigQuery } from '@client/lib/sniApi';
+  import { ApiCallError } from '@client/lib/api';
+  import AdminListState from '../../AdminListState.svelte';
+  import Card from '../../servers/ui/Card.svelte';
+  import PageHeader from '../../servers/ui/PageHeader.svelte';
+  import { codeOf } from '../../servers/lib/run';
+  import { serverErrorWords } from '../../servers/lib/words';
+  import ConfirmDialog from '../components/ConfirmDialog.svelte';
+  import { edgeErrorMessage } from '../lib/edgeErrors';
+  import { edgesPaths } from '../lib/routes';
+  import { money } from '../lib/planWords';
+  import { relativeTime } from '../lib/time';
+  import { sniErrorWords } from '../names/lib/words';
+  import { spendSummary } from '../providers/spendWords';
+  import { automationState } from '../simple/runWords';
+  import { ConfigForm } from './form.svelte';
+  import { fieldDomId } from './search';
+  import { EVERYDAY, EVERYDAY_HEADINGS, spendLimitWords, type EverydayRow } from './everyday';
+  import SettingNumber from './SettingNumber.svelte';
+  import SettingRow from './SettingRow.svelte';
+
+  const qc = useQueryClient();
+  const config = edgeConfigQuery();
+  const form = new ConfigForm(() => config.data);
+  const maintenance = maintenanceQuery();
+  const servers = serverSummaryQuery();
+  const sni = sniConfigQuery();
+  const providers = providersQuery();
+  const clientCheck = clientCheckStatusQuery();
+
+  const ICONS = { automation: Bot, checks: Radar, members: Users, backends: Server } as const;
+  const rowsOf = (h: string) => EVERYDAY.filter((r) => r.heading === h);
+
+  const replaces = $derived(config.data ? automationState(config.data.config).replaces : false);
+  const clientCheckReady = $derived(
+    clientCheck.data?.configured === true && clientCheck.data.health?.ok === true,
+  );
+  const spend = $derived(spendSummary(providers.data?.accounts ?? []));
+  const observable = $derived((servers.data?.instances ?? []).some((i) => i.observable));
+  const writable = $derived((servers.data?.instances ?? []).some((i) => i.writable));
+
+  // The line being saved (its control is disabled meanwhile), and each number's message.
+  let saving = $state<string | null>(null);
+  let errors = $state<Record<string, string | null>>({});
+
+  async function run(id: string, work: () => Promise<unknown>, done: string): Promise<void> {
+    saving = id;
+    try {
+      await work();
+      toast.success(done);
+    } catch (e) {
+      toast.error(edgeErrorMessage(e));
+      throw e;
+    } finally {
+      saving = null;
+    }
+  }
+
+  /** One key of the edge config, as one flat patch; warnings about what was stored follow. */
+  async function saveEdge(path: string, value: unknown, label: string): Promise<void> {
+    await run(
+      path,
+      async () => {
+        // The edit shows at once and stays until the config is read again (no flicker back).
+        form.set(path, value);
+        try {
+          const res = await patchEdgeConfig(form.patch([path]));
+          for (const w of res.warnings) {
+            const code = w.replace(/^edge\./, '');
+            toast.warning(codeLabel(code), {
+              description: [codeExplain(code), codeFix(code)].filter(Boolean).join(' '),
+            });
+          }
+          await qc.refetchQueries({ queryKey: edgeKeys.config });
+        } finally {
+          form.discard([path]);
+          invalidateConfig(qc);
+        }
+      },
+      `${label}: saved.`,
+    );
+  }
+
+  // --- the one automation switch (turning it on asks first)
+  let automationOpen = $state(false);
+  async function setAutomation(on: boolean): Promise<void> {
+    await run(
+      'automation',
+      async () => {
+        await setEdgeAutomation(on);
+        invalidateConfig(qc);
+      },
+      on ? 'Automatic replacement is on.' : 'Automatic replacement is paused.',
+    );
+  }
+
+  // --- pause new work (pausing asks first, with an optional reason)
+  let pauseOpen = $state(false);
+  let reason = $state('');
+  async function pause(): Promise<void> {
+    const view = await freezeMaintenance(reason.trim() || undefined);
+    qc.setQueryData(edgeKeys.maintenance, view);
+    reason = '';
+    invalidateConfig(qc);
+    invalidateOverview(qc);
+    toast.success('New address work is paused. Running work finishes.');
+  }
+  async function resume(): Promise<void> {
+    await run(
+      'maintenance.pause',
+      async () => {
+        const view = await thawMaintenance();
+        qc.setQueryData(edgeKeys.maintenance, view);
+        invalidateConfig(qc);
+        invalidateOverview(qc);
+      },
+      'New address work is allowed again.',
+    );
+  }
+
+  // --- the backend switches
+  async function setPanel(key: 'manage.observe' | 'manage.enabled', on: boolean): Promise<void> {
+    saving = key;
+    try {
+      await patchServerConfig({ [key]: on });
+      toast.success(
+        key === 'manage.observe'
+          ? on
+            ? 'Backends are read every ten minutes.'
+            : 'Backends are no longer read on a schedule.'
+          : on
+            ? 'Changes from here are on.'
+            : 'Changes from here are off.',
+      );
+    } catch (e) {
+      toast.error(serverErrorWords(codeOf(e)));
+    } finally {
+      saving = null;
+      invalidateServers(qc);
+      invalidateSni(qc);
+    }
+  }
+
+  async function setSniLists(on: boolean): Promise<void> {
+    saving = 'sni.enabled';
+    try {
+      await patchSniConfig({ enabled: on });
+      toast.success(on ? 'SNI lists are on.' : 'SNI lists are off.');
+    } catch (e) {
+      toast.error(sniErrorWords(e instanceof ApiCallError ? e.payload.error.code : null));
+    } finally {
+      saving = null;
+      invalidateSni(qc);
+    }
+  }
+
+  // --- a deep link to one line (`?field=`)
+  const fieldParam = searchParam('field', '');
+  let flash = $state<string | null>(null);
+  let handled: string | null = null;
+  const ready = $derived(!!config.data);
+  $effect(() => {
+    const raw = fieldParam.value.replace(/^edge\./, '');
+    if (!ready || !raw || handled === raw) return;
+    handled = raw;
+    if (!EVERYDAY.some((r) => r.id === raw)) return;
+    const smooth = !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    void tick().then(() => {
+      document
+        .getElementById(fieldDomId(raw))
+        ?.scrollIntoView({ block: 'center', behavior: smooth ? 'smooth' : 'auto' });
+      flash = raw;
+      setTimeout(() => {
+        if (flash === raw) flash = null;
+      }, 2500);
+    });
+  });
+
+  const switchClass = 'shrink-0';
+</script>
+
+{#snippet controlOf(r: EverydayRow, domId: string)}
+  {@const hint = `${domId}-hint`}
+  {@const busy = saving === r.id || (r.kind === 'edge-switch' && saving === r.path)}
+  {#if r.kind === 'automation'}
+    <Switch
+      id={`${domId}-c`}
+      class={switchClass}
+      disabled={busy}
+      aria-describedby={hint}
+      bind:checked={
+        () => replaces,
+        (v) => {
+          if (v) automationOpen = true;
+          else void setAutomation(false).catch(() => {});
+        }
+      }
+    />
+  {:else if r.kind === 'edge-switch'}
+    <Switch
+      id={`${domId}-c`}
+      class={switchClass}
+      disabled={busy}
+      aria-describedby={hint}
+      bind:checked={
+        () => form.bool(r.path), (v) => void saveEdge(r.path, v, r.label).catch(() => {})
+      }
+    />
+  {:else if r.kind === 'edge-number'}
+    <SettingNumber
+      id={`${domId}-c`}
+      describedBy={hint}
+      value={form.num(r.path)}
+      bounds={form.bounds(r.path)}
+      unit={r.unit}
+      disabled={busy}
+      bind:error={() => errors[r.id] ?? null, (v) => (errors[r.id] = v)}
+      onSave={(n) => saveEdge(r.path, n, r.label)}
+    />
+  {:else if r.kind === 'spend'}
+    <span class="text-sm font-medium tabular-nums">
+      {providers.data ? spendLimitWords(spend.caps, money) : '…'}
+    </span>
+    <Link
+      href={edgesPaths.providers()}
+      class="text-primary text-[12.5px] whitespace-nowrap underline underline-offset-4"
+    >
+      Providers
+    </Link>
+  {:else if r.kind === 'pause'}
+    <Switch
+      id={`${domId}-c`}
+      class={switchClass}
+      disabled={busy || !maintenance.data}
+      aria-describedby={hint}
+      bind:checked={
+        () => maintenance.data?.frozen === true,
+        (v) => {
+          if (v) pauseOpen = true;
+          else void resume().catch(() => {});
+        }
+      }
+    />
+  {:else if r.kind === 'panel'}
+    <Switch
+      id={`${domId}-c`}
+      class={switchClass}
+      disabled={busy || !servers.data}
+      aria-describedby={hint}
+      bind:checked={() => servers.data?.config[r.key] === true, (v) => void setPanel(r.key, v)}
+    />
+  {:else if r.kind === 'sni'}
+    <Switch
+      id={`${domId}-c`}
+      class={switchClass}
+      disabled={busy || !sni.data}
+      aria-describedby={hint}
+      bind:checked={() => sni.data?.config.enabled === true, (v) => void setSniLists(v)}
+    />
+  {/if}
+{/snippet}
+
+{#snippet note(r: EverydayRow)}
+  {#if errors[r.id]}
+    <p class="text-destructive m-0" role="alert">{errors[r.id]}</p>
+  {:else if r.kind === 'pause' && maintenance.data?.frozen}
+    <p class="text-warning m-0">
+      Paused{maintenance.data.since ? ` ${relativeTime(maintenance.data.since)}` : ''}{maintenance
+        .data.reason
+        ? `: ${maintenance.data.reason}`
+        : '.'}
+    </p>
+  {:else if r.kind === 'spend' && spend.atCap.length > 0}
+    <p class="text-warning m-0">At its limit: {spend.atCap.join(', ')}.</p>
+  {:else if r.kind === 'panel' && servers.data && !(r.key === 'manage.observe' ? observable : writable)}
+    <p class="text-muted-foreground m-0">
+      {r.key === 'manage.observe'
+        ? 'No backend here can be read yet.'
+        : 'No backend here can be changed yet.'}
+    </p>
+  {/if}
+{/snippet}
+
+<PageHeader title="Settings">
+  {#snippet meta()}
+    <span>
+      The switches you change most. Everything else is under
+      <Link href={edgesPaths.advancedSettings()} class="text-primary underline underline-offset-4"
+        >Advanced</Link
+      >.
+    </span>
+  {/snippet}
+</PageHeader>
+
+{#if config.isPending}
+  <div class="space-y-4">
+    <Skeleton class="h-64 rounded-xl" />
+    <Skeleton class="h-32 rounded-xl" />
+  </div>
+{:else if config.isError}
+  <AdminListState error={config.error} onRetry={() => config.refetch()} />
+{:else if config.data}
+  <div class="space-y-4">
+    {#each EVERYDAY_HEADINGS as h (h.id)}
+      <Card label={h.label} icon={ICONS[h.id]}>
+        {#each rowsOf(h.id) as r (r.id)}
+          {@const domId = fieldDomId(r.id)}
+          <SettingRow
+            id={domId}
+            label={r.label}
+            hint={r.hint}
+            labelFor={r.kind === 'spend' ? undefined : `${domId}-c`}
+            flash={flash === r.id}
+            stack={r.kind === 'edge-number' || r.kind === 'spend'}
+          >
+            {#snippet control()}{@render controlOf(r, domId)}{/snippet}
+            {#snippet message()}{@render note(r)}{/snippet}
+          </SettingRow>
+        {/each}
+      </Card>
+    {/each}
+  </div>
+{/if}
+
+<ConfirmDialog
+  bind:open={automationOpen}
+  title="Turn on automatic replacement?"
+  confirmLabel="Turn on"
+  onConfirm={() => setAutomation(true)}
+>
+  {#if clientCheckReady}
+    <p>
+      When an address looks blocked, FCP makes a new one in a tested location, checks it with its
+      own sing-box and Xray clients, and moves members to it. Nothing extra is billed until an
+      address is blocked.
+    </p>
+    <p>
+      With 2 addresses in use, members use the other one during a replacement. With 1, members in
+      the blocking country wait about 10 to 15 minutes.
+    </p>
+  {:else}
+    <p>
+      FCP replaces an address that looks blocked on any fronted node. It keeps one spare per
+      transport, billed by your provider.
+    </p>
+    <p>
+      It switches to a spare you have tested. Test each new spare from Action needed before it can
+      be used.
+    </p>
+  {/if}
+</ConfirmDialog>
+
+<ConfirmDialog
+  bind:open={pauseOpen}
+  title="Pause new address work?"
+  body="Running replacements finish. No new address, spare put in use or replacement starts until you resume, by hand or automatically. A blocked address is not replaced while paused."
+  confirmLabel="Pause new work"
+  danger
+  onConfirm={pause}
+>
+  <div class="mt-3 space-y-1.5">
+    <Label for="everyday-pause-reason">Reason (optional)</Label>
+    <Input
+      id="everyday-pause-reason"
+      maxlength={200}
+      placeholder="Backend upgrade in progress"
+      bind:value={reason}
+    />
+  </div>
+</ConfirmDialog>
