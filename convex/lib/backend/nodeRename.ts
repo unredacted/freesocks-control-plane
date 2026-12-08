@@ -13,6 +13,7 @@ import type { Doc, Id } from '../../_generated/dataModel';
 import { internal } from '../../_generated/api';
 import { ADDRESS_SEP, HOST_REMARK_MAX, addressRemark } from './hostRemark';
 import { relayRemarkRegex, templateHostRemark } from '../edges/hosts';
+import { NODE_SERIES_CAP } from '../checkHistory';
 
 /** The node name an origin row carries (origins keep a lower-case DNS-label form). */
 export const originNameOf = (name: string): string => name.trim().toLowerCase();
@@ -147,6 +148,14 @@ export async function bridgeNodeRename(
       .collect())
       await ctx.db.patch(run._id, { nodeName: name === from ? to : toOrigin, updatedAt: now });
   }
+
+  // The node's 24-hour check bars (convex/checkHistory.ts) are filed under its
+  // origin name: they follow it, or the page loses them until the next result.
+  for (const row of await ctx.db
+    .query('checkHistory')
+    .withIndex('by_node', (q) => q.eq('backendServerId', sid).eq('nodeName', fromOrigin))
+    .take(NODE_SERIES_CAP))
+    await ctx.db.patch(row._id, { nodeName: toOrigin });
 
   // Holds on unmanaged nodes, staged port requirements.
   for (const h of await ctx.db
