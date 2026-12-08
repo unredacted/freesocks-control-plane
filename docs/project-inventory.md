@@ -655,6 +655,10 @@ Convex runs these natively (no Workers triggers, no node-cron):
   orphaned ledger rows.
 - `country-keys-reconcile` (daily 05:45 UTC): recount the `stats:countryKeys` counter (how many
   keys are set to each country, Admin -> Servers -> Countries; `docs/edges.md` § The country view).
+- `node-keys-reconcile` (daily 05:55 UTC, and once after every deploy): recount the
+  `stats:nodeKeys` counter (keys per node and mode group; `docs/servers.md` § Node numbers).
+- `retention-check-history` (daily 04:55 UTC): delete the 24-hour check bar series nothing wrote
+  to for a day (`checkHistory`; `docs/servers.md` § Node numbers).
 - `edge-reconcile` (5 min): edges — re-kick stale rotations, settle edges with an
   unknown provider outcome by discovery, refresh provider health, drain → destroy with a
   claimed reverse-order ledger walk, pool upkeep (config-gated), finish origin deletes.
