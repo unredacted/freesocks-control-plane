@@ -307,7 +307,7 @@ export function frontedAddressWords(o: {
    */
   encrypted?: boolean;
 }): LinePart[] {
-  const addresses: LinePart = { text: "this node's addresses above", to: 'addresses' };
+  const addresses: LinePart = { text: "this node's addresses under Ways in", to: 'addresses' };
   if (o.twin)
     return o.encrypted === false
       ? [
