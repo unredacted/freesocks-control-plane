@@ -172,7 +172,7 @@ export function deliveryStatus(r: SniNameRow): Status {
     case 'waiting_test':
       return { word: 'Testing', dot: 'amber' };
     case 'to_send':
-      return { word: 'To send', dot: 'amber' };
+      return { word: 'Not sent to nodes yet', dot: 'amber' };
     case 'idle':
       return { word: d.onNode ? 'On node' : 'Ready', dot: 'grey' };
     case 'checking':
@@ -190,7 +190,7 @@ export function preferredStatus(state: PreferenceState, n: PageName | null): Sta
   if (state === 'blocked_there') return { word: 'Blocked', dot: 'red' };
   // The step still missing, across every port of its list (the server's answer).
   if (state === 'waiting_test') return { word: 'Testing', dot: 'amber' };
-  if (state === 'to_send') return { word: 'To send', dot: 'amber' };
+  if (state === 'to_send') return { word: 'Not sent to nodes yet', dot: 'amber' };
   if (state === 'no_fronted_node') return { word: 'Not fronted', dot: 'grey' };
   if (state === 'unusable' || !n) return { word: 'Unusable', dot: 'red' };
   return deliveryStatus(n.row);

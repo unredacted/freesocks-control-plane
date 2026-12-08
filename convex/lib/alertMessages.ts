@@ -165,7 +165,8 @@ export const adminPaths = {
   /** Countries -> Reachability (the old Probes page). */
   reachability: () => `${S}/countries/reachability`,
   family: (slug: string) => `${S}/snis/lists/${enc(slug)}`,
-  findNames: () => `${S}/snis/find`,
+  /** Find more SNIs (a dialog over the SNIs tab). */
+  findNames: () => `${S}/snis?find=1`,
   country: (code: string) => `${S}/countries/${enc(code.toUpperCase())}`,
   modes: () => '/admin/connection-modes',
   /** The Nodes tab; `backend` keeps one backend server. */
