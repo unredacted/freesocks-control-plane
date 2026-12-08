@@ -3460,6 +3460,34 @@ export default defineSchema({
     updatedAt: v.number(),
   }).index('by_target_country', ['targetKind', 'targetRef', 'country']),
 
+  // The last 24 hours of checks as half-hour counts (convex/checkHistory.ts,
+  // lib/checkHistory.ts, docs/servers.md "Node numbers"). One row per SERIES:
+  // FCP's own app check of one address (`lane: 'app'`), or one country's probe
+  // runs of one address at one port (`lane: 'probe'`). Written where the result
+  // lands (edgeClientCheck.record, probes.finishRun), never rebuilt from the
+  // runs; the node and transport are stamped from the address at that write so
+  // a node's rows are one indexed read. Counts only, no address. Rows not
+  // written for a day are swept (`checkHistory.sweep`).
+  checkHistory: defineTable({
+    series: v.string(),
+    lane: v.union(v.literal('app'), v.literal('probe')),
+    targetKind: v.union(v.literal('edge'), v.literal('relay')),
+    targetRef: v.string(),
+    port: v.optional(v.number()),
+    country: v.optional(v.string()),
+    // The node behind the address (an origin of a backend node), and the
+    // transport (the backend inbound tag) the address serves. Absent when the
+    // address is not in front of one backend node, or its transport is not known.
+    backendServerId: v.optional(v.id('backendServers')),
+    nodeName: v.optional(v.string()),
+    tag: v.optional(v.string()),
+    slots: v.array(v.object({ s: v.number(), ok: v.number(), warn: v.number(), bad: v.number() })),
+    updatedAt: v.number(),
+  })
+    .index('by_series', ['series'])
+    .index('by_node', ['backendServerId', 'nodeName'])
+    .index('by_updated', ['updatedAt']),
+
   // Measured member legs for latency ordering (edgeLatency.ts, docs/edges.md
   // "Latency over the whole path"): per L4 location (`<provider>:<placeKey>`)
   // and country, the median TCP connect time from vantages in that country
@@ -3662,6 +3690,13 @@ export default defineSchema({
     // not report them): the public load bands, lib/loadBands.
     cpuLoad5: v.optional(v.number()),
     cpuCores: v.optional(v.number()),
+    // Bytes the node moved so far on `day` (UTC) as the backend reported them
+    // at `at` (lib/nodeNumbers.ts). Kept through a cycle without a report; read
+    // only while `day` is today.
+    trafficToday: v.optional(v.object({ bytes: v.number(), day: v.string(), at: v.number() })),
+    // The most users online seen per half hour over the last day (slot =
+    // floor(time / 30 min)): the node page's peak and 24-hour line.
+    onlineSlots: v.optional(v.array(v.object({ s: v.number(), max: v.number() }))),
   })
     .index('by_server_name', ['backendServerId', 'name'])
     .index('by_server', ['backendServerId']),

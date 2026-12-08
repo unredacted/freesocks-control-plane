@@ -801,6 +801,8 @@ export const seedCutover = internalAction({
     // Then count the keys per country for the Countries pages (the first
     // deploy that ships the counter builds it here; a daily cron keeps it).
     await ctx.scheduler.runAfter(60_000, internal.countryKeyCounts.reconcile, {});
+    // And the keys per node for the Servers pages (convex/nodeKeyCounts.ts).
+    await ctx.scheduler.runAfter(90_000, internal.nodeKeyCounts.reconcile, {});
     // The fronted route's cached bodies move off the subscription rows into
     // their own table (convex/subscriptionBodies.ts), page by page; once, a
     // no-op afterwards. A rollback's pause is lifted first (going forward
