@@ -322,6 +322,21 @@ describe('a rename moves every reference', () => {
     const s = await seed();
     const directHost = s.panel.hosts.find((h) => h.remark === 'node-a | decoy-a.example')!;
     expect(directHost).toBeTruthy();
+    // The node's 24-hour check bars, and another node's (convex/checkHistory.ts).
+    const series = (nodeName: string) => ({
+      series: `probe:relay:${nodeName}:443:IR`,
+      lane: 'probe' as const,
+      targetKind: 'relay' as const,
+      targetRef: nodeName,
+      backendServerId: s.serverId,
+      nodeName,
+      slots: [{ s: 1, ok: 1, warn: 0, bad: 0 }],
+      updatedAt: Date.now(),
+    });
+    await s.t.run(async (ctx) => {
+      await ctx.db.insert('checkHistory', series('node-a'));
+      await ctx.db.insert('checkHistory', series('other'));
+    });
     const writesBefore = s.panel.writes.length;
     const res = await rename(s, 'node-b');
     expect(res.status).toBe(200);
@@ -355,7 +370,13 @@ describe('a rename moves every reference', () => {
       tokens: await ctx.db.query('apiTokens').collect(),
       aliases: await ctx.db.query('panelNodeAliases').collect(),
       inventory: await ctx.db.query('backendNodeInventory').collect(),
+      history: await ctx.db.query('checkHistory').collect(),
     }));
+    // The check bars follow the node to its new name; another node's stay.
+    expect(rows.history.map((h) => [h.series, h.nodeName]).sort()).toEqual([
+      ['probe:relay:node-a:443:IR', 'node-b'],
+      ['probe:relay:other:443:IR', 'other'],
+    ]);
     expect(rows.intent).toMatchObject({ name: 'node-b', formerNames: ['node-a'] });
     expect(rows.relay).toMatchObject({ nodeName: 'node-b', origin: { nodeName: 'node-b' } });
     expect(rows.relay!.renaming).toBeUndefined();

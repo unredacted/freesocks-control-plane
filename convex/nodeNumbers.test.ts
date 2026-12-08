@@ -314,6 +314,20 @@ describe('check bars', () => {
     expect(tree.nodes[0]!.numbers).toEqual(row!.numbers);
   });
 
+  test('a node whose backend name has capitals still finds its bars (origins keep it lowercased)', async () => {
+    const { t, serverId, edgeId } = await fronted();
+    await t.run((ctx) =>
+      ctx.db
+        .query('panelNodes')
+        .first()
+        .then((n) => ctx.db.patch(n!._id, { name: 'Node-One' })),
+    );
+    await probe(t, { kind: 'edge', ref: edgeId, target: '198.51.100.9:443' }, 'IR', [true]);
+    const [row] = await t.query(internal.nodeNumbers.forServer, { backendServerId: serverId });
+    expect(row!.name).toBe('Node-One');
+    expect(row!.checks.bars!.at(-1)).toBe('ok');
+  });
+
   test('a series nothing wrote to for a day is swept; a fresh one stays', async () => {
     vi.useFakeTimers();
     const { t, relayId, edgeId } = await fronted();

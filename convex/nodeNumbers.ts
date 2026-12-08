@@ -12,6 +12,7 @@ import { v } from 'convex/values';
 import type { Doc, Id } from './_generated/dataModel';
 import { internalQuery, type DatabaseReader } from './_generated/server';
 import { seriesOfNode } from './checkHistory';
+import { originNameOf } from './lib/backend/nodeRename';
 import { readNodeKeys } from './lib/nodeKeyCounts';
 import {
   cpuView,
@@ -49,7 +50,8 @@ export async function nodeNumbersOfServer(
   const out = new Map<string, NodeNumbersEntry>();
   for (const n of nodes) {
     const inv = invByUuid.get(n.nodeUuid) ?? invByName.get(n.name);
-    const series = await seriesOfNode(db, backendServerId, n.name);
+    // Check rows carry the node as its origin knows it (lowercased, trimmed).
+    const series = await seriesOfNode(db, backendServerId, originNameOf(n.name));
     out.set(n.name, {
       numbers: {
         keys: keysView(keys.byNode?.get(n.name), keys.byNode !== null, keys.countedAt),

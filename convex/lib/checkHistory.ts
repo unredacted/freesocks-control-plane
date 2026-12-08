@@ -23,6 +23,9 @@ export const CHECK_SLOT_MS = 30 * 60_000;
 /** Slots shown: 24 hours. */
 export const CHECK_SLOTS = 48;
 
+/** The series of one node read at most (a node has a handful of addresses, each a few countries). */
+export const NODE_SERIES_CAP = 600;
+
 export type CheckMark = 'ok' | 'warn' | 'bad' | 'none';
 /** What one result counts as. */
 export type CheckResultMark = 'ok' | 'warn' | 'bad';

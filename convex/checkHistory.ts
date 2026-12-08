@@ -17,7 +17,13 @@ import { internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import { internalMutation, type DatabaseReader, type MutationCtx } from './_generated/server';
 import { recordHeartbeat } from './cronHeartbeat';
-import { CHECK_SLOTS, CHECK_SLOT_MS, foldCheck, type CheckResultMark } from './lib/checkHistory';
+import {
+  CHECK_SLOTS,
+  CHECK_SLOT_MS,
+  NODE_SERIES_CAP,
+  foldCheck,
+  type CheckResultMark,
+} from './lib/checkHistory';
 
 interface CheckScope {
   backendServerId?: Id<'backendServers'>;
@@ -116,9 +122,6 @@ export async function recordCheckResult(
       ...fields,
     });
 }
-
-/** The series of one node, bounded (a node has a handful of addresses, each a few countries). */
-export const NODE_SERIES_CAP = 600;
 
 export async function seriesOfNode(
   db: DatabaseReader,
