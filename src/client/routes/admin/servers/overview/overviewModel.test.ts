@@ -683,7 +683,7 @@ describe('overviewTiles', () => {
         value: '41%',
         hint: '41 of 100 probe runs used in the last hour.',
         tone: 'neutral',
-        href: '/admin/servers/probes',
+        href: '/admin/servers/countries/reachability',
       },
     ]);
   });

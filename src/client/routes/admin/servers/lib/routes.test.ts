@@ -46,13 +46,12 @@ describe('the Servers section', () => {
     expect(serversPaths.node('u1', { test: 'e1' })).toBe('/admin/servers/nodes/u1?test=e1');
   });
 
-  test('seven tabs, and the tab each page lights up', () => {
+  test('six tabs, and the tab each page lights up', () => {
     expect(SERVERS_TABS).toEqual([
       'overview',
       'nodes',
       'countries',
       'snis',
-      'probes',
       'providers',
       'settings',
     ]);
@@ -73,7 +72,8 @@ describe('the Servers section', () => {
     expect(tab(edgesPaths.findNetwork('n1'))).toBe('snis');
     expect(tab(edgesPaths.sniPorts())).toBe('snis');
     expect(tab(edgesPaths.sniSettings())).toBe('snis');
-    expect(tab(edgesPaths.probes())).toBe('probes');
+    // Reachability (the old Probes tab) is a sub-view of Countries.
+    expect(tab(edgesPaths.reachability())).toBe('countries');
     expect(tab(edgesPaths.providers())).toBe('providers');
     expect(tab(edgesPaths.provider('a1'))).toBe('providers');
     expect(tab(edgesPaths.templates())).toBe('providers');

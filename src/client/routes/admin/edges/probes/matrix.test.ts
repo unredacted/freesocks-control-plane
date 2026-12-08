@@ -23,6 +23,8 @@ const target = (
   kind,
   ref: key.split(':')[1] ?? '',
   label: key,
+  address: null,
+  node: null,
   detail: kind === 'edge' ? 'published · upcloud' : 'x',
   enabled: true,
   reachability: { byCountry, updatedAt: null },

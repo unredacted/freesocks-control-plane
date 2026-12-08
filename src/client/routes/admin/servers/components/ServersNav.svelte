@@ -3,7 +3,9 @@
    * The Servers tab bar: one quiet row of plain links at the top of every
    * Servers page (the sidebar has a single "Servers" leaf):
    *
-   *   Overview | Nodes | Countries | SNIs | Probes | Providers | Settings
+   *   Overview | Nodes | Countries | SNIs | Providers | Settings
+   *
+   * Reachability (the old Probes tab) is a sub-view of Countries.
    *
    * Which tab a page lights: `tabOf` in ../lib/routes.ts. The Nodes link keeps
    * the selected backend server.
@@ -28,7 +30,6 @@
     { id: 'nodes', label: 'Nodes', href: serversPaths.nodes({ backend }) },
     { id: 'countries', label: 'Countries', href: edgesPaths.countries() },
     { id: 'snis', label: 'SNIs', href: edgesPaths.names() },
-    { id: 'probes', label: 'Probes', href: edgesPaths.probes() },
     { id: 'providers', label: 'Providers', href: edgesPaths.providers() },
     { id: 'settings', label: 'Settings', href: edgesPaths.settings() },
   ]);

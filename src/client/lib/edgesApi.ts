@@ -30,7 +30,7 @@
  * Request-body types not in the contracts are declared here (`CreateProviderBody`,
  * `RelayPatch`, …); the coordinator may lift them into the contracts later.
  */
-import { createQuery, type QueryClient } from '@tanstack/svelte-query';
+import { createQueries, createQuery, type QueryClient } from '@tanstack/svelte-query';
 import { z } from 'zod';
 import { apiClient } from './api';
 import { noteOrigins } from './edgesLive';
@@ -103,6 +103,7 @@ import {
   PreflightResponse,
   ProbeAuditResponse,
   ProbeManyRequestedResponse,
+  ProbeHistoryResponse,
   ProbeReachabilityMatrix,
   ProbeRequestedResponse,
   ProbeRunsResponse,
@@ -846,6 +847,9 @@ export const fetchProbeRuns = (targetKey: string, take = 50) =>
   apiClient.get(`${BASE}/probes?target=${enc(targetKey)}&take=${take}`, ProbeRunsResponse);
 export const fetchProbeMatrix = () =>
   apiClient.get(`${BASE}/probes/matrix`, ProbeReachabilityMatrix);
+/** The last 24 hours of checks by country and by address. */
+export const fetchProbeHistory = () =>
+  apiClient.get(`${BASE}/probes/history`, ProbeHistoryResponse);
 export const fetchProbeSummary = (range: ProbeRange) =>
   apiClient.get(`${BASE}/probes/summary?${probeRangeQs(range)}`, ProbeSummary);
 export const fetchProbeTargets = () =>
@@ -948,6 +952,7 @@ export const edgeKeys = {
   probeSummary: (qs: string) => [...ROOT, 'probes', 'summary', qs] as const,
   probeAudit: [...ROOT, 'probes', 'audit'] as const,
   probeSources: [...ROOT, 'probes', 'sources'] as const,
+  probeHistory: [...ROOT, 'probes', 'history'] as const,
   countries: [...ROOT, 'countries'] as const,
   // Under `countries`: a mark or a check invalidates the view too.
   countryViewSummary: [...ROOT, 'countries', 'view-summary'] as const,
@@ -1358,6 +1363,15 @@ export const probeRunsQuery = (targetKey: () => string | null) =>
       ),
   }));
 
+/** The last 24 hours of checks by country and by address: 60 s. */
+export const probeHistoryQuery = () =>
+  createQuery(() => ({
+    queryKey: edgeKeys.probeHistory,
+    queryFn: fetchProbeHistory,
+    staleTime: 30_000,
+    refetchInterval: 60_000,
+  }));
+
 /** Whether each probe source brings back evidence: 30 s. */
 export const probeSourcesQuery = () =>
   createQuery(() => ({
@@ -1402,6 +1416,25 @@ export const countryViewSummaryQuery = () =>
   }));
 
 /** One country's view: 60 s. */
+/**
+ * Several countries in full at once (the Countries tab's ways-in matrix),
+ * under the same keys as the country page, so one read serves both.
+ */
+export const countryViewsQuery = (countries: () => readonly string[]) =>
+  createQueries(() => ({
+    queries: countries().map((c) => ({
+      queryKey: edgeKeys.countryView(c),
+      queryFn: () => fetchCountryView(c),
+      staleTime: 30_000,
+      refetchInterval: 60_000,
+    })),
+    combine: (results) => ({
+      views: results.map((r) => r.data).filter((d): d is CountryViewResponse => !!d),
+      pending: results.some((r) => r.isPending),
+      error: results.find((r) => r.isError)?.error ?? null,
+    }),
+  }));
+
 export const countryViewQuery = (country: () => string) =>
   createQuery(() => ({
     queryKey: edgeKeys.countryView(country()),

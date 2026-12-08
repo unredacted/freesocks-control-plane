@@ -37,6 +37,7 @@ import {
   EdgeVerificationBinding,
   EdgeVerifyResponse,
   ProbeAuditResponse,
+  ProbeHistoryResponse,
   ProbeReachabilityMatrix,
   ProbeRequestedResponse,
   ProbeRunsResponse,
@@ -288,6 +289,7 @@ describe('origin admin routes', () => {
       'e1/live',
       'rotations/rot1',
       'probes/matrix',
+      'probes/history',
       'probes/summary',
       'probes/targets',
       'probes/audit',
@@ -1365,6 +1367,7 @@ describe('origin admin routes', () => {
     const summary = ProbeSummary.parse(await (await call('GET', 'probes/summary')).json());
     expect(summary.buckets.length).toBeGreaterThan(0);
     ProbeReachabilityMatrix.parse(await (await call('GET', 'probes/matrix')).json());
+    ProbeHistoryResponse.parse(await (await call('GET', 'probes/history')).json());
     const runs = ProbeRunsResponse.parse(
       await (await call('GET', `probes?target=edge:${publishedEdgeId}`)).json(),
     );

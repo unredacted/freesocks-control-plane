@@ -22,9 +22,10 @@ purpose: nothing here says which providers, regions, zones, targets or names a g
 uses.
 
 Admin surface: **Admin → Servers** (`/admin/servers/...`, every page and its tab in
-`docs/servers.md` "The page") and `/api/v1/admin/edges/*`; probe telemetry is the **Probes** tab
-(`/admin/servers/probes`). A backend node's own page is on Servers, with its edges embedded. The
-old `/admin/edges/...` addresses (and `/admin/telemetry/probes`) redirect to their Servers page. Every request under the
+`docs/servers.md` "The page") and `/api/v1/admin/edges/*`; probe telemetry is **Reachability**,
+a sub-view of the Countries tab (`/admin/servers/countries/reachability`). A backend node's own
+page is on Servers, with its edges embedded. The old `/admin/edges/...` addresses (and
+`/admin/telemetry/probes`, `/admin/servers/probes`) redirect to their Servers page. Every request under the
 API prefix is HPKE-sealed by verb class (see [Sealing](#sealing)).
 How to take one node from the role run to a member connection is the runbook
 "Deploy a fronted node" in `docs/servers.md`.
@@ -2689,10 +2690,12 @@ the quarantine resolver (shown in the node page's Summary, `relay/OriginNotices.
 backend node and has no edge yet shows the first-edge card: provision one, where a named, tested
 account is allowed before it is trusted and the edge waits unpublished, or import a front), the
 per-account page
-(`/admin/servers/providers/<id>`, above), **All templates**, **Probes** (the old `/admin/telemetry/probes`
-redirects; a **Sources** panel says whether each source brings back evidence, a failing one
-with its last failure in words; a target's run history is grouped by round, control vantages
-labelled "control", and for an edge each round's finding per country) and **Settings** (one searchable page, below). Codes
+(`/admin/servers/providers/<id>`, above), **All templates**, **Reachability** (Countries -> Reachability, the old Probes page; the old
+`/admin/telemetry/probes` and `/admin/servers/probes` redirect; **Sources** as master and detail
+says whether each source brings back evidence, a failing one with its last failure in words; the
+matrix of every watched address against every country, worst first, with Probe now; a target's
+run history is grouped by round, control vantages labelled "control", and for an edge each
+round's finding per country) and **Settings** (one searchable page, below). Codes
 are never shown bare: `src/shared/contracts/edgeCodes.ts` holds the vocabularies and
 `src/client/lib/edgeCodes.ts` the words. Section paths are spelled only in
 `src/client/routes/admin/edges/lib/routes.ts`; API paths only in `src/client/lib/edgesApi.ts`.
@@ -5366,7 +5369,7 @@ Globalping budget does not move. Never by network type, whatever the setting: co
 (one vantage each in an uncensored country: any probe that answers tells a blocked address from a
 broken one, and a home-network tag there could leave a control country with no probe) and the
 timing of a candidate's site from a node's place (§ "Finding names": the node sits in a data
-centre). check-host.net and RIPE Atlas do not tag their vantages. The Probes page shows, per
+centre). check-host.net and RIPE Atlas do not tag their vantages. Reachability shows, per
 country of each run, how many results came from home networks and how many from data centres.
 `edge.probe.networks` replaced the switch `edge.probe.preferEyeball` (§ "Deploy notes").
 
@@ -5540,7 +5543,7 @@ check each front's **base domain** beside its name (`convex/probeDomains.ts`, ru
   suspicion as `edgeEvidence[].nameBlocked` / `domainBlocked`), the attention row and the
   operator alert of an unreachable address (`edge_unreachable` facts `nameBlockedIn` /
   `domainBlockedIn`; the alert then says what a whole-domain block needs), the country page's
-  probe line for an address (`CountryViewProbes.nameBlock`), and the Probes page, where the base
+  probe line for an address (`CountryViewProbes.nameBlock`), and Reachability, where the base
   domains are their own group after the edges. The admin's edge read carries
   `baseDomain` and `nameBlocks` (`GET edges?relayId=`, the edge detail).
 - **Replacement.** A DETECTOR replacement takes no new name under a base domain that every
@@ -5738,14 +5741,14 @@ account}` (the tests the probe rounds asked in the last hour, the setting, the n
 - **In the admin.** The node page and the edge drawer (per address, per checked country, with
   "Mark for a country" and "Check from every country now"), the provider account page's
   Countries card (location x country grades, location marks, conflicts), the protect sheet
-  (grades per offered location, the new addresses' first rounds) and the Probes page (sources,
+  (grades per offered location, the new addresses' first rounds) and Reachability (sources,
   rounds, controls); § Admin section. The overview's `blockedSince` is when the edge's own state
   last turned blocked there (the newest `edge.country.state` audit row of that country, when it
   is a block; the tracks keep only the last confirmation). Every round result, reason and
   failure class has its sentence in `src/client/routes/admin/edges/lib/statusWords.ts`, pinned
   by a test that reads the rules above for the literals they write. Attention: warning
   `country_wide_failure` (fleet, one per checked country where a round within
-  `standbyRecheckHours` was held `country_wide`; action: the Probes page) and warning
+  `standbyRecheckHours` was held `country_wide`; action: Reachability) and warning
   `new_edge_blocked_in` (an active address never in use whose round there came back blocked
   while it was never proven there, or whose state is blocked; a held round or a country the
   operator marked does not count).
@@ -6472,49 +6475,50 @@ Read only: it decides nothing and writes nothing (`convex/edgeCountryView.ts`, p
     is counted for no country. A guess is a guess: with detection off there are none, and a
     member behind a VPN is guessed where the VPN is.
 
-**The pages** (`src/client/routes/admin/edges/countries/`). The Countries tab
-(`/admin/servers/countries`, sub-views Countries and Lists) lists every censored country, each
-with how many keys are set to it, then one "Keys by country" paragraph (the opt-out, freedom keys
-with neither and when that was last counted, and what the counts leave out; `keyWords.ts`), then
-edits the list itself (§ The censored-country list: "Add a country", order, the two switches per
-country, one Save), under one line saying the list also drives the sign-up "Where are you
-connecting from?" choice, the status page matrix and the mode suggestion. Below it the
-**Delivery** card holds "Where members connect from" (guess, ask, order by country and by
-distance, how long a guess lasts, the service's own exit ranges, the exit location for each
-country); its Save sends only those keys (`delivery.ts` `DELIVERY_KEYS`) in one partial
-`PATCH /api/v1/admin/settings`, and Admin -> Settings leaves them out of its own save. Both cards
-moved from Admin -> Settings, which keeps link cards in their place.
+**The pages** (`src/client/routes/admin/edges/countries/`, laid out in `docs/servers.md`
+"Countries and Reachability"). The Countries tab (`/admin/servers/countries`, sub-views
+Countries, Reachability and Country lists) shows one card per censored country (its pill, how
+many of its ways in are reachable and how many networks the newest round reached, its 24-hour
+bars and the ways in that fail there), then **Ways in by country** (every address in use against
+every country, worst first), then the keys no country owns ("Keys by country": three tiles, the opt-out,
+freedom keys with neither and when that was last counted, keys guessed off the list, then one lead
+line with what the counts leave out behind More; `keyWords.ts` `keysCard`). The card, the matrix column and the country page count the same thing: the
+country view's published addresses (`totals.addresses`).
 
-One country (`/admin/servers/countries/<CC>[?section=]`) shows one section at a time, picked by a
-section bar (`sections.ts`; Summary when `?section=` is missing or unknown):
+The list editor and the **Delivery** card (they move to Settings) are at
+`/admin/servers/countries?manage=1` until then, one line from the cards: the list itself (§ The
+censored-country list: "Add a country", order, the two switches per country, one Save), under one
+line saying the list also drives the sign-up "Where are you connecting from?" choice, the status
+page matrix and the mode suggestion; then Delivery, "Where members connect from" (guess, ask,
+order by country and by distance, how long a guess lasts, the service's own exit ranges, the exit
+location for each country), whose Save sends only those keys (`delivery.ts` `DELIVERY_KEYS`) in
+one partial `PATCH /api/v1/admin/settings`; Admin -> Settings leaves them out of its own save.
 
-- **Summary**: the totals, what is switched off, how many keys are set to the country (by the
-  member's own answer and by FCP's guess, with what the count leaves out), and one line per
-  section linking to it.
-- **Addresses for this country**: the locations set for it (with "Add a location", which opens
-  Providers), then every origin's transports: the protocol, what a member here is handed in one
-  line (`handedSummary`; shares worth a look, like members starting on a blocked address, in
-  amber), the handshake gap as a chip, and the full words behind "How members here are handed
-  this". Each address is one row (state, address with its IPv6 one and provider location under
-  it, share of members here, path in ms; a container query folds the two figures under the
-  address in a narrow card) whose chevron opens why it counts as it does, how long that stands,
-  its lists (a warning icon on the row when it left one) and the evidence. Whose numbers these
-  are sits behind a small disclosure at the top. The per-country edges design's card
-  goes in its `perCountry` slot, between the locations and the origins.
+One country (`/admin/servers/countries/<CC>[?tab=]`) shows one tab at a time (`sections.ts`;
+Overview when `?tab=` is missing or unknown; an old `?section=` redirects to its tab, Summary to
+Overview and Probes to Reachability):
+
+- **Overview**: four tiles (ways in reachable, blocked here, networks checked, keys set to it by
+  the member's own answer and by FCP's guess), the country's 24-hour bars, What fails here (each
+  blocked way in opens into why; a node with no working way in left; what is switched off; outside
+  checks that fall short) and one line per other tab linking to it.
+- **Addresses**: every address from here (ways in first, worst first, one pill each: Works,
+  Blocked, Some networks, Not known), each opening into why it counts as it does, how long that
+  stands, its lists and the evidence; then the provider locations set for it.
 - **SNIs**: first "What a member gets" for one sample member there (§ What a member gets; a
   country off the censored-country list says it is not sampled), then the country's own list
-  (`CountrySnisCard`: each SNI once over every node, with
-  its state here and whether it is shared, only for this country or not used there), then each
-  REALITY transport's SNIs from here, with the name-check probe note.
-- **Lists**: the country lists FCP follows for it.
-- **Probes**: the coverage lines, then the Probes tab's matrix with only this country's column
-  (`ProbeMatrix` `country`); Probe now and runs work as on the Probes tab.
-- **Checks from here**: the country's two switches on the censored-country list, each saved at
-  once (the whole list, only that switch changed), with the risk of checks from inside beside
-  it; a country off the list can be added here.
-- **Exit**: where new keys of members who chose it go, and its row of `delivery.country.exits`
-  (Save sends the whole setting with only this row changed).
+  (`CountrySnisCard`: each SNI once over every node, with its state here and whether it is
+  shared, only for this country or not used there), then each REALITY transport's SNIs from here,
+  with the name-check probe note.
+- **Reachability**: the Reachability matrix with only this country's column and each row's
+  24-hour bars from here; Probe now and the run history work as on Reachability.
+- Under **More**: **Country lists** (the lists FCP follows for it), **Checks from here** (its two
+  switches on the censored-country list, each saved at once, the whole list with only that switch
+  changed, with the risk of checks from inside beside it; a country off the list can be added
+  here) and **Exit** (where new keys of members who chose it go, and its row of
+  `delivery.country.exits`; Save sends the whole setting with only this row changed).
 
+**Check now** (the header) asks one probe round of the country's ways in.
 "Mark an address for this country" (the header) picks one of the page's edge addresses and opens
 the same mark dialog as an address row (`POST countries/marks`, preset to this country; off for
 a country not on the list, which the server refuses).

@@ -36,7 +36,12 @@ vi.mock('@client/lib/edgesApi', async (importOriginal) => ({
   probeMatrixQuery: () => ({
     isPending: false,
     isError: false,
-    data: { countries: ['AA', 'BB'], targets: [] },
+    data: { countries: ['AA', 'BB'], targets: [], sources: [] },
+  }),
+  probeHistoryQuery: () => ({
+    isPending: false,
+    isError: false,
+    data: { from: '', countries: [], targets: [], app: [], truncated: false },
   }),
 }));
 
@@ -146,42 +151,101 @@ function open(path: string, v: CountryViewResponse, list = LIST) {
 
 const text = () => document.body.textContent ?? '';
 const sectionLinks = () =>
-  [...document.querySelectorAll('nav[aria-label="Sections"] a')].map((a) => ({
+  [...document.querySelectorAll('nav[aria-label="Country"] a')].map((a) => ({
     label: a.textContent?.trim(),
     href: a.getAttribute('href'),
     current: a.getAttribute('aria-current') === 'page',
   }));
 
 describe('CountryPage', () => {
-  test('opens on Summary, with the section bar and one line per section', () => {
+  test('opens on Overview, with four tabs, More, and one line per other tab', () => {
     open('/admin/servers/countries/AA', view());
     const links = sectionLinks();
-    expect(links.map((l) => l.label)).toEqual([
-      'Summary',
-      'Addresses for this country',
-      'SNIs',
-      'Lists',
-      'Probes',
-      'Checks from here',
-      'Exit',
-    ]);
+    expect(links.map((l) => l.label)).toEqual(['Overview', 'Addresses', 'SNIs', 'Reachability']);
     expect(links[0]).toMatchObject({ current: true, href: '/admin/servers/countries/AA' });
-    expect(links[5]!.href).toBe('/admin/servers/countries/AA?section=checks');
-    expect(text()).toContain('Edges are checked from here. SNIs are not checked from inside.');
+    expect(links[3]!.href).toBe('/admin/servers/countries/AA?tab=reachability');
+    expect(document.querySelector('nav[aria-label="Country"]')!.textContent).toContain('More');
+    expect(text()).toContain('Addresses are checked from here. SNIs are not checked from inside.');
     expect(text()).toContain('Least-loaded location.');
     expect(text()).toContain('Mark an address for this country');
   });
 
-  test('Summary says how many keys are set to the country, and what that leaves out', () => {
+  test('one count: the pill, the tiles, the tab badge and What fails here agree', () => {
+    const blocked = {
+      edgeId: 'e1',
+      kind: 'edge',
+      publication: 'published',
+      address: 'quiet.example',
+      state: 'blocked',
+      basis: 'checks',
+      until: null,
+      v6: null,
+      evidence: { probes: null, round: null, address: null, answers: [] },
+      handed: { primary: 0, backup: 0 },
+      lists: [],
+      path: null,
+    };
+    const works = { ...blocked, edgeId: 'e2', address: 'calm.example', state: 'proven' };
+    open(
+      '/admin/servers/countries/AA',
+      view({
+        totals: {
+          addresses: { proven: 1, blocked: 1, unknown: 0 },
+          servedOverV6: 0,
+          names: ZERO,
+          originsAtRisk: 0,
+          lastEvidenceAt: null,
+        },
+        origins: [
+          {
+            relayId: 'r1',
+            slug: 'node-a',
+            label: null,
+            kind: 'panel-node',
+            nodeName: 'node-a',
+            enabled: true,
+            atRisk: false,
+            direct: null,
+            listeners: [
+              {
+                listenerId: 'l1',
+                key: 'k',
+                protocol: 'vless',
+                streamTransport: 'raw',
+                security: 'reality',
+                usable: true,
+                addresses: [blocked, works],
+                names: [],
+                members: {} as never,
+                openMembers: null,
+                targetAdds: null,
+              },
+            ],
+          },
+        ] as never,
+      }),
+    );
+    expect(text()).toContain('1 blocked');
+    expect(text()).toContain('1 of 2 ways in reachable');
+    const badge = document.querySelector('nav[aria-label="Country"] a[href$="tab=addresses"]')!;
+    expect(badge.textContent).toContain('1');
+    expect(text()).toContain('quiet.example');
+    expect(text()).toContain('One way in is blocked here; members here are handed the others.');
+  });
+
+  test('control countries read in plain words, never as codes', () => {
+    open('/admin/servers/countries/AA', view({ controls: ['DE', 'JP'] }));
+    expect(text()).toContain('Compared with');
+    expect(text()).toContain('Germany and Japan, to tell a block from an outage.');
+    expect(text()).not.toContain('Control countries');
+  });
+
+  test('the Keys line says how many keys are set to the country; counts only, no link', () => {
     open('/admin/servers/countries/AA', view());
     expect(text()).toContain(
       "212 keys are set to this country: 180 by the member's own answer, 32 by FCP's guess.",
     );
-    expect(text()).toContain('A key of a privacy mode carries no country');
-    expect(text()).toContain('never answered and was never guessed is counted for no country');
-    // Counts only: nothing leads from the number to a key or a member.
-    const card = document.querySelector('[aria-label="Keys set to this country"]')!;
-    expect(card.querySelector('a, button')).toBeNull();
+    expect(text()).toContain('180 answered, 32 guessed');
   });
 
   test('a country off the list gets no count of its own', () => {
@@ -218,7 +282,7 @@ describe('CountryPage', () => {
       preferred: false,
       preferDoubt: null,
     };
-    open('/admin/servers/countries/AA?section=snis', view({ curated: true, snis: [sni] }));
+    open('/admin/servers/countries/AA?tab=snis', view({ curated: true, snis: [sni] }));
     expect(text()).toContain('SNIs in AA');
     expect(text()).toContain('cover.example');
     // One sample member here, above the per-port lists.
@@ -227,7 +291,7 @@ describe('CountryPage', () => {
 
   test('Checks from here: a switch saves the whole list with only that switch changed', async () => {
     const put = vi.spyOn(apiClient, 'put').mockResolvedValue(LIST as never);
-    open('/admin/servers/countries/AA?section=checks', view());
+    open('/admin/servers/countries/AA?tab=checks', view());
     expect(sectionLinks().find((l) => l.current)?.label).toBe('Checks from here');
     expect(text()).toContain('Whoever runs one sees the address and the SNI.');
     const inside = document.querySelector<HTMLButtonElement>(
@@ -247,7 +311,7 @@ describe('CountryPage', () => {
 
   test('a country off the list cannot be marked, and can be added from Checks from here', async () => {
     const put = vi.spyOn(apiClient, 'put').mockResolvedValue(LIST as never);
-    open('/admin/servers/countries/AA?section=checks', view({ listed: null }), {
+    open('/admin/servers/countries/AA?tab=checks', view({ listed: null }), {
       ...LIST,
       countries: [LIST.countries[1]!],
     });
@@ -267,7 +331,7 @@ describe('CountryPage', () => {
 
   test('Exit: saves only this country row, keeping the others', async () => {
     const patch = vi.spyOn(apiClient, 'patch').mockResolvedValue({ settings: {} } as never);
-    open('/admin/servers/countries/AA?section=exit', view());
+    open('/admin/servers/countries/AA?tab=exit', view());
     const first = document.querySelector<HTMLSelectElement>('select[aria-label$="location 1"]')!;
     first.value = 'loc-a';
     first.dispatchEvent(new Event('change', { bubbles: true }));

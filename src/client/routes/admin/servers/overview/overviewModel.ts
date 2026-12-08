@@ -749,7 +749,7 @@ export function overviewTiles(t: TilesInput): Tile[] {
       href: edgesPaths.countries(),
     },
     { id: 'spend', ...spendTile(t.providers), href: edgesPaths.providers() },
-    { id: 'probes', ...probeTile(t.probe), href: edgesPaths.probes() },
+    { id: 'probes', ...probeTile(t.probe), href: edgesPaths.reachability() },
   ];
 }
 

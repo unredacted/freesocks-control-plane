@@ -8,6 +8,7 @@ import {
   CHECK_SLOT_MS,
   appCheckMark,
   checkBars,
+  countryHistory,
   firstShownSlot,
   foldCheck,
   probeVerdictMark,
@@ -122,5 +123,80 @@ describe('result marks', () => {
     expect(appCheckMark('address_failed')).toBe('bad');
     expect(appCheckMark('egress_mismatch')).toBe('bad');
     expect(appCheckMark('node_unreachable')).toBe('bad');
+  });
+});
+
+describe('countryHistory (the Countries tab)', () => {
+  const now = NOW;
+  const s = slotOf(NOW);
+  const slot = (ok: number, bad: number, at = s): CheckSlot => ({ s: at, ok, warn: 0, bad });
+  const probe = (
+    targetRef: string,
+    country: string,
+    slots: CheckSlot[],
+    kind: 'edge' | 'relay' = 'edge',
+  ) => ({
+    lane: 'probe' as const,
+    targetKind: kind,
+    targetRef,
+    country,
+    slots,
+  });
+
+  test('a country sums every address checked from there; one blocked of four reads as warn', () => {
+    const h = countryHistory(
+      [
+        probe('e1', 'IR', [slot(0, 1)]),
+        probe('e2', 'IR', [slot(1, 0)]),
+        probe('e3', 'IR', [slot(1, 0)]),
+        probe('e4', 'IR', [slot(1, 0)]),
+        probe('e1', 'RU', [slot(1, 0)]),
+      ],
+      now,
+    );
+    expect(h.countries.map((c) => [c.country, c.bars.at(-1)])).toEqual([
+      ['IR', 'warn'],
+      ['RU', 'ok'],
+    ]);
+    expect(h.countries[0]!.bars).toHaveLength(CHECK_SLOTS);
+    expect(h.from).toBe(new Date(firstShownSlot(now) * CHECK_SLOT_MS).toISOString());
+  });
+
+  test('an address sums its ports per country; app checks stand apart and never join a country', () => {
+    const h = countryHistory(
+      [
+        probe('r1', 'IR', [slot(1, 0)], 'relay'),
+        probe('r1', 'IR', [slot(0, 1)], 'relay'),
+        { lane: 'app', targetKind: 'edge', targetRef: 'e1', slots: [slot(1, 0)] },
+      ],
+      now,
+    );
+    expect(h.targets).toEqual([
+      {
+        targetKind: 'relay',
+        targetRef: 'r1',
+        countries: [{ country: 'IR', bars: expect.any(Array) }],
+      },
+    ]);
+    // ok + bad in one half hour: half bad -> bad.
+    expect(h.targets[0]!.countries[0]!.bars.at(-1)).toBe('bad');
+    expect(h.app.map((a) => [a.targetRef, a.bars.at(-1)])).toEqual([['e1', 'ok']]);
+    expect(h.countries.map((c) => c.country)).toEqual(['IR']);
+  });
+
+  test('nothing in the window is left out, so a page hides the line', () => {
+    const old = slot(1, 0, s - CHECK_SLOTS - 2);
+    const h = countryHistory(
+      [
+        probe('e1', 'IR', [old]),
+        { lane: 'app', targetKind: 'edge', targetRef: 'e1', slots: [old] },
+      ],
+      now,
+      true,
+    );
+    expect(h.countries).toEqual([]);
+    expect(h.targets).toEqual([]);
+    expect(h.app).toEqual([]);
+    expect(h.truncated).toBe(true);
   });
 });

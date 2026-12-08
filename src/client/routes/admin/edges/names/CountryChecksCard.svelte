@@ -88,7 +88,7 @@
         <p class="text-muted-foreground">
           {checkedIn.length > 0 ? `${checkedIn.join(', ')}.` : 'None.'}
           These are the countries on the censored-country list with "Check SNIs from inside" on.
-          <Link href={edgesPaths.countries()} class="underline underline-offset-2">
+          <Link href={edgesPaths.countries({ manage: '1' })} class="underline underline-offset-2">
             Change them on the Countries tab.
           </Link>
         </p>
