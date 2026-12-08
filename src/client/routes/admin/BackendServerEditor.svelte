@@ -14,7 +14,12 @@
   import { createMutation } from '@tanstack/svelte-query';
   import { adminTiersQuery } from '../../lib/queries';
   import { toast } from 'svelte-sonner';
-  import { z as zod } from 'zod';
+  import {
+    TestResponse,
+    backendPayload,
+    testBody,
+    type BackendFormValues,
+  } from './servers/lib/backendForm';
 
   /**
    * Modal editor for a single backend instance (any type). On create the admin
@@ -106,38 +111,33 @@
     testResult = null;
   });
 
-  function testBody(): Record<string, unknown> | { error: string } {
-    // On edit, blank fields fall back SERVER-SIDE to the stored config (the
-    // secrets deliberately never round-trip to the client) — so an existing
-    // instance is testable without retyping its token/apiUrl. Anything typed
-    // here still overrides the stored value for the test.
-    if (backend === 'remnawave') {
-      if (isEdit) {
-        return {
-          backend,
-          id: server!.id,
-          ...(baseUrl ? { baseUrl } : {}),
-          ...(apiToken ? { apiToken } : {}),
-        };
-      }
-      if (!baseUrl || !apiToken) return { error: 'Enter a base URL and an API token to test' };
-      return { backend, baseUrl, apiToken };
-    }
-    if (isEdit) {
-      return {
-        backend,
-        id: server!.id,
-        ...(apiUrl ? { apiUrl } : {}),
-        websocketEnabled,
-        websocketDomain: websocketDomain || null,
-      };
-    }
-    if (!apiUrl) return { error: 'Enter an apiUrl to test' };
-    return { backend, apiUrl, websocketEnabled, websocketDomain: websocketDomain || null };
+  // The form's values, for the shared logic (servers/lib/backendForm.ts).
+  function values(): BackendFormValues {
+    return {
+      backend,
+      name,
+      slug,
+      location,
+      locationLabel,
+      locationLat: locationLatText,
+      locationLng: locationLngText,
+      isActive,
+      priority,
+      maxKeys: maxKeysText,
+      allowedTierIds,
+      baseUrl,
+      apiToken,
+      apiUrl,
+      websocketEnabled,
+      websocketDomain,
+      prometheusUrl,
+    };
   }
 
   async function runTest() {
-    const body = testBody();
+    // On edit, blank fields fall back SERVER-SIDE to the stored config (the
+    // secrets never round-trip to the client).
+    const body = testBody(values(), isEdit ? server!.id : null);
     if ('error' in body) {
       testResult = { ok: false, message: body.error as string };
       return;
@@ -145,14 +145,10 @@
     testing = true;
     testResult = null;
     try {
-      const TestResp = zod.union([
-        zod.object({ ok: zod.literal(true), keyCount: zod.number() }),
-        zod.object({ ok: zod.literal(false), error: zod.string() }),
-      ]);
       const result = await apiClient.post(
         '/api/v1/admin/backend-servers/test-connection',
         body,
-        TestResp,
+        TestResponse,
       );
       testResult = result.ok
         ? { ok: true, message: `Reachable. Current key count: ${result.keyCount}` }
@@ -164,42 +160,7 @@
     }
   }
 
-  function buildPayload(): Record<string, unknown> {
-    const common: Record<string, unknown> = { name, slug, isActive, priority };
-    // Blank clears the location (the instance drops out of the member picker).
-    common.location = location.trim() || null;
-    common.locationLabel = locationLabel.trim() || null;
-    // Coordinates travel as a pair: both parsed, or both null (clears the map
-    // dot). A half-filled pair is a mistake — refuse it here with a clear
-    // message instead of relaying the server's validation error.
-    const latRaw = locationLatText.trim();
-    const lngRaw = locationLngText.trim();
-    if ((latRaw === '') !== (lngRaw === '')) {
-      throw new Error('Enter both map coordinates (or clear both)');
-    }
-    const lat = latRaw === '' ? null : Number(latRaw);
-    const lng = lngRaw === '' ? null : Number(lngRaw);
-    if ((lat != null && !Number.isFinite(lat)) || (lng != null && !Number.isFinite(lng))) {
-      throw new Error('Map coordinates must be decimal numbers (e.g. 39.1 and -94.6)');
-    }
-    common.locationLat = lat;
-    common.locationLng = lng;
-    // Blank = clear the cap (null); a positive integer sets it.
-    const parsedMax = parseInt(maxKeysText.trim(), 10);
-    common.maxKeys = Number.isInteger(parsedMax) && parsedMax >= 1 ? parsedMax : null;
-    // [] = every tier.
-    common.allowedTierIds = allowedTierIds;
-    if (backend === 'remnawave') {
-      if (baseUrl) common.baseUrl = baseUrl;
-      if (apiToken) common.apiToken = apiToken;
-    } else {
-      if (apiUrl) common.apiUrl = apiUrl;
-      common.websocketEnabled = websocketEnabled;
-      common.websocketDomain = websocketDomain || null;
-      common.prometheusUrl = prometheusUrl || null;
-    }
-    return common;
-  }
+  const buildPayload = () => backendPayload(values());
 
   const save = createMutation(() => ({
     mutationFn: async () => {

@@ -371,7 +371,9 @@ export const AUDIT_PAYLOAD_ALLOWLIST: Readonly<Record<string, readonly string[]>
   'servers.profile.transition': ['backendSlug', 'closed', 'held', 'acknowledged'],
   'servers.profile.transition_released': ['backendSlug', 'held'],
   'servers.node.settings': ['backendSlug', 'name', 'change'],
-  'servers.node.direct_confirmed': ['backendSlug', 'name'],
+  'servers.node.direct_confirmed': ['backendSlug', 'name', 'by'],
+  // FCP's app check on a direct node (nodeAppCheck.ts): its outcome as code words.
+  'servers.node.app_check': ['backendSlug', 'name', 'state', 'code'],
   // A node serving an extra mode beside its own (nodeExtraModes.ts): the mode
   // slug, the (port, protocol) its firewall opens, and a code word. Never an
   // address, a certificate or a pin.

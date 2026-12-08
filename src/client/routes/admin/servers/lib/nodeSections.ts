@@ -1,88 +1,191 @@
 /**
- * The sections of a node's page (pure; unit-tested in nodeSections.test.ts).
+ * The tabs of a node's page (pure; unit-tested in nodeSections.test.ts).
  *
  * A backend node (`/admin/servers/nodes/:uuid`) and an origin added by hand
- * (`/admin/servers/origins/:slug`) share one layout: a section bar over one
- * scroll, and a "Technical details" fold, closed by default, holding the
- * whole origin page (its tabs, drawers and actions). An origin added by hand
- * has no Transports, SNIs or Modes.
+ * (`/admin/servers/origins/:slug`) share one shell (servers/node/NodeShell.svelte):
+ * a header, then the tabs
  *
- * URL state: `?section=` (summary | addresses | transports | snis | modes |
- * activity | details) scrolls to a section; `details` opens the fold, and so
- * does any of the origin page's own params (`?tab=`, `?edge=`, `?rotation=`,
- * `?listener=`). `?run=<id>` shows a fronting run's progress in Summary,
- * `?front=1` opens the protect sheet for this node.
+ *   Overview | Ways in | Transports | Checks | Activity | Advanced
  *
- * The old origin details address (`/admin/servers/origins/:slug/details`,
- * before that `/admin/edges/relays/:slug`) needs the node lookup to know
- * where to go, so its page component redirects (../../edges/RelayPage.svelte),
- * with `detailsSearch` mapping its query: the Overview tab lands on Summary
- * (its quarantine resolver and running-rotation notice live there now), any
- * other tab on the fold at that tab, no tab on the fold.
+ * An origin added by hand has no Transports (it serves no transport of its own).
+ *
+ * URL state: `?tab=` (overview | ways | transports | checks | activity |
+ * advanced; none is Overview), `?part=` the Advanced menu entry. Drawers open
+ * on any tab: `?edge=<id>` (an address), `?rotation=<id>` (a replacement);
+ * `?listener=<key>` rings one transport in Advanced, Transports raw;
+ * `?test=<edgeId>` the test card on Ways in; `?run=<id>` a fronting run's
+ * progress on Overview; `?front=1` the Front a node sheet.
+ *
+ * Older addresses land on the right tab through `nodeSearch` (legacyRoutes.ts
+ * applies it before anything renders):
+ *
+ *   ?section=summary             -> Overview
+ *   ?section=addresses           -> Ways in
+ *   ?section=transports|snis|modes -> Transports
+ *   ?section=activity            -> Activity
+ *   ?section=details[&tab=T]     -> Advanced, or T's new home (below)
+ *   the old origin details tabs  (?tab=edges|listeners|rotations|probes):
+ *     edges -> Ways in, listeners -> Advanced / Transports raw,
+ *     rotations -> Advanced / Replacements, probes -> Checks,
+ *     overview (inside the details fold) -> Advanced
+ *   no tab, with ?edge= or ?test= or ?front=1 -> Ways in; ?rotation= -> Advanced /
+ *     Replacements; ?listener= -> Advanced / Transports raw
+ *
+ * The old origin details address (`/admin/servers/origins/:slug/details`)
+ * needs the node lookup to know where to go, so its page component redirects
+ * (../../edges/RelayPage.svelte) with `detailsSearch`: its Overview tab lands
+ * on Overview, any other tab where `nodeSearch` puts it, no tab on Advanced.
  */
-import { RELAY_TABS } from '../../edges/lib/routes';
+import { RELAY_TABS, type RelayTab } from '../../edges/lib/routes';
 
-export const NODE_SECTIONS = [
-  'summary',
-  'addresses',
+export const NODE_TABS = [
+  'overview',
+  'ways',
   'transports',
-  'snis',
-  'modes',
+  'checks',
   'activity',
-  'details',
+  'advanced',
 ] as const;
-export type NodeSection = (typeof NODE_SECTIONS)[number];
+export type NodeTab = (typeof NODE_TABS)[number];
 
-export const SECTION_LABELS: Record<NodeSection, string> = {
-  summary: 'Summary',
-  addresses: 'Addresses',
+export const TAB_LABELS: Record<NodeTab, string> = {
+  overview: 'Overview',
+  ways: 'Ways in',
   transports: 'Transports',
-  snis: 'SNIs',
-  modes: 'Modes',
+  checks: 'Checks',
   activity: 'Activity',
-  details: 'Technical details',
+  advanced: 'Advanced',
 };
 
-/** The sections an origin added by hand has (it serves no transport of its own). */
-export const ORIGIN_SECTIONS: readonly NodeSection[] = [
-  'summary',
-  'addresses',
+/** The tabs an origin added by hand has (it serves no transport of its own). */
+export const ORIGIN_TABS: readonly NodeTab[] = [
+  'overview',
+  'ways',
+  'checks',
   'activity',
-  'details',
+  'advanced',
 ];
 
-export const parseSection = (raw: string | null | undefined): NodeSection | null =>
-  (NODE_SECTIONS as readonly string[]).includes(raw ?? '') ? (raw as NodeSection) : null;
+export const ADVANCED_PARTS = [
+  'identity',
+  'hosts',
+  'transports',
+  'replacements',
+  'apps',
+  'overrides',
+  'logging',
+  'remove',
+] as const;
+export type AdvancedPart = (typeof ADVANCED_PARTS)[number];
 
-/** The origin page's own params: any of them opens the Technical details fold. */
-const DETAILS_PARAMS = ['tab', 'edge', 'rotation', 'listener'] as const;
+export const PART_LABELS: Record<AdvancedPart, string> = {
+  identity: 'Identity',
+  hosts: 'Hosts',
+  transports: 'Transports, raw',
+  replacements: 'Replacements',
+  apps: 'What apps receive',
+  overrides: 'Overrides',
+  logging: 'Logging and egress',
+  remove: 'Pause or remove',
+};
 
-/** Whether the Technical details fold starts open for this query. */
-export function detailsOpenFor(search: string): boolean {
-  const params = new URLSearchParams(search);
-  return params.get('section') === 'details' || DETAILS_PARAMS.some((k) => !!params.get(k));
+/** The tab `raw` names among `allowed`, else Overview. */
+export function parseTab(
+  raw: string | null | undefined,
+  allowed: readonly NodeTab[] = NODE_TABS,
+): NodeTab {
+  return (allowed as readonly string[]).includes(raw ?? '') ? (raw as NodeTab) : 'overview';
+}
+
+export const parsePart = (raw: string | null | undefined): AdvancedPart =>
+  (ADVANCED_PARTS as readonly string[]).includes(raw ?? '') ? (raw as AdvancedPart) : 'identity';
+
+type Place = { tab: NodeTab; part?: AdvancedPart };
+
+/** Where each tab of the old origin details lives now. */
+const RELAY_TAB_HOME: Record<RelayTab, Place> = {
+  overview: { tab: 'advanced' },
+  edges: { tab: 'ways' },
+  listeners: { tab: 'advanced', part: 'transports' },
+  rotations: { tab: 'advanced', part: 'replacements' },
+  probes: { tab: 'checks' },
+};
+
+/** Where each section of the old one-scroll page lives now. */
+const SECTION_HOME: Record<string, Place> = {
+  summary: { tab: 'overview' },
+  addresses: { tab: 'ways' },
+  transports: { tab: 'transports' },
+  snis: { tab: 'transports' },
+  modes: { tab: 'transports' },
+  activity: { tab: 'activity' },
+  details: { tab: 'advanced' },
+};
+
+const isRelayTab = (v: string | null): v is RelayTab =>
+  !!v && (RELAY_TABS as readonly string[]).includes(v);
+const isNodeTab = (v: string | null): v is NodeTab =>
+  !!v && (NODE_TABS as readonly string[]).includes(v);
+
+/** The place an old query names, or null when it is already the tabs' own. */
+function oldPlace(params: URLSearchParams): Place | null {
+  const section = params.get('section');
+  const tab = params.get('tab');
+  if (section !== null) {
+    if (section === 'details' && isRelayTab(tab)) return RELAY_TAB_HOME[tab];
+    return SECTION_HOME[section] ?? (isNodeTab(tab) ? { tab } : { tab: 'overview' });
+  }
+  // `overview` is a tab of both: as a node tab it stays.
+  if (isRelayTab(tab) && tab !== 'overview') return RELAY_TAB_HOME[tab];
+  if (isNodeTab(tab)) return null;
+  // No tab (or one nobody knows): a drawer or card the old page opened says where.
+  if (params.get('edge') || params.get('test') || params.get('front') === '1')
+    return { tab: 'ways' };
+  if (params.get('rotation')) return { tab: 'advanced', part: 'replacements' };
+  if (params.get('listener')) return { tab: 'advanced', part: 'transports' };
+  return tab !== null ? { tab: 'overview' } : null;
 }
 
 /**
- * The old origin details query as the node page's: `tab=overview` becomes
- * `section=summary`, any other known tab `section=details&tab=T`, no tab (or
- * an unknown one) `section=details`. `edge`, `rotation`, `listener`, `test`
- * and anything else are kept, in order.
+ * A node page query in the tabs' own terms, or null when it already is one.
+ * `section` goes, `tab` (and `part` in Advanced) say where; every other param
+ * is kept, in order. Overview is no `tab` at all.
+ */
+export function nodeSearch(search: string): string | null {
+  const params = new URLSearchParams(search);
+  const place = oldPlace(params);
+  if (!place) return null;
+  const out = new URLSearchParams();
+  for (const [k, v] of params) {
+    if (k === 'section' || k === 'tab') continue;
+    if (k === 'part' && (place.part || place.tab !== 'advanced')) continue;
+    out.append(k, v);
+  }
+  if (place.tab !== 'overview') out.set('tab', place.tab);
+  if (place.part) out.set('part', place.part);
+  const s = out.toString();
+  return s ? `?${s}` : '';
+}
+
+/**
+ * The old origin details query as the node page's: `tab=overview` lands on
+ * Overview, any other known tab where `nodeSearch` puts it, no tab (or an
+ * unknown one) on Advanced. `edge`, `rotation`, `listener`, `test` and
+ * anything else are kept, in order.
  */
 export function detailsSearch(search: string): string {
   const params = new URLSearchParams(search);
   const tab = params.get('tab');
-  const out = new URLSearchParams();
-  if (tab === 'overview') out.set('section', 'summary');
-  else {
-    out.set('section', 'details');
-    if (tab && (RELAY_TABS as readonly string[]).includes(tab)) out.set('tab', tab);
+  const rest = new URLSearchParams();
+  for (const [k, v] of params) if (k !== 'tab' && k !== 'section') rest.append(k, v);
+  if (tab === 'overview') {
+    const s = rest.toString();
+    return s ? `?${s}` : '';
   }
-  for (const [k, v] of params) {
-    if (k === 'tab' || k === 'section') continue;
-    out.append(k, v);
-  }
-  return `?${out.toString()}`;
+  const old = new URLSearchParams([['section', 'details']]);
+  if (isRelayTab(tab)) old.set('tab', tab);
+  for (const [k, v] of rest) old.append(k, v);
+  return nodeSearch(`?${old.toString()}`) ?? '';
 }
 
 /** `path` with `search` (a `?a=b` string, or empty) joined onto any query it already has. */
@@ -108,15 +211,18 @@ export function patchSearch(
 }
 
 /**
- * The section to scroll to when the address names `current` and `last` was
- * the one handled before: each change is handled once, a section named again
- * after it was cleared is handled again, and Summary (the top) never scrolls.
- * Null: nothing to do.
+ * The params a tab change drops: what belongs to the tab being left (Advanced's
+ * part, a ringed transport, a test card, Ways in's open address and country). Drawers (`edge`, `rotation`) and a
+ * run stay open across tabs, so the tab is always named, Overview too: a bare
+ * `?edge=` is an old address and would land on Ways in.
  */
-export function sectionToScroll(
-  last: NodeSection | null | undefined,
-  current: NodeSection | null,
-): NodeSection | null {
-  if (current === last) return null;
-  return current && current !== 'summary' ? current : null;
+export function tabPatch(to: NodeTab): Record<string, string | null> {
+  return {
+    tab: to,
+    part: null,
+    listener: null,
+    test: null,
+    address: null,
+    seen: null,
+  };
 }

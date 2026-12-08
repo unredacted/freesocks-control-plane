@@ -1,38 +1,37 @@
 <script lang="ts">
   /**
-   * Overview (`/admin/servers`, the first tab of the Servers tab bar): "Is
-   * anything wrong, and what do I do?" One status sentence, ONE Action needed
-   * list, readiness while setup is incomplete, the Automatic work switches,
-   * four tiles, the fronted nodes, and recent activity. URL state: `?protect=1`
-   * opens the protect sheet (`&server=<slug>&node=<uuid>` preselect a node, as
-   * the Nodes page links to it), `?run=<id>` opens a run's progress.
+   * Overview (`/admin/servers`, the first tab of the Servers tab bar): the
+   * fleet at a glance. Top to bottom:
+   *
+   *   the hero        a verdict ("Works, with 1 warning · checked 2 min ago"),
+   *                   the headline ("9 nodes online · 1,284 people connected"),
+   *                   three stats, and beside them ONE Action needed list,
+   *                   worst first, one button per line, with the automation
+   *                   line at its foot ("Automatic replacement: on · Pause")
+   *   Getting started the first-run steps, only until the first node is fronted
+   *                   (the fleet readiness checklist nests in "Front a node")
+   *   Nodes           the worst five nodes with their 24 h check bars
+   *   countries       one card per censored country, with its 24 h bars
+   *
+   * URL state: `?protect=1` opens the protect sheet (`&server=<slug>&node=<uuid>`
+   * preselect a node, as the Nodes page links to it), `?run=<id>` opens a run's
+   * progress, `?account=new` opens Add a provider account (Getting started).
    *
    * Nothing here is asked of the server for this page alone: it reads what the
    * other tabs read (edge attention and summary, each backend's tree, intents,
    * setup, SNI transports, port changes and changes, the countries summary,
-   * the provider accounts, the last hour of probes) and
-   * ../../servers/overview/overviewModel.ts merges it (pure, unit-tested). Each
-   * backend's queries and each fronted node's timeline run in a component that
-   * draws nothing (BackendFeed, TimelineFeed) and hands its data up.
+   * the provider accounts, the setup status) and two pure modules merge it:
+   * ../../servers/overview/overviewModel.ts (Action needed) and fleetModel.ts
+   * (verdict, headline, stats, node rows, country cards, Getting started). Each
+   * backend's queries run in a component that draws nothing (BackendFeed) and
+   * hands its data up. A number not known is left out, never shown as 0.
    *
-   * Edge statuses (each fronted node's row) are the server's ONE judgement: the
-   * attention response's `origins[]`, worded by lib/statusWords.ts. A backend
-   * node's row opens its Servers node page (its one page).
-   *
-   * The "Turn on automatic replacement" offer appears once a node is live (and
-   * on the Live card of a run), never on the empty home. The switch reads ON
-   * when a blocked address can be replaced on its own (the master switch and
-   * automatic rotation); a line under it says when spares or probes are left to
-   * you (a test deployment keeps spares by hand), so turning it "on" never
-   * undoes that.
-   *
-   * The headline and the rows keep themselves current (lib/livePoll.ts);
-   * "Updated N s ago" beside the headline reads them again now.
+   * The switches that run the fleet live in Settings; the hero keeps the one
+   * that matters day to day (automatic replacement) and a paused-work line.
    */
+  import { untrack } from 'svelte';
   import { useQueryClient } from '@tanstack/svelte-query';
   import { toast } from 'svelte-sonner';
-  import Plus from '@lucide/svelte/icons/plus';
-  import { Button } from '@client/components/ui/button';
   import { Skeleton } from '@client/components/ui/skeleton';
   import Link from '@client/components/Link.svelte';
   import { router } from '@client/stores/router.svelte';
@@ -47,48 +46,47 @@
     invalidateConfig,
     invalidateOverview,
     invalidateRelay,
-    probeSummaryQuery,
+    maintenanceQuery,
     providersQuery,
     requireRelayEdges,
     retrySetupRun,
     setEdgeAutomation,
     setupStatusQuery,
-    type ProbeRange,
+    thawMaintenance,
   } from '@client/lib/edgesApi';
   import { serverKeys, serverSummaryQuery } from '@client/lib/serversApi';
-  import { nodeHomeOf, serversPaths } from '../../servers/lib/routes';
+  import { actionNeededReader } from '../../servers/lib/actionNeeded.svelte';
   import ActionNeeded from '../../servers/overview/ActionNeeded.svelte';
-  import AutomaticWork from '../../servers/overview/AutomaticWork.svelte';
   import BackendFeed, { type BackendReport } from '../../servers/overview/BackendFeed.svelte';
-  import OverviewTiles from '../../servers/overview/OverviewTiles.svelte';
-  import RecentActivity from '../../servers/overview/RecentActivity.svelte';
-  import TimelineFeed from '../../servers/overview/TimelineFeed.svelte';
+  import CountryCards from '../../servers/overview/CountryCards.svelte';
+  import GettingStarted from '../../servers/overview/GettingStarted.svelte';
+  import NodesCard from '../../servers/overview/NodesCard.svelte';
+  import OverviewHero from '../../servers/overview/OverviewHero.svelte';
   import {
-    groupRows,
-    mergeActivity,
-    mergeAttention,
-    overviewTiles,
-    atRiskCount,
-    frontedCount,
-    oldestRead,
-    splitLater,
-    statusSentence,
-    type TimelineEntryInput,
-  } from '../../servers/overview/overviewModel';
+    countryCards,
+    fleetNodeCounts,
+    gettingStarted,
+    heroStats,
+    nodeKey,
+    nodeLines,
+    overviewHeadline,
+    overviewVerdict,
+    peopleOnline,
+    trafficToday,
+  } from '../../servers/overview/fleetModel';
+  import { frontedCount, oldestRead } from '../../servers/overview/overviewModel';
+  import { buildNodeRows, type BackendInput } from '../../servers/lib/nodesTable';
   import AdminListState from '../../AdminListState.svelte';
-  import UpdatedAgo from '../../UpdatedAgo.svelte';
-  import ReadinessChecklist from '../components/ReadinessChecklist.svelte';
-  import SectionHeader from '../components/SectionHeader.svelte';
+  import ConfirmDialog from '../components/ConfirmDialog.svelte';
   import type { AttentionItem } from '../lib/attention';
   import { runAttentionCall } from '../lib/attentionCalls';
   import { attentionCallDeps } from '../lib/attentionCallDeps';
   import { edgeErrorMessage } from '../lib/edgeErrors';
+  import { statusIndex } from '../overview/derive';
   import { edgesPaths } from '../lib/routes';
-  import { statusOf } from '../lib/statusWords';
   import EndpointTestCard from './EndpointTestCard.svelte';
-  import NodeRow from './NodeRow.svelte';
-  import ProtectSheet from './ProtectSheet.svelte';
-  import StatusDot from './StatusDot.svelte';
+  import FrontNodeDialog from './FrontNodeDialog.svelte';
+  import ProviderAccountDialog from '../forms/ProviderAccountDialog.svelte';
   import { automationNote, automationState } from './runWords';
 
   const qc = useQueryClient();
@@ -99,95 +97,131 @@
   const setup = setupStatusQuery(() => null);
   const countries = countryViewSummaryQuery();
   const providers = providersQuery();
-  const HOUR: ProbeRange = { kind: 'window', windowMs: 3_600_000 };
-  const probeHour = probeSummaryQuery(() => HOUR);
+  const maintenance = maintenanceQuery();
 
   const protectParam = searchParam('protect');
   const runParam = searchParam('run');
   const serverParam = searchParam('server');
   const nodeParam = searchParam('node');
+  // Getting started's "Connect an account": Add a provider account, here (`?account=new`).
+  const accountParam = searchParam('account');
+  let accountOpen = $state(false);
+  let accountSeen = '';
+  $effect(() => {
+    const v = accountParam.value;
+    if (v === accountSeen) return;
+    accountSeen = v;
+    accountOpen = v === 'new';
+  });
+  // Closed (or added): the address forgets it.
+  $effect(() => {
+    if (!accountOpen && untrack(() => accountParam.value) === 'new') accountParam.value = null;
+  });
   const sheetOpen = $derived(protectParam.value === '1' || runParam.value !== '');
 
-  const rows = $derived(
-    [...(summary.data?.relays ?? [])].sort((a, b) => a.relay.slug.localeCompare(b.relay.slug)),
-  );
-  const statuses = $derived(rows.map((r) => statusOf(attention.data?.origins, r.relay.slug)));
-  // The server's fleet counts only plain `protected` origins; a fronted node with a
-  // warning is still fronted (its warning is "at risk" and Action needed).
-  const fleet = $derived(
-    attention.data?.fleet
-      ? { ...attention.data.fleet, protected: frontedCount(attention.data.origins ?? []) }
-      : null,
-  );
-
-  // Each observable backend's own queries (BackendFeed) and each fronted node's
-  // timeline (TimelineFeed) hand their data up here, keyed by slug.
+  // Each observable backend's own queries (BackendFeed) hand their data up here, keyed by slug.
   const feedBackends = $derived((servers.data?.instances ?? []).filter((i) => i.observable));
   const reports = $state<Record<string, BackendReport>>({});
   function onBackendReport(slug: string, report: BackendReport | null) {
     if (report) reports[slug] = report;
     else delete reports[slug];
   }
-  const timelines = $state<Record<string, readonly TimelineEntryInput[]>>({});
-  function onTimeline(slug: string, entries: readonly TimelineEntryInput[] | null) {
-    if (entries) timelines[slug] = entries;
-    else delete timelines[slug];
-  }
   const backendReports = $derived(
     feedBackends.map((i) => reports[i.slug]).filter((r): r is BackendReport => !!r),
   );
 
-  const actionRows = $derived(
-    mergeAttention({
-      // A failed read shows inline in Action needed; its stale items are not listed.
-      edge: attention.isError ? [] : (attention.data?.items ?? []),
-      backends: backendReports.map((r) => r.input),
-      countries: countries.data?.countries ?? [],
-      providers: providers.data?.accounts ?? [],
-      now: Date.now(),
+  // --- Action needed: the same list (and count) as the top bar's fleet chip
+  const action = actionNeededReader(
+    () => backendReports,
+    () => feedBackends.length,
+  );
+  const actionRows = $derived(action.rows);
+  const groups = $derived(action.groups);
+
+  // --- the fleet: the Nodes table's rows, worst first
+  const nodeInputs = $derived<BackendInput[]>(
+    feedBackends.flatMap((i) => {
+      const view = reports[i.slug]?.view;
+      return view
+        ? [
+            {
+              instance: { id: i.id, slug: i.slug, name: i.name },
+              nodes: view.nodes,
+              intents: view.intents,
+            },
+          ]
+        : [];
     }),
   );
-  const nodeCounts = $derived.by(() => {
-    const read = backendReports.flatMap((r) => (r.nodes ? [r.nodes] : []));
-    if (read.length === 0) return null;
-    return {
-      online: read.reduce((a, n) => a + n.online, 0),
-      total: read.reduce((a, n) => a + n.total, 0),
-    };
-  });
-  const headline = $derived(
-    statusSentence({
+  const nodeIndex = $derived(
+    new Map(
+      nodeInputs.flatMap((b) =>
+        b.nodes.map((n) => [nodeKey(b.instance.slug, n.nodeUuid), n] as const),
+      ),
+    ),
+  );
+  const rows = $derived(
+    buildNodeRows({
+      backends: nodeInputs,
+      origins: summary.data?.relays ?? [],
+      statuses: statusIndex(attention.data?.origins),
+    }),
+  );
+  const lines = $derived(nodeLines(rows, nodeIndex));
+  // The hero, the verdict and the Nodes card count the same rows. A node of a
+  // panel that could not be read (cached rows) is listed but not counted online.
+  const readIndex = $derived(
+    new Map(
+      nodeInputs
+        .filter((b) => reports[b.instance.slug]?.nodes)
+        .flatMap((b) => b.nodes.map((n) => [nodeKey(b.instance.slug, n.nodeUuid), n] as const)),
+    ),
+  );
+  const nodeCounts = $derived(fleetNodeCounts(rows, readIndex));
+  const nodesUnread = $derived(backendReports.some((r) => r.input.readFailed));
+  const allNodes = $derived(backendReports.flatMap((r) => r.view?.nodes ?? []));
+  // A loaded empty fleet is "0 fronted", not "not known".
+  const fronted = $derived(attention.data ? frontedCount(attention.data.origins ?? []) : null);
+
+  const verdict = $derived(
+    overviewVerdict({
       nodes: nodeCounts,
-      fleet,
-      // One per line of Action needed: a kind on three nodes is one action. "For later" is not counted.
-      rows: groupRows(splitLater(actionRows).now),
+      severities: groups.map((g) => g.severity),
       incomplete: attention.isError,
-      nodesUnread: backendReports.some((r) => r.input.readFailed),
+      nodesUnread,
+      anyBackend: (servers.data?.instances.length ?? 0) > 0,
     }),
   );
-  const tiles = $derived(
-    overviewTiles({
+  const headline = $derived(
+    overviewHeadline({ nodes: nodeCounts, people: peopleOnline(allNodes), nodesUnread }),
+  );
+  const stats = $derived(
+    heroStats({
       nodes: nodeCounts,
-      fleet,
-      atRisk: attention.data ? atRiskCount(attention.data.origins) : null,
+      fronted,
+      trafficToday: trafficToday(allNodes),
       countries: countries.data?.countries ?? null,
-      providers: providers.data?.accounts ?? null,
-      probe: {
-        usedLastHour: probeHour.data?.totals.runs ?? null,
-        hourlyBudget: config.data?.config.probe.hourlyBudget ?? null,
-        enabled: config.data?.config.probe.enabled ?? null,
-      },
     }),
   );
-  const autoState = $derived(config.data ? automationState(config.data.config) : null);
-  const automation = $derived(autoState ? autoState.replaces : null);
-  const autoNote = $derived(autoState ? automationNote(autoState) : null);
-  // FCP's own client check is set up and answering: the switch then turns on
-  // replacement without spares (edgeAdmin.setAutomation).
-  const clientCheckStatus = clientCheckStatusQuery();
-  const clientCheckReady = $derived(
-    clientCheckStatus.data?.configured === true && clientCheckStatus.data.health?.ok === true,
+
+  const nodesLoading = $derived(
+    servers.isPending ||
+      summary.isPending ||
+      (feedBackends.length > 0 && backendReports.length === 0),
   );
+
+  // --- country cards and Getting started
+  const cards = $derived(countryCards(countries.data?.countries ?? [], allNodes));
+  const start = $derived(
+    gettingStarted({
+      backends: servers.data ? servers.data.instances.length : null,
+      nodes: nodeCounts ? nodeCounts.total : feedBackends.length === 0 && servers.data ? 0 : null,
+      countries: countries.data ? countries.data.countries.length : null,
+      providerAccounts: providers.data ? providers.data.accounts.length : null,
+      fronted,
+    }),
+  );
+
   // The oldest read of everything shown, so the line never claims fresher data.
   const updatedAt = $derived(
     oldestRead([
@@ -206,28 +240,49 @@
       qc.refetchQueries({ queryKey: edgeKeys.countryViewSummary, type: 'active' }),
       qc.refetchQueries({ queryKey: edgeKeys.providersList, type: 'active' }),
     ]);
-  const anyLive = $derived(statuses.some((s) => s?.kind === 'protected'));
-  /** A backend node's one page (Servers), else the edges page of the origin. */
-  const rowHref = (row: (typeof rows)[number]) =>
-    nodeHomeOf(row.relay.origin, servers.data?.instances) ?? edgesPaths.node(row.relay.slug);
-  const rowName = (row: (typeof rows)[number]) =>
-    row.relay.label ??
-    (row.relay.origin.kind === 'panel-node' ? row.relay.origin.nodeName : row.relay.slug);
-  const activity = $derived(
-    mergeActivity({
-      timelines: rows.flatMap((r) => {
-        const entries = timelines[r.relay.slug];
-        return entries ? [{ slug: r.relay.slug, name: rowName(r), href: rowHref(r), entries }] : [];
-      }),
-      backends: feedBackends.flatMap((i) => {
-        const r = reports[i.slug];
-        return r ? [{ slug: i.slug, name: i.name, ops: r.ops }] : [];
-      }),
-      max: 10,
-    }),
-  );
 
-  // The test card opened from an Action needed row (a spare, a retest, a go-live check).
+  // --- automation
+  const autoState = $derived(config.data ? automationState(config.data.config) : null);
+  const automation = $derived(autoState ? autoState.replaces : null);
+  const autoNote = $derived(autoState ? automationNote(autoState) : null);
+  const anyLive = $derived(
+    (attention.data?.origins ?? []).some((o) => o.status.kind === 'protected'),
+  );
+  // FCP's own client check is set up and answering: the switch then turns on
+  // replacement without spares (edgeAdmin.setAutomation).
+  const clientCheckStatus = clientCheckStatusQuery();
+  const clientCheckReady = $derived(
+    clientCheckStatus.data?.configured === true && clientCheckStatus.data.health?.ok === true,
+  );
+  let automationBusy = $state(false);
+  let confirmOn = $state(false);
+  async function setAutomation(on: boolean): Promise<void> {
+    automationBusy = true;
+    try {
+      await setEdgeAutomation(on);
+      toast.success(on ? 'Automatic replacement is on.' : 'Automatic replacement is paused.');
+      invalidateConfig(qc);
+    } catch (e) {
+      toast.error(edgeErrorMessage(e));
+    } finally {
+      automationBusy = false;
+    }
+  }
+  let thawBusy = $state(false);
+  async function resumeWork(): Promise<void> {
+    thawBusy = true;
+    try {
+      await thawMaintenance();
+      toast.success('New work resumed.');
+      void qc.invalidateQueries({ queryKey: edgeKeys.maintenance });
+    } catch (e) {
+      toast.error(edgeErrorMessage(e));
+    } finally {
+      thawBusy = false;
+    }
+  }
+
+  // --- the test card opened from an Action needed row (a spare, a retest, a go-live check)
   let testEdgeIds = $state<string[]>([]);
   let testRelayId = $state<string | null>(null);
   let testRelaySlug = $state<string | null>(null);
@@ -273,20 +328,6 @@
   });
   const onAction = (item: AttentionItem) => runAttentionCall(item, attentionDeps);
 
-  let automationBusy = $state(false);
-  async function setAutomation(on: boolean): Promise<void> {
-    automationBusy = true;
-    try {
-      await setEdgeAutomation(on);
-      toast.success(on ? 'Automatic replacement is on.' : 'Automatic replacement is off.');
-      invalidateConfig(qc);
-    } catch (e) {
-      toast.error(edgeErrorMessage(e));
-    } finally {
-      automationBusy = false;
-    }
-  }
-
   // The preset node (`server`, `node`) belongs to one opening of the sheet only.
   function openProtect() {
     setSearchParams({ protect: '1', run: null, server: null, node: null });
@@ -295,6 +336,9 @@
     setSearchParams({ protect: null, run: null, server: null, node: null });
     invalidateOverview(qc);
   }
+
+  const LINKISH =
+    'text-primary focus-visible:ring-ring/50 rounded-sm font-medium underline-offset-4 outline-none hover:underline focus-visible:ring-3 disabled:opacity-50';
 </script>
 
 {#each feedBackends as b (b.slug)}
@@ -307,178 +351,180 @@
     onReport={onBackendReport}
   />
 {/each}
-{#each rows as r (r.relay.id)}
-  <TimelineFeed id={r.relay.id} slug={r.relay.slug} onReport={onTimeline} />
-{/each}
 
-<SectionHeader title="Overview" description="Action needed, and the switches that run the fleet.">
-  {#snippet actions()}
-    {#if rows.length > 0}
-      <Button onclick={openProtect}>
-        <Plus aria-hidden="true" />
-        Front a node
-      </Button>
-    {/if}
-  {/snippet}
-</SectionHeader>
-
-<div class="space-y-8">
-  {#if summary.isPending || attention.isPending}
-    <Skeleton class="h-6 w-64" />
-  {:else if summary.isError}
+<div class="space-y-4">
+  {#if summary.isError}
     <AdminListState error={summary.error} onRetry={() => void summary.refetch()} />
+  {:else if summary.isPending || attention.isPending || servers.isPending}
+    <Skeleton class="h-48 w-full rounded-xl" />
   {:else}
-    <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
-      <p class="flex items-center gap-2 text-lg font-medium" role="status">
-        <StatusDot dot={headline.dot} class="size-3" />
-        {headline.text}
-      </p>
-      <UpdatedAgo at={updatedAt} onRefresh={refreshNow} />
-    </div>
-  {/if}
-
-  {#if !attention.isPending}
-    <!-- A failed edge attention read shows inline; the other sources' rows still list. -->
-    <ActionNeeded
-      rows={actionRows}
-      {onAction}
-      edgeError={attention.isError ? attention.error : null}
-      onEdgeRetry={() => void attention.refetch()}
-    >
-      {#snippet top()}
-        {#if testEdgeIds.length > 0}
-          <EndpointTestCard
-            edgeIds={testEdgeIds}
-            runId={testRunId}
-            onClose={closeTest}
-            onRetried={(id) => {
+    {#if testEdgeIds.length > 0}
+      <EndpointTestCard
+        edgeIds={testEdgeIds}
+        runId={testRunId}
+        onClose={closeTest}
+        onRetried={(id) => {
+          closeTest();
+          setSearchParams({ run: id, protect: null, server: null, node: null });
+        }}
+        onDoesNotWork={testRelaySlug
+          ? (edgeId) => {
+              // The node page knows what the address is (in use or a spare) and how to replace it.
+              const slug = testRelaySlug!;
               closeTest();
-              setSearchParams({ run: id, protect: null, server: null, node: null });
-            }}
-            onDoesNotWork={testRelaySlug
-              ? (edgeId) => {
-                  // The node page knows what the address is (in use or a spare) and how to replace it.
-                  const slug = testRelaySlug!;
-                  closeTest();
-                  router.navigate(edgesPaths.node(slug, { test: edgeId }));
-                }
-              : undefined}
-            onAllDone={() => {
-              const relayId = testRelayId;
-              const runId = testRunId;
-              closeTest();
-              // Every address ticked: resume the activation run the server opened
-              // (it re-checks the confirmations and carries on to go-live).
-              if (runId)
-                void retrySetupRun(runId, {})
-                  .then(() => {
-                    toast.success('Going live.');
-                    invalidateOverview(qc);
-                    runParam.value = runId;
-                  })
-                  .catch((e) => toast.error(edgeErrorMessage(e)));
-              else if (relayId)
-                void goLive(relayId, null).catch((e) => toast.error(edgeErrorMessage(e)));
-            }}
-          />
-        {/if}
-      {/snippet}
-    </ActionNeeded>
-  {/if}
+              router.navigate(edgesPaths.node(slug, { test: edgeId }));
+            }
+          : undefined}
+        onAllDone={() => {
+          const relayId = testRelayId;
+          const runId = testRunId;
+          closeTest();
+          // Every address ticked: resume the activation run the server opened
+          // (it re-checks the confirmations and carries on to go-live).
+          if (runId)
+            void retrySetupRun(runId, {})
+              .then(() => {
+                toast.success('Going live.');
+                invalidateOverview(qc);
+                runParam.value = runId;
+              })
+              .catch((e) => toast.error(edgeErrorMessage(e)));
+          else if (relayId)
+            void goLive(relayId, null).catch((e) => toast.error(edgeErrorMessage(e)));
+        }}
+      />
+    {/if}
 
-  {#if setup.data && !setup.data.complete}
-    <section aria-labelledby="readiness">
-      <h2 id="readiness" class="mb-1 text-base font-semibold">Readiness</h2>
-      <p class="text-muted-foreground mb-3 text-sm">
-        What is left before addresses can be replaced on their own.
-      </p>
-      <ReadinessChecklist status={setup.data} compact />
-    </section>
-  {/if}
-
-  <AutomaticWork
-    {automation}
-    automationNote={autoNote}
-    {automationBusy}
-    onAutomation={(v) => void setAutomation(v)}
-  />
-
-  <OverviewTiles {tiles} />
-
-  {#if summary.data && rows.length === 0}
-    <div class="rounded-lg border border-dashed p-8 text-center">
-      <p class="text-muted-foreground mx-auto max-w-prose text-sm">
-        A fronted node gives members a provider address instead of its own, and FCP replaces it when
-        it stops working. Members see no change until the new address is tested.
-      </p>
-      <Button class="mt-4" onclick={openProtect}>
-        <Plus aria-hidden="true" />
-        Front a node
-      </Button>
-    </div>
-  {:else if rows.length > 0}
-    <section aria-labelledby="fronted-nodes">
-      <h2 id="fronted-nodes" class="mb-3 text-base font-semibold">Fronted nodes</h2>
-      <ul class="space-y-2">
-        {#each rows as row, i (row.relay.id)}
-          <li>
-            <NodeRow
-              {row}
-              status={statuses[i] ?? null}
-              href={rowHref(row)}
-              onOpenRun={(id) =>
-                setSearchParams({ run: id, protect: null, server: null, node: null })}
-            />
-          </li>
-        {/each}
-      </ul>
-    </section>
-  {/if}
-
-  {#if automation === false && anyLive}
-    <section class="rounded-lg border p-4" aria-labelledby="auto-title">
-      <h2 id="auto-title" class="font-semibold">Turn on automatic replacement</h2>
-      {#if clientCheckReady}
-        <p class="text-muted-foreground mt-1 max-w-prose text-sm">
-          When an address looks blocked, FCP makes a new one in a tested location, checks it with
-          its own sing-box and Xray clients, and moves members to it. Nothing extra is billed until
-          an address is blocked.
+    {#snippet panel()}
+      <!-- A failed edge attention read shows inline; the other sources' rows still list. -->
+      <ActionNeeded
+        variant="panel"
+        max={4}
+        rows={actionRows}
+        {onAction}
+        edgeError={attention.isError ? attention.error : null}
+        onEdgeRetry={() => void attention.refetch()}
+      />
+    {/snippet}
+    {#snippet foot()}
+      {#if automation !== null}
+        <p class="m-0">
+          Automatic replacement:
+          <b class="text-foreground">{automation ? 'on' : 'off'}</b>
+          {#if automation}
+            ·
+            <button
+              type="button"
+              class={LINKISH}
+              disabled={automationBusy}
+              onclick={() => void setAutomation(false)}
+            >
+              Pause
+            </button>
+          {:else if anyLive}
+            ·
+            <button
+              type="button"
+              class={LINKISH}
+              disabled={automationBusy}
+              onclick={() => (confirmOn = true)}
+            >
+              Turn on
+            </button>
+          {/if}
         </p>
-        <p class="text-muted-foreground mt-2 max-w-prose text-sm">
-          With 2 addresses in use, members use the other one during a replacement. With 1, members
-          in the blocking country wait about 10 to 15 minutes.
-        </p>
-      {:else}
-        <p class="text-muted-foreground mt-1 max-w-prose text-sm">
-          FCP replaces an address that looks blocked on any fronted node. It keeps one spare per
-          listener, billed by your provider.
-        </p>
-        <p class="text-muted-foreground mt-2 max-w-prose text-sm">
-          It switches to a spare you have tested. Test each new spare at the top of this page before
-          it can be used.
+        {#if automation && autoNote}<p class="m-0">{autoNote}</p>{/if}
+      {/if}
+      {#if maintenance.data?.frozen}
+        <p class="m-0">
+          New work: <b class="text-warning">paused</b>
+          ·
+          <button
+            type="button"
+            class={LINKISH}
+            disabled={thawBusy}
+            onclick={() => void resumeWork()}
+          >
+            Resume
+          </button>
         </p>
       {/if}
-      <Button class="mt-3" disabled={automationBusy} onclick={() => setAutomation(true)}>
-        Turn on
-      </Button>
-    </section>
+      <p class="m-0">
+        <Link href={edgesPaths.settings()} class={LINKISH}>All switches</Link>
+      </p>
+    {/snippet}
+    <OverviewHero
+      {verdict}
+      {headline}
+      {stats}
+      {updatedAt}
+      onRefresh={refreshNow}
+      actionCount={action.summary.total}
+      actionTone={action.summary.tone === 'bad' || action.summary.tone === 'warn'
+        ? action.summary.tone
+        : 'muted'}
+      {panel}
+      {foot}
+    />
+
+    {#if start.show}
+      <GettingStarted
+        steps={start.steps}
+        done={start.done}
+        readiness={setup.data ?? null}
+        onFront={openProtect}
+        onAccount={() => (accountParam.value = 'new')}
+      />
+    {/if}
+
+    <!-- A first run says "no nodes" once, in Getting started: no empty Nodes card or country cards. -->
+    {#if !(start.show && lines.length === 0 && !nodesLoading)}
+      <NodesCard
+        {lines}
+        total={nodeCounts?.total ?? 0}
+        loading={nodesLoading}
+        onFront={!start.show && lines.length > 0 ? openProtect : undefined}
+      />
+
+      {#if cards.length > 0}<CountryCards {cards} />{/if}
+    {/if}
   {/if}
-
-  <RecentActivity entries={activity} />
-
-  <footer class="text-muted-foreground border-t pt-4 text-sm">
-    <Link
-      href={serversPaths.nodes({ show: 'fronted' })}
-      class="hover:text-foreground underline underline-offset-4"
-    >
-      All fronted nodes
-    </Link>
-  </footer>
 </div>
 
-<!-- The node always comes first; the account step adds one when there is none. -->
+<ConfirmDialog
+  bind:open={confirmOn}
+  title="Turn on automatic replacement?"
+  confirmLabel="Turn on"
+  busy={automationBusy}
+  onConfirm={() => setAutomation(true)}
+>
+  {#if clientCheckReady}
+    <p>
+      When an address looks blocked, FCP makes a new one in a tested location, checks it with its
+      own sing-box and Xray clients, and moves members to it. Nothing extra is billed until an
+      address is blocked.
+    </p>
+    <p>
+      With 2 addresses in use, members use the other one during a replacement. With 1, members in
+      the blocking country wait about 10 to 15 minutes.
+    </p>
+  {:else}
+    <p>
+      FCP replaces an address that looks blocked on any fronted node. It keeps one spare per
+      listener, billed by your provider.
+    </p>
+    <p>
+      It switches to a spare you have tested. Test each new spare from Action needed before it can
+      be used.
+    </p>
+  {/if}
+</ConfirmDialog>
+
+<ProviderAccountDialog bind:open={accountOpen} onCreated={() => (accountParam.value = null)} />
+
+<!-- The node always comes first; the Where step adds an account when there is none. -->
 {#if sheetOpen}
-  <ProtectSheet
+  <FrontNodeDialog
     open={sheetOpen}
     runId={runParam.value || null}
     server={serverParam.value || null}

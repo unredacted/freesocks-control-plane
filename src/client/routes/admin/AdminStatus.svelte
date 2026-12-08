@@ -391,7 +391,7 @@
           Per-country availability of each connection mode, as judged by the operator (user reports,
           community signal). Shown on /status as country × mode, for the countries on the
           censored-country list (<Link
-            href={edgesPaths.countries()}
+            href={edgesPaths.countries({ manage: '1' })}
             class="underline underline-offset-2"
           >
             Servers, Countries

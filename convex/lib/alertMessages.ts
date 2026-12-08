@@ -162,7 +162,8 @@ export const adminPaths = {
   provider: (id: string) => `${S}/providers/${enc(id)}`,
   /** Settings; `group` opens one group. */
   settings: (params?: Params) => withSearch(`${S}/settings`, params),
-  probes: () => `${S}/probes`,
+  /** Countries -> Reachability (the old Probes page). */
+  reachability: () => `${S}/countries/reachability`,
   family: (slug: string) => `${S}/snis/lists/${enc(slug)}`,
   /** Find more SNIs (a dialog over the SNIs tab). */
   findNames: () => `${S}/snis?find=1`,
@@ -239,7 +240,7 @@ export function alertPath(s: AlertSource): string {
     case 'open_modes':
       return adminPaths.modes();
     case 'open_probes':
-      return adminPaths.probes();
+      return adminPaths.reachability();
     case 'open_run': {
       const run = fact(s, 'runId');
       if (run) return adminPaths.edges({ run });

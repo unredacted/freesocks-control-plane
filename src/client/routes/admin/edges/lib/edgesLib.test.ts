@@ -68,7 +68,16 @@ describe('resolveEdgesRoute / edgesPaths', () => {
     expect(resolveEdgesRoute('/admin/servers/providers/templates')).toEqual({
       page: 'templates',
     });
-    expect(resolveEdgesRoute('/admin/servers/probes')).toEqual({ page: 'probes' });
+    // Probes moved under Countries (the old address redirects, legacyRoutes.ts).
+    expect(resolveEdgesRoute('/admin/servers/probes')).toEqual({ page: 'not-found' });
+    expect(resolveEdgesRoute('/admin/servers/countries/reachability')).toEqual({
+      page: 'reachability',
+    });
+    // "reachability" is no country code, and a country is still a country.
+    expect(resolveEdgesRoute('/admin/servers/countries/IR')).toEqual({
+      page: 'country',
+      code: 'IR',
+    });
     expect(resolveEdgesRoute('/admin/servers/settings')).toEqual({ page: 'settings' });
     expect(resolveEdgesRoute('/admin/servers/snis')).toEqual({ page: 'names' });
     expect(resolveEdgesRoute(edgesPaths.family('fam a'))).toEqual({

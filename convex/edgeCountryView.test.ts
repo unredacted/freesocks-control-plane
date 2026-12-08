@@ -17,6 +17,13 @@ import { insertPanelServer, realityListener, registerRelay } from './lib/edges/t
 import { refuseNetwork } from './lib/edges/testing/mockFetch';
 import { dayOf } from './lib/edges/sni/health';
 import { CountryViewResponse, CountryViewSummaryResponse } from '../src/shared/contracts/edges';
+import {
+  blockedIn,
+  cellCounts,
+  countryPill,
+  waysLine,
+  waysMatrix,
+} from '../src/client/routes/admin/edges/countries/countriesWords';
 
 const modules = import.meta.glob('./**/*.*s');
 const ADMIN_SIGN_KEY = 'test-admin-sign';
@@ -305,6 +312,30 @@ describe('the country view', () => {
     const off = CountryViewResponse.parse(await (await get('countries/de')).json());
     expect(off).toMatchObject({ country: 'DE', listed: null, curated: false });
     expect((await t.fetch('/api/v1/admin/edges/countries/summary')).status).toBe(401);
+  });
+
+  test('one count: the Countries cards and the ways-in matrix agree with the totals', async () => {
+    const { t } = await setup();
+    const cookie = await adminCookie(t);
+    const get = async (path: string) =>
+      (await t.fetch(`/api/v1/admin/edges/${path}`, { headers: { cookie } })).json();
+    const summary = CountryViewSummaryResponse.parse(await get('countries/summary'));
+    const views = await Promise.all(
+      summary.countries.map(async (c) =>
+        CountryViewResponse.parse(await get(`countries/${c.country}`)),
+      ),
+    );
+    const m = waysMatrix(views);
+    for (const c of summary.countries) {
+      const a = c.totals.addresses;
+      // A green cell is a working way in, a red one a blocked one, anything else not known.
+      expect(cellCounts(m, c.country)).toEqual({ ok: a.proven, bad: a.blocked, other: a.unknown });
+      expect(blockedIn(m, c.country)).toHaveLength(a.blocked);
+    }
+    expect(waysLine(summary.countries[0]!.totals, null)).toBe('1 of 2 ways in reachable');
+    expect(countryPill(summary.countries[0]!.totals)).toEqual({ kind: 'warn', label: '1 blocked' });
+    // The worst row first: the blocked way in.
+    expect(m.rows[0]!.cells['IR']!.state).toBe('bad');
   });
 
   test('which outside probes answer from each country, and why one went quiet', async () => {

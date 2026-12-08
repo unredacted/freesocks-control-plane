@@ -32,6 +32,10 @@ describe('the Servers section', () => {
       '/admin/servers/nodes?backend=panel%20a',
     );
     expect(resolveServersRoute(serversPaths.nodes()).page).toBe('nodes');
+    expect(serversPaths.nodes({ add: 'backend' })).toBe('/admin/servers/nodes?add=backend');
+    expect(serversPaths.nodes({ show: 'attention', sort: 'online' })).toBe(
+      '/admin/servers/nodes?show=attention&sort=online',
+    );
     expect(resolveServersRoute(serversPaths.backends()).page).toBe('backends');
     expect(resolveServersRoute(serversPaths.pools()).page).toBe('pools');
     expect(serversPaths.backends({ backend: 'panel a' })).toBe(
@@ -46,13 +50,12 @@ describe('the Servers section', () => {
     expect(serversPaths.node('u1', { test: 'e1' })).toBe('/admin/servers/nodes/u1?test=e1');
   });
 
-  test('seven tabs, and the tab each page lights up', () => {
+  test('six tabs, and the tab each page lights up', () => {
     expect(SERVERS_TABS).toEqual([
       'overview',
       'nodes',
       'countries',
       'snis',
-      'probes',
       'providers',
       'settings',
     ]);
@@ -72,7 +75,8 @@ describe('the Servers section', () => {
     expect(tab(edgesPaths.sniLists())).toBe('snis');
     expect(tab(edgesPaths.findNames().split('?')[0]!)).toBe('snis');
     expect(tab(edgesPaths.sniSettings().split('?')[0]!)).toBe('snis');
-    expect(tab(edgesPaths.probes())).toBe('probes');
+    // Reachability (the old Probes tab) is a sub-view of Countries.
+    expect(tab(edgesPaths.reachability())).toBe('countries');
     expect(tab(edgesPaths.providers())).toBe('providers');
     expect(tab(edgesPaths.provider('a1'))).toBe('providers');
     expect(tab(edgesPaths.templates())).toBe('providers');

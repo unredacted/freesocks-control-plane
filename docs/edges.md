@@ -22,9 +22,10 @@ purpose: nothing here says which providers, regions, zones, targets or names a g
 uses.
 
 Admin surface: **Admin → Servers** (`/admin/servers/...`, every page and its tab in
-`docs/servers.md` "The page") and `/api/v1/admin/edges/*`; probe telemetry is the **Probes** tab
-(`/admin/servers/probes`). A backend node's own page is on Servers, with its edges embedded. The
-old `/admin/edges/...` addresses (and `/admin/telemetry/probes`) redirect to their Servers page. Every request under the
+`docs/servers.md` "The page") and `/api/v1/admin/edges/*`; probe telemetry is **Reachability**,
+a sub-view of the Countries tab (`/admin/servers/countries/reachability`). A backend node's own
+page is on Servers, with its edges embedded. The old `/admin/edges/...` addresses (and
+`/admin/telemetry/probes`, `/admin/servers/probes`) redirect to their Servers page. Every request under the
 API prefix is HPKE-sealed by verb class (see [Sealing](#sealing)).
 How to take one node from the role run to a member connection is the runbook
 "Deploy a fronted node" in `docs/servers.md`.
@@ -385,7 +386,7 @@ so selection never picks it, named or not (`account_incompatible`), and the prot
 that account the reason `host_header_rejected` ("Node takes only its own name"). A Fastly front
 FCP builds for such a node sends the origin's name whatever the template or the pick chose
 (`withOriginHost`, applied once when the edge is planned, after its name is minted): its intent
-freezes `overrideHost: origin`, the plan marks the account `originHost`, and the Protect sheet
+freezes `overrideHost: origin`, the plan marks the account `originHost`, and Front a node
 says so on its picks. The template row and the pick's choices stay as they were, so the template
 hash and the approval shape do not move. An edge planned before keeps the Host its intent froze,
 and publication judges that one (`layer_mismatch` when the node would refuse it). With a decided
@@ -2245,7 +2246,7 @@ refusal still ends the step at once. Try again on a FAILED run is accepted only 
 is still the node's run: no newer run of the node, none open, and its origin still owned by a
 setup and serving no member; otherwise `edge.setup_run_superseded` (open the newer run, or start
 a new one). An origin a failed or cancelled run left owned (no run live
-on it) is a **leftover**: the protect sheet offers its node again (`nodeCandidates.leftover`,
+on it) is a **leftover**: Front a node offers its node again (`nodeCandidates.leftover`,
 "Half set up") and the new run resumes it (`plan.existingRelay`) at its recorded stage, at
 publish at the latest: the new run's listeners hold no edge until publish (through provision)
 takes the origin's own back, so a later stage would wait on addresses it never attached; the
@@ -2319,7 +2320,7 @@ reach it through a load balancer the operator built by hand, by an operator Host
 
 - **Where new addresses forward to.** The plan's origin is the address the panel lists
   (`originSource: panel`) unless the operator gives the node's public IP address
-  (`POST setup-runs/plan` and `POST setup-runs` take `originAddress`; the Protect sheet asks for
+  (`POST setup-runs/plan` and `POST setup-runs` take `originAddress`; Front a node asks for
   it on its first step, "Public IP address of the node", whenever FCP does not manage the node).
   It is checked: an IP, never a name (`edge.origin_not_ip`: a load balancer's backend is an IP
   literal at every provider), public (`edge.origin_not_public` for a private, loopback or reserved
@@ -2374,7 +2375,7 @@ minClientVer, maxClientVer}` in the plan. Each restriction is its own reason wit
   `minClientVer` on v26.7.11 to v26.7.28), `max_below` (`maxClientVer` below it), `core_key_share`
   (v26.9.8 on: sing-box, whatever the transport sets) and `core_unknown` (the node's version could
   not be read and a core rule may hold: never "they get in" while it is unknown). It is a
-  warning: the Protect sheet names it on the transport and in the review with each reason and
+  warning: Front a node names it on the transport and in the review with each reason and
   its fix (`"minClientVer": "1.8.1"`, or removing a low `maxClientVer`; for the key share, a node
   on v26.7.28 or earlier, or another node for sing-box members), and the create goes on. The test
   card reads it again when it is built (`testLinks[].realityClients`, null when every family
@@ -2448,7 +2449,7 @@ the origin name, no catch-all) is read so by the origin probe, which asks for an
 transport's path with a foreign Host: the empty `200` such a Caddy answers is not the transport
 (§ "Listener catalogue"). Its fronts then send the node its own name without being asked (§
 "Layers", the Host a front sends): a Fastly pick needs no "Host sent to the node" choice, the
-Protect sheet says so on the pick, and a CDN whose front can only send its own name reads
+Front a node says so on the pick, and a CDN whose front can only send its own name reads
 `host_header_rejected` in the plan.
 
 What a protect run writes to such a panel, in order:
@@ -2491,149 +2492,113 @@ The section has the simple screens and the technical pages.
 **The simple screens** (`simple/`):
 
 - **Overview** (`/admin/servers`, `EdgesHome`, the Overview tab): "Is anything wrong, and what do I
-  do?" It asks nothing of the server for itself: it reads what the other tabs read, and
-  `servers/overview/overviewModel.ts` (pure, unit-tested) merges it. Each backend's own queries
-  and each fronted node's timeline run in a component that draws nothing (`BackendFeed`,
-  `TimelineFeed`) and hand their data up, sharing the other pages' cache. Top to bottom:
-  - **One status sentence** with a dot and "Updated N s ago": nodes online across every
-    backend, how many are fronted (the attention response's `fleet`), and how many actions are
-    needed ("6 nodes online, 4 fronted. 2 actions needed.", or "No action needed."; a loaded
-    empty fleet reads "0 fronted"). A backend whose last panel read failed is not counted (its cached `online` flags
-    are not current). Red for a critical row or no node reachable, amber for any row, a node
-    offline, or a source that could not be read. "Updated N s ago" is the oldest read of
-    everything shown (edge summary and attention, countries, providers, each backend's queries).
-  - **Action needed**, ONE list, most urgent first (critical, warning, info; within one
-    severity the server's order of edge attention is kept, then the backends, countries and
-    providers): every `attention` item (drawn by `AttentionList`, so its words, confirms and
-    calls are unchanged; the endpoint test opens the test card at the top of the list, go-live
-    calls `require-edges` and renders the same card for whatever comes back pending; when
-    `attention` cannot be read, its error and Retry show inline and the other rows still list);
-    each backend's failed panel read ("The panel could not be read"), holds (Release), setup, stored keys that do not match, edits made on the backend
-    (Seen it), addresses that point at nothing, changes of unknown outcome, port changes waiting
-    on you, and switched-on nodes that serve members without being enrolled; SNI lists with a next
-    step (`namesNeedsYou`); countries where a node has no working address or a location set for it is
-    blocked; provider accounts at or close to their cost cap. Rows of one kind and severity are
-    ONE line (`overviewModel.ts` `groupRows`: "Address unreachable (4) node-a, node-b"), opening to
-    the items with their own buttons; the kind's explanation and fix (and a reason every item
-    shares) are said once on the group. Every line is an `IssueRow`
-    (`edges/components/IssueRow.svelte`): severity icon, title, who it is about, at most one short
-    line, when it started and the button; why, the reason, what to do and the full facts wait
-    behind the row's chevron. A non-edge row carries a `title` (its kind in a few words), a
-    one-sentence `text` and an optional `detail`; the heading counts lines by severity, and the
-    status sentence counts lines, not items. Six lines, then "Show all". Rows whose one step
-    reaches no member yet (`overviewModel.ts` `splitLater`, flagged `later` by `namesNeedsYou`)
-    are not in the list or any count: they sit under ONE quiet "For later" line below it,
-    closed by default, and come back by themselves once a node behind their port serves members.
-  - **Readiness** (the fleet `setup-status` checklist), only while setup is incomplete.
-  - **Automatic work**: the fleet switches in one place, each with one line saying what it does
-    and calling what its Settings card calls: Automatic replacement (`POST automation`; the line
-    under it says when spares or probes are left to you), New work running or paused (`POST
-maintenance/freeze` / `thaw`, behind a confirm; a reason is given from Settings), Freedom
-    modes only through edges (`POST freedom`; turning it on reads `freedom/preview` first and the
-    confirm says what it holds back), and, with a backend, Read panels every 10 minutes and
-    Changes from here (`PATCH servers config`, `manage.observe` / `manage.enabled`).
-  - **Four tiles**, each opening its tab: Nodes (online · fronted · at risk, a fronted node
-    whose status dot is red), Countries (with a block now), Spend a month (each account's
-    monthly estimate over its live addresses, switched-off accounts included as their live
-    addresses still bill, against the switched-on accounts' caps, per currency, never added
-    across currencies; there is no month-to-date figure), Probe budget (runs in the last hour against
-    `probe.hourlyBudget`).
-  - **Fronted nodes**: one row per fronted node (name, country, one sentence, dot; a live run
-    shows "Setting up, step N of 4" and opens its progress; a backend node's row opens its
-    Servers node page). A row that waits on the operator says what is wrong and what to do (the
-    item's label, then the first sentence of its fix, or the run's next step from
-    `lib/runNeedWords.ts`), never only that action is needed. With none, the primary **Front a
-    node** offer. While automatic replacement is off, a card with the cost and limitation
-    sentences shows once a node is live (the same offer sits on a run's Live card).
-  - **Recent activity**: one timeline, newest first, of every fronted node's runs and
-    replacements (its `timeline`, without probe and country results) and every backend's recent
-    changes (repeats folded), ten lines.
-    `?protect=1` opens the protect sheet, `?run=<id>` a run's progress.
-- **Front a node** (`ProtectSheet` + `ProtectProgress`): three questions and then the
-  progress. Which node (a backend's nodes; already fronted ones greyed; the plan from `POST
-setup-runs/plan` lists the transports in words, a closed "Not supported yet" disclosure and a
-  formats note), where from (each account's locations as checkboxes, an account carrying
-  only some transports says which, an incompatible one greyed with the reason; each change
-  plans again with the picks and the summary says the addresses per location, a transport no
-  pick carries and the transports with no backup at another provider; one usable location is
-  picked for you; "Add a location" renders `LocationPicker` and picks the new one; "Add
-  account" renders `ProviderAccountStepper` in its `compact` mode; each location shows its
-  grade from every checked country, "IR: works" / "blocked" / "some addresses blocked" / "not
-  checked yet", with the age and any mark in its tooltip), review
-  (one sentence; the uncovered-hosts statement with the button "Front and hide N unsupported
-  hosts", consent = the exact uuids; the fleet-wide rendering sentence; the quiet alternative
-  "Keep those members on the direct address" = `keepDirect`). Progress: four plain stages
-  (Creating the address / Checking from outside / Checking it works / Going live, folded from
-  the machine's ten by `plainStage`), elapsed, one live line, "You can close this. It keeps
-  going.", polled every 3 s. An interruption is one card: the `SETUP_RUN_NEED_COPY` sentence
-  and its one button (at most one secondary, `needButtons` in `simple/runWords.ts`); `try_it`
-  renders the test card whose ticks echo `{edgeId, endpoint, listenerRevision, configHash}`;
+  do?" Described in docs/servers.md "The Overview": a hero (verdict, headline, three figures and
+  ONE Action needed list, the same list and count the Servers top bar's fleet chip shows), the
+  Nodes card, one card per censored country and Getting started until the first node is fronted.
+  It asks nothing of the server for itself: each backend's queries run in a component that draws
+  nothing (`BackendFeed`) and hand their data up, sharing the other pages' cache. The Action
+  needed rows and their grouping (`servers/overview/overviewModel.ts` `mergeAttention`,
+  `groupRows`, `splitLater`) are described there too. The fleet switches live in Settings.
+  `?protect=1` opens Front a node, `?run=<id>` a run's progress, `?account=new` Add a provider
+  account.
+- **Front a node** (`simple/FrontNodeDialog.svelte`, words and the candidate order in
+  `servers/lib/frontNodeWords.ts`): a step dialog (`servers/ui/StepDialog`) with the steps
+  **Node, Where, Review, Run**; a done step keeps a one-line summary in the rail (the node and
+  its transports, the places picked, the monthly cost). It opens from the Nodes page (More,
+  `?front=1[&backend=&node=]`), a node page (header More "Front this node…" and its Ways in tab,
+  `?front=1`), the Overview's Nodes card and Getting started (`?protect=1[&server=&node=]`); a
+  link that names the node picks it. **Node**: a backend's nodes as cards (flag, name, people
+  online, and one pill where it cannot be picked as is: Fronted, Half set up, Offline); the plan
+  from `POST setup-runs/plan` lists the transports that get an address, a "Not supported yet (n)"
+  fold and a formats note; more transports than one run takes asks which; a node FCP does not
+  manage asks for its public IP address. **Where**: every location the plan judged as one list of
+  cards, the ones that fit first (`candidateRows`: usable before not, trusted before not trusted
+  yet, then the checked countries' view, then how full, then the price; the first trusted one
+  blocked nowhere is "Fits best"). Each card has three hints: how each checked country sees the
+  place (a flag and a dot per country from `locationGrades` + `gradeWords`, and a verdict such as
+  "Partly blocked in China"; a mark wins), what one address there costs a month (the location's
+  `pricing.cost`), and how full it is (`liveEdges` against its cap, a load meter). Picks are a
+  set (checkbox cards; several places give members a backup); each change plans again and a box
+  says what the picks make and cost (`setWords`, the plan's `set.cost`); one usable place is
+  picked for you. Places that cannot be used fold under "Can't be used yet (n)" with the fix as a
+  link; regions a key reaches that are no location yet (`RegionPicks`) and "Add a location"
+  (`LocationPicker`) fold under "More places these accounts reach"; "Add a provider account"
+  opens Add a provider account on top (below), and with no account at all it is the step's only
+  button. **Review**: node, transports, where, cost and apps as rows, then every warning (modes
+  off, a REALITY transport that refuses some apps, fronts built by hand, the uncovered-hosts
+  statement whose button is "Front and hide N unsupported hosts", consent = the exact uuids; the
+  fleet-wide rendering sentence; the quiet alternative "Keep those members on the direct address"
+  = `keepDirect`). **Run** is `ProtectProgress` (`layout="dialog"`): a progress bar over four
+  plain stages (Creating the address / Checking from outside / Checking it works / Going live,
+  folded from the machine's ten by `plainStage`), the one under way with its time, polled every
+  3 s. The URL keeps the run (`?run=<id>`), so closing keeps it going and the node page shows the
+  same progress inline. An interruption is one card: the `SETUP_RUN_NEED_COPY` sentence and its
+  one button (at most one secondary, `needButtons` in `simple/runWords.ts`); `try_it` renders the
+  test card whose ticks echo `{edgeId, endpoint, listenerRevision, configHash}`;
   `review_changed` re-opens the review with the delta; `family_disabled` turns the family's
-  render rule on through the config PATCH, then continues. With the checks from each country
-  on, each new address shows a chip per checked country ("IR: checking", then what its first
-  round found), the checks read every 4 s while the run is live.
-- **A node's edges** (`NodeEdgesPanel`, no tabs), part of the node's ONE page: a backend node's
-  Servers node page embeds it (docs/servers.md "The page") and `/admin/servers/origins/<slug>`
-  redirects there (`nodeHomeOf`, keeping its query); an origin that is not a backend node (manual,
-  a whole Outline server) keeps it at that address, in the same section layout. On a node page
-  it sits in the Addresses section, a run's progress opens inline in Summary (`runHref`), and
-  its recent activity is the Activity section (`NodeActivity`). The status sentence, then **Addresses**
-  (`NodeProvidersCard` + `AddressRow`, words in `simple/addressWords.ts`): one group per
-  location of the node's provider set (its name and provider once, how many addresses are in
-  use and spare there, the count it wants and its options with Change), each holding
-  that location's addresses as one row apiece (a health dot, IPv4 and IPv6 side by side or the
-  name a CDN front answers on, In use / Spare / Retiring and whether it is tested, the transport
-  when the node has several, and every checked country in one line grouped by what the address
-  counts as there, "Works: CN RU IR · Not known: AE"); a location outside the set that holds
-  one of its addresses closes the groups, then any address of no listed location. The row
-  keeps its main action (Test it, Put it in use); **Details** slides open the rest:
-  the provider's and the outside checks, FCP's client check and "Check with FCP's client",
-  "Keep as a spare", and each country in full. A retiring address says
-  when it is deleted, from `drainUntil` and the 5-minute reconcile, and offers **Keep as a
-  spare** (the operator `reactivate`; never for a burned one), only while no rotation, restore
-  or pause holds the origin. **Removing is only in Technical details**: taking one address out
-  of use, deleting one and removing a location are not on this list. **Retire or remove**
-  beside its heading (`simple/RetireRemoveButton.svelte`) opens the node's Technical details at
-  the Edges tab (`?section=details&tab=edges`), where the edge menu has **Unpublish (keep as
-  standby)**, **Retire (drain, then delete)** (unpublish without `keepActive`: it drains for the
-  origin's drain time, then the reconcile deletes it), and **Delete** for an address not in use
-  (a retiring one reads **Delete now**: `DELETE edges/{id}`, the drain ends early, audited
-  `edge.delete` with `drainEndedEarly`; members who have not refreshed lose it), and a backend
-  node's **Locations** card (`relay/NodeLocationsCard.svelte`) has **Remove** (drains that
-  location's addresses, § "Provider sets"; never the last location);
-  each address in use or spare says what it counts as from every checked country, works /
-  blocked since / down / not checked yet, why, and whether that comes from its own checks, its
-  location or a mark, with a **Countries** menu: **Mark for a country** and **Check from every
-  country now**),
-  the primary **Replace address** (`ReplaceDialog`, which states the drain: the origin's
-  `drainMinutes`, or `edge.burnedDrainMinutes` for "Replace now, address is blocked" under
-  More; with no tested spare to switch to it says where Automatic would create the new
-  address and prices it as "The new address", never "This address", which reads as the one
-  being replaced), **Put it in use** on the spare the `pool_below_desired` item names (a
+  render rule on through the config PATCH, then continues. A stopped run always offers the next
+  move (Try again, Open the node). With the checks from each country on, a small table
+  (`RunCountryTable`, rows from `runCountryTable`) has one row per transport and one flag column per
+  checked country, each cell a dot and a word like the node page's Checks table ("checking", then
+  what its first round found; a transport in several places shows its worst answer, each place in
+  the tooltip; on a phone only the dot), read every 4 s while the run is live. Every step names an
+  account the same way: `accountNames` in `simple/runWords.ts` reads the plan's account list (the
+  run's own plan once it runs), then the name the run carries, never an id.
+- **Add a provider account** (`forms/ProviderAccountDialog.svelte`, words in
+  `forms/providerAccountWords.ts`): a step dialog with **Provider, Connect, First location** (or
+  zone). Provider: the providers as cards grouped by what an account does (load balancers, CDNs,
+  DNS only); opened from Front a node, one whose layer cannot carry the node's transports is
+  greyed with why. Connect: a name and the write-only keys; Connect asks the provider what they
+  reach (`POST providers/discover`) and nothing is saved yet. First location: what the provider
+  answered, the optional first place, and under **Advanced (n changed)** the optional placement
+  fields, the certificate options and the limits (addresses at most, new a day, priority). "Add
+  account and test it" adds it and runs the key test; a failed test offers Test again and
+  Continue anyway. It opens from Providers (`?add=1[&provider=]`, a preset provider opens on
+  Connect), the Overview's Getting started (`?account=new`) and Front a node's Where step. A
+  region shows its country's flag only where the provider's ids name one (`regionCountry`), here
+  and in `LocationPicker` / `RegionPicks`; a zone the provider lists as not active has a pill.
+- **A node's edges** are its node page's **Ways in** tab (`servers/node/WaysTab.svelte`,
+  docs/servers.md "The page"): a backend node's Servers node page, and for an origin that is not
+  a backend node (manual, a whole Outline server) the same shell at
+  `/admin/servers/origins/<slug>` (a backend node's origin address redirects to its node page,
+  `nodeHomeOf`, keeping its query). The tab draws countries, ways in and the node with lines
+  coloured by each country's verdict (`edgeCountryLines` + `countryLine`, the networks of the
+  newest round), the open address (`?address=`) with its actions, and **Every address**: one
+  row and one state each (In use, Spare, Replacing while a `replace` rotation of it runs,
+  Retiring), then Replace automatically (origin `autoRotate`, captioned when the global switch
+  is off), Locations and Trusted addresses as settings rows. The node's status sentence is the
+  page header's. Its actions: **Replace** (`ReplaceDialog`, which states the drain: the
+  origin's `drainMinutes`, or `edge.burnedDrainMinutes` for "Replace now, it is blocked" under
+  More; with no tested spare to switch to it says where Automatic would create the new address
+  and prices it as "The new address"), **Retire** (unpublish without `keepActive`: it drains for
+  the origin's drain time, then the reconcile deletes it) and **Take out of use** (unpublish
+  with `keepActive`, the address waits as a spare), **Check now** (one round from every checked
+  country, `POST countries/check`), **Check with FCP's app** on an L4 address while the client
+  check is configured; on a spare **Put in use** where the `pool_below_desired` item names it (a
   publish; when that spare would stay a spare because the free slot is held for a location the
-  node still lacks, the confirm says so, names the location, and offers Replace address or
-  removing the location instead), **Add a spare address** (`SpareDialog`: "Once tested, it may
-  be put in use at once" only when the dry run's `takesSlot` allows it, else that it stays a
-  spare and why), the per-node
-  "Replace addresses automatically" switch (origin `autoRotate`, captioned when the global
-  switch is off), the location groups of **Addresses** above (each pick with its addresses in
-  use and spare, cooling, untrusted; a location outside the set that holds one of its
-  addresses; what members miss; the addresses still missing, with their locations, added by
-  automatic upkeep only while `edge.enabled` and `edge.autoProvisionToDesired` are on for an
-  enabled node no setup owns (`upkeepAddsMissing`; otherwise "Nothing adds it on its own: add a
-  spare address there, or remove the location") and only in a trusted location (else "add a
-  spare address in ... and test it", § "Provider sets"); Add a location, with the regions an account
-  reaches, and Remove, § "Provider sets"; Replace and Add a spare take a "Where" choice),
-  "Recent activity" (the
-  timeline through `auditActionLabel`; each event opens its details in a side sheet, from
-  `GET relays/{id}/timeline/{auditId}`: who or what did it, how it ended, the addresses, run,
-  transport, probe target or setup run it names as links, its other recorded facts, and the
-  other steps of its run), and More: add
-  a spare address, **Front again** (an enrolled node live behind edges: a re-protect run, see
-  "Guided setup runs"; the primary action while the node waits to be fronted again), Technical
-  details, **Remove fronting** (`restore-direct`; the restore workflow's phase is shown while it
+  node still lacks, the confirm says so and offers Replace address, asking which address when
+  several of its transport are in use) or **Test it**, and **Delete**; on a retiring address
+  (it says when it is deleted, from `drainUntil` and the 5-minute reconcile) **Keep as a spare**
+  (the operator `reactivate`; never for a burned one) and **Delete now** (`DELETE edges/{id}`,
+  the drain ends early, audited `edge.delete` with `drainEndedEarly`; members who have not
+  refreshed lose it), only while no rotation, restore or pause holds the origin. "All details"
+  opens the address's sheet (`?edge=`, its menu and its **Countries** menu: **Mark for a
+  country**). **Add an address** (`SpareDialog`: "Once tested, it may be put in use at once"
+  only when the dry run's `takesSlot` allows it, else that it stays a spare and why) sits in
+  Every address's head and the ⋯ menu; the ⋯ menu also has **Bring in an address you already
+  run** (`ImportFrontDialog`: an existing load balancer or CDN name), **Add or remove a location** (one
+  dialog: the provider set's picks with their addresses in use and spare, cooling, untrusted,
+  what members miss, the addresses still missing, added by automatic upkeep only while
+  `edge.enabled` and `edge.autoProvisionToDesired` are on for an enabled node no setup owns
+  (`upkeepAddsMissing`) and only in a trusted location, Add a location with the regions an
+  account reaches, then the Locations card's **Remove**, which drains that location's
+  addresses and never removes the last, § "Provider sets"), **Front again** (an enrolled node
+  live behind edges: a re-protect run, see "Guided setup runs"; the primary action in the card
+  head while the node waits to be fronted again, as are Go live and Continue setup) and
+  **Remove fronting** (`restore-direct`; the restore's phase shows above the diagram while it
   runs, and a removal held at the direct check says why and offers **Skip restoring direct**,
-  § "Direct-Host hides and the restore workflow"). `?test=<edgeId>` opens the test card.
+  § "Direct-Host hides and the restore workflow"). The node's activity is its Activity tab.
+  `?test=<edgeId>` opens the test card.
 - **Providers** (`/admin/servers/providers`, `EdgesProviders`): the header says how many addresses
   are used of the accounts' limits and what they cost against their monthly caps, from the
   accounts' `cost` (`providers/spendWords.ts`: "Spend: about ... a month", "Against caps: ... of
@@ -2641,7 +2606,8 @@ setup-runs/plan` lists the transports in words, a closed "Not supported yet" dis
   Problem / Not tested, "3 of 6 addresses used" from `providers/usage`, its spend against its cap,
   and the trust line: "Trusted automatically, checked with a real session on <date>" / "Tried
   with a real session by you on <date>" / "Reached from outside. Not yet tried with a real
-  session"). **Add account** (`?add=1[&provider=]`; the old `?edit=new` redirects) and **All
+  session"). **Add account** (Add a provider account, `?add=1[&provider=]`; the old `?edit=new`
+  redirects) and **All
   templates**. A card opens the account page (`/admin/servers/providers/<id>?tab=`, tabs in
   `providers/accountList.ts`):
   - **Overview**: readiness (credentials, qualification, capacity), the record, the Cost card
@@ -2674,12 +2640,12 @@ setup-runs/plan` lists the transports in words, a closed "Not supported yet" dis
   (§ "The country view"). Read only: marks and checks stay on the node and name pages.
 - **Advanced** (`/admin/edges/advanced`): a plain list of links to the technical pages.
 
-**The technical pages**: **All origins** is the Nodes table with **Technical columns** on
-(`/admin/servers/nodes?columns=technical`, docs/servers.md "Nodes"; the old
+**The technical pages**: **All origins** is the Nodes table with **Technical details** on (its
+Columns menu; `/admin/servers/nodes?columns=technical`, docs/servers.md "Nodes"; the old
 `/admin/servers/origins` and `/admin/edges/advanced/origins` redirect there): the origin columns
 of the former dashboard's table (`overview/OriginCells.svelte`), and above and below it the fleet
-tiles, attention list, readiness whose steps link to where each is done (`setupStepTarget`) and
-probe chart (`overview/OriginsTechnical.svelte`); Nodes -> Add -> **Add an origin by hand**
+tiles and probe chart (`overview/OriginsTechnical.svelte`; the attention list and readiness are
+the Overview's, not repeated here); Nodes -> More -> **Add an origin by hand**
 (`?add=origin`) opens `NewRelayDialog` for a manual address or a whole Outline server. **Technical details**, the fold at the foot of a node's page (`relay/TechnicalDetails.svelte`; the old `/admin/servers/origins/<slug>/details` and `/admin/edges/relays/<slug>` redirect there, docs/servers.md "The page"):
 overview, edges (a backend node's Locations with Remove first, then the table; an edge being
 destroyed, or gone, shows no publication badge: it is neither in use nor a standby,
@@ -2689,10 +2655,12 @@ the quarantine resolver (shown in the node page's Summary, `relay/OriginNotices.
 backend node and has no edge yet shows the first-edge card: provision one, where a named, tested
 account is allowed before it is trusted and the edge waits unpublished, or import a front), the
 per-account page
-(`/admin/servers/providers/<id>`, above), **All templates**, **Probes** (the old `/admin/telemetry/probes`
-redirects; a **Sources** panel says whether each source brings back evidence, a failing one
-with its last failure in words; a target's run history is grouped by round, control vantages
-labelled "control", and for an edge each round's finding per country) and **Settings** (one searchable page, below). Codes
+(`/admin/servers/providers/<id>`, above), **All templates**, **Reachability** (Countries -> Reachability, the old Probes page; the old
+`/admin/telemetry/probes` and `/admin/servers/probes` redirect; **Sources** as master and detail
+says whether each source brings back evidence, a failing one with its last failure in words; the
+matrix of every watched address against every country, worst first, with Probe now; a target's
+run history is grouped by round, control vantages labelled "control", and for an edge each
+round's finding per country) and **Settings** (one searchable page, below). Codes
 are never shown bare: `src/shared/contracts/edgeCodes.ts` holds the vocabularies and
 `src/client/lib/edgeCodes.ts` the words. Section paths are spelled only in
 `src/client/routes/admin/edges/lib/routes.ts`; API paths only in `src/client/lib/edgesApi.ts`.
@@ -2717,7 +2685,7 @@ subscriptions, detector → detection, l7 → cdn-fronts, names → address-host
 country-lists, freedom and delivery → delivery), and `edgesPaths.settings({ section })` builds the
 new address.
 
-A backend node is set up only with Autopilot (the protect sheet); the old step-by-step wizard
+A backend node is set up only with Autopilot (Front a node); the old step-by-step wizard
 is gone. Its addresses redirect (`servers/lib/legacyRoutes.ts`, pinned by a test):
 `/admin/edges/setup?relay=<slug>` to that origin's details, `/admin/edges/setup` and
 `/admin/edges/advanced/relays` to All origins (`/admin/servers/nodes?columns=technical`). One provision dialog (`ProvisionDialog`) covers
@@ -3286,7 +3254,7 @@ re-enabled; edges and listeners stay, and the node can be protected again later.
 
 **Enrolled nodes that wait on the operator.** FCP never starts a protect run or approves on its
 own; it asks. `node_ready_to_protect`: a fronted node at `machine_ready` with no open protect
-run (action `protect_node`, the protect sheet with the node preselected).
+run (action `protect_node`, Front a node with the node preselected).
 `node_awaiting_approval`: a node tested and not approved yet, parked after a block, or a protect
 run parked at `node_not_approved` (action `open_node`, its Servers page).
 `node_mode_disabled`: a live node whose connection mode is turned off, so no member is given it
@@ -5378,7 +5346,7 @@ Globalping budget does not move. Never by network type, whatever the setting: co
 (one vantage each in an uncensored country: any probe that answers tells a blocked address from a
 broken one, and a home-network tag there could leave a control country with no probe) and the
 timing of a candidate's site from a node's place (§ "Finding names": the node sits in a data
-centre). check-host.net and RIPE Atlas do not tag their vantages. The Probes page shows, per
+centre). check-host.net and RIPE Atlas do not tag their vantages. Reachability shows, per
 country of each run, how many results came from home networks and how many from data centres.
 `edge.probe.networks` replaced the switch `edge.probe.preferEyeball` (§ "Deploy notes").
 
@@ -5552,7 +5520,7 @@ check each front's **base domain** beside its name (`convex/probeDomains.ts`, ru
   suspicion as `edgeEvidence[].nameBlocked` / `domainBlocked`), the attention row and the
   operator alert of an unreachable address (`edge_unreachable` facts `nameBlockedIn` /
   `domainBlockedIn`; the alert then says what a whole-domain block needs), the country page's
-  probe line for an address (`CountryViewProbes.nameBlock`), and the Probes page, where the base
+  probe line for an address (`CountryViewProbes.nameBlock`), and Reachability, where the base
   domains are their own group after the edges. The admin's edge read carries
   `baseDomain` and `nameBlocks` (`GET edges?relayId=`, the edge detail).
 - **Replacement.** A DETECTOR replacement takes no new name under a base domain that every
@@ -5749,15 +5717,15 @@ account}` (the tests the probe rounds asked in the last hour, the setting, the n
   query, so the extra runs never push them out of its window.
 - **In the admin.** The node page and the edge drawer (per address, per checked country, with
   "Mark for a country" and "Check from every country now"), the provider account page's
-  Countries card (location x country grades, location marks, conflicts), the protect sheet
-  (grades per offered location, the new addresses' first rounds) and the Probes page (sources,
+  Countries card (location x country grades, location marks, conflicts), Front a node
+  (grades per offered location, the new addresses' first rounds) and Reachability (sources,
   rounds, controls); § Admin section. The overview's `blockedSince` is when the edge's own state
   last turned blocked there (the newest `edge.country.state` audit row of that country, when it
   is a block; the tracks keep only the last confirmation). Every round result, reason and
   failure class has its sentence in `src/client/routes/admin/edges/lib/statusWords.ts`, pinned
   by a test that reads the rules above for the literals they write. Attention: warning
   `country_wide_failure` (fleet, one per checked country where a round within
-  `standbyRecheckHours` was held `country_wide`; action: the Probes page) and warning
+  `standbyRecheckHours` was held `country_wide`; action: Reachability) and warning
   `new_edge_blocked_in` (an active address never in use whose round there came back blocked
   while it was never proven there, or whose state is blocked; a held round or a country the
   operator marked does not count).
@@ -6484,49 +6452,50 @@ Read only: it decides nothing and writes nothing (`convex/edgeCountryView.ts`, p
     is counted for no country. A guess is a guess: with detection off there are none, and a
     member behind a VPN is guessed where the VPN is.
 
-**The pages** (`src/client/routes/admin/edges/countries/`). The Countries tab
-(`/admin/servers/countries`, sub-views Countries and Lists) lists every censored country, each
-with how many keys are set to it, then one "Keys by country" paragraph (the opt-out, freedom keys
-with neither and when that was last counted, and what the counts leave out; `keyWords.ts`), then
-edits the list itself (§ The censored-country list: "Add a country", order, the two switches per
-country, one Save), under one line saying the list also drives the sign-up "Where are you
-connecting from?" choice, the status page matrix and the mode suggestion. Below it the
-**Delivery** card holds "Where members connect from" (guess, ask, order by country and by
-distance, how long a guess lasts, the service's own exit ranges, the exit location for each
-country); its Save sends only those keys (`delivery.ts` `DELIVERY_KEYS`) in one partial
-`PATCH /api/v1/admin/settings`, and Admin -> Settings leaves them out of its own save. Both cards
-moved from Admin -> Settings, which keeps link cards in their place.
+**The pages** (`src/client/routes/admin/edges/countries/`, laid out in `docs/servers.md`
+"Countries and Reachability"). The Countries tab (`/admin/servers/countries`, sub-views
+Countries, Reachability and Country lists) shows one card per censored country (its pill, how
+many of its ways in are reachable and how many networks the newest round reached, its 24-hour
+bars and the ways in that fail there), then **Ways in by country** (every address in use against
+every country, worst first), then the keys no country owns ("Keys by country": three tiles, the opt-out,
+freedom keys with neither and when that was last counted, keys guessed off the list, then one lead
+line with what the counts leave out behind More; `keyWords.ts` `keysCard`). The card, the matrix column and the country page count the same thing: the
+country view's published addresses (`totals.addresses`).
 
-One country (`/admin/servers/countries/<CC>[?section=]`) shows one section at a time, picked by a
-section bar (`sections.ts`; Summary when `?section=` is missing or unknown):
+The list editor and the **Delivery** card (they move to Settings) are at
+`/admin/servers/countries?manage=1` until then, one line from the cards: the list itself (§ The
+censored-country list: "Add a country", order, the two switches per country, one Save), under one
+line saying the list also drives the sign-up "Where are you connecting from?" choice, the status
+page matrix and the mode suggestion; then Delivery, "Where members connect from" (guess, ask,
+order by country and by distance, how long a guess lasts, the service's own exit ranges, the exit
+location for each country), whose Save sends only those keys (`delivery.ts` `DELIVERY_KEYS`) in
+one partial `PATCH /api/v1/admin/settings`; Admin -> Settings leaves them out of its own save.
 
-- **Summary**: the totals, what is switched off, how many keys are set to the country (by the
-  member's own answer and by FCP's guess, with what the count leaves out), and one line per
-  section linking to it.
-- **Addresses for this country**: the locations set for it (with "Add a location", which opens
-  Providers), then every origin's transports: the protocol, what a member here is handed in one
-  line (`handedSummary`; shares worth a look, like members starting on a blocked address, in
-  amber), the handshake gap as a chip, and the full words behind "How members here are handed
-  this". Each address is one row (state, address with its IPv6 one and provider location under
-  it, share of members here, path in ms; a container query folds the two figures under the
-  address in a narrow card) whose chevron opens why it counts as it does, how long that stands,
-  its lists (a warning icon on the row when it left one) and the evidence. Whose numbers these
-  are sits behind a small disclosure at the top. The per-country edges design's card
-  goes in its `perCountry` slot, between the locations and the origins.
+One country (`/admin/servers/countries/<CC>[?tab=]`) shows one tab at a time (`sections.ts`;
+Overview when `?tab=` is missing or unknown; an old `?section=` redirects to its tab, Summary to
+Overview and Probes to Reachability):
+
+- **Overview**: four tiles (ways in reachable, blocked here, networks checked, keys set to it by
+  the member's own answer and by FCP's guess), the country's 24-hour bars, What fails here (each
+  blocked way in opens into why; a node with no working way in left; what is switched off; outside
+  checks that fall short) and one line per other tab linking to it.
+- **Addresses**: every address from here (ways in first, worst first, one pill each: Works,
+  Blocked, Some networks, Not known), each opening into why it counts as it does, how long that
+  stands, its lists and the evidence; then the provider locations set for it.
 - **SNIs**: first "What a member gets" for one sample member there (§ What a member gets; a
   country off the censored-country list says it is not sampled), then the country's own list
-  (`CountrySnisCard`: each SNI once over every node, with
-  its state here and whether it is shared, only for this country or not used there), then each
-  REALITY transport's SNIs from here, with the name-check probe note.
-- **Lists**: the country lists FCP follows for it.
-- **Probes**: the coverage lines, then the Probes tab's matrix with only this country's column
-  (`ProbeMatrix` `country`); Probe now and runs work as on the Probes tab.
-- **Checks from here**: the country's two switches on the censored-country list, each saved at
-  once (the whole list, only that switch changed), with the risk of checks from inside beside
-  it; a country off the list can be added here.
-- **Exit**: where new keys of members who chose it go, and its row of `delivery.country.exits`
-  (Save sends the whole setting with only this row changed).
+  (`CountrySnisCard`: each SNI once over every node, with its state here and whether it is
+  shared, only for this country or not used there), then each REALITY transport's SNIs from here,
+  with the name-check probe note.
+- **Reachability**: the Reachability matrix with only this country's column and each row's
+  24-hour bars from here; Probe now and the run history work as on Reachability.
+- Under **More**: **Country lists** (the lists FCP follows for it), **Checks from here** (its two
+  switches on the censored-country list, each saved at once, the whole list with only that switch
+  changed, with the risk of checks from inside beside it; a country off the list can be added
+  here) and **Exit** (where new keys of members who chose it go, and its row of
+  `delivery.country.exits`; Save sends the whole setting with only this row changed).
 
+**Check now** (the header) asks one probe round of the country's ways in.
 "Mark an address for this country" (the header) picks one of the page's edge addresses and opens
 the same mark dialog as an address row (`POST countries/marks`, preset to this country; off for
 a country not on the list, which the server refuses).
@@ -7012,8 +6981,8 @@ https://www.scaleway.com/en/docs/load-balancer/troubleshooting/configuration/, r
 2026-10-21), and would refuse an FCP node's backend after the load balancer is built and
 billed. An FCP node always counts as outside Scaleway. The effective size (the template, the
 location's regional value, the node's own option) is checked before anything is created and
-refused as `size_not_multicloud`: the place's reason in the plan (`sizeProblemOfLocation`, the
-protect sheet greys the location), a pick's options (`checkPickOptions`), a set naming it
+refused as `size_not_multicloud`: the place's reason in the plan (`sizeProblemOfLocation`, Front
+a node lists the location under "Can't be used yet"), a pick's options (`checkPickOptions`), a set naming it
 (`refuseSet`), a rotation naming it (`collectStartBlockers`, so preflight too), and selection
 (named: `accountFailure`; automatic: never picked). Which sizes are multi-cloud is the
 provider's own answer: the location's last inventory pull keeps each size's
@@ -7153,7 +7122,7 @@ load balancer account's default), free or credits, or your own amount per edge a
 currency, with an optional note. It is shown beside the list price wherever a cost is. A CDN
 account reads "No price set" until you say it is free or what it costs.
 
-**Before anything billable is created**, the protect sheet's "FCP creates" box lists what each
+**Before anything billable is created**, Front a node's "FCP makes" box lists what each
 pick's addresses cost a month at the size they build (the node's options included) and the total
 per currency; the review repeats the total. A spare, a replacement that creates a new address,
 and "Add a location" on a node say what one address there costs. A plan whose traffic is charged
@@ -7228,7 +7197,7 @@ test checks it against brute force). Targets that cover a listener publish befor
 only cover a pick. The **deficit** is its size; pool admission, sizing and rebalance read it
 (§ Publication).
 
-**Setup.** The protect sheet's second step picks the set; the plan is asked again with
+**Setup.** Front a node's Where step picks the set; the plan is asked again with
 `picks` and answers what they make (`set`: targets, reduced, transports no pick carries
 (`edge.set_uncovered_listener`), more addresses than one origin publishes
 (`edge.set_too_large`), a pick over its account's or location's capacity or budget, summed
@@ -7531,8 +7500,8 @@ agreement may differ) before choosing DNS and fronting. FCP neither checks nor e
 - Every Cloudflare zone answers from the same anycast address ranges, so a block of those ranges
   blocks every Cloudflare front at once; blocking them costs a censor much of the web, which some
   do anyway. Fastly and Cloudflare are separate failure domains: for a WebSocket node, which no
-  load balancer fronts (§ "Provider sets"), a fronting Cloudflare account is offered by the
-  protect sheet beside Fastly, and a set holding both clears `second_cdn_needed`.
+  load balancer fronts (§ "Provider sets"), a fronting Cloudflare account is offered by
+  Front a node beside Fastly, and a set holding both clears `second_cdn_needed`.
 - Fronts share the zone's wildcard certificate: a front's own name never reaches Certificate
   Transparency logs, and nothing is ordered per front (Fastly's `wildcard` scope does the same).
   The zone's name does reach them, and the SNI and zone link every front of the zone.
@@ -8183,7 +8152,7 @@ on `GET templates`) through one component, `OptionFields.svelte`.
   proof. An account's defaults only PREFILL: a node protected from it copies them into its
   pick.
 
-**Per node.** Any option can be chosen for one node at one location: the protect sheet's
+**Per node.** Any option can be chosen for one node at one location: Front a node's
 Options fold on each pick, `relays.providerSet[i].options` once the run goes live
 (`edgeSetupRuns.picks[i].options` while it runs). A pick stores only what differs from what
 the location builds with anyway, plus the certificate values copied from the account. The

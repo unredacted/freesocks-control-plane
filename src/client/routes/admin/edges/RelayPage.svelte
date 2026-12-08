@@ -2,16 +2,17 @@
   /**
    * The old origin details address (`/admin/servers/origins/:slug/details`;
    * `/admin/edges/relays/:slug` lands here first, servers/lib/legacyRoutes.ts).
-   * An origin's technical details live in the "Technical details" fold of its
+   * An origin's technical details live on the tabs of its
    * node's page now (relay/TechnicalDetails.svelte), so this page only finds
    * that page and goes there:
    *
-   *   a backend node        -> /admin/servers/nodes/:uuid?backend=<slug>&section=...
-   *   an origin added by hand -> /admin/servers/origins/:slug?section=...
+   *   a backend node        -> /admin/servers/nodes/:uuid?backend=<slug>&tab=...
+   *   an origin added by hand -> /admin/servers/origins/:slug?tab=...
    *
    * The query is mapped by `detailsSearch` (servers/lib/nodeSections.ts):
-   * `?tab=overview` lands on Summary, any other tab on the fold at that tab,
-   * no tab on the fold; `?edge=`, `?rotation=`, `?listener=` are kept.
+   * `?tab=overview` lands on Overview, any other tab where it lives now
+   * (edges on Ways in, probes on Checks, the rest in Advanced), no tab on
+   * Advanced; `?edge=`, `?rotation=`, `?listener=` are kept.
    *
    * Where the node is depends on the origin (its backend, its node uuid, or
    * for an origin made before uuids were recorded its node name in the
@@ -34,7 +35,8 @@
   import SectionHeader from './components/SectionHeader.svelte';
   import { edgesPaths } from './lib/routes';
   import OriginNotices from './relay/OriginNotices.svelte';
-  import TechnicalDetails from './relay/TechnicalDetails.svelte';
+  import TechnicalDetails, { type DetailsPart } from './relay/TechnicalDetails.svelte';
+  import OriginDrawers from './relay/OriginDrawers.svelte';
 
   interface Props {
     /** The origin slug from the route (`/admin/servers/origins/:slug/details`). */
@@ -76,6 +78,16 @@
     });
   });
   const back = { href: serversPaths.nodes(), label: 'Nodes' };
+  // A node whose page is not known: every part, one after another.
+  const PARTS: [DetailsPart, string][] = [
+    ['identity', 'Identity'],
+    ['addresses', 'Every address'],
+    ['transports', 'Transports, raw'],
+    ['replacements', 'Replacements'],
+    ['apps', 'What apps receive'],
+    ['overrides', 'Overrides'],
+    ['checks', 'Checks'],
+  ];
 </script>
 
 {#if notFound}
@@ -99,7 +111,7 @@
   </Card.Root>
 {:else if relayQ.error && !relay}
   <SectionHeader title={`Origin ${slug}`} {back} />
-  <TechnicalDetails {slug} />
+  <TechnicalDetails {slug} part="identity" />
 {:else if resolving || !relay}
   <SectionHeader title={`Origin ${slug}`} {back} />
   <div class="space-y-3">
@@ -120,5 +132,13 @@
       onOpenRotation={(rotationId) => setSearchParams({ rotation: rotationId, edge: null })}
     />
   </div>
-  <TechnicalDetails {slug} />
+  <div class="space-y-8">
+    {#each PARTS as [part, title] (part)}
+      <section class="space-y-3">
+        <h2 class="text-base font-semibold">{title}</h2>
+        <TechnicalDetails {slug} {part} />
+      </section>
+    {/each}
+  </div>
+  <OriginDrawers {slug} />
 {/if}

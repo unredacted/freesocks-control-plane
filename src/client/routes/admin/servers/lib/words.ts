@@ -307,7 +307,7 @@ export function frontedAddressWords(o: {
    */
   encrypted?: boolean;
 }): LinePart[] {
-  const addresses: LinePart = { text: "this node's addresses above", to: 'addresses' };
+  const addresses: LinePart = { text: "this node's addresses under Ways in", to: 'addresses' };
   if (o.twin)
     return o.encrypted === false
       ? [
@@ -627,7 +627,11 @@ const ERROR_WORDS: Record<string, string> = {
   'servers.ingress_host_header': 'The node does not answer a foreign Host header.',
   // Activation.
   'servers.machine_not_ready': 'The machine is not ready yet.',
-  'servers.direct_unconfirmed': 'Test the direct connection and tick it first.',
+  'servers.direct_unconfirmed': "FCP's app check has not passed yet.",
+  'servers.app_check_first': "Wait for FCP's app check. It tests the node with real apps.",
+  'servers.app_check_running': "FCP's app check is still running.",
+  'servers.app_check_failed': "FCP's app check failed. Fix the node, then check again.",
+  'servers.app_check_done': "FCP's app check already answered for what the node serves now.",
   'servers.confirmation_stale':
     'What you tested is not what the node serves now. Build a new test link.',
   'servers.credential_unavailable': 'No test credential could be made on the backend.',
@@ -752,7 +756,7 @@ export function stageWords(i: {
     case 'machine_ready':
       return fronted
         ? { dot: 'amber', sentence: 'The machine is ready. Front it to go live.' }
-        : { dot: 'amber', sentence: 'The machine is ready. Test the connection, then approve.' };
+        : { dot: 'amber', sentence: 'The machine is ready. FCP is testing it with real apps.' };
     case 'candidates_verified':
       return fronted
         ? {
