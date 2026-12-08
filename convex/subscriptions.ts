@@ -39,6 +39,7 @@ import { isAnswer, storedCountry } from './lib/memberCountry';
 import { carriedCountry, onPlacementChanged, resolveMemberCountryConfig } from './memberCountry';
 import { memberFamilyOf, modesOfPlacement } from './lib/memberFamily';
 import { bumpCountryKeysForRow } from './lib/countryKeyCounts';
+import { bumpNodeKeysForRow } from './lib/nodeKeyCounts';
 import { memberLaneOfUser } from './edgeLanes';
 import { noteExposures } from './edgeTrust';
 import { needsStoredCountry, planDelivery, revCurrent } from './lib/deliveryStamp';
@@ -524,6 +525,8 @@ export const recordPinnedNode = internalMutation({
     const sub = await ctx.db.get(subscriptionId);
     if (!sub || sub.pinnedNode === node || !revCurrent(sub, deliveryRev)) return;
     await ctx.db.patch(subscriptionId, { pinnedNode: node });
+    // The key moves onto that node's count (lib/nodeKeyCounts.ts).
+    await bumpNodeKeysForRow(ctx, sub, { ...sub, pinnedNode: node });
   },
 });
 
@@ -560,6 +563,8 @@ export async function invalidateDelivery(
     deliveryRev: (sub.deliveryRev ?? 0) + 1,
     updatedAt: Date.now(),
   });
+  // Unpinned, the key is on no node until its next fetch (lib/nodeKeyCounts.ts).
+  await bumpNodeKeysForRow(ctx, sub, { ...sub, pinnedNode: undefined });
   // What the mirrors hold is the placement the key left: stale until rewritten.
   await invalidateCopies(ctx, sub._id, 'invalidated');
   if (opts.refreshMirrors && sub.state === 'active' && sub.subscriptionMirrors.length > 0)
@@ -1126,6 +1131,7 @@ export const markSubscriptionDeleted = internalMutation({
     const dying = await ctx.db.get(subscriptionId);
     // The key no longer counts for its country (lib/countryKeyCounts.ts).
     await bumpCountryKeysForRow(ctx, dying, null);
+    await bumpNodeKeysForRow(ctx, dying, null);
     // Its cached bodies go now (they carry the country they were shaped for).
     await dropBodies(ctx, subscriptionId);
     await ctx.db.patch(subscriptionId, {
@@ -1225,7 +1231,9 @@ export const setCurrentSubscription = internalMutation({
 export const setBackendServer = internalMutation({
   args: { subscriptionId: v.id('subscriptions'), backendServerId: v.id('backendServers') },
   handler: async (ctx, { subscriptionId, backendServerId }) => {
+    const before = await ctx.db.get(subscriptionId);
     await ctx.db.patch(subscriptionId, { backendServerId, updatedAt: Date.now() });
+    if (before) await bumpNodeKeysForRow(ctx, before, { ...before, backendServerId });
     return null;
   },
 });
@@ -1253,6 +1261,7 @@ export const setPlacementAndClearCache = internalMutation({
     // An in-place move into a mode that is not freedom-family takes the member's
     // country with it (convex/memberCountry.ts).
     const moved = await ctx.db.get(subscriptionId);
+    if (before && moved) await bumpNodeKeysForRow(ctx, before, moved);
     if (moved) await onPlacementChanged(ctx, moved, placement);
     return null;
   },
@@ -1375,6 +1384,7 @@ export const tombstoneWithGrace = internalMutation({
     // A replaced key keeps its country through the grace, but only the key
     // that replaced it is counted (lib/countryKeyCounts.ts).
     await bumpCountryKeysForRow(ctx, sub, { ...sub, state: 'disabled' });
+    await bumpNodeKeysForRow(ctx, sub, { ...sub, state: 'disabled' });
     // The ledger tracks the mirrors of live keys: a superseded key's mirrors
     // serve it through the grace and are deleted with it. They are recorded
     // for withdrawal at the grace's end as well, so a provider removed in the
