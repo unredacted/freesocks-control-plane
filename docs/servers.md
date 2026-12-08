@@ -1942,105 +1942,113 @@ shows its first sentence and a small **More** (`edges/components/MoreText.svelte
 and an issue is an `IssueRow` whose why and what-to-do sit behind its chevron. On the node page the
 held, paused and refused replacement cards are such rows, and Spread members is one too.
 
-`/admin/servers/nodes/{uuid}` is the node's ONE page (`servers/NodePage.svelte`). The header has
-its name, "machine · country · backend" (the backend only when there is more than one), its
-status sentence and the node actions. A sticky section bar (`components/SectionBar.svelte`, the
-rules in `servers/lib/nodeSections.ts`) jumps within one scroll and names the section in the
-address (`?section=summary|addresses|transports|snis|modes|activity|details`). The bar scrolls
-sideways on a narrow screen and never up and down: the rule under it is an inset shadow and each
-link's underline is drawn over it, so no link sticks out of the bar (a link pulled a pixel over a
-bottom border would give the scrolling bar a vertical scroll bar):
+`/admin/servers/nodes/{uuid}` is the node's ONE page (`servers/NodePage.svelte`), on a shell it
+shares with an origin added by hand (`servers/node/NodeShell.svelte`):
 
-- **Summary**: the profile it runs, a rename, its notes, what its origin says first (the
-  quarantine resolver, that it is being deleted, a running rotation with Watch it:
-  `edges/relay/OriginNotices.svelte`), a fronting run's progress **inline** (`?run=<id>`, the
-  protect sheet's own progress in a card: `components/RunProgress.svelte`), and its activation
-  and approval (an enrolled node).
-- **Addresses**: the edges panel when an origin fronts the node (`edges/simple/NodeEdgesPanel.svelte`,
-  loaded lazily): the origin's status from the server's one projection (docs/edges.md "Admin
-  section"), Go live or Replace address, More (a spare address, **Front again**, Technical
-  details, Remove fronting), the test card (`?test=<edgeId>`), the addresses per location, the
-  per-node automatic switch. Retiring or deleting one address and removing a location are NOT
-  here: **Retire or remove** beside the addresses opens Technical details at the Edges tab, where
-  they live. A node nothing fronts gets "Front this node" instead, which opens the
-  protect sheet on this page (`?front=1`); its run then shows in Summary.
-- **Transports**: how members reach the node, grouped by the mode each transport serves
-  (`components/TransportsSection.svelte`; the rows are pure, `lib/transportRows.ts`). Waiting
-  port changes come first, then the node's own mode, the modes it also serves, any other mode
-  group, and last a transport in no mode group. Which mode a transport serves comes from the
-  backend setup (a mode's tag, or its twin's tag), else from its mode group's name, else, for an
-  extra mode the setup does not list, from the extra mode's slug. A mode members cannot pick says
-  so on its group. Each transport is one row, in this order:
-  1. **Status**: a dot and one sentence. Members get it through the node's fronts (a link to
-     Addresses), or get N of its addresses (a turned-off one does not count); "will get … once
-     the node is live" while the node is not live; nobody gets it (every address off, no address
-     yet, in no mode group). The encrypted twin and an extra mode say their own stage instead
-     (`nodeTwinWords`, `extraModeWords`), and a twin edited back to plain on the backend says
-     that FCP stops handing it out (its title says "twin, not encrypted"). While members cannot pick the node's mode, every row of that mode says nobody gets it. A node whose mode is fronted but that nothing fronts says
-     members get nothing from it until it is fronted.
-  2. **How it is reached**: Fronted (FCP keeps its Host), Direct (addresses made by hand),
-     Encrypted twin, or Not reached (no address, or every address turned off).
-  3. **Its actions on the row**: Add an address (only on a direct mode; on a fronted mode, a
-     fronted transport or an extra mode it sits in Details, since an address by hand there is
-     never the first step), Change port, Front this node (a fronted mode nothing fronts), Its
-     firewall lets … in, and the twin's and an extra mode's Stop serving it. The twin never gets
-     an address by hand (FCP keeps its one address).
-  4. **One technical line**: "VLESS · TCP · REALITY · port 443", "Hysteria 2 · QUIC (UDP) · port
-     443", "VLESS Encryption · WebSocket · path /wse · port 8444 on the node's front server" (a
-     loopback transport behind the node's front server shows no "no TLS": its TLS ends at that
-     server or the CDN).
-  5. **Details**, closed: what members get on a fronted transport, the addresses members get
-     (each with Edit, a turned-off one marked off), the operator's old fronts with their full
-     hint, the twin's route on the front server, and its mode groups, listen address, REALITY
-     target, server name and tag. The row itself says old fronts in one line, with how many keys
-     still have not fetched since go-live.
+- **Header**: a back link, the large flag, the name in mono, a status pill (`headerPill` in
+  `servers/lib/nodePageWords.ts`: Healthy, "Works, N warnings" counting the Action needed rows,
+  Down, Setting up, Off; the worse of the node's own state and its origin's), chips (Fronted, WARP
+  when the backend routes through WARP and this node confirmed it, Encrypted twin), one line of
+  facts (country, backend, the node's address with a copy button, Xray version, load), the
+  verdict sentence, **Check now** (a fronted node: a reachability check from every country, and
+  for every node the backend is read again) and **More** (`components/NodeActions.svelte`: Edit,
+  Restart or Turn on, Pause, Retire, Stop and remove, Remove from the backend only).
+- **Tabs** (`?tab=`, `servers/lib/nodeSections.ts`; none is Overview): Overview, Ways in,
+  Transports, Checks, Activity, Advanced. They are links: a click changes the address in place.
+  On a phone the bar scrolls sideways and every card stacks in one column.
 
-  For a transport FCP fronts, the Host FCP keeps on the backend is a template (one address and
-  one SNI that FCP writes and re-points by itself), not what a member gets, and an edit of it is
-  refused (`servers.host_edge_owned`). The tree marks it (`AddressView.fcpOwned`: the Host of a
-  listener of the origin that fronts THIS node; a Host that is not pinned lists under every node
-  serving its transport, and under a node nothing fronts it stays an ordinary address), and
-  Details says one line in its place: one of this node's addresses above (a link to Addresses)
-  and, on REALITY, an SNI from the transport's SNI list (a link to the list), or one of the SNIs
-  set on it by hand when no list manages it (a link to SNIs). While the SNI read has not answered
-  or failed, the line says "one of its SNIs" only, never "by hand".
+The tabs:
 
-- **SNIs**: each REALITY transport's SNIs with their one next step (manage, add suggestions, send,
-  test).
-- **Modes**: its mode and whether members can pick it, and turning on the encrypted twin or
-  another mode ("Encrypted twin", "Also serves"). Once one has its transport on the node, its
-  status and Stop serving it are on that transport's row under Transports and the card leaves
-  it out (an extra mode still waiting for its firewall, with no transport yet, stays here).
-- **Activity**: the fronted node's recent activity (`edges/simple/NodeActivity.svelte`); each
-  event opens its details (`edges/simple/ActivityEventSheet.svelte`), whose links open the
-  address, run or transport in Technical details.
-- **Technical details**: closed by default (`components/DetailsFold.svelte`; `?section=details`,
-  and any of `?tab=`, `?edge=`, `?rotation=`, `?listener=` open it). It holds ALL of the old
-  origin page (`edges/relay/TechnicalDetails.svelte`): its badges and Actions menu, the first-edge
-  card, the Overview (origin overrides, pool, delivery preview, detector, timeline), Edges (the
-  node's Locations with Remove, then the table, drawer and every edge action: Unpublish, Retire,
-  Delete), Listeners (the Hosts plan, the L7 credential), Rotations (drawer) and
-  Probes tabs.
+- **Overview** (`servers/node/OverviewTab.svelte`, the models in `servers/lib/nodeOverview.ts`):
+  what the node says first (a rename, the quarantine resolver and a running replacement:
+  `edges/relay/OriginNotices.svelte`, a fronting run's progress inline with `?run=<id>`), then
+  the **ways-in strip** (`waysStrip`: Direct, Load balancer, CDN, Exit, each with a dot, its value
+  and one line), then two columns. Left: **Action needed** (the node's own rows, `nodeProblems`:
+  down, a key that does not match, a transport members cannot reach; and its origin's attention
+  items through `AttentionList`, each with its real button; the worst one opens), the enrolled
+  node's activation and hand-over cards, **Checks** (`checkRows`: each transport's 24 h bars, the
+  app check and the first three countries) and **People and traffic** (`peopleStats` + the 24 h
+  line). Right: **Modes it serves** (`modesServed`: keys per mode group), **The machine**
+  (`machineRows`: CPU, Xray, machine name, who set it up) and **Recently** (the last three
+  events, "All activity"). A line whose number the server did not send ("Node numbers") is left
+  out, never shown as 0.
+- **Ways in** (`servers/node/WaysTab.svelte`, words and models in `servers/lib/waysWords.ts`):
+  how members reach the node, drawn (`WaysDiagram`): the checked countries on top, every way in
+  under them (the node's own address when members are given it, then the addresses in use, the
+  spares only while none is in use), the node at the bottom. The tab's number and the card's
+  count the same ways in (`waysInCount`); every way in lists every checked country, an unchecked
+  one as "Not checked yet" (`fillSeen`). A country's line to a way in is
+  coloured by what that country sees of it (reachable, some networks, blocked, not checked yet);
+  "Seen from" in the card head picks one country (`?seen=`). Beside it the open way in
+  (`?address=`, `AddressPanel`): its facts (Tested says when, `testedLine`), how each country sees it with the networks of the
+  newest round ("Blocked on 3 of 5 networks"), and Replace / Check now / Retire (More: Replace
+  now, it is blocked; Check with FCP's app; Take out of use), Put in use or Test it on a spare,
+  Keep as a spare or Delete now on a retiring one, "All details" for the address's full sheet
+  (`?edge=`); the rarer actions share one ⋯ menu beside the buttons. Under them **Every address** (`AddressTable`, Add an address in its head): one row
+  and ONE state each (In use, Spare, Replacing while a replacement of it runs, Retiring), a dot
+  per country, how long; then the settings as rows: Replace automatically, Locations (Change
+  opens adding, options and removing in one dialog), Trusted addresses. What holds automatic
+  replacement, a run on the node, removing fronting and Paused for safety show above, only while
+  there is something to say; the test card is `?test=<edgeId>`. The node's status sentence is the
+  header's, never repeated here. A node nothing fronts draws its one direct path with "Front this
+  node" (`?front=1`) in the card head. Under 640 px the diagram is a list of the same ways in.
+- **Transports** (`servers/node/TransportCards.svelte`, the rows from `lib/transportRows.ts`):
+  one card per transport: a letter tile, its name and port line, a state pill
+  (`transportPill`), its 24 h bars, **Edit** (Change port, Edit SNIs by hand, Add an address)
+  and **⋯** (Front this node, the firewall confirm of an extra mode, the SNI list, the twin's and
+  an extra mode's Stop). Under the head: one sentence (whether members get it) and four facts:
+  Mode, Reached, SNI list (`sniFact`), Encryption (`encryptionFact`). Under them a REALITY
+  transport's **SNIs** with their one next step (`TransportNames`) and **Details** (what members
+  get, the addresses each with Edit, old fronts, the twin's route, listen address, target, mode
+  groups, tag). Waiting port changes come first; turning on the encrypted twin or another mode
+  comes after the cards. The old SNIs and Modes sections are folded into these cards.
+- **Checks** (`servers/node/ChecksTab.svelte`, `checkMatrix` in `waysWords.ts`): one matrix, a row
+  per transport, worst first; a column for FCP's app check and one per country the node is
+  checked from (the same countries as Ways in; the table scrolls sideways when narrow), each
+  cell the newest verdict over its 24 h bars (an hour a bar, from "Node numbers"). The worst row
+  opens by itself when it has a problem: the app check's bars, each country that is not
+  reachable with the networks that failed, **What to do** with one button (open the blocked
+  address under Ways in, Front this node, or Transports) and each address's bars (`checks.addresses`).
+  A line the server sent nothing for is left out. Under 640 px each transport is a block of its
+  cells.
+- **Activity** (`servers/node/ActivityTab.svelte`): the origin's timeline by day (Today,
+  Yesterday, a weekday, a date) with filter chips (All, Problems, Addresses, Changes by people,
+  Node role: `activityKinds`) and "Show older". A row opens its details
+  (`edges/simple/ActivityEventSheet.svelte`).
+- **Advanced** (`servers/node/AdvancedTab.svelte`, `?part=`): a menu of Identity (the ids and
+  facts in mono, then the origin's badges and Actions menu), Hosts (every Host of its
+  transports, each with Edit unless FCP keeps it), Transports raw (the origin's transport cards
+  and Hosts plan, then each transport's raw fields), Replacements, What apps receive (delivery
+  and the connection plan), Overrides (pool and detector), Logging and egress, and Pause or
+  remove (`NodeActions` as a list, and Stop fronting). The old origin page's parts are drawn by
+  `edges/relay/TechnicalDetails.svelte` one `part` at a time.
 
-An origin added by hand (a manual address or a whole server) gets the same layout at
-`/admin/servers/origins/<slug>` without Transports, SNIs and Modes; that address redirects to the
-node page for a backend node. The old origin details address
+An address's drawer (`?edge=<id>`) and a replacement's (`?rotation=<id>`) open on any tab
+(`edges/relay/OriginDrawers.svelte`). A tab change names its tab in the address (Overview too),
+so a drawer left open is never read as an old address.
+
+**Old addresses** land on their tab before anything draws (`legacyRoutes.ts` applies
+`nodeSearch`): `?section=summary` Overview, `addresses` Ways in, `transports|snis|modes`
+Transports, `activity` Activity, `details` Advanced; the origin details tabs `edges` Ways in,
+`listeners` Advanced › Transports raw, `rotations` Advanced › Replacements, `probes` Checks; a
+bare `?edge=`, `?test=` or `?front=1` Ways in (a tab change drops Ways in's `?address=` and `?seen=`), `?rotation=` Replacements, `?listener=`
+Transports raw. Links built from old code (`edgesPaths.relay(slug, { tab })`, the alert links in
+`convex/lib/alertMessages.ts`) keep working through these rules.
+
+An origin added by hand (a manual address or a whole server) gets the same shell at
+`/admin/servers/origins/<slug>` without Transports (`ORIGIN_TABS`); that address redirects to the
+node page for a backend node. Its Ways in is the same tab without the node's own address; its
+Checks matrix comes from its addresses' newest country checks (`addressMatrix`): FCP keeps no
+history for it, so there are no bars and no app check column. The old origin details address
 (`/admin/servers/origins/<slug>/details`, and before it `/admin/edges/relays/<slug>`) redirects
-to the node page's Technical details: `?tab=overview` lands on Summary, any other tab on the fold
-at that tab, no tab on the fold (`detailsSearch`). Where the node lives depends on the origin's
-backend and node uuid (or, for an origin made before uuids were recorded, its node name in the
-backend's tree), so this redirect is done at runtime by the page component
-(`edges/RelayPage.svelte`), not by the pure legacy table; a backend node whose page cannot be
-found keeps its technical details there. **Front again** (an enrolled node live behind edges)
-starts a re-protect run ("A fronted node's activation") and shows its progress in Summary; it is
-the primary action while the node waits to be protected again.
+to the node page: `?tab=overview` lands on Overview, any other tab where it lives now, no tab on
+Advanced (`detailsSearch`). Where the node lives depends on the origin's backend and node uuid
+(or, for an origin made before uuids were recorded, its node name in the backend's tree), so this
+redirect is done at runtime by the page component (`edges/RelayPage.svelte`), not by the pure
+legacy table; a backend node whose page cannot be found keeps every part there. **Front again**
+(an enrolled node live behind edges) starts a re-protect run ("A fronted node's activation") and
+shows its progress on Overview.
 
-With changes allowed and the backend set up the node header carries Edit, Restart or Turn on,
-and a More menu with Turn off, **Stop and remove** (offered only once the node is off) and
-**Remove from the backend only** (says the process may keep running); both removes are typed.
-An enrolled node adds **Retire node…** after a separator (typed; it says members lose the node at
-once), offered even with changes off; its steps then show under "On its way to members" (see
-"Retirement").
 On a transport: add, change or remove an address; edit a REALITY transport's names and target as
 write -> preview -> apply, typed when more than one node restarts; **Change port** (write ->
 preview -> stage: the nodes and who confirms each, then "Port changes" lists what waits on whom)
