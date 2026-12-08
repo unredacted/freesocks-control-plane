@@ -710,6 +710,11 @@ const postHandler: Handler = async (ctx, parts, admin, body) => {
       const { inboundUuid, ...rest } = binding;
       return json({ link, links, binding: { ...rest, transportUuid: inboundUuid } });
     }
+    // FCP's app check on a direct node, again (it also starts by itself at machine_ready).
+    if (verb === 'app-check') {
+      await ctx.runAction(internal.nodeAppCheck.run, { intentId, force: true });
+      return json({ ok: true });
+    }
     if (verb === 'confirm') {
       const w = parseWrite(DirectTestConfirm, body, LEGACY.directConfirm);
       if (!w.ok) return w.res;

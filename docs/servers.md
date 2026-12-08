@@ -1225,7 +1225,7 @@ registered → bootstrap_available → machine_applied → machine_ready → can
 | `bootstrap_available` | `POST …/bootstrap` served the machine configuration and the backend's node secret. The secret is read from the backend on the call and returned to the caller; FCP never persists, audits or logs it (the machine holds it in its compose file). |
 | `machine_applied` | The role reported `appliedRevision == machineRevision`. Idempotent; a lower revision is `servers.revision_stale` (run the role again), a higher one `servers.revision_unknown`; a report never regresses a stage. |
 | `machine_ready` | The node op that applied the current profile and transport is done by its own ledger evidence, the node is online, the profile token has not moved; a front node's origin name resolves to the intended addresses, presents a publicly valid certificate naming it, proxies the WebSocket path and answers a foreign Host header. A managed name's resolution is proved earlier, before the applied report (§ Origin names); the rest once the role has reported, never while a role run is under way (§ Node registration). |
-| `candidates_verified` | Direct: the isolated **direct test links**, one per server name the transport serves (the node's own test credential, the transport's live parameters), confirmed together against a **binding** recomputed from live rows: endpoint, machine, config and authentication revisions, the parameters tested, the full name set the links cover, the credential. A moved endpoint or a name set that differs from the live one refuses (`servers.confirmation_stale`); after a family adds a name, the re-tick covers it. Fronted: every listener of the open Autopilot run (the one waiting at publish for this approval) has a live, verified standby (L7 proof; L4 confirmation); with no run, a node that was live is approved on the addresses it already has, when their checks are current (§ A fronted node's activation, "Approve on the addresses it has"); recorded as `standbys_verified` evidence at approval, refused as `servers.standbys_missing` / `servers.standbys_unverified` until then. |
+| `candidates_verified` | Direct: **FCP's app check** (`convex/nodeAppCheck.ts`, verdict `lib/backend/directAppCheck.ts`): real client engines (the client-check service) connect through the isolated **direct test links** and must come out of the node; a pass records `direct_confirmed` with no tick. It starts by itself at `machine_ready`, once per machine and config revision, again when a change takes `direct_confirmed` away (the old check is dropped with it), and on `POST app-check` (the node page's "Check now" / "Check again"); its outcome (`passed`, `failed` with a session code, `unchecked` when it could not say) is kept as codes on `intent.appCheck` and audited as `servers.node.app_check`. The operator's **hand test** is the fallback: a tick counts only where the check cannot say (no service, or `unchecked`), never over a failed or running check. Either way the links are one per server name the transport serves (the node's own test credential, the transport's live parameters), confirmed together against a **binding** recomputed from live rows: endpoint, machine, config and authentication revisions, the parameters tested, the full name set the links cover, the credential. A moved endpoint or a name set that differs from the live one refuses (`servers.confirmation_stale`); after a family adds a name, the re-tick covers it. Fronted: every listener of the open Autopilot run (the one waiting at publish for this approval) has a live, verified standby (L7 proof; L4 confirmation); with no run, a node that was live is approved on the addresses it already has, when their checks are current (§ A fronted node's activation, "Approve on the addresses it has"); recorded as `standbys_verified` evidence at approval, refused as `servers.standbys_missing` / `servers.standbys_unverified` until then. |
 | `awaiting_approval` | The review card hashes the delivery **shape** (mode, ingress, profile revision, every listener with its provider account, location + template, subscription templates, the Host tuple), never individual addresses. |
 | `activating` | Approval creates one run with an **immutable candidate snapshot** (`panelActivationRuns`); older runs are superseded. A direct run enables the addresses as **candidate resources**, rehearses the backend's real bodies in every client family (`lib/backend/rehearsal.ts`), and commits. The rehearsal reads EVERY address the run would commit, each with the server name it is there to serve (links `sni`, sing-box `tls.server_name`, Clash `servername`) and the expected REALITY key: one entry proves nothing about the others, and the detail records `<family>:<name>:absent                                                                                                                                                                                                                                   | key | sni`. A run that fails its rehearsal, blocks, throws, is refused by its commit or is superseded turns off again what it turned on and releases nothing: each address it enables is recorded on the run before the write (`enabledHostUuids`), and an address that was on before the run (a live or adopted node's) stays on. A run owns an address until its rollback has turned it off (one the backend refused to turn off, or with a write to it still open, stays owned); an approval takes over what an older run still owns, whatever the cache shows (an enable in flight may still land; the older run gives it up), so an address an operator turned on again after a rollback is never turned off by a later run. A run superseded mid-way leaves that to the newer run. A run that blocks or fails **parks** the node at `awaiting_approval` with no current run (`staged` again unless it was live): the next approval supersedes it and starts a fresh run. |
 | `live` | `nodeActivation.commit`: one mutation that re-validates the approval, the evidence, the rehearsal and open obligations, then **promotes the snapshot** (`intent.approved`, the committed resources), opens the gate, bumps the gate version. A fronted node's Autopilot go-live calls the same promotion inside its own mutation; no independent go-live exists while an activation is unapproved, blocked or superseded. |
@@ -1574,7 +1574,9 @@ and `POST {slug}/holds/{id}/release` ends one. `POST {slug}/nodes/adopt` adopts 
 `POST` / `DELETE {slug}/nodes/{intentId}/hand-to-role` hands an adopted node to the node role or
 cancels that (§ Handing an adopted node to the node role).
 
-Admin routes on `{slug}/nodes/intents/{id}`: `GET review`, `POST test-link`, `POST confirm`,
+Admin routes on `{slug}/nodes/intents/{id}`: `GET review`, `POST app-check` (run FCP's app check
+on a direct node again, § Node lifecycle), `POST test-link`, `POST confirm` (the hand test, refused
+where the app check can say: `servers.app_check_first|running|failed`),
 `POST approve {reviewHash, closeGate?}`, `POST settings {patch, maintenance}`, `POST maintenance {start:
 true}` (close the node for maintenance) and `POST maintenance` (finish),
 `POST retire [{disposition}]`, `POST reject-retirement` (turn down the node role's retirement
@@ -1877,6 +1879,15 @@ top bar build that list with `servers/lib/actionNeeded.svelte.ts` from the same 
 are still one per node. With nothing listed the chip says "All working" (or "Not all read",
 "Not checked yet", "No nodes"). `fleetModel.test.ts` "one problem count" pins it.
 
+**One node count.** The hero's headline ("8 nodes online"), its "Nodes online" stat, the verdict's
+"nodes offline" and the Nodes card ("Nodes 8", "All 8 nodes") all read `fleetModel.ts`
+`fleetNodeCounts` over the card's own rows (`buildNodeRows`): every listed row counts, an origin
+added by hand included. A panel node is online when its panel says so (a switched-off node is
+listed, never offline); an origin added by hand by its checks (green or amber online, red
+offline); a node or origin of a panel that could not be read is listed but neither, and with
+nothing known the hero says "Node status could not be read". `nodesTable.test.ts` "one node
+count" and the Overview test pin it.
+
 **The top bar** (`components/ServersTopbar.svelte`, above the tab bar on every Servers page):
 the search (⌘K or Ctrl+K: nodes, censored countries, addresses, `fleetModel.ts` `searchFleet`)
 and the fleet chip, which opens the Overview when something is listed, else Nodes. Its fleet is
@@ -1891,6 +1902,31 @@ the page names groups from what the client knows (`servers/lib/modePools.ts`): e
 check says how many of a mode's groups it holds (and which grant no transport), every typed uuid
 is named from the mode groups each backend reports, and so is each node load row. Each name links
 to its backend's row, and the page links to Connection modes.
+
+#### Add a node
+
+Nodes -> Add -> **Add a node** (`components/AddNodeDialog.svelte`, pure logic in
+`servers/lib/addNodeFlow.ts` and `servers/lib/handToRole.ts`) is a step dialog; every step is in
+the URL (`?add=node&step=&server=&mode=&name=`), so a reload or a closed dialog resumes it.
+
+1. **What it serves**: the mode (and the backend when there are several). A mode the backend has
+   not placed yet cannot be picked.
+2. **Name**: the node role's rule (3 to 30 lowercase letters and digits, single hyphens) and,
+   behind NAT, the machine's public IPv4 (`node_public_address`).
+3. **Run**. "With Ansible" mints a token for this node only (`admin:edges:register` with the
+   registration boundary of this backend and this name, no expiry, shown once; "Use my existing
+   token" skips it and links the same token on the Tokens page), then prints the playbook vars
+   (`fcp_api_url`, `fcp_api_token` from `vault_fcp_api_token`, `fcp_remnawave_panel_slug`, and
+   `remnawave_caddy_email` for a WebSocket node), one inventory line and the exact
+   `ansible-playbook ... -e operation_mode=deploy -e node_mode=... -e node_name=...` run. "On the
+   machine" is the one-line installer, not built yet: its pane says so.
+4. **Online**: five stages in plain words (the node called in, fetched its setup, checked the
+   machine, FCP's app check, members can get it), the same list the node page shows while the
+   node is on its way. A direct node ends on its approval; a fronted one on "Front this node".
+
+"Other ways" holds **Add by hand** (one node row on the backend, for a machine the role does not
+run) and **Adopt** (the Nodes list, filtered to the nodes added by hand, where Adopt is on the
+row).
 
 #### Words
 

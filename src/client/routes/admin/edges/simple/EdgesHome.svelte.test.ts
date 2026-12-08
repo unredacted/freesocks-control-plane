@@ -5,7 +5,49 @@ import { mountWithQuery } from '../../../../testing/mountWithQuery';
 import EdgesHome from './EdgesHome.svelte';
 
 /** What a test changes about the mocked reads. */
-const flags = vi.hoisted(() => ({ attentionFails: false, panelOk: true }));
+const flags = vi.hoisted(() => ({ attentionFails: false, panelOk: true, manualOrigin: false }));
+
+/** An origin added by hand (no backend node), and its status. */
+const MANUAL = vi.hoisted(() => ({
+  row: {
+    relay: {
+      id: 'r-manual',
+      slug: 'manual-one',
+      label: null,
+      origin: { kind: 'manual' },
+      locationCode: 'NL',
+      quarantine: null,
+      publishedCount: 1,
+      deleting: false,
+    },
+    pool: [],
+    standbys: 0,
+    draining: 0,
+    needsOperator: 0,
+    rotation: null,
+  },
+  status: {
+    relayId: 'r-manual',
+    relaySlug: 'manual-one',
+    status: {
+      kind: 'protected',
+      dot: 'green',
+      code: null,
+      runId: null,
+      runKind: null,
+      step: null,
+      published: 1,
+      standbys: 0,
+      offline: 0,
+      worstHealth: 'online',
+      layers: ['l4'],
+      attention: false,
+      delivery: { kind: 'serving', code: null },
+      failedRunId: null,
+      fronted: true,
+    },
+  },
+}));
 
 /** A query result as the pages read it. */
 const q = (data: unknown) => ({
@@ -30,7 +72,7 @@ vi.mock('@client/lib/edgesApi', async (importOriginal) => ({
         unreachableEdges: 0,
         needsOperator: 0,
       },
-      relays: [],
+      relays: flags.manualOrigin ? [MANUAL.row] : [],
       generatedAt: new Date().toISOString(),
     }),
   attentionQuery: () =>
@@ -61,7 +103,7 @@ vi.mock('@client/lib/edgesApi', async (importOriginal) => ({
               since: null,
             },
           ],
-          origins: [],
+          origins: flags.manualOrigin ? [MANUAL.status] : [],
           fleet: null,
           generatedAt: new Date().toISOString(),
         }),
@@ -174,6 +216,7 @@ afterEach(() => {
   client.clear();
   flags.attentionFails = false;
   flags.panelOk = true;
+  flags.manualOrigin = false;
 });
 
 async function mountHome() {
@@ -254,5 +297,17 @@ describe('Overview', () => {
     await mountHome();
     expect(document.querySelector('h1')?.textContent).toMatch(/Node status could not be read/);
     expect(document.body.textContent).toMatch(/The panel could not be read/);
+  });
+
+  test('an origin added by hand counts once, the same in the hero and on the Nodes card', async () => {
+    flags.manualOrigin = true;
+    await mountHome();
+    const h1 = document.querySelector('h1')?.textContent ?? '';
+    expect(h1).toMatch(/^2 nodes online/);
+    const card = [...document.querySelectorAll('section, [data-slot="card"]')].find((el) =>
+      /^\s*Nodes/.test(el.textContent ?? ''),
+    );
+    expect(document.body.textContent).toMatch(/Nodes online\s*2\s*of 2/);
+    expect(card?.querySelector('[data-slot="count-badge"]')?.textContent?.trim()).toBe('2');
   });
 });
