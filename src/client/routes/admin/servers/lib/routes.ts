@@ -33,7 +33,8 @@ export interface NodesParams {
   backend?: string;
   show?: string;
   columns?: 'technical';
-  add?: 'origin';
+  /** `origin`: Add an origin by hand; `node`: the Add a node dialog. */
+  add?: 'origin' | 'node';
   front?: '1';
   node?: string;
   run?: string;

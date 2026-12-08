@@ -5254,6 +5254,22 @@ export default defineSchema({
     configRevision: v.optional(v.string()),
     authRevision: v.optional(v.string()),
     deliveryRevision: v.optional(v.string()),
+    // FCP's app check on a direct node (nodeAppCheck.ts): the latest try and
+    // the revisions it was taken for. Codes only, never a link or an address.
+    appCheck: v.optional(
+      v.object({
+        state: v.union(
+          v.literal('running'),
+          v.literal('passed'),
+          v.literal('failed'),
+          v.literal('unchecked'),
+        ),
+        code: v.optional(v.string()),
+        at: v.number(),
+        machineRevision: v.number(),
+        configRevision: v.optional(v.string()),
+      }),
+    ),
     activation: v.object({
       stage: v.union(
         v.literal('registered'),

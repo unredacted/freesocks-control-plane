@@ -9,9 +9,10 @@
    * Header: search, filter chips (All, Action needed, Fronted, Direct,
    * Retiring, Added by hand; with technical columns also the All origins
    * filters and layers), the Backend chip (only with more than one backend),
-   * the Technical columns switch, Refresh and Add (Front a node, Add a node by
-   * hand, Add an origin by hand). Adopting a node that already serves members
-   * is on its row.
+   * the Technical columns switch, Refresh and Add (Add a node, Front a node,
+   * Add an origin by hand). Add a node is a step dialog
+   * (components/AddNodeDialog.svelte) whose "Other ways" hold Add by hand and
+   * Adopt; adopting a node that already serves members is on its row.
    *
    * Above the table, the Backends list: one line per backend with its status,
    * and two disclosures, its Action needed and its Details
@@ -20,7 +21,7 @@
    *
    * URL state (lib/nodesTable.ts and lib/routes.ts `NodesParams`): `?backend=`,
    * `?show=`, `?layer=`, `?columns=technical`, `?add=origin` (Add an origin by
-   * hand), `?front=1[&backend=&node=]` (the protect sheet, preset to a node),
+   * hand), `?add=node[&step=&server=&mode=&name=]` (Add a node, at its step), `?front=1[&backend=&node=]` (the protect sheet, preset to a node),
    * `?run=<id>` (a fronting run's progress in that sheet).
    *
    * Everything shown is non-secret by construction (docs/servers.md). Wording:
@@ -68,7 +69,8 @@
   import { statusIndex } from '../edges/overview/derive';
   import { originRowActions } from '../edges/overview/originRowActions.svelte';
   import ProtectSheet from '../edges/simple/ProtectSheet.svelte';
-  import AddNodeDialog from './components/AddNodeDialog.svelte';
+  import AddNodeByHandDialog from './components/AddNodeByHandDialog.svelte';
+  import AddNodeDialog, { type AddNodeBackend } from './components/AddNodeDialog.svelte';
   import AdoptNodeDialog from './components/AdoptNodeDialog.svelte';
   import BackendStatus from './components/BackendStatus.svelte';
   import NodesTable from './components/NodesTable.svelte';
@@ -205,8 +207,17 @@
     if (addParam.value === 'origin') originOpen = true;
   });
   $effect(() => {
-    if (!originOpen && addParam.value) addParam.value = null;
+    if (!originOpen && addParam.value && addParam.value !== 'node') addParam.value = null;
   });
+  // Add a node: its step dialog keeps every step in the URL (`?add=node&step=...`).
+  const addNodeOpen = $derived(addParam.value === 'node');
+  const ADD_NODE_PARAMS = { add: null, step: null, server: null, mode: null, name: null };
+  function openAddNode() {
+    setSearchParams({ ...ADD_NODE_PARAMS, add: 'node' });
+  }
+  function closeAddNode() {
+    setSearchParams(ADD_NODE_PARAMS);
+  }
   const sheetOpen = $derived(frontParam.value === '1' || runParam.value !== '');
   function openFront() {
     setSearchParams({ front: '1', run: null, node: null });
@@ -235,6 +246,26 @@
   }
   // The backends a node can be added to by hand (changes on, set up, the tree read).
   const addTargets = $derived(shownBackends.filter((i) => canWriteOn(i.slug) && !!treeOf(i.slug)));
+  // The backends Add a node offers: set up, with their modes and the names already taken.
+  const addNodeBackends = $derived<AddNodeBackend[]>(
+    addTargets.flatMap((i) => {
+      const setup = setupOf(i.slug);
+      if (setup?.state !== 'ready') return [];
+      const idx = at(i.slug);
+      return [
+        {
+          id: i.id,
+          slug: i.slug,
+          name: i.name,
+          modes: setup.modes,
+          takenNames: [
+            ...(treeOf(i.slug)?.nodes.map((n) => n.name) ?? []),
+            ...(intentLists[idx]?.data?.intents.map((n) => n.name) ?? []),
+          ],
+        },
+      ];
+    }),
+  );
 
   // A setup run finishes in the background, and only the setup query polls
   // while it runs: when one stops, everything else (the summary's "set up"
@@ -323,12 +354,8 @@
         <ChevronDown class="size-4" aria-hidden="true" />
       </DropdownMenu.Trigger>
       <DropdownMenu.Content align="end">
+        <DropdownMenu.Item onSelect={openAddNode}>Add a node</DropdownMenu.Item>
         <DropdownMenu.Item onSelect={openFront}>Front a node</DropdownMenu.Item>
-        {#each addTargets as i (i.slug)}
-          <DropdownMenu.Item onSelect={() => openAdd(i.slug)}>
-            {multi ? `Add a node by hand to ${i.name}` : 'Add a node by hand'}
-          </DropdownMenu.Item>
-        {/each}
         <DropdownMenu.Item onSelect={() => (originOpen = true)}>
           Add an origin by hand
         </DropdownMenu.Item>
@@ -462,8 +489,8 @@
     {:else if allRows.length === 0}
       <div class="rounded-lg border border-dashed p-8 text-center">
         <p class="text-muted-foreground mx-auto max-w-prose text-sm">
-          Nodes appear here once the node role enrolls them. For a machine the role does not run,
-          use Add, then Add a node by hand.
+          Nodes appear here once the node role enrolls them. Use Add, then Add a node, to get the
+          command for a new machine.
         </p>
       </div>
     {:else if rows.length === 0}
@@ -531,8 +558,30 @@
   {/if}
 </div>
 
+{#if addNodeOpen}
+  <AddNodeDialog
+    backends={addNodeBackends}
+    onClose={closeAddNode}
+    onFront={(slug, nodeUuid) =>
+      setSearchParams({
+        ...ADD_NODE_PARAMS,
+        front: '1',
+        run: null,
+        backend: slug,
+        node: nodeUuid,
+      })}
+    onByHand={(slug) => {
+      closeAddNode();
+      openAdd(slug);
+    }}
+    onAdopt={() => {
+      setSearchParams({ ...ADD_NODE_PARAMS, show: 'by-hand' });
+      toast.info('Pick the node to adopt: Adopt is in its row.');
+    }}
+  />
+{/if}
 {#if addFor && treeOf(addFor) && canWriteOn(addFor)}
-  <AddNodeDialog bind:open={addOpen} slug={addFor} tree={treeOf(addFor)!} />
+  <AddNodeByHandDialog bind:open={addOpen} slug={addFor} tree={treeOf(addFor)!} />
 {/if}
 {#if adopt && treeOf(adopt.slug)}
   <AdoptNodeDialog

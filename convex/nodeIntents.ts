@@ -2311,6 +2311,15 @@ async function verifyMachine(
         ? 'machine_ready'
         : stageNow,
   });
+  // A direct REALITY node is proven by FCP's own app check (nodeAppCheck.ts),
+  // once per machine and config revision: it starts here by itself.
+  const check = c.intent.appCheck;
+  const checked =
+    !!check &&
+    check.machineRevision === c.intent.machineRevision &&
+    (check.configRevision ?? '') === configRevision;
+  if (isDirect(c.mode.shape) && c.mode.shape.transport === 'reality' && !checked)
+    await ctx.scheduler.runAfter(0, internal.nodeAppCheck.run, { intentId: c.intent._id });
   return { ok: true };
 }
 

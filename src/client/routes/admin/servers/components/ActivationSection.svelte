@@ -2,8 +2,9 @@
   import MoreText from '../../edges/components/MoreText.svelte';
   /**
    * One enrolled node's way to members (docs/servers.md "Node lifecycle"):
-   * its sentence, the isolated test links (one per server name) with their
-   * "Works" tick (direct nodes), the review card with Approve
+   * its sentence, the five stages to members while it is on its way
+   * (OnlineStages, as Add a node shows them), FCP's app check on a direct node
+   * with the hand test only as its fallback (DirectProof), the review card with Approve
    * (NodeApprovalCard), and the quiet actions: finish maintenance. Nothing
    * here reaches a member before the commit.
    *
@@ -37,8 +38,6 @@
   import CircleDot from '@lucide/svelte/icons/circle-dot';
   import { Button } from '@client/components/ui/button';
   import {
-    buildDirectTestLink,
-    confirmDirect,
     confirmWiped,
     finishMaintenance,
     invalidateServers,
@@ -48,9 +47,8 @@
   } from '@client/lib/serversApi';
   import Link from '@client/components/Link.svelte';
   import { router } from '@client/stores/router.svelte';
-  import type { DirectTestLink, NodeIntentView } from '../../../../../shared/contracts/servers';
+  import type { NodeIntentView } from '../../../../../shared/contracts/servers';
   import ConfirmDialog from '../../edges/components/ConfirmDialog.svelte';
-  import TestLink from '../../edges/simple/TestLink.svelte';
   import { edgesPaths } from '../../edges/lib/routes';
   import StatusDot from '../../edges/simple/StatusDot.svelte';
   import { codeOf } from '../lib/run';
@@ -61,7 +59,9 @@
     stageWords,
     stoppedRunWords,
   } from '../lib/words';
+  import DirectProof from './DirectProof.svelte';
   import NodeApprovalCard from './NodeApprovalCard.svelte';
+  import OnlineStages from './OnlineStages.svelte';
 
   let {
     slug,
@@ -81,8 +81,6 @@
   const qc = useQueryClient();
 
   let busy = $state(false);
-  let link = $state<DirectTestLink | null>(null);
-  let ticked = $state(false);
   let retireOpen = $state(false);
   let wipedOpen = $state(false);
 
@@ -97,17 +95,6 @@
       invalidateServers(qc);
     }
   }
-  const buildLink = () =>
-    run(async () => {
-      link = await buildDirectTestLink(slug, intent.id);
-      ticked = false;
-    });
-  const works = () =>
-    run(async () => {
-      if (!link) return;
-      await confirmDirect(slug, intent.id, link.binding);
-      ticked = true;
-    });
   // The decision on a retirement the node role asked for (keep-dark, the only one offered),
   // or turning the request down: the node serves on as it did while it waited.
   const decide = () =>
@@ -122,8 +109,15 @@
     });
 
   let direct = $derived(intent.mode.shape.fronting === 'direct');
-  let canTest = $derived(
-    direct && (intent.stage === 'machine_ready' || intent.stage === 'candidates_verified'),
+  // FCP's app check (the hand test only as its fallback), until the node is approved.
+  let canTest = $derived(direct && intent.stage === 'machine_ready');
+  // Between enrollment and its approval: the stages, as Add a node shows them.
+  let onTheWay = $derived(
+    !intent.retirement &&
+      !intent.maintenance &&
+      ['registered', 'bootstrap_available', 'machine_applied', 'machine_ready'].includes(
+        intent.stage,
+      ),
   );
   let reviewable = $derived(
     intent.stage === 'candidates_verified' || intent.stage === 'awaiting_approval',
@@ -255,44 +249,14 @@
     </p>
   {/if}
 
-  {#if canTest}
-    <div class="bg-card mt-3 space-y-3 rounded-md border p-3">
-      <p class="text-sm">
-        <MoreText
-          text="Open the test link in a client, connect and load a page, then tick Works. It uses FCP's test account. A node with several SNIs has one link per SNI: test each. Nobody else sees this node yet."
-        />
-      </p>
-      {#if link}
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <span class="text-muted-foreground text-sm break-all">{link.binding.endpoint}</span>
-          {#if ticked}
-            <span class="flex items-center gap-1 text-sm text-emerald-700 dark:text-emerald-300">
-              <Check class="size-4" aria-hidden="true" /> Works
-            </span>
-          {/if}
-        </div>
-        {#if !ticked}
-          {#each link.links as l (l.link)}
-            {#if link.links.length > 1}
-              <p class="text-sm font-medium break-all">
-                {l.endpoint ? `${l.sni} at ${l.endpoint}` : l.sni}
-              </p>
-            {/if}
-            <TestLink
-              link={l.link}
-              label={link.links.length > 1
-                ? `Copy the test link for ${intent.name} with ${l.endpoint ? `${l.sni} at ${l.endpoint}` : l.sni}`
-                : `Copy the test link for ${intent.name}`}
-            />
-          {/each}
-          <Button class="h-11 sm:h-9" disabled={busy} onclick={works}>Works</Button>
-        {/if}
-      {:else}
-        <Button size="sm" variant="outline" disabled={busy} onclick={buildLink}>
-          Build a test link
-        </Button>
-      {/if}
+  {#if onTheWay}
+    <div class="bg-card mt-3 rounded-md border p-3">
+      <OnlineStages {intent} fronted={!direct} />
     </div>
+  {/if}
+
+  {#if canTest}
+    <div class="mt-3"><DirectProof {slug} {intent} /></div>
   {/if}
 
   {#if !direct && !intent.protection && !intent.retirement && intent.stoppedRun}

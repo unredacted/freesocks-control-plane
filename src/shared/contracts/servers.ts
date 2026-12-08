@@ -841,6 +841,20 @@ export const NodeIntentView = z.object({
   adopted: z.boolean(),
   origin: z.object({ hostname: z.string().nullable(), dns: z.string() }),
   maintenance: z.boolean(),
+  /**
+   * FCP's app check on a direct node (docs/servers.md "Node lifecycle"), for
+   * what the node serves now, or null when none ran for it yet. `unchecked`:
+   * the check could not say (`code` says why), the only case where the hand
+   * test stands in. `code` on `failed`: the session or verdict code.
+   */
+  appCheck: z
+    .object({
+      state: z.enum(['running', 'passed', 'failed', 'unchecked']),
+      code: z.string().nullable(),
+      at: z.string(),
+    })
+    .nullable()
+    .default(null),
   run: z
     .object({ id: z.string(), state: z.string(), stage: z.string(), code: z.string().nullable() })
     .nullable(),

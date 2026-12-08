@@ -234,6 +234,9 @@ export const fetchReview = (slug: string, id: string) =>
   apiClient.get(`${intentPath(slug, id)}/review`, ActivationReview);
 export const buildDirectTestLink = (slug: string, id: string) =>
   apiClient.post(`${intentPath(slug, id)}/test-link`, {}, DirectTestLink);
+/** FCP's app check on a direct node, again (it also starts by itself when the machine is ready). */
+export const runAppCheck = (slug: string, id: string) =>
+  apiClient.post(`${intentPath(slug, id)}/app-check`, {}, z.object({ ok: z.boolean() }));
 export const confirmDirect = (slug: string, id: string, binding: DirectTestLink['binding']) =>
   apiClient.post(`${intentPath(slug, id)}/confirm`, { binding }, z.object({ stage: z.string() }));
 /** `closeGate`: the approval closes a live node's gate itself (it needs it closed, nothing else). */
@@ -362,8 +365,11 @@ export const setupQuery = (slug: () => string | null) =>
       q.state.data?.running ? 3_000 : 60_000,
   }));
 
-/** Polled faster while any node is between enrollment and live. */
-export const intentsQuery = (slug: () => string | null) =>
+/**
+ * Polled faster while any node is between enrollment and live, or while
+ * `watching` (Add a node waits for a node that has not called in yet).
+ */
+export const intentsQuery = (slug: () => string | null, watching?: () => boolean) =>
   createQuery(() => ({
     queryKey: serverKeys.intents(slug() ?? ''),
     queryFn: () => fetchIntents(slug()!),
@@ -373,6 +379,7 @@ export const intentsQuery = (slug: () => string | null) =>
         data?: { intents: { stage: string; state: string; twin?: { state: string } | null }[] };
       };
     }) =>
+      watching?.() ||
       q.state.data?.intents.some(
         (i) =>
           i.stage !== 'live' ||
