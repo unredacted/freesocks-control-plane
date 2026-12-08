@@ -15,6 +15,9 @@ import { apiClient } from './api';
 import {
   ActivationReview,
   DirectTestLink,
+  NodeEnrollCodeMinted,
+  NodeEnrollCodeView,
+  type NodeEnrollCodeRequest,
   AdoptNodeResult,
   NodeIntentList,
   NodeTakeoverView,
@@ -234,6 +237,22 @@ export const fetchReview = (slug: string, id: string) =>
   apiClient.get(`${intentPath(slug, id)}/review`, ActivationReview);
 export const buildDirectTestLink = (slug: string, id: string) =>
   apiClient.post(`${intentPath(slug, id)}/test-link`, {}, DirectTestLink);
+/** A one-line installer code for a new node (shown once; docs/servers.md "Installing a node with one line"). */
+export const mintEnrollCode = (slug: string, body: NodeEnrollCodeRequest) =>
+  apiClient.post(`${slugPath(slug)}/nodes/enroll-codes`, body, NodeEnrollCodeMinted);
+/** Whether that code was used: polled while the dialog waits for the machine. */
+export const enrollCodeQuery = (slug: () => string | null, id: () => string | null) =>
+  createQuery(() => ({
+    queryKey: [...serverKeys.all, 'enrollCode', slug() ?? '', id() ?? ''] as const,
+    queryFn: () =>
+      apiClient.get(
+        `${slugPath(slug()!)}/nodes/enroll-codes/${encodeURIComponent(id()!)}`,
+        NodeEnrollCodeView,
+      ),
+    enabled: !!slug() && !!id(),
+    refetchInterval: (q: { state: { data?: { state: string } } }) =>
+      q.state.data && q.state.data.state !== 'waiting' ? false : 5_000,
+  }));
 /** FCP's app check on a direct node, again (it also starts by itself when the machine is ready). */
 export const runAppCheck = (slug: string, id: string) =>
   apiClient.post(`${intentPath(slug, id)}/app-check`, {}, z.object({ ok: z.boolean() }));

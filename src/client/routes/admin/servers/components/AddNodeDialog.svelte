@@ -24,8 +24,14 @@
    *                      (`admin:edges:register` bound to this backend and
    *                      name, shown once; "Use my existing token" skips it),
    *                      the vars, an inventory line and the exact deploy run.
-   *                      "On the machine" (a one-line installer) is not built
-   *                      yet: its pane says so and points to Ansible.
+   *                      "On the machine": the one-line installer, a single-use
+   *                      code good for 30 minutes (made as the tab opens; a
+   *                      WebSocket node asks for its certificate email first),
+   *                      the curl command with Copy, its expiry and "Make a new
+   *                      code". Shown only while a node role release is pinned
+   *                      (src/shared/nodeRoleRelease.ts). The code is never in
+   *                      the URL; once the installer trades it the rail says
+   *                      "code used HH:MM".
    *   4 Online           the five stages (OnlineStages); a direct node is
    *                      proven by FCP's app check (DirectProof, the hand test
    *                      only as its fallback) and approved here (NodeApprovalCard);
@@ -40,8 +46,8 @@
    */
   import { useQueryClient } from '@tanstack/svelte-query';
   import ChevronDown from '@lucide/svelte/icons/chevron-down';
+  import Info from '@lucide/svelte/icons/info';
   import KeyRound from '@lucide/svelte/icons/key-round';
-  import Terminal from '@lucide/svelte/icons/terminal';
   import { Button, buttonVariants } from '@client/components/ui/button';
   import * as DropdownMenu from '@client/components/ui/dropdown-menu';
   import { Input } from '@client/components/ui/input';
@@ -50,15 +56,22 @@
   import { apiClient } from '@client/lib/api';
   import { apiErrorMessage } from '@client/lib/errors';
   import { queryKeys } from '@client/lib/queries';
-  import { intentsQuery } from '@client/lib/serversApi';
+  import { enrollCodeQuery, intentsQuery, mintEnrollCode } from '@client/lib/serversApi';
   import { searchParam, setSearchParams } from '@client/lib/urlState.svelte';
   import { cn } from '@client/lib/utils';
   import { CreateTokenResponse } from '../../../../../shared/contracts/tokens';
+  import { NODE_ROLE_RELEASE } from '../../../../../shared/nodeRoleRelease';
   import CopyButton from '../../edges/components/CopyButton.svelte';
   import StepDialog from '../ui/StepDialog.svelte';
   import type { StepDialogStep } from '../ui/parts';
   import {
     ADD_NODE_STEPS,
+    acmeEmailProblem,
+    codeHint,
+    codeState,
+    enrollCodeRequest,
+    installCommand,
+    installerAvailable,
     nodeNameProblem,
     nodeTokenHref,
     nodeTokenRequest,
@@ -125,7 +138,9 @@
   const addressProblem = $derived(publicAddressProblem(publicAddress));
 
   // --- step 3: run
-  let way = $state<'machine' | 'ansible'>('ansible');
+  // "On the machine" only while FCP pins a node role release for its installer.
+  const installer = installerAvailable(NODE_ROLE_RELEASE);
+  let way = $state<'machine' | 'ansible'>(installer ? 'machine' : 'ansible');
   let token = $state<string | null>(null);
   let ownToken = $state(false);
   let minting = $state(false);
@@ -156,6 +171,100 @@
       mintError = null;
     }
   });
+
+  // "On the machine": the install code, shown once and never in the URL. It is
+  // tied to the backend, mode, name and public address (and a WebSocket node's
+  // certificate email): a change of any drops it, and a late answer is ignored.
+  let acmeEmail = $state('');
+  let emailTried = $state(false);
+  const emailProblem = $derived(acmeEmailProblem(acmeEmail));
+  let enroll = $state<{ id: string; code: string; expiresAt: string } | null>(null);
+  let enrollFor = $state<string | null>(null);
+  let enrolling = $state(false);
+  let enrollError = $state<string | null>(null);
+  let now = $state(Date.now());
+  const enrollKey = $derived(
+    backend && mode
+      ? [
+          backend.id,
+          mode.slug,
+          nameParam.value,
+          publicAddress.trim(),
+          runInput.frontServer ? acmeEmail.trim() : '',
+        ].join('|')
+      : null,
+  );
+  $effect(() => {
+    if (enroll !== null && enrollFor !== enrollKey) {
+      enroll = null;
+      enrollFor = null;
+      enrollError = null;
+    }
+  });
+  async function makeCode() {
+    if (!backend || !mode || enrolling) return;
+    if (runInput.frontServer) {
+      emailTried = true;
+      if (emailProblem) return;
+    }
+    const asked = enrollKey;
+    enrolling = true;
+    enrollError = null;
+    try {
+      const res = await mintEnrollCode(
+        backend.slug,
+        enrollCodeRequest({
+          mode: mode.slug,
+          name: nameParam.value,
+          acmeEmail: runInput.frontServer ? acmeEmail : '',
+          publicAddress,
+        }),
+      );
+      if (asked !== enrollKey) return;
+      enrollFor = asked;
+      enroll = res;
+      now = Date.now();
+    } catch (e) {
+      if (asked === enrollKey) enrollError = apiErrorMessage(e);
+    } finally {
+      enrolling = false;
+    }
+  }
+  // A direct node's code is made as the tab opens; a WebSocket node asks for its email first.
+  $effect(() => {
+    if (
+      installer &&
+      step === 'run' &&
+      way === 'machine' &&
+      !runInput.frontServer &&
+      enrollKey &&
+      !enroll &&
+      !enrolling &&
+      !enrollError
+    )
+      void makeCode();
+  });
+  // The expiry line follows the clock while a code is shown.
+  $effect(() => {
+    if (!enroll) return;
+    const timer = setInterval(() => (now = Date.now()), 15_000);
+    return () => clearInterval(timer);
+  });
+  const codeStatus = enrollCodeQuery(
+    () => (enroll && (step === 'run' || step === 'online') ? serverSlug : null),
+    () => enroll?.id ?? null,
+  );
+  const codeView = $derived(
+    enroll
+      ? {
+          expiresAt: enroll.expiresAt,
+          usedAt: codeStatus.data?.usedAt ?? null,
+          state: codeStatus.data?.state ?? null,
+        }
+      : null,
+  );
+  const codeNow = $derived(codeView ? codeState(codeView, now) : null);
+  const command = $derived(enroll ? installCommand(runInput.fcpUrl, enroll.code) : '');
 
   async function mint() {
     if (!tokenInput || minting) return;
@@ -219,6 +328,8 @@
   function close() {
     token = null;
     tokenFor = null;
+    enroll = null;
+    enrollFor = null;
     onClose();
   }
 
@@ -251,11 +362,14 @@
       title: 'Run',
       ...(stepDone('run')
         ? {
-            summary: intent
-              ? `called in ${clock(intent.registeredAt)}`
-              : token
-                ? 'token made'
-                : 'your own token',
+            summary:
+              way === 'machine' && codeNow === 'used' && codeView?.usedAt
+                ? `code used ${clock(codeView.usedAt)}`
+                : intent
+                  ? `called in ${clock(intent.registeredAt)}`
+                  : token
+                    ? 'token made'
+                    : 'your own token',
           }
         : {}),
     },
@@ -289,7 +403,7 @@
         : step === 'run'
           ? way === 'ansible'
             ? 'On your Ansible host, for a fresh Debian 12 or 13 server with a public address.'
-            : 'A fresh Debian 12 or 13 server with a public address.'
+            : 'A fresh Debian 12 or 13 server with a public address. The code works once and for 30 minutes.'
           : live
             ? 'Members can get it now.'
             : stopped
@@ -313,7 +427,7 @@
     step === 'serves'
       ? !backend || !mode || !servable(mode)
       : step === 'run'
-        ? way === 'machine'
+        ? way === 'machine' && (!enroll || codeNow === 'expired')
         : false,
   );
   const railNote = $derived(
@@ -381,7 +495,7 @@
   {steps}
   current={step}
   onStep={(id) => go(id as AddNodeStep)}
-  mode={step === 'run'
+  mode={step === 'run' && installer
     ? {
         label: 'How to run it',
         options: [
@@ -400,7 +514,7 @@
   onContinue={next}
   {continueLabel}
   {continueDisabled}
-  footerNote={step === 'run' && way === 'ansible' ? footerNote : undefined}
+  footerNote={step === 'run' && (way === 'ansible' || !!enroll) ? footerNote : undefined}
   footerActions={step === 'serves' || (step === 'online' && intent?.nodeUuid)
     ? footerActions
     : undefined}
@@ -540,20 +654,105 @@
     </form>
   {:else if step === 'run'}
     {#if way === 'machine'}
-      <div class="bg-card space-y-3 rounded-lg border p-4 text-sm" data-slot="installer-soon">
-        <p class="flex items-start gap-2">
-          <Terminal class="text-muted-foreground mt-0.5 size-4 shrink-0" aria-hidden="true" />
-          <span>
-            <span class="font-medium">The one-line installer is coming soon.</span>
-            <span class="text-muted-foreground block">
-              It will set the node up from one command on the server. Until then, run the node role
-              from your Ansible host.
+      <div class="space-y-3" data-slot="installer">
+        {#if runInput.frontServer && !enroll}
+          <form
+            class="space-y-3"
+            novalidate
+            onsubmit={(e) => {
+              e.preventDefault();
+              void makeCode();
+            }}
+          >
+            <div class="space-y-1.5">
+              <Label for={`${uid}-acme`}>Email for its certificate (optional)</Label>
+              <Input
+                id={`${uid}-acme`}
+                type="email"
+                class="min-h-11 sm:min-h-9"
+                bind:value={acmeEmail}
+                autocomplete="email"
+                spellcheck={false}
+                placeholder="you@example.org"
+                aria-invalid={emailTried && !!emailProblem}
+                aria-describedby={`${uid}-acme-hint`}
+              />
+              <p
+                id={`${uid}-acme-hint`}
+                class={cn(
+                  'text-xs',
+                  emailTried && emailProblem ? 'text-destructive' : 'text-muted-foreground',
+                )}
+              >
+                {emailTried && emailProblem
+                  ? emailProblem
+                  : 'The certificate account of its front server. Members never see it.'}
+              </p>
+            </div>
+            <Button size="sm" type="submit" disabled={enrolling}>Make the code</Button>
+          </form>
+        {:else if enroll && codeView}
+          <pre
+            class={cn(
+              'bg-muted/60 text-body overflow-x-auto rounded-lg border px-3 py-2.5 font-mono text-xs leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]',
+              codeNow === 'expired' && 'text-muted-foreground line-through',
+            )}
+            data-state={codeNow}>{command.slice(0, -enroll.code.length)}<span
+              class="whitespace-nowrap">{enroll.code}</span
+            ></pre>
+          {#if codeNow !== 'expired'}
+            <p class="text-muted-foreground -mt-1 text-xs">Logged in as root? Leave out sudo.</p>
+          {/if}
+          <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
+            {#if codeNow !== 'expired'}
+              <CopyButton value={command} label="Copy the command" text="Copy" />
+            {/if}
+            <span
+              class={cn(
+                'text-xs',
+                codeNow === 'expired' ? 'text-destructive' : 'text-muted-foreground',
+              )}
+              role={codeNow === 'expired' ? 'alert' : undefined}
+            >
+              {codeHint(codeView, now)}
+              {#if codeNow !== 'used'}
+                <span aria-hidden="true">·</span>
+                <button
+                  type="button"
+                  class="text-primary font-medium underline-offset-4 hover:underline disabled:opacity-60"
+                  disabled={enrolling}
+                  onclick={() => void makeCode()}
+                >
+                  Make a new code
+                </button>
+              {/if}
             </span>
-          </span>
-        </p>
-        <Button size="sm" variant="outline" onclick={() => (way = 'ansible')}>
-          Use With Ansible
-        </Button>
+          </div>
+          <p class="bg-muted/40 flex items-start gap-2 rounded-lg border p-3 text-[13px]">
+            <Info class="text-info mt-0.5 size-4 shrink-0" aria-hidden="true" />
+            <span>
+              It installs the node, connects it to <b class="font-semibold">{backend?.name}</b> and reports
+              back here. You can close this window.
+            </span>
+          </p>
+        {:else if enrolling}
+          <p class="text-muted-foreground text-sm" aria-live="polite">Making a code…</p>
+        {/if}
+        {#if enrollError}
+          <p class="text-destructive text-sm" role="alert">
+            The code was not made: {enrollError}
+            <button
+              type="button"
+              class="underline underline-offset-4"
+              onclick={() => {
+                enrollError = null;
+                void makeCode();
+              }}
+            >
+              Try again
+            </button>
+          </p>
+        {/if}
       </div>
     {:else}
       <div class="space-y-5">
@@ -660,6 +859,11 @@
             Front this node
           </Button>
         </div>
+      {:else if !intent && way === 'machine' && codeNow === 'used'}
+        <p class="text-muted-foreground text-sm">
+          The installer used its code{codeView?.usedAt ? ` at ${clock(codeView.usedAt)}` : ''}.
+          Waiting for {nameParam.value} to call in.
+        </p>
       {:else if !intent}
         <p class="text-muted-foreground text-sm">
           Waiting for {nameParam.value} to call in. It does as soon as the role reaches FCP.

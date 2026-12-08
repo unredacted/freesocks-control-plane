@@ -96,6 +96,12 @@ export const RATE_LIMIT_DEFAULTS = {
   'subscription.content': { max: 10, windowMs: MINUTE, enabled: true },
   // Membership code redemption (W4): throttle hard against code guessing.
   'code.redeem': { max: 5, windowMs: HOUR, enabled: true },
+  // The node installer's code exchange (per IP, docs/servers.md "Installing a node
+  // with one line"): a code is a 40-bit bearer secret for 30 minutes, so this is
+  // the guard against guessing one. A real install exchanges once per machine.
+  'node.enroll.exchange': { max: 10, windowMs: HOUR, enabled: true },
+  // The installer script itself (per IP): DoS hygiene, it holds no secret.
+  'node.install.fetch': { max: 30, windowMs: MINUTE, enabled: true },
   // Member passkey LOGIN options (per IP): each call writes an assertion challenge
   // row, so bound challenge-flooding. The assertion itself is cryptographic (not
   // guessable), so no captcha gates it — this is the only throttle on that path.

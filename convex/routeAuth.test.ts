@@ -39,6 +39,9 @@ const PUBLIC_ROUTES: Record<string, string> = {
   'GET /api/v1/config': 'the public bootstrap (publicConfig.get), per-IP rate limited',
   'GET /api/v1/status': 'the public status page, per-IP rate limited',
   'GET /api/v1/site/home-image': 'the public home page image',
+  'POST /api/v1/node-enroll/exchange':
+    'the single-use install code is the credential (nodeEnroll.consume), per-IP rate limited',
+  'GET /install/node.sh': 'the node installer script, no secret in it, per-IP rate limited',
   'GET /api/v1/billing/coins': 'the public direct-checkout coin list (prices only, no user data)',
   'POST /api/v1/telemetry': 'anonymous pageview relay, allowlisted routes, per-IP rate limited',
   'GET /api/v1/hpke/keys': 'public HPKE keys',

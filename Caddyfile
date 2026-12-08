@@ -200,7 +200,10 @@
 	}
 
 	# --- API + health -> Convex HTTP actions (:3211 over the compose network) --
-	@api path /api/* /healthz /readyz
+	# /install/node.sh is the one-line node installer: FCP renders it per request
+	# (its own origin + the pinned node role release), so it is an HTTP action,
+	# not a file in the SPA build (docs/servers.md "Installing a node with one line").
+	@api path /api/* /healthz /readyz /install/node.sh
 	handle @api {
 		# Client-IP trust — topology matrix (the backend reads the resulting XFF
 		# per convex/lib/http.ts:resolveClientIp; verify live via the admin

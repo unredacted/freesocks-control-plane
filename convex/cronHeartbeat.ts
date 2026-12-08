@@ -124,6 +124,11 @@ export const CRON_META: { name: string; everyMs: number; description: string }[]
     description: 'Drop consumed PoP nonces past their window',
   },
   { name: 'admin-invite-sweep', everyMs: DAY, description: 'Drop expired admin invite tokens' },
+  {
+    name: 'node-enroll-sweep',
+    everyMs: DAY,
+    description: 'Drop node installer codes a week after they expired',
+  },
   { name: 'epoch-key-sweep', everyMs: DAY, description: 'Destroy long-expired HPKE epoch seeds' },
   {
     name: 'quota-carry-expire',

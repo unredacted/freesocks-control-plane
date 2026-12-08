@@ -255,6 +255,10 @@ export const AUDIT_PAYLOAD_ALLOWLIST: Readonly<Record<string, readonly string[]>
   // Human-admin API-token mint / revoke from the CMS; never the token/secret.
   'admin.token.mint': ['name', 'scopeCount', 'subjectType', 'boundaryServers', 'boundaryNodes'],
   'admin.token.revoke': ['name'],
+  // The one-line node installer (nodeEnroll.ts): a code made for a node, and the
+  // code traded for the node role's token. Never the code, its hash or the token.
+  'admin.node_enroll_code.mint': ['backendSlug', 'name', 'mode', 'withEmail', 'withAddress'],
+  'admin.node_enroll_code.exchange': ['backendSlug', 'name', 'mode'],
   // Admin tier lifecycle from the CMS (the by-slug IaC path audits separately).
   'admin.tier.create': ['slug', 'backend'],
   'admin.tier.update': ['slug'],

@@ -73,6 +73,9 @@ crons.daily(
   {},
 );
 
+// Drop node installer enrollment codes 7 days after they expired (nodeEnroll.ts).
+crons.daily('node-enroll-sweep', { hourUTC: 4, minuteUTC: 5 }, internal.nodeEnroll.sweep, {});
+
 // Keep a live manifest-signed HPKE epoch key (CDN-blinding Phase 3); the login
 // request seals to the current epoch key, not the multi-day static key. Every
 // minute the Node check (lib/hpkeCrypto.ts maintainEpoch) confirms the volatile

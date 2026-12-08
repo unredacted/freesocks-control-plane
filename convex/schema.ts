@@ -5172,6 +5172,28 @@ export default defineSchema({
   // One per enrolled node: what the role enrolled and observes, what FCP owns
   // of the machine configuration, the revisions, the activation ladder, the
   // committed (approved) configuration and the delivery disposition.
+  // One-line node installer enrollment codes (docs/servers.md "Installing a node
+  // with one line", convex/nodeEnroll.ts). `codeHash` = HMAC-SHA256(ACCOUNT_ID_PEPPER,
+  // "node-enroll:" + code), never the code. Single use: `usedAt` (and `tokenId`, the
+  // token the exchange minted) is set in the same transaction that mints the token.
+  // A newer code for the same backend + node name deletes an unused older one. Rows
+  // are swept 7 days after `expiresAt` (nodeEnroll.sweep, daily).
+  nodeEnrollCodes: defineTable({
+    codeHash: v.string(),
+    backendServerId: v.id('backendServers'),
+    mode: v.string(),
+    nodeName: v.string(),
+    acmeEmail: v.optional(v.string()),
+    publicAddress: v.optional(v.string()),
+    createdByAdminId: v.id('adminUsers'),
+    expiresAt: v.number(),
+    usedAt: v.optional(v.number()),
+    tokenId: v.optional(v.id('apiTokens')),
+  })
+    .index('by_code_hash', ['codeHash'])
+    .index('by_server_name', ['backendServerId', 'nodeName'])
+    .index('by_expires', ['expiresAt']),
+
   panelNodeIntents: defineTable({
     backendServerId: v.id('backendServers'),
     name: v.string(),
