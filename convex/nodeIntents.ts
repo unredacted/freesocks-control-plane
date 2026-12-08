@@ -1697,6 +1697,7 @@ export const observeRevisions = internalMutation({
       // The candidate resource set changes (an address is about to be created),
       // and every render carries the gate version it was made under.
       if (addressAdded) await bumpGateVersion(ctx, intent.backendServerId);
+      await dropStaleAppCheck(ctx, intent, evidence, patch);
       await ctx.db.patch(f.intentId, patch);
       return { ok: true as const, drift: false };
     }
@@ -1738,6 +1739,7 @@ export const observeRevisions = internalMutation({
       } else if (d === 'activating') patch.delivery = { ...intent.delivery, disposition: 'staged' };
       await bumpGateVersion(ctx, intent.backendServerId);
       if (d === 'live') await scheduleMirrorRefresh(ctx);
+      await dropStaleAppCheck(ctx, intent, evidence, patch);
       const server = await ctx.db.get(intent.backendServerId);
       await writeAuditLog(ctx, {
         actorType: 'system',
@@ -1756,6 +1758,24 @@ export const observeRevisions = internalMutation({
     return { ok: true as const, drift };
   },
 });
+
+/**
+ * When a change takes `direct_confirmed` away (an address arrived, the Host moved,
+ * the revisions moved), the app check that earned it no longer proves the node:
+ * forget it and check again. Kept, it would read `passed` while the node waits at
+ * machine_ready, and the revision-only test in verifyMachine would never rerun it.
+ */
+async function dropStaleAppCheck(
+  ctx: MutationCtx,
+  intent: Intent,
+  evidence: Intent['activation']['evidence'],
+  patch: Partial<Intent>,
+) {
+  const had = intent.activation.evidence.some((e) => e.kind === 'direct_confirmed');
+  if (!had || evidence.some((e) => e.kind === 'direct_confirmed') || !intent.appCheck) return;
+  patch.appCheck = undefined;
+  await ctx.scheduler.runAfter(0, internal.nodeAppCheck.run, { intentId: intent._id });
+}
 
 /** Record progress of the fenced run; extends the lease, or releases it when the run is done. */
 export const progress = internalMutation({
@@ -2311,6 +2331,15 @@ async function verifyMachine(
         ? 'machine_ready'
         : stageNow,
   });
+  // A direct REALITY node is proven by FCP's own app check (nodeAppCheck.ts),
+  // once per machine and config revision: it starts here by itself.
+  const check = c.intent.appCheck;
+  const checked =
+    !!check &&
+    check.machineRevision === c.intent.machineRevision &&
+    (check.configRevision ?? '') === configRevision;
+  if (isDirect(c.mode.shape) && c.mode.shape.transport === 'reality' && !checked)
+    await ctx.scheduler.runAfter(0, internal.nodeAppCheck.run, { intentId: c.intent._id });
   return { ok: true };
 }
 

@@ -710,7 +710,7 @@ describe('enrolled nodes', () => {
     expect(stageWords({ ...base, stage: 'registered' }).dot).toBe('grey');
     expect(stageWords({ ...base, stage: 'machine_ready' })).toEqual({
       dot: 'amber',
-      sentence: 'The machine is ready. Test the connection, then approve.',
+      sentence: 'The machine is ready. FCP is testing it with real apps.',
     });
     expect(stageWords({ ...base, stage: 'live', disposition: 'live' })).toEqual({
       dot: 'green',
@@ -784,7 +784,7 @@ describe('enrolled nodes', () => {
         stage: 'machine_ready',
         protection: { state: 'needs_you', need: 'node_not_approved' },
       }).sentence,
-    ).toBe('The machine is ready. Test the connection, then approve.');
+    ).toBe('The machine is ready. FCP is testing it with real apps.');
     expect(protectionWords({ state: 'needs_you', need: 'node_not_approved' })).toMatch(
       /Approve go-live below/,
     );
