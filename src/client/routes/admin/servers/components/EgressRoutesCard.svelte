@@ -177,8 +177,10 @@
           Changes from here are off, so nothing here can be changed.
           <Link
             href={edgesPaths.settings({ field: 'manage.enabled' })}
-            class="text-primary underline underline-offset-4">Settings</Link
+            class="text-primary underline underline-offset-4"
           >
+            Settings
+          </Link>
         </p>
       {/if}
 

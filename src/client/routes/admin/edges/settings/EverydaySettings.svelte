@@ -329,9 +329,9 @@
   {#snippet meta()}
     <span>
       The switches you change most. Everything else is under
-      <Link href={edgesPaths.advancedSettings()} class="text-primary underline underline-offset-4"
-        >Advanced</Link
-      >.
+      <Link href={edgesPaths.advancedSettings()} class="text-primary underline underline-offset-4">
+        Advanced
+      </Link>.
     </span>
   {/snippet}
 </PageHeader>

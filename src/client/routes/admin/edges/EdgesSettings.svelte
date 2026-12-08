@@ -688,8 +688,10 @@
           On Everyday:
           {#each onEveryday as r, i (r.id)}{i > 0 ? ', ' : ''}<Link
               href={edgesPaths.settings({ field: r.id })}
-              class="text-primary underline underline-offset-4">{r.label}</Link
-            >{/each}.
+              class="text-primary underline underline-offset-4"
+            >
+              {r.label}
+            </Link>{/each}.
         {/if}
       </p>
     {/if}
