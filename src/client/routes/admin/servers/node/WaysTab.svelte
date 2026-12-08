@@ -18,8 +18,8 @@
    *   them, the node at the bottom, a line coloured by what each country sees.
    *   "Seen from" in its head picks one country (`?seen=`). Its head also holds
    *   the node's one main step when there is one (Go live, Front again,
-   *   Continue setup) and a ⋯ menu (Add an address, locations, Front again,
-   *   Remove fronting).
+   *   Continue setup) and a ⋯ menu (Add an address, Bring in an address you
+   *   already run (ImportFrontDialog), locations, Front again, Remove fronting).
    * - The open way in (`?address=`, AddressPanel): its facts, each country,
    *   and Replace / Check now / Retire (or what a spare or a retiring address
    *   offers). "All details" opens the address's full sheet (`?edge=`).
@@ -78,6 +78,7 @@
     deleteRelay,
     edgeConfigQuery,
     edgeCountriesQuery,
+    providersQuery,
     fetchRelayEdgePick,
     invalidateCountries,
     invalidateRelay,
@@ -103,6 +104,7 @@
   import ActionConfirm from '../../edges/relay/ActionConfirm.svelte';
   import ReplaceDialog from '../../edges/relay/ReplaceDialog.svelte';
   import NodeLocationsCard from '../../edges/relay/NodeLocationsCard.svelte';
+  import ImportFrontDialog from '../../edges/relay/ImportFrontDialog.svelte';
   import { ATTENTION_ACTION_PLAN } from '../../edges/lib/attention';
   import { runAttentionCall } from '../../edges/lib/attentionCalls';
   import { attentionCallDeps } from '../../edges/lib/attentionCallDeps';
@@ -199,6 +201,8 @@
   const setQ = relayProvidersQuery(ref);
   const rotationsQ = relayRotationsQuery(ref);
   const config = edgeConfigQuery();
+  // Provider accounts, for bringing in an address the operator already runs.
+  const providersQ = providersQuery();
   const countriesQ = edgeCountriesQuery({ busy: (d) => anyCountryCheckPending(d) });
   const clientCheckStatus = clientCheckStatusQuery();
   const testParam = searchParam('test');
@@ -434,6 +438,7 @@
   let skipDirectOpen = $state(false);
   let againOpen = $state(false);
   let locationsOpen = $state(false);
+  let importOpen = $state(false);
   let lanesOpen = $state(false);
   let spreadOpen = $state(false);
   let spreadView = $state<EdgePickView | null>(null);
@@ -553,15 +558,23 @@
     const state = entry.state!;
     const retiring = state === 'retiring';
     const place = e.locationId ? places.get(e.locationId) : undefined;
-    const spare =
+    // A spare of its transport takes over only once tested (the server's
+    // standbyEligible): only a tested one is promised as ready.
+    const spares =
       state === 'in_use' || state === 'replacing'
-        ? shownEdges.find(
+        ? shownEdges.filter(
             (x) =>
               x.listenerId === e.listenerId &&
               x.publication === 'unpublished' &&
               x.status === 'active',
           )
-        : undefined;
+        : [];
+    const readySpare = spares.find((x) => testedWord(x, false)?.needsTest !== true);
+    const spareLine = readySpare
+      ? WAYS_WORDS.spareReady(addressText(readySpare))
+      : spares[0]
+        ? WAYS_WORDS.spareUntested(addressText(spares[0]))
+        : null;
     return {
       kind: 'address',
       edge: e,
@@ -583,7 +596,7 @@
             : 'Open'
           : null,
       seen: entry.seen,
-      spareReady: spare ? WAYS_WORDS.spareReady(addressText(spare)) : null,
+      spareReady: spareLine,
     };
   });
   const panelActions = $derived.by<PanelActions>(() => {
@@ -879,6 +892,12 @@
                   <DropdownMenu.Content align="end" class="w-60">
                     <DropdownMenu.Item disabled={busy} onSelect={() => (spareOpen = true)}>
                       {WAYS_WORDS.add}
+                    </DropdownMenu.Item>
+                    <DropdownMenu.Item
+                      disabled={relay.deleting}
+                      onSelect={() => (importOpen = true)}
+                    >
+                      {WAYS_WORDS.importExisting}
                     </DropdownMenu.Item>
                     {#if relay.origin.kind === 'panel-node'}
                       <DropdownMenu.Item onSelect={() => (locationsOpen = true)}>
@@ -1199,6 +1218,16 @@
       assertEdgeOk(await skipRestoreDirect(relay.id));
       toast.success(SKIP_DIRECT.done);
       invalidateRelay(qc, relay.slug);
+    }}
+  />
+  <ImportFrontDialog
+    bind:open={importOpen}
+    {relay}
+    {listeners}
+    accounts={providersQ.data?.accounts ?? []}
+    onImported={(edgeId) => {
+      invalidateRelay(qc, relay.slug);
+      select(edgeId);
     }}
   />
   <Dialog.Root bind:open={locationsOpen}>

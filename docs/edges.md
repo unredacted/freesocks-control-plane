@@ -2600,7 +2600,8 @@ setup-runs/plan` lists the transports in words, a closed "Not supported yet" dis
   opens the address's sheet (`?edge=`, its menu and its **Countries** menu: **Mark for a
   country**). **Add an address** (`SpareDialog`: "Once tested, it may be put in use at once"
   only when the dry run's `takesSlot` allows it, else that it stays a spare and why) sits in
-  Every address's head and the ⋯ menu; the ⋯ menu also has **Add or remove a location** (one
+  Every address's head and the ⋯ menu; the ⋯ menu also has **Bring in an address you already
+  run** (`ImportFrontDialog`: an existing load balancer or CDN name), **Add or remove a location** (one
   dialog: the provider set's picks with their addresses in use and spare, cooling, untrusted,
   what members miss, the addresses still missing, added by automatic upkeep only while
   `edge.enabled` and `edge.autoProvisionToDesired` are on for an enabled node no setup owns

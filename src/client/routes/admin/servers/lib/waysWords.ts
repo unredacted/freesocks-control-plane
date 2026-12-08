@@ -652,6 +652,8 @@ export const WAYS_WORDS = {
   trusted: 'Trusted addresses',
   spread: 'Spread members over the addresses',
   spareReady: (address: string) => `Spare ready: ${address} takes over in about a minute.`,
+  spareUntested: (address: string) => `Spare ${address} waits for a test before it can take over.`,
+  importExisting: 'Bring in an address you already run',
   directNotGiven:
     'Members are not given this address while the node is fronted. It is here so you can see how each country reaches the node itself.',
   directGiven:

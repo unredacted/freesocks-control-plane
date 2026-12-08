@@ -313,6 +313,32 @@ describe('Ways in', () => {
     expect(dialogTitles()).toEqual(['Replace 192.0.2.2 now?']);
   });
 
+  test('only a tested spare is promised as ready to take over', async () => {
+    data.edges = [
+      edge('e1', '192.0.2.1'),
+      edge('s1', '192.0.2.9', {
+        publication: 'unpublished',
+        verification: { required: true, current: false, stale: false, record: null },
+      }),
+    ];
+    let text = await mount();
+    expect(text).toContain('Spare 192.0.2.9 waits for a test before it can take over.');
+    expect(text).not.toContain('Spare ready');
+    unmount(app!);
+    data.edges = [edge('e1', '192.0.2.1'), edge('s2', '192.0.2.8', { publication: 'unpublished' })];
+    text = await mount();
+    expect(text).toContain('Spare ready: 192.0.2.8 takes over in about a minute.');
+  });
+
+  test('the ⋯ menu brings in an address the operator already runs', async () => {
+    data.edges = [edge('e1', '192.0.2.1')];
+    await mount();
+    const more = document.querySelector<HTMLElement>('[aria-label="More for the ways in"]')!;
+    more.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    await settle();
+    expect(button('Bring in an address you already run')).toBeTruthy();
+  });
+
   test('Retire asks first', async () => {
     data.edges = [edge('e1', '192.0.2.1')];
     await mount();
