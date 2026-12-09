@@ -94,7 +94,7 @@ export function __setClientCheckResetWait(ms: number | null): void {
  */
 export const CLIENT_CHECK_BUDGET_MS = 90_000;
 /** Below this much time left a session is not started (one session's own bounds). */
-const MIN_CALL_MS = 22_000;
+export const MIN_CALL_MS = 22_000;
 
 export interface ClientCheckHealthRecord {
   at: number;
@@ -125,7 +125,7 @@ export type ClientCheckOutcome =
       confirmed: boolean;
     };
 
-const REALITY_FAMILY_ENGINE: Record<string, ClientCheckEngine> = {
+export const REALITY_FAMILY_ENGINE: Record<string, ClientCheckEngine> = {
   singbox: 'sing-box',
   mihomo: 'mihomo',
 };
@@ -146,7 +146,7 @@ const BASELINE_ENGINES: readonly ClientCheckEngine[] = ['sing-box', 'xray'];
  * whose service predates an engine never asks it for one; the baseline before
  * an answer that lists any.
  */
-async function serviceEngines(db: DatabaseReader): Promise<ClientCheckEngine[]> {
+export async function serviceEngines(db: DatabaseReader): Promise<ClientCheckEngine[]> {
   const h = await readStateJson<ClientCheckHealthRecord>(db, CLIENT_CHECK_HEALTH_KEY);
   const held = new Set(h?.ok ? h.engines.map((e) => e.engine) : []);
   if (held.size === 0) return [...BASELINE_ENGINES];
@@ -467,7 +467,7 @@ async function buildLink(ctx: ActionCtx, edgeId: Id<'edges'>, opts?: LinkOptions
   }
 }
 
-async function runEngines(
+export async function runEngines(
   svc: ClientCheckService,
   conv: LinkOutbounds,
   engines: readonly ClientCheckEngine[],

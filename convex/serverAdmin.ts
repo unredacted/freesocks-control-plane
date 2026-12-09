@@ -16,6 +16,7 @@ import type { Doc, Id, TableNames } from './_generated/dataModel';
 import { upsertSettingRow } from './appSettings';
 import { nodeNumbersOfServer } from './nodeNumbers';
 import { writeAuditLog } from './lib/audit';
+import { APP_CHECK_LEASE_MS, appCheckOf } from './lib/backend/directAppCheck';
 import { originNameOf } from './lib/backend/nodeRename';
 import { isUnrecordedTwinHost } from './lib/backend/nodeTwin';
 import { relayRemarkRegex } from './lib/edges/hosts';
@@ -85,6 +86,19 @@ function mapState(s: Doc<'panelObserveState'> | null) {
   };
 }
 
+/** The latest app check while it applies to what the node serves now; null otherwise. */
+function appCheckView(i: Doc<'panelNodeIntents'>) {
+  const c = appCheckOf(i);
+  if (!c) return null;
+  // A check whose action died is lost after its lease: the page offers to check again.
+  const lost = c.state === 'running' && Date.now() - c.at > APP_CHECK_LEASE_MS;
+  return {
+    state: lost ? ('unchecked' as const) : c.state,
+    code: lost ? 'unavailable' : (c.code ?? null),
+    at: new Date(c.at).toISOString(),
+  };
+}
+
 /**
  * The enrolled nodes of an instance (docs/servers.md "Node lifecycle"): what
  * the Servers page shows beside each node row and on its page. Never a
@@ -140,6 +154,8 @@ export const intentsView = internalQuery({
         adopted: !!i.adopted,
         origin: { hostname: i.origin.hostname ?? null, dns: i.origin.dns },
         maintenance: !!i.maintenance,
+        // FCP's app check on a direct node, for what it serves now (nodeAppCheck.ts).
+        appCheck: appCheckView(i),
         run: run
           ? { id: run._id as string, state: run.state, stage: run.stage, code: run.code ?? null }
           : null,

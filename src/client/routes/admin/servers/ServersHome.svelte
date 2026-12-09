@@ -8,8 +8,9 @@
    *
    * Header (PageHeader): "Nodes", how many are online and how many people are
    * on them, "+ Backend" (Add a backend, components/AddBackendDialog.svelte),
-   * "+ Node" (Add a node; with no backend it can be added to, a menu that sets
-   * one up) and More (Front a node, Add an origin by hand, Read the backends
+   * "+ Node" (Add a node, a step dialog, components/AddNodeDialog.svelte, whose
+   * "Other ways" hold Add by hand and Adopt; with no backend it can be added
+   * to, a menu that sets one up) and More (Front a node, Add an origin by hand, Read the backends
    * now). While changes from here are off, one line under it links to Settings.
    *
    * Then the backends as a strip of cards (components/BackendCard.svelte: dot,
@@ -24,7 +25,8 @@
    *
    * URL state (lib/nodesTable.ts and lib/routes.ts `NodesParams`): `?backend=`,
    * `?show=`, `?layer=`, `?sort=`, `?columns=technical`, `?add=backend` (Add a
-   * backend), `?add=origin` (Add an origin by hand), `?front=1[&backend=&node=]`
+   * backend), `?add=origin` (Add an origin by hand),
+   * `?add=node[&step=&server=&mode=&name=]` (Add a node, at its step), `?front=1[&backend=&node=]`
    * (the fronting sheet, preset to a node), `?run=<id>` (a fronting run's
    * progress in that sheet). Hidden columns are kept in this browser only.
    *
@@ -73,7 +75,8 @@
   import { originRowActions } from '../edges/overview/originRowActions.svelte';
   import ProtectSheet from '../edges/simple/ProtectSheet.svelte';
   import AddBackendDialog from './components/AddBackendDialog.svelte';
-  import AddNodeDialog from './components/AddNodeDialog.svelte';
+  import AddNodeByHandDialog from './components/AddNodeByHandDialog.svelte';
+  import AddNodeDialog, { type AddNodeBackend } from './components/AddNodeDialog.svelte';
   import AdoptNodeDialog from './components/AdoptNodeDialog.svelte';
   import BackendCard from './components/BackendCard.svelte';
   import BackendSheet from './components/BackendSheet.svelte';
@@ -248,8 +251,18 @@
     if (addParam.value === 'backend') backendOpen = true;
   });
   $effect(() => {
-    if (!originOpen && !backendOpen && addParam.value) addParam.value = null;
+    if (!originOpen && !backendOpen && addParam.value && addParam.value !== 'node')
+      addParam.value = null;
   });
+  // Add a node: its step dialog keeps every step in the URL (`?add=node&step=...`).
+  const addNodeOpen = $derived(addParam.value === 'node');
+  const ADD_NODE_PARAMS = { add: null, step: null, server: null, mode: null, name: null };
+  function openAddNode() {
+    setSearchParams({ ...ADD_NODE_PARAMS, add: 'node' });
+  }
+  function closeAddNode() {
+    setSearchParams(ADD_NODE_PARAMS);
+  }
   // A backend's sheet (from its card).
   let sheetFor = $state<string | null>(null);
   let backendSheetOpen = $state(false);
@@ -285,6 +298,26 @@
   }
   // The backends a node can be added to (changes on, set up, the tree read).
   const addTargets = $derived(shownBackends.filter((i) => canWriteOn(i.slug) && !!treeOf(i.slug)));
+  // The backends Add a node offers: set up, with their modes and the names already taken.
+  const addNodeBackends = $derived<AddNodeBackend[]>(
+    addTargets.flatMap((i) => {
+      const setup = setupOf(i.slug);
+      if (setup?.state !== 'ready') return [];
+      const idx = at(i.slug);
+      return [
+        {
+          id: i.id,
+          slug: i.slug,
+          name: i.name,
+          modes: setup.modes,
+          takenNames: [
+            ...(treeOf(i.slug)?.nodes.map((n) => n.name) ?? []),
+            ...(intentLists[idx]?.data?.intents.map((n) => n.name) ?? []),
+          ],
+        },
+      ];
+    }),
+  );
   // A backend that can be written to but is not set up yet: its card offers
   // Set up, whatever the changes switch says (the form turns it on).
   const needsSetup = (i: (typeof instances)[number]) =>
@@ -375,8 +408,8 @@
       <Plus aria-hidden="true" />
       Backend
     </Button>
-    {#if addTargets.length === 1}
-      <Button onclick={() => openAdd(addTargets[0]!.slug)}>
+    {#if addNodeBackends.length > 0}
+      <Button onclick={openAddNode}>
         <Plus aria-hidden="true" />
         Node
       </Button>
@@ -392,23 +425,17 @@
           {/snippet}
         </DropdownMenu.Trigger>
         <DropdownMenu.Content align="end" class="max-w-72">
-          {#each addTargets as i (i.slug)}
-            <DropdownMenu.Item onSelect={() => openAdd(i.slug)}>
-              Add a node to {i.name}
+          <p class="text-muted-foreground px-2 py-1.5 text-xs">
+            A node needs a backend that is set up first.
+          </p>
+          {#each setupTargets as i (i.slug)}
+            <DropdownMenu.Item onSelect={() => openSetup(i.slug)}>
+              Set up {i.name}
             </DropdownMenu.Item>
           {:else}
-            <p class="text-muted-foreground px-2 py-1.5 text-xs">
-              A node needs a backend that is set up first.
-            </p>
-            {#each setupTargets as i (i.slug)}
-              <DropdownMenu.Item onSelect={() => openSetup(i.slug)}>
-                Set up {i.name}
-              </DropdownMenu.Item>
-            {:else}
-              <DropdownMenu.Item onSelect={() => (backendOpen = true)}>
-                Add a backend
-              </DropdownMenu.Item>
-            {/each}
+            <DropdownMenu.Item onSelect={() => (backendOpen = true)}>
+              Add a backend
+            </DropdownMenu.Item>
           {/each}
         </DropdownMenu.Content>
       </DropdownMenu.Root>
@@ -578,8 +605,8 @@
         <EmptyState
           title={EMPTY_WORDS.noNodes.title}
           body={EMPTY_WORDS.noNodes.body}
-          action={addTargets.length > 0
-            ? { label: EMPTY_WORDS.noNodes.action, onclick: () => openAdd(addTargets[0]!.slug) }
+          action={addNodeBackends.length > 0
+            ? { label: EMPTY_WORDS.noNodes.action, onclick: openAddNode }
             : setupTargets.length > 0
               ? {
                   label: `Set up ${setupTargets[0]!.name}`,
@@ -624,6 +651,29 @@
   {/if}
 </div>
 
+{#if addNodeOpen}
+  <AddNodeDialog
+    backends={addNodeBackends}
+    onClose={closeAddNode}
+    onFront={(slug, nodeUuid) =>
+      setSearchParams({
+        ...ADD_NODE_PARAMS,
+        front: '1',
+        run: null,
+        backend: slug,
+        node: nodeUuid,
+      })}
+    onByHand={(slug) => {
+      closeAddNode();
+      openAdd(slug);
+    }}
+    onAdopt={() => {
+      setSearchParams({ ...ADD_NODE_PARAMS, show: 'by-hand' });
+      toast.info('Pick the node to adopt: Adopt is in its row.');
+    }}
+  />
+{/if}
+
 {#if sheetInstance}
   <BackendSheet
     bind:open={backendSheetOpen}
@@ -643,7 +693,7 @@
 />
 
 {#if addFor && treeOf(addFor) && canWriteOn(addFor)}
-  <AddNodeDialog bind:open={addOpen} slug={addFor} tree={treeOf(addFor)!} />
+  <AddNodeByHandDialog bind:open={addOpen} slug={addFor} tree={treeOf(addFor)!} />
 {/if}
 {#if adopt && treeOf(adopt.slug)}
   <AdoptNodeDialog
