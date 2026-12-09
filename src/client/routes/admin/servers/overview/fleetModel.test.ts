@@ -229,6 +229,9 @@ const row = (o: Partial<NodeRow>): NodeRow => ({
   countryCode: 'DE',
   modes: [],
   usersOnline: 4,
+  online: true,
+  bars: null,
+  load: null,
   origin: null,
   status: null,
   dot: 'green',
@@ -237,9 +240,6 @@ const row = (o: Partial<NodeRow>): NodeRow => ({
   retiring: false,
   adoptable: false,
   runId: null,
-  online: null,
-  bars: null,
-  load: null,
   ...o,
 });
 const origin = (published: number) =>
