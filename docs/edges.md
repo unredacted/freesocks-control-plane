@@ -22,9 +22,10 @@ purpose: nothing here says which providers, regions, zones, targets or names a g
 uses.
 
 Admin surface: **Admin → Servers** (`/admin/servers/...`, every page and its tab in
-`docs/servers.md` "The page") and `/api/v1/admin/edges/*`; probe telemetry is the **Probes** tab
-(`/admin/servers/probes`). A backend node's own page is on Servers, with its edges embedded. The
-old `/admin/edges/...` addresses (and `/admin/telemetry/probes`) redirect to their Servers page. Every request under the
+`docs/servers.md` "The page") and `/api/v1/admin/edges/*`; probe telemetry is **Reachability**,
+a sub-view of the Countries tab (`/admin/servers/countries/reachability`). A backend node's own
+page is on Servers, with its edges embedded. The old `/admin/edges/...` addresses (and
+`/admin/telemetry/probes`, `/admin/servers/probes`) redirect to their Servers page. Every request under the
 API prefix is HPKE-sealed by verb class (see [Sealing](#sealing)).
 How to take one node from the role run to a member connection is the runbook
 "Deploy a fronted node" in `docs/servers.md`.
@@ -982,7 +983,7 @@ the configuration the address holds now. The service's health is read by every `
 
 **Where it shows.** "Check with FCP's client" on every L4 address and spare of a node page
 (`POST edges/{id}/client-check`, servers write scope, throttled like the test link), with the
-newest verdict on the line under the address. Settings, Client check, "FCP's own client check": set up or
+newest verdict on the line under the address. Settings, App check: set up or
 not, answering or not, the engines and their versions, the egress page's host, "Check now"
 (`GET client-check`, `POST client-check/refresh`). Attention `client_refused` (warning): an
 address in use whose newest check found a client that does not get through, named per client;
@@ -2598,38 +2599,58 @@ The section has the simple screens and the technical pages.
   runs, and a removal held at the direct check says why and offers **Skip restoring direct**,
   § "Direct-Host hides and the restore workflow"). The node's activity is its Activity tab.
   `?test=<edgeId>` opens the test card.
-- **Providers** (`/admin/servers/providers`, `EdgesProviders`): the header says how many addresses
-  are used of the accounts' limits and what they cost against their monthly caps, from the
-  accounts' `cost` (`providers/spendWords.ts`: "Spend: about ... a month", "Against caps: ... of
-  ... on N accounts", and the accounts at their cap); then one card per account (Connected /
-  Problem / Not tested, "3 of 6 addresses used" from `providers/usage`, its spend against its cap,
-  and the trust line: "Trusted automatically, checked with a real session on <date>" / "Tried
-  with a real session by you on <date>" / "Reached from outside. Not yet tried with a real
-  session"). **Add account** (Add a provider account, `?add=1[&provider=]`; the old `?edit=new`
-  redirects) and **All
-  templates**. A card opens the account page (`/admin/servers/providers/<id>?tab=`, tabs in
-  `providers/accountList.ts`):
-  - **Overview**: readiness (credentials, qualification, capacity), the record, the Cost card
-    (what you pay and the monthly cap), the Limits card, and availability (enable, disable,
-    delete).
-  - **Locations**: each location with its trust, addresses and cost note (Add location, Switch
-    off, Make default, Remove, and the per-location **Trust override**).
-  - **Countries**: each location graded from each checked country (Works, Blocked, Some
-    addresses blocked, Not checked yet, with the age), with the location marks (**Mark for a
-    country**: Works there, Blocked there, Use the checks) and a conflict line where a mark
-    disagrees with the checks.
-  - **Templates**: the templates this account can use (its own and its provider's shared ones),
-    which one is in use, and the same editor and actions as All templates (`?template=<id>`,
-    `templates/TemplatesPanel.svelte`).
-  - **Inventory**: what lives at the provider, one location at a time.
-  - **Credentials and DNS**: the credentials (write-only), the account's settings and what the
-    last test saw, what it reaches, what a DNS account does, certificates and domains.
+- **Providers** (`/admin/servers/providers`, `EdgesProviders`): the header line says how many
+  accounts there are and what they cost this month ("3 accounts · about 64 EUR this month", the
+  accounts' `cost` estimates summed per currency), with **+ Account** (Add a provider account,
+  `?add=1[&provider=]`; the old `?edit=new` redirects) and More -> **All templates**. Then one card
+  per account (`providers/AccountCard.svelte`, words in `providers/providerWords.ts`): its name and
+  ONE pill (Off / Can't connect / Not tested / At its limit / Trusted / Not trusted; a DNS-only
+  account is Connected), what it makes and where ("Load balancers · 4 locations", "CDN names · 1
+  zone"), **In use** with its spares and **This month** against its monthly limit ("41 of 80
+  EUR", a bar under it when there is a limit). An account that is not ready says one line and has
+  one button: "Make one test address to trust it." · **Test it** opens Front a node
+  (`?front=1&account=<id>`, the Where step picks that account's place, so the run makes the test
+  address that trusts it); untested or failing credentials: **Test it** / **Test again** runs the
+  credential test; off: **Turn on**. ONE rule for the numbers everywhere: in use / spare / retiring
+  = `providers/usage` `published` / `standby` / `draining` per account, and per location the same
+  split of the same addresses (they add up; pinned in `convex/edgeOperator.test.ts` "one count").
+
+  A card opens the account page (`/admin/servers/providers/<id>`), in the node page's pattern: the
+  header (back to Providers, the name, its pill, the provider and dev chips, "Load balancers · 3
+  locations · Tested 2 min ago", a one-sentence verdict, one primary button, More: Rename, Replace
+  credentials, Trust this account / Remove trust (one location only; else per location), Turn
+  off, Delete) and three tabs (`?tab=`, `providers/accountList.ts`, `servers/ui/TabBar.svelte`
+  shared with the node page):
+  - **Overview** (`providers/AccountOverview.svelte`): Action needed (only when something is
+    wrong: credentials that failed, the monthly limit reached, a location whose check failed; one
+    button each), Use and cost (In use, This month, Made today against the daily budget), the
+    addresses in use (address, node, location, ONE pill: In use / Offline / Blocked in IR; each
+    opens its node's Ways in at that address; the fleet summary's pool entries carry `accountId` /
+    `locationId`), the locations in short and Recent activity (the audit rows of the account and
+    its locations: `GET /api/v1/admin/audit?targetType=&targetId=`, the `by_target` index).
+  - **Locations** (`providers/AccountLocations.svelte`): one compact row per location (zone for a
+    CDN): flag of where members are told it is, name, Default, ONE pill (Off / Check failed /
+    Trusted / Trust removed / Not trusted), "2 in use · 1 spare · limit 8 · 9 EUR a month each",
+    how each checked country sees it (flag + dot), a load meter and a More menu with every action
+    (Trust this location / Remove trust, Check again, Change plan, Read prices again, Rename, Make
+    default, Switch off, Remove). A row opens into its details: trust, plan, Meant for (and Only
+    for these countries), Name in apps, Network, Seen from (with **Mark for a country**), the
+    zone's checks and shared certificate, template values, inventory. `?location=<id>` opens one.
+  - **Settings** (`providers/AccountSettings.svelte`): Credentials (stored or missing, Test,
+    Replace), Cost and monthly limit (`CostCard`), On or off (Turn off, Delete); then **Advanced**:
+    limits and selection, what a DNS account does, domains, certificate defaults, what it reaches,
+    what it was made with and what the provider showed, templates (`?template=<id>` opens the
+    editor), inventory and the record. `?part=templates|inventory` opens Advanced at that part.
+
+  The old six tabs redirect (`servers/lib/legacyRoutes.ts`, `accountSearch`): `?tab=countries` ->
+  Locations, `credentials` -> Settings, `templates` / `inventory` -> Settings with
+  `?part=templates` / `?part=inventory` (other params kept).
 
   **All templates** (`/admin/servers/providers/templates`) lists every provider's templates.
   The old provider-filtered view (`?provider=P[&template=T]`, also from
   `/admin/edges/templates`) lands on the first account of P (the Providers list order) on its
-  Templates tab, or on the account T is only for; with no account of P the page shows P only
-  (`templates/list.ts` `templateRedirect`).
+  Settings tab at its templates, or on the account T is only for; with no account of P the page
+  shows P only (`templates/list.ts` `templateRedirect`).
 
 - **Countries** (`/admin/edges/countries`, `countries/CountriesPage`): every censored country in
   one line each (addresses and names that work or are blocked there, nodes with no working
@@ -2654,33 +2675,43 @@ the quarantine resolver (shown in the node page's Summary, `relay/OriginNotices.
 backend node and has no edge yet shows the first-edge card: provision one, where a named, tested
 account is allowed before it is trusted and the edge waits unpublished, or import a front), the
 per-account page
-(`/admin/servers/providers/<id>`, above), **All templates**, **Probes** (the old `/admin/telemetry/probes`
-redirects; a **Sources** panel says whether each source brings back evidence, a failing one
-with its last failure in words; a target's run history is grouped by round, control vantages
-labelled "control", and for an edge each round's finding per country) and **Settings** (one searchable page, below). Codes
+(`/admin/servers/providers/<id>`, above), **All templates**, **Reachability** (Countries -> Reachability, the old Probes page; the old
+`/admin/telemetry/probes` and `/admin/servers/probes` redirect; **Sources** as master and detail
+says whether each source brings back evidence, a failing one with its last failure in words; the
+matrix of every watched address against every country, worst first, with Probe now; a target's
+run history is grouped by round, control vantages labelled "control", and for an edge each
+round's finding per country) and **Settings** (one searchable page, below). Codes
 are never shown bare: `src/shared/contracts/edgeCodes.ts` holds the vocabularies and
 `src/client/lib/edgeCodes.ts` the words. Section paths are spelled only in
 `src/client/routes/admin/edges/lib/routes.ts`; API paths only in `src/client/lib/edgesApi.ts`.
 
-**Settings** (`/admin/servers/settings`, `EdgesSettings`) is one page: a column of groups on the
-left (a select on a phone), a search box and "Show changed only". The groups, in order
-(`settings/groups.ts`): Automatic work, Replacement timing, Trust and open addresses, Block
-detection, Probes, Country checks, Subscriptions, CDN fronts, Address hostnames, Country lists,
-Delivery (Freedom modes only through edges, Edge-required places), Client check, and Maintenance
-(pause new work, plus the two backend panel switches `servers.manage.observe` and
-`servers.manage.enabled`, the same calls as the Nodes footer). Every knob is a row of the catalog
-`settings/fields.ts` with its `group` and search `keywords`; the cards that are not one knob are rows
-of their own (`settingEntries`). The search (`settings/search.ts`, pure and unit-tested) matches
+**Settings** has two views of the knobs (docs/servers.md "Settings"). **Everyday**
+(`/admin/servers/settings`, `settings/EverydaySettings.svelte`) is about fifteen lines picked in
+`settings/everyday.ts`, each saving on its own. **Advanced** (`/admin/servers/settings/advanced`,
+`EdgesSettings`) is every other knob: a search box, "Show changed only", and the groups, each
+folded, in order (`settings/groups.ts`): Automatic work, Replacement timing, Trust and open
+addresses, Block detection, Reachability, Country checks, Countries (the censored-country list and
+Delivery), SNIs (the SNI switches, Checks from inside, Finding SNIs and the `edge.sni.*` numbers),
+Subscriptions, CDN fronts, Address hostnames, Country lists, Delivery (Freedom modes only through
+fronted addresses, places that get fronted addresses only) and App check. The old Maintenance
+group is gone: pausing new work and the two backend switches (`servers.manage.observe`,
+`servers.manage.enabled`) are Everyday lines. Every knob is a row of the catalog
+`settings/fields.ts` with its `group` and search `keywords`; the cards that are not one knob (and
+each numeric SNI knob) are rows of their own (`settingEntries`), and Advanced leaves out every row
+Everyday holds (`EVERYDAY_IDS`). The search (`settings/search.ts`, pure and unit-tested) matches
 every word typed against the label, helper text, key (`edge.drainMinutes`), path, keywords and
-group name, in every group. A value off its server default says "Changed" beside its label; "Show
-changed only" keeps those. An unsaved edit never hides under the search, and the group column marks
-the groups that hold one. Each group saves only its own keys, as before. URL state: `?group=`,
-`?q=`, `?changed=1`, and `?field=<path>`, which opens the field's group, scrolls to it and marks
-it. The old `?section=` addresses are rewritten to the group that holds the card now
-(`servers/lib/legacyRoutes.ts`: basics → automatic, rotation → replacement, rendering →
-subscriptions, detector → detection, l7 → cdn-fronts, names → address-hostnames, lists →
-country-lists, freedom and delivery → delivery), and `edgesPaths.settings({ section })` builds the
-new address.
+group name, in every group, opens each group with a match, and names the Everyday lines it also
+matches. A value off its server default says "Changed" beside its label; "Show changed only" keeps
+those. A number's range is its input's min / max and its message, never in the helper. An unsaved
+edit never hides under the search, and a group holding one stays open. Each group saves only its
+own keys, as before. URL state: `?group=` (opens it), `?q=`, `?changed=1`, and `?field=<path>`,
+which opens the field's group, scrolls to it and marks it. The old `?section=` addresses are
+rewritten to the group that holds the card now (`servers/lib/legacyRoutes.ts`: basics →
+automatic, rotation → replacement, rendering → subscriptions, detector → detection, l7 →
+cdn-fronts, names → address-hostnames, lists → country-lists, freedom and delivery → delivery,
+maintenance → Everyday's pause line), and `edgesPaths.settings({ section })` builds the new
+address. `edgesPaths.settings()` is Everyday unless a group, a search or a field Everyday does not
+hold is asked for.
 
 A backend node is set up only with Autopilot (Front a node); the old step-by-step wizard
 is gone. Its addresses redirect (`servers/lib/legacyRoutes.ts`, pinned by a test):
@@ -5153,120 +5184,133 @@ address.
 ### The page
 
 Admin -> Servers -> SNIs. The admin copy calls a family an **SNI list** and its target the **cover
-site** (the real site a REALITY port shows anyone without a member's key), and never says "names"
-for SNIs. The tab has three views, as a row of small links under its header (`names/SnisHeader.svelte`):
-**SNIs** (`/admin/servers/snis`), **Ports** (`/admin/servers/snis/ports`) and **Settings**
-(`/admin/servers/snis/settings`; the old `/admin/servers/snis/checks` redirects there). **Find more**
-(`/admin/servers/snis/find`) and **Add SNIs** (pick a list, paste hostnames: `names/AddSnisDialog.svelte`)
-are buttons in the header. A list's page is `/admin/servers/snis/lists/{slug}`, its own namespace;
-`find`, `checks` and `settings` are still refused as list slugs, so a list never shares a name with an
-SNIs view (`SNI_LIST_RESERVED_SLUGS` in `src/shared/contracts/sni.ts`; a list made from a port's tag
-skips them).
+site** (the real site a REALITY transport shows anyone without a member's key), never says "names"
+or "family" for SNIs or lists, and calls the in-country checks **Checks from inside**. The tab has
+two views, as a segmented pair of links under its header (`names/SnisHeader.svelte`, built from the
+Servers parts in `servers/ui/`: `PageHeader`, `Card`, `StatusPill`, `ProblemRow`, `Flag`,
+`CheckBars`, `StepDialog`): **SNIs** (`/admin/servers/snis`) and **SNI lists**
+(`/admin/servers/snis/lists`). A list's page is `/admin/servers/snis/lists/{slug}`. Three things open
+over either view: **Find more SNIs** (`?find=1`, a guided dialog), the SNI settings
+(one quiet line under the views and the header's More menu lead to Settings -> Advanced's SNIs
+group) and **Add SNIs**
+(pick a list, paste hostnames: `names/AddSnisDialog.svelte`). The old addresses redirect
+(`servers/lib/legacyRoutes.ts`): `/snis/ports` to SNI lists, `/snis/settings`, `/snis/checks` and `?settings=1` to
+Settings -> Advanced's SNIs group, `/snis/find[/{network}]` to `?find=1[&network=]`. `find`, `checks` and `settings`
+are still refused as list slugs (`SNI_LIST_RESERVED_SLUGS` in `src/shared/contracts/sni.ts`; a list
+made from a transport's tag skips them).
+
+**One reader, one count.** Both views and the header read through `names/lib/snisReader.svelte.ts`
+(the SNI settings for the censored countries, every list and its SNIs, every country's order) and
+group through the pure `names/lib/snisModel.ts`. The problem count (the header line's "N to look
+at", the SNIs link's badge, the Action needed card) is one list (`sniProblems`), and a list card's
+pill counts the same Blocked group its page shows (`listView`); `snisModel.test.ts` and the views'
+tests pin both.
 
 **One "Add an SNI list" dialog** (`names/AddSniListDialog.svelte`, checks in
-`names/lib/addList.ts`) is opened from everywhere, prefilled from where it was opened: blank on the
-Lists view; from a port on a node's page (§ A transport's names: the port's own cover site, the
-suggested network, an unused list with the same cover site; `POST sni/transports/manage`); with a
-found site's cover site, port 443, HTTP/2 only and the network on a network's page; with the seed's
-values for a seed's missing list on Find more (its short id locked: importing the seed again finds
-the list by it). The form (`POST sni/families`) has the cover site (a hostname, or an IPv4 or IPv6
-literal) and port, a name and a short id that follow the cover site until edited, HTTP/2 only, and
-the network.
-The cover site is fixed at creation; the short id follows the name on a rename (§ Renaming a
-list).
+`names/lib/addList.ts`) is opened from everywhere, prefilled from where it was opened: blank from
+SNI lists ("+ SNI list"); from a transport on a node's page (§ A transport's names: its own cover
+site, the suggested network, an unused list with the same cover site;
+`POST sni/transports/manage`); with a found site's cover site, port 443, HTTP/2 only and the network
+from Find more on a network; with the seed's values for a seed's missing list (its short id locked:
+importing the seed again finds the list by it). The form (`POST sni/families`) has the cover site
+(a hostname, or an IPv4 or IPv6 literal) and port, a name and a short id that follow the cover site
+until edited, HTTP/2 only, and the network. The cover site is fixed at creation; the short id
+follows the name on a rename (§ Renaming a list).
 
-- SNIs (`names/SnisPage.svelte`, wording and grouping in `names/lib/sniPageWords.ts`): every SNI of
-  every list, seen from one country. A country bar (Everywhere, then the censored countries; `?country=`)
-  picks the view; "What a member gets" there sits on top (`names/MemberSample.svelte` with the country
-  fixed, `GET sni/sample`). Then three groups:
-  **Preferred**, that country's order (`GET/PUT sni/preferences`, § Names for the member's country),
-  numbered, with a drag handle and Up / Down (arrow keys on the handle) and saved whole on every move;
-  **Usable**, names a port can hand out there, each with Prefer (last in the order); **Not usable**,
-  folded, one short reason each (Blocked, Refused, Off-network, Checking, List off, No port, Retired,
-  Burned). One line per name: the name, one status word (In use, Testing, To send, Ready, On node,
-  No room for a preferred name waiting for room), and country chips (works, blocked, reported) plus an
-  off-network chip. A click opens the name's sheet (`names/NameSheet.svelte`, `?sni=`): where it
-  stands, its check against the cover site, each censored country (who marked it, the checks'
-  evidence, its place in the order), the ports and nodes that carry it, its history, and the actions:
-  Prefer in / Stop preferring, Block in / Unblock, Allow off-network, Move to another list
-  (`names/MoveNameDialog.svelte`, which also finds a list that serves it; a name marked as working
-  that no member gets says so and offers it as "Find a list for it"), Retire or Bring back, Burn,
-  Check again; per country, the checks' suggestion with Apply (or "Use the checks instead" on a
-  conflict) and "Check from there now" where its list's checks run.
-- Ports (`names/SnisPorts.svelte`): each SNI list in one line (what its ports show a stranger: one
-  cover site, or each SNI's own site; its counts, its network), and under it each port that uses it
-  with the node page's status line and next step (`names/FamilyPort.svelte`); "Add an SNI list".
-- Settings (`names/SnisSettingsView.svelte`): the switch for `edge.sni.enabled` ("SNI lists"), its
-  line saying what is true now, and under it, while it is on, "Test new SNIs with FCP's client check"
-  (`edge.sni.autoConfirm`; its line says when the client-check service is not set up or not
-  answering); then Checks from inside countries and the numbers (both below) as its sections.
-- An SNI list's page: "Rename" by its title changes its name (`label`, up to 80 characters; only
-  admins see it; `components/NameDialog.svelte`). The page's address follows the name (§ Renaming
-  a list): the page lands on the new address, the old one keeps working, and a name whose address
-  is taken or reserved is refused in the dialog. Nothing is sent to a node. Then where it is used, one block per port
-  (`names/FamilyPort.svelte`) with the node page's status line and next step for every node at once, then each node behind the
-  port with what its members get and, where names wait for a test there, "Test one name". Then
-  "What a member gets" (§ What a member gets). Then
-  **one list** of its names and the names found for it (`names/lib/listWords.ts`), each with one
-  state on the way to members: Suggested (with Add and Ignore on the row), Being checked, Waiting
-  to be sent, Waiting for a test, In use (on how many nodes), and off the way Failing, Retired,
-  Burned, Ignored (Stop ignoring), Not usable (Check again), and On the node: an SNI a send already
-  put on the port that no member gets, because no node behind its port is fronted (or, behind a
-  fronted node, because no send FCP saw through carries it yet). Such a row never reads "goes to
-  the node with the next send": that line is only for an SNI that is not on the node. Each row says
-  its state and why in one sentence. For a found name, what was measured (the check, the
-  handshakes, timing, countries, OONI, sources, the score) is under Details; a name of the list
-  links to its sheet on the SNIs page ("Details and actions"), which holds its checks, countries,
-  "Allow off-network" and its own actions. Three filters: Action needed (suggestions, waiting for a test or a send,
-  failing, any name member reports or the checks from inside a country single out, and a name you
-  marked "Works in" that its cover site refuses, with "Find a list for it"), In use,
-  All. Picked names of the list can be checked again, retired (confirmed: it states the name drain,
-  `edge.sniDrainMinutes`), brought back, burned (typed), moved to another list (§ Moving a name to
-  another list), or, under "For a country", recorded for a
-  curated country as working or blocked there, checked from an opted-in country now, or have the
-  checks' suggestions applied. "Look for more names" reads the cover site's certificate and its
-  certificate logs. "Add names by hand" (the answer says what happened to every kind of line) and
-  Settings ("Use this list", whose line says what is true now; the network; HTTP/2 only; using the
-  list on another port with the same cover site; removing it) are folded away below.
-- Checks from inside countries (a section of Settings, `names/CountryChecksCard.svelte`):
-  the switch for `edge.sni.vantage.enabled`, the countries they run from (read only: changed on
-  Servers -> Countries), the services, "Apply suggestions by themselves", real-site checks,
-  the budget in one line (with a link to its numbers further down Settings), and the residual risk
-  next to the switch. On a list, every name shows under Details one line per country it was checked from (what
-  the checks saw, then what they suggest against the mark standing today) with **Apply** (or "Use
-  the checks instead" on a conflict); a block suggestion or a conflict also puts the name under
-  "Action needed".
-
-- Find more (`/admin/servers/snis/find`; `names/NamesAdvanced.svelte`):
-  what most setups never need, in one place. Finding SNIs: its switch (its line says what is true
-  now), each network's "Include it in the top-sites search" and where its nodes are, in one line
-  ("Timed from <city> (<cc>), taken from a node on it" when it came from managing a port, § A
-  transport's names; Change opens the country and city), and what was found for each SNI list.
-  The top-sites search: how far the last one got, its cost said before it starts (the sites, up to
-  how many lookups, about how many hours: `sweepCostWords`), and a secondary "Search the top sites"
-  that confirms with the same words; "Stop the search" while one runs. Networks (add, edit, read
-  ranges again, remove). Import (a pasted list into a network or an SNI list, or a seed file, whose
-  missing networks are offered to create, and whose missing SNI lists open the "Add an SNI list"
-  dialog with the seed's values). A network's page (`/admin/servers/snis/find/{slug}`) groups the
-  sites by the address they live on ("Make an SNI list with this cover site" opens the "Add an SNI
-  list" dialog, prefilled), lists what was found for the SNI lists on it, and its found SNIs with
-  three filters (Usable, Not
-  usable, All), each with a one-line reason, the rest (qualification's verdict, the extra
-  handshakes, near the node, the checks from inside countries and OONI, sources, the score) under
-  Details, and a site's other SNIs folded behind its best one. Picked SNIs can be added to an SNI
-  list on the network (its normal path), ignored (the name or the whole site), checked again,
-  measured now, or looked up in certificate logs. On an SNI list's page its own finds are rows of
-  its one list (above). Wording is in `names/lib/huntWords.ts`.
-- The numbers (a section of Settings, `names/SniSettings.svelte`, catalog in
-  `names/lib/sniKnobs.ts`): every numeric `edge.sni.*` knob, one card per block of
-  `PATCH sni/config`: checking SNIs on lists (`qualifyPerTick`, `requalifyHours`,
-  `suspendAfterFails`, `autoRetireAfterDays`, `reportWindowDays`, `preferSpread`, `autoTestRetryAfterHours`), finding SNIs (`hunt.*`: depth, www. depth, lookups a
-  second, search interval, checks per run, recheck, shortlist, certificate log requests and pages,
-  timing), and the checks from inside countries (`vantage.*`: interval, hourly budget, vantages per
-  check, SNIs per batch, window, vantages and networks a suggestion needs). Each field says its
-  default and range; a card saves only what changed in it. The server clamps every value to the
-  same bounds (`SNI_BOUNDS`, `SNI_HUNT_BOUNDS`, `SNI_VANTAGE_BOUNDS` in `convex/lib/sniConfig.ts`;
-  `sniKnobs.test.ts` pins the page to them). The switches stay on the views they belong to.
+- SNIs (`names/SnisPage.svelte`): every SNI of every list, seen from one country. First **Action
+  needed** (`names/SniProblems.svelte`), one problem row per SNI and reason, worst first, across every
+  country's order (so it does not change with the country picked): preferred somewhere but blocked
+  there, or preferred where no transport can hand it out (fix: Stop preferring it there); marked
+  works in a country but refused by its cover site (Find a list for it); its cover site stopped
+  serving it (Check it again, Retire it); the Checks from inside a country call it blocked (Mark it
+  blocked there, `POST …/vantage/apply`) or disagree with your mark; members there report it. Each
+  row opens into why it matters and its fix as buttons. Then a row of flags picks the country
+  (Everywhere, then the censored countries; `?country=`). Then the groups, each a card of rows
+  (`names/SniTable.svelte`) with ONE state pill per SNI and a cell per censored country under its
+  flag (a dot: green works, amber reported, red blocked, a hollow ring when nothing is known; or the
+  SNI's place in that country's order when it is preferred there):
+  **Preferred** in that country (`GET/PUT sni/preferences`, § Names for the member's country),
+  numbered, with a drag handle and Up / Down (arrow keys on the handle), saved whole on every move;
+  **Usable**, what a transport can hand out there (pill: In use, Testing, Not sent to nodes yet, Ready, On node),
+  each with a ⋯ menu (Open, Prefer: last in the order); **Blocked**, what will not work (Marked blocked, Blocked in
+  XX, Refused, Off-network); and, folded, **Not in use** (Checking, List off, No transport,
+  Retired). "What a member gets" there is folded at the foot (`names/MemberSample.svelte` with the
+  country fixed, `GET sni/sample`). A click on an SNI opens its sheet (`names/NameSheet.svelte`,
+  `?sni=`): where it stands, its check against the cover site, each censored country (who marked it,
+  the checks' evidence, its place in the order), the transports and nodes that carry it, its history,
+  and the actions: Prefer in / Stop preferring, Block in / Unblock, Allow off-network, Move to
+  another list (`names/MoveNameDialog.svelte`, which also finds a list that serves it), Retire or
+  Bring back, Burn, Check again; per country, the checks' suggestion with Apply (or "Use the
+  checks instead" on a conflict) and "Check from there now" where its list's checks run. There are
+  no 24 h bars per SNI: FCP keeps only the latest checks from inside per SNI and country.
+- SNI lists (`names/SniListsPage.svelte`; this replaced the Ports view): each list as a card, the
+  whole card a link to its page. Its head is the list's name and ONE pill (Off; N blocked; Not used
+  yet; N work), then "Used by N transports on M nodes" (from every backend's
+  `GET sni/transports`), its cover site, and per censored country how many of its SNIs work there
+  (amber where some are blocked there). Under it each transport that uses it: its name, backend,
+  port and node count, one pill from its next step (`transportPill`: In use, Not sent to nodes yet, Testing,
+  Sending, Send failed, Off), and its 24 h check bars where the node checks have them
+  (`transportBars`: the worst of the app check and every country's checks of that transport on
+  each node behind it, from the node checks in the server tree, docs/servers.md "Node checks").
+- An SNI list's page (`names/FamilyPage.svelte`, cut down): a header with the way back to SNI lists,
+  the name and the card's pill, its cover site, HTTP/2 only, its network and how many transports
+  use it; "Add SNIs" (the dialog with this list picked); More: Find more SNIs (this list), Rename,
+  Remove this list. Rename changes its name (`label`, up to 80 characters; only admins see it;
+  `components/NameDialog.svelte`); the page's address follows the name (§ Renaming a list): the page
+  lands on the new address, the old one keeps working, and a name whose address is taken or
+  reserved is refused in the dialog. Nothing is sent to a node. Then Action needed: the list itself
+  (off: Turn it on; SNIs found for it: Add suggestions, `names/AddSuggestionsDialog.svelte`) and
+  its own SNIs' problems (the SNIs view's rules). Then **Transports using it**, one block per
+  transport (`names/FamilyPort.svelte`): its pill and 24 h bars, the node page's status line and
+  next step for every node at once (`TransportNames`), then each node behind it with what its
+  members get and, where SNIs wait for a test there, "Test one SNI". Then **SNIs**, its SNIs in the
+  same groups (Preferred here means preferred in any country; the cells say where), chips that filter
+  by group, a menu per row (Open, Check it again, Move to another list, Bring it back). Folded: "What
+  a member gets" on its transports, and Settings ("Use this list", whose line says what is true
+  now; the network; HTTP/2 only; using the list on another transport with the same cover site).
+  Picking many SNIs at once and the "Needs you / In use / All" filters are gone: each SNI's actions
+  are in its sheet, and finding more is the dialog.
+- Find more SNIs (`names/FindMoreDialog.svelte`, a `StepDialog`): **Where to look** (an SNI list,
+  the usual: more SNIs its cover site serves; or a network: sites whose every address is on it;
+  with a line and "Turn it on" while finding SNIs is off), **Look** (for a list, "Look now" reads
+  the cover site's certificate and its certificate logs; for either, paste hostnames, `POST
+sni/hunt/import`; looking is optional), **Pick** (`names/HuntTable.svelte`: the found SNIs with
+  three filters, Usable, Not usable, All, each with a one-line reason and what was measured under
+  Details; picked SNIs are added to a list through its normal path, ignored, checked again,
+  measured now, or looked up in certificate logs; on a network also its sites by address, with
+  "Make an SNI list here"). `?list=` or `?network=` picks where and opens on Look. Sources are public
+  only, and nothing found is used until it is added to an SNI list. Wording is in
+  `names/lib/huntWords.ts`.
+- SNI settings (Settings -> Advanced -> SNIs; the "SNI lists" switch, `edge.sni.enabled`, is an
+  Everyday line): "Test new SNIs with the app check" (`edge.sni.autoConfirm`; its line says
+  when the client-check service is not set up or not answering) and "Lists with a site per SNI"
+  (`settings/SniSwitches.svelte`; both wait while SNI lists are off and say so); then these sections:
+  - **Checks from inside** (`settings/CountryChecksCard.svelte`): the switch for
+    `edge.sni.vantage.enabled`, the countries they run from (read only: changed in the Countries
+    group, the same page), the services, "Apply suggestions by themselves", real-site checks, the budget in
+    one line, and the residual risk next to the switch.
+  - **Finding SNIs** (`settings/NamesAdvanced.svelte`): its switch (its line says what is true now),
+    each network's "Include it in the top-sites search" and where its nodes are, in one line
+    ("Timed from <city> (<cc>), taken from a node on it" when it came from managing a transport,
+    § A transport's names; Change opens the country and city) with "Look at what was found" (Find
+    more on that network), and what was found for each SNI list. The top-sites search: how far the
+    last one got, its cost said before it starts (the sites, up to how many lookups, about how many
+    hours: `sweepCostWords`), and a secondary "Search the top sites" that confirms with the same
+    words; "Stop the search" while one runs. Networks (add, edit, read ranges again, remove).
+    Import (a pasted list into a network or an SNI list, or a seed file, whose missing networks are
+    offered to create, and whose missing SNI lists open the "Add an SNI list" dialog with the
+    seed's values).
+  - **SNI numbers** (`settings/SniSettings.svelte`, catalog in `names/lib/sniKnobs.ts`): every numeric
+    `edge.sni.*` knob, one card per block of `PATCH sni/config`: checking SNIs on lists
+    (`qualifyPerTick`, `requalifyHours`, `suspendAfterFails`, `autoRetireAfterDays`,
+    `reportWindowDays`, `preferSpread`, `autoTestRetryAfterHours`), finding SNIs (`hunt.*`: depth,
+    www. depth, lookups a second, search interval, checks per run, recheck, shortlist, certificate
+    log requests and pages, timing), and the checks from inside countries (`vantage.*`: interval,
+    hourly budget, vantages per check, SNIs per batch, window, vantages and networks a suggestion
+    needs). Each field says its default; its range is the input's min / max and its message. A
+    search over Advanced hides the knobs it does not match. A card saves only what changed in it. The
+    server clamps every value to the same bounds (`SNI_BOUNDS`, `SNI_HUNT_BOUNDS`,
+    `SNI_VANTAGE_BOUNDS` in `convex/lib/sniConfig.ts`; `sniKnobs.test.ts` pins the page to them).
 - Attention `sni_family_thin` (info, "Find names", worded "Few names in a name list"): a family on
   a network, bound to a transport, with fewer than three active names that qualify. A name blocked in one country is a last resort
   elsewhere (§ Names for the member's country), so a family that small runs out fast. Counting
@@ -5339,7 +5383,7 @@ Globalping budget does not move. Never by network type, whatever the setting: co
 (one vantage each in an uncensored country: any probe that answers tells a blocked address from a
 broken one, and a home-network tag there could leave a control country with no probe) and the
 timing of a candidate's site from a node's place (§ "Finding names": the node sits in a data
-centre). check-host.net and RIPE Atlas do not tag their vantages. The Probes page shows, per
+centre). check-host.net and RIPE Atlas do not tag their vantages. Reachability shows, per
 country of each run, how many results came from home networks and how many from data centres.
 `edge.probe.networks` replaced the switch `edge.probe.preferEyeball` (§ "Deploy notes").
 
@@ -5513,7 +5557,7 @@ check each front's **base domain** beside its name (`convex/probeDomains.ts`, ru
   suspicion as `edgeEvidence[].nameBlocked` / `domainBlocked`), the attention row and the
   operator alert of an unreachable address (`edge_unreachable` facts `nameBlockedIn` /
   `domainBlockedIn`; the alert then says what a whole-domain block needs), the country page's
-  probe line for an address (`CountryViewProbes.nameBlock`), and the Probes page, where the base
+  probe line for an address (`CountryViewProbes.nameBlock`), and Reachability, where the base
   domains are their own group after the edges. The admin's edge read carries
   `baseDomain` and `nameBlocks` (`GET edges?relayId=`, the edge detail).
 - **Replacement.** A DETECTOR replacement takes no new name under a base domain that every
@@ -5711,14 +5755,14 @@ account}` (the tests the probe rounds asked in the last hour, the setting, the n
 - **In the admin.** The node page and the edge drawer (per address, per checked country, with
   "Mark for a country" and "Check from every country now"), the provider account page's
   Countries card (location x country grades, location marks, conflicts), Front a node
-  (grades per offered location, the new addresses' first rounds) and the Probes page (sources,
+  (grades per offered location, the new addresses' first rounds) and Reachability (sources,
   rounds, controls); § Admin section. The overview's `blockedSince` is when the edge's own state
   last turned blocked there (the newest `edge.country.state` audit row of that country, when it
   is a block; the tracks keep only the last confirmation). Every round result, reason and
   failure class has its sentence in `src/client/routes/admin/edges/lib/statusWords.ts`, pinned
   by a test that reads the rules above for the literals they write. Attention: warning
   `country_wide_failure` (fleet, one per checked country where a round within
-  `standbyRecheckHours` was held `country_wide`; action: the Probes page) and warning
+  `standbyRecheckHours` was held `country_wide`; action: Reachability) and warning
   `new_edge_blocked_in` (an active address never in use whose round there came back blocked
   while it was never proven there, or whose state is blocked; a held round or a country the
   operator marked does not count).
@@ -6445,49 +6489,50 @@ Read only: it decides nothing and writes nothing (`convex/edgeCountryView.ts`, p
     is counted for no country. A guess is a guess: with detection off there are none, and a
     member behind a VPN is guessed where the VPN is.
 
-**The pages** (`src/client/routes/admin/edges/countries/`). The Countries tab
-(`/admin/servers/countries`, sub-views Countries and Lists) lists every censored country, each
-with how many keys are set to it, then one "Keys by country" paragraph (the opt-out, freedom keys
-with neither and when that was last counted, and what the counts leave out; `keyWords.ts`), then
-edits the list itself (§ The censored-country list: "Add a country", order, the two switches per
-country, one Save), under one line saying the list also drives the sign-up "Where are you
-connecting from?" choice, the status page matrix and the mode suggestion. Below it the
-**Delivery** card holds "Where members connect from" (guess, ask, order by country and by
-distance, how long a guess lasts, the service's own exit ranges, the exit location for each
-country); its Save sends only those keys (`delivery.ts` `DELIVERY_KEYS`) in one partial
-`PATCH /api/v1/admin/settings`, and Admin -> Settings leaves them out of its own save. Both cards
-moved from Admin -> Settings, which keeps link cards in their place.
+**The pages** (`src/client/routes/admin/edges/countries/`, laid out in `docs/servers.md`
+"Countries and Reachability"). The Countries tab (`/admin/servers/countries`, sub-views
+Countries, Reachability and Country lists) shows one card per censored country (its pill, how
+many of its ways in are reachable and how many networks the newest round reached, its 24-hour
+bars and the ways in that fail there), then **Ways in by country** (every address in use against
+every country, worst first), then the keys no country owns ("Keys by country": three tiles, the opt-out,
+freedom keys with neither and when that was last counted, keys guessed off the list, then one lead
+line with what the counts leave out behind More; `keyWords.ts` `keysCard`). The card, the matrix column and the country page count the same thing: the
+country view's published addresses (`totals.addresses`).
 
-One country (`/admin/servers/countries/<CC>[?section=]`) shows one section at a time, picked by a
-section bar (`sections.ts`; Summary when `?section=` is missing or unknown):
+The list editor and the **Delivery** card (they move to Settings) are at
+`/admin/servers/countries?manage=1` until then, one line from the cards: the list itself (§ The
+censored-country list: "Add a country", order, the two switches per country, one Save), under one
+line saying the list also drives the sign-up "Where are you connecting from?" choice, the status
+page matrix and the mode suggestion; then Delivery, "Where members connect from" (guess, ask,
+order by country and by distance, how long a guess lasts, the service's own exit ranges, the exit
+location for each country), whose Save sends only those keys (`delivery.ts` `DELIVERY_KEYS`) in
+one partial `PATCH /api/v1/admin/settings`; Admin -> Settings leaves them out of its own save.
 
-- **Summary**: the totals, what is switched off, how many keys are set to the country (by the
-  member's own answer and by FCP's guess, with what the count leaves out), and one line per
-  section linking to it.
-- **Addresses for this country**: the locations set for it (with "Add a location", which opens
-  Providers), then every origin's transports: the protocol, what a member here is handed in one
-  line (`handedSummary`; shares worth a look, like members starting on a blocked address, in
-  amber), the handshake gap as a chip, and the full words behind "How members here are handed
-  this". Each address is one row (state, address with its IPv6 one and provider location under
-  it, share of members here, path in ms; a container query folds the two figures under the
-  address in a narrow card) whose chevron opens why it counts as it does, how long that stands,
-  its lists (a warning icon on the row when it left one) and the evidence. Whose numbers these
-  are sits behind a small disclosure at the top. The per-country edges design's card
-  goes in its `perCountry` slot, between the locations and the origins.
+One country (`/admin/servers/countries/<CC>[?tab=]`) shows one tab at a time (`sections.ts`;
+Overview when `?tab=` is missing or unknown; an old `?section=` redirects to its tab, Summary to
+Overview and Probes to Reachability):
+
+- **Overview**: four tiles (ways in reachable, blocked here, networks checked, keys set to it by
+  the member's own answer and by FCP's guess), the country's 24-hour bars, What fails here (each
+  blocked way in opens into why; a node with no working way in left; what is switched off; outside
+  checks that fall short) and one line per other tab linking to it.
+- **Addresses**: every address from here (ways in first, worst first, one pill each: Works,
+  Blocked, Some networks, Not known), each opening into why it counts as it does, how long that
+  stands, its lists and the evidence; then the provider locations set for it.
 - **SNIs**: first "What a member gets" for one sample member there (§ What a member gets; a
   country off the censored-country list says it is not sampled), then the country's own list
-  (`CountrySnisCard`: each SNI once over every node, with
-  its state here and whether it is shared, only for this country or not used there), then each
-  REALITY transport's SNIs from here, with the name-check probe note.
-- **Lists**: the country lists FCP follows for it.
-- **Probes**: the coverage lines, then the Probes tab's matrix with only this country's column
-  (`ProbeMatrix` `country`); Probe now and runs work as on the Probes tab.
-- **Checks from here**: the country's two switches on the censored-country list, each saved at
-  once (the whole list, only that switch changed), with the risk of checks from inside beside
-  it; a country off the list can be added here.
-- **Exit**: where new keys of members who chose it go, and its row of `delivery.country.exits`
-  (Save sends the whole setting with only this row changed).
+  (`CountrySnisCard`: each SNI once over every node, with its state here and whether it is
+  shared, only for this country or not used there), then each REALITY transport's SNIs from here,
+  with the name-check probe note.
+- **Reachability**: the Reachability matrix with only this country's column and each row's
+  24-hour bars from here; Probe now and the run history work as on Reachability.
+- Under **More**: **Country lists** (the lists FCP follows for it), **Checks from here** (its two
+  switches on the censored-country list, each saved at once, the whole list with only that switch
+  changed, with the risk of checks from inside beside it; a country off the list can be added
+  here) and **Exit** (where new keys of members who chose it go, and its row of
+  `delivery.country.exits`; Save sends the whole setting with only this row changed).
 
+**Check now** (the header) asks one probe round of the country's ways in.
 "Mark an address for this country" (the header) picks one of the page's edge addresses and opens
 the same mark dialog as an address row (`POST countries/marks`, preset to this country; off for
 a country not on the list, which the server refuses).

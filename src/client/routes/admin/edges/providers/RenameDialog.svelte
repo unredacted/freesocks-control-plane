@@ -67,8 +67,8 @@
     <Dialog.Header>
       <Dialog.Title>Rename {account.name}</Dialog.Title>
       <Dialog.Description>
-        Only admins see this name. Nothing changes at the provider, and the account keeps its
-        qualification and edges.
+        Only admins see this name. Nothing changes at the provider, and the account keeps its trust
+        and addresses.
       </Dialog.Description>
     </Dialog.Header>
     <form

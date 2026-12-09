@@ -160,11 +160,13 @@ export const adminPaths = {
   relay: (slug: string, params?: Params) => withSearch(`${S}/origins/${enc(slug)}/details`, params),
   providers: () => `${S}/providers`,
   provider: (id: string) => `${S}/providers/${enc(id)}`,
-  /** Settings; `group` opens one group. */
+  /** Settings -> Everyday; `field` marks one of its rows. */
   settings: (params?: Params) => withSearch(`${S}/settings`, params),
-  probes: () => `${S}/probes`,
+  /** Countries -> Reachability (the old Probes page). */
+  reachability: () => `${S}/countries/reachability`,
   family: (slug: string) => `${S}/snis/lists/${enc(slug)}`,
-  findNames: () => `${S}/snis/find`,
+  /** Find more SNIs (a dialog over the SNIs tab). */
+  findNames: () => `${S}/snis?find=1`,
   country: (code: string) => `${S}/countries/${enc(code.toUpperCase())}`,
   modes: () => '/admin/connection-modes',
   /** The Nodes tab; `backend` keeps one backend server. */
@@ -222,7 +224,7 @@ export function alertPath(s: AlertSource): string {
     case 'open_settings':
       return adminPaths.settings();
     case 'thaw':
-      return adminPaths.settings({ group: 'maintenance' });
+      return adminPaths.settings({ field: 'maintenance.pause' });
     case 'protect_node':
       if (slug) return adminPaths.node(slug);
       return adminPaths.edges({
@@ -238,7 +240,7 @@ export function alertPath(s: AlertSource): string {
     case 'open_modes':
       return adminPaths.modes();
     case 'open_probes':
-      return adminPaths.probes();
+      return adminPaths.reachability();
     case 'open_run': {
       const run = fact(s, 'runId');
       if (run) return adminPaths.edges({ run });

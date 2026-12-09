@@ -1,14 +1,15 @@
 <script lang="ts">
   /**
-   * "Add SNIs" from the SNIs page's header: pick a list, paste hostnames (one
-   * per line). Each is checked against that list's cover site before it can
-   * be used (`POST sni/families/{slug}/names`). With no list yet, it points to
-   * the Ports tab, where lists are made.
+   * "Add SNIs" from the SNIs tab's header or one SNI list's page: pick a list,
+   * paste hostnames (one per line). Each is checked against that list's cover
+   * site before it can be used (`POST sni/families/{slug}/names`). With no
+   * list yet, it points to SNI lists, where lists are made.
    *
    * Props:
    *   open (bindable)
    *   lists     every list ({ slug, label, cover })
-   *   portsHref the Ports tab
+   *   listsHref the SNI lists view
+   *   preset?   the list picked when it opens (a list's own page)
    */
   import { useQueryClient } from '@tanstack/svelte-query';
   import { toast } from 'svelte-sonner';
@@ -24,17 +25,22 @@
   interface Props {
     open: boolean;
     lists: readonly { slug: string; label: string; cover: string }[];
-    portsHref: string;
+    listsHref: string;
+    preset?: string | null;
   }
-  let { open = $bindable(), lists, portsHref }: Props = $props();
+  let { open = $bindable(), lists, listsHref, preset = null }: Props = $props();
   const uid = $props.id();
   const qc = useQueryClient();
 
   let slug = $state('');
   let text = $state('');
   let busy = $state(false);
+  // On opening: the preset list (a list's own page), else the one picked before.
+  let wasOpen = false;
   $effect(() => {
-    if (open && !lists.some((l) => l.slug === slug)) slug = lists[0]?.slug ?? '';
+    if (open && !wasOpen && preset && lists.some((l) => l.slug === preset)) slug = preset;
+    else if (open && !lists.some((l) => l.slug === slug)) slug = lists[0]?.slug ?? '';
+    wasOpen = open;
   });
   let chosen = $derived(lists.find((l) => l.slug === slug) ?? null);
 
@@ -67,7 +73,7 @@
     {#if lists.length === 0}
       <p class="text-sm">
         There is no SNI list yet. Add one under
-        <Link href={portsHref} class="text-primary underline underline-offset-4">Ports</Link>.
+        <Link href={listsHref} class="text-primary underline underline-offset-4">SNI lists</Link>.
       </p>
     {:else}
       <form

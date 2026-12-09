@@ -1,85 +1,71 @@
 <script lang="ts">
   /**
-   * One provider account (`/admin/servers/providers/:id`). URL state: `?tab` =
-   * overview | locations | countries | templates | inventory | credentials
-   * (providers/accountList.ts; anything else is the overview), and on the
-   * Templates tab `?template=<id>` (or `new`) opens the template editor.
+   * One provider account (`/admin/servers/providers/:id`), in the node page's
+   * pattern: a header (back to Providers, the name, ONE state pill, the
+   * provider and the dev chip, one line of facts, a one-sentence verdict, one
+   * primary button and More) and three tabs (`?tab=`, providers/accountList.ts):
    *
-   *   Overview      readiness, the record, cost and cap, limits, availability
-   *   Locations     where it makes addresses, with every per-location action
-   *   Countries     each location graded from each checked country, with the marks
-   *   Templates     the templates this account can use (All templates is one link away)
-   *   Inventory     what lives at the provider, one location at a time
-   *   Credentials and DNS   credentials, settings, what it reaches, the DNS role,
-   *                 certificates and domains
+   *   Overview    Action needed, This month, addresses in use, locations in
+   *               short, recent activity (providers/AccountOverview.svelte)
+   *   Locations   one compact row per location with its actions and details
+   *               (providers/AccountLocations.svelte; `?location=` opens one)
+   *   Settings    credentials, cost and its limit, on or off, then Advanced:
+   *               limits, DNS, certificates, reach, templates, inventory,
+   *               record (providers/AccountSettings.svelte; `?part=` opens a
+   *               part, `?template=` the template editor)
+   *
+   * The old six tabs redirect (servers/lib/legacyRoutes.ts, `accountSearch`).
+   * Words: providers/providerWords.ts.
    */
   import { useQueryClient } from '@tanstack/svelte-query';
   import { toast } from 'svelte-sonner';
-  import { Badge } from '@client/components/ui/badge';
   import { Button } from '@client/components/ui/button';
-  import { Label } from '@client/components/ui/label';
+  import * as DropdownMenu from '@client/components/ui/dropdown-menu';
   import { Skeleton } from '@client/components/ui/skeleton';
-  import {
-    Card,
-    CardContent,
-    CardDescription,
-    CardHeader,
-    CardTitle,
-  } from '@client/components/ui/card';
-  import * as Select from '@client/components/ui/select';
-  import * as Tabs from '@client/components/ui/tabs';
-  import Link from '@client/components/Link.svelte';
   import { ApiCallError } from '../../../lib/api';
-  import {
-    DNS_ACCOUNT_BLURB,
-    DNS_ACCOUNT_USES,
-    DNS_ONLY_ACCOUNT_BLURB,
-    EDGE_PROVIDER_META,
-  } from '../../../lib/edgeProviderMeta';
   import { router } from '../../../stores/router.svelte';
-  import { searchParam } from '../../../lib/urlState.svelte';
+  import { searchParam, setSearchParams } from '../../../lib/urlState.svelte';
   import {
     deleteProvider,
     invalidateProviders,
     providerQuery,
     providersQuery,
     providersUsageQuery,
-    templatesQuery,
-    updateProvider,
   } from '../../../lib/edgesApi';
   import AdminListState from '../AdminListState.svelte';
-  import ConfirmDialog from './components/ConfirmDialog.svelte';
-  import ProviderAnswer from './components/ProviderAnswer.svelte';
+  import Chip from '../servers/ui/Chip.svelte';
+  import PageHeader from '../servers/ui/PageHeader.svelte';
+  import TabBar from '../servers/ui/TabBar.svelte';
   import FakeBadge from './components/FakeBadge.svelte';
-  import KeyValue from './components/KeyValue.svelte';
-  import LayerBadge from './components/LayerBadge.svelte';
-  import SectionHeader from './components/SectionHeader.svelte';
-  import { credentialLabel, OPTIONAL_CREDENTIALS } from './forms/providerFields';
+  import { OPTIONAL_CREDENTIALS } from './forms/providerFields';
   import { providerLabel } from './lib/format';
   import { edgesPaths } from './lib/routes';
   import { relativeTime } from './lib/time';
-  import type { KeyValueRow } from './lib/types';
-  import CostCard from './providers/CostCard.svelte';
-  import CountriesCard from './providers/CountriesCard.svelte';
+  import AccountLocations from './providers/AccountLocations.svelte';
+  import AccountOverview from './providers/AccountOverview.svelte';
+  import AccountSettings from './providers/AccountSettings.svelte';
   import DeleteDialog from './providers/DeleteDialog.svelte';
-  import InventoryTab from './providers/InventoryTab.svelte';
-  import LimitsCard from './providers/LimitsCard.svelte';
-  import LocationsCard from './providers/LocationsCard.svelte';
-  import OptionDefaultsCard from './providers/OptionDefaultsCard.svelte';
-  import ReachCard from './providers/ReachCard.svelte';
   import QualifyDialog from './providers/QualifyDialog.svelte';
   import RenameDialog from './providers/RenameDialog.svelte';
   import RotateCredentialsDialog from './providers/RotateCredentialsDialog.svelte';
   import {
-    isTested,
-    observedRows as observedRowsOf,
-    settingRows,
-    testWords,
-  } from './providers/accountWords';
+    ACCOUNT_TAB_LABELS,
+    ACCOUNT_TABS,
+    accountPart,
+    accountTab,
+    type AccountTab,
+  } from './providers/accountList';
+  import { isTested } from './providers/accountWords';
+  import {
+    accountNext,
+    accountPill,
+    accountProblems,
+    accountVerdict,
+    kindLine,
+    type AccountProblem,
+  } from './providers/providerWords';
   import { useAccountActions } from './providers/useAccountActions.svelte';
-  import { ACCOUNT_TAB_LABELS, ACCOUNT_TABS, accountTab } from './providers/accountList';
-  import TemplatesPanel from './templates/TemplatesPanel.svelte';
-  import { effectiveTemplate, qualificationState } from './templates/params';
+  import FrontNodeDialog from './simple/FrontNodeDialog.svelte';
 
   interface Props {
     /** The provider account id from the route (`/admin/servers/providers/:id`). */
@@ -91,37 +77,20 @@
   const account = providerQuery(() => id);
   const providers = providersQuery();
   const usage = providersUsageQuery();
-  const templates = templatesQuery();
   const acct = useAccountActions();
   const tabParam = searchParam('tab', 'overview');
+  const partParam = searchParam('part');
+  const locationParam = searchParam('location');
+  const frontParam = searchParam('front');
+  const runParam = searchParam('run');
   const tab = $derived(accountTab(tabParam.value));
 
   const a = $derived(account.data ?? null);
-  const u = $derived(usage.data?.accounts.find((x) => x.id === id));
-  const tplList = $derived(templates.data?.templates ?? []);
+  const u = $derived(usage.data?.accounts.find((x) => x.id === id) ?? null);
   const others = $derived((providers.data?.accounts ?? []).filter((x) => x.id !== id));
   const notFound = $derived(account.error instanceof ApiCallError && account.error.status === 404);
-
-  const tested = $derived(a ? testWords(a) : null);
-  const q = $derived(a ? qualificationState(a, tplList) : null);
-  const tpl = $derived(a ? effectiveTemplate(tplList, a) : null);
-
-  // --- settings in words ---------------------------------------------------------------------------
   const accountNames = $derived(
     Object.fromEntries((providers.data?.accounts ?? []).map((x) => [x.id, x.name])),
-  );
-  const settingsRows = $derived<KeyValueRow[]>(a ? settingRows(a.settings, accountNames) : []);
-  const observedRows = $derived<KeyValueRow[]>(
-    a?.observedSettings ? observedRowsOf(a.observedSettings) : [],
-  );
-  const credentialRows = $derived<KeyValueRow[]>(
-    a
-      ? Object.entries(a.credentialsSet).map(([k, set]) => ({
-          label: credentialLabel(k),
-          value: set ? 'Stored, never shown' : 'Missing',
-          tone: set ? 'success' : 'danger',
-        }))
-      : [],
   );
   const credentialFields = $derived(
     a
@@ -132,70 +101,65 @@
       : [],
   );
 
-  // --- DNS accounts (a front writes its records through one) ---------------------------------------
-  const needsDns = $derived(a ? EDGE_PROVIDER_META[a.provider].needsDnsAccount : false);
-  const dnsAccountsExist = $derived(others.some((x) => EDGE_PROVIDER_META[x.provider].providesDns));
+  const pill = $derived(a ? accountPill(a) : null);
+  const next = $derived(a ? accountNext(a) : null);
+  const problems = $derived(a ? accountProblems(a) : []);
+  const tabs = $derived(
+    ACCOUNT_TABS.map((t) => ({
+      id: t,
+      label: ACCOUNT_TAB_LABELS[t],
+      count:
+        t === 'overview' && problems.length > 0
+          ? problems.length
+          : t === 'locations' && a
+            ? a.locations.length
+            : null,
+      countTone: t === 'overview' ? ('warn' as const) : ('muted' as const),
+    })),
+  );
+  const hrefOf = (t: AccountTab) => edgesPaths.provider(id, t === 'overview' ? {} : { tab: t });
+  const pick = (t: AccountTab) =>
+    setSearchParams({
+      tab: t === 'overview' ? null : t,
+      part: null,
+      location: null,
+      template: null,
+    });
 
-  // --- certificates (a provider whose fronts can share one wildcard) ---------------------------------
-  const sharesCertificates = $derived(
-    a ? EDGE_PROVIDER_META[a.provider].sharedCertificates : false,
-  );
-  // The provider's certificate options (the account's defaults for its nodes).
-  const certificateFields = $derived(
-    a
-      ? (providers.data?.optionSchemas[a.provider]?.fields ?? []).filter(
-          (f) => f.kind === 'certificate',
-        )
-      : [],
-  );
-  // How a new front's name is attached to its service (absent = its own domain).
-  const domainsNow = $derived(
-    a && a.settings.domainModel === 'classic' ? 'classic' : 'versionless',
-  );
-  const DOMAIN_WORDS: Record<string, string> = {
-    versionless: 'Its own domain, linked to the service',
-    classic: 'A domain on the service version (classic)',
-  };
-  let domainsChoice = $state<string | null>(null);
-  let domainsOpen = $state(false);
-  async function saveDomains() {
-    if (!a || !domainsChoice) return;
-    await updateProvider(a.id, { settings: { ...a.settings, domainModel: domainsChoice } });
-    invalidateProviders(qc);
-    toast.success('Domains changed');
-    domainsChoice = null;
-  }
-
-  // --- what a DNS account does (DNS only, or DNS and fronting) ------------------------------------------
-  // A DNS-only provider (Gandi) has no fronting choice to make.
-  const isDnsAccount = $derived(
-    a
-      ? EDGE_PROVIDER_META[a.provider].role === 'dns' && !EDGE_PROVIDER_META[a.provider].dnsOnly
-      : false,
-  );
-  const useNow = $derived<'dns' | 'front'>(a?.frontsTraffic ? 'front' : 'dns');
-  let useChoice = $state<'dns' | 'front' | null>(null);
-  let useOpen = $state(false);
-  async function saveUse() {
-    if (!a || !useChoice) return;
-    const fronts = useChoice === 'front';
-    await updateProvider(a.id, { frontsTraffic: fronts });
-    invalidateProviders(qc);
-    toast.success(fronts ? 'This account now fronts traffic too' : 'This account is DNS only now');
-    useChoice = null;
-    // The fronting checks of its zones (certificate, CAA, encryption mode) run with a test.
-    if (fronts) acct.test.mutate(a.id);
-  }
-
-  // --- dialogs ---------------------------------------------------------------------------------------
+  // --- actions ---------------------------------------------------------------------------------------
   let qualifyOpen = $state(false);
   let rotateOpen = $state(false);
   let renameOpen = $state(false);
   let deleteOpen = $state(false);
+
+  function test() {
+    if (a) acct.test.mutate(a.id);
+  }
+  function toggle() {
+    if (a) acct.setEnabled.mutate({ id: a.id, enabled: !a.enabled });
+  }
+  function runNext() {
+    if (!a || !next) return;
+    if (next.action === 'address') setSearchParams({ front: '1', run: null });
+    else if (next.action === 'credentials') test();
+    else toggle();
+  }
+  function onProblem(p: AccountProblem) {
+    if (p.action === 'credentials') test();
+    else if (p.action === 'limit') setSearchParams({ tab: 'settings', part: null });
+    else if (p.action === 'location')
+      setSearchParams({ tab: 'locations', location: p.locationId ?? null });
+    else setSearchParams({ front: '1', run: null });
+  }
+  const frontOpen = $derived(frontParam.value === '1' || runParam.value !== '');
+  function closeFront() {
+    setSearchParams({ front: null, run: null });
+    invalidateProviders(qc);
+  }
 </script>
 
 {#if account.isPending}
-  <SectionHeader
+  <PageHeader
     title="Provider account"
     back={{ href: edgesPaths.providers(), label: 'Providers' }}
   />
@@ -205,7 +169,7 @@
     <Skeleton class="h-40 w-full" />
   </div>
 {:else if notFound}
-  <SectionHeader
+  <PageHeader
     title="Provider account"
     back={{ href: edgesPaths.providers(), label: 'Providers' }}
   />
@@ -213,323 +177,85 @@
     emptyText="This account no longer exists. Go back to Providers to pick or add one."
   />
 {:else if account.isError || !a}
-  <SectionHeader
+  <PageHeader
     title="Provider account"
     back={{ href: edgesPaths.providers(), label: 'Providers' }}
   />
   <AdminListState error={account.error} onRetry={() => void account.refetch()} />
 {:else}
-  <SectionHeader
+  <PageHeader
     title={a.name}
-    description={EDGE_PROVIDER_META[a.provider].dnsOnly
-      ? `${providerLabel(a.provider)} account. ${DNS_ONLY_ACCOUNT_BLURB}`
-      : EDGE_PROVIDER_META[a.provider].role === 'dns'
-        ? `${providerLabel(a.provider)} account: ${DNS_ACCOUNT_USES[useNow].label}. ${DNS_ACCOUNT_BLURB}`
-        : `${providerLabel(a.provider)} account. Where it makes addresses, what it costs, and its credentials.`}
+    status={pill}
+    verdict={accountVerdict(a, u)}
     back={{ href: edgesPaths.providers(), label: 'Providers' }}
   >
-    {#snippet badges()}
+    {#snippet chips()}
+      <Chip label={providerLabel(a.provider)} />
       <FakeBadge fake={a.fake} />
-      <LayerBadge
-        layer={EDGE_PROVIDER_META[a.provider].role === 'dns'
-          ? 'dns'
-          : (u?.layer ?? EDGE_PROVIDER_META[a.provider].layer)}
-      />
-      <Badge variant={a.enabled ? 'success' : 'muted'}>{a.enabled ? 'Enabled' : 'Disabled'}</Badge>
     {/snippet}
-    {#snippet actions()}
-      <Button
-        size="sm"
-        variant="outline"
-        disabled={acct.test.isPending}
-        onclick={() => acct.test.mutate(a.id)}
-      >
-        {acct.test.isPending ? 'Testing' : 'Test credentials'}
-      </Button>
-      <Button size="sm" variant="outline" onclick={() => (renameOpen = true)}>Rename</Button>
-      <Button size="sm" variant="outline" onclick={() => (rotateOpen = true)}>
-        Rotate credentials
-      </Button>
-      {#if a.locations.length <= 1}
-        <Button size="sm" onclick={() => (qualifyOpen = true)}>
-          {a.qualified ? 'Remove trust' : 'Trust override'}
+    {#snippet meta()}
+      <span>{kindLine(a)}</span>
+      {#if a.lastTestOkAt}<span>Tested {relativeTime(a.lastTestOkAt)}</span>{/if}
+      <span>Added {relativeTime(a.createdAt)}</span>
+    {/snippet}
+    {#snippet primary()}
+      {#if next}
+        <Button disabled={acct.test.isPending || acct.setEnabled.isPending} onclick={runNext}>
+          {acct.test.isPending ? 'Testing' : next.button}
+        </Button>
+      {:else}
+        <Button variant="outline" disabled={acct.test.isPending} onclick={test}>
+          {acct.test.isPending ? 'Testing' : 'Test credentials'}
         </Button>
       {/if}
     {/snippet}
-  </SectionHeader>
-
-  <Tabs.Root value={tab} onValueChange={(v) => (tabParam.value = v)}>
-    <Tabs.List class="h-auto flex-wrap justify-start" aria-label="Account">
-      {#each ACCOUNT_TABS as t (t)}
-        <Tabs.Trigger value={t}>{ACCOUNT_TAB_LABELS[t]}</Tabs.Trigger>
-      {/each}
-    </Tabs.List>
-
-    <!-- Overview: readiness, the record, cost and cap, limits, availability. -->
-    <Tabs.Content value="overview" class="space-y-6 pt-4">
-      <Card>
-        <CardHeader>
-          <CardTitle class="text-base">Readiness</CardTitle>
-          <CardDescription>
-            FCP provisions automatically only in accounts that are enabled and tested, and only in
-            their trusted locations.
-          </CardDescription>
-        </CardHeader>
-        <CardContent class="grid gap-4 sm:grid-cols-3">
-          <div>
-            <div class="text-xs text-muted-foreground">Credentials</div>
-            {#if tested}
-              <Badge variant={tested.tone} class="mt-1">{tested.label}</Badge>
-              <p class="mt-1 text-xs text-muted-foreground">{tested.detail}</p>
-              <ProviderAnswer detail={a.lastTestErrorDetail} />
-            {/if}
-          </div>
-          <div>
-            <div class="text-xs text-muted-foreground">Qualification</div>
-            {#if q}
-              <Badge
-                variant={q.state === 'qualified'
-                  ? 'success'
-                  : q.state === 'stale'
-                    ? 'warning'
-                    : 'muted'}
-                class="mt-1"
-              >
-                {q.state === 'qualified'
-                  ? 'Qualified'
-                  : q.state === 'stale'
-                    ? 'Qualified, out of date'
-                    : 'Not qualified'}
-              </Badge>
-              <p class="mt-1 text-xs text-muted-foreground">{q.words}</p>
-            {/if}
-          </div>
-          <div>
-            <div class="text-xs text-muted-foreground">Capacity</div>
-            <p class="mt-1 text-sm tabular-nums">
-              {u?.liveEdges ?? 0} of {a.maxLiveEdges} live edges
-            </p>
-            <p class="text-xs text-muted-foreground tabular-nums">
-              {#if u}{u.published} published, {u.standby} standby, {u.draining} draining.{/if}
-              {a.allocationsToday} of {a.dailyAllocationBudget} allocations used today.
-            </p>
-          </div>
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardContent class="pt-6">
-          <KeyValue
-            title="Record"
-            rows={[
-              { label: 'Account ID', value: a.id, mono: true, copy: true },
-              { label: 'Added', value: relativeTime(a.createdAt) },
-              { label: 'Last changed', value: relativeTime(a.updatedAt) },
-              {
-                label: 'Template in use',
-                value: tpl ? tpl.name : 'None yet',
-                hint:
-                  tpl && a.defaultTemplateId === null ? 'The default of this provider' : undefined,
-              },
-            ]}
-            columns={1}
-          />
-        </CardContent>
-      </Card>
-
-      {#key a.id}
-        <CostCard account={a} />
-        <LimitsCard account={a} templates={tplList} />
-      {/key}
-
-      <Card>
-        <CardHeader>
-          <CardTitle class="text-base">Availability</CardTitle>
-          <CardDescription>
-            A disabled account gets no new edges. Its existing edges keep working and can still be
-            rotated away or destroyed.
-          </CardDescription>
-        </CardHeader>
-        <CardContent class="flex flex-wrap items-center justify-between gap-3">
-          <Button
-            variant="outline"
-            disabled={acct.setEnabled.isPending}
-            onclick={() => acct.setEnabled.mutate({ id: a.id, enabled: !a.enabled })}
-          >
-            {a.enabled ? 'Disable account' : 'Enable account'}
-          </Button>
-          <Button variant="ghost" class="text-destructive" onclick={() => (deleteOpen = true)}>
-            Delete account
-          </Button>
-        </CardContent>
-      </Card>
-    </Tabs.Content>
-
-    <Tabs.Content value="locations" class="pt-4">
-      {#if tab === 'locations'}
-        <LocationsCard account={a} {accountNames} />
+    {#snippet menu()}
+      {#if next}
+        <DropdownMenu.Item disabled={acct.test.isPending} onSelect={test}>
+          Test credentials
+        </DropdownMenu.Item>
       {/if}
-    </Tabs.Content>
-
-    <Tabs.Content value="countries" class="pt-4">
-      {#if tab === 'countries'}
-        <CountriesCard account={a} />
+      <DropdownMenu.Item onSelect={() => (renameOpen = true)}>Rename</DropdownMenu.Item>
+      <DropdownMenu.Item onSelect={() => (rotateOpen = true)}>
+        Replace credentials
+      </DropdownMenu.Item>
+      {#if a.locations.length <= 1}
+        <DropdownMenu.Item onSelect={() => (qualifyOpen = true)}>
+          {a.qualified ? 'Remove trust' : 'Trust this account'}
+        </DropdownMenu.Item>
       {/if}
-    </Tabs.Content>
+      <DropdownMenu.Item onSelect={toggle}>{a.enabled ? 'Turn off' : 'Turn on'}</DropdownMenu.Item>
+      <DropdownMenu.Separator />
+      <DropdownMenu.Item class="text-destructive" onSelect={() => (deleteOpen = true)}>
+        Delete account
+      </DropdownMenu.Item>
+    {/snippet}
+  </PageHeader>
 
-    <Tabs.Content value="templates" class="pt-4">
-      {#if tab === 'templates'}
-        <TemplatesPanel account={a} />
-        <p class="mt-4 text-sm">
-          <Link href={edgesPaths.templates()} class="underline">Open all templates</Link>
-        </p>
-      {/if}
-    </Tabs.Content>
+  <TabBar {tabs} current={tab} {hrefOf} onPick={pick} label="Account" testid="account-tabs" />
 
-    <Tabs.Content value="inventory" class="pt-4">
-      {#if tab === 'inventory'}<InventoryTab accountId={a.id} locations={a.locations} />{/if}
-    </Tabs.Content>
-
-    <!-- Credentials and DNS: credentials, settings, what it reaches, DNS role, certificates, domains. -->
-    <Tabs.Content value="credentials" class="space-y-6 pt-4">
-      <div class="grid gap-6 lg:grid-cols-2">
-        <Card>
-          <CardContent class="pt-6">
-            <KeyValue
-              title="Credentials"
-              description="Write-only. Use Rotate credentials to replace them without losing the qualification."
-              rows={credentialRows}
-              columns={1}
-            />
-          </CardContent>
-        </Card>
-        <Card>
-          <CardContent class="space-y-6 pt-6">
-            <KeyValue
-              title="Settings"
-              description={settingsRows.length > 0
-                ? "The account's own settings. Where its edges are created is set on the Locations tab."
-                : 'This account has only credentials. Where its edges are created is set on the Locations tab.'}
-              rows={settingsRows}
-              columns={1}
-            />
-            {#if observedRows.length > 0}
-              <KeyValue
-                title="Seen at the provider"
-                description={a.observedAt
-                  ? `What the last credential test observed, ${relativeTime(a.observedAt)}.`
-                  : 'What the last credential test observed.'}
-                rows={observedRows}
-                columns={1}
-              />
-            {/if}
-          </CardContent>
-        </Card>
-      </div>
-
-      <ReachCard account={a} dnsAccountsExist={!needsDns || dnsAccountsExist} />
-
-      {#if isDnsAccount}
-        <Card>
-          <CardHeader>
-            <CardTitle class="text-base">What this account does</CardTitle>
-            <CardDescription>
-              A DNS account holds the records FCP writes for other fronts. It can also front member
-              traffic itself, through its zones.
-            </CardDescription>
-          </CardHeader>
-          <CardContent class="space-y-4">
-            <div class="flex flex-wrap items-end gap-3">
-              <div class="max-w-md flex-1 space-y-1.5">
-                <Label for="acct-dns-use">This account is</Label>
-                <Select.Root
-                  type="single"
-                  value={useChoice ?? useNow}
-                  onValueChange={(v) => {
-                    const next = v === 'front' ? 'front' : 'dns';
-                    useChoice = next === useNow ? null : next;
-                  }}
-                >
-                  <Select.Trigger id="acct-dns-use" class="w-full">
-                    {DNS_ACCOUNT_USES[useChoice ?? useNow].label}
-                  </Select.Trigger>
-                  <Select.Content>
-                    <Select.Item value="dns" label={DNS_ACCOUNT_USES.dns.label}>
-                      {DNS_ACCOUNT_USES.dns.label}
-                    </Select.Item>
-                    <Select.Item value="front" label={DNS_ACCOUNT_USES.front.label}>
-                      {DNS_ACCOUNT_USES.front.label}
-                    </Select.Item>
-                  </Select.Content>
-                </Select.Root>
-              </div>
-              <Button disabled={useChoice === null} onclick={() => (useOpen = true)}>Change</Button>
-            </div>
-            <p class="text-xs text-muted-foreground">
-              {DNS_ACCOUNT_USES[useChoice ?? useNow].detail}
-            </p>
-            {#if useNow === 'front' || useChoice === 'front'}
-              <p class="text-xs text-muted-foreground">
-                The CDN still sends the member's address in X-Forwarded-For, and no CDN rule removes
-                it. The node strips it before the proxy sees the request.
-              </p>
-            {/if}
-          </CardContent>
-        </Card>
-      {/if}
-
-      {#if certificateFields.length > 0}
-        <OptionDefaultsCard account={a} fields={certificateFields}>
-          {#if sharesCertificates}
-            <p class="text-xs text-muted-foreground">
-              Each zone has its own shared certificate, shown under Locations. A credential test
-              reads it, and the first new front in the zone orders it.
-            </p>
-          {/if}
-        </OptionDefaultsCard>
-      {/if}
-
-      {#if sharesCertificates}
-        <Card>
-          <CardHeader>
-            <CardTitle class="text-base">Domains</CardTitle>
-            <CardDescription>
-              How a new front's hostname is attached to its service. Existing fronts keep theirs.
-            </CardDescription>
-          </CardHeader>
-          <CardContent class="space-y-4">
-            <div class="flex flex-wrap items-end gap-3">
-              <div class="max-w-md flex-1 space-y-1.5">
-                <Label for="acct-domains">A new front's hostname is</Label>
-                <Select.Root
-                  type="single"
-                  value={domainsChoice ?? domainsNow}
-                  onValueChange={(v) => (domainsChoice = v === domainsNow ? null : v)}
-                >
-                  <Select.Trigger id="acct-domains" class="w-full">
-                    {DOMAIN_WORDS[domainsChoice ?? domainsNow]}
-                  </Select.Trigger>
-                  <Select.Content>
-                    <Select.Item value="versionless">
-                      {DOMAIN_WORDS.versionless} (recommended)
-                    </Select.Item>
-                    <Select.Item value="classic">{DOMAIN_WORDS.classic}</Select.Item>
-                  </Select.Content>
-                </Select.Root>
-              </div>
-              <Button disabled={domainsChoice === null} onclick={() => (domainsOpen = true)}>
-                Change domains
-              </Button>
-            </div>
-            <p class="text-xs text-muted-foreground">
-              Classic domains exist only on accounts created before September 2025. Pick them if the
-              provider refuses to link a front's own domain to its service.
-            </p>
-          </CardContent>
-        </Card>
-      {/if}
-    </Tabs.Content>
-  </Tabs.Root>
+  <div data-testid="account-tab-body">
+    {#if tab === 'overview'}
+      <AccountOverview account={a} counts={u} {onProblem} onLocations={() => pick('locations')} />
+    {:else if tab === 'locations'}
+      <AccountLocations
+        account={a}
+        counts={u?.locations ?? []}
+        {accountNames}
+        openId={locationParam.value || null}
+      />
+    {:else}
+      <AccountSettings
+        account={a}
+        part={accountPart(partParam.value)}
+        onTest={test}
+        onReplace={() => (rotateOpen = true)}
+        onToggle={toggle}
+        onDelete={() => (deleteOpen = true)}
+        testing={acct.test.isPending}
+      />
+    {/if}
+  </div>
 
   <QualifyDialog
     bind:open={qualifyOpen}
@@ -544,29 +270,11 @@
     {credentialFields}
     accounts={providers.data?.accounts ?? []}
   />
-  <ConfirmDialog
-    bind:open={useOpen}
-    title={useChoice === 'front'
-      ? 'Let this account front traffic?'
-      : 'Make this account DNS only?'}
-    body={useChoice === 'front'
-      ? 'Nodes can be fronted through its zones. A credential test checks the zones now, and each location is trusted again by its first proven front. Existing fronts are kept.'
-      : 'It gets no new fronts and its spares do not go live. Fronts in use stay until replaced or deleted. Its records for other fronts are kept.'}
-    confirmLabel={useChoice === 'front' ? 'Front traffic too' : 'DNS only'}
-    onConfirm={saveUse}
-  />
-  <ConfirmDialog
-    bind:open={domainsOpen}
-    title="Change how fronts get their hostnames?"
-    body="New fronts get their hostname the new way. Existing fronts keep theirs. The account loses its trust until you test it again and its next front is proven."
-    confirmLabel="Change domains"
-    onConfirm={saveDomains}
-  />
   <DeleteDialog
     bind:open={deleteOpen}
     kind="account"
     name={a.name}
-    body="The stored credentials and settings are removed. FCP refuses while edges still live in the account or another account writes DNS through it. Nothing at the provider is touched."
+    body="The stored credentials and settings are removed. FCP refuses while addresses still live in the account or another account writes DNS through it. Nothing at the provider is touched."
     run={() => deleteProvider(a.id)}
     ondeleted={() => {
       invalidateProviders(qc);
@@ -574,4 +282,13 @@
       router.navigate(edgesPaths.providers(), { replace: true });
     }}
   />
+  {#if frontOpen}
+    <FrontNodeDialog
+      open={frontOpen}
+      runId={runParam.value || null}
+      account={a.id}
+      onRunCreated={(rid) => setSearchParams({ run: rid, front: null })}
+      onClose={closeFront}
+    />
+  {/if}
 {/if}

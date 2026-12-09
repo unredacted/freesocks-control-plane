@@ -71,9 +71,10 @@
     <CardTitle class="text-base">Checks from {name}</CardTitle>
     <CardDescription>
       What FCP checks from this country. Each switch saves at once. The same switches for every
-      country are on the
-      <Link href={edgesPaths.countries()} class="underline underline-offset-2">Countries</Link>
-      tab, with the list.
+      country are with the
+      <Link href={edgesPaths.settings({ group: 'countries' })} class="underline underline-offset-2">
+        censored-country list
+      </Link>.
     </CardDescription>
   </CardHeader>
   <CardContent class="space-y-4 text-sm">

@@ -1,15 +1,15 @@
 <script lang="ts">
   /**
-   * SNIs -> Find more (`/admin/servers/snis/find`; docs/edges.md "The page"):
-   * what most setups never need, in one place. Finding SNIs (its switch, its
-   * line saying what is true now; each network's "Include it in the top-sites
-   * search" and where its nodes are, taken from a node when one of its ports
-   * was managed), the top-sites search (a secondary button that says its cost
-   * first), the networks, and imports (a pasted list or a seed file; a seed's
-   * missing SNI lists open the one "Add an SNI list" dialog, prefilled).
-   * Sources are passive only: no address range is ever scanned. Nothing found
-   * is added by itself. Checks from inside countries and the numeric knobs
-   * are under SNIs -> Settings (SnisSettingsView).
+   * Finding SNIs, in the SNI settings sheet (SniSettingsSheet; docs/edges.md
+   * "Finding names"): what most setups never need. Finding SNIs (its switch,
+   * its line saying what is true now; each network's "Include it in the
+   * top-sites search" and where its nodes are, taken from a node when one of
+   * its transports was managed), the top-sites search (a secondary button that
+   * says its cost first), the networks, and imports (a pasted list or a seed
+   * file; a seed's missing SNI lists open the one "Add an SNI list" dialog,
+   * prefilled). Sources are passive only: no address range is ever scanned.
+   * Nothing found is added by itself: a network's "Look at what was found"
+   * opens Find more SNIs (FindMoreDialog) on that network.
    *
    * Wording lives in ./lib/huntWords.ts and ./lib/words.ts (pure, unit-tested).
    */
@@ -35,10 +35,9 @@
   } from '@client/lib/sniApi';
   import type { SniHuntImported, SniHuntOverview } from '../../../../../shared/contracts/sni';
   import ConfirmDialog from '../components/ConfirmDialog.svelte';
-  import SectionHeader from '../components/SectionHeader.svelte';
-  import AddSniListDialog from './AddSniListDialog.svelte';
-  import NetworksCard from './NetworksCard.svelte';
-  import { seedFrom, type AddListFrom } from './lib/addList';
+  import AddSniListDialog from '../names/AddSniListDialog.svelte';
+  import NetworksCard from '../names/NetworksCard.svelte';
+  import { seedFrom, type AddListFrom } from '../names/lib/addList';
   import { edgesPaths } from '../lib/routes';
   import {
     huntImportWords,
@@ -47,8 +46,8 @@
     placeLine,
     sweepCostWords,
     sweepWords,
-  } from './lib/huntWords';
-  import { sniErrorWords } from './lib/words';
+  } from '../names/lib/huntWords';
+  import { sniErrorWords } from '../names/lib/words';
 
   const qc = useQueryClient();
   const uid = $props.id();
@@ -136,10 +135,10 @@
   }
 </script>
 
-<SectionHeader
-  title="Find more SNIs"
-  description="Most setups need none of this, since a node's page already finds SNIs on its cover site's certificate. Sources are public only, and no address range is ever scanned. Nothing found is used until you add it to an SNI list."
-/>
+<p class="text-muted-foreground mb-4 text-sm">
+  A node's page already finds SNIs on its cover site's certificate, so most setups need none of
+  this. Sources are public only, and no address range is ever scanned.
+</p>
 
 {#if hunt.isPending}
   <p class="text-muted-foreground text-sm">Loading…</p>
@@ -193,8 +192,11 @@
                   />
                   <span>Include it in the top-sites search</span>
                 </label>
-                <Link href={edgesPaths.findNetwork(n.slug)} class="underline underline-offset-4">
-                  Open
+                <Link
+                  href={edgesPaths.findNames({ network: n.slug })}
+                  class="underline underline-offset-4"
+                >
+                  Look at what was found
                 </Link>
               </div>
               {#if n.hunt.place && !changing.includes(n.slug)}

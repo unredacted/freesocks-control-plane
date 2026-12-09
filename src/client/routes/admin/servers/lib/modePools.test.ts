@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import {
+  POOLS_HOW_SET,
   canonicalUuid,
   indexModeGroups,
   parseGroupList,
@@ -135,5 +136,13 @@ describe('poolSpread', () => {
     expect(spread.missingUpTo).toBe(1);
     // Without a uuid held twice, the sum is exact.
     expect(poolSpread('m', two, new Map())).toMatchObject({ missing: 0, missingUpTo: 0 });
+  });
+});
+
+describe('POOLS_HOW_SET', () => {
+  test('says Set up a backend fills the pools, in one sentence, with no old role wording', () => {
+    expect(POOLS_HOW_SET).toMatch(/^Setting up a backend adds each mode's group/);
+    expect(POOLS_HOW_SET.split(/\.\s/).length).toBe(1);
+    expect(POOLS_HOW_SET).not.toMatch(/role|bootstrap|squad/i);
   });
 });

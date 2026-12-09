@@ -90,11 +90,11 @@
       open = false;
       toast.success(
         res.credentialsChanged || res.identifiersChanged
-          ? 'Credentials rotated'
+          ? 'Credentials replaced'
           : 'These are the credentials already stored',
         {
           description: res.qualified
-            ? 'The new credentials passed the test. The account is still qualified.'
+            ? 'The new credentials passed the test. The account is still trusted.'
             : 'The new credentials passed the test.',
         },
       );
@@ -106,10 +106,10 @@
 <Dialog.Root bind:open>
   <Dialog.Content class={DIALOG_FIT}>
     <Dialog.Header>
-      <Dialog.Title>Rotate the credentials of {account.name}</Dialog.Title>
+      <Dialog.Title>Replace the credentials of {account.name}</Dialog.Title>
       <Dialog.Description>
         FCP stores the new credentials only if a test against the provider passes. The account keeps
-        its qualification and its edges. Revoke the old credentials at the provider afterwards.
+        its trust and its addresses. Revoke the old credentials at the provider afterwards.
       </Dialog.Description>
     </Dialog.Header>
     <form
@@ -122,7 +122,7 @@
       {#if lender}
         <p class="rounded-md border border-sky-500/40 bg-sky-500/10 px-3 py-2 text-sm">
           This account uses the token of {lender.name}, and gets that account's new token whenever
-          it is rotated. A token entered here becomes this account's own, and it stops using {lender.name}'s.
+          it is replaced. A token entered here becomes this account's own, and it stops using {lender.name}'s.
         </p>
       {:else if borrowers.length > 0}
         <p class="rounded-md border border-sky-500/40 bg-sky-500/10 px-3 py-2 text-sm">
@@ -166,7 +166,7 @@
       <Dialog.Footer class={STICKY_FOOTER}>
         <Button type="button" variant="outline" onclick={() => (open = false)}>Cancel</Button>
         <Button type="submit" disabled={!canSubmit || rotate.isPending}>
-          {rotate.isPending ? 'Testing the new credentials' : 'Test and rotate'}
+          {rotate.isPending ? 'Testing the new credentials' : 'Test and replace'}
         </Button>
       </Dialog.Footer>
     </form>

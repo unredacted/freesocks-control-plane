@@ -37,7 +37,9 @@ Outline has nothing to observe and answers `servers.unsupported_backend`.
 | `servers.manage.observe` | FCP makes no additional backend call.                       | Each capable backend is read at the tail of the backend healthcheck (10 min). |
 | `servers.manage.enabled` | Every management write refuses (`servers.manage_disabled`). | Writes are accepted, subject to the gates under § Writes.                     |
 
-Turning either off never hands ownership of anything back to another writer.
+Turning either off never hands ownership of anything back to another writer. Both are the
+Backends lines of Settings -> Everyday ("Read the backends every ten minutes", "Allow changes
+from here"); Nodes and the Egress routes card say when one is off, with a link there.
 
 ## Observation
 
@@ -1896,21 +1898,20 @@ can share a backend type, and a uuid missing on this backend may live on another
 
 Admin -> **Servers** is ONE sidebar leaf (the Servers group has four: Servers, Connection
 modes, Storage mirrors, Status page). Every Servers page lives under `/admin/servers`, with one
-tab bar, `Overview | Nodes | Countries | SNIs | Probes | Providers | Settings`
+tab bar, `Overview | Nodes | Countries | SNIs | Providers | Settings`
 (`components/ServersNav.svelte`; which tab a page lights is `tabOf` in `servers/lib/routes.ts`).
 The paths are spelled only in `src/client/routes/admin/servers/lib/routes.ts` (the section's own
 pages) and `src/client/routes/admin/edges/lib/routes.ts` (the pages that came from the old Edges
 section, docs/edges.md "Admin section"):
 
-| Tab       | Path                                                                                                                                                                             | What                                                                                                                                                                                                                                                                                                        |
-| --------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Overview  | `/admin/servers`                                                                                                                                                                 | Below ("The Overview"): verdict, figures, ONE Action needed list, nodes, countries, Getting started (`?protect=1`: Front a node, `?run=<id>`: its Run step, `?account=new`: Add a provider account).                                                                                                        |
-| Nodes     | `/admin/servers/nodes[?backend=<slug>][&show=][&sort=][&columns=technical][&add=backend]`                                                                                        | Below. Every node of every backend in one table, worst first, under a strip of backend cards; **Technical details** (Columns menu) is the old All origins. An origin's details are at `/admin/servers/origins/<slug>/details`.                                                                              |
-| Countries | `/admin/servers/countries[/<CC>]`, `/admin/servers/countries/lists`                                                                                                              | Every censored country, the list editor and the Delivery card; one country by section (`?section=`); the country lists.                                                                                                                                                                                     |
-| SNIs      | `/admin/servers/snis[?country=][&sni=]`, `/admin/servers/snis/ports`, `/admin/servers/snis/lists/<slug>`, `/admin/servers/snis/find[/<network>]`, `/admin/servers/snis/settings` | Every SNI as seen from one country (`?sni=` opens one in a sheet), **Ports** (each SNI list and the transports using it), one SNI list, **Find more** (every network, one network) and **Settings** (the switches, checks from inside countries and the SNI knobs; the old `/snis/checks` redirects there). |
-| Probes    | `/admin/servers/probes`                                                                                                                                                          | Outside reachability: the matrix, runs, probe now, custom targets.                                                                                                                                                                                                                                          |
-| Providers | `/admin/servers/providers[/<id>]`, `/admin/servers/providers/templates`                                                                                                          | Accounts with spend against caps (`?add=1` adds one), one account (`?tab=`, docs/edges.md), and all templates.                                                                                                                                                                                              |
-| Settings  | `/admin/servers/settings[?group=][&q=][&changed=1][&field=]`                                                                                                                     | Every setting, in groups, with a search (docs/edges.md "Admin section"). Its sub-views: **Backends** (`/admin/servers/settings/backends[?backend=<slug>]`) and **Mode pools** (`/admin/servers/settings/mode-pools`).                                                                                       |
+| Tab       | Path                                                                                                                                                                                                 | What                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Overview  | `/admin/servers`                                                                                                                                                                                     | Below ("The Overview"): verdict, figures, ONE Action needed list, nodes, countries, Getting started (`?protect=1`: Front a node, `?run=<id>`: its Run step, `?account=new`: Add a provider account).                                                                                                                                                                                                                                                                                                                                    |
+| Nodes     | `/admin/servers/nodes[?backend=<slug>][&show=][&sort=][&columns=technical][&add=backend]`                                                                                                            | Below. Every node of every backend in one table, worst first, under a strip of backend cards; **Technical details** (Columns menu) is the old All origins. An origin's details are at `/admin/servers/origins/<slug>/details`.                                                                                                                                                                                                                                                                                                          |
+| Countries | `/admin/servers/countries[/<CC>][?tab=]`, `/admin/servers/countries/reachability`, `/admin/servers/countries/lists`                                                                                  | Sub-views Countries, Reachability and Country lists (below, "Countries and Reachability").                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| SNIs      | `/admin/servers/snis[?country=][&sni=]`, `/admin/servers/snis/lists[/<slug>]`                                                                                                                        | **SNIs**: Action needed, then every SNI seen from one country as Preferred / Usable / Blocked, one pill each, a cell per censored country (`?sni=` opens one in a sheet). **SNI lists**: each list as a card with the transports using it, and one list's page. Over both: Find more SNIs (`?find=1[&list=\|&network=]`, a step dialog) (the SNI settings are a group of Settings -> Advanced). The old `/snis/ports`, `/snis/find[/<network>]`, `/snis/settings`, `/snis/checks` and `?settings=1` redirect. docs/edges.md "The page". |
+| Providers | `/admin/servers/providers[/<id>]`, `/admin/servers/providers/templates`                                                                                                                              | Account cards (pill, In use with spares, this month against its limit; `?add=1` adds one, `?front=1&account=` makes a test address), one account (`?tab=overview                                                                                                                                                                                                                                                                                                                                                                        | locations | settings`, docs/edges.md), and all templates (under More). |
+| Settings  | `/admin/servers/settings[?field=]`, `/admin/servers/settings/advanced[?group=][&q=][&changed=1][&field=]`, `/admin/servers/settings/backends[?backend=<slug>]`, `/admin/servers/settings/mode-pools` | Sub-views Everyday, Advanced, Backends and Mode pools (below, "Settings").                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 
 #### The Overview
 
@@ -1926,9 +1927,9 @@ is left out, never shown as 0. Top to bottom:
   people from each node's `numbers.online.now`); and up to three figures: Nodes online (of N,
   n fronted), Traffic today (since 00:00 UTC), Countries with a block (which).
 - **Action needed**, beside the hero: ONE list, worst first, one line per kind
-  (`groupRows`), four lines then "Show all". Its foot holds Automatic replacement (Pause, or
-  Turn on behind a confirm), a Resume line while new work is paused, and "All switches"
-  (Settings).
+  (`groupRows`), four lines then "Show all". Its foot says where Automatic replacement stands
+  ("Automatic replacement: on · Settings") and, while new work is paused, "New work: paused ·
+  Settings"; each link opens its line on Settings -> Everyday (no switch is flipped here).
 - **Nodes**: the worst five nodes (status, 24 h checks from members' side, people online, load,
   how members reach it: Direct, Fronted · N, Added by hand), "All N nodes", "+ Node" and Front a
   node.
@@ -1946,20 +1947,64 @@ top bar build that list with `servers/lib/actionNeeded.svelte.ts` from the same 
 are still one per node. With nothing listed the chip says "All working" (or "Not all read",
 "Not checked yet", "No nodes"). `fleetModel.test.ts` "one problem count" pins it.
 
+**One node count.** The hero's headline ("8 nodes online"), its "Nodes online" stat, the verdict's
+"nodes offline" and the Nodes card ("Nodes 8", "All 8 nodes") all read `fleetModel.ts`
+`fleetNodeCounts` over the card's own rows (`buildNodeRows`): every listed row counts, an origin
+added by hand included. A panel node is online when its panel says so (a switched-off node is
+listed, never offline); an origin added by hand by its checks (green or amber online, red
+offline); a node or origin of a panel that could not be read is listed but neither, and with
+nothing known the hero says "Node status could not be read". `nodesTable.test.ts` "one node
+count" and the Overview test pin it.
+
 **The top bar** (`components/ServersTopbar.svelte`, above the tab bar on every Servers page):
 the search (⌘K or Ctrl+K: nodes, censored countries, addresses, `fleetModel.ts` `searchFleet`)
 and the fleet chip, which opens the Overview when something is listed, else Nodes. Its fleet is
 `servers/lib/fleet.svelte.ts` (the Nodes table's rows).
 
-**Backends** lists the backend servers keys are issued on (add, edit, remove; a link to each
-Remnawave server's nodes), each Remnawave server's **Mode groups** (the same card as on Nodes: add,
-change, remove, with changes from here on) and the node logging privacy check. `?backend=<slug>`
-brings one server's row into view. **Mode pools** says which mode groups each connection mode
-issues new keys into, and the node load per placement. The uuids a mode holds are write-only, so
-the page names groups from what the client knows (`servers/lib/modePools.ts`): each backend's pool
-check says how many of a mode's groups it holds (and which grant no transport), every typed uuid
-is named from the mode groups each backend reports, and so is each node load row. Each name links
-to its backend's row, and the page links to Connection modes.
+#### Settings
+
+The Settings tab has four sub-views, a row of chips under the tab bar
+(`servers/components/SettingsNav.svelte`): **Everyday | Advanced | Backends | Mode pools**.
+
+- **Everyday** (`/admin/servers/settings`, `edges/settings/EverydaySettings.svelte`): about fifteen
+  switches and numbers, one line each (`SettingRow`: the name, one sentence, the control at the
+  right; a number's range is its input's min / max and its message, never words) under small
+  headings: Automation, Checks, What members get, Backends. Which lines are here is ONE list,
+  `edges/settings/everyday.ts` `EVERYDAY` (the owner's pick; change it and nothing else). Each line
+  saves on its own: a switch when flipped, a number on Enter or when the field is left. "Replace
+  blocked addresses on their own" is the one automation switch (`POST edges/automation`) and asks
+  first when turned on; "Pause new address work" asks first (with an optional reason); "Monthly
+  spending limit" reads the provider accounts' caps (`spendSummary`) and links to Providers, as
+  each account sets its own. `?field=<id>` scrolls to a line and marks it: the Overview, Nodes, the
+  Egress card and alerts (`adminPaths.settings({ field })`) link there.
+- **Advanced** (`/admin/servers/settings/advanced`, `edges/EdgesSettings.svelte`): every other
+  knob, in groups that start folded (a head with the group, how many settings it holds and how many
+  are changed, one sentence), with a search and "Show changed only". A search opens every group
+  with a match and shows only what matches; an Everyday line that matches is named with a link
+  ("On Everyday: Retiring time"). `?group=` opens one group; `?field=` opens its group and scrolls
+  to it. Two groups came from other tabs: **Countries** (the censored-country list and Delivery,
+  `settings/CensoredCountriesCard.svelte`, `settings/CountryDeliveryCard.svelte`) and **SNIs**
+  (testing new SNIs with FCP's client check, lists with a site per SNI, Checks from inside, Finding
+  SNIs and the numeric `edge.sni.*` knobs: `settings/SniSwitches.svelte`,
+  `settings/CountryChecksCard.svelte`, `settings/NamesAdvanced.svelte`, `settings/SniSettings.svelte`;
+  the SNI lists switch itself is on Everyday). docs/edges.md "Admin section".
+- **Backends** (`/admin/servers/settings/backends`, `servers/BackendsPage.svelte`): one compact card
+  per backend keys are issued on (`servers/components/BackendSettingsCard.svelte`, the shape of
+  its card on Nodes; words `servers/lib/backendSettingsWords.ts`): its name with the health check's
+  pill (Reached, Check is late, Not reached, Not checked yet, Switched off), one line (type, place,
+  keys, priority, round trip), Edit, Its nodes and, for a Remnawave backend, its **Mode groups**
+  opening under the card (the same card as on Nodes); Remove is under More. **Add a backend** is the
+  step dialog Nodes opens. Under the cards, "For every backend": the node logging privacy check and
+  the egress routes. `?backend=<slug>` marks one card and brings it into view.
+- **Mode pools** (`/admin/servers/settings/mode-pools`, `servers/PoolsPage.svelte`): an expert
+  view. One line at the top says how pools are set today (`modePools.ts` `POOLS_HOW_SET`): Set up a
+  backend (`convex/backendSetup.ts`, its placements step) adds each mode's group to its mode's
+  pool, so the editor here is for moving new keys by hand. It says which mode groups each
+  connection mode issues new keys into, and the node load per placement. The uuids a mode holds
+  are write-only, so the page names groups from what the client knows (`servers/lib/modePools.ts`):
+  each backend's pool check says how many of a mode's groups it holds (and which grant no
+  transport), every typed uuid is named from the mode groups each backend reports, and so is each
+  node load row. Each name links to its backend's card, and the page links to Connection modes.
 
 #### Add a node
 
@@ -2017,9 +2062,71 @@ them, and on a `title` / `line` of more than one sentence. A provider's own prod
 
 Old addresses redirect through ONE table, `servers/lib/legacyRoutes.ts`, with a test for every
 rule: the whole old `/admin/edges/...` tree, `/admin/backend-servers`, `/admin/remnawave`,
-`/admin/telemetry/probes`, `/admin/servers/backends`, `/admin/servers/pools`, and the old
-`?instance=` (now `?backend=`). `/admin/servers?instance=X` (the root used to be Nodes) lands on
-`/admin/servers/nodes?backend=X`.
+`/admin/telemetry/probes`, `/admin/servers/probes`, `/admin/servers/backends`,
+`/admin/servers/pools`, a country's old `?section=` (now `?tab=`), and the old `?instance=` (now
+`?backend=`). `/admin/servers?instance=X` (the root used to be Nodes) lands on
+`/admin/servers/nodes?backend=X`. The SNIs tab's old views: `/admin/servers/snis/ports` lands on
+SNI lists, `/admin/servers/snis/settings`, `/snis/checks` and `/snis?settings=1` on Settings ->
+Advanced's SNIs group, `/admin/servers/countries?manage=1` on its Countries group,
+`/admin/servers/snis/find[/<network>]` (and the older
+`/admin/edges/find-names[/<network>]`) on Find more SNIs (`?find=1[&network=]`). The alerts' own
+link to Find more (`convex/lib/alertMessages.ts` `adminPaths.findNames`) spells the new address.
+The old one-page Settings: `?group=`, `?q=`, `?changed=1`, a `?field=` that is no Everyday line and
+an old `?section=` land on Advanced (same query); `?group=maintenance` and `?section=maintenance`
+(the old Maintenance card, and the alerts' Resume link sent before the move) land on Everyday's
+pause line.
+
+#### Countries and Reachability
+
+The Countries tab has three sub-views, a row of chips under the tab bar
+(`edges/countries/CountriesNav.svelte`): **Countries | Reachability | Country lists**.
+
+- **Countries** (`edges/countries/CountriesPage.svelte`): one card per censored country (its
+  flag, a pill, "8 of 9 ways in reachable · 5 networks checked", its 24-hour bars, and the ways in
+  that fail there), then **Ways in by country**: every address in use against every censored
+  country, a dot each, worst row first; the first 8 rows show and the head says so ("8 of 9 shown ·
+  Show all", `matrixMore`), `?all=1` shows the rest. Under them, **Keys by country**: three tiles
+  for the keys no listed country holds (opted out, no answer or guess, guessed elsewhere) and one
+  lead line, the rest behind More (`keyWords.ts` `keysCard`). A card opens the country.
+- **One count.** A country's "ways in" are its addresses in use (published edge addresses), the
+  server's `totals.addresses`. The card's pill and line read the summary's totals; the matrix
+  reads each country's view (`GET countries/{CC}`, fetched for every listed country under the
+  same keys the country page uses), which the server builds from the same addresses. So a card and
+  its column agree: green cells are `proven`, red ones `blocked`, the rest `unknown`. A node's own
+  address is not a way in here (it is not in the totals). "Networks checked" is the most networks
+  one check round reached over its ways in; the bars are `GET probes/history` (below). Pinned by
+  `convex/edgeCountryView.test.ts` ("one count") and `edges/countries/countriesWords.test.ts`.
+- **The censored-country list and Delivery** are the Countries group of Settings -> Advanced
+  (`/admin/servers/settings/advanced?group=countries`): one line under the cards ("Which countries
+  are censored, and how members there get keys. Settings") and the header's More menu lead there,
+  as does every "edit the list" link elsewhere. The old `?manage=1` redirects.
+- **One country** (`edges/countries/CountryPage.svelte`, `?tab=`): a header (flag, name, pill, one
+  meta line, one sentence; **Check now** asks a probe round of its ways in; Mark an address), then
+  tabs **Overview | Addresses | SNIs | Reachability**, and under **More**: Country lists, Checks
+  from here, Exit. Overview: four tiles (ways in reachable, blocked here, networks checked, keys
+  set to it), the country's 24-hour bars, **What fails here** (each blocked way in opens into why;
+  a node with no working way in left; what is switched off; outside checks that fall short) and
+  one line per other tab. Addresses: every address from here, ways in first and worst first, one
+  pill each, opening into why and the evidence; then the provider locations set for it. Models:
+  `edges/countries/countryWords.ts`, `countriesWords.ts`.
+- **Reachability** (`edges/probes/ReachabilityPage.svelte`, the old Probes page): the checks from
+  outside. **Sources** as master and detail (`?source=`); the **matrix** of every address FCP
+  watches (ways in, nodes' own addresses, base domains, custom targets; grouped, worst first)
+  against every country the checks ask, the **App check** (FCP's own connect check) last; tick rows
+  and **Probe now**; a row's address opens its **Run history** (`?target=`: its bars per country,
+  then its rounds, each naming the countries it was compared with), then **Results over time**
+  (`?range=`; chip filters Failed by country / Reached and failed, tiles counted in networks, the
+  failed share only when some network answered), Custom targets and Recent activity. Words:
+  `edges/probes/reachWords.ts`. The country page's Reachability tab is the same matrix with one
+  column, plus each row's 24-hour bars from there.
+
+**Bars by country** (`GET /api/v1/admin/edges/probes/history`, `checkHistory.byCountry`, pure
+fold `countryHistory` in `convex/lib/checkHistory.ts`): one indexed read of the series written in
+the last day (`by_updated`, at most 2,500; `truncated` says when the cap was hit). Probe series
+are summed per country (a card's bars) and per address and country across ports (a matrix row's
+bars); app check series stand per address. Anything with no result in the window is left out, so
+a page hides that line. The matrix rows carry `address` (an edge's name or IP, a node's own
+address, a host) and `node`, so no page shows a raw id.
 
 **Nodes** (`servers/ServersHome.svelte`, rows from `servers/lib/nodesTable.ts`, the page's
 other words in `servers/lib/nodesPageWords.ts`) is ONE table across every backend: one row per
@@ -2033,7 +2140,7 @@ one backend that allows it, or a menu of them; with none, a menu that sets one u
 backend) and **More** (Front a node: the step dialog on this page, `?front=1[&backend=&node=]`
 and `?run=<id>` for its Run step; Add an origin by hand, `?add=origin`; Read the backends now).
 While regular reading or changes from here are off, one line each says so with a link to the
-switch in Settings (the switches themselves live only there).
+switch's line on Settings -> Everyday (the switches themselves live only there).
 
 Under it, the backends as a strip of cards (`servers/components/BackendCard.svelte`, a row you
 swipe on a phone): a dot (the worst of its rows in the table; amber once its read has fallen an
@@ -2096,8 +2203,9 @@ node, one that adds a node (or sets a backend up first).
    **Skip for now** leaves it to its card's Set up. Once set up, the step lists the profile and its
    modes and **See its nodes** closes the dialog.
 
-Closing never undoes anything: a backend once added stays, and a setup run keeps going. The editor
-under Settings, Backends still adds and edits backends with every field on one form.
+Closing never undoes anything: a backend once added stays, and a setup run keeps going. Settings ->
+Backends opens this same dialog for Add a backend; its Edit is the editor with every field on one
+form.
 
 **Add a node** (with changes allowed and the backend set up) writes one node row by hand: name,
 where the backend reaches it, country, the profile it runs and the transports it serves. The

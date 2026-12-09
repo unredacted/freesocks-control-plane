@@ -141,6 +141,7 @@ describe('settings fields', () => {
     expect(groupPaths('subscriptions', ['singbox', 'other'])).toEqual(
       expect.arrayContaining(['render.clients.singbox', 'render.clients.other']),
     );
-    expect(groupPaths('maintenance')).toEqual([]);
+    expect(groupPaths('countries')).toEqual([]);
+    expect(groupPaths('snis')).toEqual([]);
   });
 });

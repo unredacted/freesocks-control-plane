@@ -38,8 +38,8 @@
     withCountry,
     withoutCountry,
     type CheckKey,
-  } from './censored';
-  import { censoredSave } from './censoredSave.svelte';
+  } from '../countries/censored';
+  import { censoredSave } from '../countries/censoredSave.svelte';
 
   let { id }: { id?: string } = $props();
   const uid = $props.id();
@@ -109,8 +109,8 @@
         "Check SNIs from inside" runs checks on other people's machines in that country, often home
         connections. Whoever runs one sees the address and the SNI. Turn it on only where that is
         acceptable. The checks are described under
-        <Link href={edgesPaths.sniSettings()} class="underline underline-offset-2">
-          SNI settings
+        <Link href={edgesPaths.settings({ group: 'snis' })} class="underline underline-offset-2">
+          SNIs
         </Link>.
       </p>
       {#if rows.length === 0}

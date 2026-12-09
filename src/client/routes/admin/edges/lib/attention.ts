@@ -190,7 +190,7 @@ export function attentionTarget(item: AttentionItem): string {
     case 'open_settings':
       return edgesPaths.settings();
     case 'thaw':
-      return edgesPaths.settings({ section: 'maintenance' });
+      return edgesPaths.settings({ field: 'maintenance.pause' });
     case 'rebalance':
       return relay({ tab: 'edges' });
     // A node an origin already covers is protected again from its own page
@@ -212,7 +212,7 @@ export function attentionTarget(item: AttentionItem): string {
     case 'open_modes':
       return '/admin/connection-modes';
     case 'open_probes':
-      return edgesPaths.probes();
+      return edgesPaths.reachability();
     case 'open_run': {
       const run = factString(item, 'runId');
       if (run) return edgesPaths.home({ run });

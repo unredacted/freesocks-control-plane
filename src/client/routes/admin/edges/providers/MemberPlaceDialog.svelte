@@ -80,7 +80,7 @@
         Members see this in their apps for every address here, and anyone with a free account can
         read it. Use a city or a country, never the provider's region name. It follows the node's
         own place, as in "Example Port via Example City". Left empty, members read "Example Port via
-        relay A".
+        Example City".
       </Dialog.Description>
     </Dialog.Header>
     <form

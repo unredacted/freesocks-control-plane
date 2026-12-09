@@ -2,8 +2,8 @@
   /**
    * One backend's mode groups on its row of Settings -> Backends: the same card
    * as on Nodes (ModeGroupsCard: add, change, remove), read from the backend's
-   * cached tree. Changes need "Changes from here" on and a backend the node
-   * role has set up; until the panel was read once, it says how to get there.
+   * cached tree. Changes need "Changes from here" on and a backend that is set
+   * up; until the backend was read once, it says how to get there.
    *
    * Props: slug (the backend server's slug)
    */
@@ -37,7 +37,7 @@
       >
         Read backends every ten minutes
       </Link>
-      is in Settings, Maintenance.
+      is in Settings, Everyday.
     </p>
   {:else if tree.data}
     <ModeGroupsCard {slug} tree={tree.data} {canWrite} />

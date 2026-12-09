@@ -6,9 +6,10 @@ import { mountWithQuery } from '../../../../testing/mountWithQuery';
 import SnisPage from './SnisPage.svelte';
 
 /**
- * The SNIs page: a country bar, then Preferred (that country's order, saved
- * whole on every move), Usable (with Prefer) and Not usable (folded, one
- * word each). A server without the order still shows the names.
+ * The SNIs view: Action needed, a country bar, then Preferred (that
+ * country's order, saved whole on every move), Usable (Prefer in each row's menu) and
+ * Blocked, one pill each. A server without the order still shows the names.
+ * The problem count is one number wherever it shows.
  */
 vi.hoisted(() => {
   window.matchMedia ??= ((query: string) => ({
@@ -180,12 +181,27 @@ const buttons = (label: string) =>
   [...document.querySelectorAll('button')].filter(
     (b) => !label || b.textContent?.trim() === label || b.getAttribute('aria-label') === label,
   );
-const list = (label: string) =>
+/** The SNIs of one table (its rows' first button), in order. */
+const rows = (label: string) =>
   [
-    ...(document.querySelector(`[aria-label="${label}"]`)?.querySelectorAll(':scope > li') ?? []),
-  ].map((li) => li.querySelector('button')?.textContent?.trim() ?? '');
+    ...(document
+      .querySelector(`[role="table"][aria-label="${label}"]`)
+      ?.querySelectorAll('[role="rowgroup"] > [role="row"]') ?? []),
+  ].map((row) => {
+    const name = [...row.querySelectorAll('button')].find((b) => !b.getAttribute('aria-label'));
+    return name?.textContent?.trim() ?? '';
+  });
+const rowText = (label: string, sni: string) =>
+  [
+    ...(document
+      .querySelector(`[role="table"][aria-label="${label}"]`)
+      ?.querySelectorAll('[role="rowgroup"] > [role="row"]') ?? []),
+  ]
+    .find((r) => r.textContent?.includes(sni))
+    ?.textContent?.replace(/\s+/g, ' ')
+    .trim();
 
-describe('the SNIs page', () => {
+describe('the SNIs view', () => {
   test('the country bar is Everywhere and the censored countries', async () => {
     serve(null);
     await mount('/admin/servers/snis');
@@ -196,19 +212,27 @@ describe('the SNIs page', () => {
     expect(router.search).toBe('?country=IR');
   });
 
-  test('a country shows its order, what is usable there, and the rest folded', async () => {
+  test('a country shows its order, what is usable there, and what is blocked, one pill each', async () => {
     serve(['two.example', 'three.example']);
     await mount('/admin/servers/snis?country=IR');
-    const preferred = [...document.querySelectorAll('[aria-label="Preferred, in order"] > li')].map(
-      (li) => li.textContent?.replace(/\s+/g, ' ').trim(),
+    expect(rows('Preferred in Iran, in order')).toEqual(['two.example', 'three.example']);
+    expect(rowText('Preferred in Iran, in order', 'two.example')).toMatch(
+      /1\s?two\.example.*In use/,
     );
-    expect(preferred[0]).toMatch(/^1 two\.example In use/);
-    expect(preferred[1]).toMatch(/^2 three\.example In use/);
-    expect(list('Usable')).toEqual(['one.example']);
-    // Blocked in IR: under Not usable, with its one word.
-    expect(document.body.textContent).toContain('Blocked 1');
-    const fold = buttons('').find((b) => b.textContent?.includes('Not usable'));
-    expect(fold?.getAttribute('aria-expanded')).toBe('false');
+    expect(rows('Usable')).toEqual(['one.example']);
+    // Blocked in IR, and refused by its cover site: the Blocked group, the reason as its pill.
+    expect(rows('Blocked')).toEqual(['blocked.example', 'stranded.example']);
+    expect(rowText('Blocked', 'blocked.example')).toContain('Blocked in IR');
+    expect(rowText('Blocked', 'stranded.example')).toContain('Refused');
+    // One cell per censored country: works in IR, nothing known in CN.
+    expect(rowText('Usable', 'one.example')).toContain('Iran: works');
+    expect(rowText('Usable', 'one.example')).toContain('China: not known');
+  });
+
+  test("a cell shows the SNI's place in that country's order", async () => {
+    serve(['two.example'], { CN: ['one.example'] });
+    await mount('/admin/servers/snis?country=IR');
+    expect(rowText('Usable', 'one.example')).toContain('China: preferred 1st, not known');
   });
 
   test('moving a name saves the whole order', async () => {
@@ -222,16 +246,22 @@ describe('the SNIs page', () => {
         body: { country: 'IR', names: ['three.example', 'two.example'] },
       },
     ]);
-    const after = [...document.querySelectorAll('[aria-label="Preferred, in order"] > li')].map(
-      (li) => li.querySelectorAll('button')[0]?.textContent?.trim(),
-    );
-    expect(after).toEqual(['three.example', 'two.example']);
+    expect(rows('Preferred in Iran, in order')).toEqual(['three.example', 'two.example']);
   });
 
-  test('Prefer puts a usable name last in the order', async () => {
+  test("Prefer, in a usable row's menu, puts the name last in the order", async () => {
     serve(['two.example']);
     await mount('/admin/servers/snis?country=IR');
-    buttons('Prefer one.example in IR')[0]!.click();
+    // The row itself is the name, the country cells and one pill: no bare Prefer.
+    expect(rowText('Usable', 'one.example')).not.toContain('Prefer');
+    buttons('More for one.example')[0]!.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }),
+    );
+    await settle();
+    const item = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
+      (m) => m.textContent?.trim() === 'Prefer in Iran',
+    )!;
+    item.click();
     await settle();
     expect(puts).toEqual([
       {
@@ -253,12 +283,39 @@ describe('the SNIs page', () => {
     expect(sheet.textContent).toContain('Block in IR');
   });
 
-  test('a name marked as working that no member gets says so, and offers a list for it', async () => {
+  test('a name marked as working that no member gets is under Action needed, with its fix', async () => {
     serve(null);
-    await mount('/admin/servers/snis?country=IR&sni=stranded.example');
-    const sheet = document.querySelector('[role="dialog"]')!;
-    expect(sheet.textContent).toContain('You marked it works in IR, but no member gets it');
+    await mount('/admin/servers/snis');
+    const text = document.body.textContent ?? '';
+    expect(text).toContain('Marked works in Iran, but no member gets it');
+    // The row opens into why, and its fix.
+    const toggle = buttons('Show details: Marked works in Iran, but no member gets it')[0]!;
+    toggle.click();
+    await settle(3);
+    expect(document.body.textContent).toContain(
+      'You marked it works in IR, but no member gets it: this list’s cover site refuses it.',
+    );
     expect(buttons('Find a list for it').length).toBe(1);
+  });
+
+  test('the problem count is one number: the line, the view link and Action needed', async () => {
+    // Preferred in IR but blocked there, and the stranded name: two problems.
+    serve(null, { IR: ['blocked.example'] });
+    answers[`${BASE}/preferences?country=IR`] = {
+      country: 'IR',
+      spread: 3,
+      names: [{ name: 'blocked.example', rank: 1, state: 'blocked_there' }],
+    };
+    await mount('/admin/servers/snis');
+    const text = document.body.textContent?.replace(/\s+/g, ' ') ?? '';
+    expect(text).toContain('5 SNIs on 1 SNI list · 2 to look at');
+    const link = [...document.querySelectorAll('nav[aria-label="SNIs"] a')].find((a) =>
+      a.textContent?.includes('SNIs'),
+    )!;
+    expect(link.textContent?.replace(/\s+/g, ' ').trim()).toBe('SNIs 2');
+    const card = document.querySelector('section[aria-labelledby]')!;
+    expect(card.textContent?.replace(/\s+/g, ' ')).toContain('Action needed 2');
+    expect(card.querySelectorAll('[data-slot="problem-row"]').length).toBe(2);
   });
 
   test('a move made on another country while a save runs is saved too', async () => {
@@ -295,6 +352,33 @@ describe('the SNIs page', () => {
     const prefer = buttons('Prefer everywhere')[0]!;
     expect(prefer.disabled).toBe(true);
     expect(document.body.textContent).toContain('The order for Everywhere is full (64).');
+  });
+
+  test('the SNI settings are one line away, in Settings', async () => {
+    serve(null);
+    await mount('/admin/servers/snis');
+    const link = [...document.querySelectorAll('a')].find((a) =>
+      a.textContent?.includes('Switches, checks from inside and limits are in'),
+    );
+    expect(link?.getAttribute('href')).toBe('/admin/servers/settings/advanced?group=snis');
+    // No sheet opens over the SNIs view any more.
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+  });
+
+  test('Find more SNIs for one list opens on its Look step', async () => {
+    serve(null);
+    answers[`${BASE}/hunt`] = {
+      config: { enabled: true },
+      sweep: null,
+      networks: [],
+      families: [{ slug: 'list-a', label: 'List A', candidates: { total: 3, ready: 2 } }],
+    };
+    await mount('/admin/servers/snis?find=1&list=list-a');
+    const dialog = document.querySelector('[role="dialog"]')!;
+    expect(dialog.textContent).toContain('Step 2 of 3');
+    expect(dialog.textContent).toContain('Ask its cover site and the certificate logs');
+    // The rail keeps what was picked.
+    expect(dialog.textContent).toContain('List A');
   });
 
   test('without the SNI settings, no country view is drawn', async () => {

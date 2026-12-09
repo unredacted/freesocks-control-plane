@@ -395,9 +395,9 @@ export function autoTestWords(
   if (t?.state === 'testing')
     return `FCP is testing ${t.sni} on this node now with its own clients.`;
   if (service === 'not_configured')
-    return "Testing by FCP is on, but FCP's client check is not set up here, so it tests nothing.";
+    return 'Testing by FCP is on, but the app check is not set up here, so it tests nothing.';
   if (service === 'unhealthy')
-    return "Testing by FCP is on, but FCP's client check is not answering, so it is not testing now.";
+    return 'Testing by FCP is on, but the app check is not answering, so it is not testing now.';
   if (!t) return 'FCP tests one SNI here by itself within a few minutes. You can test one now.';
   switch (t.state) {
     case 'passed':

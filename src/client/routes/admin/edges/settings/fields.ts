@@ -8,6 +8,7 @@
  * catalog is ./search.ts.
  */
 import type { SettingsGroupId } from './groups';
+import { KNOBS, KNOB_GROUPS } from '../names/lib/sniKnobs';
 
 type FieldCopy = {
   path: string;
@@ -50,7 +51,7 @@ export const BASIC_SWITCHES: Field[] = inGroup('automatic', [
     kind: 'switch',
     path: 'clientCheck.enabled',
     keywords: ['spare', 'tested location'],
-    label: "Replace without a spare using FCP's client check",
+    label: 'Replace without a spare using the app check',
     helper:
       "On: nobody has to test an address by hand. A new address in a node's locations is checked with FCP's sing-box and Xray clients, and a pass counts as the test. Off: the check only advises, and a new address waits for a test with a real session before it goes live.",
   },
@@ -895,13 +896,14 @@ export const GROUP_FIELDS: Record<SettingsGroupId, readonly Field[]> = {
   detection: DETECTOR_FIELDS,
   probes: [...PROBE_SOURCE_FIELDS, ...PROBE_FIELDS],
   'country-checks': COUNTRY_FIELDS,
+  countries: [],
+  snis: [],
   subscriptions: RENDER_GLOBAL_FIELDS,
   'cdn-fronts': L7_FIELDS,
   'address-hostnames': NAMES_FIELDS,
   'country-lists': LIST_FIELDS,
   delivery: [],
   'client-check': [],
-  maintenance: [],
 };
 
 /** Every knob of the catalog. */
@@ -960,10 +962,21 @@ export const ENTRY_IDS = {
   freedom: 'freedom.edgesOnly',
   deliveryPlaces: 'delivery.places',
   clientCheck: 'clientCheck.status',
+  /** Everyday rows only (settings/everyday.ts): no Advanced group holds them. */
   pause: 'maintenance.pause',
   panelRead: 'manage.observe',
   panelChanges: 'manage.enabled',
+  censored: 'countries.censored',
+  countryDelivery: 'countries.delivery',
+  sniLists: 'sni.enabled',
+  sniAutoTest: 'sni.autoConfirm',
+  sniRouter: 'sni.routerEnabled',
+  sniChecksInside: 'sni.vantage',
+  sniFinding: 'sni.finding',
 } as const;
+
+/** The search entry of one numeric SNI knob (names/lib/sniKnobs.ts), by the knob's id. */
+export const sniKnobEntryId = (knobId: string): string => `sni.knob.${knobId}`;
 
 /** Every row a search can find, in page order. `families` are the server view's client families. */
 export function settingEntries(families: readonly string[] = []): SettingEntry[] {
@@ -1028,6 +1041,75 @@ export function settingEntries(families: readonly string[] = []): SettingEntry[]
       paths: [],
     },
     ...fields('country-checks'),
+    {
+      id: E.censored,
+      group: 'countries',
+      label: 'Censored countries',
+      helper: 'The countries FCP watches, and which ones addresses and SNIs are checked from.',
+      keywords: ['censored list', 'add a country', 'watched countries', 'check from here'],
+      key: 'delivery.censoredCountries',
+      paths: [],
+    },
+    {
+      id: E.countryDelivery,
+      group: 'countries',
+      label: 'Delivery by country',
+      helper: 'Which modes and exits members in each censored country get first.',
+      keywords: ['delivery', 'steer', 'exit', 'country modes', 'ask the country'],
+      paths: [],
+    },
+    {
+      id: E.sniLists,
+      group: 'snis',
+      label: 'SNI lists',
+      helper: 'FCP checks the SNIs of every SNI list and can send them to nodes.',
+      keywords: ['sni', 'reality', 'server names'],
+      key: 'edge.sni.enabled',
+      paths: [],
+    },
+    {
+      id: E.sniAutoTest,
+      group: 'snis',
+      label: 'Test new SNIs with the app check',
+      helper: 'A new SNI is tested on each node by FCP itself, not by hand.',
+      keywords: ['auto confirm', 'app check', 'client check', 'sing-box', 'xray'],
+      key: 'edge.sni.autoConfirm',
+      paths: [],
+    },
+    {
+      id: E.sniRouter,
+      group: 'snis',
+      label: 'Lists with a site per SNI',
+      helper: 'A new list can send each SNI to its own site, through a router on the node.',
+      keywords: ['router', 'cover site', 'per sni'],
+      key: 'edge.sni.routerEnabled',
+      paths: [],
+    },
+    {
+      id: E.sniChecksInside,
+      group: 'snis',
+      label: 'Checks from inside',
+      helper: 'SNIs are checked from networks inside the censored countries.',
+      keywords: ['vantage', 'inside', 'in-country', 'checks from inside'],
+      key: 'edge.sni.vantage.enabled',
+      paths: [],
+    },
+    {
+      id: E.sniFinding,
+      group: 'snis',
+      label: 'Finding SNIs',
+      helper: 'Networks searched for new SNIs, the top-sites search and imports.',
+      keywords: ['hunt', 'find more', 'networks', 'top sites', 'import'],
+      paths: [],
+    },
+    ...KNOBS.map((k): SettingEntry => ({
+      id: sniKnobEntryId(k.id),
+      group: 'snis',
+      label: k.label,
+      helper: k.help,
+      keywords: [KNOB_GROUPS.find((g) => g.id === k.group)?.title ?? '', k.unit],
+      paths: [],
+    })),
     ...fields('subscriptions'),
     {
       id: E.clientRules,
@@ -1077,36 +1159,9 @@ export function settingEntries(families: readonly string[] = []): SettingEntry[]
     {
       id: E.clientCheck,
       group: 'client-check',
-      label: "FCP's own client check",
-      helper:
-        'Whether the client-check service answers, and the clients it runs. Check now asks again.',
-      keywords: ['sing-box', 'xray', 'mihomo', 'health', 'service', 'check now'],
-      paths: [],
-    },
-    {
-      id: E.pause,
-      group: 'maintenance',
-      label: 'Pause new address work',
-      helper: 'Running work finishes and nothing new starts, by hand or automatically.',
-      keywords: ['freeze', 'resume', 'maintenance', 'upgrade', 'stop'],
-      paths: [],
-    },
-    {
-      id: E.panelRead,
-      group: 'maintenance',
-      label: 'Read backends every ten minutes',
-      helper: 'FCP reads each backend with the health check, so node status stays current.',
-      keywords: ['observe', 'backend', 'refresh', 'status'],
-      key: 'servers.manage.observe',
-      paths: [],
-    },
-    {
-      id: E.panelChanges,
-      group: 'maintenance',
-      label: 'Changes from here',
-      helper: 'FCP may change nodes, Hosts and mode groups on the backends.',
-      keywords: ['manage', 'write', 'backend', 'panel'],
-      key: 'servers.manage.enabled',
+      label: 'App check',
+      helper: 'Whether the app check answers, and the clients it runs. Check now asks again.',
+      keywords: ['client check', 'sing-box', 'xray', 'mihomo', 'health', 'service', 'check now'],
       paths: [],
     },
   ];

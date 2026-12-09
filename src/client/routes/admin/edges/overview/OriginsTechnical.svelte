@@ -123,7 +123,7 @@
     >
       {#snippet actions()}
         <Link
-          href={edgesPaths.probes()}
+          href={edgesPaths.reachability()}
           class="text-primary focus-visible:ring-ring/50 rounded-sm text-sm underline underline-offset-4 outline-none focus-visible:ring-3"
         >
           Open the Probes page

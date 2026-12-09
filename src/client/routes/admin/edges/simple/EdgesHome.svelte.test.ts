@@ -1,11 +1,54 @@
 import { QueryClient } from '@tanstack/svelte-query';
 import { flushSync, tick, unmount } from 'svelte';
 import { afterEach, describe, expect, test, vi } from 'vitest';
+import { EDGE_DEFAULTS } from '../../../../../../convex/lib/edgeConfig';
 import { mountWithQuery } from '../../../../testing/mountWithQuery';
 import EdgesHome from './EdgesHome.svelte';
 
 /** What a test changes about the mocked reads. */
-const flags = vi.hoisted(() => ({ attentionFails: false, panelOk: true }));
+const flags = vi.hoisted(() => ({ attentionFails: false, panelOk: true, manualOrigin: false }));
+
+/** An origin added by hand (no backend node), and its status. */
+const MANUAL = vi.hoisted(() => ({
+  row: {
+    relay: {
+      id: 'r-manual',
+      slug: 'manual-one',
+      label: null,
+      origin: { kind: 'manual' },
+      locationCode: 'NL',
+      quarantine: null,
+      publishedCount: 1,
+      deleting: false,
+    },
+    pool: [],
+    standbys: 0,
+    draining: 0,
+    needsOperator: 0,
+    rotation: null,
+  },
+  status: {
+    relayId: 'r-manual',
+    relaySlug: 'manual-one',
+    status: {
+      kind: 'protected',
+      dot: 'green',
+      code: null,
+      runId: null,
+      runKind: null,
+      step: null,
+      published: 1,
+      standbys: 0,
+      offline: 0,
+      worstHealth: 'online',
+      layers: ['l4'],
+      attention: false,
+      delivery: { kind: 'serving', code: null },
+      failedRunId: null,
+      fronted: true,
+    },
+  },
+}));
 
 /** A query result as the pages read it. */
 const q = (data: unknown) => ({
@@ -30,7 +73,7 @@ vi.mock('@client/lib/edgesApi', async (importOriginal) => ({
         unreachableEdges: 0,
         needsOperator: 0,
       },
-      relays: [],
+      relays: flags.manualOrigin ? [MANUAL.row] : [],
       generatedAt: new Date().toISOString(),
     }),
   attentionQuery: () =>
@@ -61,11 +104,11 @@ vi.mock('@client/lib/edgesApi', async (importOriginal) => ({
               since: null,
             },
           ],
-          origins: [],
+          origins: flags.manualOrigin ? [MANUAL.status] : [],
           fleet: null,
           generatedAt: new Date().toISOString(),
         }),
-  edgeConfigQuery: () => q(undefined),
+  edgeConfigQuery: () => q({ config: { ...EDGE_DEFAULTS } }),
   clientCheckStatusQuery: () => q(undefined),
   setupStatusQuery: () => q({ complete: true, steps: [] }),
   countryViewSummaryQuery: () =>
@@ -174,6 +217,7 @@ afterEach(() => {
   client.clear();
   flags.attentionFails = false;
   flags.panelOk = true;
+  flags.manualOrigin = false;
 });
 
 async function mountHome() {
@@ -205,10 +249,18 @@ describe('Overview', () => {
     expect(document.querySelector('[data-slot="count-badge"]')?.textContent?.trim()).toBe('2');
     expect(rows[0]?.textContent).toMatch(/Block suspected/);
     expect(rows[1]?.textContent).toMatch(/node-a is held closed since a profile change/);
-    // The fleet switches moved out: Settings has them.
+    // The fleet switches moved out: Settings -> Everyday has them, one link away.
     const text = document.body.textContent ?? '';
     expect(text).not.toMatch(/Read backends every 10 minutes/);
-    expect(text).toMatch(/All switches/);
+    expect(text).toMatch(/Automatic replacement: off · Settings/);
+    const link = [...document.querySelectorAll('a')].find(
+      (a) => a.textContent?.trim() === 'Settings',
+    );
+    expect(link?.getAttribute('href')).toBe('/admin/servers/settings?field=automation');
+    // No switch is flipped from here any more.
+    expect(
+      [...document.querySelectorAll('button')].some((b) => b.textContent?.trim() === 'Turn on'),
+    ).toBe(false);
   });
 
   test('the Nodes card and the country cards', async () => {
@@ -254,5 +306,17 @@ describe('Overview', () => {
     await mountHome();
     expect(document.querySelector('h1')?.textContent).toMatch(/Node status could not be read/);
     expect(document.body.textContent).toMatch(/The panel could not be read/);
+  });
+
+  test('an origin added by hand counts once, the same in the hero and on the Nodes card', async () => {
+    flags.manualOrigin = true;
+    await mountHome();
+    const h1 = document.querySelector('h1')?.textContent ?? '';
+    expect(h1).toMatch(/^2 nodes online/);
+    const card = [...document.querySelectorAll('section, [data-slot="card"]')].find((el) =>
+      /^\s*Nodes/.test(el.textContent ?? ''),
+    );
+    expect(document.body.textContent).toMatch(/Nodes online\s*2\s*of 2/);
+    expect(card?.querySelector('[data-slot="count-badge"]')?.textContent?.trim()).toBe('2');
   });
 });

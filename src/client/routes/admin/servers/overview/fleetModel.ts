@@ -77,8 +77,8 @@ export const toLookAt = (n: number) => `${n.toLocaleString('en')} to look at`;
 // --- the verdict ------------------------------------------------------------------------------------
 
 export interface VerdictInput {
-  /** Nodes switched on and online, over every backend read (null: none read). */
-  nodes: { online: number; total: number } | null;
+  /** The fleet's node numbers (`fleetNodeCounts`; null: no node listed). */
+  nodes: { online: number; total: number; offline?: number } | null;
   /** The severity of each Action needed line ("For later" left out). */
   severities: readonly Severity[];
   /** A source could not be read (edge attention): never "Works" with nothing behind it. */
@@ -108,7 +108,7 @@ export function overviewVerdict(v: VerdictInput): Verdict {
   if (nodes && nodes.online === 0)
     return { tone: 'bad', label: ['Down, no node online', count].filter(Boolean).join(', ') };
   if (a.critical > 0) return { tone: 'bad', label: `${count}, ${a.critical} critical` };
-  const offline = nodes ? nodes.total - nodes.online : 0;
+  const offline = nodes ? (nodes.offline ?? nodes.total - nodes.online) : 0;
   const parts = ['Works'];
   if (offline > 0) parts.push(`${plural(offline, 'node')} offline`);
   if (count) parts.push(count);
@@ -121,6 +121,48 @@ export function overviewVerdict(v: VerdictInput): Verdict {
 }
 
 // --- the headline -----------------------------------------------------------------------------------
+
+/** The fleet's node numbers: the hero's headline and stat, the verdict and the Nodes card all read these. */
+export interface NodeCounts {
+  /** Every row the Nodes card lists (and the Nodes tab): nodes, retiring nodes, origins added by hand. */
+  total: number;
+  /** Rows serving members now. */
+  online: number;
+  /** Rows that should serve and do not (a switched-off or retiring node is not offline). */
+  offline: number;
+}
+
+/**
+ * One count over the Nodes card's rows (nodesTable.ts `buildNodeRows`), so the
+ * hero's "N nodes online" and the card's "All N nodes" can never disagree. A
+ * backend node is online when its panel says so; an origin added by hand by
+ * its checks: green or amber serves, red does not. A node missing from
+ * `nodes` (pass only panels that were read) and a backend node's origin with
+ * no node row are listed but neither online nor offline. Null when there is no row, or when no row's state is known (the
+ * hero then says the status could not be read).
+ */
+export function fleetNodeCounts(rows: readonly NodeRow[], nodes: NodeIndex): NodeCounts | null {
+  let online = 0;
+  let offline = 0;
+  let unread = 0;
+  for (const row of rows) {
+    if (row.kind === 'retiring') continue;
+    if (row.kind === 'node') {
+      const view =
+        row.backend && row.nodeUuid
+          ? nodes.get(nodeKey(row.backend.slug, row.nodeUuid))
+          : undefined;
+      if (!view) unread++;
+      else if (view.isDisabled) continue;
+      else if (view.online) online++;
+      else offline++;
+    } else if (!row.byHand) unread++;
+    else if (row.dot === 'green' || row.dot === 'amber') online++;
+    else if (row.dot === 'red') offline++;
+  }
+  if (rows.length === 0 || (online + offline === 0 && unread > 0)) return null;
+  return { total: rows.length, online, offline };
+}
 
 /** "9 nodes online" (or "8 of 9 nodes online") and "1,284 people connected" (null: not known). */
 export function overviewHeadline(h: {

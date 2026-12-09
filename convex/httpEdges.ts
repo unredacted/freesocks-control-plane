@@ -841,6 +841,8 @@ const getHandler: Handler = async (ctx, _req, parts, _admin, _body, query) => {
       });
     }
     if (b === 'matrix' && !c) return json(await ctx.runQuery(internal.probes.matrix, {}));
+    // The last 24 hours by country and by address (checkHistory), for the Countries tab.
+    if (b === 'history' && !c) return json(await ctx.runQuery(internal.checkHistory.byCountry, {}));
     // Whether each enabled source is bringing back evidence (a failure is never a block).
     if (b === 'sources' && !c)
       return json(await ctx.runQuery(internal.probes.sourceHealthView, {}));
