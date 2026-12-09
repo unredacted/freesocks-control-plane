@@ -480,7 +480,7 @@
       required.some((i) => i.layers.includes(l) || (l === 'l7' && !!i.probeFailed)),
     );
   });
-  // Remnawave's "XX" (no country set) names no country.
+  // No country (Remnawave's "XX" included) is null: countryLabel reads flags.ts realCountry.
   const nodeCountry = $derived(countryLabel(pickedNode?.countryCode));
   /** Where an account's reason is fixed: its provider page, or nowhere (the transport). */
   function reasonLink(reason: string, id: string): string | null {

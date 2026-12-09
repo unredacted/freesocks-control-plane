@@ -153,12 +153,8 @@
       >
         <Table.Cell class="py-2.5">
           <div class="flex items-center gap-2.5">
-            {#if countryLabel(row.countryCode)}
-              <Flag code={row.countryCode} size="md" decorative class="shrink-0" />
-            {:else}
-              <!-- No country: keep the names in line. -->
-              <span class="h-[15px] w-[22px] shrink-0" aria-hidden="true"></span>
-            {/if}
+            <!-- No country draws an empty space of the same size: names stay in line. -->
+            <Flag code={row.countryCode} size="md" decorative class="shrink-0" />
             <div class="min-w-0">
               {#if href}
                 <Link

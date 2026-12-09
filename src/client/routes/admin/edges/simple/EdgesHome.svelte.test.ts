@@ -274,7 +274,7 @@ describe('Overview', () => {
     );
     const card = document.querySelector('a[href="/admin/servers/countries/XA"]');
     expect(card?.textContent).toMatch(/1 blocked/);
-    expect(card?.textContent).toMatch(/2 of 3 ways in work, 1 blocked/);
+    expect(card?.textContent).toMatch(/2 of 3 ways in reachable, 1 blocked/);
   });
 
   test('Getting started shows until a node is fronted', async () => {

@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { FLAG_CODES, flagSvg, normalizeCountry } from './flags';
+import { FLAG_CODES, flagSvg, normalizeCountry, realCountry } from './flags';
 
 describe('flags', () => {
   test('codes are read as upper-case alpha-2, with the usual aliases', () => {
@@ -9,6 +9,19 @@ describe('flags', () => {
     expect(normalizeCountry('')).toBeNull();
     expect(normalizeCountry(null)).toBeNull();
     expect(normalizeCountry('1A')).toBeNull();
+  });
+
+  test("the backend's unknown country (XX) and empty codes are no country at all", () => {
+    expect(realCountry('XX')).toBeNull();
+    expect(realCountry(' xx ')).toBeNull();
+    expect(realCountry('')).toBeNull();
+    expect(realCountry(null)).toBeNull();
+    expect(realCountry(undefined)).toBeNull();
+    expect(realCountry('USA')).toBeNull();
+    expect(realCountry('nl')).toBe('NL');
+    expect(realCountry('uk')).toBe('GB');
+    // A real code with no drawn flag is still a country (Flag draws its letters).
+    expect(realCountry('ZZ')).toBe('ZZ');
   });
 
   test('every censored country FCP checks from has a drawn flag', () => {

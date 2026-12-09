@@ -38,12 +38,17 @@
 
 <Link
   href={edgesPaths.country(code)}
-  class="bg-card hover:border-foreground/25 focus-visible:ring-ring/50 flex h-full min-w-0 flex-col gap-2.5 rounded-xl border px-4 py-3.5 outline-none focus-visible:ring-3"
+  class="bg-card hover:border-foreground/25 focus-visible:ring-ring/50 @container flex h-full min-w-0 flex-col gap-2.5 rounded-xl border px-4 py-3.5 outline-none focus-visible:ring-3"
 >
-  <span class="flex items-center gap-2">
-    <Flag {code} size="md" decorative />
-    <span class="min-w-0 truncate text-[15px] font-semibold">{name}</span>
-    <StatusPill kind={pill.kind} label={pill.label} class="ms-auto shrink-0" />
+  <!-- The name is never cut: in a narrow card the pill goes under it. -->
+  <span
+    class="flex flex-col items-start gap-1.5 @[19rem]:flex-row @[19rem]:items-center @[19rem]:gap-2"
+  >
+    <span class="flex min-w-0 items-center gap-2">
+      <Flag {code} size="md" decorative />
+      <span class="min-w-0 text-[15px] font-semibold break-words">{name}</span>
+    </span>
+    <StatusPill kind={pill.kind} label={pill.label} class="shrink-0 @[19rem]:ms-auto" />
   </span>
   {#if ways}<span class="text-muted-foreground text-[13px] tabular-nums">{ways}</span>{/if}
   {#if bars}

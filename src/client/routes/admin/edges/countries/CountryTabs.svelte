@@ -37,7 +37,7 @@
 
 <nav
   aria-label="Country"
-  class="border-border mb-5 flex items-center gap-x-5 overflow-x-auto border-b whitespace-nowrap"
+  class="border-border mb-5 flex items-center gap-x-5 overflow-x-auto overflow-y-hidden border-b whitespace-nowrap [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
 >
   {#each COUNTRY_TABS as t (t.id)}
     {@const c = counts[t.id]}

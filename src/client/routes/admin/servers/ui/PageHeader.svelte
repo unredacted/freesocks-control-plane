@@ -31,6 +31,7 @@
   import { cn } from '@client/lib/utils';
   import UpdatedAgo from '../../UpdatedAgo.svelte';
   import Flag from './Flag.svelte';
+  import { realCountry } from './flags';
   import type { PillKind } from './parts';
   import StatusPill from './StatusPill.svelte';
 
@@ -79,7 +80,7 @@
     </Link>
   {/if}
   <div class="flex flex-wrap items-center gap-x-4 gap-y-3 max-sm:items-start">
-    {#if flag}
+    {#if realCountry(flag)}
       <Flag code={flag} size="lg" class="max-sm:h-[26px] max-sm:w-[38px] max-sm:rounded-md" />
     {/if}
     <div class="min-w-0 flex-1 basis-48">

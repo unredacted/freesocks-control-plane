@@ -21,6 +21,7 @@ import {
   rowWorst,
   wayCell,
   waysLine,
+  waysReachable,
   waysMatrix,
 } from './countriesWords';
 
@@ -81,6 +82,9 @@ describe('the card', () => {
 
   it('ways line: N of M reachable, networks only when a round reached some', () => {
     expect(waysLine(totals(8, 1, 0), 5)).toBe('8 of 9 ways in reachable · 5 networks checked');
+    // The one phrase, shared with the Overview's country cards.
+    expect(waysReachable({ proven: 1, blocked: 1, unknown: 1 })).toBe('1 of 3 ways in reachable');
+    expect(waysReachable({ proven: 0, blocked: 0, unknown: 0 })).toBeNull();
     expect(waysLine(totals(1, 0, 0), 1)).toBe('1 of 1 way in reachable · 1 network checked');
     expect(waysLine(totals(1, 0, 0), null)).toBe('1 of 1 way in reachable');
     expect(waysLine(totals(0, 0, 0), 3)).toBeNull();

@@ -10,6 +10,9 @@
  *
  * Exports:
  *   normalizeCountry(code)  'gb', ' GB ', 'UK' -> 'GB'; null when not two letters
+ *   realCountry(code)       normalizeCountry, and null for the backend's unknown-country code `XX`:
+ *                           THE test for "is there a country to draw" (Flag, a node's place)
+ *   UNKNOWN_COUNTRY         'XX', what the backend (Remnawave) stores for "no country set"
  *   flagSvg(code)           the inner SVG markup, or null (unknown code)
  *   FLAG_CODES              every code with a drawn flag
  */
@@ -273,6 +276,18 @@ export function normalizeCountry(code: string | null | undefined): string | null
   const c = (code ?? '').trim().toUpperCase();
   if (!/^[A-Z]{2}$/.test(c)) return null;
   return ALIASES[c] ?? c;
+}
+
+/** What the backend (Remnawave) stores for a node with no country set. */
+export const UNKNOWN_COUNTRY = 'XX';
+
+/**
+ * The country a code names, or null: empty, malformed or `XX` (unknown) all mean "no country",
+ * so nothing is drawn or written for it (no flag tile, no "XX").
+ */
+export function realCountry(code: string | null | undefined): string | null {
+  const c = normalizeCountry(code);
+  return c === UNKNOWN_COUNTRY ? null : c;
 }
 
 /** The flag's inner SVG markup (a 30 x 20 box), or null for a code with no drawn flag. */

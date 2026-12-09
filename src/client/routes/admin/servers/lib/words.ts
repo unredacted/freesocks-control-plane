@@ -11,6 +11,7 @@ import type {
   ServerTree,
 } from '../../../../../shared/contracts/servers';
 import { runNeedStep } from '../../edges/lib/runNeedWords';
+import { realCountry } from '../ui/flags';
 import { tagOfName, transportName } from '../../../../lib/transportName';
 
 export type Dot = 'green' | 'amber' | 'red' | 'grey';
@@ -20,11 +21,26 @@ export interface NodeWords {
   sentence: string;
 }
 
+/**
+ * A node's dot and one sentence. `restarting`: an offline reading is its restart
+ * (`nodeRestarting`); `neverReached`: the backend has never reached it since it was
+ * enrolled (`intentNeverReached`), so offline means a port or an address to check.
+ */
 export function nodeWords(
-  n: Pick<NodeView, 'online' | 'isDisabled' | 'profile' | 'transports' | 'usersOnline'>,
-  opts: { restarting?: boolean } = {},
+  n: Pick<NodeView, 'online' | 'isDisabled' | 'profile' | 'transports' | 'usersOnline'> &
+    Partial<Pick<NodeView, 'port'>>,
+  opts: { restarting?: boolean; neverReached?: boolean } = {},
 ): NodeWords {
   if (n.isDisabled) return { dot: 'grey', sentence: 'Turned off on the backend.' };
+  if (!n.online && opts.neverReached && opts.restarting)
+    return { dot: 'amber', sentence: 'Being set up by the node role. Back in a moment.' };
+  if (!n.online && opts.neverReached) {
+    const port = n.port ? `port ${n.port}` : "the node's port";
+    return {
+      dot: 'red',
+      sentence: `The backend cannot reach this node yet. Check that ${port} is open to the backend and that its address is right.`,
+    };
+  }
   if (!n.profile) return { dot: 'amber', sentence: 'No config profile, so it serves nothing.' };
   if (n.transports.length === 0)
     return { dot: 'amber', sentence: 'Has a profile, but no transport is on.' };
@@ -68,13 +84,14 @@ export function ago(ms: number): string {
   return `${d} days ago`;
 }
 
-/** The country under a node name; the backend's `XX` placeholder is nothing. */
+/** A node's place, in words; no country (empty, null or the backend's `XX`, `realCountry`) is null. */
 export function countryLabel(code: string | null | undefined): string | null {
-  if (!code || code.toUpperCase() === 'XX') return null;
+  const cc = realCountry(code);
+  if (!cc) return null;
   try {
-    return new Intl.DisplayNames(['en'], { type: 'region' }).of(code.toUpperCase()) ?? code;
+    return new Intl.DisplayNames(['en'], { type: 'region' }).of(cc) ?? cc;
   } catch {
-    return code;
+    return cc;
   }
 }
 
@@ -136,15 +153,37 @@ export function nodesBeingChanged(
   );
 }
 
+/** Stages before the backend first saw the node online (`machine_ready` needs it online). */
+const BEFORE_ONLINE = new Set(['registered', 'bootstrap_available', 'machine_applied']);
+
+/**
+ * The backend has never reached this node since it was enrolled: it was never
+ * live (`staged`; a live node taken down is `unavailable`) and never got to
+ * `machine_ready`. Offline then is a closed port or a wrong address, never a restart.
+ */
+export function intentNeverReached(i: { disposition: string; stage: string }): boolean {
+  return i.disposition === 'staged' && BEFORE_ONLINE.has(i.stage);
+}
+
+/** A role run reports in at its start; three minutes covers the restart it causes. */
+const ROLE_RESTART_MS = 3 * 60_000;
+/** A role run's whole lease: a change still waiting on the role past it is not a restart. */
+const ROLE_RUN_MS = 20 * 60_000;
+
 /**
  * Whether the node an enrolled intent describes is being changed right now, so
  * an offline reading is its restart: the role reported in within the last
- * three minutes (a run starts with a report), the machine settings it was given
- * are not applied yet, a reconcile holds it, or its activation is running.
+ * three minutes (a run starts with a report); or, on a node the backend has
+ * reached before, its activation is running, or the machine settings it was
+ * given are not applied yet or a reconcile holds it, while the role's run may
+ * still be going (20 minutes since it reported; unbounded when it never has).
+ * A node never reached (`intentNeverReached`) only counts the fresh report.
  */
 export function intentRestarting(
   i: {
     state: string;
+    stage: string;
+    disposition: string;
     machineRevision: number;
     appliedRevision: number | null;
     roleSeenAt: string | null;
@@ -152,10 +191,27 @@ export function intentRestarting(
   },
   now: number,
 ): boolean {
-  if (i.state === 'pending') return true;
-  if (i.appliedRevision !== null && i.appliedRevision < i.machineRevision) return true;
+  const seen = i.roleSeenAt === null ? null : now - Date.parse(i.roleSeenAt);
+  if (seen !== null && seen < ROLE_RESTART_MS) return true;
+  if (intentNeverReached(i)) return false;
   if (i.run?.state === 'running') return true;
-  return i.roleSeenAt !== null && now - Date.parse(i.roleSeenAt) < 3 * 60_000;
+  const waiting =
+    i.state === 'pending' || (i.appliedRevision !== null && i.appliedRevision < i.machineRevision);
+  return waiting && (seen === null || seen < ROLE_RUN_MS);
+}
+
+/**
+ * An offline node's reading is its restart: an open change waits on it
+ * (`nodesBeingChanged`) or its intent says so (`intentRestarting`). A change never
+ * makes a node the backend has never reached read as restarting: it waits for nothing.
+ */
+export function nodeRestarting(
+  intent: Parameters<typeof intentRestarting>[0] | null,
+  beingChanged: boolean,
+  now: number,
+): boolean {
+  if (intent && intentNeverReached(intent)) return intentRestarting(intent, now);
+  return beingChanged || (!!intent && intentRestarting(intent, now));
 }
 
 export interface AttentionRow {

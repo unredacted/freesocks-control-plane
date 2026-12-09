@@ -353,12 +353,13 @@ describe('countryCards', () => {
       nodes,
     );
     expect(cards.map((c) => [c.code, c.pill.label, c.summary])).toEqual([
-      ['BY', '2 nodes at risk', 'All 3 ways in work'],
-      ['IR', '1 blocked', '8 of 9 ways in work, 1 blocked'],
-      ['KZ', 'Not known yet', '0 of 2 ways in work, 2 not known'],
+      // The Countries tab's own phrase (countriesWords waysReachable), then what the rest are.
+      ['BY', '2 nodes at risk', '3 of 3 ways in reachable'],
+      ['IR', '1 blocked', '8 of 9 ways in reachable, 1 blocked'],
+      ['KZ', 'Not known yet', '0 of 2 ways in reachable, 2 not known'],
       ['TR', 'Not checked', 'No address checked from there yet'],
-      ['CN', 'Reachable', '4 of 6 ways in work, 2 not known'],
-      ['RU', 'Reachable', 'All 3 ways in work'],
+      ['CN', 'Reachable', '4 of 6 ways in reachable, 2 not known'],
+      ['RU', 'Reachable', '3 of 3 ways in reachable'],
     ]);
     expect(cards.find((c) => c.code === 'IR')?.bars).toEqual(['warn', 'bad']);
     expect(cards.find((c) => c.code === 'RU')?.bars).toBeNull();

@@ -28,6 +28,7 @@ import { ROW_PILL, rowHref, type NodeRow, type RowDot } from '../lib/nodesTable'
 import { serversPaths } from '../lib/routes';
 import { edgesPaths } from '../../edges/lib/routes';
 import { formatBytes } from '../../edges/lib/format';
+import { waysReachable } from '../../edges/countries/countriesWords';
 import type { PillKind, UiTone } from '../ui/parts';
 import type { Severity } from './overviewModel';
 
@@ -387,7 +388,7 @@ export interface CountryCard {
   code: string;
   name: string;
   pill: { kind: PillKind; label: string };
-  /** One line: how many ways in work there. */
+  /** One line: how many ways in are reachable there (countriesWords `waysReachable`). */
   summary: string;
   bars: CheckMark[] | null;
   href: string;
@@ -404,12 +405,12 @@ function countryPill(t: CountryCardInput['totals']): { kind: PillKind; label: st
   return { kind: 'muted', label: 'Not checked' };
 }
 
+/** "8 of 9 ways in reachable, 1 blocked": the Countries tab's phrase, then what the rest are. */
 function countrySummary(t: CountryCardInput['totals']): string {
   const a = t.addresses;
-  const total = a.proven + a.blocked + a.unknown;
-  if (total === 0) return 'No address checked from there yet';
-  if (a.proven === total) return total === 1 ? 'The one way in works' : `All ${total} ways in work`;
-  const parts = [`${a.proven} of ${plural(total, 'way in', 'ways in')} work`];
+  const head = waysReachable(a);
+  if (!head) return 'No address checked from there yet';
+  const parts = [head];
   if (a.blocked > 0) parts.push(`${a.blocked} blocked`);
   if (a.unknown > 0) parts.push(`${a.unknown} not known`);
   return parts.join(', ');
