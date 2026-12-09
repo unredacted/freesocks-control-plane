@@ -240,9 +240,6 @@ const row = (o: Partial<NodeRow>): NodeRow => ({
   retiring: false,
   adoptable: false,
   runId: null,
-  online: null,
-  bars: null,
-  load: null,
   ...o,
 });
 const origin = (published: number) =>
