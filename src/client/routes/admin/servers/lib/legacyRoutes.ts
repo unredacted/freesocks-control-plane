@@ -50,8 +50,12 @@
  *     query (?section=, the origin details ?tab=edges|listeners|rotations|probes, or a
  *     bare ?edge= / ?rotation= / ?listener= / ?test= / ?front=1)
  *                                          -> the same page at its tab (nodeSections.ts `nodeSearch`)
+ *   /admin/servers/providers/:id?tab=countries|templates|inventory|credentials
+ *                                          -> the same page at Locations or Settings (+ ?part=templates|inventory;
+ *                                             accountList.ts `accountSearch`), also after the /admin/edges move
  */
 import { edgesPaths, originsToNodesSearch } from '../../edges/lib/routes';
+import { accountSearch } from '../../edges/providers/accountList';
 import { countrySearch } from '../../edges/countries/sections';
 import { groupOfSection } from '../../edges/settings/groups';
 import { isEverydayField } from '../../edges/settings/everyday';
@@ -178,6 +182,8 @@ const PREFIXES: ReadonlyArray<readonly [string, string]> = [
 ];
 
 const NODE_PAGE = /^\/admin\/servers\/(nodes|origins)\/[^/?]+$/;
+/** One provider account's page (not All templates, which shares the prefix). */
+const ACCOUNT_PAGE = /^\/admin\/servers\/providers\/(?!templates$)[^/?]+$/;
 
 /** The new address of a moved page, or null when `pathname` did not move. */
 export function legacyRedirect(pathname: string, search = ''): string | null {
@@ -186,6 +192,10 @@ export function legacyRedirect(pathname: string, search = ''): string | null {
   // A page that moved onto a node page lands on its tab in the same move (no chains).
   const q = to.indexOf('?');
   const path = q === -1 ? to : to.slice(0, q);
+  if (ACCOUNT_PAGE.test(path) && q !== -1) {
+    const tabbed = accountSearch(to.slice(q));
+    return tabbed === null ? to : `${path}${tabbed}`;
+  }
   if (!NODE_PAGE.test(path) || q === -1) return to;
   const tabbed = nodeSearch(to.slice(q));
   return tabbed === null ? to : `${path}${tabbed}`;
@@ -205,6 +215,11 @@ function movedTo(pathname: string, search: string): string | null {
     const tabbed = nodeSearch(renamed);
     if (tabbed !== null) return `${path}${tabbed}`;
     if (renamed !== search) return `${path}${renamed}`;
+  }
+  // A provider account's page: its old six tabs are three now.
+  if (ACCOUNT_PAGE.test(path)) {
+    const tabbed = accountSearch(search);
+    if (tabbed !== null) return `${path}${tabbed}`;
   }
   if (path === '/admin/servers/backends' || path === '/admin/backend-servers')
     return `${serversPaths.backends()}${search}`;

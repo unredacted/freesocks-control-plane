@@ -73,8 +73,11 @@ describe('an account Templates tab', () => {
     app = mountWithQuery(new QueryClient(), TemplatesPanel, { account });
     flushSync();
     expect(links()).toEqual([
-      ['Template shared', '/admin/servers/providers/acc-z?tab=templates&template=shared'],
-      ['Template mine', '/admin/servers/providers/acc-z?tab=templates&template=mine'],
+      [
+        'Template shared',
+        '/admin/servers/providers/acc-z?tab=settings&part=templates&template=shared',
+      ],
+      ['Template mine', '/admin/servers/providers/acc-z?tab=settings&part=templates&template=mine'],
     ]);
     const rows = [...document.querySelectorAll('tbody tr')].map((r) => r.textContent ?? '');
     expect(rows[0]).toContain('Every account');

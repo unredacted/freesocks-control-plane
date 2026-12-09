@@ -84,8 +84,8 @@
       {#if inventory.data?.inventoryAt}
         Read from the provider {relativeTime(inventory.data.inventoryAt)}.
         {#if foreign > 0}
-          {foreign} resource{foreign === 1 ? ' is' : 's are'} not an edge of FCP. FCP never changes or
-          deletes those.
+          {foreign} resource{foreign === 1 ? ' is' : 's are'} not an address of FCP. FCP never changes
+          or deletes those.
         {/if}
       {:else}
         Not read yet.
@@ -112,7 +112,7 @@
       <h3 class="text-sm font-semibold">Load balancers and fronts</h3>
       {#if inv.loadBalancers.length === 0}
         <AdminListState
-          emptyText="The provider lists no resource in this account. Provision an edge from a relay page to create the first one."
+          emptyText="The provider lists no resource in this account. Front a node to make the first one."
         />
       {:else}
         <Table.Root>
@@ -137,11 +137,11 @@
                 </Table.Cell>
                 <Table.Cell>
                   {#if inventoryOwner(r) === 'fcp'}
-                    <Badge variant="success">FCP edge</Badge>
+                    <Badge variant="success">FCP address</Badge>
                   {:else}
                     <Badge variant="warning">Foreign</Badge>
                     <div class="mt-0.5 text-xs text-muted-foreground">
-                      No edge of FCP references it
+                      No address of FCP uses it
                     </div>
                   {/if}
                 </Table.Cell>

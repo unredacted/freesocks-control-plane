@@ -3849,6 +3849,9 @@ http.route({
         action: sp.get('action') ?? undefined,
         actorType: sp.get('actorType') ?? undefined,
         since,
+        targetType: sp.get('targetType') ?? undefined,
+        targetId: sp.get('targetId') ?? undefined,
+        limit: sp.get('limit') ? Number(sp.get('limit')) || undefined : undefined,
       }),
     );
   }),

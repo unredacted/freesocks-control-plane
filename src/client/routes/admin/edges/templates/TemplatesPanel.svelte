@@ -2,7 +2,8 @@
   /**
    * The templates tables, their editor (a Sheet) and the delete dialog, shared
    * by "All templates" (`/admin/servers/providers/templates`) and an account's
-   * Templates tab (`/admin/servers/providers/:id?tab=templates`).
+   * Settings, under Advanced
+   * (`/admin/servers/providers/:id?tab=settings&part=templates`).
    *
    * URL state: `?template=<id>` opens the editor, `?template=new` starts a new
    * one (on All templates with `&provider=<id>`; on an account, for its
@@ -97,7 +98,7 @@
 
   const hrefOf = (id: string) =>
     account
-      ? edgesPaths.provider(account.id, { tab: 'templates', template: id })
+      ? edgesPaths.provider(account.id, { tab: 'settings', part: 'templates', template: id })
       : edgesPaths.templates({ template: id });
 
   // --- editor (Sheet) ------------------------------------------------------------------------------
@@ -232,7 +233,7 @@
                           <Badge variant="success">In use</Badge>
                           {#if stale}
                             <span class="ms-1 text-xs text-muted-foreground">
-                              changed since qualification
+                              changed since it was trusted
                             </span>
                           {/if}
                         {:else}
@@ -293,7 +294,7 @@
       </Sheet.Title>
       <Sheet.Description>
         {editorProvider
-          ? `${providerLabel(editorProvider)} parameters. A save that changes an account's template in use clears its qualification.`
+          ? `${providerLabel(editorProvider)} parameters. A save that changes an account's template in use clears its trust.`
           : 'Template parameters.'}
       </Sheet.Description>
     </Sheet.Header>
@@ -327,7 +328,7 @@
   bind:open={deleteOpen}
   kind="template"
   name={deleting?.name ?? ''}
-  body="Existing edges keep their parameters. New edges use another template."
+  body="Addresses in use keep their parameters. New addresses use another template."
   run={() => deleteTemplate(deleting!.id)}
   ondeleted={afterDelete}
 >
@@ -336,7 +337,7 @@
       {deletingUsers.map((a) => a.name).join(', ')}
       {deletingUsers.length === 1 ? 'names' : 'name'} this template. After the delete
       {deletingUsers.length === 1 ? 'it falls' : 'they fall'} back to the provider default and must be
-      qualified again.
+      trusted again.
     </p>
   {/if}
 </DeleteDialog>

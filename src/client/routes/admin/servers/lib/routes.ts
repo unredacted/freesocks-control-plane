@@ -34,7 +34,8 @@ export interface NodesParams {
   show?: string;
   sort?: 'name' | 'online';
   columns?: 'technical';
-  add?: 'backend' | 'origin';
+  /** `backend`: Add a backend; `origin`: Add an origin by hand; `node`: the Add a node dialog. */
+  add?: 'backend' | 'origin' | 'node';
   front?: '1';
   node?: string;
   run?: string;

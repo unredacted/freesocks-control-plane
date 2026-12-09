@@ -23,9 +23,9 @@
   const removing = $derived(account?.qualified === true);
   const CHECKLIST = [
     'The credential test passed with the credentials stored now.',
-    'A test edge was provisioned in this account and became healthy.',
-    'A real client session through that edge connected and survived sitting idle.',
-    'The live view of the edge shows the listeners, origin and addresses you expect.',
+    'A test address was made in this account and became healthy.',
+    'A real app session through that address connected and survived sitting idle.',
+    'The live view of the address shows the transports, node and IP addresses you expect.',
   ];
 </script>
 
@@ -33,9 +33,9 @@
   bind:open
   title={removing
     ? `Remove the trust of "${account?.name ?? ''}"?`
-    : `Trust override: trust "${account?.name ?? ''}" without a tested address?`}
+    : `Trust "${account?.name ?? ''}" without a tested address?`}
   body={removing
-    ? 'Provisioning and rotation skip this account until it is trusted again. Existing edges stay as they are.'
+    ? 'No new address or replacement is made here until it is trusted again. Addresses in use stay as they are.'
     : 'An account is normally trusted when a real session first confirms one of its addresses. This override trusts it on your word. Every new address still needs its own test. Confirm each point first.'}
   confirmLabel={removing ? 'Remove trust' : 'Trust this account'}
   danger={removing}
@@ -51,7 +51,7 @@
       </p>
     {/if}
     <p class="mt-2 text-muted-foreground">
-      Changing the credentials, settings or template in use clears the trust. Rotating credentials
+      Changing the credentials, settings or template in use clears the trust. Replacing credentials
       keeps it.
     </p>
   {/if}

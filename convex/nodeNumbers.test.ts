@@ -315,6 +315,23 @@ describe('check bars', () => {
     expect(tree.nodes[0]!.numbers).toEqual(row!.numbers);
   });
 
+  test('an IPv6-only address: its IPv6 checks are its path and land in the bars', async () => {
+    const { t, serverId, edgeId } = await fronted();
+    await t.run(async (ctx) => {
+      const edge = await ctx.db.get(edgeId);
+      await ctx.db.patch(edgeId, {
+        addresses: { ...edge!.addresses, v4: undefined, v6: '2001:db8::9' },
+      });
+    });
+    await probe(t, { kind: 'edge', ref: edgeId, target: '[2001:db8::9]:443', ipVersion: 6 }, 'IR', [
+      false,
+      false,
+    ]);
+    const [row] = await t.query(internal.nodeNumbers.forServer, { backendServerId: serverId });
+    const edge = row!.checks.addresses.find((x) => x.targetKind === 'edge')!;
+    expect(edge.countries.map((c) => [c.country, c.bars.at(-1)])).toEqual([['IR', 'bad']]);
+  });
+
   test('the by-country read (GET probes/history) sums every address per country and parses', async () => {
     const { t, relayId, edgeId } = await fronted();
     await probe(t, { kind: 'edge', ref: edgeId, target: '198.51.100.9:443' }, 'IR', [false, false]);

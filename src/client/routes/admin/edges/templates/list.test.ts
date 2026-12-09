@@ -35,30 +35,30 @@ describe('availableTo', () => {
 describe('templateRedirect', () => {
   it('lands a provider filter on the first account of that provider', () => {
     expect(templateRedirect({ provider: P, template: null }, accounts, templates)).toBe(
-      '/admin/servers/providers/acc-b?tab=templates',
+      '/admin/servers/providers/acc-b?tab=settings&part=templates',
     );
     expect(templateRedirect({ provider: Q, template: '' }, accounts, null)).toBe(
-      '/admin/servers/providers/acc-q?tab=templates',
+      '/admin/servers/providers/acc-q?tab=settings&part=templates',
     );
   });
 
   it('keeps the template open on the account', () => {
     expect(templateRedirect({ provider: P, template: 't-shared' }, accounts, templates)).toBe(
-      '/admin/servers/providers/acc-b?tab=templates&template=t-shared',
+      '/admin/servers/providers/acc-b?tab=settings&part=templates&template=t-shared',
     );
   });
 
   it("goes to the account a template is only for, when it is one of the provider's", () => {
     expect(templateRedirect({ provider: P, template: 't-zulu' }, accounts, templates)).toBe(
-      '/admin/servers/providers/acc-z?tab=templates&template=t-zulu',
+      '/admin/servers/providers/acc-z?tab=settings&part=templates&template=t-zulu',
     );
     // Its account was removed: the first account.
     expect(templateRedirect({ provider: P, template: 't-gone' }, accounts, templates)).toBe(
-      '/admin/servers/providers/acc-b?tab=templates&template=t-gone',
+      '/admin/servers/providers/acc-b?tab=settings&part=templates&template=t-gone',
     );
     // The templates are still loading: the first account.
     expect(templateRedirect({ provider: P, template: 't-zulu' }, accounts, null)).toBe(
-      '/admin/servers/providers/acc-b?tab=templates&template=t-zulu',
+      '/admin/servers/providers/acc-b?tab=settings&part=templates&template=t-zulu',
     );
   });
 

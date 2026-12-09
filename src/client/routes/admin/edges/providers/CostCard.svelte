@@ -17,13 +17,9 @@
   import { Input } from '@client/components/ui/input';
   import { Label } from '@client/components/ui/label';
   import { Switch } from '@client/components/ui/switch';
-  import {
-    Card,
-    CardContent,
-    CardDescription,
-    CardHeader,
-    CardTitle,
-  } from '@client/components/ui/card';
+  import Wallet from '@lucide/svelte/icons/wallet';
+  import Card from '../../servers/ui/Card.svelte';
+  import MoreText from '../components/MoreText.svelte';
   import type { EdgeProviderAccountAdmin } from '../../../../../shared/contracts/edges';
   import { invalidateProviders, setProviderCost } from '../../../../lib/edgesApi';
   import { EDGE_PROVIDER_META } from '../../../../lib/edgeProviderMeta';
@@ -112,26 +108,25 @@
   const spend = $derived(account.cost?.spend ?? null);
   const spendLine = $derived.by(() => {
     if (!spend) return null;
-    if (spend.edges === 0) return 'No live edge in this account now.';
+    if (spend.edges === 0) return 'No live address in this account now.';
     const total = totalWords(spend);
-    return `${spend.edges} live edge${spend.edges === 1 ? '' : 's'}. ${total ?? 'No price known for them.'}`;
+    return `${spend.edges} live address${spend.edges === 1 ? '' : 'es'}. ${total ?? 'No price known for them.'}`;
   });
   const CHOICE =
     'has-[:checked]:border-primary has-[:checked]:bg-primary/5 flex cursor-pointer items-start gap-3 rounded-md border p-3';
 </script>
 
-<Card>
-  <CardHeader>
-    <CardTitle class="text-base">Cost</CardTitle>
-    <CardDescription>
-      {cdn
-        ? 'What this CDN account costs you. FCP does not price CDNs, so say what you pay or that it is free.'
-        : "What this account's edges cost you. FCP reads list prices from the provider. Set it here if you pay something else."}
-    </CardDescription>
-  </CardHeader>
-  <CardContent class="space-y-4">
+<Card label="Cost and monthly limit" icon={Wallet}>
+  <div class="border-border/70 space-y-4 border-t px-4 py-3.5 sm:px-[18px]">
+    <p class="text-muted-foreground m-0 text-[13px]">
+      <MoreText
+        text={cdn
+          ? 'What this CDN account costs you. FCP does not price CDNs, so say what you pay or that it is free.'
+          : "What this account's addresses cost you. FCP reads list prices from the provider. Set it here if you pay something else."}
+      />
+    </p>
     <fieldset class="grid gap-2 sm:grid-cols-3">
-      <legend class="mb-1.5 text-sm font-medium">What you pay per edge</legend>
+      <legend class="mb-1.5 text-sm font-medium">What you pay per address</legend>
       {#if cdn}
         <label class={CHOICE}>
           <input type="radio" class="accent-primary mt-1" bind:group={paid} value="unset" />
@@ -156,13 +151,14 @@
     <div class="grid gap-4 sm:grid-cols-3">
       {#if paid === 'amount'}
         <NumberField
+          rangeInHelp={false}
           bind:value={amount}
           bind:invalid={badAmount}
-          label="Per edge a month"
+          label="Per address a month"
           min={0}
           max={1_000_000}
           step={0.01}
-          helper="What one edge of this account costs you each month."
+          helper="What one address of this account costs you each month."
         />
       {/if}
       {#if needsCurrency}
@@ -176,7 +172,9 @@
             aria-invalid={!currencyOk}
           />
           <p class="text-muted-foreground text-xs">
-            A three-letter code like EUR. Amounts in other currencies are never added to it.
+            <MoreText
+              text="A three-letter code like EUR. Amounts in other currencies are never added to it."
+            />
           </p>
         </div>
       {/if}
@@ -196,19 +194,21 @@
       <div class="space-y-3 rounded-md border p-3">
         <div class="flex items-center justify-between gap-3">
           <div>
-            <p class="text-sm font-medium">Monthly spend cap</p>
+            <p class="text-sm font-medium">Monthly limit</p>
             <p class="text-muted-foreground text-xs">
-              On: no new edge is created here once the monthly estimate would pass the cap. Edges
-              with no known price count as zero.
+              <MoreText
+                text="Stops new addresses once this month's estimate would pass it. Addresses with no known price count as zero."
+              />
             </p>
           </div>
           <Switch checked={capOn} onCheckedChange={(v) => (capOn = v === true)} />
         </div>
         {#if capOn}
           <NumberField
+            rangeInHelp={false}
             bind:value={cap}
             bind:invalid={badCap}
-            label={`Cap a month${currencyOk ? ` (${currency.trim().toUpperCase()})` : ''}`}
+            label={`Limit a month${currencyOk ? ` (${currency.trim().toUpperCase()})` : ''}`}
             min={0.01}
             max={1_000_000}
             step={0.01}
@@ -223,10 +223,10 @@
     {/if}
     {#if spend?.atCap && account.cost?.monthlyCap !== null && account.cost?.currency}
       <p class="text-sm text-amber-700 dark:text-amber-300" role="status">
-        At the cap: about {money(spend.monthly, account.cost.currency)} of {money(
+        At the limit: about {money(spend.monthly, account.cost.currency)} of {money(
           account.cost.monthlyCap ?? 0,
           account.cost.currency,
-        )} a month. No new edge is created here until the cap is raised or edges go.
+        )} a month. No new address is made here until the limit is raised or addresses go.
       </p>
     {/if}
 
@@ -236,5 +236,5 @@
         {save.isPending ? 'Saving' : 'Save'}
       </Button>
     </div>
-  </CardContent>
+  </div>
 </Card>

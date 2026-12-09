@@ -6,6 +6,14 @@ import {
   type NodeView,
 } from '../../../../../shared/contracts/servers';
 import {
+  fleetNodeCounts,
+  heroStats,
+  nodeKey,
+  nodeLines,
+  overviewHeadline,
+  overviewVerdict,
+} from '../overview/fleetModel';
+import {
   ROW_PILL,
   addressesWords,
   buildNodeRows,
@@ -729,5 +737,86 @@ describe('parseHiddenColumns', () => {
     expect(parseHiddenColumns('nope')).toEqual([]);
     expect(parseHiddenColumns('{"a":1}')).toEqual([]);
     expect(parseHiddenColumns(null)).toEqual([]);
+  });
+});
+
+describe('one node count', () => {
+  // The hero ("N nodes online", "Nodes online N of M") and the Nodes card ("Nodes N",
+  // "All N nodes") count the same rows: an origin added by hand is a node in both.
+  const withNumbers = (n: NodeView): NodeView =>
+    ({ ...n, numbers: NODE_NUMBERS_UNKNOWN, checks: null }) as unknown as NodeView;
+  const nodes = Array.from({ length: 7 }, (_, i) =>
+    withNumbers(node({ nodeUuid: `n-${i}`, name: `node-${i}` })),
+  );
+  const index = new Map(nodes.map((n) => [nodeKey('panel-a', n.nodeUuid), n] as const));
+  const countsOf = (extra: { nodes?: NodeView[]; origins?: OriginRow[]; dot?: string }) => {
+    const all = [...nodes, ...(extra.nodes ?? [])];
+    const idx = new Map(index);
+    for (const n of extra.nodes ?? []) idx.set(nodeKey('panel-a', n.nodeUuid), n);
+    const rows = buildNodeRows({
+      backends: [backend({ nodes: all, intents: [] })],
+      origins: extra.origins ?? [],
+      statuses: new Map(
+        (extra.origins ?? []).map((o) => [
+          o.relay.slug,
+          status({ dot: (extra.dot ?? 'green') as OriginStatus['dot'] }),
+        ]),
+      ),
+    });
+    return { rows, lines: nodeLines(rows, idx), counts: fleetNodeCounts(rows, idx) };
+  };
+
+  test('seven panel nodes and one origin added by hand: 8 in the hero and in the card', () => {
+    const { lines, counts } = countsOf({ origins: [origin('manual-one')] });
+    expect(lines).toHaveLength(8);
+    expect(counts).toEqual({ total: 8, online: 8, offline: 0 });
+    expect(counts!.total).toBe(lines.length);
+    expect(overviewHeadline({ nodes: counts, people: null, nodesUnread: false }).lead).toBe(
+      '8 nodes online',
+    );
+    const [stat] = heroStats({ nodes: counts, fronted: null, trafficToday: null, countries: null });
+    expect(stat).toMatchObject({ label: 'Nodes online', value: 8, unit: 'of 8' });
+  });
+
+  test('a red origin is offline, a switched-off node is listed but not offline', () => {
+    const red = countsOf({ origins: [origin('manual-one')], dot: 'red' });
+    expect(red.counts).toEqual({ total: 8, online: 7, offline: 1 });
+    expect(red.counts!.total).toBe(red.lines.length);
+    const off = countsOf({
+      nodes: [withNumbers(node({ nodeUuid: 'n-off', name: 'node-off', isDisabled: true }))],
+    });
+    expect(off.counts).toEqual({ total: 8, online: 7, offline: 0 });
+    expect(off.counts!.total).toBe(off.lines.length);
+    expect(
+      overviewVerdict({
+        nodes: off.counts,
+        severities: [],
+        incomplete: false,
+        nodesUnread: false,
+        anyBackend: true,
+      }).label,
+    ).toBe('Works');
+  });
+
+  test('no row, no count', () => {
+    expect(fleetNodeCounts([], new Map())).toBeNull();
+  });
+});
+
+describe('one node count, a panel not read', () => {
+  test('its origins are listed but not counted as online; nothing known is no count', () => {
+    const rows = buildNodeRows({
+      backends: [],
+      origins: [origin('fronted-one', panelNode('n-1'))],
+      statuses: new Map([['fronted-one', status()]]),
+    });
+    expect(rows).toHaveLength(1);
+    expect(fleetNodeCounts(rows, new Map())).toBeNull();
+    const withHand = buildNodeRows({
+      backends: [],
+      origins: [origin('fronted-one', panelNode('n-1')), origin('manual-one')],
+      statuses: new Map([['manual-one', status()]]),
+    });
+    expect(fleetNodeCounts(withHand, new Map())).toEqual({ total: 2, online: 1, offline: 0 });
   });
 });

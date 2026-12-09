@@ -38,6 +38,8 @@
         mixedIn: (e.reachability?.byCountry ?? [])
           .filter((c) => c.verdict === 'mixed')
           .map((c) => c.country),
+        accountId: e.accountId,
+        locationId: e.locationId,
       })),
   );
   const draining = $derived(edges.filter((e) => e.publication === 'draining').length);
