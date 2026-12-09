@@ -92,7 +92,7 @@ export const ADDRESS_BASIS_WORDS: Record<CountryViewAddressBasis, string> = {
     'Never reached from there in hours of checks from several networks, though it is reached elsewhere.',
   location: 'Nothing is decided for it yet, and its provider location is blocked there.',
   probes:
-    'Not graded. This is what outside probes alone see from there, and nothing acts on it until the country checks decide.',
+    'Not graded. This is what outside checks alone see from there, and nothing acts on it until the country checks decide.',
   none: 'Nothing has checked it from there yet.',
 };
 
@@ -102,15 +102,15 @@ export function addressWhy(a: CountryViewAddress): string {
   if (a.basis === 'probes' && a.evidence.probes) {
     const p = a.evidence.probes;
     if (a.state === 'blocked')
-      return `${base} Every probe there failed while other countries reached it.`;
+      return `${base} Every outside check there failed while other countries reached it.`;
     if (p.verdict === 'unreachable')
-      return `${base} Probes there failed, but it fails elsewhere too, so it is broken, not blocked.`;
+      return `${base} Outside checks there failed, but it fails elsewhere too, so it is broken, not blocked.`;
     if (p.verdict === 'mixed')
       return `${base} Some vantages there reached it and some did not, so it is not judged.`;
     if (p.verdict === 'unknown' && p.okVantages > 0 && p.failVantages === 0)
       return `${base} Too few vantages there reached it to call it working. That takes one on a home network, or two others.`;
     if (p.verdict === 'unknown' && p.failVantages > 0)
-      return `${base} Probes there failed, but from too few networks to call it blocked.`;
+      return `${base} Outside checks there failed, but from too few networks to call it blocked.`;
   }
   if (a.basis === 'checks') {
     const reason = countryReasonSentence(a.evidence.address?.reason);
@@ -118,7 +118,7 @@ export function addressWhy(a: CountryViewAddress): string {
   }
   // Probes did answer about it from there, but too long ago to count.
   if (a.basis === 'none' && a.evidence.answers.some((x) => x.lastAt !== null))
-    return 'No probe answer about it from there is recent enough to count.';
+    return 'No outside check from there is recent enough to count.';
   return base;
 }
 
@@ -189,7 +189,7 @@ export function probesLine(a: CountryViewAddress, now = Date.now()): string | nu
       : p.nameBlock === 'subdomain_blocked'
         ? ' Only this name is blocked there: its base domain gets through.'
         : '';
-  return `Probes ${verdict} (${counts}), ${when}.${never}${block}`;
+  return `Outside checks ${verdict} (${counts}), ${when}.${never}${block}`;
 }
 
 /** The last round with controls, in one line (null: no round on record). */
@@ -423,8 +423,8 @@ export function namesOnListsLine(l: CountryViewListener): string | null {
 
 const HANDED_REASON_WORDS: Record<CountryViewHandedReason, string> = {
   render_off: 'Members are not handed fronted addresses: rendering is off.',
-  origin_disabled: 'This origin is switched off.',
-  no_published: 'No published address serves this transport, so members get nothing through it.',
+  origin_disabled: 'This node is switched off.',
+  no_published: 'No address in use serves this transport, so members get nothing through it.',
 };
 
 /**
@@ -548,10 +548,11 @@ export function switchNotes(
   listed: { checkNamesInside: boolean; nameChecksRun: boolean } | null,
 ): string[] {
   const out: string[] = [];
-  if (!s.probes) out.push('Probes are off: nothing measures the addresses from outside.');
+  if (!s.probes)
+    out.push('Reachability checks are off: nothing measures the addresses from outside.');
   if (!s.countryChecks)
     out.push(
-      'Country checks are off. The states below come from outside probes only, and delivery does not act on them.',
+      'Country checks are off. The states below come from outside checks only, and delivery does not act on them.',
     );
   if (!s.render) out.push('Rendering is off: members are not handed fronted addresses.');
   if (s.render && !s.steering)
@@ -593,7 +594,7 @@ function quietPart(s: SourceCoverage, health: readonly ProbeSourceHealth[], now:
 }
 
 const NOT_ASKED =
-  'Edges are not checked from here. "Check edges from here" is off for this country: turn it on under Checks from here.';
+  'Addresses are not checked from here. "Check addresses from here" is off for this country: turn it on under Checks from here.';
 
 /**
  * One sentence for the countries list when the outside probes from there fall
@@ -607,15 +608,15 @@ export function coverageNote(
   now = Date.now(),
 ): string | null {
   if (!probesOn) return null;
-  if (!c.asked) return 'Edges are not checked from here.';
-  if (c.sources.length === 0) return 'No outside probe source is in use.';
+  if (!c.asked) return 'Addresses are not checked from here.';
+  if (c.sources.length === 0) return 'No outside check source is in use.';
   const fresh = c.sources.filter((s) => s.fresh);
   const quiet = c.sources.filter((s) => !s.fresh && s.lastAt !== null);
   if (fresh.length === 0 && quiet.length === 0)
-    return 'No probe has answered from here yet: the sources in use may have no vantage here.';
+    return 'No outside check has answered from here yet: the sources in use may have no vantage here.';
   const parts = quiet.map((s) => quietPart(s, health, now)).join('; ');
   if (fresh.length === 0)
-    return `No probe has answered from here in the last ${durationLabel(c.windowMs)}: ${parts}.`;
+    return `No outside check has answered from here in the last ${durationLabel(c.windowMs)}: ${parts}.`;
   if (quiet.length === 0) return null;
   return `Only ${andList(fresh.map((s) => sourceLabel(s.source)))} answers from here now: ${parts}.`;
 }
@@ -630,13 +631,13 @@ export function coverageLines(
   if (!probesOn) return [];
   if (!c.asked) return [NOT_ASKED];
   if (c.sources.length === 0)
-    return ['No outside probe source is in use, so nothing measures the addresses from here.'];
+    return ['No outside check source is in use, so nothing measures the addresses from here.'];
   const out: string[] = [];
   const fresh = c.sources.filter((s) => s.fresh);
   const window = durationLabel(c.windowMs);
   if (fresh.length === 0)
     out.push(
-      `No probe has answered from here in the last ${window}, so the probes judge nothing here.`,
+      `No outside check has answered from here in the last ${window}, so they judge nothing here.`,
     );
   else
     out.push(
@@ -684,7 +685,7 @@ export function namePoolLines(p: CountryViewNamePool | null | undefined): string
     );
   else if (p.networks === 'home' && p.eyeball < Math.min(p.needs, p.limit) && p.total >= p.needs)
     out.push(
-      `Globalping has ${home} here, fewer than the ${needs} a verdict needs. Probes come from home networks only, so checks from here may not reach a verdict. "Home networks first" in the probe settings tops them up with data centres.`,
+      `Globalping has ${home} here, fewer than the ${needs} a verdict needs. Probes come from home networks only, so checks from here may not reach a verdict. "Home networks first" in the Reachability settings tops them up with data centres.`,
     );
   if (p.total < p.needs)
     out.push(
@@ -698,7 +699,7 @@ export function totalsLine(t: CountryViewTotals): string {
   const a = t.addresses;
   const n = t.names;
   const total = a.proven + a.blocked + a.unknown;
-  const addr = `${a.proven} of ${plural(total, 'published address', 'published addresses')} ${a.proven === 1 ? 'works' : 'work'}, ${a.blocked} blocked${a.unknown > 0 ? `, ${a.unknown} not known` : ''}`;
+  const addr = `${a.proven} of ${plural(total, 'address in use', 'addresses in use')} ${a.proven === 1 ? 'works' : 'work'}, ${a.blocked} blocked${a.unknown > 0 ? `, ${a.unknown} not known` : ''}`;
   const names = `${plural(n.proven, 'SNI', 'SNIs')} ${n.proven === 1 ? 'works' : 'work'}, ${n.blocked} blocked, ${n.unknown} not judged`;
   return `${addr}. ${names}.`;
 }

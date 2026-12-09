@@ -24,13 +24,18 @@
   const summary = serverSummaryQuery();
   // The Nodes tab keeps the backend server the URL names (none: every backend).
   const backend = $derived(backendOf(router.search, summary.data?.instances ?? []) ?? undefined);
+  // Dev only: the shared building blocks (ui/Gallery.svelte). Vite turns the
+  // test into `false` in a production build, which then leaves the page out.
+  const gallery = import.meta.env.DEV ? () => import('./ui/Gallery.svelte') : null;
 </script>
 
 <AdminLayout>
   <ServersNav current={tabOf(section)} {backend} />
   <!-- Every control 44px tall on a phone (globals.css `.touch-44`). -->
   <div class="touch-44">
-    {#if section.from === 'edges'}
+    {#if gallery && router.pathname === '/admin/servers/ui'}
+      {#await gallery() then mod}<mod.default />{/await}
+    {:else if section.from === 'edges'}
       <EdgesPages route={section.route} />
     {:else if section.route.page === 'node'}
       <NodePage uuid={section.route.uuid} />

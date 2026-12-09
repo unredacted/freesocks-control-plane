@@ -1,6 +1,7 @@
 <script lang="ts">
   /**
-   * One coloured dot (green / amber / red / blue / grey). Decorative: the
+   * One coloured dot (green / amber / red / blue / grey), in the status tokens
+   * of globals.css. Decorative: the
    * sentence next to it carries the meaning, so it is hidden from readers.
    *
    * Props: dot: Dot; class?: string
@@ -15,11 +16,11 @@
   let { dot, class: className }: Props = $props();
 
   const COLOR: Record<Dot, string> = {
-    green: 'bg-emerald-500',
-    amber: 'bg-amber-500',
+    green: 'bg-success-solid',
+    amber: 'bg-warning-solid',
     red: 'bg-destructive',
-    blue: 'bg-sky-500',
-    grey: 'bg-muted-foreground/50',
+    blue: 'bg-info-solid',
+    grey: 'bg-muted-status',
   };
 </script>
 

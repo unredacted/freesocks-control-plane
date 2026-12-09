@@ -98,27 +98,27 @@ export type NotUsable = (typeof NOT_USABLE)[number];
 
 /** One short word per reason, for the row. The sheet says the rest. */
 export const NOT_USABLE_WORD: Record<NotUsable, string> = {
-  burned: 'Burned',
+  burned: 'Marked blocked',
   retired: 'Retired',
   refused: 'Refused',
   checking: 'Checking',
   blocked: 'Blocked',
   off_network: 'Off-network',
   list_off: 'List off',
-  no_port: 'No port',
+  no_port: 'No transport',
 };
 
 /** The same reason in a sentence, for the sheet. */
 export function notUsableSentence(reason: NotUsable, n: PageName, cc: string): string {
   switch (reason) {
     case 'burned':
-      return 'Burned. It is never used again, in any list.';
+      return 'Marked blocked. It is never used again, in any list.';
     case 'retired':
       return 'Retired. It is no longer given out.';
     case 'refused':
       if (n.list.router)
-        return `Its own site does not serve it, so no port can hand it out. ${checkWords(n.row)}`.trim();
-      return `Its list's cover site does not serve it, so a port with that cover site cannot hand it out. ${
+        return `Its own site does not serve it, so no transport can hand it out. ${checkWords(n.row)}`.trim();
+      return `Its list's cover site does not serve it, so a transport with that cover site cannot hand it out. ${
         (n.row.code && CHECK_WORDS[n.row.code]) || ''
       }`.trim();
     case 'checking':
@@ -129,12 +129,12 @@ export function notUsableSentence(reason: NotUsable, n: PageName, cc: string): s
       return `Blocked ${whereWords(cc)}. Members there never get it.`;
     case 'off_network':
       if (n.row.site)
-        return 'Its own site is on another network than every front of its port, so no front offers it. Allow it off-network to hand it out anyway.';
+        return 'Its own site is on another network than every front of its transport, so no front offers it. Allow it off-network to hand it out anyway.';
       return 'It resolves outside its list’s network. Allow it off-network to use it anyway.';
     case 'list_off':
       return `Its list, ${n.list.label}, is off.`;
     case 'no_port':
-      return `No port uses its list, ${n.list.label}, yet.`;
+      return `No transport uses its list, ${n.list.label}, yet.`;
   }
 }
 
@@ -202,11 +202,11 @@ export const PREFERENCE_STATE_WORDS: Record<PreferenceState, string> = {
   waiting_test: 'Preferred and on the node. A test there hands it to members.',
   to_send: 'Preferred. It goes to the node with the next send.',
   no_fronted_node:
-    'Preferred and on the node, but no node behind its port is fronted yet, so no member gets it.',
+    'Preferred and on the node, but no node on its transport is fronted yet, so no member gets it.',
   waiting_room:
-    'Preferred, waiting for room. Its port’s list is full: it goes on once a drain frees a slot.',
+    'Preferred, waiting for room. Its transport’s list is full: it goes on once a retiring SNI frees a slot.',
   blocked_there: 'Preferred, but blocked here, so it is never offered here.',
-  unusable: 'Preferred, but no port can hand it out now.',
+  unusable: 'Preferred, but no transport can hand it out now.',
 };
 
 // --- country chips ----------------------------------------------------------------------------
@@ -418,12 +418,12 @@ export function siteSentence(r: SniNameRow): string | null {
   const where = s.networks.length
     ? `Its own site is on ${s.networks.join(', ')}.`
     : 'Its own site is on no network FCP knows.';
-  if (s.fronts === 0) return `${where} No front of its port is published yet.`;
-  if (s.offNetwork === 0) return `${where} Every front of its port is on its network.`;
+  if (s.fronts === 0) return `${where} No front of its transport is in use yet.`;
+  if (s.offNetwork === 0) return `${where} Every front of its transport is on its network.`;
   const off =
     s.offNetwork === s.fronts
-      ? `Every front of its port (${s.fronts}) is on another network`
-      : `${s.offNetwork} of ${plural(s.fronts, 'front')} of its port are on another network`;
+      ? `Every front of its transport (${s.fronts}) is on another network`
+      : `${s.offNetwork} of ${plural(s.fronts, 'front')} of its transport are on another network`;
   return r.useAnyway
     ? `${where} ${off}, and it is allowed there.`
     : `${where} ${off}, so ${s.offNetwork === 1 ? 'that front does' : 'those fronts do'} not offer it.`;
@@ -444,7 +444,7 @@ export function deliverySentence(r: SniNameRow): string {
     case 'idle':
       if (!d.onNode) return 'Checked. Not on a node yet.';
       return d.nodes === 0
-        ? 'On the node. No node behind its port is fronted yet, so no member gets it.'
+        ? 'On the node. No node on its transport is fronted yet, so no member gets it.'
         : 'On the node. No member gets it yet.';
     case 'checking':
       return 'Being checked against the cover site.';

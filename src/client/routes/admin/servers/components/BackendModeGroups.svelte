@@ -30,12 +30,12 @@
     <p class="text-muted-foreground text-sm">Its mode groups could not be read just now.</p>
   {:else if tree.data && !tree.data.state.observedAt && tree.data.modeGroups.length === 0}
     <p class="text-muted-foreground text-sm">
-      Its mode groups show once its panel has been read.
+      Its mode groups show once the backend has been read.
       <Link
         href={edgesPaths.settings({ field: 'manage.observe' })}
         class="underline underline-offset-2"
       >
-        Read panels every ten minutes
+        Read backends every ten minutes
       </Link>
       is in Settings, Maintenance.
     </p>

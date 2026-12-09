@@ -2478,12 +2478,17 @@ chunk, every page under `/admin/servers`, one quiet tab bar,
 (`servers/components/ServersNav.svelte`; every path and its tab in docs/servers.md "The page").
 `edges/EdgesPages.svelte` picks this folder's pages; `servers/ServersSection.svelte` draws the
 tab bar for both. The old `/admin/edges/...` addresses redirect (`servers/lib/legacyRoutes.ts`).
-The section has two faces:
+Every screen speaks the glossary of docs/servers.md "Words": node (never origin or relay),
+address (never edge), transport (never listener or inbound), in use / spare / retiring, replace
+(never rotate or burn), trusted, paused for safety, SNI list, app, reachability. There is one set of
+words for the simple screens and the technical pages alike (`src/client/lib/edgeCodes.ts` and the
+words modules say it directly; `adminCopy.test.ts` pins it). The code keeps its names: what the
+words call a node behind addresses is a `relays` row (an "origin" in this document), an address an
+`edges` row.
 
-**The simple screens** (`simple/`, plain words: origin -> fronted node, edge -> address,
-published / standby / draining -> in use / spare / retiring, rotate -> replace address,
-qualified -> trusted, quarantine -> paused for safety; `PLAIN_WORDS` in
-`src/client/lib/edgeCodes.ts`):
+The section has the simple screens and the technical pages.
+
+**The simple screens** (`simple/`):
 
 - **Overview** (`/admin/servers`, `EdgesHome`, the Overview tab): "Is anything wrong, and what do I
   do?" It asks nothing of the server for itself: it reads what the other tabs read, and
@@ -2620,7 +2625,7 @@ setup-runs/plan` lists the transports in words, a closed "Not supported yet" dis
   spare address in ... and test it", § "Provider sets"); Add a location, with the regions an account
   reaches, and Remove, § "Provider sets"; Replace and Add a spare take a "Where" choice),
   "Recent activity" (the
-  timeline through `plainAuditActionLabel`; each event opens its details in a side sheet, from
+  timeline through `auditActionLabel`; each event opens its details in a side sheet, from
   `GET relays/{id}/timeline/{auditId}`: who or what did it, how it ended, the addresses, run,
   transport, probe target or setup run it names as links, its other recorded facts, and the
   other steps of its run), and More: add

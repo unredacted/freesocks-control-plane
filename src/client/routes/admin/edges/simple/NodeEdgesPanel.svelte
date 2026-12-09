@@ -91,10 +91,9 @@
   import { router } from '@client/stores/router.svelte';
   import { searchParam } from '@client/lib/urlState.svelte';
   import {
-    PLAIN_ATTENTION_ACTION_LABELS,
+    ATTENTION_ACTION_LABELS,
     codeExplain,
     codeLabel,
-    plainWords,
     restorePhaseWords,
     SKIP_DIRECT,
     skipDirectHeldWords,
@@ -368,7 +367,7 @@
       (putInUse.code === 'pool_reserved' || slotOf(putInUse.edgeId!)?.takesSlot === false),
   );
   const PUBLISH = ATTENTION_ACTION_PLAN.publish.confirm;
-  const publishDeps = attentionCallDeps(qc, { plain: true });
+  const publishDeps = attentionCallDeps(qc);
   let putInUseOpen = $state(false);
 
   // Replace: one published address, or a choice when several are in use.
@@ -819,7 +818,7 @@
   {#if replacing}
     <ReplaceDialog
       open={true}
-      plain
+      brief
       kind={replacing.kind}
       spareEdgeId={replacing.spareEdgeId ?? null}
       {relay}
@@ -891,9 +890,9 @@
     {@const item = putInUse}
     <ActionConfirm
       bind:open={putInUseOpen}
-      title={plainWords(PUBLISH.title)}
-      body={plainWords(PUBLISH.body)}
-      confirmLabel={PLAIN_ATTENTION_ACTION_LABELS.publish}
+      title={PUBLISH.title}
+      body={PUBLISH.body}
+      confirmLabel={ATTENTION_ACTION_LABELS.publish}
       run={() => runAttentionCall(item, publishDeps)}
     />
   {/if}

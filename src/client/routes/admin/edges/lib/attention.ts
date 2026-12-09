@@ -12,8 +12,8 @@
  *
  * Exports: attentionTarget(item), ATTENTION_ACTION_PLAN, attentionCallable(item),
  *          attentionSubject(item), attentionWho(item), attentionFactsLine(item),
- *          attentionHeading(item, plain),
- *          attentionActionLabel(item, plain), AttentionPlan, AttentionConfirmCopy.
+ *          attentionHeading(item),
+ *          attentionActionLabel(item), AttentionPlan, AttentionConfirmCopy.
  */
 import { transportName } from '../../../../lib/transportName';
 import type { z } from 'zod';
@@ -29,7 +29,6 @@ import {
   ATTENTION_ACTION_LABELS,
   CLIENT_CHECK_COPY,
   CLIENT_CHECK_ENGINE_LABELS,
-  PLAIN_ATTENTION_ACTION_LABELS,
   codeExplain,
   codeFix,
   codeLabel,
@@ -59,19 +58,18 @@ export const ATTENTION_ACTION_PLAN = {
   publish: {
     type: 'call',
     confirm: {
-      // Plain words: "Put this address in use?", "...start receiving this address...".
-      title: 'Publish this edge?',
-      body: 'Members of this origin start receiving this edge on their next subscription refresh.',
-      confirmLabel: 'Publish',
+      title: 'Put this address in use?',
+      body: 'Members of this node start receiving this address on their next subscription refresh.',
+      confirmLabel: 'Put it in use',
       danger: false,
     },
   },
   provision: {
     type: 'call',
     confirm: {
-      title: 'Provision a new edge?',
+      title: 'Create a new address?',
       body: "Creates a billable resource at the provider and counts against today's account budget.",
-      confirmLabel: 'Provision',
+      confirmLabel: 'Create an address',
       danger: false,
     },
   },
@@ -79,9 +77,9 @@ export const ATTENTION_ACTION_PLAN = {
   rotate: {
     type: 'call',
     confirm: {
-      title: 'Replace this edge?',
-      body: 'A new edge is provisioned and published, then the current one drains and is destroyed. Members move over on their next subscription refresh.',
-      confirmLabel: 'Replace edge',
+      title: 'Replace this address?',
+      body: 'A new address is created and put in use, then the current one retires and is destroyed. Members move over on their next subscription refresh.',
+      confirmLabel: 'Replace the address',
       danger: true,
     },
   },
@@ -94,17 +92,17 @@ export const ATTENTION_ACTION_PLAN = {
   thaw: {
     type: 'call',
     confirm: {
-      title: 'Resume edge work?',
-      body: 'Provisioning, publishing and automatic rotation are allowed again for the whole fleet.',
-      confirmLabel: 'Resume',
+      title: 'Resume new work?',
+      body: 'Creating addresses, putting them in use and automatic replacement are allowed again for the whole fleet.',
+      confirmLabel: 'Resume new work',
       danger: false,
     },
   },
   rebalance: {
     type: 'call',
     confirm: {
-      title: 'Make room for the listener?',
-      body: 'One duplicate edge goes back to standby to free a slot for the uncovered listener. Its members move on their next subscription refresh.',
+      title: 'Make room for the transport?',
+      body: 'One extra address goes back to spare to free a slot for the uncovered transport. Its members move on their next subscription refresh.',
       confirmLabel: 'Make room',
       danger: true,
     },
@@ -234,14 +232,14 @@ function factString(item: AttentionItem, key: string): string | null {
 }
 
 /**
- * What the row is about, in words: "origin <slug>", plus its transport when
+ * What the row is about, in words: "Node <slug>", plus its transport when
  * known (named by its tag; a listener with no backend transport by its key).
  */
 export function attentionSubject(item: AttentionItem): string {
   const parts: string[] = [];
-  if (item.relaySlug) parts.push(`Origin ${item.relaySlug}`);
+  if (item.relaySlug) parts.push(`Node ${item.relaySlug}`);
   if (item.listenerTag) parts.push(`transport ${transportName(item.listenerTag)}`);
-  else if (item.listenerKey) parts.push(`listener ${item.listenerKey}`);
+  else if (item.listenerKey) parts.push(`transport ${item.listenerKey}`);
   return parts.join(', ');
 }
 
@@ -287,15 +285,17 @@ export function attentionFactsLine(item: AttentionItem, opts: { brief?: boolean 
   if (name !== null) out.push(location ? `Account ${name}, ${location}` : `Account ${name}`);
   // A thin family: which one, and how many of its names qualify.
   const family = str('familyLabel') ?? str('family');
-  if (family !== null) out.push(`Family ${family}`);
+  if (family !== null) out.push(`SNI list ${family}`);
   const qualifying = num('qualifying');
   if (qualifying !== null)
-    out.push(`${qualifying} ${qualifying === 1 ? 'SNI qualifies' : 'SNIs qualify'}`);
+    out.push(
+      `${qualifying} ${qualifying === 1 ? 'SNI passes its check' : 'SNIs pass their check'}`,
+    );
   const op = str('op');
   if (op !== null) out.push(op === 'create' ? 'Creating the Host' : 'Deleting the Host');
   const published = num('published');
   const desired = num('desired');
-  if (published !== null && desired !== null) out.push(`${published} of ${desired} published`);
+  if (published !== null && desired !== null) out.push(`${published} of ${desired} in use`);
   // Addresses per location: the fewest in use of a transport there, of the count.
   const wanted = num('wanted');
   const inUse = num('inUse');
@@ -410,22 +410,24 @@ export function attentionFactsLine(item: AttentionItem, opts: { brief?: boolean 
 /**
  * A row's title and explanation: its kind's copy, except a failed run, which
  * is named by what it was (a spare that could not be built is no replacement,
- * `failedRunLabel`). `plain` words are final; the others go through the
- * screen's own wording.
+ * `failedRunLabel`), and the kinds whose facts give the row words of its own.
+ * `own` says the explanation is this item's, not its kind's (a group of rows
+ * says the kind's once, so a nested row shows only its own).
  */
-export function attentionHeading(
-  item: Pick<AttentionItem, 'kind' | 'facts'>,
-  plain: boolean,
-): { label: string; explain: string; final: boolean } {
-  const run = item.kind === 'rotation_failed' ? failedRunLabel(item.facts, plain) : null;
-  if (run) return { ...run, final: true };
+export function attentionHeading(item: Pick<AttentionItem, 'kind' | 'facts'>): {
+  label: string;
+  explain: string;
+  own: boolean;
+} {
+  const run = item.kind === 'rotation_failed' ? failedRunLabel(item.facts) : null;
+  if (run) return { ...run, own: true };
   const reality = item.kind === 'reality_refuses_clients' ? realityRowWords(item.facts) : null;
-  if (reality) return { label: codeLabel(item.kind), explain: reality, final: true };
+  if (reality) return { label: codeLabel(item.kind), explain: reality, own: true };
   const refused = item.kind === 'client_refused' ? clientRefusedWords(item.facts) : null;
-  if (refused) return { label: codeLabel(item.kind), explain: refused, final: true };
+  if (refused) return { label: codeLabel(item.kind), explain: refused, own: true };
   const front = item.kind === 'front_host_unused' ? frontUnusedWords(item.facts) : null;
-  if (front) return { label: codeLabel(item.kind), explain: front, final: true };
-  return { label: codeLabel(item.kind), explain: codeExplain(item.kind), final: false };
+  if (front) return { label: codeLabel(item.kind), explain: front, own: true };
+  return { label: codeLabel(item.kind), explain: codeExplain(item.kind), own: false };
 }
 
 /**
@@ -486,9 +488,8 @@ function clientRefusedWords(facts: AttentionItem['facts']): string | null {
 /** The row's button: a failed run opens that run (its drawer), whatever its action says. */
 export function attentionActionLabel(
   item: Pick<AttentionItem, 'kind' | 'action' | 'rotationId'>,
-  plain: boolean,
 ): string {
   if (item.kind === 'rotation_failed' && item.rotationId && item.action === 'open_relay')
-    return plain ? PLAIN_ATTENTION_ACTION_LABELS.open_run : ATTENTION_ACTION_LABELS.open_run;
-  return plain ? PLAIN_ATTENTION_ACTION_LABELS[item.action] : ATTENTION_ACTION_LABELS[item.action];
+    return ATTENTION_ACTION_LABELS.open_run;
+  return ATTENTION_ACTION_LABELS[item.action];
 }

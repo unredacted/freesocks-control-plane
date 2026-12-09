@@ -77,7 +77,7 @@
   );
 
   /** The server-call attention actions (AttentionList has already confirmed the disruptive ones). */
-  const attentionDeps = attentionCallDeps(qc, { plain: false });
+  const attentionDeps = attentionCallDeps(qc);
   const onAction = (item: AttentionItem) => runAttentionCall(item, attentionDeps);
 
   let thawOpen = $state(false);

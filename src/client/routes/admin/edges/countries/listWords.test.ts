@@ -143,10 +143,10 @@ describe('edge addresses against a list', () => {
     expect(watchWaitsLine({ ...l, fresh: false, active: {} as never }, true)).toMatch(/stale/);
     expect(watchWaitsLine({ ...l, active: {} as never }, true)).toBeNull();
     expect(edgeCountsLine({ listed: 2, not_listed: 1, left: 1, checking: 0 })).toBe(
-      'Of 4 edge addresses: 2 addresses on it, 1 left it, 1 never on it.',
+      'Of 4 addresses: 2 addresses on it, 1 left it, 1 never on it.',
     );
     expect(edgeCountsLine({ listed: 0, not_listed: 0, left: 0, checking: 0 })).toBe(
-      'No edge has an IP address to check.',
+      'No address has an IP to check.',
     );
   });
 

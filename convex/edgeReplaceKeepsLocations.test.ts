@@ -251,7 +251,7 @@ describe('the monthly cap and the refill of a location that lost its address', (
       facts: { published: 3, desired: 5, capFits: 6, capWanted: 8 },
     });
     expect(attentionFactsLine(below as never)).toBe(
-      '3 of 5 published · The cap fits 6 addresses, 8 wanted',
+      '3 of 5 in use · The cap fits 6 addresses, 8 wanted',
     );
     // The node page no longer promises that upkeep adds them.
     const view = (await w.t.query(internal.edgeProviderSets.view, { relayId: w.relayId }))!;

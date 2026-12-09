@@ -54,10 +54,6 @@ import {
   failedRunLabel,
   humanizeCode,
   phaseLabel,
-  PLAIN_ATTENTION_ACTION_LABELS,
-  PLAIN_WORDS,
-  plainAuditActionLabel,
-  plainWords,
   providerAnswerWords,
   RESTORE_PHASE_WORDS,
   restorePhaseWords,
@@ -192,7 +188,7 @@ describe('EDGE_REFUSAL_COPY', () => {
       expect(EDGE_REFUSAL_COPY[code]?.explain.trim()).toBeTruthy();
       expect(EDGE_CODE_COPY[code]).toBe(EDGE_REFUSAL_COPY[code]);
     }
-    expect(codeLabel('needs_rotation')).toBe('Needs a rotation');
+    expect(codeLabel('needs_rotation')).toBe('Needs a replacement');
     expect(codeFix('host_adopt_required')).toContain('Adopt a Host');
     // Only a refusal whose server message names the reason lets it replace the fix.
     const fromServer = Object.entries(EDGE_REFUSAL_COPY)
@@ -332,8 +328,8 @@ describe('code helpers', () => {
 
   test('known codes resolve through the table', () => {
     expect(codeLabel('pool_empty')).toBe('Pool empty');
-    expect(codeExplain('pool_empty')).toMatch(/published/);
-    expect(codeFix('pool_empty')).toBe('Publish an edge.');
+    expect(codeExplain('pool_empty')).toMatch(/in use/);
+    expect(codeFix('pool_empty')).toBe('Put an address in use.');
     expect(codeFix('not_found')).toBeUndefined();
     // A rejected token says which token kinds FCP accepts, per provider, not a bare "1000".
     expect(codeLabel('token_rejected')).toBe('Token rejected');
@@ -344,7 +340,7 @@ describe('code helpers', () => {
 
   test('unknown codes are humanised, never returned bare', () => {
     expect(codeLabel('some_new_server_code')).toBe('Some new server code');
-    expect(codeLabel('edge.needs_rotation')).toBe('Edge needs rotation');
+    expect(codeLabel('edge.needs_rotation')).toBe('Address needs replacement');
     expect(codeExplain('some_new_server_code')).toBe('The server reported Some new server code.');
     expect(codeFix('some_new_server_code')).toBeUndefined();
     // A provider's own number (or an HTTP status) is named as one, never shown bare.
@@ -357,7 +353,7 @@ describe('code helpers', () => {
   test('humanizeCode keeps the acronyms operators read', () => {
     expect(humanizeCode('l7_auto_select_blocked')).toBe('L7 auto select blocked');
     expect(humanizeCode('dns_zone_missing')).toBe('DNS zone missing');
-    expect(humanizeCode('origin-tls-mismatch')).toBe('Origin TLS mismatch');
+    expect(humanizeCode('origin-tls-mismatch')).toBe('Node TLS mismatch');
     expect(humanizeCode('')).toBe('');
   });
 });
@@ -380,7 +376,7 @@ describe('phase, status and step maps', () => {
       'cancelled',
     ];
     for (const p of phases) expect(ROTATION_PHASE_LABELS[p]).toBeTruthy();
-    expect(phaseLabel('host_flipping')).toBe('Flipping Hosts');
+    expect(phaseLabel('host_flipping')).toBe('Updating the backend');
     expect(phaseLabel('brand_new_phase')).toBe('Brand new phase');
   });
 
@@ -399,7 +395,7 @@ describe('phase, status and step maps', () => {
       'needs_operator',
     ];
     for (const s of statuses) expect(EDGE_STATUS_LABELS[s]).toBeTruthy();
-    expect(edgeStatusLabel('needs_operator')).toBe('Needs operator');
+    expect(edgeStatusLabel('needs_operator')).toBe('Needs you');
   });
 
   test('setup steps, statuses and attention actions are fully labelled', () => {
@@ -430,36 +426,37 @@ describe('phase, status and step maps', () => {
     expect(outsideReachTone('unchecked')).toBe('muted');
   });
 
-  test('audit actions map to words with a fallback', () => {
-    expect(auditActionLabel('edge.published')).toBe('Edge published');
-    expect(auditActionLabel('admin.edge.something_odd')).toBe('Edge something odd');
-    expect(auditActionLabel('probe.new_thing')).toBe('Probe new thing');
+  test('audit actions map to words with a fallback in the glossary words', () => {
+    expect(auditActionLabel('edge.published')).toBe('Address in use');
+    expect(auditActionLabel('admin.edge.something_odd')).toBe('Address something odd');
+    expect(auditActionLabel('probe.new_thing')).toBe('Reachability new thing');
+    expect(auditActionLabel('relay.create')).toBe('Node added');
+    expect(auditActionLabel('admin.edge.test_provision')).toBe('Test address requested');
+    expect(auditActionLabel('edge.template.create')).toBe('Template created');
+    expect(auditActionLabel('edge.destroy_failed')).toBe('Address destroy failed');
   });
 
   test('a failed run is named by what it was: a spare is no replacement', () => {
     const spare = { kind: 'provision', spare: true };
-    expect(plainAuditActionLabel('edge.rotation_failed', spare)).toBe('Adding a spare failed');
-    expect(plainAuditActionLabel('edge.rotation_failed', { kind: 'provision', spare: false })).toBe(
+    expect(auditActionLabel('edge.rotation_failed', spare)).toBe('Adding a spare failed');
+    expect(auditActionLabel('edge.rotation_failed', { kind: 'provision', spare: false })).toBe(
       'Adding an address failed',
     );
-    expect(plainAuditActionLabel('edge.rotation_failed', { kind: 'publish' })).toBe(
+    expect(auditActionLabel('edge.rotation_failed', { kind: 'publish' })).toBe(
       'Putting an address in use failed',
     );
     // A replacement, or a row from before the kind was recorded, stays a replacement.
-    expect(plainAuditActionLabel('edge.rotation_failed', { kind: 'replace' })).toBe(
+    expect(auditActionLabel('edge.rotation_failed', { kind: 'replace' })).toBe(
       'Replacement failed',
     );
-    expect(plainAuditActionLabel('edge.rotation_failed')).toBe('Replacement failed');
-    expect(auditActionLabel('edge.rotation_failed', spare)).toBe('Standby provision failed');
-    expect(auditActionLabel('edge.rotation_failed', { kind: 'replace' })).toBe('Rotation failed');
-    expect(failedRunLabel(spare, true)?.explain).toBe(
-      'A new spare address for this fronted node could not be created.',
+    expect(auditActionLabel('edge.rotation_failed')).toBe('Replacement failed');
+    expect(failedRunLabel(spare)?.explain).toBe(
+      'A new spare address for this node could not be created.',
     );
-    for (const plain of [true, false])
-      for (const f of [spare, { kind: 'provision', spare: false }, { kind: 'publish' }]) {
-        const w = failedRunLabel(f, plain)!;
-        expect(`${w.label} ${w.explain}`).not.toMatch(/—|_|replace/i);
-      }
+    for (const f of [spare, { kind: 'provision', spare: false }, { kind: 'publish' }]) {
+      const w = failedRunLabel(f)!;
+      expect(`${w.label} ${w.explain}`).not.toMatch(/\u2014|_|replace/i);
+    }
   });
 
   test("the provider's answer as a sentence, or nothing", () => {
@@ -475,79 +472,34 @@ describe('phase, status and step maps', () => {
   });
 });
 
-describe('plain words (the simple screens)', () => {
-  test('the table maps the technical terms the plan names, without an em-dash or an API path', () => {
-    expect(PLAIN_WORDS.origin).toBe('fronted node');
-    expect(PLAIN_WORDS.edge).toBe('address');
-    expect(PLAIN_WORDS.published).toBe('in use');
-    expect(PLAIN_WORDS.standby).toBe('spare');
-    expect(PLAIN_WORDS.draining).toBe('retiring');
-    expect(PLAIN_WORDS.qualified).toBe('trusted');
-    expect(PLAIN_WORDS.quarantine).toBe('paused for safety');
-    expect(PLAIN_WORDS['host flip']).toBe('update the backend');
-    // Singular and plural say the same thing.
-    for (const [one, many] of [
-      ['origin', 'origins'],
-      ['edge', 'edges'],
-      ['standby', 'standbys'],
-      ['listener', 'listeners'],
-      ['inbound', 'inbounds'],
-      ['endpoint', 'endpoints'],
-      ['rotation', 'rotations'],
-    ] as const) {
-      expect(PLAIN_WORDS[many]!.startsWith(PLAIN_WORDS[one]!.split(' ')[0]!)).toBe(true);
+describe('one set of words (the glossary)', () => {
+  test('an unknown code reads in the glossary words, never the code word', () => {
+    expect(humanizeCode('edge_origin_gone')).toBe('Address node gone');
+    expect(humanizeCode('listener.rotation_burned')).toBe('Transport replacement blocked');
+    expect(humanizeCode('quarantined_standby')).toBe('Paused for safety spare');
+    expect(humanizeCode('l7_auto_select_blocked')).toBe('L7 auto select blocked');
+    expect(codeLabel('edge_brand_new_code')).toBe('Address brand new code');
+  });
+
+  test('the attention buttons are plain verbs', () => {
+    for (const label of Object.values(ATTENTION_ACTION_LABELS)) {
+      expect(label).not.toMatch(/\b(Thaw|Qualify|Publish|Provision|Rotate|edge|origin)\b/);
+      expect(label).not.toContain(EM_DASH);
     }
-    expect(plainWords('Run Qualify front on the edge.')).toBe('Check the address.');
-    expect(plainWords('Thaw when the maintenance is over.')).toBe(
-      'Resume new work when the maintenance is over.',
-    );
-    expect(plainWords('Publish an edge.')).toBe('Put an address in use.');
-    expect(plainAuditActionLabel('admin.edge.test_provision')).toBe('Test address requested');
-    for (const label of Object.values(PLAIN_ATTENTION_ACTION_LABELS)) {
-      expect(label).not.toMatch(/\b(Thaw|Qualify|Publish|Provision|edge|origin)\b/);
-    }
+    expect(ATTENTION_ACTION_LABELS.publish).toBe('Put it in use');
+    expect(ATTENTION_ACTION_LABELS.rotate).toBe('Replace the address');
+  });
+
+  test('restore phases and timeline words carry no em-dash or API path', () => {
     for (const text of [
-      ...Object.values(PLAIN_WORDS),
       ...Object.values(RESTORE_PHASE_WORDS),
-      ...['relay.create', 'edge.published', 'edge.verified', 'edge.setup_run.go_live'].map(
-        plainAuditActionLabel,
+      ...['relay.create', 'edge.published', 'edge.verified', 'edge.setup_run.go_live'].map((a) =>
+        auditActionLabel(a),
       ),
     ]) {
       expect(text).not.toContain(EM_DASH);
       expect(text).not.toContain('/api/');
     }
-  });
-  test('reads as English where a plain phrase lands next to an article or a noun', () => {
-    expect(plainWords('The detector suspects a censor is blocking a published edge.')).toBe(
-      'The detector suspects a censor is blocking an address in use.',
-    );
-    expect(plainWords('Published edge')).toBe('Address in use');
-    expect(plainWords('Every published edge is the template edge.')).toBe(
-      'Every address in use is the template address.',
-    );
-    expect(plainWords('An origin can carry it.')).toBe('A fronted node can carry it.');
-    expect(plainWords('A rotation is in progress.')).toBe('An address replacement is in progress.');
-    expect(plainWords('Rotate the credentials.')).toBe('Replace the credentials.');
-    expect(plainWords('Nothing can provision an edge.')).toBe('Nothing can create an address.');
-    // Every worded code, as the simple screens show it (attention rows included).
-    const broken =
-      /\b(an? in use|an? paused for safety|(in use|paused for safety) (CDN front|front|fronted node|address|spare|transport|slot)|an (fronted|spare|retiring|replace|create|trusted|trust|paused|transport|resume|check)\b|a (address|addresses)\b|(replace|create) address (the|this|an?|its)\b|transport of this transport)/i;
-    const offenders: string[] = [];
-    for (const table of [EDGE_CODE_COPY, SETUP_ACCOUNT_REASON_COPY, SETUP_RUN_NEED_COPY] as Array<
-      Record<string, { label: string; explain: string; fix?: string }>
-    >)
-      for (const [code, c] of Object.entries(table))
-        for (const text of [c.label, c.explain, c.fix ?? ''])
-          if (broken.test(plainWords(text))) offenders.push(`${code}: ${plainWords(text)}`);
-    expect(offenders).toEqual([]);
-  });
-  test('rewrites whole words only, keeping the leading capital', () => {
-    expect(plainWords('Origin quarantined')).toBe('Fronted node paused for safety');
-    expect(plainWords('Edge published')).toBe('Address in use');
-    expect(plainWords('Standby edge, ready to publish')).toBe('Spare address, ready to publish');
-    expect(plainWords('relayed')).toBe('relayed');
-    expect(plainAuditActionLabel('edge.template.create')).toBe('Template created');
-    expect(plainAuditActionLabel('edge.destroy_failed')).toBe('Address destroy failed');
     expect(restorePhaseWords('release_binding')).toBe('Handing members the direct address');
     expect(restorePhaseWords('brand_new')).toBe('Brand new');
   });
@@ -601,14 +553,9 @@ describe('"Skip restoring direct"', () => {
       // The group key after the code never reaches the page.
       expect(text.includes('group-1'), text).toBe(false);
     }
-    expect(plainAuditActionLabel('edge.restore.direct_skipped')).toBe(
+    expect(auditActionLabel('edge.restore.direct_skipped')).toBe(
       'Removal finished without restoring direct',
     );
-    expect(plainAuditActionLabel('edge.relay.restore_finished')).toBe(
-      'Direct address steps finished',
-    );
-    expect(auditActionLabel('edge.restore.direct_skipped')).toBe(
-      'Direct check skipped to finish the delete',
-    );
+    expect(auditActionLabel('edge.relay.restore_finished')).toBe('Direct address steps finished');
   });
 });

@@ -108,9 +108,7 @@ export const reachesNobody = (t: Pick<SniTransport, 'nodes'>): boolean =>
 
 /** Why: no node is fronted, or the fronted ones are out of service. */
 const nobodyWhy = (t: Pick<SniTransport, 'nodes'>): string =>
-  t.nodes.length === 0
-    ? 'No node behind this port is fronted'
-    : 'No fronted node behind this port is in service';
+  t.nodes.length === 0 ? 'No node here is fronted' : 'No fronted node here is in service';
 
 /** Said wherever a step would put SNIs on a port that hands them to nobody. */
 const nobodyWords = (t: Pick<SniTransport, 'nodes'>): string =>
@@ -140,7 +138,7 @@ export function namesStatus(t: SniTransport, nodeUuid: string | null): { dot: Do
   const inUse = node ? node.inUse : c.inUse;
   const waiting = node ? node.waitingTest : c.waitingTest;
   const parts = [
-    unprotected ? `${plural(t.listed, 'SNI')} on this port` : `${plural(inUse, 'SNI')} in use`,
+    unprotected ? `${plural(t.listed, 'SNI')} on this transport` : `${plural(inUse, 'SNI')} in use`,
   ];
   if (waiting) parts.push(`${waiting} waiting for a test`);
   if (c.toSend) parts.push(`${c.toSend} to send`);
@@ -213,17 +211,15 @@ export function stepWords(step: NamesStep, t: SniTransport): string {
     case 'unprotected':
       return step.here
         ? 'This node is not fronted, so its members get only the SNI on each of its own addresses. Front it to hand these out.'
-        : 'No node behind this port is fronted, so no member gets these SNIs yet. SNIs reach members only through fronted addresses.';
+        : 'No node here is fronted, so no member gets these SNIs yet. SNIs reach members only through fronted addresses.';
     case 'test_needs_address':
-      return 'The node has the new SNIs, but none of its addresses has been tried yet. Try one on its Edges first. A test needs an address that already works.';
+      return 'The node has the new SNIs, but none of its addresses has been tried yet. Try one first. A test needs an address that already works.';
     case 'add_suggestions':
       return `FCP found ${plural(step.count, 'more SNI')} the cover site serves.${reachesNobody(t) ? ` ${nobodyWords(t)}` : ''}`;
     case 'checking':
       return `Checking ${plural(step.count, 'SNI')} against the cover site. This takes a few minutes.`;
     case 'done':
-      return t.list
-        ? 'Every SNI this list can use is in use.'
-        : 'This port lists no SNIs to manage.';
+      return t.list ? 'Every SNI this list can use is in use.' : 'No SNI is listed here to manage.';
   }
 }
 
@@ -266,7 +262,9 @@ export function sendPlanWords(p: SniRolloutPlan, t: SniTransport): string[] {
       `${plural(held, 'SNI')} the list no longer gives ${held === 1 ? 'stays' : 'stay'}, because an address members hold still presents ${held === 1 ? 'it' : 'them'}. Point that address at another SNI to remove ${held === 1 ? 'it' : 'them'}.`,
     );
   if (p.overflow)
-    out.push(`${plural(p.overflow, 'checked SNI')} will wait. The port's list is full for now.`);
+    out.push(
+      `${plural(p.overflow, 'checked SNI')} will wait. The transport's list is full for now.`,
+    );
   const nodes = t.profileNodes.length;
   out.push(
     nodes > 1
@@ -278,7 +276,7 @@ export function sendPlanWords(p: SniRolloutPlan, t: SniTransport): string[] {
     out.push(
       p.witness
         ? 'Members get the new SNIs once a test on the node passes. One test proves all of them.'
-        : 'Members get the new SNIs once a test on the node passes. Each was on this port before, so each needs its own test.',
+        : 'Members get the new SNIs once a test on the node passes. Each was on this transport before, so each needs its own test.',
     );
   const checking = t.list?.counts.checking ?? 0;
   if (checking)
@@ -307,8 +305,8 @@ export function sentWords(sent: boolean, t: SniTransport): string {
   if (!sent) return 'The backend already had exactly these SNIs.';
   if (!reachesNobody(t)) return 'Sent. Once the backend has the SNIs, test one on the node.';
   return t.nodes.length === 0
-    ? 'Sent. No member gets these SNIs until a node behind this port is fronted.'
-    : 'Sent. No member gets these SNIs until a fronted node behind this port is in service.';
+    ? 'Sent. No member gets these SNIs until a node on this transport is fronted.'
+    : 'Sent. No member gets these SNIs until a fronted node on this transport is in service.';
 }
 
 /**
@@ -518,7 +516,7 @@ export interface NamesAttention {
 
 /** Said under "For later": why none of it is worth doing yet. */
 export const LATER_WORDS =
-  'Until a fronted node behind their port is in service, no member would get them.';
+  'Until a fronted node on their transport is in service, no member would get them.';
 
 /** What a backend's transports need from an operator, one line each. */
 export function namesNeedsYou(view: SniTransportsView): NamesAttention[] {

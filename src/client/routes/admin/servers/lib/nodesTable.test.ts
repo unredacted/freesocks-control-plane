@@ -2,6 +2,7 @@ import { describe, expect, test } from 'vitest';
 import { OriginAdmin, OriginStatus } from '../../../../../shared/contracts/edges';
 import type { NodeIntentView, NodeView } from '../../../../../shared/contracts/servers';
 import {
+  ROW_PILL,
   addressesWords,
   buildNodeRows,
   filterCounts,
@@ -550,5 +551,18 @@ describe('review fixes', () => {
     expect(setupsStopped(before, now)).toEqual(['a']);
     expect(setupsStopped(before, new Map([['b', true]]))).toEqual(['a']);
     expect(setupsStopped(new Map(), new Map([['a', false]]))).toEqual([]);
+  });
+});
+
+describe('status pill words', () => {
+  // A row's colour comes from several kinds of state (a safety pause or a
+  // critical attention item is red too; a disabled or retiring node is grey),
+  // so the pill names the urgency only and never claims a state.
+  test('say how urgent, never which state', () => {
+    const labels = Object.values(ROW_PILL).map((p) => p.label);
+    expect(labels).toEqual(['OK', 'Warning', 'Critical', 'In progress', 'No alerts']);
+    for (const l of labels) {
+      expect(l).not.toMatch(/down|offline|online|working|checked|setting up/i);
+    }
   });
 });

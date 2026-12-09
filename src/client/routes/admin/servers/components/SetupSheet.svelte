@@ -270,7 +270,7 @@
       else if (r.shape.transport === 'hysteria' && !r.hysteria?.serverName.trim())
         return `Give ${r.name || r.slug || 'each Hysteria mode'} the SNI its certificate is for.`;
     if (originAccountId && !originZoneId)
-      return 'Pick the zone for origin hostnames, or no managed zone.';
+      return 'Pick the zone for node hostnames, or no managed zone.';
     return null;
   }
 
@@ -326,7 +326,7 @@
       <Sheet.Description>
         {#if changing}
           The profile and the set-up modes stay as they are. Add a mode, or pick the zone for
-          WebSocket origin hostnames. You see what a change does before it runs.
+          WebSocket node hostnames. You see what a change does before it runs.
         {:else}
           The modes this backend serves, each with a transport and a group. REALITY modes also take
           an SNI list. Keys are made during setup and never stored.
@@ -369,7 +369,7 @@
             {/each}
             {#if setup.originDns}
               <li>
-                Origin hostnames under {setup.originDns.zoneName}{currentAccountName
+                Node hostnames under {setup.originDns.zoneName}{currentAccountName
                   ? `, through ${currentAccountName}`
                   : ''}.
               </li>
@@ -406,8 +406,8 @@
                 a node's page, then set up the mode here to give it a group and placement.
               {:else}
                 One transport per mode, and one mode per node. Members reach a direct node at its
-                own address and a fronted node through an edge. REALITY modes take their site and
-                SNIs from a family under Advanced, Server names.
+                own address and a fronted node through its addresses. REALITY modes take their site
+                and SNIs from an SNI list under Advanced, Server names.
               {/if}
             </p>
             <div class="space-y-3">
@@ -470,8 +470,8 @@
                         </select>
                         {#if familyRows.length === 0}
                           <p class="text-xs text-amber-700 dark:text-amber-300">
-                            No family yet. Add one under Advanced, Server names, and let its SNIs
-                            qualify.
+                            No SNI list yet. Add one under Advanced, Server names, and let its SNIs
+                            pass their check.
                           </p>
                         {/if}
                       </div>
@@ -479,7 +479,7 @@
                         <div class="flex items-center gap-2 self-end pb-1.5">
                           <Switch id={`${uid}-pp-${r.key}`} bind:checked={r.acceptProxyProtocol} />
                           <Label for={`${uid}-pp-${r.key}`} class="text-xs font-normal">
-                            Edges send PROXY protocol
+                            Addresses send PROXY protocol
                           </Label>
                         </div>
                       {/if}
@@ -539,7 +539,7 @@
           </fieldset>
 
           <div class="space-y-1.5">
-            <Label for={`${uid}-dns`}>Origin hostnames for WebSocket nodes</Label>
+            <Label for={`${uid}-dns`}>Node hostnames for WebSocket nodes</Label>
             <select
               id={`${uid}-dns`}
               class="bg-background w-full rounded-md border px-3 py-2 text-sm"
@@ -553,7 +553,7 @@
             </select>
             {#if originAccount && !originAccount.enabled}
               <p class="text-xs text-amber-700 dark:text-amber-300">
-                This account is off. Turn it on under Edge providers, or pick another.
+                This account is off. Turn it on under Providers, or pick another.
               </p>
             {/if}
             {#if originAccountId}
@@ -594,7 +594,7 @@
                     No zone is listed for this account. Add it at the provider, then refresh zones.
                   </p>
                 {:else if !originZoneId}
-                  <p class="text-muted-foreground text-xs">Pick the zone for origin hostnames.</p>
+                  <p class="text-muted-foreground text-xs">Pick the zone for node hostnames.</p>
                 {/if}
                 {#if zoneCatalog.data?.kinds.zones?.truncated}
                   <p class="text-muted-foreground text-xs">More zones exist than are listed.</p>
@@ -602,8 +602,8 @@
               </div>
             {/if}
             <p class="text-muted-foreground text-xs">
-              A WebSocket node behind a CDN front gets the origin hostname
-              &lt;label&gt;.&lt;zone&gt;, which FCP manages in this zone.
+              A WebSocket node behind a CDN front gets the node hostname &lt;label&gt;.&lt;zone&gt;,
+              which FCP manages in this zone.
             </p>
           </div>
 

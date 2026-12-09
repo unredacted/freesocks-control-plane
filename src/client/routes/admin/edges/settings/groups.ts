@@ -16,12 +16,13 @@ export const SETTINGS_GROUPS = [
   {
     id: 'automatic',
     label: 'Automatic work',
-    description: 'The switches that decide whether edges act on their own, and the pool defaults.',
+    description:
+      'The switches that decide whether addresses are replaced on their own, and the pool defaults.',
   },
   {
     id: 'replacement',
     label: 'Replacement timing',
-    description: 'Drains, holds, and how long a replaced CDN front stays up.',
+    description: 'Retiring times, holds, and how long a replaced CDN front stays up.',
   },
   {
     id: 'trust',
@@ -32,11 +33,11 @@ export const SETTINGS_GROUPS = [
   {
     id: 'detection',
     label: 'Block detection',
-    description: 'When member reports, load and probes add up to a suspected block.',
+    description: 'When member reports, load and reachability checks add up to a suspected block.',
   },
   {
     id: 'probes',
-    label: 'Probes',
+    label: 'Reachability',
     description: 'Where reachability is measured from, how often, and within what budget.',
   },
   {
@@ -47,7 +48,7 @@ export const SETTINGS_GROUPS = [
   {
     id: 'subscriptions',
     label: 'Subscriptions',
-    description: "How edge addresses appear in a member's subscription, per client family.",
+    description: "How fronted addresses appear in a member's subscription, per app.",
   },
   {
     id: 'cdn-fronts',
@@ -70,7 +71,7 @@ export const SETTINGS_GROUPS = [
   {
     id: 'delivery',
     label: 'Delivery',
-    description: 'Places where members get edge addresses or nothing.',
+    description: 'Places where members get fronted addresses or nothing.',
   },
   {
     id: 'client-check',
@@ -80,7 +81,7 @@ export const SETTINGS_GROUPS = [
   {
     id: 'maintenance',
     label: 'Maintenance',
-    description: 'Pause new edge work, and the two switches for the backend panels.',
+    description: 'Pause new address work, and the two switches for the backends.',
   },
 ] as const;
 

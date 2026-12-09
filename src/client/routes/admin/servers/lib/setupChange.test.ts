@@ -183,7 +183,7 @@ describe('what a change does, said before it runs', () => {
       },
       zones,
     );
-    expect(w.lines).toEqual(['Adds the mode Freedom-Extra (REALITY, fronted through an edge).']);
+    expect(w.lines).toEqual(['Adds the mode Freedom-Extra (REALITY, fronted).']);
     expect(w.effect).toMatch(/^The setup runs again as generation 4\. /);
     expect(w.effect).toContain('keep their transports, groups and placements');
     expect(w.effect).toContain('Members are not affected');

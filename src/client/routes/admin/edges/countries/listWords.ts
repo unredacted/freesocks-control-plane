@@ -188,10 +188,10 @@ const ERROR_WORDS: Record<string, string> = {
   'edge.list.no_feeds': 'This list feeds nothing. Choose where its hostnames go first.',
   'edge.list.not_feedable':
     'Only a list that is on, fresh and has a version in use can feed hostnames.',
-  'edge.list.watch_allowlist_only': 'Only a list of what works can check edge addresses.',
+  'edge.list.watch_allowlist_only': 'Only a list of what works can check addresses.',
   'edge.list.mark_not_left': 'That address is on the list again, or never was.',
   'edge.list.mark_moved': 'That address was listed and left again since. Look at it again.',
-  'edge.list.watch_cap': 'At most 5 lists check edge addresses. Turn one off first.',
+  'edge.list.watch_cap': 'At most 5 lists check addresses. Turn one off first.',
   'edge.list.prefer_allowlist_only': 'Only a list of what works can prefer its SNIs.',
   not_found: 'That list is gone.',
   validation: 'Something in the form is not right. Check the fields.',
@@ -244,8 +244,8 @@ export function feedLine(f: CountryListFeed): string {
 /** Under the switch: what is true now. */
 export function watchLine(watch: boolean): string {
   return watch
-    ? 'On. FCP checks every edge address in use or ready against the version in use, hourly and after each new version. An address that leaves the list asks for a look.'
-    : 'Off. Edge addresses are not checked against this list.';
+    ? 'On. FCP checks every address in use or ready against the version in use, hourly and after each new version. An address that leaves the list asks for a look.'
+    : 'Off. Addresses are not checked against this list.';
 }
 
 /** Why a watched list's checks wait, or null when they run. */
@@ -268,12 +268,12 @@ export function edgeCountsLine(c: {
   checking: number;
 }): string {
   const total = c.listed + c.not_listed + c.left + c.checking;
-  if (total === 0) return 'No edge has an IP address to check.';
+  if (total === 0) return 'No address has an IP to check.';
   const parts = [`${plural(c.listed, 'address', 'addresses')} on it`];
   if (c.left) parts.push(`${c.left.toLocaleString('en')} left it`);
   if (c.not_listed) parts.push(`${c.not_listed.toLocaleString('en')} never on it`);
   if (c.checking) parts.push(`${c.checking.toLocaleString('en')} not checked yet`);
-  return `Of ${plural(total, 'edge address', 'edge addresses')}: ${parts.join(', ')}.`;
+  return `Of ${plural(total, 'address', 'addresses')}: ${parts.join(', ')}.`;
 }
 
 type MarkRow = EdgeListMarks['lists'][number]['addresses'][number];

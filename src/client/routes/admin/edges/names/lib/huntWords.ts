@@ -85,7 +85,7 @@ function checkPassWords(c: SniCandidateRow): string {
   ]
     .filter(Boolean)
     .join(', ');
-  return `It would qualify${tls ? ` (${tls})` : ''}.`;
+  return `It would pass${tls ? ` (${tls})` : ''}.`;
 }
 
 /** The two extra handshakes, in words; never part of the verdict. */
@@ -214,7 +214,7 @@ export function siteOoniWords(c: SniCandidateRow): string | null {
 export function scoreWords(c: SniCandidateRow): string {
   if (!c.check) return 'No score until it is checked.';
   if (!ready(c) && c.state !== 'ignored' && c.state !== 'added')
-    return 'No score: it would not qualify.';
+    return 'No score: it would not pass its check.';
   return `Score ${Math.round(c.score)} of 100 (${Math.round(c.baseScore)} before measurements).`;
 }
 

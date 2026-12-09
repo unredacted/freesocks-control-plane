@@ -234,7 +234,7 @@ export function networkSourceWords(
 ): string {
   if (!n) return 'Only transports on no network are fronted from here.';
   return n.source === 'address'
-    ? 'Learned from the addresses of its edges.'
+    ? 'Learned from the IPs of its addresses.'
     : 'Set here. Its addresses are checked against it.';
 }
 

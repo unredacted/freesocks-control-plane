@@ -34,7 +34,7 @@ export const BASIC_SWITCHES: Field[] = inGroup('automatic', [
     kind: 'switch',
     path: 'enabled',
     keywords: ['automation', 'master switch', 'detector'],
-    label: 'Edge automation',
+    label: 'Address automation',
     helper:
       'On: the block detector runs and automatic actions may happen. Off: only what you start by hand.',
   },
@@ -44,7 +44,7 @@ export const BASIC_SWITCHES: Field[] = inGroup('automatic', [
     keywords: ['automatic replacement', 'rotate', 'replace blocked addresses'],
     label: 'Automatic replacement',
     helper:
-      'On: a suspected edge is replaced without asking, on origins that opted in. Off: suspicions only show as attention items.',
+      'On: an address that looks blocked is replaced without asking, on nodes that opted in. Off: suspicions only show under Action needed.',
   },
   {
     kind: 'switch',
@@ -58,17 +58,17 @@ export const BASIC_SWITCHES: Field[] = inGroup('automatic', [
     kind: 'switch',
     path: 'render.enabled',
     keywords: ['subscription', 'edge-required'],
-    label: 'Render edge addresses into subscriptions',
+    label: 'Put fronted addresses into subscriptions',
     helper:
-      'On: members of an edge-required origin get edge addresses. Off: those members get no subscription.',
+      'On: members of a fronted-only node get fronted addresses. Off: those members get no subscription.',
   },
   {
     kind: 'switch',
     path: 'probe.enabled',
     keywords: ['reachability', 'probes'],
-    label: 'Reachability probes',
+    label: 'Reachability checks',
     helper:
-      'On: published addresses are checked from the watched countries on a schedule. Off: the detector has only member reports.',
+      'On: addresses in use are checked from the watched countries on a schedule. Off: the detector has only member reports.',
   },
   {
     kind: 'switch',
@@ -76,7 +76,7 @@ export const BASIC_SWITCHES: Field[] = inGroup('automatic', [
     keywords: ['cdn', 'hostname front', 'l7'],
     label: 'Let automation pick CDN fronts',
     helper:
-      'On: automatic replacements and auto-provisioning may choose an L7 account. Off: L7 edges are only created when you ask for one.',
+      'On: automatic replacements and auto-provisioning may choose an L7 account. Off: CDN fronts are only made when you ask for one.',
   },
 ]);
 
@@ -85,51 +85,51 @@ export const BASIC_NUMBERS: Field[] = inGroup('automatic', [
     kind: 'number',
     path: 'desiredPublishedDefault',
     keywords: ['pool size', 'addresses per node', 'in use'],
-    label: 'Published edges per origin',
-    unit: 'edges',
-    helper: 'The pool size a new origin starts with. Each origin can override it.',
+    label: 'Addresses in use per node',
+    unit: 'addresses',
+    helper: 'The pool size a new node starts with. Each node can override it.',
   },
   {
     kind: 'number',
     path: 'standbyPerRelay',
     keywords: ['spare', 'standby', 'reserve'],
-    label: 'Standbys per origin',
-    unit: 'edges',
-    helper: 'Ready edges kept in reserve so a replacement is instant. Each one is billed.',
+    label: 'Spares per node',
+    unit: 'addresses',
+    helper: 'Ready addresses kept spare so a replacement is instant. Each one is billed.',
   },
   {
     kind: 'number',
     path: 'standbyPerListener',
     keywords: ['spare', 'standby', 'transport'],
-    label: 'Standbys per listener',
-    unit: 'edges',
+    label: 'Spares per transport',
+    unit: 'addresses',
     helper:
-      'Ready edges per deployed listener, on top of the per-origin standbys. Automatic replacement sets this to 1. Each one is billed.',
+      'Ready addresses per deployed transport, on top of the spares per node. Automatic replacement sets this to 1. Each one is billed.',
   },
   {
     kind: 'number',
     path: 'cooldownMinutes',
     keywords: ['rest', 'replacement'],
-    label: 'Cooldown between rotations',
+    label: 'Cooldown between replacements',
     unit: 'min',
-    helper: 'How long an origin rests after a rotation before automation may rotate it again.',
+    helper: 'How long a node rests after a replacement before automation may replace again.',
   },
   {
     kind: 'number',
     path: 'maxRotationsPerRelayPerDay',
     keywords: ['replacements per day', 'daily cap'],
-    label: 'Rotations per origin per day',
+    label: 'Replacements per node per day',
     unit: 'per day',
-    helper: 'The daily cap on automatic rotations of one origin.',
+    helper: 'The daily cap on automatic replacements on one node.',
   },
   {
     kind: 'number',
     path: 'drainMinutes',
     keywords: ['retiring', 'destroy', 'replaced address'],
-    label: 'Drain time',
+    label: 'Retiring time',
     unit: 'min',
     helper:
-      'How long a replaced edge keeps serving members before it is destroyed. Billed while it drains.',
+      'How long a replaced address keeps serving members before it is destroyed. Billed while it is retiring.',
   },
 ]);
 
@@ -140,7 +140,7 @@ export const AUTO_PROVISION: Field = inGroup('automatic', [
     keywords: ['buy', 'provision', 'pool size'],
     label: 'Provision up to the desired pool size automatically',
     helper:
-      'On: edges are bought without asking until every origin reaches its pool size. Never while a spare waits for the slot, and never for an edge that could only be a spare. Off: you provision each edge yourself.',
+      'On: addresses are bought without asking until every node reaches its pool size. Never while a spare waits for the slot, and never for an address that could only be a spare. Off: you add each address yourself.',
   },
 ])[0]!;
 
@@ -149,9 +149,9 @@ export const REPLACEMENT_FIELDS: Field[] = inGroup('replacement', [
     kind: 'switch',
     path: 'autoPublishStandby',
     keywords: ['spare', 'put in use'],
-    label: 'Publish a standby when a pool slot is empty',
+    label: 'Put a spare in use when a pool slot is empty',
     helper:
-      'On: a ready standby fills a missing slot on its own. Off: you publish it by hand, and no edge is bought for that slot meanwhile.',
+      'On: a ready spare fills a missing slot on its own. Off: you put it in use by hand, and no address is bought for that slot meanwhile.',
   },
   {
     kind: 'switch',
@@ -159,13 +159,13 @@ export const REPLACEMENT_FIELDS: Field[] = inGroup('replacement', [
     keywords: ['health check', 'verify'],
     label: 'Wait for the provider health check',
     helper:
-      'On: an edge is verified only once the provider reports its origin member healthy, where the provider can tell. Off: a successful connect is enough.',
+      'On: an address is verified only once the provider reports the node behind it healthy, where the provider can tell. Off: a successful connect is enough.',
   },
   {
     kind: 'switch',
     path: 'refreshMirrorsAfterFlip',
     keywords: ['storage mirrors', 's3'],
-    label: 'Refresh stored mirrors after a publish',
+    label: 'Refresh stored mirrors after the pool changes',
     helper:
       'On: mirrored subscription copies are rebuilt right after the pool changes. Off: they catch up on the next scheduled refresh.',
   },
@@ -173,10 +173,10 @@ export const REPLACEMENT_FIELDS: Field[] = inGroup('replacement', [
     kind: 'number',
     path: 'burnedDrainMinutes',
     keywords: ['blocked', 'drain'],
-    label: 'Drain time of a burned edge',
+    label: 'Retiring time of a blocked address',
     unit: 'min',
     helper:
-      'A burned edge is known to be blocked. It stays this long for members outside the blocking country who have not refreshed. 0 destroys it at once.',
+      'A blocked address stays this long for members outside the blocking country who have not refreshed. 0 destroys it at once.',
   },
   {
     kind: 'number',
@@ -193,7 +193,7 @@ export const REPLACEMENT_FIELDS: Field[] = inGroup('replacement', [
     keywords: ['drain hold', 'keep up', 'stale apps'],
     label: 'Keep replaced CDN fronts up for apps that have not refreshed',
     helper:
-      'Most apps never refresh on their own. On: a replaced or blocked CDN front stays up after its drain until its apps refresh, or until the limit below. It costs next to nothing. Load balancer addresses are never kept.',
+      'Most apps never refresh on their own. On: a replaced or blocked CDN front stays up after it retires until its apps refresh, or until the limit below. It costs next to nothing. Load balancer addresses are never kept.',
   },
   {
     kind: 'number',
@@ -202,7 +202,7 @@ export const REPLACEMENT_FIELDS: Field[] = inGroup('replacement', [
     label: 'Keep a replaced CDN front up for at most',
     unit: 'days',
     helper:
-      'Counted from when it was replaced. 0 never keeps one. An account at its edge limit lets its oldest kept front go first.',
+      'Counted from when it was replaced. 0 never keeps one. An account at its address limit lets its oldest kept front go first.',
   },
   {
     kind: 'number',
@@ -217,17 +217,17 @@ export const REPLACEMENT_FIELDS: Field[] = inGroup('replacement', [
     kind: 'number',
     path: 'sniDrainMinutes',
     keywords: ['server name', 'reality', 'drain'],
-    label: 'Drain time of a retired SNI',
+    label: 'Grace time of a retired SNI',
     unit: 'min',
-    helper: 'How long a retired SNI stays valid on the origin for members who still hold it.',
+    helper: 'How long a retired SNI stays valid on the node for members who still hold it.',
   },
   {
     kind: 'number',
     path: 'maxConcurrentRotations',
     keywords: ['replacements at once', 'concurrent'],
-    label: 'Rotations running at once',
+    label: 'Replacements running at once',
     unit: 'runs',
-    helper: 'Fleet-wide limit. Further rotations are refused until one finishes.',
+    helper: 'Fleet-wide limit. Further replacements are refused until one finishes.',
   },
   {
     kind: 'number',
@@ -355,7 +355,7 @@ export const RENDER_GLOBAL_FIELDS: Field[] = inGroup('subscriptions', [
     label: 'SNIs per member',
     unit: 'SNIs',
     helper:
-      'SNIs one member gets for their main address. Apps with an Auto group get them all and skip a blocked one. Plain lists get the first only. Only for listeners with growth-stable SNI selection.',
+      'SNIs one member gets for their main address. Apps with an Auto group get them all and skip a blocked one. Plain lists get the first only. Only for transports with growth-stable SNI selection.',
   },
   {
     kind: 'number',
@@ -371,7 +371,7 @@ export const RENDER_GLOBAL_FIELDS: Field[] = inGroup('subscriptions', [
     path: 'render.ipv6Mode',
     keywords: ['ipv6', 'ipv4'],
     label: 'IPv6 entries',
-    helper: 'Whether members receive the IPv6 address of an edge next to the IPv4 one.',
+    helper: 'Whether members get the IPv6 entry of an address next to its IPv4 one.',
     options: IPV6_GLOBAL,
   },
   {
@@ -401,15 +401,14 @@ export const RULE_FIELDS: RuleField[] = [
   {
     kind: 'switch',
     key: 'enabled',
-    label: 'Render for this client family',
-    helper:
-      'Off: this family is not rendered, so its members on an edge-required origin get no subscription.',
+    label: 'Give these apps a subscription',
+    helper: 'Off: members using these apps on a fronted-only node get no subscription.',
   },
   {
     kind: 'switch',
     key: 'includeBackup',
     label: 'Include backup entries',
-    helper: 'Off: only the primary edge is handed out.',
+    helper: 'Off: only the primary address is handed out.',
   },
   {
     kind: 'switch',
@@ -421,8 +420,8 @@ export const RULE_FIELDS: RuleField[] = [
   {
     kind: 'switch',
     key: 'dropTemplateEntries',
-    label: 'Drop the origin entries of the template',
-    helper: 'On: the entry that points at the origin never reaches the member.',
+    label: "Drop the template's own node entries",
+    helper: 'On: the entry that points at the node itself never reaches the member.',
   },
   {
     kind: 'number',
@@ -445,7 +444,7 @@ export const RULE_FIELDS: RuleField[] = [
     kind: 'select',
     key: 'ipv6Mode',
     label: 'IPv6 entries',
-    helper: 'Follow the fleet setting or override it for this family.',
+    helper: 'Follow the fleet setting or override it for these apps.',
     options: [{ value: 'inherit', label: 'Follow the fleet setting' }, ...IPV6_GLOBAL],
   },
   {
@@ -453,7 +452,7 @@ export const RULE_FIELDS: RuleField[] = [
     key: 'encryption',
     label: 'Encrypted connections',
     helper:
-      'Where a connection also exists with VLESS Encryption, which one this family gets. Changes nothing for a connection without one.',
+      'Where a connection also exists with VLESS Encryption, which one these apps get. Changes nothing for a connection without one.',
     options: [
       { value: 'prefer', label: 'Encrypted first, plain as a fallback' },
       { value: 'only', label: 'Encrypted only' },
@@ -486,16 +485,16 @@ export const DETECTOR_FIELDS: Field[] = inGroup('detection', [
   {
     kind: 'number',
     path: 'detect.minReporters',
-    label: 'Reporters needed per origin',
+    label: 'Reporters needed per node',
     unit: 'members',
     helper: 'Distinct members that must report before reports can raise a suspicion.',
   },
   {
     kind: 'number',
     path: 'detect.minEdgeReporters',
-    label: 'Reporters needed per edge',
+    label: 'Reporters needed per address',
     unit: 'members',
-    helper: 'Distinct members on one edge before that edge counts as the blocked one.',
+    helper: 'Distinct members on one address before that address counts as the blocked one.',
   },
   {
     kind: 'number',
@@ -524,7 +523,7 @@ export const DETECTOR_FIELDS: Field[] = inGroup('detection', [
     path: 'detect.requireLoadCorroboration',
     label: 'Reports need a load drop to act',
     helper:
-      'On: member reports alone never rotate an edge. Off: a report spike is enough on its own.',
+      'On: member reports alone never replace an address. Off: a report spike is enough on its own.',
   },
   {
     kind: 'number',
@@ -536,23 +535,23 @@ export const DETECTOR_FIELDS: Field[] = inGroup('detection', [
   {
     kind: 'number',
     path: 'detect.probeWeight',
-    label: 'Weight of probe evidence',
+    label: 'Weight of reachability checks',
     step: 0.05,
     helper: 'How much a reachable to unreachable change in a country adds to the score.',
   },
   {
     kind: 'switch',
     path: 'detect.allowProbeOnlyAutoRotate',
-    label: 'Probes alone may rotate',
+    label: 'Reachability checks alone may replace',
     helper:
-      'On: agreeing probes can trigger an automatic rotation without any member report. Off: probes can only suspect.',
+      'On: agreeing outside checks can trigger an automatic replacement without any member report. Off: they can only raise a suspicion.',
   },
   {
     kind: 'number',
     path: 'detect.suspectAt',
     label: 'Suspect at score',
     step: 0.05,
-    helper: 'An origin becomes suspected at or above this score.',
+    helper: 'A node becomes suspected at or above this score.',
   },
   {
     kind: 'number',
@@ -643,7 +642,7 @@ export const PROBE_SOURCE_FIELDS: Field[] = inGroup('probes', [
     path: 'probe.sources.internal',
     label: 'Internal connect check',
     helper:
-      'A connect from the control plane itself. Proves the edge is up, not that a country can reach it.',
+      'A connect from the control plane itself. Proves the address is up, not that a country can reach it.',
   },
 ]);
 
@@ -651,16 +650,16 @@ export const PROBE_FIELDS: Field[] = inGroup('probes', [
   {
     kind: 'number',
     path: 'probe.intervalMinutes',
-    label: 'Probe interval',
+    label: 'Check interval',
     unit: 'min',
-    helper: 'How often every published edge is probed.',
+    helper: 'How often every address in use is checked.',
   },
   {
     kind: 'number',
     path: 'probe.suspectedIntervalMinutes',
     label: 'Interval while suspected',
     unit: 'min',
-    helper: 'A suspected origin is probed this often instead.',
+    helper: 'A suspected node is checked this often instead.',
   },
   {
     kind: 'number',
@@ -682,7 +681,7 @@ export const PROBE_FIELDS: Field[] = inGroup('probes', [
     keywords: ['budget', 'runs'],
     label: 'Hourly budget',
     unit: 'runs per hour',
-    helper: 'External probe runs allowed per hour. 0 stops external probing.',
+    helper: 'Outside check runs allowed per hour. 0 stops outside checks.',
   },
   {
     kind: 'select',
@@ -697,8 +696,8 @@ export const PROBE_FIELDS: Field[] = inGroup('probes', [
     kind: 'switch',
     path: 'probe.ipv6',
     keywords: ['ipv6'],
-    label: 'Probe IPv6 paths',
-    helper: 'Applies to origin and custom targets. Edge targets follow the rendering IPv6 setting.',
+    label: 'Check IPv6 paths',
+    helper: 'Applies to node and custom targets. Address targets follow the IPv6 entries setting.',
   },
   {
     kind: 'number',
@@ -707,7 +706,7 @@ export const PROBE_FIELDS: Field[] = inGroup('probes', [
     label: 'Globalping tests per hour',
     unit: 'tests per hour',
     helper:
-      'All Globalping tests per hour, for probe rounds, in-country SNI checks and SNI timing. SNI checks keep their share. A probe round over the rest runs without Globalping. Past the free 500 an hour with a token, each test costs a credit.',
+      'All Globalping tests per hour, for reachability rounds, in-country SNI checks and SNI timing. SNI checks keep their share. A reachability round over the rest runs without Globalping. Past the free 500 an hour with a token, each test costs a credit.',
   },
 ]);
 
@@ -717,9 +716,9 @@ export const COUNTRY_FIELDS: Field[] = inGroup('country-checks', [
     kind: 'switch',
     path: 'country.enabled',
     keywords: ['per country', 'censored countries', 'controls'],
-    label: 'Check edges from each country',
+    label: 'Check addresses from each country',
     helper:
-      'On: each edge and spare gets a result per country, with a few uncensored control countries asked too. Off: probes work as before.',
+      'On: each address and spare gets a result per country, with a few uncensored control countries asked too. Off: reachability checks work as before.',
   },
   {
     kind: 'text',
@@ -728,7 +727,7 @@ export const COUNTRY_FIELDS: Field[] = inGroup('country-checks', [
     label: 'Control countries',
     maxLength: 20,
     helper:
-      'Country codes, like DE US JP. One vantage each per run. They tell a blocked edge from a broken one.',
+      'Country codes, like DE US JP. One vantage each per run. They tell a blocked address from a broken one.',
   },
   {
     kind: 'number',
@@ -750,7 +749,7 @@ export const COUNTRY_FIELDS: Field[] = inGroup('country-checks', [
     label: 'Controls that must work',
     unit: 'controls',
     helper:
-      'Blocked needs this many controls to reach the edge in the same round. The control plane counts as one. Otherwise the edge is down, not blocked.',
+      'Blocked needs this many controls to reach the address in the same round. The control plane counts as one. Otherwise the address is down, not blocked.',
   },
   {
     kind: 'number',
@@ -796,7 +795,7 @@ export const L7_FIELDS: Field[] = inGroup('cdn-fronts', [
     kind: 'number',
     path: 'l7.maxSameProviderReplacementsPerDay',
     keywords: ['cdn', 'same provider'],
-    label: 'Same-provider replacements per origin per day',
+    label: 'Same-provider replacements per node per day',
     unit: 'per day',
     helper:
       'A new hostname on the same CDN shares its addresses, so repeating it rarely helps. 0 forbids it.',
@@ -1013,8 +1012,8 @@ export function settingEntries(families: readonly string[] = []): SettingEntry[]
     {
       id: E.probeCountries,
       group: 'probes',
-      label: 'Countries to probe from',
-      helper: 'The censored countries with "Check edges from here" on.',
+      label: 'Countries to check from',
+      helper: 'The censored countries with "Check addresses from here" on.',
       keywords: ['vantage', 'censored countries', 'coverage'],
       key: 'edge.probe.countries',
       paths: [],
@@ -1024,7 +1023,7 @@ export function settingEntries(families: readonly string[] = []): SettingEntry[]
       id: E.runCost,
       group: 'country-checks',
       label: 'Vantage points per Globalping run',
-      helper: 'What one run of an IPv4 edge asks for, as typed.',
+      helper: 'What one run for an IPv4 address asks for, as typed.',
       keywords: ['globalping', 'cost', 'budget', 'credits', 'tests'],
       paths: [],
     },
@@ -1033,9 +1032,9 @@ export function settingEntries(families: readonly string[] = []): SettingEntry[]
     {
       id: E.clientRules,
       group: 'subscriptions',
-      label: 'Client families',
+      label: 'Apps',
       helper:
-        'Per client family: whether it is rendered, backup entries, the automatic group, the most entries, entry order and IPv6.',
+        'For each kind of app: whether it gets a subscription, backup entries, the automatic group, the most entries, entry order and IPv6.',
       keywords: [
         ...Object.values(FAMILY_LABELS),
         ...RULE_FIELDS.map((f) => f.label),
@@ -1060,8 +1059,8 @@ export function settingEntries(families: readonly string[] = []): SettingEntry[]
     {
       id: E.freedom,
       group: 'delivery',
-      label: 'Freedom modes only through edges',
-      helper: "Freedom members get edge addresses or nothing, never a node's own address.",
+      label: 'Freedom modes only through fronted addresses',
+      helper: "Freedom members get fronted addresses or nothing, never a node's own address.",
       keywords: ['direct', 'held back', 'withheld'],
       key: 'edge.freedom.edgesOnly',
       paths: [],
@@ -1069,9 +1068,9 @@ export function settingEntries(families: readonly string[] = []): SettingEntry[]
     {
       id: E.deliveryPlaces,
       group: 'delivery',
-      label: 'Edge-required places',
+      label: 'Places that get fronted addresses only',
       helper:
-        'Places whose members get edge addresses or nothing. Release one whose origin was deleted.',
+        'Places whose members get fronted addresses or nothing. Release one whose node was deleted.',
       keywords: ['delivery bindings', 'keep dark', 'release', 'direct delivery', 'unavailable'],
       paths: [],
     },
@@ -1087,7 +1086,7 @@ export function settingEntries(families: readonly string[] = []): SettingEntry[]
     {
       id: E.pause,
       group: 'maintenance',
-      label: 'Pause new edge work',
+      label: 'Pause new address work',
       helper: 'Running work finishes and nothing new starts, by hand or automatically.',
       keywords: ['freeze', 'resume', 'maintenance', 'upgrade', 'stop'],
       paths: [],
@@ -1095,8 +1094,8 @@ export function settingEntries(families: readonly string[] = []): SettingEntry[]
     {
       id: E.panelRead,
       group: 'maintenance',
-      label: 'Read panels every ten minutes',
-      helper: 'FCP reads each backend panel with the health check, so node status stays current.',
+      label: 'Read backends every ten minutes',
+      helper: 'FCP reads each backend with the health check, so node status stays current.',
       keywords: ['observe', 'backend', 'refresh', 'status'],
       key: 'servers.manage.observe',
       paths: [],
@@ -1105,7 +1104,7 @@ export function settingEntries(families: readonly string[] = []): SettingEntry[]
       id: E.panelChanges,
       group: 'maintenance',
       label: 'Changes from here',
-      helper: 'FCP may change nodes, Hosts and mode groups on the backend panels.',
+      helper: 'FCP may change nodes, Hosts and mode groups on the backends.',
       keywords: ['manage', 'write', 'backend', 'panel'],
       key: 'servers.manage.enabled',
       paths: [],

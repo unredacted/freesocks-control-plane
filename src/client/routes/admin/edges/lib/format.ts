@@ -134,7 +134,7 @@ export function auditDetailLine(
   }
   const listener = p['listenerKey'];
   if (typeof listener === 'string' && listener)
-    out.push(listenerName ? listenerName(listener) : `listener ${listener}`);
+    out.push(listenerName ? listenerName(listener) : `transport ${listener}`);
   // A failure's provider answer (redacted by the server), in its own words.
   const answer = providerAnswerWords(p);
   if (answer) out.push(answer);

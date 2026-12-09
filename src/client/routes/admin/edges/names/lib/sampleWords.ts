@@ -19,7 +19,7 @@ export const NOT_HANDED_LABEL: Record<SniNotHandedReason, string> = {
   cover_refuses: 'Cover site refuses it',
   checking: 'Being checked',
   blocked: 'Blocked there',
-  over_cap: 'Over the port’s limit',
+  over_cap: 'Over the transport’s limit',
   not_on_node: 'Not on the node yet',
   blocked_elsewhere: 'Blocked in another country',
   outside_slots: 'Usable, not in this member’s slots',
@@ -41,7 +41,7 @@ export const NOT_HANDED_ORDER: readonly SniNotHandedReason[] = [
 export function reasonWords(reason: SniNotHandedReason, code: string | null = null): string {
   switch (reason) {
     case 'retired':
-      return 'Retired or burned on purpose.';
+      return 'Retired or marked blocked on purpose.';
     case 'cover_refuses':
       return `${(code && CHECK_WORDS[code]) || 'The list’s cover site does not serve it.'} Find a list whose cover site serves it.`;
     case 'checking':
@@ -49,7 +49,7 @@ export function reasonWords(reason: SniNotHandedReason, code: string | null = nu
     case 'blocked':
       return 'Marked blocked in this country, so it is never handed out here.';
     case 'over_cap':
-      return 'Checked, but the port’s list of SNIs is full.';
+      return 'Checked, but the transport’s list of SNIs is full.';
     case 'not_on_node':
       return 'Checked. It is still being sent to the node, or waits for a test there.';
     case 'blocked_elsewhere':
@@ -72,13 +72,13 @@ export function endpointWords(e: SniSampleEndpoint): string {
 export function skipWords(skip: SniSamplePort['skip']): string | null {
   switch (skip) {
     case 'not_usable':
-      return 'This port is turned off or not deployed, so it hands out nothing.';
+      return 'This transport is turned off or not deployed, so it hands out nothing.';
     case 'no_names':
-      return 'This port presents no SNI.';
+      return 'This transport presents no SNI.';
     case 'no_address':
-      return 'No address on this port can be handed to this member.';
+      return 'No address on this transport can be handed to this member.';
     case 'render_off':
-      return 'Rendering is off for this app, so a member here gets no configuration from this port.';
+      return 'Rendering is off for this app, so a member here gets no configuration from this transport.';
     default:
       return null;
   }
@@ -114,8 +114,8 @@ export function sampleLine(
 export function sampleFootnote(s: Pick<SniSample, 'byMode' | 'truncated' | 'ports'>): string[] {
   const out: string[] = [];
   if (!s.byMode)
-    out.push('This mode is not tied to any port FCP has read, so every port is shown.');
-  if (s.truncated) out.push(`Only the first ${plural(s.ports.length, 'port')} are shown.`);
+    out.push('This mode is not tied to any transport FCP has read, so every transport is shown.');
+  if (s.truncated) out.push(`Only the first ${plural(s.ports.length, 'transport')} are shown.`);
   return out;
 }
 
@@ -132,8 +132,10 @@ export function portTitle(
  */
 export function noPortsWords(forList: boolean, unfronted = 0): string {
   if (unfronted > 0)
-    return "No node behind this mode's ports is fronted yet, so members get the panel's own SNI.";
-  return forList ? 'No port of this mode uses this list.' : 'No port of this mode presents SNIs.';
+    return "No node on this mode's transports is fronted yet, so members get the SNI set on the backend.";
+  return forList
+    ? 'No transport of this mode uses this list.'
+    : 'No transport of this mode presents SNIs.';
 }
 
 /** The country page when the country is not one SNIs are judged in. */

@@ -22,8 +22,8 @@ export const CENSORED_LIST_USES =
 export const CHECK_SWITCHES: ReadonlyArray<{ key: CheckKey; label: string; help: string }> = [
   {
     key: 'checkEdges',
-    label: 'Check edges from here',
-    help: 'Outside probes ask from networks in this country whether its addresses answer.',
+    label: 'Check addresses from here',
+    help: 'Outside checks ask from networks in this country whether its addresses answer.',
   },
   {
     key: 'checkNamesInside',

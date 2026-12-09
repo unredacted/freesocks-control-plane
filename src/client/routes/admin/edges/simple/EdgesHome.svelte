@@ -263,7 +263,6 @@
    * named spare in use and opens its run, the test card and go-live open here.
    */
   const attentionDeps = attentionCallDeps(qc, {
-    plain: true,
     openTest: (item) => {
       testEdgeIds = item.edgeId ? [item.edgeId] : [];
       testRelayId = null;

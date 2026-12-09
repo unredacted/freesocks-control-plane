@@ -14,7 +14,8 @@
 
 <script lang="ts">
   /**
-   * A status chip in words with a tone.
+   * A status chip in words with a tone (the Badge's info / success / warning
+   * variants are the status tokens of globals.css).
    *
    * Props:
    *   kind: StatusKind        'status' (edge status) | 'health' (the provider's own check)

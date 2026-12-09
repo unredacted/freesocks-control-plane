@@ -120,7 +120,7 @@ describe('misc', () => {
     });
     expect(failed).not.toContain('_');
   });
-  it('a publish the pool held back says why instead of a silent "Standby"', () => {
+  it('a publish the pool held back says why instead of a silent "Spare"', () => {
     expect(
       rotationOutcomeWords({
         terminal: true,
@@ -128,7 +128,7 @@ describe('misc', () => {
         reason: null,
         standbyReason: 'pool_reserved',
       }),
-    ).toBe('Standby: Slot held');
+    ).toBe('Spare: Slot held');
     expect(
       rotationOutcomeWords({
         terminal: true,
@@ -136,7 +136,7 @@ describe('misc', () => {
         reason: 'by hand',
         standbyReason: 'pool_full',
       }),
-    ).toBe('Standby: Pool full');
+    ).toBe('Spare: Pool full');
   });
   it('replaceAutoWords: the tested spare Automatic uses, or the location of the new address', () => {
     expect(

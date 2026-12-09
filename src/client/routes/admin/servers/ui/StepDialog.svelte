@@ -1,0 +1,348 @@
+<script lang="ts" module>
+  export interface StepDialogMode {
+    /** What the toggle chooses, for a screen reader ("How to run it"). */
+    label: string;
+    options: ReadonlyArray<{ id: string; label: string }>;
+    value: string;
+    onChange: (id: string) => void;
+  }
+</script>
+
+<script lang="ts">
+  /**
+   * A guided flow, one step at a time (Add a node, Front a node, Set up FCP):
+   * a rail on the left with the flow's name, an optional two-way toggle ("On
+   * the machine" / "With Ansible"), every step (a done step keeps a one-line
+   * summary of what was chosen) and a note at its foot; the current step on
+   * the right; a footer with Back on the left and the primary button on the
+   * right. On a phone it opens as a full-height sheet, the rail shrunk to a row
+   * of dots.
+   *
+   * Closing it never stops anything: a run the flow started keeps going
+   * (`running` puts that on the rail), and the page that opened it shows the
+   * same progress.
+   *
+   * Props:
+   *   open: boolean                       (bindable)
+   *   title: string                       the flow ("New node"), on the rail
+   *   steps: StepDialogStep[]             { id, title, note?, summary? } in order (parts.ts)
+   *   current: string                     the step shown
+   *   done?: string[]                     steps already done out of order (see stepStates)
+   *   onStep?: (id: string) => void       go back to a done step from the rail; no links without it
+   *   mode?: StepDialogMode               the segmented toggle at the top of the rail
+   *   heading?: string                    the step's heading (default: the step's title)
+   *   description?: string | null         one sentence under the heading
+   *   running?: boolean                   work is under way: the rail says closing keeps it going
+   *   railNote?: string | null            the rail's note otherwise ("Nothing changes until ...")
+   *   onBack?: () => void                 the Back button, left (none without it)
+   *   backLabel?: string                  default "Back"
+   *   onContinue?: () => void             the primary button, right (none without it)
+   *   continueLabel?: string              default "Continue"
+   *   continueDisabled?: boolean
+   *   continueBusy?: boolean              the primary button shows it is working
+   *   footerNote?: Snippet                muted words before the buttons ("Waiting for the node…")
+   *   footerActions?: Snippet             more buttons, before the primary one ("Open the node")
+   *   children: Snippet                   the current step's body
+   *   onOpenChange?: (open: boolean) => void
+   */
+  import type { Snippet } from 'svelte';
+  import { MediaQuery } from 'svelte/reactivity';
+  import { Dialog as DialogPrimitive } from 'bits-ui';
+  import Info from '@lucide/svelte/icons/info';
+  import LoaderCircle from '@lucide/svelte/icons/loader-circle';
+  import { Button } from '@client/components/ui/button';
+  import * as Dialog from '@client/components/ui/dialog';
+  import * as Sheet from '@client/components/ui/sheet';
+  import { cn } from '@client/lib/utils';
+  import { DIALOG_FIT } from '../../edges/lib/dialogLayout';
+  import { stepStates, type StepDialogStep } from './parts';
+
+  interface Props {
+    open: boolean;
+    title: string;
+    steps: StepDialogStep[];
+    current: string;
+    done?: string[];
+    onStep?: (id: string) => void;
+    mode?: StepDialogMode;
+    heading?: string;
+    description?: string | null;
+    running?: boolean;
+    railNote?: string | null;
+    onBack?: () => void;
+    backLabel?: string;
+    onContinue?: () => void;
+    continueLabel?: string;
+    continueDisabled?: boolean;
+    continueBusy?: boolean;
+    footerNote?: Snippet;
+    footerActions?: Snippet;
+    children: Snippet;
+    onOpenChange?: (open: boolean) => void;
+  }
+  let {
+    open = $bindable(false),
+    title,
+    steps,
+    current,
+    done = [],
+    onStep,
+    mode,
+    heading,
+    description = null,
+    running = false,
+    railNote = null,
+    onBack,
+    backLabel = 'Back',
+    onContinue,
+    continueLabel = 'Continue',
+    continueDisabled = false,
+    continueBusy = false,
+    footerNote,
+    footerActions,
+    children,
+    onOpenChange,
+  }: Props = $props();
+
+  const phone = new MediaQuery('max-width: 639.98px');
+  const states = $derived(stepStates(steps, current, done));
+  const index = $derived(
+    Math.max(
+      0,
+      steps.findIndex((s) => s.id === current),
+    ),
+  );
+  const step = $derived(steps[index]);
+  const note = $derived(
+    running ? 'Closing this keeps it going. The page shows the same steps.' : railNote,
+  );
+
+  // Opening (or moving to another step) reads the step's heading first, not the rail's first link.
+  let headingEl = $state<HTMLElement | null>(null);
+  const focusHeading = (e: Event) => {
+    e.preventDefault();
+    headingEl?.focus();
+  };
+</script>
+
+{#snippet toggle(extra: string)}
+  {#if mode}
+    <div
+      role="radiogroup"
+      aria-label={mode.label}
+      data-slot="step-mode"
+      class={cn('grid rounded-lg border p-0.5 text-xs', extra)}
+      style:grid-template-columns={`repeat(${mode.options.length}, minmax(0, 1fr))`}
+    >
+      {#each mode.options as o (o.id)}
+        <button
+          type="button"
+          role="radio"
+          aria-checked={o.id === mode.value}
+          class={cn(
+            'focus-visible:ring-ring/50 rounded-md px-1 py-1 text-center outline-none focus-visible:ring-3',
+            o.id === mode.value
+              ? 'bg-muted text-foreground font-semibold'
+              : 'text-muted-foreground hover:text-foreground',
+          )}
+          onclick={() => mode.onChange(o.id)}
+        >
+          {o.label}
+        </button>
+      {/each}
+    </div>
+  {/if}
+{/snippet}
+
+{#snippet rail()}
+  <nav
+    aria-label={`${title} steps`}
+    class="bg-card flex min-h-0 flex-col overflow-y-auto border-e px-4 py-[18px] max-sm:hidden"
+    data-slot="step-rail"
+  >
+    <p class="font-display mb-3 text-[15px] font-bold">{title}</p>
+    {@render toggle('mb-4')}
+    <ol class="flex flex-col">
+      {#each steps as s, i (s.id)}
+        {@const state = states[s.id]}
+        {@const canGo = !!onStep && state === 'done'}
+        {@const last = i === steps.length - 1}
+        <li class="relative">
+          {#if !last}
+            <!-- The line down to the next step. -->
+            <span
+              class="bg-border absolute start-[12.5px] top-[32px] -bottom-1.5 w-px"
+              aria-hidden="true"
+            ></span>
+          {/if}
+          {#snippet stepInner()}
+            <span
+              class={cn(
+                'bg-card relative z-[1] grid size-[26px] place-items-center rounded-full border-[1.5px] text-xs',
+                state === 'done' && 'border-primary text-primary',
+                state === 'current' && 'border-foreground text-foreground font-bold',
+                state === 'upcoming' && 'text-muted-foreground',
+              )}
+              aria-hidden="true"
+            >
+              {state === 'done' ? '✓' : i + 1}
+            </span>
+            <span class="min-w-0">
+              <b
+                class={cn(
+                  'mt-[3px] block text-[13.5px]',
+                  state === 'upcoming' ? 'text-muted-foreground font-medium' : 'font-semibold',
+                  canGo && 'group-hover:underline',
+                )}
+              >
+                {s.title}
+              </b>
+              {#if state === 'done'}<span class="sr-only"> (done)</span>{/if}
+              {#if state === 'done' && s.summary}
+                <small
+                  class="text-muted-foreground block truncate font-mono text-[11.5px]"
+                  data-slot="step-summary"
+                >
+                  {s.summary}
+                </small>
+              {:else if s.note}
+                <small class="text-muted-foreground block text-[11.5px]">{s.note}</small>
+              {/if}
+            </span>
+          {/snippet}
+          {#if canGo}
+            <button
+              type="button"
+              onclick={() => onStep?.(s.id)}
+              data-state={state}
+              class={cn(
+                'grid w-full grid-cols-[26px_minmax(0,1fr)] gap-2.5 rounded-md py-1.5 text-start',
+                canGo && 'group focus-visible:ring-ring/50 outline-none focus-visible:ring-3',
+              )}
+            >
+              {@render stepInner()}
+            </button>
+          {:else}
+            <div
+              aria-current={state === 'current' ? 'step' : undefined}
+              data-state={state}
+              class={cn(
+                'grid w-full grid-cols-[26px_minmax(0,1fr)] gap-2.5 rounded-md py-1.5 text-start',
+                canGo && 'group focus-visible:ring-ring/50 outline-none focus-visible:ring-3',
+              )}
+            >
+              {@render stepInner()}
+            </div>
+          {/if}
+        </li>
+      {/each}
+    </ol>
+    {#if note}
+      <p
+        class="text-muted-foreground mt-auto flex gap-1.5 pt-5 text-[11.5px]"
+        data-slot="step-note"
+      >
+        <Info class="mt-px size-3.5 shrink-0" aria-hidden="true" />
+        <span>{note}</span>
+      </p>
+    {/if}
+  </nav>
+{/snippet}
+
+{#snippet dots()}
+  <!-- The phone's rail: one dot per step, the current one wide. -->
+  <ol class="flex items-center gap-1.5 sm:hidden" aria-hidden="true">
+    {#each steps as s (s.id)}
+      <li
+        class={cn(
+          'h-1.5 rounded-full',
+          states[s.id] === 'current' ? 'bg-primary w-5' : 'w-1.5',
+          states[s.id] === 'done' && 'bg-primary/50',
+          states[s.id] === 'upcoming' && 'bg-border',
+        )}
+      ></li>
+    {/each}
+  </ol>
+{/snippet}
+
+{#snippet frame()}
+  {@render rail()}
+  <div class="bg-background flex min-h-0 min-w-0 flex-1 flex-col">
+    <div class="min-h-0 flex-1 overflow-y-auto px-5 pt-5 pb-4 sm:px-6">
+      <div class="flex items-center gap-3">
+        {@render dots()}
+        <span class="text-xs font-semibold sm:hidden">{title}</span>
+        <p class="text-muted-foreground text-xs" data-slot="step-kicker">
+          Step {index + 1} of {steps.length}
+        </p>
+      </div>
+      {#if phone.current}{@render toggle('mt-3 mb-4')}{/if}
+      <DialogPrimitive.Title
+        bind:ref={headingEl}
+        tabindex={-1}
+        class="font-display mt-0.5 mb-1 text-[22px] leading-tight font-bold outline-none"
+      >
+        {heading ?? step?.title ?? title}
+      </DialogPrimitive.Title>
+      {#if description}
+        <DialogPrimitive.Description class="text-body text-[13.5px]">
+          {description}
+        </DialogPrimitive.Description>
+      {:else}
+        <DialogPrimitive.Description class="sr-only">{title}</DialogPrimitive.Description>
+      {/if}
+      <div class="mt-4">{@render children()}</div>
+      {#if note}<p class="text-muted-foreground mt-4 text-xs sm:hidden">{note}</p>{/if}
+    </div>
+    {#if onBack || onContinue || footerNote || footerActions}
+      <div
+        class="flex shrink-0 flex-wrap items-center gap-2 border-t px-5 py-3 sm:px-6"
+        data-slot="step-footer"
+      >
+        {#if onBack}
+          <Button variant="ghost" class="text-muted-foreground" onclick={onBack}>
+            {backLabel}
+          </Button>
+        {/if}
+        <div class="ms-auto flex flex-wrap items-center justify-end gap-2">
+          {#if footerNote}
+            <span class="text-muted-foreground text-[12.5px]">{@render footerNote()}</span>
+          {/if}
+          {#if footerActions}{@render footerActions()}{/if}
+          {#if onContinue}
+            <Button onclick={onContinue} disabled={continueDisabled || continueBusy}>
+              {#if continueBusy}<LoaderCircle class="animate-spin" aria-hidden="true" />{/if}
+              {continueLabel}
+            </Button>
+          {/if}
+        </div>
+      </div>
+    {/if}
+  </div>
+{/snippet}
+
+{#if phone.current}
+  <Sheet.Root bind:open {onOpenChange}>
+    <Sheet.Content
+      side="bottom"
+      class="h-dvh gap-0 p-0"
+      data-slot="step-dialog"
+      onOpenAutoFocus={focusHeading}
+    >
+      {@render frame()}
+    </Sheet.Content>
+  </Sheet.Root>
+{:else}
+  <Dialog.Root bind:open {onOpenChange}>
+    <Dialog.Content
+      onOpenAutoFocus={focusHeading}
+      data-slot="step-dialog"
+      class={cn(
+        DIALOG_FIT,
+        'grid max-h-[min(40rem,calc(100dvh-2rem))] min-h-[26rem] grid-cols-[230px_minmax(0,1fr)] gap-0 overflow-hidden rounded-[14px] p-0 sm:max-w-[860px]',
+      )}
+    >
+      {@render frame()}
+    </Dialog.Content>
+  </Dialog.Root>
+{/if}

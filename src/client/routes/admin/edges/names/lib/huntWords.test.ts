@@ -83,7 +83,7 @@ describe('find names words', () => {
   test('a candidate in words: ready, failing with the check reason, in a family', () => {
     expect(candidateWords(base)).toEqual({
       dot: 'green',
-      sentence: 'It would qualify (TLS 1.3, HTTP/2).',
+      sentence: 'It would pass (TLS 1.3, HTTP/2).',
     });
     const failing = {
       ...base,
@@ -169,7 +169,7 @@ describe('find names words', () => {
     // Not checked yet is not "would not qualify".
     expect(scoreWords({ ...base, check: null })).toBe('No score until it is checked.');
     expect(scoreWords({ ...base, check: { ...base.check!, code: 'q_unreachable' } })).toBe(
-      'No score: it would not qualify.',
+      'No score: it would not pass its check.',
     );
   });
 
@@ -194,9 +194,7 @@ describe('find names words', () => {
           expect(matchesHuntFilter(c, 'usable')).toBe(usableCandidate(c));
           // Green "it would qualify" only for a usable candidate (an added one says its family).
           if (state !== 'added')
-            expect(candidateWords(c).sentence.startsWith('It would qualify')).toBe(
-              usableCandidate(c),
-            );
+            expect(candidateWords(c).sentence.startsWith('It would pass')).toBe(usableCandidate(c));
         }
   });
 

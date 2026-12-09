@@ -50,10 +50,10 @@
   aria-labelledby="settings-delivery-title"
 >
   <header class="px-4 py-3">
-    <h2 id="settings-delivery-title" class="font-medium">Edge-required places</h2>
+    <h2 id="settings-delivery-title" class="font-medium">Places that get fronted addresses only</h2>
     <p class="text-muted-foreground mt-0.5 text-sm">
-      Members on these places get edge addresses or nothing, never the origin address. A place whose
-      origin was deleted with "keep dark" stays listed until you release it here.
+      Members on these places get fronted addresses or nothing, never the node's own address. A
+      place whose node was deleted with "keep dark" stays listed until you release it here.
     </p>
   </header>
   <div class="border-t px-4 py-4">

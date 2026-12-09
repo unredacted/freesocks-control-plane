@@ -32,9 +32,6 @@
    *       A returned promise keeps the row busy (and the confirm dialog open) until it settles.
    *   max?: number                          show at most this many, with a "Show all" button
    *   emptyText?: string
-   *   plain?: boolean                       the simple screens: words through PLAIN_WORDS
-   *                                         (origin -> protected node, edge -> address, ...),
-   *                                         buttons from PLAIN_ATTENTION_ACTION_LABELS
    *   layout?: 'list' | 'bare' | 'nested'   'list' (default): its own bordered list;
    *                                         'bare': the rows only (the caller's <li> holds one);
    *                                         'nested': the items of a group (Action needed), each
@@ -49,10 +46,9 @@
   import { cn } from '@client/lib/utils';
   import { router } from '@client/stores/router.svelte';
   import {
-    PLAIN_ATTENTION_ACTION_LABELS,
+    ATTENTION_ACTION_LABELS,
     codeFix,
     codeLabel,
-    plainWords,
     providerAnswerWords,
   } from '@client/lib/edgeCodes';
   import IssueRow from './IssueRow.svelte';
@@ -74,7 +70,6 @@
     onAction?: (item: AttentionItem) => void | Promise<unknown>;
     max?: number;
     emptyText?: string;
-    plain?: boolean;
     layout?: 'list' | 'bare' | 'nested';
     sharedCode?: string | null;
     class?: string;
@@ -84,15 +79,10 @@
     onAction,
     max,
     emptyText = 'Nothing needs your attention.',
-    plain = false,
     layout = 'list',
     sharedCode = null,
     class: className,
   }: Props = $props();
-
-  /** The words of a row, rewritten for the simple screens when `plain`. */
-  const w = (text: string | undefined): string | undefined =>
-    text !== undefined && plain ? plainWords(text) : text;
 
   let showAll = $state(false);
   const shown = $derived(max !== undefined && !showAll ? items.slice(0, max) : items);
@@ -147,19 +137,19 @@
   </div>
 {:else}
   {#snippet row(item: AttentionItem)}
-    {@const subject = w(attentionSubject(item))}
-    {@const actionLabel = attentionActionLabel(item, plain)}
-    {@const heading = attentionHeading(item, plain)}
-    {@const label = heading.final ? heading.label : (w(heading.label) ?? heading.label)}
-    {@const explain = heading.final ? heading.explain : w(heading.explain)}
-    {@const brief = w(attentionFactsLine(item, { brief: true }))}
-    {@const facts = w(attentionFactsLine(item))}
+    {@const subject = attentionSubject(item)}
+    {@const actionLabel = attentionActionLabel(item)}
+    {@const heading = attentionHeading(item)}
+    {@const label = heading.label}
+    {@const explain = heading.explain}
+    {@const brief = attentionFactsLine(item, { brief: true })}
+    {@const facts = attentionFactsLine(item)}
     {@const answer = providerAnswerWords(item.facts)}
-    {@const fix = item.code ? w(codeFix(item.code)) : undefined}
+    {@const fix = item.code ? codeFix(item.code) : undefined}
     {@const nested = layout === 'nested'}
     <!-- Nested in a group: the group says the kind (and a reason all share) once; each row
          keeps only its own facts. -->
-    {@const showExplain = !!explain && (!nested || heading.final)}
+    {@const showExplain = !!explain && (!nested || heading.own)}
     {@const showCode = !!item.code && !(nested && item.code === sharedCode)}
     {@const who = nested ? attentionWho(item) : null}
     {@const nestedLine = [item.listenerTag ? transportName(item.listenerTag) : null, brief]
@@ -171,7 +161,7 @@
       {#if showCode && item.code}
         <p>
           <span class="text-foreground font-medium">Reason:</span>
-          {w(codeLabel(item.code))}.
+          {codeLabel(item.code)}.
           {#if answer}<span class="text-foreground">{answer}</span>{/if}
         </p>
       {:else if answer}
@@ -236,15 +226,15 @@
   {@const item = confirming}
   <ConfirmDialog
     bind:open={confirmOpen}
-    title={w(confirmCopy.title) ?? confirmCopy.title}
-    body={w(confirmCopy.body)}
-    confirmLabel={plain ? PLAIN_ATTENTION_ACTION_LABELS[item.action] : confirmCopy.confirmLabel}
+    title={confirmCopy.title}
+    body={confirmCopy.body}
+    confirmLabel={ATTENTION_ACTION_LABELS[item.action]}
     danger={confirmCopy.danger}
     onConfirm={() => run(item)}
     onCancel={() => (confirming = null)}
   >
     {#if attentionSubject(item)}
-      <p class="text-muted-foreground">{w(attentionSubject(item))}</p>
+      <p class="text-muted-foreground">{attentionSubject(item)}</p>
     {/if}
   </ConfirmDialog>
 {/if}

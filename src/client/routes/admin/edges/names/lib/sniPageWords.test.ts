@@ -161,10 +161,10 @@ describe('notUsableReason', () => {
       /^Its own site has no valid certificate/,
     );
     expect(siteSentence(r({}))).toBe(
-      'Its own site is on Net A. Every front of its port is on its network.',
+      'Its own site is on Net A. Every front of its transport is on its network.',
     );
     expect(siteSentence(r({ site: { networks: ['Net A'], fronts: 3, offNetwork: 2 } }))).toBe(
-      'Its own site is on Net A. 2 of 3 fronts of its port are on another network, so those fronts do not offer it.',
+      'Its own site is on Net A. 2 of 3 fronts of its transport are on another network, so those fronts do not offer it.',
     );
     expect(
       siteSentence(
@@ -174,7 +174,7 @@ describe('notUsableReason', () => {
         }),
       ),
     ).toBe(
-      'Its own site is on Net A. Every front of its port (1) is on another network, and it is allowed there.',
+      'Its own site is on Net A. Every front of its transport (1) is on another network, and it is allowed there.',
     );
     expect(siteSentence(r({ site: { networks: null, fronts: 1, offNetwork: 0 } }))).toMatch(
       /not known yet/,
@@ -204,7 +204,7 @@ describe('notUsableReason', () => {
       'no valid certificate',
     );
     expect(notUsableSentence('no_port', page(row('a')), '*')).toBe(
-      'No port uses its list, List A, yet.',
+      'No transport uses its list, List A, yet.',
     );
   });
 });
@@ -240,12 +240,12 @@ describe('status words', () => {
       expect(words, state).not.toMatch(/[–—]/);
       if (state !== 'waiting_room') expect(words, state).not.toMatch(/full|room|drain/i);
     }
-    // A name on the node with no fronted node behind its port.
+    // A name on the node with no fronted node on its transport.
     const r = row('a', { delivery: { state: 'idle', inUseOn: 0, nodes: 0, onNode: true } });
     expect(deliverySentence(r)).toBe(
-      'On the node. No node behind its port is fronted yet, so no member gets it.',
+      'On the node. No node on its transport is fronted yet, so no member gets it.',
     );
-    expect(PREFERENCE_STATE_WORDS.no_fronted_node).toMatch(/no node behind its port is fronted/);
+    expect(PREFERENCE_STATE_WORDS.no_fronted_node).toMatch(/no node on its transport is fronted/);
     const fronted = row('a', { delivery: { state: 'idle', inUseOn: 0, nodes: 2, onNode: true } });
     expect(deliverySentence(fronted)).toBe('On the node. No member gets it yet.');
   });
@@ -326,9 +326,9 @@ describe('groupNames', () => {
   });
   test('the Not usable summary, most common first', () => {
     const g = groupNames(names, prefs, 'IR');
-    expect(notUsableSummary(g.notUsable)).toBe('Blocked 1 · Refused 1 · Burned 1');
+    expect(notUsableSummary(g.notUsable)).toBe('Blocked 1 · Refused 1 · Marked blocked 1');
     expect(notUsableSummary([...g.notUsable, g.notUsable[1]!])).toBe(
-      'Refused 2 · Blocked 1 · Burned 1',
+      'Refused 2 · Blocked 1 · Marked blocked 1',
     );
   });
 });

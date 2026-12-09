@@ -27,7 +27,7 @@
  * never "names" for SNIs, no dashes.
  */
 import type { AttentionItem, FleetStatus, FreedomPreview } from '@shared/contracts/edges';
-import { plainAuditActionLabel, plainWords, type Tone } from '@client/lib/edgeCodes';
+import { auditActionLabel, type Tone } from '@client/lib/edgeCodes';
 import { attentionHeading, attentionSubject, attentionWho } from '../../edges/lib/attention';
 import { collapseRepeats } from '@client/lib/collapseRepeats';
 import { splitLead } from '@client/lib/splitLead';
@@ -455,11 +455,10 @@ export interface OverviewGroup {
   rows: OverviewRow[];
 }
 
-/** A row's title: an edge item's kind in the simple screens' words, else its own. */
+/** A row's title: an attention item's heading (its kind's label, or its own), else the row's. */
 export function rowTitle(row: OverviewRow): string {
   if (row.source !== 'edge') return row.title;
-  const h = attentionHeading(row.item, true);
-  return h.final ? h.label : plainWords(h.label);
+  return attentionHeading(row.item).label;
 }
 
 /**
@@ -488,7 +487,7 @@ export function groupSubjects(group: Pick<OverviewGroup, 'rows'>, max = 3): stri
   for (const row of group.rows) {
     const name =
       row.source === 'edge'
-        ? attentionWho(row.item) || plainWords(attentionSubject(row.item))
+        ? attentionWho(row.item) || attentionSubject(row.item)
         : (row.chip?.label ?? '');
     if (name && !names.includes(name)) names.push(name);
   }
@@ -690,7 +689,12 @@ function spendTile(providers: readonly ProviderInput[] | null): Omit<Tile, 'id' 
 function probeTile(p: TilesInput['probe']): Omit<Tile, 'id' | 'href'> {
   const label = 'Probe budget';
   if (p.enabled === false)
-    return { label, value: 'Off', hint: 'Probes are switched off in the settings.', tone: 'muted' };
+    return {
+      label,
+      value: 'Off',
+      hint: 'Reachability checks are off in the settings.',
+      tone: 'muted',
+    };
   if (p.hourlyBudget === null)
     return { label, value: '?', hint: 'Probe runs in the last hour.', tone: 'muted' };
   if (p.hourlyBudget <= 0)
@@ -808,7 +812,7 @@ export function mergeActivity(input: ActivityInput): ActivityEntry[] {
         key: `t:${t.slug}:${e.id}`,
         at: e.createdAt,
         who: t.name,
-        text: plainAuditActionLabel(e.action, e.payload),
+        text: auditActionLabel(e.action, e.payload),
         href: t.href,
         dot: null,
       });

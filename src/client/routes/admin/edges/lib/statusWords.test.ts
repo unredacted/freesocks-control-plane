@@ -69,7 +69,7 @@ describe('originSentence on the node itself', () => {
   test('says what to do, never "Open the node"', () => {
     const unreachable = status({ kind: 'needs-you', code: 'edge_unreachable' });
     expect(originSentence(unreachable, { onNode: true })).toBe(
-      'Address unreachable. Probe it again, or replace the address if it stays unreachable.',
+      'Address unreachable. Check it again, or replace the address if it stays unreachable.',
     );
     for (const code of ['edge_unreachable', 'rotation_failed', 'some_new_code']) {
       const here = originSentence(status({ kind: 'needs-you', code }), { onNode: true });
@@ -651,12 +651,12 @@ describe('sourceWords', () => {
     expect(capHoldsBack(h(cap(431)))).toBe(false);
     expect(capHoldsBack(h(cap(432)))).toBe(true);
     expect(sourceWords(h(cap(440)), NOW).detail).toContain(
-      'The next round runs without it: 440 of the 452 tests the probes may use an hour (500 an hour, less 48 kept for SNI checks)',
+      'The next round runs without it: 440 of the 452 tests reachability checks may use an hour (500 an hour, less 48 kept for SNI checks)',
     );
     const never = sourceWords(h(cap(0, { perHour: 60 })), NOW);
     expect(never.label).toBe('Hourly cap below one run');
     expect(never.detail).toContain(
-      'Its hourly cap of 60 tests, less 48 kept for SNI checks, leaves the probes 12. One run needs 21',
+      'Its hourly cap of 60 tests, less 48 kept for SNI checks, leaves reachability checks 12. One run needs 21',
     );
     expect(capClause(cap(0, { perHour: 60 }).cap)).toBe(
       'its hourly cap is smaller than one run, so it never runs',

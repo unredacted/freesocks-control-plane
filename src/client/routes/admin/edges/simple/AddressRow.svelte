@@ -28,7 +28,7 @@
   import ChevronDown from '@lucide/svelte/icons/chevron-down';
   import { Button } from '@client/components/ui/button';
   import { clientCheckEdge, clientCheckStatusQuery, edgeKeys } from '@client/lib/edgesApi';
-  import { PLAIN_ATTENTION_ACTION_LABELS, type Tone } from '@client/lib/edgeCodes';
+  import { ATTENTION_ACTION_LABELS, type Tone } from '@client/lib/edgeCodes';
   import { cn } from '@client/lib/utils';
   import EdgeCountryActions from '../components/EdgeCountryActions.svelte';
   import { edgeCountryLines } from '../lib/countryChecks';
@@ -156,7 +156,7 @@
       {/if}
       {#if publishable && onPublish}
         <Button variant="link" size="sm" class={LINK} onclick={onPublish}>
-          {PLAIN_ATTENTION_ACTION_LABELS.publish}
+          {ATTENTION_ACTION_LABELS.publish}
         </Button>
       {/if}
       <Button

@@ -71,11 +71,11 @@ describe('reasons', () => {
 describe('no port shown', () => {
   test('ports with no fronted node say so; "no port" only when there is none', () => {
     const unfronted =
-      "No node behind this mode's ports is fronted yet, so members get the panel's own SNI.";
+      "No node on this mode's transports is fronted yet, so members get the SNI set on the backend.";
     expect(noPortsWords(false, 3)).toBe(unfronted);
     expect(noPortsWords(true, 1)).toBe(unfronted);
-    expect(noPortsWords(false, 0)).toBe('No port of this mode presents SNIs.');
-    expect(noPortsWords(true)).toBe('No port of this mode uses this list.');
+    expect(noPortsWords(false, 0)).toBe('No transport of this mode presents SNIs.');
+    expect(noPortsWords(true)).toBe('No transport of this mode uses this list.');
   });
 });
 

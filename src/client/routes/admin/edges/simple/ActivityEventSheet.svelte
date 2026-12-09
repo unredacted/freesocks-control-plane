@@ -23,7 +23,7 @@
   import { Badge } from '@client/components/ui/badge';
   import { Skeleton } from '@client/components/ui/skeleton';
   import Link from '@client/components/Link.svelte';
-  import { plainAuditActionLabel, phaseLabel } from '@client/lib/edgeCodes';
+  import { auditActionLabel, phaseLabel } from '@client/lib/edgeCodes';
   import { timelineEventQuery } from '@client/lib/edgesApi';
   import AdminListState from '../../AdminListState.svelte';
   import KeyValue from '../components/KeyValue.svelte';
@@ -66,7 +66,7 @@
     onOpenEvent,
     detailsHref,
     runHref,
-    labelFor = plainAuditActionLabel,
+    labelFor = auditActionLabel,
   }: Props = $props();
 
   const q = timelineEventQuery(

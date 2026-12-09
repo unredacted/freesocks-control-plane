@@ -33,7 +33,7 @@
   import { toast } from 'svelte-sonner';
   import ChevronRight from '@lucide/svelte/icons/chevron-right';
   import { Button } from '@client/components/ui/button';
-  import { codeExplain, codeFix, codeLabel, plainWords } from '@client/lib/edgeCodes';
+  import { codeExplain, codeFix, codeLabel } from '@client/lib/edgeCodes';
   import { router } from '@client/stores/router.svelte';
   import { acknowledgeForeignEdit, invalidateServers, releaseHold } from '@client/lib/serversApi';
   import AdminListState from '../../AdminListState.svelte';
@@ -104,8 +104,8 @@
     const shared = codes.size === 1 ? [...codes][0] : null;
     const fix = (shared ? codeFix(shared) : undefined) ?? codeFix(first.item.kind);
     return {
-      explain: plainWords(codeExplain(first.item.kind)),
-      fix: fix ? plainWords(fix) : null,
+      explain: codeExplain(first.item.kind),
+      fix: fix ?? null,
       shared: shared ?? null,
     };
   }
@@ -195,7 +195,7 @@
             {#if g.rows.length === 1}
               {@const row = g.rows[0]!}
               {#if row.source === 'edge'}
-                <AttentionList items={[row.item]} {onAction} plain layout="bare" />
+                <AttentionList items={[row.item]} {onAction} layout="bare" />
               {:else}
                 {@render otherRow(row, false)}
               {/if}
@@ -208,7 +208,7 @@
                     <!-- Said once here; the nested rows leave out the reason they share. -->
                     <p>
                       <span class="text-foreground font-medium">Reason:</span>
-                      {plainWords(codeLabel(kind.shared))}.
+                      {codeLabel(kind.shared)}.
                     </p>
                   {/if}
                   {#if kind.fix}
@@ -217,7 +217,6 @@
                   <AttentionList
                     items={g.rows.flatMap((r) => (r.source === 'edge' ? [r.item] : []))}
                     {onAction}
-                    plain
                     layout="nested"
                     sharedCode={kind.shared}
                     class="bg-background mt-2"
