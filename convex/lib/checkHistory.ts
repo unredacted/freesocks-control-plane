@@ -118,3 +118,103 @@ export function appCheckMark(verdict: string): CheckResultMark {
   if (verdict === 'passed_with_refusals') return 'warn';
   return 'bad';
 }
+
+// --- by country (the Countries tab and Reachability) --------------------------------------------
+
+/** The series one by-country read takes at most (a series is one small row; far under the read limit). */
+export const COUNTRY_SERIES_CAP = 2500;
+
+/** The fields of a `checkHistory` row the by-country fold reads. */
+export interface CountrySeriesRow {
+  lane: 'app' | 'probe';
+  targetKind: 'edge' | 'relay';
+  targetRef: string;
+  country?: string;
+  slots: readonly CheckSlot[];
+}
+
+export interface CountryHistory {
+  /** ISO start of the first half hour shown. */
+  from: string;
+  /** Every checked country: all of its probe series summed (the country card's bars). */
+  countries: Array<{ country: string; bars: CheckMark[] }>;
+  /** Per address (an edge, or a node's own address with its ports summed), per country. */
+  targets: Array<{
+    targetKind: 'edge' | 'relay';
+    targetRef: string;
+    countries: Array<{ country: string; bars: CheckMark[] }>;
+  }>;
+  /** FCP's own app check per address (not a country). */
+  app: Array<{ targetKind: 'edge' | 'relay'; targetRef: string; bars: CheckMark[] }>;
+  /** More series than one read takes: some bars are missing. */
+  truncated: boolean;
+}
+
+const hasMark = (bars: readonly CheckMark[]) => bars.some((b) => b !== 'none');
+const byCode = (a: { country: string }, b: { country: string }) =>
+  a.country.localeCompare(b.country);
+
+/**
+ * The 24-hour bars by country, from every series (pure). Probe series are
+ * summed per country and per (address, country) across ports; app series
+ * stand per address. Anything with no result in the window is left out, so a
+ * page hides the line rather than drawing 48 empty bars.
+ */
+export function countryHistory(
+  rows: readonly CountrySeriesRow[],
+  now: number,
+  truncated = false,
+): CountryHistory {
+  const perCountry = new Map<string, CheckSlot[][]>();
+  const perTarget = new Map<
+    string,
+    { targetKind: 'edge' | 'relay'; targetRef: string; by: Map<string, CheckSlot[][]> }
+  >();
+  const app: CountryHistory['app'] = [];
+  for (const r of rows) {
+    if (r.lane === 'app') {
+      const bars = checkBars(r.slots, now);
+      if (hasMark(bars)) app.push({ targetKind: r.targetKind, targetRef: r.targetRef, bars });
+      continue;
+    }
+    if (!r.country) continue;
+    const slots = [...r.slots];
+    perCountry.set(r.country, [...(perCountry.get(r.country) ?? []), slots]);
+    const key = `${r.targetKind}:${r.targetRef}`;
+    const t = perTarget.get(key) ?? {
+      targetKind: r.targetKind,
+      targetRef: r.targetRef,
+      by: new Map<string, CheckSlot[][]>(),
+    };
+    t.by.set(r.country, [...(t.by.get(r.country) ?? []), slots]);
+    perTarget.set(key, t);
+  }
+  const bars = (series: CheckSlot[][]) => checkBars(sumSlots(series, now), now);
+  const countries = [...perCountry]
+    .map(([country, series]) => ({ country, bars: bars(series) }))
+    .filter((c) => hasMark(c.bars))
+    .sort(byCode);
+  const targets = [...perTarget.values()]
+    .map((t) => ({
+      targetKind: t.targetKind,
+      targetRef: t.targetRef,
+      countries: [...t.by]
+        .map(([country, series]) => ({ country, bars: bars(series) }))
+        .filter((c) => hasMark(c.bars))
+        .sort(byCode),
+    }))
+    .filter((t) => t.countries.length > 0)
+    .sort((a, b) =>
+      `${a.targetKind}:${a.targetRef}`.localeCompare(`${b.targetKind}:${b.targetRef}`),
+    );
+  app.sort((a, b) =>
+    `${a.targetKind}:${a.targetRef}`.localeCompare(`${b.targetKind}:${b.targetRef}`),
+  );
+  return {
+    from: new Date(firstShownSlot(now) * CHECK_SLOT_MS).toISOString(),
+    countries,
+    targets,
+    app,
+    truncated,
+  };
+}

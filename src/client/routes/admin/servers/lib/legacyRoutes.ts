@@ -10,7 +10,11 @@
  *   /admin/servers/nodes/:uuid?instance=X  -> the same page, ?backend=X
  *   /admin/servers/backends, /admin/backend-servers -> /admin/servers/settings/backends
  *   /admin/servers/pools, /admin/remnawave          -> /admin/servers/settings/mode-pools
- *   /admin/telemetry/probes                -> /admin/servers/probes
+ *   /admin/telemetry/probes, /admin/servers/probes, /admin/edges/probes
+ *                                          -> /admin/servers/countries/reachability (Probes is a
+ *                                             sub-view of Countries now, called Reachability)
+ *   /admin/servers/countries/:CC?section=S -> the same page, ?tab=<S's tab> (`countrySearch`: summary
+ *                                             is the Overview, probes is Reachability)
  *   /admin/servers/origins (All origins)   -> /admin/servers/nodes?columns=technical (`originsToNodesSearch`:
  *                                             ?filter= -> ?show=, ?layer= kept, ?new=1 -> ?add=origin)
  *   /admin/edges                           -> /admin/servers/nodes?show=fronted (the old Edges home listed the fronted nodes);
@@ -25,15 +29,18 @@
  *   /admin/{edges,servers}/providers?edit=new -> /admin/servers/providers?add=1 (the add-account flow)
  *   /admin/edges/templates                 -> /admin/servers/providers/templates (with ?provider=P
  *                                             that page lands on P's first account, Templates tab)
- *   /admin/edges/probes                    -> /admin/servers/probes
  *   /admin/edges/settings                  -> /admin/servers/settings
  *   .../settings?section=S                 -> /admin/servers/settings?group=<S's group> (an unknown S is dropped)
- *   /admin/servers/snis/checks             -> /admin/servers/snis/settings (Checks from inside countries
- *                                             is a section of the SNIs tab's Settings now)
+ *   /admin/servers/snis/settings, /admin/servers/snis/checks
+ *                                          -> /admin/servers/snis?settings=1 (the SNI settings sheet: the
+ *                                             SNIs tab has no Settings view any more)
+ *   /admin/servers/snis/ports              -> /admin/servers/snis/lists (SNI lists, each with its transports)
+ *   /admin/servers/snis/find[/:slug], /admin/edges/find-names[/:slug]
+ *                                          -> /admin/servers/snis?find=1[&network=:slug] (Find more SNIs,
+ *                                             a guided dialog now)
  *   /admin/edges/names                     -> /admin/servers/snis
  *   /admin/edges/names/:slug               -> /admin/servers/snis/lists/:slug
- *   /admin/edges/find-names[/:slug]        -> /admin/servers/snis/find[/:slug]
- *   /admin/edges/countries[/...]           -> /admin/servers/countries[/...]
+ *   /admin/edges/countries[/...]           -> /admin/servers/countries[/...] (a country's ?section= as above)
  *   /admin/servers/nodes/:uuid, /admin/servers/origins/:slug with the old one-scroll
  *     query (?section=, the origin details ?tab=edges|listeners|rotations|probes, or a
  *     bare ?edge= / ?rotation= / ?listener= / ?test= / ?front=1)
@@ -44,6 +51,7 @@
  */
 import { edgesPaths, originsToNodesSearch } from '../../edges/lib/routes';
 import { accountSearch } from '../../edges/providers/accountList';
+import { countrySearch } from '../../edges/countries/sections';
 import { groupOfSection } from '../../edges/settings/groups';
 import { nodeSearch } from './nodeSections';
 import { serversPaths } from './routes';
@@ -106,9 +114,29 @@ function sectionToGroup(search: string): string {
   return s ? `?${s}` : '';
 }
 
+/** `search` with these params set (after the ones it has, which they replace). */
+function withParams(search: string, set: Record<string, string>): string {
+  const params = new URLSearchParams(search);
+  for (const [k, v] of Object.entries(set)) params.set(k, v);
+  return `?${params.toString()}`;
+}
+
+/**
+ * Find more was a page (every network) with a page per network; it is a
+ * dialog over the SNIs tab now, the network picked when the address named one.
+ */
+function findRedirect(rest: string, search: string): string | null {
+  const m = /^(?:\/([^/]+))?$/.exec(rest);
+  if (!m) return null;
+  const network = m[1] ? decodeURIComponent(m[1]) : null;
+  return `${edgesPaths.names()}${withParams(search, network ? { find: '1', network } : { find: '1' })}`;
+}
+
+/** One country's page (a two-letter code; `lists` and `reachability` are no country). */
+const COUNTRY_PAGE = /^\/admin\/servers\/countries\/[A-Za-z]{2}$/;
+
 /** Old Edges prefixes that only changed their prefix: old -> new, most specific first. */
 const PREFIXES: ReadonlyArray<readonly [string, string]> = [
-  ['/admin/edges/find-names', '/admin/servers/snis/find'],
   ['/admin/edges/names', '/admin/servers/snis'],
   ['/admin/edges/countries', '/admin/servers/countries'],
   ['/admin/edges/providers', '/admin/servers/providers'],
@@ -159,13 +187,25 @@ function movedTo(pathname: string, search: string): string | null {
     return `${serversPaths.backends()}${search}`;
   if (path === '/admin/servers/pools' || path === '/admin/remnawave')
     return `${serversPaths.pools()}${search}`;
-  if (path === '/admin/telemetry/probes') return `${edgesPaths.probes()}${search}`;
+  if (
+    path === '/admin/telemetry/probes' ||
+    path === '/admin/servers/probes' ||
+    path === '/admin/edges/probes'
+  )
+    return `${edgesPaths.reachability()}${search}`;
+  // A country's old sections are its tabs now.
+  if (COUNTRY_PAGE.test(path) && new URLSearchParams(search).has('section'))
+    return `${path}${countrySearch(search)}`;
   if (path === '/admin/servers/providers' && new URLSearchParams(search).get('edit') === 'new')
     return `${edgesPaths.providers()}${editNewToAdd(search)}`;
   // All origins is the Nodes table with its technical columns now.
   if (path === '/admin/servers/origins')
     return `${serversPaths.nodes()}${originsToNodesSearch(search)}`;
-  if (path === '/admin/servers/snis/checks') return `${edgesPaths.sniSettings()}${search}`;
+  if (path === '/admin/servers/snis/checks' || path === '/admin/servers/snis/settings')
+    return `${edgesPaths.names()}${withParams(search, { settings: '1' })}`;
+  if (path === '/admin/servers/snis/ports') return `${edgesPaths.sniLists()}${search}`;
+  if (path === '/admin/servers/snis/find' || path.startsWith('/admin/servers/snis/find/'))
+    return findRedirect(path.slice('/admin/servers/snis/find'.length), search);
   if (path === '/admin/servers/settings' && new URLSearchParams(search).has('section'))
     return `${edgesPaths.settings()}${sectionToGroup(search)}`;
 
@@ -183,14 +223,18 @@ function movedTo(pathname: string, search: string): string | null {
   if (relay) return `/admin/servers/origins/${relay[1]}/details${search}`;
   if (path === '/admin/edges/providers') return `${edgesPaths.providers()}${editNewToAdd(search)}`;
   if (path === '/admin/edges/templates') return `${edgesPaths.templates()}${search}`;
-  if (path === '/admin/edges/probes') return `${edgesPaths.probes()}${search}`;
   if (path === '/admin/edges/settings') return `${edgesPaths.settings()}${sectionToGroup(search)}`;
+  if (path === '/admin/edges/find-names' || path.startsWith('/admin/edges/find-names/'))
+    return findRedirect(path.slice('/admin/edges/find-names'.length), search);
   // One SNI list: its own namespace now, so a list called "find" stays a list.
   const list = /^\/admin\/edges\/names\/([^/]+)$/.exec(path);
   if (list) return `/admin/servers/snis/lists/${list[1]}${search}`;
   for (const [from, to] of PREFIXES) {
-    if (path === from || path.startsWith(`${from}/`))
-      return `${to}${path.slice(from.length)}${search}`;
+    if (path === from || path.startsWith(`${from}/`)) {
+      const moved = `${to}${path.slice(from.length)}`;
+      // No chains: an old country address lands on its tab at once.
+      return `${moved}${COUNTRY_PAGE.test(moved) ? countrySearch(search) : search}`;
+    }
   }
   return null;
 }

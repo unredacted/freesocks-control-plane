@@ -13,6 +13,7 @@ import schema from './schema';
 import { internal } from './_generated/api';
 import type { Id } from './_generated/dataModel';
 import { ServerTree } from '../src/shared/contracts/servers';
+import { ProbeHistoryResponse } from '../src/shared/contracts/edges';
 import { realityListener, registerRelay } from './lib/edges/testing/fixtures';
 import { NODE_KEY_COUNTER } from './lib/nodeKeyCounts';
 import { readCounter, patchCounterCounts } from './lib/statusCounters';
@@ -329,6 +330,26 @@ describe('check bars', () => {
     const [row] = await t.query(internal.nodeNumbers.forServer, { backendServerId: serverId });
     const edge = row!.checks.addresses.find((x) => x.targetKind === 'edge')!;
     expect(edge.countries.map((c) => [c.country, c.bars.at(-1)])).toEqual([['IR', 'bad']]);
+  });
+
+  test('the by-country read (GET probes/history) sums every address per country and parses', async () => {
+    const { t, relayId, edgeId } = await fronted();
+    await probe(t, { kind: 'edge', ref: edgeId, target: '198.51.100.9:443' }, 'IR', [false, false]);
+    await probe(t, { kind: 'relay', ref: relayId, target: '203.0.113.10:443' }, 'IR', [true, true]);
+    await probe(t, { kind: 'edge', ref: edgeId, target: '198.51.100.9:443' }, 'RU', [true]);
+    const h = ProbeHistoryResponse.parse(await t.query(internal.checkHistory.byCountry, {}));
+    // IR: one address blocked, one reached, in the same half hour -> half bad -> bad.
+    expect(h.countries.map((c) => [c.country, c.bars.at(-1)])).toEqual([
+      ['IR', 'bad'],
+      ['RU', 'ok'],
+    ]);
+    const edge = h.targets.find((x) => x.targetKind === 'edge')!;
+    expect(edge.targetRef).toBe(edgeId);
+    expect(edge.countries.map((c) => [c.country, c.bars.at(-1)])).toEqual([
+      ['IR', 'bad'],
+      ['RU', 'ok'],
+    ]);
+    expect(h.truncated).toBe(false);
   });
 
   test('a node whose backend name has capitals still finds its bars (origins keep it lowercased)', async () => {

@@ -119,8 +119,8 @@
       <p class="text-muted-foreground text-xs">
         In order: the first that can take a new key wins. Never for a guessed country, and keys
         already issued never move by themselves.
-        <Link href={edgesPaths.countries()} class="underline underline-offset-2">
-          Delivery, on the Countries tab
+        <Link href={edgesPaths.countries({ manage: '1' })} class="underline underline-offset-2">
+          Delivery, under Countries
         </Link>
         holds ordering by country and every country's row.
       </p>

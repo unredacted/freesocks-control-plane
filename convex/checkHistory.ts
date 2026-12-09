@@ -15,12 +15,19 @@
 import { v } from 'convex/values';
 import { internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
-import { internalMutation, type DatabaseReader, type MutationCtx } from './_generated/server';
+import {
+  internalMutation,
+  internalQuery,
+  type DatabaseReader,
+  type MutationCtx,
+} from './_generated/server';
 import { recordHeartbeat } from './cronHeartbeat';
 import {
   CHECK_SLOTS,
   CHECK_SLOT_MS,
+  COUNTRY_SERIES_CAP,
   NODE_SERIES_CAP,
+  countryHistory,
   foldCheck,
   type CheckResultMark,
 } from './lib/checkHistory';
@@ -157,5 +164,23 @@ export const sweep = internalMutation({
       else await ctx.scheduler.runAfter(0, internal.checkHistory.sweep, { rounds: n + 1 });
     }
     return { removed: rows.length };
+  },
+});
+
+/**
+ * The 24-hour bars by country (`GET probes/history`): the Countries tab's
+ * cards and the Reachability matrix. One indexed read of the series written in
+ * the window, capped (`truncated` says when the cap was hit).
+ */
+export const byCountry = internalQuery({
+  args: {},
+  handler: async (ctx) => {
+    const now = Date.now();
+    const rows = await ctx.db
+      .query('checkHistory')
+      .withIndex('by_updated', (q) => q.gte('updatedAt', now - CHECK_HISTORY_KEEP_MS))
+      .take(COUNTRY_SERIES_CAP + 1);
+    const truncated = rows.length > COUNTRY_SERIES_CAP;
+    return countryHistory(rows.slice(0, COUNTRY_SERIES_CAP), now, truncated);
   },
 });

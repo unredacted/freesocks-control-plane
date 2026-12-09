@@ -424,6 +424,12 @@ describe('links', () => {
     }
   });
 
+  test('a probe source alert opens Countries -> Reachability (Probes moved there)', () => {
+    expect(alertPath(src({ kind: 'quarantine', action: 'open_probes', relaySlug: null }))).toBe(
+      '/admin/servers/countries/reachability',
+    );
+  });
+
   test('the admin origin is the first WEBAUTHN_ORIGIN, https only', () => {
     expect(adminOrigin('https://ops.example.org, https://other.example.org')).toBe(
       'https://ops.example.org',

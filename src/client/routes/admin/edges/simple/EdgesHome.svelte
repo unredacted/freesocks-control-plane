@@ -64,6 +64,7 @@
   import OverviewHero from '../../servers/overview/OverviewHero.svelte';
   import {
     countryCards,
+    fleetNodeCounts,
     gettingStarted,
     heroStats,
     nodeKey,
@@ -137,15 +138,46 @@
   const actionRows = $derived(action.rows);
   const groups = $derived(action.groups);
 
-  // --- the fleet
-  const nodeCounts = $derived.by(() => {
-    const read = backendReports.flatMap((r) => (r.nodes ? [r.nodes] : []));
-    if (read.length === 0) return null;
-    return {
-      online: read.reduce((a, n) => a + n.online, 0),
-      total: read.reduce((a, n) => a + n.total, 0),
-    };
-  });
+  // --- the fleet: the Nodes table's rows, worst first
+  const nodeInputs = $derived<BackendInput[]>(
+    feedBackends.flatMap((i) => {
+      const view = reports[i.slug]?.view;
+      return view
+        ? [
+            {
+              instance: { id: i.id, slug: i.slug, name: i.name },
+              nodes: view.nodes,
+              intents: view.intents,
+            },
+          ]
+        : [];
+    }),
+  );
+  const nodeIndex = $derived(
+    new Map(
+      nodeInputs.flatMap((b) =>
+        b.nodes.map((n) => [nodeKey(b.instance.slug, n.nodeUuid), n] as const),
+      ),
+    ),
+  );
+  const rows = $derived(
+    buildNodeRows({
+      backends: nodeInputs,
+      origins: summary.data?.relays ?? [],
+      statuses: statusIndex(attention.data?.origins),
+    }),
+  );
+  const lines = $derived(nodeLines(rows, nodeIndex));
+  // The hero, the verdict and the Nodes card count the same rows. A node of a
+  // panel that could not be read (cached rows) is listed but not counted online.
+  const readIndex = $derived(
+    new Map(
+      nodeInputs
+        .filter((b) => reports[b.instance.slug]?.nodes)
+        .flatMap((b) => b.nodes.map((n) => [nodeKey(b.instance.slug, n.nodeUuid), n] as const)),
+    ),
+  );
+  const nodeCounts = $derived(fleetNodeCounts(rows, readIndex));
   const nodesUnread = $derived(backendReports.some((r) => r.input.readFailed));
   const allNodes = $derived(backendReports.flatMap((r) => r.view?.nodes ?? []));
   // A loaded empty fleet is "0 fronted", not "not known".
@@ -172,38 +204,6 @@
     }),
   );
 
-  // --- the Nodes card: the Nodes table's rows, worst first
-  const nodeInputs = $derived<BackendInput[]>(
-    feedBackends.flatMap((i) => {
-      const view = reports[i.slug]?.view;
-      return view
-        ? [
-            {
-              instance: { id: i.id, slug: i.slug, name: i.name },
-              nodes: view.nodes,
-              intents: view.intents,
-            },
-          ]
-        : [];
-    }),
-  );
-  const nodeIndex = $derived(
-    new Map(
-      nodeInputs.flatMap((b) =>
-        b.nodes.map((n) => [nodeKey(b.instance.slug, n.nodeUuid), n] as const),
-      ),
-    ),
-  );
-  const lines = $derived(
-    nodeLines(
-      buildNodeRows({
-        backends: nodeInputs,
-        origins: summary.data?.relays ?? [],
-        statuses: statusIndex(attention.data?.origins),
-      }),
-      nodeIndex,
-    ),
-  );
   const nodesLoading = $derived(
     servers.isPending ||
       summary.isPending ||
@@ -481,6 +481,7 @@
     {#if !(start.show && lines.length === 0 && !nodesLoading)}
       <NodesCard
         {lines}
+        total={nodeCounts?.total ?? 0}
         loading={nodesLoading}
         onFront={!start.show && lines.length > 0 ? openProtect : undefined}
       />

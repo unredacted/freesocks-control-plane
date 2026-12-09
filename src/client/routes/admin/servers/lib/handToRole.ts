@@ -46,3 +46,62 @@ export function handToRoleSentence(state: NodeTakeoverView['state']): string {
       return 'The node role runs this machine now.';
   }
 }
+
+// --- a NEW node with the node role (Add a node, "With Ansible") -------------------------------------
+
+/**
+ * What the "With Ansible" step prints: everything the node role needs to
+ * enroll a new machine as this node. The variable names are the role's own
+ * (ansible-role-freesocks `defaults/main.yml`); the token is never in any of
+ * it, only the vault variable that holds it.
+ */
+export interface NewNodeRun {
+  /** FCP's own address, what the role calls (`fcp_api_url`). */
+  fcpUrl: string;
+  /** The backend's slug in FCP (`fcp_remnawave_panel_slug`). */
+  backendSlug: string;
+  mode: string;
+  name: string;
+  /** The machine's public IPv4 when it is behind NAT (`node_public_address`); '' = the role finds it. */
+  publicAddress: string;
+  /** The mode runs a front server (WebSocket): it needs an ACME account address. */
+  frontServer: boolean;
+}
+
+/** The vault variable the snippet reads the token from. */
+export const TOKEN_VAULT_VAR = 'vault_fcp_api_token';
+
+/** The playbook vars (group_vars or the play's `vars:`), YAML. */
+export function newNodeVars(r: NewNodeRun): string {
+  const lines = [
+    `fcp_api_url: "${r.fcpUrl}"`,
+    `fcp_api_token: "{{ ${TOKEN_VAULT_VAR} }}"`,
+    `fcp_remnawave_panel_slug: "${r.backendSlug}"`,
+  ];
+  // The front server registers with the ACME provider under this address.
+  if (r.frontServer) lines.push('remnawave_caddy_email: "you@example.org"');
+  return lines.join('\n');
+}
+
+/** One inventory line: the node name is the host, at its public address when it is known. */
+export function newNodeInventoryLine(r: Pick<NewNodeRun, 'name' | 'publicAddress'>): string {
+  return `${r.name} ansible_host=${r.publicAddress || 'SERVER_ADDRESS'} ansible_user=root`;
+}
+
+/** The exact deploy run for this node. */
+export function newNodeCommand(r: Pick<NewNodeRun, 'mode' | 'name' | 'publicAddress'>): string {
+  const vars: [string, string][] = [
+    ['target', r.name],
+    ['operation_mode', 'deploy'],
+    ['node_mode', r.mode],
+    ['node_name', r.name],
+  ];
+  if (r.publicAddress) vars.push(['node_public_address', r.publicAddress]);
+  return [
+    'ansible-playbook -i hosts playbook.yml',
+    ...vars.map(([k, v]) => `-e ${shellWord(`${k}=${v}`)}`),
+  ].join(' ');
+}
+
+/** Putting the token in the vault, read from the terminal so it never lands in shell history. */
+export const VAULT_COMMAND = `ansible-vault encrypt_string --stdin-name ${TOKEN_VAULT_VAR}`;

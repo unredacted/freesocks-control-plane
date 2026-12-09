@@ -17,14 +17,11 @@
   import EdgesProviders from './EdgesProviders.svelte';
   import ProviderAccountPage from './ProviderAccountPage.svelte';
   import EdgesTemplates from './EdgesTemplates.svelte';
-  import EdgesProbes from './EdgesProbes.svelte';
+  import ReachabilityPage from './probes/ReachabilityPage.svelte';
   import EdgesSettings from './EdgesSettings.svelte';
   import SnisPage from './names/SnisPage.svelte';
-  import SnisPorts from './names/SnisPorts.svelte';
-  import SnisSettingsView from './names/SnisSettingsView.svelte';
+  import SniListsPage from './names/SniListsPage.svelte';
   import FamilyPage from './names/FamilyPage.svelte';
-  import NamesAdvanced from './names/NamesAdvanced.svelte';
-  import FindNetwork from './names/FindNetwork.svelte';
   import CountriesPage from './countries/CountriesPage.svelte';
   import CountryPage from './countries/CountryPage.svelte';
   import ListsPage from './countries/ListsPage.svelte';
@@ -48,28 +45,17 @@
   <ProviderAccountPage id={route.id} />
 {:else if route.page === 'templates'}
   <EdgesTemplates />
-{:else if route.page === 'probes'}
-  <EdgesProbes />
+{:else if route.page === 'reachability'}
+  <ReachabilityPage />
 {:else if route.page === 'settings'}
   <SettingsNav current="settings" />
   <EdgesSettings />
 {:else if route.page === 'names'}
   <SnisPage />
-{:else if route.page === 'sniPorts'}
-  <SnisPorts />
+{:else if route.page === 'sniLists'}
+  <SniListsPage />
 {:else if route.page === 'family'}
-  <FamilyPage slug={route.slug} />
-{:else if route.page === 'findNames'}
-  <p class="mb-2 text-sm">
-    <Link href={edgesPaths.names()} class="text-muted-foreground underline underline-offset-4">
-      SNIs
-    </Link>
-  </p>
-  <NamesAdvanced />
-{:else if route.page === 'findNetwork'}
-  {#key route.slug}<FindNetwork slug={route.slug} />{/key}
-{:else if route.page === 'sniSettings'}
-  <SnisSettingsView />
+  {#key route.slug}<FamilyPage slug={route.slug} />{/key}
 {:else if route.page === 'countries'}
   <CountriesPage />
 {:else if route.page === 'country'}

@@ -24,6 +24,8 @@ vi.hoisted(() => {
     dispatchEvent: () => false,
   })) as never;
   Element.prototype.scrollIntoView ??= () => {};
+  // animate:flip asks for running animations; jsdom has none.
+  Element.prototype.getAnimations ??= () => [];
 });
 
 const BASE = '/api/v1/admin/edges/sni';
@@ -49,6 +51,7 @@ const detail = (slug: string, label: string, formerSlugs: string[] = []) => ({
 
 const answers: Record<string, unknown> = {};
 const patched: Array<{ path: string; body: unknown }> = [];
+const puts: Array<{ path: string; body: unknown }> = [];
 let patchAnswer: () => Promise<unknown> = () => Promise.reject(new Error('no writes'));
 
 vi.mock('@client/lib/api', async (importOriginal) => ({
@@ -63,7 +66,18 @@ vi.mock('@client/lib/api', async (importOriginal) => ({
       patched.push({ path, body });
       return patchAnswer();
     },
-    put: () => Promise.reject(new Error('no writes')),
+    put: (path: string, body: unknown) => {
+      puts.push({ path, body });
+      return Promise.resolve({
+        country: (body as { country: string }).country,
+        spread: 3,
+        names: (body as { names: string[] }).names.map((n, i) => ({
+          name: n,
+          rank: i + 1,
+          state: 'active',
+        })),
+      });
+    },
     delete: () => Promise.reject(new Error('no writes')),
   },
 }));
@@ -90,11 +104,21 @@ afterEach(() => {
   document.body.innerHTML = '';
   for (const k of Object.keys(answers)) delete answers[k];
   patched.length = 0;
+  puts.length = 0;
   patchAnswer = () => Promise.reject(new Error('no writes'));
 });
 
 const button = (label: string) =>
-  [...document.querySelectorAll('button')].find((b) => b.textContent?.trim() === label)!;
+  [...document.querySelectorAll<HTMLElement>('button, [role="menuitem"]')].find(
+    (b) => b.textContent?.trim() === label,
+  )!;
+/** Rename and Remove sit in the header's More menu. */
+async function more(item: string) {
+  button('More').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+  await settle(3);
+  button(item).click();
+  await settle(3);
+}
 
 describe("an SNI list's page follows the list's slug", () => {
   test('an address the list had before lands on the one it has now, in place', async () => {
@@ -121,8 +145,7 @@ describe("an SNI list's page follows the list's slug", () => {
     const entries = history.length;
     patchAnswer = () => Promise.resolve({ ok: true, slug: 'shared-cover-a' });
 
-    button('Rename').click();
-    await settle(3);
+    await more('Rename');
     expect(document.body.textContent).toContain(
       "This page's address follows it, and the old address keeps working.",
     );
@@ -149,8 +172,7 @@ describe("an SNI list's page follows the list's slug", () => {
         new ApiCallError(409, { error: { code: 'edge.sni.slug_taken', message: 'x' } } as never),
       );
 
-    button('Rename').click();
-    await settle(3);
+    await more('Rename');
     const input = document.querySelector<HTMLInputElement>('[role="dialog"] input')!;
     input.value = 'Second';
     input.dispatchEvent(new Event('input', { bubbles: true }));
@@ -191,14 +213,17 @@ describe('a name you marked "Works in" that no port can hand out', () => {
   test('is under Action needed, says why, and offers "Find a list for it"', async () => {
     answers[`${BASE}/families/fam-a`] = { ...detail('fam-a', 'Family A'), names: [stranded] };
     await mount('/admin/servers/snis/lists/fam-a', 'fam-a');
-    const text = document.body.textContent ?? '';
-    expect(text).toContain(
+    const card = document.querySelector('section[aria-labelledby]')!;
+    expect(card.textContent?.replace(/\s+/g, ' ')).toContain('Action needed 1');
+    expect(card.textContent).toContain('but no member gets it');
+    [...card.querySelectorAll('button')].find((b) => b.getAttribute('aria-expanded'))!.click();
+    await settle(3);
+    expect(document.body.textContent).toContain(
       'You marked it works in AA, but no member gets it: this list’s cover site refuses it.',
     );
-    expect(button('Action needed 1')).toBeTruthy();
     expect(button('Find a list for it')).toBeTruthy();
-    // The sample render sits on the page too.
-    expect(text).toContain('What a member gets');
+    // The sample render sits on the page too, folded.
+    expect(document.body.textContent).toContain('What a member gets');
   });
 
   test('a name served by its cover site raises nothing', async () => {
@@ -217,5 +242,103 @@ describe('a name you marked "Works in" that no port can hand out', () => {
     await mount('/admin/servers/snis/lists/fam-a', 'fam-a');
     expect(document.body.textContent).not.toContain('no member gets it');
     expect(button('Find a list for it')).toBeUndefined();
+  });
+});
+
+describe('its SNIs, and its pill', () => {
+  const sni = (name: string, over: Record<string, unknown> = {}) => ({
+    name,
+    seq: 1,
+    status: 'active',
+    qualification: 'ok',
+    code: null,
+    tlsVersion: null,
+    alpn: null,
+    checkedAt: null,
+    offNetwork: false,
+    useAnyway: null,
+    blockedIn: [],
+    provenIn: [],
+    operatorProvenIn: [],
+    suspectIn: [],
+    probeMarkedIn: [],
+    vantage: [],
+    onLists: [],
+    preferredIn: [],
+    delivery: { state: 'in_use', inUseOn: 1, nodes: 1, onNode: true },
+    ...over,
+  });
+
+  test('the pill and the Blocked chip count the same SNIs', async () => {
+    answers[`${BASE}/families/fam-a`] = {
+      ...detail('fam-a', 'Family A'),
+      names: [
+        sni('a.example'),
+        sni('b.example'),
+        sni('gone.example', { status: 'burned' }),
+        sni('off.example', { offNetwork: true }),
+      ],
+    };
+    await mount('/admin/servers/snis/lists/fam-a', 'fam-a');
+    const text = document.body.textContent?.replace(/\s+/g, ' ') ?? '';
+    expect(text).toContain('2 blocked');
+    const chip = button('Blocked2') ?? button('Blocked 2');
+    expect(chip).toBeTruthy();
+    chip.click();
+    await settle(3);
+    const shown = [
+      ...document.querySelectorAll('[role="table"] [role="rowgroup"] > [role="row"]'),
+    ].map((r) => r.querySelector('button')?.textContent?.trim());
+    expect(shown).toEqual(['gone.example', 'off.example']);
+  });
+});
+
+describe('a name preferred in a country where it is blocked', () => {
+  test('"Stop preferring it in IR" takes it out of that country\'s order', async () => {
+    const blocked = {
+      name: 'gone.example',
+      seq: 1,
+      status: 'active',
+      qualification: 'ok',
+      code: null,
+      tlsVersion: 'TLSv1.3',
+      alpn: 'h2',
+      checkedAt: null,
+      offNetwork: false,
+      useAnyway: null,
+      blockedIn: ['IR'],
+      provenIn: [],
+      operatorProvenIn: [],
+      suspectIn: [],
+      probeMarkedIn: [],
+      vantage: [],
+      onLists: [],
+      preferredIn: [],
+      delivery: { state: 'in_use', inUseOn: 1, nodes: 1, onNode: true },
+    };
+    const d = { ...detail('fam-a', 'Family A'), names: [blocked], curatedCountries: ['IR'] };
+    answers[`${BASE}/config`] = { config: { enabled: true, curatedCountries: ['IR'] } };
+    answers[`${BASE}/families`] = { families: [d.family] };
+    answers[`${BASE}/families/fam-a`] = d;
+    answers[`${BASE}/preferences?country=IR`] = {
+      country: 'IR',
+      spread: 3,
+      names: [
+        { name: 'kept.example', rank: 1, state: 'active' },
+        { name: 'gone.example', rank: 2, state: 'blocked_there' },
+      ],
+    };
+    await mount('/admin/servers/snis/lists/fam-a', 'fam-a');
+    const card = document.querySelector('section[aria-labelledby]')!;
+    expect(card.textContent).toContain('Preferred in Iran, but blocked there');
+    [...card.querySelectorAll('button')].find((b) => b.getAttribute('aria-expanded'))!.click();
+    await settle(3);
+    button('Stop preferring it in IR').click();
+    await settle();
+    expect(puts).toEqual([
+      { path: `${BASE}/preferences`, body: { country: 'IR', names: ['kept.example'] } },
+    ]);
+    // It did not just open the SNI's sheet.
+    expect(router.search).not.toContain('sni=');
   });
 });

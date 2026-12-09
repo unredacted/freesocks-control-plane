@@ -10,6 +10,8 @@
    *
    * Props:
    *   lines: NodeLine[]       every node, worst first
+   *   total?: number          the count shown (fleetModel.ts `fleetNodeCounts`, the hero's
+   *                           count too); defaults to the number of lines
    *   max?: number            rows shown (default 5)
    *   loading?: boolean
    *   onFront?: () => void    shows "Front a node" (opens the protect sheet)
@@ -33,13 +35,15 @@
 
   interface Props {
     lines: readonly NodeLine[];
+    total?: number;
     max?: number;
     loading?: boolean;
     onFront?: () => void;
   }
-  let { lines, max = 5, loading = false, onFront }: Props = $props();
+  let { lines, total, max = 5, loading = false, onFront }: Props = $props();
 
   const shown = $derived(lines.slice(0, max));
+  const count = $derived(total ?? lines.length);
   const STRETCH =
     "focus-visible:ring-ring/50 rounded-sm outline-none after:absolute after:inset-0 after:content-[''] focus-visible:ring-3";
 </script>
@@ -64,7 +68,7 @@
       href={serversPaths.nodes()}
       class="text-primary underline-offset-4 hover:underline focus-visible:underline"
     >
-      All {lines.length.toLocaleString('en')} nodes
+      All {count.toLocaleString('en')} nodes
     </Link>
   </div>
 {/snippet}
@@ -72,7 +76,7 @@
 <Card
   label="Nodes"
   icon={Server}
-  count={loading ? null : lines.length}
+  count={loading ? null : count}
   {right}
   foot={lines.length > max ? foot : undefined}
 >

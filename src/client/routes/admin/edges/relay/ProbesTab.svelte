@@ -38,7 +38,10 @@
       {/if}
     </Card.Description>
     <Card.Action class="flex flex-wrap items-center gap-3">
-      <Link href={edgesPaths.probes()} class="text-sm font-medium text-primary hover:underline">
+      <Link
+        href={edgesPaths.reachability()}
+        class="text-sm font-medium text-primary hover:underline"
+      >
         All probes
       </Link>
       <Button

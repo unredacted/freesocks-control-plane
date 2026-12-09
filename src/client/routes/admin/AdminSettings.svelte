@@ -696,7 +696,10 @@
           </CardDescription>
         </CardHeader>
         <CardContent class="text-sm">
-          <Link href={edgesPaths.countries()} class="text-primary underline underline-offset-4">
+          <Link
+            href={edgesPaths.countries({ manage: '1' })}
+            class="text-primary underline underline-offset-4"
+          >
             Open Servers, Countries
           </Link>
         </CardContent>
@@ -719,7 +722,10 @@
           </CardDescription>
         </CardHeader>
         <CardContent class="text-sm">
-          <Link href={edgesPaths.countries()} class="text-primary underline underline-offset-4">
+          <Link
+            href={edgesPaths.countries({ manage: '1' })}
+            class="text-primary underline underline-offset-4"
+          >
             Edit the list on Servers, Countries
           </Link>
         </CardContent>

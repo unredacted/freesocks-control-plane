@@ -64,7 +64,7 @@
     <Card>
       <CardContent class="text-muted-foreground py-8 text-center text-sm">
         No node uses an SNI here.
-        <Link href={edgesPaths.sniPorts()} class="underline underline-offset-2">SNI lists</Link>
+        <Link href={edgesPaths.sniLists()} class="underline underline-offset-2">SNI lists</Link>
       </CardContent>
     </Card>
   {/if}

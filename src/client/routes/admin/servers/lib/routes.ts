@@ -2,7 +2,7 @@
  * Admin -> Servers paths (pure; unit-tested). Every Servers page lives under
  * `/admin/servers`, with one tab bar (components/ServersNav.svelte):
  *
- *   Overview | Nodes | Countries | SNIs | Probes | Providers | Settings
+ *   Overview | Nodes | Countries | SNIs | Providers | Settings
  *
  * This file spells the section's own pages; the pages that came from the old
  * Edges section are spelled in ../../edges/lib/routes.ts (same root).
@@ -34,7 +34,8 @@ export interface NodesParams {
   show?: string;
   sort?: 'name' | 'online';
   columns?: 'technical';
-  add?: 'backend' | 'origin';
+  /** `backend`: Add a backend; `origin`: Add an origin by hand; `node`: the Add a node dialog. */
+  add?: 'backend' | 'origin' | 'node';
   front?: '1';
   node?: string;
   run?: string;
@@ -70,7 +71,6 @@ export const SERVERS_TABS = [
   'nodes',
   'countries',
   'snis',
-  'probes',
   'providers',
   'settings',
 ] as const;
@@ -117,16 +117,12 @@ export function tabOf(r: SectionRoute): ServersTab {
     case 'country':
     case 'lists':
     case 'list':
+    case 'reachability':
       return 'countries';
     case 'names':
     case 'family':
-    case 'findNames':
-    case 'findNetwork':
-    case 'sniPorts':
-    case 'sniSettings':
+    case 'sniLists':
       return 'snis';
-    case 'probes':
-      return 'probes';
     case 'providers':
     case 'provider':
     case 'templates':

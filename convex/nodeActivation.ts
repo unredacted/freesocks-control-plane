@@ -77,6 +77,8 @@ import { bumpGateVersion, setupReady, type Setup } from './backendSetup';
 import { deliveryBindingFor, relayForBackendNode, scheduleMirrorRefresh } from './relays';
 import { isCandidateEdge, type NodeGate } from './lib/backend/deliveryGate';
 import { adoptionOf } from './lib/backend/adoption';
+import { appCheckOf, handTestAllowed } from './lib/backend/directAppCheck';
+import { clientCheckService } from './lib/edges/clientCheck/client';
 
 const refuse = (code: string, message: string): never => {
   throw new ConvexError({ code, message });
@@ -953,104 +955,131 @@ export const buildDirectTestLink = internalAction({
   },
 });
 
-/** The operator's tick: every value of the binding is recomputed from live rows and must agree. */
+export const directBindingV = v.object({
+  inboundUuid: v.string(),
+  endpoint: v.string(),
+  machineRevision: v.number(),
+  configRevision: v.string(),
+  authRevision: v.union(v.string(), v.null()),
+  params: v.object({
+    sni: v.string(),
+    names: v.array(v.string()),
+    fingerprint: v.string(),
+    shortIdRef: v.number(),
+    publicKey: v.string(),
+  }),
+  credentialRef: v.string(),
+});
+export type DirectBindingArg = Omit<DirectTestBinding, 'intentId' | 'issuedAt'>;
+
+/**
+ * The operator's tick, the FALLBACK of FCP's app check (nodeAppCheck.ts): it
+ * counts only where the check cannot run or said nothing (`handTestAllowed`).
+ * Every value of the binding is recomputed from live rows and must agree.
+ */
 export const confirmDirect = internalMutation({
   args: {
     intentId: v.id('panelNodeIntents'),
-    binding: v.object({
-      inboundUuid: v.string(),
-      endpoint: v.string(),
-      machineRevision: v.number(),
-      configRevision: v.string(),
-      authRevision: v.union(v.string(), v.null()),
-      params: v.object({
-        sni: v.string(),
-        names: v.array(v.string()),
-        fingerprint: v.string(),
-        shortIdRef: v.number(),
-        publicKey: v.string(),
-      }),
-      credentialRef: v.string(),
-    }),
+    binding: directBindingV,
     actorAdminId: v.optional(v.id('adminUsers')),
   },
   handler: async (ctx, a) => {
     const intent = await ctx.db.get(a.intentId);
     if (!intent) return refuse('not_found', 'No such node');
-    const setup = await setupOf(ctx, intent.backendServerId);
-    if (!isDirect(modeEntry(setup, modeSlug(intent)).shape))
-      refuse('validation', 'Only a direct node is confirmed this way');
-    const reality = transportFor(setup, modeSlug(intent));
-    const hostname = originHostnameOf(intent, setup);
-    const observed = await liveNamesOf(ctx, intent, reality.uuid);
-    const adopted = await adoptedTargetsOf(ctx, intent, observed);
-    const names = adopted
-      ? adopted.map((x) => x.sni)
-      : observed.length > 0
-        ? observed
-        : (reality.serverNames ?? []);
-    const live = {
-      inboundUuid: reality.uuid,
-      endpoint: adopted
-        ? endpointOf(adopted)
-        : hostPort(originAddressOf(intent, hostname), reality.port),
-      machineRevision: intent.machineRevision,
-      configRevision: intent.configRevision ?? '',
-      authRevision: intent.authRevision ?? null,
-      sni: names[0] ?? '',
-      names,
-      publicKey: reality.publicKey ?? '',
-    };
-    const b = a.binding;
-    const same =
-      b.inboundUuid === live.inboundUuid &&
-      b.endpoint === live.endpoint &&
-      b.machineRevision === live.machineRevision &&
-      b.configRevision === live.configRevision &&
-      b.authRevision === live.authRevision &&
-      b.params.sni === live.sni &&
-      // The tick covers every name the node serves now, never fewer.
-      b.params.names.length === live.names.length &&
-      b.params.names.every((n, i) => n === live.names[i]) &&
-      b.params.publicKey === live.publicKey;
-    if (!same)
-      refuse(
-        'servers.confirmation_stale',
-        'What you tested is not what the node serves now. Build a new test link',
-      );
-    const cred = await ctx.db.get(b.credentialRef as Id<'edgeTestCredentials'>);
-    if (!cred || cred.nodeIntentId !== intent._id)
-      refuse('servers.confirmation_stale', 'The test credential is not this node’s');
-    const now = Date.now();
-    const evidence: Evidence[] = [
-      ...intent.activation.evidence.filter((e) => e.kind !== 'direct_confirmed'),
-      {
-        kind: 'direct_confirmed',
-        machineRevision: live.machineRevision,
-        configRevision: live.configRevision,
-        authRevision: live.authRevision ?? undefined,
-        at: now,
-        detail: live.endpoint,
-      },
-    ];
-    const stage =
-      intent.activation.stage === 'machine_ready' ? 'candidates_verified' : intent.activation.stage;
-    await ctx.db.patch(intent._id, {
-      activation: { ...intent.activation, evidence, stage },
-      updatedAt: now,
+    const allowed = handTestAllowed(appCheckOf(intent), clientCheckService(process.env) !== null);
+    if (!allowed.ok)
+      refuse(allowed.code, 'FCP checks this node with real apps: wait for its check');
+    return recordDirectConfirmation(ctx, intent, a.binding, {
+      by: 'admin',
+      actorAdminId: a.actorAdminId,
     });
-    const server = await ctx.db.get(intent.backendServerId);
-    await writeAuditLog(ctx, {
-      actorType: 'admin',
-      actorId: a.actorAdminId ?? undefined,
-      action: 'servers.node.direct_confirmed',
-      targetType: 'panel_node_intent',
-      targetId: intent._id,
-      payload: { backendSlug: server?.slug ?? '', name: intent.name },
-    });
-    return { stage };
   },
 });
+
+/**
+ * A direct node proven to work, by FCP's app check or an operator's tick: the
+ * binding is recomputed from live rows and must agree, then `direct_confirmed`
+ * is recorded against the revisions it proved.
+ */
+export async function recordDirectConfirmation(
+  ctx: MutationCtx,
+  intent: Intent,
+  binding: DirectBindingArg,
+  who: { by: 'admin' | 'app_check'; actorAdminId?: Id<'adminUsers'> },
+): Promise<{ stage: Stage }> {
+  const setup = await setupOf(ctx, intent.backendServerId);
+  if (!isDirect(modeEntry(setup, modeSlug(intent)).shape))
+    refuse('validation', 'Only a direct node is confirmed this way');
+  const reality = transportFor(setup, modeSlug(intent));
+  const hostname = originHostnameOf(intent, setup);
+  const observed = await liveNamesOf(ctx, intent, reality.uuid);
+  const adopted = await adoptedTargetsOf(ctx, intent, observed);
+  const names = adopted
+    ? adopted.map((x) => x.sni)
+    : observed.length > 0
+      ? observed
+      : (reality.serverNames ?? []);
+  const live = {
+    inboundUuid: reality.uuid,
+    endpoint: adopted
+      ? endpointOf(adopted)
+      : hostPort(originAddressOf(intent, hostname), reality.port),
+    machineRevision: intent.machineRevision,
+    configRevision: intent.configRevision ?? '',
+    authRevision: intent.authRevision ?? null,
+    sni: names[0] ?? '',
+    names,
+    publicKey: reality.publicKey ?? '',
+  };
+  const b = binding;
+  const same =
+    b.inboundUuid === live.inboundUuid &&
+    b.endpoint === live.endpoint &&
+    b.machineRevision === live.machineRevision &&
+    b.configRevision === live.configRevision &&
+    b.authRevision === live.authRevision &&
+    b.params.sni === live.sni &&
+    // The tick covers every name the node serves now, never fewer.
+    b.params.names.length === live.names.length &&
+    b.params.names.every((n, i) => n === live.names[i]) &&
+    b.params.publicKey === live.publicKey;
+  if (!same)
+    refuse(
+      'servers.confirmation_stale',
+      'What you tested is not what the node serves now. Build a new test link',
+    );
+  const cred = await ctx.db.get(b.credentialRef as Id<'edgeTestCredentials'>);
+  if (!cred || cred.nodeIntentId !== intent._id)
+    refuse('servers.confirmation_stale', 'The test credential is not this node’s');
+  const now = Date.now();
+  const evidence: Evidence[] = [
+    ...intent.activation.evidence.filter((e) => e.kind !== 'direct_confirmed'),
+    {
+      kind: 'direct_confirmed',
+      machineRevision: live.machineRevision,
+      configRevision: live.configRevision,
+      authRevision: live.authRevision ?? undefined,
+      at: now,
+      detail: live.endpoint,
+    },
+  ];
+  const stage =
+    intent.activation.stage === 'machine_ready' ? 'candidates_verified' : intent.activation.stage;
+  await ctx.db.patch(intent._id, {
+    activation: { ...intent.activation, evidence, stage },
+    updatedAt: now,
+  });
+  const server = await ctx.db.get(intent.backendServerId);
+  await writeAuditLog(ctx, {
+    actorType: who.by === 'admin' ? 'admin' : 'system',
+    actorId: who.actorAdminId ?? undefined,
+    action: 'servers.node.direct_confirmed',
+    targetType: 'panel_node_intent',
+    targetId: intent._id,
+    payload: { backendSlug: server?.slug ?? '', name: intent.name, by: who.by },
+  });
+  return { stage };
+}
 
 // --- approval: one run with an immutable candidate ----------------------------------------------
 

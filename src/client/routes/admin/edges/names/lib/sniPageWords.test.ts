@@ -215,7 +215,7 @@ describe('status words', () => {
       deliveryStatus(row('a', { delivery: { state, inUseOn: 0, nodes: 1, onNode } }));
     expect(d('in_use')).toEqual({ word: 'In use', dot: 'green' });
     expect(d('waiting_test')).toEqual({ word: 'Testing', dot: 'amber' });
-    expect(d('to_send').word).toBe('To send');
+    expect(d('to_send').word).toBe('Not sent to nodes yet');
     expect(d('idle').word).toBe('Ready');
     expect(d('idle', true).word).toBe('On node');
     expect(d('failing').dot).toBe('red');
@@ -229,7 +229,7 @@ describe('status words', () => {
     expect(preferredStatus('active', p).word).toBe('In use');
     // The step still missing: never "No room" unless it really does not fit.
     expect(preferredStatus('waiting_test', p)).toEqual({ word: 'Testing', dot: 'amber' });
-    expect(preferredStatus('to_send', p)).toEqual({ word: 'To send', dot: 'amber' });
+    expect(preferredStatus('to_send', p)).toEqual({ word: 'Not sent to nodes yet', dot: 'amber' });
     expect(preferredStatus('no_fronted_node', p)).toEqual({ word: 'Not fronted', dot: 'grey' });
     expect(preferredStatus('no_fronted_node', null).word).toBe('Not fronted');
   });

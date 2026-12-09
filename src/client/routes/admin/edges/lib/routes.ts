@@ -12,18 +12,23 @@
  *   /admin/servers/origins/:slug                    an origin: a backend node redirects to its node page,
  *                                                   any other origin shows its edges panel here
  *   /admin/servers/origins/:slug/details            an origin's technical details (`?tab=`)
- *   /admin/servers/countries[/:CC]                  Countries (`/:CC?section=` one section of a country)
- *   /admin/servers/countries/lists[/:id]            Countries -> Lists
- *   /admin/servers/snis                             SNIs: every SNI seen from one country (`?country=`,
- *                                                   `?sni=` opens one in a sheet)
- *   /admin/servers/snis/ports                       SNIs -> Ports: every SNI list and the ports using it
- *   /admin/servers/snis/lists/:slug                 one SNI list (its own namespace, so no slug
- *                                                   can collide with Find more)
- *   /admin/servers/snis/find[/:slug]                SNIs -> Find more: every network, one network
- *   /admin/servers/snis/settings                    SNIs -> Settings: the switches, checks from inside
- *                                                   countries and the numeric `edge.sni.*` knobs (the old
- *                                                   `/snis/checks` redirects here)
- *   /admin/servers/probes                           Probes
+ *   /admin/servers/countries                        Countries: a card per censored country, then every address
+ *                                                   against every country (`?all=1` shows every row)
+ *   /admin/servers/countries/:CC[?tab=]             one country: Overview | Addresses | SNIs | Reachability,
+ *                                                   and under More: Country lists | Checks from inside | Exit
+ *                                                   (the old `?section=` is mapped by legacyRoutes.ts)
+ *   /admin/servers/countries/reachability           Countries -> Reachability: the outside checks (sources,
+ *                                                   the country x address matrix, run history, Probe now;
+ *                                                   `?source=` a source, `?target=` a target's runs, `?range=`)
+ *   /admin/servers/countries/lists[/:id]            Countries -> Country lists
+ *   /admin/servers/snis                             SNIs: every SNI as Preferred / Usable / Blocked, seen
+ *                                                   from one country (`?country=`, `?sni=` opens one in a
+ *                                                   sheet). Two dialogs open over the SNIs tab's views:
+ *                                                   `?find=1` Find more SNIs (`&list=` or `&network=`
+ *                                                   picks where), `?settings=1` the SNI settings sheet
+ *   /admin/servers/snis/lists                       SNIs -> SNI lists: each list and the transports using it
+ *   /admin/servers/snis/lists/:slug                 one SNI list
+ *   (the old `/snis/ports`, `/snis/find[/:slug]`, `/snis/settings` and `/snis/checks` redirect)
  *   /admin/servers/providers[/:id]                  Providers (`?add=1`), one account (`?tab=`)
  *   /admin/servers/providers/templates              Providers -> All templates
  *   /admin/servers/settings                         Settings (`?group=`, `?q=`, `?changed=1`, `?field=`)
@@ -55,14 +60,11 @@ export type EdgesRoute =
   | { page: 'providers' }
   | { page: 'provider'; id: string }
   | { page: 'templates' }
-  | { page: 'probes' }
+  | { page: 'reachability' }
   | { page: 'settings' }
   | { page: 'names' }
   | { page: 'family'; slug: string }
-  | { page: 'findNames' }
-  | { page: 'findNetwork'; slug: string }
-  | { page: 'sniPorts' }
-  | { page: 'sniSettings' }
+  | { page: 'sniLists' }
   | { page: 'countries' }
   | { page: 'country'; code: string }
   | { page: 'lists' }
@@ -79,16 +81,13 @@ export const EDGES_ROUTES = [
   // Before `:id`: "templates" is no account.
   [`${R}/providers/templates`, 'templates'],
   [`${R}/providers/:id`, 'provider'],
-  [`${R}/probes`, 'probes'],
   [`${R}/settings`, 'settings'],
   [`${R}/snis`, 'names'],
+  [`${R}/snis/lists`, 'sniLists'],
   [`${R}/snis/lists/:slug`, 'family'],
-  [`${R}/snis/find`, 'findNames'],
-  [`${R}/snis/find/:slug`, 'findNetwork'],
-  [`${R}/snis/ports`, 'sniPorts'],
-  [`${R}/snis/settings`, 'sniSettings'],
   [`${R}/countries`, 'countries'],
-  // Before `:code`: "lists" is no country.
+  // Before `:code`: "lists" and "reachability" are no country.
+  [`${R}/countries/reachability`, 'reachability'],
   [`${R}/countries/lists`, 'lists'],
   [`${R}/countries/lists/:id`, 'list'],
   [`${R}/countries/:code`, 'country'],
@@ -98,7 +97,7 @@ export function resolveEdgesRoute(pathname: string): EdgesRoute {
   for (const [pattern, page] of EDGES_ROUTES) {
     const m = matchRoute(pattern, pathname);
     if (!m) continue;
-    if (page === 'relay' || page === 'node' || page === 'family' || page === 'findNetwork')
+    if (page === 'relay' || page === 'node' || page === 'family')
       return { page, slug: m.params.slug ?? '' };
     if (page === 'provider' || page === 'list') return { page, id: m.params.id ?? '' };
     if (page === 'country') {
@@ -165,7 +164,12 @@ export const edgesPaths = {
   /** All templates, under Providers. */
   templates: (params?: { template?: string; provider?: string }) =>
     withSearch(`${R}/providers/templates`, params),
-  probes: (params?: { target?: string; range?: string }) => withSearch(`${R}/probes`, params),
+  /**
+   * Countries -> Reachability (the old Probes page): `source` opens one source,
+   * `target` one target's runs, `range` the outcome chart's range.
+   */
+  reachability: (params?: { source?: string; target?: string; range?: string }) =>
+    withSearch(`${R}/countries/reachability`, params),
   /**
    * Settings: one `group`, a `field` to scroll to, or a search `q`. An old card
    * name (`section`) opens the group that holds it now.
@@ -184,22 +188,27 @@ export const edgesPaths = {
   /** The SNIs tab: every SNI from one country (`country`), one open in its sheet (`sni`). */
   names: (params?: { country?: string | null; sni?: string | null }) =>
     withSearch(`${R}/snis`, params),
-  /** Every SNI list and the ports using it. */
-  sniPorts: () => `${R}/snis/ports`,
+  /** SNIs -> SNI lists: each list and the transports using it. */
+  sniLists: () => `${R}/snis/lists`,
   /** One SNI list. */
   family: (slug: string) => `${R}/snis/lists/${enc(slug)}`,
-  /** Finding more SNIs: every network, and one network's candidates. */
-  findNames: () => `${R}/snis/find`,
-  findNetwork: (slug: string) => `${R}/snis/find/${enc(slug)}`,
-  /** The switches, checks from inside countries, and the numeric `edge.sni.*` knobs. */
-  sniSettings: () => `${R}/snis/settings`,
   /**
-   * The Countries tab: every censored country (with the list editor and the
-   * Delivery card), and one country in full (`section` picks one of its
-   * sections, ../countries/sections.ts; Summary when left out).
+   * Find more SNIs, the guided dialog over the SNIs tab: for one SNI list
+   * (`list`) or one network (`network`), or asking where first.
    */
-  countries: () => `${R}/countries`,
-  country: (code: string, params?: { section?: string | null }) =>
+  findNames: (params?: { list?: string | null; network?: string | null }) =>
+    withSearch(`${R}/snis`, { find: '1', ...params }),
+  /** The SNI settings sheet: the switches, checks from inside countries, finding SNIs and the numbers. */
+  sniSettings: () => `${R}/snis?settings=1`,
+  /**
+   * The Countries tab: a card per censored country and every address against
+   * every country (`all: '1'` shows every row; `manage: '1'` the censored-country
+   * list editor and Delivery, until they move to Settings), and one country in
+   * full (`tab` picks one of its tabs, ../countries/sections.ts; Overview when left out).
+   */
+  countries: (params?: { all?: string | null; manage?: string | null }) =>
+    withSearch(`${R}/countries`, params),
+  country: (code: string, params?: { tab?: string | null }) =>
     withSearch(`${R}/countries/${enc(code.toUpperCase())}`, params),
   /** Country lists: every list FCP follows, and one list. */
   lists: () => `${R}/countries/lists`,
