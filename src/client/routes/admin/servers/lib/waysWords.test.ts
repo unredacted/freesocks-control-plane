@@ -1,0 +1,390 @@
+import { describe, expect, test } from 'vitest';
+import type { CheckMark } from '@shared/contracts/servers';
+import {
+  addressMatrix,
+  checkMatrix,
+  checkTodo,
+  countriesOf,
+  drawnAddresses,
+  fillSeen,
+  shownAddresses,
+  testedLine,
+  waysInCount,
+  curve,
+  entryTone,
+  hourly,
+  matrixRank,
+  networksWords,
+  orderEntries,
+  replacingEdgeIds,
+  seenRows,
+  shortAge,
+  sinceWords,
+  spread,
+  stateForWords,
+  toneOfCountry,
+  verdictOfTone,
+  wayKind,
+  wayState,
+  wayTitle,
+  worstAddress,
+  worstTone,
+  type WayEntry,
+} from './waysWords';
+
+const H = 3_600_000;
+const NOW = Date.parse('2026-12-07T12:00:00Z');
+
+describe('one state per address', () => {
+  test('in use, spare, replacing, retiring', () => {
+    const none = new Set<string>();
+    expect(wayState({ id: 'a', publication: 'published', status: 'active' }, none)).toBe('in_use');
+    expect(wayState({ id: 'a', publication: 'unpublished', status: 'active' }, none)).toBe('spare');
+    expect(wayState({ id: 'a', publication: 'draining', status: 'active' }, none)).toBe('retiring');
+    // Being deleted at the provider counts as retiring, whatever its publication says.
+    expect(wayState({ id: 'a', publication: 'unpublished', status: 'destroying' }, none)).toBe(
+      'retiring',
+    );
+    expect(wayState({ id: 'a', publication: 'published', status: 'active' }, new Set(['a']))).toBe(
+      'replacing',
+    );
+  });
+
+  test('only a replacement still running marks its address', () => {
+    expect([
+      ...replacingEdgeIds([
+        { kind: 'replace', terminal: false, targetEdgeId: 'a' },
+        { kind: 'replace', terminal: true, targetEdgeId: 'b' },
+        { kind: 'provision', terminal: false, targetEdgeId: 'c' },
+        { kind: 'replace', terminal: false, targetEdgeId: null },
+      ]),
+    ]).toEqual(['a']);
+  });
+});
+
+describe('what an address is called', () => {
+  test('CDN or load balancer, with its place when it has one', () => {
+    expect(wayKind('l7')).toBe('CDN');
+    expect(wayKind('l4')).toBe('Load balancer');
+    expect(wayTitle('Load balancer', 'Frankfurt')).toBe('Load balancer · Frankfurt');
+    expect(wayTitle('CDN', null)).toBe('CDN');
+  });
+});
+
+describe('how a country sees it', () => {
+  test('tones map onto the four line colours', () => {
+    expect(toneOfCountry('success')).toBe('ok');
+    expect(toneOfCountry('warning')).toBe('warn');
+    expect(toneOfCountry('danger')).toBe('bad');
+    expect(toneOfCountry('muted')).toBe('idle');
+    expect(worstTone(['ok', 'warn', 'idle'])).toBe('warn');
+    expect(worstTone([])).toBe('idle');
+  });
+
+  test('the networks line comes from the newest round, else the reason', () => {
+    expect(networksWords({ ok: 2, fail: 3, networks: 5 })).toBe('Blocked on 3 of 5 networks');
+    expect(networksWords({ ok: 4, fail: 0, networks: 4 })).toBe('4 of 4 networks');
+    expect(networksWords({ ok: 0, fail: 0, networks: 0 })).toBeNull();
+    expect(networksWords(null)).toBeNull();
+    const rows = seenRows([
+      {
+        words: {
+          country: 'IR',
+          label: 'Works',
+          tone: 'success',
+          reason: null,
+          from: null,
+          checked: null,
+          conflict: null,
+        },
+        round: { ok: 5, fail: 0, networks: 5 },
+      },
+      {
+        words: {
+          country: 'CN',
+          label: 'Blocked for 3 h',
+          tone: 'danger',
+          reason: 'The handshake fails.',
+          from: null,
+          checked: null,
+          conflict: null,
+        },
+        round: null,
+      },
+    ]);
+    expect(rows).toEqual([
+      { country: 'IR', tone: 'ok', label: 'Reachable', detail: '5 of 5 networks' },
+      { country: 'CN', tone: 'bad', label: 'Blocked for 3 h', detail: 'The handshake fails.' },
+    ]);
+  });
+});
+
+describe('ages', () => {
+  test('short ages and what the table says', () => {
+    expect(shortAge(40 * 60_000)).toBe('40 min');
+    expect(shortAge(7 * H)).toBe('7 h');
+    expect(shortAge(12 * 24 * H)).toBe('12 d');
+    const e = {
+      publishedAt: new Date(NOW - 6 * 24 * H).toISOString(),
+      createdAt: new Date(NOW - 7 * H).toISOString(),
+      drainUntil: new Date(NOW + 3 * H).toISOString(),
+    };
+    expect(sinceWords('in_use', e, NOW)).toBe('6 d');
+    expect(sinceWords('spare', e, NOW)).toBe('7 h');
+    expect(sinceWords('retiring', e, NOW)).toBe('in 3 h');
+    expect(sinceWords('retiring', { ...e, drainUntil: null }, NOW)).toBe('soon');
+    expect(stateForWords('in_use', '6 d')).toBe('In use for 6 d');
+    expect(stateForWords('retiring', 'in 3 h')).toBe('Deleted in 3 h');
+  });
+});
+
+describe('the diagram', () => {
+  const entry = (id: string, over: Partial<WayEntry>): WayEntry => ({
+    id,
+    kind: 'address',
+    title: id,
+    address: id,
+    state: 'in_use',
+    seen: [],
+    ...over,
+  });
+
+  test('direct first, then in use (replacing first), spares, retiring; worst first inside', () => {
+    const order = orderEntries([
+      entry('spare', { state: 'spare' }),
+      entry('fine', { seen: [{ country: 'IR', tone: 'ok', label: '', detail: null }] }),
+      entry('blocked', { seen: [{ country: 'IR', tone: 'bad', label: '', detail: null }] }),
+      entry('retiring', { state: 'retiring' }),
+      entry('replacing', { state: 'replacing' }),
+      entry('direct', { kind: 'direct', state: null }),
+    ]).map((e) => e.id);
+    expect(order).toEqual(['direct', 'replacing', 'blocked', 'fine', 'spare', 'retiring']);
+  });
+
+  test('a box takes the picked country, else the worst', () => {
+    const e = entry('a', {
+      seen: [
+        { country: 'IR', tone: 'bad', label: '', detail: null },
+        { country: 'RU', tone: 'ok', label: '', detail: null },
+      ],
+    });
+    expect(entryTone(e, null)).toBe('bad');
+    expect(entryTone(e, 'RU')).toBe('ok');
+    expect(entryTone(e, 'CN')).toBe('idle');
+  });
+
+  test('positions spread evenly; a line bends halfway', () => {
+    expect(spread(4)).toEqual([125, 375, 625, 875]);
+    expect(spread(1)).toEqual([500]);
+    expect(curve(100, 50, 500, 160)).toBe('M100 50 C100 105 500 105 500 160');
+  });
+});
+
+describe('the Checks matrix', () => {
+  const bars = (...m: CheckMark[]) => m;
+
+  test('48 half hours become 24 hours, the worst of each pair', () => {
+    expect(hourly(bars('ok', 'bad', 'none', 'none', 'warn', 'ok'))).toEqual([
+      'bad',
+      'none',
+      'warn',
+    ]);
+    // An odd count keeps the newest half hour in a pair.
+    expect(hourly(bars('ok', 'warn', 'ok'))).toEqual(['ok', 'warn']);
+  });
+
+  test('rows worst first, with their addresses, networks and what to do', () => {
+    const rows = checkMatrix({
+      node: {
+        checks: {
+          transports: [
+            {
+              tag: 'reality',
+              app: bars('ok', 'ok'),
+              countries: [{ country: 'IR', bars: bars('ok') }],
+            },
+            { tag: 'ws', app: bars('ok'), countries: [{ country: 'IR', bars: bars('ok', 'bad') }] },
+          ],
+          addresses: [
+            {
+              targetKind: 'edge',
+              targetRef: 'e1',
+              port: null,
+              tag: 'ws',
+              app: null,
+              countries: [{ country: 'IR', bars: bars('bad') }],
+            },
+            {
+              targetKind: 'edge',
+              targetRef: 'gone',
+              port: null,
+              tag: 'ws',
+              app: null,
+              countries: [],
+            },
+            {
+              targetKind: 'relay',
+              targetRef: 'r',
+              port: 443,
+              tag: 'reality',
+              app: bars('ok'),
+              countries: [],
+            },
+          ],
+        },
+      },
+      rows: [
+        {
+          tag: 'reality',
+          name: 'REALITY',
+          where: 'tcp/443',
+          bars: [],
+          app: { tone: 'ok', word: 'OK' },
+          countries: { IR: { tone: 'ok', word: 'OK' } },
+        },
+        {
+          tag: 'ws',
+          name: 'WebSocket',
+          where: 'port 8443',
+          bars: [],
+          app: { tone: 'ok', word: 'OK' },
+          countries: { IR: { tone: 'bad', word: 'blocked' } },
+        },
+      ],
+      edgeLabel: (id) => (id === 'e1' ? 'quiet-river.example.net' : null),
+      networks: (tag, cc) => (tag === 'ws' && cc === 'IR' ? 'Blocked on 3 of 5 networks' : null),
+      frontedOf: (tag) => tag === 'ws',
+      auto: true,
+    });
+    expect(rows.map((r) => r.tag)).toEqual(['ws', 'reality']);
+    const ws = rows[0]!;
+    expect(ws.countries.IR!.verdict).toEqual({ tone: 'bad', word: 'blocked' });
+    expect(ws.networks.IR).toBe('Blocked on 3 of 5 networks');
+    // An address that is no longer the node's is left out.
+    expect(ws.addresses.map((a) => a.label)).toEqual(['quiet-river.example.net']);
+    expect(ws.todo.action).toBe('replace');
+    expect(worstAddress(ws)).toBe('e1');
+    expect(matrixRank(ws)).toBe(3);
+    expect(rows[1]!.addresses.map((a) => a.label)).toEqual(['Direct · port 443']);
+    expect(rows[1]!.todo.title).toBe('Nothing to do');
+  });
+
+  test('what to do: replace a fronted address, front a direct node, look at a failing transport', () => {
+    expect(
+      checkTodo({ app: null, blockedIn: ['IR'], someIn: [], fronted: true, auto: false }).body,
+    ).toContain('Automatic replacement is off');
+    expect(
+      checkTodo({ app: null, blockedIn: ['IR'], someIn: [], fronted: false, auto: true }).action,
+    ).toBe('front');
+    // Not knowing whether it is fronted: no button.
+    expect(
+      checkTodo({ app: null, blockedIn: ['IR'], someIn: [], fronted: null, auto: true }).action,
+    ).toBeNull();
+    expect(
+      checkTodo({
+        app: { tone: 'bad', word: 'blocked' },
+        blockedIn: [],
+        someIn: [],
+        fronted: true,
+        auto: true,
+      }).action,
+    ).toBe('transport');
+  });
+
+  test('a node added by hand: its addresses newest checks, no bars, no app check', () => {
+    expect(verdictOfTone('idle')).toBeNull();
+    const rows = addressMatrix({
+      auto: true,
+      transports: [
+        {
+          key: 'l1',
+          name: 'REALITY',
+          where: 'tcp/443',
+          edges: [
+            {
+              id: 'e1',
+              label: '198.51.100.22',
+              seen: [{ country: 'CN', tone: 'warn', label: 'Some networks', detail: null }],
+              rounds: { CN: { ok: 2, fail: 1, networks: 3 } },
+            },
+            {
+              id: 'e2',
+              label: '198.51.100.31',
+              seen: [{ country: 'CN', tone: 'ok', label: 'Reachable', detail: null }],
+              rounds: { CN: null },
+            },
+          ],
+        },
+      ],
+    });
+    expect(rows[0]!.countries.CN).toEqual({
+      verdict: { tone: 'warn', word: 'some networks' },
+      bars: [],
+    });
+    expect(rows[0]!.networks.CN).toBe('Blocked on 1 of 3 networks');
+    expect(rows[0]!.app.verdict).toBeNull();
+    expect(rows[0]!.todo.action).toBe('replace');
+  });
+});
+
+describe('review fixes (round 2)', () => {
+  const e = (id: string, publication: string, status = 'active', listenerId = 'l1') => ({
+    id,
+    publication,
+    status,
+    listenerId,
+  });
+
+  test('the tab and the diagram count the same ways in', () => {
+    const live = new Set(['l1']);
+    const edges = [
+      e('a', 'published'),
+      e('b', 'published'),
+      e('s', 'unpublished'),
+      e('r', 'draining'),
+      e('gone', 'published', 'destroyed'),
+      e('old', 'published', 'active', 'retired-listener'),
+    ];
+    const shown = shownAddresses(edges, live);
+    expect(shown.map((x) => x.id)).toEqual(['a', 'b', 's', 'r']);
+    // The node's own address plus the two in use: 3, never the 4 addresses listed.
+    expect(waysInCount({ direct: true, edges: shown })).toBe(3);
+    expect(waysInCount({ direct: false, edges: [e('s', 'unpublished')] })).toBe(1);
+    expect(
+      drawnAddresses([{ state: 'spare' as const }, { state: 'retiring' as const }]),
+    ).toHaveLength(1);
+  });
+
+  test('every way in lists every country, unchecked ones as Not checked yet', () => {
+    const rows = fillSeen(
+      [{ country: 'RU', tone: 'ok', label: 'Reachable', detail: null }],
+      ['IR', 'RU'],
+    );
+    expect(rows.map((r) => [r.country, r.label])).toEqual([
+      ['IR', 'Not checked yet'],
+      ['RU', 'Reachable'],
+    ]);
+    expect(countriesOf(['IR', 'RU'], ['RU', 'TR'])).toEqual(['IR', 'RU', 'TR']);
+  });
+
+  test('Tested says when, or is left out with no time', () => {
+    const v = (over: Record<string, unknown>) => ({
+      verification: { required: true, current: true, stale: false, record: null, ...over },
+    });
+    const at = new Date(NOW - 7 * 60_000).toISOString();
+    expect(testedLine(v({ record: { at, method: 'test_link' } }), false, NOW)).toEqual({
+      text: '7 min ago',
+      warn: false,
+    });
+    expect(testedLine(v({ record: { at, method: 'client_check' } }), false, NOW)?.text).toBe(
+      "7 min ago by FCP's app",
+    );
+    expect(testedLine(v({}), false, NOW)).toBeNull();
+    expect(testedLine(v({ current: false }), false, NOW)).toEqual({
+      text: 'Not tested yet',
+      warn: true,
+    });
+    expect(testedLine(v({ current: false, stale: true }), false, NOW)?.text).toBe('Retest needed');
+    expect(testedLine(v({ record: { at, method: 'test_link' } }), true, NOW)).toBeNull();
+  });
+});

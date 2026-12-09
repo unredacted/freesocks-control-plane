@@ -38,6 +38,7 @@
    *                                         titled by its node, the kind's words left to the group
    *   sharedCode?: string | null            'nested': the reason every item of the group shares
    *                                         (the group says it and its fix once)
+   *   openFirst?: boolean                   the first row starts open (a node's Action needed)
    *   class?: string
    */
   import ChevronRight from '@lucide/svelte/icons/chevron-right';
@@ -72,6 +73,7 @@
     emptyText?: string;
     layout?: 'list' | 'bare' | 'nested';
     sharedCode?: string | null;
+    openFirst?: boolean;
     class?: string;
   }
   let {
@@ -81,6 +83,7 @@
     emptyText = 'Nothing needs your attention.',
     layout = 'list',
     sharedCode = null,
+    openFirst = false,
     class: className,
   }: Props = $props();
 
@@ -196,6 +199,7 @@
       {nested}
       details={hasDetails ? details : undefined}
       action={button}
+      open={openFirst && hasDetails && shown[0]?.id === item.id}
     />
   {/snippet}
 

@@ -1,7 +1,8 @@
 <script lang="ts">
   /**
-   * The header actions of a node page: Edit, Restart (or Turn on), and a More
-   * menu with Turn off and the two removes. Removing is two different things
+   * The header's More menu of a node page: Edit, Restart (or Turn on), Pause
+   * (turns the node off), Retire and the two removes. With `layout="list"` the
+   * same actions are a list with one line each (Advanced, Pause or remove). Removing is two different things
    * and both are named: "Stop and remove" needs the node to be off already;
    * "Remove from the backend only" says that the node process may keep running.
    *
@@ -38,11 +39,14 @@
     node,
     canWrite = true,
     intent = null,
+    layout = 'menu',
   }: {
     slug: string;
     node: NodeView;
     canWrite?: boolean;
     intent?: NodeIntentView | null;
+    /** 'menu': the header's More menu; 'list': Advanced, Pause or remove (each action explained). */
+    layout?: 'menu' | 'list';
   } = $props();
   const qc = useQueryClient();
   const uid = $props.id();
@@ -138,17 +142,103 @@
   );
 </script>
 
-{#if canWrite}
-  <Button variant="outline" disabled={busy} onclick={startEdit}>Edit</Button>
-  {#if node.isDisabled}
-    <Button disabled={busy} onclick={() => act(() => nodeAction(slug, node.nodeUuid, 'enable'))}>
-      Turn on
-    </Button>
-  {:else}
-    <Button disabled={busy} onclick={() => (restartOpen = true)}>Restart</Button>
-  {/if}
-{/if}
-{#if canWrite || retirable}
+{#if layout === 'list'}
+  <!-- Advanced, Pause or remove: each action with what it does. -->
+  <ul class="divide-border/70 divide-y text-[13.5px]" aria-label="Pause or remove">
+    {#if canWrite}
+      {#if node.isDisabled}
+        <li class="flex flex-wrap items-center gap-3 px-4 py-3 sm:px-[18px]">
+          <span class="min-w-0 flex-1 basis-60">
+            <b class="font-semibold">Turn on</b>
+            <span class="text-muted-foreground block">The node serves members again.</span>
+          </span>
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={busy}
+            onclick={() => act(() => nodeAction(slug, node.nodeUuid, 'enable'))}
+          >
+            Turn on
+          </Button>
+        </li>
+      {:else}
+        <li class="flex flex-wrap items-center gap-3 px-4 py-3 sm:px-[18px]">
+          <span class="min-w-0 flex-1 basis-60">
+            <b class="font-semibold">Pause</b>
+            <span class="text-muted-foreground block">
+              Turns the node off on the backend. Its keys stay; turn it on again any time.
+            </span>
+          </span>
+          <Button size="sm" variant="outline" disabled={busy} onclick={() => (offOpen = true)}>
+            Pause
+          </Button>
+        </li>
+      {/if}
+    {/if}
+    {#if retirable}
+      <li class="flex flex-wrap items-center gap-3 px-4 py-3 sm:px-[18px]">
+        <span class="min-w-0 flex-1 basis-60">
+          <b class="font-semibold">Retire</b>
+          <span class="text-muted-foreground block">
+            Members lose it at once, then FCP takes it apart step by step.
+          </span>
+        </span>
+        <Button
+          size="sm"
+          variant="outline"
+          class="text-destructive"
+          disabled={busy}
+          onclick={() => (retireOpen = true)}
+        >
+          Retire node…
+        </Button>
+      </li>
+    {/if}
+    {#if canWrite}
+      {#if node.isDisabled}
+        <li class="flex flex-wrap items-center gap-3 px-4 py-3 sm:px-[18px]">
+          <span class="min-w-0 flex-1 basis-60">
+            <b class="font-semibold">Stop and remove</b>
+            <span class="text-muted-foreground block">
+              Removes the paused node from the backend.
+            </span>
+          </span>
+          <Button
+            size="sm"
+            variant="outline"
+            class="text-destructive"
+            disabled={busy}
+            onclick={() => (removeOpen = true)}
+          >
+            Stop and remove
+          </Button>
+        </li>
+      {/if}
+      <li class="flex flex-wrap items-center gap-3 px-4 py-3 sm:px-[18px]">
+        <span class="min-w-0 flex-1 basis-60">
+          <b class="font-semibold">Remove from the backend only</b>
+          <span class="text-muted-foreground block">
+            The row goes; the node process may keep running.
+          </span>
+        </span>
+        <Button
+          size="sm"
+          variant="outline"
+          class="text-destructive"
+          disabled={busy}
+          onclick={() => (removeOnlyOpen = true)}
+        >
+          Remove
+        </Button>
+      </li>
+    {/if}
+    {#if !canWrite && !retirable}
+      <li class="text-muted-foreground px-4 py-3 sm:px-[18px]">
+        Changes from here are off, so nothing on this node can be paused or removed here.
+      </li>
+    {/if}
+  </ul>
+{:else if canWrite || retirable}
   <DropdownMenu.Root>
     <DropdownMenu.Trigger>
       {#snippet child({ props })}
@@ -159,23 +249,31 @@
     </DropdownMenu.Trigger>
     <DropdownMenu.Content align="end" class="w-64">
       {#if canWrite}
-        {#if !node.isDisabled}
-          <DropdownMenu.Item onSelect={() => (offOpen = true)}>Turn off</DropdownMenu.Item>
-        {/if}
-        <DropdownMenu.Separator />
+        <DropdownMenu.Item onSelect={startEdit}>Edit…</DropdownMenu.Item>
         {#if node.isDisabled}
-          <DropdownMenu.Item variant="destructive" onSelect={() => (removeOpen = true)}>
-            Stop and remove
+          <DropdownMenu.Item onSelect={() => act(() => nodeAction(slug, node.nodeUuid, 'enable'))}>
+            Turn on
           </DropdownMenu.Item>
+        {:else}
+          <DropdownMenu.Item onSelect={() => (restartOpen = true)}>Restart…</DropdownMenu.Item>
+          <DropdownMenu.Item onSelect={() => (offOpen = true)}>Pause…</DropdownMenu.Item>
         {/if}
-        <DropdownMenu.Item variant="destructive" onSelect={() => (removeOnlyOpen = true)}>
-          Remove from the backend only
-        </DropdownMenu.Item>
       {/if}
       {#if retirable}
         {#if canWrite}<DropdownMenu.Separator />{/if}
         <DropdownMenu.Item variant="destructive" onSelect={() => (retireOpen = true)}>
           Retire node…
+        </DropdownMenu.Item>
+      {/if}
+      {#if canWrite}
+        <DropdownMenu.Separator />
+        {#if node.isDisabled}
+          <DropdownMenu.Item variant="destructive" onSelect={() => (removeOpen = true)}>
+            Stop and remove…
+          </DropdownMenu.Item>
+        {/if}
+        <DropdownMenu.Item variant="destructive" onSelect={() => (removeOnlyOpen = true)}>
+          Remove from the backend only…
         </DropdownMenu.Item>
       {/if}
     </DropdownMenu.Content>
@@ -194,9 +292,9 @@
 />
 <ConfirmDialog
   bind:open={offOpen}
-  title={`Turn ${node.name} off?`}
-  body="Nobody can connect through it until it is turned on again."
-  confirmLabel="Turn off"
+  title={`Pause ${node.name}?`}
+  body="It is turned off on the backend: nobody can connect through it until it is turned on again."
+  confirmLabel="Pause"
   danger
   onConfirm={() => {
     offOpen = false;

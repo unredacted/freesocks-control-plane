@@ -1,39 +1,37 @@
 <script lang="ts">
   /**
    * One node (`/admin/servers/nodes/:uuid?backend=<slug>`), the node's ONE
-   * page. Header: its name, "machine · country · backend", its status
-   * sentence and every action on the node (NodeActions). Then a sticky section
-   * bar over one scroll (components/SectionBar.svelte, lib/nodeSections.ts):
+   * page: a header (node/NodeShell.svelte: back link, large flag, the name in
+   * mono, its status pill, chips Fronted / WARP / Encrypted twin, one line of
+   * facts, Check now and More) over six tabs (`?tab=`, lib/nodeSections.ts):
    *
-   *   Summary      the profile it runs, a rename, its notes, what its origin
-   *                says first (quarantine, deleting, a running rotation),
-   *                a fronting run's progress INLINE (`?run=<id>`), and its
-   *                activation and approval (ActivationSection), and
-   *                handing an adopted node to the node role (HandToRoleCard)
-   *   Addresses    the Edges panel when an origin fronts it (loaded lazily;
-   *                `?test=<edgeId>` opens its test card), else "Front this
-   *                node", which opens the protect sheet here (`?front=1`)
-   *   Transports   how members reach the node, grouped by mode
-   *                (components/TransportsSection.svelte, lib/transportRows.ts):
-   *                each transport's status, how it is reached (fronted,
-   *                direct, encrypted twin, not reached), its actions (Add an
-   *                address, Change port, Front this node, the twin's and an
-   *                extra mode's Stop), and Details (the Hosts with Edit, the
-   *                Host FCP keeps as a template, old fronts, mode groups)
-   *   SNIs         each REALITY transport's SNIs and their one next step
-   *                (TransportNames: manage, add suggestions, send, test)
-   *   Modes        its mode, whether members can pick it, and turning on the
-   *                encrypted twin or another mode (EncryptedTwinCard,
-   *                ExtraModesCard); once one has its transport, its status
-   *                and Stop are on that transport's row instead
-   *   Activity     the fronted node's recent activity
-   *   Technical details  closed by default (`?section=details&tab=`): ALL of
-   *                the origin page (edges/relay/TechnicalDetails.svelte: its
-   *                tabs, drawers and actions). The old origin details address
-   *                redirects here (edges/RelayPage.svelte).
+   *   Overview    what the node says first, the ways-in strip, Action needed,
+   *               Checks, People and traffic, Modes it serves, The machine,
+   *               Recently (node/OverviewTab.svelte, lib/nodeOverview.ts)
+   *   Ways in     how members reach the node, drawn: countries, every way in,
+   *               the node; the open address (`?address=`), every address in
+   *               one table and its settings (node/WaysTab.svelte); `?test=`
+   *               opens the test card; not fronted: its one direct path and
+   *               Front this node (`?front=1`)
+   *   Transports  one card per transport with its SNIs, modes and actions
+   *               (node/TransportCards.svelte, lib/transportRows.ts)
+   *   Checks      every check of the node in one matrix: transports x app check
+   *               x countries with 24 h bars, worst first; a row opens into why
+   *               and what to do (node/ChecksTab.svelte, lib/waysWords.ts)
+   *   Activity    the timeline by day with filters (node/ActivityTab.svelte)
+   *   Advanced    the rare parts behind a menu (`?part=`, node/AdvancedTab.svelte):
+   *               ids in mono, Hosts, raw transports, replacements, what apps
+   *               receive, overrides, logging and egress, pause or remove
+   *
+   * An address's drawer (`?edge=`) and a replacement's (`?rotation=`) open on
+   * any tab (edges/relay/OriginDrawers.svelte); a fronting run's progress
+   * (`?run=`) shows on Overview. The old one-scroll addresses (`?section=`, the
+   * origin details' `?tab=`) are redirected before this page draws
+   * (lib/legacyRoutes.ts).
    *
    * Nothing on this page changes a backend unless changes are allowed and the
-   * node role has handed it over. Wording: ./lib/words.ts (pure, unit-tested).
+   * node role has handed it over. Wording: ./lib/words.ts, ./lib/nodePageWords.ts,
+   * ./lib/waysWords.ts.
    */
   import { Button } from '@client/components/ui/button';
   import { Skeleton } from '@client/components/ui/skeleton';
@@ -41,53 +39,114 @@
   import { useQueryClient } from '@tanstack/svelte-query';
   import { toast } from 'svelte-sonner';
   import {
+    egressQuery,
     intentsQuery,
     invalidateServers,
+    refreshServer,
     renamesQuery,
     retryRename,
     serverSummaryQuery,
     serverTreeQuery,
+    setupQuery,
   } from '@client/lib/serversApi';
   import { router } from '@client/stores/router.svelte';
   import { searchParam, setSearchParams } from '@client/lib/urlState.svelte';
-  import type { AddressView, TransportView } from '../../../../shared/contracts/servers';
+  import {
+    NODE_NUMBERS_UNKNOWN,
+    type AddressView,
+    type TransportView,
+  } from '../../../../shared/contracts/servers';
   import AdminListState from '../AdminListState.svelte';
-  import SectionHeader from '../edges/components/SectionHeader.svelte';
-  import MoreText from '../edges/components/MoreText.svelte';
-  import { edgeSummaryQuery, invalidateOverview, relayLookupQuery } from '@client/lib/edgesApi';
+  import {
+    attentionQuery,
+    edgeCountriesQuery,
+    edgeSummaryQuery,
+    invalidateOverview,
+    invalidateProbes,
+    probeRelay,
+    relayEdgesQuery,
+    relayListenersQuery,
+    relayLookupQuery,
+    relayRotationsQuery,
+  } from '@client/lib/edgesApi';
+  import { originBusy } from '@client/lib/livePoll';
   import { transportsQuery } from '@client/lib/sniApi';
-  import TransportNames from '../edges/names/TransportNames.svelte';
+  import { countryName } from '@client/lib/countries';
+  import { transportName } from '@client/lib/transportName';
   import OriginNotices from '../edges/relay/OriginNotices.svelte';
-  import NodeActivity from '../edges/simple/NodeActivity.svelte';
+  import OriginDrawers from '../edges/relay/OriginDrawers.svelte';
+  import DeleteRelayDialog from '../edges/relay/DeleteRelayDialog.svelte';
   import ProtectSheet from '../edges/simple/ProtectSheet.svelte';
-  import StatusDot from '../edges/simple/StatusDot.svelte';
+  import CopyButton from '../edges/components/CopyButton.svelte';
+  import { runAttentionCall } from '../edges/lib/attentionCalls';
+  import { attentionCallDeps } from '../edges/lib/attentionCallDeps';
+  import { originSentence, statusOf } from '../edges/lib/statusWords';
+  import type { AttentionItem } from '../edges/lib/attention';
   import ActivationSection from './components/ActivationSection.svelte';
-  import DetailsFold from './components/DetailsFold.svelte';
-  import ExtraModesCard from './components/ExtraModesCard.svelte';
   import HandToRoleCard from './components/HandToRoleCard.svelte';
-  import EncryptedTwinCard from './components/EncryptedTwinCard.svelte';
   import HostDialog from './components/HostDialog.svelte';
   import NamesDialog from './components/NamesDialog.svelte';
   import NodeActions from './components/NodeActions.svelte';
   import AddTransportDialog from './components/AddTransportDialog.svelte';
   import PortDialog from './components/PortDialog.svelte';
   import RunProgress from './components/RunProgress.svelte';
-  import SectionBar from './components/SectionBar.svelte';
-  import TransportsSection from './components/TransportsSection.svelte';
+  import NodeShell from './node/NodeShell.svelte';
+  import OverviewTab from './node/OverviewTab.svelte';
+  import TransportCards from './node/TransportCards.svelte';
+  import ActivityTab from './node/ActivityTab.svelte';
+  import AdvancedTab from './node/AdvancedTab.svelte';
+  import ChecksTab from './node/ChecksTab.svelte';
+  import WaysTab, { type DirectWay } from './node/WaysTab.svelte';
+  import Card from './ui/Card.svelte';
+  import Chip from './ui/Chip.svelte';
+  import PageHeader from './ui/PageHeader.svelte';
+  import StatusDot from '../edges/simple/StatusDot.svelte';
   import { codeOf } from './lib/run';
   import { machineNameShown } from './lib/machineName';
-  import { NODE_SECTIONS, patchSearch } from './lib/nodeSections';
-  import { nodeSectionState, sectionId } from './lib/nodeSectionState.svelte';
-  import { pickInstance, serversPaths } from './lib/routes';
-  import { transportName } from '@client/lib/transportName';
   import {
-    countryLabel,
+    NODE_TABS,
+    TAB_LABELS,
+    parsePart,
+    parseTab,
+    patchSearch,
+    tabPatch,
+    type AdvancedPart,
+    type NodeTab,
+  } from './lib/nodeSections';
+  import {
+    checkCountries,
+    checkRows,
+    loadWords,
+    machineRows,
+    modesServed,
+    nodeProblems,
+    peopleStats,
+    waysStrip,
+    warningCount,
+  } from './lib/nodeOverview';
+  import { CHECK_NOTE, NODE_PAGE_EMPTY, headerPill } from './lib/nodePageWords';
+  import {
+    checkMatrix,
+    countriesOf,
+    networksWords,
+    replacingEdgeIds,
+    shownAddresses,
+    waysInCount,
+    worstAddress,
+    type MatrixRow,
+    type SeenRow,
+  } from './lib/waysWords';
+  import { addressText } from '../edges/simple/addressWords';
+  import { transportGroups, REACH_WORDS } from './lib/transportRows';
+  import { serversPaths, pickInstance } from './lib/routes';
+  import {
     intentRestarting,
+    needsYou,
     nodeNotes,
     nodeWords,
     renameWords,
     serverErrorWords,
-    serverNamesLabel,
+    type Dot,
   } from './lib/words';
 
   let { uuid }: { uuid: string } = $props();
@@ -95,6 +154,8 @@
   let slug = $derived(pickInstance(router.search, summary.data?.instances ?? []));
   const tree = serverTreeQuery(() => slug);
   const intents = intentsQuery(() => slug);
+  const setup = setupQuery(() => slug);
+  const egress = egressQuery();
   const qc = useQueryClient();
   const renames = renamesQuery(() => slug);
   // A rename of this node still running, or one that stopped, shown until it is old news.
@@ -113,12 +174,11 @@
     intents.data?.intents.find((i) => i.nodeUuid === uuid || (node && i.name === node.name)) ??
       null,
   );
-  // An enrolled node not live yet: its addresses are staged (off, or held back
-  // by the closed gate), so nobody gets them until go-live.
+  // An enrolled node not live yet: its addresses are staged, so nobody gets them until go-live.
   let notLiveYet = $derived(!!intent && intent.stage !== 'live');
   let manageOn = $derived(summary.data?.config['manage.enabled'] ?? false);
   let canWrite = $derived(manageOn && !!instance?.writable && !!instance?.setUp);
-  // The Edges origin in front of this node, if any: its panel is part of this page.
+  // The Edges origin in front of this node, if any.
   const edgeSummary = edgeSummaryQuery();
   let relaySlug = $derived(
     (edgeSummary.data?.relays ?? []).find(
@@ -132,33 +192,40 @@
   let frontingUnknown = $derived(!relaySlug && (edgeSummary.isPending || edgeSummary.isError));
   const relayQ = relayLookupQuery(() => relaySlug);
   const relay = $derived(relaySlug ? (relayQ.data ?? null) : null);
-  const EdgesPanel = () => import('../edges/simple/NodeEdgesPanel.svelte');
-  const Details = () => import('../edges/relay/TechnicalDetails.svelte');
-  // Each REALITY transport's names: where they stand and the next step.
+  const edgesQ = relayEdgesQuery({
+    slug: () => relaySlug,
+    id: () => relay?.id ?? null,
+    rotating: () => !!relay && originBusy(relay),
+  });
+  const attention = attentionQuery();
   const sniTransports = transportsQuery(() => slug);
   let back = $derived({ href: serversPaths.nodes(), label: 'Nodes' });
 
-  // --- sections, the inline run, the protect sheet
-  const nav = nodeSectionState(() => !!node || !!intent);
+  // --- tabs, the inline run, the front sheet
+  const tab = $derived(parseTab(router.searchParams.get('tab')));
+  const part = $derived(parsePart(router.searchParams.get('part')));
   const runParam = searchParam('run');
   const frontParam = searchParam('front');
-  /** This page with some params changed (the run inline, the fold at a tab). */
+  /** This page with some params changed. */
   const here = (patch: Record<string, string | null>) =>
     patchSearch(router.pathname, router.search, patch);
-  const runHref = (id: string) => here({ run: id, front: null, section: null });
+  const tabHref = (t: NodeTab) => here(tabPatch(t));
+  const pickTab = (t: NodeTab) => setSearchParams(tabPatch(t));
+  const partHref = (p: AdvancedPart) => here({ ...tabPatch('advanced'), part: p });
+  const pickPart = (p: AdvancedPart) => setSearchParams({ ...tabPatch('advanced'), part: p });
+  const runHref = (id: string) => here({ run: id, front: null, tab: 'overview' });
   const openRun = (id: string) => {
-    setSearchParams({ run: id, front: null, section: null });
+    setSearchParams({ run: id, front: null, tab: 'overview' });
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
-  const openFront = () => setSearchParams({ front: '1', run: null });
+  const openFront = () => setSearchParams({ front: '1', run: null, tab });
   const closeFront = () => {
     setSearchParams({ front: null });
     invalidateOverview(qc);
   };
-  const detailsHref = $derived(here({ section: 'details' }));
-  const openEdge = (edgeId: string) => setSearchParams({ edge: edgeId, rotation: null });
+  const openEdge = (edgeId: string) => setSearchParams({ edge: edgeId, rotation: null, tab });
   const openRotation = (rotationId: string) =>
-    setSearchParams({ rotation: rotationId, edge: null });
+    setSearchParams({ rotation: rotationId, edge: null, tab });
 
   let hostOpen = $state(false);
   let hostFor = $state<{ inbound: TransportView; host: AddressView | null } | null>(null);
@@ -167,396 +234,575 @@
   let portOpen = $state(false);
   let portFor = $state<{ profileUuid: string; inbound: TransportView } | null>(null);
   let addOpen = $state(false);
-  // The twin and extra modes whose status and Stop button are on a transport row.
-  let onRows = $state<{ twin: boolean; extraModes: string[] }>({ twin: false, extraModes: [] });
+  let unfrontOpen = $state(false);
   const editHost = (inbound: TransportView, host: AddressView | null) => {
     hostFor = { inbound, host };
     hostOpen = true;
   };
-  const backendName = $derived(
-    (summary.data?.instances.length ?? 0) > 1 ? (instance?.name ?? null) : null,
-  );
 
-  // A transport by its mode's name, never its tag (FREEDOM_WEBSOCKET is Freedom-WebSocket).
-  type Named = { tag: string; modeGroups: { name: string }[] };
-  const nameOf = (i: Named) =>
-    transportName(
-      i.tag,
-      i.modeGroups.map((g) => g.name),
+  // --- what the tabs show
+  const groups = $derived(
+    node
+      ? transportGroups({
+          node,
+          intent,
+          modes: setup.data?.modes ?? null,
+          fronted: frontingUnknown ? null : !!relaySlug,
+          canWrite,
+        })
+      : [],
+  );
+  const reachOf = (transportUuid: string): string => {
+    const r = groups
+      .flatMap((g) => g.rows)
+      .find((x) => x.transport.transportUuid === transportUuid);
+    return r ? REACH_WORDS[r.reach].toLowerCase() : 'not reached';
+  };
+  const nameOf = (tag: string) => {
+    const t = node?.transports.find((x) => x.tag === tag);
+    return transportName(
+      tag,
+      (t?.modeGroups ?? []).map((g) => g.name),
     );
+  };
+  const egressBackend = $derived(egress.data?.backends.find((b) => b.slug === slug) ?? null);
+  const warp = $derived(
+    egressBackend && node
+      ? {
+          backend: egressBackend.state,
+          node: egressBackend.nodes.find((n) => n.name === node!.name)?.state ?? null,
+          rules: egress.data?.config.rules.length ?? 0,
+        }
+      : null,
+  );
+  const edges = $derived((edgesQ.data ?? []).filter((e) => e.status !== 'destroyed'));
+  const cells = $derived(
+    waysStrip({
+      node,
+      direct: groups.flatMap((g) =>
+        g.rows
+          .filter((r) => r.reach === 'direct')
+          .map(
+            (r) =>
+              `${g.name} · ${r.transport.security === 'reality' ? 'REALITY' : nameOf(r.transport.tag)}`,
+          ),
+      ),
+      // Fronted, but its addresses not read yet: not known.
+      fronted: frontingUnknown || (!!relaySlug && !edgesQ.isSuccess) ? null : !!relaySlug,
+      edges: edges.map((e) => ({
+        layer: e.layer,
+        publication: e.publication,
+        status: e.status,
+        health: e.health,
+        addresses: e.addresses,
+      })),
+      warp,
+    }),
+  );
+  const rows = $derived(node ? checkRows(node, nameOf) : []);
+  // --- Ways in and Checks
+  const countriesQ = edgeCountriesQuery({});
+  const VERDICT_SEEN = {
+    ok: { tone: 'ok', label: 'Reachable' },
+    warn: { tone: 'warn', label: 'Some networks' },
+    bad: { tone: 'bad', label: 'Blocked' },
+  } as const;
+  /** The node's own address: the transports served on it and how each country sees them. */
+  const direct = $derived.by<DirectWay | null>(() => {
+    if (!node) return null;
+    const directRows = groups.flatMap((g) =>
+      g.rows
+        .filter((r) => r.reach === 'direct')
+        .map((r) => ({ group: g.name, transport: r.transport })),
+    );
+    const tags = new Set(directRows.map((r) => r.transport.tag));
+    const RANK = { ok: 1, warn: 2, bad: 3 } as const;
+    const worst = new Map<string, 'ok' | 'warn' | 'bad'>();
+    for (const r of rows.filter((x) => tags.has(x.tag)))
+      for (const [cc, v] of Object.entries(r.countries)) {
+        if (!v || !(v.tone in RANK)) continue;
+        const t = v.tone as 'ok' | 'warn' | 'bad';
+        const was = worst.get(cc);
+        if (!was || RANK[t] > RANK[was]) worst.set(cc, t);
+      }
+    const seen: SeenRow[] = [...worst].map(([country, t]) => ({
+      country,
+      tone: VERDICT_SEEN[t].tone,
+      label: VERDICT_SEEN[t].label,
+      detail: null,
+    }));
+    return {
+      address: node.address ?? null,
+      serves: directRows.map(
+        (r) =>
+          `${r.group} · ${r.transport.security === 'reality' ? 'REALITY' : nameOf(r.transport.tag)}`,
+      ),
+      seen,
+    };
+  });
+  const reachOfTag = (tag: string): boolean | null => {
+    if (frontingUnknown) return null;
+    const r = groups.flatMap((g) => g.rows).find((x) => x.transport.tag === tag);
+    return r ? r.reach === 'fronted' || r.reach === 'twin' : null;
+  };
+  /** The networks line of a transport in a country: the worst newest round of its addresses there. */
+  const networksOf = (tag: string, country: string): string | null => {
+    const ids = (node?.checks?.addresses ?? [])
+      .filter((a) => a.tag === tag && a.targetKind === 'edge')
+      .map((a) => a.targetRef);
+    let worst: { ok: number; fail: number; networks: number } | null = null;
+    for (const id of ids) {
+      const round = countriesQ.data?.edges
+        .find((e) => e.edgeId === id)
+        ?.countries.find((c) => c.country === country)?.lastRound;
+      if (round && round.networks > 0 && (!worst || round.fail > worst.fail)) worst = round;
+    }
+    return networksWords(worst);
+  };
+  const matrix = $derived<MatrixRow[]>(
+    node
+      ? checkMatrix({
+          node,
+          rows,
+          edgeLabel: (id) => {
+            const e = edges.find((x) => x.id === id);
+            return e ? addressText(e) : null;
+          },
+          networks: networksOf,
+          frontedOf: reachOfTag,
+          auto: relay?.autoRotate ?? false,
+        })
+      : [],
+  );
+  const openAddress = (edgeId: string) => setSearchParams({ ...tabPatch('ways'), address: edgeId });
+  function onTodo(r: MatrixRow) {
+    if (r.todo.action === 'replace') {
+      const id = worstAddress(r);
+      setSearchParams({ ...tabPatch('ways'), address: id });
+    } else if (r.todo.action === 'front') openFront();
+    else if (r.todo.action === 'transport') pickTab('transports');
+  }
+  const originStatus = $derived(relaySlug ? statusOf(attention.data?.origins, relaySlug) : null);
+  const edgeItems = $derived(
+    relaySlug ? (attention.data?.items ?? []).filter((i) => i.relaySlug === relaySlug) : [],
+  );
+  // A reply parsed by an older client may lack the numbers: every line is then left out.
+  const numbers = $derived(node?.numbers ?? NODE_NUMBERS_UNKNOWN);
+  const restarting = $derived(!!intent && intentRestarting(intent, Date.now()));
+  const w = $derived(node ? nodeWords(node, { restarting }) : null);
+  const problems = $derived(
+    node && w && tree.data
+      ? nodeProblems({
+          status: w,
+          needs: needsYou(tree.data).filter((n) => n.nodeUuid === uuid),
+          notes: nodeNotes(node),
+        })
+      : [],
+  );
+  const DOT_RANK: Record<Dot | 'blue', number> = { grey: 0, green: 1, blue: 2, amber: 3, red: 4 };
+  const dot = $derived<Dot | 'blue'>(
+    w && originStatus && DOT_RANK[originStatus.dot] > DOT_RANK[w.dot]
+      ? originStatus.dot
+      : (w?.dot ?? 'grey'),
+  );
+  const verdict = $derived(
+    w && originStatus && DOT_RANK[originStatus.dot] > DOT_RANK[w.dot]
+      ? originSentence(originStatus, { onNode: true })
+      : (w?.sentence ?? null),
+  );
+  const pill = $derived(
+    headerPill(
+      dot,
+      warningCount([...problems.map((p) => p.severity), ...edgeItems.map((i) => i.severity)]),
+    ),
+  );
+  const checksWarn = $derived(
+    rows.filter((r) =>
+      [r.app, ...Object.values(r.countries)].some(
+        (v) => v && (v.tone === 'bad' || v.tone === 'warn'),
+      ),
+    ).length,
+  );
+  const checksBad = $derived(
+    rows.some((r) => [r.app, ...Object.values(r.countries)].some((v) => v?.tone === 'bad')),
+  );
+  // The ways in, counted as the Ways in diagram counts them (waysInCount).
+  const listenersQ = relayListenersQuery({
+    slug: () => relaySlug,
+    id: () => relay?.id ?? null,
+    rotating: () => !!relay && originBusy(relay),
+  });
+  const rotationsQ = relayRotationsQuery({
+    slug: () => relaySlug,
+    id: () => relay?.id ?? null,
+    rotating: () => !!relay && originBusy(relay),
+  });
+  const waysCount = $derived.by(() => {
+    if (frontingUnknown || !direct) return null;
+    const showDirect = direct.serves.length > 0 || !relaySlug;
+    if (!relaySlug) return showDirect ? 1 : null;
+    if (!edgesQ.isSuccess || !listenersQ.isSuccess) return null;
+    return waysInCount({
+      direct: showDirect,
+      edges: shownAddresses(
+        edges,
+        new Set(listenersQ.data.listeners.filter((l) => !l.retired).map((l) => l.id)),
+      ),
+      replacing: replacingEdgeIds(rotationsQ.data ?? []),
+    });
+  });
+  const tabs = $derived(
+    NODE_TABS.map((id) => ({
+      id,
+      label: TAB_LABELS[id],
+      count:
+        id === 'ways'
+          ? waysCount
+          : id === 'transports'
+            ? (node?.transports.length ?? null)
+            : id === 'checks'
+              ? checksWarn || null
+              : null,
+      countTone:
+        id === 'checks' ? (checksBad ? ('bad' as const) : ('warn' as const)) : ('muted' as const),
+    })),
+  );
+  const twinOn = $derived(
+    !!intent?.twin && intent.twin.state !== 'removing'
+      ? true
+      : !!node?.transports.some((t) => t.twin),
+  );
+  const warpReady = $derived(!!warp && warp.backend === 'active' && warp.node === 'ready');
+  const backendName = $derived(instance?.name ?? slug ?? null);
+  const detailsHref = (p: {
+    tab: string;
+    edge?: string | null;
+    rotation?: string | null;
+    listener?: string | null;
+  }) =>
+    here({
+      section: 'details',
+      tab: p.tab,
+      edge: p.edge ?? null,
+      rotation: p.rotation ?? null,
+      listener: p.listener ?? null,
+      part: null,
+    });
+  const attentionDeps = $derived(attentionCallDeps(qc));
+
+  let checking = $state(false);
+  async function checkNow() {
+    if (!slug || checking) return;
+    checking = true;
+    try {
+      if (relay) await probeRelay(relay.id);
+      await refreshServer(slug);
+      toast.success(
+        relay
+          ? 'Checking from every country now. Results come in over a few minutes.'
+          : 'Read the backend again.',
+      );
+    } catch (e) {
+      toast.error(serverErrorWords(codeOf(e)));
+    } finally {
+      checking = false;
+      invalidateServers(qc);
+      invalidateProbes(qc);
+    }
+  }
 </script>
 
-{#snippet sectionTitle(id: (typeof NODE_SECTIONS)[number], title: string)}
-  <h2 id={`${sectionId(id)}-title`} class="mb-3 text-base font-semibold">{title}</h2>
-{/snippet}
-
 {#if summary.isPending || tree.isPending || (!node && intents.isPending)}
-  <SectionHeader title="Node" {back} />
+  <PageHeader title="Node" {back} />
   <div class="space-y-3"><Skeleton class="h-6 w-72" /><Skeleton class="h-32 w-full" /></div>
 {:else if tree.isError}
-  <SectionHeader title="Node" {back} />
+  <PageHeader title="Node" {back} />
   <p class="text-destructive text-sm">{serverErrorWords(codeOf(tree.error))}</p>
 {:else if !node && slug && intent?.retirement}
   <!-- Retiring removes the panel row before the machine is wiped: the steps stay here. -->
-  <SectionHeader
+  <PageHeader
     title={intent.name}
-    description={machineNameShown(intent.name, intent.machineName) ?? undefined}
+    mono
     {back}
+    verdict={machineNameShown(intent.name, intent.machineName)}
   />
   <ActivationSection {slug} {intent} onOpenRun={openRun} />
 {:else if !node || !slug}
-  <SectionHeader title="Node not found" {back} />
+  <PageHeader title="Node not found" {back} />
   <p class="text-muted-foreground text-sm">
     There is no node with this id on the backend any more, or the link is old.
   </p>
 {:else}
-  {@const w = nodeWords(node, { restarting: !!intent && intentRestarting(intent, Date.now()) })}
-  {@const country = countryLabel(node.countryCode)}
-  {@const notes = nodeNotes(node)}
-  {@const sniTransportsHere = node.transports.filter(
-    (t) => t.security === 'reality' || !!serverNamesLabel(t),
-  )}
-  <SectionHeader
+  {@const load = loadWords(numbers)}
+  <NodeShell
     title={node.name}
-    description={[
-      machineNameShown(node.name, intent?.machineName),
-      country,
-      backendName,
-      node.address,
-    ]
-      .filter(Boolean)
-      .join(' · ') || undefined}
+    flag={node.countryCode}
+    status={pill}
+    {verdict}
     {back}
+    {tabs}
+    current={tab}
+    hrefOf={tabHref}
+    onPick={pickTab}
   >
+    {#snippet chips()}
+      {#if relaySlug}<Chip label="Fronted" tone="accent" />{/if}
+      {#if warpReady}<Chip label="WARP" tone="info" />{/if}
+      {#if twinOn}<Chip label="Encrypted twin" tone="muted" />{/if}
+    {/snippet}
+    {#snippet meta()}
+      {#if node.countryCode}<span>{countryName(node.countryCode, 'en')}</span>{/if}
+      {#if backendName}<span>
+          Backend <b class="text-foreground font-semibold">{backendName}</b>
+        </span>{/if}
+      {#if node.address}
+        <span class="text-foreground inline-flex items-center gap-1 font-mono text-xs">
+          {node.address}<CopyButton
+            value={node.address}
+            label="Copy the node's address"
+            class="size-6"
+          />
+        </span>
+      {/if}
+      {#if node.xrayVersion}<span>Xray {node.xrayVersion}</span>{/if}
+      {#if load}<span>{load}</span>{/if}
+    {/snippet}
     {#snippet actions()}
+      <Button variant="outline" disabled={checking} onclick={checkNow}>
+        {checking ? 'Checking…' : 'Check now'}
+      </Button>
       {#if canWrite || (intent && !intent.retirement)}
         <NodeActions {slug} {node} {canWrite} {intent} />
       {/if}
     {/snippet}
-  </SectionHeader>
 
-  <p class="-mt-3 mb-4 flex items-center gap-2 text-lg font-medium" role="status">
-    <StatusDot dot={w.dot} class="size-3" />
-    <MoreText text={w.sentence} />
-  </p>
-
-  <SectionBar sections={NODE_SECTIONS} current={nav.section} onPick={nav.pick} />
-
-  <div class="space-y-10">
-    <section
-      id={sectionId('summary')}
-      class="scroll-mt-16 space-y-6"
-      aria-labelledby={`${sectionId('summary')}-title`}
-    >
-      {@render sectionTitle('summary', 'Summary')}
-      <div class="-mt-3">
-        {#if node.profile}
-          <p class="text-muted-foreground text-sm">Runs the profile {node.profile.name}.</p>
-        {/if}
-        {#if renaming}
-          {@const rw = renameWords(renaming)}
-          <p class="mt-1 flex flex-wrap items-center gap-2 text-sm" role="status">
-            <StatusDot dot={rw.dot} />
-            {rw.sentence}
-            {#if canWrite && renaming.code === 'servers.rename_host_refused' && slug}
-              <Button
-                variant="outline"
-                size="sm"
-                onclick={async () => {
-                  try {
-                    await retryRename(slug!, renaming!.id);
-                    toast.success('Trying again.');
-                  } catch (e) {
-                    toast.error(serverErrorWords(codeOf(e)));
-                  } finally {
-                    invalidateServers(qc);
-                  }
-                }}
-              >
-                Retry
-              </Button>
-            {/if}
-          </p>
-        {/if}
-        {#if notes.length > 0}
-          <ul class="text-muted-foreground mt-1 space-y-1 text-sm" aria-label="Notes">
-            {#each notes as n (n)}
-              <li><MoreText text={n} /></li>
-            {/each}
-          </ul>
-        {/if}
-      </div>
-
-      {#if relay}
-        <OriginNotices {relay} onOpenEdge={openEdge} onOpenRotation={openRotation} />
-      {/if}
-
-      {#if runParam.value}
-        <RunProgress runId={runParam.value} onClose={() => (runParam.value = null)} />
-      {/if}
-
-      {#if intent && slug}
-        <ActivationSection
-          {slug}
-          {intent}
-          origin={!!relaySlug}
-          onFront={openFront}
-          onOpenRun={openRun}
-          inlineRunId={runParam.value || null}
-        />
-        <HandToRoleCard {slug} {intent} {canWrite} />
-      {/if}
-    </section>
-
-    <section
-      id={sectionId('addresses')}
-      class="scroll-mt-16"
-      aria-labelledby={`${sectionId('addresses')}-title`}
-    >
-      {@render sectionTitle('addresses', 'Addresses')}
-      {#if relaySlug}
-        {#await EdgesPanel()}
-          <Skeleton class="h-32 w-full" />
-        {:then mod}
-          {@const Panel = mod.default}
-          <Panel
-            slug={relaySlug}
-            enrolled={intent ? { stage: intent.stage } : null}
-            heading={false}
-            activity={false}
-            {runHref}
-            protectHref={() => here({ front: '1', run: null })}
-            {detailsHref}
-          />
-        {:catch}
-          <p class="text-muted-foreground text-sm">
-            The edges of this node did not load. Reload the page to try again.
-          </p>
-        {/await}
-      {:else if edgeSummary.isError}
-        <!-- Not knowing whether an origin fronts it is not the same as none. -->
-        <AdminListState error={edgeSummary.error} onRetry={() => void edgeSummary.refetch()} />
-      {:else if edgeSummary.isPending}
-        <Skeleton class="h-16 w-full" />
-      {:else}
-        <div class="rounded-lg border p-4">
-          <p class="text-sm font-medium">Members reach this node directly.</p>
-          <p class="text-muted-foreground mt-1 max-w-prose text-sm">
-            <MoreText
-              text="A fronted node gives members a provider address instead of its own, and FCP replaces it when it stops working. Members see no change until the new address is tested."
+    {#if tab === 'overview'}
+      <OverviewTab
+        {cells}
+        {problems}
+        {edgeItems}
+        onAttention={(item: AttentionItem) => runAttentionCall(item, attentionDeps)}
+        edgeError={!!relaySlug && attention.isError}
+        onCheckNow={checkNow}
+        {checking}
+        checkRows={rows}
+        countries={checkCountries(rows, 3)}
+        checksHref={tabHref('checks')}
+        stats={peopleStats(numbers)}
+        line={numbers.online?.line.map((p) => p.max) ?? []}
+        modes={modesServed({ transports: node.transports, numbers }, reachOf)}
+        modeWarning={intent && !intent.modeEnabled
+          ? 'Members cannot pick its mode right now, so this node reaches nobody.'
+          : null}
+        machine={machineRows({
+          numbers,
+          xrayVersion: node.xrayVersion,
+          intent: intent
+            ? {
+                adopted: intent.adopted,
+                roleSeenAt: intent.roleSeenAt,
+                machineName: intent.machineName,
+              }
+            : null,
+          machineName: machineNameShown(node.name, intent?.machineName),
+          now: Date.now(),
+        })}
+        recent={relaySlug ? recent : undefined}
+        activityHref={tabHref('activity')}
+      >
+        {#snippet notices()}
+          {#if renaming}
+            {@const rw = renameWords(renaming)}
+            <p class="flex flex-wrap items-center gap-2 text-sm" role="status">
+              <StatusDot dot={rw.dot} />
+              {rw.sentence}
+              {#if canWrite && renaming.code === 'servers.rename_host_refused' && slug}
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onclick={async () => {
+                    try {
+                      await retryRename(slug!, renaming!.id);
+                      toast.success('Trying again.');
+                    } catch (e) {
+                      toast.error(serverErrorWords(codeOf(e)));
+                    } finally {
+                      invalidateServers(qc);
+                    }
+                  }}
+                >
+                  Retry
+                </Button>
+              {/if}
+            </p>
+          {/if}
+          {#if relay}
+            <OriginNotices {relay} onOpenEdge={openEdge} onOpenRotation={openRotation} />
+          {/if}
+          {#if runParam.value}
+            <RunProgress runId={runParam.value} onClose={() => (runParam.value = null)} />
+          {/if}
+        {/snippet}
+        {#snippet lifecycle()}
+          {#if intent && slug}
+            <ActivationSection
+              {slug}
+              {intent}
+              origin={!!relaySlug}
+              onFront={openFront}
+              onOpenRun={openRun}
+              inlineRunId={runParam.value || null}
             />
-          </p>
-          <Button class="mt-3" size="sm" onclick={openFront}>Front this node</Button>
-        </div>
+            <HandToRoleCard {slug} {intent} {canWrite} />
+          {/if}
+        {/snippet}
+      </OverviewTab>
+    {:else if tab === 'ways'}
+      {#if relaySlug || !frontingUnknown}
+        <WaysTab
+          slug={relaySlug}
+          node={{ name: node.name, country: node.countryCode ?? null }}
+          {direct}
+          enrolled={intent ? { stage: intent.stage } : null}
+          {runHref}
+          protectHref={() => here({ front: '1', run: null })}
+          edgeHref={(id) => here({ edge: id, rotation: null, tab: 'ways' })}
+          onFront={openFront}
+          onCheckNode={checkNow}
+          nodeChecking={checking}
+        />
+      {:else if edgeSummary.isError}
+        <!-- Not knowing whether anything fronts it is not the same as nothing. -->
+        <AdminListState error={edgeSummary.error} onRetry={() => void edgeSummary.refetch()} />
+      {:else}
+        <Skeleton class="h-[360px] w-full rounded-xl" />
       {/if}
-    </section>
-
-    <section
-      id={sectionId('transports')}
-      class="scroll-mt-16"
-      aria-labelledby={`${sectionId('transports')}-title`}
-    >
-      <TransportsSection
+    {:else if tab === 'transports'}
+      <TransportCards
         {slug}
         {node}
         {intent}
         {canWrite}
         fronted={frontingUnknown ? null : !!relaySlug}
         {notLiveYet}
-        titleId={`${sectionId('transports')}-title`}
         sniList={(transportUuid) =>
           sniTransports.isError || !sniTransports.data
             ? 'unknown'
             : (sniTransports.data.transports.find((t) => t.transportUuid === transportUuid)?.list ??
               null)}
+        sniTransports={sniTransports.data}
+        sniError={sniTransports.isError}
+        barsOf={(tag) => rows.find((r) => r.tag === tag)?.bars ?? []}
+        waysHref={tabHref('ways')}
         onEditHost={editHost}
         onChangePort={(inbound) => {
           portFor = { profileUuid: node.profile!.profileUuid, inbound };
           portOpen = true;
         }}
+        onEditNames={(inbound) => {
+          namesFor = { profileUuid: node.profile!.profileUuid, inbound };
+          namesOpen = true;
+        }}
         onAddTransport={() => (addOpen = true)}
         onFront={openFront}
-        onSection={nav.pick}
-        sectionHref={(to) => `#${sectionId(to)}`}
-        onShown={(s) => (onRows = s)}
       />
-    </section>
-
-    <section
-      id={sectionId('snis')}
-      class="scroll-mt-16"
-      aria-labelledby={`${sectionId('snis')}-title`}
-    >
-      {@render sectionTitle('snis', 'SNIs')}
-      {#if sniTransportsHere.length === 0}
-        <p class="text-muted-foreground text-sm">This node serves no transport with SNIs.</p>
-      {:else}
-        <ul class="space-y-3">
-          {#each sniTransportsHere as inbound (inbound.transportUuid)}
-            {@const names = serverNamesLabel(inbound)}
-            <li class="rounded-lg border p-3 text-sm">
-              <p class="font-medium break-all">{nameOf(inbound)}</p>
-              {#if inbound.security === 'reality' && slug && !sniTransports.isError}
-                <TransportNames
-                  backendSlug={slug}
-                  nodeUuid={uuid}
-                  transport={sniTransports.data?.transports.find(
-                    (t) => t.transportUuid === inbound.transportUuid,
-                  )}
-                  switches={sniTransports.data?.switches}
-                  names={inbound.serverNames ?? []}
-                  serversHref={serversPaths.nodes({ backend: slug })}
-                  onEditByHand={canWrite && node.profile
-                    ? () => {
-                        namesFor = { profileUuid: node.profile!.profileUuid, inbound };
-                        namesOpen = true;
-                      }
-                    : undefined}
-                />
-              {:else if names}
-                {@const unknown = inbound.security === 'reality' && sniTransports.isError}
-                <div class="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
-                  <details class="min-w-0">
-                    <summary class="text-muted-foreground cursor-pointer">
-                      {names}{inbound.realityTarget ? `, from ${inbound.realityTarget}` : ''}
-                    </summary>
-                    <ul class="mt-1 columns-1 gap-x-6 sm:columns-2">
-                      {#each inbound.serverNames ?? [] as name (name)}
-                        <li class="break-all">{name}</li>
-                      {/each}
-                    </ul>
-                  </details>
-                  {#if canWrite && node.profile && !unknown}
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      class="-my-1"
-                      onclick={() => {
-                        namesFor = { profileUuid: node.profile!.profileUuid, inbound };
-                        namesOpen = true;
-                      }}
-                    >
-                      Edit
-                    </Button>
-                  {/if}
-                  {#if unknown}
-                    <span class="text-muted-foreground basis-full">
-                      Could not read whether FCP manages these SNIs. Reload to try again.
-                    </span>
-                  {/if}
-                </div>
-              {/if}
-            </li>
-          {/each}
-        </ul>
-      {/if}
-    </section>
-
-    <section
-      id={sectionId('modes')}
-      class="scroll-mt-16 space-y-4"
-      aria-labelledby={`${sectionId('modes')}-title`}
-    >
-      <h2 id={`${sectionId('modes')}-title`} class="text-base font-semibold">Modes</h2>
-      {#if intent}
-        <p class="text-sm">
-          Enrolled for the {intent.mode.name} mode.
-          {#if !intent.modeEnabled}
-            <span class="text-amber-700 dark:text-amber-300">
-              Members cannot pick it right now, so this node reaches nobody.
-            </span>
-            <Link href="/admin/connection-modes" class="text-primary underline underline-offset-4">
-              Connection modes
-            </Link>
-          {/if}
-        </p>
-      {/if}
-      {#if node.transports.length > 0}
-        <p class="text-muted-foreground text-sm">
-          Each transport's mode group is in its Details under Transports. Mode groups belong to the
-          backend.
-          <Link
-            href={serversPaths.nodes({ backend: slug })}
-            class="text-primary underline underline-offset-4"
-          >
-            Change them
-          </Link>
-        </p>
-      {/if}
-      {#if intent && slug}
-        <ExtraModesCard {slug} {intent} {canWrite} onRows={onRows.extraModes} />
-        <EncryptedTwinCard {slug} {intent} {canWrite} onRow={onRows.twin} />
-      {/if}
-    </section>
-
-    <section
-      id={sectionId('activity')}
-      class="scroll-mt-16"
-      aria-labelledby={`${sectionId('activity')}-title`}
-    >
-      {@render sectionTitle('activity', 'Activity')}
-      {#if frontingUnknown}
+    {:else if tab === 'checks'}
+      <ChecksTab
+        rows={matrix}
+        countries={countriesOf(countriesQ.data?.countries ?? [], checkCountries(rows))}
+        {checking}
+        onCheck={checkNow}
+        {onTodo}
+        onAddress={openAddress}
+        note={CHECK_NOTE}
+        empty={NODE_PAGE_EMPTY.noChecks}
+      />
+    {:else if tab === 'activity'}
+      {#if relaySlug}
+        <ActivityTab slug={relaySlug} {detailsHref} {runHref} />
+      {:else if frontingUnknown}
         <p class="text-muted-foreground text-sm">
           Whether anything fronts this node could not be read yet.
         </p>
-      {:else if relaySlug}
-        <NodeActivity
-          slug={relaySlug}
-          heading={false}
-          detailsHref={(p) =>
-            here({
-              section: 'details',
-              tab: p.tab,
-              edge: p.edge ?? null,
-              rotation: p.rotation ?? null,
-              listener: p.listener ?? null,
-            })}
-          {runHref}
-        />
       {:else}
-        <p class="text-muted-foreground text-sm">
-          Nothing fronts this node, so it has no edge activity.
+        <div class="bg-card rounded-xl border p-4 text-sm" data-testid="node-activity">
+          <p class="m-0">{NODE_PAGE_EMPTY.directActivity}</p>
           <Link
-            href={serversPaths.nodes({ backend: slug })}
-            class="text-primary ms-1 underline underline-offset-4"
+            href="/admin/audit"
+            class="text-primary mt-2 inline-block underline underline-offset-4"
           >
-            Backend changes
+            Audit log
           </Link>
-        </p>
+        </div>
       {/if}
-    </section>
-
-    <DetailsFold open={nav.detailsOpen} onToggle={nav.toggleDetails} id={sectionId('details')}>
-      {#if frontingUnknown}
-        <p class="text-muted-foreground text-sm">
-          Whether anything fronts this node could not be read yet.
-        </p>
-      {:else if relaySlug}
-        {#await Details()}
-          <Skeleton class="h-40 w-full" />
-        {:then mod}
-          {@const TechnicalDetails = mod.default}
-          <TechnicalDetails slug={relaySlug} />
-        {/await}
-      {:else}
-        <p class="text-muted-foreground text-sm">
-          Nothing fronts this node, so it has no technical details.
-        </p>
-      {/if}
-    </DetailsFold>
-
-    {#if !canWrite}
-      <p class="text-muted-foreground border-t pt-4 text-sm">
-        {#if !manageOn}
-          Changes from here are off. Turn them on from the
-          <Link href={back.href} class="underline underline-offset-4">Nodes page</Link>.
-        {:else if instance && !instance.setUp}
-          Changes are refused until this backend is set up or adopted from the Nodes page.
-        {/if}
-      </p>
+    {:else}
+      <AdvancedTab
+        {part}
+        hrefOf={partHref}
+        onPick={pickPart}
+        {relaySlug}
+        {node}
+        backend={instance ? { slug: instance.slug, name: instance.name } : null}
+        machineName={machineNameShown(node.name, intent?.machineName)}
+        {canWrite}
+        {warp}
+        onEditHost={editHost}
+      >
+        {#snippet remove()}
+          <Card label="Pause or remove">
+            <div class="border-border/70 border-t">
+              <NodeActions {slug} {node} {canWrite} {intent} layout="list" />
+            </div>
+            {#if relay}
+              <div
+                class="border-border/70 flex flex-wrap items-center gap-3 border-t px-4 py-3 text-[13.5px] sm:px-[18px]"
+              >
+                <span class="min-w-0 flex-1 basis-60">
+                  <b class="font-semibold">Stop fronting</b>
+                  <span class="text-muted-foreground block">
+                    Members get the node's own address again, and its provider addresses are
+                    deleted.
+                  </span>
+                </span>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  class="text-destructive"
+                  onclick={() => (unfrontOpen = true)}
+                >
+                  Stop fronting…
+                </Button>
+              </div>
+            {/if}
+          </Card>
+        {/snippet}
+      </AdvancedTab>
     {/if}
-  </div>
+  </NodeShell>
 
+  {#if !canWrite}
+    <p class="text-muted-foreground mt-8 border-t pt-4 text-sm">
+      {#if !manageOn}
+        Changes from here are off. Turn them on from the
+        <Link href={back.href} class="underline underline-offset-4">Nodes page</Link>.
+      {:else if instance && !instance.setUp}
+        Changes are refused until this backend is set up or adopted from the Nodes page.
+      {/if}
+    </p>
+  {/if}
+
+  {#snippet recent()}
+    {#if relaySlug}
+      <ActivityTab slug={relaySlug} {detailsHref} {runHref} limit={3} />
+    {/if}
+  {/snippet}
+
+  {#if relaySlug}
+    <OriginDrawers slug={relaySlug} />
+  {/if}
+  {#if relay}
+    <DeleteRelayDialog bind:open={unfrontOpen} {relay} edgeCount={edges.length} />
+  {/if}
   {#if hostFor}
     <HostDialog
       bind:open={hostOpen}

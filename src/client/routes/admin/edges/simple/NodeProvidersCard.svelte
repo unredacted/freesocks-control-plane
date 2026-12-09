@@ -5,7 +5,7 @@
    * "Provider sets"). One group per location: its name and provider (once),
    * how many addresses are in use and spare there, whether it cools after a
    * block, whether it is trusted yet, and under it that location's address
-   * rows (the `rows` snippet: AddressRow, from NodeEdgesPanel). Addresses of
+   * rows (the `rows` snippet; the node page passes none). Addresses of
    * no listed location close the list. While the locations load, or when they
    * cannot be read, the rows are listed ungrouped so no address or action hides.
    * Then what members miss (a transport with no backup at another provider,
