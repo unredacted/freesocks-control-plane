@@ -1,7 +1,9 @@
 <script lang="ts">
   /**
    * The ways in, in one row (lib/nodeOverview.ts `waysStrip`): Direct, Load
-   * balancer, CDN and Exit, each with a dot, its value and one line under it.
+   * balancer, CDN and Exit, each with a dot (the Ways in tab's colours: in use
+   * and reachable green, some blocked amber, none in use grey), its value and
+   * one line under it.
    * On a phone the row becomes a stack. A cell with `href` links to where it
    * is changed (Ways in).
    *
@@ -25,13 +27,6 @@
     info: 'bg-info',
     muted: 'bg-muted-status',
   };
-  const WORD: Record<UiTone, string> = {
-    ok: 'working',
-    warn: 'a warning',
-    bad: 'not working',
-    info: 'in progress',
-    muted: 'not in use',
-  };
 </script>
 
 <ul
@@ -47,7 +42,7 @@
       </span>
       <span class="flex min-w-0 items-center gap-[7px] text-[13.5px] font-semibold">
         <span class={cn('size-2 shrink-0 rounded-full', DOT[c.tone])} aria-hidden="true"></span>
-        <span class="sr-only">{WORD[c.tone]}:</span>
+        <span class="sr-only">{c.state}:</span>
         {#if href}
           <Link
             {href}

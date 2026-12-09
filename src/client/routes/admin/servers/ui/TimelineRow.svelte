@@ -7,6 +7,7 @@
    *
    * Props:
    *   time: string           "09:40", or a weekday for older lines ("Mon")
+   *   timeTitle?: string     the time in full, on hover ("Yesterday, 09:40")
    *   tone?: UiTone          the dot (default ok)
    *   by?: string | null     who or what did it
    *   onclick?: () => void   open the details
@@ -19,13 +20,22 @@
 
   interface Props {
     time: string;
+    timeTitle?: string | null;
     tone?: UiTone;
     by?: string | null;
     onclick?: () => void;
     children: Snippet;
     class?: string;
   }
-  let { time, tone = 'ok', by = null, onclick, children, class: className }: Props = $props();
+  let {
+    time,
+    timeTitle = null,
+    tone = 'ok',
+    by = null,
+    onclick,
+    children,
+    class: className,
+  }: Props = $props();
 
   const DOT: Record<UiTone, string> = {
     ok: 'bg-success',
@@ -48,7 +58,12 @@
 </script>
 
 {#snippet body()}
-  <span class="text-muted-foreground/80 font-mono text-xs tabular-nums">{time}</span>
+  <span
+    class="text-muted-foreground/80 font-mono text-xs whitespace-nowrap tabular-nums"
+    title={timeTitle ?? undefined}
+  >
+    {time}
+  </span>
   <span class={cn('size-2 self-center rounded-full', DOT[tone])} aria-hidden="true"></span>
   <span class="min-w-0">
     {@render children()}

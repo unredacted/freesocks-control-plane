@@ -18,7 +18,7 @@
  *   WayState, WAY_STATES, wayState(edge, replacing), replacingEdgeIds(rotations)
  *   wayKind(layer), wayTitle(kind, place)
  *   networksWords(lastRound), SeenRow, seenRows(lines, now)
- *   shortAge(ms), sinceWords(state, edge, now), stateForWords(state, since)
+ *   shortAge(ms), SinceEdge, sinceWords(state, edge, now), stateLine(state, edge, now)
  *   fillSeen(seen, countries), countriesOf(...lists)
  *   WayEntry, entryTone(entry, country), orderEntries(entries)
  *   shownAddresses(edges, listeners), drawnAddresses(entries), waysInCount(input)   the ways in: the tab's number and the diagram's
@@ -185,29 +185,51 @@ export function shortAge(ms: number): string {
   return `${Math.round(h / 24)} d`;
 }
 
+/** The fields an address's age is read from. */
+export interface SinceEdge {
+  status: string;
+  publishedAt: string | null;
+  createdAt: string;
+  statusChangedAt: string;
+  drainUntil: string | null;
+}
+
 /**
- * How long it has been what it is: in use since it went in use, a spare since
- * it was made; a retiring one says when it goes ("in 3 h").
+ * What is true of a retiring address now, short (the table's Since column) and
+ * as a line (the address panel's State row): its retiring time runs ("ends in
+ * 3 h"), its deletion gave up ("stuck 5 h"), the provider deletes it
+ * ("deleting 4 min"), its time is up and the deletion has not started ("ended
+ * 2 h ago"), else how long it has been retiring.
  */
-export function sinceWords(
-  state: WayState,
-  e: { publishedAt: string | null; createdAt: string; drainUntil: string | null },
-  now: number,
-): string {
-  if (state === 'retiring')
-    return e.drainUntil
-      ? Date.parse(e.drainUntil) > now
-        ? `in ${shortAge(Date.parse(e.drainUntil) - now)}`
-        : 'soon'
-      : 'soon';
+function retiringWords(e: SinceEdge, now: number): { short: string; line: string } {
+  const changed = shortAge(now - Date.parse(e.statusChangedAt));
+  if (e.status === 'needs_operator')
+    return { short: `stuck ${changed}`, line: `Retiring, deletion stuck for ${changed}` };
+  if (e.status === 'destroying')
+    return { short: `deleting ${changed}`, line: `Being deleted for ${changed}` };
+  const until = e.drainUntil ? Date.parse(e.drainUntil) : null;
+  if (until !== null && until > now) {
+    const left = shortAge(until - now);
+    return { short: `ends in ${left}`, line: `Retiring, deleted in ${left}` };
+  }
+  if (until !== null) {
+    const over = shortAge(now - until);
+    return { short: `ended ${over} ago`, line: `Retiring time ended ${over} ago, deleted next` };
+  }
+  return { short: changed, line: `Retiring for ${changed}` };
+}
+
+/** How long it has been what it is: in use since it went in use, a spare since it was made. */
+export function sinceWords(state: WayState, e: SinceEdge, now: number): string {
+  if (state === 'retiring') return retiringWords(e, now).short;
   const from = state === 'spare' ? e.createdAt : (e.publishedAt ?? e.createdAt);
   return shortAge(now - Date.parse(from));
 }
 
-/** "In use for 6 days" and friends, for the address panel. */
-export function stateForWords(state: WayState, since: string): string {
-  if (state === 'retiring') return since === 'soon' ? 'Deleted soon' : `Deleted ${since}`;
-  return `${WAY_STATES[state].label} for ${since}`;
+/** "In use for 6 d", "Retiring, deleted in 3 h", for the address panel. */
+export function stateLine(state: WayState, e: SinceEdge, now: number): string {
+  if (state === 'retiring') return retiringWords(e, now).line;
+  return `${WAY_STATES[state].label} for ${sinceWords(state, e, now)}`;
 }
 
 // --- the entries --------------------------------------------------------------------

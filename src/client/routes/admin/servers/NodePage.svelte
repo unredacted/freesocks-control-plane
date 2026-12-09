@@ -79,7 +79,8 @@
   import CopyButton from '../edges/components/CopyButton.svelte';
   import { runAttentionCall } from '../edges/lib/attentionCalls';
   import { attentionCallDeps } from '../edges/lib/attentionCallDeps';
-  import { originSentence, statusOf } from '../edges/lib/statusWords';
+  import { countryLine, originSentence, statusOf } from '../edges/lib/statusWords';
+  import { edgeCountryLines } from '../edges/lib/countryChecks';
   import type { AttentionItem } from '../edges/lib/attention';
   import ActivationSection from './components/ActivationSection.svelte';
   import HandToRoleCard from './components/HandToRoleCard.svelte';
@@ -130,8 +131,11 @@
     networksWords,
     replacingEdgeIds,
     shownAddresses,
+    toneOfCountry,
     waysInCount,
     worstAddress,
+    worstTone,
+    type WayTone,
     type MatrixRow,
     type SeenRow,
   } from './lib/waysWords';
@@ -280,29 +284,6 @@
       : null,
   );
   const edges = $derived((edgesQ.data ?? []).filter((e) => e.status !== 'destroyed'));
-  const cells = $derived(
-    waysStrip({
-      node,
-      direct: groups.flatMap((g) =>
-        g.rows
-          .filter((r) => r.reach === 'direct')
-          .map(
-            (r) =>
-              `${g.name} · ${r.transport.security === 'reality' ? 'REALITY' : nameOf(r.transport.tag)}`,
-          ),
-      ),
-      // Fronted, but its addresses not read yet: not known.
-      fronted: frontingUnknown || (!!relaySlug && !edgesQ.isSuccess) ? null : !!relaySlug,
-      edges: edges.map((e) => ({
-        layer: e.layer,
-        publication: e.publication,
-        status: e.status,
-        health: e.health,
-        addresses: e.addresses,
-      })),
-      warp,
-    }),
-  );
   const rows = $derived(node ? checkRows(node, nameOf) : []);
   // --- Ways in and Checks
   const countriesQ = edgeCountriesQuery({});
@@ -344,6 +325,36 @@
       seen,
     };
   });
+  const cells = $derived(
+    waysStrip({
+      node,
+      direct: groups.flatMap((g) =>
+        g.rows
+          .filter((r) => r.reach === 'direct')
+          .map(
+            (r) =>
+              `${g.name} · ${r.transport.security === 'reality' ? 'REALITY' : nameOf(r.transport.tag)}`,
+          ),
+      ),
+      // Fronted, but its addresses not read yet: not known.
+      fronted: frontingUnknown || (!!relaySlug && !edgesQ.isSuccess) ? null : !!relaySlug,
+      // What the checked countries see, the colours the Ways in tab draws.
+      directSeen: direct ? worstTone(direct.seen.map((x) => x.tone as WayTone)) : undefined,
+      edges: edges.map((e) => ({
+        layer: e.layer,
+        publication: e.publication,
+        status: e.status,
+        health: e.health,
+        addresses: e.addresses,
+        seen: worstTone(
+          edgeCountryLines(countriesQ.data, e.id).map((line) =>
+            toneOfCountry(countryLine(line, Date.now()).tone),
+          ),
+        ),
+      })),
+      warp,
+    }),
+  );
   const reachOfTag = (tag: string): boolean | null => {
     if (frontingUnknown) return null;
     const r = groups.flatMap((g) => g.rows).find((x) => x.transport.tag === tag);

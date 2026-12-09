@@ -1183,20 +1183,22 @@ describe('modeTwinWords', () => {
     expect(modeTwinWords(m, none)).toEqual({
       dot: 'amber',
       sentence:
-        'Encrypted twin: Freedom WebSocket E, port 8444, path /wse. No node of this mode yet.',
+        'Encrypted twin: Freedom WebSocket, encrypted (port 8444, path /wse). No node of this mode yet.',
     });
     expect(modeTwinWords(m, { serving: 0, total: 2 })).toEqual({
       dot: 'amber',
       sentence:
-        'Encrypted twin: Freedom WebSocket E, port 8444, path /wse. No node serves it yet. Turn it on from a node’s page.',
+        'Encrypted twin: Freedom WebSocket, encrypted (port 8444, path /wse). No node serves it yet. Turn it on from a node’s page.',
     });
     expect(modeTwinWords(m, { serving: 1, total: 2 })).toEqual({
       dot: 'amber',
-      sentence: 'Encrypted twin: Freedom WebSocket E, port 8444, path /wse. 1 of 2 nodes serve it.',
+      sentence:
+        'Encrypted twin: Freedom WebSocket, encrypted (port 8444, path /wse). 1 of 2 nodes serve it.',
     });
     expect(modeTwinWords(m, { serving: 1, total: 1 })).toEqual({
       dot: 'green',
-      sentence: 'Encrypted twin: Freedom WebSocket E, port 8444, path /wse. 1 of 1 node serves it.',
+      sentence:
+        'Encrypted twin: Freedom WebSocket, encrypted (port 8444, path /wse). 1 of 1 node serves it.',
     });
   });
 
@@ -1207,7 +1209,7 @@ describe('modeTwinWords', () => {
     );
     expect(w.dot).toBe('red');
     expect(w.sentence).toBe(
-      'Encrypted twin: Freedom WebSocket E, port 8444, path /wse. The mode’s group does not carry it yet: the change did not land. Try again, or settle it under Recent changes first.',
+      'Encrypted twin: Freedom WebSocket, encrypted (port 8444, path /wse). The mode’s group does not carry it yet: the change did not land. Try again, or settle it under Recent changes first.',
     );
     expect(w.sentence).not.toContain('Turn it on');
   });
@@ -1215,7 +1217,7 @@ describe('modeTwinWords', () => {
   test('while the node list is not known it says nothing about nodes', () => {
     expect(modeTwinWords({ twin, twinCandidates: [] }, null)).toEqual({
       dot: 'amber',
-      sentence: 'Encrypted twin: Freedom WebSocket E, port 8444, path /wse.',
+      sentence: 'Encrypted twin: Freedom WebSocket, encrypted (port 8444, path /wse).',
     });
   });
 

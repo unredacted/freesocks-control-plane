@@ -33,9 +33,10 @@
     ACTIVITY_FILTER_LABELS,
     activityTone,
     dayGroups,
-    dayLabel,
     matchesFilter,
+    shortWhen,
     timeLabel,
+    whenLabel,
     type ActivityFilter,
   } from '../lib/nodeOverview';
   import { NODE_PAGE_EMPTY } from '../lib/nodePageWords';
@@ -87,9 +88,8 @@
     {#each g.entries as e (e.id)}
       {@const detail = auditDetailLine(e.payload, listenerName)}
       <TimelineRow
-        time={withDays || g.label === 'Today'
-          ? timeLabel(e.createdAt)
-          : dayLabel(e.createdAt, now).slice(0, 3)}
+        time={withDays ? timeLabel(e.createdAt) : shortWhen(e.createdAt, now)}
+        timeTitle={withDays ? null : whenLabel(e.createdAt, now)}
         tone={activityTone(e)}
         by={withDays ? byWords(e) : null}
         onclick={() => (openId = e.id)}

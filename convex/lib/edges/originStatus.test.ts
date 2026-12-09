@@ -186,6 +186,37 @@ describe('originStatusOf: the order after the run', () => {
     );
   });
 
+  test('an item about a spare or a retiring address never turns the origin red', () => {
+    const stuck = item({ kind: 'needs_operator', severity: 'critical', idleAddress: true });
+    // Members reach the node: amber with the item as its code, never red.
+    expect(status({ attention: [stuck] })).toMatchObject({
+      kind: 'needs-you',
+      dot: 'amber',
+      code: 'needs_operator',
+      attention: true,
+    });
+    // An item about the addresses members get still wins, whatever its rank.
+    expect(
+      status({ attention: [stuck, item({ kind: 'block_suspected', severity: 'warning' })] }),
+    ).toMatchObject({ dot: 'amber', code: 'block_suspected' });
+    expect(
+      status({ attention: [stuck, item({ kind: 'members_dark', severity: 'critical' })] }),
+    ).toMatchObject({ dot: 'red', code: 'members_dark' });
+    // A red state of the origin itself stays red.
+    expect(status({ published: 0, pool: [], attention: [stuck] })).toMatchObject({
+      kind: 'unprotected',
+      dot: 'red',
+    });
+    expect(
+      status({ pool: [{ health: 'offline', layer: 'l4' }], attention: [stuck] }),
+    ).toMatchObject({ dot: 'red', code: 'offline' });
+    // A switched-off or not-live origin still says the stuck address needs you.
+    expect(status({ enabled: false, attention: [stuck] })).toMatchObject({
+      kind: 'needs-you',
+      dot: 'amber',
+    });
+  });
+
   test('the attention rank decides which item is the code', () => {
     const s = status({
       attention: [

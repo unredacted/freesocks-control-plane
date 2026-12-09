@@ -11,6 +11,7 @@
  *
  * Exports:
  *   countryPill(totals)                     the card's StatusPill
+ *   countryCard(totals)                     the pill, the ways line and the rest: THE card model, here and on the Overview
  *   waysReachable(addresses)                "8 of 9 ways in reachable": THE phrase, here and on the Overview's cards
  *   waysLine(totals, networks)              "8 of 9 ways in reachable · 5 networks checked"
  *   networksChecked(view)                   the most networks one round reached, or null
@@ -35,16 +36,26 @@ type PillKind = 'ok' | 'warn' | 'bad' | 'info' | 'muted' | 'busy';
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
-export const wayCount = (t: CountryViewTotals): number =>
+/** What a country's card is read from: its ways in and the nodes with none working there. */
+export type CardTotals = Pick<CountryViewTotals, 'addresses' | 'originsAtRisk'>;
+
+export const wayCount = (t: CardTotals): number =>
   t.addresses.proven + t.addresses.blocked + t.addresses.unknown;
 
-/** The card's pill: blocked first (red when a node has no working way in left), then not known, then reachable. */
-export function countryPill(t: CountryViewTotals): { kind: PillKind; label: string } {
+/**
+ * The card's pill: blocked first (red when a node has no working way in left), then a node at
+ * risk, then not known, then reachable.
+ * The Countries tab's cards and the Overview's country cards both show this one (`countryCard`).
+ */
+export function countryPill(t: CardTotals): { kind: PillKind; label: string } {
   const total = wayCount(t);
   if (total === 0) return { kind: 'muted', label: 'No ways in' };
   const blocked = t.addresses.blocked;
   if (blocked > 0)
     return { kind: t.originsAtRisk > 0 ? 'bad' : 'warn', label: `${blocked} blocked` };
+  // A node with no working way in there is never "Reachable", even with nothing blocked.
+  if (t.originsAtRisk > 0)
+    return { kind: 'bad', label: `${plural(t.originsAtRisk, 'node')} at risk` };
   if (t.addresses.proven === 0) return { kind: 'muted', label: 'Not known yet' };
   // Reachable only when every way in is known to work there.
   if (t.addresses.unknown > 0) return { kind: 'info', label: `${t.addresses.unknown} not known` };
@@ -65,9 +76,31 @@ export function waysReachable(a: {
   return `${a.proven} of ${plural(total, 'way in', 'ways in')} reachable`;
 }
 
+/**
+ * A country's card as ONE model, so the Countries tab and the Overview never
+ * disagree: the pill, "8 of 9 ways in reachable" (null: no way in) and what
+ * the others are ("1 blocked, 2 not known"; null when every one is reachable).
+ */
+export function countryCard(t: CardTotals): {
+  pill: { kind: PillKind; label: string };
+  ways: string | null;
+  rest: string | null;
+} {
+  const a = t.addresses;
+  const rest = [
+    a.blocked > 0 ? `${a.blocked} blocked` : null,
+    a.unknown > 0 ? `${a.unknown} not known` : null,
+  ].filter((x): x is string => x !== null);
+  return {
+    pill: countryPill(t),
+    ways: waysReachable(a),
+    rest: rest.length > 0 ? rest.join(', ') : null,
+  };
+}
+
 /** "8 of 9 ways in reachable · 5 networks checked" (null: no way in). */
-export function waysLine(t: CountryViewTotals, networks: number | null): string | null {
-  const head = waysReachable(t.addresses);
+export function waysLine(t: CardTotals, networks: number | null): string | null {
+  const head = countryCard(t).ways;
   if (!head) return null;
   return networks && networks > 0 ? `${head} · ${plural(networks, 'network')} checked` : head;
 }

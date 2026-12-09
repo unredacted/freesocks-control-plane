@@ -97,7 +97,7 @@ describe('the encrypted twins of a backend’s modes', () => {
     const v = mount([
       mode({ twinCandidates: [{ tag: 'FREEDOM_WEBSOCKET_E', port: 8444, path: '/wse' }] }),
     ]);
-    expect(v.text()).toContain('Freedom WebSocket E (port 8444, path /wse)');
+    expect(v.text()).toContain('Freedom WebSocket, encrypted (port 8444, path /wse)');
     v.button('Make it the twin')!.click();
     await tick();
     expect(vi.mocked(modeTwinAction)).toHaveBeenCalledWith('panel', 'freedom-ws', {
@@ -133,7 +133,9 @@ describe('the encrypted twins of a backend’s modes', () => {
       attached: true,
     };
     const v = mount([mode({ twin })], null);
-    expect(v.text()).toContain('Encrypted twin: Freedom WebSocket E, port 8444, path /wse.');
+    expect(v.text()).toContain(
+      'Encrypted twin: Freedom WebSocket, encrypted (port 8444, path /wse).',
+    );
     expect(v.text()).not.toMatch(/No node|nodes? serves?/);
   });
 
