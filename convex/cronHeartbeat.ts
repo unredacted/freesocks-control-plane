@@ -329,6 +329,16 @@ export const CRON_META: { name: string; everyMs: number; description: string }[]
     everyMs: DAY,
     description: 'Recount how many keys are set to each country',
   },
+  {
+    name: 'node-keys-reconcile',
+    everyMs: DAY,
+    description: 'Recount how many keys each node carries',
+  },
+  {
+    name: 'retention-check-history',
+    everyMs: DAY,
+    description: 'Prune check bars nothing wrote to for a day',
+  },
 ];
 
 /**

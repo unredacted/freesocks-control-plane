@@ -989,9 +989,49 @@ export async function remnawaveDeleteHost(cfg: RemnawaveConfig, uuid: string): P
   }
 }
 
+/**
+ * Bytes per node so far today (UTC), from `GET /api/bandwidth-stats/nodes`
+ * with today as both start and end. The same route and shape on the 2.x
+ * (from 2.4) and 3.x lines: `series[]` of `{uuid, total}` (numbers), one entry
+ * per node that moved bytes in the range (a node with none is left out, so it
+ * reads 0). Days are UTC, inclusive. Read loosely: anything unexpected means
+ * "no traffic figure this cycle", never a failed node list.
+ */
+const NodesUsageResponse = z.object({
+  series: z.array(z.object({ uuid: z.string(), total: z.coerce.number() }).passthrough()),
+});
+
+export function utcDay(at: number): string {
+  return new Date(at).toISOString().slice(0, 10);
+}
+
+export async function remnawaveNodesTrafficToday(
+  cfg: RemnawaveConfig,
+  now: number = Date.now(),
+): Promise<Map<string, number> | null> {
+  const day = utcDay(now);
+  try {
+    const res = await call(cfg, {
+      method: 'GET',
+      path: `/api/bandwidth-stats/nodes?start=${day}&end=${day}&topNodesLimit=1`,
+      schema: NodesUsageResponse,
+    });
+    const out = new Map<string, number>();
+    for (const sr of res.series)
+      if (Number.isFinite(sr.total) && sr.total >= 0) out.set(sr.uuid, sr.total);
+    return out;
+  } catch {
+    return null;
+  }
+}
+
 /** GET /api/nodes → one row per backend node (name, users online, connected). */
 export async function remnawaveGetNodeInventory(cfg: RemnawaveConfig): Promise<NodeInventoryRow[]> {
-  const nodes = await call(cfg, { method: 'GET', path: '/api/nodes', schema: NodesResponse });
+  const now = Date.now();
+  const [nodes, traffic] = await Promise.all([
+    call(cfg, { method: 'GET', path: '/api/nodes', schema: NodesResponse }),
+    remnawaveNodesTrafficToday(cfg, now),
+  ]);
   return nodes.map((n) => ({
     nodeUuid: n.uuid,
     name: n.name ?? n.uuid,
@@ -1003,6 +1043,7 @@ export async function remnawaveGetNodeInventory(cfg: RemnawaveConfig): Promise<N
     countryCode: n.countryCode ?? undefined,
     xrayVersion: nodeXrayVersion(n) ?? undefined,
     ...(nodeCpu(n.system) ?? {}),
+    ...(traffic ? { trafficToday: { bytes: traffic.get(n.uuid) ?? 0, day: utcDay(now) } } : {}),
   }));
 }
 
