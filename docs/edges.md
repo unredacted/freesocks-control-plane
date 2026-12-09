@@ -2624,12 +2624,12 @@ setup-runs/plan` lists the transports in words, a closed "Not supported yet" dis
   (§ "The country view"). Read only: marks and checks stay on the node and name pages.
 - **Advanced** (`/admin/edges/advanced`): a plain list of links to the technical pages.
 
-**The technical pages**: **All origins** is the Nodes table with **Technical columns** on
-(`/admin/servers/nodes?columns=technical`, docs/servers.md "Nodes"; the old
+**The technical pages**: **All origins** is the Nodes table with **Technical details** on (its
+Columns menu; `/admin/servers/nodes?columns=technical`, docs/servers.md "Nodes"; the old
 `/admin/servers/origins` and `/admin/edges/advanced/origins` redirect there): the origin columns
 of the former dashboard's table (`overview/OriginCells.svelte`), and above and below it the fleet
-tiles, attention list, readiness whose steps link to where each is done (`setupStepTarget`) and
-probe chart (`overview/OriginsTechnical.svelte`); Nodes -> Add -> **Add an origin by hand**
+tiles and probe chart (`overview/OriginsTechnical.svelte`; the attention list and readiness are
+the Overview's, not repeated here); Nodes -> More -> **Add an origin by hand**
 (`?add=origin`) opens `NewRelayDialog` for a manual address or a whole Outline server. **Technical details**, the fold at the foot of a node's page (`relay/TechnicalDetails.svelte`; the old `/admin/servers/origins/<slug>/details` and `/admin/edges/relays/<slug>` redirect there, docs/servers.md "The page"):
 overview, edges (a backend node's Locations with Remove first, then the table; an edge being
 destroyed, or gone, shows no publication badge: it is neither in use nor a standby,

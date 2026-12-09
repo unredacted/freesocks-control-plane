@@ -2,6 +2,7 @@ import { QueryClient } from '@tanstack/svelte-query';
 import { flushSync, tick, unmount } from 'svelte';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { mountWithQuery } from '../../../../testing/mountWithQuery';
+import { NODE_NUMBERS_UNKNOWN } from '../../../../../shared/contracts/servers';
 import ServersTopbar from './ServersTopbar.svelte';
 
 const q = (data: unknown) => ({
@@ -22,6 +23,8 @@ const node = (name: string, online: boolean) => ({
   online,
   isDisabled: false,
   usersOnline: 3,
+  numbers: NODE_NUMBERS_UNKNOWN,
+  checks: null,
   transports: [
     {
       tag: 't',
