@@ -1,9 +1,11 @@
 <script lang="ts">
   /**
-   * One port an SNI list is used on, on the list's page: the same status line
-   * and next step as the node page (TransportNames, for every node at once),
-   * then each node behind it with what its members get and, where names wait
-   * for a test there, "Test one name" through one of its proven addresses.
+   * One transport an SNI list is used on, on the list's page: a head row (its
+   * name, backend, port and node count, ONE pill, its 24 h check bars where
+   * the node checks have them), then the same status line and next step as
+   * the node page (TransportNames, for every node at once), then each node
+   * behind it with what its members get and, where names wait for a test
+   * there, "Test one SNI" through one of its proven addresses.
    *
    * A port the backend no longer lists (as Servers last read it) says so and
    * keeps "Stop managing", so the list can still change network or be removed.
@@ -26,15 +28,27 @@
   import { sniErrorWords } from './lib/words';
   import type { SniBinding, SniTransportNode } from '../../../../../shared/contracts/sni';
   import { serversPaths } from '../../servers/lib/routes';
-  import StatusDot from '../simple/StatusDot.svelte';
+  import { serverTreeQuery } from '@client/lib/serversApi';
+  import CheckBars from '../../servers/ui/CheckBars.svelte';
+  import StatusPill from '../../servers/ui/StatusPill.svelte';
+  import { toneOfDot } from '../../servers/ui/parts';
   import TestNameDialog from './TestNameDialog.svelte';
   import TransportNames from './TransportNames.svelte';
   import RouterPanel from './RouterPanel.svelte';
-  import { nodeLineWords } from './lib/transportWords';
+  import { nodeLineWords, namesStep } from './lib/transportWords';
+  import { transportBars, transportFacts, transportPill } from './lib/snisModel';
 
   let { binding, router = false }: { binding: SniBinding; router?: boolean } = $props();
   const view = transportsQuery(() => binding.backendSlug);
   let transport = $derived(view.data?.transports.find((t) => t.list?.bindingId === binding.id));
+  const tree = serverTreeQuery(() => binding.backendSlug);
+  let pill = $derived(
+    transport && view.data
+      ? transportPill(namesStep(transport, view.data.switches, null), transport)
+      : null,
+  );
+  let bars = $derived(transport ? transportBars(tree.data?.nodes ?? [], transport) : null);
+  const PILL = { green: 'In use', amber: 'Testing', red: 'Failing', grey: 'Idle' } as const;
 
   let testing = $state<SniTransportNode | null>(null);
   let testOpen = $state(false);
@@ -54,13 +68,17 @@
   }
 </script>
 
-<section class="rounded-lg border p-3 text-sm" aria-label={transportName(binding.inboundTag)}>
-  <p class="font-medium break-all">
-    {transportName(binding.inboundTag)}
-    <span class="text-muted-foreground font-normal">
-      on {binding.backendSlug}{transport?.port ? `, port ${transport.port}` : ''}
-    </span>
-  </p>
+<section class="py-4 text-sm first:pt-0 last:pb-0" aria-label={transportName(binding.inboundTag)}>
+  <div class="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2">
+    <p class="min-w-0">
+      <span class="block font-semibold break-all">{transportName(binding.inboundTag)}</span>
+      <span class="text-muted-foreground block text-xs">
+        {transport ? transportFacts(transport, binding.backendSlug) : `on ${binding.backendSlug}`}
+      </span>
+    </p>
+    {#if pill}<StatusPill kind={pill.kind} label={pill.label} />{/if}
+    {#if bars}<CheckBars states={bars} height={18} axis class="col-span-full" />{/if}
+  </div>
   {#if view.isError}
     <p class="text-muted-foreground mt-2">The state of these SNIs could not be read just now.</p>
   {:else if view.data && !transport}
@@ -96,17 +114,15 @@
     {:else if transport.nodes.length === 0}
       <!-- The block above says no node behind this port is protected. -->
     {:else}
-      <ul class="mt-3 divide-y rounded-md border" aria-label="Nodes">
+      <ul class="bg-muted/30 mt-3 divide-y rounded-lg" aria-label="Nodes">
         {#each transport.nodes as n (n.relaySlug)}
           {@const w = nodeLineWords(n)}
-          <li class="flex flex-wrap items-center gap-3 p-3">
+          <li class="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2">
             <span class="min-w-0 flex-1">
-              <span class="flex items-center gap-2 font-medium">
-                <StatusDot dot={w.dot} />
-                {n.nodeName}
-              </span>
-              <span class="text-muted-foreground block">{w.text}</span>
+              <span class="block font-mono text-[13px]">{n.nodeName}</span>
+              <span class="text-muted-foreground block text-xs">{w.text}</span>
             </span>
+            <StatusPill kind={toneOfDot(w.dot)} label={PILL[w.dot]} />
             {#if n.waitingTest > 0 && transport.send?.phase === 'panel_confirmed' && n.testable.length > 0}
               <Button
                 size="sm"

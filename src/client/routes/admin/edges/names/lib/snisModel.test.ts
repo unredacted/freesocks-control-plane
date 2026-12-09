@@ -1,0 +1,393 @@
+import { describe, expect, test } from 'vitest';
+import type {
+  SniFamilyDetail,
+  SniNameRow,
+  SniTransport,
+} from '../../../../../../shared/contracts/sni';
+import type { SniPreferenceView } from '../../../../../../shared/contracts/sniPreferences';
+import {
+  fixLabel,
+  listCard,
+  listPill,
+  listProblems,
+  listView,
+  mergeWorst,
+  notUsablePill,
+  ordinal,
+  preferredPill,
+  ranksOf,
+  sniProblems,
+  snisLine,
+  snisView,
+  transportBars,
+  transportPill,
+  usablePill,
+  usedByWords,
+} from './snisModel';
+import { pageNames } from './sniPageWords';
+
+const row = (name: string, over: Partial<SniNameRow> = {}): SniNameRow => ({
+  name,
+  seq: 1,
+  status: 'active',
+  qualification: 'ok',
+  code: null,
+  tlsVersion: null,
+  alpn: null,
+  checkedAt: null,
+  offNetwork: false,
+  useAnyway: null,
+  blockedIn: [],
+  provenIn: [],
+  operatorProvenIn: [],
+  suspectIn: [],
+  probeMarkedIn: [],
+  vantage: [],
+  onLists: [],
+  preferredIn: [],
+  delivery: { state: 'in_use', inUseOn: 1, nodes: 1, onNode: true },
+  site: null,
+  ...over,
+});
+
+const detail = (
+  slug: string,
+  names: SniNameRow[],
+  over: Partial<SniFamilyDetail['family']> = {},
+  bindings = 1,
+): SniFamilyDetail => ({
+  family: {
+    id: `f-${slug}`,
+    slug,
+    formerSlugs: [],
+    label: `List ${slug}`,
+    target: { kind: 'static', address: 'cover.example', port: 443 },
+    enabled: true,
+    requireH2: false,
+    network: null,
+    bindings,
+    counts: { total: 0, ready: 0, waiting: 0, failing: 0, suspended: 0, retired: 0, burned: 0 },
+    delivery: { inUse: 0, waitingTest: 0, toSend: 0, idle: 0, checking: 0, failing: 0, off: 0 },
+    suggestions: 0,
+    ...over,
+  },
+  curatedCountries: ['IR', 'CN'],
+  vantage: { enabled: false, countries: [], autoApply: false, sources: [] },
+  names,
+  bindings: Array.from({ length: bindings }, (_, i) => ({
+    id: `b-${slug}-${i}`,
+    backendSlug: 'kc',
+    profileUuid: 'p',
+    inboundTag: 'VLESS_REALITY',
+    generation: 1,
+    panelConfirmedGeneration: 1,
+    rolloutId: null,
+  })),
+  suggestions: 0,
+});
+
+const order = (country: string, names: string[], state = 'active'): SniPreferenceView => ({
+  country,
+  spread: 3,
+  names: names.map((name, i) => ({ name, rank: i + 1, state: state as 'active' })),
+});
+
+const CURATED = ['IR', 'CN'];
+
+describe('pills: one per SNI', () => {
+  test('a usable SNI says where it stands on its way to members', () => {
+    expect(usablePill(row('a'))).toEqual({ kind: 'ok', label: 'In use' });
+    const at = (state: SniNameRow['delivery']['state'], onNode = false) =>
+      usablePill(row('a', { delivery: { state, inUseOn: 0, nodes: 1, onNode } })).label;
+    expect(at('waiting_test')).toBe('Testing');
+    expect(at('to_send')).toBe('Not sent to nodes yet');
+    expect(at('idle')).toBe('Ready');
+    expect(at('idle', true)).toBe('On node');
+    expect(at('failing')).toBe('Failing');
+  });
+
+  test("a preferred SNI's own state comes first", () => {
+    expect(preferredPill('blocked_there', null)).toEqual({ kind: 'bad', label: 'Blocked here' });
+    expect(preferredPill('waiting_room', null).label).toBe('No room');
+    expect(preferredPill('active', null)).toEqual({ kind: 'bad', label: 'Unusable' });
+  });
+
+  test('a blocked SNI names why, and "blocked" names the country', () => {
+    expect(notUsablePill('burned', 'IR')).toEqual({ kind: 'bad', label: 'Marked blocked' });
+    expect(notUsablePill('blocked', 'IR').label).toBe('Blocked in IR');
+    expect(notUsablePill('refused', 'IR').kind).toBe('warn');
+    expect(notUsablePill('checking', 'IR').kind).toBe('busy');
+  });
+});
+
+describe('the SNIs view', () => {
+  const names = pageNames([
+    detail('a', [
+      row('one.example', { provenIn: ['IR'] }),
+      row('two.example'),
+      row('blocked.example', { blockedIn: ['IR'] }),
+      row('gone.example', { status: 'burned' }),
+      row('new.example', { qualification: 'pending' }),
+      row('old.example', { status: 'retired' }),
+    ]),
+  ]);
+
+  test('Preferred, Usable, Blocked and Not in use, with counts that are the rows', () => {
+    const v = snisView(names, order('IR', ['two.example']), 'IR', CURATED, new Map());
+    expect(v.rows.preferred.map((r) => r.name)).toEqual(['two.example']);
+    expect(v.rows.usable.map((r) => r.name)).toEqual(['one.example']);
+    expect(v.rows.blocked.map((r) => [r.name, r.pill.label])).toEqual([
+      ['blocked.example', 'Blocked in IR'],
+      ['gone.example', 'Marked blocked'],
+    ]);
+    expect(v.rows.idle.map((r) => r.name)).toEqual(['new.example', 'old.example']);
+    for (const g of ['preferred', 'usable', 'blocked', 'idle'] as const)
+      expect(v.counts[g]).toBe(v.rows[g].length);
+    expect(v.total).toBe(6);
+  });
+
+  test('blocked in one country is usable everywhere else', () => {
+    const v = snisView(names, null, '*', CURATED, new Map());
+    expect(v.rows.usable.map((r) => r.name)).toContain('blocked.example');
+    expect(v.rows.blocked.map((r) => r.name)).toEqual(['gone.example']);
+  });
+
+  test("a cell per censored country: what is known there, and its place in that country's order", () => {
+    const ranks = ranksOf([order('CN', ['one.example', 'two.example'])]);
+    const v = snisView(names, null, 'IR', CURATED, ranks);
+    const one = v.rows.usable.find((r) => r.name === 'one.example')!;
+    expect(one.cells).toEqual([
+      { cc: 'IR', tone: 'ok', rank: null, label: 'Iran: works' },
+      { cc: 'CN', tone: 'none', rank: 1, label: 'China: preferred 1st, not known' },
+    ]);
+    const blocked = v.rows.blocked.find((r) => r.name === 'blocked.example')!;
+    expect(blocked.cells[0]!.tone).toBe('bad');
+  });
+
+  test('the line under the title counts SNIs, lists and problems', () => {
+    expect(snisLine(22, 2, 3)).toBe('22 SNIs on 2 SNI lists · 3 to look at');
+    expect(snisLine(1, 1, 0)).toBe('1 SNI on 1 SNI list');
+  });
+
+  test('ordinals', () => {
+    expect([1, 2, 3, 4, 11, 12, 13, 21, 22, 101, 111].map(ordinal)).toEqual([
+      '1st',
+      '2nd',
+      '3rd',
+      '4th',
+      '11th',
+      '12th',
+      '13th',
+      '21st',
+      '22nd',
+      '101st',
+      '111th',
+    ]);
+  });
+});
+
+describe('problems', () => {
+  const vantage = (country: string, decision: 'suggest' | 'conflict') => ({
+    country,
+    latest: 'failing' as const,
+    suggestion: 'blocked' as const,
+    reason: null,
+    provenance: 'probe' as const,
+    decision,
+    okVantages: 0,
+    okNetworks: 0,
+    failVantages: 5,
+    failNetworks: 3,
+    pathFailures: 0,
+    reportsAgree: true,
+    lastAt: '2026-12-07T10:00:00.000Z',
+    lastOkAt: null,
+    lastRequestedAt: null,
+  });
+  const names = pageNames([
+    detail('a', [
+      row('ok.example'),
+      row('pref.example', { blockedIn: ['IR'] }),
+      row('stranded.example', {
+        status: 'suspended',
+        qualification: 'failed',
+        operatorProvenIn: ['RU'],
+        delivery: { state: 'failing', inUseOn: 0, nodes: 1, onNode: false },
+      }),
+      row('failing.example', {
+        qualification: 'failed',
+        code: 'q_cert',
+        delivery: { state: 'failing', inUseOn: 2, nodes: 2, onNode: true },
+      }),
+      row('checked.example', { vantage: [vantage('CN', 'suggest')] }),
+      row('mine.example', { vantage: [vantage('IR', 'conflict')] }),
+      row('reported.example', { suspectIn: ['CN'] }),
+      row('gone.example', {
+        status: 'burned',
+        delivery: { state: 'failing', inUseOn: 0, nodes: 1, onNode: false },
+      }),
+    ]),
+  ]);
+
+  test('one row per SNI and reason, worst first, every country order looked at', () => {
+    const ps = sniProblems(names, [
+      order('IR', ['pref.example'], 'blocked_there'),
+      order('CN', ['nothing.example'], 'unusable'),
+    ]);
+    expect(ps.map((p) => [p.severity, p.subject, p.title])).toEqual([
+      ['critical', 'failing.example', 'Its cover site stopped serving it'],
+      ['warning', 'checked.example', 'Checks from inside China say it is blocked there'],
+      ['warning', 'nothing.example', 'Preferred in China, but no transport can hand it out'],
+      ['warning', 'pref.example', 'Preferred in Iran, but blocked there'],
+      ['warning', 'stranded.example', 'Marked works in Russia, but no member gets it'],
+      ['info', 'mine.example', 'Checks from inside Iran disagree with your mark'],
+      ['info', 'reported.example', 'Members in China report trouble with it'],
+    ]);
+  });
+
+  test('each problem opens into its fix', () => {
+    const ps = sniProblems(names, [order('IR', ['pref.example'], 'blocked_there')]);
+    const by = (s: string) => ps.find((p) => p.subject === s)!;
+    expect(by('pref.example').fixes).toEqual(['unprefer', 'details']);
+    expect(fixLabel(by('pref.example'), 'unprefer')).toBe('Stop preferring it in IR');
+    expect(by('stranded.example').fixes).toEqual(['move', 'details']);
+    expect(by('failing.example').fixes).toEqual(['recheck', 'retire', 'details']);
+    expect(by('checked.example').fixes).toEqual(['apply_checks', 'details']);
+    expect(fixLabel(by('checked.example'), 'apply_checks')).toBe('Mark it blocked in CN');
+  });
+
+  test('a list adds its own: off, and SNIs found for it', () => {
+    const d = detail('a', [], { enabled: false });
+    d.suggestions = 6;
+    const ps = listProblems(d, [
+      ...sniProblems(names, []),
+      {
+        id: 'x',
+        severity: 'warning',
+        title: 'Elsewhere',
+        subject: 'b.example',
+        fact: null,
+        why: '',
+        fixes: [],
+        country: null,
+        listSlug: 'b',
+        since: null,
+      },
+    ]);
+    expect(ps[0]!.title).toBe('This list is off');
+    expect(ps[1]!.title).toBe('6 SNIs found for it');
+    expect(ps.some((p) => p.listSlug === 'b')).toBe(false);
+  });
+});
+
+describe('a list', () => {
+  const d = detail('a', [
+    row('a.example'),
+    row('b.example', { blockedIn: ['CN'] }),
+    row('gone.example', { status: 'burned', blockedIn: ['CN'] }),
+    row('off.example', { offNetwork: true }),
+    row('new.example', { qualification: 'pending' }),
+  ]);
+
+  test("its card's pill is the page's Blocked count, and its countries count what works there", () => {
+    const card = listCard(d, CURATED, new Map(), null);
+    const view = listView(d, CURATED, new Map());
+    expect(card.pill).toEqual({ kind: 'warn', label: `${view.counts.blocked} blocked` });
+    expect(view.counts.blocked).toBe(2);
+    expect(card.countries).toEqual([
+      { cc: 'IR', works: 2, blocked: 0, label: 'Iran: 2 work' },
+      { cc: 'CN', works: 1, blocked: 1, label: 'China: 1 work, 1 blocked there' },
+    ]);
+  });
+
+  test('Preferred on a list means preferred in any country', () => {
+    const view = listView(d, CURATED, ranksOf([order('IR', ['a.example'])]));
+    expect(view.rows.preferred.map((r) => r.name)).toEqual(['a.example']);
+    expect(view.rows.preferred[0]!.cells[0]!.rank).toBe(1);
+  });
+
+  test('the pill: off first, then blocked, then not used, else how many work', () => {
+    const clean = listView(detail('c', [row('a.example')]), CURATED, new Map());
+    expect(listPill(false, 1, clean)).toEqual({ kind: 'muted', label: 'Off' });
+    expect(listPill(true, 0, clean)).toEqual({ kind: 'muted', label: 'Not used yet' });
+    expect(listPill(true, 1, clean)).toEqual({ kind: 'ok', label: '1 work' });
+  });
+
+  test('which transports use it, on how many nodes', () => {
+    expect(usedByWords(0, null)).toBe('No transport uses it yet');
+    expect(usedByWords(2, null)).toBe('Used by 2 transports');
+    expect(usedByWords(2, { transports: 3, nodes: 1 })).toBe('Used by 3 transports on 1 node');
+  });
+});
+
+describe('a transport', () => {
+  const t = (over: Partial<SniTransport> = {}): SniTransport => ({
+    transportUuid: 't',
+    tag: 'VLESS_REALITY',
+    profileUuid: 'p',
+    profileName: 'Main',
+    port: 443,
+    coverSite: null,
+    listed: 3,
+    profileNodes: [
+      { nodeUuid: 'n1', name: 'a' },
+      { nodeUuid: 'n2', name: 'b' },
+    ],
+    list: {
+      slug: 'a',
+      label: 'A',
+      enabled: true,
+      bindingId: 'b',
+      counts: { inUse: 3, waitingTest: 0, toSend: 0, idle: 0, checking: 1, failing: 0, off: 0 },
+      suggestions: 0,
+    },
+    send: null,
+    nodes: [],
+    sameCoverSite: [],
+    ...over,
+  });
+
+  test('its pill follows its next step; a transport in use stays In use while SNIs are checked', () => {
+    expect(transportPill({ kind: 'send' }, t())).toEqual({
+      kind: 'info',
+      label: 'Not sent to nodes yet',
+    });
+    expect(transportPill({ kind: 'checking', count: 1 }, t())).toEqual({
+      kind: 'ok',
+      label: 'In use',
+    });
+    expect(transportPill({ kind: 'list_off' }, t()).label).toBe('Off');
+  });
+
+  test("its 24 h bars: the worst of every node behind it, the app check and each country's", () => {
+    const checks = (app: string[], ir: string[]) => ({
+      from: '2026-12-07T00:00:00.000Z',
+      bars: null,
+      transports: [
+        {
+          tag: 'VLESS_REALITY',
+          app: app as never,
+          countries: [{ country: 'IR', bars: ir as never }],
+        },
+        { tag: 'OTHER', app: ['bad', 'bad'] as never, countries: [] },
+      ],
+      addresses: [],
+    });
+    const bars = transportBars(
+      [
+        { nodeUuid: 'n1', checks: checks(['ok', 'ok', 'warn'], ['ok', 'none', 'ok']) },
+        { nodeUuid: 'n2', checks: checks(['ok', 'bad', 'ok'], ['none', 'ok', 'ok']) },
+        { nodeUuid: 'elsewhere', checks: checks(['bad', 'bad', 'bad'], []) },
+      ],
+      t(),
+    );
+    expect(bars).toEqual(['ok', 'bad', 'warn']);
+    expect(transportBars([{ nodeUuid: 'n1', checks: null }], t())).toBeNull();
+  });
+
+  test('mergeWorst aligns rows at the newest end', () => {
+    expect(mergeWorst([['ok', 'ok', 'ok'], ['bad']])).toEqual(['ok', 'ok', 'bad']);
+    expect(mergeWorst([['none', 'none']])).toBeNull();
+    expect(mergeWorst([null, []])).toBeNull();
+  });
+});
