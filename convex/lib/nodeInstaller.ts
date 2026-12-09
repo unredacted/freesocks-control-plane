@@ -76,9 +76,10 @@ fi
 umask 077
 
 say "Installing ansible-core from Debian..."
+# python3-requests: the role reads a Docker already on the machine through it.
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -qq
-apt-get install -y -qq --no-install-recommends ansible-core ca-certificates curl tar >/dev/null
+apt-get install -y -qq --no-install-recommends ansible-core python3-requests ca-certificates curl tar >/dev/null
 
 WORK=$(mktemp -d)
 chmod 0700 "$WORK"

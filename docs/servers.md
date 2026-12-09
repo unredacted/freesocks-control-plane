@@ -1844,7 +1844,9 @@ days after they expired, used or not.
 ### `install/node.sh`
 
 `GET /install/node.sh`, public, per-IP policy `node.install.fetch`, served by FCP's HTTP actions
-(Caddy sends `/install/node.sh` to the backend with `/api/*`), `text/x-shellscript`,
+(Caddy sends `/install/node.sh` to the backend with `/api/*`; an auth proxy in front of FCP
+must let it through the way it lets `/api/*` through, or a new machine gets the proxy's sign-in
+page instead of the script), `text/x-shellscript`,
 `Cache-Control: no-store`. FCP renders it (`convex/lib/nodeInstaller.ts`) with two things
 compiled in: FCP's own origin, and the node role release pinned in ONE file,
 `src/shared/nodeRoleRelease.ts` (`version`, `sha256`). `convex/lib/nodeInstaller.test.ts` pins the
@@ -1855,7 +1857,7 @@ script to that file. A POSIX `sh` script, `set -eu`, which:
    pinned yet. Use With Ansible in FCP.");
 3. refuses anything but Debian 12 or 13 (`/etc/os-release`: `ID=debian`, `VERSION_ID` 12 or 13),
    and refuses unless it runs as root;
-4. installs `ansible-core`, `ca-certificates`, `curl` and `tar` from Debian's own archive
+4. installs `ansible-core`, `python3-requests` (the role reads a Docker already on the machine through it), `ca-certificates`, `curl` and `tar` from Debian's own archive
    (`apt-get install --no-install-recommends`, non-interactive);
 5. makes a root-only working directory (`mktemp -d`, mode 0700), removed on exit whatever happens;
 6. downloads

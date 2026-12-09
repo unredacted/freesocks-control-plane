@@ -10,8 +10,8 @@
  * dialog hides the tab. convex/lib/nodeInstaller.test.ts checks the pair.
  */
 export const NODE_ROLE_RELEASE: { readonly version: string; readonly sha256: string } = {
-  version: '',
-  sha256: '',
+  version: '2.0.1',
+  sha256: 'bc48cfc20caa51836d9cc6e861ab8cdb46c2bc7c6126215b7914e314e657bd18',
 };
 
 /** Whether a release is pinned (both values set). */
