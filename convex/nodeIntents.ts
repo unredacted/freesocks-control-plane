@@ -67,6 +67,7 @@ import {
   firewallPortsFor,
 } from './lib/backend/portRequirements';
 import { currentNodeName, formerNamesByName, runningRenameOf } from './lib/backend/nodeAliases';
+import { WIPE_ACK_GRACE_MS } from '../src/shared/contracts/servers';
 
 const refuse = (code: string, message: string): never => {
   throw new ConvexError({ code, message });
@@ -2945,9 +2946,11 @@ export const holdsView = internalQuery({
 
 /**
  * The machine is cleaned up: `ready_to_wipe` -> `retired` (events `wiped`, `retired`). The role
- * reports it for a node FCP bootstrapped; for an ADOPTED node the role is never
- * run, so an admin confirms it instead (`byAdminId`) and the same step closes
- * the ladder. Without either, the retirement would sit at `ready_to_wipe`.
+ * reports it for a node FCP bootstrapped. An admin may confirm it instead (`byAdminId`):
+ * for an ADOPTED node at once, since the role is never run there (event `wiped_by_admin`);
+ * for any other node only once the role has had `WIPE_ACK_GRACE_MS` to ack, for a machine
+ * that is gone or was wiped by hand, which FCP cannot check (event `wiped_unchecked`,
+ * audited `unchecked: true`). Without either, the retirement would sit at `ready_to_wipe`.
  */
 export const markWiped = internalMutation({
   args: { intentId: v.id('panelNodeIntents'), byAdminId: v.optional(v.id('adminUsers')) },
@@ -2961,11 +2964,22 @@ export const markWiped = internalMutation({
       refuse('servers.retirement_stage', `The node is not ready to wipe yet (${r!.stage})`);
     const byAdmin = byAdminId !== undefined;
     const now = Date.now();
+    // An admin vouching for a machine the role runs: only once the role's own ack is overdue.
+    const unchecked = byAdmin && !intent.adopted;
+    if (unchecked) {
+      const readyAt =
+        [...r!.events].reverse().find((e) => e.code === 'ready_to_wipe')?.at ?? r!.updatedAt;
+      if (now - readyAt < WIPE_ACK_GRACE_MS)
+        refuse(
+          'servers.wipe_not_due',
+          'The node role may still report the wipe; confirm it once the step has waited 30 minutes',
+        );
+    }
     await ctx.db.patch(r!._id, {
       stage: 'retired',
       events: [
         ...r!.events,
-        { at: now, code: byAdmin ? 'wiped_by_admin' : 'wiped' },
+        { at: now, code: unchecked ? 'wiped_unchecked' : byAdmin ? 'wiped_by_admin' : 'wiped' },
         { at: now, code: 'retired' },
       ],
       updatedAt: now,
@@ -2982,6 +2996,7 @@ export const markWiped = internalMutation({
         backendSlug: server?.slug ?? '',
         name: intent.name,
         ...(byAdmin ? { confirmedBy: 'admin' } : {}),
+        ...(unchecked ? { unchecked: true } : {}),
       },
     });
     return { stage: 'retired' as const };

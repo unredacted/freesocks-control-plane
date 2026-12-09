@@ -924,6 +924,161 @@ describe('activating a direct node', () => {
     expect((row.payload as { confirmedBy?: string }).confirmedBy).toBe('admin');
   });
 
+  // A node the role runs whose machine is gone (destroyed, or wiped by hand)
+  // before the role wiped it: nothing will ever ack, so an admin vouches for it,
+  // but only once the role's own ack is overdue.
+  test("a role-run node whose machine is gone is retired by an admin once the role's ack is overdue", async () => {
+    const { t, serverId, intentId } = await seedLiveDirect();
+    expect((await t.run((ctx) => ctx.db.get(intentId)))!.adopted ?? false).toBe(false);
+    const readyAt = Date.now() - 10 * 60_000;
+    const retirementId = await t.run(async (ctx) => {
+      const id = await ctx.db.insert('panelRetirements', {
+        backendServerId: serverId,
+        intentId,
+        stage: 'panel_removed',
+        disposition: 'keep-dark',
+        requestedBy: 'admin',
+        events: [{ at: readyAt - 60_000, code: 'panel_removed' }],
+        createdAt: readyAt - 120_000,
+        updatedAt: readyAt,
+      });
+      await ctx.db.patch(intentId, { retirementId: id, state: 'retiring' });
+      return id;
+    });
+    const call = await adminCall(t);
+    const wiped = () => call('POST', `nodes/intents/${intentId}/wiped`, {});
+    // Before `ready_to_wipe` there is nothing to confirm.
+    const early = await wiped();
+    expect(early.status).toBeGreaterThanOrEqual(400);
+    expect((await early.json()).error.code).toBe('servers.retirement_stage');
+    // At `ready_to_wipe` for 10 minutes: the role may still ack, so not yet.
+    await t.run(async (ctx) => {
+      const r = (await ctx.db.get(retirementId))!;
+      await ctx.db.patch(retirementId, {
+        stage: 'ready_to_wipe',
+        events: [...r.events, { at: readyAt, code: 'ready_to_wipe' }],
+      });
+    });
+    const soon = await wiped();
+    expect(soon.status).toBeGreaterThanOrEqual(400);
+    expect((await soon.json()).error.code).toBe('servers.wipe_not_due');
+    expect((await t.run((ctx) => ctx.db.get(retirementId)))!.stage).toBe('ready_to_wipe');
+    // 31 minutes: the admin's confirmation closes the ladder.
+    await t.run(async (ctx) => {
+      const r = (await ctx.db.get(retirementId))!;
+      await ctx.db.patch(retirementId, {
+        events: r.events.map((e) =>
+          e.code === 'ready_to_wipe' ? { ...e, at: Date.now() - 31 * 60_000 } : e,
+        ),
+      });
+    });
+    const ok = await wiped();
+    expect(ok.status).toBe(200);
+    expect((await ok.json()).stage).toBe('retired');
+    const done = (await t.run((ctx) => ctx.db.get(retirementId)))!;
+    expect(done.stage).toBe('retired');
+    expect(done.events.map((e) => e.code)).toEqual([
+      'panel_removed',
+      'ready_to_wipe',
+      'wiped_unchecked',
+      'retired',
+    ]);
+    expect((await t.run((ctx) => ctx.db.get(intentId)))!.state).toBe('retired');
+    const audit = await t.run((ctx) => ctx.db.query('auditLog').collect());
+    const row = audit.find((a) => a.action === 'servers.node.retired')!;
+    expect(row.actorType).toBe('admin');
+    expect(row.actorId).toBeTruthy();
+    expect(row.payload).toMatchObject({ confirmedBy: 'admin', unchecked: true });
+  });
+
+  test("the role's own wipe ack needs no wait and is not marked unchecked", async () => {
+    const { t, serverId, intentId } = await seedLiveDirect();
+    const retirementId = await t.run(async (ctx) => {
+      const id = await ctx.db.insert('panelRetirements', {
+        backendServerId: serverId,
+        intentId,
+        stage: 'ready_to_wipe',
+        disposition: 'keep-dark',
+        requestedBy: 'role',
+        events: [{ at: Date.now(), code: 'ready_to_wipe' }],
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+      });
+      await ctx.db.patch(intentId, { retirementId: id, state: 'retiring' });
+      return id;
+    });
+    expect((await t.mutation(internal.nodeIntents.markWiped, { intentId })).stage).toBe('retired');
+    const done = (await t.run((ctx) => ctx.db.get(retirementId)))!;
+    expect(done.events.map((e) => e.code)).toEqual(['ready_to_wipe', 'wiped', 'retired']);
+    const row = (await t.run((ctx) => ctx.db.query('auditLog').collect())).find(
+      (a) => a.action === 'servers.node.retired',
+    )!;
+    expect(row.actorType).toBe('system');
+    expect(row.payload).not.toHaveProperty('unchecked');
+    expect(row.payload).not.toHaveProperty('confirmedBy');
+  });
+
+  // The retirement's own Host delete, sent and not yet seen gone, waits in its
+  // own words, and a later pass looks at that delete again instead of asking a
+  // second time (which the Host's claim would refuse as another change).
+  test('a retirement waits on its own address delete in its own words and never sends it twice', async () => {
+    const { t, serverId, panel, intentId } = await seedLiveDirect();
+    const own = panel.hosts.find((h) => h.remark === addressRemark('node-a', 'decoy-a.example'))!;
+    expect(own).toBeTruthy();
+    // The backend takes the delete but still lists the Host.
+    const inner = globalThis.fetch;
+    let keep = true;
+    vi.stubGlobal('fetch', async (input: string | URL, init: RequestInit = {}) => {
+      const res = await inner(input, init);
+      const url = new URL(typeof input === 'string' ? input : input.toString());
+      if (
+        keep &&
+        (init.method ?? 'GET').toUpperCase() === 'DELETE' &&
+        url.pathname === `/api/hosts/${own.uuid}` &&
+        !panel.hosts.some((h) => h.uuid === own.uuid)
+      )
+        panel.hosts.push(own);
+      return res;
+    });
+    const retirementId = await t.run(async (ctx) => {
+      const id = await ctx.db.insert('panelRetirements', {
+        backendServerId: serverId,
+        intentId,
+        stage: 'draining',
+        disposition: 'keep-dark',
+        requestedBy: 'admin',
+        events: [{ at: Date.now(), code: 'requested' }],
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+      });
+      await ctx.db.patch(intentId, { retirementId: id, state: 'retiring' });
+      return id;
+    });
+    const retirement = async () => (await t.run((ctx) => ctx.db.get(retirementId)))!;
+    const deletes = () => panel.writes.filter((w) => w.call === `DELETE /api/hosts/${own.uuid}`);
+    await t.action(internal.nodeRetirement.advance, { retirementId });
+    expect(await retirement()).toMatchObject({
+      stage: 'draining',
+      step: 'addresses',
+      code: 'servers.retire_address_unconfirmed',
+    });
+    await t.action(internal.nodeRetirement.advance, { retirementId });
+    const r = await retirement();
+    expect(r).toMatchObject({ step: 'addresses', code: 'servers.retire_address_unconfirmed' });
+    expect(r.events.map((e) => e.code)).not.toContain('servers.op_running');
+    expect(deletes()).toHaveLength(1);
+    // The backend shows it gone: the ladder moves past the addresses.
+    keep = false;
+    panel.hosts.splice(
+      panel.hosts.findIndex((h) => h.uuid === own.uuid),
+      1,
+    );
+    await t.action(internal.backendObserve.refresh, { backendServerId: serverId });
+    await t.action(internal.nodeRetirement.advance, { retirementId });
+    expect((await retirement()).step).not.toBe('addresses');
+    expect(deletes()).toHaveLength(1);
+  });
+
   test('a profile edit closes every enrolled node on the transport and needs a treatment for the rest', async () => {
     const { t, serverId, panel, intentId } = await seedLiveDirect();
     // Take the enrolled node live first.

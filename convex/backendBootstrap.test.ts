@@ -1719,7 +1719,23 @@ describe("a front node's origin name", () => {
     expect(panel.writes.some((w) => w.call === `DELETE /api/nodes/${held[0].uuid}`)).toBe(true);
     // Its own removal still waits at the backend row, not behind itself.
     await t.action(internal.nodeRetirement.advance, { retirementId });
-    expect((await retirement()).step).toBe('panel_row');
+    // Its own delete, sent and not seen done yet, in its own words (not
+    // "another change"), looked at again on the next pass, never sent twice.
+    expect(await retirement()).toMatchObject({
+      step: 'panel_row',
+      code: 'servers.retire_row_unconfirmed',
+    });
+    await t.action(internal.nodeRetirement.advance, { retirementId });
+    const again = await retirement();
+    expect(again).toMatchObject({ step: 'panel_row', code: 'servers.retire_row_unconfirmed' });
+    expect(again.events.filter((e) => e.code === 'servers.op_running')).toHaveLength(1);
+    expect(panel.writes.filter((w) => w.call === `DELETE /api/nodes/${held[0].uuid}`)).toHaveLength(
+      1,
+    );
+    // The backend shows it gone: the ladder moves on to the wipe.
+    panel.nodes.splice(0);
+    await t.action(internal.nodeRetirement.advance, { retirementId });
+    expect((await retirement()).stage).toBe('ready_to_wipe');
   });
 
   test("the role's report fences an attempt that looked at the machine before it", async () => {

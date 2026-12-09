@@ -19,6 +19,8 @@ import {
   renameWords,
   retireConfirmWords,
   retirementSteps,
+  canConfirmWipe,
+  wipeConfirmWords,
   setupWords,
   stageWords,
   standbyWords,
@@ -678,6 +680,67 @@ describe('retiring a node', () => {
     );
     expect(current(adopted)!.label).toBe('You confirm the machine is gone');
     expect(current(adopted)!.why).toMatch(/The machine is gone/);
+  });
+
+  test("a role-run node's wipe can be confirmed by an admin only once the role's ack is overdue", () => {
+    // `since` is 12 minutes before `now`.
+    const wipe = (over: Record<string, unknown>) => r({ stage: 'ready_to_wipe', ...over });
+    expect(canConfirmWipe({ adopted: false, retirement: wipe({}) }, now)).toBe(false);
+    expect(
+      canConfirmWipe({ adopted: false, retirement: wipe({ since: '2026-10-17T09:30:00Z' }) }, now),
+    ).toBe(true);
+    expect(
+      canConfirmWipe({ adopted: false, retirement: wipe({ since: '2026-10-17T09:30:01Z' }) }, now),
+    ).toBe(false);
+    expect(canConfirmWipe({ adopted: false, retirement: wipe({ since: null }) }, now)).toBe(false);
+    // An adopted node's at once; nothing before `ready_to_wipe`, nothing without a retirement.
+    expect(canConfirmWipe({ adopted: true, retirement: wipe({}) }, now)).toBe(true);
+    expect(canConfirmWipe({ adopted: true, retirement: r({ stage: 'panel_removed' }) }, now)).toBe(
+      false,
+    );
+    expect(canConfirmWipe({ adopted: false, retirement: null }, now)).toBe(false);
+    expect(canConfirmWipe(null, now)).toBe(false);
+
+    // The step says so once it may be confirmed, and how long it has waited.
+    const waiting = current(retirementSteps({ adopted: false, retirement: wipe({}) }, now))!;
+    expect(waiting.why).toBe(
+      'Waiting for the node role to wipe the machine and report back (this step started 12 minutes ago).',
+    );
+    const overdue = current(
+      retirementSteps({ adopted: false, retirement: wipe({ since: '2026-10-17T08:00:00Z' }) }, now),
+    )!;
+    expect(overdue.label).toBe('The node role wipes the machine');
+    expect(overdue.why).toBe(
+      'The node role has not reported the wipe (this step started 2 hours ago). If the machine is gone or you wiped it by hand, choose The machine is gone.',
+    );
+  });
+
+  test('the wipe confirm: a role-run node is vouched for by name, an adopted one as before', () => {
+    const role = wipeConfirmWords({ adopted: false, name: 'node-a' });
+    expect(role.title).toBe('Is node-a gone?');
+    expect(role.typed).toBe('node-a');
+    expect(role.body).toMatch(/never reported wiping this machine/);
+    expect(role.body).toMatch(/FCP cannot check it/);
+    expect(role.body).toMatch(/no longer exists or you wiped it by hand/);
+    const adopted = wipeConfirmWords({ adopted: true, name: 'node-a' });
+    expect(adopted.typed).toBeUndefined();
+    expect(adopted.body).toBe(
+      'FCP never ran this machine, so nothing reports the wipe. Confirm you stopped and cleaned it up yourself. The retirement then closes and the node name is free again.',
+    );
+    for (const w of [role, adopted]) expect(`${w.title} ${w.body}`).not.toMatch(/—/);
+  });
+
+  test("the retirement's own backend write waits in its own words, not another change's", () => {
+    const at = (step: string, code: string) =>
+      current(retirementSteps({ adopted: false, retirement: r({ step, code }) }, now))!;
+    expect(at('addresses', 'servers.retire_address_unconfirmed').why).toBe(
+      'Waiting for the backend to confirm its addresses are gone. FCP looks again every 5 minutes (this step started 12 minutes ago).',
+    );
+    expect(at('panel_row', 'servers.retire_row_unconfirmed').why).toBe(
+      'Waiting for the backend to confirm the node is removed. FCP looks again every 5 minutes (this step started 12 minutes ago).',
+    );
+    // A different change still open (an attempt's write) keeps its words.
+    expect(at('addresses', 'servers.op_running').why).toMatch(/^Another change to this/);
   });
 
   test('a request an earlier release recorded already closed the node: only the decision is left', () => {

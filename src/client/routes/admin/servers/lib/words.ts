@@ -4,11 +4,12 @@
  * the things an operator should notice. No em-dashes, no API paths, no bare
  * code words: copy only.
  */
-import type {
-  AddressView,
-  TransportView,
-  NodeView,
-  ServerTree,
+import {
+  WIPE_ACK_GRACE_MS,
+  type AddressView,
+  type TransportView,
+  type NodeView,
+  type ServerTree,
 } from '../../../../../shared/contracts/servers';
 import { runNeedStep } from '../../edges/lib/runNeedWords';
 import { realCountry } from '../ui/flags';
@@ -717,6 +718,12 @@ const ERROR_WORDS: Record<string, string> = {
   'servers.relay_draining': 'Its fronts are still being taken down.',
   'servers.credentials_pending': 'Its test credentials are still being removed from the backend.',
   'servers.retirement_failed': 'Retiring stopped on an error. It is tried again shortly.',
+  // The retirement's own backend write, sent and not yet seen done (nothing else holds it).
+  'servers.retire_address_unconfirmed':
+    'Waiting for the backend to confirm its addresses are gone.',
+  'servers.retire_row_unconfirmed': 'Waiting for the backend to confirm the node is removed.',
+  'servers.wipe_not_due':
+    'The node role may still report the wipe, so confirm it once this step has waited 30 minutes.',
   'servers.migration_not_built':
     'Moving members to another node is not available yet. Choose to keep them dark.',
 };
@@ -880,6 +887,53 @@ export function retireConfirmWords(i: { adopted: boolean }): string {
 }
 
 /**
+ * Whether an admin may confirm the machine is gone now: only at `ready_to_wipe`,
+ * at once for an adopted node (no role runs it, so nothing reports a wipe), and
+ * for a node the role runs once its own ack is overdue (`WIPE_ACK_GRACE_MS` since
+ * the step started; the server refuses earlier with `servers.wipe_not_due`).
+ */
+export function canConfirmWipe(
+  i: {
+    adopted: boolean;
+    retirement: Pick<RetirementLike, 'stage' | 'since'> | null;
+  } | null,
+  now: number = Date.now(),
+): boolean {
+  const r = i?.retirement;
+  if (!i || !r || r.stage !== 'ready_to_wipe') return false;
+  if (i.adopted) return true;
+  const since = r.since ? Date.parse(r.since) : NaN;
+  return Number.isFinite(since) && now - since >= WIPE_ACK_GRACE_MS;
+}
+
+/**
+ * The confirm behind "The machine is gone". An adopted node's machine was never
+ * FCP's; a node the role runs never reported its wipe, so the admin vouches for
+ * what FCP cannot check, and types the node's name.
+ */
+export function wipeConfirmWords(i: { adopted: boolean; name: string }): {
+  title: string;
+  body: string;
+  typed: string | undefined;
+} {
+  return i.adopted
+    ? {
+        title: `Is ${i.name} gone?`,
+        body: 'FCP never ran this machine, so nothing reports the wipe. Confirm you stopped and cleaned it up yourself. The retirement then closes and the node name is free again.',
+        typed: undefined,
+      }
+    : {
+        title: `Is ${i.name} gone?`,
+        body:
+          'The node role never reported wiping this machine, and FCP cannot check it. ' +
+          'Confirm only if the machine no longer exists or you wiped it by hand. ' +
+          'If it still runs, it keeps its node software until you clean it up. ' +
+          'The retirement then closes and the node name is free again.',
+        typed: i.name,
+      };
+}
+
+/**
  * The retirement ladder as steps, with the one it is on and why it waits
  * there. The server records where `draining` stopped (`step`) and why
  * (`code`); a stage after `draining` speaks for itself.
@@ -941,7 +995,9 @@ export function retirementSteps(
     if (current === 'wipe')
       return i.adopted
         ? 'FCP never ran this machine. Stop and clean it up yourself, then choose The machine is gone.'
-        : 'Waiting for the node role to wipe the machine and report back.';
+        : canConfirmWipe({ adopted: false, retirement: r }, now)
+          ? `The node role has not reported the wipe${started}. If the machine is gone or you wiped it by hand, choose The machine is gone.`
+          : `Waiting for the node role to wipe the machine and report back${started}.`;
     const key = r.code ? (r.code.split(':')[0] ?? '') : '';
     const reason = !r.code
       ? 'Under way.'

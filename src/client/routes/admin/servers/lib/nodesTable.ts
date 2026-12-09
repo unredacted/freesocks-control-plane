@@ -44,7 +44,7 @@ import { edgesPaths } from '../../edges/lib/routes';
 import { nodeMatches } from './nodeFilter';
 import { serversPaths } from './routes';
 import { machineNameShown } from './machineName';
-import { intentNeverReached, nodeWords, stageWords } from './words';
+import { canConfirmWipe, intentNeverReached, nodeWords, stageWords } from './words';
 import type { CheckState } from '../ui/parts';
 
 export type OriginRow = z.infer<typeof RelayPoolSummary>;
@@ -146,13 +146,15 @@ export interface BuildInput {
 }
 
 /**
- * An adopted node whose retirement waits at the wipe: nothing reports a wipe
- * the role never runs, so it waits for the admin's "The machine is gone".
+ * A retirement that waits at the wipe for the admin's "The machine is gone":
+ * an adopted node's at once (nothing reports a wipe the role never runs), any
+ * other's once the role's own ack is overdue (`canConfirmWipe`).
  */
 export function waitsForWipe(
   intent: Pick<NodeIntentView, 'adopted' | 'retirement'> | null,
+  now: number = Date.now(),
 ): boolean {
-  return !!intent?.adopted && intent.retirement?.stage === 'ready_to_wipe';
+  return canConfirmWipe(intent, now);
 }
 
 /**
