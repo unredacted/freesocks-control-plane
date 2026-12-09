@@ -16,6 +16,10 @@
    * old or on Refresh), and the server checks the zone with the provider before
    * it saves the location.
    *
+   * A region shows its country's flag where the provider's region ids name
+   * one (providerAccountWords `regionCountry`); a zone the provider does not
+   * list as active says so with a pill.
+   *
    * Started from a region the key reaches (`region`, and the `project` it was
    * listed in: the "Change options" of a region picked when a node is
    * protected), the form opens with them and what the server would complete
@@ -28,6 +32,7 @@
    *   onCreated: (locationId: string) => void
    *   onCancel?: () => void
    *   nodeCountry?: string | null    the node's country, for the region hint
+   *   nodeCountryCode?: string | null   ...and its code, for the hint's flag
    *   region?: string | null         start from this region, its defaults filled in
    *   project?: string | null        ...in this project (the one the region was listed in)
    */
@@ -65,6 +70,9 @@
   import { catalogStale, zoneChoices } from './zones';
   import { planOptionLabel, planRefused, type PlanLike } from '../lib/planWords';
   import PlanFacts from '../components/PlanFacts.svelte';
+  import Flag from '../../servers/ui/Flag.svelte';
+  import StatusPill from '../../servers/ui/StatusPill.svelte';
+  import { regionCountry } from './providerAccountWords';
 
   interface Props {
     accountId: string;
@@ -72,6 +80,7 @@
     onCreated: (locationId: string) => void;
     onCancel?: () => void;
     nodeCountry?: string | null;
+    nodeCountryCode?: string | null;
     region?: string | null;
     project?: string | null;
   }
@@ -81,6 +90,7 @@
     onCreated,
     onCancel,
     nodeCountry = null,
+    nodeCountryCode = null,
     region = null,
     project = null,
   }: Props = $props();
@@ -107,15 +117,20 @@
     meta.needsDnsAccount || meta.optionalDnsAccount ? (values['dnsAccountId'] ?? '') : '',
   );
   const dnsCatalog = providerCatalogQuery(() => dnsAccountId || null);
-  /** "example.org", or "example.org (not active)" for a zone the provider lists as not active. */
+  /** A zone the provider lists as not active is offered with a pill saying so. */
   const zoneOptions = (list: ReturnType<typeof zoneChoices>) =>
-    list.map((z) => ({
-      id: z.id,
-      label: z.status && z.status !== 'active' ? `${z.name} (not active)` : z.name,
-    }));
+    list.map((z) => ({ id: z.id, label: z.name }));
+
   const ownZones = $derived(zoneChoices(catalog.data, account?.locations ?? []));
   const dnsZoneList = $derived(
     zoneChoices(dnsCatalog.data, accounts.find((a) => a.id === dnsAccountId)?.locations ?? []),
+  );
+  const inactive = $derived(
+    new Set(
+      [...ownZones, ...dnsZoneList]
+        .filter((z) => z.status && z.status !== 'active')
+        .map((z) => z.id),
+    ),
   );
   /** For a CDN the lists are the catalogs' (zones, TLS configurations), never a live listing. */
   const cdnDiscovered = $derived<EdgeDiscoverResponse>({
@@ -286,6 +301,17 @@
   );
 </script>
 
+{#snippet optionLabel(f: ProviderField, id: string, label: string)}
+  {@const cc = f.from === 'regions' ? regionCountry(provider, id) : null}
+  <span class="flex min-w-0 items-center gap-2">
+    {#if cc}<Flag code={cc} decorative />{/if}
+    <span class="truncate">{label}</span>
+    {#if (f.from === 'zones' || f.from === 'dnsZones') && inactive.has(id)}
+      <StatusPill kind="warn" label="Not active" />
+    {/if}
+  </span>
+{/snippet}
+
 {#snippet fieldInput(f: ProviderField)}
   {@const opts = optionsFor(f, ctx)}
   {@const current = values[f.key] ?? ''}
@@ -299,14 +325,20 @@
         disabled={create.isPending}
       >
         <Select.Trigger id={`${uid}-${f.key}`} class="w-full">
-          {opts.find((o) => o.id === current)?.label ?? (current || 'Choose one')}
+          {#if current}
+            {@render optionLabel(f, current, opts.find((o) => o.id === current)?.label ?? current)}
+          {:else}
+            Choose one
+          {/if}
         </Select.Trigger>
         <Select.Content>
           {#if !f.required}
             <Select.Item value="__none" label="None">None</Select.Item>
           {/if}
           {#each opts as o (o.id)}
-            <Select.Item value={o.id} label={o.label}>{o.label}</Select.Item>
+            <Select.Item value={o.id} label={o.label}>
+              {@render optionLabel(f, o.id, o.label)}
+            </Select.Item>
           {/each}
         </Select.Content>
       </Select.Root>
@@ -330,7 +362,12 @@
       {/if}
     {/if}
     {#if f.help}<p class="text-muted-foreground text-xs">{f.help}</p>{/if}
-    {#if f.from === 'regions'}<p class="text-muted-foreground text-xs">{regionHint}</p>{/if}
+    {#if f.from === 'regions'}
+      <p class="text-muted-foreground flex items-center gap-1.5 text-xs">
+        {#if nodeCountryCode}<Flag code={nodeCountryCode} decorative />{/if}
+        {regionHint}
+      </p>
+    {/if}
     {#if f.from === 'zones' || f.from === 'dnsZones'}
       <p class="text-muted-foreground text-xs">{cdnHint}</p>
     {/if}

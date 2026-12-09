@@ -1036,6 +1036,10 @@ const COPY = {
       "A front's certificate waits on a change outside FCP, such as a CAA or validation record in the DNS zone.",
     fix: 'Open it to see what the certificate waits on.',
   },
+  provisioned: {
+    label: 'Address made',
+    explain: 'The provider made the new address. FCP checks it next.',
+  },
   setup_run_failed: {
     label: 'Setup stopped',
     explain: 'The guided setup for this node stopped before it finished. Its run says why.',
@@ -2505,6 +2509,7 @@ const CODE_WORDS: Record<string, string> = {
   published: 'in use',
   unpublished: 'out of use',
   provision: 'create',
+  provisioned: 'made',
   family: 'list',
   tag: 'name',
   panel: 'backend',

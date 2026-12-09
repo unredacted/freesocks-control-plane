@@ -391,7 +391,14 @@ describe('gettingStarted', () => {
     ]);
   });
 
-  test('the last step opens the Front a node sheet', () => {
+  test('a provider account is added right there, in its own dialog', () => {
+    const g = gettingStarted({ ...empty, backends: 1, nodes: 1, countries: 2 });
+    const step = g.steps.find((s) => s.id === 'provider')!;
+    expect(step.state).toBe('current');
+    expect(step.action).toEqual({ kind: 'account', label: 'Connect an account' });
+  });
+
+  test('the last step opens the Front a node dialog', () => {
     const g = gettingStarted({
       backends: 1,
       nodes: 1,

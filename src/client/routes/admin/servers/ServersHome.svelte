@@ -73,7 +73,7 @@
   import OriginsTechnical from '../edges/overview/OriginsTechnical.svelte';
   import { statusIndex } from '../edges/overview/derive';
   import { originRowActions } from '../edges/overview/originRowActions.svelte';
-  import ProtectSheet from '../edges/simple/ProtectSheet.svelte';
+  import FrontNodeDialog from '../edges/simple/FrontNodeDialog.svelte';
   import AddBackendDialog from './components/AddBackendDialog.svelte';
   import AddNodeByHandDialog from './components/AddNodeByHandDialog.svelte';
   import AddNodeDialog, { type AddNodeBackend } from './components/AddNodeDialog.svelte';
@@ -733,7 +733,7 @@
 
 <!-- The node always comes first; the account step adds one when there is none. -->
 {#if sheetOpen}
-  <ProtectSheet
+  <FrontNodeDialog
     open={sheetOpen}
     runId={runParam.value || null}
     server={frontParam.value === '1' ? backendParam.value || null : null}

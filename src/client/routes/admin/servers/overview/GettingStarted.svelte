@@ -9,7 +9,8 @@
    *   steps: StartStep[]
    *   done: number
    *   readiness?: SetupStatusResponse | null   the fleet's setup status
-   *   onFront: () => void                      opens the Front a node sheet
+   *   onFront: () => void                      opens the Front a node dialog
+   *   onAccount: () => void                    opens the Add a provider account dialog
    */
   import type { SetupStatusResponse } from '@shared/contracts/edges';
   import Check from '@lucide/svelte/icons/check';
@@ -27,8 +28,9 @@
     done: number;
     readiness?: SetupStatusResponse | null;
     onFront: () => void;
+    onAccount: () => void;
   }
-  let { steps, done, readiness = null, onFront }: Props = $props();
+  let { steps, done, readiness = null, onFront, onAccount }: Props = $props();
 
   const readyDone = $derived(
     readiness
@@ -88,6 +90,8 @@
           <div class="col-start-2 sm:col-start-auto">
             {#if s.action.kind === 'front'}
               <Button size="sm" onclick={onFront}>{s.action.label}</Button>
+            {:else if s.action.kind === 'account'}
+              <Button size="sm" onclick={onAccount}>{s.action.label}</Button>
             {:else}
               <Link href={s.action.href} class={buttonVariants({ size: 'sm' })}>
                 {s.action.label}

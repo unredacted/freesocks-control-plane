@@ -23,6 +23,7 @@ const node = (name: string, online: boolean) => ({
   online,
   isDisabled: false,
   usersOnline: 3,
+  // What the contract's defaults give a node read from an older server.
   numbers: NODE_NUMBERS_UNKNOWN,
   checks: null,
   transports: [

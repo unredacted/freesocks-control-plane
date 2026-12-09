@@ -15,7 +15,7 @@
    *
    * URL state: `?protect=1` opens the protect sheet (`&server=<slug>&node=<uuid>`
    * preselect a node, as the Nodes page links to it), `?run=<id>` opens a run's
-   * progress.
+   * progress, `?account=new` opens Add a provider account (Getting started).
    *
    * Nothing here is asked of the server for this page alone: it reads what the
    * other tabs read (edge attention and summary, each backend's tree, intents,
@@ -29,6 +29,7 @@
    * The switches that run the fleet live in Settings; the hero keeps the one
    * that matters day to day (automatic replacement) and a paused-work line.
    */
+  import { untrack } from 'svelte';
   import { useQueryClient } from '@tanstack/svelte-query';
   import { toast } from 'svelte-sonner';
   import { Skeleton } from '@client/components/ui/skeleton';
@@ -84,7 +85,8 @@
   import { statusIndex } from '../overview/derive';
   import { edgesPaths } from '../lib/routes';
   import EndpointTestCard from './EndpointTestCard.svelte';
-  import ProtectSheet from './ProtectSheet.svelte';
+  import FrontNodeDialog from './FrontNodeDialog.svelte';
+  import ProviderAccountDialog from '../forms/ProviderAccountDialog.svelte';
   import { automationNote, automationState } from './runWords';
 
   const qc = useQueryClient();
@@ -101,6 +103,20 @@
   const runParam = searchParam('run');
   const serverParam = searchParam('server');
   const nodeParam = searchParam('node');
+  // Getting started's "Connect an account": Add a provider account, here (`?account=new`).
+  const accountParam = searchParam('account');
+  let accountOpen = $state(false);
+  let accountSeen = '';
+  $effect(() => {
+    const v = accountParam.value;
+    if (v === accountSeen) return;
+    accountSeen = v;
+    accountOpen = v === 'new';
+  });
+  // Closed (or added): the address forgets it.
+  $effect(() => {
+    if (!accountOpen && untrack(() => accountParam.value) === 'new') accountParam.value = null;
+  });
   const sheetOpen = $derived(protectParam.value === '1' || runParam.value !== '');
 
   // Each observable backend's own queries (BackendFeed) hand their data up here, keyed by slug.
@@ -457,6 +473,7 @@
         done={start.done}
         readiness={setup.data ?? null}
         onFront={openProtect}
+        onAccount={() => (accountParam.value = 'new')}
       />
     {/if}
 
@@ -503,9 +520,11 @@
   {/if}
 </ConfirmDialog>
 
-<!-- The node always comes first; the account step adds one when there is none. -->
+<ProviderAccountDialog bind:open={accountOpen} onCreated={() => (accountParam.value = null)} />
+
+<!-- The node always comes first; the Where step adds an account when there is none. -->
 {#if sheetOpen}
-  <ProtectSheet
+  <FrontNodeDialog
     open={sheetOpen}
     runId={runParam.value || null}
     server={serverParam.value || null}

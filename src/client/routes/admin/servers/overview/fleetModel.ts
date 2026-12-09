@@ -437,7 +437,9 @@ export function countryCards(
 
 export type StartStepId = 'backend' | 'node' | 'countries' | 'provider' | 'front';
 export type StartAction =
-  { kind: 'link'; label: string; href: string } | { kind: 'front'; label: string };
+  | { kind: 'link'; label: string; href: string }
+  | { kind: 'front'; label: string }
+  | { kind: 'account'; label: string };
 
 export interface StartStep {
   id: StartStepId;
@@ -489,7 +491,7 @@ const START_STEPS: ReadonlyArray<{
     id: 'provider',
     title: 'Connect a provider account',
     line: 'Where FCP makes the addresses that front a node.',
-    action: { kind: 'link', label: 'Connect an account', href: edgesPaths.providers() },
+    action: { kind: 'account', label: 'Connect an account' },
     done: (i) => (i.providerAccounts ?? 0) > 0,
   },
   {
