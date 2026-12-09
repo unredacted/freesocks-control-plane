@@ -23,7 +23,8 @@
   import type { Snippet } from 'svelte';
   import Link from '@client/components/Link.svelte';
   import { Button } from '@client/components/ui/button';
-  import { countryName } from '@client/lib/countries';
+  import { countryLabel } from '../lib/words';
+  import { realCountry } from '../ui/flags';
   import { cn } from '@client/lib/utils';
   import type { AddressView, NodeView } from '../../../../../shared/contracts/servers';
   import TechnicalDetails from '../../edges/relay/TechnicalDetails.svelte';
@@ -143,10 +144,12 @@
               </span>
             </KvRow>
           {/if}
-          {#if node.countryCode}
+          {#if realCountry(node.countryCode)}
             <KvRow label="Country">
-              {countryName(node.countryCode, 'en')}
-              <span class="text-muted-foreground font-mono text-xs">{node.countryCode}</span>
+              {countryLabel(node.countryCode)}
+              <span class="text-muted-foreground font-mono text-xs">
+                {realCountry(node.countryCode)}
+              </span>
             </KvRow>
           {/if}
           {#if machineName}

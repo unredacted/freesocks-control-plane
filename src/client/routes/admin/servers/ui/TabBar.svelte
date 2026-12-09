@@ -13,7 +13,8 @@
    * under the header with an accent underline on the current one and an
    * optional count. A plain click calls `onPick` (the page changes `?tab=` in
    * place); a middle-click or a modified click opens the tab in a new window.
-   * On a phone the bar scrolls sideways.
+   * On a phone the bar scrolls sideways, with no scrollbar drawn (the
+   * underline's -1px overlap would otherwise turn on a vertical one too).
    *
    * Props:
    *   tabs: { id, label, count?, countTone? }[]    in order
@@ -46,7 +47,7 @@
 
 <nav
   aria-label={label}
-  class="border-border -mx-4 mb-5 overflow-x-auto border-b px-4 sm:mx-0 sm:px-0"
+  class="border-border -mx-4 mb-5 overflow-x-auto overflow-y-hidden border-b px-4 [scrollbar-width:none] sm:mx-0 sm:px-0 [&::-webkit-scrollbar]:hidden"
   data-testid={testid}
 >
   <ul class="flex min-w-max gap-x-[22px] text-[13.5px]">

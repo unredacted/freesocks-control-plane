@@ -11,6 +11,7 @@
  *
  * Exports:
  *   countryPill(totals)                     the card's StatusPill
+ *   waysReachable(addresses)                "8 of 9 ways in reachable": THE phrase, here and on the Overview's cards
  *   waysLine(totals, networks)              "8 of 9 ways in reachable · 5 networks checked"
  *   networksChecked(view)                   the most networks one round reached, or null
  *   failingLine(totals, blocked)            "Blocked: a.example" / "Nothing blocked" / null
@@ -50,11 +51,24 @@ export function countryPill(t: CountryViewTotals): { kind: PillKind; label: stri
   return { kind: 'ok', label: 'Reachable' };
 }
 
+/**
+ * "8 of 9 ways in reachable" (null: no way in). The one phrase for a country's ways in: the
+ * Countries cards and the Overview's country cards (servers/overview/fleetModel.ts) both use it.
+ */
+export function waysReachable(a: {
+  proven: number;
+  blocked: number;
+  unknown: number;
+}): string | null {
+  const total = a.proven + a.blocked + a.unknown;
+  if (total === 0) return null;
+  return `${a.proven} of ${plural(total, 'way in', 'ways in')} reachable`;
+}
+
 /** "8 of 9 ways in reachable · 5 networks checked" (null: no way in). */
 export function waysLine(t: CountryViewTotals, networks: number | null): string | null {
-  const total = wayCount(t);
-  if (total === 0) return null;
-  const head = `${t.addresses.proven} of ${plural(total, 'way in', 'ways in')} reachable`;
+  const head = waysReachable(t.addresses);
+  if (!head) return null;
   return networks && networks > 0 ? `${head} · ${plural(networks, 'network')} checked` : head;
 }
 

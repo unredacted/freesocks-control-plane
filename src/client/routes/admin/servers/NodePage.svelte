@@ -71,7 +71,6 @@
   } from '@client/lib/edgesApi';
   import { originBusy } from '@client/lib/livePoll';
   import { transportsQuery } from '@client/lib/sniApi';
-  import { countryName } from '@client/lib/countries';
   import { transportName } from '@client/lib/transportName';
   import OriginNotices from '../edges/relay/OriginNotices.svelte';
   import OriginDrawers from '../edges/relay/OriginDrawers.svelte';
@@ -140,6 +139,8 @@
   import { transportGroups, REACH_WORDS } from './lib/transportRows';
   import { serversPaths, pickInstance } from './lib/routes';
   import {
+    countryLabel,
+    intentNeverReached,
     intentRestarting,
     needsYou,
     nodeNotes,
@@ -392,7 +393,11 @@
   // A reply parsed by an older client may lack the numbers: every line is then left out.
   const numbers = $derived(node?.numbers ?? NODE_NUMBERS_UNKNOWN);
   const restarting = $derived(!!intent && intentRestarting(intent, Date.now()));
-  const w = $derived(node ? nodeWords(node, { restarting }) : null);
+  const w = $derived(
+    node
+      ? nodeWords(node, { restarting, neverReached: !!intent && intentNeverReached(intent) })
+      : null,
+  );
   const problems = $derived(
     node && w && tree.data
       ? nodeProblems({
@@ -554,7 +559,7 @@
       {#if twinOn}<Chip label="Encrypted twin" tone="muted" />{/if}
     {/snippet}
     {#snippet meta()}
-      {#if node.countryCode}<span>{countryName(node.countryCode, 'en')}</span>{/if}
+      {#if countryLabel(node.countryCode)}<span>{countryLabel(node.countryCode)}</span>{/if}
       {#if backendName}<span>
           Backend <b class="text-foreground font-semibold">{backendName}</b>
         </span>{/if}

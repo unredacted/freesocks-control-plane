@@ -134,11 +134,7 @@
                 onclick={() => go(hit)}
                 onkeydown={(e) => e.key === 'Enter' && go(hit)}
               >
-                {#if hit.countryCode}
-                  <Flag code={hit.countryCode} decorative />
-                {:else}
-                  <span class="inline-block w-[18px]" aria-hidden="true"></span>
-                {/if}
+                <Flag code={hit.countryCode} decorative />
                 <span
                   class={cn('min-w-0 truncate', hit.kind !== 'country' && 'font-mono text-[13px]')}
                 >

@@ -115,7 +115,7 @@
   import { CHANGES_OFF, EMPTY_WORDS, READING_OFF, backendCardWords } from './lib/nodesPageWords';
   import { backendOf } from './lib/routes';
   import { originAccountsOf } from './lib/setupChange';
-  import { intentRestarting, needsYou, nodesBeingChanged, serverErrorWords } from './lib/words';
+  import { needsYou, nodeRestarting, nodesBeingChanged, serverErrorWords } from './lib/words';
 
   const qc = useQueryClient();
   const summary = serverSummaryQuery();
@@ -202,8 +202,7 @@
           nodes: tree.nodes,
           intents,
           attentionNodes: new Set(needsYou(tree).flatMap((r) => (r.nodeUuid ? [r.nodeUuid] : []))),
-          restarting: (node, intent) =>
-            applying.has(node.nodeUuid) || (!!intent && intentRestarting(intent, now)),
+          restarting: (node, intent) => nodeRestarting(intent, applying.has(node.nodeUuid), now),
         },
       ];
     }),

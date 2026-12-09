@@ -2105,7 +2105,27 @@ is left out, never shown as 0. Top to bottom:
   how members reach it: Direct, Fronted · N, Added by hand), "All N nodes", "+ Node" and Front a
   node.
 - **One card per censored country**: a pill (at risk, blocked, reachable, not known), one line
-  ("8 of 9 ways in work, 1 blocked") and the country's 24 h bars across every node.
+  ("8 of 9 ways in reachable, 1 blocked": the Countries tab's phrase, `countriesWords.ts`
+  `waysReachable`, then what the rest are) and the country's 24 h bars across every node. The
+  name is never cut: in a narrow card the pill goes under it (a container query; the Countries
+  cards do the same).
+
+**A node's country.** No country (empty, null, or the backend's own "no country", `XX`) is
+read by ONE test, `servers/ui/flags.ts` `realCountry`: `Flag` then draws an empty space of the
+flag's size (names in a list stay in line), `countryLabel` gives no place, the node page header
+shows no flag and its meta line no place, and Advanced -> Identity leaves the Country row out.
+Never compare against `XX` in a page.
+
+**An offline node: restarting or down.** One reading everywhere (Overview, Nodes, the node page,
+Action needed), from `servers/lib/words.ts`: an offline node is restarting (amber, "Restarting
+while a change is applied") only while the node role reported in the last 3 minutes, its
+activation run is running, or a change waits on it (an open change, a pending state, settings not
+applied yet) and the role's last report is under 20 minutes old (`intentRestarting`,
+`nodeRestarting`). A node the backend has never reached since it was enrolled (never live and
+never at `machine_ready`: `intentNeverReached`) counts only the role's fresh report ("Being set up
+by the node role"); otherwise it is down (red, critical) and says which port to open and to check
+its address. Past those windows any offline node is down.
+
 - **Getting started**, only until the first node is fronted: add a backend, a node, the
   censored countries, a provider account (its button opens Add a provider account right there),
   then Front a node (the fleet readiness checklist folds under that step). On a first run the empty Nodes card and country cards are left out.

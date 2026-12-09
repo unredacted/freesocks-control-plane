@@ -44,7 +44,7 @@ import { edgesPaths } from '../../edges/lib/routes';
 import { nodeMatches } from './nodeFilter';
 import { serversPaths } from './routes';
 import { machineNameShown } from './machineName';
-import { nodeWords, stageWords } from './words';
+import { intentNeverReached, nodeWords, stageWords } from './words';
 import type { CheckState } from '../ui/parts';
 
 export type OriginRow = z.infer<typeof RelayPoolSummary>;
@@ -281,7 +281,10 @@ export function buildNodeRows(input: BuildInput): NodeRow[] {
       if (origin) claimed.add(origin.relay.id);
       const status = statusOf(origin);
       const restarting = b.restarting?.(node, intent) ?? false;
-      const w = nodeWords(node, { restarting });
+      const w = nodeWords(node, {
+        restarting,
+        neverReached: !!intent && intentNeverReached(intent),
+      });
       const stage = intent ? stageWords(intent) : null;
       const picked = pickStatus([
         stage && stage.dot !== 'green' ? stage : null,

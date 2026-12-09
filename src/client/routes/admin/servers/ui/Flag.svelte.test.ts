@@ -31,10 +31,23 @@ describe('Flag', () => {
     expect(f.className).toContain('font-mono');
   });
 
-  test('no code at all draws a question mark; decorative flags are hidden', () => {
-    const f = show({ code: null, decorative: true });
-    expect(f.textContent?.trim()).toBe('?');
+  test('decorative flags are hidden from screen readers', () => {
+    const f = show({ code: 'ru', decorative: true });
     expect(f.getAttribute('aria-hidden')).toBe('true');
     expect(f.getAttribute('role')).toBeNull();
   });
+
+  test.each([null, undefined, '', 'XX', 'xx'])(
+    'no country (%j) draws nothing: an empty space of the same size, no tile, no letters',
+    (code) => {
+      const f = show({ code, size: 'md' });
+      expect(f.textContent?.trim()).toBe('');
+      expect(f.querySelector('svg')).toBeNull();
+      expect(f.className).not.toContain('bg-muted');
+      expect(f.className).toContain('w-[22px]');
+      expect(f.getAttribute('aria-hidden')).toBe('true');
+      expect(f.getAttribute('role')).toBeNull();
+      expect(f.dataset['code']).toBe('');
+    },
+  );
 });

@@ -20,6 +20,7 @@
   import { Input } from '@client/components/ui/input';
   import { Label } from '@client/components/ui/label';
   import { cn } from '@client/lib/utils';
+  import { realCountry } from '../../servers/ui/flags';
   import { adminBackendServersQuery } from '@client/lib/queries';
   import { edgeKeys, nodeCandidatesQuery, refreshNodeCandidates } from '@client/lib/edgesApi';
   import AdminListState from '../../AdminListState.svelte';
@@ -231,9 +232,9 @@
                   {#if n.relaySlug}
                     already relay {n.relaySlug}
                   {:else}
-                    {n.countryCode && n.countryCode.toUpperCase() !== 'XX'
-                      ? `${n.countryCode} `
-                      : ''}{n.online ? 'online' : 'offline'}
+                    {realCountry(n.countryCode) ? `${realCountry(n.countryCode)} ` : ''}{n.online
+                      ? 'online'
+                      : 'offline'}
                   {/if}
                 </span>
               </Combobox.Item>

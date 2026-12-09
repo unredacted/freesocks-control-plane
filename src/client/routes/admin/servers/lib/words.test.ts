@@ -24,6 +24,7 @@ import {
   standbyWords,
   templateWords,
 } from './words';
+import { nodeProblems } from './nodeOverview';
 import {
   WORDED_CODES,
   ago,
@@ -34,7 +35,9 @@ import {
   quietNotes,
   nodeNotes,
   fleetSentence,
+  intentNeverReached,
   intentRestarting,
+  nodeRestarting,
   nodesBeingChanged,
   countryLabel,
   opRepeatKey,
@@ -223,6 +226,8 @@ describe('what the page says', () => {
       'reality-in has no address for members.',
     ]);
     expect(countryLabel('XX')).toBeNull();
+    expect(countryLabel(' xx ')).toBeNull();
+    expect(countryLabel('')).toBeNull();
     expect(countryLabel(null)).toBeNull();
     expect(countryLabel('nl')).toBe('Netherlands');
   });
@@ -505,16 +510,25 @@ describe('write wording', () => {
     const now = Date.parse('2026-10-17T10:00:00Z');
     const intent = {
       state: 'ready',
+      stage: 'live',
+      disposition: 'live',
       machineRevision: 2,
       appliedRevision: 2,
       roleSeenAt: '2026-10-17T09:00:00Z',
-      run: null,
+      run: null as { state: string } | null,
     };
     expect(intentRestarting(intent, now)).toBe(false);
     expect(intentRestarting({ ...intent, roleSeenAt: '2026-10-17T09:59:00Z' }, now)).toBe(true);
-    expect(intentRestarting({ ...intent, appliedRevision: 1 }, now)).toBe(true);
-    expect(intentRestarting({ ...intent, state: 'pending' }, now)).toBe(true);
     expect(intentRestarting({ ...intent, run: { state: 'running' } }, now)).toBe(true);
+    // A change waiting on the role is a restart while its run may still be going (20 minutes)...
+    const recent = { ...intent, roleSeenAt: '2026-10-17T09:50:00Z' };
+    expect(intentRestarting({ ...recent, appliedRevision: 1 }, now)).toBe(true);
+    expect(intentRestarting({ ...recent, state: 'pending' }, now)).toBe(true);
+    // ...not an hour later: the node is offline, not restarting.
+    expect(intentRestarting({ ...intent, appliedRevision: 1 }, now)).toBe(false);
+    expect(intentRestarting({ ...intent, state: 'pending' }, now)).toBe(false);
+    // A role that never reported cannot bound it (an older server): as before.
+    expect(intentRestarting({ ...intent, roleSeenAt: null, state: 'pending' }, now)).toBe(true);
     // Only the nodes an open change waits on are restarting, never the whole backend.
     const changed = nodesBeingChanged([
       { open: true, state: 'waiting_for_nodes', asyncNodeUuids: ['n1'] },
@@ -1194,5 +1208,72 @@ describe('twinPreset', () => {
 
   test('a long tag still fits the 40 characters a tag may have', () => {
     expect(twinPreset({ tag: 'T'.repeat(40), transport: null }).tag).toHaveLength(40);
+  });
+});
+
+describe('a node the backend has never reached', () => {
+  const now = Date.parse('2026-12-08T10:00:00Z');
+  // Enrolled with the installer, the role applied its settings an hour ago, the backend never connected.
+  const enrolled = {
+    state: 'pending',
+    stage: 'machine_applied',
+    disposition: 'staged',
+    machineRevision: 1,
+    appliedRevision: 1,
+    roleSeenAt: '2026-12-08T09:00:00Z',
+    run: { state: 'running' } as { state: string } | null,
+  };
+  const offline = {
+    online: false,
+    isDisabled: false,
+    profile: { uuid: 'p', name: 'p' },
+    transports: [{ tag: 't' }],
+    usersOnline: 0,
+    port: 2222,
+  };
+
+  test('is told apart from a node that was live and is being changed', () => {
+    expect(intentNeverReached(enrolled)).toBe(true);
+    expect(intentNeverReached({ ...enrolled, stage: 'registered' })).toBe(true);
+    expect(intentNeverReached({ ...enrolled, stage: 'bootstrap_available' })).toBe(true);
+    // Reached once: the backend saw it online (machine_ready needs that) or it went live.
+    expect(intentNeverReached({ ...enrolled, stage: 'machine_ready' })).toBe(false);
+    expect(intentNeverReached({ ...enrolled, disposition: 'unavailable' })).toBe(false);
+    expect(intentNeverReached({ ...enrolled, disposition: 'live' })).toBe(false);
+  });
+
+  test('offline is not a restart: not for a pending state, a waiting run or an open change', () => {
+    expect(intentRestarting(enrolled, now)).toBe(false);
+    expect(nodeRestarting(enrolled, true, now)).toBe(false);
+    // Only the role's fresh report (its own restart) counts.
+    expect(intentRestarting({ ...enrolled, roleSeenAt: '2026-12-08T09:58:30Z' }, now)).toBe(true);
+    // A node reached before keeps the open change as its restart.
+    expect(nodeRestarting({ ...enrolled, stage: 'live', disposition: 'live' }, true, now)).toBe(
+      true,
+    );
+    expect(nodeRestarting(null, true, now)).toBe(true);
+  });
+
+  test('reads as a problem with the port and address to check, never as working', () => {
+    const w = nodeWords(offline as never, { restarting: false, neverReached: true });
+    expect(w.dot).toBe('red');
+    expect(w.sentence).toBe(
+      'The backend cannot reach this node yet. Check that port 2222 is open to the backend and that its address is right.',
+    );
+    expect(nodeWords({ ...offline, port: null } as never, { neverReached: true }).sentence).toMatch(
+      /the node's port is open/,
+    );
+    // Right after the role ran, it is being set up.
+    expect(nodeWords(offline as never, { restarting: true, neverReached: true })).toEqual({
+      dot: 'amber',
+      sentence: 'Being set up by the node role. Back in a moment.',
+    });
+    // Online once, it reads as any node.
+    expect(nodeWords({ ...offline, online: true } as never, { neverReached: true }).dot).toBe(
+      'green',
+    );
+    // On the node page and in Action needed it is "Node is down", critical.
+    const problems = nodeProblems({ status: w, needs: [], notes: [] });
+    expect(problems[0]).toMatchObject({ severity: 'critical', title: 'Node is down' });
   });
 });

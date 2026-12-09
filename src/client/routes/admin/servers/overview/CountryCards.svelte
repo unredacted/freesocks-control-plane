@@ -26,15 +26,25 @@
       <li class="flex">
         <Link
           href={c.href}
-          class="bg-card text-card-foreground hover:bg-accent/60 focus-visible:ring-ring/50 flex w-full min-w-0 flex-col gap-1.5 rounded-xl border px-3.5 py-3 outline-none focus-visible:ring-3"
+          class="bg-card text-card-foreground hover:bg-accent/60 focus-visible:ring-ring/50 @container flex w-full min-w-0 flex-col gap-1.5 rounded-xl border px-3.5 py-3 outline-none focus-visible:ring-3"
         >
-          <span class="flex min-w-0 items-center gap-2 font-bold">
-            <Flag code={c.code} decorative />
-            <span class="truncate">{c.name}</span>
-            <StatusPill kind={c.pill.kind} label={c.pill.label} class="ms-auto shrink-0" />
+          <!-- The name is never cut: in a narrow card the pill goes under it. -->
+          <span
+            class="flex min-w-0 flex-col items-start gap-1 font-bold @[18rem]:flex-row @[18rem]:items-center @[18rem]:gap-2"
+          >
+            <span class="flex min-w-0 items-center gap-2">
+              <Flag code={c.code} decorative />
+              <span class="min-w-0 break-words">{c.name}</span>
+            </span>
+            <StatusPill kind={c.pill.kind} label={c.pill.label} class="shrink-0 @[18rem]:ms-auto" />
           </span>
           <span class="text-muted-foreground text-[12.5px]">{c.summary}</span>
-          <CheckBars states={c.bars ?? []} height={16} label={`${c.name}, last 24 hours`} />
+          <CheckBars
+            states={c.bars ?? []}
+            height={16}
+            label={`${c.name}, last 24 hours`}
+            class="mt-auto"
+          />
         </Link>
       </li>
     {/each}

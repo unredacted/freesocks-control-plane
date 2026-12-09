@@ -44,7 +44,7 @@
   import {
     ago,
     fleetSentence,
-    intentRestarting,
+    nodeRestarting,
     needsYou,
     nodesBeingChanged,
     serverErrorWords,
@@ -88,11 +88,8 @@
   const applyingTo = $derived(nodesBeingChanged(ops.data?.ops ?? []));
   const intentOf = (node: { nodeUuid: string; name: string }) =>
     intents.data?.intents.find((i) => i.nodeUuid === node.nodeUuid || i.name === node.name) ?? null;
-  const restarting = (node: { nodeUuid: string; name: string }): boolean => {
-    if (applyingTo.has(node.nodeUuid)) return true;
-    const i = intentOf(node);
-    return !!i && intentRestarting(i, Date.now());
-  };
+  const restarting = (node: { nodeUuid: string; name: string }): boolean =>
+    nodeRestarting(intentOf(node), applyingTo.has(node.nodeUuid), Date.now());
 
   // The same rows the Overview lists for this backend (its port changes have their own card here).
   const rows = $derived(
