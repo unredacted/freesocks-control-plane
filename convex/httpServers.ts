@@ -45,6 +45,7 @@ import {
   ExtraModeRequest,
   NodeTwinRequest,
   NodeHandToRoleRequest,
+  NodeEnrollCodeRequest,
   PortChangeAcknowledge,
   ProfilePatchApply,
   ProfilePatchPreviewRequest,
@@ -72,6 +73,7 @@ function statusFromCode(code: string): number {
   if (code === 'egress.rules_invalid') return 400;
   if (code.startsWith('egress.')) return 409;
   if (code === 'servers.manage_disabled') return 403;
+  if (code === 'node_enroll.unavailable') return 503;
   // The backend could not be read: an upstream fault, not a refusal.
   if (code === 'backend.panel_read_failed') return 502;
   if (code === 'conflict' || code.startsWith('servers.')) return 409;
@@ -106,6 +108,13 @@ export function isByNameRoute(parts: string[]): boolean {
   return parts.length >= 4 && parts[1] === 'nodes' && parts[2] === 'by-name' && !!parts[3];
 }
 
+/** `{slug}/nodes/enroll-codes[/{id}]`: the one-line installer's codes. */
+export function isEnrollCodeRoute(parts: string[]): boolean {
+  return (
+    parts.length >= 3 && parts.length <= 4 && parts[1] === 'nodes' && parts[2] === 'enroll-codes'
+  );
+}
+
 export function scopeFor(parts: string[], method: string): string | string[] {
   // Exactly `/config`: a longer path starting with `config` is a backend slug's
   // route and takes that route's own scope, never the settings one.
@@ -125,6 +134,9 @@ export function scopeFor(parts: string[], method: string): string | string[] {
         ]
       : ['admin:servers:write', 'admin:edges:register', 'admin:servers:manage'];
   if (method === 'GET' || (method === 'POST' && isReadOnlyPost(parts))) return 'admin:servers:read';
+  // Making an installer code changes no backend: it is the node role's own write
+  // scope (the POST also needs an admin session, the token's minter).
+  if (method === 'POST' && isEnrollCodeRoute(parts)) return 'admin:servers:write';
   return 'admin:servers:manage';
 }
 
@@ -157,7 +169,8 @@ function wrap(handler: Handler, sealedRoute: boolean) {
         : parts[0] !== 'config' &&
           parts[1] !== MANAGE_CONSENT &&
           parts[3] !== 'acknowledge' &&
-          parts[3] !== HAND_TO_ROLE;
+          parts[3] !== HAND_TO_ROLE &&
+          !isEnrollCodeRoute(parts);
     if (reachesPanel) {
       const limited = await throttle(
         ctx,
@@ -517,6 +530,11 @@ const getHandler: Handler = async (ctx, parts, admin, body) => {
       }),
     });
   }
+  // An installer code's state (never the code): the Add a node dialog's "code used".
+  if (a && b === 'nodes' && c === 'enroll-codes' && parts[3] && !parts[4]) {
+    const view = await ctx.runQuery(internal.nodeEnroll.status, { slug: a, id: parts[3] });
+    return view ? json(view) : notFound();
+  }
   if (a && b === 'nodes' && c === 'intents' && parts[3] && parts[4] === 'review' && !parts[5]) {
     const intentId = await ctx.runQuery(internal.serverAdmin.intentOnServer, {
       slug: a,
@@ -530,6 +548,22 @@ const getHandler: Handler = async (ctx, parts, admin, body) => {
 
 const postHandler: Handler = async (ctx, parts, admin, body) => {
   const [a, b, c, d] = parts;
+  // A one-line installer code (docs/servers.md "Installing a node with one line"),
+  // shown once. The token it turns into is minted in this admin's name, so a
+  // bare token cannot make one (as on Tokens).
+  if (a && b === 'nodes' && c === 'enroll-codes' && !d) {
+    if (!admin.adminUserId)
+      return errorJson('auth.forbidden', 'Making an install code needs an admin session', 403);
+    const w = parseWrite(NodeEnrollCodeRequest, body, {});
+    if (!w.ok) return w.res;
+    return json(
+      await ctx.runAction(internal.nodeEnroll.mintCode, {
+        slug: a,
+        ...w.data,
+        adminUserId: admin.adminUserId,
+      }),
+    );
+  }
   // Set up FCP's "Let FCP manage this backend": both server switches on, audited
   // with the backend it was agreed for (setupFlow.consent). No backend call.
   if (a && b === MANAGE_CONSENT && !c)

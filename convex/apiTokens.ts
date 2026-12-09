@@ -151,6 +151,25 @@ async function resolveRegistrationBoundary(
   return { backendServerIds: [...ids], ...(nodeNames.length > 0 ? { nodeNames } : {}) };
 }
 
+/**
+ * A fresh token: its plaintext (shown once), the SHA-256 stored in its place and
+ * the short prefix lists show. CSPRNG, so it runs in an action.
+ */
+export async function newTokenSecret(): Promise<{
+  plaintext: string;
+  tokenHash: string;
+  tokenPrefix: string;
+}> {
+  const random = new Uint8Array(TOKEN_RANDOM_BYTES);
+  crypto.getRandomValues(random);
+  const plaintext = `${TOKEN_PREFIX}${base64UrlEncode(random)}`;
+  return {
+    plaintext,
+    tokenHash: await sha256Hex(plaintext),
+    tokenPrefix: plaintext.slice(0, 12), // "fsv1_" + 7 chars
+  };
+}
+
 export const createToken = internalAction({
   args: {
     name: v.string(),
@@ -173,11 +192,7 @@ export const createToken = internalAction({
     // Retry on the (astronomically unlikely) tokenHash collision flagged by the
     // insert's uniqueness read-check.
     for (let attempt = 0; attempt < 3; attempt++) {
-      const random = new Uint8Array(TOKEN_RANDOM_BYTES);
-      crypto.getRandomValues(random);
-      const plaintext = `${TOKEN_PREFIX}${base64UrlEncode(random)}`;
-      const tokenHash = await sha256Hex(plaintext);
-      const tokenPrefix = plaintext.slice(0, 12); // "fsv1_" + 7 chars
+      const { plaintext, tokenHash, tokenPrefix } = await newTokenSecret();
       try {
         const id = await ctx.runMutation(internal.apiTokens.insertToken, {
           name: a.name,
@@ -220,44 +235,70 @@ export const insertToken = internalMutation({
       }),
     ),
   },
-  handler: async (ctx, a) => {
-    const { edgeRegistration: requested, ...row } = a;
-    const edgeRegistration = await resolveRegistrationBoundary(ctx, a.scopes, requested);
-    // Uniqueness read-check (no UNIQUE constraint in Convex): a tokenHash dup
-    // would silently break resolveToken's .unique() lookup. A collision throws
-    // so the mint action retries with fresh randomness.
-    const clash = await ctx.db
-      .query('apiTokens')
-      .withIndex('by_token_hash', (q) => q.eq('tokenHash', a.tokenHash))
-      .unique();
-    if (clash) throw new Error('token hash collision');
-    const id = await ctx.db.insert('apiTokens', {
-      ...row,
-      ...(edgeRegistration ? { edgeRegistration } : {}),
-      updatedAt: Date.now(),
-    });
-    // Credential mints are security-relevant: audit (never the token/hash).
-    await writeAuditLog(ctx, {
-      actorType: 'admin',
-      actorId: a.createdByAdminId,
-      action: 'admin.token.mint',
-      targetType: 'api_token',
-      targetId: id,
-      payload: {
-        name: a.name,
-        scopeCount: a.scopes.length,
-        subjectType: a.subjectType,
-        ...(edgeRegistration
-          ? {
-              boundaryServers: edgeRegistration.backendServerIds.length,
-              boundaryNodes: edgeRegistration.nodeNames?.length ?? 0,
-            }
-          : {}),
-      },
-    });
-    return id;
-  },
+  handler: async (ctx, a) => insertApiToken(ctx, a),
 });
+
+/** What `insertApiToken` takes: the hashed token and its row (the boundary as requested). */
+export interface ApiTokenInsert {
+  name: string;
+  tokenHash: string;
+  tokenPrefix: string;
+  createdByAdminId: Id<'adminUsers'>;
+  scopes: string[];
+  subjectType: 'service' | 'user';
+  subjectUserId?: Id<'users'>;
+  expiresAt?: number;
+  edgeRegistration?: { backendServerIds?: string[]; backendSlugs?: string[]; nodeNames?: string[] };
+}
+
+/**
+ * Insert a minted token row, inside the caller's transaction: the boundary is
+ * resolved (and refused) here, the hash checked unique, the mint audited. The
+ * Tokens route (`createToken`) and the node installer's code exchange
+ * (nodeEnroll.consume, which marks its code used in the same transaction) both
+ * mint through this one path. A hash collision throws a plain Error so the
+ * caller retries with fresh randomness; a refusal is a ConvexError.
+ */
+export async function insertApiToken(
+  ctx: MutationCtx,
+  a: ApiTokenInsert,
+): Promise<Id<'apiTokens'>> {
+  const { edgeRegistration: requested, ...row } = a;
+  const edgeRegistration = await resolveRegistrationBoundary(ctx, a.scopes, requested);
+  // Uniqueness read-check (no UNIQUE constraint in Convex): a tokenHash dup
+  // would silently break resolveToken's .unique() lookup. A collision throws
+  // so the mint action retries with fresh randomness.
+  const clash = await ctx.db
+    .query('apiTokens')
+    .withIndex('by_token_hash', (q) => q.eq('tokenHash', a.tokenHash))
+    .unique();
+  if (clash) throw new Error('token hash collision');
+  const id = await ctx.db.insert('apiTokens', {
+    ...row,
+    ...(edgeRegistration ? { edgeRegistration } : {}),
+    updatedAt: Date.now(),
+  });
+  // Credential mints are security-relevant: audit (never the token/hash).
+  await writeAuditLog(ctx, {
+    actorType: 'admin',
+    actorId: a.createdByAdminId,
+    action: 'admin.token.mint',
+    targetType: 'api_token',
+    targetId: id,
+    payload: {
+      name: a.name,
+      scopeCount: a.scopes.length,
+      subjectType: a.subjectType,
+      ...(edgeRegistration
+        ? {
+            boundaryServers: edgeRegistration.backendServerIds.length,
+            boundaryNodes: edgeRegistration.nodeNames?.length ?? 0,
+          }
+        : {}),
+    },
+  });
+  return id;
+}
 
 // `list` and `revoke` (public query/mutation) were deleted in pass 2: dead code
 // — the admin CMS uses adminApi.tokensList / adminApi.revokeToken — and public

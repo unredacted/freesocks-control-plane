@@ -2,6 +2,12 @@ import { describe, expect, it } from 'vitest';
 import { CreateTokenRequest } from '../../../../../shared/contracts/tokens';
 import { parseNewTokenParams } from '../../tokenPrefill';
 import {
+  acmeEmailProblem,
+  codeHint,
+  codeState,
+  enrollCodeRequest,
+  installCommand,
+  installerAvailable,
   nodeNameProblem,
   nodeTokenHref,
   nodeTokenRequest,
@@ -151,5 +157,61 @@ describe('stageProgress', () => {
     expect(
       stageProgress(onlineStages(intent({ stage: 'live', state: 'ready' }), { fronted: false })),
     ).toEqual({ done: 5, total: 5, percent: 100, at: 6 });
+  });
+});
+
+describe('the one-line installer', () => {
+  it('shows only while a node role release is pinned', () => {
+    expect(installerAvailable({ version: '', sha256: '' })).toBe(false);
+    expect(installerAvailable({ version: '2.0.0', sha256: '' })).toBe(false);
+    expect(installerAvailable({ version: '2.0.0', sha256: 'a'.repeat(64) })).toBe(true);
+  });
+  it('is one line against this FCP', () => {
+    expect(installCommand('https://fcp.example.org', 'FSE-7Q4K-M2XD')).toBe(
+      'curl -fsSL https://fcp.example.org/install/node.sh | sudo sh -s -- FSE-7Q4K-M2XD',
+    );
+  });
+  it('ties the code to the mode and name, and the extras only when given', () => {
+    expect(
+      enrollCodeRequest({
+        mode: 'privacy',
+        name: 'sin-direct-2',
+        acmeEmail: ' ',
+        publicAddress: '',
+      }),
+    ).toEqual({ mode: 'privacy', name: 'sin-direct-2' });
+    expect(
+      enrollCodeRequest({
+        mode: 'freedom-ws',
+        name: 'ams-ws-1',
+        acmeEmail: ' ops@example.org ',
+        publicAddress: '203.0.113.7',
+      }),
+    ).toEqual({
+      mode: 'freedom-ws',
+      name: 'ams-ws-1',
+      acmeEmail: 'ops@example.org',
+      publicAddress: '203.0.113.7',
+    });
+  });
+  it('checks the certificate email, which is optional', () => {
+    expect(acmeEmailProblem('')).toBeNull();
+    expect(acmeEmailProblem('ops@example.org')).toBeNull();
+    expect(acmeEmailProblem('ops@')).toMatch(/email/);
+    expect(acmeEmailProblem('ops example.org')).toMatch(/email/);
+  });
+  it('says when the code expires, expired or was used', () => {
+    const expiresAt = new Date(2026, 11, 8, 11, 42).toISOString();
+    const before = new Date(2026, 11, 8, 11, 20).getTime();
+    const after = new Date(2026, 11, 8, 11, 43).getTime();
+    expect(codeState({ expiresAt }, before)).toBe('waiting');
+    expect(codeHint({ expiresAt }, before)).toBe('Expires at 11:42');
+    expect(codeState({ expiresAt }, after)).toBe('expired');
+    expect(codeHint({ expiresAt }, after)).toBe('Expired at 11:42');
+    expect(codeHint({ expiresAt, state: 'expired' }, before)).toBe('Expired at 11:42');
+    const usedAt = new Date(2026, 11, 8, 11, 19).toISOString();
+    expect(codeState({ expiresAt, usedAt }, after)).toBe('used');
+    expect(codeHint({ expiresAt, usedAt }, after)).toBe('Code used at 11:19');
+    expect(codeHint({ expiresAt, state: 'used' }, before)).toBe('Code used');
   });
 });

@@ -156,6 +156,7 @@ export default defineConfig(() => ({
     proxy: {
       '/api': { target: CONVEX_SITE, changeOrigin: true, xfwd: true },
       '/healthz': { target: CONVEX_SITE, changeOrigin: true, xfwd: true },
+      '/install/node.sh': { target: CONVEX_SITE, changeOrigin: true, xfwd: true },
     },
   },
 }));

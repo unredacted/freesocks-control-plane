@@ -127,7 +127,7 @@ async function intentByName(
     : null;
 }
 
-async function readySetup(ctx: { db: QueryCtx['db'] }, sid: Id<'backendServers'>) {
+export async function readySetup(ctx: { db: QueryCtx['db'] }, sid: Id<'backendServers'>) {
   const row = await ctx.db
     .query('panelSetups')
     .withIndex('by_server', (q) => q.eq('backendServerId', sid))

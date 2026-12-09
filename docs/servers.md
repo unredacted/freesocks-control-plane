@@ -1293,7 +1293,7 @@ registered → bootstrap_available → machine_applied → machine_ready → can
 | `bootstrap_available` | `POST …/bootstrap` served the machine configuration and the backend's node secret. The secret is read from the backend on the call and returned to the caller; FCP never persists, audits or logs it (the machine holds it in its compose file). |
 | `machine_applied` | The role reported `appliedRevision == machineRevision`. Idempotent; a lower revision is `servers.revision_stale` (run the role again), a higher one `servers.revision_unknown`; a report never regresses a stage. |
 | `machine_ready` | The node op that applied the current profile and transport is done by its own ledger evidence, the node is online, the profile token has not moved; a front node's origin name resolves to the intended addresses, presents a publicly valid certificate naming it, proxies the WebSocket path and answers a foreign Host header. A managed name's resolution is proved earlier, before the applied report (§ Origin names); the rest once the role has reported, never while a role run is under way (§ Node registration). |
-| `candidates_verified` | Direct: **FCP's app check** (`convex/nodeAppCheck.ts`, verdict `lib/backend/directAppCheck.ts`): real client engines (the client-check service) connect through the isolated **direct test links** and must come out of the node; a pass records `direct_confirmed` with no tick. It starts by itself at `machine_ready`, once per machine and config revision, again when a change takes `direct_confirmed` away (the old check is dropped with it), and on `POST app-check` (the node page's "Check now" / "Check again"); its outcome (`passed`, `failed` with a session code, `unchecked` when it could not say) is kept as codes on `intent.appCheck` and audited as `servers.node.app_check`. The operator's **hand test** is the fallback: a tick counts only where the check cannot say (no service, or `unchecked`), never over a failed or running check. Either way the links are one per server name the transport serves (the node's own test credential, the transport's live parameters), confirmed together against a **binding** recomputed from live rows: endpoint, machine, config and authentication revisions, the parameters tested, the full name set the links cover, the credential. A moved endpoint or a name set that differs from the live one refuses (`servers.confirmation_stale`); after a family adds a name, the re-tick covers it. Fronted: every listener of the open Autopilot run (the one waiting at publish for this approval) has a live, verified standby (L7 proof; L4 confirmation); with no run, a node that was live is approved on the addresses it already has, when their checks are current (§ A fronted node's activation, "Approve on the addresses it has"); recorded as `standbys_verified` evidence at approval, refused as `servers.standbys_missing` / `servers.standbys_unverified` until then. |
+| `candidates_verified` | Direct: **FCP's app check** (`convex/nodeAppCheck.ts`, verdict `lib/backend/directAppCheck.ts`): real client engines (the client-check service) connect through the isolated **direct test links** and must come out of the node (an engine the node's own REALITY transport is predicted to refuse, from its client bounds and Xray version read from the panel at check time, is excused); a pass records `direct_confirmed` with no tick. It starts by itself at `machine_ready`, once per machine and config revision, again when a change takes `direct_confirmed` away (the old check is dropped with it), and on `POST app-check` (the node page's "Check now" / "Check again"); its outcome (`passed`, `failed` with a session code, `unchecked` when it could not say) is kept as codes on `intent.appCheck` and audited as `servers.node.app_check`. The operator's **hand test** is the fallback: a tick counts only where the check cannot say (no service, or `unchecked`, which includes a running check past its 3-minute lease), never over a failed or running check. Either way the links are one per server name the transport serves (the node's own test credential, the transport's live parameters), confirmed together against a **binding** recomputed from live rows: endpoint, machine, config and authentication revisions, the parameters tested, the full name set the links cover, the credential. A moved endpoint or a name set that differs from the live one refuses (`servers.confirmation_stale`); after a family adds a name, the re-tick covers it. Fronted: every listener of the open Autopilot run (the one waiting at publish for this approval) has a live, verified standby (L7 proof; L4 confirmation); with no run, a node that was live is approved on the addresses it already has, when their checks are current (§ A fronted node's activation, "Approve on the addresses it has"); recorded as `standbys_verified` evidence at approval, refused as `servers.standbys_missing` / `servers.standbys_unverified` until then. |
 | `awaiting_approval` | The review card hashes the delivery **shape** (mode, ingress, profile revision, every listener with its provider account, location + template, subscription templates, the Host tuple), never individual addresses. |
 | `activating` | Approval creates one run with an **immutable candidate snapshot** (`panelActivationRuns`); older runs are superseded. A direct run enables the addresses as **candidate resources**, rehearses the backend's real bodies in every client family (`lib/backend/rehearsal.ts`), and commits. The rehearsal reads EVERY address the run would commit, each with the server name it is there to serve (links `sni`, sing-box `tls.server_name`, Clash `servername`) and the expected REALITY key: one entry proves nothing about the others, and the detail records `<family>:<name>:absent                                                                                                                                                                                                                                   | key | sni`. A run that fails its rehearsal, blocks, throws, is refused by its commit or is superseded turns off again what it turned on and releases nothing: each address it enables is recorded on the run before the write (`enabledHostUuids`), and an address that was on before the run (a live or adopted node's) stays on. A run owns an address until its rollback has turned it off (one the backend refused to turn off, or with a write to it still open, stays owned); an approval takes over what an older run still owns, whatever the cache shows (an enable in flight may still land; the older run gives it up), so an address an operator turned on again after a rollback is never turned off by a later run. A run superseded mid-way leaves that to the newer run. A run that blocks or fails **parks** the node at `awaiting_approval` with no current run (`staged` again unless it was live): the next approval supersedes it and starts a fresh run. |
 | `live` | `nodeActivation.commit`: one mutation that re-validates the approval, the evidence, the rehearsal and open obligations, then **promotes the snapshot** (`intent.approved`, the committed resources), opens the gate, bumps the gate version. A fronted node's Autopilot go-live calls the same promotion inside its own mutation; no independent go-live exists while an activation is unapproved, blocked or superseded. |
@@ -1742,6 +1742,177 @@ node page words it as steps (`retirementSteps`): the one it is on and why it wai
 retiring node whose panel row is already gone stays listed on Servers (and its page stays
 reachable) until it is retired.
 
+## Installing a node with one line
+
+On a fresh Debian 12 or 13 server, as root:
+
+```
+curl -fsSL https://<fcp>/install/node.sh | sudo sh -s -- FSE-XXXX-XXXX
+```
+
+FCP serves the script, the script runs a pinned release of the node role on the machine, and the
+role trades the code for its own token before anything else. This section is the contract between
+FCP (`convex/nodeEnroll.ts`, `convex/lib/nodeInstaller.ts`) and the node role
+(ansible-role-freesocks, its local-run playbook).
+
+### The enrollment code
+
+- **Shape.** `FSE-XXXX-XXXX`: 8 data characters of Crockford base32 (`0-9`, `A-Z` without `I`,
+  `L`, `O`, `U`), 40 bits, the same alphabet as the referral (`FSR-`) and membership (`FSM-`)
+  codes (`convex/lib/nodeEnrollCode.ts`). FCP reads it forgivingly: case, spaces and hyphens do
+  not matter, `I` and `L` read as `1`, `O` as `0`, the `FSE` prefix is optional.
+- **Single use, 30 minutes.** It works for one exchange and expires 30 minutes after it was made.
+  Making a new code for the same backend and node name replaces the earlier unused one (that one
+  then reads as unknown).
+- **What it is tied to**: the backend, the mode, the node name, and optionally the ACME account
+  email (WebSocket modes: the front server's certificate account) and the machine's public IPv4
+  (a node behind NAT). It is also tied to the admin who made it: the token it turns into is
+  minted in that admin's name.
+- **Stored as a keyed hash only.** `nodeEnrollCodes.codeHash` = HMAC-SHA256(`ACCOUNT_ID_PEPPER`,
+  `node-enroll:` + the normalized code). The plaintext is shown once, in the mint answer, and is
+  never stored, logged or audited.
+
+**Making one** (admin): `POST /api/v1/admin/servers/{slug}/nodes/enroll-codes`, scope
+`admin:servers:write` and an admin session (a bare token is refused `auth.forbidden`, as on
+Tokens: the token the code becomes needs an admin to be minted by). HPKE both legs, like the
+other Servers POSTs. Body `{mode, name, acmeEmail?, publicAddress?}`; answer
+`{id, code, expiresAt}` (ISO time). Refusals: `servers.manage_disabled`,
+`servers.panel_not_set_up`, `servers.mode_unknown`, `validation` (name, email or address),
+`node_enroll.unavailable` (no pepper set). `GET {slug}/nodes/enroll-codes/{id}`
+(`admin:servers:read`) answers `{id, name, mode, state: 'waiting' | 'used' | 'expired',
+expiresAt, usedAt}` for the dialog, never the code.
+
+### The exchange: `POST /api/v1/node-enroll/exchange`
+
+Public (the code is the credential), plaintext JSON over TLS (the role speaks no HPKE). Request:
+
+```json
+{ "code": "FSE-7Q4K-M2XD" }
+```
+
+Answer `200`, `Cache-Control: no-store`:
+
+```json
+{
+  "enrollContractVersion": 1,
+  "vars": {
+    "fcp_api_url": "https://fcp.example.org",
+    "fcp_api_token": "fsv1_...",
+    "fcp_remnawave_panel_slug": "remnawave-primary",
+    "node_mode": "privacy",
+    "node_name": "sin-direct-2",
+    "remnawave_caddy_email": "ops@example.org",
+    "node_public_address": "203.0.113.7"
+  }
+}
+```
+
+The keys of `vars` are the role's own variable names. `remnawave_caddy_email` and
+`node_public_address` are present only when the code carries them (absent, never null).
+`fcp_api_url` is FCP's own origin (the first `WEBAUTHN_ORIGIN`, else the origin the request
+reached). `fcp_api_token` is the same token "With Ansible" mints: `admin:edges:register` with the
+registration boundary of this backend and this node name, no expiry, a service token named
+`Node role: <name> on <backend> (installer)`, minted in the name of the admin who made the code.
+It is listed on Tokens and audited `admin.token.mint` like every mint, and revoking it there cuts
+the node role off as with any token.
+
+Errors, body `{"error": {"code", "message", "details"?}}`. FCP checks in this order: unknown, used,
+expired.
+
+| Status | `error.code`              | When                                                                        |
+| ------ | ------------------------- | --------------------------------------------------------------------------- |
+| 400    | `validation`              | not JSON, or no `code` string                                               |
+| 404    | `node_enroll.unknown`     | no such code: mistyped, replaced by a newer one, or its backend was removed |
+| 409    | `node_enroll.used`        | the code was exchanged already                                              |
+| 410    | `node_enroll.expired`     | more than 30 minutes old                                                    |
+| 429    | `rate_limit.exceeded`     | the per-IP limit; `details.retryAfterMs` says when to try again             |
+| 503    | `node_enroll.unavailable` | this FCP cannot check codes (no pepper set)                                 |
+
+**Rate limit.** Per client IP, policy `node.enroll.exchange` (10 an hour, tunable like every
+policy). Every request counts, a malformed one too. When FCP cannot resolve the client IP every
+such request shares one bucket.
+
+**Single use, also under a race.** Looking the code up, marking it used and inserting the token
+are one Convex mutation (serializable): of two exchanges at once, exactly one gets `200` and the
+other `409 node_enroll.used`.
+
+**Audit.** `admin.node_enroll_code.mint` (`backendSlug`, `name`, `mode`, `withEmail`,
+`withAddress`) and `admin.node_enroll_code.exchange` (`backendSlug`, `name`, `mode`). Never the
+code, its hash or the token. **Retention**: a daily sweep (`nodeEnroll.sweep`) deletes codes 7
+days after they expired, used or not.
+
+### `install/node.sh`
+
+`GET /install/node.sh`, public, per-IP policy `node.install.fetch`, served by FCP's HTTP actions
+(Caddy sends `/install/node.sh` to the backend with `/api/*`), `text/x-shellscript`,
+`Cache-Control: no-store`. FCP renders it (`convex/lib/nodeInstaller.ts`) with two things
+compiled in: FCP's own origin, and the node role release pinned in ONE file,
+`src/shared/nodeRoleRelease.ts` (`version`, `sha256`). `convex/lib/nodeInstaller.test.ts` pins the
+script to that file. A POSIX `sh` script, `set -eu`, which:
+
+1. takes exactly one argument, the code, and refuses any other shape;
+2. stops with a plain sentence while no release is pinned ("This FCP has no node role release
+   pinned yet. Use With Ansible in FCP.");
+3. refuses anything but Debian 12 or 13 (`/etc/os-release`: `ID=debian`, `VERSION_ID` 12 or 13),
+   and refuses unless it runs as root;
+4. installs `ansible-core`, `ca-certificates`, `curl` and `tar` from Debian's own archive
+   (`apt-get install --no-install-recommends`, non-interactive);
+5. makes a root-only working directory (`mktemp -d`, mode 0700), removed on exit whatever happens;
+6. downloads
+   `https://github.com/unredacted/ansible-role-freesocks/releases/download/v<version>/ansible-role-freesocks-<version>.tar.gz`
+   over HTTPS only (`--proto =https --tlsv1.2`), and stops before extracting unless its SHA-256
+   equals the pinned one. No other download, no third-party CDN, nothing from Galaxy;
+7. extracts it, writes `enroll.json` (mode 0600) with `fcp_enroll_code` and `fcp_api_url`, and
+   runs
+   `ansible-playbook -i localhost, -c local -e @enroll.json ansible-role-freesocks-<version>/local-run.yml`
+   with `ANSIBLE_COLLECTIONS_PATH` set to the release's own `collections/`. The code is never on
+   a command line or in the output;
+8. removes the working directory (the role, its collections, `enroll.json`) and exits with the
+   playbook's status. `ansible-core` stays installed.
+
+### Operator steps
+
+1. Servers -> Nodes -> Add -> **Add a node**: pick the mode, then name the node (and give its
+   public IPv4 if the server is behind NAT).
+2. On **Run**, keep **On the machine**. For a WebSocket node give the email for its certificate
+   and press **Make the code**; for any other node the code is made as the tab opens.
+3. On a fresh Debian 12 or 13 server with a public address, paste the line within 30 minutes.
+   Logged in as root (a fresh server often has no `sudo`)? Leave out `sudo`. A code works once: if it expired or was already used, press **Make
+   a new code** and run the new line.
+4. Press **I ran it**. The rail says "code used HH:MM" once the installer traded the code; the
+   Online step follows the node until members can get it, as with Ansible. The dialog can be
+   closed; the node page shows the same stages.
+5. The token the code became is on **API tokens** as "Node role: <name> on <backend>
+   (installer)". Revoking it cuts the node role off on that machine.
+
+While no node role release is pinned, the tab is hidden and `/install/node.sh` stops with "This
+FCP has no node role release pinned yet". To pin one, set `version` and `sha256` in
+`src/shared/nodeRoleRelease.ts` to a tagged release and its tarball's checksum.
+
+### What the node role does (PR 13)
+
+- **The release.** Tag `v<version>` (`v2.x.y`) with the asset
+  `ansible-role-freesocks-<version>.tar.gz` (version without the `v`): one top directory
+  `ansible-role-freesocks-<version>/` holding the role, `local-run.yml` at its root, and every
+  collection the role needs vendored under `collections/`. A `.sha256` file beside it. FCP bumps
+  `src/shared/nodeRoleRelease.ts` to a tagged release; nothing else in FCP names a version.
+- **`local-run.yml`**: `hosts: localhost`, `connection: local`, runs the role with
+  `operation_mode=deploy`. It must run on the `ansible-core` each Debian ships (12: 2.14, 13:
+  2.19).
+- **Exchange first.** With `fcp_enroll_code` set, the exchange is the role's first call to FCP.
+  It takes ONLY the keys listed under `vars` above (any other key is ignored) and uses them in
+  place of its defaults. A newer `enrollContractVersion` than the role knows is a stop.
+- **Persist the token root-only**, before any other FCP call: a file mode 0600 owned by root in a
+  directory mode 0700, holding the token with the node name, panel slug, FCP URL and the SHA-256
+  of the normalized code (to know a rerun of the same code), never the code itself. Later role
+  runs on the machine read the token from there.
+- **A rerun.** `409 node_enroll.used` with a persisted file whose code fingerprint matches: use the
+  persisted token and go on. Every other refusal (`404`, `409` without a match, `410`, `429`,
+  `503`) stops the run with one plain sentence; no retry loop on a 4xx.
+- **Never log the code or the token**: `no_log: true` on the exchange, on the persist and on every
+  task that holds either; no `debug` of them. A structural test guards it.
+- **Then the normal v2 deploy** (§ Node registration (contract v2)) with the exchanged vars.
+
 ## Deploy a fronted node
 
 From an empty machine to a member connecting through an edge, for an L4 mode
@@ -2022,7 +2193,12 @@ the URL (`?add=node&step=&server=&mode=&name=`), so a reload or a closed dialog 
    (`fcp_api_url`, `fcp_api_token` from `vault_fcp_api_token`, `fcp_remnawave_panel_slug`, and
    `remnawave_caddy_email` for a WebSocket node), one inventory line and the exact
    `ansible-playbook ... -e operation_mode=deploy -e node_mode=... -e node_name=...` run. "On the
-   machine" is the one-line installer, not built yet: its pane says so.
+   machine" is the one-line installer (§ Installing a node with one line), shown only while a node
+   role release is pinned (`src/shared/nodeRoleRelease.ts`), and then first: a single-use code
+   for this backend, mode and name (with the public address, and for a WebSocket node the
+   certificate email it asks for first), the `curl ... | sudo sh -s -- FSE-...` line with Copy
+   and the hint to leave out `sudo` as root, "Expires at HH:MM" and **Make a new code**. The code is never in the URL; once the installer
+   trades it, the line and the rail say "code used HH:MM".
 4. **Online**: five stages in plain words (the node called in, fetched its setup, checked the
    machine, FCP's app check, members can get it), the same list the node page shows while the
    node is on its way. A direct node ends on its approval; a fronted one on "Front this node".

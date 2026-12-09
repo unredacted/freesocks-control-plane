@@ -162,7 +162,12 @@
                 : `Copy the test link for ${intent.name}`}
             />
           {/each}
-          <Button class="h-11 sm:h-9" disabled={busy} onclick={works}>Works</Button>
+          <div class="flex flex-wrap gap-2">
+            <Button class="h-11 sm:h-9" disabled={busy} onclick={works}>Works</Button>
+            <Button class="h-11 sm:h-9" variant="ghost" disabled={busy} onclick={again}>
+              Check again
+            </Button>
+          </div>
         {/if}
       {:else}
         <div class="flex flex-wrap gap-2">

@@ -1058,6 +1058,35 @@ export const NodeHandToRoleRequest = z.object({
     .regex(/^[A-Za-z0-9._-]{1,253}$/),
 });
 export type NodeHandToRoleRequest = z.infer<typeof NodeHandToRoleRequest>;
+/**
+ * `POST {slug}/nodes/enroll-codes`: a one-line installer code for a new node
+ * (docs/servers.md "Installing a node with one line"). The server checks the name,
+ * the mode and that an email goes only with a WebSocket mode.
+ */
+export const NodeEnrollCodeRequest = z.object({
+  mode: z.string().trim().min(1).max(64),
+  name: z.string().trim().min(1).max(64),
+  acmeEmail: z.string().trim().max(254).optional(),
+  publicAddress: z.string().trim().max(64).optional(),
+});
+export type NodeEnrollCodeRequest = z.infer<typeof NodeEnrollCodeRequest>;
+/** The mint answer: the code, shown once, and when it stops working (ISO). */
+export const NodeEnrollCodeMinted = z.object({
+  id: z.string(),
+  code: z.string(),
+  expiresAt: z.string(),
+});
+export type NodeEnrollCodeMinted = z.infer<typeof NodeEnrollCodeMinted>;
+/** `GET {slug}/nodes/enroll-codes/{id}`: a code's state, never the code. */
+export const NodeEnrollCodeView = z.object({
+  id: z.string(),
+  name: z.string(),
+  mode: z.string(),
+  state: z.enum(['waiting', 'used', 'expired']),
+  expiresAt: z.string(),
+  usedAt: z.string().nullable(),
+});
+export type NodeEnrollCodeView = z.infer<typeof NodeEnrollCodeView>;
 /** `POST {slug}/nodes/intents/{id}/encrypted-twin`: serve the mode's encrypted twin on this node, or stop. */
 export const NodeTwinRequest = z.object({ action: z.enum(['add', 'remove']) });
 export type NodeTwinRequest = z.infer<typeof NodeTwinRequest>;

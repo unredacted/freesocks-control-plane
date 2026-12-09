@@ -12,9 +12,15 @@
  *   nodeTokenHref(input)                 the same token on the Tokens page (tokenPrefill)
  *   onlineStages(input)                  the five stages, their state and the detail line
  *   stageProgress(stages)                { done, total, percent, at } for the bar and the rail
+ *   installerAvailable(release)          whether "On the machine" shows (a node role release is pinned)
+ *   installCommand(fcpUrl, code)         the one line to run on the server
+ *   enrollCodeRequest(input)             the install code's body: mode, name, email, address
+ *   codeHint(code, now)                  "Expires at 11:42" / "Expired at 11:42" / "Used at 11:19"
  */
 import type { CreateTokenRequest } from '../../../../../shared/contracts/tokens';
 import { newTokenHref } from '../../tokenPrefill';
+import type { NodeEnrollCodeRequest } from '../../../../../shared/contracts/servers';
+import { nodeRoleReleasePinned } from '../../../../../shared/nodeRoleRelease';
 
 export type AddNodeStep = 'serves' | 'name' | 'run' | 'online';
 export const ADD_NODE_STEPS: readonly AddNodeStep[] = ['serves', 'name', 'run', 'online'];
@@ -193,4 +199,68 @@ export function stageProgress(stages: readonly OnlineStage[]): {
     percent: Math.round(((done + busy) / total) * 100),
     at: Math.min(done + 1, total + 1),
   };
+}
+
+// --- the one-line installer ("On the machine") -------------------------------------------------------
+
+/** "On the machine" shows only while FCP pins a node role release for its script to run. */
+export const installerAvailable = (release: { version: string; sha256: string }): boolean =>
+  nodeRoleReleasePinned(release);
+
+/** The one line to run on the server (docs/servers.md "Installing a node with one line"). */
+export function installCommand(fcpUrl: string, code: string): string {
+  return `curl -fsSL ${fcpUrl}/install/node.sh | sudo sh -s -- ${code}`;
+}
+
+export interface EnrollInput {
+  mode: string;
+  name: string;
+  /** The front server's certificate account, for a WebSocket node; '' = none. */
+  acmeEmail: string;
+  /** The machine's public IPv4 behind NAT; '' = the role finds it. */
+  publicAddress: string;
+}
+
+/** The install code's request: what the code is tied to (empty extras left out). */
+export function enrollCodeRequest(i: EnrollInput): NodeEnrollCodeRequest {
+  return {
+    mode: i.mode,
+    name: i.name,
+    ...(i.acmeEmail.trim() ? { acmeEmail: i.acmeEmail.trim() } : {}),
+    ...(i.publicAddress.trim() ? { publicAddress: i.publicAddress.trim() } : {}),
+  };
+}
+
+/** Why the certificate email cannot be used, or null (it is optional). */
+export function acmeEmailProblem(email: string): string | null {
+  const e = email.trim();
+  if (!e) return null;
+  return /^[^\s@]{1,64}@[^\s@]+\.[^\s@]+$/.test(e) && e.length <= 254
+    ? null
+    : 'Give an email address, like you@example.org.';
+}
+
+export type CodeState = 'waiting' | 'used' | 'expired';
+
+/** Where a code is: used wins, then its expiry against the viewer's clock. */
+export function codeState(
+  c: { expiresAt: string; usedAt?: string | null; state?: CodeState | null },
+  now: number,
+): CodeState {
+  if (c.state === 'used' || c.usedAt) return 'used';
+  if (c.state === 'expired' || Date.parse(c.expiresAt) <= now) return 'expired';
+  return 'waiting';
+}
+
+/** The line under the command. */
+export function codeHint(
+  c: { expiresAt: string; usedAt?: string | null; state?: CodeState | null },
+  now: number,
+): string {
+  const s = codeState(c, now);
+  if (s === 'used') {
+    const at = clock(c.usedAt ?? null);
+    return at ? `Code used at ${at}` : 'Code used';
+  }
+  return `${s === 'expired' ? 'Expired' : 'Expires'} at ${clock(c.expiresAt)}`;
 }

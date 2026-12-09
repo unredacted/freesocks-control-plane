@@ -67,6 +67,7 @@ import { readLiveEpoch } from './lib/hpkeServer';
 import { POP_ALG_FIELD, POP_PUBKEY_FIELD } from '../src/shared/crypto/pop';
 import { isBackendId, type BackendId } from './lib/backendIds';
 import { throttleFailOpen } from './lib/throttleFailOpen';
+import { exchangeNodeEnrollCode, serveNodeInstaller } from './httpNodeEnroll';
 import { isSwitchServerReason } from '../src/shared/contracts/switchServerReasons';
 import {
   ADMIN_COOKIE,
@@ -605,6 +606,21 @@ http.route({
     if (limited) return limited;
     return json(await ctx.runQuery(api.publicConfig.get, {}));
   }),
+});
+
+// The one-line node installer (docs/servers.md "Installing a node with one
+// line", httpNodeEnroll.ts): the script, and the code it trades once for the
+// node role's token. The code is the credential; both are per-IP throttled.
+http.route({
+  path: '/api/v1/node-enroll/exchange',
+  method: 'POST',
+  handler: guard(exchangeNodeEnrollCode),
+});
+
+http.route({
+  path: '/install/node.sh',
+  method: 'GET',
+  handler: httpAction(serveNodeInstaller),
 });
 
 // The public network-status page: per-location online + coarse load bands,
