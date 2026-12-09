@@ -1,14 +1,17 @@
 /**
- * The country page's sections and the Summary's one-line digests (pure;
- * unit-tested). The page shows one section at a time, picked by `?section=`
- * (Summary when it is missing or unknown).
+ * The country page's tabs and the Overview's one-line digests (pure;
+ * unit-tested). The page shows one tab at a time, picked by `?tab=`
+ * (Overview when it is missing or unknown): four tabs, and three more under
+ * "More". Old addresses spelled `?section=`; `countrySearch` maps them
+ * (../../servers/lib/legacyRoutes.ts applies it).
  *
  * Exports:
- *   COUNTRY_SECTIONS / CountrySection      the sections, in bar order, with their labels
- *   countrySectionOf(raw)                  `?section=` -> a section (Summary by default)
+ *   COUNTRY_TABS / COUNTRY_MORE / CountryTab   the tabs, in bar order, with their labels
+ *   countryTabOf(raw)                      `?tab=` -> a tab (Overview by default)
+ *   countrySearch(search)                  an old `?section=` query as `?tab=`
  *   markableAddresses(origins, marks, cc)  the addresses that can be marked for this country
  *   addressesDigest / snisDigest / checksDigest / exitDigest
- *                                          one line per section for the Summary
+ *                                          one line per tab for the Overview
  */
 import type {
   CountryMarkRow,
@@ -18,20 +21,56 @@ import type {
 } from '../../../../../shared/contracts/edges';
 import { protocolLine } from '../lib/format';
 
-export const COUNTRY_SECTIONS = [
-  { id: 'summary', label: 'Summary' },
-  { id: 'addresses', label: 'Addresses for this country' },
+export const COUNTRY_TABS = [
+  { id: 'overview', label: 'Overview' },
+  { id: 'addresses', label: 'Addresses' },
   { id: 'snis', label: 'SNIs' },
-  { id: 'lists', label: 'Lists' },
-  { id: 'probes', label: 'Probes' },
+  { id: 'reachability', label: 'Reachability' },
+] as const;
+/** Under the tab bar's "More". */
+export const COUNTRY_MORE = [
+  { id: 'lists', label: 'Country lists' },
   { id: 'checks', label: 'Checks from here' },
   { id: 'exit', label: 'Exit' },
 ] as const;
-export type CountrySection = (typeof COUNTRY_SECTIONS)[number]['id'];
+export type CountryTab = (typeof COUNTRY_TABS)[number]['id'] | (typeof COUNTRY_MORE)[number]['id'];
 
-export function countrySectionOf(raw: string | null | undefined): CountrySection {
-  const hit = COUNTRY_SECTIONS.find((s) => s.id === raw);
-  return hit ? hit.id : 'summary';
+const ALL_TABS: readonly { id: CountryTab; label: string }[] = [...COUNTRY_TABS, ...COUNTRY_MORE];
+
+export function countryTabOf(raw: string | null | undefined): CountryTab {
+  return ALL_TABS.find((t) => t.id === raw)?.id ?? 'overview';
+}
+
+export const countryTabLabel = (id: CountryTab): string =>
+  ALL_TABS.find((t) => t.id === id)?.label ?? id;
+
+/** The old sections and the tab each became (Summary is the Overview: no `tab`). */
+const SECTION_TO_TAB: Record<string, CountryTab | null> = {
+  summary: null,
+  addresses: 'addresses',
+  snis: 'snis',
+  lists: 'lists',
+  probes: 'reachability',
+  checks: 'checks',
+  exit: 'exit',
+};
+
+/**
+ * An old country query with `section` made `tab` (in its place). A `tab`
+ * already there wins; Summary and an unknown section are dropped, which
+ * opens the Overview. Other params are kept, in order.
+ */
+export function countrySearch(search: string): string {
+  const params = new URLSearchParams(search);
+  if (!params.has('section')) return search;
+  const tab = SECTION_TO_TAB[params.get('section') ?? ''] ?? null;
+  const out = new URLSearchParams();
+  for (const [k, v] of params) {
+    if (k !== 'section') out.append(k, v);
+    else if (tab && !params.has('tab')) out.append('tab', tab);
+  }
+  const s = out.toString();
+  return s ? `?${s}` : '';
 }
 
 export interface MarkableAddress {
@@ -115,8 +154,8 @@ export function checksDigest(
 ): string {
   if (!listed) return 'Not on the censored-country list, so nothing is checked from here.';
   const edges = listed.checkEdges
-    ? 'Edges are checked from here.'
-    : 'Edges are not checked from here.';
+    ? 'Addresses are checked from here.'
+    : 'Addresses are not checked from here.';
   const snis = !listed.checkNamesInside
     ? 'SNIs are not checked from inside.'
     : listed.nameChecksRun === false

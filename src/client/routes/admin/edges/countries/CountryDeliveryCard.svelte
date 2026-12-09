@@ -261,7 +261,7 @@
               <div class="flex flex-wrap items-center gap-2">
                 <span class="w-32 text-xs">
                   <Link
-                    href={edgesPaths.country(c.code, { section: 'exit' })}
+                    href={edgesPaths.country(c.code, { tab: 'exit' })}
                     class="underline-offset-2 hover:underline"
                   >
                     {countryName(c.code, 'en')}

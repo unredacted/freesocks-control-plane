@@ -576,6 +576,14 @@ describe('relayProbes', () => {
     expect(matrix.targets.map((x) => x.kind).sort()).toEqual(['custom', 'edge', 'relay']);
     const custom = matrix.targets.find((x) => x.kind === 'custom')!;
     expect(custom.detail).toBe('decoy.example:8443');
+    // What the Reachability page shows: the host, and for a node's own address the node.
+    expect(custom).toMatchObject({ address: 'decoy.example', node: null });
+    const own = matrix.targets.find((x) => x.kind === 'relay')!;
+    expect(own.address).toEqual(expect.any(String));
+    expect(own.node).toEqual(expect.any(String));
+    const edgeRow = matrix.targets.find((x) => x.kind === 'edge')!;
+    expect(edgeRow.address).not.toBeNull();
+    expect(edgeRow.node).toBe(own.node);
     expect(custom.reachability.byCountry.find((c) => c.country === 'IR')?.verdict).toBe(
       'reachable',
     );

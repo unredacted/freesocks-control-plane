@@ -1,51 +1,68 @@
 <script lang="ts">
   /**
-   * Admin -> Servers -> Countries (`/admin/servers/countries`): every country on
-   * the censored-country list with how many published addresses and SNIs work
-   * or are blocked there, nodes at risk, how many members there hold a blocked
-   * address, how many keys are set to it (the member's answer, or FCP's guess:
-   * counts only, ./keyWords.ts), and when the outside probes from there fall
-   * short (not asked, or a source gone quiet and why). Each row opens the
-   * country (CountryPage). Under the rows: the keys no country owns (the
-   * opt-out, keys with neither) and what the counts leave out.
+   * Admin -> Servers -> Countries (`/admin/servers/countries`): one card per
+   * censored country (its pill, "N of M ways in reachable · K networks
+   * checked", its 24-hour bars and the ways in that fail there), then "Ways in
+   * by country": every address in use against every country, worst first
+   * (`?all=1` shows every row). Each card opens the country (CountryPage).
    *
-   * Below the rows: the list itself (CensoredCountriesCard, "Add a country"),
-   * and the Delivery card ("Where members connect from", CountryDeliveryCard).
-   * Both moved here from Admin -> Settings, which keeps link cards.
+   * The numbers are ONE count (countriesWords.ts): the cards read the summary's
+   * totals and the matrix reads each country's view, which the server builds
+   * from the same addresses, so a card and its column always agree.
    *
-   * All wording lives in ./words.ts (pure, unit-tested).
+   * `?manage=1` shows the censored-country list editor and the Delivery card
+   * (they move to Settings; until then the one line at the foot leads here).
    */
   import { tick } from 'svelte';
-  import ChevronRight from '@lucide/svelte/icons/chevron-right';
+  import Settings2 from '@lucide/svelte/icons/settings-2';
   import { Button } from '@client/components/ui/button';
-  import { Card, CardContent } from '@client/components/ui/card';
   import Link from '@client/components/Link.svelte';
-  import { countryViewSummaryQuery } from '@client/lib/edgesApi';
-  import SectionHeader from '../components/SectionHeader.svelte';
-  import StatusDot from '../simple/StatusDot.svelte';
+  import { Skeleton } from '@client/components/ui/skeleton';
+  import * as DropdownMenu from '@client/components/ui/dropdown-menu';
+  import {
+    countryViewSummaryQuery,
+    countryViewsQuery,
+    probeHistoryQuery,
+  } from '@client/lib/edgesApi';
+  import { searchParam } from '@client/lib/urlState.svelte';
+  import Card from '../../servers/ui/Card.svelte';
+  import StatTiles from '../../servers/ui/StatTiles.svelte';
+  import MoreText from '../components/MoreText.svelte';
+  import EmptyState from '../../servers/ui/EmptyState.svelte';
+  import PageHeader from '../../servers/ui/PageHeader.svelte';
   import { edgesPaths } from '../lib/routes';
-  import { relativeTime } from '../lib/time';
   import CensoredCountriesCard from './CensoredCountriesCard.svelte';
   import CountriesNav from './CountriesNav.svelte';
+  import CountryCard from './CountryCard.svelte';
   import CountryDeliveryCard from './CountryDeliveryCard.svelte';
+  import WaysMatrix from './WaysMatrix.svelte';
   import { CENSORED_LIST_USES } from './censored';
   import {
-    countryDot,
-    countryLabel,
-    coverageNote,
-    percent,
-    switchNotes,
-    totalsLine,
-  } from './words';
-  import { sniSummaryLine } from './sniWords';
-  import { keysLine, keysNotes } from './keyWords';
+    COUNTRY_MANAGE_LINE,
+    COUNTRY_MANAGE_LINK,
+    blockedIn,
+    countriesMeta,
+    countryPill,
+    failingLine,
+    networksChecked,
+    waysLine,
+    waysMatrix,
+  } from './countriesWords';
+  import { keysCard } from './keyWords';
+  import { coverageNote, switchNotes } from './words';
 
   const summary = countryViewSummaryQuery();
+  const history = probeHistoryQuery();
+  const codes = $derived(summary.data?.countries.map((c) => c.country) ?? []);
+  const views = countryViewsQuery(() => codes);
+  const matrix = $derived(waysMatrix(views.views));
+  const viewOf = (code: string) => views.views.find((v) => v.country === code);
+  const barsOf = (code: string) =>
+    history.data?.countries.find((c) => c.country === code)?.bars ?? null;
+  const manage = searchParam('manage');
   let now = $derived(summary.data?.generatedAt ?? Date.now());
 
-  const EDITOR_ID = 'censored-countries';
-  const DELIVERY_ID = 'country-delivery';
-  /** Scroll to a card below and put the keyboard on its first control. */
+  /** Scroll to a card and put the keyboard on its first control (the list's country picker). */
   async function goTo(id: string) {
     await tick();
     const el = document.getElementById(id);
@@ -59,117 +76,106 @@
 
 <CountriesNav current="countries" />
 
-<SectionHeader
-  title="Countries"
-  description="For each censored country: which addresses and SNIs work there, why FCP thinks so, and what members there are handed today."
->
-  {#snippet actions()}
-    <Button size="sm" variant="outline" onclick={() => goTo(DELIVERY_ID)}>Delivery</Button>
-    <Button size="sm" onclick={() => goTo(EDITOR_ID)}>Add a country</Button>
-  {/snippet}
-</SectionHeader>
+{#if manage.value === '1'}
+  <PageHeader
+    title="Censored countries and Delivery"
+    back={{ href: edgesPaths.countries(), label: 'Countries' }}
+  >
+    {#snippet meta()}<span>{CENSORED_LIST_USES}</span>{/snippet}
+    {#snippet primary()}
+      <Button onclick={() => goTo('censored-countries')}>Add a country</Button>
+    {/snippet}
+  </PageHeader>
+  <div class="space-y-6">
+    <CensoredCountriesCard id="censored-countries" />
+    <CountryDeliveryCard id="country-delivery" />
+  </div>
+{:else}
+  <PageHeader
+    title="Countries"
+    updatedAt={summary.dataUpdatedAt}
+    onRefresh={() => summary.refetch()}
+  >
+    {#snippet meta()}
+      <span>
+        {summary.data ? countriesMeta(summary.data.countries.map((c) => c.totals)) : 'Loading'}
+      </span>
+    {/snippet}
+    {#snippet menu()}
+      <DropdownMenu.Item onSelect={() => (manage.value = '1')}>
+        {COUNTRY_MANAGE_LINK}
+      </DropdownMenu.Item>
+    {/snippet}
+  </PageHeader>
 
-{#if summary.isPending}
-  <p class="text-muted-foreground text-sm">Loading…</p>
-{:else if summary.isError}
-  <p class="text-destructive text-sm">The countries could not be loaded. Try again shortly.</p>
-{:else if summary.data}
-  {@const notes = switchNotes(summary.data.switches, null)}
-  {#if notes.length > 0}
-    <Card class="mb-4">
-      <CardContent class="text-muted-foreground space-y-1 py-4 text-sm">
-        {#each notes as n (n)}<p>{n}</p>{/each}
-        <p>
-          <Link href={edgesPaths.settings()} class="underline underline-offset-2">Settings</Link>
-        </p>
-      </CardContent>
-    </Card>
-  {/if}
+  {#if summary.isPending}
+    <div class="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      {#each [0, 1, 2, 3] as i (i)}<Skeleton class="h-36 w-full rounded-xl" />{/each}
+    </div>
+  {:else if summary.isError}
+    <p class="text-destructive text-sm">The countries could not be read. Try again shortly.</p>
+  {:else if summary.data}
+    {@const s = summary.data}
+    {@const notes = switchNotes(s.switches, null)}
+    {#if notes.length > 0}
+      <div class="bg-muted/50 mb-4 rounded-xl border px-4 py-2.5 text-[13px]">
+        {#each notes as n (n)}<p class="m-0">{n}</p>{/each}
+        <Link href={edgesPaths.settings()} class="font-medium underline underline-offset-2">
+          Settings
+        </Link>
+      </div>
+    {/if}
 
-  {#if summary.data.countries.length === 0}
-    <Card>
-      <CardContent class="text-muted-foreground py-8 text-center text-sm">
-        No country is on the censored-country list. Add one below.
-      </CardContent>
-    </Card>
-  {:else}
-    <ul class="space-y-3" aria-label="Countries">
-      {#each summary.data.countries as c (c.country)}
-        {@const probesNote = coverageNote(
-          c.probes,
-          summary.data.sources,
-          summary.data.switches.probes,
-          now,
-        )}
-        {@const keys = keysLine(c.keys, summary.data.keys.counted)}
-        <li>
-          <Link
-            href={edgesPaths.country(c.country)}
-            class="hover:bg-accent/40 focus-visible:ring-ring/50 flex min-h-14 items-center gap-3 rounded-lg border px-4 py-3 outline-none focus-visible:ring-3"
-          >
-            <StatusDot dot={countryDot(c.totals)} />
-            <span class="min-w-0 flex-1">
-              <span class="block font-medium">{countryLabel(c.country)}</span>
-              <span class="text-muted-foreground block text-sm">{totalsLine(c.totals)}</span>
-              {#if keys}
-                <span class="text-muted-foreground block text-sm tabular-nums">{keys}</span>
-              {/if}
-              <span class="text-muted-foreground block text-sm">
-                {#if c.totals.originsAtRisk > 0}
-                  <span class="text-destructive font-medium">
-                    {c.totals.originsAtRisk === 1
-                      ? 'One node has no working address there.'
-                      : `${c.totals.originsAtRisk} nodes have no working address there.`}
-                  </span>
-                {/if}
-                {#if c.worstOnBlocked !== null && c.worstOnBlocked > 0}
-                  Up to {percent(c.worstOnBlocked)} of members there hold a blocked address.
-                {/if}
-                {#if c.meantFor.blocked > 0}
-                  <span class="text-destructive font-medium">
-                    {c.meantFor.blocked === 1
-                      ? 'A location set for it is blocked there.'
-                      : `${c.meantFor.blocked} locations set for it are blocked there.`}
-                  </span>
-                {:else if c.meantFor.locations > 0}
-                  {c.meantFor.locations === 1
-                    ? 'One location is set for it.'
-                    : `${c.meantFor.locations} locations are set for it.`}
-                {/if}
-                {sniSummaryLine(c.snis, c.country) ?? ''}
-                {c.listed.nameChecksRun
-                  ? 'SNIs are checked from inside.'
-                  : c.listed.checkNamesInside
-                    ? 'SNI checks from inside are on, but none runs now.'
-                    : 'SNIs are not checked from inside.'}
-                {c.totals.lastEvidenceAt
-                  ? `Newest evidence ${relativeTime(c.totals.lastEvidenceAt, now)}.`
-                  : 'No evidence yet.'}
-              </span>
-              {#if probesNote}
-                <span class="block text-sm text-amber-700 dark:text-amber-300">{probesNote}</span>
-              {/if}
-            </span>
-            <ChevronRight
-              class="text-muted-foreground size-4 shrink-0 rtl:rotate-180"
-              aria-hidden="true"
+    {#if s.countries.length === 0}
+      <EmptyState
+        title="No censored country yet"
+        body="Add one and FCP checks your ways in from there, and hands members there the ones that work."
+        action={{ label: 'Add a country', onclick: () => (manage.value = '1') }}
+      />
+    {:else}
+      <ul class="grid gap-3 sm:grid-cols-2 xl:grid-cols-4" aria-label="Censored countries">
+        {#each s.countries as c (c.country)}
+          {@const view = viewOf(c.country)}
+          <li class="min-w-0">
+            <CountryCard
+              code={c.country}
+              pill={countryPill(c.totals)}
+              ways={waysLine(c.totals, networksChecked(view))}
+              bars={barsOf(c.country)}
+              failing={failingLine(c.totals, view ? blockedIn(matrix, c.country) : [])}
+              blocked={c.totals.addresses.blocked > 0}
+              note={coverageNote(c.probes, s.sources, s.switches.probes, now)}
             />
-          </Link>
-        </li>
-      {/each}
-    </ul>
-  {/if}
-  <!-- Whatever the list holds: the opt-out and the keys with neither are no country's. -->
-  <section class="text-muted-foreground mt-4 space-y-1 text-sm" aria-label="Keys by country">
-    <h2 class="text-foreground font-medium">Keys by country</h2>
-    {#each keysNotes(summary.data.keys, now) as line (line)}
-      <p class="tabular-nums">{line}</p>
-    {/each}
-  </section>
-{/if}
+          </li>
+        {/each}
+      </ul>
 
-<div class="mt-8 space-y-6">
-  <p class="text-muted-foreground text-sm">{CENSORED_LIST_USES}</p>
-  <CensoredCountriesCard id={EDITOR_ID} />
-  <CountryDeliveryCard id={DELIVERY_ID} />
-</div>
+      <div class="mt-4">
+        <WaysMatrix {matrix} loading={views.pending} />
+      </div>
+    {/if}
+
+    <div class="mt-4">
+      <Card label="Keys by country" icon={Settings2}>
+        {@const keys = keysCard(s.keys, now)}
+        <StatTiles stats={keys.stats} />
+        <p
+          class="text-muted-foreground border-border/70 m-0 border-t px-4 py-3 text-[13px] sm:px-[18px]"
+        >
+          <MoreText text={keys.text} />
+        </p>
+      </Card>
+    </div>
+  {/if}
+
+  <p class="text-muted-foreground mt-5 text-[13px]">
+    {COUNTRY_MANAGE_LINE}
+    <button
+      type="button"
+      class="text-primary focus-visible:ring-ring/50 rounded-sm font-medium underline-offset-2 outline-none hover:underline focus-visible:ring-3"
+      onclick={() => (manage.value = '1')}
+    >
+      {COUNTRY_MANAGE_LINK}
+    </button>
+  </p>
+{/if}
