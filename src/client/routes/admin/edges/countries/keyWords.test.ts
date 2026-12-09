@@ -3,7 +3,8 @@
  * and what the count is not. Plain words, no em-dashes, no key or member.
  */
 import { describe, expect, test } from 'vitest';
-import { KEYS_NOT_COUNTED, KEYS_SCOPE, KEYS_UNLISTED, keysLine, keysNotes } from './keyWords';
+import { KEYS_NOT_COUNTED, KEYS_SCOPE, KEYS_UNLISTED, keysCard, keysLine } from './keyWords';
+import { splitLead } from '@client/lib/splitLead';
 
 const NOW = Date.UTC(2026, 10, 10, 12);
 
@@ -36,32 +37,31 @@ describe('the numbers no country owns', () => {
     otherGuessed: 0,
   };
 
-  test('the opt-out, the keys with neither, and what is not counted', () => {
-    expect(keysNotes(totals, NOW)).toEqual([
-      '40 keys have the opt-out: the member chose not to give a country.',
-      '20,150 keys of freedom modes have no answer and no guess. That number is counted once a day (last 3 h ago). The numbers per country move as members answer.',
-      KEYS_SCOPE,
+  test('three tiles and one lead line; the rest goes behind More', () => {
+    const card = keysCard(totals, NOW);
+    expect(card.stats).toEqual([
+      { label: 'Opted out', value: 40, sub: 'chose no country' },
+      { label: 'No answer or guess', value: 20150, sub: 'counted daily, last 3 h ago' },
+      { label: 'Guessed elsewhere', value: 0, sub: 'not on this list' },
     ]);
+    const { lead, rest } = splitLead(card.text);
+    expect(lead).toBe(
+      "Keys no country on the list holds; each country's own count is on its page.",
+    );
+    expect(rest).toMatch(/^Opted out: the member chose not to give a country\./);
+    expect(rest.endsWith(KEYS_SCOPE)).toBe(true);
     expect(KEYS_SCOPE).toMatch(/privacy mode carries no country/);
     expect(KEYS_SCOPE).toMatch(/never answered and was never guessed is counted for no country/);
   });
 
-  test('guesses of countries off the list are said only when there are some', () => {
-    expect(keysNotes({ ...totals, otherGuessed: 7 }, NOW)[2]).toBe(
-      '7 keys are guessed in a country that is not on this list.',
+  test('before the first count: dashes, never 0, and the lead says so', () => {
+    const card = keysCard(
+      { counted: false, countedAt: null, optOut: 0, neither: 0, otherGuessed: 0 },
+      NOW,
     );
-    expect(keysNotes({ ...totals, optOut: 1, neither: 1, otherGuessed: 1 }, NOW)).toEqual([
-      '1 key has the opt-out: the member chose not to give a country.',
-      '1 key of freedom modes has no answer and no guess. That number is counted once a day (last 3 h ago). The numbers per country move as members answer.',
-      '1 key is guessed in a country that is not on this list.',
-      KEYS_SCOPE,
-    ]);
-  });
-
-  test('before the first count it says so, and still says what is not counted', () => {
-    expect(
-      keysNotes({ counted: false, countedAt: null, optOut: 0, neither: 0, otherGuessed: 0 }, NOW),
-    ).toEqual([KEYS_NOT_COUNTED, KEYS_SCOPE]);
+    expect(card.stats.map((t) => t.value)).toEqual([null, null, null]);
+    expect(splitLead(card.text).lead).toBe('Keys by country are not counted yet.');
+    expect(card.text.endsWith(KEYS_SCOPE)).toBe(true);
     expect(KEYS_NOT_COUNTED).toBe(
       'Keys by country are not counted yet. The first count runs a few minutes after an update.',
     );
@@ -72,8 +72,8 @@ describe('the numbers no country owns', () => {
 
   test('plain words: no em-dash, no code, nothing about a member or a key by name', () => {
     for (const line of [
-      ...keysNotes(totals, NOW),
-      ...keysNotes({ ...totals, otherGuessed: 2 }, NOW),
+      keysCard(totals, NOW).text,
+      ...keysCard(totals, NOW).stats.map((t) => `${t.label} ${t.sub ?? ''}`),
       keysLine({ answered: 5, guessed: 5 }, true)!,
     ])
       expect(line).not.toMatch(/—|sniRegion|regionSeen|support ID|ZZ|protected/);

@@ -1,5 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import {
+  APP_CHECK_LEASE_MS,
+  appCheckAsOf,
   appCheckOf,
   directCheckEngines,
   handTestAllowed,
@@ -86,6 +88,27 @@ describe('directCheckEngines', () => {
     expect(directCheckEngines(1, ['sing-box', 'xray'])).toEqual(['xray']);
     expect(directCheckEngines(1, ['sing-box'])).toEqual(['sing-box']);
     expect(directCheckEngines(0, ['mihomo'])).toEqual([]);
+  });
+});
+
+describe('appCheckAsOf', () => {
+  const at = 1_000_000;
+  test('a running check is lost after its lease, and the tick then counts', () => {
+    const running = { state: 'running' as const, at, machineRevision: 1 };
+    expect(appCheckAsOf(running, at + APP_CHECK_LEASE_MS)).toBe(running);
+    expect(handTestAllowed(appCheckAsOf(running, at + APP_CHECK_LEASE_MS), true)).toEqual({
+      ok: false,
+      code: 'servers.app_check_running',
+    });
+    const lost = appCheckAsOf(running, at + APP_CHECK_LEASE_MS + 1);
+    expect(lost).toMatchObject({ state: 'unchecked', code: 'unavailable', at });
+    expect(handTestAllowed(lost, true)).toEqual({ ok: true });
+  });
+
+  test('a finished check and no check are left as they are', () => {
+    const failed = { state: 'failed' as const, code: 'x', at, machineRevision: 1 };
+    expect(appCheckAsOf(failed, at + 10 * APP_CHECK_LEASE_MS)).toBe(failed);
+    expect(appCheckAsOf(null, at)).toBeNull();
   });
 });
 

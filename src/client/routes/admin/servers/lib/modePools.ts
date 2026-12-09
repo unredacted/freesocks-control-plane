@@ -14,6 +14,7 @@
  *   readPoolLines(text, index)           each typed line, with the group it names or why not
  *   poolSpread(modeId, checks, index?)   where a mode's bound groups were found, per backend,
  *                                        and how many are on none
+ *   POOLS_HOW_SET                        the page's one line on how pools are set today
  */
 export const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -156,3 +157,11 @@ export function poolSpread(
     withoutTransports,
   };
 }
+
+/**
+ * How pools are set today, the one line at the top of Mode pools: Set up a
+ * backend (convex/backendSetup.ts, its placements step) adds each mode's group
+ * to that mode's pool, and a mode already set up keeps its pool.
+ */
+export const POOLS_HOW_SET =
+  "Setting up a backend adds each mode's group to its mode's pool, so change these only to move new keys by hand.";

@@ -299,12 +299,13 @@ members to carry). On a fresh backend:
    through the deployer container (see `docs/beta-deploy.md` §"One-off
    functions").
 
-   The Ansible role's backend-bootstrap converges the mode group pools through
-   `PATCH /admin/backends/remnawave/mode-placements` (requires role
-   `b082c2b`+; the legacy `/admin/remnawave/mode-placements` alias and its
-   pre-rename id mapping were removed 2026-07-30 after both stacks converged).
-   Enable `freedom-reality` in **Admin → Connection modes** once its pool is
-   bound.
+   The mode group pools are FCP's own: setting a backend up (**Set up FCP** at
+   `/admin/setup`, or a backend's Set up on **Servers → Nodes**) makes a group
+   per mode on the panel and adds it to that mode's pool itself
+   (`convex/backendSetup.ts`, its `placements` step). The node role only
+   enrolls nodes into those groups; it does not set pools. A pool can still be
+   edited by hand under **Servers → Settings → Mode pools**. Enable
+   `freedom-reality` in **Admin → Connection modes** once a node serves it.
 
 4. **Register Outline servers** (only if using the Outline backend): admin CMS →
    **Servers -> Backends** (the `apiUrl` secret is stored server-side, never echoed back).

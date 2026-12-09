@@ -78,6 +78,8 @@ import { PROBE_COUNTS_KEY, freshProbeCounts } from './lib/edges/probes/networks'
 import { shapeProtocolFor } from './lib/edges/verifyRung';
 import { hostSniOf } from './relayListeners';
 import { refreshPartialRung } from './edgeVerification';
+import { probeVerdictMark } from './lib/checkHistory';
+import { recordCheckResult, scopeOfEdge, scopeOfOriginPort } from './checkHistory';
 import { DOMAIN_PROBE_PORT, frontBaseDomainOf, readProbeDomains } from './probeDomains';
 
 const MIN = 60_000;
@@ -375,6 +377,15 @@ function sourceFamilies(source: ProbeSource, families: RequestedFamily[]): Reque
   return families.filter((f) =>
     checkhostTakes({ addressKind: f === 'any' ? 'name' : 'ip', family: f }),
   );
+}
+
+/**
+ * Whether a target's IPv6 path is a side reading for the check history: true
+ * when the target also has an IPv4 address or a name (that is its main path),
+ * false when it is IPv6-only (or gone: nothing to file either way).
+ */
+export function isSideV6(resolved: Pick<ResolvedTarget, 'addresses'> | null): boolean {
+  return !!resolved && !!(resolved.addresses.v4 || resolved.addresses.name);
 }
 
 /** The rollup key a run or a row belongs to: the observed family, else the name path. */
@@ -1073,6 +1084,19 @@ export const finishRun = internalMutation({
         q.eq('targetKind', run.targetKind).eq('targetRef', run.targetRef),
       )
       .collect();
+    // What the 24-hour check bars file this run under (convex/checkHistory.ts):
+    // only addresses in front of a node, an edge or an origin, and only the
+    // path members are given (IPv4 or the name). IPv6 is a side reading when
+    // the target also has one of those, and the path itself when it is
+    // IPv6-only.
+    const historyScope =
+      run.ipVersion === 6 && isSideV6(await resolveTarget(ctx, target))
+        ? null
+        : run.targetKind === 'edge'
+          ? await scopeOfEdge(ctx.db, run.targetRef as Id<'edges'>)
+          : run.targetKind === 'relay'
+            ? await scopeOfOriginPort(ctx.db, run.targetRef as Id<'relays'>, portOfRun(run))
+            : null;
     for (const [country, rs] of byCountry) {
       // The internal probe is one authoritative vantage (FCP's own host); the
       // agreement rule is for third-party vantage sets.
@@ -1124,6 +1148,18 @@ export const finishRun = internalMutation({
         verdict: summary.verdict,
         updatedAt: now,
       };
+      const mark = probeVerdictMark(summary.verdict);
+      if (historyScope && mark && (run.targetKind === 'edge' || run.targetKind === 'relay'))
+        await recordCheckResult(ctx, {
+          lane: 'probe',
+          targetKind: run.targetKind,
+          targetRef: run.targetRef,
+          port,
+          country,
+          scope: historyScope,
+          mark,
+          at: now,
+        });
       if (row) await ctx.db.patch(row._id, patch);
       else
         await ctx.db.insert('probeReachability', {
@@ -1661,6 +1697,8 @@ export const matrix = internalQuery({
           kind: 'relay' as const,
           ref: relay._id as string,
           label: `${relay.slug} node`,
+          address: relay.originAddress,
+          node: relay.label ?? relay.nodeName ?? relay.slug,
           detail: relay.probeNode ? 'scheduled' : 'manual only',
           enabled: relay.probeNode ?? false,
           reachability: mapSummaryAdmin(relay.reachability),
@@ -1676,6 +1714,9 @@ export const matrix = internalQuery({
           kind: 'edge' as const,
           ref: e._id as string,
           label: `${relay.slug} edge${e.poolIndex !== undefined ? ` #${e.poolIndex}` : ''}`,
+          // What a page shows: the fronted name, else the IPv4, else the IPv6.
+          address: e.addresses.hostname ?? e.addresses.v4 ?? e.addresses.v6 ?? null,
+          node: relay.label ?? relay.nodeName ?? relay.slug,
           detail: `${e.publication} · ${e.provider ?? 'adopted'}`,
           enabled: e.publication === 'published' && e.status === 'active',
           reachability: mapSummaryAdmin(e.reachability),
@@ -1690,6 +1731,8 @@ export const matrix = internalQuery({
         kind: 'domain' as const,
         ref: d._id as string,
         label: d.domain,
+        address: d.domain,
+        node: null,
         // The fronts under it (the client words it); 0 = no longer probed.
         detail: String(d.names),
         enabled: d.names > 0,
@@ -1702,6 +1745,8 @@ export const matrix = internalQuery({
         kind: 'custom' as const,
         ref: t._id as string,
         label: t.label,
+        address: bracketIfV6(t.address),
+        node: null,
         detail: `${bracketIfV6(t.address)}:${t.port}`,
         enabled: t.enabled,
         reachability: mapSummaryAdmin(t.reachability),

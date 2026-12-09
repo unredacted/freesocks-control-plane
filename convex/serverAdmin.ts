@@ -14,8 +14,9 @@ import type { DatabaseReader } from './_generated/server';
 import { internal } from './_generated/api';
 import type { Doc, Id, TableNames } from './_generated/dataModel';
 import { upsertSettingRow } from './appSettings';
+import { nodeNumbersOfServer } from './nodeNumbers';
 import { writeAuditLog } from './lib/audit';
-import { appCheckOf, appCheckSeen } from './lib/backend/directAppCheck';
+import { appCheckAsOf, appCheckOf } from './lib/backend/directAppCheck';
 import { originNameOf } from './lib/backend/nodeRename';
 import { isUnrecordedTwinHost } from './lib/backend/nodeTwin';
 import { relayRemarkRegex } from './lib/edges/hosts';
@@ -88,7 +89,7 @@ function mapState(s: Doc<'panelObserveState'> | null) {
 /** The latest app check while it applies to what the node serves now; null otherwise. */
 function appCheckView(i: Doc<'panelNodeIntents'>) {
   // A check whose action died is lost after its lease: the page offers to check again.
-  const c = appCheckSeen(appCheckOf(i), Date.now());
+  const c = appCheckAsOf(appCheckOf(i), Date.now());
   if (!c) return null;
   return { state: c.state, code: c.code ?? null, at: new Date(c.at).toISOString() };
 }
@@ -506,6 +507,9 @@ export const tree = internalQuery({
     const tagOf = new Map<string, string>();
     for (const p of profiles) for (const i of p.inbounds) tagOf.set(i.inboundUuid, i.tag);
 
+    // Keys, people online, traffic, CPU and the 24-hour check bars per node
+    // (convex/nodeNumbers.ts): null where not known.
+    const numbersOf = await nodeNumbersOfServer(ctx.db, sid, nodes);
     const nodeViews = nodes
       .sort((a, b) => a.name.localeCompare(b.name))
       .map((n) => {
@@ -550,6 +554,8 @@ export const tree = internalQuery({
           tags: n.tags,
           xrayVersion: n.xrayVersion ?? null,
           frontKeys: frontsOf.get(n.nodeUuid)?.keys ?? null,
+          numbers: numbersOf.get(n.name)!.numbers,
+          checks: numbersOf.get(n.name)!.checks,
           profile: profile
             ? {
                 profileUuid: profile.profileUuid,
@@ -1049,6 +1055,15 @@ async function rowsOfBackend(
         await db
           .query('backendNodeInventory')
           .withIndex('by_server', (q) => q.eq('backendServerId', sid))
+          .take(cap),
+      ),
+    ],
+    [
+      'checkHistory',
+      ids(
+        await db
+          .query('checkHistory')
+          .withIndex('by_node', (q) => q.eq('backendServerId', sid))
           .take(cap),
       ),
     ],

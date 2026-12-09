@@ -81,6 +81,73 @@ async function liveNodeModes(db: DatabaseReader): Promise<Set<string>> {
   return new Set(ready.filter((i) => i.delivery.disposition === 'live').map((i) => i.mode));
 }
 
+/** How many nodes serve a mode, as far as FCP has read (`servedNodeCounts`). */
+export interface ServedNodes {
+  /** Nodes seen in the mode's pool, or live enrolled nodes serving it, whichever is more. */
+  nodes: number;
+  /** A group of its pool was never read: there may be more than `nodes`. */
+  unknown: boolean;
+}
+
+/**
+ * Pure: the nodes each mode is served by, from its pool's groups (the panel's
+ * own node count per group, `remnawaveNodeStats`) and the live enrolled nodes
+ * serving it. A group never read counts as `unknown`, never as nodes: unlike
+ * availability (`poolHasNode`, which lets an unread group serve so a fresh
+ * deploy is never locked out), a count shown to the operator or a default
+ * picked from it must rest on a read.
+ */
+export function countServedNodes(
+  pools: ReadonlyArray<{ modeSlug: string; pool: readonly string[] }>,
+  stats: ReadonlyMap<string, { nodeCount: number; nodeCountUnknown?: boolean }>,
+  liveByMode: ReadonlyMap<string, number>,
+): Map<string, ServedNodes> {
+  const out = new Map<string, ServedNodes>();
+  for (const { modeSlug, pool } of pools) {
+    let nodes = 0;
+    let unknown = false;
+    for (const group of pool) {
+      const s = stats.get(group);
+      if (!s || s.nodeCountUnknown) unknown = true;
+      else nodes += s.nodeCount;
+    }
+    const prev = out.get(modeSlug);
+    out.set(modeSlug, {
+      nodes: (prev?.nodes ?? 0) + nodes,
+      unknown: (prev?.unknown ?? false) || unknown,
+    });
+  }
+  for (const [modeSlug, live] of liveByMode) {
+    const prev = out.get(modeSlug) ?? { nodes: 0, unknown: false };
+    out.set(modeSlug, { ...prev, nodes: Math.max(prev.nodes, live) });
+  }
+  return out;
+}
+
+/** The nodes each mode is served by on Remnawave (`countServedNodes` over stored rows). */
+export async function servedNodeCounts(db: DatabaseReader): Promise<Map<string, ServedNodes>> {
+  const rows = await db
+    .query('modePlacements')
+    .withIndex('by_backend', (q) => q.eq('backend', 'remnawave'))
+    .collect();
+  const pools = rows.map((r) => ({ modeSlug: r.modeSlug, pool: poolFromConfig(r.config) }));
+  const stats = new Map<string, { nodeCount: number; nodeCountUnknown?: boolean }>();
+  for (const group of new Set(pools.flatMap((p) => p.pool))) {
+    const row = await db
+      .query('remnawaveNodeStats')
+      .withIndex('by_placement', (q) => q.eq('placement', group))
+      .unique();
+    if (row) stats.set(group, row);
+  }
+  const live = new Map<string, number>();
+  for (const i of await db
+    .query('panelNodeIntents')
+    .withIndex('by_state', (q) => q.eq('state', 'ready'))
+    .collect())
+    if (i.delivery.disposition === 'live') live.set(i.mode, (live.get(i.mode) ?? 0) + 1);
+  return countServedNodes(pools, stats, live);
+}
+
 /**
  * The mode slugs a member can actually be served on, on Remnawave: a bound pool
  * AND a node in it (`poolHasNode`), or a live enrolled node serving the mode.

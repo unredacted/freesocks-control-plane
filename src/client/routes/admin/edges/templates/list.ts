@@ -58,5 +58,9 @@ export function templateRedirect(
   if (ofProvider.length === 0) return null;
   const owner = template ? templates?.find((t) => t.id === template)?.accountId : null;
   const target = ofProvider.find((a) => a.id === owner) ?? ofProvider[0]!;
-  return edgesPaths.provider(target.id, { tab: 'templates', template: template ?? undefined });
+  return edgesPaths.provider(target.id, {
+    tab: 'settings',
+    part: 'templates',
+    template: template ?? undefined,
+  });
 }

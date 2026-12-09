@@ -52,7 +52,7 @@ import { CAPABILITIES } from './lib/backends/capabilities';
 import { MAX_SPEED_LIMIT_MBPS } from './lib/backends/types';
 import { tierCanSwitchLocation } from './lib/locationAccess';
 import { resolveCatalogWithAvailability, resolverFor } from './lib/placement';
-import { resolveBoundModeIds } from './lib/remnawavePlacement';
+import { resolveBoundModeIds, servedNodeCounts } from './lib/remnawavePlacement';
 import { sanitizeHttpsUrl, sanitizeOnion } from './lib/verificationConfig';
 import { sanitizeBannerText, sanitizeEmail, sanitizeHeroTitles } from './lib/siteConfig';
 import {
@@ -1264,9 +1264,28 @@ export const auditList = internalQuery({
     action: v.optional(v.string()),
     actorType: v.optional(v.string()),
     since: v.optional(v.number()),
+    // One thing's history (a provider account's page): both or neither. Uses
+    // the by_target index, so `since` is a range there too.
+    targetType: v.optional(v.string()),
+    targetId: v.optional(v.string()),
   },
-  handler: async (ctx, { cursor, limit, action, actorType, since }) => {
+  handler: async (ctx, { cursor, limit, action, actorType, since, targetType, targetId }) => {
     const pageSize = Math.min(Math.max(limit ?? 50, 1), 200);
+    if (targetType && targetId) {
+      const res = await ctx.db
+        .query('auditLog')
+        .withIndex('by_target', (ix) =>
+          since != null
+            ? ix.eq('targetType', targetType).eq('targetId', targetId).gte('_creationTime', since)
+            : ix.eq('targetType', targetType).eq('targetId', targetId),
+        )
+        .order('desc')
+        .paginate({ cursor: cursor ?? null, numItems: pageSize });
+      return {
+        entries: res.page.map(mapAudit),
+        nextCursor: res.isDone ? null : res.continueCursor,
+      };
+    }
 
     // paginate()'s compound (_creationTime,_id) cursor replaces the hand-rolled
     // keyset — bulk-written audit rows share a creation-ms, exactly the collision
@@ -2727,6 +2746,7 @@ export const getConnectionModes = internalQuery({
     const { families, modes, servedByBackend, configuredDefaultId } =
       await resolveCatalogWithAvailability(ctx.db);
     const summaries = await placementSummariesFor(ctx.db, modes, servedByBackend);
+    const served = await servedNodeCounts(ctx.db);
     return {
       families: families.map((f) => ({
         id: f.id,
@@ -2759,6 +2779,9 @@ export const getConnectionModes = internalQuery({
         builtIn: m.builtIn,
         fallbackModeSlug: m.fallbackModeSlug,
         placements: summaries[m.id] ?? [],
+        // "Served by N nodes": the nodes a read saw in its pool (lib/remnawavePlacement.ts).
+        servedNodes: served.get(m.id)?.nodes ?? 0,
+        servedUnknown: served.get(m.id)?.unknown ?? false,
       })),
     };
   },

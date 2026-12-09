@@ -367,4 +367,23 @@ crons.daily(
   {},
 );
 
+// Keys per node (lib/nodeKeyCounts.ts): the counter moves with every pin,
+// state, server or placement write; the recount rebuilds it exactly, healing
+// any missed bump, and runs once after every deploy too (seed:seedCutover).
+crons.daily(
+  'node-keys-reconcile',
+  { hourUTC: 5, minuteUTC: 55 },
+  internal.nodeKeyCounts.reconcile,
+  {},
+);
+
+// The 24-hour check bars (convex/checkHistory.ts): a series nothing wrote to
+// for a day has nothing left to show.
+crons.daily(
+  'retention-check-history',
+  { hourUTC: 4, minuteUTC: 55 },
+  internal.checkHistory.sweep,
+  {},
+);
+
 export default crons;

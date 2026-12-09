@@ -44,7 +44,7 @@
   aria-labelledby="settings-client-check-title"
 >
   <header class="px-4 py-3">
-    <h2 id="settings-client-check-title" class="font-medium">FCP's own client check</h2>
+    <h2 id="settings-client-check-title" class="font-medium">App check</h2>
     <p class="text-muted-foreground mt-0.5 text-sm">
       Real sing-box and Xray clients connect through an address with FCP's check account and check
       that they come out at the node's address. Testing new SNIs on a node runs Mihomo too.

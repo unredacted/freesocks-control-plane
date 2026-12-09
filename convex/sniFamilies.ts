@@ -607,6 +607,38 @@ export async function insertFamily(
 }
 
 /**
+ * A new list with its SNIs, checked now (Set up FCP, docs/servers.md "Set up
+ * FCP"): the create route and the names route in one write, so a refused SNI
+ * never leaves an empty list behind, then the SNI check starts at once
+ * (`cronGates.sniQualifyNow`) instead of at the next tick. The check only runs
+ * while `edge.sni.enabled` is on: the flow turns it on first (sni/config).
+ * Refused when no SNI could be added.
+ */
+export const startList = internalMutation({
+  args: {
+    slug: v.string(),
+    label: v.string(),
+    targetAddress: v.string(),
+    targetPort: v.number(),
+    names: v.array(v.string()),
+    ...actor,
+  },
+  handler: async (ctx, a) => {
+    const f = await insertFamily(ctx, a);
+    const { added, lines } = await addFamilyNames(ctx, f, a.names);
+    if (added === 0)
+      refuse('edge.sni.no_names', 'None of these SNIs could be added: check each line');
+    await audit(ctx, 'edge.sni.names.import', a.actorAdminId, {
+      slug: f.slug,
+      added,
+      rejected: lines.length - added,
+    });
+    await ctx.scheduler.runAfter(0, internal.cronGates.sniQualifyNow, {});
+    return { slug: f.slug, added, lines };
+  },
+});
+
+/**
  * Label, the enabled switch, the HTTP/2 requirement and the network. A new
  * label moves the SLUG with it (lib/edges/sni/slug.ts): the slug is the list
  * page's address, derived from the name by the rule the create dialog uses and

@@ -1036,6 +1036,10 @@ const COPY = {
       "A front's certificate waits on a change outside FCP, such as a CAA or validation record in the DNS zone.",
     fix: 'Open it to see what the certificate waits on.',
   },
+  provisioned: {
+    label: 'Address made',
+    explain: 'The provider made the new address. FCP checks it next.',
+  },
   setup_run_failed: {
     label: 'Setup stopped',
     explain: 'The guided setup for this node stopped before it finished. Its run says why.',
@@ -2505,6 +2509,7 @@ const CODE_WORDS: Record<string, string> = {
   published: 'in use',
   unpublished: 'out of use',
   provision: 'create',
+  provisioned: 'made',
   family: 'list',
   tag: 'name',
   panel: 'backend',
@@ -3139,6 +3144,8 @@ const AUDIT_ACTION_LABELS: Record<string, string> = {
   'edge.block_simulation.started': 'Test block started',
   'edge.block_simulation.ended': 'Test block ended',
   'edge.delivery.binding_released': 'Delivery binding released',
+  'edge.provider.test': 'Credentials tested',
+  'edge.provider.qualify': 'Account trust changed',
   'edge.provider_account.create': 'Provider account created',
   'edge.provider_account.update': 'Provider account changed',
   'edge.provider_account.delete': 'Provider account deleted',

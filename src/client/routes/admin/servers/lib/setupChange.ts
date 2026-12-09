@@ -7,7 +7,8 @@
  * and an added mode runs the setup again. A zone is known by its id: another
  * account holding the same zone id is the same zone. No em-dashes.
  */
-import type { EdgeLocationAdmin } from '../../../../../shared/contracts/edges';
+import { EDGE_PROVIDER_META } from '../../../../lib/edgeProviderMeta';
+import type { EdgeLocationAdmin, EdgeProviderId } from '../../../../../shared/contracts/edges';
 import type {
   BackendSetupInput,
   BackendSetupView,
@@ -24,6 +25,16 @@ export interface OriginAccount {
   name: string;
   enabled: boolean;
   locations: readonly Pick<EdgeLocationAdmin, 'placement'>[];
+}
+
+/** The provider accounts that hold DNS zones, switched-on first: the ones origin names can go in. */
+export function originAccountsOf(
+  accounts: ReadonlyArray<OriginAccount & { provider: EdgeProviderId }>,
+): OriginAccount[] {
+  return accounts
+    .filter((a) => EDGE_PROVIDER_META[a.provider].providesDns)
+    .sort((a, b) => Number(b.enabled) - Number(a.enabled))
+    .map((a) => ({ id: a.id, name: a.name, enabled: a.enabled, locations: a.locations }));
 }
 
 /** The account and zone the sheet asks for; an empty `zoneId` is a zone not picked yet. */

@@ -2,12 +2,12 @@
  * Admin -> Servers paths (pure; unit-tested). Every Servers page lives under
  * `/admin/servers`, with one tab bar (components/ServersNav.svelte):
  *
- *   Overview | Nodes | Countries | SNIs | Probes | Providers | Settings
+ *   Overview | Nodes | Countries | SNIs | Providers | Settings
  *
  * This file spells the section's own pages; the pages that came from the old
  * Edges section are spelled in ../../edges/lib/routes.ts (same root).
  *
- *   /admin/servers/nodes[?backend=<slug>][&show=][&columns=technical][&add=origin][&front=1][&node=][&run=]
+ *   /admin/servers/nodes[?backend=<slug>][&show=][&sort=][&columns=technical][&add=backend|origin][&front=1][&node=][&run=]
  *                                                   Nodes: every node of every backend in one table (lib/nodesTable.ts);
  *                                                   `backend` keeps one backend, `show` a filter, `columns=technical`
  *                                                   the old All origins columns, `add=origin` opens "Add an origin by hand",
@@ -32,9 +32,10 @@ const withBackend = (path: string, backend?: string) =>
 export interface NodesParams {
   backend?: string;
   show?: string;
+  sort?: 'name' | 'online';
   columns?: 'technical';
-  /** `origin`: Add an origin by hand; `node`: the Add a node dialog. */
-  add?: 'origin' | 'node';
+  /** `backend`: Add a backend; `origin`: Add an origin by hand; `node`: the Add a node dialog. */
+  add?: 'backend' | 'origin' | 'node';
   front?: '1';
   node?: string;
   run?: string;
@@ -45,7 +46,7 @@ export const serversPaths = {
   overview: () => SERVERS_ROOT,
   /** The Nodes tab; `backend` keeps one backend server (by slug), the rest as in NodesParams. */
   nodes: (opts: NodesParams = {}) => {
-    const qs = (['backend', 'show', 'columns', 'add', 'front', 'node', 'run'] as const)
+    const qs = (['backend', 'show', 'sort', 'columns', 'add', 'front', 'node', 'run'] as const)
       .filter((k) => opts[k])
       .map((k) => `${k}=${encodeURIComponent(opts[k]!)}`)
       .join('&');
@@ -56,6 +57,9 @@ export const serversPaths = {
     withBackend(`${SERVERS_ROOT}/settings/backends`, opts.backend),
   /** Settings -> Mode pools. */
   pools: () => `${SERVERS_ROOT}/settings/mode-pools`,
+  /** Set up FCP (`/admin/setup`); `step` opens it at a step, else it resumes where it stopped. */
+  setup: (step?: 'connect' | 'members' | 'setup' | 'node' | 'reach' | 'done') =>
+    `/admin/setup${step ? `?step=${step}` : ''}`,
   /** One node of a backend (`test` opens the edges panel's test card for that address). */
   node: (uuid: string, opts: { backend?: string; test?: string } = {}) => {
     const path = withBackend(`${SERVERS_ROOT}/nodes/${encodeURIComponent(uuid)}`, opts.backend);
@@ -70,7 +74,6 @@ export const SERVERS_TABS = [
   'nodes',
   'countries',
   'snis',
-  'probes',
   'providers',
   'settings',
 ] as const;
@@ -117,21 +120,18 @@ export function tabOf(r: SectionRoute): ServersTab {
     case 'country':
     case 'lists':
     case 'list':
+    case 'reachability':
       return 'countries';
     case 'names':
     case 'family':
-    case 'findNames':
-    case 'findNetwork':
-    case 'sniPorts':
-    case 'sniSettings':
+    case 'sniLists':
       return 'snis';
-    case 'probes':
-      return 'probes';
     case 'providers':
     case 'provider':
     case 'templates':
       return 'providers';
     case 'settings':
+    case 'settingsAdvanced':
       return 'settings';
     default:
       return 'overview';

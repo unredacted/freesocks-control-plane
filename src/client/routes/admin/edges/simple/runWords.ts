@@ -349,7 +349,7 @@ export function heldSpareWords(slot: Pick<SpareSlot, 'missing' | 'held'>): strin
   const slots = (slot.held ?? 1) > 1 ? 'free slots are' : 'free slot is';
   if (places.length === 0)
     return `It stays a spare. The ${slots} held for an address this node still lacks. To use it, choose Replace address on an address in use.`;
-  return `It stays a spare. The ${slots} held for an address in ${orList(places)}, which this node still lacks. To use it, choose Replace address on an address in use, or remove ${places.length === 1 ? 'that location' : 'those locations'} from the node in Technical details.`;
+  return `It stays a spare. The ${slots} held for an address in ${orList(places)}, which this node still lacks. To use it, choose Replace address on an address in use, or remove ${places.length === 1 ? 'that location' : 'those locations'} from the node under Ways in, Every address.`;
 }
 
 /**
@@ -525,7 +525,7 @@ export function planWords(
   addresses: number = plan.requiredListeners.length,
 ): PlanWords {
   const required = addresses;
-  const sentence = `FCP creates ${plural(required, 'address', 'addresses')} in ${accountName}, checks ${required === 1 ? 'it' : 'each one'} from outside and with you, then moves ${plan.nodeName} behind ${required === 1 ? 'it' : 'them'}.`;
+  const sentence = `FCP creates ${plural(required, 'address', 'addresses')} in ${accountName}, checks ${required === 1 ? 'it' : 'each one'} from outside and with the app check, then moves ${plan.nodeName} behind ${required === 1 ? 'it' : 'them'}.`;
   const unc = plan.directHosts.filter((h) => !h.covered);
   const uncovered =
     unc.length === 0
@@ -615,9 +615,27 @@ export function setWords(
   return { lines, uncovered, reduced, tooLarge, where };
 }
 
+/** What every step of Front a node calls an account: the one name source. */
+export type AccountNameOf = (accountId: string | null, carried?: string | null) => string;
+
+/**
+ * One name per account on every step (Where, Review, the rail, Run): the
+ * account's display name from the plan's account list, else the name the run
+ * carries for it, else neutral words. Never a raw id, so the steps cannot
+ * disagree about which account a place belongs to.
+ */
+export function accountNames(accounts: ReadonlyArray<{ id: string; name: string }>): AccountNameOf {
+  const byId = new Map(accounts.map((a) => [a.id, a.name.trim()]));
+  return (accountId, carried) =>
+    (accountId ? byId.get(accountId) : undefined) || carried?.trim() || 'An account';
+}
+
 /** Per pick of a run: how many of its addresses are made and published, in words. */
 export function runPickLines(
-  run: Pick<SetupRunAdmin, 'listeners' | 'picks'>,
+  run: Pick<SetupRunAdmin, 'listeners' | 'picks'> & {
+    plan?: { accounts: ReadonlyArray<{ id: string; name: string }> } | null;
+  },
+  accountNameOf: AccountNameOf = accountNames(run.plan?.accounts ?? []),
 ): Array<{ locationId: string; text: string }> {
   if (run.picks.length <= 1) return [];
   return run.picks
@@ -625,7 +643,7 @@ export function runPickLines(
     .map((p) => {
       const mine = run.listeners.filter((l) => l.locationId === p.locationId);
       const published = mine.filter((l) => l.published).length;
-      const where = `${p.label ?? 'A location'}${p.accountName ? ` (${p.accountName})` : ''}`;
+      const where = `${p.label ?? 'A location'} (${accountNameOf(p.accountId, p.accountName)})`;
       return {
         locationId: p.locationId,
         text:
@@ -773,10 +791,110 @@ export function providerPickWords(
               : places.length > 0
                 ? facts(
                     `Nothing adds ${it} on its own.`,
-                    `Add a spare there, or remove ${places.length === 1 ? 'the location' : 'those locations'} in Technical details.`,
+                    `Add a spare there, or remove ${places.length === 1 ? 'the location' : 'those locations'} under Ways in, Every address.`,
                   )
                 : facts(`Nothing adds ${it} on its own.`, 'Add a spare address.'),
     );
   }
   return { picks, outside, notes };
+}
+
+/** A cell's tone (the servers/ui `UiTone`, kept here so convex code importing this file stays free of client aliases). */
+type UiTone = 'ok' | 'warn' | 'bad' | 'info' | 'muted';
+const TONE_RANK: Record<UiTone, number> = { bad: 4, warn: 3, info: 2, ok: 1, muted: 0 };
+/** The worst of several tones (as servers/ui `worstTone`). */
+const worstTone = (tones: readonly UiTone[]): UiTone =>
+  tones.reduce<UiTone>((w, t) => (TONE_RANK[t] > TONE_RANK[w] ? t : w), 'muted');
+
+/** One cell of the Run step's country table: a dot and a short word. */
+export interface RunCountryCell {
+  tone: UiTone;
+  word: string;
+  /** The country and why, for a tooltip (one line per address when a transport has several). */
+  title: string;
+}
+
+/** The Run step's country table: one row per transport, one column per checked country. */
+export interface RunCountryTable {
+  countries: string[];
+  rows: Array<{
+    listenerKey: string;
+    name: string;
+    /** Where its addresses are ("Frankfurt", "2 places"), or null on a one-place run. */
+    where: string | null;
+    cells: Record<string, RunCountryCell>;
+  }>;
+}
+
+/**
+ * The new addresses' first checks from each country, folded to one row per
+ * transport (a transport with addresses in several places shows its worst
+ * answer, with each place in the tooltip). Countries keep the order they are
+ * checked in. Empty when no address is up yet.
+ */
+export function runCountryTable(
+  run: Pick<SetupRunAdmin, 'listeners'> & Partial<Pick<SetupRunAdmin, 'picks'>>,
+  chipsOf: (edgeId: string) => ReadonlyArray<{
+    country: string;
+    label: string;
+    tone: UiTone;
+    title: string;
+  }>,
+): RunCountryTable {
+  const picks = run.picks ?? [];
+  const placeOf = (locationId: string | null) =>
+    picks.find((p) => p.locationId === locationId)?.label ?? null;
+  const countries: string[] = [];
+  const byKey = new Map<
+    string,
+    {
+      places: Set<string>;
+      perCountry: Map<
+        string,
+        Array<{ tone: UiTone; word: string; title: string; place: string | null }>
+      >;
+    }
+  >();
+  for (const l of run.listeners) {
+    if (l.edgeId === null) continue;
+    const place = placeOf(l.locationId);
+    const entry = byKey.get(l.listenerKey) ?? { places: new Set<string>(), perCountry: new Map() };
+    byKey.set(l.listenerKey, entry);
+    if (place) entry.places.add(place);
+    for (const c of chipsOf(l.edgeId)) {
+      if (!countries.includes(c.country)) countries.push(c.country);
+      const list = entry.perCountry.get(c.country) ?? [];
+      list.push({ tone: c.tone, word: c.label, title: c.title, place });
+      entry.perCountry.set(c.country, list);
+    }
+  }
+  const rows = [...byKey.entries()]
+    .filter(([, e]) => e.perCountry.size > 0)
+    .map(([listenerKey, e]) => {
+      const cells: Record<string, RunCountryCell> = {};
+      for (const [country, list] of e.perCountry) {
+        const tone = worstTone(list.map((x) => x.tone));
+        const pick = list.find((x) => x.tone === tone) ?? list[0]!;
+        cells[country] = {
+          tone,
+          word: pick.word,
+          title: list
+            .map((x) => `${x.place ? `${x.place}: ` : ''}${x.word}${x.title ? `. ${x.title}` : ''}`)
+            .join('\n'),
+        };
+      }
+      const where =
+        picks.length <= 1 || e.places.size === 0
+          ? null
+          : e.places.size === 1
+            ? [...e.places][0]!
+            : plural(e.places.size, 'place', 'places');
+      return {
+        listenerKey,
+        name: runListenerName(run, listenerKey) ?? 'Transport',
+        where,
+        cells,
+      };
+    });
+  return { countries: rows.length > 0 ? countries : [], rows };
 }

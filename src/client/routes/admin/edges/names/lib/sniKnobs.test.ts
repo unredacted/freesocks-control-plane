@@ -15,7 +15,7 @@ import {
   groupErrors,
   groupPatch,
   knobError,
-  knobRange,
+  knobDefault,
   knobValue,
   knobsOf,
   type KnobGroup,
@@ -85,7 +85,7 @@ describe('values and errors', () => {
   });
 
   test('the range line and the error say the bounds', () => {
-    expect(knobRange(qualify)).toBe('Default 40. From 1 to 200.');
+    expect(knobDefault(qualify)).toBe('Default 40.');
     expect(knobError(qualify, '40')).toBeNull();
     expect(knobError(qualify, ' 200 ')).toBeNull();
     expect(knobError(qualify, '0')).toBe('A whole number from 1 to 200.');

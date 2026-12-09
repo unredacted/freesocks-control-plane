@@ -299,8 +299,8 @@ export function knobValue(view: SniConfigView, k: Knob): number {
 const fmt = (n: number) => n.toLocaleString('en-US');
 
 /** "Default 40. From 1 to 200." */
-export function knobRange(k: Knob): string {
-  return `Default ${fmt(k.default)}. From ${fmt(k.min)} to ${fmt(k.max)}.`;
+export function knobDefault(k: Knob): string {
+  return `Default ${fmt(k.default)}.`;
 }
 
 /** Why a typed value cannot be saved, or null. Thousands separators are fine. */

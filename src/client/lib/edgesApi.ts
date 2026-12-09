@@ -30,9 +30,9 @@
  * Request-body types not in the contracts are declared here (`CreateProviderBody`,
  * `RelayPatch`, …); the coordinator may lift them into the contracts later.
  */
-import { createQuery, type QueryClient } from '@tanstack/svelte-query';
+import { createQueries, createQuery, type QueryClient } from '@tanstack/svelte-query';
 import { z } from 'zod';
-import { apiClient } from './api';
+import { ApiCallError, apiClient } from './api';
 import { noteOrigins } from './edgesLive';
 import { edgeInFlight, liveInterval, originBusy, originStamp, originStatusStamp } from './livePoll';
 import {
@@ -103,6 +103,7 @@ import {
   PreflightResponse,
   ProbeAuditResponse,
   ProbeManyRequestedResponse,
+  ProbeHistoryResponse,
   ProbeReachabilityMatrix,
   ProbeRequestedResponse,
   ProbeRunsResponse,
@@ -846,18 +847,50 @@ export const fetchProbeRuns = (targetKey: string, take = 50) =>
   apiClient.get(`${BASE}/probes?target=${enc(targetKey)}&take=${take}`, ProbeRunsResponse);
 export const fetchProbeMatrix = () =>
   apiClient.get(`${BASE}/probes/matrix`, ProbeReachabilityMatrix);
+/** The last 24 hours of checks by country and by address. */
+export const fetchProbeHistory = () =>
+  apiClient.get(`${BASE}/probes/history`, ProbeHistoryResponse);
 export const fetchProbeSummary = (range: ProbeRange) =>
   apiClient.get(`${BASE}/probes/summary?${probeRangeQs(range)}`, ProbeSummary);
 export const fetchProbeTargets = () =>
   apiClient.get(`${BASE}/probes/targets`, ProbeTargetsResponse);
 export const fetchProbeAudit = (take = 100) =>
   apiClient.get(`${BASE}/probes/audit?take=${take}`, ProbeAuditResponse);
-export const requestProbes = (targets: string[], sources?: string[]) =>
-  apiClient.post(
-    `${BASE}/probes`,
-    sources ? { targets, sources } : { targets },
-    ProbeManyRequestedResponse,
-  );
+/** The most targets one `POST probes` takes (`probes.requestMany`). */
+export const PROBE_REQUEST_MAX = 50;
+/**
+ * Ask probe runs for these targets. The list is deduplicated and sent in
+ * batches of at most `PROBE_REQUEST_MAX`, one after another, and the answers
+ * are joined. If a later batch is refused after an earlier one started runs,
+ * its targets and every one after it come back in `skipped` with the refusal's
+ * code (the hourly budget, usually), so the runs already asked are never lost.
+ * A refusal of the first batch is thrown as before.
+ */
+export async function requestProbes(
+  targets: string[],
+  sources?: string[],
+): Promise<ProbeManyRequestedResponse> {
+  const unique = [...new Set(targets)];
+  const out: ProbeManyRequestedResponse = { runIds: [], skipped: [] };
+  for (let i = 0; i < unique.length; i += PROBE_REQUEST_MAX) {
+    const batch = unique.slice(i, i + PROBE_REQUEST_MAX);
+    try {
+      const res = await apiClient.post(
+        `${BASE}/probes`,
+        sources ? { targets: batch, sources } : { targets: batch },
+        ProbeManyRequestedResponse,
+      );
+      out.runIds.push(...res.runIds);
+      out.skipped.push(...res.skipped);
+    } catch (err) {
+      if (i === 0) throw err;
+      const code = err instanceof ApiCallError ? err.payload.error.code : 'probe.request_failed';
+      out.skipped.push(...unique.slice(i).map((k) => `${k}: ${code}`));
+      break;
+    }
+  }
+  return out;
+}
 export const createProbeTarget = (body: ProbeTargetBody) =>
   apiClient.post(`${BASE}/probes/targets`, body, ProbeTargetCreatedResponse);
 export const updateProbeTarget = (id: string, body: Partial<ProbeTargetBody>) =>
@@ -948,6 +981,7 @@ export const edgeKeys = {
   probeSummary: (qs: string) => [...ROOT, 'probes', 'summary', qs] as const,
   probeAudit: [...ROOT, 'probes', 'audit'] as const,
   probeSources: [...ROOT, 'probes', 'sources'] as const,
+  probeHistory: [...ROOT, 'probes', 'history'] as const,
   countries: [...ROOT, 'countries'] as const,
   // Under `countries`: a mark or a check invalidates the view too.
   countryViewSummary: [...ROOT, 'countries', 'view-summary'] as const,
@@ -1358,6 +1392,15 @@ export const probeRunsQuery = (targetKey: () => string | null) =>
       ),
   }));
 
+/** The last 24 hours of checks by country and by address: 60 s. */
+export const probeHistoryQuery = () =>
+  createQuery(() => ({
+    queryKey: edgeKeys.probeHistory,
+    queryFn: fetchProbeHistory,
+    staleTime: 30_000,
+    refetchInterval: 60_000,
+  }));
+
 /** Whether each probe source brings back evidence: 30 s. */
 export const probeSourcesQuery = () =>
   createQuery(() => ({
@@ -1402,6 +1445,25 @@ export const countryViewSummaryQuery = () =>
   }));
 
 /** One country's view: 60 s. */
+/**
+ * Several countries in full at once (the Countries tab's ways-in matrix),
+ * under the same keys as the country page, so one read serves both.
+ */
+export const countryViewsQuery = (countries: () => readonly string[]) =>
+  createQueries(() => ({
+    queries: countries().map((c) => ({
+      queryKey: edgeKeys.countryView(c),
+      queryFn: () => fetchCountryView(c),
+      staleTime: 30_000,
+      refetchInterval: 60_000,
+    })),
+    combine: (results) => ({
+      views: results.map((r) => r.data).filter((d): d is CountryViewResponse => !!d),
+      pending: results.some((r) => r.isPending),
+      error: results.find((r) => r.isError)?.error ?? null,
+    }),
+  }));
+
 export const countryViewQuery = (country: () => string) =>
   createQuery(() => ({
     queryKey: edgeKeys.countryView(country()),

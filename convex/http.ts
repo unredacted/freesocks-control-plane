@@ -3865,6 +3865,9 @@ http.route({
         action: sp.get('action') ?? undefined,
         actorType: sp.get('actorType') ?? undefined,
         since,
+        targetType: sp.get('targetType') ?? undefined,
+        targetId: sp.get('targetId') ?? undefined,
+        limit: sp.get('limit') ? Number(sp.get('limit')) || undefined : undefined,
       }),
     );
   }),
@@ -4841,6 +4844,25 @@ http.route({
           family: typeof body.family === 'string' ? body.family : '',
           actorAdminId: admin.adminUserId,
         } as never),
+      );
+    } catch (err) {
+      return adminError(err);
+    }
+  }),
+});
+
+// Set up FCP's Done: the default becomes the first mode a node serves
+// (setupFlow.finish), never one whose pool is empty or unread. Before the
+// per-mode PATCH prefix so the path is never read as a mode slug.
+http.route({
+  path: '/api/v1/admin/connection-modes/served-default',
+  method: 'POST',
+  handler: httpAction(async (ctx, req) => {
+    const admin = await resolveAdmin(ctx, req, 'admin:settings:write');
+    if (!admin) return ADMIN_UNAUTH();
+    try {
+      return json(
+        await ctx.runMutation(internal.setupFlow.finish, { actorAdminId: admin.adminUserId }),
       );
     } catch (err) {
       return adminError(err);

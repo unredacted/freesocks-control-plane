@@ -130,6 +130,8 @@ export const summary = internalQuery({
           status: e.status,
           unreachableIn,
           mixedIn,
+          accountId: (e.accountId as string | undefined) ?? null,
+          locationId: (e.locationId as string | undefined) ?? null,
         });
       }
       counts.published += publishedCount(o.publishedEdgeIds);

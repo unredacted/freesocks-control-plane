@@ -35,6 +35,8 @@ import {
   type ClientCheckVerdict,
 } from '../src/shared/contracts/edgeCodes';
 import { writeAuditLog } from './lib/audit';
+import { appCheckMark } from './lib/checkHistory';
+import { recordCheckResult, scopeOfEdge } from './checkHistory';
 import { readStateJson, writeStateJson } from './lib/appStateJson';
 import {
   clientCheckService,
@@ -229,6 +231,15 @@ export const record = internalMutation({
     const edge = await ctx.db.get(edgeId);
     if (!edge) return { confirmed: false };
     await ctx.db.patch(edgeId, { clientCheck: result, updatedAt: Date.now() });
+    // The node's 24-hour app check bars (convex/checkHistory.ts).
+    await recordCheckResult(ctx, {
+      lane: 'app',
+      targetKind: 'edge',
+      targetRef: edgeId,
+      scope: await scopeOfEdge(ctx.db, edgeId),
+      mark: appCheckMark(result.verdict),
+      at: result.at,
+    });
     const relay = await ctx.db.get(edge.relayId);
     await writeAuditLog(ctx, {
       actorType: actorAdminId ? 'admin' : 'system',

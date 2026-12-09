@@ -314,6 +314,9 @@ export const AUDIT_PAYLOAD_ALLOWLIST: Readonly<Record<string, readonly string[]>
   // flags are non-secret but noisy; the row itself is the record).
   'admin.connection_mode.create': ['slug'],
   'admin.connection_mode.update': ['slug'],
+  // Set up FCP's Done (setupFlow.finish): the first mode a node serves became the
+  // default; `previous` is the default it replaced (non-secret mode ids).
+  'admin.connection_mode.default_picked': ['mode', 'previous'],
   'admin.connection_mode.delete': ['slug'],
   'admin.connection_mode_family.create': ['slug'],
   'admin.connection_mode_family.update': ['slug'],
@@ -361,6 +364,9 @@ export const AUDIT_PAYLOAD_ALLOWLIST: Readonly<Record<string, readonly string[]>
   'servers.setup.started': ['backendSlug', 'generation', 'adopt'],
   'servers.setup.changed': ['backendSlug', 'generation', 'change', 'originZone', 'addedModes'],
   'servers.setup.finished': ['backendSlug', 'state', 'code', 'step'],
+  // Set up FCP's "Let FCP manage this backend" (setupFlow.consent): the backend the
+  // operator agreed for and which of the two server switches it turned on.
+  'servers.manage.consented': ['backendSlug', 'changedKeys'],
   'servers.setup.group_renamed': ['backendSlug', 'from', 'to'],
   'servers.setup.templates_installed': ['backendSlug', 'templates', 'written'],
   'servers.node.registered': ['backendSlug', 'name', 'mode'],

@@ -1058,6 +1058,41 @@ describe('adminApi auditList filtering', () => {
     const future = await t.query(internal.adminApi.auditList, { since: Date.now() + 3_600_000 });
     expect(future.entries).toHaveLength(0);
   });
+
+  test("filters to one thing's history (an account page's Recent activity)", async () => {
+    const t = convexTest(schema, modules);
+    await t.run(async (ctx) => {
+      const a = { targetType: 'edge_provider_account', targetId: 'acct-1' };
+      await ctx.db.insert('auditLog', { actorType: 'admin', action: 'edge.provider.test', ...a });
+      await ctx.db.insert('auditLog', {
+        actorType: 'system',
+        action: 'edge.provider.qualify',
+        ...a,
+      });
+      await ctx.db.insert('auditLog', {
+        actorType: 'admin',
+        action: 'edge.provider.test',
+        targetType: 'edge_provider_account',
+        targetId: 'acct-2',
+      });
+      await ctx.db.insert('auditLog', { actorType: 'admin', action: 'admin.user.disable' });
+    });
+    const one = await t.query(internal.adminApi.auditList, {
+      targetType: 'edge_provider_account',
+      targetId: 'acct-1',
+      limit: 5,
+    });
+    expect(one.entries).toHaveLength(2);
+    expect(one.entries.every((e) => e.targetId === 'acct-1')).toBe(true);
+    // Newest first.
+    expect(one.entries[0]!.action).toBe('edge.provider.qualify');
+    const none = await t.query(internal.adminApi.auditList, {
+      targetType: 'edge_provider_account',
+      targetId: 'acct-1',
+      since: Date.now() + 3_600_000,
+    });
+    expect(none.entries).toHaveLength(0);
+  });
 });
 
 describe('adminApi setTheme + resolveTheme', () => {

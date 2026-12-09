@@ -37,7 +37,7 @@ import {
 import { EDGE_PROVIDER_IDS } from './edgeProviderIds';
 import { MAX_LIVE_EDGES_CEILING } from './edgeLimits';
 import { RealityClientRefusal } from './realityClients';
-import { ModeFronting } from './servers';
+import { CheckBars, ModeFronting } from './servers';
 import {
   LISTENER_PROTOCOL_IDS,
   LISTENER_SECURITY_IDS,
@@ -1552,6 +1552,10 @@ export const ProbeMatrixTarget = z.object({
   kind: ProbeTargetKind,
   ref: z.string(),
   label: z.string(),
+  /** What a page shows for it: an edge's name or IP, a node's own address, a domain, a host (null: none yet). */
+  address: z.string().nullable().default(null),
+  /** The node behind it (an edge or a node's own address); null for a domain or custom target. */
+  node: z.string().nullable().default(null),
   detail: z.string(),
   /** Scheduled by the cron (published edge, opted-in relay node, enabled custom target). */
   enabled: z.boolean(),
@@ -1635,6 +1639,29 @@ export const ProbeReachabilityMatrix = z.object({
   sources: z.array(ProbeSourceHealth).default([]),
 });
 export type ProbeReachabilityMatrix = z.infer<typeof ProbeReachabilityMatrix>;
+
+/**
+ * `GET probes/history`: the last 24 hours of checks by country (convex/checkHistory.ts
+ * `byCountry`, the rule in convex/lib/checkHistory.ts). 48 half-hour marks each, oldest
+ * first; anything with no result in the window is left out (a page hides that line).
+ */
+const CountryBarsZ = z.object({ country: z.string(), bars: CheckBars });
+export const ProbeHistoryResponse = z.object({
+  from: z.string(),
+  countries: z.array(CountryBarsZ),
+  targets: z.array(
+    z.object({
+      targetKind: z.enum(['edge', 'relay']),
+      targetRef: z.string(),
+      countries: z.array(CountryBarsZ),
+    }),
+  ),
+  app: z.array(
+    z.object({ targetKind: z.enum(['edge', 'relay']), targetRef: z.string(), bars: CheckBars }),
+  ),
+  truncated: z.boolean().default(false),
+});
+export type ProbeHistoryResponse = z.infer<typeof ProbeHistoryResponse>;
 
 // --- checks from each country (docs/edges.md "Checks from each country") ------------------------
 
@@ -2347,6 +2374,9 @@ export const RelayPoolEntry = z.object({
   status: z.string(),
   unreachableIn: z.array(z.string()),
   mixedIn: z.array(z.string()),
+  /** The provider account and location it lives in (null: adopted by hand, or older rows). */
+  accountId: z.string().nullable().default(null),
+  locationId: z.string().nullable().default(null),
 });
 export const RelayPoolSummary = z.object({
   relay: OriginAdmin,
@@ -3346,6 +3376,10 @@ export const ProvidersUsageResponse = z.object({
             qualified: z.boolean(),
             liveEdges: z.number(),
             maxLiveEdges: z.number().nullable(),
+            /** The account's in use / spare / retiring split, per location (same rule as the account's). */
+            published: z.number().default(0),
+            standby: z.number().default(0),
+            draining: z.number().default(0),
           }),
         )
         .default([]),

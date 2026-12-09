@@ -10,6 +10,28 @@
     /** Names the backend's nodes already have (enrolled or not). */
     takenNames: string[];
   }
+
+  /**
+   * Another flow's rail around these steps (Set up FCP, step 4): its title and
+   * steps on the rail, this flow's own place as the note on its step.
+   */
+  export interface AddNodeFrame {
+    title: string;
+    /** The outer flow's steps, given the note for the step that holds this one. */
+    steps: (note: string) => import('../ui/parts').StepDialogStep[];
+    /** The outer step that holds this flow. */
+    current: string;
+    /** A done outer step picked on the rail. */
+    onStep?: (id: string) => void;
+    /** Back from this flow's first step. */
+    onBackOut?: () => void;
+    /** The last step's primary button: on to the outer flow's next step. */
+    onFinish: () => void;
+    /** Its label ("Continue"). */
+    finishLabel: string;
+    /** The outer flow is the whole page (StepDialog `page`). */
+    page?: boolean;
+  }
 </script>
 
 <script lang="ts">
@@ -43,6 +65,9 @@
    * "Other ways" holds Add by hand and Adopt.
    *
    * Props: backends, onFront(slug, nodeUuid?), onByHand(slug), onAdopt(), onClose()
+   *   stepKey?: string      the URL parameter of its step (default `step`; Set up
+   *                         FCP holds its own `step`)
+   *   frame?: AddNodeFrame  another flow's rail around it (Set up FCP)
    */
   import { useQueryClient } from '@tanstack/svelte-query';
   import ChevronDown from '@lucide/svelte/icons/chevron-down';
@@ -99,13 +124,16 @@
     onByHand: (slug: string) => void;
     onAdopt: () => void;
     onClose: () => void;
+    stepKey?: string;
+    frame?: AddNodeFrame;
   }
-  let { backends, onFront, onByHand, onAdopt, onClose }: Props = $props();
+  let { backends, onFront, onByHand, onAdopt, onClose, stepKey = 'step', frame }: Props = $props();
   const qc = useQueryClient();
   const uid = $props.id();
 
   // --- where the flow is (the URL)
-  const stepParam = searchParam('step', 'serves');
+  // svelte-ignore state_referenced_locally
+  const stepParam = searchParam(stepKey, 'serves');
   const serverParam = searchParam('server');
   const modeParam = searchParam('mode');
   const nameParam = searchParam('name');
@@ -313,17 +341,27 @@
   function next() {
     if (step === 'serves') {
       if (!backend || !mode || !servable(mode)) return;
-      setSearchParams({ server: backend.slug, mode: mode.slug, step: 'name' });
+      setSearchParams({ server: backend.slug, mode: mode.slug, [stepKey]: 'name' });
     } else if (step === 'name') {
       tried = true;
       if (nameProblem || addressProblem) return;
-      setSearchParams({ name: name.trim(), step: 'run' });
+      setSearchParams({ name: name.trim(), [stepKey]: 'run' });
     } else if (step === 'run') {
       go('online');
+    } else if (frame) {
+      token = null;
+      tokenFor = null;
+      frame.onFinish();
     } else close();
   }
   const back = $derived(
-    step === 'name' ? () => go('serves') : step === 'run' ? () => go('name') : undefined,
+    step === 'name'
+      ? () => go('serves')
+      : step === 'run'
+        ? () => go('name')
+        : step === 'serves'
+          ? frame?.onBackOut
+          : undefined,
   );
   function close() {
     token = null;
@@ -382,6 +420,21 @@
     },
   ]);
 
+  // Inside another flow: this flow's place, as the note on the step that holds it.
+  const STEP_TITLES: Record<AddNodeStep, string> = {
+    serves: 'What it serves',
+    name: 'Name',
+    run: 'Run',
+    online: 'Online',
+  };
+  const frameNote = $derived(
+    step === 'online'
+      ? live
+        ? 'members get it'
+        : `stage ${Math.min(progress.at, 5)} of 5`
+      : `${STEP_TITLES[step]}, ${ADD_NODE_STEPS.indexOf(step) + 1} of ${ADD_NODE_STEPS.length}`,
+  );
+
   const heading = $derived(
     step === 'serves'
       ? 'What will this node serve?'
@@ -415,13 +468,15 @@
   const continueLabel = $derived(
     step === 'run'
       ? 'I ran it'
-      : step === 'online'
-        ? live
-          ? 'Done'
-          : stopped
-            ? 'Close'
-            : 'Close, keep running'
-        : 'Continue',
+      : step === 'online' && frame
+        ? frame.finishLabel
+        : step === 'online'
+          ? live
+            ? 'Done'
+            : stopped
+              ? 'Close'
+              : 'Close, keep running'
+          : 'Continue',
   );
   const continueDisabled = $derived(
     step === 'serves'
@@ -491,10 +546,11 @@
 
 <StepDialog
   open={true}
-  title="New node"
-  {steps}
-  current={step}
-  onStep={(id) => go(id as AddNodeStep)}
+  page={frame?.page ?? false}
+  title={frame?.title ?? 'New node'}
+  steps={frame ? frame.steps(frameNote) : steps}
+  current={frame?.current ?? step}
+  onStep={frame ? frame.onStep : (id) => go(id as AddNodeStep)}
   mode={step === 'run' && installer
     ? {
         label: 'How to run it',

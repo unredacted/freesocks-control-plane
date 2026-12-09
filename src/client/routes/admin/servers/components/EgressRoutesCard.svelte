@@ -4,17 +4,13 @@
    * send out through Cloudflare WARP on each node instead of the node's own
    * address, and each backend's stage: Off, Provision (the node role installs
    * WARP on its next run), Active (the backend's config routes the sites
-   * through it). Lives on Servers -> Backends, below Node logging privacy.
+   * through it). Lives on Settings -> Backends, below Node logging privacy;
+   * its copy is in ../lib/backendSettingsWords.ts (one sentence shows, the
+   * rest under More). Backends FCP has not set up fold into one last line.
    */
   import { createMutation, useQueryClient } from '@tanstack/svelte-query';
   import { toast } from 'svelte-sonner';
-  import {
-    Card,
-    CardHeader,
-    CardTitle,
-    CardDescription,
-    CardContent,
-  } from '@client/components/ui/card';
+  import RouteIcon from '@lucide/svelte/icons/route';
   import { Button } from '@client/components/ui/button';
   import { Switch } from '@client/components/ui/switch';
   import { Label } from '@client/components/ui/label';
@@ -28,6 +24,16 @@
   } from '@client/lib/serversApi';
   import type { EgressBackendState, EgressView } from '@shared/contracts/servers';
   import { ago } from '../lib/words';
+  import Link from '@client/components/Link.svelte';
+  import { edgesPaths } from '../../edges/lib/routes';
+  import {
+    EGRESS_ABOUT,
+    EGRESS_QUIC_HELP,
+    EGRESS_SITES_HELP,
+    notSetUpLine,
+  } from '../lib/backendSettingsWords';
+  import Card from '../ui/Card.svelte';
+  import MoreText from '../../edges/components/MoreText.svelte';
 
   type Backend = EgressView['backends'][number];
 
@@ -153,46 +159,49 @@
   }
 
   const lines = $derived(text.split('\n'));
+  const setUp = $derived(egress.data?.backends.filter((b) => b.setUp) ?? []);
+  const notSetUp = $derived(
+    notSetUpLine(egress.data?.backends.filter((b) => !b.setUp).map((b) => b.name) ?? []),
+  );
 </script>
 
-<Card>
-  <CardHeader>
-    <CardTitle class="text-base">Egress routes</CardTitle>
-    <CardDescription>
-      Sends the sites below from Freedom modes out through Cloudflare WARP on each node, instead of
-      the node's own address. Some sites, Google among them, refuse datacenter addresses. Privacy
-      modes never use it. If WARP stops answering on a node, new connections to these sites go out
-      directly within about a minute. Connections already open stay where they are.
-    </CardDescription>
-  </CardHeader>
-  <CardContent class="space-y-5 text-sm">
+<Card label="Egress routes" icon={RouteIcon} foot={notSetUp ? notSetUpFoot : undefined}>
+  <div class="flex flex-col gap-4 px-4 pb-4 text-sm sm:px-[18px]">
+    <p class="text-muted-foreground m-0"><MoreText text={EGRESS_ABOUT} /></p>
     {#if egress.isError}
-      <p class="text-muted-foreground">Could not load egress routes.</p>
+      <p class="text-muted-foreground m-0">Could not load egress routes.</p>
     {:else if egress.data}
       {@const d = egress.data}
       {#if !d.manageEnabled}
-        <p class="rounded-md border px-3 py-2 text-muted-foreground">
-          Server changes are switched off in Servers settings, so nothing here can be changed.
+        <p class="text-muted-foreground m-0 rounded-md border px-3 py-2">
+          Changes from here are off, so nothing here can be changed.
+          <Link
+            href={edgesPaths.settings({ field: 'manage.enabled' })}
+            class="text-primary underline underline-offset-4"
+          >
+            Settings
+          </Link>
         </p>
       {/if}
 
-      <div class="space-y-2">
-        <label class="block text-xs text-muted-foreground" for="egress-sites">
-          Sites, one per line: <code>domain:example.com</code> (the site and everything under it) or
-          <code>full:www.example.com</code>
-          (that name only). At most {d.maxRules}.
-        </label>
+      <div class="flex flex-col gap-2">
+        <div>
+          <label class="block font-medium" for="egress-sites">
+            Sites, one per line, at most {d.maxRules}
+          </label>
+          <p class="text-muted-foreground m-0 text-xs"><MoreText text={EGRESS_SITES_HELP} /></p>
+        </div>
         <textarea
           id="egress-sites"
-          rows={8}
+          rows={6}
           value={text}
           oninput={(e) => (draft = (e.currentTarget as HTMLTextAreaElement).value)}
           disabled={!d.manageEnabled}
           spellcheck="false"
-          class="w-full rounded-md border border-input bg-background px-3 py-2 font-mono text-xs"
+          class="border-input bg-background w-full rounded-md border px-3 py-2 font-mono text-xs"
         ></textarea>
         {#if lineErrors.length}
-          <ul class="space-y-0.5 text-xs text-destructive">
+          <ul class="text-destructive space-y-0.5 text-xs">
             {#each lineErrors as e (e.line)}
               <li>Line {e.line} ({lines[e.line - 1]?.trim() ?? ''}): {e.error}</li>
             {/each}
@@ -226,73 +235,70 @@
         <Switch
           id="egress-quic"
           class="mt-0.5"
+          aria-describedby="egress-quic-help"
           disabled={!d.manageEnabled || saveQuic.isPending}
           checked={d.config.dropQuic}
           onCheckedChange={(v: boolean) => saveQuic.mutate(v)}
         />
-        <div class="space-y-0.5">
+        <div class="min-w-0 space-y-0.5">
           <Label for="egress-quic">Drop QUIC to these sites</Label>
-          <p class="text-xs text-muted-foreground">
-            WARP here carries TCP only. With this on, QUIC to these sites is always dropped, even
-            while WARP is down, and apps fall back to TCP.
+          <p id="egress-quic-help" class="text-muted-foreground m-0 text-xs">
+            <MoreText text={EGRESS_QUIC_HELP} />
           </p>
         </div>
       </div>
-
-      <div class="space-y-3">
-        {#each d.backends as b (b.id)}
-          <div class="space-y-1.5 rounded-md border px-3 py-2.5">
-            <div class="flex flex-wrap items-center justify-between gap-2">
-              <span class="font-medium">{b.name}</span>
-              {#if b.setUp}
-                <div class="flex gap-1" role="group" aria-label={`Egress routes on ${b.name}`}>
-                  {#each STATES as s (s.id)}
-                    <Button
-                      size="sm"
-                      variant={b.state === s.id ? 'default' : 'outline'}
-                      aria-pressed={b.state === s.id}
-                      disabled={!d.manageEnabled || setState.isPending || b.state === s.id}
-                      onclick={() => choose(b, s.id)}
-                    >
-                      {s.label}
-                    </Button>
-                  {/each}
-                </div>
-              {/if}
-            </div>
-            {#if !b.setUp}
-              <p class="text-xs text-muted-foreground">FCP has not set up this backend.</p>
-            {:else if b.freedomTransports === 0}
-              <p class="text-xs text-muted-foreground">This backend serves no Freedom mode.</p>
-            {:else}
-              {#if b.state !== 'off'}
-                <p class="text-xs text-muted-foreground">{nodesLine(b)}</p>
-                {#if b.state === 'active'}
-                  {#each b.attention as name (name)}
-                    <p class="text-xs text-amber-600 dark:text-amber-400">
-                      {name}: WARP not confirmed. It sends these sites out directly until WARP
-                      answers there.
-                    </p>
-                  {/each}
-                {:else}
-                  {#each b.nodes.filter((n) => n.state === 'waiting') as n (n.name)}
-                    <p class="text-xs text-amber-600 dark:text-amber-400">
-                      {n.name}: waiting for the node role to install WARP.
-                    </p>
-                  {/each}
-                {/if}
-              {/if}
-              {@const pl = profileLine(b)}
-              {#if pl}
-                <p class="text-xs text-muted-foreground">{pl}</p>
-              {/if}
-            {/if}
-          </div>
-        {/each}
-      </div>
     {/if}
-  </CardContent>
+  </div>
+
+  {#each setUp as b (b.id)}
+    {@const d = egress.data!}
+    <div class="border-border/70 space-y-1.5 border-t px-4 py-3 text-sm sm:px-[18px]">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <span class="min-w-0 truncate font-medium">{b.name}</span>
+        <div class="flex gap-1" role="group" aria-label={`Egress routes on ${b.name}`}>
+          {#each STATES as s (s.id)}
+            <Button
+              size="sm"
+              variant={b.state === s.id ? 'default' : 'outline'}
+              aria-pressed={b.state === s.id}
+              disabled={!d.manageEnabled || setState.isPending || b.state === s.id}
+              onclick={() => choose(b, s.id)}
+            >
+              {s.label}
+            </Button>
+          {/each}
+        </div>
+      </div>
+      {#if b.freedomTransports === 0}
+        <p class="text-muted-foreground m-0 text-xs">This backend serves no Freedom mode.</p>
+      {:else}
+        {#if b.state !== 'off'}
+          <p class="text-muted-foreground m-0 text-xs">{nodesLine(b)}</p>
+          {#if b.state === 'active'}
+            {#each b.attention as name (name)}
+              <p class="text-warning m-0 text-xs">
+                {name}: WARP not confirmed. It sends these sites out directly until WARP answers
+                there.
+              </p>
+            {/each}
+          {:else}
+            {#each b.nodes.filter((n) => n.state === 'waiting') as n (n.name)}
+              <p class="text-warning m-0 text-xs">
+                {n.name}: waiting for the node role to install WARP.
+              </p>
+            {/each}
+          {/if}
+        {/if}
+        {@const pl = profileLine(b)}
+        {#if pl}
+          <p class="text-muted-foreground m-0 text-xs">{pl}</p>
+        {/if}
+      {/if}
+    </div>
+  {/each}
 </Card>
+
+{#snippet notSetUpFoot()}{notSetUp}{/snippet}
 
 <AlertDialog.Root open={!!confirming} onOpenChange={(o) => !o && (confirming = null)}>
   <AlertDialog.Content>

@@ -178,6 +178,83 @@ export const TransportView = z.object({
 });
 export type TransportView = z.infer<typeof TransportView>;
 
+/**
+ * One half hour of checks (docs/servers.md "Node numbers"): none (no result),
+ * ok (every result ok), bad (at least half failed), warn (anything else).
+ */
+export const CheckMark = z.enum(['ok', 'warn', 'bad', 'none']);
+export type CheckMark = z.infer<typeof CheckMark>;
+/** 48 half hours, oldest first, the current half hour last. */
+export const CheckBars = z.array(CheckMark);
+const CountryBars = z.object({ country: z.string(), bars: CheckBars });
+
+/**
+ * A node's numbers (convex/lib/nodeNumbers.ts, whose Convex validators name the
+ * same fields). Each is null when it is not known: the page drops that line.
+ */
+export const NodeNumbers = z.object({
+  /** Active keys whose app was last pinned to this node, per mode group. Null until the first recount. */
+  keys: z
+    .object({
+      total: z.number(),
+      byGroup: z.array(z.object({ groupUuid: z.string(), keys: z.number() })),
+      /** When the last full recount finished (the live count moves between recounts). */
+      countedAt: z.string().nullable(),
+    })
+    .nullable(),
+  /** People online as the backend last reported, and the most in one half hour over the last day. */
+  online: z
+    .object({
+      now: z.number(),
+      peak24h: z.number().nullable(),
+      peakAt: z.string().nullable(),
+      /** The most online per half hour, oldest first (only half hours with a reading). */
+      line: z.array(z.object({ at: z.string(), max: z.number() })),
+    })
+    .nullable(),
+  /** Bytes moved so far today (the UTC day `day`), up and down together. */
+  trafficToday: z.object({ bytes: z.number(), day: z.string(), at: z.string() }).nullable(),
+  /** The 5-minute load average over the cores (percent may pass 100). */
+  cpu: z.object({ load5: z.number(), cores: z.number(), percent: z.number() }).nullable(),
+  /** When the backend's node list was last read. */
+  statsAt: z.string().nullable(),
+});
+export type NodeNumbers = z.infer<typeof NodeNumbers>;
+
+export const NODE_NUMBERS_UNKNOWN: NodeNumbers = {
+  keys: null,
+  online: null,
+  trafficToday: null,
+  cpu: null,
+  statsAt: null,
+};
+
+/**
+ * A node's last 24 hours of checks as bars: the whole node, per transport (FCP's
+ * app check, and per country from Reachability) and per address (an edge, or
+ * the node's own origin address at one port). `bars` is null when nothing was
+ * checked in the window.
+ */
+export const NodeChecks = z.object({
+  /** The start of the first half hour. */
+  from: z.string(),
+  bars: CheckBars.nullable(),
+  transports: z.array(
+    z.object({ tag: z.string(), app: CheckBars.nullable(), countries: z.array(CountryBars) }),
+  ),
+  addresses: z.array(
+    z.object({
+      targetKind: z.enum(['edge', 'relay']),
+      targetRef: z.string(),
+      port: z.number().nullable(),
+      tag: z.string().nullable(),
+      app: CheckBars.nullable(),
+      countries: z.array(CountryBars),
+    }),
+  ),
+});
+export type NodeChecks = z.infer<typeof NodeChecks>;
+
 export const NodeView = z.object({
   nodeUuid: z.string(),
   name: z.string(),
@@ -197,6 +274,10 @@ export const NodeView = z.object({
    * or not counted yet.
    */
   frontKeys: z.object({ stale: z.number(), total: z.number() }).nullable().default(null),
+  /** Keys, people online, traffic today and CPU (docs/servers.md "Node numbers"). */
+  numbers: NodeNumbers.default(NODE_NUMBERS_UNKNOWN),
+  /** The last 24 hours of checks; null from a server that does not send them yet. */
+  checks: NodeChecks.nullable().default(null),
   profile: z
     .object({
       profileUuid: z.string(),

@@ -26,7 +26,7 @@
    *   open: boolean                       (bindable)
    *   title: string                       the flow ("New node"), on the rail
    *   steps: StepDialogStep[]             { id, title, note?, summary? } in order (parts.ts)
-   *   current: string                     the step shown
+   *   current: string                     the step shown (one no step has: the page after them, "Done")
    *   done?: string[]                     steps already done out of order (see stepStates)
    *   onStep?: (id: string) => void       go back to a done step from the rail; no links without it
    *   mode?: StepDialogMode               the segmented toggle at the top of the rail
@@ -44,6 +44,8 @@
    *   footerActions?: Snippet             more buttons, before the primary one ("Open the node")
    *   children: Snippet                   the current step's body
    *   onOpenChange?: (open: boolean) => void
+   *   page?: boolean                      the dialog is the whole page (Set up FCP): it fills the
+   *                                       window, the step held to a readable width
    */
   import type { Snippet } from 'svelte';
   import { MediaQuery } from 'svelte/reactivity';
@@ -79,6 +81,7 @@
     footerActions?: Snippet;
     children: Snippet;
     onOpenChange?: (open: boolean) => void;
+    page?: boolean;
   }
   let {
     open = $bindable(false),
@@ -102,7 +105,10 @@
     footerActions,
     children,
     onOpenChange,
+    page = false,
   }: Props = $props();
+  // The whole page: the step and its buttons keep a readable width in a wide window.
+  const pageWidth = $derived(page ? 'mx-auto w-full max-w-[760px]' : '');
 
   const phone = new MediaQuery('max-width: 639.98px');
   const states = $derived(stepStates(steps, current, done));
@@ -113,6 +119,8 @@
     ),
   );
   const step = $derived(steps[index]);
+  // `current` names no step: the page after them (every step done).
+  const afterSteps = $derived(!steps.some((s) => s.id === current));
   const note = $derived(
     running ? 'Closing this keeps it going. The page shows the same steps.' : railNote,
   );
@@ -268,53 +276,59 @@
 {#snippet frame()}
   {@render rail()}
   <div class="bg-background flex min-h-0 min-w-0 flex-1 flex-col">
-    <div class="min-h-0 flex-1 overflow-y-auto px-5 pt-5 pb-4 sm:px-6">
-      <div class="flex items-center gap-3">
-        {@render dots()}
-        <span class="text-xs font-semibold sm:hidden">{title}</span>
-        <p class="text-muted-foreground text-xs" data-slot="step-kicker">
-          Step {index + 1} of {steps.length}
-        </p>
+    <div class={cn('min-h-0 flex-1 overflow-y-auto px-5 pt-5 pb-4 sm:px-6', page && 'sm:pt-10')}>
+      <div class={pageWidth}>
+        <div class="flex items-center gap-3">
+          {@render dots()}
+          <span class="text-xs font-semibold sm:hidden">{title}</span>
+          <!-- A page after the steps (a flow's Done) is not one of them: no "Step n of m". -->
+          {#if afterSteps}
+            <p class="text-muted-foreground text-xs" data-slot="step-kicker">Done</p>
+          {:else}
+            <p class="text-muted-foreground text-xs" data-slot="step-kicker">
+              Step {index + 1} of {steps.length}
+            </p>
+          {/if}
+        </div>
+        {#if phone.current}{@render toggle('mt-3 mb-4')}{/if}
+        <DialogPrimitive.Title
+          bind:ref={headingEl}
+          tabindex={-1}
+          class="font-display mt-0.5 mb-1 text-[22px] leading-tight font-bold outline-none"
+        >
+          {heading ?? step?.title ?? title}
+        </DialogPrimitive.Title>
+        {#if description}
+          <DialogPrimitive.Description class="text-body text-[13.5px]">
+            {description}
+          </DialogPrimitive.Description>
+        {:else}
+          <DialogPrimitive.Description class="sr-only">{title}</DialogPrimitive.Description>
+        {/if}
+        <div class="mt-4">{@render children()}</div>
+        {#if note}<p class="text-muted-foreground mt-4 text-xs sm:hidden">{note}</p>{/if}
       </div>
-      {#if phone.current}{@render toggle('mt-3 mb-4')}{/if}
-      <DialogPrimitive.Title
-        bind:ref={headingEl}
-        tabindex={-1}
-        class="font-display mt-0.5 mb-1 text-[22px] leading-tight font-bold outline-none"
-      >
-        {heading ?? step?.title ?? title}
-      </DialogPrimitive.Title>
-      {#if description}
-        <DialogPrimitive.Description class="text-body text-[13.5px]">
-          {description}
-        </DialogPrimitive.Description>
-      {:else}
-        <DialogPrimitive.Description class="sr-only">{title}</DialogPrimitive.Description>
-      {/if}
-      <div class="mt-4">{@render children()}</div>
-      {#if note}<p class="text-muted-foreground mt-4 text-xs sm:hidden">{note}</p>{/if}
     </div>
     {#if onBack || onContinue || footerNote || footerActions}
-      <div
-        class="flex shrink-0 flex-wrap items-center gap-2 border-t px-5 py-3 sm:px-6"
-        data-slot="step-footer"
-      >
-        {#if onBack}
-          <Button variant="ghost" class="text-muted-foreground" onclick={onBack}>
-            {backLabel}
-          </Button>
-        {/if}
-        <div class="ms-auto flex flex-wrap items-center justify-end gap-2">
-          {#if footerNote}
-            <span class="text-muted-foreground text-[12.5px]">{@render footerNote()}</span>
-          {/if}
-          {#if footerActions}{@render footerActions()}{/if}
-          {#if onContinue}
-            <Button onclick={onContinue} disabled={continueDisabled || continueBusy}>
-              {#if continueBusy}<LoaderCircle class="animate-spin" aria-hidden="true" />{/if}
-              {continueLabel}
+      <div class="shrink-0 border-t px-5 py-3 sm:px-6" data-slot="step-footer">
+        <div class={cn('flex flex-wrap items-center gap-2', pageWidth)}>
+          {#if onBack}
+            <Button variant="ghost" class="text-muted-foreground" onclick={onBack}>
+              {backLabel}
             </Button>
           {/if}
+          <div class="ms-auto flex flex-wrap items-center justify-end gap-2">
+            {#if footerNote}
+              <span class="text-muted-foreground text-[12.5px]">{@render footerNote()}</span>
+            {/if}
+            {#if footerActions}{@render footerActions()}{/if}
+            {#if onContinue}
+              <Button onclick={onContinue} disabled={continueDisabled || continueBusy}>
+                {#if continueBusy}<LoaderCircle class="animate-spin" aria-hidden="true" />{/if}
+                {continueLabel}
+              </Button>
+            {/if}
+          </div>
         </div>
       </div>
     {/if}
@@ -339,7 +353,12 @@
       data-slot="step-dialog"
       class={cn(
         DIALOG_FIT,
-        'grid max-h-[min(40rem,calc(100dvh-2rem))] min-h-[26rem] grid-cols-[230px_minmax(0,1fr)] gap-0 overflow-hidden rounded-[14px] p-0 sm:max-w-[860px]',
+        // One row held to the dialog's height: a long step scrolls inside the
+        // pane and the footer stays in view (an auto row grew past it).
+        'grid max-h-[min(40rem,calc(100dvh-2rem))] min-h-[26rem] grid-cols-[230px_minmax(0,1fr)] grid-rows-[minmax(0,1fr)] gap-0 overflow-hidden rounded-[14px] p-0 sm:max-w-[860px]',
+        // The whole page: the window, edge to edge (nothing shows behind it).
+        page &&
+          'inset-0 h-dvh max-h-none w-full max-w-none translate-x-0 translate-y-0 grid-cols-[260px_minmax(0,1fr)] rounded-none ring-0 data-closed:zoom-out-100 data-open:zoom-in-100 sm:max-w-none',
       )}
     >
       {@render frame()}

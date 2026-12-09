@@ -10,14 +10,15 @@
    *
    * Props:
    *   states: CheckState[]   'ok' | 'warn' | 'bad' | 'none', oldest first
-   *   count?: number         how many bars (default 48)
+   *   count?: number         how many bars (default 48); they always span 24 hours, so
+   *                          24 bars are hourly and each bar's hover age follows
    *   height?: number        in px (default 22; 16 inside a table cell, 34 in a detail card)
    *   axis?: boolean | string[]   labels under the bars: true = "24 h ago", "12 h", "now"
    *   label?: string         the summary's lead (default "Last 24 hours")
    *   class?: string
    */
   import { cn } from '@client/lib/utils';
-  import { BAR_COUNT, barsSummary, barTitle, fitBars, type CheckState } from './parts';
+  import { BAR_COUNT, BAR_SPAN_MS, barsSummary, barTitle, fitBars, type CheckState } from './parts';
 
   interface Props {
     states: readonly CheckState[];
@@ -37,6 +38,8 @@
   }: Props = $props();
 
   const bars = $derived(fitBars(states, count));
+  /** One bar's span: the 24 hours shared out over the bars drawn. */
+  const spanMs = $derived((BAR_COUNT * BAR_SPAN_MS) / bars.length);
   const summary = $derived(barsSummary(bars, label));
   const labels = $derived(axis === true ? ['24 h ago', '12 h', 'now'] : axis || []);
   const LOOK: Record<CheckState, string> = {
@@ -58,7 +61,7 @@
       <i
         class={cn('min-w-[2px] flex-1 rounded-[1.5px]', LOOK[state])}
         data-state={state}
-        title={barTitle(i, bars.length, state)}
+        title={barTitle(i, bars.length, state, spanMs)}
       ></i>
     {/each}
   </div>

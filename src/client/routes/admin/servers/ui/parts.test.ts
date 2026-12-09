@@ -115,6 +115,9 @@ describe('check bars', () => {
     expect(barsSummary(['none', 'none'])).toBe('Last 24 hours: no checks yet.');
     expect(barTitle(47, 48, 'ok')).toBe('Last half hour: passed');
     expect(barTitle(44, 48, 'bad')).toBe('1 h 30 min ago: failed');
+    // Hourly bars (24 over the same day): the oldest is about 23 h old.
+    expect(barTitle(23, 24, 'ok', 60 * 60_000)).toBe('Last hour: passed');
+    expect(barTitle(0, 24, 'bad', 60 * 60_000)).toBe('23 h ago: failed');
   });
 });
 

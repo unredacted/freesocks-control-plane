@@ -25,19 +25,28 @@
    * families could not be tested from anywhere (FCP's own server has no IPv6,
    * say) says so in one quiet line ("not checked from outside over IPv6").
    *
-   * With the checks from each country on, each new address says how it fares
-   * from every checked country as its first round comes back ("IR: checking",
-   * then works or blocked); the checks read every 4 s while the run is live.
+   * With the checks from each country on, a small table (RunCountryTable, one
+   * row per transport, one flag column per checked country) says how the new
+   * addresses fare as their first round comes back ("checking", then works or
+   * blocked); the checks read every 4 s while the run is live.
    *
-   * Props: runId; onClose()
+   * Drawn as the Run step of Front a node (FrontNodeDialog, `layout="dialog"`):
+   * a progress bar over the four stages (done, the one under way with its
+   * time, still to come), the country table,
+   * and the card when the run needs you. There the dialog's footer carries
+   * Close, Cancel fronting, Try again and Open the node (`onState` tells it
+   * the run, and `cancel()` / `tryAgain()` are exported for it); inline (the
+   * node page) the same buttons sit under the progress.
+   *
+   * Props: runId; onClose(); layout?: 'inline' | 'dialog';
+   *   onState?: ({ run, busy }) => void   the run as last read, and whether a button's call is under way
    */
   import { createMutation, useQueryClient } from '@tanstack/svelte-query';
   import { toast } from 'svelte-sonner';
   import Check from '@lucide/svelte/icons/check';
-  import { Badge } from '@client/components/ui/badge';
+  import LoaderCircle from '@lucide/svelte/icons/loader-circle';
   import { Button } from '@client/components/ui/button';
   import { Skeleton } from '@client/components/ui/skeleton';
-  import { countryName } from '@client/lib/countries';
   import * as Select from '@client/components/ui/select';
   import { router } from '@client/stores/router.svelte';
   import { adminConnectionModesQuery } from '@client/lib/queries';
@@ -47,9 +56,11 @@
     moreDirectWords,
     needButtons,
     runTestLines,
-    runLineName,
     runNotCheckedLines,
     runPickLines,
+    runCountryTable,
+    accountNames,
+    type AccountNameOf,
     runListenerName,
     type NeedAction,
     type TestItem,
@@ -84,14 +95,21 @@
   import { durationLabel } from '../lib/time';
   import { cn } from '@client/lib/utils';
   import PausedCard from './PausedCard.svelte';
+  import { toneOfBadge } from '../../servers/ui/parts';
+  import type { SetupRunAdmin } from '@shared/contracts/edges';
   import TestCard from './TestCard.svelte';
+  import RunCountryTable from './RunCountryTable.svelte';
   import { PLAIN_STAGES, plainStage, runIsLive } from './runStages';
 
   interface Props {
     runId: string;
     onClose: () => void;
+    layout?: 'inline' | 'dialog';
+    onState?: (s: { run: SetupRunAdmin | null; busy: boolean }) => void;
+    /** What the steps before this one call each account (Front a node); else the run's own plan. */
+    accountNameOf?: AccountNameOf;
   }
-  let { runId, onClose }: Props = $props();
+  let { runId, onClose, layout = 'inline', onState, accountNameOf }: Props = $props();
 
   const qc = useQueryClient();
   const runQ = setupRunQuery(() => runId);
@@ -102,6 +120,7 @@
   const needCopy = $derived(need ? setupRunNeedCopy(need.code) : null);
   const buttons = $derived(need ? needButtons(need.code) : null);
   const latest = $derived(run?.events.at(-1) ?? null);
+  const nameOfAccount = $derived(accountNameOf ?? accountNames(run?.plan.accounts ?? []));
 
   // Elapsed in the current attempt (a retry starts the clock again), ticking while live.
   let now = $state(Date.now());
@@ -121,16 +140,16 @@
 
   // The new addresses from each checked country, as their first round comes back.
   const countriesQ = edgeCountriesQuery({ busy: () => live });
-  const countryAddresses = $derived.by(() => {
+  const countryTable = $derived.by(() => {
     const data = countriesQ.data;
-    if (!run || !data?.enabled || data.countries.length === 0) return [];
-    return run.listeners
-      .filter((l): l is typeof l & { edgeId: string } => l.edgeId !== null)
-      .map((l) => ({
-        edgeId: l.edgeId,
-        name: runLineName(run, l.edgeId, l.listenerKey) ?? 'New address',
-        chips: edgeCountryLines(data, l.edgeId).map((line) => countryChip(line, now, live)),
-      }));
+    if (!run || !data?.enabled || data.countries.length === 0) return null;
+    const table = runCountryTable(run, (edgeId) =>
+      edgeCountryLines(data, edgeId).map((line) => {
+        const c = countryChip(line, now, live);
+        return { ...c, tone: toneOfBadge(c.tone) };
+      }),
+    );
+    return table.rows.length > 0 ? table : null;
   });
 
   const refresh = () => {
@@ -149,7 +168,7 @@
   // on once every line works. Between a tick and the rebuilt card (the run is
   // briefly `running` at try_it) the card stays up with its answers locked.
   const lines = $derived(run ? runTestLines(run) : { items: [], done: new Set<string>() });
-  const pickLines = $derived(run ? runPickLines(run) : []);
+  const pickLines = $derived(run ? runPickLines(run, nameOfAccount) : []);
   const notChecked = $derived(run ? runNotCheckedLines(run) : []);
   const testing = $derived(
     !!run &&
@@ -273,7 +292,12 @@
         return;
     }
   }
-  const cancel = () =>
+  $effect(() => {
+    onState?.({ run, busy: act.isPending });
+  });
+  /** The dialog's Try again (a stopped run). */
+  export const tryAgain = () => retry();
+  export const cancel = () =>
     act.mutate(async () => {
       const r = await cancelSetupRun(runId);
       toast.message(
@@ -293,27 +317,59 @@
 {:else if runQ.isError || !run}
   <AdminListState error={runQ.error} onRetry={() => void runQ.refetch()} />
 {:else}
-  <ol class="space-y-2" aria-label="Progress">
+  {@const doneAll = run.state === 'done' || run.state === 'done_unbound'}
+  {@const shown = doneAll ? PLAIN_STAGES.length : Math.max(0, step - 1)}
+  <div
+    class="bg-muted h-1.5 overflow-hidden rounded-full"
+    role="progressbar"
+    aria-label="Progress"
+    aria-valuemin={0}
+    aria-valuemax={PLAIN_STAGES.length}
+    aria-valuenow={shown}
+  >
+    <div
+      class={cn(
+        'h-full rounded-full transition-[width] duration-500',
+        run.state === 'failed' || run.state === 'cancelled' ? 'bg-destructive/70' : 'bg-primary',
+      )}
+      style:width={`${Math.max(6, (shown / PLAIN_STAGES.length) * 100)}%`}
+    ></div>
+  </div>
+  <ol class="divide-y" aria-label="Stages">
     {#each PLAIN_STAGES as label, i (label)}
       {@const n = i + 1}
-      {@const state = n < step ? 'done' : n === step && live ? 'now' : 'todo'}
-      <li class="flex items-center gap-3 text-sm">
-        <span
-          class={cn(
-            'flex size-6 shrink-0 items-center justify-center rounded-full border text-xs',
-            state === 'done' && 'border-emerald-500 bg-emerald-500 text-white',
-            state === 'now' && 'border-primary text-primary',
-            state === 'todo' && 'text-muted-foreground',
-          )}
-          aria-hidden="true"
-        >
-          {#if state === 'done'}<Check class="size-3.5" />{:else}{n}{/if}
+      {@const state =
+        n < step || doneAll
+          ? 'done'
+          : n === step && live
+            ? 'now'
+            : n === step && !live && run.state !== 'cancelled'
+              ? 'stopped'
+              : 'todo'}
+      <li class="grid grid-cols-[22px_minmax(0,1fr)_auto] items-center gap-2.5 py-2 text-[13.5px]">
+        <span class="grid size-[22px] place-items-center" aria-hidden="true">
+          {#if state === 'done'}
+            <Check class="text-success size-4" />
+          {:else if state === 'now'}
+            <LoaderCircle class="text-info size-4 animate-spin motion-reduce:animate-none" />
+          {:else if state === 'stopped'}
+            <span class="bg-destructive size-2 rounded-full"></span>
+          {:else}
+            <span class="text-muted-foreground">·</span>
+          {/if}
         </span>
         <span
-          class={cn(state === 'now' && 'font-medium', state === 'todo' && 'text-muted-foreground')}
+          class={cn(
+            state === 'now' && 'font-semibold',
+            state === 'todo' && 'text-muted-foreground',
+          )}
         >
           {label}
           {#if state === 'now'}<span class="sr-only"> (now)</span>{/if}
+          {#if state === 'stopped'}<span class="sr-only"> (stopped here)</span>{/if}
+        </span>
+        <span class="text-muted-foreground font-mono text-xs">
+          {#if state === 'now'}{elapsed}{:else if state === 'stopped'}stopped{/if}
         </span>
       </li>
     {/each}
@@ -326,25 +382,8 @@
       {/each}
     </ul>
   {/if}
-  {#if countryAddresses.length > 0}
-    <section class="space-y-1 text-sm" aria-label="From each country">
-      <p class="font-medium">From each country</p>
-      <ul class="space-y-1">
-        {#each countryAddresses as a (a.edgeId)}
-          <li class="flex flex-wrap items-center gap-1">
-            <span class="me-1">{a.name}</span>
-            {#each a.chips as c (c.country)}
-              <Badge
-                variant={c.tone}
-                title={[countryName(c.country, 'en'), c.title].filter(Boolean).join('. ')}
-              >
-                {c.country}: {c.label}
-              </Badge>
-            {/each}
-          </li>
-        {/each}
-      </ul>
-    </section>
+  {#if countryTable}
+    <RunCountryTable table={countryTable} />
   {/if}
   {#if notChecked.length > 0}
     <ul class="text-muted-foreground space-y-0.5 text-sm" aria-label="Outside check">
@@ -388,13 +427,13 @@
   </p>
 
   {#if run.state === 'done'}
-    <div class="space-y-3 rounded-md border border-emerald-500/40 bg-emerald-500/10 p-3 text-sm">
+    <div class="bg-success-soft space-y-3 rounded-lg p-3 text-sm">
       <p>
         New subscription downloads on {run.nodeName} use the fronted address. A configuration someone
         copied by hand keeps working until they re-import it.
       </p>
       {#if automation === false}
-        <div class="space-y-2 border-t border-emerald-500/30 pt-3">
+        <div class="border-success/30 space-y-2 border-t pt-3">
           <p class="font-medium">Turn on automatic replacement?</p>
           <p class="text-muted-foreground">
             When an address on a fronted node looks blocked, FCP moves members to a tested spare. It
@@ -412,17 +451,19 @@
       <CodeNote compact tone="warning" issue={{ code: run.need.detail }} />
     {/if}
     <ProviderAnswer detail={run.need?.providerAnswer} names />
-    <div class="flex gap-2">
-      <Button disabled={act.isPending} onclick={() => retry()}>Try again</Button>
-    </div>
+    {#if layout === 'inline'}
+      <div class="flex gap-2">
+        <Button disabled={act.isPending} onclick={() => retry()}>Try again</Button>
+      </div>
+    {/if}
   {:else if testing && need?.code !== 'try_it'}
     <!-- The tick just saved: the run is rebuilding the card. -->
-    <div class="space-y-3 rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-sm">
+    <div class="bg-warning-soft space-y-3 rounded-lg p-3 text-sm">
       <p class="font-medium">{setupRunNeedCopy('try_it').label}</p>
       <TestCard items={lines.items} done={lines.done} locked onWorks={() => {}} />
     </div>
   {:else if need && needCopy && buttons}
-    <div class="space-y-3 rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-sm">
+    <div class="bg-warning-soft space-y-3 rounded-lg p-3 text-sm">
       <p class="font-medium">{needCopy.label}</p>
       <!-- The test card carries its own instruction line. -->
       {#if need.code !== 'try_it'}<p>{needCopy.explain}</p>{/if}
@@ -490,7 +531,7 @@
                         retry({ replacePick: { from: from.locationId!, to: o.location.id } });
                       }}
                     >
-                      {o.account.name}, {o.location.label}
+                      {nameOfAccount(o.account.id, o.account.name)}, {o.location.label}
                     </Button>
                   {/each}
                 </div>
@@ -514,7 +555,7 @@
                   retry({ accountId: a.id, ...(where[0] ? { locationId: where[0].id } : {}) });
                 }}
               >
-                {a.name}
+                {nameOfAccount(a.id, a.name)}
               </Button>
             {:else}
               {#each where as l (l.id)}
@@ -527,7 +568,7 @@
                     retry({ accountId: a.id, locationId: l.id });
                   }}
                 >
-                  {a.name}, {l.label}
+                  {nameOfAccount(a.id, a.name)}, {l.label}
                 </Button>
               {/each}
             {/if}
@@ -641,17 +682,17 @@
     </div>
   {/if}
 
-  <div class="flex flex-wrap gap-2 pt-2">
-    {#if live}
-      <Button variant="outline" size="sm" onclick={onClose}>Close</Button>
-      <Button variant="ghost" size="sm" disabled={act.isPending} onclick={cancel}>
-        {run.kind === 'reprotect' ? 'Cancel, drop the new addresses' : 'Cancel fronting'}
-      </Button>
-    {:else}
-      <Button size="sm" onclick={() => router.navigate(edgesPaths.node(run.relaySlug))}>
-        Open the node
-      </Button>
-      <Button variant="ghost" size="sm" onclick={onClose}>Close</Button>
-    {/if}
-  </div>
+  {#if layout === 'inline'}<div class="flex flex-wrap gap-2 pt-2">
+      {#if live}
+        <Button variant="outline" size="sm" onclick={onClose}>Close</Button>
+        <Button variant="ghost" size="sm" disabled={act.isPending} onclick={cancel}>
+          {run.kind === 'reprotect' ? 'Cancel, drop the new addresses' : 'Cancel fronting'}
+        </Button>
+      {:else}
+        <Button size="sm" onclick={() => router.navigate(edgesPaths.node(run.relaySlug))}>
+          Open the node
+        </Button>
+        <Button variant="ghost" size="sm" onclick={onClose}>Close</Button>
+      {/if}
+    </div>{/if}
 {/if}
