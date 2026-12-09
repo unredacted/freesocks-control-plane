@@ -1,7 +1,9 @@
 <script lang="ts">
   /**
    * The first-run card (fleetModel.ts `gettingStarted`): five steps from what
-   * is already there, the first one not done carries the button. It shows only
+   * is already there, the first one not done carries the button. Adding a
+   * backend and a first node go through Set up FCP (`/admin/setup`), which the
+   * head links to again once a backend exists. It shows only
    * until the first node is fronted. The fleet readiness checklist (what
    * fronting needs: account, template, trust, ...) nests under "Front a node".
    *
@@ -22,6 +24,7 @@
   import ReadinessChecklist from '../../edges/components/ReadinessChecklist.svelte';
   import Card from '../ui/Card.svelte';
   import type { StartStep } from './fleetModel';
+  import { serversPaths } from '../lib/routes';
 
   interface Props {
     steps: readonly StartStep[];
@@ -39,7 +42,18 @@
   );
 </script>
 
-{#snippet right()}<span>{done} of {steps.length} done</span>{/snippet}
+{#snippet right()}
+  <span>
+    {done} of {steps.length} done
+    {#if steps[0]?.state === 'done'}
+      <!-- Set up FCP again: it opens on the first step not done. -->
+      ·
+      <Link href={serversPaths.setup()} class="text-primary underline-offset-4 hover:underline">
+        Set up FCP
+      </Link>
+    {/if}
+  </span>
+{/snippet}
 
 <Card label="Getting started" icon={Rocket} {right}>
   <ol class="m-0 list-none p-0">

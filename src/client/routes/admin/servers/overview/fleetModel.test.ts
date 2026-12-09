@@ -391,6 +391,16 @@ describe('gettingStarted', () => {
     ]);
   });
 
+  test('a backend and a first node go through Set up FCP', () => {
+    const g = gettingStarted(empty);
+    expect(g.steps[0]!.action).toEqual({ kind: 'link', label: 'Set up FCP', href: '/admin/setup' });
+    expect(g.steps[1]!.action).toEqual({
+      kind: 'link',
+      label: 'Add a node',
+      href: '/admin/setup?step=node',
+    });
+  });
+
   test('a provider account is added right there, in its own dialog', () => {
     const g = gettingStarted({ ...empty, backends: 1, nodes: 1, countries: 2 });
     const step = g.steps.find((s) => s.id === 'provider')!;

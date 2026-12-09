@@ -16,7 +16,7 @@ import type { Doc, Id, TableNames } from './_generated/dataModel';
 import { upsertSettingRow } from './appSettings';
 import { nodeNumbersOfServer } from './nodeNumbers';
 import { writeAuditLog } from './lib/audit';
-import { APP_CHECK_LEASE_MS, appCheckOf } from './lib/backend/directAppCheck';
+import { appCheckAsOf, appCheckOf } from './lib/backend/directAppCheck';
 import { originNameOf } from './lib/backend/nodeRename';
 import { isUnrecordedTwinHost } from './lib/backend/nodeTwin';
 import { relayRemarkRegex } from './lib/edges/hosts';
@@ -88,15 +88,10 @@ function mapState(s: Doc<'panelObserveState'> | null) {
 
 /** The latest app check while it applies to what the node serves now; null otherwise. */
 function appCheckView(i: Doc<'panelNodeIntents'>) {
-  const c = appCheckOf(i);
-  if (!c) return null;
   // A check whose action died is lost after its lease: the page offers to check again.
-  const lost = c.state === 'running' && Date.now() - c.at > APP_CHECK_LEASE_MS;
-  return {
-    state: lost ? ('unchecked' as const) : c.state,
-    code: lost ? 'unavailable' : (c.code ?? null),
-    at: new Date(c.at).toISOString(),
-  };
+  const c = appCheckAsOf(appCheckOf(i), Date.now());
+  if (!c) return null;
+  return { state: c.state, code: c.code ?? null, at: new Date(c.at).toISOString() };
 }
 
 /**

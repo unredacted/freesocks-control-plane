@@ -54,6 +54,8 @@
   // Admin -> Servers (nodes, countries, SNIs, probes, providers, settings): one
   // prefix branch, its own lazy chunk.
   const ServersSection = () => import('./servers/ServersSection.svelte');
+  // Set up FCP (the first-run flow), in the Servers chunk too.
+  const SetupPage = () => import('./servers/setup/SetupPage.svelte');
   let onServersRoute = $derived(
     router.pathname === '/admin/servers' || router.pathname.startsWith('/admin/servers/'),
   );
@@ -104,6 +106,23 @@
   <div class="max-w-md mx-auto py-12 text-muted-foreground text-center">Loading…</div>
 {:else if router.pathname === '/admin/connection-modes'}
   <AdminConnectionModes />
+{:else if router.pathname === '/admin/setup'}
+  {#await SetupPage()}
+    <div class="max-w-md mx-auto py-12 text-muted-foreground text-center">Loading…</div>
+  {:then mod}
+    {@const Setup = mod.default}
+    <Setup />
+  {:catch}
+    <div class="text-center py-16 space-y-3">
+      <h1 class="text-xl font-display font-bold">Set up FCP did not load</h1>
+      <p class="text-sm text-muted-foreground">
+        The connection dropped or a new version was deployed. Reload to try again.
+      </p>
+      <button type="button" class="text-primary underline" onclick={() => window.location.reload()}>
+        Reload
+      </button>
+    </div>
+  {/await}
 {:else if onServersRoute}
   {#await ServersSection()}
     <div class="max-w-md mx-auto py-12 text-muted-foreground text-center">Loading Servers…</div>

@@ -134,6 +134,10 @@ export const AdminConnectionMode = z.object({
   /** The backup mode a key of this mode is also placed in (null: none). */
   fallbackModeSlug: z.string().nullable().optional().default(null),
   placements: z.array(ModePlacementSummary).optional().default([]),
+  /** Nodes a read saw serving it (its pools' groups, or live enrolled nodes). */
+  servedNodes: z.number().int().nonnegative().optional().default(0),
+  /** A group of its pool was never read: there may be more nodes than `servedNodes`. */
+  servedUnknown: z.boolean().optional().default(false),
   /** Legacy any-backend bound flag (older servers). */
   bound: z.boolean().optional().default(false),
 });

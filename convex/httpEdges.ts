@@ -219,6 +219,8 @@ export function throttlePolicyFor(parts: string[]): RateLimitPolicyKey | null {
   const [a, b, c, d] = parts;
   // Qualifying server names opens sockets from the control plane.
   if (a === 'sni' && b === 'qualify' && !c) return 'admin.edges.provider-call';
+  // A new list's SNIs are checked at once: handshakes from the control plane.
+  if (a === 'sni' && b === 'start-list' && !c) return 'admin.edges.provider-call';
   // Finding names: a target's certificate is a handshake from the control plane;
   // a certificate-log read and a sweep call third-party services.
   if (a === 'sni' && b === 'hunt' && c === 'families' && d && parts[4] === 'cert' && !parts[5])
@@ -979,6 +981,18 @@ const postHandler: Handler = async (ctx, _req, parts, admin, body) => {
     }
   }
   if (a === 'sni') {
+    // Set up FCP: a list, its SNIs and the check started now, in one call.
+    if (b === 'start-list' && !c)
+      return json(
+        await ctx.runMutation(internal.sniFamilies.startList, {
+          slug: String(body.slug ?? ''),
+          label: String(body.label ?? ''),
+          targetAddress: String(body.targetAddress ?? ''),
+          targetPort: Number(body.targetPort ?? 443),
+          names: Array.isArray(body.names) ? body.names.map(String).slice(0, 200) : [],
+          ...act,
+        }),
+      );
     if (b === 'families' && !c)
       return json(
         await ctx.runMutation(internal.sniFamilies.create, {

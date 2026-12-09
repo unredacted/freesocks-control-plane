@@ -58,6 +58,20 @@ export const validatePlacements = (slug: string) =>
   apiClient.post(`${slugPath(slug)}/placements/validate`, {}, PlacementValidation);
 export const patchServerConfig = (patch: Partial<ServerManageConfig>) =>
   apiClient.patch(`${BASE}/config`, patch, z.object({ changedKeys: z.array(z.string()) }));
+/** Set up FCP's "Let FCP manage this backend": both switches on, audited with the backend. */
+export const consentToManage = (slug: string) =>
+  apiClient.post(
+    `${slugPath(slug)}/manage-consent`,
+    {},
+    z.object({ changedKeys: z.array(z.string()) }),
+  );
+/** Set up FCP's Done: the first mode a node serves becomes the default (never an empty pool). */
+export const pickServedDefault = () =>
+  apiClient.post(
+    '/api/v1/admin/connection-modes/served-default',
+    {},
+    z.object({ defaultMode: z.string(), changed: z.boolean(), served: z.boolean() }),
+  );
 
 // --- egress routes (docs/servers.md "Egress routes") ---------------------------------------------
 export const fetchEgress = () => apiClient.get(`${BASE}/config/egress`, EgressView);

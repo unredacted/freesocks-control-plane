@@ -283,6 +283,8 @@ const ERROR_WORDS: Record<string, string> = {
   ...ROUTER_ERROR_WORDS,
   'edge.sni.bad_target': 'The cover site has to be a public hostname and a port.',
   'edge.sni.cap': 'This SNI list is full.',
+  // Set up FCP's list (docs/edges.md "A list checked now").
+  'edge.sni.no_names': 'None of these SNIs could be added. Check each one is a plain host name.',
   // Moving a name to another list (docs/edges.md "Moving a name to another list").
   'edge.sni.move_same': 'The SNI is on that list already.',
   'edge.sni.move_busy':

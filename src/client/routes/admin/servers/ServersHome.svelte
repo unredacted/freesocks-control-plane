@@ -10,8 +10,9 @@
    * on them, "+ Backend" (Add a backend, components/AddBackendDialog.svelte),
    * "+ Node" (Add a node, a step dialog, components/AddNodeDialog.svelte, whose
    * "Other ways" hold Add by hand and Adopt; with no backend it can be added
-   * to, a menu that sets one up) and More (Front a node, Add an origin by hand, Read the backends
-   * now). While changes from here are off, one line under it links to Settings.
+   * to, a menu that sets one up) and More (Front a node, Add an origin by hand,
+   * Read the backends now). While changes from here are off, one line under it
+   * links to Settings.
    *
    * Then the backends as a strip of cards (components/BackendCard.svelte: dot,
    * name, type and node count, when it was read, Details opens its sheet,
@@ -47,7 +48,6 @@
   import { Label } from '@client/components/ui/label';
   import { Skeleton } from '@client/components/ui/skeleton';
   import Link from '@client/components/Link.svelte';
-  import { EDGE_PROVIDER_META } from '@client/lib/edgeProviderMeta';
   import {
     attentionQuery,
     edgeSummaryQuery,
@@ -114,6 +114,7 @@
   } from './lib/nodesTable';
   import { CHANGES_OFF, EMPTY_WORDS, READING_OFF, backendCardWords } from './lib/nodesPageWords';
   import { backendOf } from './lib/routes';
+  import { originAccountsOf } from './lib/setupChange';
   import { intentRestarting, needsYou, nodesBeingChanged, serverErrorWords } from './lib/words';
 
   const qc = useQueryClient();
@@ -298,6 +299,11 @@
   }
   // The backends a node can be added to (changes on, set up, the tree read).
   const addTargets = $derived(shownBackends.filter((i) => canWriteOn(i.slug) && !!treeOf(i.slug)));
+  // A backend that can be written to but is not set up yet: its card offers
+  // Set up, whatever the changes switch says (the form turns it on).
+  const needsSetup = (i: (typeof instances)[number]) =>
+    i.isActive && i.writable && i.observable && setupOf(i.slug)?.exists === false;
+  const setupTargets = $derived(shownBackends.filter(needsSetup));
   // The backends Add a node offers: set up, with their modes and the names already taken.
   const addNodeBackends = $derived<AddNodeBackend[]>(
     addTargets.flatMap((i) => {
@@ -318,11 +324,6 @@
       ];
     }),
   );
-  // A backend that can be written to but is not set up yet: its card offers
-  // Set up, whatever the changes switch says (the form turns it on).
-  const needsSetup = (i: (typeof instances)[number]) =>
-    i.isActive && i.writable && i.observable && setupOf(i.slug)?.exists === false;
-  const setupTargets = $derived(shownBackends.filter(needsSetup));
 
   // --- the backend cards
   const now = $derived(summary.dataUpdatedAt || Date.now());
@@ -369,12 +370,7 @@
 
   // Every DNS account can hold origin names in one of its zones (the setup
   // sheet lists them); switched-on accounts first.
-  const originAccounts = $derived(
-    (providers.data?.accounts ?? [])
-      .filter((a) => EDGE_PROVIDER_META[a.provider].providesDns)
-      .sort((a, b) => Number(b.enabled) - Number(a.enabled))
-      .map((a) => ({ id: a.id, name: a.name, enabled: a.enabled, locations: a.locations })),
-  );
+  const originAccounts = $derived(originAccountsOf(providers.data?.accounts ?? []));
 
   const originActions = originRowActions(qc);
 
@@ -651,6 +647,24 @@
   {/if}
 </div>
 
+{#if sheetInstance}
+  <BackendSheet
+    bind:open={backendSheetOpen}
+    instance={sheetInstance}
+    {manageOn}
+    {observeOn}
+    filtered={backend === sheetInstance.slug}
+    onFilter={(on) => (backendParam.value = on ? sheetInstance.slug : null)}
+    onSetUp={() => openSetup(sheetInstance.slug)}
+  />
+{/if}
+
+<AddBackendDialog
+  bind:open={backendOpen}
+  accounts={originAccounts}
+  onDone={() => invalidateServers(qc)}
+/>
+
 {#if addNodeOpen}
   <AddNodeDialog
     backends={addNodeBackends}
@@ -673,25 +687,6 @@
     }}
   />
 {/if}
-
-{#if sheetInstance}
-  <BackendSheet
-    bind:open={backendSheetOpen}
-    instance={sheetInstance}
-    {manageOn}
-    {observeOn}
-    filtered={backend === sheetInstance.slug}
-    onFilter={(on) => (backendParam.value = on ? sheetInstance.slug : null)}
-    onSetUp={() => openSetup(sheetInstance.slug)}
-  />
-{/if}
-
-<AddBackendDialog
-  bind:open={backendOpen}
-  accounts={originAccounts}
-  onDone={() => invalidateServers(qc)}
-/>
-
 {#if addFor && treeOf(addFor) && canWriteOn(addFor)}
   <AddNodeByHandDialog bind:open={addOpen} slug={addFor} tree={treeOf(addFor)!} />
 {/if}

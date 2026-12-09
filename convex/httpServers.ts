@@ -5,7 +5,7 @@
  * reveals, POST seals both legs, PATCH seals the body. The responses carry node
  * and Host addresses, the same class of data the edges routes seal.
  *
- * Scopes: `admin:settings:*` for `config`, `admin:servers:read` for every
+ * Scopes: `admin:settings:*` for `config` and `{slug}/manage-consent`, `admin:servers:read` for every
  * other route here. This surface is READ-ONLY toward the backend: `refresh`
  * re-reads one backend (throttled, it is the only route that makes a backend call)
  * and `placements/validate` only computes over stored rows.
@@ -82,6 +82,8 @@ const fail = makeFail('servers', statusFromCode);
 
 /** `{slug}/nodes/{intentId}/hand-to-role`: an adopted node handed to the node role. */
 const HAND_TO_ROLE = 'hand-to-role';
+/** `{slug}/manage-consent`: Set up FCP turns both server switches on (settings, not the backend). */
+export const MANAGE_CONSENT = 'manage-consent';
 
 /** POSTs that read or compute only: the read scope, like every GET. */
 function isReadOnlyPost(parts: string[]): boolean {
@@ -109,6 +111,8 @@ export function scopeFor(parts: string[], method: string): string | string[] {
   // route and takes that route's own scope, never the settings one.
   if (parts.length === 1 && parts[0] === 'config')
     return method === 'GET' ? 'admin:settings:read' : 'admin:settings:write';
+  // The consent writes the same two settings as PATCH `config`: the same scope.
+  if (parts.length === 2 && parts[1] === MANAGE_CONSENT) return 'admin:settings:write';
   // The role's routes: its fleet token (which holds `write`, maybe not `read`, so
   // a GET takes either), or a register token confined to its boundary.
   if (isByNameRoute(parts))
@@ -150,7 +154,10 @@ function wrap(handler: Handler, sealedRoute: boolean) {
       ? method === 'POST' && parts[1] !== 'placements'
       : byName
         ? parts[4] === 'bootstrap'
-        : parts[0] !== 'config' && parts[3] !== 'acknowledge' && parts[3] !== HAND_TO_ROLE;
+        : parts[0] !== 'config' &&
+          parts[1] !== MANAGE_CONSENT &&
+          parts[3] !== 'acknowledge' &&
+          parts[3] !== HAND_TO_ROLE;
     if (reachesPanel) {
       const limited = await throttle(
         ctx,
@@ -523,6 +530,12 @@ const getHandler: Handler = async (ctx, parts, admin, body) => {
 
 const postHandler: Handler = async (ctx, parts, admin, body) => {
   const [a, b, c, d] = parts;
+  // Set up FCP's "Let FCP manage this backend": both server switches on, audited
+  // with the backend it was agreed for (setupFlow.consent). No backend call.
+  if (a && b === MANAGE_CONSENT && !c)
+    return json(
+      await ctx.runMutation(internal.setupFlow.consent, { backendSlug: a, ...actorOf(admin) }),
+    );
   if (a && b === 'profiles' && c && d === 'acknowledge') {
     const instance = await ctx.runQuery(internal.serverAdmin.instanceBySlug, { slug: a });
     return json(

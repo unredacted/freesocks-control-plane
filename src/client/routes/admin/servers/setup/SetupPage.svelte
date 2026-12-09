@@ -1,0 +1,343 @@
+<script lang="ts">
+  /**
+   * Set up FCP (`/admin/setup`, docs/servers.md "Set up FCP"): the first-run
+   * flow as one step dialog that is the whole page (no admin chrome behind
+   * it). Five steps on the rail, one primary button each (setupModel.ts):
+   *
+   *   1 Connect your backend      ./ConnectStep.svelte
+   *   2 How members connect       ./MembersStep.svelte
+   *   3 Set it up                 ./RunStep.svelte
+   *   4 Add your first node       ../components/AddNodeDialog.svelte inside this rail
+   *   5 Reach censored countries  ./ReachStep.svelte (optional, "Later")
+   *     Done                      ./DoneStep.svelte
+   *
+   * It opens on its own after sign-in while no backend exists
+   * (./setupAutoOpen.svelte.ts), the Overview's Getting started resumes it, and
+   * it can be run again. A closed tab keeps its place: the step and what step 2
+   * picked are in the URL (`?step=&backend=&modes=&list=&dns=&zone=&adopt=`; Add a node
+   * keeps its own under `?nodeStep=&server=&mode=&name=`), and with no step in
+   * the URL it opens on the first one not done (`resumeStep`). Closing it goes
+   * to the Overview; nothing it started stops.
+   */
+  import { untrack } from 'svelte';
+  import { Button } from '@client/components/ui/button';
+  import { attentionQuery } from '@client/lib/edgesApi';
+  import { adminConnectionModesQuery } from '@client/lib/queries';
+  import {
+    intentsQuery,
+    serverSummaryQuery,
+    serverTreeQuery,
+    setupQuery,
+  } from '@client/lib/serversApi';
+  import { searchParam, setSearchParams } from '@client/lib/urlState.svelte';
+  import { router } from '../../../../stores/router.svelte';
+  import AddNodeDialog, { type AddNodeBackend } from '../components/AddNodeDialog.svelte';
+  import ChangesConsent from '../components/ChangesConsent.svelte';
+  import { frontedCount } from '../overview/overviewModel';
+  import { serversPaths } from '../lib/routes';
+  import StepDialog from '../ui/StepDialog.svelte';
+  import ConnectStep from './ConnectStep.svelte';
+  import DoneStep from './DoneStep.svelte';
+  import MembersStep from './MembersStep.svelte';
+  import ReachStep from './ReachStep.svelte';
+  import RunStep from './RunStep.svelte';
+  import {
+    SETUP_BACKEND_SLUG,
+    SETUP_RAIL,
+    STEP_TITLES,
+    isSetupStep,
+    originDnsFor,
+    parseModes,
+    resumeStep,
+    setupModesFor,
+    setupRail,
+    type SetupStep,
+  } from './setupModel';
+  import { markSetupSeen } from './setupAutoOpen.svelte';
+  import { setupModeName } from './setupNames';
+  import { EMPTY_FOOTER, type StepFooter } from './stepFooter';
+  import { SETUP_WORDS as W } from './setupWords';
+
+  // Seen once: it does not open on its own again in this tab.
+  markSetupSeen();
+
+  // --- the URL
+  const stepParam = searchParam('step');
+  const backendParam = searchParam('backend');
+  const modesParam = searchParam('modes');
+  const listParam = searchParam('list');
+  const adoptParam = searchParam('adopt');
+  const dnsParam = searchParam('dns');
+  const zoneParam = searchParam('zone');
+
+  // --- what is there
+  const summary = serverSummaryQuery();
+  const instances = $derived(summary.data?.instances ?? []);
+  const backend = $derived(
+    instances.find((i) => i.slug === backendParam.value) ??
+      instances.find((i) => i.slug === SETUP_BACKEND_SLUG) ??
+      instances.find((i) => i.backend === 'remnawave') ??
+      instances[0] ??
+      null,
+  );
+  const remnawave = $derived(backend?.backend === 'remnawave');
+  const panelSlug = $derived(backend && remnawave ? backend.slug : null);
+  const setup = setupQuery(() => panelSlug);
+  const tree = serverTreeQuery(() => panelSlug);
+  const intents = intentsQuery(() => panelSlug);
+  const attention = attentionQuery();
+  const liveIntents = $derived((intents.data?.intents ?? []).filter((i) => !i.retirement));
+  const nodeCount = $derived(
+    tree.data || intents.data ? Math.max(tree.data?.nodes.length ?? 0, liveIntents.length) : null,
+  );
+  const setUp = $derived(!!setup.data?.exists && setup.data.state === 'ready');
+  const manageOn = $derived(summary.data?.config['manage.enabled'] ?? false);
+
+  // --- where the flow is
+  const loaded = $derived(
+    !!summary.data && (!panelSlug || (!!setup.data && (!!tree.data || tree.isError))),
+  );
+  const step = $derived.by((): SetupStep | null => {
+    if (isSetupStep(stepParam.value)) return stepParam.value;
+    if (!loaded) return null;
+    return resumeStep({
+      backend: backend ? { slug: backend.slug } : null,
+      setup: setup.data ?? null,
+      nodes: nodeCount,
+      adoptPending:
+        !!backend &&
+        !setup.data?.exists &&
+        adoptParam.value !== '1' &&
+        (tree.data?.nodes.length ?? 0) > 0,
+    });
+  });
+  // Where it resumed is written into the URL once, so the step stays put while
+  // it makes what the next one looks for (a backend added in step 1).
+  $effect(() => {
+    if (step && !isSetupStep(untrack(() => stepParam.value))) stepParam.value = step;
+  });
+  function go(to: SetupStep, extra: Record<string, string | null> = {}) {
+    setSearchParams({ step: to, ...extra });
+  }
+
+  // --- step 2's picks, kept in the URL
+  let modes = $state<string[]>(
+    untrack(() => (modesParam.value ? parseModes(modesParam.value) : ['privacy-reality'])),
+  );
+  let listSlug = $state<string | null>(untrack(() => listParam.value || null));
+  // The zone for WebSocket node hostnames (step 2 asks for it when WebSocket is picked).
+  let origin = $state(
+    untrack(() => ({ accountId: dnsParam.value || '', zoneId: zoneParam.value || '' })),
+  );
+  $effect(() => {
+    const { accountId, zoneId } = origin;
+    if (untrack(() => dnsParam.value) !== accountId) dnsParam.value = accountId;
+    if (untrack(() => zoneParam.value) !== zoneId) zoneParam.value = zoneId;
+  });
+  // Written once step 2 has been seen, so step 1's address stays clean.
+  $effect(() => {
+    const v = modes.join(',');
+    if (step === 'connect' || step === null) return;
+    if (untrack(() => modesParam.value) !== v) modesParam.value = v;
+  });
+  $effect(() => {
+    const v = listSlug ?? '';
+    if (untrack(() => listParam.value) !== v) listParam.value = v;
+  });
+  // Named as Connection modes names them (setupNames.ts).
+  const catalog = adminConnectionModesQuery();
+  const modeTitles = $derived(
+    (setUp && setup.data ? setup.data.modes.map((m) => m.slug) : modes).map((m) =>
+      setupModeName(m, catalog.data),
+    ),
+  );
+
+  // --- step 4: Add a node, in this rail
+  const nodeBackends = $derived<AddNodeBackend[]>(
+    backend && setup.data && setUp && manageOn
+      ? [
+          {
+            id: backend.id,
+            slug: backend.slug,
+            name: backend.name,
+            modes: setup.data.modes,
+            takenNames: [
+              ...(tree.data?.nodes.map((n) => n.name) ?? []),
+              ...liveIntents.map((i) => i.name),
+            ],
+          },
+        ]
+      : [],
+  );
+  const firstNode = $derived(liveIntents[0]?.name ?? tree.data?.nodes[0]?.name ?? null);
+
+  // --- the rail
+  const fronted = $derived(attention.data ? frontedCount(attention.data.origins ?? []) : 0);
+  const rail = $derived(
+    setupRail(step ?? 'connect', {
+      backendName: backend?.name ?? null,
+      modeTitles,
+      setUp,
+      nodeName: firstNode,
+      reached: fronted > 0,
+    }),
+  );
+  const railFor = (note: string) => rail.map((s) => (s.id === 'node' ? { ...s, note } : s));
+  const back = (to: SetupStep) => () => go(to);
+  // A done step on the rail opens again (each shows what it did).
+  const onStep = (id: string) => {
+    if (isSetupStep(id)) go(id);
+  };
+
+  // --- the current step's footer and heading (each step fills them)
+  let footer = $state<StepFooter>(EMPTY_FOOTER);
+  let head = $state({ heading: '', description: '' });
+
+  function close() {
+    router.navigate(serversPaths.overview());
+  }
+
+  const backOf = $derived<Record<SetupStep, (() => void) | undefined>>({
+    connect: undefined,
+    members: back('connect'),
+    setup: back('members'),
+    node: back('setup'),
+    reach: back('node'),
+    done: undefined,
+  });
+  // Steps 2 to 4 need a Remnawave panel, step 4 a panel that is set up with
+  // changes on: opened before that (a link, the rail), the step says what is
+  // missing and goes back to where it is made.
+  const missing = $derived.by((): 'connect' | 'setup' | 'done' | null => {
+    if (step !== 'setup' && step !== 'node') return null;
+    if (!backend) return 'connect';
+    if (!remnawave) return 'done';
+    if (step === 'node' && nodeBackends.length === 0) return 'setup';
+    return null;
+  });
+  $effect(() => {
+    if (!missing) return;
+    const to = missing;
+    head = { heading: STEP_TITLES[step!], description: '' };
+    footer =
+      to === 'setup' && setUp && !manageOn
+        ? EMPTY_FOOTER
+        : { ...EMPTY_FOOTER, primary: { label: STEP_TITLES[to], run: () => go(to) } };
+  });
+  const leftButton = $derived(
+    footer.back ?? (step ? backOf[step] && { label: 'Back', run: backOf[step]! } : null),
+  );
+</script>
+
+<!-- The dialog is the page: no admin header or menu behind it, only "Loading…" until the step is known. -->
+{#if !step}
+  <p class="text-muted-foreground py-12 text-center text-sm">Loading…</p>
+{/if}
+
+{#snippet extras()}
+  {#each footer.extras as x (x.label)}
+    <Button
+      variant={x.variant ?? 'outline'}
+      onclick={x.run}
+      disabled={x.disabled || x.busy}
+      aria-busy={x.busy || undefined}
+    >
+      {x.label}
+    </Button>
+  {/each}
+{/snippet}
+{#snippet note()}<span class="max-sm:hidden">{footer.note}</span>{/snippet}
+
+{#if step === 'node' && nodeBackends.length > 0}
+  <AddNodeDialog
+    backends={nodeBackends}
+    stepKey="nodeStep"
+    frame={{
+      title: W.title,
+      steps: railFor,
+      current: 'node',
+      onStep,
+      onBackOut: back('setup'),
+      onFinish: () => go('reach'),
+      finishLabel: W.node.finish,
+      page: true,
+    }}
+    onFront={(slug, node) => setSearchParams({ step: 'reach', front: '1', backend: slug, node })}
+    onByHand={() => router.navigate(serversPaths.nodes({ backend: backend?.slug }))}
+    onAdopt={() => router.navigate(serversPaths.nodes({ backend: backend?.slug, show: 'by-hand' }))}
+    onClose={close}
+  />
+{:else if step}
+  <StepDialog
+    open={true}
+    page
+    title={W.title}
+    steps={rail}
+    current={step}
+    done={step === 'done' ? [...SETUP_RAIL] : []}
+    onStep={step === 'connect' ? undefined : onStep}
+    heading={head.heading || STEP_TITLES[step]}
+    description={head.description || null}
+    railNote={W.railNote}
+    running={step === 'setup' && !!setup.data?.running}
+    onBack={leftButton?.run}
+    backLabel={leftButton?.label}
+    onContinue={footer.primary?.run}
+    continueLabel={footer.primary?.label}
+    continueDisabled={!!footer.primary?.disabled}
+    continueBusy={!!footer.primary?.busy}
+    footerNote={footer.note ? note : undefined}
+    footerActions={footer.extras.length > 0 ? extras : undefined}
+    onOpenChange={(o) => {
+      if (!o) close();
+    }}
+  >
+    {#key step}
+      {#if step === 'connect'}
+        <ConnectStep
+          existing={backend
+            ? { slug: backend.slug, name: backend.name, backend: backend.backend }
+            : null}
+          adopted={adoptParam.value === '1'}
+          onConnected={(r) =>
+            go(r.backend === 'remnawave' ? 'members' : 'done', {
+              backend: r.slug,
+              adopt: r.adopt ? '1' : null,
+            })}
+          bind:footer
+          bind:head
+        />
+      {:else if step === 'members'}
+        <MembersStep
+          bind:modes
+          bind:listSlug
+          bind:origin
+          {setUp}
+          onNext={() => go('setup')}
+          bind:footer
+          bind:head
+        />
+      {:else if step === 'setup' && panelSlug}
+        <RunStep
+          slug={panelSlug}
+          modes={setupModesFor(modes, listSlug)}
+          originDns={originDnsFor(modes, origin)}
+          adopt={adoptParam.value === '1'}
+          onNext={() => go('node')}
+          bind:footer
+          bind:head
+        />
+      {:else if step === 'reach'}
+        <ReachStep backendSlug={panelSlug} onNext={() => go('done')} bind:footer bind:head />
+      {:else if step === 'done'}
+        <DoneStep onOverview={close} bind:footer bind:head />
+      {:else if missing}
+        <!-- A step that needs what an earlier one makes: say so, and go back to it. -->
+        <div class="space-y-3">
+          <p class="text-muted-foreground text-sm">{W.missing[missing]}</p>
+          {#if setUp && !manageOn}<ChangesConsent />{/if}
+        </div>
+      {/if}
+    {/key}
+  </StepDialog>
+{/if}
