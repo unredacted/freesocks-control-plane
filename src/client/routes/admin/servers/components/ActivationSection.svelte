@@ -12,7 +12,10 @@
    * once a retirement exists this section shows its steps (retirementSteps):
    * the one it is on and why it waits there. A retirement the node role asked
    * for waits here, with the node still serving, for "Decide the retirement" or
-   * "Reject the request"; an adopted node's ends here with "The machine is gone".
+   * "Reject the request". It ends with "The machine is gone" when nothing will
+   * report the wipe: an adopted node's at once, any other's once the node role's
+   * own ack is 30 minutes overdue (its machine gone, or wiped by hand; the confirm
+   * then asks for the node's name).
    *
    * A fronted node goes live through its protection in Edges (Start, try each
    * address, approve go-live, all in the protect sheet): this page links there
@@ -53,11 +56,13 @@
   import StatusDot from '../../edges/simple/StatusDot.svelte';
   import { codeOf } from '../lib/run';
   import {
+    canConfirmWipe,
     protectionWords,
     retirementSteps,
     serverErrorWords,
     stageWords,
     stoppedRunWords,
+    wipeConfirmWords,
   } from '../lib/words';
   import DirectProof from './DirectProof.svelte';
   import NodeApprovalCard from './NodeApprovalCard.svelte';
@@ -170,18 +175,28 @@
   const openRun = (runId: string) =>
     onOpenRun ? onOpenRun(runId) : router.navigate(edgesPaths.home({ run: runId }));
   let needsDecision = $derived(intent.retirement?.stage === 'needs_admin');
-  // The role never runs an adopted machine, so nothing reports its wipe: the
-  // retirement waits for whoever cleaned it up to say so.
-  let needsWipeConfirmation = $derived(
-    intent.adopted && intent.retirement?.stage === 'ready_to_wipe',
-  );
+  // Nothing will report the wipe: the role never runs an adopted machine, and a
+  // role-run one has not acked within the grace (gone, or wiped by hand). The
+  // retirement waits for whoever cleaned it up to say so. A minute's tick moves
+  // a page left open past the grace.
+  let tick = $state(Date.now());
+  $effect(() => {
+    if (intent.retirement?.stage !== 'ready_to_wipe' || intent.adopted) return;
+    const t = setInterval(() => (tick = Date.now()), 60_000);
+    return () => clearInterval(t);
+  });
+  let needsWipeConfirmation = $derived(canConfirmWipe(intent, tick));
+  let wipeWords = $derived(wipeConfirmWords(intent));
   let steps = $derived(
     intent.retirement
-      ? retirementSteps({
-          adopted: intent.adopted,
-          retirement: intent.retirement,
-          disposition: intent.disposition,
-        })
+      ? retirementSteps(
+          {
+            adopted: intent.adopted,
+            retirement: intent.retirement,
+            disposition: intent.disposition,
+          },
+          tick,
+        )
       : [],
   );
 </script>
@@ -364,8 +379,9 @@
 
 <ConfirmDialog
   bind:open={wipedOpen}
-  title={`Is ${intent.name} gone?`}
-  body="FCP never ran this machine, so nothing reports the wipe. Confirm you stopped and cleaned it up yourself. The retirement then closes and the node name is free again."
+  title={wipeWords.title}
+  body={wipeWords.body}
+  typed={wipeWords.typed}
   confirmLabel="It is gone"
   onConfirm={() =>
     run(async () => {

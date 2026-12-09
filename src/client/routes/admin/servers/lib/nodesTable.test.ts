@@ -486,9 +486,16 @@ describe('filters', () => {
 
 describe('review fixes', () => {
   test('an adopted node waiting at the wipe needs the admin, with or without its panel row', () => {
-    const retirement = { stage: 'ready_to_wipe' } as NodeIntentView['retirement'];
+    const retirement = {
+      stage: 'ready_to_wipe',
+      since: new Date().toISOString(),
+    } as NodeIntentView['retirement'];
     expect(waitsForWipe(intent({ adopted: true, retirement }))).toBe(true);
+    // A role-run node: the role may still ack, until that is 30 minutes overdue.
     expect(waitsForWipe(intent({ adopted: false, retirement }))).toBe(false);
+    expect(waitsForWipe(intent({ adopted: false, retirement }), Date.now() + 31 * 60_000)).toBe(
+      true,
+    );
     expect(waitsForWipe(null)).toBe(false);
     const [withRow] = buildNodeRows({
       backends: [backend({ intents: [intent({ adopted: true, retirement })] })],

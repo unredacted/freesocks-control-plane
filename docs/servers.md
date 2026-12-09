@@ -1729,14 +1729,32 @@ its attempt could still run, then found by name and marker and withdrawn. Moving
 offered: a `migrate` disposition is refused with `servers.migration_not_built`. Never
 `restore-direct`. The ladder: `draining` (the origin deleted keep-dark, credentials released,
 the direct Host deleted, DNS withdrawn) → `panel_removed` (the row removed with `removeOnly`, the
-name tombstoned) → `ready_to_wipe` → `retired` (events `wiped`, `retired`). The last step is the role's `wiped` ack for a machine FCP bootstrapped, or an
-admin's confirmation that the machine is gone for an ADOPTED node, whose machine no role runs
-("The machine is gone" on the node, `POST {slug}/nodes/intents/{id}/wiped`, audited with
-`confirmedBy: admin`). Without either the ladder would sit at `ready_to_wipe` forever.
+name tombstoned) → `ready_to_wipe` → `retired` (events `wiped`, `retired`). The last step is
+the role's `wiped` ack for a machine FCP bootstrapped, or an admin's confirmation that the machine
+is gone ("The machine is gone" on the node, `POST {slug}/nodes/intents/{id}/wiped`, audited
+`servers.node.retired` with `confirmedBy: admin`):
+
+- An ADOPTED node, whose machine no role runs: at once (event `wiped_by_admin`).
+- Any other node: only once the step has waited `WIPE_ACK_GRACE_MS` (30 minutes, from its
+  `ready_to_wipe` event) without the role's ack. The role's wipe run polls for `ready_to_wipe`
+  and acks within minutes, so the button (and the Nodes row's Action needed) appears only when
+  that ack is overdue: the machine was destroyed before the role wiped it, or it was wiped by
+  hand. FCP cannot check either, so the confirm says so and asks for the node's name typed, as
+  Retire does; earlier the server refuses `servers.wipe_not_due`. Event `wiped_unchecked`, audit
+  payload `unchecked: true`. A machine that in fact still runs keeps its node software until
+  someone cleans it up; its row and addresses are already gone from the backend.
+
+Without either the ladder would sit at `ready_to_wipe` forever.
 
 The sweep (`backend-bootstrap-sweep`, every 5 minutes) pushes `draining` along and records where
 it stopped (`panelRetirements.step`: `origin`, `credentials`, `addresses`, `dns`, `panel_row`)
 and why (`code`); a wait it meets again on the next pass is one event, not one per pass. The
+retirement's own deletes have their own codes while sent and not yet seen done
+(`servers.retire_address_unconfirmed` for its addresses, `servers.retire_row_unconfirmed` for its
+backend row): a later pass looks at that same delete again and never asks a second time (the
+item's claim would refuse it). `servers.op_running` there means a different change, an attempt's
+write the ladder waits for, and `servers.op_uncertain` an own delete whose outcome is unknown,
+to settle under Recent changes. The
 intents list projects `retirement {stage, code, step, requestedBy, requestedAt, since}` and the
 node page words it as steps (`retirementSteps`): the one it is on and why it waits there. A
 retiring node whose panel row is already gone stays listed on Servers (and its page stays

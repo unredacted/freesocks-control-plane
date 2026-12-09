@@ -22,9 +22,11 @@
  *                                            removeOnly (the process may run)
  *   panel_removed -> ready_to_wipe           answered to the role
  *   ready_to_wipe -> retired                 the role's own ack, or an admin's
- *                                            confirmation for an ADOPTED node,
- *                                            whose machine the role never runs
- *                                            (nodeIntents.markWiped)
+ *                                            confirmation (nodeIntents.markWiped):
+ *                                            at once for an ADOPTED node, whose
+ *                                            machine the role never runs; after
+ *                                            WIPE_ACK_GRACE_MS for any other, whose
+ *                                            machine is gone or was wiped by hand
  */
 import { ConvexError, v } from 'convex/values';
 import { internalAction, internalMutation, internalQuery } from './_generated/server';
@@ -218,17 +220,25 @@ export const context = internalQuery({
             .withIndex('by_server', (q) => q.eq('backendServerId', intent.backendServerId))
             .collect()
         ).find((n) => n.name === intent.name) ?? null);
+    const open = await ctx.db
+      .query('panelOps')
+      .withIndex('by_open', (q) => q.eq('open', true).eq('backendServerId', intent.backendServerId))
+      .collect();
+    // This retirement's own deletes still open (sent, not yet seen done): a
+    // later pass looks at each again instead of asking a second time, which
+    // the item's claim would refuse as another change running.
+    const ownOps = open
+      .filter((o) => o.actorRun === `retirement:${r._id}` && o.verb === 'delete' && !!o.objectUuid)
+      .map((o) => ({
+        opId: o._id,
+        kind: o.kind,
+        objectUuid: o.objectUuid!,
+        uncertain: o.request === 'uncertain' && o.panelState === 'unobserved',
+      }));
     // Backend writes for the node still open that this retirement did not
     // make: an attempt sent them before the retirement, and what they make is
     // the node's (a Host, the row itself).
-    const openOps = (
-      await ctx.db
-        .query('panelOps')
-        .withIndex('by_open', (q) =>
-          q.eq('open', true).eq('backendServerId', intent.backendServerId),
-        )
-        .collect()
-    ).filter(
+    const openOps = open.filter(
       (o) =>
         o.actorRun !== `retirement:${r._id}` &&
         (o.actorRun === `node:${intent._id}` ||
@@ -266,6 +276,7 @@ export const context = internalQuery({
       ],
       node,
       openOps,
+      ownOps,
     };
   },
 });
@@ -349,6 +360,33 @@ export const mark = internalMutation({
   },
 });
 
+type OwnOp = {
+  opId: Id<'panelOps'>;
+  kind: string;
+  objectUuid: string;
+  uncertain: boolean;
+};
+
+/**
+ * The retirement's own delete of one item: the one it already sent, while it
+ * is open, else a new request. One whose outcome is unknown is not looked at
+ * blindly: it must be settled under Recent changes (`servers.op_uncertain`).
+ */
+async function ownDelete(
+  own: OwnOp[],
+  kind: 'host' | 'node',
+  objectUuid: string,
+  request: () => Promise<Id<'panelOps'>>,
+): Promise<Id<'panelOps'>> {
+  const sent = own.find((o) => o.kind === kind && o.objectUuid === objectUuid);
+  if (sent?.uncertain)
+    refuse(
+      'servers.op_uncertain',
+      'An earlier delete of this item has an unknown outcome and must be settled first',
+    );
+  return sent ? sent.opId : request();
+}
+
 /**
  * One pass of the ladder from `draining`; stops at the first thing not yet
  * settled and records why; the sweep calls it again. Every external step is
@@ -397,19 +435,29 @@ export const advance = internalAction({
       //    before the retirement settles first: what it made is removed here
       //    and at the backend row.
       step = 'addresses';
+      // (`op_running`: another change's write, not the retirement's own.)
       if (c.openOps > 0) {
         await stop('servers.op_running');
         return null;
       }
       for (const h of c.addresses) {
-        const { opId } = await ctx.runMutation(internal.backendWrites.requestAddressDelete, {
-          backendServerId: sid,
-          hostUuid: h.hostUuid,
-          actorRun: `retirement:${retirementId}`,
-        });
+        const opId = await ownDelete(
+          c.ownOps,
+          'host',
+          h.hostUuid,
+          async () =>
+            (
+              await ctx.runMutation(internal.backendWrites.requestAddressDelete, {
+                backendServerId: sid,
+                hostUuid: h.hostUuid,
+                actorRun: `retirement:${retirementId}`,
+              })
+            ).opId,
+        );
         const r = await ctx.runAction(internal.backendWrites.run, { opId });
         if (r.open) {
-          await stop('servers.op_running');
+          // Its own delete, sent and not yet seen gone: nothing else holds it.
+          await stop('servers.retire_address_unconfirmed');
           return null;
         }
       }
@@ -427,15 +475,24 @@ export const advance = internalAction({
       await ctx.runAction(internal.backendObserve.refresh, { backendServerId: sid });
       const fresh = await ctx.runQuery(internal.nodeRetirement.context, { retirementId });
       if (fresh?.node) {
-        const { opId } = await ctx.runMutation(internal.backendWrites.requestNodeDelete, {
-          backendServerId: sid,
-          nodeUuid: fresh.node.nodeUuid,
-          removeOnly: true,
-          actorRun: `retirement:${retirementId}`,
-        });
+        const nodeUuid = fresh.node.nodeUuid;
+        const opId = await ownDelete(
+          fresh.ownOps,
+          'node',
+          nodeUuid,
+          async () =>
+            (
+              await ctx.runMutation(internal.backendWrites.requestNodeDelete, {
+                backendServerId: sid,
+                nodeUuid,
+                removeOnly: true,
+                actorRun: `retirement:${retirementId}`,
+              })
+            ).opId,
+        );
         const r = await ctx.runAction(internal.backendWrites.run, { opId });
         if (r.open) {
-          await stop('servers.op_running');
+          await stop('servers.retire_row_unconfirmed');
           return null;
         }
       }

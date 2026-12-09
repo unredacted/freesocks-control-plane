@@ -8,6 +8,14 @@
 import { z } from 'zod';
 import { RealityClientRefusal } from './realityClients';
 
+/**
+ * How long a node FCP bootstrapped waits at `ready_to_wipe` for the node role's
+ * own `wiped` ack before an admin may confirm the wipe instead (docs/servers.md
+ * "Retirement"): the role's wipe run polls for that stage and acks within
+ * minutes, so this only lets a machine that is gone (or was wiped by hand) close.
+ */
+export const WIPE_ACK_GRACE_MS = 30 * 60_000;
+
 export const ServerManageConfig = z.object({
   'manage.enabled': z.boolean(),
   'manage.observe': z.boolean(),

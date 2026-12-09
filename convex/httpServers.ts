@@ -813,9 +813,10 @@ const postHandler: Handler = async (ctx, parts, admin, body) => {
       return json(
         await ctx.runMutation(internal.nodeRetirement.reject, { intentId, ...actorOf(admin) }),
       );
-    // A node FCP bootstrapped reports its own wipe (POST …/wiped, role token);
-    // for an adopted node, whose machine the role never runs, an admin confirms
-    // the machine is gone and the retirement closes.
+    // A node FCP bootstrapped reports its own wipe (POST …/wiped, role token).
+    // An admin confirms the machine is gone instead: at once for an adopted
+    // node, whose machine the role never runs; for any other once the role's
+    // ack is overdue (WIPE_ACK_GRACE_MS), and the retirement closes.
     if (verb === 'wiped')
       return json(
         await ctx.runMutation(internal.nodeIntents.markWiped, {
