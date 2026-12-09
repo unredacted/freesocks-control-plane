@@ -27,12 +27,16 @@
    *   edgeError?: unknown              the edge attention read failed: shown inline, the
    *                                    other sources' rows still list
    *   onEdgeRetry?: () => void         reads edge attention again
+   *   variant?: 'section' | 'panel'    'section' (default): its own heading and bordered list;
+   *                                    'panel': inside a card that draws the heading (the
+   *                                    Overview's hero), rows flush with the card's edges
    */
   import type { Snippet } from 'svelte';
   import { useQueryClient } from '@tanstack/svelte-query';
   import { toast } from 'svelte-sonner';
   import ChevronRight from '@lucide/svelte/icons/chevron-right';
   import { Button } from '@client/components/ui/button';
+  import { cn } from '@client/lib/utils';
   import { codeExplain, codeFix, codeLabel } from '@client/lib/edgeCodes';
   import { router } from '@client/stores/router.svelte';
   import { acknowledgeForeignEdit, invalidateServers, releaseHold } from '@client/lib/serversApi';
@@ -61,6 +65,7 @@
     top?: Snippet;
     edgeError?: unknown;
     onEdgeRetry?: () => void;
+    variant?: 'section' | 'panel';
   }
   let {
     rows,
@@ -71,7 +76,9 @@
     top,
     edgeError = null,
     onEdgeRetry,
+    variant = 'section',
   }: Props = $props();
+  const panel = $derived(variant === 'panel');
 
   const uid = $props.id();
   const qc = useQueryClient();
@@ -171,25 +178,42 @@
   />
 {/snippet}
 
-<section aria-labelledby={`${uid}-heading`}>
-  <div class="mb-3 flex flex-wrap items-baseline gap-x-3 gap-y-1">
-    <h2 id={`${uid}-heading`} class="text-base font-semibold">{title}</h2>
-    {#if counts}<span class="text-muted-foreground text-sm">{counts}</span>{/if}
-  </div>
-  <div class="space-y-3">
+<section
+  aria-labelledby={panel ? undefined : `${uid}-heading`}
+  aria-label={panel ? title : undefined}
+>
+  {#if !panel}
+    <div class="mb-3 flex flex-wrap items-baseline gap-x-3 gap-y-1">
+      <h2 id={`${uid}-heading`} class="text-base font-semibold">{title}</h2>
+      {#if counts}<span class="text-muted-foreground text-sm">{counts}</span>{/if}
+    </div>
+  {/if}
+  <div class={panel ? 'space-y-0' : 'space-y-3'}>
     {@render top?.()}
     {#if edgeError}
       <!-- The edge attention read failed: said here, while every other source still lists. -->
-      <AdminListState error={edgeError} onRetry={onEdgeRetry} />
+      <div class={cn(panel && 'px-4 py-3 sm:px-[18px]')}>
+        <AdminListState error={edgeError} onRetry={onEdgeRetry} />
+      </div>
     {/if}
     {#if split.now.length === 0 && edgeError}
       <!-- Nothing else to list; never "No action needed" while a source is unread. -->
     {:else if split.now.length === 0}
-      <p class="text-muted-foreground rounded-lg border border-dashed p-6 text-center text-sm">
+      <p
+        class={cn(
+          'text-muted-foreground text-sm',
+          panel
+            ? 'border-border/70 border-t px-4 py-4 sm:px-[18px]'
+            : 'rounded-lg border border-dashed p-6 text-center',
+        )}
+      >
         No action needed.
       </p>
     {:else}
-      <ul class="bg-card divide-y rounded-lg border" aria-label={title}>
+      <ul
+        class={cn('divide-y', panel ? 'border-border/70 border-t' : 'bg-card rounded-lg border')}
+        aria-label={title}
+      >
         {#each shown as g (g.key)}
           <li>
             {#if g.rows.length === 1}
@@ -243,7 +267,12 @@
         {/each}
       </ul>
       {#if groups.length > max && !showAll}
-        <Button variant="ghost" size="sm" onclick={() => (showAll = true)}>
+        <Button
+          variant="ghost"
+          size="sm"
+          class={cn(panel && 'mx-2 my-1')}
+          onclick={() => (showAll = true)}
+        >
           Show all {groups.length}
         </Button>
       {/if}
@@ -258,7 +287,13 @@
           {/each}
         </ul>
       {/snippet}
-      <ul class="divide-y rounded-lg border border-dashed" aria-label="For later">
+      <ul
+        class={cn(
+          'divide-y',
+          panel ? 'border-border/70 border-t' : 'rounded-lg border border-dashed',
+        )}
+        aria-label="For later"
+      >
         <li>
           <IssueRow
             severity={null}
