@@ -72,7 +72,7 @@
     <CardDescription>
       What FCP checks from this country. Each switch saves at once. The same switches for every
       country are with the
-      <Link href={edgesPaths.countries({ manage: '1' })} class="underline underline-offset-2">
+      <Link href={edgesPaths.settings({ group: 'countries' })} class="underline underline-offset-2">
         censored-country list
       </Link>.
     </CardDescription>

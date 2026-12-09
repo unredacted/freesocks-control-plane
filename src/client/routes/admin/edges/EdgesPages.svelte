@@ -19,6 +19,7 @@
   import EdgesTemplates from './EdgesTemplates.svelte';
   import ReachabilityPage from './probes/ReachabilityPage.svelte';
   import EdgesSettings from './EdgesSettings.svelte';
+  import EverydaySettings from './settings/EverydaySettings.svelte';
   import SnisPage from './names/SnisPage.svelte';
   import SniListsPage from './names/SniListsPage.svelte';
   import FamilyPage from './names/FamilyPage.svelte';
@@ -48,7 +49,10 @@
 {:else if route.page === 'reachability'}
   <ReachabilityPage />
 {:else if route.page === 'settings'}
-  <SettingsNav current="settings" />
+  <SettingsNav current="everyday" />
+  <EverydaySettings />
+{:else if route.page === 'settingsAdvanced'}
+  <SettingsNav current="advanced" />
   <EdgesSettings />
 {:else if route.page === 'names'}
   <SnisPage />

@@ -128,6 +128,7 @@ export function tabOf(r: SectionRoute): ServersTab {
     case 'templates':
       return 'providers';
     case 'settings':
+    case 'settingsAdvanced':
       return 'settings';
     default:
       return 'overview';

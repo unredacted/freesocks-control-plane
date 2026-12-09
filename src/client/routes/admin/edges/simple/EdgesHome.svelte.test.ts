@@ -1,6 +1,7 @@
 import { QueryClient } from '@tanstack/svelte-query';
 import { flushSync, tick, unmount } from 'svelte';
 import { afterEach, describe, expect, test, vi } from 'vitest';
+import { EDGE_DEFAULTS } from '../../../../../../convex/lib/edgeConfig';
 import { mountWithQuery } from '../../../../testing/mountWithQuery';
 import EdgesHome from './EdgesHome.svelte';
 
@@ -107,7 +108,7 @@ vi.mock('@client/lib/edgesApi', async (importOriginal) => ({
           fleet: null,
           generatedAt: new Date().toISOString(),
         }),
-  edgeConfigQuery: () => q(undefined),
+  edgeConfigQuery: () => q({ config: { ...EDGE_DEFAULTS } }),
   clientCheckStatusQuery: () => q(undefined),
   setupStatusQuery: () => q({ complete: true, steps: [] }),
   countryViewSummaryQuery: () =>
@@ -248,10 +249,18 @@ describe('Overview', () => {
     expect(document.querySelector('[data-slot="count-badge"]')?.textContent?.trim()).toBe('2');
     expect(rows[0]?.textContent).toMatch(/Block suspected/);
     expect(rows[1]?.textContent).toMatch(/node-a is held closed since a profile change/);
-    // The fleet switches moved out: Settings has them.
+    // The fleet switches moved out: Settings -> Everyday has them, one link away.
     const text = document.body.textContent ?? '';
     expect(text).not.toMatch(/Read backends every 10 minutes/);
-    expect(text).toMatch(/All switches/);
+    expect(text).toMatch(/Automatic replacement: off · Settings/);
+    const link = [...document.querySelectorAll('a')].find(
+      (a) => a.textContent?.trim() === 'Settings',
+    );
+    expect(link?.getAttribute('href')).toBe('/admin/servers/settings?field=automation');
+    // No switch is flipped from here any more.
+    expect(
+      [...document.querySelectorAll('button')].some((b) => b.textContent?.trim() === 'Turn on'),
+    ).toBe(false);
   });
 
   test('the Nodes card and the country cards', async () => {

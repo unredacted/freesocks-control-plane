@@ -16,6 +16,7 @@
    * Props:
    *   id: string                               anchor id (`settings-<id>`)
    *   title, description: string
+   *   meta?: string                            a short muted fact beside the title ("12 settings")
    *   form: ConfigForm
    *   paths: string[]                          the flat paths this section owns
    *   collapsible?: boolean                    default false
@@ -55,6 +56,7 @@
     id: string;
     title: string;
     description: string;
+    meta?: string;
     form: ConfigForm;
     paths: string[];
     collapsible?: boolean;
@@ -69,6 +71,7 @@
     id,
     title,
     description,
+    meta,
     form,
     paths,
     collapsible = false,
@@ -136,39 +139,47 @@
 
 <section
   id={`settings-${id}`}
-  class="bg-card ring-foreground/15 scroll-mt-20 rounded-xl ring-1"
+  class="bg-card scroll-mt-20 overflow-hidden rounded-xl border"
   aria-labelledby={`settings-${id}-title`}
 >
-  <header class="flex flex-wrap items-start gap-3 px-4 py-3">
-    <div class="min-w-0 flex-1">
-      <h2 id={`settings-${id}-title`} class="flex flex-wrap items-center gap-2 font-medium">
-        {title}
+  {#snippet heading()}
+    <span class="min-w-0 flex-1">
+      <span class="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <span id={`settings-${id}-title`} class="text-[15px] font-semibold">{title}</span>
+        {#if meta}<span class="text-muted-foreground text-[12.5px]">{meta}</span>{/if}
         {#if count > 0}
           <Badge variant="warning">{count} unsaved</Badge>
         {/if}
-      </h2>
-      <p class="text-muted-foreground mt-0.5 text-sm">{description}</p>
-    </div>
-    {#if collapsible}
-      <Button
-        variant="ghost"
-        size="sm"
+      </span>
+      <span class="text-muted-foreground mt-0.5 block text-[13px]">{description}</span>
+    </span>
+  {/snippet}
+  {#if collapsible}
+    <!-- The whole head opens and closes the group; one with unsaved edits stays open. -->
+    <h2 class="m-0">
+      <button
+        type="button"
+        class="hover:bg-muted/40 focus-visible:ring-ring/50 flex w-full items-start gap-3 font-sans font-normal px-4 py-3 text-start outline-none focus-visible:ring-3 focus-visible:ring-inset disabled:cursor-default sm:px-[18px]"
         aria-expanded={shown}
         aria-controls={`settings-${id}-body`}
         disabled={count > 0 || invalid}
         onclick={() => onToggle?.(!open)}
       >
-        {shown ? 'Hide' : 'Show'}
+        {@render heading()}
         <ChevronDown
           class={cn(
-            'transition-transform duration-200 motion-reduce:transition-none',
+            'text-muted-foreground mt-1 size-4 shrink-0 transition-transform duration-200 motion-reduce:transition-none',
             shown && 'rotate-180',
           )}
           aria-hidden="true"
         />
-      </Button>
-    {/if}
-  </header>
+      </button>
+    </h2>
+  {:else}
+    <h2 class="m-0 flex flex-wrap items-start gap-3 px-4 py-3 font-sans font-normal">
+      {@render heading()}
+    </h2>
+  {/if}
 
   <!-- Opens and closes by sliding (grid rows 0fr <-> 1fr), kept mounted so a
        half-filled field survives; `inert` keeps a closed body out of the tab

@@ -983,7 +983,7 @@ the configuration the address holds now. The service's health is read by every `
 
 **Where it shows.** "Check with FCP's client" on every L4 address and spare of a node page
 (`POST edges/{id}/client-check`, servers write scope, throttled like the test link), with the
-newest verdict on the line under the address. Settings, Client check, "FCP's own client check": set up or
+newest verdict on the line under the address. Settings, App check: set up or
 not, answering or not, the engines and their versions, the egress page's host, "Check now"
 (`GET client-check`, `POST client-check/refresh`). Attention `client_refused` (warning): an
 address in use whose newest check found a client that does not get through, named per client;
@@ -2685,25 +2685,33 @@ are never shown bare: `src/shared/contracts/edgeCodes.ts` holds the vocabularies
 `src/client/lib/edgeCodes.ts` the words. Section paths are spelled only in
 `src/client/routes/admin/edges/lib/routes.ts`; API paths only in `src/client/lib/edgesApi.ts`.
 
-**Settings** (`/admin/servers/settings`, `EdgesSettings`) is one page: a column of groups on the
-left (a select on a phone), a search box and "Show changed only". The groups, in order
-(`settings/groups.ts`): Automatic work, Replacement timing, Trust and open addresses, Block
-detection, Probes, Country checks, Subscriptions, CDN fronts, Address hostnames, Country lists,
-Delivery (Freedom modes only through edges, Edge-required places), Client check, and Maintenance
-(pause new work, plus the two backend panel switches `servers.manage.observe` and
-`servers.manage.enabled`, the same calls as the Nodes footer). Every knob is a row of the catalog
-`settings/fields.ts` with its `group` and search `keywords`; the cards that are not one knob are rows
-of their own (`settingEntries`). The search (`settings/search.ts`, pure and unit-tested) matches
+**Settings** has two views of the knobs (docs/servers.md "Settings"). **Everyday**
+(`/admin/servers/settings`, `settings/EverydaySettings.svelte`) is about fifteen lines picked in
+`settings/everyday.ts`, each saving on its own. **Advanced** (`/admin/servers/settings/advanced`,
+`EdgesSettings`) is every other knob: a search box, "Show changed only", and the groups, each
+folded, in order (`settings/groups.ts`): Automatic work, Replacement timing, Trust and open
+addresses, Block detection, Reachability, Country checks, Countries (the censored-country list and
+Delivery), SNIs (the SNI switches, Checks from inside, Finding SNIs and the `edge.sni.*` numbers),
+Subscriptions, CDN fronts, Address hostnames, Country lists, Delivery (Freedom modes only through
+fronted addresses, places that get fronted addresses only) and App check. The old Maintenance
+group is gone: pausing new work and the two backend switches (`servers.manage.observe`,
+`servers.manage.enabled`) are Everyday lines. Every knob is a row of the catalog
+`settings/fields.ts` with its `group` and search `keywords`; the cards that are not one knob (and
+each numeric SNI knob) are rows of their own (`settingEntries`), and Advanced leaves out every row
+Everyday holds (`EVERYDAY_IDS`). The search (`settings/search.ts`, pure and unit-tested) matches
 every word typed against the label, helper text, key (`edge.drainMinutes`), path, keywords and
-group name, in every group. A value off its server default says "Changed" beside its label; "Show
-changed only" keeps those. An unsaved edit never hides under the search, and the group column marks
-the groups that hold one. Each group saves only its own keys, as before. URL state: `?group=`,
-`?q=`, `?changed=1`, and `?field=<path>`, which opens the field's group, scrolls to it and marks
-it. The old `?section=` addresses are rewritten to the group that holds the card now
-(`servers/lib/legacyRoutes.ts`: basics → automatic, rotation → replacement, rendering →
-subscriptions, detector → detection, l7 → cdn-fronts, names → address-hostnames, lists →
-country-lists, freedom and delivery → delivery), and `edgesPaths.settings({ section })` builds the
-new address.
+group name, in every group, opens each group with a match, and names the Everyday lines it also
+matches. A value off its server default says "Changed" beside its label; "Show changed only" keeps
+those. A number's range is its input's min / max and its message, never in the helper. An unsaved
+edit never hides under the search, and a group holding one stays open. Each group saves only its
+own keys, as before. URL state: `?group=` (opens it), `?q=`, `?changed=1`, and `?field=<path>`,
+which opens the field's group, scrolls to it and marks it. The old `?section=` addresses are
+rewritten to the group that holds the card now (`servers/lib/legacyRoutes.ts`: basics →
+automatic, rotation → replacement, rendering → subscriptions, detector → detection, l7 →
+cdn-fronts, names → address-hostnames, lists → country-lists, freedom and delivery → delivery,
+maintenance → Everyday's pause line), and `edgesPaths.settings({ section })` builds the new
+address. `edgesPaths.settings()` is Everyday unless a group, a search or a field Everyday does not
+hold is asked for.
 
 A backend node is set up only with Autopilot (Front a node); the old step-by-step wizard
 is gone. Its addresses redirect (`servers/lib/legacyRoutes.ts`, pinned by a test):
@@ -5174,11 +5182,12 @@ two views, as a segmented pair of links under its header (`names/SnisHeader.svel
 Servers parts in `servers/ui/`: `PageHeader`, `Card`, `StatusPill`, `ProblemRow`, `Flag`,
 `CheckBars`, `StepDialog`): **SNIs** (`/admin/servers/snis`) and **SNI lists**
 (`/admin/servers/snis/lists`). A list's page is `/admin/servers/snis/lists/{slug}`. Three things open
-over either view: **Find more SNIs** (`?find=1`, a guided dialog), **SNI settings** (`?settings=1`, a
-sheet, reached from one quiet line under the views until its knobs move to Settings) and **Add SNIs**
+over either view: **Find more SNIs** (`?find=1`, a guided dialog), the SNI settings
+(one quiet line under the views and the header's More menu lead to Settings -> Advanced's SNIs
+group) and **Add SNIs**
 (pick a list, paste hostnames: `names/AddSnisDialog.svelte`). The old addresses redirect
-(`servers/lib/legacyRoutes.ts`): `/snis/ports` to SNI lists, `/snis/settings` and `/snis/checks` to
-`?settings=1`, `/snis/find[/{network}]` to `?find=1[&network=]`. `find`, `checks` and `settings`
+(`servers/lib/legacyRoutes.ts`): `/snis/ports` to SNI lists, `/snis/settings`, `/snis/checks` and `?settings=1` to
+Settings -> Advanced's SNIs group, `/snis/find[/{network}]` to `?find=1[&network=]`. `find`, `checks` and `settings`
 are still refused as list slugs (`SNI_LIST_RESERVED_SLUGS` in `src/shared/contracts/sni.ts`; a list
 made from a transport's tag skips them).
 
@@ -5264,16 +5273,15 @@ sni/hunt/import`; looking is optional), **Pick** (`names/HuntTable.svelte`: the 
   "Make an SNI list here"). `?list=` or `?network=` picks where and opens on Look. Sources are public
   only, and nothing found is used until it is added to an SNI list. Wording is in
   `names/lib/huntWords.ts`.
-- SNI settings (`names/SniSettingsSheet.svelte`, `?settings=1`; the SNIs tab's old Settings view,
-  until these knobs move to Settings): the switch for `edge.sni.enabled` ("SNI lists"), its
-  line saying what is true now, and under it, while it is on, "Test new SNIs with FCP's client check"
-  (`edge.sni.autoConfirm`; its line says when the client-check service is not set up or not
-  answering) and "Lists with a site per SNI"; then these sections:
-  - **Checks from inside** (`names/CountryChecksCard.svelte`): the switch for
-    `edge.sni.vantage.enabled`, the countries they run from (read only: changed on Servers ->
-    Countries), the services, "Apply suggestions by themselves", real-site checks, the budget in
+- SNI settings (Settings -> Advanced -> SNIs; the "SNI lists" switch, `edge.sni.enabled`, is an
+  Everyday line): "Test new SNIs with the app check" (`edge.sni.autoConfirm`; its line says
+  when the client-check service is not set up or not answering) and "Lists with a site per SNI"
+  (`settings/SniSwitches.svelte`; both wait while SNI lists are off and say so); then these sections:
+  - **Checks from inside** (`settings/CountryChecksCard.svelte`): the switch for
+    `edge.sni.vantage.enabled`, the countries they run from (read only: changed in the Countries
+    group, the same page), the services, "Apply suggestions by themselves", real-site checks, the budget in
     one line, and the residual risk next to the switch.
-  - **Finding SNIs** (`names/NamesAdvanced.svelte`): its switch (its line says what is true now),
+  - **Finding SNIs** (`settings/NamesAdvanced.svelte`): its switch (its line says what is true now),
     each network's "Include it in the top-sites search" and where its nodes are, in one line
     ("Timed from <city> (<cc>), taken from a node on it" when it came from managing a transport,
     § A transport's names; Change opens the country and city) with "Look at what was found" (Find
@@ -5284,14 +5292,15 @@ sni/hunt/import`; looking is optional), **Pick** (`names/HuntTable.svelte`: the 
     Import (a pasted list into a network or an SNI list, or a seed file, whose missing networks are
     offered to create, and whose missing SNI lists open the "Add an SNI list" dialog with the
     seed's values).
-  - **The numbers** (`names/SniSettings.svelte`, catalog in `names/lib/sniKnobs.ts`): every numeric
+  - **SNI numbers** (`settings/SniSettings.svelte`, catalog in `names/lib/sniKnobs.ts`): every numeric
     `edge.sni.*` knob, one card per block of `PATCH sni/config`: checking SNIs on lists
     (`qualifyPerTick`, `requalifyHours`, `suspendAfterFails`, `autoRetireAfterDays`,
     `reportWindowDays`, `preferSpread`, `autoTestRetryAfterHours`), finding SNIs (`hunt.*`: depth,
     www. depth, lookups a second, search interval, checks per run, recheck, shortlist, certificate
     log requests and pages, timing), and the checks from inside countries (`vantage.*`: interval,
     hourly budget, vantages per check, SNIs per batch, window, vantages and networks a suggestion
-    needs). Each field says its default and range; a card saves only what changed in it. The
+    needs). Each field says its default; its range is the input's min / max and its message. A
+    search over Advanced hides the knobs it does not match. A card saves only what changed in it. The
     server clamps every value to the same bounds (`SNI_BOUNDS`, `SNI_HUNT_BOUNDS`,
     `SNI_VANTAGE_BOUNDS` in `convex/lib/sniConfig.ts`; `sniKnobs.test.ts` pins the page to them).
 - Attention `sni_family_thin` (info, "Find names", worded "Few names in a name list"): a family on

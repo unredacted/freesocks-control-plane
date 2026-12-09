@@ -1,11 +1,16 @@
 <script lang="ts">
   /**
-   * The Settings tab's sub-views: every knob, the backend servers, and the
-   * mode pools. A row of small links under the tab bar, the same shape as the
-   * Countries tab's own sub-views.
+   * The Settings tab's sub-views as a row of chips under the tab bar, the same
+   * shape as the Countries tab's:
+   *
+   *   Everyday | Advanced | Backends | Mode pools
+   *
+   * Everyday is about fifteen switches, one line each; Advanced every other
+   * knob in folded groups; Backends the backend servers; Mode pools which mode
+   * groups each connection mode issues into.
    *
    * Props:
-   *   current: 'settings' | 'backends' | 'pools'
+   *   current: 'everyday' | 'advanced' | 'backends' | 'pools'
    */
   import Link from '@client/components/Link.svelte';
   import { cn } from '@client/lib/utils';
@@ -13,27 +18,28 @@
   import { serversPaths } from '../lib/routes';
 
   interface Props {
-    current: 'settings' | 'backends' | 'pools';
+    current: 'everyday' | 'advanced' | 'backends' | 'pools';
   }
   let { current }: Props = $props();
 
   const links = [
-    { id: 'settings', label: 'All settings', href: edgesPaths.settings() },
+    { id: 'everyday', label: 'Everyday', href: edgesPaths.settings() },
+    { id: 'advanced', label: 'Advanced', href: edgesPaths.advancedSettings() },
     { id: 'backends', label: 'Backends', href: serversPaths.backends() },
     { id: 'pools', label: 'Mode pools', href: serversPaths.pools() },
   ] as const;
 </script>
 
-<nav aria-label="Settings" class="mb-6 flex flex-wrap gap-2">
+<nav aria-label="Settings" class="-mt-2 mb-5 flex flex-wrap gap-2">
   {#each links as l (l.id)}
     <Link
       href={l.href}
       aria-current={current === l.id ? 'page' : undefined}
       class={cn(
-        'focus-visible:ring-ring/50 inline-flex min-h-9 items-center rounded-md px-3 text-sm outline-none focus-visible:ring-3',
+        'focus-visible:ring-ring/50 inline-flex h-8 items-center rounded-full px-3 text-[13px] font-semibold whitespace-nowrap outline-none focus-visible:ring-3',
         current === l.id
-          ? 'bg-accent text-accent-foreground font-medium'
-          : 'text-muted-foreground hover:bg-accent/50 hover:text-foreground',
+          ? 'bg-primary/15 text-primary'
+          : 'bg-muted text-muted-foreground hover:text-foreground',
       )}
     >
       {l.label}

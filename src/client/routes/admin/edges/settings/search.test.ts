@@ -67,9 +67,13 @@ describe('the catalog', () => {
     expect(byId(ENTRY_IDS.freedom).group).toBe('delivery');
     expect(byId(ENTRY_IDS.deliveryPlaces).group).toBe('delivery');
     expect(byId(ENTRY_IDS.clientCheck).group).toBe('client-check');
-    expect(byId(ENTRY_IDS.pause).group).toBe('maintenance');
-    expect(byId(ENTRY_IDS.panelRead).group).toBe('maintenance');
-    expect(byId(ENTRY_IDS.panelChanges).group).toBe('maintenance');
+    expect(byId(ENTRY_IDS.censored).group).toBe('countries');
+    expect(byId(ENTRY_IDS.countryDelivery).group).toBe('countries');
+    expect(byId(ENTRY_IDS.sniChecksInside).group).toBe('snis');
+    expect(byId(ENTRY_IDS.sniFinding).group).toBe('snis');
+    // Pause and the backend switches are Everyday lines (everyday.ts), in no group.
+    expect(entries.some((e) => e.id === ENTRY_IDS.pause)).toBe(false);
+    expect(entries.some((e) => e.id === ENTRY_IDS.panelRead)).toBe(false);
   });
 
   it('splits trust and country checks out of their old cards', () => {
@@ -115,20 +119,19 @@ describe('search', () => {
     expect(entryMatches(drain, '')).toBe(true);
   });
 
-  it('finds the panel switches and the pause by the words an operator types', () => {
-    expect(entryMatches(byId(ENTRY_IDS.panelRead), 'manage.observe')).toBe(true);
-    expect(entryMatches(byId(ENTRY_IDS.panelChanges), 'servers.manage.enabled')).toBe(true);
-    expect(entryMatches(byId(ENTRY_IDS.pause), 'freeze')).toBe(true);
+  it('finds the Countries and SNIs groups by the words an operator types', () => {
+    expect(entryMatches(byId(ENTRY_IDS.sniChecksInside), 'vantage')).toBe(true);
+    expect(entryMatches(byId(ENTRY_IDS.censored), 'censored list')).toBe(true);
     expect(entryMatches(byId('autoRotate'), 'automatic replacement')).toBe(true);
   });
 
   it('searches every group, whatever group is picked', () => {
-    const v = view({ group: 'maintenance', query: 'globalping' });
+    const v = view({ group: 'trust', query: 'globalping' });
     expect(v.shown.has('probe.sources.globalping')).toBe(true);
     expect(v.shown.has(ENTRY_IDS.globalpingToken)).toBe(true);
     expect(v.shown.has('probe.globalpingTestsPerHour')).toBe(true);
     expect(v.groups).toEqual(expect.arrayContaining(['probes', 'country-checks']));
-    expect(v.groups).not.toContain('maintenance');
+    expect(v.groups).not.toContain('trust');
     expect(v.total).toBe(v.shown.size);
   });
 
@@ -143,10 +146,10 @@ describe('search', () => {
   });
 
   it('keeps only changed rows with "changed only"', () => {
-    const changed = new Set(['drainMinutes', ENTRY_IDS.panelRead]);
+    const changed = new Set(['drainMinutes', ENTRY_IDS.freedom]);
     const v = view({ changedOnly: true, isChanged: (e) => changed.has(e.id) });
     expect([...v.shown].sort()).toEqual([...changed].sort());
-    expect(v.groups).toEqual(['automatic', 'maintenance']);
+    expect(v.groups).toEqual(['automatic', 'delivery']);
     expect(v.counts.automatic).toBe(1);
     expect(v.total).toBe(2);
   });

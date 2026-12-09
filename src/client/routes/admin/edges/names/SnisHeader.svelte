@@ -6,9 +6,8 @@
    * number as the Action needed card (one reader, lib/snisReader.svelte.ts).
    *
    * It also holds what opens over either view: Find more SNIs (`?find=1`, a
-   * guided dialog), the SNI settings sheet (`?settings=1`), Add SNIs and a new
-   * SNI list. The settings are one quiet line under the views until they move
-   * to Settings.
+   * guided dialog), Add SNIs and a new SNI list. The SNI settings are under
+   * Settings -> Advanced -> SNIs: one quiet line under the views leads there.
    *
    * Props:
    *   current: 'snis' | 'lists'
@@ -21,6 +20,7 @@
   import * as DropdownMenu from '@client/components/ui/dropdown-menu';
   import Link from '@client/components/Link.svelte';
   import { searchParam, setSearchParams } from '@client/lib/urlState.svelte';
+  import { router } from '@client/stores/router.svelte';
   import { cn } from '@client/lib/utils';
   import CountBadge from '../../servers/ui/CountBadge.svelte';
   import PageHeader from '../../servers/ui/PageHeader.svelte';
@@ -28,7 +28,6 @@
   import AddSniListDialog from './AddSniListDialog.svelte';
   import AddSnisDialog from './AddSnisDialog.svelte';
   import FindMoreDialog from './FindMoreDialog.svelte';
-  import SniSettingsSheet from './SniSettingsSheet.svelte';
   import { snisReader } from './lib/snisReader.svelte';
 
   let { current, line }: { current: 'snis' | 'lists'; line: string } = $props();
@@ -44,7 +43,6 @@
   let problems = $derived(read.problems.length);
 
   const find = searchParam('find');
-  const settings = searchParam('settings');
   let addOpen = $state(false);
   let listOpen = $state(false);
 
@@ -91,7 +89,9 @@
     {:else}
       <DropdownMenu.Item onSelect={() => (listOpen = true)}>New SNI list</DropdownMenu.Item>
     {/if}
-    <DropdownMenu.Item onSelect={() => (settings.value = '1')}>SNI settings</DropdownMenu.Item>
+    <DropdownMenu.Item onSelect={() => router.navigate(edgesPaths.settings({ group: 'snis' }))}>
+      SNI settings
+    </DropdownMenu.Item>
   {/snippet}
 </PageHeader>
 
@@ -117,15 +117,14 @@
       </Link>
     {/each}
   </nav>
-  <button
-    type="button"
+  <Link
+    href={edgesPaths.settings({ group: 'snis' })}
     class="text-muted-foreground hover:text-foreground focus-visible:ring-ring/50 inline-flex items-center gap-1.5 rounded-sm text-xs outline-none focus-visible:ring-3"
-    onclick={() => (settings.value = '1')}
   >
     <SlidersHorizontal class="size-3.5" aria-hidden="true" />
     Switches, checks from inside and limits are in
-    <span class="text-primary underline underline-offset-4">SNI settings</span>
-  </button>
+    <span class="text-primary underline underline-offset-4">Settings</span>
+  </Link>
 </div>
 
 <AddSnisDialog bind:open={addOpen} {lists} listsHref={edgesPaths.sniLists()} />
@@ -136,4 +135,3 @@
     setSearchParams({ find: null, list: null, network: null });
   }}
 />
-<SniSettingsSheet open={settings.value === '1'} onClose={() => (settings.value = null)} />

@@ -52,7 +52,17 @@ describe('LoggingPrivacyCard last check line', () => {
   test('a clean automatic check', () => {
     const text = mount(check());
     expect(text).toContain('Last checked 12 minutes ago (automatic): 4 profiles, no logging.');
-    expect(text).toContain('FCP checks every hour and turns logging off on its own');
+    expect(text).toContain('No logging');
+    // One sentence shows; the rest, the hourly check included, is under More.
+    expect(text).toContain('Keeps client IPs out of node logs');
+    expect(text).not.toContain('FCP checks every hour');
+    const more = [...document.querySelectorAll('button')].find((b) => b.textContent === 'More');
+    more!.click();
+    flushSync();
+    expect(document.body.textContent).toContain(
+      'FCP checks every hour and turns logging off on its own',
+    );
+    expect(document.body.textContent).not.toMatch(/docs\/privacy|§/);
   });
 
   test('what the run turned off, what still logs, what it could not read', () => {

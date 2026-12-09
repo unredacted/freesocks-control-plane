@@ -1,13 +1,13 @@
 <script lang="ts">
   /**
-   * SNIs -> Settings, its last section (`/admin/servers/snis/settings`; docs/edges.md "The
-   * page"): the numeric `edge.sni.*` knobs that have no place on the other
-   * views, one card per block of `PATCH sni/config` (checking SNIs on lists,
-   * finding SNIs, checks from inside countries). Each field says its default
-   * and its range; a card saves only what changed in it, and "Use the
-   * defaults" fills its fields (saved with Save, like any edit). The server
-   * clamps every value to the same bounds. The switches stay on the views they
-   * belong to.
+   * Settings -> Advanced -> SNIs, its last part (docs/edges.md "Admin
+   * section"): the numeric `edge.sni.*` knobs, one card per block of
+   * `PATCH sni/config` (checking SNIs on lists, finding SNIs, checks from
+   * inside countries). Each field says its default; its range is the input's
+   * min / max and its message. A card saves only what changed in it, and "Use
+   * the defaults" fills its fields (saved with Save, like any edit). The server
+   * clamps every value to the same bounds. A search hides the knobs it does
+   * not match (`visible`), and a card with none.
    *
    * The catalog and its checks live in ./lib/sniKnobs.ts (pure, unit-tested).
    */
@@ -32,16 +32,17 @@
     changedFromDefault,
     groupErrors,
     groupPatch,
-    knobRange,
+    knobDefault,
     knobValue,
     knobsOf,
     type KnobGroup,
-  } from './lib/sniKnobs';
-  import { sniErrorWords } from './lib/words';
+  } from '../names/lib/sniKnobs';
+  import { sniErrorWords } from '../names/lib/words';
 
   const qc = useQueryClient();
-  /** `level`: 2 under the SNIs tab's Settings view, where they sit as sections. */
-  let { level = 1 }: { level?: 1 | 2 } = $props();
+  /** `level`: 2 inside a Settings group; `visible`: which knobs a search leaves (by knob id). */
+  let { level = 1, visible }: { level?: 1 | 2; visible?: (knobId: string) => boolean } = $props();
+  const shownKnobs = (g: KnobGroup) => knobsOf(g).filter((k) => visible?.(k.id) ?? true);
   const uid = $props.id();
   const config = sniConfigQuery();
   const codeOf = (e: unknown) => (e instanceof ApiCallError ? e.payload.error.code : null);
@@ -88,8 +89,8 @@
 
 <SectionHeader
   {level}
-  title="More settings"
-  description="The numbers behind SNI lists, finding SNIs and the checks from inside countries. The defaults suit most setups. The switches are on the other views."
+  title="SNI numbers"
+  description="The numbers behind SNI lists, finding SNIs and the checks from inside countries; the defaults suit most setups."
 />
 
 {#if config.isPending}
@@ -99,7 +100,7 @@
 {:else if config.data}
   {@const view = config.data}
   <div class="space-y-6">
-    {#each KNOB_GROUPS as g (g.id)}
+    {#each KNOB_GROUPS.filter((x) => shownKnobs(x.id).length > 0) as g (g.id)}
       {@const values = valuesOf(g.id)}
       {@const errors = groupErrors(g.id, values)}
       {@const patch = groupPatch(g.id, edits, view)}
@@ -127,7 +128,7 @@
             }}
           >
             <div class="grid gap-4 sm:grid-cols-2">
-              {#each knobsOf(g.id) as k (k.id)}
+              {#each shownKnobs(g.id) as k (k.id)}
                 {@const id = `${uid}-${k.id.replace('.', '-')}`}
                 {@const error = errors[k.id]}
                 <div class="space-y-1.5">
@@ -136,7 +137,10 @@
                     <Input
                       {id}
                       class="w-36"
+                      type="number"
                       inputmode="numeric"
+                      min={k.min}
+                      max={k.max}
                       autocomplete="off"
                       value={values[k.id]}
                       aria-invalid={error ? true : undefined}
@@ -150,7 +154,7 @@
                       <span class="text-destructive block">{error}</span>
                     {/if}
                     {k.help}
-                    {knobRange(k)}
+                    {knobDefault(k)}
                   </p>
                 </div>
               {/each}

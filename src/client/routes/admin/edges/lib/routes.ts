@@ -23,15 +23,19 @@
  *   /admin/servers/countries/lists[/:id]            Countries -> Country lists
  *   /admin/servers/snis                             SNIs: every SNI as Preferred / Usable / Blocked, seen
  *                                                   from one country (`?country=`, `?sni=` opens one in a
- *                                                   sheet). Two dialogs open over the SNIs tab's views:
- *                                                   `?find=1` Find more SNIs (`&list=` or `&network=`
- *                                                   picks where), `?settings=1` the SNI settings sheet
+ *                                                   sheet). `?find=1` opens Find more SNIs over it
+ *                                                   (`&list=` or `&network=` picks where)
  *   /admin/servers/snis/lists                       SNIs -> SNI lists: each list and the transports using it
  *   /admin/servers/snis/lists/:slug                 one SNI list
- *   (the old `/snis/ports`, `/snis/find[/:slug]`, `/snis/settings` and `/snis/checks` redirect)
+ *   (the old `/snis/ports`, `/snis/find[/:slug]`, `/snis/settings`, `/snis/checks` and
+ *   `?settings=1` redirect)
  *   /admin/servers/providers[/:id]                  Providers (`?add=1`), one account (`?tab=`)
  *   /admin/servers/providers/templates              Providers -> All templates
- *   /admin/servers/settings                         Settings (`?group=`, `?q=`, `?changed=1`, `?field=`)
+ *   /admin/servers/settings                         Settings -> Everyday: about fifteen switches, one line
+ *                                                   each (`?field=` marks one)
+ *   /admin/servers/settings/advanced                Settings -> Advanced: every other knob, in folded
+ *                                                   groups (`?group=`, `?q=`, `?changed=1`, `?field=`),
+ *                                                   with Countries and SNIs among them
  *
  * The old `/admin/edges/...` addresses redirect (../../servers/lib/legacyRoutes.ts).
  *
@@ -49,6 +53,7 @@ import {
   type LegacySettingsSection,
   type SettingsGroupId,
 } from '../settings/groups';
+import { isEverydayField } from '../settings/everyday';
 
 export const RELAY_TABS = ['overview', 'edges', 'listeners', 'rotations', 'probes'] as const;
 export type RelayTab = (typeof RELAY_TABS)[number];
@@ -62,6 +67,7 @@ export type EdgesRoute =
   | { page: 'templates' }
   | { page: 'reachability' }
   | { page: 'settings' }
+  | { page: 'settingsAdvanced' }
   | { page: 'names' }
   | { page: 'family'; slug: string }
   | { page: 'sniLists' }
@@ -82,6 +88,7 @@ export const EDGES_ROUTES = [
   [`${R}/providers/templates`, 'templates'],
   [`${R}/providers/:id`, 'provider'],
   [`${R}/settings`, 'settings'],
+  [`${R}/settings/advanced`, 'settingsAdvanced'],
   [`${R}/snis`, 'names'],
   [`${R}/snis/lists`, 'sniLists'],
   [`${R}/snis/lists/:slug`, 'family'],
@@ -171,20 +178,25 @@ export const edgesPaths = {
   reachability: (params?: { source?: string; target?: string; range?: string }) =>
     withSearch(`${R}/countries/reachability`, params),
   /**
-   * Settings: one `group`, a `field` to scroll to, or a search `q`. An old card
-   * name (`section`) opens the group that holds it now.
+   * Settings. Everyday (`/settings`) without params or with a `field` that is one of
+   * its rows (settings/everyday.ts); otherwise Advanced (`/settings/advanced`): one
+   * `group` open, a `field` to scroll to, or a search `q`. An old card name
+   * (`section`) opens the group that holds it now.
    */
   settings: (params?: {
     group?: SettingsGroupId;
     field?: string;
     q?: string;
     section?: LegacySettingsSection;
-  }) =>
-    withSearch(`${R}/settings`, {
-      group: params?.group ?? groupOfSection(params?.section),
-      field: params?.field,
-      q: params?.q,
-    }),
+  }) => {
+    const group = params?.group ?? groupOfSection(params?.section);
+    const field = params?.field;
+    if (!group && !params?.q && (!field || isEverydayField(field)))
+      return withSearch(`${R}/settings`, { field });
+    return withSearch(`${R}/settings/advanced`, { group, field, q: params?.q });
+  },
+  /** Settings -> Advanced, every group folded. */
+  advancedSettings: () => `${R}/settings/advanced`,
   /** The SNIs tab: every SNI from one country (`country`), one open in its sheet (`sni`). */
   names: (params?: { country?: string | null; sni?: string | null }) =>
     withSearch(`${R}/snis`, params),
@@ -198,16 +210,13 @@ export const edgesPaths = {
    */
   findNames: (params?: { list?: string | null; network?: string | null }) =>
     withSearch(`${R}/snis`, { find: '1', ...params }),
-  /** The SNI settings sheet: the switches, checks from inside countries, finding SNIs and the numbers. */
-  sniSettings: () => `${R}/snis?settings=1`,
   /**
    * The Countries tab: a card per censored country and every address against
-   * every country (`all: '1'` shows every row; `manage: '1'` the censored-country
-   * list editor and Delivery, until they move to Settings), and one country in
-   * full (`tab` picks one of its tabs, ../countries/sections.ts; Overview when left out).
+   * every country (`all: '1'` shows every row), and one country in full (`tab`
+   * picks one of its tabs, ../countries/sections.ts; Overview when left out). The
+   * censored-country list and Delivery are under Settings -> Advanced -> Countries.
    */
-  countries: (params?: { all?: string | null; manage?: string | null }) =>
-    withSearch(`${R}/countries`, params),
+  countries: (params?: { all?: string | null }) => withSearch(`${R}/countries`, params),
   country: (code: string, params?: { tab?: string | null }) =>
     withSearch(`${R}/countries/${enc(code.toUpperCase())}`, params),
   /** Country lists: every list FCP follows, and one list. */

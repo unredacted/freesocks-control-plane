@@ -354,17 +354,15 @@ describe('the SNIs view', () => {
     expect(document.body.textContent).toContain('The order for Everywhere is full (64).');
   });
 
-  test('the SNI settings are one line away, in a sheet', async () => {
+  test('the SNI settings are one line away, in Settings', async () => {
     serve(null);
     await mount('/admin/servers/snis');
-    buttons('')
-      .find((b) => b.textContent?.includes('SNI settings'))!
-      .click();
-    await settle();
-    expect(router.search).toBe('?settings=1');
-    const sheet = document.querySelector('[role="dialog"]')!;
-    expect(sheet.textContent).toContain('SNI settings');
-    expect(sheet.textContent).toContain('Test new SNIs with FCP');
+    const link = [...document.querySelectorAll('a')].find((a) =>
+      a.textContent?.includes('Switches, checks from inside and limits are in'),
+    );
+    expect(link?.getAttribute('href')).toBe('/admin/servers/settings/advanced?group=snis');
+    // No sheet opens over the SNIs view any more.
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
   });
 
   test('Find more SNIs for one list opens on its Look step', async () => {
