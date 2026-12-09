@@ -24,6 +24,7 @@ const node = (name: string, online: boolean) => ({
   isDisabled: false,
   usersOnline: 3,
   numbers: NODE_NUMBERS_UNKNOWN,
+  checks: null,
   transports: [
     {
       tag: 't',
