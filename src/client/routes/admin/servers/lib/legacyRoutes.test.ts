@@ -100,7 +100,28 @@ const RULES: ReadonlyArray<readonly [string, string, string]> = [
   ['/admin/edges/providers', '', '/admin/servers/providers'],
   ['/admin/servers/providers', '?edit=new', '/admin/servers/providers?add=1'],
   ['/admin/servers/providers', '?provider=p&edit=new', '/admin/servers/providers?provider=p&add=1'],
-  ['/admin/edges/providers/acc1', '?tab=inventory', '/admin/servers/providers/acc1?tab=inventory'],
+  // An account page's old six tabs are Overview | Locations | Settings now.
+  [
+    '/admin/edges/providers/acc1',
+    '?tab=inventory',
+    '/admin/servers/providers/acc1?tab=settings&part=inventory',
+  ],
+  [
+    '/admin/servers/providers/acc1',
+    '?tab=countries',
+    '/admin/servers/providers/acc1?tab=locations',
+  ],
+  [
+    '/admin/servers/providers/acc1',
+    '?tab=credentials',
+    '/admin/servers/providers/acc1?tab=settings',
+  ],
+  [
+    '/admin/servers/providers/acc1',
+    '?tab=templates&template=t1',
+    '/admin/servers/providers/acc1?tab=settings&template=t1&part=templates',
+  ],
+  ['/admin/edges/providers/acc1', '', '/admin/servers/providers/acc1'],
   ['/admin/edges/templates', '?template=t1', '/admin/servers/providers/templates?template=t1'],
   // The templates page itself lands a provider on its account's Templates tab (templates/list.ts).
   [
@@ -158,6 +179,9 @@ describe('addresses that did not move', () => {
     ['/admin/servers/nodes/u1', '?backend=a'],
     ['/admin/servers/providers', '?add=1&provider=p'],
     ['/admin/servers/providers', '?edit=other'],
+    ['/admin/servers/providers/acc1', '?tab=locations'],
+    ['/admin/servers/providers/acc1', '?tab=settings&part=templates'],
+    ['/admin/servers/providers/templates', '?tab=templates'],
     ['/admin/servers/nodes', '?columns=technical'],
     ['/admin/servers/origins/o1', ''],
     ['/admin/servers/origins/o1/details', '?tab=edges'],

@@ -127,7 +127,8 @@ export function barsSummary(states: readonly CheckState[], span = 'Last 24 hours
 /** A bar's hover text: its age ("2 h ago") and its state. Index 0 is the oldest. */
 export function barTitle(index: number, count: number, state: CheckState, spanMs = BAR_SPAN_MS) {
   const ageMs = (count - 1 - index) * spanMs;
-  const when = ageMs === 0 ? 'Last half hour' : `${durationLabel(ageMs)} ago`;
+  const latest = spanMs >= 60 * 60_000 ? 'Last hour' : 'Last half hour';
+  const when = ageMs === 0 ? latest : `${durationLabel(ageMs)} ago`;
   return `${when}: ${CHECK_WORD[state]}`;
 }
 

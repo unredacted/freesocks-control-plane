@@ -3144,6 +3144,8 @@ const AUDIT_ACTION_LABELS: Record<string, string> = {
   'edge.block_simulation.started': 'Test block started',
   'edge.block_simulation.ended': 'Test block ended',
   'edge.delivery.binding_released': 'Delivery binding released',
+  'edge.provider.test': 'Credentials tested',
+  'edge.provider.qualify': 'Account trust changed',
   'edge.provider_account.create': 'Provider account created',
   'edge.provider_account.update': 'Provider account changed',
   'edge.provider_account.delete': 'Provider account deleted',

@@ -25,4 +25,17 @@ describe('CheckBars', () => {
     );
     expect(document.body.textContent).toContain('24 h ago');
   });
+
+  test('24 bars are hourly: each one says its age in hours', () => {
+    app = mount(CheckBars, {
+      target: document.body,
+      props: { states: ['bad', 'ok'], count: 24 },
+    });
+    flushSync();
+    const bars = [...document.querySelectorAll('[data-slot="check-bars"] i')];
+    expect(bars).toHaveLength(24);
+    expect(bars.at(-1)?.getAttribute('title')).toBe('Last hour: passed');
+    expect(bars.at(-2)?.getAttribute('title')).toBe('1 h ago: failed');
+    expect(bars[0]?.getAttribute('title')).toBe('23 h ago: not checked');
+  });
 });

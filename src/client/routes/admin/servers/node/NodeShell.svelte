@@ -32,9 +32,8 @@
    *   children: Snippet                              the current tab's body
    */
   import type { Snippet } from 'svelte';
-  import { cn } from '@client/lib/utils';
   import PageHeader from '../ui/PageHeader.svelte';
-  import CountBadge from '../ui/CountBadge.svelte';
+  import TabBar from '../ui/TabBar.svelte';
   import type { PillKind } from '../ui/parts';
 
   interface Props {
@@ -67,45 +66,11 @@
     onPick,
     children,
   }: Props = $props();
-
-  function click(e: MouseEvent, tab: NodeTab) {
-    if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey)
-      return;
-    e.preventDefault();
-    onPick(tab);
-  }
 </script>
 
 <PageHeader {title} mono {flag} {status} {chips} {meta} {verdict} {back} primary={actions} />
 
-<nav
-  aria-label="Node"
-  class="border-border -mx-4 mb-5 overflow-x-auto border-b px-4 sm:mx-0 sm:px-0"
-  data-testid="node-tabs"
->
-  <ul class="flex min-w-max gap-x-[22px] text-[13.5px]">
-    {#each tabs as t (t.id)}
-      <li>
-        <a
-          href={hrefOf(t.id)}
-          aria-current={t.id === current ? 'page' : undefined}
-          onclick={(e) => click(e, t.id)}
-          class={cn(
-            'focus-visible:ring-ring/50 -mb-px flex items-center gap-1.5 rounded-t-sm border-b-2 py-[9px] whitespace-nowrap outline-none focus-visible:ring-3',
-            t.id === current
-              ? 'border-primary text-foreground font-semibold'
-              : 'text-muted-foreground hover:text-foreground border-transparent',
-          )}
-        >
-          {t.label}
-          {#if t.count !== null && t.count !== undefined}
-            <CountBadge count={t.count} tone={t.countTone ?? 'muted'} />
-          {/if}
-        </a>
-      </li>
-    {/each}
-  </ul>
-</nav>
+<TabBar {tabs} {current} {hrefOf} {onPick} label="Node" testid="node-tabs" />
 
 <div id="node-tab-body" data-testid="node-tab-body">
   {@render children()}

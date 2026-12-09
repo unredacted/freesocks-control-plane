@@ -155,8 +155,11 @@ export const edgesPaths = {
   /** `add: '1'` opens the add-account flow; `provider` preselects one in it. */
   providers: (params?: { add?: string | null; provider?: string | null }) =>
     withSearch(`${R}/providers`, params),
-  /** One account; `tab` is one of its tabs (providers/accountList.ts), `template` opens one. */
-  provider: (id: string, params?: { tab?: string; template?: string }) =>
+  /**
+   * One account; `tab` is one of its tabs (providers/accountList.ts), `part` a
+   * part of its Settings tab past the basics, `template` opens one.
+   */
+  provider: (id: string, params?: { tab?: string; part?: string; template?: string }) =>
     withSearch(`${R}/providers/${enc(id)}`, params),
   /** All templates, under Providers. */
   templates: (params?: { template?: string; provider?: string }) =>
