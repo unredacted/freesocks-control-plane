@@ -225,6 +225,12 @@ export interface StatusAttentionFacts {
   kind: string;
   severity: 'critical' | 'warning' | 'info';
   code: string | null;
+  /**
+   * The item is about an address members are not given (a spare, a retiring
+   * one): it stays critical where it is listed, but it says nothing about
+   * whether members reach the node, so it never turns the origin red.
+   */
+  idleAddress?: boolean;
 }
 
 export interface OriginStatusFacts {
@@ -290,12 +296,16 @@ const KIND_DOT: Partial<Record<Kind, StatusDot>> = {
  *  4. the most urgent critical / warning attention item naming the origin
  *     (ATTENTION_RANK): `needs-you`, red for critical, amber for warning,
  *     code = its kind (an item that only restates the origin's state reports
- *     that state instead, see `restatedKind`);
+ *     that state instead, see `restatedKind`). An item about an address
+ *     members are not given (`idleAddress`: a spare, a retiring one) is left
+ *     out here: members reach the node whatever happens to it;
  *  5. switched off: `off` grey;
  *  6. binding deferred or setup-owned: `not-live` amber;
  *  7. nothing published: `unprotected` red;
  *  8. a published edge offline: `needs-you` red, code `offline`;
  *  9. else `protected` green.
+ * Then an urgent idle-address item, if any, reports `needs-you` amber (code =
+ * its kind) in place of any of 5 to 9 that is not red.
  */
 export function originStatusOf(f: OriginStatusFacts): OriginStatus {
   const offline = f.pool.filter((p) => p.health === 'offline').length;
@@ -336,21 +346,32 @@ export function originStatusOf(f: OriginStatusFacts): OriginStatus {
   }
   if (f.deleting || f.restore) return is('removing', 'grey', f.restore ? 'restore' : 'deleting');
   if (f.quarantined) return is('paused', 'red');
-  let urgent: StatusAttentionFacts | null = null;
-  for (const a of f.attention) {
-    if (a.severity !== 'critical' && a.severity !== 'warning') continue;
-    if (!urgent || attentionRankOf(a.kind) < attentionRankOf(urgent.kind)) urgent = a;
-  }
+  const mostUrgent = (idle: boolean): StatusAttentionFacts | null => {
+    let out: StatusAttentionFacts | null = null;
+    for (const a of f.attention) {
+      if (a.severity !== 'critical' && a.severity !== 'warning') continue;
+      if ((a.idleAddress === true) !== idle) continue;
+      if (!out || attentionRankOf(a.kind) < attentionRankOf(out.kind)) out = a;
+    }
+    return out;
+  };
+  const urgent = mostUrgent(false);
   if (urgent) {
     const restated = restatedKind(urgent, f);
     if (restated) return is(restated, KIND_DOT[restated] ?? 'amber');
     return is('needs-you', urgent.severity === 'critical' ? 'red' : 'amber', urgent.kind);
   }
-  if (!f.enabled) return is('off', 'grey');
-  if (f.bindingDeferred || f.setupOwned) return is('not-live', 'amber');
-  if (f.published === 0) return is('unprotected', 'red');
-  if (offline > 0) return is('needs-you', 'red', 'offline');
-  return is('protected', 'green');
+  const rest = ((): OriginStatus => {
+    if (!f.enabled) return is('off', 'grey');
+    if (f.bindingDeferred || f.setupOwned) return is('not-live', 'amber');
+    if (f.published === 0) return is('unprotected', 'red');
+    if (offline > 0) return is('needs-you', 'red', 'offline');
+    return is('protected', 'green');
+  })();
+  // An item about a spare or a retiring address: amber, unless members already reach nothing.
+  const idle = mostUrgent(true);
+  if (idle && rest.dot !== 'red') return is('needs-you', 'amber', idle.kind);
+  return rest;
 }
 
 // --- fleet ---------------------------------------------------------------------------------------

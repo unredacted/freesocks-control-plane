@@ -4,6 +4,7 @@ import { NODE_NUMBERS_UNKNOWN } from '@shared/contracts/servers';
 import type { NodeRow } from '../lib/nodesTable';
 import type { AttentionItem } from '../../edges/lib/attention';
 import { groupRows, mergeAttention, splitLater } from './overviewModel';
+import { countryPill as countriesPill, waysLine } from '../../edges/countries/countriesWords';
 import {
   actionSummary,
   countryCards,
@@ -353,17 +354,45 @@ describe('countryCards', () => {
       nodes,
     );
     expect(cards.map((c) => [c.code, c.pill.label, c.summary])).toEqual([
-      // The Countries tab's own phrase (countriesWords waysReachable), then what the rest are.
+      // The Countries tab's own pill and phrase (countriesWords countryCard), then what the rest are.
       ['BY', '2 nodes at risk', '3 of 3 ways in reachable'],
       ['IR', '1 blocked', '8 of 9 ways in reachable, 1 blocked'],
+      ['CN', '2 not known', '4 of 6 ways in reachable, 2 not known'],
       ['KZ', 'Not known yet', '0 of 2 ways in reachable, 2 not known'],
-      ['TR', 'Not checked', 'No address checked from there yet'],
-      ['CN', 'Reachable', '4 of 6 ways in reachable, 2 not known'],
+      ['TR', 'No ways in', 'No address checked from there yet'],
       ['RU', 'Reachable', '3 of 3 ways in reachable'],
     ]);
     expect(cards.find((c) => c.code === 'IR')?.bars).toEqual(['warn', 'bad']);
     expect(cards.find((c) => c.code === 'RU')?.bars).toBeNull();
     expect(cards[0]?.href).toBe('/admin/servers/countries/BY');
+  });
+});
+
+describe('one country, one reading', () => {
+  // The Overview's country card and the Countries tab's card read the same totals with the
+  // same rule (countriesWords countryCard): a country never reads "0 of 13 reachable" on one
+  // page and "6 of 13" on the other, nor "Reachable" beside "7 not known".
+  test.each([
+    ['all reachable', { proven: 9, blocked: 0, unknown: 0 }, 0],
+    ['some not known', { proven: 6, blocked: 0, unknown: 7 }, 0],
+    ['none known', { proven: 0, blocked: 0, unknown: 13 }, 0],
+    ['blocked', { proven: 8, blocked: 1, unknown: 0 }, 0],
+    ['blocked, a node at risk', { proven: 2, blocked: 3, unknown: 1 }, 1],
+    ['a node at risk, nothing blocked', { proven: 4, blocked: 0, unknown: 2 }, 2],
+    ['no way in', { proven: 0, blocked: 0, unknown: 0 }, 0],
+  ])('%s', (_, addresses, originsAtRisk) => {
+    const totals = {
+      addresses,
+      names: { proven: 0, blocked: 0, unknown: 0 },
+      originsAtRisk,
+      servedOverV6: 0,
+      lastEvidenceAt: null,
+    };
+    const [card] = countryCards([{ country: 'MM', totals }], []);
+    expect(card!.pill).toEqual(countriesPill(totals));
+    const ways = waysLine(totals, null);
+    if (ways) expect(card!.summary.startsWith(ways)).toBe(true);
+    else expect(card!.summary).toBe('No address checked from there yet');
   });
 });
 

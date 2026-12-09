@@ -59,6 +59,13 @@
   let onServersRoute = $derived(
     router.pathname === '/admin/servers' || router.pathname.startsWith('/admin/servers/'),
   );
+  // Fetch the Servers chunk while the sign-in checks above are still out, not after
+  // them: on a cold backend (just after a deploy) those two reads take seconds, and
+  // the chunk then waited behind them. A module import runs once, so the {#await}
+  // below gets the same promise.
+  $effect(() => {
+    if (onServersRoute) void ServersSection().catch(() => {});
+  });
 
   // Moved addresses (the old Edges section, Backend servers, Remnawave,
   // Telemetry -> Probes, ...) are replaced by their Servers page

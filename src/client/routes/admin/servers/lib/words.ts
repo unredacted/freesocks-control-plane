@@ -303,11 +303,16 @@ export function nodeNotes(n: Pick<NodeView, 'transports'>): string[] {
   const out: string[] = [];
   for (const i of n.transports) {
     const noAddress = !reachesMembers(i.addresses);
+    // Named by its mode, never its tag (the tag shows on Advanced only).
+    const name = transportName(
+      i.tag,
+      i.modeGroups.map((g) => g.name),
+    );
     if (noAddress && i.modeGroups.length === 0)
-      out.push(`${i.tag} has no address for members and is in no mode group.`);
-    else if (noAddress) out.push(`${i.tag} has no address for members.`);
+      out.push(`${name} has no address for members and is in no mode group.`);
+    else if (noAddress) out.push(`${name} has no address for members.`);
     else if (i.modeGroups.length === 0)
-      out.push(`${i.tag} is in no mode group, so no key can use it.`);
+      out.push(`${name} is in no mode group, so no key can use it.`);
   }
   return out;
 }
@@ -1428,7 +1433,7 @@ export function modeTwinWords(
   if (m.twin?.detaching)
     return { dot: 'amber', sentence: 'Its encrypted twin is being taken away.' };
   if (m.twin) {
-    const where = `${transportName(m.twin.tag)}, port ${m.twin.port}, path ${m.twin.path}`;
+    const where = `${transportName(m.twin.tag)} (port ${m.twin.port}, path ${m.twin.path})`;
     // Recorded, but the mode's group does not carry it: the change did not land.
     if (m.twin.attached === false)
       return {

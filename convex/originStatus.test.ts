@@ -206,6 +206,42 @@ describe('the attention response carries the one origin status', () => {
     expect(setup.delivery).toEqual({ kind: 'dark', code: 'relay_missing' });
   });
 
+  test('a stuck retiring address stays critical in the list, but the node it left is not red', async () => {
+    const t = convexTest(schema, modules);
+    const f = await seedEdgeFixture(t);
+    await t.run((ctx) => upsertSettingRow(ctx, 'edge.render.enabled', 'true'));
+    const inUse = await adoptL4Edge(t, f.relayId, f.listenerId, { publish: true });
+    const old = await adoptL4Edge(t, f.relayId, f.listenerId, {
+      ipv4: '198.51.100.9',
+      publish: false,
+    });
+    // Its deletion gave up while it was retiring.
+    await t.run((ctx) =>
+      ctx.db.patch(old.edgeId, {
+        publication: 'draining',
+        status: 'needs_operator',
+        failure: { step: 'destroy', code: 'destroy_attempts_exhausted' },
+      }),
+    );
+    let a = AttentionResponse.parse(await t.query(internal.edgeOperator.attention, {}));
+    expect(a.items.find((i) => i.kind === 'needs_operator')).toMatchObject({
+      severity: 'critical',
+      edgeId: old.edgeId,
+    });
+    expect(a.origins[0].status).toMatchObject({
+      kind: 'needs-you',
+      dot: 'amber',
+      code: 'needs_operator',
+    });
+    // The same failure on the address members get makes the node red.
+    await t.run(async (ctx) => {
+      await ctx.db.patch(old.edgeId, { publication: 'unpublished', status: 'destroyed' });
+      await ctx.db.patch(inUse.edgeId, { status: 'needs_operator' });
+    });
+    a = AttentionResponse.parse(await t.query(internal.edgeOperator.attention, {}));
+    expect(a.origins[0].status).toMatchObject({ dot: 'red', code: 'needs_operator' });
+  });
+
   test('a finished run no longer counts, and an empty fleet says so', async () => {
     const t = convexTest(schema, modules);
     let a = AttentionResponse.parse(await t.query(internal.edgeOperator.attention, {}));

@@ -12,13 +12,14 @@
  *   machineRows(...)            CPU, Xray, set up by (a line with no reading is left out)
  *   activityKind(entry)         which Activity filter chip an event belongs to
  *   dayGroups(entries, now)     events under Today / Yesterday / a weekday / a date
+ *   shortWhen(iso, now), whenLabel(iso, now)   a short list's time column, and in full
  *
  * Every number comes from the server (`node.numbers`, `node.checks`, docs/servers.md
  * "Node numbers"); nothing here guesses one. No em-dashes.
  */
 import type { CheckMark, NodeNumbers, NodeView } from '../../../../../shared/contracts/servers';
 import type { UiTone } from '../ui/parts';
-import { LOAD_WORDS, loadLevel, worstTone } from '../ui/parts';
+import { LOAD_WORDS, loadLevel } from '../ui/parts';
 
 const n = (x: number) => x.toLocaleString('en-US');
 const plural = (count: number, one: string, many = `${one}s`) =>
@@ -30,11 +31,20 @@ export interface WayCell {
   key: 'direct' | 'l4' | 'l7' | 'exit';
   title: string;
   tone: UiTone;
+  /** The dot in words, for a screen reader ("Reachable", "Some blocked", "Not in use"). */
+  state: string;
   value: string;
   /** The value is an address: mono. */
   mono: boolean;
   sub: string;
 }
+
+/**
+ * How the checked countries see a way in, the Ways in tab's tone
+ * (waysWords `entryTone` with no country picked): reachable, blocked on some
+ * networks, blocked, or not checked yet.
+ */
+export type SeenTone = 'ok' | 'warn' | 'bad' | 'idle';
 
 /** An edge as the strip needs it (EdgeAdmin, the fields read here). */
 export interface WayEdge {
@@ -43,12 +53,16 @@ export interface WayEdge {
   status: string;
   health: 'online' | 'offline' | 'degraded' | 'unknown';
   addresses: { v4: string | null; v6: string | null; hostname: string | null };
+  /** The worst of what the checked countries see of it (absent: not checked yet). */
+  seen?: SeenTone;
 }
 
 export interface WaysInput {
   node: { address: string | null; online: boolean; isDisabled: boolean } | null;
   /** The mode names members reach directly ("Maximum privacy"), with the transport word. */
   direct: readonly string[];
+  /** The worst of what the checked countries see of the node's own address (absent: not checked). */
+  directSeen?: SeenTone;
   /** An origin fronts the node: true, false, or null while not known. */
   fronted: boolean | null;
   edges: readonly WayEdge[];
@@ -66,39 +80,50 @@ export interface WaysInput {
     | null;
 }
 
-const HEALTH_TONE: Record<WayEdge['health'], UiTone> = {
-  online: 'ok',
-  degraded: 'warn',
-  offline: 'bad',
-  unknown: 'muted',
-};
+/** The strip's words for its dots, as the Ways in tab says them. */
+export const WAY_STATE_WORDS = {
+  ok: 'Reachable',
+  warn: 'Some blocked',
+  bad: 'Not reachable',
+  idle: 'Not in use',
+} as const;
 
 const live = (e: WayEdge) => e.status !== 'destroyed' && e.status !== 'failed';
 const edgeAddress = (e: WayEdge) => e.addresses.hostname ?? e.addresses.v4 ?? e.addresses.v6 ?? '';
 
+/**
+ * One address in use, as the strip colours it: offline at the provider is not
+ * reachable; blocked anywhere (or degraded) is some blocked; else reachable.
+ * A provider that reports no health and a country not checked yet are not
+ * problems: the Ways in tab shows the same address in use and reachable.
+ */
+function inUseTone(e: WayEdge): 'ok' | 'warn' | 'bad' {
+  if (e.health === 'offline') return 'bad';
+  if (e.health === 'degraded' || e.seen === 'bad' || e.seen === 'warn') return 'warn';
+  return 'ok';
+}
+
 function layerCell(key: 'l4' | 'l7', title: string, input: WaysInput): WayCell {
+  const idle = (value: string, sub: string): WayCell => ({
+    key,
+    title,
+    tone: 'muted',
+    state: WAY_STATE_WORDS.idle,
+    value,
+    mono: false,
+    sub,
+  });
   if (input.fronted === null)
-    return {
-      key,
-      title,
-      tone: 'muted',
-      value: 'Not known yet',
-      mono: false,
-      sub: 'Reading the addresses',
-    };
+    return { ...idle('Not known yet', 'Reading the addresses'), state: 'Not known yet' };
   const edges = input.edges.filter((e) => e.layer === key && live(e));
   const inUse = edges.filter((e) => e.publication === 'published');
   const spares = edges.filter((e) => e.publication === 'unpublished');
   const retiring = edges.filter((e) => e.publication === 'draining');
   if (edges.length === 0)
-    return {
-      key,
-      title,
-      tone: 'muted',
-      value: 'None',
-      mono: false,
-      sub: input.fronted ? 'This node has no address of this kind' : 'The node is not fronted',
-    };
+    return idle(
+      'None',
+      input.fronted ? 'This node has no address of this kind' : 'The node is not fronted',
+    );
   const sub = [
     inUse.length > 1
       ? `${n(inUse.length)} in use`
@@ -110,17 +135,20 @@ function layerCell(key: 'l4' | 'l7', title: string, input: WaysInput): WayCell {
   ]
     .filter(Boolean)
     .join(', ');
-  const tone = inUse.length === 0 ? 'warn' : worstTone(inUse.map((e) => HEALTH_TONE[e.health]));
+  // None in use: grey, like an address the Ways in tab lists as a spare or retiring.
+  if (inUse.length === 0) return idle('Spare only', sub);
+  const tones = inUse.map(inUseTone);
+  const tone: 'ok' | 'warn' | 'bad' = tones.every((t) => t === 'bad')
+    ? 'bad'
+    : tones.some((t) => t !== 'ok')
+      ? 'warn'
+      : 'ok';
   return {
     key,
     title,
     tone,
-    value:
-      inUse.length === 1
-        ? edgeAddress(inUse[0]!)
-        : inUse.length > 1
-          ? `${n(inUse.length)} addresses`
-          : 'Spare only',
+    state: WAY_STATE_WORDS[tone],
+    value: inUse.length === 1 ? edgeAddress(inUse[0]!) : `${n(inUse.length)} addresses`,
     mono: inUse.length === 1,
     sub,
   };
@@ -129,19 +157,19 @@ function layerCell(key: 'l4' | 'l7', title: string, input: WaysInput): WayCell {
 /** The four ways in, left to right. */
 export function waysStrip(input: WaysInput): WayCell[] {
   const node = input.node;
-  const directTone: UiTone = !node?.address
-    ? 'muted'
-    : node.isDisabled
+  const directTone: 'ok' | 'warn' | 'bad' | 'muted' =
+    !node?.address || node.isDisabled || (node.online && input.direct.length === 0)
       ? 'muted'
       : !node.online
         ? 'bad'
-        : input.direct.length > 0
-          ? 'ok'
-          : 'muted';
+        : input.directSeen === 'bad' || input.directSeen === 'warn'
+          ? 'warn'
+          : 'ok';
   const direct: WayCell = {
     key: 'direct',
     title: 'Direct',
     tone: directTone,
+    state: WAY_STATE_WORDS[directTone === 'muted' ? 'idle' : directTone],
     value: node?.address ?? 'No address',
     mono: !!node?.address,
     sub: node?.isDisabled
@@ -157,6 +185,7 @@ export function waysStrip(input: WaysInput): WayCell[] {
           key: 'exit',
           title: 'Exit',
           tone: 'muted',
+          state: 'Not known',
           value: 'Not known',
           mono: false,
           sub: 'FCP does not run this machine',
@@ -166,6 +195,7 @@ export function waysStrip(input: WaysInput): WayCell[] {
             key: 'exit',
             title: 'Exit',
             tone: 'ok',
+            state: 'Working',
             value: 'Direct + WARP',
             mono: false,
             sub: w.rules > 0 ? `${plural(w.rules, 'rule')} through WARP` : 'Every site direct',
@@ -175,6 +205,7 @@ export function waysStrip(input: WaysInput): WayCell[] {
               key: 'exit',
               title: 'Exit',
               tone: w.node === 'unverified' ? 'warn' : 'info',
+              state: w.node === 'unverified' ? 'Not confirmed' : 'Getting ready',
               value: 'Direct',
               mono: false,
               sub: w.node === 'unverified' ? 'WARP not confirmed here' : 'WARP getting ready',
@@ -183,6 +214,7 @@ export function waysStrip(input: WaysInput): WayCell[] {
               key: 'exit',
               title: 'Exit',
               tone: 'ok',
+              state: 'Working',
               value: 'Direct',
               mono: false,
               sub: 'Every site from the node',
@@ -539,6 +571,25 @@ export function dayLabel(iso: string, now: number): string {
 
 /** "09:40". */
 export const timeLabel = (iso: string): string => clock(iso);
+
+/**
+ * The time column of a short list (the Overview's Recently card): "09:40"
+ * today, a weekday's first three letters within the week ("Tue", yesterday
+ * included), else "3 Dec". At most six characters, so the 44px column
+ * never cuts a word ("Yesterday" read "Yes"); `whenLabel` says it in full.
+ */
+export function shortWhen(iso: string, now: number): string {
+  const t = Date.parse(iso);
+  const days = Math.round((dayStart(now) - dayStart(t)) / 86_400_000);
+  if (days <= 0) return clock(iso);
+  const d = new Date(t);
+  if (days < 7) return WEEKDAYS[d.getDay()]!.slice(0, 3);
+  return `${d.getDate()} ${MONTHS[d.getMonth()]!.slice(0, 3)}`;
+}
+
+/** "Yesterday, 09:40", "Today, 09:40", "3 December, 09:40": the short label in full. */
+export const whenLabel = (iso: string, now: number): string =>
+  `${dayLabel(iso, now)}, ${clock(iso)}`;
 
 /** Events (newest first) under their day, in order. */
 export function dayGroups<E extends ActivityLike>(

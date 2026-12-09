@@ -14,6 +14,8 @@ import {
   checkRows,
   dayGroups,
   dayLabel,
+  shortWhen,
+  whenLabel,
   lastVerdict,
   loadWords,
   machineRows,
@@ -106,7 +108,7 @@ describe('the ways-in strip', () => {
     expect(l4).toMatchObject({ value: '2 addresses', mono: false, tone: 'warn', sub: '2 in use' });
   });
 
-  test('a CDN name; spares only is a warning', () => {
+  test('a CDN name; spares only is grey: none in use', () => {
     const cdn = waysStrip(
       ways({
         edges: [
@@ -119,7 +121,51 @@ describe('the ways-in strip', () => {
     )[2]!;
     expect(cdn).toMatchObject({ value: 'quiet-river.example.net', mono: true });
     const spare = waysStrip(ways({ edges: [edge({ publication: 'unpublished' })] }))[1]!;
-    expect(spare).toMatchObject({ tone: 'warn', value: 'Spare only' });
+    expect(spare).toMatchObject({ tone: 'muted', state: 'Not in use', value: 'Spare only' });
+  });
+
+  test("the Ways in tab's colours: in use and reachable is ok, some blocked amber, none grey", () => {
+    // What the prod walk saw: addresses in use whose provider reports no health, reachable
+    // from every checked country, drawn grey ("not in use") beside "3 in use".
+    const unknown = (o: Partial<WayEdge> = {}) => edge({ health: 'unknown', ...o });
+    const cdn = (o: Partial<WayEdge> = {}) =>
+      unknown({ layer: 'l7', addresses: { v4: null, v6: null, hostname: 'a.cdn.example' }, ...o });
+    const [, l4, l7] = waysStrip(
+      ways({ edges: [unknown({ seen: 'ok' }), unknown({ seen: 'ok' }), cdn({ seen: 'ok' })] }),
+    );
+    expect(l4).toMatchObject({ tone: 'ok', state: 'Reachable', sub: '2 in use' });
+    expect(l7).toMatchObject({ tone: 'ok', state: 'Reachable', sub: '1 in use' });
+    // Not checked yet is not a problem either.
+    expect(waysStrip(ways({ edges: [unknown()] }))[1]).toMatchObject({ tone: 'ok' });
+    // Blocked from some country: amber.
+    expect(
+      waysStrip(ways({ edges: [unknown({ seen: 'ok' }), unknown({ seen: 'bad' })] }))[1],
+    ).toMatchObject({ tone: 'warn', state: 'Some blocked' });
+    expect(waysStrip(ways({ edges: [unknown({ seen: 'warn' })] }))[1]!.tone).toBe('warn');
+    // Offline at the provider: not reachable when every one is, amber when some are.
+    expect(waysStrip(ways({ edges: [edge({ health: 'offline' })] }))[1]).toMatchObject({
+      tone: 'bad',
+      state: 'Not reachable',
+    });
+    expect(waysStrip(ways({ edges: [edge({ health: 'offline' }), edge()] }))[1]!.tone).toBe('warn');
+    // A spare or a retiring one never colours the cell.
+    expect(
+      waysStrip(
+        ways({ edges: [edge({ seen: 'ok' }), edge({ publication: 'draining', seen: 'bad' })] }),
+      )[1]!.tone,
+    ).toBe('ok');
+  });
+
+  test('direct: blocked from some country is amber, as on the Ways in tab', () => {
+    expect(waysStrip(ways({ directSeen: 'bad' }))[0]).toMatchObject({
+      tone: 'warn',
+      state: 'Some blocked',
+    });
+    expect(waysStrip(ways({ directSeen: 'ok' }))[0]).toMatchObject({
+      tone: 'ok',
+      state: 'Reachable',
+    });
+    expect(waysStrip(ways({ direct: [] }))[0]!.state).toBe('Not in use');
   });
 
   test('not fronted, and not known yet', () => {
@@ -407,6 +453,20 @@ describe('activity', () => {
     expect(dayLabel(new Date(2026, 11, 6, 23).toISOString(), now)).toBe('Yesterday');
     expect(dayLabel(new Date(2026, 11, 3, 9).toISOString(), now)).toBe('Thursday');
     expect(dayLabel(new Date(2026, 10, 20, 9).toISOString(), now)).toBe('20 November');
+  });
+
+  test("a short list's time column: at most six characters, never a cut word", () => {
+    const now = new Date(2026, 11, 7, 12).getTime(); // a Monday
+    const at = (...a: [number, number, number, number, number?]) => new Date(...a).toISOString();
+    expect(shortWhen(at(2026, 11, 7, 9, 40), now)).toBe('09:40');
+    // Yesterday read "Yes" when the column cut "Yesterday" to three letters.
+    expect(shortWhen(at(2026, 11, 6, 23), now)).toBe('Sun');
+    expect(shortWhen(at(2026, 11, 3, 9), now)).toBe('Thu');
+    // A date read "20 " the same way.
+    expect(shortWhen(at(2026, 10, 20, 9), now)).toBe('20 Nov');
+    for (let d = 0; d < 40; d++)
+      expect(shortWhen(at(2026, 11, 7 - d, 8), now).length).toBeLessThanOrEqual(6);
+    expect(whenLabel(at(2026, 11, 6, 23, 5), now)).toBe('Yesterday, 23:05');
   });
 
   test('events grouped under their day, in order', () => {

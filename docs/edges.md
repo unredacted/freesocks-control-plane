@@ -2733,6 +2733,16 @@ when no family can carry any, the rendering step says `no_family_carries`, never
 The judgement lives in `convex/lib/edges/originStatus.ts` (one pure function,
 ranked by the server's own attention order); the CMS only words its codes and counts.
 
+**An address members are not given never turns its node red.** An attention item that names an
+edge outside the origin's published slots (a spare, a retiring one: `idleAddress`, set by the
+attention query from `publishedEdgeIds`) stays as it is in the list (a stuck retiring address is
+still critical), but the origin's status is judged without it first; only when nothing else is
+urgent does it report `needs-you` amber with its kind as the code, and never over a red state of
+the origin itself (nothing published, an address offline). A node with people online whose only
+problem is a retiring address whose deletion gave up reads "Works, ...", not "Down", on Nodes,
+the node page and the Overview alike (`convex/lib/edges/originStatus.test.ts`,
+`convex/originStatus.test.ts`).
+
 **Provider health is not reachability.** An edge's `health` is the PROVIDER's own check of
 the node behind it (`describe`: a load balancer's backend health check), never whether members
 can reach the address: a load balancer can reset every connection while its backend check

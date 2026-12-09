@@ -1,10 +1,11 @@
 <script lang="ts">
   /**
-   * The Overview's hero card: on the left the verdict ("Works, with 1 warning ·
-   * checked 2 min ago"), the headline ("9 nodes online · 1,284 people
-   * connected") and up to three stats; on the right (below it on a narrow
-   * screen) the Action needed panel, worst first, with the automation line at
-   * its foot. fleetModel.ts words all of it.
+   * The Overview's top: the hero card (the verdict, "Works, with 1 warning ·
+   * checked 2 min ago"; the headline, "9 nodes online · 1,284 people
+   * connected"; up to three stats) and beside it (below it on a narrow screen)
+   * the Action needed card, worst first, with the automation line at its foot.
+   * Each card is as tall as what it holds: a long Action needed list never
+   * stretches the hero into an empty box. fleetModel.ts words all of it.
    *
    * Props:
    *   verdict: Verdict
@@ -78,11 +79,11 @@
   } as const;
 </script>
 
-<section
-  class="bg-card text-card-foreground grid overflow-hidden rounded-xl border xl:grid-cols-[minmax(0,1fr)_minmax(0,460px)]"
-  aria-labelledby={`${uid}-headline`}
->
-  <div class="pt-4 pb-1">
+<div class="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,460px)]">
+  <section
+    class="bg-card text-card-foreground min-w-0 overflow-hidden rounded-xl border pt-4 pb-1"
+    aria-labelledby={`${uid}-headline`}
+  >
     <div class="flex flex-col gap-1 px-4 pb-3.5 sm:px-[18px]">
       <p
         class="text-muted-foreground m-0 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[12.5px]"
@@ -120,8 +121,11 @@
       </h1>
     </div>
     {#if stats.length > 0}<StatTiles {stats} />{/if}
-  </div>
-  <div class="border-border flex min-w-0 flex-col border-t xl:border-t-0 xl:border-s">
+  </section>
+  <section
+    class="bg-card text-card-foreground flex min-w-0 flex-col overflow-hidden rounded-xl border"
+    aria-label="Action needed"
+  >
     <CardHead
       label="Action needed"
       icon={TriangleAlert}
@@ -136,5 +140,5 @@
         {@render foot()}
       </div>
     {/if}
-  </div>
-</section>
+  </section>
+</div>

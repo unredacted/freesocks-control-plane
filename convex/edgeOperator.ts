@@ -2810,12 +2810,16 @@ export const attention = internalQuery({
     for (const relay of [...relays].sort((a, b) => a.slug.localeCompare(b.slug))) {
       const facts = statusFacts.get(relay._id as string);
       if (!facts) continue;
+      // An item about an address members are not given (a spare, a retiring one) never
+      // turns the node red: members reach it whatever happens to that address.
+      const inUse = new Set<string>(relay.publishedEdgeIds.filter((e) => e !== null));
       const status = originStatusOf({
         ...facts,
         attention: (named.get(relay._id as string) ?? []).map((i) => ({
           kind: i.kind,
           severity: i.severity,
           code: i.code,
+          idleAddress: !!i.edgeId && !inUse.has(i.edgeId),
         })),
       });
       origins.push({ relayId: relay._id as string, relaySlug: relay.slug, status });

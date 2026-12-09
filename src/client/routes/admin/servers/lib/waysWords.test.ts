@@ -21,7 +21,7 @@ import {
   shortAge,
   sinceWords,
   spread,
-  stateForWords,
+  stateLine,
   toneOfCountry,
   verdictOfTone,
   wayKind,
@@ -29,6 +29,7 @@ import {
   wayTitle,
   worstAddress,
   worstTone,
+  type SinceEdge,
   type WayEntry,
 } from './waysWords';
 
@@ -125,16 +126,48 @@ describe('ages', () => {
     expect(shortAge(7 * H)).toBe('7 h');
     expect(shortAge(12 * 24 * H)).toBe('12 d');
     const e = {
+      status: 'draining',
       publishedAt: new Date(NOW - 6 * 24 * H).toISOString(),
       createdAt: new Date(NOW - 7 * H).toISOString(),
+      statusChangedAt: new Date(NOW - 2 * H).toISOString(),
       drainUntil: new Date(NOW + 3 * H).toISOString(),
     };
     expect(sinceWords('in_use', e, NOW)).toBe('6 d');
     expect(sinceWords('spare', e, NOW)).toBe('7 h');
-    expect(sinceWords('retiring', e, NOW)).toBe('in 3 h');
-    expect(sinceWords('retiring', { ...e, drainUntil: null }, NOW)).toBe('soon');
-    expect(stateForWords('in_use', '6 d')).toBe('In use for 6 d');
-    expect(stateForWords('retiring', 'in 3 h')).toBe('Deleted in 3 h');
+    expect(stateLine('in_use', e, NOW)).toBe('In use for 6 d');
+  });
+
+  test('a retiring address says what is true of it now, never "soon"', () => {
+    const e: SinceEdge = {
+      status: 'draining',
+      publishedAt: null,
+      createdAt: new Date(NOW - 9 * 24 * H).toISOString(),
+      statusChangedAt: new Date(NOW - 5 * H).toISOString(),
+      drainUntil: new Date(NOW + 3 * H).toISOString(),
+    };
+    const say = (o: Partial<SinceEdge>) => [
+      sinceWords('retiring', { ...e, ...o }, NOW),
+      stateLine('retiring', { ...e, ...o }, NOW),
+    ];
+    // Its retiring time runs.
+    expect(say({})).toEqual(['ends in 3 h', 'Retiring, deleted in 3 h']);
+    // Its time is up, the deletion not started.
+    expect(say({ drainUntil: new Date(NOW - 2 * H).toISOString() })).toEqual([
+      'ended 2 h ago',
+      'Retiring time ended 2 h ago, deleted next',
+    ]);
+    // Its deletion gave up (what the prod walk saw: "soon" for hours).
+    expect(
+      say({ status: 'needs_operator', drainUntil: new Date(NOW - 2 * H).toISOString() }),
+    ).toEqual(['stuck 5 h', 'Retiring, deletion stuck for 5 h']);
+    // The provider deletes it.
+    expect(
+      say({ status: 'destroying', statusChangedAt: new Date(NOW - 4 * 60_000).toISOString() }),
+    ).toEqual(['deleting 4 min', 'Being deleted for 4 min']);
+    // No retiring time on record: how long it has been retiring.
+    expect(say({ drainUntil: null })).toEqual(['5 h', 'Retiring for 5 h']);
+    for (const o of [{}, { drainUntil: null }, { status: 'needs_operator' }])
+      expect(say(o).join(' ')).not.toMatch(/soon/);
   });
 });
 

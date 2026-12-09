@@ -28,7 +28,7 @@ import { ROW_PILL, rowHref, type NodeRow, type RowDot } from '../lib/nodesTable'
 import { serversPaths } from '../lib/routes';
 import { edgesPaths } from '../../edges/lib/routes';
 import { formatBytes } from '../../edges/lib/format';
-import { waysReachable } from '../../edges/countries/countriesWords';
+import { countryCard } from '../../edges/countries/countriesWords';
 import type { PillKind, UiTone } from '../ui/parts';
 import type { Severity } from './overviewModel';
 
@@ -388,32 +388,20 @@ export interface CountryCard {
   code: string;
   name: string;
   pill: { kind: PillKind; label: string };
-  /** One line: how many ways in are reachable there (countriesWords `waysReachable`). */
+  /** One line: how many ways in are reachable there, then the rest (countriesWords `countryCard`). */
   summary: string;
   bars: CheckMark[] | null;
   href: string;
 }
 
-/** The pill of a country: a node at risk, something blocked, all reachable, or not checked. */
-function countryPill(t: CountryCardInput['totals']): { kind: PillKind; label: string } {
-  if (t.originsAtRisk > 0)
-    return { kind: 'bad', label: `${plural(t.originsAtRisk, 'node')} at risk` };
-  const blocked = t.addresses.blocked + t.names.blocked;
-  if (blocked > 0) return { kind: 'warn', label: `${blocked.toLocaleString('en')} blocked` };
-  if (t.addresses.proven > 0) return { kind: 'ok', label: 'Reachable' };
-  if (t.addresses.unknown > 0) return { kind: 'muted', label: 'Not known yet' };
-  return { kind: 'muted', label: 'Not checked' };
-}
-
-/** "8 of 9 ways in reachable, 1 blocked": the Countries tab's phrase, then what the rest are. */
+/**
+ * "8 of 9 ways in reachable, 1 blocked": the Countries tab's card model
+ * (countriesWords `countryCard`), its ways line and then what the rest are.
+ */
 function countrySummary(t: CountryCardInput['totals']): string {
-  const a = t.addresses;
-  const head = waysReachable(a);
-  if (!head) return 'No address checked from there yet';
-  const parts = [head];
-  if (a.blocked > 0) parts.push(`${a.blocked} blocked`);
-  if (a.unknown > 0) parts.push(`${a.unknown} not known`);
-  return parts.join(', ');
+  const card = countryCard(t);
+  if (!card.ways) return 'No address checked from there yet';
+  return card.rest ? `${card.ways}, ${card.rest}` : card.ways;
 }
 
 /** One card per censored country, worst first (then by name), with its 24 h bars. */
@@ -426,7 +414,8 @@ export function countryCards(
     .map((c) => ({
       code: c.country.toUpperCase(),
       name: countryLabel(c.country) ?? c.country,
-      pill: countryPill(c.totals),
+      // The Countries tab's pill, never a second rule (countriesWords `countryCard`).
+      pill: countryCard(c.totals).pill,
       summary: countrySummary(c.totals),
       bars: mergeBars(countryBars(nodes, c.country)),
       href: edgesPaths.country(c.country.toUpperCase()),

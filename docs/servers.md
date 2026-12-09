@@ -823,7 +823,9 @@ transportTag}` (`convex/backendTwins.ts`). The transport is checked against the 
 Both steps are on Nodes, below the table, under **Encryption behind a CDN**
 (`ModeTwinsCard.svelte`), one row per WebSocket mode behind a CDN. A mode with no encrypted
 transport to take is offered "Add an encrypted transport", which opens Add a transport filled
-in (the mode's tag with `_E`, its port plus one, its path with an `e`; `twinPreset`). The setup
+in (the mode's tag with `_E`, its port plus one, its path with an `e`; `twinPreset`). On
+screen a twin is named after its mode with ", encrypted" ("VLESS WebSocket CDN, encrypted",
+`src/client/lib/transportName.ts`), never "... E". The setup
 view lists the transports a mode could take (`twinCandidates`: the rule the attach applies, and
 none a node already serves or an address already uses), so the row offers only those. A mode
 with a twin says how many of its nodes serve it, once the node list is read; each node is
@@ -2117,16 +2119,22 @@ is left out, never shown as 0. Top to bottom:
   was read and a Check again button; the headline ("6 nodes online · 1,284 people connected",
   people from each node's `numbers.online.now`); and up to three figures: Nodes online (of N,
   n fronted), Traffic today (since 00:00 UTC), Countries with a block (which).
-- **Action needed**, beside the hero: ONE list, worst first, one line per kind
+- **Action needed**, a card of its own beside the hero (under it on a phone): ONE list, worst
+  first, one line per kind
   (`groupRows`), four lines then "Show all". Its foot says where Automatic replacement stands
   ("Automatic replacement: on · Settings") and, while new work is paused, "New work: paused ·
   Settings"; each link opens its line on Settings -> Everyday (no switch is flipped here).
+  The two cards are each as tall as what they hold (`OverviewHero.svelte`), so a long list
+  never stretches the hero into an empty box.
 - **Nodes**: the worst five nodes (status, 24 h checks from members' side, people online, load,
   how members reach it: Direct, Fronted · N, Added by hand), "All N nodes", "+ Node" and Front a
   node.
-- **One card per censored country**: a pill (at risk, blocked, reachable, not known), one line
-  ("8 of 9 ways in reachable, 1 blocked": the Countries tab's phrase, `countriesWords.ts`
-  `waysReachable`, then what the rest are) and the country's 24 h bars across every node. The
+- **One card per censored country**: the Countries tab's own pill and line, from ONE model
+  (`countriesWords.ts` `countryCard`: blocked, a node at risk, not known, reachable; "8 of 9
+  ways in reachable", then what the rest are, "1 blocked, 2 not known") and the country's 24 h
+  bars across every node. The two pages read the same summary with that one rule, so a country
+  never reads "Reachable" on one and "7 not known" on the other (`fleetModel.test.ts` "one
+  country, one reading"). The
   name is never cut: in a narrow card the pill goes under it (a container query; the Countries
   cards do the same).
 
@@ -2459,14 +2467,18 @@ The tabs:
   what the node says first (a rename, the quarantine resolver and a running replacement:
   `edges/relay/OriginNotices.svelte`, a fronting run's progress inline with `?run=<id>`), then
   the **ways-in strip** (`waysStrip`: Direct, Load balancer, CDN, Exit, each with a dot, its value
-  and one line), then two columns. Left: **Action needed** (the node's own rows, `nodeProblems`:
+  and one line), then two columns. The strip's dots are the Ways in tab's colours: addresses in
+  use and reachable green, one blocked from some checked country (or offline at its provider)
+  amber, every one offline red, none in use grey ("Not in use"). A provider that reports no
+  health and a country not checked yet are not problems, as on the Ways in tab. Left: **Action needed** (the node's own rows, `nodeProblems`:
   down, a key that does not match, a transport members cannot reach; and its origin's attention
   items through `AttentionList`, each with its real button; the worst one opens), the enrolled
   node's activation and hand-over cards, **Checks** (`checkRows`: each transport's 24 h bars, the
   app check and the first three countries) and **People and traffic** (`peopleStats` + the 24 h
   line). Right: **Modes it serves** (`modesServed`: keys per mode group), **The machine**
   (`machineRows`: CPU, Xray, machine name, who set it up) and **Recently** (the last three
-  events, "All activity"). A line whose number the server did not send ("Node numbers") is left
+  events, "All activity"; the time column is `shortWhen`: "09:40" today, "Tue" within the week,
+  "3 Dec" before, never a cut word, the day in full on hover). A line whose number the server did not send ("Node numbers") is left
   out, never shown as 0.
 - **Ways in** (`servers/node/WaysTab.svelte`, words and models in `servers/lib/waysWords.ts`):
   how members reach the node, drawn (`WaysDiagram`): the checked countries on top, every way in
@@ -2482,7 +2494,8 @@ The tabs:
   Keep as a spare or Delete now on a retiring one, "All details" for the address's full sheet
   (`?edge=`); the rarer actions share one ⋯ menu beside the buttons. Under them **Every address** (`AddressTable`, Add an address in its head): one row
   and ONE state each (In use, Spare, Replacing while a replacement of it runs, Retiring), a dot
-  per country, how long; then the settings as rows: Replace automatically, Locations (Change
+  per country, how long (`sinceWords`; a retiring one says what is true now: "ends in 3 h",
+  "stuck 5 h" when its deletion gave up, "deleting 4 min", "ended 2 h ago"); then the settings as rows: Replace automatically, Locations (Change
   opens adding, options and removing in one dialog), Trusted addresses. What holds automatic
   replacement, a run on the node, removing fronting and Paused for safety show above, only while
   there is something to say; the test card is `?test=<edgeId>`. The node's status sentence is the
