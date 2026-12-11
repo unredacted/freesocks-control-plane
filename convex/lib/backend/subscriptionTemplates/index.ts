@@ -5,25 +5,38 @@
  * compared as their base64 encoding, which is what the backend stores), and the
  * JSON one is compared structurally. A template the backend does not have is
  * skipped; the backend owns the type list.
+ *
+ * The bodies are functions of the DNS resolver settings (./dns.ts), so a
+ * changed setting is a changed template: its hash moves, and the re-sync that
+ * carries a release's template change to every backend carries it too.
  */
 import { sha256Hex } from '../../crypto';
 import { canonicalJson } from '../digest';
-import { CLASH_YAML } from './CLASH';
-import { MIHOMO_YAML } from './MIHOMO';
-import { SINGBOX_JSON } from './SINGBOX';
-import { STASH_YAML } from './STASH';
+import { clashYaml } from './CLASH';
+import { TEMPLATE_DNS_DEFAULTS, type TemplateDns } from './dns';
+import { mihomoYaml } from './MIHOMO';
+import { singboxTemplate } from './SINGBOX';
+import { stashYaml } from './STASH';
 
 export type TemplateFamily = 'SINGBOX' | 'MIHOMO' | 'STASH' | 'CLASH';
 export const TEMPLATE_FAMILIES: readonly TemplateFamily[] = ['SINGBOX', 'MIHOMO', 'STASH', 'CLASH'];
 
 export type DesiredTemplate = { kind: 'json'; body: unknown } | { kind: 'yaml'; body: string };
 
-export const SUBSCRIPTION_TEMPLATES: Readonly<Record<TemplateFamily, DesiredTemplate>> = {
-  SINGBOX: { kind: 'json', body: SINGBOX_JSON },
-  MIHOMO: { kind: 'yaml', body: MIHOMO_YAML },
-  STASH: { kind: 'yaml', body: STASH_YAML },
-  CLASH: { kind: 'yaml', body: CLASH_YAML },
-};
+/** The templates FCP keeps on a backend, with the resolvers the settings name (./dns.ts). */
+export function subscriptionTemplates(
+  dns: TemplateDns,
+): Readonly<Record<TemplateFamily, DesiredTemplate>> {
+  return {
+    SINGBOX: { kind: 'json', body: singboxTemplate(dns) },
+    MIHOMO: { kind: 'yaml', body: mihomoYaml(dns) },
+    STASH: { kind: 'yaml', body: stashYaml(dns) },
+    CLASH: { kind: 'yaml', body: clashYaml(dns) },
+  };
+}
+
+/** The templates with the default resolvers: what a deployment with no setting stored gets. */
+export const SUBSCRIPTION_TEMPLATES = subscriptionTemplates(TEMPLATE_DNS_DEFAULTS);
 
 /** Standard base64 of a UTF-8 string (the backend's `encodedTemplateYaml`). */
 export function base64Utf8(s: string): string {
@@ -55,10 +68,17 @@ export async function templateHash(d: DesiredTemplate): Promise<string> {
   return sha256Hex(d.kind === 'json' ? canonicalJson(d.body) : d.body);
 }
 
-/** The hash of every template FCP ships today, by family. */
-export async function shippedTemplateHashes(): Promise<Record<TemplateFamily, string>> {
+/**
+ * The hash of every template FCP ships today, by family, with these resolvers.
+ * The resolvers are an argument on purpose: a caller that judges a backend's
+ * templates has to say which settings it judges them against.
+ */
+export async function shippedTemplateHashes(
+  dns: TemplateDns,
+): Promise<Record<TemplateFamily, string>> {
+  const templates = subscriptionTemplates(dns);
   const out = {} as Record<TemplateFamily, string>;
-  for (const f of TEMPLATE_FAMILIES) out[f] = await templateHash(SUBSCRIPTION_TEMPLATES[f]);
+  for (const f of TEMPLATE_FAMILIES) out[f] = await templateHash(templates[f]);
   return out;
 }
 

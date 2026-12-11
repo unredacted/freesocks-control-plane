@@ -726,8 +726,8 @@ A ready row that still records a blocker (a drifted or refused template, a skipp
 unbound family, drifted privacy) is re-run on the next request so the blocker can clear. The
 setup row also carries the backend-wide **delivery gate version** (below).
 
-**Templates after setup.** FCP owns the subscription templates, so a release that changes one
-must reach every backend already set up, and a change made on the backend (an edit, an upgrade
+**Templates after setup.** FCP owns the subscription templates, so a release (or a
+resolver setting, below) that changes one must reach every backend already set up, and a change made on the backend (an edit, an upgrade
 that resets one) must be put back. The `backend-bootstrap-sweep` cron (every 5 minutes,
 `backendSetup.resyncTemplates`) runs the templates step alone on each ready backend whose
 recorded templates are not all `matched` at the hash of what FCP ships now, and on every ready
@@ -744,6 +744,36 @@ matched: the review hash (`awaiting_approval`, below) moves and activation holds
 against the old template while the write is in flight. A node approved but not yet live parks
 until it is approved again (`servers.review_stale`); live nodes are untouched. Members get the
 new body on their app's next subscription refresh.
+
+**The resolvers in app configs.** The DNS resolvers the templates name are settings, not
+template text (`convex/templateDns.ts`, the `templates.dns.*` rows of `appSettings`; the rules in
+`lib/backend/subscriptionTemplates/dns.ts`), edited on Admin, Settings, "DNS resolvers in app
+configs" (`GET` / `PATCH /api/v1/admin/template-dns`, `admin:settings:read` / `write`; a body
+`{direct, tunnel}` or `{reset: true}`; audited `admin.template_dns.change`):
+
+| Setting                    | Default              | Where the templates use it                                                                                                                                                                                                                                                                                 |
+| -------------------------- | -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `direct` (1 to 4, ordered) | `1.1.1.1`, `8.8.8.8` | Asked on the member's own network, outside the tunnel, for the address of a server's name: the one lookup that cannot use the tunnel. Mihomo, Clash and Stash list all of them as `default-nameserver` and `nameserver`; sing-box asks the first, over TCP (`local`, its `route.default_domain_resolver`). |
+| `tunnel`                   | `1.1.1.1`            | Asked by a sing-box app through the tunnel, over DNS over TLS, for every query that is not an address lookup (`tunnel-dns`, the first server and so the default, with `detour` to the template's group). It has to offer DNS over TLS with a certificate for its own address.                              |
+
+Every value is a public IPv4 address. A write that holds anything else (a name, a private or
+reserved address, an IPv6 literal, a port, a repeat) is refused whole with `validation`, and a
+stored row that is not usable reads as the default for that field, so a bad value never
+reaches a member's config. Not in the generic settings route on purpose: a value here lands in
+every member's app.
+
+A changed setting is a changed template: its hash moves, so the re-sync above carries it to
+every ready backend, and the save starts that re-sync at once instead of waiting for the sweep.
+The claim hands the action the settings it staged the hashes under, so what is written is what
+was recorded. Members get it the next time their app refreshes.
+
+Address lookups in a sing-box body get a fake address and are resolved at the far end. Before
+this, the other query types (the HTTPS records a browser asks for beside an address, TXT, SRV)
+left the device directly for the resolver: a sing-box DNS server with no `detour` is dialled
+from the device, not through the default outbound as the older server format did. They now
+travel with the traffic they belong to. The renderer keeps the reference whole: a renamed
+group takes the `detour` with it, and a removed one is pruned like every other reference
+(`lib/edges/render/refs.ts`).
 
 **Where a template sends traffic.** Every template sends what no rule claims to its proxy
 group: the Clash, Mihomo and Stash ones route by rule (`mode: rule`; global mode ignores

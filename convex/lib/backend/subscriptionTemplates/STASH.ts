@@ -1,5 +1,12 @@
-/** The STASH subscription template (YAML, byte-exact: the backend splices proxies at the anchors). */
-export const STASH_YAML = String.raw`proxy-groups:
+import { TEMPLATE_DNS_DEFAULTS, nameserverLines, type TemplateDns } from './dns';
+
+/**
+ * The STASH subscription template (YAML, byte-exact: the backend splices proxies at the
+ * anchors). The resolvers it names are settings (./dns.ts).
+ */
+export function stashYaml(dns: TemplateDns): string {
+  const resolvers = nameserverLines(dns);
+  return String.raw`proxy-groups:
   - name: → Remnawave
     type: select
     proxies: # LEAVE THIS LINE!
@@ -40,13 +47,15 @@ script:
     quic: network == 'udp' and dst_port == 443
 dns:
   default-nameserver:
-    - 1.1.1.1
-    - 1.0.0.1
+${resolvers}
   nameserver:
-    - 1.1.1.1
-    - 1.0.0.1
+${resolvers}
 ipv6: true
 log-level: warning
 mode: rule
 
 `;
+}
+
+/** The template with the default resolvers. */
+export const STASH_YAML = stashYaml(TEMPLATE_DNS_DEFAULTS);

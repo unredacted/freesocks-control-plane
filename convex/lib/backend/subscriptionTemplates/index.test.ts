@@ -7,11 +7,17 @@ import {
   desiredTemplateBody,
   shippedTemplateHashes,
   stageShippedTemplates,
+  subscriptionTemplates,
   templateDrift,
   templateHash,
   templatesOutdated,
 } from './index';
-import { SINGBOX_JSON } from './SINGBOX';
+import { CLASH_YAML } from './CLASH';
+import { TEMPLATE_DNS_DEFAULTS, type TemplateDns } from './dns';
+import { MIHOMO_YAML } from './MIHOMO';
+import { SINGBOX_JSON, singboxTemplate } from './SINGBOX';
+import { sha256Hex } from '../../crypto';
+import { BACKEND_TEMPLATE_GROUP } from '../../memberEntryNames';
 
 describe('the local proxy of every template FCP ships', () => {
   test('answers the device only, never others on its network', () => {
@@ -86,7 +92,7 @@ describe('subscription templates', () => {
   });
 
   test('outdated: anything not matched, or matched under a template FCP no longer ships', async () => {
-    const shipped = await shippedTemplateHashes();
+    const shipped = await shippedTemplateHashes(TEMPLATE_DNS_DEFAULTS);
     expect(shipped.SINGBOX).toBe(await templateHash(SUBSCRIPTION_TEMPLATES.SINGBOX));
     const matched = TEMPLATE_FAMILIES.map((family) => ({
       family,
@@ -119,5 +125,91 @@ describe('subscription templates', () => {
       { family: 'MIHOMO', hash: 'm', state: 'refused' },
       { family: 'GONE', hash: 'x', state: 'matched' },
     ]);
+  });
+});
+
+describe('the resolvers the templates name', () => {
+  const custom: TemplateDns = {
+    direct: ['9.9.9.9', '149.112.112.112', '8.8.4.4'],
+    tunnel: '9.9.9.9',
+  };
+  type Server = { type: string; tag: string; server?: string; detour?: string };
+  type Singbox = {
+    dns: { servers: Server[]; final?: string };
+    route: { default_domain_resolver: { server: string } };
+    outbounds: { tag: string; type: string }[];
+  };
+  type ClashDns = { dns: { 'default-nameserver': string[]; nameserver: string[] } };
+
+  test('with the defaults, the Mihomo and Clash bodies are byte for byte what shipped before the setting', async () => {
+    // A backend holds these as their base64: one moved byte re-installs the
+    // template on every backend and moves the hash activation evidence records.
+    expect(await sha256Hex(MIHOMO_YAML)).toBe(
+      '1ffec1d51043a4e310b89f0fff49ba265bbf8eeb9e909547ff32745a41e40427',
+    );
+    expect(await sha256Hex(CLASH_YAML)).toBe(
+      '2254c679756827d6296d61db8f8647151d1b48f3a3f5f72a5d142b0c534dc926',
+    );
+  });
+
+  test('every YAML family lists the direct resolvers, in order, in both lists, and still parses', () => {
+    const templates = subscriptionTemplates(custom);
+    for (const f of TEMPLATE_FAMILIES) {
+      const d = templates[f];
+      if (d.kind !== 'yaml') continue;
+      const doc = YAML.parse(d.body) as ClashDns;
+      expect(doc.dns['default-nameserver'], f).toEqual(custom.direct);
+      expect(doc.dns.nameserver, f).toEqual(custom.direct);
+      expect(d.body, f).toContain('proxies: # LEAVE THIS LINE!');
+      for (const gone of TEMPLATE_DNS_DEFAULTS.direct) expect(d.body, f).not.toContain(gone);
+    }
+  });
+
+  test('sing-box asks the first direct resolver for a server’s name, from the device', () => {
+    const body = singboxTemplate(custom) as Singbox;
+    const local = body.dns.servers.find((s) => s.tag === body.route.default_domain_resolver.server);
+    expect(local).toEqual({ type: 'tcp', tag: 'local', server: '9.9.9.9' });
+    // No detour: this lookup is what finds the server the tunnel goes to.
+    expect(local).not.toHaveProperty('detour');
+  });
+
+  test('sing-box sends every other query through the tunnel, never from the device', () => {
+    for (const dns of [TEMPLATE_DNS_DEFAULTS, custom]) {
+      const body = singboxTemplate(dns) as Singbox;
+      // No `final`: the first server is the default, the one a query no rule names goes to.
+      expect(body.dns.final).toBeUndefined();
+      const first = body.dns.servers[0]!;
+      expect(first).toEqual({
+        type: 'tls',
+        tag: 'tunnel-dns',
+        server: dns.tunnel,
+        detour: BACKEND_TEMPLATE_GROUP,
+      });
+      // The detour names a group that exists: a dangling one stops sing-box from starting.
+      expect(body.outbounds.find((o) => o.tag === first.detour)?.type).toBe('selector');
+      // Every server an app reaches over the network either goes through the
+      // tunnel or is the one that looks up server names.
+      for (const s of body.dns.servers) {
+        if (s.type === 'fakeip') continue;
+        const viaTunnel = s.detour === BACKEND_TEMPLATE_GROUP;
+        const findsServers = s.tag === body.route.default_domain_resolver.server;
+        expect(viaTunnel !== findsServers, s.tag).toBe(true);
+      }
+    }
+  });
+
+  test('a changed setting is a changed template: every family’s hash moves', async () => {
+    const before = await shippedTemplateHashes(TEMPLATE_DNS_DEFAULTS);
+    const after = await shippedTemplateHashes(custom);
+    for (const f of TEMPLATE_FAMILIES) expect(after[f], f).not.toBe(before[f]);
+    // A tunnel resolver alone moves sing-box only: the others never name it.
+    const tunnelOnly = await shippedTemplateHashes({ ...TEMPLATE_DNS_DEFAULTS, tunnel: '9.9.9.9' });
+    expect(tunnelOnly.SINGBOX).not.toBe(before.SINGBOX);
+    for (const f of ['MIHOMO', 'CLASH', 'STASH'] as const) expect(tunnelOnly[f]).toBe(before[f]);
+  });
+
+  test('the default export is the default settings', () => {
+    expect(SUBSCRIPTION_TEMPLATES).toEqual(subscriptionTemplates(TEMPLATE_DNS_DEFAULTS));
+    expect(SINGBOX_JSON).toEqual(singboxTemplate(TEMPLATE_DNS_DEFAULTS));
   });
 });

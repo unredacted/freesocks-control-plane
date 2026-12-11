@@ -135,6 +135,9 @@ export const AUDIT_PAYLOAD_ALLOWLIST: Readonly<Record<string, readonly string[]>
     'tokenChanged',
   ],
   'admin.telegram.webhook': ['action'],
+  // The DNS resolvers named in members' app configs (convex/templateDns.ts).
+  // Public resolver addresses, present in every config handed out: not secret.
+  'admin.template_dns.change': ['direct', 'tunnel', 'previousDirect', 'previousTunnel'],
   'admin.analytics.change': [
     'enabled',
     'forwardIp',
