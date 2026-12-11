@@ -86,6 +86,7 @@ describe('edge provider meta', () => {
       'fastly',
       'cloudfront',
       'edgeone',
+      'projectShield',
     ]);
     // Cloudflare is a DNS provider here, listed ONLY as one (never as an L7 front).
     expect(groups.find((g) => g.id === 'dns')!.providers).toEqual(['cloudflare', 'gandi']);

@@ -108,6 +108,14 @@ export interface EdgeProviderCapabilities {
    * provider's refusal. Absent = no provider limit.
    */
   edgesPerLocation?: number;
+  /**
+   * Where a new front's hostname comes from. `pool`: the provider has no API to
+   * add a hostname, so an operator adds names at the provider by hand and lists
+   * them on the account; a new front takes the next one never taken before
+   * (lib/edges/hostnamePool.ts), and a place with none left plans nothing
+   * (`hostname_pool_empty`). Absent = FCP makes the name up (lib/edges/hostname.ts).
+   */
+  hostnameSource?: 'pool';
   /** Typical wall clock from create to active (informational; bounds `discoverySettleMs`). */
   typicalProvisionMs: number;
   /**
@@ -334,6 +342,48 @@ export const EDGE_PROVIDER_CAPABILITIES: Record<EdgeProviderId, EdgeProviderCapa
     typicalProvisionMs: 1 * MIN,
     discoverySettleMs: 1 * MIN,
   },
+  // A Project Shield site: Google's reverse proxy in front of ONE origin, made
+  // by hand in its dashboard. Shield has no API for a site, its hostnames, its
+  // origin or its certificates (the site API reads and sets only reCAPTCHA,
+  // address lists, the cache and traffic figures), so FCP builds nothing at
+  // Shield: a front is one of the hostnames the operator added to the site
+  // (`hostnameSource: 'pool'`), and what FCP makes is its A and AAAA record,
+  // through a DNS account, pointing at the site's fixed Shield addresses (a
+  // CNAME is not accepted). Then it waits until Shield serves the name with a
+  // valid certificate (Shield issues it once the operator's ownership record
+  // verifies; about 15 minutes). The origin leg follows the scheme (443 over
+  // TLS, 80 without: Shield documents no port setting). The Host the node
+  // receives is the site's switch "Send Domain in Host Header": the front name
+  // when on, the origin's own address when off; the template says which the
+  // operator set (`overrideHost`), FCP cannot set it. WebSocket is not in
+  // Shield's documentation: the front qualification (a real tunnel) decides.
+  // Sources: support.google.com/project-shield/answer/16854205 (set up),
+  // /16854104 (DNS records), /16851908 (host header), /16939254 (origin SSL),
+  // /17049346 and /17026475 (site API), read 2026-12-10.
+  projectShield: {
+    layer: 'l7',
+    role: 'edge',
+    addressKind: 'hostname',
+    l7Transports: ['ws'],
+    needsDnsAccount: true,
+    providesDns: false,
+    originPortMode: 'fixed',
+    originHostHeader: 'option',
+    sharedCertificates: false,
+    hostnameSource: 'pool',
+    // The wait for Shield to serve the name is polled.
+    asyncOps: true,
+    asyncDelete: false,
+    needsPrivateNetwork: false,
+    // Every hostname gets the site's IPv4 and, where the site has one, its
+    // IPv6: the location's, not a template choice.
+    ipv6: false,
+    udp: false,
+    idleTimeoutConfigurable: false,
+    memberHealth: false,
+    typicalProvisionMs: 15 * MIN,
+    discoverySettleMs: 0,
+  },
   // LiveDNS: plain DNS, nothing proxied, so a DNS account and never a front
   // (`dnsOnly`). Carries no transport and builds no edge; the layer only says
   // its places are zones (one anycast place, like the CDNs).
@@ -446,6 +496,15 @@ export function dnsZoneOfPlace(
   if (caps.needsDnsAccount) return { zoneId: place.zoneId, zoneName: place.zoneName };
   if (caps.optionalDnsAccount) return { zoneId: place.dnsZoneId, zoneName: place.zoneName };
   return {};
+}
+
+/** Whether a new front of the provider takes its hostname from the account's pool. */
+export function hostnameFromPool(id: EdgeProviderId | string | null | undefined): boolean {
+  return (
+    !!id &&
+    id in EDGE_PROVIDER_CAPABILITIES &&
+    EDGE_PROVIDER_CAPABILITIES[id as EdgeProviderId].hostnameSource === 'pool'
+  );
 }
 
 /** Whether the provider can never front member traffic (`dnsOnly`). */

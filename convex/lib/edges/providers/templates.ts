@@ -1743,6 +1743,50 @@ export const EDGEONE_TEMPLATE_FIELDS: TemplateFieldDescriptor[] = [
   },
 ];
 
+// --- Google Project Shield (L7) ------------------------------------------------------
+
+/**
+ * A Project Shield front: one hostname of the operator's site, and its A and
+ * AAAA record. Nothing here is sent to Shield (it has no API for it); `overrideHost`
+ * says how the operator set the site, so FCP knows which Host the node receives.
+ * No label settings: the name comes from the account's pool.
+ */
+export const ProjectShieldTemplate = z.object({
+  overrideHost: z.enum(['hostname', 'origin']).optional(),
+  dnsTtl: z.union([z.literal(1), z.number().int().min(60).max(86_400)]).optional(),
+});
+export type ProjectShieldTemplateParams = z.infer<typeof ProjectShieldTemplate>;
+
+export const PROJECT_SHIELD_TEMPLATE_FIELDS: TemplateFieldDescriptor[] = [
+  {
+    key: 'overrideHost',
+    label: 'Host sent to the node',
+    type: 'select',
+    group: 'Origin',
+    prominent: true,
+    default: 'hostname',
+    help: 'What the site is set to in the Project Shield dashboard, under Site configuration, Send Domain in Host Header: on sends the front name, off sends the node address. FCP cannot change that switch. A node that answers only to its own name needs it off, and gets The node address here whatever is chosen.',
+    options: [
+      { value: 'hostname', label: 'The front name (switch on)' },
+      { value: 'origin', label: 'The node address (switch off)' },
+    ],
+    wire: { resource: 'site', field: 'Send Domain in Host Header', manual: true },
+    live: 'in_place',
+  },
+  {
+    key: 'dnsTtl',
+    label: 'Record TTL',
+    type: 'number',
+    unit: 's',
+    group: 'DNS records',
+    advanced: true,
+    default: 1,
+    help: "How long resolvers may cache the front's address records: 1 is the zone's default, else 60 to 86400.",
+    wire: { resource: 'dns_record', field: 'ttl', manual: true },
+    live: 'in_place',
+  },
+];
+
 // --- Cloudflare Spectrum (L4) --------------------------------------------------------
 
 /**
@@ -1892,6 +1936,7 @@ export const EDGE_TEMPLATES: Record<EdgeProviderId, TemplateDefinition> = {
   gandi: template(GandiTemplate, GANDI_TEMPLATE_FIELDS),
   edgeone: template(EdgeOneTemplate, EDGEONE_TEMPLATE_FIELDS),
   cloudflareSpectrum: template(SpectrumTemplate, SPECTRUM_TEMPLATE_FIELDS),
+  projectShield: template(ProjectShieldTemplate, PROJECT_SHIELD_TEMPLATE_FIELDS),
 };
 
 export interface CertificateDefinition {
@@ -1919,6 +1964,9 @@ export const EDGE_CERTIFICATE_OPTIONS: Record<EdgeProviderId, CertificateDefinit
   edgeone: certificate(NO_CERTIFICATE, []),
   // An L4 relay: TLS passes through untouched.
   cloudflareSpectrum: certificate(NO_CERTIFICATE, []),
+  // Shield's own certificate for each hostname, or one the operator uploaded
+  // there: nothing FCP chooses.
+  projectShield: certificate(NO_CERTIFICATE, []),
 };
 
 /** Every option of a provider, tuning then certificate: what the forms render. */

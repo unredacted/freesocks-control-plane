@@ -14,8 +14,10 @@ import { EDGE_OBSERVED_PLACEMENT } from './accountSettings';
 import {
   EDGE_PROVIDER_CAPABILITIES,
   edgeLayerOf,
+  hostnameFromPool,
   zoneModeGovernsOrigin,
 } from './providers/capabilities';
+import { hostnamePoolOf, nextPoolHostname, takenHostnamesOf } from './hostnamePool';
 
 type Account = Doc<'edgeProviderAccounts'>;
 type Location = Doc<'edgeLocations'>;
@@ -61,15 +63,36 @@ export async function l7PlaceOf(
 }
 
 /**
+ * The hostname the next front planned in this place takes from the account's
+ * pool (a provider whose fronts are named from one, `hostnameSource: 'pool'`),
+ * or null when none is left there. Null for every other provider too: ask
+ * `hostnameFromPool` first.
+ */
+export function poolHostnameFor(
+  account: Pick<Account, 'provider' | 'settings'> & Partial<Pick<Account, 'hostnamesTaken'>>,
+  place: Pick<IntentPlace, 'zoneName'>,
+): string | null {
+  if (!hostnameFromPool(account.provider)) return null;
+  return nextPoolHostname(
+    hostnamePoolOf(account.settings as Record<string, unknown>),
+    place.zoneName,
+    takenHostnamesOf(account.hostnamesTaken),
+  );
+}
+
+/**
  * Why no new L7 edge can be planned in this location, or null: it names no
  * zone (`dns_zone_missing`), its last check refused the zone for anything but
  * the default certificate's CAA records (`location_check_failed`), the DNS account its records go through is gone or
  * switched off, or the zone's encryption mode was never observed for a front
- * that is the zone's own proxy (`zone_mode_unknown`). An L4 location has none.
+ * that is the zone's own proxy (`zone_mode_unknown`), or the account's hostname
+ * pool has no name left under the zone (`hostname_pool_empty`, a provider
+ * whose fronts are named from one). An L4 location has none.
  */
 export async function l7PlaceProblemOf(
   db: DatabaseReader,
-  account: Pick<Account, 'provider' | 'settings' | 'observedSettings'>,
+  account: Pick<Account, 'provider' | 'settings' | 'observedSettings'> &
+    Partial<Pick<Account, 'hostnamesTaken'>>,
   location: Pick<Location, 'placement' | 'observed' | 'checkError'>,
 ): Promise<string | null> {
   if (edgeLayerOf(account.provider) !== 'l7') return null;
@@ -91,6 +114,9 @@ export async function l7PlaceProblemOf(
   }
   if (zoneModeGovernsOrigin(account.provider) && !place.observed?.zoneSslMode)
     return 'zone_mode_unknown';
+  // Every name the operator listed is taken: nothing to name a new front with.
+  if (hostnameFromPool(account.provider) && !poolHostnameFor(account, place))
+    return 'hostname_pool_empty';
   return null;
 }
 
@@ -104,7 +130,8 @@ export async function l7PlaceProblemOf(
  */
 export async function placeProblemOf(
   db: DatabaseReader,
-  account: Pick<Account, 'provider' | 'settings' | 'observedSettings'>,
+  account: Pick<Account, 'provider' | 'settings' | 'observedSettings'> &
+    Partial<Pick<Account, 'hostnamesTaken'>>,
   location: Pick<Location, 'placement' | 'observed' | 'checkError'>,
 ): Promise<string | null> {
   const defaults = Object.entries(EDGE_OBSERVED_PLACEMENT[account.provider]);

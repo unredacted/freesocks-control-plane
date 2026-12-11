@@ -91,8 +91,14 @@ import { __setCloudFrontEndpoint } from './cloudfront/sdk';
 import { fakeDnsZone } from '../testing/fakeCloudFront';
 import { fakeGandi, memoryMarks } from '../testing/fakeGandi';
 import { gandiProvider } from './gandi';
+import { EdgeProviderError } from './http';
 import { __setEdgeOneCaaLookup, edgeOneProvider } from './edgeone';
 import { __setEdgeOneEndpoint } from './edgeone/sdk';
+import {
+  __setProjectShieldDnsClientFactory,
+  __setProjectShieldServingProbe,
+  projectShieldProvider,
+} from './projectShield';
 import { fakeEdgeOne } from '../testing/fakeEdgeOne';
 import { __setGandiNsLookup, gandiDnsClient } from './dns/gandiDns';
 import { readFileSync } from 'node:fs';
@@ -2979,6 +2985,106 @@ describe('wire contract: edgeone', () => {
       meta: { provider: 'edgeone', status: 403, code: 'permission_missing' },
     });
     expect(String((e as Error).message)).not.toMatch(/example|SECRET/);
+  });
+});
+
+// --- projectShield ------------------------------------------------------------------------
+
+describe('wire contract: projectShield', () => {
+  const KEY = 'SECRET_SHIELD_KEY';
+  const HOST = 'one.example.org';
+  const cfg = {
+    type: 'projectShield' as const,
+    apiKey: KEY,
+    siteId: '1234567890123456',
+    hostnames: [HOST],
+    zoneId: 'a'.repeat(32),
+    zoneName: 'example.org',
+    ipv4: '203.0.113.10',
+    dns: {
+      apiToken: 'SECRET_DNS',
+      zoneId: 'a'.repeat(32),
+      zoneName: 'example.org',
+      accountId: 'd',
+    },
+  };
+  const spec: EdgeSpec = {
+    name: 'fcp-relay-test-0123abcd',
+    hostname: HOST,
+    listeners: [{ edgePort: 443, members: [{ address: 'node.origin.example', port: 443 }] }],
+    originTransport: {
+      scheme: 'https',
+      certPublic: true,
+      certNames: ['node.origin.example'],
+      acceptsHostHeader: 'any',
+    },
+  };
+
+  afterEach(() => {
+    __setProjectShieldDnsClientFactory(null);
+    __setProjectShieldServingProbe(null);
+    vi.unstubAllGlobals();
+  });
+
+  function site(status = 200) {
+    return mockFetch((c) => {
+      if (status !== 200) return new Response(`refused ${KEY} ${ORIGIN_IP}`, { status });
+      if (c.path.endsWith('/ip-allowlists')) return jsonRes([]);
+      if (c.path.endsWith('/recaptcha')) return jsonRes({ enable_recaptcha: false });
+      return jsonRes({ data: {} });
+    });
+  }
+
+  test('the lifecycle stays inside the contract and exercises all of it', async () => {
+    const api = site();
+    const zone = fakeDnsZone(cfg.dns);
+    __setProjectShieldDnsClientFactory(() => zone);
+    __setProjectShieldServingProbe(async () => 'ready');
+    expect(await projectShieldProvider.testCredentials(cfg)).toMatchObject({ ok: true });
+    expect(await projectShieldProvider.checkLocation!(cfg)).toMatchObject({ ok: true });
+    let ledger: Ledger = { steps: [], resources: [] };
+    for (const step of projectShieldProvider.planProvision(cfg, spec, {})) {
+      const out = await projectShieldProvider.runStep(cfg, step, spec, {}, ledger);
+      expect(out.status).toBe('done');
+      ledger = apply(ledger, step, out);
+    }
+    await projectShieldProvider.describe(cfg, ledger);
+    await projectShieldProvider.inspect(cfg, ledger);
+    await destroyAll(projectShieldProvider as never, cfg as never, ledger);
+    expect(zone.rows).toEqual([]);
+
+    // Building, describing and destroying a front call Shield for nothing:
+    // every Shield call is a read of the site, and none carries a body.
+    expectContractCovered('projectShield', fromCaptured(api.calls));
+    expect(api.calls.every((c) => c.method === 'GET' && c.rawBody === undefined)).toBe(true);
+    expect(api.calls.every((c) => c.redirect === 'manual')).toBe(true);
+    expect(api.calls.every((c) => new URL(c.url).host === 'api.projectshield.withgoogle.com')).toBe(
+      true,
+    );
+    // The key rides in a header, except to the one endpoint that takes it only in the query.
+    for (const c of api.calls) {
+      const metrics = c.path.startsWith('/api/metrics/');
+      expect(c.headers['x-api-key']).toBe(metrics ? undefined : KEY);
+      expect(c.url.includes(KEY)).toBe(metrics);
+    }
+  });
+
+  test('errors carry no key, no origin address and no URL', async () => {
+    site(403);
+    const zone = fakeDnsZone(cfg.dns);
+    __setProjectShieldDnsClientFactory(() => zone);
+    const test = await projectShieldProvider.testCredentials(cfg);
+    expect(test).toMatchObject({ ok: false, code: 'token_rejected' });
+    expect(JSON.stringify(test)).not.toContain(KEY);
+    site(500);
+    const err = (await caught(() =>
+      projectShieldProvider.checkLocation!(cfg),
+    )) as EdgeProviderError;
+    expect(err).toBeInstanceOf(EdgeProviderError);
+    const text = `${err.message} ${JSON.stringify(err.meta)}`;
+    expect(text).not.toContain(KEY);
+    expect(text).not.toContain(ORIGIN_IP);
+    expect(text).not.toContain('projectshield.withgoogle.com');
   });
 });
 

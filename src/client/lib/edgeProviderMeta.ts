@@ -55,6 +55,11 @@ export interface EdgeProviderMeta {
    * zone), as every CDN's are: its Locations card offers "Check again".
    */
   checkedLocations?: true;
+  /**
+   * A front's hostname comes from a list the operator keeps on the account
+   * (`hostnameSource: 'pool'`): the provider has no API to add one.
+   */
+  hostnamePool?: true;
 }
 
 const L4 = {
@@ -118,6 +123,17 @@ export const EDGE_PROVIDER_META: Record<EdgeProviderId, EdgeProviderMeta> = {
     optionalDnsAccount: true,
     providesDns: false,
     sharedCertificates: false,
+  },
+  projectShield: {
+    label: 'Google Project Shield',
+    layer: 'l7',
+    role: 'edge',
+    addressKind: 'hostname',
+    l7Transports: ['ws'],
+    needsDnsAccount: true,
+    providesDns: false,
+    sharedCertificates: false,
+    hostnamePool: true,
   },
   gandi: {
     label: 'Gandi',

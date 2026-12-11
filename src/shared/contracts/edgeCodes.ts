@@ -185,6 +185,8 @@ export const PREFLIGHT_BLOCKER_CODES = [
   'dns_zone_missing',
   'origin_transport_missing',
   'zone_mode_unknown',
+  // a provider whose fronts are named from a list the operator keeps: no name is left
+  'hostname_pool_empty',
   // an L7 front's certificate cannot be had (L7_CERTIFICATE_CODES)
   'caa_forbids_ca',
   'shared_certificate_failed',
@@ -243,6 +245,8 @@ export const L7_CERTIFICATE_CODES = [
   'edge_certificate_missing',
   // a Fastly front's versionless domain has no TLS activation, so Fastly does not route its name
   'domain_not_activated',
+  // a Project Shield site does not answer for the front's name with a valid certificate yet
+  'hostname_not_served',
 ] as const;
 export type L7CertificateCode = (typeof L7_CERTIFICATE_CODES)[number];
 
@@ -709,6 +713,8 @@ export const SETUP_ACCOUNT_REASONS = [
   'dns_account_missing',
   'dns_account_disabled',
   'zone_mode_unknown',
+  // a provider whose fronts are named from a list the operator keeps: no name is left
+  'hostname_pool_empty',
   // A load balancer offered for a WebSocket node (lib/edges/websocketNode.ts).
   'l4_not_for_websocket',
   // A Scaleway location with no Project id whose API key's default project is unknown.

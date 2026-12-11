@@ -169,11 +169,13 @@ import {
   edgeLayerOf,
   edgeRoleOf,
   frontsAllowed,
+  hostnameFromPool,
   locationEdgeCapOf,
   providerHealthSatisfies,
   provisionTimeoutMsOf,
   zoneModeGovernsOrigin,
 } from './lib/edges/providers/capabilities';
+import { hostnamePoolOf, poolHostnameFree, takenHostnamesOf } from './lib/edges/hostnamePool';
 import type {
   StepOutcome,
   Discovery,
@@ -198,7 +200,7 @@ import type { PublicationShape } from './lib/backend/activation';
 import { defaultLocationOf, liveCountForLocation, locationsOfAccount } from './edgeLocations';
 import { SPEND_CAP_REACHED, capRefusal, edgeCostAt, spendOf } from './edgePlans';
 import { atCap, passesCap, sizeKeyOf, sizeOf } from './lib/edges/pricing';
-import { l7PlaceOf, placeProblemOf } from './lib/edges/l7Place';
+import { l7PlaceOf, placeProblemOf, poolHostnameFor } from './lib/edges/l7Place';
 import { networkPrefixes } from './edgeNetworks';
 import { edgeNetworkVerdict, type NetworkPrefixes } from './lib/edges/networks';
 import { clientCheckFailedNow, clientCheckReadiness, runClientCheck } from './edgeClientCheck';
@@ -2677,6 +2679,8 @@ export const commitSelection = internalMutation({
     baseTemplateHash: v.optional(v.string()),
     choices: v.optional(v.string()),
     nameNonce: v.string(),
+    /** A front named from the account's pool: the name the plan took (checked again here). */
+    hostname: v.optional(v.string()),
     listeners: v.array(
       v.object({
         edgePort: v.number(),
@@ -2712,6 +2716,7 @@ export const commitSelection = internalMutation({
     // configuration never change). Everything the remaining steps, discovery,
     // describe and destroy need is on the row.
     let provisionIntent: ProvisionIntent | null = null;
+    let poolHostname: string | undefined;
     if (layer === 'l7') {
       const location = a.locationId
         ? await ctx.db.get(a.locationId)
@@ -2726,6 +2731,22 @@ export const commitSelection = internalMutation({
       // destroy keep working through it, which is why this is the only gate).
       if (dnsAccount && !dnsAccount.enabled)
         return { ok: false as const, code: 'dns_account_disabled' as const };
+      // A pool name is taken once: checked here, in the mutation that records
+      // it, so two runs planned at the same moment cannot both take it.
+      if (hostnameFromPool(account.provider)) {
+        if (
+          !a.hostname ||
+          !place.zoneName ||
+          !poolHostnameFree(
+            a.hostname,
+            hostnamePoolOf(account.settings as Record<string, unknown>),
+            place.zoneName,
+            takenHostnamesOf(account.hostnamesTaken),
+          )
+        )
+          return { ok: false as const, code: 'hostname_pool_empty' as const };
+        poolHostname = a.hostname;
+      }
       try {
         provisionIntent = buildProvisionIntent({
           account: {
@@ -2744,6 +2765,7 @@ export const commitSelection = internalMutation({
           templateParams: (a.templateParams as Record<string, unknown>) ?? {},
           templateHash: a.templateHash,
           listener,
+          ...(poolHostname ? { hostnameOverride: poolHostname } : {}),
         });
       } catch (err) {
         return {
@@ -2779,6 +2801,10 @@ export const commitSelection = internalMutation({
           : 'insert_failed';
       return { ok: false as const, code };
     }
+    if (poolHostname)
+      await ctx.db.patch(account._id, {
+        hostnamesTaken: [...takenHostnamesOf(account.hostnamesTaken), poolHostname],
+      });
     const now = Date.now();
     await ctx.db.patch(a.rotationId, {
       toEdgeId: inserted.id,
@@ -3871,6 +3897,11 @@ export interface SelectionContext {
     zoneSslMode: string | null;
     /** The plan of the zone its DNS records go to, as its test read it (null = unknown). */
     zonePlan?: string | null;
+    /**
+     * A provider whose fronts are named from the account's pool: the name the
+     * new front takes (null = none left under the zone).
+     */
+    poolHostname?: string | null;
   } | null;
   accountFailure: string | null;
   /** The run proves its L4 candidate with FCP's own client check (`clientCheckGate`). */
@@ -4396,6 +4427,8 @@ export async function selectionContext(
   const keyOfLocation = new Map<string, string>();
   let outsideShape = 0;
   let certificateRefused: string | null = null;
+  // A place skipped only because its account's hostname pool has no name left.
+  let poolEmpty = 0;
   let sizeRefused: string | null = null;
   let spendRefused: string | null = null;
   let spendRefusedAt: SelectionContext['capAt'];
@@ -4433,7 +4466,14 @@ export async function selectionContext(
       // A place no new edge can be planned in (a CDN zone with no zone, a
       // refused check, its DNS account off, an unread encryption mode; a
       // Scaleway location with no project to create in).
-      if (!loc.enabled || (await placeProblemOf(ctx.db, a, loc))) continue;
+      if (!loc.enabled) continue;
+      const placeProblem = await placeProblemOf(ctx.db, a, loc);
+      if (placeProblem) {
+        // Said as such when nothing else can be picked: only the operator can
+        // list another hostname, and "no account" would not tell them to.
+        if (placeProblem === 'hostname_pool_empty') poolEmpty++;
+        continue;
+      }
       // A transport scoped to a network is fronted from it only (docs/edges.md "Networks").
       if (listener.networkId && loc.networkId !== listener.networkId) {
         offNetwork++;
@@ -4661,7 +4701,9 @@ export async function selectionContext(
                 ? spendRefused
                 : candidates.length === 0 && offNetwork > 0
                   ? 'off_network'
-                  : picked.code;
+                  : candidates.length === 0 && poolEmpty > 0
+                    ? 'hostname_pool_empty'
+                    : picked.code;
     return {
       listener,
       standbyId: null,
@@ -4710,6 +4752,9 @@ async function describeAccount(
       zoneName: place?.zoneName ?? null,
       zoneSslMode: place?.observed?.zoneSslMode ?? null,
       zonePlan: place?.observed?.zonePlan ?? null,
+      ...(place && hostnameFromPool(account.provider)
+        ? { poolHostname: poolHostnameFor(account, place) }
+        : {}),
     },
     accountFailure: null,
   };
@@ -5070,14 +5115,21 @@ async function phaseSelect(ctx: ActionCtx, c: Ctx) {
       if (!zoneModeCarriesOrigin(zoneSslMode, originTransport))
         return void (await fail('origin_tls_mismatch'));
     }
-    try {
-      hostname = edgeHostnameFor(
-        name,
-        selection.account.zoneName,
-        labelOptionsOf(selection.template.params),
-      );
-    } catch {
-      return void (await fail('hostname_invalid'));
+    if (hostnameFromPool(selection.account.provider)) {
+      // The provider cannot be told a new hostname: the front takes the next
+      // name of the account's pool (names its operator added there by hand).
+      if (!selection.account.poolHostname) return void (await fail('hostname_pool_empty'));
+      hostname = selection.account.poolHostname;
+    } else {
+      try {
+        hostname = edgeHostnameFor(
+          name,
+          selection.account.zoneName,
+          labelOptionsOf(selection.template.params),
+        );
+      } catch {
+        return void (await fail('hostname_invalid'));
+      }
     }
   }
   const spec = {
@@ -5152,6 +5204,7 @@ async function phaseSelect(ctx: ActionCtx, c: Ctx) {
         }
       : {}),
     nameNonce: nonce,
+    ...(hostname && hostnameFromPool(selection.account.provider) ? { hostname } : {}),
     listeners,
     templateParams: effectiveParams,
     ...(selection.clientCheck ? { clientCheck: true } : {}),
