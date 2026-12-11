@@ -152,8 +152,8 @@ const COPY = {
   token_rejected: {
     label: 'Token rejected',
     explain:
-      'The provider rejected this token. Cloudflare rejected it as both a user and an account API token. Gandi rejected it as a personal access token, or it lacks DNS permissions.',
-    fix: 'Check that the token is active, not expired, and has the permissions the account form lists. Cloudflare takes user and account API tokens. Gandi takes personal access tokens only.',
+      'The provider rejected this token. Cloudflare rejected it as both a user and an account API token. Gandi rejected it as a personal access token, or it lacks DNS permissions. Project Shield answers the same for a wrong key, a wrong site id, and a site with API usage switched off.',
+    fix: 'Check that the token is active, not expired, and has the permissions the account form lists. Cloudflare takes user and account API tokens. Gandi takes personal access tokens only. For Project Shield, check the site id and that API usage is on for the site.',
   },
   token_not_active: {
     label: 'Token not active',
@@ -835,6 +835,12 @@ const COPY = {
     explain: 'The DNS account this front writes its records through is switched off.',
     fix: 'Switch the DNS account on from its provider page.',
   },
+  hostname_pool_empty: {
+    label: 'No hostname left',
+    explain:
+      'Every hostname listed on this account was taken by a front before, or none sits one label under this zone. The provider has no way for FCP to add one.',
+    fix: "Add a hostname to the site at the provider, then add it to the account's hostname list.",
+  },
   dns_zone_missing: {
     label: 'DNS zone missing',
     explain: 'This location names no DNS zone.',
@@ -890,6 +896,12 @@ const COPY = {
     label: 'Address certificate on its way',
     explain: "The zone's certificate for its first-level subdomains is still being issued.",
     fix: 'Nothing to do. The front carries on once it is issued.',
+  },
+  hostname_not_served: {
+    label: 'Site not serving this name',
+    explain:
+      'Project Shield does not answer for this hostname with a valid certificate. The name is not on the site, its ownership record is missing, or the certificate is still being issued (about 15 minutes after the record verifies).',
+    fix: 'In the Project Shield dashboard, add the hostname to the site and create the ownership record it shows. The front carries on by itself once Shield serves the name.',
   },
   domain_not_activated: {
     label: 'Hostname not activated yet',
@@ -1685,6 +1697,28 @@ const COPY = {
   cname_pending: {
     label: 'Waiting for a CNAME',
     explain: 'EdgeOne has not named the CNAME target for the new front yet. The step tries again.',
+  },
+  // Google Project Shield (providers/projectShield.ts) and its checks.
+  shield_recaptcha_on: {
+    label: 'reCAPTCHA is on',
+    explain:
+      "The Project Shield site challenges visitors with reCAPTCHA. A member's app is not a browser and cannot pass it, so nothing gets through.",
+    fix: 'Turn reCAPTCHA off in the Project Shield dashboard, under Defenses, then check the location again.',
+  },
+  shield_address_missing: {
+    label: 'Site address missing',
+    explain: "The location does not name the site's Project Shield address.",
+    fix: 'Add a location with the IPv4 address the Project Shield dashboard shows for the site.',
+  },
+  shield_site_missing: {
+    label: 'Site id missing',
+    explain: 'The account names no Project Shield site.',
+    fix: 'Enter the site id: the number in the API URLs on the site API Control page.',
+  },
+  hostname_not_in_zone: {
+    label: 'Hostname outside the zone',
+    explain: "The hostname is not one label under this location's zone.",
+    fix: 'List hostnames like name.example.org, directly under the zone.',
   },
   // --- published pool (reserved allocation, capacity, rebalance) -------------------------
   pool_full: {
@@ -3052,6 +3086,11 @@ export const SETUP_ACCOUNT_REASON_COPY: Record<SetupAccountReason, CodeCopy> = {
     label: 'DNS account switched off',
     explain: 'The DNS account this front writes its records through is switched off.',
     fix: 'Switch it on from its provider page.',
+  },
+  hostname_pool_empty: {
+    label: 'No hostname left',
+    explain: 'Every hostname listed on this account was taken by a front before.',
+    fix: "Add a hostname to the site at the provider, then add it to the account's hostname list.",
   },
   zone_mode_unknown: {
     label: 'Zone mode not read',

@@ -50,8 +50,15 @@ import {
   edgeRoleOf,
   isDnsOnly,
   frontsAllowed,
+  hostnameFromPool,
   takesDnsAccount,
 } from './lib/edges/providers/capabilities';
+import {
+  hostnamePoolOf,
+  poolView,
+  takenAfterPoolChange,
+  takenHostnamesOf,
+} from './lib/edges/hostnamePool';
 import { LEGACY_DNS_PROVIDERS_FRONT_KEY } from './lib/edgeConfig';
 import { upsertSettingRow } from './appSettings';
 import {
@@ -197,6 +204,17 @@ export function mapAccountAdmin(
     fake: fakeShadowedIds().includes(r.provider),
     // What the operator says the account costs, and its monthly estimate (`edgePlans`).
     cost: cost ?? null,
+    // A provider whose fronts are named from a pool the operator lists: each
+    // name, and whether a new front can still take it (null for any other).
+    hostnamePool: hostnameFromPool(r.provider)
+      ? poolView(
+          hostnamePoolOf(raw),
+          locations
+            .map((l) => (l.placement as { zoneName?: unknown }).zoneName)
+            .filter((z): z is string => typeof z === 'string'),
+          takenHostnamesOf(r.hostnamesTaken),
+        )
+      : null,
     createdAt: new Date(r._creationTime).toISOString(),
     updatedAt: new Date(r.updatedAt).toISOString(),
   };
@@ -933,6 +951,12 @@ export const update = internalMutation({
     optionDefaults: v.optional(v.any()),
     /** A DNS provider's account: DNS and fronting (true) or DNS only (false). */
     frontsTraffic: v.optional(v.boolean()),
+    /**
+     * A provider whose fronts are named from the account's pool: names a front
+     * took before that may be handed out again (refused while a live front
+     * still has one of them).
+     */
+    releaseHostnames: v.optional(v.array(v.string())),
     actorAdminId: v.optional(v.id('adminUsers')),
   },
   handler: async (ctx, a) => {
@@ -954,6 +978,7 @@ export const update = internalMutation({
         a.defaultTemplateId,
         a.optionDefaults,
         a.frontsTraffic,
+        a.releaseHostnames,
       ].every((x) => x === undefined);
     if (a.dailyAllocationBudget === undefined && !onlySwitchingOff)
       checkLimits({ dailyAllocationBudget: row.dailyAllocationBudget });
@@ -985,7 +1010,17 @@ export const update = internalMutation({
       // Canonical (key-order-insensitive) compare of the account's own keys: a
       // stored row re-sent in a different key order is not a change.
       const ownNow = withoutPlacementKeys(row.provider, row.settings as Record<string, unknown>);
-      settingsChanged = !settingsEqual(settings.settings, ownNow);
+      // The hostname pool only says which names LATER fronts may take: an edit
+      // moves nothing and leaves what was proven as it was, so it is no
+      // settings change for the account's trust or its credential test.
+      const besidesPool = (o: Record<string, unknown>) =>
+        hostnameFromPool(row.provider)
+          ? Object.fromEntries(Object.entries(o).filter(([k]) => k !== 'hostnames'))
+          : o;
+      settingsChanged = !settingsEqual(
+        besidesPool(settings.settings as Record<string, unknown>),
+        besidesPool(ownNow),
+      );
       if (
         settingsChanged &&
         locatingSettingsChanged(
@@ -1101,6 +1136,32 @@ export const update = internalMutation({
       }
       patch.credentials = creds.credentials as never;
       credentialsChanged = !settingsEqual(creds.credentials, row.credentials);
+    }
+    // The hostname pool: a name a live front has stays taken whatever the
+    // list says now; a name no longer listed is forgotten (listing it again
+    // offers it again); a released name is offered again.
+    if (
+      hostnameFromPool(row.provider) &&
+      (patch.settings !== undefined || a.releaseHostnames !== undefined)
+    ) {
+      const held = new Set<string>();
+      for (const e of await liveEdgesOfAccount(ctx.db, a.id)) {
+        const h = parseIntent(e.provisionIntent)?.hostname ?? e.addresses?.hostname;
+        if (h) held.add(h.toLowerCase());
+      }
+      const release = takenHostnamesOf(a.releaseHostnames);
+      const stillHeld = release.filter((h) => held.has(h));
+      if (stillHeld.length > 0)
+        throw new ConvexError({
+          code: 'edge.hostname_in_use',
+          message: `A front still has ${stillHeld.join(', ')}: remove that front first`,
+        });
+      const pool = hostnamePoolOf((patch.settings ?? row.settings) as Record<string, unknown>);
+      const taken = takenHostnamesOf(row.hostnamesTaken).filter((h) => !release.includes(h));
+      const next = [
+        ...new Set([...takenAfterPoolChange(taken, pool), ...taken.filter((h) => held.has(h))]),
+      ];
+      patch.hostnamesTaken = next.length > 0 ? next : undefined;
     }
     if (a.enabled !== undefined) patch.enabled = a.enabled;
     // DNS only <-> DNS and fronting (a DNS provider's account). Edges that

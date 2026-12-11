@@ -149,6 +149,8 @@ const relayProviderCredentials = v.union(
     secretKey: v.string(),
     sessionToken: v.optional(v.string()),
   }),
+  // A Project Shield site's own API key.
+  v.object({ type: v.literal('projectShield'), apiKey: v.string() }),
 );
 // Account settings: credential identifiers and intent defaults. WHERE an
 // account's edges live is never here: it is a location
@@ -213,6 +215,13 @@ const relayProviderSettings = v.union(
     secretId: v.string(), // the CAM key's public id; not a secret
     site: v.optional(v.union(v.literal('intl'), v.literal('china'))),
   }),
+  // One Project Shield site (made by hand), and the hostnames the operator
+  // added to it: the pool new fronts are named from.
+  v.object({
+    type: v.literal('projectShield'),
+    siteId: v.string(),
+    hostnames: v.optional(v.array(v.string())),
+  }),
 );
 // Where an edge's resources live (`lib/edges/accountSettings.ts`
 // EDGE_PLACEMENT_SCHEMAS validates every new one). A CDN front's keys are
@@ -270,6 +279,16 @@ const relayEdgePlacement = v.union(
     zoneName: v.string(),
     dnsAccountId: v.optional(v.string()),
     dnsZoneId: v.optional(v.string()),
+  }),
+  // The DNS zone a Project Shield site's hostnames live in, the DNS account
+  // writing their records, and the site's Shield addresses they point at.
+  v.object({
+    type: v.literal('projectShield'),
+    dnsAccountId: v.string(),
+    zoneId: v.string(),
+    zoneName: v.string(),
+    ipv4: v.string(),
+    ipv6: v.optional(v.string()),
   }),
 );
 // Layers an edge can be: an L4 forwarder (address = IP literal) or an L7 CDN
@@ -1758,6 +1777,10 @@ export default defineSchema({
     // most recent last, capped): proof that FCP ordered a zone's wildcard, so
     // it alone may be removed from the account page.
     orderedSharedResources: v.optional(v.array(v.string())),
+    // A provider whose fronts are named from a pool on the account
+    // (`settings.hostnames`, lib/edges/hostnamePool.ts): the names a front has
+    // taken. A name is taken once; removing it from the pool forgets it.
+    hostnamesTaken: v.optional(v.array(v.string())),
     sharedCertificate: v.optional(
       v.object({
         name: v.string(),

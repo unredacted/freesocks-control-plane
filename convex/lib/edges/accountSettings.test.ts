@@ -235,3 +235,55 @@ describe('EdgeOne: an optional session token and an optional DNS account', () =>
     expect(locatingSettingsChanged('edgeone', { site: 'china' }, { site: 'intl' })).toBe(true);
   });
 });
+
+describe('Project Shield: one site, its pool, and the zone its names live in', () => {
+  test('the site id locates the account; the pool is frozen per front, never a place', () => {
+    expect(
+      EDGE_SETTINGS_SCHEMAS.projectShield.safeParse({ type: 'projectShield', siteId: '12345' })
+        .success,
+    ).toBe(false);
+    expect(
+      locatingSettingsChanged(
+        'projectShield',
+        { siteId: '1234567890123456' },
+        { siteId: '6543210987654321' },
+      ),
+    ).toBe(true);
+    // A pool edit moves nothing that exists.
+    expect(
+      locatingSettingsChanged(
+        'projectShield',
+        { siteId: '1234567890123456', hostnames: ['a.example.org'] },
+        { siteId: '1234567890123456', hostnames: ['b.example.org'] },
+      ),
+    ).toBe(false);
+    expect(buildCredentials('projectShield', { apiKey: ' k1 ' })).toEqual({
+      ok: true,
+      credentials: { type: 'projectShield', apiKey: 'k1' },
+    });
+  });
+
+  test("a location is a DNS zone, the account writing it and the site's public addresses", () => {
+    const base = {
+      dnsAccountId: 'acct',
+      zoneId: '0123456789abcdef0123456789abcdef',
+      zoneName: 'example.org',
+      ipv4: '203.0.113.10',
+    };
+    expect(validatePlacement('projectShield', base).ok).toBe(true);
+    expect(validatePlacement('projectShield', { ...base, ipv6: '2001:db8::10' }).ok).toBe(true);
+    // A Gandi zone is named by its domain.
+    expect(validatePlacement('projectShield', { ...base, zoneId: 'example.org' }).ok).toBe(true);
+    const { dnsAccountId: _d, ...noDns } = base;
+    expect(validatePlacement('projectShield', noDns).ok).toBe(false);
+    const { ipv4: _a, ...noAddress } = base;
+    expect(validatePlacement('projectShield', noAddress).ok).toBe(false);
+    for (const ipv4 of ['10.0.0.1', 'shield.example.org', '2001:db8::10'])
+      expect(validatePlacement('projectShield', { ...base, ipv4 }).ok).toBe(false);
+    expect(validatePlacement('projectShield', { ...base, ipv6: '203.0.113.10' }).ok).toBe(false);
+    expect(placementKeysOf('projectShield', { siteId: '1234567890123456', ...base })).toEqual(base);
+    expect(withoutPlacementKeys('projectShield', { siteId: '1234567890123456', ...base })).toEqual({
+      siteId: '1234567890123456',
+    });
+  });
+});

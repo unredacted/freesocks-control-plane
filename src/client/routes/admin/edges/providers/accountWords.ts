@@ -65,6 +65,10 @@ const SETTING_LABELS: Record<string, string> = {
   caaIssuer: 'CA as CAA names it',
   caaCertificate: 'Checked for',
   caaAt: 'Decided at',
+  siteId: 'Site id',
+  hostnames: 'Hostnames on the site',
+  shieldRecaptcha: 'reCAPTCHA',
+  shieldHostnames: 'Listed hostnames under this zone',
 };
 
 /** Enumerated values in words, per key. */
@@ -81,6 +85,7 @@ const SETTING_VALUE_WORDS: Record<string, Record<string, string>> = {
     unchecked: 'Not checked: the lookup failed',
   },
   caaCertificate: { wildcard: 'The shared wildcard', per_host: 'One hostname per front' },
+  shieldRecaptcha: { on: 'On: no app gets through', off: 'Off' },
 };
 
 export function settingLabel(key: string): string {

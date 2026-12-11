@@ -1668,6 +1668,8 @@ const ZONE_STATE_REFUSALS: ReadonlySet<string> = new Set([
   'zone_needs_dns_account',
   'zone_dns_at_edgeone',
   'zone_access_unsupported',
+  // A Project Shield site with reCAPTCHA switched on.
+  'shield_recaptcha_on',
 ]);
 
 /** A CDN place the provider reached but refused, in words for the admin (`edge.location_unusable`). */
@@ -1689,6 +1691,8 @@ const LOCATION_REFUSALS: Record<string, string> = {
   zone_access_unsupported: 'That EdgeOne zone is connected neither by name servers nor by CNAME',
   zone_plan_free:
     'That zone is on the Free plan, which takes no Spectrum Worker application: move it to Pro or Business',
+  shield_recaptcha_on:
+    'reCAPTCHA is on for that Project Shield site, and an app cannot pass its challenge: turn it off in the site dashboard, under Defenses',
 };
 
 /**

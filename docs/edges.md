@@ -8071,6 +8071,117 @@ the plan's 20 rules); gRPC; changing a zone's service area or settings; and the 
 Proven only on fakes so far: both access modes and the China site have not met the live API
 (§ "Deploy notes" has the walk).
 
+## Google Project Shield fronts
+
+Google Project Shield is a free reverse proxy Google offers to eligible organizations (news,
+human rights, election information and similar; its own eligibility page decides). A Shield
+**site** answers for the hostnames added to it and passes requests to one origin. FCP can use a
+site as an L7 front for one WebSocket node.
+
+**What Shield's API cannot do.** A site is made, and changed, only in the Project Shield
+dashboard. There is no API to make a site, add or remove a hostname, set the origin, choose the
+Host sent to it, or handle a certificate. The site API reads and sets only the reCAPTCHA switch
+and the address allow and deny lists, invalidates the cache and returns traffic figures. So FCP
+builds nothing at Shield. What an operator does by hand, and what FCP does, are split like this:
+
+| Done by hand in the Shield dashboard                                                    | Done by FCP                                                        |
+| --------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
+| Make the site; set its origin to the node's address (a hidden hostname, or a static IP) | Hand each new front the next unused hostname of the account's list |
+| Add each hostname the site answers for (one at a time, no wildcards)                    | Write that hostname's A and AAAA record through a DNS account      |
+| Make the ownership record the dashboard shows, so Shield issues the certificate         | Wait until the site serves the name with a valid certificate       |
+| Set "Send Domain in Host Header" as the node needs it                                   | Prove a real tunnel through the front before members get it        |
+| Keep reCAPTCHA off                                                                      | Refuse the location while reCAPTCHA is on                          |
+| Remove a hostname from the site when it is no longer wanted                             | Remove the front's records when the front is removed               |
+
+**One site, one node.** A site has one origin, so one account fronts one node. A second node
+needs a second site, added as a second account. FCP cannot read a site's origin: the front
+qualification (an authenticated tunnel through the front to this node) is what proves the site
+dials the node it is used for. A site pointed at another node fails that proof and is never
+published.
+
+**The account** is one site: its **site id** (the number in the API URLs on the site's API
+Control page) and its **API key** (same page, with API usage switched on; a secret, write-only,
+masked like any credential). The site id locates the account and is locked while fronts exist.
+Test credentials reads the site's allowlists (the read that proves the key is the site's) and
+its reCAPTCHA switch. Shield answers a wrong key, a wrong site id and a site with API usage off
+with the same sentence, reported as `token_rejected` with that sentence as the detail.
+
+**The hostname list (the pool).** FCP cannot make up a front's name here, because a name Shield
+was never told about is not served. The account lists the hostnames the operator added to the
+site (`settings.hostnames`, capability `hostnameSource: 'pool'`, `lib/edges/hostnamePool.ts`).
+Each new front takes the first listed name that
+
+- sits one label under the location's zone (`name.example.org`; Shield's own certificate
+  covers one subdomain level), and
+- was never taken by a front before (`edgeProviderAccounts.hostnamesTaken`).
+
+A name is handed out **once**. A front replaced because its name was blocked must never get
+that name back, and FCP cannot tell that from any other reason a front went away. The account
+page's **Hostnames on the site** card shows each name as Free, Taken or No zone, edits the list,
+and offers a taken name again (**Offer again**; refused while a front still has it). Removing a
+name from the list also forgets that it was taken; a name a live front has stays taken whatever
+the list says. With no name left, nothing NEW is planned there (`hostname_pool_empty`): a
+pick, the setup plan and upkeep each ask the list (`hostnamePoolProblemOf`), and an automatic
+replacement that finds only such locations stops with that code, so the list is what to top up.
+A used-up list is not a problem of the place itself: the location keeps its place in the node's
+coverage and its fronts stay in use, exactly as with an account at its spend cap. Editing the list is not a settings change for trust: it moves nothing that exists.
+
+**A location** is the DNS zone the listed names sit under, the **DNS account** that writes its
+records (Cloudflare or Gandi, § "Adding a DNS provider"), and the site's **Project Shield
+addresses**: the IPv4, and the IPv6 if the site has one, exactly as the dashboard shows them.
+Shield does not accept a CNAME: every hostname needs its own A (and AAAA) record to those
+addresses. They are frozen on each edge with its placement. The location check reads the zone
+through the DNS account (active, the recorded name), the site's reCAPTCHA switch, and how many
+listed names sit under the zone. With reCAPTCHA on it refuses the location
+(`shield_recaptcha_on`): a member's app is not a browser and cannot pass the challenge.
+
+**A front** (`providers/projectShield.ts`) is three steps:
+
+1. `create_dns_record` (`dns-a`): the hostname's A record to the site's IPv4, never proxied by
+   the DNS provider, commented with the edge's name.
+2. `create_dns_record` (`dns-aaaa`): its AAAA record, when the location names an IPv6.
+3. `await_tls`: one TLS handshake at the site's IPv4 with the hostname as SNI, repeated until
+   the chain verifies and names the hostname. Until then the step reports
+   `hostname_not_served`: the name is not on the site, its ownership record is missing, or the
+   certificate is still being issued (Shield says about 15 minutes after the record verifies).
+
+A listed name has no record until a front takes it and loses its records with the front, so an
+unused name resolves nowhere. A record at the name that is not this edge's (another comment, or
+a CNAME) is never adopted, changed or deleted: the step stops with `dns_record_exists`. Destroy
+removes the edge's own records only. The hostname stays on the Shield site until its operator
+removes it there.
+
+**The Host the node receives** is the site's switch "Send Domain in Host Header" (Site
+configuration): on, the front name; off, the origin's own address. FCP cannot read or set it.
+The template option **Host sent to the node** says how the site is set, so planning knows
+which Host arrives; a node that answers only to its own names needs the switch off, and FCP
+plans its front that way whatever the template says (`withOriginHost`), refusing a node
+addressed by an IP literal (`origin_not_a_name`). If the option and the switch disagree, the
+front qualification fails and the front is not published.
+
+**The origin leg.** Shield dials the origin over TLS when the site serves TLS and requires a
+valid certificate (for the hidden hostname, when the origin is one). It documents no port
+setting, so the origin port follows the scheme: 443 over TLS, 80 without (`originPortMode:
+'fixed'`).
+
+**What is not proven.** Shield's documentation does not mention WebSocket, connection or idle
+timeouts, or HTTP/2 to the origin. The capability row declares WebSocket only, and nothing is
+published on that claim alone: the front qualification is a real tunnel, and the outside checks
+run on the front like on any other. Shield rate-limits clients it judges abnormal (429, then 403) and learns a site's normal traffic over about a week; a tunnel's traffic is not a web
+page's, so watch a new front's first days. Whether a deployment may put this traffic behind
+Shield is Google's eligibility and content policy to answer, not FCP's.
+
+**An edge's inspection** shows the records at the name and the SITE's last hour of traffic
+(requests, errors, the statuses Shield and the origin answered). The figures are the whole
+site's, every hostname together. Shield allows 30 such reads a day and one a minute, so the
+read happens only when an operator opens the inspection, and a refused one is shown as
+`rate_limited`. The metrics endpoint takes the key only in its query string; it is never
+logged and never part of an error.
+
+Sources (read 2026-12-10): https://support.google.com/project-shield/answer/16854205 (set up a
+site), /16854104 (DNS records), /16851908 (host header), /16939254 (origin TLS), /16853806
+(rate limiting), /17044054 (reCAPTCHA), /17049346, /17026475 and /17043952 (the site API).
+
 ## Cloudflare Spectrum relays
 
 A **Cloudflare Spectrum** account (`cloudflareSpectrum`, an L4 provider; the L7 `cloudflare`
@@ -8591,6 +8702,8 @@ live resource; FCP never applies one (a new edge is built instead).
 | edgeone            | Domain            | Service area                          | `zone.Area`                                             | Outside the Chinese mainland | template, per node             | rebuild                     |
 | edgeone            | DNS records       | Record TTL                            | `dns_record.ttl`                                        | 1 s                          | template, per node             | in place                    |
 | cloudflareSpectrum | Relay Worker      | Worker CPU limit                      | `worker.limits.cpu_ms`                                  | provider's own               | template, per node             | rebuild                     |
+| projectShield      | Origin            | Host sent to the node                 | `site.Send Domain in Host Header`                       | The front name (switch on)   | template, per node             | in place                    |
+| projectShield      | DNS records       | Record TTL                            | `dns_record.ttl`                                        | 1 s                          | template, per node             | in place                    |
 
 ## Gcore Advanced DDoS protection
 
@@ -8667,6 +8780,9 @@ Everything derives from the id tuple in `src/shared/contracts/edgeProviderIds.ts
    below is generated from it. `.github/workflows/edge-providers.yml`: add the id to the matrix.
 6. `scripts/node-floor.mjs` when the adapter imports an npm dependency, and `'use node';` as
    the adapter's first statement; `src/client/lib/edgeProviderMeta.ts` for the account form.
+7. A provider with no API to add a hostname (§ "Google Project Shield fronts") sets
+   `hostnameSource: 'pool'`: its fronts are named from a list on the account, and its template
+   has no label settings.
 
 ## Adding a DNS provider
 
@@ -8967,6 +9083,9 @@ lifecycle runs in that test and its rows appear here.
 | edgeone            | POST   | `^/$ X-TC-Action: ModifyDnsRecordsStatus`                                           | a zone EdgeOne hosts: switch on the record EdgeOne added for the domain                                                                                                     | https://www.tencentcloud.com/document/api/1145/50456 (Request Structure) and the EdgeOne API 2022-09-01 reference (https://www.tencentcloud.com/document/api/1145/54134 CreateAccelerationDomain, https://cloud.tencent.com/document/api/1552/80764 ModifyHostsCertificate, https://cloud.tencent.com/document/product/1552/115817 site acceleration settings), via tencentcloud-sdk-nodejs-teo 4.1.333, 2026-11-15; every call is `POST /` with its action in `X-TC-Action` and a JSON body (the body keys are the request's top-level fields); the CNAME a zone connected by CNAME needs is a DNS account's call, listed under `cloudflare` or `gandi` |
 | edgeone            | POST   | `^/$ X-TC-Action: CreateDnsRecord`                                                  | a zone EdgeOne hosts: write the front's CNAME when EdgeOne added none                                                                                                       | https://www.tencentcloud.com/document/api/1145/50456 (Request Structure) and the EdgeOne API 2022-09-01 reference (https://www.tencentcloud.com/document/api/1145/54134 CreateAccelerationDomain, https://cloud.tencent.com/document/api/1552/80764 ModifyHostsCertificate, https://cloud.tencent.com/document/product/1552/115817 site acceleration settings), via tencentcloud-sdk-nodejs-teo 4.1.333, 2026-11-15; every call is `POST /` with its action in `X-TC-Action` and a JSON body (the body keys are the request's top-level fields); the CNAME a zone connected by CNAME needs is a DNS account's call, listed under `cloudflare` or `gandi` |
 | edgeone            | POST   | `^/$ X-TC-Action: DeleteDnsRecords`                                                 | a zone EdgeOne hosts: remove a record left at the name after the domain                                                                                                     | https://www.tencentcloud.com/document/api/1145/50456 (Request Structure) and the EdgeOne API 2022-09-01 reference (https://www.tencentcloud.com/document/api/1145/54134 CreateAccelerationDomain, https://cloud.tencent.com/document/api/1552/80764 ModifyHostsCertificate, https://cloud.tencent.com/document/product/1552/115817 site acceleration settings), via tencentcloud-sdk-nodejs-teo 4.1.333, 2026-11-15; every call is `POST /` with its action in `X-TC-Action` and a JSON body (the body keys are the request's top-level fields); the CNAME a zone connected by CNAME needs is a DNS account's call, listed under `cloudflare` or `gandi` |
+| projectShield      | GET    | `^/api/sites/[^/]+/ip-allowlists$`                                                  | read the site's allowlists: credential test, location check (the key is the site's)                                                                                         | https://support.google.com/project-shield/answer/17049346 (IP allowlists API, the X-Api-Key header), https://support.google.com/project-shield/answer/17026475 (reCAPTCHA API) and https://support.google.com/project-shield/answer/17043952 (Metrics API), 2026-12-10; the site API makes no site, hostname, origin or certificate, so these reads are all FCP calls; a front's A and AAAA records are a DNS account's calls, listed under `cloudflare` or `gandi`                                                                                                                                                                                      |
+| projectShield      | GET    | `^/api/sites/[^/]+/recaptcha$`                                                      | whether the site's reCAPTCHA is on: credential test, location check, a front's inspection                                                                                   | https://support.google.com/project-shield/answer/17049346 (IP allowlists API, the X-Api-Key header), https://support.google.com/project-shield/answer/17026475 (reCAPTCHA API) and https://support.google.com/project-shield/answer/17043952 (Metrics API), 2026-12-10; the site API makes no site, hostname, origin or certificate, so these reads are all FCP calls; a front's A and AAAA records are a DNS account's calls, listed under `cloudflare` or `gandi`                                                                                                                                                                                      |
+| projectShield      | GET    | `^/api/metrics/site/[^/]+$ ?api_key&timespan`                                       | the site's last hour of traffic: a front's inspection only (30 reads a day)                                                                                                 | https://support.google.com/project-shield/answer/17049346 (IP allowlists API, the X-Api-Key header), https://support.google.com/project-shield/answer/17026475 (reCAPTCHA API) and https://support.google.com/project-shield/answer/17043952 (Metrics API), 2026-12-10; the site API makes no site, hostname, origin or certificate, so these reads are all FCP calls; a front's A and AAAA records are a DNS account's calls, listed under `cloudflare` or `gandi`                                                                                                                                                                                      |
 
 ## Deploy notes
 

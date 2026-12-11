@@ -418,6 +418,21 @@ export const EdgeProviderAccountAdmin = z.object({
     .default(null),
   /** Dev only: the adapter behind this account is the in-memory fake (never true outside development). */
   fake: z.boolean().default(false),
+  /**
+   * A provider whose fronts are named from a list the operator keeps
+   * (`settings.hostnames`): each name, and whether a new front can still take
+   * it (`taken`: a front took it before; `other_zone`: it is not one label
+   * under any of the account's zones). Null for every other provider.
+   */
+  hostnamePool: z
+    .array(
+      z.object({
+        hostname: z.string(),
+        state: z.enum(['free', 'taken', 'other_zone']),
+      }),
+    )
+    .nullable()
+    .default(null),
   /** What the operator says the account costs, and its monthly estimate. */
   cost: EdgeAccountCost.nullable().default(null),
   createdAt: iso,
