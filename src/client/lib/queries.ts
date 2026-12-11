@@ -43,6 +43,7 @@ import {
   AdminCensoredCountries,
   AdminMemberCountry,
   AdminAnalyticsConfig,
+  AdminTemplateDns,
   AdminReferralConfig,
   TierAdmin,
   UserAdmin,
@@ -116,6 +117,7 @@ export const queryKeys = {
   adminReferralConfig: ['admin', 'referral-config'] as const,
   adminAnalytics: ['admin', 'analytics'] as const,
   adminAlerts: ['admin', 'alerts'] as const,
+  adminTemplateDns: ['admin', 'template-dns'] as const,
   adminTelegram: ['admin', 'telegram'] as const,
   adminCensoredCountries: ['admin', 'censored-countries'] as const,
 };
@@ -328,6 +330,14 @@ export const adminAnalyticsQuery = () =>
   createQuery(() => ({
     queryKey: queryKeys.adminAnalytics,
     queryFn: () => apiClient.get('/api/v1/admin/analytics', AdminAnalyticsConfig),
+    staleTime: 60_000,
+  }));
+
+/** The DNS resolvers named in members' app configs, and their defaults. */
+export const adminTemplateDnsQuery = () =>
+  createQuery(() => ({
+    queryKey: queryKeys.adminTemplateDns,
+    queryFn: () => apiClient.get('/api/v1/admin/template-dns', AdminTemplateDns),
     staleTime: 60_000,
   }));
 

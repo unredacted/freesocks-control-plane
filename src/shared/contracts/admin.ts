@@ -795,6 +795,18 @@ export const AdminAnalyticsConfig = z.object({
 });
 export type AdminAnalyticsConfig = z.infer<typeof AdminAnalyticsConfig>;
 
+/** The DNS resolvers named in members' app configs (`/api/v1/admin/template-dns`).
+ *  Every value is a public IPv4 address; the server refuses anything else. */
+export const AdminTemplateDns = z.object({
+  /** Asked on the member's own network for a server's address, in order (1 to 4). */
+  direct: z.array(z.string()),
+  /** Asked through the tunnel, over DNS over TLS, by sing-box apps. */
+  tunnel: z.string(),
+  /** What "Reset to defaults" goes back to. */
+  defaults: z.object({ direct: z.array(z.string()), tunnel: z.string() }),
+});
+export type AdminTemplateDns = z.infer<typeof AdminTemplateDns>;
+
 /** Operator alerts (`/api/v1/admin/alerts`): an opt-in webhook taking
  *  ntfy-compatible JSON. The view never carries a secret: booleans for the
  *  topic and the token, and only the webhook's origin (scheme + host). */

@@ -23,7 +23,10 @@ import {
   SUBSCRIPTION_TEMPLATES,
   base64Utf8,
   templateHash,
+  subscriptionTemplates,
 } from './lib/backend/subscriptionTemplates';
+import { TEMPLATE_DNS_KEYS } from './lib/backend/subscriptionTemplates/dns';
+import { upsertSettingRow } from './appSettings';
 import { TEMPLATE_RECHECK_MS } from './backendSetup';
 import { BackendSetupView, NodeIntentView, NodeRoleView } from '../src/shared/contracts/servers';
 import { __setFrontIngressCheckForTests, __setOriginResolutionForTests } from './nodeIntentOps';
@@ -1848,6 +1851,72 @@ describe('subscription templates', () => {
     (await t.run((ctx) => ctx.db.query('auditLog').collect()))
       .filter((a) => a.action === 'servers.setup.templates_installed')
       .map((a) => (a.payload as { templates: string }).templates);
+
+  test('a backend set up after the resolvers were changed gets its templates with them', async () => {
+    const { t, serverId, panel } = await seed();
+    addTemplates(panel);
+    const dns = { direct: ['9.9.9.9'], tunnel: '149.112.112.112' };
+    await t.run(async (ctx) => {
+      await upsertSettingRow(ctx, TEMPLATE_DNS_KEYS.direct, JSON.stringify(dns.direct));
+      await upsertSettingRow(ctx, TEMPLATE_DNS_KEYS.tunnel, JSON.stringify(dns.tunnel));
+    });
+    const want = subscriptionTemplates(dns);
+    const row = await runSetup(t, serverId);
+    expect(row.state).toBe('ready');
+    expect(panel.templates[0]!.templateJson).toEqual(want.SINGBOX.body);
+    expect(panel.templates[1]!.encodedTemplateYaml).toBe(base64Utf8(want.MIHOMO.body as string));
+    expect(row.templates).toEqual([
+      { family: 'SINGBOX', hash: await templateHash(want.SINGBOX), state: 'matched' },
+      { family: 'MIHOMO', hash: await templateHash(want.MIHOMO), state: 'matched' },
+    ]);
+    expect(await resync(t)).toBe(0);
+  });
+
+  test('a changed resolver setting reaches a ready backend on the next sweep, once', async () => {
+    const { t, serverId, panel } = await seed();
+    addTemplates(panel);
+    const row = await runSetup(t, serverId);
+    expect(await resync(t)).toBe(0);
+
+    // The setting as its save stores it (the save also starts this sweep itself).
+    const dns = { direct: ['9.9.9.9', '149.112.112.112'], tunnel: '9.9.9.9' };
+    await t.run(async (ctx) => {
+      await upsertSettingRow(ctx, TEMPLATE_DNS_KEYS.direct, JSON.stringify(dns.direct));
+      await upsertSettingRow(ctx, TEMPLATE_DNS_KEYS.tunnel, JSON.stringify(dns.tunnel));
+    });
+    const want = subscriptionTemplates(dns);
+    const before = templateWrites(panel).length;
+    expect(await resync(t)).toBe(1);
+    // Both families name a resolver, so both are written, with the new ones.
+    expect(
+      templateWrites(panel)
+        .slice(before)
+        .map((w) => w.body.uuid),
+    ).toEqual([UUID(101), UUID(102)]);
+    expect(panel.templates[0]!.templateJson).toEqual(want.SINGBOX.body);
+    expect(panel.templates[1]!.encodedTemplateYaml).toBe(base64Utf8(want.MIHOMO.body as string));
+    const after = (await t.run((ctx) => ctx.db.get(row._id)))!;
+    expect(after).toMatchObject({ state: 'ready', generation: row.generation });
+    expect(after.claim).toBeUndefined();
+    expect(after.templates).toEqual([
+      { family: 'SINGBOX', hash: await templateHash(want.SINGBOX), state: 'matched' },
+      { family: 'MIHOMO', hash: await templateHash(want.MIHOMO), state: 'matched' },
+    ]);
+    // Once: recorded under the setting's hashes, the next sweep has nothing to do.
+    expect(await resync(t)).toBe(0);
+    expect(templateWrites(panel).length).toBe(before + 2);
+
+    // Back to the defaults is a change like any other.
+    await t.run(async (ctx) => {
+      await upsertSettingRow(ctx, TEMPLATE_DNS_KEYS.direct, JSON.stringify(['1.1.1.1', '8.8.8.8']));
+      await upsertSettingRow(ctx, TEMPLATE_DNS_KEYS.tunnel, JSON.stringify('1.1.1.1'));
+    });
+    expect(await resync(t)).toBe(1);
+    expect(panel.templates[0]!.templateJson).toEqual(SUBSCRIPTION_TEMPLATES.SINGBOX.body);
+    expect(panel.templates[1]!.encodedTemplateYaml).toBe(
+      base64Utf8(SUBSCRIPTION_TEMPLATES.MIHOMO.body as string),
+    );
+  });
 
   test('setup installs only what differs; a changed template reaches a ready backend on the next sweep, once', async () => {
     const { t, serverId, panel } = await seed();

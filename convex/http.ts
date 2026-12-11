@@ -4579,6 +4579,55 @@ http.route({
   }),
 });
 
+// --- admin: the DNS resolvers in app configs ----------------------------------
+// The resolvers the subscription templates name (convex/templateDns.ts). Its
+// own route, not the generic settings PATCH: a value here reaches every
+// member's app config, so the write is checked strictly (public IPv4 only) and
+// refused whole when anything in it is not usable.
+
+http.route({
+  path: '/api/v1/admin/template-dns',
+  method: 'GET',
+  handler: httpAction(async (ctx, req) => {
+    if (!(await resolveAdmin(ctx, req, 'admin:settings:read'))) return ADMIN_UNAUTH();
+    return json(await ctx.runQuery(internal.templateDns.adminView, {}));
+  }),
+});
+
+http.route({
+  path: '/api/v1/admin/template-dns',
+  method: 'PATCH',
+  handler: guard(async (ctx, req) => {
+    const admin = await resolveAdmin(ctx, req, 'admin:settings:write');
+    if (!admin) return ADMIN_UNAUTH();
+    const body = await readJson<{ direct?: unknown; tunnel?: unknown; reset?: unknown }>(req);
+    try {
+      if (body.reset === true)
+        return json(
+          await ctx.runMutation(internal.templateDns.set, {
+            reset: true,
+            actorAdminId: admin.adminUserId,
+          }),
+        );
+      if (
+        !Array.isArray(body.direct) ||
+        !body.direct.every((x) => typeof x === 'string') ||
+        typeof body.tunnel !== 'string'
+      )
+        return errorJson('validation', 'direct (a list) and tunnel are required', 400);
+      return json(
+        await ctx.runMutation(internal.templateDns.set, {
+          direct: body.direct as string[],
+          tunnel: body.tunnel,
+          actorAdminId: admin.adminUserId,
+        }),
+      );
+    } catch (err) {
+      return adminError(err);
+    }
+  }),
+});
+
 // --- admin: rate-limit policies (W2) ----------------------------------------
 
 http.route({

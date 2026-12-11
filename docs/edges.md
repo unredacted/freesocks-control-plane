@@ -2025,7 +2025,8 @@ flips), and the mirrors are rendered again.
 own sing-box template resolves a server's name over plain DNS to a public resolver
 (`default_domain_resolver`), its Clash and Mihomo templates through plain-DNS `nameserver`
 entries (no `proxy-server-nameserver`), and link-list apps through their own DNS setting, which
-is mostly plain DNS too. Censors in Iran and China answer such lookups falsely for names they
+is mostly plain DNS too. Which resolvers the templates name is a setting (docs/servers.md "The
+resolvers in app configs"). Censors in Iran and China answer such lookups falsely for names they
 list. Listing one name costs a censor about what blocking one IP does; listing a zone takes out
 every name in it at once, which IPs never allowed. Hence the spread over zones and the raw
 IPs beside the name (chosen 2026-11-02: the fallback in auto groups first, then both raw IPs in

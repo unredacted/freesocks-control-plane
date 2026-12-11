@@ -847,6 +847,21 @@ describe('relabelling again, and values that are not names', () => {
     }
   });
 
+  test('the DNS server that goes through the tunnel follows the group’s new name', () => {
+    // The template's default DNS server names the group as its `detour`. A
+    // renamed group it no longer names is a dangling reference: sing-box
+    // refuses the whole config, and the member cannot connect at all.
+    const served = JSON.parse(
+      relabelMemberEntries(singboxBody('→ Remnawave', [vless(EDGE, NAMES[0])]), NAMING).content,
+    ) as { dns: { servers: Obj[] }; outbounds: Obj[] };
+    const group = memberGroupName(NAMING);
+    expect(group).not.toBe('→ Remnawave');
+    expect(served.dns.servers[0]).toMatchObject({ tag: 'tunnel-dns', detour: group });
+    expect(served.outbounds.find((o) => o.tag === group)?.type).toBe('selector');
+    // The lookup that finds a server stays on the device: no detour appears on it.
+    expect(served.dns.servers.find((x) => x.tag === 'local')).not.toHaveProperty('detour');
+  });
+
   test('a group named like the template’s cache id renames the group, never the cache id or a path', () => {
     // A backend the template re-sync has not reached yet still names its cache
     // after the product: the same word as the group.

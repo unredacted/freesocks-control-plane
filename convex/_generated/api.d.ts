@@ -155,6 +155,7 @@ import type * as lib_backend_subscriptionTemplates_MIHOMO from "../lib/backend/s
 import type * as lib_backend_subscriptionTemplates_SINGBOX from "../lib/backend/subscriptionTemplates/SINGBOX.js";
 import type * as lib_backend_subscriptionTemplates_STASH from "../lib/backend/subscriptionTemplates/STASH.js";
 import type * as lib_backend_subscriptionTemplates_defaultRoute from "../lib/backend/subscriptionTemplates/defaultRoute.js";
+import type * as lib_backend_subscriptionTemplates_dns from "../lib/backend/subscriptionTemplates/dns.js";
 import type * as lib_backend_subscriptionTemplates_index from "../lib/backend/subscriptionTemplates/index.js";
 import type * as lib_backend_vlessEncryption from "../lib/backend/vlessEncryption.js";
 import type * as lib_backendIds from "../lib/backendIds.js";
@@ -524,6 +525,7 @@ import type * as subscriptions from "../subscriptions.js";
 import type * as supportId from "../supportId.js";
 import type * as telegramAdmin from "../telegramAdmin.js";
 import type * as telegramBot from "../telegramBot.js";
+import type * as templateDns from "../templateDns.js";
 import type * as tiers from "../tiers.js";
 import type * as userStats from "../userStats.js";
 import type * as users from "../users.js";
@@ -684,6 +686,7 @@ declare const fullApi: ApiFromModules<{
   "lib/backend/subscriptionTemplates/SINGBOX": typeof lib_backend_subscriptionTemplates_SINGBOX;
   "lib/backend/subscriptionTemplates/STASH": typeof lib_backend_subscriptionTemplates_STASH;
   "lib/backend/subscriptionTemplates/defaultRoute": typeof lib_backend_subscriptionTemplates_defaultRoute;
+  "lib/backend/subscriptionTemplates/dns": typeof lib_backend_subscriptionTemplates_dns;
   "lib/backend/subscriptionTemplates/index": typeof lib_backend_subscriptionTemplates_index;
   "lib/backend/vlessEncryption": typeof lib_backend_vlessEncryption;
   "lib/backendIds": typeof lib_backendIds;
@@ -1053,6 +1056,7 @@ declare const fullApi: ApiFromModules<{
   supportId: typeof supportId;
   telegramAdmin: typeof telegramAdmin;
   telegramBot: typeof telegramBot;
+  templateDns: typeof templateDns;
   tiers: typeof tiers;
   userStats: typeof userStats;
   users: typeof users;

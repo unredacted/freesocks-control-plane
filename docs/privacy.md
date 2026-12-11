@@ -569,6 +569,11 @@ Freedom XHTTP`, `profile-title`, `docs/backends.md`).
     (dnscrypt-proxy and the like) whose own port-53 lookups the app's TUN hijacks then gets
     real addresses it can keep, never fake ones that stop working once the app restarts.
     The nameservers stay the template's; other formats are served as they are.
+    The resolvers a template names are the operator's setting (docs/servers.md "The resolvers
+    in app configs"). On the member's own network an app asks them one thing only: the address
+    of a server's name, which nothing can ask through a tunnel that is not up yet. In a sing-box
+    body every other lookup goes through the tunnel (address lookups are resolved at the far
+    end; the rest reach the resolver from the node's address, never the member's).
 
 ## 5d. Post-quantum status of Privacy mode
 

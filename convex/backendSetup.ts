@@ -56,18 +56,20 @@ import {
 import { generateRealityKey } from './lib/backend/realityKeys';
 import { hysteriaMaterialFor } from './lib/backend/hysteriaCert';
 import {
-  SUBSCRIPTION_TEMPLATES,
   TEMPLATE_FAMILIES,
   desiredTemplateBody,
   shippedTemplateHashes,
   stageShippedTemplates,
+  subscriptionTemplates,
   templateDrift,
   templateHash,
   templatesOutdated,
 } from './lib/backend/subscriptionTemplates';
+import type { TemplateDns } from './lib/backend/subscriptionTemplates/dns';
 import { resolveServerConfig } from './lib/serverConfig';
 import { FREEDOM_FAMILY, freedomEdgesOnly } from './lib/edges/freedomDelivery';
 import { observeInstance } from './backendObserve';
+import { resolveTemplateDns } from './templateDns';
 import { EDGE_PROVIDER_CAPABILITIES } from './lib/edges/providers/capabilities';
 import { catalogOf } from './edgeProviderCatalog';
 import { locationsOfAccount } from './edgeLocations';
@@ -1276,7 +1278,8 @@ export const run = internalAction({
       // 7. Subscription templates: reconcile on drift; a refused write blocks activation later.
       await record({ step: 'templates' });
       if (!(await writable('templates'))) return null;
-      const reconciled = await reconcileTemplates(writes, config, () => writable('templates'));
+      const dns: TemplateDns = await ctx.runQuery(internal.templateDns.get, {});
+      const reconciled = await reconcileTemplates(writes, config, () => writable('templates'), dns);
       if (!reconciled) return null;
       await record({ templates: reconciled.templates, templatesCheckedAt: Date.now() });
 
@@ -1352,19 +1355,23 @@ const templateRecord = v.object({
  * differs: what each ended as, under the hash of what FCP ships, and the
  * families the backend accepted a write for. `mayWrite` is asked before every
  * write: when it says no, nothing more is written and the answer is null.
+ * `dns`: the resolver settings the templates are built with (one reading for
+ * the whole pass, so every family is judged against the same settings).
  */
 async function reconcileTemplates(
   writes: BackendWrites,
   config: BackendConfig,
   mayWrite: () => Promise<boolean>,
+  dns: TemplateDns,
 ): Promise<{ templates: TemplateRecord[]; written: string[] } | null> {
+  const shipped = subscriptionTemplates(dns);
   const listed = await writes.listSubscriptionTemplates(config);
   const templates: TemplateRecord[] = [];
   const written: string[] = [];
   for (const family of TEMPLATE_FAMILIES) {
     const ref = listed.find((t) => t.templateType === family);
     if (!ref) continue;
-    const desired = SUBSCRIPTION_TEMPLATES[family];
+    const desired = shipped[family];
     const hash = await templateHash(desired);
     let live = await writes.readSubscriptionTemplate(config, ref.uuid);
     if (!templateDrift(live, desired)) {
@@ -1412,7 +1419,7 @@ const templatesKey = (ts: readonly TemplateRecord[]) =>
 export const templatesDue = internalQuery({
   args: { now: v.number() },
   handler: async (ctx, { now }): Promise<Id<'panelSetups'>[]> => {
-    const shipped = await shippedTemplateHashes();
+    const shipped = await shippedTemplateHashes(await resolveTemplateDns(ctx.db));
     return (await ctx.db.query('panelSetups').collect())
       .filter(
         (s) => s.state === 'ready' && claimAvailable(s, now) && templatesDueNow(s, shipped, now),
@@ -1435,11 +1442,14 @@ export const claimTemplates = internalMutation({
   handler: async (
     ctx,
     { setupId },
-  ): Promise<{ fence: Fence; backend: string; config: unknown } | null> => {
+  ): Promise<{ fence: Fence; backend: string; config: unknown; dns: TemplateDns } | null> => {
     const row = await ctx.db.get(setupId);
     const now = Date.now();
     if (!row || row.state !== 'ready' || !claimAvailable(row, now)) return null;
-    const shipped = await shippedTemplateHashes();
+    // The settings the hashes are staged under are the ones the write installs:
+    // the action is handed this reading, never one of its own.
+    const dns = await resolveTemplateDns(ctx.db);
+    const shipped = await shippedTemplateHashes(dns);
     if (!templatesDueNow(row, shipped, now)) return null;
     const server = await ctx.db.get(row.backendServerId);
     if (!server) return null;
@@ -1453,6 +1463,7 @@ export const claimTemplates = internalMutation({
       fence: { setupId, generation: row.generation, attemptId },
       backend: server.backend,
       config: server.config,
+      dns,
     };
   },
 });
@@ -1501,9 +1512,10 @@ export const finishTemplates = internalMutation({
 });
 
 /**
- * On `backend-bootstrap-sweep`: keep every set-up backend's subscription
- * templates on what FCP ships. A backend is due when a template is not matched
- * at today's hash (a release changed one, or an earlier write failed), and
+ * On `backend-bootstrap-sweep`, and at once when the resolver settings are saved
+ * (convex/templateDns.ts): keep every set-up backend's subscription templates
+ * on what FCP ships. A backend is due when a template is not matched at
+ * today's hash (a release or a setting changed one, or an earlier write failed), and
  * hourly otherwise, since the backend can change them without FCP seeing it.
  * Only the templates step runs, never the rest of the setup, and only what
  * differs is written. With server changes switched off it writes nothing; the
@@ -1521,13 +1533,18 @@ export const resyncTemplates = internalAction({
       if (!(await mayWrite())) break;
       const claimed = (await ctx.runMutation(internal.backendSetup.claimTemplates, {
         setupId,
-      })) as { fence: Fence; backend: string; config: unknown } | null;
+      })) as { fence: Fence; backend: string; config: unknown; dns: TemplateDns } | null;
       if (!claimed) continue;
       const writes = PROVIDERS[claimed.backend as keyof typeof PROVIDERS]?.backendWrites;
       let reconciled: { templates: TemplateRecord[]; written: string[] } | null = null;
       try {
         if (writes)
-          reconciled = await reconcileTemplates(writes, claimed.config as BackendConfig, mayWrite);
+          reconciled = await reconcileTemplates(
+            writes,
+            claimed.config as BackendConfig,
+            mayWrite,
+            claimed.dns,
+          );
       } catch {
         // The list or a read went unanswered: the next sweep tries again.
       }

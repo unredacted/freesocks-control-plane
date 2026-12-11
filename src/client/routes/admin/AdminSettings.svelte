@@ -19,6 +19,7 @@
   import { ADMIN_BACKEND_LABELS } from '../../lib/backendLabels';
   import AdminListState from './AdminListState.svelte';
   import AlertsCard from './AlertsCard.svelte';
+  import AppDnsCard from './AppDnsCard.svelte';
   import HomeImageCard from './HomeImageCard.svelte';
   import { adminAnalyticsQuery, appSettingsQuery, configQuery, queryKeys } from '../../lib/queries';
   import { edgesPaths } from './edges/lib/routes';
@@ -1202,6 +1203,7 @@
       </Card>
 
       <AlertsCard />
+      <AppDnsCard />
 
       <Card>
         <CardHeader>
