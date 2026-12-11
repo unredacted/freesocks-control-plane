@@ -52,6 +52,8 @@ export function placeKeyOf(placement: EdgePlacement): string {
     // A Spectrum application's addresses are anycast from every Cloudflare
     // data center: its zone is not a place.
     case 'cloudflareSpectrum':
+    // A Project Shield site's addresses are anycast too.
+    case 'projectShield':
       return ANYCAST_PLACE;
   }
 }

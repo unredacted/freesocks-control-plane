@@ -34,15 +34,21 @@ import { audienceForPublish } from './edgeAudiences';
 import { sameCodes } from './lib/edges/audience';
 import { capRefusal, costAdmin, edgeCostAt, sizeAt, spendOf } from './edgePlans';
 import { atCap } from './lib/edges/pricing';
+import { hostnamePoolProblemOf } from './lib/edges/l7Place';
 
 /**
  * Why automatic upkeep cannot buy an address a count asks for (null: it can),
  * as the codes that already say it: the pick cools, the location refused a
  * create for this node, no address there was tested yet, the account's
- * monthly cap.
+ * monthly cap, no hostname left to name one with.
  */
 export type LocationShortCause =
-  'pick_cooling' | 'locations_refused' | 'location_untrusted' | 'account_spend_cap_reached';
+  | 'pick_cooling'
+  | 'locations_refused'
+  | 'location_untrusted'
+  | 'account_spend_cap_reached'
+  // The account's hostname pool has no name left for another front there.
+  | 'hostname_pool_empty';
 
 /** One transport of one counted pick that holds fewer published addresses than asked. */
 export interface CountGap {
@@ -110,7 +116,7 @@ export async function countGapsOf(
           ? 'location_untrusted'
           : (await capHit(db, row.account, row.location, p.options))
             ? 'account_spend_cap_reached'
-            : null;
+            : await hostnamePoolProblemOf(db, row.account, row.location);
   const gaps: CountGap[] = [];
   for (const p of relay.providerSet) {
     const want = pickWant(p.want);

@@ -130,6 +130,15 @@ const CONFIGS: Record<(typeof EDGE_PROVIDER_IDS)[number], EdgeProviderConfig> = 
     zoneId: 'zone-2abcdef01234',
     zoneName: 'example.org',
   },
+  projectShield: {
+    type: 'projectShield',
+    apiKey: 'SECRET_SHIELD',
+    siteId: '1234567890123456',
+    hostnames: ['one.example.org'],
+    zoneId: '0123456789abcdef0123456789abcdef',
+    zoneName: 'example.org',
+    ipv4: '203.0.113.10',
+  },
 };
 
 /** L4 providers only (the balancer-shaped tests below); L7 fronts have their own checks. */
@@ -171,6 +180,13 @@ const SETTINGS_WITH_NETWORK: Record<(typeof EDGE_PROVIDER_IDS)[number], Record<s
     secretId: 'AKIDfcptestkey01',
     zoneId: 'zone-2abcdef01234',
     zoneName: 'example.org',
+  },
+  projectShield: {
+    siteId: '1234567890123456',
+    dnsAccountId: 'acct',
+    zoneId: '0123456789abcdef0123456789abcdef',
+    zoneName: 'example.org',
+    ipv4: '203.0.113.10',
   },
 };
 
@@ -296,9 +312,10 @@ describe('origin capability record ⇔ adapters', () => {
     expect(caps.originPortMode).not.toBe('any');
     // DNS is provided by exactly the providers others can reference.
     expect(caps.needsDnsAccount && caps.providesDns).toBe(false);
-    // The template exposes the hostname label settings.
+    // The template exposes the hostname label settings, unless the front's
+    // name is not FCP's to make up (it comes from the account's pool).
     const keys = EDGE_PROVIDERS[id].templateFields.map((f) => f.key);
-    expect(keys).toContain('labelLength');
+    expect(keys.includes('labelLength')).toBe(caps.hostnameSource !== 'pool');
   });
 
   test.each([...L4_IDS])(

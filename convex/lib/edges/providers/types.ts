@@ -178,7 +178,34 @@ export interface GandiConfig {
   zoneId: string;
   zoneName: string;
 }
+/**
+ * Google Project Shield: one SITE an operator made by hand in its dashboard.
+ * Shield has no API to make a site, add a hostname or set the origin, so the
+ * account names the site (`siteId`, with the site's own API key) and lists
+ * the hostnames the operator added to it (`hostnames`, the pool a new front
+ * takes its name from). A location is the DNS zone those names live in, the
+ * DNS account that writes their records, and the site's fixed Shield
+ * addresses (`ipv4` / `ipv6`, as the dashboard shows them), which every
+ * hostname of the site points at with its own A and AAAA record.
+ */
+export interface ProjectShieldConfig {
+  type: 'projectShield';
+  /** The site's API key (dashboard: API Control). */
+  apiKey: string;
+  /** The site's numeric id, as its API URLs carry it. */
+  siteId: string;
+  /** Hostnames added to the site by hand: the pool new fronts are named from. */
+  hostnames?: string[];
+  zoneId: string;
+  zoneName: string;
+  /** The site's Project Shield addresses: what each hostname's records point at. */
+  ipv4: string;
+  ipv6?: string;
+  /** Present once the referenced DNS account is resolved (edgeProviderOps.loadAdapter). */
+  dns?: DnsZoneConfig;
+}
 export type EdgeProviderConfig =
+  | ProjectShieldConfig
   | GandiConfig
   | GcoreConfig
   | UpcloudConfig

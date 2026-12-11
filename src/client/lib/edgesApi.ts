@@ -191,6 +191,8 @@ export interface ProviderPatch {
   dailyAllocationBudget?: number;
   maxLiveEdges?: number;
   defaultTemplateId?: string | null;
+  /** A hostname pool's names a front took before, to be handed out again. */
+  releaseHostnames?: string[];
 }
 export interface DiscoverProviderBody {
   provider: EdgeProviderId;

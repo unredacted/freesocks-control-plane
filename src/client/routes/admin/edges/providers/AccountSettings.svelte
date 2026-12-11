@@ -47,6 +47,7 @@
   import TemplatesPanel from '../templates/TemplatesPanel.svelte';
   import { effectiveTemplate } from '../templates/params';
   import CostCard from './CostCard.svelte';
+  import HostnamePoolCard from './HostnamePoolCard.svelte';
   import InventoryTab from './InventoryTab.svelte';
   import LimitsCard from './LimitsCard.svelte';
   import OptionDefaultsCard from './OptionDefaultsCard.svelte';
@@ -170,6 +171,12 @@
       </span>
     {/snippet}
   </Card>
+
+  {#if a.hostnamePool !== null}
+    {#key a.id}
+      <HostnamePoolCard account={a} />
+    {/key}
+  {/if}
 
   {#key a.id}
     <CostCard account={a} />

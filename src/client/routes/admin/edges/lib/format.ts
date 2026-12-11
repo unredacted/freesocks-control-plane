@@ -81,6 +81,7 @@ export const PROVIDER_LABELS: Record<string, string> = {
   cloudfront: 'Amazon CloudFront',
   gandi: 'Gandi',
   edgeone: 'Tencent EdgeOne',
+  projectShield: 'Google Project Shield',
   cloudflareSpectrum: 'Cloudflare Spectrum',
 };
 export const providerLabel = (id: string | null | undefined): string =>

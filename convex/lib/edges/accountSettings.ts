@@ -31,6 +31,17 @@
 import { z } from 'zod';
 import type { EdgeProviderId } from '../edgeProviderIds';
 import { canonicalJson } from './providers/template';
+import { addressFamily, isPublicIpLiteral } from './ip';
+import { HOSTNAME_POOL_MAX, normalizePoolInput } from './hostnamePool';
+
+/** One hostname of a pool: lower case, at least three labels' worth of name under a zone. */
+const POOL_HOSTNAME = z
+  .string()
+  .max(253)
+  .regex(
+    /^(?!-)[a-z0-9-]{1,63}(?<!-)(\.(?!-)[a-z0-9-]{1,63}(?<!-)){2,}$/,
+    'a hostname like front.example.org',
+  );
 
 /** Account-level settings per provider: identifiers and intent defaults (never a place). */
 export const EDGE_SETTINGS_SCHEMAS = {
@@ -104,6 +115,27 @@ export const EDGE_SETTINGS_SCHEMAS = {
       .regex(/^[0-9a-f]{32}$/)
       .optional(),
     tokenAccountId: z.string().min(1).max(64).optional(),
+  }),
+  // L7: one Project Shield site, made by hand in its dashboard. `siteId` is
+  // the site the API key belongs to (its API URLs carry it): another id is
+  // another site, with other addresses and another origin, so it locates the
+  // account. `hostnames` is the pool: the names the operator added to the site,
+  // which new fronts are named from (a list, or one string of names separated
+  // by commas, spaces or line breaks, as the account form sends it).
+  projectShield: z.object({
+    type: z.literal('projectShield'),
+    siteId: z.string().regex(/^[0-9]{6,24}$/, 'site id is the number in the site API URLs'),
+    hostnames: z
+      .preprocess(
+        normalizePoolInput,
+        z
+          .array(POOL_HOSTNAME)
+          .max(HOSTNAME_POOL_MAX, `at most ${HOSTNAME_POOL_MAX} hostnames`)
+          .refine((l) => new Set(l).size === l.length, 'a hostname is listed twice')
+          // An empty form field is no list at all.
+          .optional(),
+      )
+      .optional(),
   }),
 } as const;
 
@@ -204,6 +236,22 @@ export const EDGE_PLACEMENT_SCHEMAS = {
     zoneId: ZONE_ID,
     zoneName: ZONE_NAME,
   }),
+  // The DNS zone a Project Shield site's hostnames live in, the DNS account
+  // that writes their records, and the site's own Shield addresses (shown on
+  // its dashboard), which every hostname's A and AAAA record points at.
+  projectShield: z.object({
+    type: z.literal('projectShield'),
+    dnsAccountId: z.string().min(1).max(64),
+    zoneId: DNS_ZONE_ID,
+    zoneName: ZONE_NAME,
+    ipv4: z
+      .string()
+      .refine((a) => addressFamily(a) === 'v4' && isPublicIpLiteral(a), 'a public IPv4 address'),
+    ipv6: z
+      .string()
+      .refine((a) => addressFamily(a) === 'v6' && isPublicIpLiteral(a), 'a public IPv6 address')
+      .optional(),
+  }),
 } as const;
 
 export type EdgePlacementFor<P extends EdgeProviderId> = z.infer<
@@ -226,6 +274,7 @@ export const EDGE_CREDENTIAL_FIELDS: Record<EdgeProviderId, readonly string[]> =
   gandi: ['apiToken'],
   edgeone: ['secretKey'],
   cloudflareSpectrum: ['apiToken'],
+  projectShield: ['apiKey'],
 };
 
 /**
@@ -271,6 +320,7 @@ export const EDGE_PLACEMENT_SETTINGS: Record<EdgeProviderId, readonly string[]> 
   gandi: ['zoneId', 'zoneName'],
   edgeone: ['zoneId', 'zoneName', 'dnsAccountId', 'dnsZoneId'],
   cloudflareSpectrum: ['zoneId', 'zoneName'],
+  projectShield: ['dnsAccountId', 'zoneId', 'zoneName', 'ipv4', 'ipv6'],
 };
 
 /**
@@ -295,6 +345,7 @@ export const EDGE_OBSERVED_PLACEMENT: Record<
   gandi: {},
   edgeone: {},
   cloudflareSpectrum: {},
+  projectShield: {},
 };
 
 /** Account settings that still LOCATE every edge of the account: locked while any non-destroyed edge references it. */
@@ -311,6 +362,8 @@ export const EDGE_LOCATING_SETTINGS: Record<EdgeProviderId, readonly string[]> =
   gandi: [],
   edgeone: ['site'],
   cloudflareSpectrum: [],
+  // Another site id is another site: other addresses, another origin.
+  projectShield: ['siteId'],
 };
 
 /** Defaults frozen into each new edge's provisionIntent (L7); a change never moves an existing edge. */
@@ -325,6 +378,9 @@ export const EDGE_INTENT_DEFAULT_SETTINGS: Record<EdgeProviderId, readonly strin
   gandi: [],
   edgeone: [],
   cloudflareSpectrum: [],
+  // The pool: the name a new front takes from it is frozen in its intent, so
+  // an edit only changes which names later fronts can take.
+  projectShield: ['hostnames'],
 };
 
 /**
@@ -347,6 +403,7 @@ export const EDGE_RETEST_SETTINGS: Record<EdgeProviderId, readonly string[]> = {
   gandi: [],
   edgeone: [],
   cloudflareSpectrum: [],
+  projectShield: [],
 };
 
 /**
@@ -388,6 +445,7 @@ export const EDGE_INTENT_FACTS: Record<
   gandi: {},
   edgeone: {},
   cloudflareSpectrum: {},
+  projectShield: {},
 };
 
 /**
@@ -406,6 +464,7 @@ export const EDGE_LEGACY_OPTION_SETTINGS: Record<EdgeProviderId, readonly string
   gandi: [],
   edgeone: [],
   cloudflareSpectrum: [],
+  projectShield: [],
 };
 
 /** The option defaults a settings payload (or a stored row) still carries the old way. */
@@ -428,6 +487,7 @@ export const EDGE_CREDENTIAL_IDENTIFIER_FIELDS: Record<EdgeProviderId, readonly 
   gandi: [],
   edgeone: ['secretId'],
   cloudflareSpectrum: ['accountId', 'tokenAccountId'],
+  projectShield: [],
 };
 
 /**
@@ -448,6 +508,7 @@ export const EDGE_LEGACY_SETTINGS: Record<EdgeProviderId, readonly string[]> = {
   gandi: [],
   edgeone: [],
   cloudflareSpectrum: [],
+  projectShield: [],
 };
 
 /** The legacy keys a stored settings object still carries (usually none). */

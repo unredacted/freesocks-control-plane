@@ -1203,6 +1203,31 @@ export const WIRE_CONTRACTS: Record<EdgeProviderId, WireContract> = {
       },
     ],
   },
+  // --- L7: Google Project Shield (a site made by hand) ---------------------------------
+  projectShield: {
+    source:
+      "https://support.google.com/project-shield/answer/17049346 (IP allowlists API, the X-Api-Key header), https://support.google.com/project-shield/answer/17026475 (reCAPTCHA API) and https://support.google.com/project-shield/answer/17043952 (Metrics API), 2026-12-10; the site API makes no site, hostname, origin or certificate, so these reads are all FCP calls; a front's A and AAAA records are a DNS account's calls, listed under `cloudflare` or `gandi`",
+    calls: [
+      {
+        method: 'GET',
+        path: '^/api/sites/[^/]+/ip-allowlists$',
+        purpose:
+          "read the site's allowlists: credential test, location check (the key is the site's)",
+      },
+      {
+        method: 'GET',
+        path: '^/api/sites/[^/]+/recaptcha$',
+        purpose:
+          "whether the site's reCAPTCHA is on: credential test, location check, a front's inspection",
+      },
+      {
+        method: 'GET',
+        path: '^/api/metrics/site/[^/]+$',
+        purpose: "the site's last hour of traffic: a front's inspection only (30 reads a day)",
+        query: ['api_key', 'timespan'],
+      },
+    ],
+  },
 };
 
 // --- matching --------------------------------------------------------------------------

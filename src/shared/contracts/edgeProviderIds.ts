@@ -21,6 +21,7 @@ export const EDGE_PROVIDER_IDS = [
   'gandi',
   'edgeone',
   'cloudflareSpectrum',
+  'projectShield',
 ] as const;
 export type EdgeProviderId = (typeof EDGE_PROVIDER_IDS)[number];
 

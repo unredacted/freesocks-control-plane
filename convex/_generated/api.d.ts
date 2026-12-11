@@ -238,6 +238,7 @@ import type * as lib_edges_frontCheck_xhttp from "../lib/edges/frontCheck/xhttp.
 import type * as lib_edges_frontKeys from "../lib/edges/frontKeys.js";
 import type * as lib_edges_frontWords from "../lib/edges/frontWords.js";
 import type * as lib_edges_hostname from "../lib/edges/hostname.js";
+import type * as lib_edges_hostnamePool from "../lib/edges/hostnamePool.js";
 import type * as lib_edges_hosts from "../lib/edges/hosts.js";
 import type * as lib_edges_inboundMapping from "../lib/edges/inboundMapping.js";
 import type * as lib_edges_intent from "../lib/edges/intent.js";
@@ -311,6 +312,8 @@ import type * as lib_edges_providers_optionTable from "../lib/edges/providers/op
 import type * as lib_edges_providers_options from "../lib/edges/providers/options.js";
 import type * as lib_edges_providers_ovh from "../lib/edges/providers/ovh.js";
 import type * as lib_edges_providers_ovhSign from "../lib/edges/providers/ovhSign.js";
+import type * as lib_edges_providers_projectShield from "../lib/edges/providers/projectShield.js";
+import type * as lib_edges_providers_projectShield_api from "../lib/edges/providers/projectShield/api.js";
 import type * as lib_edges_providers_registry from "../lib/edges/providers/registry.js";
 import type * as lib_edges_providers_scaleway from "../lib/edges/providers/scaleway.js";
 import type * as lib_edges_providers_template from "../lib/edges/providers/template.js";
@@ -766,6 +769,7 @@ declare const fullApi: ApiFromModules<{
   "lib/edges/frontKeys": typeof lib_edges_frontKeys;
   "lib/edges/frontWords": typeof lib_edges_frontWords;
   "lib/edges/hostname": typeof lib_edges_hostname;
+  "lib/edges/hostnamePool": typeof lib_edges_hostnamePool;
   "lib/edges/hosts": typeof lib_edges_hosts;
   "lib/edges/inboundMapping": typeof lib_edges_inboundMapping;
   "lib/edges/intent": typeof lib_edges_intent;
@@ -839,6 +843,8 @@ declare const fullApi: ApiFromModules<{
   "lib/edges/providers/options": typeof lib_edges_providers_options;
   "lib/edges/providers/ovh": typeof lib_edges_providers_ovh;
   "lib/edges/providers/ovhSign": typeof lib_edges_providers_ovhSign;
+  "lib/edges/providers/projectShield": typeof lib_edges_providers_projectShield;
+  "lib/edges/providers/projectShield/api": typeof lib_edges_providers_projectShield_api;
   "lib/edges/providers/registry": typeof lib_edges_providers_registry;
   "lib/edges/providers/scaleway": typeof lib_edges_providers_scaleway;
   "lib/edges/providers/template": typeof lib_edges_providers_template;
