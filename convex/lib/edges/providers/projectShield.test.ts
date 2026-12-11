@@ -244,6 +244,31 @@ describe('project shield: the records', () => {
     }
   });
 
+  test('an address the DNS provider stores in another spelling is still the same address', async () => {
+    // The location holds the IPv6 expanded; the zone answers it compressed (as Gandi does).
+    const expanded = cfg({ ipv6: '2001:0db8:0000:0000:0000:0000:0000:0010' });
+    world();
+    const original = zone.createRecord.bind(zone);
+    zone.createRecord = async (args) =>
+      original({ ...args, content: args.type === 'AAAA' ? V6 : args.content });
+    const ledger = await build(expanded);
+    expect(zone.rows.find((r) => r.type === 'AAAA')).toMatchObject({ content: V6 });
+    // Ready, not forever pending on a spelling.
+    expect(await p.describe(expanded, ledger)).toMatchObject({
+      state: 'active',
+      readiness: { dns: 'ready', certificate: 'ready' },
+    });
+    // The step and its discovery see their own record as done, and write nothing more.
+    const aaaa = p.planProvision(expanded, spec(), {}).find((s) => s.id === 'dns-aaaa')!;
+    const empty: Ledger = { steps: [], resources: [] };
+    expect(await p.discover(expanded, aaaa, spec(), empty, 1)).toMatchObject({ status: 'found' });
+    expect(await p.runStep(expanded, aaaa, spec(), {}, empty)).toMatchObject({
+      status: 'done',
+      resources: [{ ownership: 'adopted' }],
+    });
+    expect(zone.rows).toHaveLength(2);
+  });
+
   test('discovery: absent, found by its comment, ambiguous for a record of another owner', async () => {
     world();
     const [a, aaaa] = p.planProvision(cfg(), spec(), {});

@@ -8120,9 +8120,11 @@ that name back, and FCP cannot tell that from any other reason a front went away
 page's **Hostnames on the site** card shows each name as Free, Taken or No zone, edits the list,
 and offers a taken name again (**Offer again**; refused while a front still has it). Removing a
 name from the list also forgets that it was taken; a name a live front has stays taken whatever
-the list says. With no name left a location plans nothing (`hostname_pool_empty`), and an
-automatic replacement that finds only such locations stops with that code, so the list is what
-to top up. Editing the list is not a settings change for trust: it moves nothing that exists.
+the list says. With no name left, nothing NEW is planned there (`hostname_pool_empty`): a
+pick, the setup plan and upkeep each ask the list (`hostnamePoolProblemOf`), and an automatic
+replacement that finds only such locations stops with that code, so the list is what to top up.
+A used-up list is not a problem of the place itself: the location keeps its place in the node's
+coverage and its fronts stay in use, exactly as with an account at its spend cap. Editing the list is not a settings change for trust: it moves nothing that exists.
 
 **A location** is the DNS zone the listed names sit under, the **DNS account** that writes its
 records (Cloudflare or Gandi, § "Adding a DNS provider"), and the site's **Project Shield

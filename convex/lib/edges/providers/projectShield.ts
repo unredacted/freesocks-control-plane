@@ -59,6 +59,7 @@ import { metaOf, resourcesOfKind } from './types';
 import { EdgeProviderError, credentialTestFailure, refusedCreate } from './http';
 import { isFirstLevelUnder, normalizeZoneName } from '../hostname';
 import { addressFamily } from '../ip';
+import { sameAddress as sameHostAddress } from '../hosts';
 import type { DnsClient, DnsRecord, DnsRecordType } from './dns/types';
 import { readAllowlistCount, readRecaptcha, readTraffic } from './projectShield/api';
 import {
@@ -159,8 +160,13 @@ function refusal(step: string, code: string, why: string, retryable = false): Ed
   });
 }
 
+/**
+ * Whether a record's content is that address, however either is written: a
+ * DNS provider may store an IPv6 in its compressed form (Gandi does) while the
+ * location holds it expanded.
+ */
 const sameAddress = (a: string | undefined, b: string | undefined) =>
-  !!a && !!b && a.trim().toLowerCase() === b.trim().toLowerCase();
+  !!a && !!b && sameHostAddress(a, b);
 
 function requireHostname(spec: EdgeSpec, step: string): string {
   if (!spec.hostname) throw refusal(step, 'hostname_missing', 'the spec carries no hostname');

@@ -200,7 +200,12 @@ import type { PublicationShape } from './lib/backend/activation';
 import { defaultLocationOf, liveCountForLocation, locationsOfAccount } from './edgeLocations';
 import { SPEND_CAP_REACHED, capRefusal, edgeCostAt, spendOf } from './edgePlans';
 import { atCap, passesCap, sizeKeyOf, sizeOf } from './lib/edges/pricing';
-import { l7PlaceOf, placeProblemOf, poolHostnameFor } from './lib/edges/l7Place';
+import {
+  hostnamePoolProblemOf,
+  l7PlaceOf,
+  placeProblemOf,
+  poolHostnameFor,
+} from './lib/edges/l7Place';
 import { networkPrefixes } from './edgeNetworks';
 import { edgeNetworkVerdict, type NetworkPrefixes } from './lib/edges/networks';
 import { clientCheckFailedNow, clientCheckReadiness, runClientCheck } from './edgeClientCheck';
@@ -4348,7 +4353,8 @@ export async function selectionContext(
     // A place a new edge cannot be planned in (a CDN place with no zone, a
     // refused check, its DNS account gone or off, its encryption mode never
     // read; a Scaleway location with no project to create in).
-    const placeProblem = await placeProblemOf(ctx.db, a, where);
+    const placeProblem =
+      (await placeProblemOf(ctx.db, a, where)) ?? (await hostnamePoolProblemOf(ctx.db, a, where));
     if (placeProblem) return failure(placeProblem);
     // With FCP's own client check, an L4 address may be made in a location an
     // operator assigned to the node though no address there was tested yet: the
@@ -4467,11 +4473,12 @@ export async function selectionContext(
       // refused check, its DNS account off, an unread encryption mode; a
       // Scaleway location with no project to create in).
       if (!loc.enabled) continue;
-      const placeProblem = await placeProblemOf(ctx.db, a, loc);
-      if (placeProblem) {
-        // Said as such when nothing else can be picked: only the operator can
-        // list another hostname, and "no account" would not tell them to.
-        if (placeProblem === 'hostname_pool_empty') poolEmpty++;
+      if (await placeProblemOf(ctx.db, a, loc)) continue;
+      // No hostname left to name a new front with. Said as such when nothing
+      // else can be picked: only the operator can list another hostname, and
+      // "no account" would not tell them to.
+      if (await hostnamePoolProblemOf(ctx.db, a, loc)) {
+        poolEmpty++;
         continue;
       }
       // A transport scoped to a network is fronted from it only (docs/edges.md "Networks").

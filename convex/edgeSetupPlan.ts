@@ -54,7 +54,7 @@ import { capabilitiesOf } from './lib/backends/capabilities';
 import { todayKey, managedLiveOfAccount, relayForBackendNode } from './relays';
 import { defaultLocationOf, locationsOfAccount, sizeProblemOfLocation } from './edgeLocations';
 import { regionOffersOf } from './edgeProviderCatalog';
-import { placeProblemOf } from './lib/edges/l7Place';
+import { hostnamePoolProblemOf, placeProblemOf } from './lib/edges/l7Place';
 import { SIZE_NOT_MULTICLOUD, SIZE_NOT_MULTICLOUD_WORDS } from './lib/edges/sizeCheck';
 import { SPEND_CAP_REACHED, spendOf } from './edgePlans';
 import { atCap } from './lib/edges/pricing';
@@ -248,7 +248,9 @@ async function planContextOf(
           // Scaleway location with no project to create in, or a size there
           // that takes only Scaleway's own servers).
           placeProblem:
-            (await placeProblemOf(ctx.db, a, loc)) ?? (await sizeProblemOfLocation(ctx, a, loc)),
+            (await placeProblemOf(ctx.db, a, loc)) ??
+            (await hostnamePoolProblemOf(ctx.db, a, loc)) ??
+            (await sizeProblemOfLocation(ctx, a, loc)),
           // The certificate the account's DEFAULT could not get there (CAA, a
           // failed or foreign wildcard): a pick with its own certificate may
           // still go, so it is shown, and its pick check judges it.

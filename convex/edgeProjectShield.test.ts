@@ -20,6 +20,9 @@ import {
   __setProjectShieldServingProbe,
 } from './lib/edges/providers/projectShield';
 import { fakeDnsZone, type FakeDnsZone } from './lib/edges/testing/fakeCloudFront';
+import { hostnamePoolProblemOf, placeProblemOf } from './lib/edges/l7Place';
+import { setPicksOf, setStateOf } from './lib/edges/setState';
+import { countGapsOf } from './edgePickWants';
 import {
   FIXTURE_CONFIG_PROFILE,
   insertPanelServer,
@@ -341,6 +344,45 @@ describe('edgeRotations + edgeReconcile: a Project Shield front', () => {
     const later = (await t.query(internal.edges.get, { id: edge._id }))!;
     expect(later).toMatchObject({ publication: 'published', status: 'active' });
     expect(zone.rows).toHaveLength(2);
+  });
+
+  test('a used-up list holds back only new fronts: the location keeps its place in the node’s coverage', async () => {
+    vi.useFakeTimers();
+    world();
+    fakePanel();
+    const { t, accountId, relayId, listenerId } = await seed(POOL[0]);
+    const r = await provision(t, relayId, listenerId);
+    expect(r.outcome).toBe('published');
+    const edge = (await t.query(internal.edges.get, { id: r.toEdgeId! }))!;
+    const seen = await t.run(async (ctx) => {
+      // The node asks for two addresses at the Shield location.
+      await ctx.db.patch(relayId, {
+        providerSet: [{ locationId: edge.locationId!, addedAt: Date.now(), want: 2 }],
+      });
+      // Its credential test passed (a pick of an untested account carries nothing).
+      await ctx.db.patch(accountId, { lastTestOkAt: Date.now() });
+      const relay = (await ctx.db.get(relayId))!;
+      const account = (await ctx.db.get(accountId))!;
+      const location = (await ctx.db.get(edge.locationId!))!;
+      const state = await setStateOf(ctx.db, relay, Date.now());
+      return {
+        placeProblem: await placeProblemOf(ctx.db, account, location),
+        poolProblem: await hostnamePoolProblemOf(ctx.db, account, location),
+        usable: (await setPicksOf(ctx.db, relay))!.map((p) => p.usable),
+        gaps: (await countGapsOf(ctx.db, relay, Date.now(), state)).map((g) => ({
+          want: g.want,
+          inUse: g.inUse,
+          cause: g.cause,
+        })),
+      };
+    });
+    // The place is fine and still carries the transport: what the node asks
+    // for is unchanged, so nothing reads the front in use as surplus.
+    expect(seen.placeProblem).toBeNull();
+    expect(seen.usable).toEqual([true]);
+    // Only another front is held back, and upkeep is told why instead of buying.
+    expect(seen.poolProblem).toBe('hostname_pool_empty');
+    expect(seen.gaps).toEqual([{ want: 2, inUse: 1, cause: 'hostname_pool_empty' }]);
   });
 
   test('an account with no name listed plans nothing', async () => {

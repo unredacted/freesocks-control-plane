@@ -85,9 +85,8 @@ export function poolHostnameFor(
  * zone (`dns_zone_missing`), its last check refused the zone for anything but
  * the default certificate's CAA records (`location_check_failed`), the DNS account its records go through is gone or
  * switched off, or the zone's encryption mode was never observed for a front
- * that is the zone's own proxy (`zone_mode_unknown`), or the account's hostname
- * pool has no name left under the zone (`hostname_pool_empty`, a provider
- * whose fronts are named from one). An L4 location has none.
+ * that is the zone's own proxy (`zone_mode_unknown`). An L4 location has none.
+ * A hostname pool with no name left is not one (`hostnamePoolProblemOf`).
  */
 export async function l7PlaceProblemOf(
   db: DatabaseReader,
@@ -114,10 +113,31 @@ export async function l7PlaceProblemOf(
   }
   if (zoneModeGovernsOrigin(account.provider) && !place.observed?.zoneSslMode)
     return 'zone_mode_unknown';
-  // Every name the operator listed is taken: nothing to name a new front with.
-  if (hostnameFromPool(account.provider) && !poolHostnameFor(account, place))
-    return 'hostname_pool_empty';
   return null;
+}
+
+/**
+ * Why no NEW front can be named in this location, or null: the account's
+ * hostname pool has no name left under the zone (`hostname_pool_empty`, a
+ * provider whose fronts are named from one).
+ *
+ * Deliberately not a place problem (`placeProblemOf`): the place itself is
+ * fine, and the fronts it holds keep fronting. A place problem takes a
+ * location out of a node's coverage requirement (`setPicksOf` `usable`), which
+ * for a list that is simply used up would shrink what the node asks for and
+ * let a rebalance drop a healthy front as surplus. Like an account at its
+ * spend cap, this holds back only what would need another name: the pick, the
+ * setup plan and upkeep ask it on their own.
+ */
+export async function hostnamePoolProblemOf(
+  db: DatabaseReader,
+  account: Pick<Account, 'provider' | 'settings' | 'observedSettings'> &
+    Partial<Pick<Account, 'hostnamesTaken'>>,
+  location: Pick<Location, 'placement' | 'observed'>,
+): Promise<'hostname_pool_empty' | null> {
+  if (!hostnameFromPool(account.provider)) return null;
+  const place = await l7PlaceOf(db, account, location);
+  return poolHostnameFor(account, place) ? null : 'hostname_pool_empty';
 }
 
 /**
