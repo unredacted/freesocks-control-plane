@@ -8179,6 +8179,16 @@ run on the front like on any other. Shield rate-limits clients it judges abnorma
 page's, so watch a new front's first days. Whether a deployment may put this traffic behind
 Shield is Google's eligibility and content policy to answer, not FCP's.
 
+**Measured on a live site (2026-12-11): every WebSocket is cut after 30 seconds.** The upgrade
+passes and frames cross both ways, but Shield closed each upgraded connection 30 seconds after
+the upgrade. It did so for an idle socket, for one with a ping and a pong every 5 seconds, and
+for one with a data frame every 5 seconds; the same socket straight to the origin stayed open.
+So the limit is on the connection's age, not on silence, and the node's WebSocket heartbeat
+does not prevent it. A member's long connection through such a front (a large download, a call,
+anything an app keeps open) is reset at that mark and has to be opened again. The front
+qualification's tunnel lasts a few seconds, so it cannot show the cut. Nothing in the API sets
+the limit and the documentation does not name it.
+
 **An edge's inspection** shows the records at the name and the SITE's last hour of traffic
 (requests, errors, the statuses Shield and the origin answered). The figures are the whole
 site's, every hostname together. Shield allows 30 such reads a day and one a minute, so the

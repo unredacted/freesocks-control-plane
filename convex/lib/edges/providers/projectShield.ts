@@ -32,7 +32,9 @@
  * A site fronts ONE origin, so an account is good for one node; the front
  * qualification (a real tunnel through the front, to this node) is what
  * proves the site dials it. WebSocket is not in Shield's documentation either:
- * the same tunnel decides.
+ * the same tunnel decides. Measured on a live site: the upgrade passes, and
+ * Shield closes every upgraded connection 30 seconds after it opened,
+ * whatever crosses it (docs/edges.md § "Google Project Shield fronts").
  *
  * Ownership. A record is this edge's only when its comment is the edge's
  * name. One record is taken over (given that comment): the hand-made record
