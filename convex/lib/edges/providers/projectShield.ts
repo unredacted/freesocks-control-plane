@@ -24,8 +24,9 @@
  *     reports `hostname_not_served`: the name is not on the site yet, its
  *     ownership record is missing, or the certificate is still being issued.
  *
- * A pool name has no record until a front takes it, and loses its records
- * when the front is destroyed: an unused name resolves nowhere.
+ * A pool name loses its records when the front is destroyed. Before a front
+ * takes it, it has no record, or the one its operator made while adding the
+ * name at Shield (Shield's own setup asks for it).
  *
  * What FCP cannot see. The site's origin and its Host switch are not readable.
  * A site fronts ONE origin, so an account is good for one node; the front
@@ -34,8 +35,11 @@
  * the same tunnel decides.
  *
  * Ownership. A record is this edge's only when its comment is the edge's
- * name; a record at the name with another comment is never adopted, changed
- * or deleted.
+ * name. One record is taken over (given that comment): the hand-made record
+ * of a listed name, which is the only record of its type at the name, already
+ * points at the site address and carries no comment. Anything else at the
+ * name (another comment, another address, a second record, a CNAME) is never
+ * adopted, changed or deleted.
  */
 import type {
   ChildResource,
@@ -302,6 +306,20 @@ async function recordsAt(
   return { ours, foreign };
 }
 
+/**
+ * The record the operator made by hand for this name, when that is all that
+ * stands in the step's way: one record, of the step's type, at the site
+ * address, with no marker. A record with a marker is somebody's (another
+ * edge's, another deployment's) and one at another address serves something
+ * else, so neither is ever this.
+ */
+function handMadeRecord(foreign: DnsRecord[], content: string): DnsRecord | undefined {
+  const [only] = foreign;
+  if (!only || foreign.length !== 1) return undefined;
+  if (only.type === 'CNAME' || only.comment) return undefined;
+  return sameAddress(only.content, content) ? only : undefined;
+}
+
 async function writeAddressRecord(
   cfg: ProjectShieldConfig,
   step: ResourceStep,
@@ -333,6 +351,17 @@ async function writeAddressRecord(
       return { status: 'partial', resources: [], code: 'dns_record_exists', refused: true };
     const moved = await dns.updateRecord(ours.id, args);
     return { status: 'done', resources: [recordResource(moved, dns)], addresses: { hostname } };
+  }
+  // The operator's own record for this name becomes the edge's: marked, and
+  // taken off the DNS provider's proxy if it was put behind it.
+  const handMade = handMadeRecord(foreign, content);
+  if (handMade && dns.updateRecord) {
+    const taken = await dns.updateRecord(handMade.id, args);
+    return {
+      status: 'done',
+      resources: [recordResource(taken, dns, 'adopted')],
+      addresses: { hostname },
+    };
   }
   if (foreign.length > 0)
     return { status: 'partial', resources: [], code: 'dns_record_exists', refused: true };
@@ -478,6 +507,9 @@ export const projectShieldProvider: EdgeProvider<ProjectShieldConfig, ProjectShi
             };
           }
           if (foreign.length === 0) return { status: 'confirmed_absent' };
+          // A hand-made record the step takes over is not the edge's yet.
+          if (dns.updateRecord && handMadeRecord(foreign, content))
+            return { status: 'confirmed_absent' };
           return {
             status: 'ambiguous',
             candidates: foreign.map((r) => candidateOf(recordResource(r, dns, 'adopted'))),

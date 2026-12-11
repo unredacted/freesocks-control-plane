@@ -244,6 +244,72 @@ describe('project shield: the records', () => {
     }
   });
 
+  test('a hand-made record at the site address is taken over: marked, unproxied, removed with the front', async () => {
+    // What Shield's own setup leaves behind: both records, no comment, one behind the proxy.
+    world([
+      { id: 'hand4', type: 'A', name: HOST, content: V4, proxied: true },
+      {
+        id: 'hand6',
+        type: 'AAAA',
+        name: HOST,
+        content: '2001:0db8:0000:0000:0000:0000:0000:0010',
+        proxied: false,
+      },
+    ]);
+    const empty: Ledger = { steps: [], resources: [] };
+    const [a] = p.planProvision(cfg(), spec(), {});
+    // Not the edge's yet, and nothing to stop for: the step runs.
+    expect(await p.discover(cfg(), a!, spec(), empty, 1)).toEqual({ status: 'confirmed_absent' });
+    const ledger = await build();
+    expect(zone.rows).toHaveLength(2);
+    expect(zone.rows.map((r) => [r.id, r.comment, r.proxied])).toEqual([
+      ['hand4', spec().name, false],
+      ['hand6', spec().name, false],
+    ]);
+    expect(ledger.resources.map((r) => [r.resourceId, r.ownership])).toEqual([
+      ['hand4', 'adopted'],
+      ['hand6', 'adopted'],
+    ]);
+    expect(await p.discover(cfg(), a!, spec(), empty, 1)).toMatchObject({ status: 'found' });
+    for (const r of p.planDestroy(cfg(), ledger)) await p.runDestroy(cfg(), r, ledger);
+    expect(zone.rows).toHaveLength(0);
+  });
+
+  test('never taken over: a marked record, another address, a second record, a CNAME, a zone that cannot mark', async () => {
+    const [a] = p.planProvision(cfg(), spec(), {});
+    const empty: Ledger = { steps: [], resources: [] };
+    const hand = { type: 'A' as const, name: HOST, content: V4, proxied: false };
+    const cases: Array<Parameters<typeof fakeDnsZone>[1]> = [
+      [{ id: 'x', ...hand, comment: 'another-edge' }],
+      [{ id: 'x', ...hand, content: '198.51.100.9' }],
+      [
+        { id: 'x', ...hand },
+        { id: 'y', ...hand, content: '198.51.100.9' },
+      ],
+      [
+        { id: 'x', ...hand },
+        { id: 'y', ...hand },
+      ],
+      [{ id: 'x', ...hand, type: 'CNAME', content: 'elsewhere.example.net' }],
+    ];
+    for (const seed of cases) {
+      world(seed);
+      const before = JSON.stringify(zone.rows);
+      expect((await p.discover(cfg(), a!, spec(), empty, 1)).status).toBe('ambiguous');
+      const out = await p.runStep(cfg(), a!, spec(), {}, empty);
+      expect(out).toMatchObject({ status: 'partial', code: 'dns_record_exists', refused: true });
+      expect(JSON.stringify(zone.rows)).toBe(before);
+    }
+    // A client that cannot change a record in place cannot mark one either.
+    world([{ id: 'x', ...hand }]);
+    delete (zone as { updateRecord?: unknown }).updateRecord;
+    expect((await p.discover(cfg(), a!, spec(), empty, 1)).status).toBe('ambiguous');
+    expect(await p.runStep(cfg(), a!, spec(), {}, empty)).toMatchObject({
+      code: 'dns_record_exists',
+    });
+    expect(zone.rows).toEqual([{ id: 'x', ...hand }]);
+  });
+
   test('an address the DNS provider stores in another spelling is still the same address', async () => {
     // The location holds the IPv6 expanded; the zone answers it compressed (as Gandi does).
     const expanded = cfg({ ipv6: '2001:0db8:0000:0000:0000:0000:0000:0010' });

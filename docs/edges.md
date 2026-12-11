@@ -8088,7 +8088,7 @@ builds nothing at Shield. What an operator does by hand, and what FCP does, are 
 | Done by hand in the Shield dashboard                                                    | Done by FCP                                                        |
 | --------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
 | Make the site; set its origin to the node's address (a hidden hostname, or a static IP) | Hand each new front the next unused hostname of the account's list |
-| Add each hostname the site answers for (one at a time, no wildcards)                    | Write that hostname's A and AAAA record through a DNS account      |
+| Add each hostname the site answers for (one at a time, no wildcards)                    | Write its A and AAAA record, or take over a hand-made one          |
 | Make the ownership record the dashboard shows, so Shield issues the certificate         | Wait until the site serves the name with a valid certificate       |
 | Set "Send Domain in Host Header" as the node needs it                                   | Prove a real tunnel through the front before members get it        |
 | Keep reCAPTCHA off                                                                      | Refuse the location while reCAPTCHA is on                          |
@@ -8146,11 +8146,18 @@ listed names sit under the zone. With reCAPTCHA on it refuses the location
    `hostname_not_served`: the name is not on the site, its ownership record is missing, or the
    certificate is still being issued (Shield says about 15 minutes after the record verifies).
 
-A listed name has no record until a front takes it and loses its records with the front, so an
-unused name resolves nowhere. A record at the name that is not this edge's (another comment, or
-a CNAME) is never adopted, changed or deleted: the step stops with `dns_record_exists`. Destroy
-removes the edge's own records only. The hostname stays on the Shield site until its operator
-removes it there.
+A listed name loses its records with the front. Before a front takes it, it has no record, or
+the record its operator made while adding the name at Shield (Shield's own setup asks for the A
+and AAAA record, and a site gets its own addresses).
+
+**A hand-made record is taken over.** When the only record of the step's type at the name
+already points at the location's address and carries no comment (on Gandi: no mark), the step
+gives it the edge's name as its comment, takes it off the DNS provider's proxy, and keeps it as
+the edge's own record (`adopted` in the ledger). It is then removed with the front like a record
+FCP wrote. Anything else at the name is never adopted, changed or deleted, and the step stops
+with `dns_record_exists`: a record with another comment (another edge's, another deployment's),
+a record at another address, two records of the type, or a CNAME. Destroy removes the edge's own
+records only. The hostname stays on the Shield site until its operator removes it there.
 
 **The Host the node receives** is the site's switch "Send Domain in Host Header" (Site
 configuration): on, the front name; off, the origin's own address. FCP cannot read or set it.
