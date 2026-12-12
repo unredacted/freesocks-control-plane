@@ -289,6 +289,7 @@
     originGiven !== null ||
       (plan !== null && (plan.originSource === 'panel' || plan.originSource === 'given')),
   );
+  const originChanged = $derived(asksOrigin && (originDraft.trim() || null) !== originGiven);
   function useOrigin() {
     const next = originDraft.trim() || null;
     if (next === originGiven && plan) return;
@@ -408,7 +409,7 @@
   const accounts = $derived(plan?.accounts ?? []);
   // The run as the Run step last saw it (ProtectProgress reports it).
   let runView = $state<{ run: SetupRunAdmin | null; busy: boolean }>({ run: null, busy: false });
-  const run = $derived(runId ? runView.run : null);
+  const run = $derived(runView.run?.id === runId ? runView.run : null);
   /** The one name source for accounts on every step, the Run step included. */
   const accountNameOf = $derived(
     accountNames(accounts.length > 0 ? accounts : (run?.plan.accounts ?? [])),
@@ -576,7 +577,6 @@
       toast.success('Fronting the node.');
       onRunCreated(r.runId);
     },
-    onError: (e) => toast.error(edgeErrorMessage(e)),
   }));
 
   // 4. Run: the progress tells the footer what it is.
@@ -593,9 +593,11 @@
           plan.requiredListeners.length > 0 &&
           !plan.originDeleting &&
           !plan.directMode &&
-          !plan.originPrivate
+          !plan.originPrivate &&
+          !planM.isError &&
+          !originChanged
       : step === 'where'
-        ? setReady && !planM.isPending
+        ? setReady && !planM.isPending && !planM.isError
         : false,
   );
   function next() {
@@ -604,6 +606,7 @@
   }
   function back() {
     addingLocationFor = null;
+    create.reset();
     if (step === 'review') step = 'where';
     else if (step === 'where') step = 'node';
   }
@@ -641,27 +644,28 @@
   const heading = $derived.by(() => {
     if (current === 'run') {
       const name = run?.nodeName ?? 'the node';
-      if (run?.state === 'done' || run?.state === 'done_unbound') return W.run.headingDone(name);
+      if (run?.state === 'done') return W.run.headingDone(name);
+      if (run?.state === 'done_unbound') return 'Addresses ready to go live';
+      if (run?.state === 'needs_you') return 'Fronting paused';
       if (run?.state === 'failed' || run?.state === 'cancelled') return W.run.headingStopped(name);
       return W.run.heading(name);
     }
-    return current === 'node'
-      ? W.node.heading
-      : current === 'where'
-        ? W.where.heading
-        : W.review.heading;
+    if (current === 'node') return W.node.heading;
+    if (current === 'where') return accounts.length ? W.where.heading : 'Connect a provider';
+    return W.review.heading;
   });
+  const paused = $derived(run?.state === 'needs_you');
   const lead = $derived.by(() => {
-    if (current === 'run') {
-      if (run?.state === 'done' || run?.state === 'done_unbound') return W.run.leadDone;
-      if (run?.state === 'failed' || run?.state === 'cancelled') return W.run.leadStopped;
-      return W.run.lead;
-    }
-    return current === 'node'
-      ? W.node.lead
-      : current === 'where'
-        ? W.where.lead
-        : (words?.sentence ?? null);
+    if (current === 'run') return runLive && !paused ? W.run.lead : null;
+    if (current === 'node') return W.node.lead;
+    if (current === 'where') return usable.length ? W.where.lead : null;
+    return 'FCP creates the addresses now and checks them before go-live. Your provider may start billing immediately.';
+  });
+  const memberChange = $derived.by(() => {
+    if (plan?.enrolled) return 'Members can use the new addresses after approval and go-live.';
+    if (plan?.frontHosts.length) return W.review.builtByHand(plan.frontHosts.length);
+    if (plan?.emptyNode) return 'The new addresses become available at go-live.';
+    return 'Members keep the direct address until go-live. Their next refresh then picks up the new addresses.';
   });
 
   const DOT: Record<string, string> = {
@@ -697,7 +701,7 @@
   <li>
     <label
       class={cn(
-        'bg-card grid cursor-pointer grid-cols-[18px_minmax(0,1fr)_auto] items-start gap-x-3 rounded-xl border px-3 py-2.5',
+        'bg-card grid cursor-pointer grid-cols-[18px_minmax(0,1fr)] sm:grid-cols-[18px_minmax(0,1fr)_auto] items-start gap-x-3 rounded-xl border px-3 py-2.5',
         on ? 'border-primary bg-primary/5' : 'hover:border-foreground/30',
       )}
       data-slot="front-candidate"
@@ -713,9 +717,11 @@
       <span class="min-w-0">
         <span class="flex min-w-0 items-center gap-2">
           {#if c.country}<Flag code={c.country} decorative />{/if}
-          <b class="truncate text-[14px] font-semibold">{placeKind(c.layer)} · {c.label}</b>
+          <b class="text-[14px] font-semibold [overflow-wrap:anywhere]">
+            {placeKind(c.layer)} · {c.label}
+          </b>
         </span>
-        <span class="text-muted-foreground mt-0.5 block text-xs">
+        <span class="text-muted-foreground mt-0.5 block text-xs [overflow-wrap:anywhere]">
           {accountNameOf(c.accountId, c.accountName)} · {costHint(c.cost)}
           {#if c.fit === 'untrusted'}<span class="block">{UNTRUSTED_LINE}</span>{/if}
           {#if c.certificateRefusal}
@@ -730,7 +736,9 @@
           </span>
         </span>
       </span>
-      <Chip label={chip.label} tone={chip.tone} />
+      <span class="col-start-2 mt-1 sm:col-start-auto sm:mt-0">
+        <Chip label={chip.label} tone={chip.tone} />
+      </span>
     </label>
     {#if on}
       {@const o = optionsOf(c.provider, c.locationId)}
@@ -782,12 +790,20 @@
 {#snippet footerActions()}
   {#if current === 'review' && words?.uncovered && !plan?.enrolled}
     <!-- An enrolled node goes live through its approval only: it has no direct address to keep. -->
-    <Button variant="ghost" disabled={create.isPending} onclick={() => create.mutate(true)}>
+    <Button
+      variant="ghost"
+      class="h-auto min-h-11 whitespace-normal sm:min-h-8"
+      disabled={create.isPending}
+      onclick={() => create.mutate(true)}
+    >
       {W.review.keepDirect}
     </Button>
   {:else if current === 'run' && run && !runLive}
-    <Button variant="outline" onclick={() => router.navigate(edgesPaths.node(run.relaySlug))}>
-      {W.run.openNode}
+    <Button
+      variant="outline"
+      href={edgesPaths.node(run.relaySlug) + (run.state === 'done_unbound' ? '?tab=ways' : '')}
+    >
+      {run.state === 'done_unbound' ? 'Open Ways in' : W.run.openNode}
     </Button>
   {/if}
 {/snippet}
@@ -801,15 +817,15 @@
     ? undefined
     : (id) => {
         if (id === 'node' || id === 'where') {
+          create.reset();
           addingLocationFor = null;
           step = id;
         }
       }}
   {heading}
   description={lead}
-  running={current === 'run' && runLive}
-  railNote={W.railNote}
-  onBack={current === 'where' || current === 'review'
+  railNote={current === 'node' || current === 'where' ? W.railNote : null}
+  onBack={!create.isPending && (current === 'where' || current === 'review')
     ? back
     : current === 'run' && runLive
       ? () => progress?.cancel()
@@ -819,17 +835,19 @@
       ? W.run.cancelAgain
       : W.run.cancel
     : 'Back'}
-  onContinue={current === 'node' || current === 'where'
-    ? next
-    : current === 'review'
-      ? words
-        ? () => create.mutate(false)
-        : undefined
-      : run?.state === 'failed'
-        ? () => progress?.tryAgain()
-        : close}
+  onContinue={current === 'where' && accounts.length === 0
+    ? undefined
+    : current === 'node' || current === 'where'
+      ? next
+      : current === 'review'
+        ? words
+          ? () => create.mutate(false)
+          : undefined
+        : run?.state === 'failed'
+          ? () => progress?.tryAgain()
+          : close}
   continueLabel={current === 'where'
-    ? W.review.heading
+    ? 'Review costs'
     : current === 'review'
       ? create.isPending
         ? W.review.starting
@@ -837,10 +855,10 @@
       : current === 'run'
         ? run?.state === 'failed'
           ? W.run.tryAgain
-          : runLive
+          : runLive && !paused
             ? W.run.close
             : W.run.closeDone
-        : 'Continue'}
+        : 'Choose locations'}
   continueDisabled={current === 'node' || current === 'where'
     ? !canContinue
     : current === 'run'
@@ -1151,7 +1169,12 @@
                   if (e.key === 'Enter') useOrigin();
                 }}
               />
-              <Button variant="outline" size="sm" onclick={useOrigin}>{W.node.useAddress}</Button>
+              <Button variant="outline" class="min-h-11 sm:min-h-9" size="sm" onclick={useOrigin}>
+                {W.node.useAddress}
+              </Button>
+              {#if originChanged}<span class="text-warning text-xs" role="status">
+                  Apply the address or undo your edit to continue.
+                </span>{/if}
             </div>
             {#if plan?.originSource === 'given'}
               <p class="text-muted-foreground text-xs">{W.node.forwardsTo(plan.originAddress)}</p>
@@ -1185,27 +1208,25 @@
 
         <!-- What the picks make: addresses per place, coverage, backups elsewhere, cost. -->
         <div aria-live="polite" data-slot="front-set">
-          {#if picks.length === 0}
-            {#if usable.length > 0}
-              <p class="text-muted-foreground text-xs">{W.where.pickOne}</p>
-            {/if}
-          {:else if planM.isPending || !setW}
+          {#if planM.isError}
+            <div class="space-y-2" role="alert">
+              {#if planIssue}<CodeNote issue={planIssue} />{:else}<p>
+                  {edgeErrorMessage(planM.error)}
+                </p>{/if}
+              <Button variant="outline" onclick={replan}>Retry location check</Button>
+            </div>
+          {:else if picks.length && (planM.isPending || !setW)}
             <p class="text-muted-foreground text-sm" role="status">{W.where.working}</p>
-          {:else}
+          {:else if picks.length && setW}
             <div class="bg-muted/40 rounded-xl border px-3 py-1 text-sm" role="status">
-              <KvRow label={W.where.makes}>
+              <KvRow keyWidth="28%" class="px-0 sm:px-0" label={W.where.makes}>
                 <ul class="space-y-0.5">
                   {#each setW.lines as line (line.locationId)}<li>{line.text}</li>{/each}
                 </ul>
               </KvRow>
               {#if costTotal}
-                <KvRow label={W.where.cost} hint={null}>
+                <KvRow keyWidth="28%" class="px-0 sm:px-0" label={W.where.cost} hint={null}>
                   <span class="font-medium">{costTotal}</span>
-                  {#if costLines.length > 1}
-                    <ul class="text-muted-foreground mt-0.5 space-y-0.5 text-xs">
-                      {#each costLines as c (c.id)}<li>{c.text}</li>{/each}
-                    </ul>
-                  {/if}
                 </KvRow>
               {/if}
               {#if setW.uncovered || setW.tooLarge || (set?.problems.length ?? 0) > 0 || setW.reduced}
@@ -1223,7 +1244,6 @@
               {/if}
             </div>
           {/if}
-          {#if planIssue}<CodeNote issue={planIssue} />{/if}
         </div>
 
         {#if unusable.length + bareAccounts.length > 0}
@@ -1337,27 +1357,67 @@
     </div>
   {:else if words && plan}
     <div class="space-y-3">
-      <div class="bg-card rounded-xl border px-3 py-1" data-slot="front-review">
-        <KvRow label={W.review.node}>
+      {#if create.isError}
+        <div class="bg-warning-soft rounded-lg p-3 text-sm" role="alert">
+          <p class="font-medium">Couldn’t confirm that fronting started.</p>
+          <p>{edgeErrorMessage(create.error)}</p>
+          <Button
+            variant="outline"
+            class="mt-2"
+            onclick={() => {
+              back();
+              replan();
+            }}
+          >
+            Check the plan again
+          </Button>
+        </div>
+      {/if}
+      <div
+        class="bg-card rounded-xl border px-3 py-1 text-sm [overflow-wrap:anywhere]"
+        data-slot="front-review"
+      >
+        <KvRow keyWidth="28%" class="px-0 sm:px-0" label="Members">
+          {memberChange}
+          {#if plan.frontHosts.length}
+            <span class="text-muted-foreground block font-mono text-xs">
+              {plan.frontHosts.map((h) => h.remark).join(', ')}
+            </span>
+          {/if}
+        </KvRow>
+        <KvRow keyWidth="28%" class="px-0 sm:px-0" label={W.review.cost}>
+          <span class="font-semibold">
+            {costTotal ?? 'Price unknown. Check your provider’s rates before starting.'}
+          </span>
+          {#if costLines.length}
+            <ul class="text-muted-foreground mt-1 space-y-1 text-xs">
+              {#each costLines as c (c.id)}<li>{c.text}</li>{/each}
+            </ul>
+          {/if}
+        </KvRow>
+        <KvRow keyWidth="28%" class="px-0 sm:px-0" label={W.review.node}>
           <span class="flex items-center gap-2">
             {#if pickedNode?.countryCode}<Flag code={pickedNode.countryCode} />{/if}
             <span class="font-mono font-semibold">{plan.nodeName}</span>
           </span>
         </KvRow>
-        <KvRow label={W.review.transports}>
+        {#if asksOrigin}
+          <KvRow keyWidth="28%" class="px-0 sm:px-0" label="Forwards to">
+            {plan.originAddress}
+          </KvRow>
+        {/if}
+        <KvRow keyWidth="28%" class="px-0 sm:px-0" label={W.review.transports}>
           <ul class="space-y-0.5">
             {#each required as i (i.listenerKey)}<li>{inboundLine(i)}</li>{/each}
           </ul>
         </KvRow>
-        <KvRow label={W.review.where}>
+        <KvRow keyWidth="28%" class="px-0 sm:px-0" label={W.review.where}>
           <ul class="space-y-0.5">
             {#each setW?.lines ?? [] as line (line.locationId)}<li>{line.text}</li>{/each}
           </ul>
         </KvRow>
-        <KvRow label={W.review.cost}>
-          <span class="font-medium">{costTotal ?? 'No price known'}</span>
-        </KvRow>
-        <KvRow label={W.review.apps}>{words.formats}</KvRow>
+
+        <KvRow keyWidth="28%" class="px-0 sm:px-0" label={W.review.apps}>{words.formats}</KvRow>
       </div>
 
       {#if plan.modesOff.length > 0}
@@ -1384,18 +1444,15 @@
           <p class="text-muted-foreground mt-1 text-xs">{W.review.stillWorks}</p>
         </div>
       {/each}
-      {#if plan.frontHosts.length > 0}
-        <!-- A front built by hand (its own load balancer): members stop getting it. -->
-        <div class="bg-card rounded-lg border p-3 text-sm">
-          <p>{W.review.builtByHand(plan.frontHosts.length)}</p>
-          <p class="text-muted-foreground mt-1 font-mono text-xs">
-            {plan.frontHosts.map((h) => h.remark).join(', ')}
-          </p>
-        </div>
-      {/if}
       {#if words.uncovered}
         <div class="bg-warning-soft rounded-lg p-3 text-sm">
           <p>{words.uncovered.statement}</p>
+          {#if !plan.enrolled}
+            <p class="mt-1">
+              To keep everyone on the direct address for now, create the addresses and go live
+              later.
+            </p>
+          {/if}
           <p class="text-muted-foreground mt-1 font-mono text-xs">
             {words.uncovered.remarks.join(', ')}
           </p>

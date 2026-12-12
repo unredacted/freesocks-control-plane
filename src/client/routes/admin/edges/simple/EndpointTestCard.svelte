@@ -70,6 +70,7 @@
     })),
   );
   let done = $state(new Set<string>());
+  let saveError = $state<string | null>(null);
   let busyId = $state<string | null>(null);
 
   /**
@@ -87,6 +88,7 @@
   }
 
   async function works(item: TestItem): Promise<void> {
+    saveError = null;
     busyId = item.edgeId;
     try {
       const res = await verifyEdge(item.edgeId, {
@@ -105,7 +107,7 @@
         onAllDone?.();
       }
     } catch (e) {
-      toast.error(edgeErrorMessage(e));
+      saveError = edgeErrorMessage(e);
       // A stale binding: the link is rebuilt, never stamped as shown.
       void links.refetch();
     } finally {
@@ -118,6 +120,7 @@
       onDoesNotWork?.(item.edgeId);
       return;
     }
+    saveError = null;
     busyId = item.edgeId;
     try {
       await retrySetupRun(runId, { tryAnotherAddress: true, edgeId: item.edgeId });
@@ -126,7 +129,7 @@
       invalidateOverview(qc);
       onRetried?.(runId);
     } catch (e) {
-      toast.error(edgeErrorMessage(e));
+      saveError = edgeErrorMessage(e);
     } finally {
       busyId = null;
     }
@@ -134,21 +137,32 @@
   const canFail = $derived(runId !== null || onDoesNotWork !== undefined);
 </script>
 
-<div class="rounded-lg border border-sky-500/40 bg-sky-500/10 p-4">
+<div class="bg-card rounded-xl border p-3 sm:p-4" data-slot="endpoint-test">
   <div class="mb-2 flex items-start justify-between gap-3">
-    <p class="font-medium">Test the address</p>
+    <h2 class="font-semibold">{runId ? 'Test before going live' : 'Test the address'}</h2>
     {#if onClose}
       <Button variant="ghost" size="sm" onclick={close}>Close</Button>
     {/if}
   </div>
+  {#if saveError}
+    <p class="text-destructive mb-2 text-sm" role="alert">Couldn’t save your answer. {saveError}</p>
+  {/if}
   {#if links.isPending}
     <Skeleton class="h-16 w-full" />
   {:else if links.isError}
+    <p class="mb-2 text-sm">Couldn’t load the test link. Retry to get a current link.</p>
     <AdminListState error={links.error} onRetry={() => void links.refetch()} />
   {:else}
     <!-- A run's "Doesn't work" removes the address: asked first. The page's own
          path (`onDoesNotWork`) opens its own dialog. -->
+    {#if runId}
+      <p class="bg-warning-soft mb-3 rounded-lg p-3 text-sm">
+        Going live resumes as soon as you confirm every address works. Members then switch on their
+        next refresh.
+      </p>
+    {/if}
     <TestCard
+      intro="Scan or copy the link into a test app. Connect with the separate test account and load a page before choosing Works."
       {items}
       {done}
       {busyId}

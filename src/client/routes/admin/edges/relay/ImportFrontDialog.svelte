@@ -4,7 +4,7 @@
    * forwards to this origin) as an edge: the ONE import form (the guided
    * wizard's own copy of it is gone). From a provider account's inventory the
    * edge is managed (the inventory can be refreshed in place; a resource that
-   * is already an edge cannot be picked); entered by address it is
+   * is already imported cannot be picked); entered by address it is
    * observe-only (never destroyed). What is missing is said in words on submit.
    *
    * Props: open (bindable); relay; listeners; accounts; listenerKey? (preselect);
@@ -165,14 +165,12 @@
       invalidateProviders(qc);
       if (res.code) {
         const fix = codeFix(res.code);
-        toast.warning(
-          `Imported, but not published: ${codeLabel(res.code)}.${fix ? ` ${fix}` : ''}`,
-        );
+        toast.warning(`Imported as a spare. ${codeLabel(res.code)}.${fix ? ` ${fix}` : ''}`);
       } else {
         toast.success(
           res.poolIndex !== null
             ? `Imported and published at position ${res.poolIndex + 1}.`
-            : 'Imported as an unpublished edge.',
+            : 'Imported as a spare.',
         );
       }
       open = false;
@@ -186,12 +184,12 @@
     <Dialog.Header>
       <Dialog.Title>Import an existing front</Dialog.Title>
       <Dialog.Description>
-        Use this for a load balancer or CDN hostname that already forwards to this origin. Nothing
-        is created and no budget is spent.
+        Use a load balancer or CDN hostname that already forwards to {relay.label ?? relay.slug}.
+        Importing creates no new provider resources.
       </Dialog.Description>
     </Dialog.Header>
     <form
-      class="space-y-4"
+      class="touch-44 space-y-4"
       novalidate
       onsubmit={(e) => {
         e.preventDefault();
@@ -200,10 +198,12 @@
       }}
     >
       <div class="space-y-1.5">
-        <Label>Listener it forwards to</Label>
+        <Label>Transport</Label>
         <Select.Root type="single" value={listenerId} onValueChange={(v) => (listenerId = v)}>
           <Select.Trigger class="w-full">
-            {listener ? `${listener.listenerKey} (${protocolLine(listener)})` : 'Choose a listener'}
+            {listener
+              ? `${listener.listenerKey} (${protocolLine(listener)})`
+              : 'Choose a transport'}
           </Select.Trigger>
           <Select.Content>
             {#each usable as l (l.id)}
@@ -213,13 +213,13 @@
         </Select.Root>
         {#if usable.length === 0}
           <p class="text-xs text-muted-foreground">
-            This origin has no listener yet. Add one on the Listeners tab first.
+            Add an enabled transport under Advanced before importing.
           </p>
         {/if}
       </div>
 
       <fieldset class="space-y-2">
-        <legend class="text-sm font-medium">Where is it?</legend>
+        <legend class="text-sm font-medium">Who manages the address?</legend>
         <label
           class="flex cursor-pointer items-start gap-2 rounded-md border p-3 has-[:checked]:border-primary"
         >
@@ -232,10 +232,9 @@
             onchange={() => (source = 'account')}
           />
           <span>
-            <span class="block text-sm font-medium">In a provider account FCP knows</span>
+            <span class="block text-sm font-medium">FCP manages it through a provider account</span>
             <span class="block text-xs text-muted-foreground">
-              FCP checks that it forwards to this origin, then manages it like its own edges and
-              destroys it when it is retired.
+              FCP checks where it forwards and deletes it at the provider when you retire it.
               {accounts.length === 0 ? 'No provider account exists yet.' : ''}
             </span>
           </span>
@@ -254,9 +253,10 @@
             }}
           />
           <span>
-            <span class="block text-sm font-medium">Somewhere else, by address</span>
+            <span class="block text-sm font-medium">I manage it myself</span>
             <span class="block text-xs text-muted-foreground">
-              FCP publishes and probes it but never changes or destroys it.
+              Enter the address by hand. FCP checks it but never changes or deletes it at the
+              provider.
             </span>
           </span>
         </label>
@@ -339,9 +339,11 @@
                     ? 'Choose an account first'
                     : inventoryQ.isPending
                       ? 'Loading the inventory…'
-                      : resources.length === 0
-                        ? 'Nothing in the inventory'
-                        : 'Choose a resource'}
+                      : inventoryQ.isError
+                        ? 'Inventory unavailable'
+                        : resources.length === 0
+                          ? 'Nothing in the inventory'
+                          : 'Choose a resource'}
               </Select.Trigger>
               <Select.Content>
                 {#each resources as r (r.id)}
@@ -351,13 +353,18 @@
                       {addressLine(r.addresses)}
                     </span>
                     {#if r.unowned === false}
-                      <span class="text-muted-foreground text-xs">already an edge</span>
+                      <span class="text-muted-foreground text-xs">already imported</span>
                     {/if}
                   </Select.Item>
                 {/each}
               </Select.Content>
             </Select.Root>
-            {#if accountId && !inventoryQ.isPending && resources.length === 0}
+            {#if accountId && inventoryQ.isError}
+              <InlineError message={edgeErrorMessage(inventoryQ.error)} />
+              <Button type="button" variant="outline" onclick={() => void inventoryQ.refetch()}>
+                Retry inventory
+              </Button>
+            {:else if accountId && !inventoryQ.isPending && resources.length === 0}
               <p class="text-xs text-muted-foreground">
                 The last inventory is empty. Refresh to read the account again.
               </p>
@@ -372,7 +379,7 @@
 
       <div class="grid gap-4 sm:grid-cols-3">
         <div class="space-y-1.5 sm:col-span-2">
-          <Label for="import-hostname">Hostname (an L7 front)</Label>
+          <Label for="import-hostname">CDN hostname</Label>
           <Input
             id="import-hostname"
             bind:value={hostname}
@@ -393,7 +400,7 @@
           />
         </div>
         <div class="space-y-1.5 sm:col-span-2">
-          <Label for="import-ipv4">IPv4 address (an L4 load balancer)</Label>
+          <Label for="import-ipv4">Load balancer IPv4 address</Label>
           <Input
             id="import-ipv4"
             bind:value={ipv4}
@@ -404,17 +411,24 @@
         </div>
       </div>
       <p class="text-xs text-muted-foreground">
-        Give the hostname for a CDN front, or the IPv4 address for a load balancer. Leave the port
-        empty to use the listener's own port.
+        Enter one hostname or IPv4 address. A blank port uses the transport’s port.
       </p>
 
       <div class="flex items-start gap-2">
         <Checkbox id="import-publish" bind:checked={publish} class="mt-0.5" />
         <div>
-          <Label for="import-publish">Publish it right away</Label>
+          <Label for="import-publish">Put in use after import</Label>
           <p class="text-xs text-muted-foreground">
-            An L7 front is published only after it passes the end-to-end check. Otherwise it is
-            imported unpublished, and you can qualify and publish it from the table.
+            {#if publish}
+              {relay.origin.kind === 'manual'
+                ? 'Update clients by hand once it’s in use.'
+                : relay.bindingDeferred
+                  ? 'Members stay on the direct address until go-live.'
+                  : 'Members can receive this address on their next refresh.'}
+              A CDN address must pass the end-to-end check first.
+            {:else}
+              Import as a spare. Members keep their current addresses.
+            {/if}
           </p>
         </div>
       </div>

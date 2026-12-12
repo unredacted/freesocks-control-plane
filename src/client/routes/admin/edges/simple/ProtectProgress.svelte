@@ -31,9 +31,7 @@
    * blocked); the checks read every 4 s while the run is live.
    *
    * Drawn as the Run step of Front a node (FrontNodeDialog, `layout="dialog"`):
-   * a progress bar over the four stages (done, the one under way with its
-   * time, still to come), the country table,
-   * and the card when the run needs you. There the dialog's footer carries
+   * action first, then the four stages and country evidence. There the dialog's footer carries
    * Close, Cancel fronting, Try again and Open the node (`onState` tells it
    * the run, and `cancel()` / `tryAgain()` are exported for it); inline (the
    * node page) the same buttons sit under the progress.
@@ -41,6 +39,7 @@
    * Props: runId; onClose(); layout?: 'inline' | 'dialog';
    *   onState?: ({ run, busy }) => void   the run as last read, and whether a button's call is under way
    */
+  import { untrack } from 'svelte';
   import { createMutation, useQueryClient } from '@tanstack/svelte-query';
   import { toast } from 'svelte-sonner';
   import Check from '@lucide/svelte/icons/check';
@@ -112,7 +111,10 @@
   let { runId, onClose, layout = 'inline', onState, accountNameOf }: Props = $props();
 
   const qc = useQueryClient();
-  const runQ = setupRunQuery(() => runId);
+  // Both callers key this component by run ID. The URL clears before the closing
+  // dialog unmounts, so a pending refetch must retain the ID it started with.
+  const mountedRunId = untrack(() => runId);
+  const runQ = setupRunQuery(() => mountedRunId);
   const run = $derived(runQ.data ?? null);
   const live = $derived(run ? runIsLive(run) : false);
   const step = $derived(run ? plainStage(run.stage) : 1);
@@ -159,7 +161,6 @@
   const act = createMutation(() => ({
     mutationFn: (job: () => Promise<unknown>) => job(),
     onSuccess: refresh,
-    onError: (e) => toast.error(edgeErrorMessage(e)),
   }));
   const retry = (body: SetupRunRetryBody = {}) => act.mutate(() => retrySetupRun(runId, body));
   const cont = (body: SetupRunContinueBody = {}) => act.mutate(() => continueSetupRun(runId, body));
@@ -176,14 +177,16 @@
       lines.items.length > 0 &&
       (need?.code === 'try_it' || run.state === 'running' || run.state === 'waiting'),
   );
+  let answerError = $state<string | null>(null);
   let busyLine = $state<string | null>(null);
   async function answer(item: TestItem, job: () => Promise<unknown>): Promise<void> {
+    answerError = null;
     busyLine = item.edgeId;
     try {
       await job();
       refresh();
     } catch (e) {
-      toast.error(edgeErrorMessage(e));
+      answerError = edgeErrorMessage(e);
       // A stale binding: the run rebuilds the link, never stamped as shown.
       void runQ.refetch();
     } finally {
@@ -319,368 +322,393 @@
 {:else}
   {@const doneAll = run.state === 'done' || run.state === 'done_unbound'}
   {@const shown = doneAll ? PLAIN_STAGES.length : Math.max(0, step - 1)}
-  <div
-    class="bg-muted h-1.5 overflow-hidden rounded-full"
-    role="progressbar"
-    aria-label="Progress"
-    aria-valuemin={0}
-    aria-valuemax={PLAIN_STAGES.length}
-    aria-valuenow={shown}
-  >
-    <div
-      class={cn(
-        'h-full rounded-full transition-[width] duration-500',
-        run.state === 'failed' || run.state === 'cancelled' ? 'bg-destructive/70' : 'bg-primary',
-      )}
-      style:width={`${Math.max(6, (shown / PLAIN_STAGES.length) * 100)}%`}
-    ></div>
-  </div>
-  <ol class="divide-y" aria-label="Stages">
-    {#each PLAIN_STAGES as label, i (label)}
-      {@const n = i + 1}
-      {@const state =
-        n < step || doneAll
-          ? 'done'
-          : n === step && live
-            ? 'now'
-            : n === step && !live && run.state !== 'cancelled'
-              ? 'stopped'
-              : 'todo'}
-      <li class="grid grid-cols-[22px_minmax(0,1fr)_auto] items-center gap-2.5 py-2 text-[13.5px]">
-        <span class="grid size-[22px] place-items-center" aria-hidden="true">
-          {#if state === 'done'}
-            <Check class="text-success size-4" />
-          {:else if state === 'now'}
-            <LoaderCircle class="text-info size-4 animate-spin motion-reduce:animate-none" />
-          {:else if state === 'stopped'}
-            <span class="bg-destructive size-2 rounded-full"></span>
-          {:else}
-            <span class="text-muted-foreground">·</span>
-          {/if}
-        </span>
-        <span
-          class={cn(
-            state === 'now' && 'font-semibold',
-            state === 'todo' && 'text-muted-foreground',
-          )}
-        >
-          {label}
-          {#if state === 'now'}<span class="sr-only"> (now)</span>{/if}
-          {#if state === 'stopped'}<span class="sr-only"> (stopped here)</span>{/if}
-        </span>
-        <span class="text-muted-foreground font-mono text-xs">
-          {#if state === 'now'}{elapsed}{:else if state === 'stopped'}stopped{/if}
-        </span>
-      </li>
-    {/each}
-  </ol>
-
-  {#if pickLines.length > 0}
-    <ul class="space-y-0.5 text-sm" aria-label="Locations">
-      {#each pickLines as line (line.locationId)}
-        <li>{line.text}</li>
-      {/each}
-    </ul>
-  {/if}
-  {#if countryTable}
-    <RunCountryTable table={countryTable} />
-  {/if}
-  {#if notChecked.length > 0}
-    <ul class="text-muted-foreground space-y-0.5 text-sm" aria-label="Outside check">
-      {#each notChecked as line (line.key)}
-        <li>{line.text}</li>
-      {/each}
-    </ul>
-  {/if}
-  {#if run.reduced.length > 0}
-    <p class="text-muted-foreground text-sm">
-      Members on {[
-        ...new Set(run.reduced.map((r) => runListenerName(run, r.listenerKey) ?? r.listenerKey)),
-      ].join(', ')}
-      have no backup at another provider.
-    </p>
-  {/if}
-
-  {#if run.kind === 'reprotect' && live}
-    <p class="text-sm">
-      Fronting {run.nodeName} again with new addresses. Members keep the addresses they have until the
-      new ones go live.
-    </p>
-  {/if}
-
-  <p class="text-muted-foreground text-sm" aria-live="polite">
-    {#if run.state === 'done'}
-      Live after {elapsed}.
-    {:else if run.state === 'done_unbound'}
-      Finished after {elapsed}. Members keep the direct address. Go live from the node page when
-      ready.
-    {:else if run.state === 'failed'}
-      Stopped after {elapsed}.
-    {:else if run.state === 'cancelled'}
-      Cancelled after {elapsed}.
-    {:else}
-      {elapsed} so far.
-      <!-- While the run needs you, the card below says what; the raw event would repeat it.
-           The event's detail is internal (keys, ids): Advanced shows it, this face does not. -->
-      {#if latest && run.state !== 'needs_you'}{codeLabel(latest.code)}.{/if}
-    {/if}
-  </p>
-
-  {#if run.state === 'done'}
-    <div class="bg-success-soft space-y-3 rounded-lg p-3 text-sm">
-      <p>
-        New subscription downloads on {run.nodeName} use the fronted address. A configuration someone
-        copied by hand keeps working until they re-import it.
+  <div class="space-y-3 [overflow-wrap:anywhere]">
+    {#if act.isError || answerError}
+      <p role="alert" class="bg-destructive/10 text-destructive rounded-lg p-3 text-sm">
+        {answerError ?? edgeErrorMessage(act.error)}
       </p>
-      {#if automation === false}
-        <div class="border-success/30 space-y-2 border-t pt-3">
-          <p class="font-medium">Turn on automatic replacement?</p>
-          <p class="text-muted-foreground">
-            When an address on a fronted node looks blocked, FCP moves members to a tested spare. It
-            keeps one spare per transport, billed by your provider.
-          </p>
-          <Button class="h-11 sm:h-8" disabled={act.isPending} onclick={turnOnAutomation}>
-            Turn on
-          </Button>
-        </div>
-      {/if}
-    </div>
-  {:else if run.state === 'failed'}
-    <CodeNote issue={{ code: run.need?.code ?? 'provider_failed' }} />
-    {#if run.need?.detail}
-      <CodeNote compact tone="warning" issue={{ code: run.need.detail }} />
     {/if}
-    <ProviderAnswer detail={run.need?.providerAnswer} names />
-    {#if layout === 'inline'}
-      <div class="flex gap-2">
-        <Button disabled={act.isPending} onclick={() => retry()}>Try again</Button>
-      </div>
+    {#if run.state === 'done_unbound'}
+      <p class="bg-info-soft rounded-lg p-3 text-sm" role="status">
+        Members still use the direct address. Open Ways in and choose Go live to switch them to the
+        new addresses.
+      </p>
+    {:else if need}
+      <p class="text-muted-foreground text-sm" role="status">
+        {run.nodeName} needs your input. Closing this leaves the run paused.
+      </p>
+    {:else if run.state === 'cancelled'}
+      <p role="status" class="text-sm">
+        Cancelled after {elapsed}. Open the node to check its current addresses.
+      </p>
+    {:else if run.state === 'failed'}
+      <p role="status" class="text-sm">
+        Stopped after {elapsed}. Check the problem below before trying again.
+      </p>
+    {:else if live && latest && !testing}
+      <p class="text-muted-foreground text-sm" role="status">{codeLabel(latest.code)}.</p>
     {/if}
-  {:else if testing && need?.code !== 'try_it'}
-    <!-- The tick just saved: the run is rebuilding the card. -->
-    <div class="bg-warning-soft space-y-3 rounded-lg p-3 text-sm">
-      <p class="font-medium">{setupRunNeedCopy('try_it').label}</p>
-      <TestCard items={lines.items} done={lines.done} locked onWorks={() => {}} />
-    </div>
-  {:else if need && needCopy && buttons}
-    <div class="bg-warning-soft space-y-3 rounded-lg p-3 text-sm">
-      <p class="font-medium">{needCopy.label}</p>
-      <!-- The test card carries its own instruction line. -->
-      {#if need.code !== 'try_it'}<p>{needCopy.explain}</p>{/if}
-      {#if need.code === 'provider_failed' && need.detail}
-        <CodeNote compact tone="warning" issue={{ code: need.detail }} />
-      {/if}
-      {#if need.code === 'provider_failed'}
-        <ProviderAnswer detail={need.providerAnswer} names />
-      {/if}
+    {#if run.kind === 'reprotect' && live}
+      <p class="text-sm">
+        Fronting {run.nodeName} again with new addresses. Members keep the addresses they have until the
+        new ones go live.
+      </p>
+    {/if}
 
-      {#if need.code === 'try_it'}
-        {#if need.detail === 'reality_key_changed'}
-          <CodeNote compact tone="warning" issue={{ code: 'reality_key_changed' }} />
-        {/if}
-        <TestCard
-          items={lines.items}
-          done={lines.done}
-          busyId={busyLine}
-          locked={act.isPending}
-          onWorks={(item) => void works(item)}
-          onFails={(item) => void fails(item)}
-          confirmFails
-        />
-        {#if buttons.hint}<p class="text-muted-foreground text-xs">{buttons.hint}</p>{/if}
-      {:else if need.code === 'review_changed'}
+    {#if run.state === 'done'}
+      <div class="bg-success-soft space-y-3 rounded-lg p-3 text-sm">
         <p>
-          {moreDirectWords(run.reviewDelta.length)}
-          <span class="text-muted-foreground">
-            {run.reviewDelta.map((d) => d.remark).join(', ')}
-          </span>
+          Live after {elapsed}. New subscription downloads use the fronted address. Members who
+          copied a configuration by hand need to import it again.
         </p>
-      {:else if need.code === 'quarantined' && pausedRelay.data?.quarantine}
-        <!-- Resolving the pause does not wake the run: it carries on through a retry. -->
-        <PausedCard relay={pausedRelay.data} onResolved={() => retry()} />
+        {#if automation === false}
+          <div class="border-success/30 space-y-2 border-t pt-3">
+            <p class="font-medium">Turn on automatic replacement?</p>
+            <p class="text-muted-foreground">
+              When an address on a fronted node looks blocked, FCP moves members to a tested spare.
+              It keeps one spare per transport, billed by your provider.
+            </p>
+            <Button class="h-11 sm:h-8" disabled={act.isPending} onclick={turnOnAutomation}>
+              Turn on
+            </Button>
+          </div>
+        {/if}
+      </div>
+    {:else if run.state === 'failed'}
+      {#if run.need}
+        <CodeNote issue={{ code: run.need.code }} />
+      {:else}
+        <p class="text-muted-foreground text-sm">
+          No reason was reported. Open the node to check its activity.
+        </p>
       {/if}
-
-      {#if choosingAccount && run.picks.length > 1}
-        <!-- A set: replace one pick (before its addresses are published). -->
-        <div class="space-y-3">
-          {#each run.picks as from (from.locationId)}
-            {@const moving = run.listeners.filter((l) => l.locationId === from.locationId)}
-            {@const others = run.plan.accounts
-              .filter((a) => a.compatible)
-              .flatMap((a) =>
-                a.locations
-                  .filter((l) => l.compatible && !run.picks.some((p) => p.locationId === l.id))
-                  .filter(() =>
-                    moving.every((m) => !a.carries || a.carries.includes(m.listenerKey)),
-                  )
-                  .map((l) => ({ account: a, location: l })),
-              )}
-            {#if from.locationId && others.length > 0 && !moving.some((m) => m.published)}
-              <fieldset class="space-y-1.5">
-                <legend class="text-xs font-medium">
-                  Instead of {from.label ?? 'this location'}
-                </legend>
-                <div class="flex flex-wrap gap-2">
-                  {#each others as o (o.location.id)}
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      disabled={act.isPending}
-                      onclick={() => {
-                        choosingAccount = false;
-                        retry({ replacePick: { from: from.locationId!, to: o.location.id } });
-                      }}
-                    >
-                      {nameOfAccount(o.account.id, o.account.name)}, {o.location.label}
-                    </Button>
-                  {/each}
-                </div>
-              </fieldset>
-            {/if}
-          {/each}
+      {#if run.need?.detail}
+        <CodeNote compact tone="warning" issue={{ code: run.need.detail }} />
+      {/if}
+      <ProviderAnswer detail={run.need?.providerAnswer} names />
+      {#if layout === 'inline'}
+        <div class="flex gap-2">
+          <Button disabled={act.isPending} onclick={() => retry()}>Try again</Button>
         </div>
-      {:else if choosingAccount}
-        <fieldset class="space-y-2">
-          <legend class="text-xs font-medium">Another account or location</legend>
-          {#each run.plan.accounts.filter((a) => a.compatible) as a (a.id)}
-            {@const where = a.locations.filter((l) => l.compatible)}
-            {#if where.length <= 1}
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={act.isPending ||
-                  (a.id === run.accountId && (where[0]?.id ?? null) === run.locationId)}
-                onclick={() => {
-                  choosingAccount = false;
-                  retry({ accountId: a.id, ...(where[0] ? { locationId: where[0].id } : {}) });
-                }}
-              >
-                {nameOfAccount(a.id, a.name)}
-              </Button>
-            {:else}
-              {#each where as l (l.id)}
+      {/if}
+    {:else if testing && need?.code !== 'try_it'}
+      <!-- The tick just saved: the run is rebuilding the card. -->
+      <div class="bg-warning-soft space-y-3 rounded-lg p-2 text-sm sm:p-3">
+        <p class="font-medium">{setupRunNeedCopy('try_it').label}</p>
+        <TestCard items={lines.items} done={lines.done} locked onWorks={() => {}} />
+      </div>
+    {:else if need && needCopy && buttons}
+      <div class="bg-warning-soft space-y-3 rounded-lg p-2 text-sm sm:p-3">
+        <p class="font-medium">{needCopy.label}</p>
+        <!-- The test card carries its own instruction line. -->
+        {#if need.code !== 'try_it'}<p>{needCopy.explain}</p>{/if}
+        {#if need.code === 'provider_failed' && need.detail}
+          <CodeNote compact tone="warning" issue={{ code: need.detail }} />
+        {/if}
+        {#if need.code === 'provider_failed'}
+          <ProviderAnswer detail={need.providerAnswer} names />
+        {/if}
+
+        {#if need.code === 'try_it'}
+          {#if need.detail === 'reality_key_changed'}
+            <CodeNote compact tone="warning" issue={{ code: 'reality_key_changed' }} />
+          {/if}
+          <TestCard
+            items={lines.items}
+            done={lines.done}
+            busyId={busyLine}
+            locked={act.isPending}
+            onWorks={(item) => void works(item)}
+            onFails={(item) => void fails(item)}
+            confirmFails
+          />
+          {#if buttons.hint}<p class="text-muted-foreground text-xs">{buttons.hint}</p>{/if}
+        {:else if need.code === 'review_changed'}
+          <p>
+            {moreDirectWords(run.reviewDelta.length)}
+            <span class="text-muted-foreground">
+              {run.reviewDelta.map((d) => d.remark).join(', ')}
+            </span>
+          </p>
+        {:else if need.code === 'quarantined' && pausedRelay.data?.quarantine}
+          <!-- Resolving the pause does not wake the run: it carries on through a retry. -->
+          <PausedCard relay={pausedRelay.data} onResolved={() => retry()} />
+        {/if}
+
+        {#if choosingAccount && run.picks.length > 1}
+          <!-- A set: replace one pick (before its addresses are published). -->
+          <div class="space-y-3">
+            {#each run.picks as from (from.locationId)}
+              {@const moving = run.listeners.filter((l) => l.locationId === from.locationId)}
+              {@const others = run.plan.accounts
+                .filter((a) => a.compatible)
+                .flatMap((a) =>
+                  a.locations
+                    .filter((l) => l.compatible && !run.picks.some((p) => p.locationId === l.id))
+                    .filter(() =>
+                      moving.every((m) => !a.carries || a.carries.includes(m.listenerKey)),
+                    )
+                    .map((l) => ({ account: a, location: l })),
+                )}
+              {#if from.locationId && others.length > 0 && !moving.some((m) => m.published)}
+                <fieldset class="space-y-1.5">
+                  <legend class="text-xs font-medium">
+                    Instead of {from.label ?? 'this location'}
+                  </legend>
+                  <div class="flex flex-wrap gap-2">
+                    {#each others as o (o.location.id)}
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={act.isPending}
+                        onclick={() => {
+                          choosingAccount = false;
+                          retry({ replacePick: { from: from.locationId!, to: o.location.id } });
+                        }}
+                      >
+                        {nameOfAccount(o.account.id, o.account.name)}, {o.location.label}
+                      </Button>
+                    {/each}
+                  </div>
+                </fieldset>
+              {/if}
+            {/each}
+          </div>
+        {:else if choosingAccount}
+          <fieldset class="space-y-2">
+            <legend class="text-xs font-medium">Another account or location</legend>
+            {#each run.plan.accounts.filter((a) => a.compatible) as a (a.id)}
+              {@const where = a.locations.filter((l) => l.compatible)}
+              {#if where.length <= 1}
                 <Button
                   size="sm"
                   variant="outline"
-                  disabled={act.isPending || l.id === run.locationId}
+                  disabled={act.isPending ||
+                    (a.id === run.accountId && (where[0]?.id ?? null) === run.locationId)}
                   onclick={() => {
                     choosingAccount = false;
-                    retry({ accountId: a.id, locationId: l.id });
+                    retry({ accountId: a.id, ...(where[0] ? { locationId: where[0].id } : {}) });
                   }}
                 >
-                  {nameOfAccount(a.id, a.name)}, {l.label}
+                  {nameOfAccount(a.id, a.name)}
                 </Button>
-              {/each}
-            {/if}
-          {/each}
-        </fieldset>
-      {:else if choosingMode}
-        <div class="space-y-2">
-          <Select.Root type="single" value={modeSlug} onValueChange={(v) => (modeSlug = v)}>
-            <Select.Trigger class="w-full">
-              {(modes.data?.modes ?? []).find((m) => m.id === modeSlug)?.label ??
-                'Choose a connection mode'}
-            </Select.Trigger>
-            <Select.Content>
-              {#each modes.data?.modes ?? [] as m (m.id)}
-                <Select.Item value={m.id} label={m.label ?? m.id}>{m.label ?? m.id}</Select.Item>
-              {/each}
-            </Select.Content>
-          </Select.Root>
-          <Button
-            size="sm"
-            disabled={!modeSlug || !run.relayId || act.isPending}
-            onclick={() =>
-              act.mutate(async () => {
-                await updateRelay(run.relayId!, { qualificationModeSlug: modeSlug });
-                choosingMode = false;
-                await retrySetupRun(runId, {});
-              })}
-          >
-            Use this mode
-          </Button>
-        </div>
-      {:else if need.code === 'review_changed'}
-        <div class="flex flex-wrap gap-2">
-          <Button
-            size="sm"
-            disabled={act.isPending}
-            onclick={() =>
-              cont({
-                approvedHideUuids: [
-                  ...run.approvedHideUuids,
-                  ...run.reviewDelta.map((d) => d.uuid),
-                ],
-              })}
-          >
-            {hideButton(run.reviewDelta.length)}
-          </Button>
-          <Button
-            size="sm"
-            variant="ghost"
-            disabled={act.isPending}
-            onclick={() => cont({ keepDirect: true })}
-          >
-            Keep those members on the direct address
-          </Button>
-        </div>
-      {:else if need.code === 'try_it' || (need.code === 'quarantined' && pausedRelay.data?.quarantine)}
-        <!-- The card above carries its own answers. -->
-      {:else if need.code === 'node_not_approved' && run.enrolled}
-        {#if run.enrolled.stage === 'activating'}
-          <!-- Approved: the run wakes in a moment and the card would only show a stage blocker. -->
-          <p class="text-muted-foreground" role="status">
-            Approved. The run carries on in a moment.
-          </p>
-        {:else}
-          <NodeApprovalCard
-            slug={run.enrolled.slug}
-            intentId={run.enrolled.intentId}
-            nodeName={run.nodeName}
-            fronted
-            onApproved={refresh}
-          />
-        {/if}
-      {:else}
-        <div class="flex flex-wrap gap-2">
-          <Button
-            size="sm"
-            class="h-11 sm:h-7"
-            disabled={act.isPending}
-            onclick={() => perform(buttons.primary.action)}
-          >
-            {need.code === 'family_disabled' && family
-              ? `Turn on for ${family}`
-              : need.code === 'node_not_approved'
-                ? 'Open Servers'
-                : buttons.primary.label}
-          </Button>
-          {#if buttons.secondary}
+              {:else}
+                {#each where as l (l.id)}
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={act.isPending || l.id === run.locationId}
+                    onclick={() => {
+                      choosingAccount = false;
+                      retry({ accountId: a.id, locationId: l.id });
+                    }}
+                  >
+                    {nameOfAccount(a.id, a.name)}, {l.label}
+                  </Button>
+                {/each}
+              {/if}
+            {/each}
+          </fieldset>
+        {:else if choosingMode}
+          <div class="space-y-2">
+            <Select.Root type="single" value={modeSlug} onValueChange={(v) => (modeSlug = v)}>
+              <Select.Trigger class="w-full">
+                {(modes.data?.modes ?? []).find((m) => m.id === modeSlug)?.label ??
+                  'Choose a connection mode'}
+              </Select.Trigger>
+              <Select.Content>
+                {#each modes.data?.modes ?? [] as m (m.id)}
+                  <Select.Item value={m.id} label={m.label ?? m.id}>{m.label ?? m.id}</Select.Item>
+                {/each}
+              </Select.Content>
+            </Select.Root>
+            <Button
+              size="sm"
+              disabled={!modeSlug || !run.relayId || act.isPending}
+              onclick={() =>
+                act.mutate(async () => {
+                  await updateRelay(run.relayId!, { qualificationModeSlug: modeSlug });
+                  choosingMode = false;
+                  await retrySetupRun(runId, {});
+                })}
+            >
+              Use this mode
+            </Button>
+          </div>
+        {:else if need.code === 'review_changed'}
+          <div class="flex flex-wrap gap-2">
+            <Button
+              size="sm"
+              disabled={act.isPending}
+              onclick={() =>
+                cont({
+                  approvedHideUuids: [
+                    ...run.approvedHideUuids,
+                    ...run.reviewDelta.map((d) => d.uuid),
+                  ],
+                })}
+            >
+              {hideButton(run.reviewDelta.length)}
+            </Button>
             <Button
               size="sm"
               variant="ghost"
+              class="h-auto min-h-11 whitespace-normal"
               disabled={act.isPending}
-              onclick={() => perform(buttons.secondary!.action)}
+              onclick={() => cont({ keepDirect: true })}
             >
-              {buttons.secondary.label}
+              Keep members on the direct address
             </Button>
+          </div>
+        {:else if need.code === 'try_it' || (need.code === 'quarantined' && pausedRelay.data?.quarantine)}
+          <!-- The card above carries its own answers. -->
+        {:else if need.code === 'node_not_approved' && run.enrolled}
+          {#if run.enrolled.stage === 'activating'}
+            <!-- Approved: the run wakes in a moment and the card would only show a stage blocker. -->
+            <p class="text-muted-foreground" role="status">
+              Approved. The run carries on in a moment.
+            </p>
+          {:else}
+            <NodeApprovalCard
+              slug={run.enrolled.slug}
+              intentId={run.enrolled.intentId}
+              nodeName={run.nodeName}
+              fronted
+              onApproved={refresh}
+            />
           {/if}
-          {#if buttons.more}
+        {:else}
+          <div class="flex flex-wrap gap-2">
             <Button
               size="sm"
-              variant="link"
-              class="h-11 px-1 sm:h-7"
+              class="h-11 sm:h-7"
               disabled={act.isPending}
-              onclick={() => perform(buttons.more!.action)}
+              onclick={() => perform(buttons.primary.action)}
             >
-              {buttons.more.label}
+              {need.code === 'family_disabled' && family
+                ? `Turn on for ${family}`
+                : need.code === 'node_not_approved'
+                  ? 'Open Servers'
+                  : buttons.primary.label}
             </Button>
-          {/if}
-        </div>
-        {#if buttons.hint}<p class="text-muted-foreground text-xs">{buttons.hint}</p>{/if}
-      {/if}
-    </div>
-  {/if}
+            {#if buttons.secondary}
+              <Button
+                size="sm"
+                variant="ghost"
+                disabled={act.isPending}
+                onclick={() => perform(buttons.secondary!.action)}
+              >
+                {buttons.secondary.label}
+              </Button>
+            {/if}
+            {#if buttons.more}
+              <Button
+                size="sm"
+                variant="link"
+                class="h-11 px-1 sm:h-7"
+                disabled={act.isPending}
+                onclick={() => perform(buttons.more!.action)}
+              >
+                {buttons.more.label}
+              </Button>
+            {/if}
+          </div>
+          {#if buttons.hint}<p class="text-muted-foreground text-xs">{buttons.hint}</p>{/if}
+        {/if}
+      </div>
+    {/if}
+
+    {#if run.state !== 'done_unbound'}
+      <div
+        class="bg-muted h-1.5 overflow-hidden rounded-full"
+        role="progressbar"
+        aria-label="Progress"
+        aria-valuemin={0}
+        aria-valuemax={PLAIN_STAGES.length}
+        aria-valuenow={shown}
+      >
+        <div
+          class={cn(
+            'h-full rounded-full transition-[width] duration-500',
+            run.state === 'failed' || run.state === 'cancelled'
+              ? 'bg-destructive/70'
+              : 'bg-primary',
+          )}
+          style:width={`${Math.max(6, (shown / PLAIN_STAGES.length) * 100)}%`}
+        ></div>
+      </div>
+      <ol class="divide-y" aria-label="Stages">
+        {#each PLAIN_STAGES as label, i (label)}
+          {@const n = i + 1}
+          {@const state =
+            n < step || doneAll
+              ? 'done'
+              : n === step && live
+                ? 'now'
+                : n === step && !live && run.state !== 'cancelled'
+                  ? 'stopped'
+                  : 'todo'}
+          <li
+            class="grid grid-cols-[22px_minmax(0,1fr)_auto] items-center gap-2 py-1.5 text-[13px]"
+          >
+            <span class="grid size-[22px] place-items-center" aria-hidden="true">
+              {#if state === 'done'}
+                <Check class="text-success size-4" />
+              {:else if state === 'now' && need}
+                <span class="bg-warning size-2 rounded-full"></span>
+              {:else if state === 'now'}
+                <LoaderCircle class="text-info size-4 animate-spin motion-reduce:animate-none" />
+              {:else if state === 'stopped'}
+                <span class="bg-destructive size-2 rounded-full"></span>
+              {:else}
+                <span class="text-muted-foreground">·</span>
+              {/if}
+            </span>
+            <span
+              class={cn(
+                state === 'now' && 'font-semibold',
+                state === 'todo' && 'text-muted-foreground',
+              )}
+            >
+              {label}
+              {#if state === 'now'}<span class="sr-only"> (now)</span>{/if}
+              {#if state === 'stopped'}<span class="sr-only"> (stopped here)</span>{/if}
+            </span>
+            <span class="text-muted-foreground font-mono text-xs">
+              {#if state === 'now'}{need
+                  ? 'Paused'
+                  : elapsed}{:else if state === 'stopped'}stopped{/if}
+            </span>
+          </li>
+        {/each}
+      </ol>
+    {/if}
+    {#if pickLines.length > 0}
+      <ul class="space-y-0.5 text-sm" aria-label="Locations">
+        {#each pickLines as line (line.locationId)}
+          <li>{line.text}</li>
+        {/each}
+      </ul>
+    {/if}
+    {#if countryTable}
+      <RunCountryTable table={countryTable} />
+    {/if}
+    {#if notChecked.length > 0}
+      <ul class="text-muted-foreground space-y-0.5 text-sm" aria-label="Outside check">
+        {#each notChecked as line (line.key)}
+          <li>{line.text}</li>
+        {/each}
+      </ul>
+    {/if}
+    {#if run.reduced.length > 0}
+      <p class="text-muted-foreground text-sm">
+        Members on {[
+          ...new Set(run.reduced.map((r) => runListenerName(run, r.listenerKey) ?? r.listenerKey)),
+        ].join(', ')}
+        have no backup at another provider.
+      </p>
+    {/if}
+  </div>
 
   {#if layout === 'inline'}<div class="flex flex-wrap gap-2 pt-2">
       {#if live}
@@ -689,8 +717,11 @@
           {run.kind === 'reprotect' ? 'Cancel, drop the new addresses' : 'Cancel fronting'}
         </Button>
       {:else}
-        <Button size="sm" onclick={() => router.navigate(edgesPaths.node(run.relaySlug))}>
-          Open the node
+        <Button
+          size="sm"
+          href={edgesPaths.node(run.relaySlug) + (run.state === 'done_unbound' ? '?tab=ways' : '')}
+        >
+          {run.state === 'done_unbound' ? 'Open Ways in' : 'Open the node'}
         </Button>
         <Button variant="ghost" size="sm" onclick={onClose}>Close</Button>
       {/if}

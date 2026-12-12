@@ -56,7 +56,7 @@ describe('importFrontIssues', () => {
   });
   test('the listener and the port', () => {
     expect(importFrontIssues(form({ hasListener: false, hostname: 'front.example' }))).toEqual([
-      'Choose the listener this front forwards to.',
+      'Choose the transport this address forwards to.',
     ]);
     expect(importFrontIssues(form({ hostname: 'front.example', port: '70000' }))).toEqual([
       'The port is a number between 1 and 65535.',

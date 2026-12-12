@@ -38,6 +38,8 @@
     body?: string;
     typed?: string;
     confirmLabel?: string;
+    /** An outstanding review can block submission while Cancel stays available. */
+    confirmDisabled?: boolean;
     cancelLabel?: string;
     danger?: boolean;
     busy?: boolean;
@@ -52,6 +54,7 @@
     body,
     typed,
     confirmLabel = 'Confirm',
+    confirmDisabled = false,
     cancelLabel = 'Cancel',
     danger = false,
     busy = false,
@@ -81,7 +84,7 @@
   });
 
   async function confirm() {
-    if (!typedOk || working) return;
+    if (confirmDisabled || !typedOk || working) return;
     selfError = null;
     const result = onConfirm();
     if (result instanceof Promise) {
@@ -157,7 +160,7 @@
       <AlertDialog.Cancel disabled={working}>{cancelLabel}</AlertDialog.Cancel>
       <AlertDialog.Action
         variant={danger ? 'destructive' : 'default'}
-        disabled={!typedOk || working}
+        disabled={confirmDisabled || !typedOk || working}
         onclick={() => void confirm()}
       >
         {working ? 'Working…' : confirmLabel}

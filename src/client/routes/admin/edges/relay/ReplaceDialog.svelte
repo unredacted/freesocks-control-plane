@@ -40,7 +40,7 @@
   import CodeNote from '../components/CodeNote.svelte';
   import PreflightPanel from '../components/PreflightPanel.svelte';
   import EdgeCostLine from '../components/EdgeCostLine.svelte';
-  import ActionConfirm from './ActionConfirm.svelte';
+  import ConfirmDialog from '../components/ConfirmDialog.svelte';
   import { edgeAddress, replaceAutoWords } from './relayLogic';
   import { frontsNode } from '@client/lib/edgeProviderMeta';
   import { drainLength, replaceDrainMinutes } from '../simple/drainWords';
@@ -124,6 +124,11 @@
     const w = preflight.data?.wouldSelect;
     if (!w || where !== 'auto') return null;
     const s = w.standbyEdgeId ? edges.find((e) => e.id === w.standbyEdgeId) : undefined;
+    if (w.standbyEdgeId && !s) {
+      return w.locationLabel
+        ? `Automatic uses a tested spare in ${w.locationLabel}.`
+        : 'Automatic uses a tested spare.';
+    }
     return replaceAutoWords(
       w,
       s ? { name: edgeAddress(s) || s.name, place: labelOf(s.locationId ?? null) } : null,
@@ -148,42 +153,66 @@
   );
 
   async function start(): Promise<void> {
-    const body = { edgeId: edge.id, ...(force ? { force: true } : {}), ...choice };
+    const body = { edgeId: edge.id, ...(forceable && force ? { force: true } : {}), ...choice };
     const res = await (kind === 'burn'
       ? burnRelayEdge(relay.id, body)
       : rotateRelayEdge(relay.id, body));
     if (!brief) toast.success('Replacement started.');
     invalidateRelay(qc, relay.slug);
     onStarted(res.rotationId);
+    onClose();
   }
 
+  const usesSpare = $derived(
+    !!choice.spareEdgeId || (where === 'auto' && !!preflight.data?.wouldSelect?.standbyEdgeId),
+  );
+  const impact = $derived.by(() => {
+    if (relay.origin.kind === 'manual')
+      return 'Update your clients by hand after the replacement. FCP does not send them subscriptions.';
+    if (blockers.some((b) => b.code === 'hosts_operator_managed'))
+      return 'You must update the address on the backend before members can switch.';
+    if (relay.bindingDeferred) return 'Members stay on the direct address until you go live.';
+    return 'Members using this address switch on their next subscription refresh.';
+  });
   const copy = $derived({
     title: kind === 'burn' ? `Replace ${name} now?` : `Replace ${name}?`,
     body:
       kind === 'burn'
-        ? `Use this when the address looks blocked. A tested spare or a new address takes its place and members move at their next refresh. This one keeps working ${drainFor}, then it is deleted and its billing stops. A new address is billed by your provider.`
-        : `A tested spare or a new address takes its place and members move at their next refresh. This one keeps working ${drainFor}, then it is deleted and its billing stops. A new address is billed by your provider.`,
+        ? 'Use the shorter retirement period only if this address looks blocked.'
+        : undefined,
     confirm: kind === 'burn' ? 'Replace now' : 'Replace address',
   });
 </script>
 
-<ActionConfirm
+<ConfirmDialog
   bind:open
   title={copy.title}
   body={copy.body}
   confirmLabel={copy.confirm}
   danger={kind === 'burn'}
-  disabled={preflight.isPending || blocked || (forceable && !force)}
-  {onClose}
-  run={start}
+  confirmDisabled={preflight.isPending || preflight.isError || blocked || (forceable && !force)}
+  onCancel={onClose}
+  onConfirm={start}
 >
   {#if spares.length > 0 || (l7 && picks.length > 0)}
     <div class="mb-3 space-y-1.5">
-      <Label for={`${uid}-where`}>Where from</Label>
-      <Select.Root type="single" value={where} onValueChange={(v: string) => (where = v)}>
-        <Select.Trigger id={`${uid}-where`} class="w-full">
+      <Label for={`${uid}-where`}>Replacement</Label>
+      <Select.Root
+        type="single"
+        value={where}
+        onValueChange={(v: string) => {
+          if (v && v !== where) {
+            force = false;
+            where = v;
+          }
+        }}
+      >
+        <Select.Trigger
+          id={`${uid}-where`}
+          class="h-auto min-h-11 w-full text-start whitespace-normal [overflow-wrap:anywhere] sm:min-h-9"
+        >
           {where === 'auto'
-            ? 'Automatic, prefer a different provider'
+            ? 'Automatic'
             : where.startsWith('spare:')
               ? `The spare ${(() => {
                   const s = spares.find((x) => x.id === where.slice(6));
@@ -192,9 +221,7 @@
               : `A new address in ${labelOf(where.slice(4)) ?? 'that location'}`}
         </Select.Trigger>
         <Select.Content>
-          <Select.Item value="auto" label="Automatic, prefer a different provider">
-            Automatic, prefer a different provider
-          </Select.Item>
+          <Select.Item value="auto" label="Automatic">Automatic</Select.Item>
           {#each spares as s (s.id)}
             {@const place = labelOf(s.locationId)}
             <Select.Item value={`spare:${s.id}`} label={edgeAddress(s) || s.name}>
@@ -210,12 +237,30 @@
           {/if}
         </Select.Content>
       </Select.Root>
-      {#if autoWords}<p class="text-muted-foreground text-xs">{autoWords}</p>{/if}
+      {#if autoWords}<p class="text-sm [overflow-wrap:anywhere]">{autoWords}</p>{/if}
     </div>
   {:else if autoWords}
     <!-- Nothing to choose from: still say where Automatic would create the new address. -->
-    <p class="text-muted-foreground mb-1 text-xs">{autoWords}</p>
+    <p class="mb-2 text-sm [overflow-wrap:anywhere]">{autoWords}</p>
   {/if}
+  <div class="bg-muted/50 my-3 space-y-2 rounded-lg p-3 text-sm">
+    <p>{impact}</p>
+    <p>
+      The old address stays available {drainFor}.
+      {#if edge.managed}
+        FCP then deletes it at the provider to stop billing.
+      {:else}
+        You manage it outside FCP. Remove it at the provider yourself when it is no longer needed.
+      {/if}
+    </p>
+    {#if preflight.isSuccess && !blocked && (usesSpare || choice.locationId || preflight.data?.wouldSelect)}
+      <p class="font-medium">
+        {usesSpare
+          ? 'No new address charge for this spare.'
+          : 'A new address may add to your provider bill.'}
+      </p>
+    {/if}
+  </div>
   <!-- A new address (not a spare already paid for): what it costs a month, before it exists. -->
   {#if where.startsWith('loc:')}
     <EdgeCostLine
@@ -247,6 +292,8 @@
       error={preflight.error}
       onRetry={() => void preflight.refetch()}
     />
+  {:else if preflight.isPending}
+    <p role="status">Checking the replacement…</p>
   {:else if blockers.length > 0}
     <div class="space-y-1.5">
       <p class="text-sm font-medium">It cannot start yet:</p>
@@ -254,6 +301,11 @@
         <CodeNote issue={b} compact />
       {/each}
     </div>
+  {/if}
+  {#if brief}
+    {#each preflight.data?.warnings ?? [] as warning, i (i)}
+      <CodeNote issue={warning} tone="warning" />
+    {/each}
   {/if}
   {#if forceable}
     <div class="mt-3 flex items-start gap-2">
@@ -272,4 +324,4 @@
   {:else if blocked}
     <p class="mt-3 text-xs text-muted-foreground">Fix the blockers above to continue.</p>
   {/if}
-</ActionConfirm>
+</ConfirmDialog>
