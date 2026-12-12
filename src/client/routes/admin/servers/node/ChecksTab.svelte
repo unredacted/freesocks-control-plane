@@ -116,7 +116,19 @@
     const t = r.countries[cc]?.verdict?.tone;
     return t === 'bad' || t === 'warn';
   })}
-  <div class="grid gap-3 p-4 sm:grid-cols-2 sm:px-[18px] xl:grid-cols-3">
+  <div
+    class="grid min-w-0 grid-cols-1 gap-3 p-3 [overflow-wrap:anywhere] sm:grid-cols-2 sm:px-[18px] xl:grid-cols-3"
+  >
+    <div class="rounded-lg border bg-card p-3 [overflow-wrap:anywhere]">
+      <div class="text-muted-foreground text-xs font-medium">{CHECKS_WORDS.todo}</div>
+      {#if r.todo.title !== r.todo.label}<div class="mt-0.5 text-sm font-semibold">
+          {r.todo.title}
+        </div>{/if}
+      <p class="text-muted-foreground mt-1 mb-2 text-[12.5px]">{r.todo.body}</p>
+      {#if r.todo.action && r.todo.label}
+        <Button class="max-sm:min-h-11" size="sm" onclick={() => onTodo(r)}>{r.todo.label}</Button>
+      {/if}
+    </div>
     {#if r.app.verdict}
       <div class="bg-background/60 rounded-lg border p-3">
         <div class="text-muted-foreground text-xs font-medium">
@@ -164,14 +176,6 @@
         {/if}
       </div>
     {/each}
-    <div class="bg-background/60 rounded-lg border p-3">
-      <div class="text-muted-foreground text-xs font-medium">{CHECKS_WORDS.todo}</div>
-      <div class="mt-0.5 text-sm font-semibold">{r.todo.title}</div>
-      <p class="text-muted-foreground mt-1 mb-2 text-[12.5px]">{r.todo.body}</p>
-      {#if r.todo.action && r.todo.label}
-        <Button size="sm" onclick={() => onTodo(r)}>{r.todo.label}</Button>
-      {/if}
-    </div>
     {#if r.addresses.length > 0}
       <div class="bg-background/60 rounded-lg border p-3 sm:col-span-2 xl:col-span-3">
         <div class="text-muted-foreground mb-2 text-xs font-medium">{CHECKS_WORDS.addresses}</div>
@@ -183,7 +187,7 @@
               {#if a.edgeId && onAddress}
                 <button
                   type="button"
-                  class="truncate text-start font-mono text-[12.5px] hover:underline"
+                  class="truncate text-start max-sm:min-h-11 font-mono text-[12.5px] hover:underline"
                   onclick={() => onAddress(a.edgeId!)}
                 >
                   {a.label}
@@ -216,7 +220,10 @@
 {/snippet}
 
 <div class="space-y-4" data-testid="node-checks">
-  <Card label={CHECKS_WORDS.head}>
+  <Card
+    class="bg-popover"
+    label={nothing ? 'Check results' : showApp ? 'App and country checks' : 'Country checks'}
+  >
     {#snippet right()}
       {#if onCheck}
         <Button size="sm" variant="outline" class="h-7" disabled={checking} onclick={onCheck}>
@@ -224,6 +231,7 @@
         </Button>
       {/if}
     {/snippet}
+    <p class="text-muted-foreground m-0 px-4 pb-3 text-[13px] sm:px-[18px]">{note}</p>
     {#if rows.length === 0 || nothing}
       <p class="text-muted-foreground border-border/70 m-0 border-t px-4 py-3 text-sm sm:px-[18px]">
         {empty}
@@ -323,7 +331,9 @@
                 class={cn('text-muted-foreground size-4 shrink-0', isOpen && 'rotate-180')}
               />
             </button>
-            <dl class="m-0 grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-2 px-4 pb-3">
+            <dl
+              class="m-0 grid grid-cols-[minmax(0,1fr)_auto] gap-x-2 gap-y-2 px-4 pb-3 [overflow-wrap:anywhere]"
+            >
               {#if showApp}
                 <dt class="text-muted-foreground text-xs">{CHECKS_WORDS.app}</dt>
                 <dd class="m-0 justify-self-end">
@@ -344,6 +354,5 @@
         {/each}
       </ul>
     {/if}
-    {#snippet foot()}{note}{/snippet}
   </Card>
 </div>

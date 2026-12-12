@@ -192,7 +192,8 @@ describe('the node page', () => {
     expect(text).toContain('Modes it serves');
     expect(text).toContain('free-group');
     expect(text).toContain('Action needed');
-    expect(text).toContain('Check now');
+    expect(text.match(/Check now/g)).toHaveLength(1);
+    expect(text).toContain('Partial status');
   });
 
   test('a tab link carries the page query and names the tab', async () => {

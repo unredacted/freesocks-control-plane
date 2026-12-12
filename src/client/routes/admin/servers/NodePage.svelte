@@ -41,6 +41,7 @@
   import {
     egressQuery,
     intentsQuery,
+    opsQuery,
     invalidateServers,
     refreshServer,
     renamesQuery,
@@ -79,7 +80,7 @@
   import CopyButton from '../edges/components/CopyButton.svelte';
   import { runAttentionCall } from '../edges/lib/attentionCalls';
   import { attentionCallDeps } from '../edges/lib/attentionCallDeps';
-  import { countryLine, originSentence, statusOf } from '../edges/lib/statusWords';
+  import { countryLine, statusOf } from '../edges/lib/statusWords';
   import { edgeCountryLines } from '../edges/lib/countryChecks';
   import type { AttentionItem } from '../edges/lib/attention';
   import ActivationSection from './components/ActivationSection.svelte';
@@ -124,8 +125,10 @@
     waysStrip,
     warningCount,
   } from './lib/nodeOverview';
-  import { CHECK_NOTE, NODE_PAGE_EMPTY, headerPill } from './lib/nodePageWords';
+  import { serviceStatus } from './lib/nodeService';
+  import { CHECK_NOTE, NODE_PAGE_EMPTY } from './lib/nodePageWords';
   import {
+    orderCheckRows,
     checkMatrix,
     countriesOf,
     networksWords,
@@ -144,14 +147,12 @@
   import { serversPaths, pickInstance } from './lib/routes';
   import {
     countryLabel,
-    intentNeverReached,
-    intentRestarting,
+    nodeRestarting,
+    nodesBeingChanged,
     needsYou,
     nodeNotes,
-    nodeWords,
     renameWords,
     serverErrorWords,
-    type Dot,
   } from './lib/words';
 
   let { uuid }: { uuid: string } = $props();
@@ -403,37 +404,46 @@
   );
   // A reply parsed by an older client may lack the numbers: every line is then left out.
   const numbers = $derived(node?.numbers ?? NODE_NUMBERS_UNKNOWN);
-  const restarting = $derived(!!intent && intentRestarting(intent, Date.now()));
-  const w = $derived(
-    node
-      ? nodeWords(node, { restarting, neverReached: !!intent && intentNeverReached(intent) })
-      : null,
+  const ops = opsQuery(
+    () => slug,
+    () => !!node && !node.online && !node.isDisabled,
   );
-  const problems = $derived(
-    node && w && tree.data
+  const restarting = $derived(
+    nodeRestarting(intent, nodesBeingChanged(ops.data?.ops ?? []).has(uuid), Date.now()),
+  );
+  // The service header covers the node state. The list covers individual transport issues.
+  const issues = $derived(
+    node && tree.data
       ? nodeProblems({
-          status: w,
           needs: needsYou(tree.data).filter((n) => n.nodeUuid === uuid),
           notes: nodeNotes(node),
         })
       : [],
   );
-  const DOT_RANK: Record<Dot | 'blue', number> = { grey: 0, green: 1, blue: 2, amber: 3, red: 4 };
-  const dot = $derived<Dot | 'blue'>(
-    w && originStatus && DOT_RANK[originStatus.dot] > DOT_RANK[w.dot]
-      ? originStatus.dot
-      : (w?.dot ?? 'grey'),
+  const partial = $derived(
+    frontingUnknown ||
+      intents.isPending ||
+      intents.isError ||
+      (!!relaySlug && (!originStatus || attention.isError || edgesQ.isError || relayQ.isError)),
   );
-  const verdict = $derived(
-    w && originStatus && DOT_RANK[originStatus.dot] > DOT_RANK[w.dot]
-      ? originSentence(originStatus, { onNode: true })
-      : (w?.sentence ?? null),
-  );
-  const pill = $derived(
-    headerPill(
-      dot,
-      warningCount([...problems.map((p) => p.severity), ...edgeItems.map((i) => i.severity)]),
-    ),
+  const service = $derived(
+    node
+      ? serviceStatus(
+          {
+            origin: originStatus,
+            checks: matrix,
+            incomplete: partial,
+            warnings:
+              warningCount([
+                ...issues.map((p) => p.severity),
+                ...edgeItems.map((i) => i.severity),
+              ]) > 0,
+          },
+          node,
+          intent,
+          restarting,
+        )
+      : null,
   );
   const checksWarn = $derived(
     rows.filter((r) =>
@@ -531,33 +541,58 @@
   }
 </script>
 
-{#if summary.isPending || tree.isPending || (!node && intents.isPending)}
+{#if summary.isPending || (slug && (tree.isPending || (!node && intents.isPending)))}
   <PageHeader title="Node" {back} />
   <div class="space-y-3"><Skeleton class="h-6 w-72" /><Skeleton class="h-32 w-full" /></div>
-{:else if tree.isError}
+{:else if summary.isError || tree.isError || (!node && intents.isError)}
   <PageHeader title="Node" {back} />
-  <p class="text-destructive text-sm">{serverErrorWords(codeOf(tree.error))}</p>
+  <AdminListState
+    error={summary.error ?? tree.error ?? intents.error}
+    onRetry={() => void invalidateServers(qc)}
+  />
 {:else if !node && slug && intent?.retirement}
   <!-- Retiring removes the panel row before the machine is wiped: the steps stay here. -->
   <PageHeader
     title={intent.name}
     mono
     {back}
+    status={{
+      kind: 'muted',
+      label: intent.retirement.stage === 'retired' ? 'Retired' : 'Retiring',
+    }}
     verdict={machineNameShown(intent.name, intent.machineName)}
   />
   <ActivationSection {slug} {intent} onOpenRun={openRun} />
 {:else if !node || !slug}
   <PageHeader title="Node not found" {back} />
   <p class="text-muted-foreground text-sm">
-    There is no node with this id on the backend any more, or the link is old.
+    This backend has no node with that ID. Check the backend on the <Link
+      href={back.href}
+      class="underline"
+    >
+      Nodes page
+    </Link> or look for a removal in the <Link href="/admin/audit" class="underline">
+      audit log
+    </Link>.
   </p>
 {:else}
   {@const load = loadWords(numbers)}
   <NodeShell
     title={node.name}
     flag={node.countryCode}
-    status={pill}
-    {verdict}
+    status={service}
+    verdict={service?.verdict}
+    next={service?.next === 'remove'
+      ? canWrite && !(tab === 'advanced' && part === 'remove')
+        ? { href: partHref('remove'), label: 'Turn on options' }
+        : null
+      : service?.next && service.next !== tab
+        ? {
+            href: tabHref(service.next),
+            label:
+              service.next === 'overview' ? 'View details' : 'Open ' + TAB_LABELS[service.next],
+          }
+        : null}
     {back}
     {tabs}
     current={tab}
@@ -575,44 +610,77 @@
           Backend <b class="text-foreground font-semibold">{backendName}</b>
         </span>{/if}
       {#if node.address}
-        <span class="text-foreground inline-flex items-center gap-1 font-mono text-xs">
+        <span class="text-foreground inline-flex min-w-0 items-center gap-1 font-mono text-xs">
           {node.address}<CopyButton
             value={node.address}
             label="Copy the node's address"
-            class="size-6"
+            class="size-6 max-sm:size-11"
           />
         </span>
       {/if}
-      {#if node.xrayVersion}<span>Xray {node.xrayVersion}</span>{/if}
+
       {#if load}<span>{load}</span>{/if}
     {/snippet}
     {#snippet actions()}
       <Button variant="outline" disabled={checking} onclick={checkNow}>
-        {checking ? 'Checking…' : 'Check now'}
+        {checking ? 'Checking…' : relay ? 'Check now' : 'Refresh backend'}
       </Button>
       {#if canWrite || (intent && !intent.retirement) || canFront}
         <NodeActions {slug} {node} {canWrite} {intent} onFront={canFront ? openFront : undefined} />
       {/if}
     {/snippet}
 
+    {#if !canWrite}
+      <p class="text-muted-foreground mb-3 text-sm">
+        {#if !manageOn}
+          Backend changes are off. Review settings on the
+          <Link href={back.href} class="underline underline-offset-4">Nodes page</Link>.
+        {:else if instance && !instance.setUp}
+          Set up or adopt this backend on the <Link href={back.href} class="underline">
+            Nodes page
+          </Link> to make changes.
+        {:else}
+          This backend is read-only.
+        {/if}
+      </p>
+    {/if}
+
+    {#if edgeSummary.isError || intents.isError || (relaySlug && (attention.isError || edgesQ.isError || relayQ.isError))}
+      <div
+        class="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border p-3 text-sm"
+        role="alert"
+      >
+        {intents.isError ? 'Setup and retirement status could not be read.' : ''}
+        {edgeSummary.isError ||
+        (relaySlug && (attention.isError || edgesQ.isError || relayQ.isError))
+          ? 'Address status could not be read.'
+          : ''}
+        <Button
+          variant="outline"
+          size="sm"
+          onclick={() => {
+            for (const q of [edgeSummary, intents, attention, edgesQ, relayQ])
+              if (q.isError) void q.refetch();
+          }}
+        >
+          Retry
+        </Button>
+      </div>
+    {/if}
     {#if tab === 'overview'}
       <OverviewTab
         {cells}
-        {problems}
+        problems={issues}
+        transportsHref={tabHref('transports')}
+        waysHref={tabHref('ways')}
         {edgeItems}
         onAttention={(item: AttentionItem) => runAttentionCall(item, attentionDeps)}
-        edgeError={!!relaySlug && attention.isError}
-        onCheckNow={checkNow}
-        {checking}
-        checkRows={rows}
+        checkRows={orderCheckRows(rows)}
         countries={checkCountries(rows, 3)}
         checksHref={tabHref('checks')}
         stats={peopleStats(numbers)}
         line={numbers.online?.line.map((p) => p.max) ?? []}
         modes={modesServed({ transports: node.transports, numbers }, reachOf)}
-        modeWarning={intent && !intent.modeEnabled
-          ? 'Members cannot pick its mode right now, so this node reaches nobody.'
-          : null}
         machine={machineRows({
           numbers,
           xrayVersion: node.xrayVersion,
@@ -632,7 +700,10 @@
         {#snippet notices()}
           {#if renaming}
             {@const rw = renameWords(renaming)}
-            <p class="flex flex-wrap items-center gap-2 text-sm" role="status">
+            <p
+              class="bg-popover flex flex-wrap items-center gap-2 rounded-xl border p-4 text-sm [overflow-wrap:anywhere]"
+              role="status"
+            >
               <StatusDot dot={rw.dot} />
               {rw.sentence}
               {#if canWrite && renaming.code === 'servers.rename_host_refused' && slug}
@@ -671,6 +742,7 @@
               onFront={openFront}
               onOpenRun={openRun}
               inlineRunId={runParam.value || null}
+              summary={service?.verdict}
             />
             <HandToRoleCard {slug} {intent} {canWrite} />
           {/if}
@@ -729,11 +801,9 @@
       <ChecksTab
         rows={matrix}
         countries={countriesOf(countriesQ.data?.countries ?? [], checkCountries(rows))}
-        {checking}
-        onCheck={checkNow}
         {onTodo}
         onAddress={openAddress}
-        note={CHECK_NOTE}
+        note={relay ? CHECK_NOTE : CHECK_NOTE + ' Refresh backend only updates the node status.'}
         empty={NODE_PAGE_EMPTY.noChecks}
       />
     {:else if tab === 'activity'}
@@ -745,10 +815,13 @@
         </p>
       {:else}
         <div class="bg-card rounded-xl border p-4 text-sm" data-testid="node-activity">
-          <p class="m-0">{NODE_PAGE_EMPTY.directActivity}</p>
+          <p class="m-0">
+            This node has no fronted addresses to track. For backend changes, open the audit log and
+            filter by action or date.
+          </p>
           <Link
             href="/admin/audit"
-            class="text-primary mt-2 inline-block underline underline-offset-4"
+            class="text-primary mt-2 inline-flex min-h-11 items-center underline underline-offset-4"
           >
             Audit log
           </Link>
@@ -798,17 +871,6 @@
       </AdvancedTab>
     {/if}
   </NodeShell>
-
-  {#if !canWrite}
-    <p class="text-muted-foreground mt-8 border-t pt-4 text-sm">
-      {#if !manageOn}
-        Changes from here are off. Turn them on from the
-        <Link href={back.href} class="underline underline-offset-4">Nodes page</Link>.
-      {:else if instance && !instance.setUp}
-        Changes are refused until this backend is set up or adopted from the Nodes page.
-      {/if}
-    </p>
-  {/if}
 
   {#snippet recent()}
     {#if relaySlug}
