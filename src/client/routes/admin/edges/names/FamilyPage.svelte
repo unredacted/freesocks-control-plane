@@ -27,6 +27,7 @@
   import Ellipsis from '@lucide/svelte/icons/ellipsis';
   import ListChecks from '@lucide/svelte/icons/list-checks';
   import Waypoints from '@lucide/svelte/icons/waypoints';
+  import * as Dialog from '@client/components/ui/dialog';
   import { Button } from '@client/components/ui/button';
   import { Checkbox } from '@client/components/ui/checkbox';
   import * as DropdownMenu from '@client/components/ui/dropdown-menu';
@@ -49,6 +50,7 @@
   } from '@client/lib/sniApi';
   import { putSniPreferences, sniPreferenceKeys } from '@client/lib/sniPreferencesApi';
   import { searchParam, setSearchParams } from '@client/lib/urlState.svelte';
+  import { transportName } from '@client/lib/transportName';
   import { router } from '@client/stores/router.svelte';
   import ConfirmDialog from '../components/ConfirmDialog.svelte';
   import NameDialog from '../components/NameDialog.svelte';
@@ -95,8 +97,12 @@
   const uid = $props.id();
   const family = familyQuery(() => slug);
   // The list answers to slugs it held before a rename: land on the one it has now.
-  const here = (to: string) =>
-    router.navigate(`${edgesPaths.family(to)}${router.search}`, { replace: true });
+  const here = (to: string) => {
+    const params = new URLSearchParams(router.search);
+    if (params.get('list') === slug) params.set('list', to);
+    const search = params.toString();
+    router.navigate(`${edgesPaths.family(to)}${search ? '?' + search : ''}`, { replace: true });
+  };
   $effect(() => {
     const current = family.data?.family.slug;
     if (current && current !== slug) here(current);
@@ -104,7 +110,8 @@
   const read = snisReader();
   const families = familiesQuery();
   const codeOf = (e: unknown) => (e instanceof ApiCallError ? e.payload.error.code : null);
-  const SELECT = 'border-border bg-background min-h-9 rounded-md border px-2 py-1.5 text-sm';
+  const SELECT =
+    'border-border bg-background max-w-full min-h-9 max-sm:min-h-11 rounded-md border px-2 py-1.5 text-sm';
 
   let busy = $state(false);
   async function run<T>(work: () => Promise<T>): Promise<T | null> {
@@ -129,8 +136,9 @@
       : [],
   );
   let group = $state<SniGroup | null>(null);
+  const activeGroup = $derived(group && view?.counts[group] ? group : null);
   let rows = $derived(
-    view ? (group ? view.rows[group] : SNI_GROUPS.flatMap((g) => view!.rows[g])) : [],
+    view ? (activeGroup ? view.rows[activeGroup] : SNI_GROUPS.flatMap((g) => view!.rows[g])) : [],
   );
   const openSni = (name: string) => router.navigate(edgesPaths.names({ sni: name }));
 
@@ -140,6 +148,9 @@
   let suggestOpen = $state(false);
   let renameOpen = $state(false);
   let removeOpen = $state(false);
+  let reviewTransports = false;
+  let transportsSection = $state<HTMLElement>();
+  let removeError = $state('');
   let moveOpen = $state(false);
   let moving = $state<string[]>([]);
   let retireOpen = $state(false);
@@ -216,8 +227,19 @@
   const networks = networksQuery();
   const setNetwork = (network: string | null) => run(() => updateFamily(slug, { network }));
   async function remove() {
-    removeOpen = false;
-    if ((await run(() => removeFamily(slug))) !== null) router.navigate(edgesPaths.sniLists());
+    if (busy || !family.data || family.data.bindings.length) return;
+    busy = true;
+    removeError = '';
+    try {
+      await removeFamily(slug);
+      removeOpen = false;
+      router.navigate(edgesPaths.sniLists());
+    } catch (e) {
+      removeError = sniErrorWords(codeOf(e));
+    } finally {
+      busy = false;
+      invalidateSni(qc);
+    }
   }
 
   // --- using it on a transport by hand (a node's "Add an SNI list" is the usual way) ----------
@@ -280,7 +302,13 @@
   <DropdownMenu.Root>
     <DropdownMenu.Trigger>
       {#snippet child({ props })}
-        <Button {...props} variant="ghost" size="icon-sm" aria-label={`More for ${r.name}`}>
+        <Button
+          {...props}
+          variant="ghost"
+          size="icon-sm"
+          class="max-sm:size-11"
+          aria-label={`More for ${r.name}`}
+        >
           <Ellipsis class="size-4" />
         </Button>
       {/snippet}
@@ -311,9 +339,17 @@
 {/snippet}
 
 {#if family.isPending}
-  <div class="space-y-3"><Skeleton class="h-6 w-72" /><Skeleton class="h-32 w-full" /></div>
+  <div class="space-y-3">
+    <Skeleton class="h-6 w-full max-w-72" /><Skeleton class="h-32 w-full" />
+  </div>
 {:else if family.isError}
-  <p class="text-destructive text-sm">{sniErrorWords(codeOf(family.error))}</p>
+  <div class="space-y-3">
+    <p role="alert" class="text-sm">
+      Could not load this SNI list. {sniErrorWords(codeOf(family.error))}
+    </p>
+    <Button variant="outline" onclick={() => family.refetch()}>Retry</Button>
+    <Button variant="link" href={edgesPaths.sniLists()}>SNI lists</Button>
+  </div>
 {:else if family.data && view}
   {@const f = family.data.family}
   {@const d = family.data}
@@ -321,68 +357,104 @@
     title={f.label}
     back={{ href: edgesPaths.sniLists(), label: 'SNI lists' }}
     status={listPill(f.enabled, d.bindings.length, view)}
-    class="mb-6"
+    class="mb-4 max-sm:[&_button]:min-h-11"
   >
     {#snippet meta()}
-      <span class="font-mono">{f.target.address}:{f.target.port}</span>
+      <span class="font-mono break-all">Cover site · {f.target.address}:{f.target.port}</span>
       {#if f.requireH2}<span>HTTP/2 only</span>{/if}
       {#if f.network}<span>{f.network.label}</span>{/if}
       <span>{usedByWords(d.bindings.length, null)}</span>
     {/snippet}
     {#snippet primary()}
-      <Button size="sm" disabled={busy} onclick={() => (addOpen = true)}>Add SNIs</Button>
+      <Button size="sm" class="max-sm:min-h-11" disabled={busy} onclick={() => (addOpen = true)}>
+        Add SNIs
+      </Button>
     {/snippet}
     {#snippet menu()}
       <DropdownMenu.Item onSelect={() => setSearchParams({ find: '1', list: f.slug })}>
         Find more SNIs
       </DropdownMenu.Item>
       <DropdownMenu.Item onSelect={() => (renameOpen = true)}>Rename</DropdownMenu.Item>
-      <DropdownMenu.Item onSelect={() => (removeOpen = true)}>Remove this list</DropdownMenu.Item>
+      <DropdownMenu.Item
+        onSelect={() => {
+          removeError = '';
+          removeOpen = true;
+        }}
+      >
+        Remove this list
+      </DropdownMenu.Item>
     {/snippet}
   </PageHeader>
 
-  <div class="space-y-6">
+  <div class="space-y-4">
     <SniProblems {problems} {busy} {onFix} />
 
-    <Card label="Transports using it" icon={Waypoints} count={d.bindings.length}>
-      <div class="divide-y border-t p-4 sm:px-[18px]">
-        {#each d.bindings as b (b.id)}
-          <FamilyPort binding={b} router={f.target.kind === 'sni-router'} />
-        {:else}
-          <p class="text-muted-foreground text-sm">
-            No transport uses it yet. Open a node's REALITY transport and choose Add an SNI list, or
-            pick one under Settings below.
-          </p>
-        {/each}
-      </div>
-    </Card>
-
-    <Card label="SNIs" icon={ListChecks} count={view.total}>
-      {#snippet right()}
-        <span class="flex flex-wrap justify-end gap-1.5" role="group" aria-label="Show">
+    <div
+      bind:this={transportsSection}
+      tabindex="-1"
+      class="focus-visible:ring-ring scroll-mt-4 rounded-xl focus-visible:ring-2"
+    >
+      <Card label="Transports using this list" icon={Waypoints} count={d.bindings.length}>
+        <div class="divide-y border-t p-4 sm:px-[18px]">
+          {#each d.bindings as b (b.id)}
+            <FamilyPort binding={b} router={f.target.kind === 'sni-router'} />
+          {:else}
+            <p class="text-muted-foreground text-sm">
+              No members get these names yet. Pick a REALITY transport with this cover site under
+              Settings below or add the list from a node.
+            </p>
+          {/each}
+        </div>
+      </Card>
+    </div>
+    <Card label="SNIs" icon={ListChecks}>
+      {#if view.total}
+        <div
+          class="flex flex-wrap items-center gap-1.5 px-4 pb-3 max-sm:[&_button]:min-h-11"
+          role="group"
+          aria-label="Show"
+        >
+          <Chip
+            label="All"
+            count={view.total}
+            tone="muted"
+            pressed={!activeGroup}
+            onclick={() => (group = null)}
+          />
           {#each SNI_GROUPS as g (g)}
             {#if view.counts[g] > 0}
               <Chip
                 label={GROUP_LABEL[g]}
                 count={view.counts[g]}
                 tone={g === 'blocked' ? 'warn' : g === 'preferred' ? 'accent' : 'muted'}
-                pressed={group === g}
+                pressed={activeGroup === g}
                 onclick={() => (group = group === g ? null : g)}
               />
             {/if}
           {/each}
-        </span>
-      {/snippet}
+        </div>
+        <p class="text-muted-foreground px-4 pb-3 text-xs">
+          Preferred includes any country. Open a name to see where it works or change its
+          preferences.
+        </p>
+      {/if}
       {#if rows.length === 0}
         <p class="text-muted-foreground border-t px-4 py-4 text-sm">
-          No SNIs yet. Add some, or find more its cover site serves.
+          Paste names with Add SNIs or
+          <Button
+            variant="link"
+            class="h-auto p-0 max-sm:min-h-11"
+            onclick={() => setSearchParams({ find: '1', list: f.slug })}
+          >
+            search the cover site
+          </Button>.
         </p>
       {:else}
         <div class="border-t">
           <SniTable
             {rows}
             curated={read.curated}
-            label={group ? GROUP_LABEL[group] : 'SNIs'}
+            label={activeGroup ? GROUP_LABEL[activeGroup] : 'SNIs'}
             showList={false}
             onOpen={openSni}
             action={rowAction}
@@ -391,7 +463,7 @@
       {/if}
     </Card>
 
-    <AdvancedFold label="What a member gets" hint="one sample member, on this list's transports">
+    <AdvancedFold label="What a member gets" hint="sample on this list">
       <MemberSample
         list={f.slug}
         onFix={(name) => {
@@ -401,12 +473,11 @@
       />
     </AdvancedFold>
 
-    <AdvancedFold
-      label="Settings"
-      {changed}
-      hint="on or off, network, HTTP/2, use it on a transport"
-    >
+    <AdvancedFold label="Settings" {changed} hint="network, checks and transports">
       <div class="bg-card space-y-5 rounded-xl border p-4 text-sm sm:p-[18px]">
+        <p class="text-muted-foreground">
+          Changes save immediately for {f.label} and apply to all transports using it.
+        </p>
         <div class="flex items-start gap-3">
           <Switch
             id={`${uid}-enabled`}
@@ -477,7 +548,7 @@
                 void bind();
               }}
             >
-              <label>
+              <label class="min-w-0 max-w-full">
                 <span class="text-muted-foreground mb-1 block">Backend</span>
                 <select bind:value={backendSlug} onchange={loadInbounds} class={SELECT}>
                   {#each backends as b (b.slug)}
@@ -485,7 +556,7 @@
                   {/each}
                 </select>
               </label>
-              <label>
+              <label class="min-w-0 max-w-full">
                 <span class="text-muted-foreground mb-1 block">REALITY transport</span>
                 <select bind:value={transportUuid} class={SELECT}>
                   {#each transports as i (i.uuid)}
@@ -562,11 +633,59 @@
     if (name) void run(() => actOnNames(slug, 'retire', [name]));
   }}
 />
-<ConfirmDialog
-  bind:open={removeOpen}
-  title="Remove this list?"
-  body="Stop managing its SNIs on every transport first."
-  confirmLabel="Remove"
-  danger
-  onConfirm={remove}
-/>
+{#if family.data}
+  {@const detail = family.data}
+  {#if detail.bindings.length}
+    <Dialog.Root bind:open={removeOpen}>
+      <Dialog.Content
+        class="max-h-[90dvh] overflow-y-auto sm:max-w-md max-sm:[&_button]:min-h-11"
+        onCloseAutoFocus={(event) => {
+          if (reviewTransports) {
+            reviewTransports = false;
+            event.preventDefault();
+            transportsSection?.focus();
+            transportsSection?.scrollIntoView({ block: 'start' });
+          }
+        }}
+      >
+        <Dialog.Header>
+          <Dialog.Title class="break-all">{detail.family.label} is in use</Dialog.Title>
+          <Dialog.Description>
+            Choose Stop managing on each transport before removing this list. Look under More if
+            needed. Names already on the transport stay there.
+          </Dialog.Description>
+        </Dialog.Header>
+        <ul class="divide-y rounded-lg border text-sm">
+          {#each detail.bindings as b (b.id)}
+            <li class="break-all p-3">{transportName(b.inboundTag)} · {b.backendSlug}</li>
+          {/each}
+        </ul>
+        <Dialog.Footer>
+          <Button variant="outline" onclick={() => (removeOpen = false)}>Cancel</Button>
+          <Button
+            onclick={() => {
+              reviewTransports = true;
+              removeOpen = false;
+            }}
+          >
+            Review transports
+          </Button>
+        </Dialog.Footer>
+      </Dialog.Content>
+    </Dialog.Root>
+  {:else}
+    <ConfirmDialog
+      bind:open={removeOpen}
+      title={`Remove ${detail.family.label}?`}
+      body={detail.family.counts.burned
+        ? 'Permanently blocked names stay blocked. The list stays disabled and loses all other names and discovery results.'
+        : 'No transport uses this list. Removing it deletes its names and discovery results. You cannot undo this.'}
+      confirmLabel="Remove"
+      danger
+      {busy}
+      onConfirm={() => void remove()}
+    >
+      {#if removeError}<p role="alert" class="text-destructive text-sm">{removeError}</p>{/if}
+    </ConfirmDialog>
+  {/if}
+{/if}

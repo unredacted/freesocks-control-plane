@@ -17,7 +17,6 @@ import {
   preferredPill,
   ranksOf,
   sniProblems,
-  snisLine,
   snisView,
   transportBars,
   transportPill,
@@ -162,11 +161,6 @@ describe('the SNIs view', () => {
     ]);
     const blocked = v.rows.blocked.find((r) => r.name === 'blocked.example')!;
     expect(blocked.cells[0]!.tone).toBe('bad');
-  });
-
-  test('the line under the title counts SNIs, lists and problems', () => {
-    expect(snisLine(22, 2, 3)).toBe('22 SNIs on 2 SNI lists · 3 to look at');
-    expect(snisLine(1, 1, 0)).toBe('1 SNI on 1 SNI list');
   });
 
   test('ordinals', () => {

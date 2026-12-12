@@ -2,12 +2,10 @@
  * Everything the SNIs tab reads, once per component that asks (the reads
  * share their query keys, so a second reader costs nothing): the SNI
  * settings (for the censored countries), every list and its SNIs, every
- * country's order, and what follows from them (lib/snisModel.ts). The header,
- * both views and the badges count problems through this one reader, so they
- * always agree.
+ * country's order, and what follows from them (lib/snisModel.ts).
  */
-import { createQueries } from '@tanstack/svelte-query';
-import { familiesQuery, sniConfigQuery } from '@client/lib/sniApi';
+import { createQueries, useQueryClient } from '@tanstack/svelte-query';
+import { familiesQuery, sniConfigQuery, sniKeys } from '@client/lib/sniApi';
 import { familyDetailsQueries } from '@client/lib/sniPageApi';
 import { fetchSniPreferences, sniPreferenceKeys } from '@client/lib/sniPreferencesApi';
 import type { SniPreferenceView } from '../../../../../../shared/contracts/sniPreferences';
@@ -15,6 +13,7 @@ import { ranksOf, sniProblems } from './snisModel';
 import { countryTabs, pageNames } from './sniPageWords';
 
 export function snisReader() {
+  const qc = useQueryClient();
   const config = sniConfigQuery();
   const families = familiesQuery();
   const details = familyDetailsQueries(() => families.data?.families ?? []);
@@ -36,6 +35,11 @@ export function snisReader() {
     config,
     families,
     details,
+    retryDetails() {
+      for (const slug of Object.keys(details.errorOf)) {
+        void qc.refetchQueries({ queryKey: sniKeys.family(slug) });
+      }
+    },
     /** The censored countries, in their list's order (a column each). */
     get curated() {
       return curated;

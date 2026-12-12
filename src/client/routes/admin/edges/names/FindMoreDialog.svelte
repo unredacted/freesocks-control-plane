@@ -20,7 +20,6 @@
    *   onClose   closed (the page drops `?find=`, `?list=`, `?network=`)
    */
   import { useQueryClient } from '@tanstack/svelte-query';
-  import { toast } from 'svelte-sonner';
   import { Button } from '@client/components/ui/button';
   import { Label } from '@client/components/ui/label';
   import { Skeleton } from '@client/components/ui/skeleton';
@@ -68,11 +67,26 @@
   let looked = $state<string | null>(null);
   let pasted = $state('');
   let busy = $state(false);
+  let failure = $state('');
+  let searching = $state(false);
+  let retryCover = $state(false);
+  function clearResult() {
+    failure = '';
+    looked = null;
+    retryCover = false;
+  }
+  function choose(next: Where) {
+    clearResult();
+    where = next;
+  }
 
   // Opening: `?list=` / `?network=` pick where, and skip to Look.
   let wasOpen = false;
+  // Ignore late results if the dialog was closed and reopened on another list.
+  let session = 0;
   $effect(() => {
     if (open && !wasOpen) {
+      session++;
       const q = router.searchParams;
       const list = q.get('list');
       const network = q.get('network');
@@ -82,7 +96,7 @@
           ? { kind: 'network', slug: network }
           : null;
       step = where ? 'look' : 'where';
-      looked = null;
+      clearResult();
       pasted = '';
     }
     wasOpen = open;
@@ -90,24 +104,34 @@
 
   let lists = $derived(hunt.data?.families ?? []);
   let networks = $derived(hunt.data?.networks ?? []);
+  // A discovery link may predate the list's rename.
   let chosen = $derived.by(() => {
     if (!where) return null;
     const w = where;
     if (w.kind === 'family') {
-      const f = lists.find((l) => l.slug === w.slug);
-      return { ...w, label: f?.label ?? w.slug, found: f?.candidates ?? null };
+      const current = families.data?.families.find(
+        (f) => f.slug === w.slug || f.formerSlugs?.includes(w.slug),
+      );
+      const slug = current?.slug ?? w.slug;
+      const f = lists.find((l) => l.slug === slug);
+      return {
+        ...w,
+        slug,
+        label: f?.label ?? current?.label ?? w.slug,
+        found: f?.candidates ?? null,
+      };
     }
     const n = networks.find((x) => x.slug === w.slug);
     return { ...w, label: n?.label ?? w.slug, found: n?.candidates ?? null };
   });
   const network = huntNetworkQuery(() =>
-    where?.kind === 'network' && step === 'pick' ? where.slug : '',
+    open && where?.kind === 'network' && step === 'pick' ? where.slug : '',
   );
 
   const STEPS: StepDialogStep[] = [
-    { id: 'where', title: 'Where to look' },
-    { id: 'look', title: 'Look' },
-    { id: 'pick', title: 'Pick' },
+    { id: 'where', title: 'Choose a list or network' },
+    { id: 'look', title: 'Find names' },
+    { id: 'pick', title: 'Review names' },
   ];
   let steps = $derived(
     STEPS.map((s) => ({
@@ -116,18 +140,22 @@
         s.id === 'where' && chosen
           ? chosen.label
           : s.id === 'look' && step === 'pick'
-            ? (looked ?? 'Skipped')
+            ? looked
+              ? 'Search requested'
+              : 'Previous results'
             : undefined,
     })),
   );
   let done = $derived(step === 'pick' ? ['where', 'look'] : step === 'look' ? ['where'] : []);
 
   async function run<T>(work: () => Promise<T>): Promise<T | null> {
+    const start = session;
+    clearResult();
     busy = true;
     try {
       return await work();
     } catch (e) {
-      toast.error(sniErrorWords(codeOf(e)));
+      if (start === session) failure = sniErrorWords(codeOf(e));
       return null;
     } finally {
       busy = false;
@@ -136,8 +164,10 @@
   }
 
   async function lookAtCover() {
-    if (where?.kind !== 'family') return;
-    const slug = where.slug;
+    if (chosen?.kind !== 'family') return;
+    const slug = chosen.slug;
+    const start = session;
+    searching = true;
     const host = families.data?.families.find((f) => f.slug === slug)?.target.address ?? null;
     // An address literal has no certificate logs to read.
     const literal = !host || /^[\d.]+$/.test(host) || host.includes(':');
@@ -145,21 +175,30 @@
       const cert = await readTargetCert(slug);
       return { cert, ct: cert.ok && !literal ? await lookUpCt([host!], { family: slug }) : null };
     });
-    if (!r) return;
-    looked = r.cert.ok
-      ? lookedWords(r.cert, r.ct)
-      : (CHECK_WORDS[r.cert.code ?? ''] ?? 'The cover site could not be read.');
+    searching = false;
+    if (start !== session) return;
+    if (!r) {
+      retryCover = true;
+      return;
+    }
+    if (!r.cert.ok) {
+      retryCover = true;
+      failure = CHECK_WORDS[r.cert.code ?? ''] ?? 'The cover site could not be read.';
+      return;
+    }
+    looked = lookedWords(r.cert, r.ct);
   }
 
   async function paste() {
-    if (!where || pasted.trim() === '') return;
+    if (!chosen || pasted.trim() === '') return;
+    const start = session;
     const body =
-      where.kind === 'family'
-        ? { family: where.slug, text: pasted }
-        : { network: where.slug, text: pasted };
+      chosen.kind === 'family'
+        ? { family: chosen.slug, text: pasted }
+        : { network: chosen.slug, text: pasted };
     const r = await run(() => importCandidates(body));
-    if (!r) return;
-    looked = huntImportWords(r);
+    if (!r || start !== session) return;
+    looked = huntImportWords(r) + ' Review results before adding names to a list.';
     pasted = '';
   }
 
@@ -175,12 +214,16 @@
     listOpen = true;
   }
 
-  const DESCRIPTION = {
-    where:
-      'Pick an SNI list to find more SNIs its cover site serves, or a network to find sites on it.',
-    look: 'Looking is optional: what was found before is already waiting on the next step.',
-    pick: 'Add the SNIs you want. Each is checked against its list’s cover site before it is used.',
-  } as const;
+  const off = $derived(hunt.data && !hunt.data.config.enabled);
+  const description = $derived(
+    step === 'where'
+      ? 'Choose a list to find names for its cover site, or a network to find possible cover sites.'
+      : step === 'pick'
+        ? 'Select names to add to a list. Each name must pass the list’s checks before members can use it.'
+        : chosen?.found?.total
+          ? `${chosen.found.ready} usable of ${chosen.found.total} found. Review these results or check more names.`
+          : 'Search results stay separate from the names members use.',
+  );
 </script>
 
 <StepDialog
@@ -189,40 +232,50 @@
   {steps}
   current={step}
   {done}
-  onStep={(id) => (step = id as typeof step)}
-  description={DESCRIPTION[step]}
-  railNote="Sources are public only. Nothing found is used until you add it to an SNI list."
-  running={busy}
-  onBack={step === 'where' ? undefined : () => (step = step === 'pick' ? 'look' : 'where')}
+  onStep={busy ? undefined : (id) => (step = id as typeof step)}
+  heading={step === 'where'
+    ? undefined
+    : `${step === 'pick' ? 'Review names' : 'Find names'} · ${chosen?.label ?? ''}`}
+  {description}
+  railNote="Searches use public sources. Nothing changes for members until you add names to a list."
+  onBack={busy || step === 'where' ? undefined : () => (step = step === 'pick' ? 'look' : 'where')}
   onContinue={step === 'pick'
     ? onClose
     : () => {
         step = step === 'where' ? 'look' : 'pick';
       }}
-  continueLabel={step === 'pick' ? 'Done' : step === 'look' ? 'Show what was found' : 'Continue'}
-  continueDisabled={step === 'where' && !where}
+  continueLabel={step === 'pick' ? 'Done' : step === 'look' ? 'Review results' : 'Continue'}
+  continueDisabled={busy || !hunt.data || (step === 'where' && !where)}
   onOpenChange={(o) => {
     if (!o) onClose();
   }}
 >
+  {#if off && step !== 'pick'}
+    <div class="bg-warning-soft mb-4 flex flex-wrap items-center gap-3 rounded-lg p-3 text-sm">
+      <p class="min-w-0 flex-1">
+        Discovery is off. You can queue names and review previous results.
+      </p>
+      <Button
+        size="sm"
+        variant="outline"
+        disabled={busy}
+        onclick={() => void run(() => patchSniConfig({ hunt: { enabled: true } }))}
+      >
+        Turn it on
+      </Button>
+    </div>
+  {/if}
+  {#if failure && !retryCover}
+    <p class="text-destructive mb-3 text-sm" role="alert">{failure}</p>
+  {/if}
   {#if hunt.isPending}
     <Skeleton class="h-32 w-full" />
   {:else if hunt.isError}
-    <p class="text-destructive text-sm">{sniErrorWords(codeOf(hunt.error))}</p>
+    <p class="text-destructive text-sm" role="alert">
+      Could not load lists and networks. {sniErrorWords(codeOf(hunt.error))}
+    </p>
+    <Button variant="outline" onclick={() => hunt.refetch()}>Retry</Button>
   {:else if step === 'where'}
-    {#if hunt.data && !hunt.data.config.enabled}
-      <div class="bg-warning-soft mb-4 flex flex-wrap items-center gap-3 rounded-lg p-3 text-sm">
-        <p class="min-w-0 flex-1">Finding SNIs is off, so nothing new is looked up.</p>
-        <Button
-          size="sm"
-          variant="outline"
-          disabled={busy}
-          onclick={() => void run(() => patchSniConfig({ hunt: { enabled: true } }))}
-        >
-          Turn it on
-        </Button>
-      </div>
-    {/if}
     <fieldset class="space-y-4">
       <legend class="sr-only">Where to look</legend>
       {#each [{ title: 'For an SNI list', kind: 'family' as const, items: lists }, { title: 'On a network', kind: 'network' as const, items: networks }] as group (group.kind)}
@@ -232,7 +285,7 @@
               {group.title}
             </p>
             {#each group.items as item (item.slug)}
-              {@const on = where?.kind === group.kind && where.slug === item.slug}
+              {@const on = chosen?.kind === group.kind && chosen.slug === item.slug}
               <label
                 class={cn(
                   'flex cursor-pointer items-center gap-3 rounded-lg border px-3 py-2.5 text-sm',
@@ -244,7 +297,7 @@
                   name={`${uid}-where`}
                   class="accent-primary"
                   checked={on}
-                  onchange={() => (where = { kind: group.kind, slug: item.slug })}
+                  onchange={() => choose({ kind: group.kind, slug: item.slug })}
                 />
                 <span class="min-w-0 flex-1 font-medium">{item.label}</span>
                 <span class="text-muted-foreground text-xs">
@@ -257,43 +310,56 @@
       {/each}
       {#if lists.length === 0 && networks.length === 0}
         <p class="text-muted-foreground text-sm">
-          No SNI list and no network yet. Make an SNI list first; its cover site is where more SNIs
-          are found.
+          Create a list with a cover site before searching for names.
         </p>
+        <Button
+          onclick={() => {
+            from = { kind: 'site' };
+            listOpen = true;
+          }}
+        >
+          New SNI list
+        </Button>
       {/if}
     </fieldset>
   {:else if step === 'look' && chosen}
-    <div class="space-y-6 text-sm">
+    <div class="space-y-4 text-sm max-sm:[&_button:not([role=checkbox])]:min-h-11">
       {#if chosen.kind === 'family'}
         <div class="space-y-2">
-          <p class="font-medium">Ask its cover site and the certificate logs</p>
+          <p class="font-medium">Search the cover site</p>
           <p class="text-muted-foreground">
-            FCP reads the hostnames on the cover site's certificate, then the public certificate
-            logs for more of them. Each one is checked against the cover site.
+            Read the site’s certificate. For hostnames, also search public certificate logs.
           </p>
-          <Button size="sm" disabled={busy} onclick={lookAtCover}>Look now</Button>
+          {#if failure && retryCover}
+            <p role="alert" class="bg-warning-soft rounded-lg p-3">
+              {failure} Check the cover site and retry, or paste names below.
+            </p>
+          {/if}
+          <Button size="sm" disabled={busy || off || families.isPending} onclick={lookAtCover}>
+            {searching ? 'Searching…' : retryCover ? 'Try again' : 'Search now'}
+          </Button>
         </div>
       {:else}
         <p class="text-muted-foreground">
-          {chosen.found
-            ? `${chosen.found.total} found on ${chosen.label} so far, ${chosen.found.ready} usable.`
-            : ''}
-          The top-sites search and where this network's nodes are live in SNI settings, under Finding
-          SNIs.
+          Check names against this network. To configure the top-sites search, open Finding SNIs in
+          SNI settings.
         </p>
       {/if}
       <div class="space-y-2">
-        <Label for={`${uid}-paste`} class="font-medium">Or paste hostnames, one per line</Label>
+        <Label for={`${uid}-paste`} class="font-medium">
+          {chosen.kind === 'family' ? 'Or paste' : 'Paste'} hostnames, one per line
+        </Label>
         <textarea
           id={`${uid}-paste`}
           bind:value={pasted}
-          rows="4"
+          disabled={busy}
+          rows="3"
           spellcheck="false"
           autocapitalize="off"
           class="border-input focus-visible:ring-ring/50 w-full rounded-md border bg-transparent px-3 py-2 font-mono outline-none focus-visible:ring-3"
         ></textarea>
         <Button size="sm" variant="outline" disabled={busy || pasted.trim() === ''} onclick={paste}>
-          Check them
+          {off ? 'Queue for later' : 'Check them'}
         </Button>
       </div>
       {#if looked}
@@ -301,9 +367,12 @@
       {/if}
     </div>
   {:else if step === 'pick' && chosen}
-    <div class="space-y-6 text-sm">
+    <div class="space-y-4 text-sm max-sm:[&_button:not([role=checkbox])]:min-h-11">
       {#if chosen.kind === 'network'}
-        {#if network.data && network.data.groups.length > 0}
+        {#if network.isError}
+          <p role="alert">Could not load possible cover sites.</p>
+          <Button variant="outline" onclick={() => network.refetch()}>Retry</Button>
+        {:else if network.data && network.data.groups.length > 0}
           <div class="space-y-2">
             <p class="font-medium">Possible cover sites, by address</p>
             <ul class="divide-y rounded-lg border" aria-label="Sites by address">
