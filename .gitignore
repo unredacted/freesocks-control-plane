@@ -84,8 +84,11 @@ coverage/
 
 # Misc
 CLAUDE.md
+AGENTS.md
 # Local-only Claude Code working dir (plans contain unpatched-vuln details; never commit)
 .claude/
+brand/
+research/
 
 # Compatibility artifacts contain disposable credentials; never commit them.
 test-results/
