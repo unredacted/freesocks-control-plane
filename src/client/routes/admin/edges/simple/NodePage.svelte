@@ -52,7 +52,7 @@
     type NodeTab,
   } from '../../servers/lib/nodeSections';
   import { waysStrip } from '../../servers/lib/nodeOverview';
-  import { NODE_PAGE_EMPTY, headerPill } from '../../servers/lib/nodePageWords';
+  import { serviceStatus } from '../../servers/lib/nodeService';
   import {
     addressMatrix,
     CHECKS_WORDS,
@@ -79,7 +79,7 @@
   import RunProgress from '../../servers/components/RunProgress.svelte';
   import { runAttentionCall } from '../lib/attentionCalls';
   import { attentionCallDeps } from '../lib/attentionCallDeps';
-  import { originSentence, statusOf } from '../lib/statusWords';
+  import { statusOf } from '../lib/statusWords';
   import OriginNotices from '../relay/OriginNotices.svelte';
   import OriginDrawers from '../relay/OriginDrawers.svelte';
   import DeleteRelayDialog from '../relay/DeleteRelayDialog.svelte';
@@ -233,6 +233,14 @@
     if (r.todo.action === 'replace')
       setSearchParams({ ...tabPatch('ways'), address: worstAddress(r) });
   }
+  const service = $derived(
+    serviceStatus({
+      origin: status,
+      checks: matrix,
+      warnings: edgeItems.some((i) => i.severity !== 'info'),
+      incomplete: attention.isError || edgesQ.isError || listenersQ.isError || countriesQ.isError,
+    }),
+  );
   let deleteOpen = $state(false);
   let checking = $state(false);
   async function checkNow() {
@@ -251,9 +259,9 @@
 </script>
 
 {#if notFound}
-  <PageHeader title="Node not found" {back} />
+  <PageHeader title="Origin not found" {back} />
   <p class="text-muted-foreground text-sm">
-    There is no fronted node called "{slug}". It may have been removed, or the link is old.
+    This origin may have been removed. Check the list of origins added by hand under Nodes.
   </p>
 {:else if !relay || resolving}
   <PageHeader title={slug} mono {back} />
@@ -263,14 +271,17 @@
     <div class="space-y-3"><Skeleton class="h-6 w-72" /><Skeleton class="h-32 w-full" /></div>
   {/if}
 {:else}
-  {@const pill = status
-    ? headerPill(status.dot, edgeItems.filter((i) => i.severity !== 'info').length)
-    : null}
   <NodeShell
     title={relay.label ?? (panelNode ? panelNode.nodeName : relay.slug)}
     flag={relay.locationCode}
-    status={pill}
-    verdict={status ? originSentence(status, { onNode: true }) : null}
+    status={service}
+    verdict={service.verdict}
+    next={service.next && service.next !== 'remove' && service.next !== tab
+      ? {
+          href: tabHref(service.next),
+          label: service.next === 'overview' ? 'View details' : 'Open ' + TAB_LABELS[service.next],
+        }
+      : null}
     {back}
     {tabs}
     current={tab}
@@ -279,7 +290,6 @@
   >
     {#snippet chips()}
       {#if !panelNode}<Chip label="Added by hand" tone="muted" />{/if}
-      <Chip label="Fronted" tone="accent" />
     {/snippet}
     {#snippet meta()}
       {#if relay.locationCode}<span>{countryName(relay.locationCode, 'en')}</span>{/if}
@@ -291,15 +301,31 @@
       </Button>
     {/snippet}
 
+    {#if attention.isError || edgesQ.isError || listenersQ.isError || countriesQ.isError}
+      <div
+        class="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border p-3 text-sm"
+        role="alert"
+      >
+        Some address or check results could not be read.
+        <Button
+          size="sm"
+          variant="outline"
+          onclick={() => {
+            for (const q of [attention, edgesQ, listenersQ, countriesQ])
+              if (q.isError) void q.refetch();
+          }}
+        >
+          Retry
+        </Button>
+      </div>
+    {/if}
     {#if tab === 'overview'}
       <OverviewTab
         {cells}
         problems={[]}
         {edgeItems}
         onAttention={(item) => runAttentionCall(item, attentionDeps)}
-        edgeError={attention.isError}
-        onCheckNow={checkNow}
-        {checking}
+        waysHref={tabHref('ways')}
         checkRows={null}
         countries={[]}
         checksHref={tabHref('checks')}
@@ -336,12 +362,12 @@
       <ChecksTab
         rows={matrix}
         countries={countriesQ.data?.countries ?? []}
-        {checking}
-        onCheck={checkNow}
         {onTodo}
         onAddress={(id) => setSearchParams({ ...tabPatch('ways'), address: id })}
         note={CHECKS_WORDS.byHandNote}
-        empty={NODE_PAGE_EMPTY.noChecks}
+        empty={countriesQ.isError || edgesQ.isError || listenersQ.isError
+          ? 'Country results are unavailable.'
+          : 'No country results yet for the published addresses. Use Check now to request a check.'}
       />
     {:else if tab === 'activity'}
       <ActivityTab {slug} {detailsHref} {runHref} />
@@ -361,9 +387,9 @@
               class="border-border/70 flex flex-wrap items-center gap-3 border-t px-4 py-3 text-[13.5px] sm:px-[18px]"
             >
               <span class="min-w-0 flex-1 basis-60">
-                <b class="font-semibold">Remove this node</b>
+                <b class="font-semibold">Remove this origin</b>
                 <span class="text-muted-foreground block">
-                  Its provider addresses are deleted and members stop getting it.
+                  Review which addresses will be deleted and what members will receive afterwards.
                 </span>
               </span>
               <Button

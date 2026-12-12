@@ -16,6 +16,7 @@
    *
    * Props: slug, node, canWrite, intent (the enrolled node behind it, if any), onFront?
    */
+  import { tick } from 'svelte';
   import { useQueryClient } from '@tanstack/svelte-query';
   import ChevronDown from '@lucide/svelte/icons/chevron-down';
   import { Button } from '@client/components/ui/button';
@@ -78,7 +79,41 @@
     }
   }
 
+  let reviewing = $state(false);
+  let original = $state<NodeView>();
+  let editError = $state('');
+  let heading = $state<HTMLElement>();
+  let trigger = $state<HTMLButtonElement | null>(null);
+  const stale = $derived(
+    original &&
+      (original.nodeUuid !== node.nodeUuid ||
+        original.name !== node.name ||
+        original.port !== node.port ||
+        original.countryCode !== node.countryCode ||
+        original.address !== node.address),
+  );
+  const changes = $derived(
+    [
+      { label: 'Name', from: node.name, to: name.trim() },
+      { label: 'Address', from: node.address ?? '', to: address.trim() },
+      {
+        label: 'Port',
+        from: String(node.port ?? ''),
+        to: port.trim() ? String(Number(port)) : String(node.port ?? ''),
+      },
+      { label: 'Country code', from: node.countryCode ?? '', to: country.trim().toUpperCase() },
+    ].filter((c) => c.from !== c.to),
+  );
+  async function step(review: boolean) {
+    reviewing = review;
+    editError = '';
+    await tick();
+    heading?.focus();
+  }
   function startEdit() {
+    original = node;
+    reviewing = false;
+    editError = '';
     name = node.name;
     address = node.address ?? '';
     port = node.port === null ? '' : String(node.port);
@@ -91,13 +126,17 @@
    * new name is a rename of its own (it moves every reference to the name).
    */
   async function saveEdit() {
+    if (busy || !canWrite || stale || !changes.length || !name.trim()) return;
+    if (!reviewing) {
+      await step(true);
+      return;
+    }
     const fields: Parameters<typeof updateNode>[2] = {};
     const newName = name.trim();
     if (address.trim() !== (node.address ?? '')) fields.address = address.trim();
     if (port.trim() !== '' && Number(port) !== node.port) fields.port = Number(port);
     if (country.trim().toUpperCase() !== (node.countryCode ?? ''))
       fields.countryCode = country.trim().toUpperCase();
-    editOpen = false;
     // One Save: a rename starts only when the rest of the edit went through
     // (or there was none), never after a refused one.
     if (Object.keys(fields).length > 0) {
@@ -108,18 +147,31 @@
       } finally {
         busy = false;
       }
-      if (!op || op.state === 'refused' || op.state === 'outcome_unknown') return;
+      if (!op) {
+        editError = 'Could not confirm the update. Check the backend before trying again.';
+        return;
+      }
+      if (op.state === 'refused') {
+        editError = 'The backend did not accept the changes. Review your entries and try again.';
+        return;
+      }
+      if (op.state === 'outcome_unknown') {
+        editOpen = false;
+        return;
+      }
     }
     if (newName !== node.name) await rename(newName);
+    else editOpen = false;
   }
 
   async function rename(to: string) {
     busy = true;
     try {
       await renameNode(slug, node.nodeUuid, to);
+      editOpen = false;
       toast.success(`Renaming ${node.name} to ${to}. Members keep connecting.`);
     } catch (e) {
-      toast.error(serverErrorWords(codeOf(e)));
+      editError = serverErrorWords(codeOf(e));
     } finally {
       busy = false;
       invalidateServers(qc);
@@ -129,7 +181,7 @@
   // A role-requested retirement is decided in the activation section instead.
   let retirable = $derived(!!intent && !intent.retirement);
   async function retire() {
-    if (!intent) return;
+    if (!intent || !retirable) return;
     retireOpen = false;
     busy = true;
     try {
@@ -150,13 +202,18 @@
 
 {#if layout === 'list'}
   <!-- Advanced, Pause or remove: each action with what it does. -->
-  <ul class="divide-border/70 divide-y text-[13.5px]" aria-label="Pause or remove">
+  <ul
+    class="divide-border/70 divide-y text-[13.5px] max-sm:[&_button]:min-h-11"
+    aria-label="Pause or remove"
+  >
     {#if canWrite}
       {#if node.isDisabled}
         <li class="flex flex-wrap items-center gap-3 px-4 py-3 sm:px-[18px]">
           <span class="min-w-0 flex-1 basis-60">
             <b class="font-semibold">Turn on</b>
-            <span class="text-muted-foreground block">The node serves members again.</span>
+            <span class="text-muted-foreground block">
+              Re-enables this node on the backend. Check its status after turning it on.
+            </span>
           </span>
           <Button
             size="sm"
@@ -172,7 +229,7 @@
           <span class="min-w-0 flex-1 basis-60">
             <b class="font-semibold">Pause</b>
             <span class="text-muted-foreground block">
-              Turns the node off on the backend. Its keys stay; turn it on again any time.
+              Disconnects members until you turn the node back on. Their keys stay assigned.
             </span>
           </span>
           <Button size="sm" variant="outline" disabled={busy} onclick={() => (offOpen = true)}>
@@ -186,7 +243,8 @@
         <span class="min-w-0 flex-1 basis-60">
           <b class="font-semibold">Retire</b>
           <span class="text-muted-foreground block">
-            Members lose it at once, then FCP takes it apart step by step.
+            Stops member access immediately. FCP removes the addresses and backend record, then
+            waits for machine cleanup.
           </span>
         </span>
         <Button
@@ -224,7 +282,7 @@
         <span class="min-w-0 flex-1 basis-60">
           <b class="font-semibold">Remove from the backend only</b>
           <span class="text-muted-foreground block">
-            The row goes; the node process may keep running.
+            Deletes the backend record. The process on the machine may keep running.
           </span>
         </span>
         <Button
@@ -248,18 +306,21 @@
   <DropdownMenu.Root>
     <DropdownMenu.Trigger>
       {#snippet child({ props })}
-        <Button {...props} variant="outline" disabled={busy}>
+        <Button {...props} bind:ref={trigger} variant="outline" disabled={busy}>
           More <ChevronDown aria-hidden="true" />
         </Button>
       {/snippet}
     </DropdownMenu.Trigger>
-    <DropdownMenu.Content align="end" class="w-64">
+    <DropdownMenu.Content
+      align="end"
+      class="w-64 max-w-[calc(100vw-1rem)] max-sm:[&_[role=menuitem]]:min-h-11"
+    >
       {#if onFront}
         <DropdownMenu.Item onSelect={onFront}>Front this node…</DropdownMenu.Item>
         {#if canWrite || retirable}<DropdownMenu.Separator />{/if}
       {/if}
       {#if canWrite}
-        <DropdownMenu.Item onSelect={startEdit}>Edit…</DropdownMenu.Item>
+        <DropdownMenu.Item onSelect={startEdit}>Edit or rename…</DropdownMenu.Item>
         {#if node.isDisabled}
           <DropdownMenu.Item onSelect={() => act(() => nodeAction(slug, node.nodeUuid, 'enable'))}>
             Turn on
@@ -293,45 +354,49 @@
 <ConfirmDialog
   bind:open={restartOpen}
   title={`Restart ${node.name}?`}
-  body="People connected through it are cut off for a few seconds and reconnect on their own."
+  body={`The backend last reported ${node.usersOnline} online. Restarting briefly disconnects them. Their apps should reconnect automatically.`}
   confirmLabel="Restart"
   onConfirm={() => {
     restartOpen = false;
+    if (!canWrite || node.isDisabled) return;
     void act(() => nodeAction(slug, node.nodeUuid, 'restart'));
   }}
 />
 <ConfirmDialog
   bind:open={offOpen}
   title={`Pause ${node.name}?`}
-  body="It is turned off on the backend: nobody can connect through it until it is turned on again."
+  body={`Members cannot connect through this node until you turn it on again. Their keys stay assigned. The backend last reported ${node.usersOnline} online.`}
   confirmLabel="Pause"
   danger
   onConfirm={() => {
     offOpen = false;
+    if (!canWrite || node.isDisabled) return;
     void act(() => nodeAction(slug, node.nodeUuid, 'disable'));
   }}
 />
 <ConfirmDialog
   bind:open={removeOpen}
-  title={`Remove ${node.name}?`}
-  body="It is off, so nobody is on it. The panel forgets it, and the node role does not add it back unless you ask."
+  title={`Stop and remove ${node.name}?`}
+  body="This node is paused. Removing its backend record keeps the node role from adding it back unless you ask."
   typed={node.name}
-  confirmLabel="Remove"
+  confirmLabel="Stop and remove"
   danger
   onConfirm={() => {
     removeOpen = false;
+    if (!node.isDisabled || !canWrite) return;
     void act(() => deleteNode(slug, node.nodeUuid, false));
   }}
 />
 <ConfirmDialog
   bind:open={removeOnlyOpen}
   title={`Remove ${node.name} from the backend only?`}
-  body="The panel forgets it, but the node keeps serving people until it is stopped on the machine. To stop it first, turn it off and choose Stop and remove."
+  body="This deletes the backend record. The process may keep running on the machine. To stop it first, pause the node and choose Stop and remove."
   typed={node.name}
-  confirmLabel="Remove from the panel"
+  confirmLabel="Remove from backend"
   danger
   onConfirm={() => {
     removeOnlyOpen = false;
+    if (!canWrite) return;
     void act(() => deleteNode(slug, node.nodeUuid, true));
   }}
 />
@@ -349,11 +414,24 @@
 {/if}
 
 <Dialog.Root bind:open={editOpen}>
-  <Dialog.Content class="sm:max-w-md">
+  <Dialog.Content
+    onCloseAutoFocus={(event) => {
+      if (trigger) {
+        event.preventDefault();
+        trigger.focus();
+      }
+    }}
+    class="max-h-[90dvh] overflow-y-auto [overflow-wrap:anywhere] sm:max-w-md max-sm:[&_button]:min-h-11"
+  >
     <Dialog.Header>
-      <Dialog.Title>Edit {node.name}</Dialog.Title>
+      <Dialog.Title class="pe-6">
+        <span bind:this={heading} tabindex="-1">
+          {reviewing ? 'Review changes to' : 'Edit'}
+          {node.name}
+        </span>
+      </Dialog.Title>
       <Dialog.Description>
-        Where the backend reaches the node, not where members connect.
+        These settings control how the backend reaches the node. Member addresses stay the same.
       </Dialog.Description>
     </Dialog.Header>
     <form
@@ -363,42 +441,94 @@
         void saveEdit();
       }}
     >
-      <div class="space-y-1.5">
-        <Label for={`${uid}-name`}>Name</Label>
-        <Input id={`${uid}-name`} bind:value={name} autocomplete="off" spellcheck={false} />
-      </div>
-      <div class="grid grid-cols-3 gap-3">
-        <div class="col-span-2 space-y-1.5">
-          <Label for={`${uid}-address`}>Address</Label>
-          <Input id={`${uid}-address`} bind:value={address} autocomplete="off" spellcheck={false} />
+      {#if reviewing}
+        <dl class="divide-y rounded-lg border px-3" aria-label="Changes">
+          {#each changes as change (change.label)}
+            <div class="py-2">
+              <dt class="text-muted-foreground text-xs">{change.label}</dt>
+              <dd class="m-0 font-mono text-sm">
+                {change.from || 'Unset'} → <strong>{change.to || 'Unset'}</strong>
+              </dd>
+            </div>
+          {/each}
+        </dl>
+      {:else}
+        <div class="space-y-1.5">
+          <Label for={`${uid}-name`}>Name</Label>
+          <Input
+            id={`${uid}-name`}
+            bind:value={name}
+            required
+            autocomplete="off"
+            spellcheck={false}
+          />
+        </div>
+        <div class="grid grid-cols-3 gap-3">
+          <div class="col-span-2 space-y-1.5">
+            <Label for={`${uid}-address`}>Address</Label>
+            <Input
+              id={`${uid}-address`}
+              bind:value={address}
+              autocomplete="off"
+              spellcheck={false}
+            />
+          </div>
+          <div class="space-y-1.5">
+            <Label for={`${uid}-port`}>Port</Label>
+            <Input
+              id={`${uid}-port`}
+              bind:value={port}
+              inputmode="numeric"
+              pattern={'[0-9]{1,5}'}
+              autocomplete="off"
+            />
+          </div>
         </div>
         <div class="space-y-1.5">
-          <Label for={`${uid}-port`}>Port</Label>
-          <Input id={`${uid}-port`} bind:value={port} inputmode="numeric" autocomplete="off" />
+          <Label for={`${uid}-country`}>Country code</Label>
+          <Input
+            id={`${uid}-country`}
+            bind:value={country}
+            maxlength={2}
+            class="w-24 uppercase"
+            autocomplete="off"
+          />
         </div>
-      </div>
-      <div class="space-y-1.5">
-        <Label for={`${uid}-country`}>Country code</Label>
-        <Input
-          id={`${uid}-country`}
-          bind:value={country}
-          maxlength={2}
-          class="w-24 uppercase"
-          autocomplete="off"
-        />
-      </div>
+      {/if}
       {#if restarts}
-        <p class="text-muted-foreground text-sm">A new address or port restarts the node.</p>
+        <p class="text-warning text-sm">
+          Changing the address or port restarts the node and briefly disconnects members.
+        </p>
       {/if}
       {#if name.trim() !== node.name}
         <p class="text-muted-foreground text-sm">
-          The new name carries over to everything that refers to the node, addresses included.
-          Members keep connecting, and the node role can still use the old name.
+          FCP updates the name on the backend, addresses and assigned keys. The node role can still
+          use the old name.
         </p>
       {/if}
+      {#if stale || !canWrite}
+        <p class="text-destructive" role="alert">
+          The node or your permissions changed. Close this dialog and check the latest settings.
+        </p>
+      {:else if editError}
+        <p class="text-destructive" role="alert">{editError}</p>
+      {/if}
       <Dialog.Footer>
+        {#if reviewing}<Button
+            type="button"
+            disabled={busy}
+            variant="outline"
+            onclick={() => step(false)}
+          >
+            Back
+          </Button>{/if}
         <Button type="button" variant="outline" onclick={() => (editOpen = false)}>Cancel</Button>
-        <Button type="submit">Save</Button>
+        <Button
+          type="submit"
+          disabled={busy || !canWrite || !!stale || !changes.length || !name.trim()}
+        >
+          {busy ? 'Saving…' : reviewing ? 'Save changes' : 'Review changes'}
+        </Button>
       </Dialog.Footer>
     </form>
   </Dialog.Content>

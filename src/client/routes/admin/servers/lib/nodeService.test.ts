@@ -1,0 +1,112 @@
+import { describe, expect, test } from 'vitest';
+import { NodeIntentView, NodeView } from '../../../../../shared/contracts/servers';
+import { serviceStatus } from './nodeService';
+import { cellOf, checkTodo } from './waysWords';
+
+const evidence = { origin: null, checks: [], warnings: false, incomplete: false };
+const node = NodeView.parse({
+  nodeUuid: 'n',
+  name: 'example',
+  address: null,
+  port: 443,
+  countryCode: null,
+  usersOnline: 3,
+  online: true,
+  isDisabled: false,
+  tags: [],
+  profile: { profileUuid: 'p', name: 'Test', transportCount: 1, changedAt: null },
+  transports: [
+    {
+      tag: 'test',
+      transportUuid: 't',
+      protocol: 'vless',
+      port: 443,
+      listen: null,
+      network: 'raw',
+      security: 'tls',
+      serverNames: null,
+      realityTarget: null,
+      tlsServerName: null,
+      path: null,
+      serviceName: null,
+      realityPublicKey: null,
+      realityPublicKeyMismatch: false,
+      addresses: [],
+      modeGroups: [],
+    },
+  ],
+});
+const intent = NodeIntentView.parse({
+  id: 'i',
+  name: node.name,
+  mode: { slug: 'example', name: 'Example', shape: { transport: 'reality', fronting: 'direct' } },
+  state: 'ready',
+  code: null,
+  stage: 'awaiting_approval',
+  disposition: 'staged',
+  machineRevision: 1,
+  appliedRevision: 1,
+  nodeUuid: node.nodeUuid,
+  addressUuids: [],
+  adopted: false,
+  origin: { hostname: null, dns: 'none' },
+  maintenance: false,
+  run: null,
+  retirement: null,
+  registeredAt: '',
+  updatedAt: '',
+});
+describe('service status', () => {
+  test('a planned restart does not appear as an outage', () => {
+    const offline = { ...node, online: false };
+    expect(serviceStatus(evidence, offline, null, true).label).toBe('Restarting');
+    expect(serviceStatus(evidence, offline).label).toBe('Unreachable');
+    expect(serviceStatus(evidence, offline, { ...intent, stage: 'machine_applied' })).toMatchObject(
+      { label: 'Never reached', verdict: expect.stringContaining('443') },
+    );
+    expect(serviceStatus(evidence, { ...offline, isDisabled: true }, null, true)).toMatchObject({
+      label: 'Disabled',
+      next: 'remove',
+    });
+  });
+  test('maintenance, approval and retirement take priority over a positive backend reading', () => {
+    expect(serviceStatus(evidence, node, intent)).toMatchObject({
+      label: 'Review needed',
+      next: 'overview',
+    });
+    expect(serviceStatus(evidence, node, { ...intent, maintenance: true }).label).toBe(
+      'Maintenance',
+    );
+    const retiring = NodeIntentView.parse({
+      ...intent,
+      retirement: { stage: 'needs_admin', code: null },
+    });
+    expect(serviceStatus(evidence, node, retiring).label).toBe('Retirement requested');
+  });
+  test('missing observations and missing configuration never imply healthy service', () => {
+    expect(serviceStatus({ ...evidence, incomplete: true }, node).label).toBe('Partial status');
+    expect(serviceStatus(evidence).label).toBe('Partial status');
+    expect(serviceStatus(evidence, { ...node, profile: null }).label).toBe('No config profile');
+    expect(serviceStatus(evidence, { ...node, transports: [] }).next).toBe('transports');
+  });
+  test('a country failure and an app failure have distinct explanations', () => {
+    const row = {
+      tag: 'test',
+      name: 'Example',
+      where: '',
+      app: cellOf(['ok']),
+      countries: { CA: cellOf(['bad']) },
+      networks: {},
+      addresses: [],
+      todo: checkTodo({ app: null, blockedIn: ['CA'], someIn: [], fronted: false, auto: false }),
+    };
+    expect(serviceStatus({ ...evidence, checks: [row] }, node)).toMatchObject({
+      label: 'Degraded',
+      next: 'checks',
+      verdict: expect.stringContaining('networks'),
+    });
+    expect(
+      serviceStatus({ ...evidence, checks: [{ ...row, app: cellOf(['bad']) }] }, node).verdict,
+    ).toContain('app check');
+  });
+});
