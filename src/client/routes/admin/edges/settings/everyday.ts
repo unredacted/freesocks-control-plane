@@ -54,6 +54,13 @@ export type EverydayRow = {
 
 export const EVERYDAY: readonly EverydayRow[] = [
   {
+    id: ENTRY_IDS.pause,
+    heading: 'automation',
+    kind: 'pause',
+    label: 'Pause new address work',
+    hint: 'Running jobs finish, but new addresses and replacements wait.',
+  },
+  {
     id: 'automation',
     heading: 'automation',
     kind: 'automation',
@@ -67,7 +74,7 @@ export const EVERYDAY: readonly EverydayRow[] = [
     path: 'standbyPerRelay',
     unit: 'per node',
     label: 'Spare addresses',
-    hint: 'Kept ready for a replacement in about a minute, and each one is billed.',
+    hint: 'Each spare costs extra and takes over in about a minute.',
   },
   {
     id: 'clientCheck.enabled',
@@ -82,7 +89,7 @@ export const EVERYDAY: readonly EverydayRow[] = [
     heading: 'automation',
     kind: 'spend',
     label: 'Monthly spending limit',
-    hint: 'Set on each provider account, and FCP makes no address past it.',
+    hint: 'FCP stops creating addresses at each account’s limit.',
   },
   {
     id: 'desiredPublishedDefault',
@@ -91,7 +98,7 @@ export const EVERYDAY: readonly EverydayRow[] = [
     path: 'desiredPublishedDefault',
     unit: 'per node',
     label: 'Addresses in use',
-    hint: 'What a new node starts with, and each node can change it.',
+    hint: 'Default for new nodes, adjustable per node.',
   },
   {
     id: 'drainMinutes',
@@ -100,7 +107,7 @@ export const EVERYDAY: readonly EverydayRow[] = [
     path: 'drainMinutes',
     unit: 'min',
     label: 'Retiring time',
-    hint: 'How long a replaced address keeps serving members before it is deleted.',
+    hint: 'How long a replaced address still works.',
   },
   {
     id: 'l7.autoSelect',
@@ -108,14 +115,7 @@ export const EVERYDAY: readonly EverydayRow[] = [
     kind: 'edge-switch',
     path: 'l7.autoSelect',
     label: 'Let automation use CDN fronts',
-    hint: 'Replacements may pick a CDN front, not only a load balancer.',
-  },
-  {
-    id: ENTRY_IDS.pause,
-    heading: 'automation',
-    kind: 'pause',
-    label: 'Pause new address work',
-    hint: 'Running work finishes and nothing new starts.',
+    hint: 'Replacements can also use a CDN front.',
   },
   {
     id: 'probe.enabled',
@@ -139,7 +139,7 @@ export const EVERYDAY: readonly EverydayRow[] = [
     kind: 'edge-switch',
     path: 'render.enabled',
     label: 'Put fronted addresses into subscriptions',
-    hint: 'Off: members of a fronted-only node get no subscription.',
+    hint: 'When off, members on fronted-only nodes get no subscription.',
   },
   {
     id: ENTRY_IDS.sniLists,

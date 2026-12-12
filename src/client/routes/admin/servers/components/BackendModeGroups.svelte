@@ -27,7 +27,15 @@
   {#if tree.isPending}
     <Skeleton class="h-16" />
   {:else if tree.isError}
-    <p class="text-muted-foreground text-sm">Its mode groups could not be read just now.</p>
+    <p class="text-muted-foreground text-sm">
+      Could not read mode groups. <button
+        type="button"
+        class="min-h-11 underline"
+        onclick={() => tree.refetch()}
+      >
+        Retry
+      </button>
+    </p>
   {:else if tree.data && !tree.data.state.observedAt && tree.data.modeGroups.length === 0}
     <p class="text-muted-foreground text-sm">
       Its mode groups show once the backend has been read.
@@ -40,6 +48,33 @@
       is in Settings, Everyday.
     </p>
   {:else if tree.data}
+    {#if !canWrite}
+      <p class="text-muted-foreground text-sm">
+        Read only. {#if !summary.data?.config['manage.enabled']}<Link
+            class="text-primary underline"
+            href={edgesPaths.settings({ field: 'manage.enabled' })}
+          >
+            Review backend permissions
+          </Link>{:else if !instance.writable}This backend does not allow changes.{:else}Finish
+          setup in Nodes to edit groups.{/if}
+      </p>
+    {/if}
     <ModeGroupsCard {slug} tree={tree.data} {canWrite} />
   {/if}
+{:else if summary.isPending}
+  <Skeleton class="h-16" />
+{:else if summary.isError}
+  <p role="alert" class="text-sm">
+    Could not load backend details. <button
+      type="button"
+      class="underline min-h-11"
+      onclick={() => summary.refetch()}
+    >
+      Retry
+    </button>
+  </p>
+{:else}
+  <p class="text-muted-foreground text-sm">
+    Mode groups are unavailable. Test the backend connection in Edit.
+  </p>
 {/if}

@@ -54,6 +54,12 @@
   const dirty = $derived(draft !== null && draft.trim() !== saved.trim());
   let lineErrors = $state<{ line: number; error: string }[]>([]);
 
+  function editSites(value: string | null) {
+    draft = value;
+    lineErrors = [];
+    saveRules.reset();
+  }
+
   const errorDetails = (err: unknown) =>
     (err as { payload?: { error?: { details?: Record<string, unknown> } } })?.payload?.error
       ?.details ?? {};
@@ -69,7 +75,6 @@
     onError: (err) => {
       const refused = errorDetails(err).refused;
       lineErrors = Array.isArray(refused) ? (refused as { line: number; error: string }[]) : [];
-      toast.error('Could not save the sites', { description: apiErrorMessage(err) });
     },
   }));
   const saveQuic = createMutation(() => ({
@@ -169,17 +174,25 @@
   <div class="flex flex-col gap-4 px-4 pb-4 text-sm sm:px-[18px]">
     <p class="text-muted-foreground m-0"><MoreText text={EGRESS_ABOUT} /></p>
     {#if egress.isError}
-      <p class="text-muted-foreground m-0">Could not load egress routes.</p>
+      <p role="alert">
+        Could not load egress routes. <button
+          type="button"
+          class="underline min-h-11"
+          onclick={() => egress.refetch()}
+        >
+          Retry
+        </button>
+      </p>
     {:else if egress.data}
       {@const d = egress.data}
       {#if !d.manageEnabled}
         <p class="text-muted-foreground m-0 rounded-md border px-3 py-2">
-          Changes from here are off, so nothing here can be changed.
+          Read only.
           <Link
             href={edgesPaths.settings({ field: 'manage.enabled' })}
             class="text-primary underline underline-offset-4"
           >
-            Settings
+            Allow backend changes in Everyday
           </Link>
         </p>
       {/if}
@@ -187,66 +200,98 @@
       <div class="flex flex-col gap-2">
         <div>
           <label class="block font-medium" for="egress-sites">
-            Sites, one per line, at most {d.maxRules}
+            Shared sites · {dirty
+              ? 'Unsaved'
+              : saved === d.defaults.rules.join('\n')
+                ? 'Default list'
+                : 'Custom list'}
           </label>
-          <p class="text-muted-foreground m-0 text-xs"><MoreText text={EGRESS_SITES_HELP} /></p>
+          <p class="text-muted-foreground m-0 text-xs">
+            One per line, up to {d.maxRules}. <MoreText text={EGRESS_SITES_HELP} />
+          </p>
         </div>
         <textarea
           id="egress-sites"
-          rows={6}
+          rows={4}
           value={text}
-          oninput={(e) => (draft = (e.currentTarget as HTMLTextAreaElement).value)}
-          disabled={!d.manageEnabled}
+          oninput={(e) => editSites(e.currentTarget.value)}
+          disabled={!d.manageEnabled || saveRules.isPending}
           spellcheck="false"
           class="border-input bg-background w-full rounded-md border px-3 py-2 font-mono text-xs"
         ></textarea>
+        {#if saveRules.isError && !lineErrors.length}
+          <p role="alert" class="text-destructive">
+            Sites were not saved. {apiErrorMessage(saveRules.error)}
+          </p>
+        {/if}
         {#if lineErrors.length}
-          <ul class="text-destructive space-y-0.5 text-xs">
+          <ul aria-live="polite" class="text-destructive space-y-0.5 text-xs">
             {#each lineErrors as e (e.line)}
               <li>Line {e.line} ({lines[e.line - 1]?.trim() ?? ''}): {e.error}</li>
             {/each}
           </ul>
         {/if}
-        <div class="flex flex-wrap gap-2">
-          <Button
-            size="sm"
-            disabled={!d.manageEnabled || !dirty || saveRules.isPending}
-            onclick={() => saveRules.mutate(text.split('\n'))}
-          >
-            {saveRules.isPending ? 'Saving…' : 'Save sites'}
-          </Button>
-          <Button
-            size="sm"
-            variant="outline"
-            disabled={!d.manageEnabled || text.trim() === d.defaults.rules.join('\n')}
-            onclick={() => (draft = d.defaults.rules.join('\n'))}
-          >
-            Reset to defaults
-          </Button>
-          {#if dirty}
-            <Button size="sm" variant="ghost" onclick={() => ((draft = null), (lineErrors = []))}>
-              Discard
+        {#if d.manageEnabled}
+          <p class="m-0 text-xs text-muted-foreground">
+            Save sites updates all routing backends. Review the defaults before saving a reset.
+          </p>
+          <div class="flex flex-wrap gap-2 [&_button]:max-sm:min-h-11">
+            <Button
+              size="sm"
+              disabled={!dirty || saveRules.isPending}
+              onclick={() => saveRules.mutate(text.split('\n'))}
+            >
+              {saveRules.isPending ? 'Saving…' : 'Save sites'}
             </Button>
-          {/if}
-        </div>
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={saveRules.isPending || text.trim() === d.defaults.rules.join('\n')}
+              onclick={() => editSites(d.defaults.rules.join('\n'))}
+            >
+              Reset to defaults
+            </Button>
+            {#if dirty}
+              <Button
+                size="sm"
+                variant="ghost"
+                disabled={saveRules.isPending}
+                onclick={() => editSites(null)}
+              >
+                Discard
+              </Button>
+            {/if}
+          </div>
+        {/if}
       </div>
 
       <div class="flex items-start gap-3">
         <Switch
           id="egress-quic"
-          class="mt-0.5"
+          class="mt-0.5 relative max-sm:before:absolute max-sm:before:-inset-y-3 max-sm:before:-inset-x-1"
           aria-describedby="egress-quic-help"
           disabled={!d.manageEnabled || saveQuic.isPending}
-          checked={d.config.dropQuic}
-          onCheckedChange={(v: boolean) => saveQuic.mutate(v)}
+          bind:checked={() => d.config.dropQuic, (v) => saveQuic.mutate(v)}
         />
         <div class="min-w-0 space-y-0.5">
           <Label for="egress-quic">Drop QUIC to these sites</Label>
           <p id="egress-quic-help" class="text-muted-foreground m-0 text-xs">
-            <MoreText text={EGRESS_QUIC_HELP} />
+            Saves immediately for all routing backends. <MoreText text={EGRESS_QUIC_HELP} />
           </p>
         </div>
       </div>
+      {#if saveQuic.isError}<p role="alert" class="text-destructive">
+          Could not save QUIC. {apiErrorMessage(saveQuic.error)}
+        </p>{/if}
+      {#if setUp.length}
+        <div class="border-t pt-3">
+          <p class="m-0 font-medium">Routing by backend</p>
+          <p class="m-0 text-xs text-muted-foreground">
+            Install WARP on the next node run, then route the saved sites. If WARP fails, new
+            connections go out directly.
+          </p>
+        </div>
+      {/if}
     {/if}
   </div>
 
@@ -255,7 +300,11 @@
     <div class="border-border/70 space-y-1.5 border-t px-4 py-3 text-sm sm:px-[18px]">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <span class="min-w-0 truncate font-medium">{b.name}</span>
-        <div class="flex gap-1" role="group" aria-label={`Egress routes on ${b.name}`}>
+        <div
+          class="flex flex-wrap gap-1 [&_button]:max-sm:min-h-11"
+          role="group"
+          aria-label={`Egress routes on ${b.name}`}
+        >
           {#each STATES as s (s.id)}
             <Button
               size="sm"
@@ -269,6 +318,11 @@
           {/each}
         </div>
       </div>
+      {#if setState.isError && setState.variables?.id === b.id}
+        <p role="alert" class="text-destructive">
+          Could not change routing. {apiErrorMessage(setState.error)}
+        </p>
+      {/if}
       {#if b.freedomTransports === 0}
         <p class="text-muted-foreground m-0 text-xs">This backend serves no Freedom mode.</p>
       {:else}
@@ -303,8 +357,10 @@
 <AlertDialog.Root open={!!confirming} onOpenChange={(o) => !o && (confirming = null)}>
   <AlertDialog.Content>
     <AlertDialog.Header>
-      <AlertDialog.Title>Route sites on {confirming?.name}?</AlertDialog.Title>
-      <AlertDialog.Description>
+      <AlertDialog.Title class="[overflow-wrap:anywhere]">
+        Route sites on {confirming?.name}?
+      </AlertDialog.Title>
+      <AlertDialog.Description class="[overflow-wrap:anywhere]">
         The node role does not run on these nodes, so FCP cannot tell whether WARP is on them:
         {confirming?.nodes
           .filter((n) => n.state === 'unverified')
@@ -314,8 +370,10 @@
       </AlertDialog.Description>
     </AlertDialog.Header>
     <AlertDialog.Footer>
-      <AlertDialog.Cancel>Cancel</AlertDialog.Cancel>
+      <AlertDialog.Cancel class="max-sm:min-h-11">Cancel</AlertDialog.Cancel>
       <AlertDialog.Action
+        class="max-sm:min-h-11"
+        disabled={setState.isPending}
         onclick={() =>
           confirming && setState.mutate({ id: confirming.id, state: 'active', ack: true })}
       >
