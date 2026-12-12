@@ -14,26 +14,10 @@
   /**
    * The node page's Ways in tab (lib/waysWords.ts): how members reach the node.
    *
-   * - Ways in: the diagram (WaysDiagram), countries on top, every way in under
-   *   them, the node at the bottom, a line coloured by what each country sees.
-   *   "Seen from" in its head picks one country (`?seen=`). Its head also holds
-   *   the node's one main step when there is one (Go live, Front again,
-   *   Continue setup) and a ⋯ menu (Add an address, Bring in an address you
-   *   already run (ImportFrontDialog), locations, Front again, Remove fronting).
-   * - The open way in (`?address=`, AddressPanel): its facts, each country,
-   *   and Replace / Check now / Retire (or what a spare or a retiring address
-   *   offers). "All details" opens the address's full sheet (`?edge=`).
-   * - Every address (AddressTable, Add an address in its head): one row and ONE state each, then the
-   *   settings in a few rows: Replace automatically, Locations (Change opens
-   *   adding, options and removing in one dialog), Trusted addresses.
-   *
-   * Above them, only while there is something to say: a run working on the
-   * node, removing fronting (with Skip restoring direct when it is held there),
-   * Paused for safety, what holds automatic replacement, and the test card
-   * (`?test=<edgeId>`, or after Go live found untested addresses).
-   *
-   * A node that is not fronted draws its one direct path, with Front this node.
-   * The node's status sentence is the page header's, never repeated here.
+   * Lead with delivery, then the address list and selected address. The
+   * country diagram stays available under the list, open for a ?seen= link.
+   * ?address= selects a row, ?edge= opens its full details, and ?test= opens
+   * a standalone app test. A go-live run can ask for several tests together.
    *
    * Props:
    *   slug: string | null                   the node's fronting (null: not fronted)
@@ -47,6 +31,7 @@
    *   onCheckNode?: () => void              Check now on the node's own address
    *   nodeChecking?: boolean
    */
+  import { tick } from 'svelte';
   import { useQueryClient } from '@tanstack/svelte-query';
   import { toast } from 'svelte-sonner';
   import Ellipsis from '@lucide/svelte/icons/ellipsis';
@@ -57,6 +42,7 @@
   import { Skeleton } from '@client/components/ui/skeleton';
   import { Switch } from '@client/components/ui/switch';
   import * as Dialog from '@client/components/ui/dialog';
+  import * as AlertDialog from '@client/components/ui/alert-dialog';
   import * as DropdownMenu from '@client/components/ui/dropdown-menu';
   import { router } from '@client/stores/router.svelte';
   import { searchParam } from '@client/lib/urlState.svelte';
@@ -113,8 +99,13 @@
   import { assertEdgeOk, edgeErrorMessage } from '../../edges/lib/edgeErrors';
   import { providerLabel, transportName } from '../../edges/lib/format';
   import { edgesPaths } from '../../edges/lib/routes';
-  import { countryLine, oneAddressNote, statusOf } from '../../edges/lib/statusWords';
-  import { DIALOG_FIT } from '../../edges/lib/dialogLayout';
+  import {
+    countryLine,
+    deliveryWords,
+    oneAddressNote,
+    statusOf,
+  } from '../../edges/lib/statusWords';
+  import { CONFIRM_FIT, DIALOG_FIT } from '../../edges/lib/dialogLayout';
   import EndpointTestCard from '../../edges/simple/EndpointTestCard.svelte';
   import NodeProvidersCard from '../../edges/simple/NodeProvidersCard.svelte';
   import LanesCard from '../../edges/simple/LanesCard.svelte';
@@ -293,12 +284,23 @@
   const seen = $derived(
     seenParam.value && countries.includes(seenParam.value) ? seenParam.value : null,
   );
+  let routesOpen = $state(false);
+  $effect(() => {
+    if (seen) routesOpen = true;
+  });
   const selectedId = $derived.by(() => {
     const want = addressParam.value;
     if (want && (want === directEntry?.id || shownEdges.some((e) => e.id === want))) return want;
     return (diagramEntries.find((x) => x.kind === 'address') ?? diagramEntries[0])?.id ?? null;
   });
-  const select = (id: string) => (addressParam.value = id);
+  let panel: HTMLDivElement | undefined = $state();
+  function select(id: string) {
+    addressParam.value = id;
+    void tick().then(() => {
+      panel?.focus({ preventScroll: true });
+      panel?.scrollIntoView?.({ block: 'nearest' });
+    });
+  }
 
   // --- automatic replacement: held, paused for some countries, refused by the CDN
   const holds = $derived(relay?.autoReplaceHolds ?? []);
@@ -337,6 +339,41 @@
 
   // --- the node's one status, what runs on it
   const status = $derived(slug ? statusOf(attention.data?.origins, slug) : null);
+  const delivery = $derived(status?.delivery ? deliveryWords(status.delivery) : null);
+  const memberRoute = $derived.by(() => {
+    if (!slug) {
+      if (!direct?.serves.length) return 'No transport uses the direct address yet.';
+      if (enrolled && enrolled.stage !== 'live')
+        return 'The direct address is set up but the node is not live yet.';
+      return 'Members connect directly to this node.';
+    }
+    if (relay?.origin.kind === 'manual' || status?.delivery?.kind === 'manual')
+      return 'You manage client connections by hand.';
+    if (relay?.bindingDeferred || status?.delivery?.kind === 'direct')
+      return 'Members still use the direct address.';
+    if (status?.delivery?.kind === 'serving')
+      return direct?.serves.length
+        ? 'This node has both direct and fronted transports.'
+        : 'Members use fronted addresses.';
+    if (status?.delivery?.kind === 'dark') return 'Members can’t download a new configuration.';
+    return delivery?.headline ?? 'Member delivery is unknown.';
+  });
+  const routeHint = $derived.by(() => {
+    if (!slug && !direct?.serves.length)
+      return 'Check the node’s transports before choosing a provider address.';
+    if (!slug)
+      return onFront
+        ? 'Fronting lets you replace a blocked provider address without changing the node.'
+        : null;
+    if (relay?.origin.kind === 'manual' || status?.delivery?.kind === 'manual')
+      return 'FCP doesn’t send subscription updates for this node.';
+    if (relay?.bindingDeferred || status?.delivery?.kind === 'direct')
+      return 'Going live switches subscriptions to the provider addresses after testing.';
+    if (status?.delivery?.kind === 'serving')
+      return 'When you replace an address, members using it switch on their next refresh.';
+    if (!delivery) return 'The address list alone can’t confirm what members receive.';
+    return [delivery.detail, delivery.reason, delivery.fix].filter(Boolean).join(' ');
+  });
   const runId = $derived(status?.runId ?? null);
   const failedRunId = $derived(status?.failedRunId ?? null);
   const busy = $derived(!!relay?.activeRotationId || !!runId);
@@ -456,13 +493,20 @@
   );
 
   // --- the test card
-  let testEdgeIds = $state<string[]>([]);
+  let testPanel = $state<HTMLDivElement>();
+  let pendingTests = $state<string[]>([]);
+  const testEdgeIds = $derived(
+    pendingTests.length ? pendingTests : testParam.value ? [testParam.value] : [],
+  );
   let testRunId = $state<string | null>(null);
-  $effect(() => {
-    if (testParam.value) testEdgeIds = [testParam.value];
-  });
+  function showTest() {
+    void tick().then(() => {
+      testPanel?.focus({ preventScroll: true });
+      testPanel?.scrollIntoView?.({ block: 'start' });
+    });
+  }
   function closeTest() {
-    testEdgeIds = [];
+    pendingTests = [];
     testParam.value = null;
     testRunId = null;
   }
@@ -493,22 +537,26 @@
     }
   }
   let goLiveBusy = $state(false);
+  let goLiveError = $state<string | null>(null);
+  let stoppedRun = $state<string | null>(null);
   async function goLive() {
     if (!relay) return;
     goLiveBusy = true;
+    goLiveError = null;
+    stoppedRun = null;
     try {
       const res = await requireRelayEdges(relay.id);
       if (res.pending.length > 0) {
-        testEdgeIds = res.pending.map((p) => p.edgeId);
+        pendingTests = res.pending.map((p) => p.edgeId);
         testRunId = res.runId;
-        toast.message('Test each address first. Going live continues once every one works.');
+        showTest();
       } else {
         toast.success('Going live.');
         router.navigate(runLink(res.runId));
       }
       invalidateRelay(qc, relay.slug);
     } catch (e) {
-      toast.error(edgeErrorMessage(e));
+      goLiveError = edgeErrorMessage(e);
     } finally {
       goLiveBusy = false;
     }
@@ -548,7 +596,7 @@
       return {
         kind: 'direct',
         address: direct.address,
-        given: direct.serves.length > 0 || !slug,
+        given: direct.serves.length > 0 && (!enrolled || enrolled.stage === 'live'),
         serves: direct.serves,
         seen: fillSeen(direct.seen, countries),
       };
@@ -651,7 +699,12 @@
       return {
         ...base,
         putInUse: putInUse?.edgeId === e.id && !busy ? () => (putInUseOpen = true) : undefined,
-        test: t?.needsTest ? () => (testEdgeIds = [e.id]) : undefined,
+        test: t?.needsTest
+          ? () => {
+              testParam.value = e.id;
+              showTest();
+            }
+          : undefined,
         deleteNow: {
           label: 'Delete',
           run: () =>
@@ -739,8 +792,8 @@
         {#if runId}
           <ProblemRow
             severity="info"
-            title="Something is running on this node"
-            fact="Its progress opens in the run."
+            title="Open the current run"
+            fact="Check progress or finish a pending step."
             href={runLink(runId)}
           />
         {:else if failedRunId}
@@ -793,33 +846,53 @@
       <PausedCard {relay} />
     {/if}
 
+    {#if goLiveError}
+      <p role="alert" class="bg-warning-soft rounded-lg p-3 text-sm">
+        Couldn’t confirm go-live. {goLiveError}
+        {#if stoppedRun}
+          <Button variant="link" href={runLink(stoppedRun)}>Open run</Button>
+        {/if}
+      </p>
+    {/if}
+
     {#if relay && testEdgeIds.length > 0}
-      <EndpointTestCard
-        edgeIds={testEdgeIds}
-        runId={testRunId}
-        nameOf={(key) => {
-          const l = listeners.find((x) => x.listenerKey === key);
-          return l ? transportName(l) : null;
-        }}
-        onClose={closeTest}
-        onRetried={(id) => {
-          closeTest();
-          router.navigate(runLink(id));
-        }}
-        onDoesNotWork={doesNotWork}
-        onAllDone={() => {
-          const run = testRunId;
-          closeTest();
-          invalidateRelay(qc, relay.slug);
-          if (run)
-            void retrySetupRun(run, {})
-              .then(() => {
-                toast.success('Going live.');
-                router.navigate(runLink(run));
-              })
-              .catch((e) => toast.error(edgeErrorMessage(e)));
-        }}
-      />
+      {#key testEdgeIds.join(',')}
+        <div
+          bind:this={testPanel}
+          tabindex="-1"
+          class="scroll-mt-3 rounded-xl focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          <EndpointTestCard
+            edgeIds={testEdgeIds}
+            runId={testRunId}
+            nameOf={(key) => {
+              const l = listeners.find((x) => x.listenerKey === key);
+              return l ? transportName(l) : null;
+            }}
+            onClose={closeTest}
+            onRetried={(id) => {
+              closeTest();
+              router.navigate(runLink(id));
+            }}
+            onDoesNotWork={doesNotWork}
+            onAllDone={() => {
+              const run = testRunId;
+              closeTest();
+              invalidateRelay(qc, relay.slug);
+              if (run)
+                void retrySetupRun(run, {})
+                  .then(() => {
+                    toast.success('Going live.');
+                    router.navigate(runLink(run));
+                  })
+                  .catch((e) => {
+                    goLiveError = edgeErrorMessage(e);
+                    stoppedRun = run;
+                  });
+            }}
+          />
+        </div>
+      {/key}
     {/if}
 
     {#if slug && (listenersQ.isError || edgesQ.isError)}
@@ -828,149 +901,109 @@
         onRetry={() => void (listenersQ.isError ? listenersQ.refetch() : edgesQ.refetch())}
       />
     {:else}
-      <div class="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(300px,360px)]">
-        <Card label={WAYS_WORDS.head} count={diagramEntries.length} class="min-w-0">
-          {#snippet right()}
-            <div class="flex flex-wrap items-center justify-end gap-2">
-              {#if countries.length > 1}
-                <DropdownMenu.Root>
-                  <DropdownMenu.Trigger>
-                    {#snippet child({ props })}
-                      <Button {...props} size="sm" variant="ghost" class="h-7 px-2 text-xs">
-                        <span class="text-muted-foreground hidden sm:inline">
-                          {WAYS_WORDS.seenFrom}
-                        </span>
-                        <b class="font-semibold">
-                          {seen ? countryName(seen, 'en') : WAYS_WORDS.allCountries}
-                        </b>
-                        <ChevronDown aria-hidden="true" />
-                      </Button>
-                    {/snippet}
-                  </DropdownMenu.Trigger>
-                  <DropdownMenu.Content align="end" class="w-52">
-                    {#each [null, ...countries] as c (c ?? 'all')}
-                      <DropdownMenu.Item onSelect={() => (seenParam.value = c)}>
-                        <Check class={cn('size-4', seen !== c && 'opacity-0')} aria-hidden="true" />
-                        {c ? countryName(c, 'en') : WAYS_WORDS.allCountries}
-                      </DropdownMenu.Item>
-                    {/each}
-                  </DropdownMenu.Content>
-                </DropdownMenu.Root>
-              {/if}
-              {#if !slug}
-                {#if onFront}
-                  <Button size="sm" class="h-7" onclick={onFront}>{WAYS_WORDS.frontThis}</Button>
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div class="min-w-0 flex-1 basis-[13rem]">
+          <h2 class="text-base font-semibold">{memberRoute}</h2>
+          {#if routeHint}<p class="text-muted-foreground mt-0.5 text-[13px]">{routeHint}</p>{/if}
+        </div>
+        <div class="ms-auto flex flex-wrap items-center gap-2">
+          {#if !slug}
+            {#if onFront}
+              <Button size="sm" class="h-9" onclick={onFront}>{WAYS_WORDS.frontThis}</Button>
+            {/if}
+          {:else if relay}
+            {#if frontAgainFirst}
+              <Button size="sm" class="h-9" onclick={() => (againOpen = true)}>Front again</Button>
+            {:else if relay.bindingDeferred && !runId && published.length > 0}
+              <Button size="sm" class="h-9" disabled={goLiveBusy || !!testRunId} onclick={goLive}>
+                Go live
+              </Button>
+            {:else if continueSetup}
+              <Button size="sm" class="h-9" href={continueSetup}>Continue setup</Button>
+            {/if}
+            <DropdownMenu.Root>
+              <DropdownMenu.Trigger>
+                {#snippet child({ props })}
+                  <Button
+                    {...props}
+                    size="icon"
+                    variant="ghost"
+                    class="size-9"
+                    aria-label="More for the ways in"
+                  >
+                    <Ellipsis aria-hidden="true" />
+                  </Button>
+                {/snippet}
+              </DropdownMenu.Trigger>
+              <DropdownMenu.Content align="end" class="w-60">
+                <DropdownMenu.Item disabled={relay.deleting} onSelect={() => (importOpen = true)}>
+                  {WAYS_WORDS.importExisting}
+                </DropdownMenu.Item>
+                {#if relay.origin.kind === 'panel-node'}
+                  <DropdownMenu.Item onSelect={() => (locationsOpen = true)}>
+                    Add or remove a location
+                  </DropdownMenu.Item>
                 {/if}
-              {:else if relay}
-                {#if frontAgainFirst}
-                  <Button size="sm" class="h-7" onclick={() => (againOpen = true)}>
+                {#if canFrontAgain && !frontAgainFirst}
+                  <DropdownMenu.Item onSelect={() => (againOpen = true)}>
                     Front again
-                  </Button>
-                {:else if relay.bindingDeferred && !runId && published.length > 0}
-                  <Button size="sm" class="h-7" disabled={goLiveBusy} onclick={goLive}>
-                    Go live
-                  </Button>
-                {:else if continueSetup}
-                  <Button size="sm" class="h-7" onclick={() => router.navigate(continueSetup)}>
-                    Continue setup
-                  </Button>
+                  </DropdownMenu.Item>
                 {/if}
-                <DropdownMenu.Root>
-                  <DropdownMenu.Trigger>
-                    {#snippet child({ props })}
-                      <Button
-                        {...props}
-                        size="icon"
-                        variant="ghost"
-                        class="size-7"
-                        aria-label="More for the ways in"
-                      >
-                        <Ellipsis aria-hidden="true" />
-                      </Button>
-                    {/snippet}
-                  </DropdownMenu.Trigger>
-                  <DropdownMenu.Content align="end" class="w-60">
-                    <DropdownMenu.Item disabled={busy} onSelect={() => (spareOpen = true)}>
-                      {WAYS_WORDS.add}
-                    </DropdownMenu.Item>
-                    <DropdownMenu.Item
-                      disabled={relay.deleting}
-                      onSelect={() => (importOpen = true)}
-                    >
-                      {WAYS_WORDS.importExisting}
-                    </DropdownMenu.Item>
-                    {#if relay.origin.kind === 'panel-node'}
-                      <DropdownMenu.Item onSelect={() => (locationsOpen = true)}>
-                        Add or remove a location
-                      </DropdownMenu.Item>
-                    {/if}
-                    {#if canFrontAgain && !frontAgainFirst}
-                      <DropdownMenu.Item onSelect={() => (againOpen = true)}>
-                        Front again
-                      </DropdownMenu.Item>
-                    {/if}
-                    <DropdownMenu.Separator />
-                    <DropdownMenu.Item
-                      variant="destructive"
-                      disabled={relay.deleting || !!relay.restore}
-                      onSelect={() => (removeOpen = true)}
-                    >
-                      Remove fronting
-                    </DropdownMenu.Item>
-                  </DropdownMenu.Content>
-                </DropdownMenu.Root>
-              {/if}
-            </div>
-          {/snippet}
-          {#if slug && listeners.length === 0}
-            <p
-              class="text-muted-foreground border-border/70 m-0 border-t px-4 py-3 text-sm sm:px-[18px]"
-            >
-              {WAYS_WORDS.noTransport}
-            </p>
-          {:else if diagramEntries.length === 0}
-            <p
-              class="text-muted-foreground border-border/70 m-0 border-t px-4 py-3 text-sm sm:px-[18px]"
-            >
-              {WAYS_WORDS.noAddress}
-            </p>
-          {:else}
-            <div class="border-border/70 border-t pt-1">
-              <WaysDiagram
-                entries={diagramEntries}
-                {countries}
-                selected={selectedId}
-                {seen}
-                {node}
-                onSelect={select}
-                onSeen={(c) => (seenParam.value = c)}
-              />
-            </div>
+                <DropdownMenu.Separator />
+                <DropdownMenu.Item
+                  variant="destructive"
+                  disabled={relay.deleting || !!relay.restore}
+                  onSelect={() => (removeOpen = true)}
+                >
+                  Remove fronting
+                </DropdownMenu.Item>
+              </DropdownMenu.Content>
+            </DropdownMenu.Root>
           {/if}
-        </Card>
-
-        {#if panelWay}
-          <AddressPanel way={panelWay} actions={panelActions} {busy} />
-        {:else}
-          <Card class="text-muted-foreground p-4 text-sm">{WAYS_WORDS.pickOne}</Card>
-        {/if}
+        </div>
       </div>
 
-      {#if relay}
-        <AddressTable
-          rows={tableRows}
-          {countries}
-          selected={selectedId}
-          onSelect={select}
-          right={addRight}
-        >
-          {#if config.data?.config.clientCheck.enabled && published.length === 1}
-            <p
-              class="text-muted-foreground border-border/70 m-0 border-t px-4 py-2.5 text-xs sm:px-[18px]"
+      <div
+        class={cn(
+          'grid items-start gap-4',
+          relay && panelWay && 'xl:grid-cols-[minmax(0,1fr)_360px]',
+        )}
+      >
+        {#if relay}
+          <div class="min-w-0 space-y-3">
+            <AddressTable
+              rows={tableRows}
+              {countries}
+              selected={selectedId}
+              onSelect={select}
+              right={addRight}
             >
-              <MoreText text={oneAddressNote(relay.wantedPublished)} />
-            </p>
-          {/if}
+              {#if config.data?.config.clientCheck.enabled && published.length === 1}
+                <p
+                  class="text-muted-foreground border-border/70 m-0 border-t px-4 py-2.5 text-xs sm:px-[18px]"
+                >
+                  <MoreText text={oneAddressNote(relay.wantedPublished)} />
+                </p>
+              {/if}
+            </AddressTable>
+            {@render routes()}
+          </div>
+        {/if}
+        {#if panelWay}
+          <div
+            bind:this={panel}
+            tabindex="-1"
+            class="min-w-0 scroll-mt-4 rounded-xl focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <AddressPanel way={panelWay} actions={panelActions} {busy} />
+          </div>
+        {/if}
+      </div>
+      {#if !relay}
+        {@render routes()}
+      {/if}
+      {#if relay}
+        <Card label="Address settings">
           <KvRow
             label={WAYS_WORDS.auto}
             hint={autoWords ? [autoWords.line, autoWords.spares].filter(Boolean).join(' ') : null}
@@ -986,7 +1019,7 @@
             {/snippet}
           </KvRow>
           {#if relay.origin.kind === 'panel-node'}
-            <KvRow label={WAYS_WORDS.locations}>
+            <KvRow label={WAYS_WORDS.locations} keyWidth="25%">
               <span class="text-muted-foreground">
                 {pickNames.length > 0 ? pickNames.join(', ') : 'Any trusted location'}
                 {#if relay.poolFollowsLocations}· keeps {relay.wantedPublished} in use{/if}
@@ -1004,8 +1037,8 @@
               {/snippet}
             </KvRow>
           {/if}
-          <KvRow label={WAYS_WORDS.trusted}>
-            <span class="text-muted-foreground">{trustedLine}</span>
+          <KvRow label={WAYS_WORDS.trusted} keyWidth="25%">
+            <span class="text-muted-foreground [overflow-wrap:anywhere]">{trustedLine}</span>
             {#snippet right()}
               {#if relay.edgePick === 'hrw1'}
                 <Button size="sm" variant="ghost" class="h-7" onclick={() => (lanesOpen = true)}>
@@ -1024,7 +1057,7 @@
               {/if}
             {/snippet}
           </KvRow>
-        </AddressTable>
+        </Card>
       {/if}
     {/if}
   {/if}
@@ -1034,7 +1067,7 @@
   <Button
     size="sm"
     variant="outline"
-    class="h-7"
+    class="h-8"
     disabled={busy}
     onclick={() => (spareOpen = true)}
   >
@@ -1091,39 +1124,46 @@
       edge={replacingDlg.edge}
       onClose={() => (replacingDlg = null)}
       onStarted={() => {
-        toast.success('Replacing the address. Members move over on their next refresh.');
+        toast.success('Replacement started.');
         replacingDlg = null;
       }}
     />
   {/if}
   {#if choosing}
     {@const ch = choosing}
-    <ActionConfirm
-      open={true}
-      title="Which address?"
-      body="Several addresses of this transport are in use. Pick the one the spare replaces."
-      confirmLabel="Choose"
-      disabled
-      run={async () => {}}
-      onClose={() => (choosing = null)}
+    <AlertDialog.Root
+      open
+      onOpenChange={(open) => {
+        if (!open) choosing = null;
+      }}
     >
-      <div class="flex flex-col gap-2">
-        {#each ch.candidates as e (e.id)}
-          <Button
-            variant="outline"
-            size="sm"
-            onclick={() => {
-              // Read before clearing: `ch` follows `choosing`.
-              const spareEdgeId = ch.spareEdgeId;
-              choosing = null;
-              replacingDlg = { kind: 'rotate', edge: e, spareEdgeId };
-            }}
-          >
-            {addressText(e)}
-          </Button>
-        {/each}
-      </div>
-    </ActionConfirm>
+      <AlertDialog.Content class={CONFIRM_FIT}>
+        <AlertDialog.Header>
+          <AlertDialog.Title>Which address?</AlertDialog.Title>
+          <AlertDialog.Description>
+            Choose the address the spare will replace. You’ll review the switch before it starts.
+          </AlertDialog.Description>
+        </AlertDialog.Header>
+        <div class="touch-44 flex min-h-0 flex-col gap-2 overflow-y-auto">
+          {#each ch.candidates as e (e.id)}
+            <Button
+              variant="outline"
+              class="h-auto min-h-9 whitespace-normal break-all"
+              size="sm"
+              onclick={() => {
+                // Read before clearing: `ch` follows `choosing`.
+                const spareEdgeId = ch.spareEdgeId;
+                choosing = null;
+                replacingDlg = { kind: 'rotate', edge: e, spareEdgeId };
+              }}
+            >
+              {addressText(e)}
+            </Button>
+          {/each}
+        </div>
+        <AlertDialog.Cancel>Cancel</AlertDialog.Cancel>
+      </AlertDialog.Content>
+    </AlertDialog.Root>
   {/if}
   {#if confirm}
     {@const c = confirm}
@@ -1283,3 +1323,50 @@
     </Dialog.Content>
   </Dialog.Root>
 {/if}
+
+{#snippet routes()}
+  {#if diagramEntries.length > 0}
+    <details bind:open={routesOpen} class="bg-card rounded-xl border">
+      <summary class="cursor-pointer px-4 py-3 text-sm font-medium">Routes by country</summary>
+      <div class="flex flex-wrap items-center justify-between gap-2 border-t px-4 py-1.5 text-xs">
+        <span class="text-muted-foreground">Select a route to see its address and checks.</span>
+        {#if countries.length > 1}
+          <DropdownMenu.Root>
+            <DropdownMenu.Trigger>
+              {#snippet child({ props })}
+                <Button {...props} size="sm" variant="ghost" class="h-7 px-2 text-xs">
+                  <span class="text-muted-foreground hidden sm:inline">
+                    {WAYS_WORDS.seenFrom}
+                  </span>
+                  <b class="font-semibold">
+                    {seen ? countryName(seen, 'en') : WAYS_WORDS.allCountries}
+                  </b>
+                  <ChevronDown aria-hidden="true" />
+                </Button>
+              {/snippet}
+            </DropdownMenu.Trigger>
+            <DropdownMenu.Content align="end" class="w-52">
+              {#each [null, ...countries] as c (c ?? 'all')}
+                <DropdownMenu.Item onSelect={() => (seenParam.value = c)}>
+                  <Check class={cn('size-4', seen !== c && 'opacity-0')} aria-hidden="true" />
+                  {c ? countryName(c, 'en') : WAYS_WORDS.allCountries}
+                </DropdownMenu.Item>
+              {/each}
+            </DropdownMenu.Content>
+          </DropdownMenu.Root>
+        {/if}
+      </div>
+      <WaysDiagram
+        entries={diagramEntries}
+        {countries}
+        selected={selectedId}
+        {seen}
+        {node}
+        onSelect={select}
+        onSeen={(c) => (seenParam.value = c)}
+      />
+    </details>
+  {:else if slug && listeners.length === 0}
+    <p class="text-muted-foreground text-sm">{WAYS_WORDS.noTransport}</p>
+  {/if}
+{/snippet}

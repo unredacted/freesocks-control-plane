@@ -20,7 +20,7 @@ export interface ImportFrontForm {
 
 export function importFrontIssues(f: ImportFrontForm): string[] {
   const out: string[] = [];
-  if (!f.hasListener) out.push('Choose the listener this front forwards to.');
+  if (!f.hasListener) out.push('Choose the transport this address forwards to.');
   const host = f.hostname.trim();
   const ip = f.ipv4.trim();
   if (f.source === 'account') {

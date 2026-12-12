@@ -23,7 +23,7 @@
    * offers "Options for this address" (prefilled with the node's options there);
    * an address built with other options is never taken by automatic work. An
    * option out of its bounds says so beside the field; Add a spare then sends
-   * nothing and focuses that field (ActionConfirm), its words in the error.
+   * nothing and focuses that field (ConfirmDialog), its words in the error.
    *
    * The dialog never grows past the window: its body scrolls, the buttons stay
    * in view (components/ConfirmDialog.svelte).
@@ -59,7 +59,7 @@
   import CodeNote from '../components/CodeNote.svelte';
   import EdgeCostLine from '../components/EdgeCostLine.svelte';
   import AdminListState from '../../AdminListState.svelte';
-  import ActionConfirm from '../relay/ActionConfirm.svelte';
+  import ConfirmDialog from '../components/ConfirmDialog.svelte';
   import { assertEdgeOk, InputProblemError } from '../lib/edgeErrors';
   import { spareInUseWords } from './runWords';
 
@@ -217,23 +217,29 @@
   }
 </script>
 
-<ActionConfirm
+<ConfirmDialog
   bind:open
   title={renew ? 'Replace this spare address?' : 'Add a spare address?'}
   body={`${
     renew
-      ? 'FCP destroys this spare, then creates a new one for the same transport if nothing blocks it. The new spare is billed and stays unused until you test it.'
-      : 'FCP creates one more address for this node as a spare. It is billed, and goes in use only after you test it.'
+      ? 'FCP removes this spare first. If creation fails, you’ll have one fewer spare. Your provider bills for the replacement. Test it before putting it in use.'
+      : 'Your provider bills for the spare. Members keep their current addresses while you test it.'
   }${inUseNote ? ` Once tested, ${inUseNote[0]!.toLowerCase()}${inUseNote.slice(1)}` : ''}`}
   confirmLabel={renew ? 'Replace the spare' : 'Add a spare'}
-  disabled={!renew &&
-    (preflight.isPending || (where !== '' && named.isPending) || blockers.length > 0)}
-  {onClose}
-  {run}
+  confirmDisabled={!renew &&
+    (preflight.isPending ||
+      preflight.isError ||
+      (where !== '' && (named.isPending || named.isError)) ||
+      blockers.length > 0)}
+  onCancel={onClose}
+  onConfirm={async () => {
+    await run();
+    onClose?.();
+  }}
 >
   {#if !renew && picks.length > 1 && autoListener}
     <div class="mb-3 space-y-1.5">
-      <Label for={`${uid}-where`}>Where</Label>
+      <Label for={`${uid}-where`}>Location</Label>
       <Select.Root
         type="single"
         value={where || 'auto'}
@@ -242,12 +248,10 @@
         <Select.Trigger id={`${uid}-where`} class="w-full">
           {where
             ? (picks.find((p) => p.locationId === where)?.label ?? 'That location')
-            : 'Automatic, prefer a different provider'}
+            : 'Automatic'}
         </Select.Trigger>
         <Select.Content>
-          <Select.Item value="auto" label="Automatic, prefer a different provider">
-            Automatic, prefer a different provider
-          </Select.Item>
+          <Select.Item value="auto" label="Automatic">Automatic</Select.Item>
           {#each picks as p (p.locationId)}
             <Select.Item value={p.locationId} label={p.label}>
               {p.label} ({p.accountName}): {p.spare} spare
@@ -286,10 +290,12 @@
             (p) => p.locationId === preflight.data?.wouldSelect?.locationId,
           )?.options ?? null)}
     />
-    {#if preflight.isPending}
+    {#if preflight.isPending || (where && named.isPending)}
       <Skeleton class="h-9 w-full" />
     {:else if preflight.isError}
       <AdminListState error={preflight.error} onRetry={() => void preflight.refetch()} />
+    {:else if where && named.isError}
+      <AdminListState error={named.error} onRetry={() => void named.refetch()} />
     {:else if blockers.length > 0}
       <div class="space-y-1.5">
         <p class="text-sm font-medium">It cannot start yet:</p>
@@ -299,4 +305,4 @@
       </div>
     {/if}
   {/if}
-</ActionConfirm>
+</ConfirmDialog>

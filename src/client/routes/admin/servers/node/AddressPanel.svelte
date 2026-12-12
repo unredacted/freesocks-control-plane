@@ -54,18 +54,13 @@
 
 <script lang="ts">
   /**
-   * The open way in, beside the diagram: its facts (KvRow), how each checked
-   * country sees it, and its actions. An address in use: Replace, Check now,
-   * Retire, and one ⋯ menu beside them (Replace now, it is blocked; Check with
-   * FCP's app; Take out of use; All details, the address's full sheet). A
-   * spare: Put in use or Test it, Check now, Delete. A retiring one: Keep as a
-   * spare, Delete now. The node's own address: Check now (Front this node is in
-   * the Ways in card's head). Tested says when, or is left out with no time.
+   * The selected route. Keep the address, actions and country checks together,
+   * with a direct link to its technical details.
    *
    * Props: way (PanelWay), actions (PanelActions), busy (a run holds the node)
    */
   import Ellipsis from '@lucide/svelte/icons/ellipsis';
-  import { router } from '@client/stores/router.svelte';
+  import Link from '@client/components/Link.svelte';
   import { Button } from '@client/components/ui/button';
   import * as DropdownMenu from '@client/components/ui/dropdown-menu';
   import { countryName } from '@client/lib/countries';
@@ -92,7 +87,7 @@
     idle: 'text-muted-foreground',
   };
   const forms = $derived(way.kind === 'address' ? addressForms(way.edge) : null);
-  const KEY = '96px';
+  const KEY = '78px';
 </script>
 
 {#snippet spareFoot()}{way.kind === 'address' ? way.spareReady : ''}{/snippet}
@@ -100,34 +95,36 @@
 <Card
   label={way.kind === 'address' ? way.title : WAYS_WORDS.direct}
   level={3}
-  class="min-w-0"
+  class="min-w-0 [overflow-wrap:anywhere]"
   foot={way.kind === 'address' && way.spareReady ? spareFoot : undefined}
 >
   {#snippet right()}
     {#if way.kind === 'address'}
       <StatusPill kind={WAY_STATES[way.state].kind} label={WAY_STATES[way.state].label} />
-    {:else}
-      <StatusPill
-        kind={way.given ? 'ok' : 'muted'}
-        label={way.given ? 'Given to members' : 'Not given out'}
-      />
+    {:else if actions.check}
+      <Button size="sm" variant="outline" disabled={actions.checking} onclick={actions.check}>
+        {actions.checking ? 'Checking…' : 'Check now'}
+      </Button>
     {/if}
   {/snippet}
 
   {#if way.kind === 'address' && forms}
     <KvRow label="Address" keyWidth={KEY}>
       <span class="flex min-w-0 items-center gap-1">
-        <span class="truncate font-mono text-[13px]" title={forms.main}>{forms.main}</span>
+        <span class="break-all font-mono text-[13px]" title={forms.main}>{forms.main}</span>
         <CopyButton value={forms.main} label="Copy address" />
       </span>
     </KvRow>
+    {@render buttons()}
     {#each forms.others as other (other)}
       <KvRow label="Also" keyWidth={KEY}>
-        <span class="truncate font-mono text-[13px]">{other}</span>
+        <span class="break-all font-mono text-[13px]">{other}</span>
       </KvRow>
     {/each}
     {#if way.provider}<KvRow label="Provider" keyWidth={KEY}>{way.provider}</KvRow>{/if}
-    <KvRow label="State" keyWidth={KEY}>{way.stateLine}</KvRow>
+    {#if way.state === 'retiring'}
+      <KvRow label="Ends" keyWidth={KEY}>{way.stateLine}</KvRow>
+    {/if}
     {#if way.serves}<KvRow label="Serves" keyWidth={KEY}>{way.serves}</KvRow>{/if}
     {#if way.only}<KvRow label="Given" keyWidth={KEY}>{way.only}</KvRow>{/if}
     {#if way.lane}<KvRow label="Lane" keyWidth={KEY}>{way.lane}</KvRow>{/if}
@@ -141,7 +138,7 @@
     <KvRow label="Address" keyWidth={KEY}>
       {#if way.address}
         <span class="flex min-w-0 items-center gap-1">
-          <span class="truncate font-mono text-[13px]">{way.address}</span>
+          <span class="break-all font-mono text-[13px]">{way.address}</span>
           <CopyButton value={way.address} label="Copy address" />
         </span>
       {:else}
@@ -151,21 +148,22 @@
     <KvRow label="Serves" keyWidth={KEY}>
       {way.serves.length > 0 ? way.serves.join(', ') : WAYS_WORDS.directOnly(0)}
     </KvRow>
-    <p
-      class="text-muted-foreground border-border/70 m-0 border-t px-4 py-2.5 text-[12.5px] sm:px-[18px]"
-    >
-      {way.given ? WAYS_WORDS.directGiven : WAYS_WORDS.directNotGiven}
-    </p>
   {/if}
 
   {#if way.seen.length > 0}
     <div class="border-border/70 border-t px-4 py-3 sm:px-[18px]">
       <h4 class="text-muted-foreground m-0 mb-2 text-xs font-medium">{WAYS_WORDS.seenFrom}</h4>
-      <ul class="m-0 grid list-none gap-1.5 p-0" data-testid="address-seen">
+      <ul
+        class={cn(
+          'm-0 grid list-none gap-x-4 gap-y-1.5 p-0 md:grid-cols-2',
+          way.kind === 'address' ? 'xl:grid-cols-1' : 'xl:grid-cols-4',
+        )}
+        data-testid="address-seen"
+      >
         {#each way.seen as s (s.country)}
           <li class="flex min-w-0 flex-wrap items-center gap-x-2 text-[13px]">
             <Flag code={s.country} decorative />
-            <span class="sr-only">{countryName(s.country, 'en')}:</span>
+            <span class="text-muted-foreground">{countryName(s.country, 'en')}</span>
             <b class={cn('font-semibold', TEXT[s.tone])}>{s.label}</b>
             {#if s.detail}<span class="text-muted-foreground text-xs">{s.detail}</span>{/if}
           </li>
@@ -174,6 +172,17 @@
     </div>
   {/if}
 
+  {#if actions.detailsHref}
+    <Link
+      href={actions.detailsHref}
+      class="text-primary flex min-h-11 items-center border-t px-4 text-[13px] font-semibold hover:underline sm:px-[18px]"
+    >
+      All details
+    </Link>
+  {/if}
+</Card>
+
+{#snippet buttons()}
   <div class="border-border/70 flex flex-wrap items-center gap-2 border-t px-4 py-3 sm:px-[18px]">
     {#if actions.replace}
       <Button size="sm" disabled={busy} onclick={actions.replace}>Replace</Button>
@@ -205,7 +214,7 @@
         {actions.deleteNow.label}
       </Button>
     {/if}
-    {#if actions.replaceNow || actions.takeOut || actions.appCheck || actions.detailsHref}
+    {#if actions.replaceNow || actions.takeOut || actions.appCheck}
       <DropdownMenu.Root>
         <DropdownMenu.Trigger>
           {#snippet child({ props })}
@@ -234,14 +243,8 @@
               Take out of use, keep as a spare
             </DropdownMenu.Item>
           {/if}
-          {#if actions.detailsHref}
-            {@const href = actions.detailsHref}
-            <DropdownMenu.Item onSelect={() => router.navigate(href)}>
-              All details
-            </DropdownMenu.Item>
-          {/if}
         </DropdownMenu.Content>
       </DropdownMenu.Root>
     {/if}
   </div>
-</Card>
+{/snippet}
