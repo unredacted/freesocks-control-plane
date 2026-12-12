@@ -5,7 +5,7 @@
  * ONE count: a country's "ways in" are its addresses in use (published edge
  * addresses), counted by the server in `totals.addresses` (convex/lib/edges/country/view.ts).
  * The card's "N of M ways in reachable", its pill, the matrix's cells and the
- * country page's tiles all read that one count, so a card and its matrix column
+ * country page's header all read that one count, so a card and its matrix column
  * always agree: green cells = `proven`, red cells = `blocked`, the rest = `unknown`.
  * A node's own address (a direct node) is not a way in here, as it is not in the totals.
  *
@@ -15,7 +15,7 @@
  *   waysReachable(addresses)                "8 of 9 ways in reachable": THE phrase, here and on the Overview's cards
  *   waysLine(totals, networks)              "8 of 9 ways in reachable · 5 networks checked"
  *   networksChecked(view)                   the most networks one round reached, or null
- *   failingLine(totals, blocked)            "Blocked: a.example" / "Nothing blocked" / null
+ *   failingLine(totals, blocked)            "Blocked: a.example" / null
  *   wayCell(address)                        one matrix cell from one country's view
  *   waysMatrix(views)                       every address against every country, worst first
  *   cellCounts(matrix, country)             how many cells of a column are ok / bad / other
@@ -113,10 +113,10 @@ export function networksChecked(view: CountryViewResponse | undefined): number |
   return most > 0 ? most : null;
 }
 
-/** "Blocked: a.example, b.example and 2 more" / "Nothing blocked" (null: no way in). */
+/** "Blocked: a.example, b.example and 2 more" (null when no block is known). */
 export function failingLine(t: CountryViewTotals, blocked: readonly string[]): string | null {
   if (wayCount(t) === 0) return null;
-  if (t.addresses.blocked === 0) return 'Nothing blocked';
+  if (t.addresses.blocked === 0) return null;
   // The names come from the country's own view; before it loads, the count alone.
   if (blocked.length === 0) return `${plural(t.addresses.blocked, 'way in', 'ways in')} blocked`;
   const shown = blocked.slice(0, 2).join(', ');
@@ -266,7 +266,25 @@ export function countriesMeta(totals: readonly CountryViewTotals[]): string {
   if (n === 0) return 'No censored country yet';
   const blocked = totals.filter((t) => t.addresses.blocked > 0).length;
   const head = plural(n, 'censored country', 'censored countries');
-  return blocked > 0 ? `${head} · ${blocked} with a block` : `${head} · nothing blocked`;
+  const unknown = totals.filter((t) => t.addresses.unknown > 0).length;
+  const empty = totals.filter((t) => wayCount(t) === 0).length;
+  return [
+    head,
+    blocked && `${blocked} with a block`,
+    unknown && `${unknown} with missing evidence`,
+    empty && `${empty} without ways in`,
+    !blocked && !unknown && !empty && 'all ways in reachable',
+  ]
+    .filter(Boolean)
+    .join(' · ');
+}
+
+// Preserve the configured order within each group.
+export function countryPriority(t: CardTotals): number {
+  if (t.originsAtRisk > 0) return 0;
+  if (t.addresses.blocked) return 1;
+  if (t.addresses.unknown) return 2;
+  return wayCount(t) === 0 ? 3 : 4;
 }
 
 /** How many rows the matrix shows before "Show all". */
@@ -292,4 +310,3 @@ export const MATRIX_EMPTY = 'No way in is in use yet. Front a node and its addre
 /** The one line that leads to the censored-country list and Delivery (Settings -> Advanced -> Countries). */
 export const COUNTRY_MANAGE_LINE = 'Which countries are censored, and how members there get keys.';
 export const COUNTRY_MANAGE_LINK = 'Settings';
-export const COUNTRY_MANAGE_MENU = 'Edit the list and Delivery';

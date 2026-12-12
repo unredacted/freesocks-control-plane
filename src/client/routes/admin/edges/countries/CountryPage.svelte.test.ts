@@ -170,7 +170,7 @@ describe('CountryPage', () => {
     expect(text()).toContain('Mark an address for this country');
   });
 
-  test('one count: the pill, the tiles, the tab badge and What fails here agree', () => {
+  test('one count: the pill, header, tab badge and affected addresses agree', () => {
     const blocked = {
       edgeId: 'e1',
       kind: 'edge',
@@ -230,7 +230,28 @@ describe('CountryPage', () => {
     const badge = document.querySelector('nav[aria-label="Country"] a[href$="tab=addresses"]')!;
     expect(badge.textContent).toContain('1');
     expect(text()).toContain('quiet.example');
-    expect(text()).toContain('One way in is blocked here; members here are handed the others.');
+    expect(document.querySelector('a[href$="target=edge%3Ae1"]')?.getAttribute('href')).toBe(
+      '/admin/servers/countries/AA?tab=reachability&target=edge%3Ae1',
+    );
+    expect(text()).toContain('Some ways in are blocked. Check which addresses members receive.');
+  });
+
+  test('unknown routes cannot imply that members can connect or that nothing fails', () => {
+    const v = view();
+    v.totals = { ...v.totals, addresses: { proven: 0, blocked: 0, unknown: 3 } };
+    open('/admin/servers/countries/AA', v);
+    expect(text()).toContain('0 of 3 ways in reachable');
+    expect(text()).toContain('Too little evidence to tell whether members can connect');
+    expect(text()).not.toContain('Nothing fails here');
+    expect(text()).not.toContain('Turn it on under Checks from here');
+  });
+
+  test('a block with steering off does not promise automatic avoidance', () => {
+    const v = view();
+    v.totals = { ...v.totals, addresses: { proven: 1, blocked: 1, unknown: 0 } };
+    v.switches.steering = false;
+    open('/admin/servers/countries/AA', v);
+    expect(text()).toContain('Members may receive blocked addresses');
   });
 
   test('control countries read in plain words, never as codes', () => {
@@ -245,7 +266,7 @@ describe('CountryPage', () => {
     expect(text()).toContain(
       "212 keys are set to this country: 180 by the member's own answer, 32 by FCP's guess.",
     );
-    expect(text()).toContain('180 answered, 32 guessed');
+    expect(text()).toContain('212 keys set to this country');
   });
 
   test('a country off the list gets no count of its own', () => {

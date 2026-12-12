@@ -6,7 +6,7 @@
    * it is still out, which control countries it asked and, for a way in, what
    * it decided per country. Each run is one line: source, path, check, a pill
    * for its state and ok / failing per country (controls apart). With no row
-   * picked, one line says how to pick one.
+   * picked, the panel stays hidden.
    *
    * Props:
    *   targetKey: string | null   `edge:<id>` | `relay:<id>` | `domain:<id>` | `custom:<id>`
@@ -14,7 +14,7 @@
    *   onClose?: () => void       close it (the matrix row stays)
    */
   import { createMutation, useQueryClient } from '@tanstack/svelte-query';
-  import { toast } from 'svelte-sonner';
+  import { tick } from 'svelte';
   import History from '@lucide/svelte/icons/history';
   import X from '@lucide/svelte/icons/x';
   import { Button } from '@client/components/ui/button';
@@ -48,7 +48,7 @@
     networkMix,
     probeRequestSummary,
   } from './matrix';
-  import { HISTORY_PICK, comparedWith, reachCountry, targetName } from './reachWords';
+  import { comparedWith, reachCountry, targetName } from './reachWords';
 
   interface Props {
     targetKey: string | null;
@@ -96,50 +96,69 @@
     timeout: 'warn',
   };
 
+  async function close() {
+    const key = targetKey;
+    onClose?.();
+    await tick();
+    Array.from(document.querySelectorAll<HTMLButtonElement>('[data-run-target]'))
+      .find((button) => button.dataset.runTarget === key)
+      ?.focus();
+  }
+
   const probeNow = createMutation(() => ({
     mutationFn: (key: string) => requestProbes([key]),
-    onSuccess: (res) => {
-      invalidateProbes(qc);
-      toast.success(probeRequestSummary(res));
-    },
-    onError: (err: unknown) =>
-      toast.error('The probe request was refused', { description: edgeErrorMessage(err) }),
+    onSuccess: () => invalidateProbes(qc),
   }));
 </script>
 
-<div id="run-history" class="scroll-mt-4">
-  <Card label="Run history" icon={History}>
-    {#snippet right()}
-      {#if targetKey}
+{#if targetKey}
+  <div id="run-history" tabindex="-1" class="scroll-mt-4 rounded-xl max-xl:order-first">
+    <Card
+      label="Run history"
+      icon={History}
+      class="max-sm:[&_[data-slot=card-head]]:flex-wrap max-sm:[&_[data-slot=card-head]>div]:min-w-fit"
+    >
+      {#snippet right()}
         <Button
           size="sm"
+          class="max-sm:min-h-11"
           variant="outline"
           disabled={probeNow.isPending}
           onclick={() => probeNow.mutate(targetKey)}
         >
-          Probe now
+          {probeNow.isPending ? 'Requesting…' : 'Probe now'}
         </Button>
         {#if onClose}
           <Button
             size="icon-sm"
             variant="ghost"
             aria-label="Close the run history"
-            onclick={onClose}
+            class="max-sm:size-11"
+            onclick={close}
           >
             <X aria-hidden="true" />
           </Button>
         {/if}
-      {/if}
-    {/snippet}
-    {#if !targetKey}
-      <p class="text-muted-foreground border-border/70 border-t px-4 py-4 text-sm sm:px-[18px]">
-        {HISTORY_PICK}
-      </p>
-    {:else}
+      {/snippet}
       <div class="border-border/70 border-t px-4 py-3 sm:px-[18px]">
         <p class="m-0 font-mono text-[14px] font-medium break-all">
           {target ? targetName(target) : targetKey}
         </p>
+        {#if probeNow.variables === targetKey}
+          {#if probeNow.isError}
+            <p role="alert" class="text-destructive mt-2 text-sm">
+              {edgeErrorMessage(probeNow.error)}
+            </p>
+          {:else if probeNow.data}
+            <p
+              role="status"
+              class="mt-2 text-sm"
+              class:text-warning={probeNow.data.skipped.length > 0}
+            >
+              {probeRequestSummary(probeNow.data)}
+            </p>
+          {/if}
+        {/if}
         {#if bars.length > 0}
           <ul class="mt-3 space-y-2" aria-label="Last 24 hours by country">
             {#each bars as b (b.country)}
@@ -151,7 +170,7 @@
                 <CheckBars
                   states={b.bars}
                   height={18}
-                  class="min-w-0 flex-1"
+                  class="min-w-0 flex-1 [&>div]:gap-px [&_i]:min-w-px"
                   label={`${b.country}, last 24 hours`}
                 />
               </li>
@@ -167,7 +186,7 @@
         </div>
       {:else if rounds.length === 0}
         <p class="text-muted-foreground border-border/70 border-t px-4 py-3 text-sm sm:px-[18px]">
-          No run of it yet. Probe now asks for the first one.
+          No runs yet. Use Probe now to request a check.
         </p>
       {:else}
         <ol class="border-border/70 border-t" aria-label="Rounds, newest first">
@@ -212,12 +231,12 @@
                       label={PROBE_RUN_STATUS_LABELS[r.status] ?? r.status}
                       title={r.error ? probeFailureWords(r.error).sentence : undefined}
                     />
-                    {#if r.error}
+                    {#if r.error && probeFailureWords(r.error).label !== PROBE_RUN_STATUS_LABELS[r.status]}
                       <span class="text-muted-foreground">{probeFailureWords(r.error).label}</span>
                     {/if}
                     <span class="flex flex-wrap gap-x-3">
                       {#each tally as n (`${n.control ? 'c' : 'v'}:${n.country}`)}
-                        <span class="whitespace-nowrap tabular-nums">
+                        <span class="tabular-nums">
                           {reachCountry(n.country, nameOf)}{n.control ? ', for comparison' : ''}
                           <span class={n.fail > 0 && n.ok === 0 ? 'text-destructive' : ''}>
                             {n.ok} ok, {n.fail} failing
@@ -235,6 +254,6 @@
           {/each}
         </ol>
       {/if}
-    {/if}
-  </Card>
-</div>
+    </Card>
+  </div>
+{/if}

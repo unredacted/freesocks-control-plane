@@ -104,7 +104,7 @@ describe('the card', () => {
     expect(failingLine(totals(8, 1, 0), ['q.example'])).toBe('Blocked: q.example');
     expect(failingLine(totals(1, 4, 0), ['a', 'b', 'c', 'd'])).toBe('Blocked: a, b and 2 more');
     expect(failingLine(totals(1, 2, 0), [])).toBe('2 ways in blocked');
-    expect(failingLine(totals(3, 0, 1), [])).toBe('Nothing blocked');
+    expect(failingLine(totals(3, 0, 1), [])).toBeNull();
     expect(failingLine(totals(0, 0, 0), [])).toBeNull();
   });
 
@@ -113,7 +113,7 @@ describe('the card', () => {
     expect(countriesMeta([totals(1, 1, 0), totals(2, 0, 0)])).toBe(
       '2 censored countries · 1 with a block',
     );
-    expect(countriesMeta([totals(1, 0, 0)])).toBe('1 censored country · nothing blocked');
+    expect(countriesMeta([totals(1, 0, 0)])).toBe('1 censored country · all ways in reachable');
   });
 });
 

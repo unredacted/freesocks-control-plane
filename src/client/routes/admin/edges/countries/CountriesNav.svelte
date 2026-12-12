@@ -26,13 +26,13 @@
   ] as const;
 </script>
 
-<nav aria-label="Countries" class="-mt-2 mb-5 flex flex-wrap gap-2">
+<nav aria-label="Countries" class="-mt-2 mb-5 flex flex-wrap gap-1 sm:gap-2">
   {#each links as l (l.id)}
     <Link
       href={l.href}
       aria-current={current === l.id ? 'page' : undefined}
       class={cn(
-        'focus-visible:ring-ring/50 inline-flex h-8 items-center rounded-full px-3 text-[13px] font-semibold whitespace-nowrap outline-none focus-visible:ring-3',
+        'focus-visible:ring-ring/50 inline-flex min-h-11 items-center rounded-full px-2 sm:min-h-8 sm:px-3 text-[13px] font-semibold whitespace-nowrap outline-none focus-visible:ring-3',
         current === l.id
           ? 'bg-primary/15 text-primary'
           : 'bg-muted text-muted-foreground hover:text-foreground',

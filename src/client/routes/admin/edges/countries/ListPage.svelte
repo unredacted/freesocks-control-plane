@@ -14,6 +14,9 @@
    */
   import { useQueryClient } from '@tanstack/svelte-query';
   import { toast } from 'svelte-sonner';
+  import { searchParam } from '@client/lib/urlState.svelte';
+  import { countryName } from '@client/lib/countries';
+  import { filteredLists, listCountry } from './countryLinks';
   import { router } from '@client/stores/router.svelte';
   import { Badge } from '@client/components/ui/badge';
   import { Button } from '@client/components/ui/button';
@@ -56,6 +59,17 @@
   } from './listWords';
 
   let { id }: { id: string } = $props();
+  const filter = searchParam('country');
+  const from = searchParam('from');
+  const country = $derived(listCountry(filter.value));
+  const back = $derived(
+    country && from.value === 'country'
+      ? {
+          href: edgesPaths.country(country, { tab: 'lists' }),
+          label: `Back to ${countryName(country, 'en') || country}`,
+        }
+      : { href: filteredLists(country), label: 'Country lists' },
+  );
   const qc = useQueryClient();
   const uid = $props.id();
   const detail = countryListQuery(() => id);
@@ -108,15 +122,17 @@
 {#if detail.isPending}
   <p class="text-muted-foreground text-sm">Loading…</p>
 {:else if detail.isError}
-  <SectionHeader title="Country list" back={{ href: edgesPaths.lists(), label: 'Country lists' }} />
+  <SectionHeader title="Country list" {back} />
   <p class="text-destructive text-sm">{listErrorWords(codeOf(detail.error))}</p>
+  <Button variant="outline" onclick={() => detail.refetch()}>Try again</Button>
 {:else if detail.data}
   {@const l = detail.data.list}
   {@const badge = listBadge(l)}
   <SectionHeader
+    class="[overflow-wrap:anywhere] [&_button]:max-sm:min-h-11"
     title={l.label}
-    description={`${countryLabel(l.country)}. ${REGIME_WORDS[l.regime].explain}`}
-    back={{ href: edgesPaths.lists(), label: 'Country lists' }}
+    description={`${countryLabel(l.country)} · ${REGIME_WORDS[l.regime].label}. ${l.preferNames ? 'Review SNI preferences before changing this list.' : 'This list does not change the names members receive.'}`}
+    {back}
   >
     {#snippet badges()}
       <Badge variant={badge.tone}>{badge.label}</Badge>
@@ -138,8 +154,46 @@
     {/snippet}
   </SectionHeader>
 
-  <Card>
+  {#if l.held}
+    {@const h = l.held}
+    <Card class="mt-4 border-amber-500/40">
+      <CardContent class="space-y-2 py-5 text-sm">
+        <h2 class="text-base font-medium">A version waits for you</h2>
+        <p class="text-muted-foreground">Read {relativeTime(h.at, now)}.</p>
+        <ul class="list-disc space-y-1 ps-5">
+          {#each h.heldReasons as r (r)}<li>{holdReasonWords(r)}</li>{/each}
+        </ul>
+        <p>{countsLine(h.counts)}</p>
+        {#if diffLine(h.diff)}<p class="text-muted-foreground">{diffLine(h.diff)}</p>{/if}
+        {#if droppedLine(h.counts)}<p class="text-muted-foreground">{droppedLine(h.counts)}</p>{/if}
+        {#if h.samples.length > 0}
+          <div>
+            <p class="text-muted-foreground">Lines it could not use, for example:</p>
+            <ul class="font-mono text-xs">
+              {#each h.samples as s, i (i)}<li class="break-all">{s}</li>{/each}
+            </ul>
+          </div>
+        {/if}
+        <div class="flex flex-wrap gap-2 pt-1">
+          <Button size="sm" disabled={busy} onclick={() => void decide(h.id, 'approve')}>
+            Use it
+          </Button>
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={busy}
+            onclick={() => void decide(h.id, 'reject')}
+          >
+            Throw it away
+          </Button>
+        </div>
+      </CardContent>
+    </Card>
+  {/if}
+
+  <Card class="mt-4">
     <CardContent class="space-y-2 py-5 text-sm">
+      <h2 class="text-base font-medium">Source</h2>
       <p>{sourceLine(l)} {freshnessLine(l, detail.data.staleDays, now)}</p>
       {#if l.networks.length > 0}
         <p class="text-muted-foreground">
@@ -199,43 +253,6 @@
       {/if}
     </CardContent>
   </Card>
-
-  {#if l.held}
-    {@const h = l.held}
-    <Card class="mt-4 border-amber-500/40">
-      <CardContent class="space-y-2 py-5 text-sm">
-        <h2 class="text-base font-medium">A version waits for you</h2>
-        <p class="text-muted-foreground">Read {relativeTime(h.at, now)}.</p>
-        <ul class="list-disc space-y-1 ps-5">
-          {#each h.heldReasons as r (r)}<li>{holdReasonWords(r)}</li>{/each}
-        </ul>
-        <p>{countsLine(h.counts)}</p>
-        {#if diffLine(h.diff)}<p class="text-muted-foreground">{diffLine(h.diff)}</p>{/if}
-        {#if droppedLine(h.counts)}<p class="text-muted-foreground">{droppedLine(h.counts)}</p>{/if}
-        {#if h.samples.length > 0}
-          <div>
-            <p class="text-muted-foreground">Lines it could not use, for example:</p>
-            <ul class="font-mono text-xs">
-              {#each h.samples as s, i (i)}<li class="break-all">{s}</li>{/each}
-            </ul>
-          </div>
-        {/if}
-        <div class="flex flex-wrap gap-2 pt-1">
-          <Button size="sm" disabled={busy} onclick={() => void decide(h.id, 'approve')}>
-            Use it
-          </Button>
-          <Button
-            size="sm"
-            variant="outline"
-            disabled={busy}
-            onclick={() => void decide(h.id, 'reject')}
-          >
-            Throw it away
-          </Button>
-        </div>
-      </CardContent>
-    </Card>
-  {/if}
 
   {#if l.active}
     <Card class="mt-4">
@@ -302,7 +319,7 @@
     danger
     onConfirm={async () => {
       const r = await run(() => removeCountryList(id), 'List removed.');
-      if (r !== null) router.navigate(edgesPaths.lists());
+      if (r !== null) router.navigate(back.href);
     }}
   />
 {/if}

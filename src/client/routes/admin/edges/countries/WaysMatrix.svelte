@@ -20,6 +20,7 @@
   import Flag from '../../servers/ui/Flag.svelte';
   import CellDot from '../probes/CellDot.svelte';
   import { edgesPaths } from '../lib/routes';
+  import { countryRuns } from './countryLinks';
   import { relativeTime } from '../lib/time';
   import { MATRIX_EMPTY, MATRIX_ROWS, matrixMore, type WaysMatrix } from './countriesWords';
 
@@ -58,6 +59,10 @@
       {MATRIX_EMPTY}
     </p>
   {:else}
+    <p class="text-muted-foreground m-0 px-4 pb-3 text-[13px]">
+      Select a result to see checks from that country. Not known means there is too little evidence
+      to decide.
+    </p>
     <div class="border-border/70 relative overflow-x-auto border-t">
       <table class="w-full border-collapse text-[13px]">
         <thead>
@@ -65,7 +70,7 @@
             <th class="bg-card sticky start-0 px-4 py-2 text-start font-semibold sm:px-[18px]">
               Way in
             </th>
-            <th class="px-2 py-2 text-start font-semibold">Node</th>
+            <th class="hidden px-2 py-2 text-start font-semibold md:table-cell">Node</th>
             {#each matrix.countries as c (c)}
               <th class="px-2 py-2 text-center">
                 <Link
@@ -83,13 +88,21 @@
         <tbody>
           {#each rows as r (r.id)}
             <tr class="border-border/70 border-t">
-              <td class="bg-card sticky start-0 max-w-[16rem] px-4 py-2 sm:px-[18px]">
+              <td
+                class="bg-card sticky start-0 max-w-[9rem] sm:max-w-[16rem] px-4 py-2 sm:px-[18px]"
+              >
                 <span class="block truncate font-mono text-[12.5px]" title={r.address}>
                   {r.address}
                 </span>
                 <span class="text-muted-foreground block truncate text-[12px]">{r.transport}</span>
+                <Link
+                  href={edgesPaths.node(r.nodeSlug)}
+                  class="text-primary block truncate font-mono text-xs md:hidden"
+                >
+                  {r.node}
+                </Link>
               </td>
-              <td class="px-2 py-2 whitespace-nowrap">
+              <td class="hidden px-2 py-2 whitespace-nowrap md:table-cell">
                 <Link
                   href={edgesPaths.node(r.nodeSlug)}
                   class="font-mono text-[12.5px] underline-offset-2 hover:underline"
@@ -99,13 +112,16 @@
               </td>
               {#each matrix.countries as c (c)}
                 {@const cell = r.cells[c]}
-                <td class="px-2 py-2 text-center">
+                <td class="px-1 text-center">
                   {#if cell}
-                    <CellDot
-                      state={cell.state}
-                      label={cell.label}
-                      title={`${countryName(c, 'en')}: ${cell.label}`}
-                    />
+                    <Link
+                      href={countryRuns(c, `edge:${r.id}`)}
+                      aria-label={`${r.address}, ${countryName(c, 'en')}, ${cell.label}. Run history`}
+                      class="inline-flex min-h-11 items-center gap-2 rounded px-1 text-xs whitespace-nowrap hover:underline"
+                    >
+                      <CellDot state={cell.state} label={cell.label} />
+                      {cell.label}
+                    </Link>
                   {:else}
                     <CellDot state="none" label="Not read yet" />
                   {/if}

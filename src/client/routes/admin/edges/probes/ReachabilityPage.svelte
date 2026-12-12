@@ -6,10 +6,10 @@
    * start a replacement. No member data is involved anywhere here.
    *
    *   header        one line (sources, addresses, countries); More: settings
-   *   Sources       master and detail (`?source=`, SourcesPanel)
    *   matrix        countries against addresses, worst first; tick rows and
    *                 Probe now (ReachMatrix); a row's address opens its runs
    *   Run history   the picked row's bars and rounds (`?target=`, RunHistory)
+   *   Sources       master and detail (`?source=`, SourcesPanel)
    *   Results over time, Custom targets, Recent activity
    *
    * Old addresses (`/admin/servers/probes`, `/admin/edges/probes`,
@@ -76,12 +76,31 @@
     </p>
   {/if}
 
-  <SourcesPanel />
-
-  <div class="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,26rem)]">
+  <p class="text-muted-foreground text-sm">
+    Outside checks show which networks reached an address. Compare failures with the app check
+    before treating them as a block.
+  </p>
+  {#if matrix.data?.sources.some((s) => s.failing)}
+    <p class="text-warning text-sm">
+      A source is failing. It may leave gaps in the results.
+      <button
+        class="font-medium underline max-sm:min-h-11"
+        onclick={() => document.getElementById('check-sources')?.focus()}
+      >
+        Review sources
+      </button>
+    </p>
+  {/if}
+  <div
+    class={target.value
+      ? 'grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,24rem)]'
+      : ''}
+  >
     <ReachMatrix openTarget={target.value || null} onOpenTarget={(k) => (target.value = k ?? '')} />
     <RunHistory targetKey={target.value || null} onClose={() => (target.value = '')} />
   </div>
+
+  <div id="check-sources" tabindex="-1" class="scroll-mt-4"><SourcesPanel /></div>
 
   <ProbeTimeChart bind:range={() => range, (r) => (rangeParam.value = encodeProbeRange(r))} />
 
