@@ -50,6 +50,7 @@
     serverTreeQuery,
     setupQuery,
   } from '@client/lib/serversApi';
+  import { backendAuditHref } from './lib/serverAudit';
   import { router } from '@client/stores/router.svelte';
   import { searchParam, setSearchParams } from '@client/lib/urlState.svelte';
   import {
@@ -820,10 +821,10 @@
             filter by action or date.
           </p>
           <Link
-            href="/admin/audit"
+            href={instance ? backendAuditHref(uuid, instance) : '/admin/audit'}
             class="text-primary mt-2 inline-flex min-h-11 items-center underline underline-offset-4"
           >
-            Audit log
+            {instance ? 'View backend audit log' : 'View audit log'}
           </Link>
         </div>
       {/if}

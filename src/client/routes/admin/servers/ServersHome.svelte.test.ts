@@ -436,3 +436,25 @@ describe('Nodes', () => {
     expect(text).toContain('Step 1 of 3');
   });
 });
+
+test('Back restores the name filter only for the original list entry', async () => {
+  const url = '/admin/servers/nodes?sort=online';
+  await mount(url);
+  const input = () => document.querySelector<HTMLInputElement>('input[type="search"]')!;
+  input().value = 'node-direct';
+  input().dispatchEvent(new Event('input', { bubbles: true }));
+  flushSync();
+  expect(router.search).toBe('?sort=online');
+  const original = history.state;
+  router.navigate(url, { scroll: false });
+  await unmount(app!);
+  await mount(url);
+  expect(input().value).toBe('');
+  await unmount(app!);
+  history.replaceState(original, '', url);
+  window.dispatchEvent(new PopStateEvent('popstate', { state: original }));
+  await mount(url);
+  expect(input().value).toBe('node-direct');
+  input().value = '';
+  input().dispatchEvent(new Event('input', { bubbles: true }));
+});

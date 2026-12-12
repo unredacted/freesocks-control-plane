@@ -1,11 +1,5 @@
-<script lang="ts" module>
-  // Keep a local search on browser Back without putting machine names in URLs,
-  // storage or API requests. A fresh visit has its own router history entry.
-  let lastSearch: { entry: string; query: string } | undefined;
-</script>
-
 <script lang="ts">
-  import { onDestroy, tick } from 'svelte';
+  import { tick } from 'svelte';
   import { useQueryClient } from '@tanstack/svelte-query';
   import { toast } from 'svelte-sonner';
   import ChevronDown from '@lucide/svelte/icons/chevron-down';
@@ -33,6 +27,7 @@
     setupsQuery,
   } from '@client/lib/serversApi';
   import { searchParam, setSearchParams } from '@client/lib/urlState.svelte';
+  import { nodeFilter } from './lib/nodeFilter.svelte';
   import { router } from '@client/stores/router.svelte';
   import AdminListState from '../AdminListState.svelte';
   import ConfirmDialog from '../edges/components/ConfirmDialog.svelte';
@@ -103,14 +98,10 @@
   const show = $derived(parseShow(showParam.value, technical));
   const layer = $derived(parseLayer(layerParam.value, technical));
   const sort = $derived(parseSort(sortParam.value));
-  const entry = (history.state as { fsEntry?: string } | null)?.fsEntry;
-  let query = $state(entry && lastSearch?.entry === entry ? lastSearch.query : '');
-  onDestroy(() => {
-    if (entry) lastSearch = { entry, query };
-  });
+  const query = nodeFilter();
 
   function clearFilters() {
-    query = '';
+    query.value = '';
     setSearchParams({ show: null, layer: null, backend: null });
     document.getElementById('node-filter')?.focus();
   }
@@ -193,7 +184,7 @@
     }),
   );
   const backendRows = $derived(filterNodeRows(allRows, { show: 'all', backend }));
-  const matches = $derived(filterNodeRows(backendRows, { show: 'all', layer, query }));
+  const matches = $derived(filterNodeRows(backendRows, { show: 'all', layer, query: query.value }));
   const counts = $derived(filterCounts(matches));
   const rows = $derived(sortNodeRows(filterNodeRows(matches, { show }), sort));
   const headerLine = $derived(fleetLine(backendRows));
@@ -224,7 +215,12 @@
   );
   const incomplete = $derived(failures.length > 0 || unread.length > 0);
   const showFilters = $derived(
-    allRows.length > 0 || !!backend || show !== 'all' || layer !== 'all' || !!query || technical,
+    allRows.length > 0 ||
+      !!backend ||
+      show !== 'all' ||
+      layer !== 'all' ||
+      !!query.value ||
+      technical,
   );
 
   // --- dialogs and sheets
@@ -580,7 +576,7 @@
     >
       {#if showFilters}
         <NodeFilters
-          bind:query
+          bind:query={query.value}
           {instances}
           {backend}
           {show}
@@ -594,7 +590,7 @@
       {/if}
       {#if table.kind === 'loading'}
         <Skeleton class="h-32" />
-      {:else if rows.length === 0 && (query || show !== 'all' || layer !== 'all' || (backend && multi && !incomplete))}
+      {:else if rows.length === 0 && (query.value || show !== 'all' || layer !== 'all' || (backend && multi && !incomplete))}
         <EmptyState
           title={incomplete ? 'No matches in the available data' : EMPTY_WORDS.noMatch.title}
           body="Try a different name or clear your filters."
@@ -652,7 +648,7 @@
           selected={backend === i.slug && multi}
           onDetails={() => openDetails(i.slug)}
           onAttention={() => {
-            query = '';
+            query.value = '';
             void showResults({ backend: i.slug, show: 'attention', layer: null });
           }}
           onSetUp={needsSetup(i) && !waitingForSetup ? () => openSetup(i.slug) : null}
@@ -726,7 +722,7 @@
       }
       if (rows.some(eligible)) void showResults(ADD_NODE_PARAMS);
       else {
-        query = '';
+        query.value = '';
         void showResults({ ...ADD_NODE_PARAMS, show: null, layer: null });
       }
       toast.info('Choose Adopt on the row of an existing backend node.');
