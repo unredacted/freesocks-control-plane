@@ -27,7 +27,7 @@
   import { Button } from '@client/components/ui/button';
   import { Checkbox } from '@client/components/ui/checkbox';
   import { cn } from '@client/lib/utils';
-  import { searchParam } from '@client/lib/urlState.svelte';
+  import { searchParam, setSearchParams } from '@client/lib/urlState.svelte';
   import { edgeConfigQuery, freedomDeliveryQuery } from '@client/lib/edgesApi';
   import { drainWarningCodes } from '@shared/contracts/edgeCodes';
   import AdminListState from '../AdminListState.svelte';
@@ -115,7 +115,11 @@
   });
   function setQuery(v: string) {
     query = v;
-    qParam.value = v;
+    setSearchParams({ q: v, field: null });
+  }
+  function clearFilters() {
+    query = '';
+    setSearchParams({ q: null, changed: null, field: null });
   }
   const searching = $derived(query.trim() !== '');
   // Groups opened by hand; `?group=`, a search and "changed only" open groups too.
@@ -127,15 +131,22 @@
     if (open) next.add(g);
     else next.delete(g);
     opened = next;
-    if (!open && group === g) groupParam.value = ALL_GROUPS;
+    if (!open && group === g) setSearchParams({ group: null, field: null });
   }
   function openGroup(g: SettingsGroupId) {
+    clearFilters();
     toggle(g, true);
     void tick().then(() =>
       document.getElementById(`settings-${g}`)?.scrollIntoView({ block: 'start' }),
     );
   }
-  const onEveryday = $derived(searching ? everydayMatches(query) : []);
+  const onEveryday = $derived(
+    searching
+      ? everydayMatches(query).filter(
+          (r) => !changedOnly || ('path' in r && changedFromDefault(form.base, defaults, [r.path])),
+        )
+      : [],
+  );
 
   // --- what shows ---------------------------------------------------------------
   const current = $derived({ ...form.base, ...form.edits });
@@ -185,15 +196,18 @@
   let handledField: string | null = null;
   $effect(() => {
     const raw = fieldParam.value;
-    if (!config.data || !raw || handledField === raw) return;
+    if (!raw) {
+      handledField = null;
+      return;
+    }
+    if (!config.data || handledField === raw) return;
     handledField = raw;
     const entry = untrack(() => entryById.get(raw.replace(/^edge\./, '')));
     if (!entry) return;
     // Make sure nothing hides it: its group open, no other search, not "changed only".
     untrack(() => {
-      if (group !== entry.group) groupParam.value = entry.group;
-      if (query) setQuery('');
-      if (changedOnly) changedParam.value = '';
+      query = '';
+      setSearchParams({ group: entry.group, q: null, changed: null });
     });
     const smooth = !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     void tick().then(() => {
@@ -280,6 +294,15 @@
   {#if show(field.path)}
     <div id={fieldDomId(field.path)} class={rowClass(field.path)}>
       <ConfigField {field} {form} />
+      {#if searching || changedOnly}
+        <Link
+          href={edgesPaths.settings({ field: field.path })}
+          class="text-primary inline-flex min-h-11 items-center text-xs underline underline-offset-4 sm:mt-1 sm:min-h-6"
+          aria-label={`Open ${field.label} in its group`}
+        >
+          Open in group
+        </Link>
+      {/if}
     </div>
   {/if}
 {/snippet}
@@ -315,6 +338,7 @@
     collapsible
     open={isOpen(g)}
     onToggle={(o) => toggle(g, o)}
+    filtered={searching || changedOnly}
     {form}
     paths={groupPaths(g, families)}
     note={extra?.note}
@@ -382,7 +406,12 @@
   {@const coverage = show(E.probeCountries) || anyShown(PROBE_FIELDS)}
   {#if !form.bool('probe.enabled')}
     <p class="text-muted-foreground mb-4 text-sm">
-      Reachability checks are switched off on Everyday. These settings apply once they are on.
+      <Link
+        href={edgesPaths.settings({ field: 'probe.enabled' })}
+        class="text-primary underline underline-offset-4"
+      >
+        Turn on reachability checks
+      </Link> on Everyday to use these settings.
     </p>
   {/if}
   {#if anyShown(PROBE_SOURCE_FIELDS)}
@@ -642,7 +671,7 @@
 
 <PageHeader title="Advanced settings">
   {#snippet meta()}
-    <span>Every other knob, in groups. Search finds one by its name, its words or its key.</span>
+    <span>Find a setting by name or key. Each group saves separately.</span>
   {/snippet}
 </PageHeader>
 
@@ -664,7 +693,8 @@
           id="settings-search"
           type="search"
           autocomplete="off"
-          placeholder="Search settings: drain, IPv6, Globalping, strike"
+          placeholder="Search settings by name or key"
+          class="max-sm:h-11"
           value={query}
           oninput={(e) => setQuery(e.currentTarget.value)}
         />
@@ -673,49 +703,62 @@
         <Checkbox
           id="settings-changed"
           checked={changedOnly}
-          onCheckedChange={(v) => (changedParam.value = v === true ? '1' : '')}
+          onCheckedChange={(v) =>
+            setSearchParams({ changed: v === true ? '1' : null, field: null })}
         />
-        <Label for="settings-changed" class="font-normal">Show changed only</Label>
+        <Label for="settings-changed" class="min-h-11 font-normal">Show changed only</Label>
       </div>
     </div>
 
+    {#if unsaved.size}
+      <p class="text-warning m-0 text-sm" role="status">
+        Unsaved edits stay visible while you filter. Save or discard each group before leaving.
+      </p>
+    {/if}
     {#if searching || changedOnly}
       <p class="text-muted-foreground text-sm" role="status">
-        {view.total === 0
-          ? 'No setting here matches.'
-          : `${view.total} ${view.total === 1 ? 'setting matches' : 'settings match'}.`}
+        {#if view.total > 0 || onEveryday.length > 0 || pinned.size}
+          {#if changedOnly}
+            {view.total} {view.total === 1 ? 'setting differs' : 'settings differ'} from default.
+          {:else}
+            {view.total} {view.total === 1 ? 'setting matches' : 'settings match'}.
+          {/if}
+          <button
+            class="text-primary me-2 min-h-11 underline underline-offset-4 sm:min-h-6"
+            type="button"
+            onclick={clearFilters}
+          >
+            Clear filters
+          </button>
+        {/if}
         {#if onEveryday.length > 0}
-          On Everyday:
-          {#each onEveryday as r, i (r.id)}{i > 0 ? ', ' : ''}<Link
-              href={edgesPaths.settings({ field: r.id })}
-              class="text-primary underline underline-offset-4"
-            >
-              {r.label}
-            </Link>{/each}.
+          <span class="max-sm:block">
+            Everyday ·
+            {#each onEveryday as r, i (r.id)}{i > 0 ? ', ' : ''}<Link
+                href={edgesPaths.settings({ field: r.id })}
+                class="text-primary underline underline-offset-4"
+              >
+                {r.label}
+              </Link>{/each}
+          </span>
         {/if}
       </p>
     {/if}
 
-    {#each view.groups as g (g)}
-      {@render group_(g)}
-    {/each}
-
-    {#if view.groups.length === 0}
+    {#if view.groups.length}
+      <div class="bg-card divide-y overflow-hidden rounded-xl border">
+        {#each view.groups as g (g)}
+          {@render group_(g)}
+        {/each}
+      </div>
+    {:else if !onEveryday.length}
       <div class="text-muted-foreground rounded-xl border border-dashed p-6 text-center text-sm">
         <p>
           {changedOnly && !searching
-            ? 'Every setting here is at its default.'
+            ? 'No differences found for settings with a known default.'
             : 'No setting here matches. Try another word.'}
         </p>
-        <Button
-          variant="outline"
-          size="sm"
-          class="mt-3"
-          onclick={() => {
-            setQuery('');
-            changedParam.value = '';
-          }}
-        >
+        <Button variant="outline" size="sm" class="mt-3" onclick={clearFilters}>
           Show every setting
         </Button>
       </div>

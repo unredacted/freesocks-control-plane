@@ -15,6 +15,7 @@
    * each provider account.
    */
   import { tick } from 'svelte';
+  import { SvelteSet } from 'svelte/reactivity';
   import { useQueryClient } from '@tanstack/svelte-query';
   import { toast } from 'svelte-sonner';
   import Bot from '@lucide/svelte/icons/bot';
@@ -84,19 +85,22 @@
   const writable = $derived((servers.data?.instances ?? []).some((i) => i.writable));
 
   // The line being saved (its control is disabled meanwhile), and each number's message.
-  let saving = $state<string | null>(null);
+  const saving = new SvelteSet<string>();
+  let failures = $state<Record<string, string | null>>({});
   let errors = $state<Record<string, string | null>>({});
 
   async function run(id: string, work: () => Promise<unknown>, done: string): Promise<void> {
-    saving = id;
+    saving.add(id);
+    failures[id] = null;
     try {
       await work();
       toast.success(done);
     } catch (e) {
-      toast.error(edgeErrorMessage(e));
+      // SettingNumber owns its draft and retry message.
+      if (typeof form.base[id] !== 'number') failures[id] = edgeErrorMessage(e);
       throw e;
     } finally {
-      saving = null;
+      saving.delete(id);
     }
   }
 
@@ -164,7 +168,8 @@
 
   // --- the backend switches
   async function setPanel(key: 'manage.observe' | 'manage.enabled', on: boolean): Promise<void> {
-    saving = key;
+    saving.add(key);
+    failures[key] = null;
     try {
       await patchServerConfig({ [key]: on });
       toast.success(
@@ -177,23 +182,26 @@
             : 'Changes from here are off.',
       );
     } catch (e) {
-      toast.error(serverErrorWords(codeOf(e)));
+      failures[key] = serverErrorWords(codeOf(e));
     } finally {
-      saving = null;
+      saving.delete(key);
       invalidateServers(qc);
       invalidateSni(qc);
     }
   }
 
   async function setSniLists(on: boolean): Promise<void> {
-    saving = 'sni.enabled';
+    saving.add('sni.enabled');
+    failures['sni.enabled'] = null;
     try {
       await patchSniConfig({ enabled: on });
       toast.success(on ? 'SNI lists are on.' : 'SNI lists are off.');
     } catch (e) {
-      toast.error(sniErrorWords(e instanceof ApiCallError ? e.payload.error.code : null));
+      failures['sni.enabled'] = sniErrorWords(
+        e instanceof ApiCallError ? e.payload.error.code : null,
+      );
     } finally {
-      saving = null;
+      saving.delete('sni.enabled');
       invalidateSni(qc);
     }
   }
@@ -220,12 +228,13 @@
     });
   });
 
-  const switchClass = 'shrink-0';
+  const switchClass =
+    'relative shrink-0 max-sm:before:absolute max-sm:before:-inset-y-3 max-sm:before:-inset-x-1';
 </script>
 
 {#snippet controlOf(r: EverydayRow, domId: string)}
   {@const hint = `${domId}-hint`}
-  {@const busy = saving === r.id || (r.kind === 'edge-switch' && saving === r.path)}
+  {@const busy = saving.has(r.id)}
   {#if r.kind === 'automation'}
     <Switch
       id={`${domId}-c`}
@@ -262,12 +271,12 @@
       onSave={(n) => saveEdge(r.path, n, r.label)}
     />
   {:else if r.kind === 'spend'}
-    <span class="text-sm font-medium tabular-nums">
+    <span class="max-w-28 text-sm font-medium tabular-nums [overflow-wrap:anywhere]">
       {providers.data ? spendLimitWords(spend.caps, money) : '…'}
     </span>
     <Link
       href={edgesPaths.providers()}
-      class="text-primary text-[12.5px] whitespace-nowrap underline underline-offset-4"
+      class="text-primary inline-flex items-center max-sm:min-h-11 text-[12.5px] whitespace-nowrap underline underline-offset-4"
     >
       Providers
     </Link>
@@ -305,14 +314,53 @@
 {/snippet}
 
 {#snippet note(r: EverydayRow)}
+  {@const source =
+    r.kind === 'pause'
+      ? maintenance
+      : r.kind === 'spend'
+        ? providers
+        : r.kind === 'panel'
+          ? servers
+          : r.kind === 'sni'
+            ? sni
+            : null}
+  {#if source?.isError}
+    <p class="text-destructive m-0" role="alert">
+      Could not refresh this setting.
+      <button type="button" class="min-h-11 underline" onclick={() => source.refetch()}>
+        Retry
+      </button>
+    </p>
+  {/if}
   {#if errors[r.id]}
-    <p class="text-destructive m-0" role="alert">{errors[r.id]}</p>
+    <p id={`${fieldDomId(r.id)}-c-error`} class="text-destructive m-0" role="alert">
+      {errors[r.id]}
+    </p>
+  {:else if failures[r.id]}
+    <p class="text-destructive m-0" role="alert">
+      Save failed. {failures[r.id]} Try the switch again.
+    </p>
+  {:else if saving.has(r.id)}
+    <p role="status">Saving…</p>
+  {/if}
+  {#if r.kind === 'edge-number' || r.kind === 'edge-switch'}
+    {@const original = form.defaultOf(r.path)}
+    {#if original !== undefined && form.base[r.path] !== original}
+      <span class="text-primary">
+        Changed · Default {r.kind === 'edge-number'
+          ? `${original} ${r.unit}`
+          : original
+            ? 'on'
+            : 'off'}
+      </span>
+    {/if}
   {:else if r.kind === 'pause' && maintenance.data?.frozen}
-    <p class="text-warning m-0">
+    <p class="text-warning m-0 font-medium">
       Paused{maintenance.data.since ? ` ${relativeTime(maintenance.data.since)}` : ''}{maintenance
         .data.reason
-        ? `: ${maintenance.data.reason}`
-        : '.'}
+        ? ` · ${maintenance.data.reason}`
+        : ''}
+      <span class="block">Turn off the pause to resume new work.</span>
     </p>
   {:else if r.kind === 'spend' && spend.atCap.length > 0}
     <p class="text-warning m-0">At its limit: {spend.atCap.join(', ')}.</p>
@@ -328,10 +376,10 @@
 <PageHeader title="Settings">
   {#snippet meta()}
     <span>
-      The switches you change most. Everything else is under
+      Switches save individually. Numbers save on Enter or when you leave the field.
       <Link href={edgesPaths.advancedSettings()} class="text-primary underline underline-offset-4">
-        Advanced
-      </Link>.
+        Search settings
+      </Link>
     </span>
   {/snippet}
 </PageHeader>
@@ -344,9 +392,13 @@
 {:else if config.isError}
   <AdminListState error={config.error} onRetry={() => config.refetch()} />
 {:else if config.data}
-  <div class="space-y-4">
+  <div class="grid items-start gap-4 xl:grid-cols-2">
     {#each EVERYDAY_HEADINGS as h (h.id)}
-      <Card label={h.label} icon={ICONS[h.id]}>
+      <Card
+        class={h.id === 'automation' ? 'xl:row-span-3' : undefined}
+        label={h.label}
+        icon={ICONS[h.id]}
+      >
         {#each rowsOf(h.id) as r (r.id)}
           {@const domId = fieldDomId(r.id)}
           <SettingRow
@@ -372,11 +424,13 @@
   confirmLabel="Turn on"
   onConfirm={() => setAutomation(true)}
 >
+  {#if maintenance.data?.frozen}<p>
+      New address work is paused. Replacements wait until you resume it.
+    </p>{/if}
   {#if clientCheckReady}
     <p>
-      When an address looks blocked, FCP makes a new one in a tested location, checks it with its
-      own sing-box and Xray clients, and moves members to it. Nothing extra is billed until an
-      address is blocked.
+      FCP creates a billable replacement only when an address looks blocked. It tests the new
+      address with sing-box and Xray before moving members.
     </p>
     <p>
       With 2 addresses in use, members use the other one during a replacement. With 1, members in
@@ -384,20 +438,17 @@
     </p>
   {:else}
     <p>
-      FCP replaces an address that looks blocked on any fronted node. It keeps one spare per
-      transport, billed by your provider.
+      Your provider bills one spare per transport. FCP can switch any fronted node to a tested spare
+      when an address looks blocked.
     </p>
-    <p>
-      It switches to a spare you have tested. Test each new spare from Action needed before it can
-      be used.
-    </p>
+    <p>Test each new spare in Action needed before FCP can use it.</p>
   {/if}
 </ConfirmDialog>
 
 <ConfirmDialog
   bind:open={pauseOpen}
   title="Pause new address work?"
-  body="Running replacements finish. No new address, spare put in use or replacement starts until you resume, by hand or automatically. A blocked address is not replaced while paused."
+  body="Running jobs finish. Until you resume, FCP cannot create addresses, activate spares or replace blocked addresses, even by hand."
   confirmLabel="Pause new work"
   danger
   onConfirm={pause}

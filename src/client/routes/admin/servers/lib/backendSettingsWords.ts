@@ -61,7 +61,7 @@ export function backendFacts(s: BackendFactsInput): string {
 
 export const BACKENDS_PAGE = {
   title: 'Backends',
-  meta: 'Where keys are issued: each tier uses the best active backend of its type.',
+  meta: 'Edit a backend for new keys, or open its nodes to change setup or adopt an existing node.',
   add: 'Add a backend',
   empty: {
     title: 'No backend yet',
@@ -69,17 +69,17 @@ export const BACKENDS_PAGE = {
   },
   modeGroups: 'Mode groups',
   hideModeGroups: 'Hide mode groups',
-  nodes: 'Its nodes',
+  nodes: 'Nodes & setup',
   edit: 'Edit',
   remove: 'Remove',
-  everyBackend: 'For every backend',
+  everyBackend: 'Running nodes',
 } as const;
 
 export const LOGGING_ABOUT =
-  'Keeps client IPs out of node logs on every Remnawave config profile. It turns off the Xray access and error logs and the per-user online-IP tracker (statsUserOnline), and keeps transports, REALITY keys and routing. Applying briefly restarts the affected nodes. FCP checks every hour and turns logging off on its own wherever it finds it.';
+  'FCP checks Remnawave profiles hourly and disables IP logging. It turns off the Xray access and error logs and the per-user online-IP tracker (statsUserOnline), and keeps transports, REALITY keys and routing.';
 
 export const EGRESS_ABOUT =
-  "Sends the sites below from Freedom modes out through Cloudflare WARP on each node, instead of the node's own address. Some sites, Google among them, refuse datacenter addresses. Privacy modes never use it. If WARP stops answering on a node, new connections to these sites go out directly within about a minute, and connections already open stay where they are.";
+  'Only Freedom modes use Cloudflare WARP for these sites. Privacy modes never use it. If WARP stops answering on a node, new connections to these sites go out directly within about a minute, and connections already open stay where they are.';
 
 export const EGRESS_SITES_HELP =
   'Write domain:example.com for a site and everything under it. Write full:www.example.com for that name only.';

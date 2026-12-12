@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import type { z } from 'zod';
   import * as Dialog from '@client/components/ui/dialog';
   import * as Select from '@client/components/ui/select';
@@ -35,7 +36,7 @@
   let { server, onClose, onSaved }: Props = $props();
 
   let open = $state(true);
-  const isEdit = !!server;
+  const isEdit = untrack(() => !!server);
 
   // One-time snapshot of the prop into plain locals (an editor keeps its own
   // editable copy; later prop changes shouldn't blow it away mid-edit). The IIFE
@@ -63,7 +64,7 @@
       websocketDomain: ol?.websocketDomain ?? '',
       prometheusUrl: ol?.prometheusUrl ?? '',
     };
-  })(server);
+  })(untrack(() => server));
 
   let backend = $state<BackendId>(init.backend);
   let name = $state(init.name);
@@ -101,7 +102,9 @@
 
   // A green "Reachable" badge must describe the CURRENT config: editing any
   // connection-relevant field invalidates the last test verdict.
+  let connectionRevision = 0;
   $effect(() => {
+    connectionRevision++;
     void backend;
     void baseUrl;
     void apiToken;
@@ -137,6 +140,7 @@
   async function runTest() {
     // On edit, blank fields fall back SERVER-SIDE to the stored config (the
     // secrets never round-trip to the client).
+    const revision = connectionRevision;
     const body = testBody(values(), isEdit ? server!.id : null);
     if ('error' in body) {
       testResult = { ok: false, message: body.error as string };
@@ -150,21 +154,33 @@
         body,
         TestResponse,
       );
+      if (revision !== connectionRevision) return;
       testResult = result.ok
         ? { ok: true, message: `Reachable. Current key count: ${result.keyCount}` }
         : { ok: false, message: result.error };
     } catch (err) {
-      testResult = { ok: false, message: apiErrorMessage(err) };
+      if (revision === connectionRevision)
+        testResult = { ok: false, message: apiErrorMessage(err) };
     } finally {
       testing = false;
     }
   }
 
-  const buildPayload = () => backendPayload(values());
+  const coordinateError = $derived.by(() => {
+    const lat = locationLatText.trim(),
+      lng = locationLngText.trim();
+    if (!lat && !lng) return null;
+    if (!lat || !lng) return 'Enter both map coordinates or clear both.';
+    if (!Number.isFinite(Number(lat)) || Math.abs(Number(lat)) > 90)
+      return 'Enter a latitude between -90 and 90.';
+    if (!Number.isFinite(Number(lng)) || Math.abs(Number(lng)) > 180)
+      return 'Enter a longitude between -180 and 180.';
+    return null;
+  });
 
   const save = createMutation(() => ({
     mutationFn: async () => {
-      const payload = buildPayload();
+      const payload = backendPayload(values());
       if (isEdit) {
         // The backend type is immutable, so it is NOT sent on edit.
         return apiClient.patch(
@@ -190,9 +206,6 @@
       onSaved();
       toast.success(isEdit ? 'Instance updated' : 'Instance registered');
     },
-    onError: (err) => {
-      toast.error('Save failed', { description: apiErrorMessage(err) });
-    },
   }));
 
   function onOpenChange(next: boolean) {
@@ -202,28 +215,25 @@
 </script>
 
 <Dialog.Root bind:open {onOpenChange}>
-  <Dialog.Content class="sm:max-w-lg max-h-[90vh] overflow-y-auto">
+  <Dialog.Content
+    class="sm:max-w-2xl max-h-[90dvh] overflow-y-auto [overflow-wrap:anywhere] [&_input]:max-sm:min-h-11 scroll-pb-28 [&_button:not([role=checkbox])]:max-sm:min-h-11"
+  >
     <Dialog.Header>
       <Dialog.Title>
         {isEdit ? `Edit ${server?.name}` : 'Register a backend instance'}
       </Dialog.Title>
       <Dialog.Description>
-        A backend instance is one deployed proxy server. Connection secrets are stored server-side
-        and never shown again.
+        {isEdit ? ADMIN_BACKEND_LABELS[backend] + ' · ' : ''}Save applies all sections to this
+        backend only.
       </Dialog.Description>
     </Dialog.Header>
 
-    <div class="space-y-4">
-      <div>
-        <label class="text-xs text-muted-foreground mb-1 block" for="srv-backend">
-          Backend type
-        </label>
-        {#if isEdit}
-          <div id="srv-backend" class="text-sm font-medium py-1">
-            {ADMIN_BACKEND_LABELS[backend]}
-          </div>
-          <p class="text-xs text-muted-foreground/80">The backend type is fixed once created.</p>
-        {:else}
+    <div class="space-y-4 min-w-0" inert={save.isPending}>
+      {#if !isEdit}
+        <div>
+          <label class="text-xs text-muted-foreground mb-1 block" for="srv-backend">
+            Backend type
+          </label>
           <Select.Root
             type="single"
             value={backend}
@@ -238,30 +248,105 @@
               {/each}
             </Select.Content>
           </Select.Root>
+        </div>
+      {/if}
+      <div class="grid gap-3 sm:grid-cols-2">
+        <div>
+          <label class="text-xs text-muted-foreground mb-1 block" for="srv-name">
+            Display name
+          </label>
+          <Input id="srv-name" bind:value={name} placeholder="e.g. EU North" />
+        </div>
+        <div>
+          <label class="text-xs text-muted-foreground mb-1 block" for="srv-slug">Slug</label>
+          <Input id="srv-slug" bind:value={slug} placeholder="eu-north" autocomplete="off" />
+          <p class="text-xs text-muted-foreground/80 mt-1">
+            Use lowercase letters, numbers and hyphens for the audit log.
+          </p>
+        </div>
+      </div>
+      <h3 class="border-t pt-3 font-semibold">New keys</h3>
+      <label class="flex items-center gap-3 text-sm max-sm:min-h-11">
+        <Checkbox checked={isActive} onCheckedChange={(v) => (isActive = v === true)} />
+        <span>Use this backend for new keys</span>
+      </label>
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div>
+          <label class="text-xs text-muted-foreground mb-1 block" for="srv-priority">
+            Priority
+          </label>
+          <Input
+            id="srv-priority"
+            type="number"
+            min={0}
+            value={priority}
+            oninput={(e) =>
+              (priority = Math.max(0, parseInt((e.target as HTMLInputElement).value, 10) || 0))}
+          />
+          <p class="mt-1 text-xs text-muted-foreground">Lower numbers win ties.</p>
+        </div>
+        <div>
+          <label class="text-xs text-muted-foreground mb-1 block" for="srv-max-keys">
+            Maximum keys
+          </label>
+          <Input
+            id="srv-max-keys"
+            type="number"
+            min={1}
+            placeholder="No cap"
+            value={maxKeysText}
+            oninput={(e) => (maxKeysText = (e.target as HTMLInputElement).value)}
+          />
+          <p class="mt-1 text-xs text-muted-foreground">
+            {server ? `${server.keyCount} in use. ` : ''}Leave blank for no limit. Full backends
+            skip new keys.
+          </p>
+        </div>
+      </div>
+      <fieldset class="space-y-2 rounded-md border border-border p-3">
+        <legend class="px-1 text-xs text-muted-foreground">Who can use this location</legend>
+        <label class="flex items-center gap-3 text-sm max-sm:min-h-11">
+          <Checkbox
+            checked={allowedTierIds.length === 0}
+            onCheckedChange={(v) => {
+              if (v === true) allowedTierIds = [];
+            }}
+          />
+          <span>Every tier</span>
+        </label>
+        {#if tiersQuery.isError}
+          <p role="alert">
+            Could not load tiers. <button class="underline" onclick={() => tiersQuery.refetch()}>
+              Retry
+            </button>
+          </p>
         {/if}
-      </div>
-
-      <div>
-        <label class="text-xs text-muted-foreground mb-1 block" for="srv-name">Display name</label>
-        <Input id="srv-name" bind:value={name} placeholder="e.g. EU North" />
-      </div>
-      <div>
-        <label class="text-xs text-muted-foreground mb-1 block" for="srv-slug">Slug</label>
-        <Input id="srv-slug" bind:value={slug} placeholder="eu-north" autocomplete="off" />
-        <p class="text-xs text-muted-foreground/80 mt-1">
-          Used internally + in audit logs. Lowercase, alphanumeric, hyphens.
+        {#each accessTiers as tier (tier.id)}
+          <label class="flex items-center gap-3 text-sm max-sm:min-h-11">
+            <Checkbox
+              checked={allowedTierIds.includes(tier.id)}
+              onCheckedChange={(v) => toggleTier(tier.id, v === true)}
+            />
+            <span>
+              {tier.name}
+              <span class="text-xs text-muted-foreground">({tier.slug})</span>
+            </span>
+          </label>
+        {/each}
+        <p class="text-xs text-muted-foreground">
+          Choose specific tiers to restrict access. Other tiers still see the location. When
+          membership ends, an ineligible key moves and keeps its link.
         </p>
-      </div>
-
+      </fieldset>
+      <h3 class="border-t pt-3 font-semibold">Member location</h3>
       <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <div>
           <label class="text-xs text-muted-foreground mb-1 block" for="srv-location">
             Location code
           </label>
           <Input id="srv-location" bind:value={location} placeholder="MCI" autocomplete="off" />
-          <p class="mt-1 text-[11px] text-muted-foreground">
-            Short code (e.g. an airport code). Members can pick their config's location by it. Blank
-            = not offered in the member location picker.
+          <p class="mt-1 text-xs text-muted-foreground">
+            Leave blank to hide this location from the picker.
           </p>
         </div>
         <div>
@@ -269,14 +354,13 @@
             Location label
           </label>
           <Input id="srv-location-label" bind:value={locationLabel} placeholder="Kansas City, MO" />
-          <p class="mt-1 text-[11px] text-muted-foreground">
-            What members see. Falls back to the code when blank.
+          <p class="mt-1 text-xs text-muted-foreground">
+            The picker uses the code if blank.
             {#if exitExample}
-              Its first part (up to a comma, {MAX_PLACE_NAME} characters at most) names this server's
-              connections in members' apps: "{exitExample} · Direct", "{exitExample} via Example City".
+              Apps use up to {MAX_PLACE_NAME} characters before the first comma, as in “{exitExample}
+              · Direct”.
             {:else}
-              Blank, members' apps name this server's connections without a place: "&lt;service
-              name&gt; · Direct", "via Example City" (the code is not used there).
+              Apps omit the place from connection names.
             {/if}
           </p>
         </div>
@@ -291,8 +375,8 @@
             autocomplete="off"
             inputmode="decimal"
           />
-          <p class="mt-1 text-[11px] text-muted-foreground">
-            Decimal degrees, city-level is enough. Blank = no dot on the member map.
+          <p class="mt-1 text-xs text-muted-foreground">
+            Clear both coordinates to hide the map pin.
           </p>
         </div>
         <div>
@@ -306,10 +390,14 @@
             autocomplete="off"
             inputmode="decimal"
           />
-          <p class="mt-1 text-[11px] text-muted-foreground">Set together with the latitude.</p>
+          <p class="mt-1 text-xs text-muted-foreground">
+            Use city-level coordinates in decimal degrees.
+          </p>
         </div>
       </div>
 
+      {#if coordinateError}<p role="alert" class="text-destructive">{coordinateError}</p>{/if}
+      <h3 class="border-t pt-3 font-semibold">Connection</h3>
       {#if backend === 'remnawave'}
         <div>
           <label class="text-xs text-muted-foreground mb-1 block" for="srv-baseurl">
@@ -332,7 +420,7 @@
             autocomplete="off"
           />
           <p class="text-xs text-muted-foreground/80 mt-1">
-            Stored server-side, never shown again.{isEdit
+            Stored on the server and never shown again.{isEdit
               ? ' Enter the token for the new base URL when changing it. Otherwise, leave blank to keep the existing token.'
               : ''}
           </p>
@@ -355,7 +443,7 @@
           </p>
         </div>
         <div class="space-y-3 border-t border-border pt-4">
-          <label class="flex items-center gap-3 text-sm">
+          <label class="flex items-center gap-3 text-sm max-sm:min-h-11">
             <Checkbox
               checked={websocketEnabled}
               onCheckedChange={(v) => (websocketEnabled = v === true)}
@@ -382,7 +470,7 @@
       <div>
         <button
           type="button"
-          class="text-primary text-xs underline"
+          class="text-primary text-sm underline underline-offset-4 max-sm:min-h-11"
           onclick={runTest}
           disabled={testing}
         >
@@ -390,88 +478,33 @@
         </button>
         {#if testResult}
           <div
+            role="status"
             class="mt-2 rounded-md px-3 py-2 text-xs {testResult.ok
               ? 'bg-emerald-500/10 border border-emerald-500/40 text-emerald-600'
               : 'bg-destructive/10 border border-destructive/40 text-destructive'}"
           >
             {testResult.message}
+            {#if !testResult.ok}Check the address and credentials, then test again.{/if}
           </div>
         {/if}
       </div>
-
-      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-        <div>
-          <label class="text-xs text-muted-foreground mb-1 block" for="srv-priority">
-            Priority
-          </label>
-          <Input
-            id="srv-priority"
-            type="number"
-            min={0}
-            value={priority}
-            oninput={(e) =>
-              (priority = Math.max(0, parseInt((e.target as HTMLInputElement).value, 10) || 0))}
-          />
-        </div>
-        <div>
-          <label class="text-xs text-muted-foreground mb-1 block" for="srv-max-keys">
-            Max keys (capacity cap)
-          </label>
-          <Input
-            id="srv-max-keys"
-            type="number"
-            min={1}
-            placeholder="No cap"
-            value={maxKeysText}
-            oninput={(e) => (maxKeysText = (e.target as HTMLInputElement).value)}
-          />
-          <p class="mt-1 text-[11px] text-muted-foreground">
-            When reached, this instance is skipped at issuance (all instances full → members see a
-            retryable "unavailable"). Blank = no cap.
-          </p>
-        </div>
-      </div>
-      <fieldset class="space-y-2 rounded-md border border-border p-3">
-        <legend class="px-1 text-xs text-muted-foreground">Who can use this location</legend>
-        <label class="flex items-center gap-3 text-sm">
-          <Checkbox
-            checked={allowedTierIds.length === 0}
-            onCheckedChange={(v) => {
-              if (v === true) allowedTierIds = [];
-            }}
-          />
-          <span>Every tier</span>
-        </label>
-        {#each accessTiers as tier (tier.id)}
-          <label class="flex items-center gap-3 text-sm">
-            <Checkbox
-              checked={allowedTierIds.includes(tier.id)}
-              onCheckedChange={(v) => toggleTier(tier.id, v === true)}
-            />
-            <span>
-              Only {tier.name}
-              <span class="text-xs text-muted-foreground">({tier.slug})</span>
-            </span>
-          </label>
-        {/each}
-        <p class="text-[11px] text-muted-foreground">
-          Pick tiers to make this location theirs only (for example members only). Other tiers still
-          see it on the home page and in the location picker, marked members only, but never get a
-          key here. A key left here after a membership ends moves to a location its new tier can
-          use, keeping its link.
-        </p>
-      </fieldset>
-      <label class="flex items-center gap-3 text-sm">
-        <Checkbox checked={isActive} onCheckedChange={(v) => (isActive = v === true)} />
-        <span>Active (eligible for new key issuance)</span>
-      </label>
     </div>
 
-    <Dialog.Footer>
-      <Button variant="ghost" onclick={() => (open = false)} disabled={save.isPending}>
+    <Dialog.Footer
+      class="sticky -bottom-4 bg-popover flex-row justify-end flex-wrap [&_button]:max-sm:min-h-11"
+    >
+      {#if save.isError}
+        <p class="text-destructive w-full text-sm" role="alert">
+          Save failed. {apiErrorMessage(save.error)}
+        </p>
+      {/if}
+      <Button variant="ghost" onclick={() => onOpenChange(false)} disabled={save.isPending}>
         Cancel
       </Button>
-      <Button onclick={() => save.mutate()} disabled={save.isPending || !name || !slug}>
+      <Button
+        onclick={() => save.mutate()}
+        disabled={save.isPending || !!coordinateError || !name.trim() || !slug.trim()}
+      >
         {save.isPending ? 'Saving…' : isEdit ? 'Save changes' : 'Register instance'}
       </Button>
     </Dialog.Footer>

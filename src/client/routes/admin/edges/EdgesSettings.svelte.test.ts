@@ -216,3 +216,43 @@ describe('Settings -> Advanced: folded groups with a search', () => {
     );
   });
 });
+
+test('open a search result in context, then filter again without a stale field overriding the query', async () => {
+  await mount(
+    '/admin/servers/settings/advanced?q=windowMinutes&changed=1',
+    configView({
+      detect: { ...EDGE_DEFAULTS.detect, windowMinutes: EDGE_DEFAULTS.detect.windowMinutes + 1 },
+    }),
+  );
+  const link = document.querySelector<HTMLAnchorElement>('#setting-detect-windowMinutes a')!;
+  expect(link.getAttribute('href')).toBe(
+    '/admin/servers/settings/advanced?field=detect.windowMinutes',
+  );
+  link.click();
+  await tick();
+  flushSync();
+  expect(openGroups()).toEqual(['Block detection']);
+  expect(router.search).not.toContain('changed=');
+  const search = document.querySelector<HTMLInputElement>('#settings-search')!;
+  search.value = 'retiring';
+  search.dispatchEvent(new Event('input', { bubbles: true }));
+  flushSync();
+  expect(router.search).not.toContain('field=');
+  expect(router.search).toContain('q=retiring');
+  expect(rowIds()).toContain('burnedDrainMinutes');
+});
+
+test('filtering retains an unsaved setting and its group review', async () => {
+  await mount('/admin/servers/settings/advanced?group=detection');
+  const field = document.querySelector<HTMLInputElement>('#setting-detect-windowMinutes input')!;
+  field.value = String(Number(field.value) + 1);
+  field.dispatchEvent(new Event('input', { bubbles: true }));
+  flushSync();
+  const search = document.querySelector<HTMLInputElement>('#settings-search')!;
+  search.value = 'retiring';
+  search.dispatchEvent(new Event('input', { bubbles: true }));
+  flushSync();
+  expect(rowIds()).toEqual(expect.arrayContaining(['burnedDrainMinutes', 'detect-windowMinutes']));
+  expect(text()).toContain('Save only Block detection');
+  expect(document.querySelectorAll('[aria-label^="Pending changes in"]')).toHaveLength(1);
+});

@@ -84,7 +84,7 @@
         0,
       );
       toast.success(
-        changed > 0 ? `Disabled IP logging on ${changed} profile(s)` : 'Logging already hardened',
+        changed > 0 ? `Disabled IP logging on ${changed} profile(s)` : 'Logging check finished',
       );
     },
     onError: (err) => {
@@ -94,23 +94,34 @@
   }));
 </script>
 
-<Card label="Node logging privacy" icon={ShieldCheck}>
+<Card label="Node logging privacy" icon={ShieldCheck} class="[&_[data-slot=card-head]]:flex-wrap">
   {#snippet right()}
     {#if lastCheck.data}
       {@const pill = loggingStatus(lastCheck.data.lastCheck)}
-      <StatusPill kind={pill.kind} label={pill.label} />
+      <StatusPill class="min-w-max" kind={pill.kind} label={pill.label} />
     {/if}
   {/snippet}
   <div class="flex flex-col gap-3 px-4 pb-4 text-sm sm:px-[18px]">
     <p class="text-muted-foreground m-0"><MoreText text={LOGGING_ABOUT} /></p>
-    <div class="flex flex-wrap gap-2">
+    {#if armApply}
+      <p role="alert" class="text-warning m-0">
+        Disabling logging on all Remnawave profiles restarts affected nodes and may briefly
+        interrupt connections.
+      </p>
+    {:else}
+      <p class="m-0 text-xs">
+        Checking only reads profiles. Disabling logging restarts affected nodes.
+      </p>
+    {/if}
+    <div class="flex flex-wrap gap-2 [&_button]:max-sm:min-h-11">
       <Button
         size="sm"
-        variant="outline"
+        variant="default"
         onclick={() => {
           // A fresh check disarms a pending apply: the admin should re-arm
           // against the NEW report, not fire on a stale one.
           armApply = false;
+          applyLogging.reset();
           checkLogging.mutate();
         }}
         disabled={checkLogging.isPending || applyLogging.isPending}
@@ -119,11 +130,12 @@
       </Button>
       <Button
         size="sm"
-        variant={armApply ? 'destructive' : 'default'}
+        variant={armApply ? 'destructive' : 'outline'}
         disabled={applyLogging.isPending || checkLogging.isPending}
         onclick={() => {
           if (armApply) {
             armApply = false;
+            checkLogging.reset();
             applyLogging.mutate();
           } else {
             armApply = true;
@@ -133,10 +145,19 @@
         {applyLogging.isPending
           ? 'Applying…'
           : armApply
-            ? 'Confirm, restarts nodes'
+            ? 'Confirm restart'
             : 'Disable IP logging on all nodes'}
       </Button>
+      {#if armApply}<Button variant="ghost" size="sm" onclick={() => (armApply = false)}>
+          Cancel
+        </Button>{/if}
     </div>
+    {#if checkLogging.isError || applyLogging.isError}
+      <p role="alert" class="text-destructive m-0">
+        {apiErrorMessage(checkLogging.error ?? applyLogging.error)} Check current logging again before
+        making changes.
+      </p>
+    {/if}
   </div>
   {#if logReport}
     {#if logReport.instances.length === 0}
@@ -155,8 +176,8 @@
           <p class="text-muted-foreground m-0 text-xs">No config profiles.</p>
         {:else}
           {#each inst.profiles as p (p.uuid)}
-            <div class="flex items-center justify-between gap-2">
-              <span class="truncate">{p.name}</span>
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <span class="min-w-0 [overflow-wrap:anywhere]">{p.name}</span>
               {#if p.error}
                 <span title={p.error}><StatusPill kind="muted" label="Skipped" /></span>
               {:else if p.hardened}
@@ -176,7 +197,13 @@
         ? lastCheckLine(lastCheck.data.lastCheck, now)
         : 'Not checked yet. The first automatic check runs within the hour.'}
     {:else if lastCheck.isError}
-      Could not load the last check.
+      Could not load the last check. <button
+        type="button"
+        class="underline min-h-11"
+        onclick={() => lastCheck.refetch()}
+      >
+        Retry
+      </button>
     {:else}
       Loading the last check.
     {/if}

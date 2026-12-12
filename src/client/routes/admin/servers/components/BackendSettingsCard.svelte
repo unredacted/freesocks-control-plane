@@ -2,7 +2,7 @@
   /**
    * One backend on Settings -> Backends, as compact as its card on Nodes
    * (./BackendCard.svelte): the name with the health check's pill at the
-   * right, one muted line (its type, place, keys, priority, round trip), then Edit, Its nodes and, for a Remnawave backend, its mode
+   * right, one muted line (its type, place, keys, priority, round trip), then Edit, Nodes & setup and, for a Remnawave backend, its mode
    * groups opening under the card. Remove is under More.
    *
    * Words: ../lib/backendSettingsWords.ts.
@@ -56,35 +56,41 @@
 <article
   id={`backend-${server.slug}`}
   class={cn(
-    'bg-card flex min-w-0 scroll-mt-20 flex-col gap-1.5 rounded-xl border px-3.5 py-3',
+    'bg-card grid min-w-0 scroll-mt-20 gap-2 rounded-xl border px-3.5 py-3 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-center',
     marked && 'border-primary/60 ring-primary/20 ring-2',
-    groupsOpen && 'sm:col-span-full',
   )}
   aria-labelledby={`${uid}-name`}
   data-slot="backend-settings-card"
 >
-  <div class="flex min-w-0 items-center gap-2">
-    <h3
-      id={`${uid}-name`}
-      class="m-0 min-w-0 truncate text-[14px] font-semibold"
-      title={server.name}
-    >
-      {server.name}
-    </h3>
-    <span class="ms-auto shrink-0">
-      <StatusPill kind={health.tone} label={health.word} />
-    </span>
+  <div class="min-w-0 space-y-1">
+    <div class="flex min-w-0 flex-wrap items-center gap-2">
+      <h3
+        id={`${uid}-name`}
+        class="m-0 min-w-0 [overflow-wrap:anywhere] text-[14px] font-semibold"
+        title={server.name}
+      >
+        {server.name}
+      </h3>
+      <span class="shrink-0">
+        <StatusPill kind={health.tone} label={health.word} />
+      </span>
+    </div>
+    <p class="text-muted-foreground m-0 text-[12.5px]">{typeLabel} · {backendFacts(server)}</p>
+    {#if server.isActive && health.tone !== 'ok'}
+      <p class="m-0 text-xs text-muted-foreground">Use Edit to test the connection.</p>
+    {:else if !server.isActive || (server.maxKeys != null && server.keyCount >= server.maxKeys)}
+      <p class="m-0 text-xs text-muted-foreground">Skipped for new keys.</p>
+    {/if}
   </div>
-  <p class="text-muted-foreground m-0 text-[12.5px]">{typeLabel} · {backendFacts(server)}</p>
-  <div class="mt-0.5 flex flex-wrap items-center gap-1.5">
-    <Button size="sm" variant="outline" class="h-7 px-2.5 text-xs" onclick={onEdit}>
+  <div class="flex flex-wrap items-center gap-1">
+    <Button size="sm" variant="outline" class="h-11 sm:h-8 px-2.5 text-xs" onclick={onEdit}>
       {BACKENDS_PAGE.edit}
     </Button>
     {#if remnawave}
       <Button
         size="sm"
         variant="ghost"
-        class="text-muted-foreground hover:text-foreground h-7 px-2 text-xs"
+        class="text-muted-foreground hover:text-foreground h-11 sm:h-8 px-2 text-xs"
         aria-expanded={groupsOpen}
         aria-controls={`${uid}-groups`}
         onclick={() => (groupsOpen = !groupsOpen)}
@@ -97,7 +103,7 @@
       </Button>
       <Link
         href={serversPaths.nodes({ backend: server.slug })}
-        class="text-primary inline-flex h-7 items-center px-2 text-xs underline underline-offset-4"
+        class="text-primary inline-flex h-11 sm:h-8 items-center px-2 text-xs underline underline-offset-4"
       >
         {BACKENDS_PAGE.nodes}
       </Link>
@@ -109,7 +115,7 @@
             {...props}
             size="sm"
             variant="ghost"
-            class="text-muted-foreground ms-auto h-7 px-2"
+            class="text-muted-foreground ms-auto size-11 sm:size-8 px-2"
             aria-label={`More for ${server.name}`}
           >
             <Ellipsis class="size-4" aria-hidden="true" />
@@ -117,14 +123,14 @@
         {/snippet}
       </DropdownMenu.Trigger>
       <DropdownMenu.Content align="end">
-        <DropdownMenu.Item variant="destructive" onSelect={onRemove}>
+        <DropdownMenu.Item variant="destructive" class="max-sm:min-h-11" onSelect={onRemove}>
           {BACKENDS_PAGE.remove}
         </DropdownMenu.Item>
       </DropdownMenu.Content>
     </DropdownMenu.Root>
   </div>
   {#if remnawave && groupsOpen}
-    <div id={`${uid}-groups`} class="mt-2 border-t pt-3">
+    <div id={`${uid}-groups`} class="col-span-full mt-2 min-w-0 border-t pt-3">
       <BackendModeGroups slug={server.slug} />
     </div>
   {/if}
