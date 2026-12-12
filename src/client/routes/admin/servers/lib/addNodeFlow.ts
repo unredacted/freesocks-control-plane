@@ -38,7 +38,8 @@ export function nodeNameProblem(name: string, taken: readonly string[] = []): st
   if (n.length < 3 || n.length > 30) return 'Use 3 to 30 characters.';
   if (!LABEL_RE.test(n))
     return 'Use lowercase letters and digits, with single hyphens between them.';
-  if (taken.some((t) => t.toLowerCase() === n)) return 'Another node already has this name.';
+  if (taken.some((t) => t.toLowerCase() === n))
+    return 'This name is taken on this backend. Choose a different name.';
   return null;
 }
 
@@ -137,13 +138,13 @@ function clock(iso: string | null | undefined): string | null {
  */
 export function onlineStages(i: StageIntent | null, opts: { fronted: boolean }): OnlineStage[] {
   const s = i ? at(i.stage) : -1;
-  const proofLabel = opts.fronted ? 'Fronted, its addresses tested' : 'App check from FCP';
+  const proofLabel = opts.fronted ? 'Fronting and address tests' : 'App check from FCP';
   const rows: Array<Omit<OnlineStage, 'state'> & { doneAt: number }> = [
-    { key: 'called_in', label: 'The node called in', detail: clock(i?.registeredAt), doneAt: 0 },
-    { key: 'fetched', label: 'Fetched its setup', detail: null, doneAt: 1 },
-    { key: 'machine', label: 'Checked the machine', detail: null, doneAt: 3 },
+    { key: 'called_in', label: 'Node registration', detail: clock(i?.registeredAt), doneAt: 0 },
+    { key: 'fetched', label: 'Configuration download', detail: null, doneAt: 1 },
+    { key: 'machine', label: 'Machine check', detail: null, doneAt: 3 },
     { key: 'proof', label: proofLabel, detail: null, doneAt: 4 },
-    { key: 'members', label: 'Members can get it', detail: null, doneAt: 7 },
+    { key: 'members', label: 'Member access', detail: null, doneAt: 7 },
   ];
   let current = rows.findIndex((r) => s < r.doneAt);
   if (current === -1) current = rows.length;
@@ -174,11 +175,18 @@ export function onlineStages(i: StageIntent | null, opts: { fronted: boolean }):
   if (cur.key === 'proof' && !opts.fronted) {
     const c = i?.appCheck ?? null;
     cur.detail =
-      c?.state === 'failed' ? 'failed' : c?.state === 'unchecked' ? 'test by hand' : 'running';
+      c?.state === 'failed'
+        ? 'failed'
+        : c?.state === 'unchecked'
+          ? 'test by hand'
+          : c?.state === 'running'
+            ? 'running'
+            : 'check now';
     if (c?.state === 'failed') cur.state = 'failed';
   }
-  if (cur.key === 'proof' && opts.fronted) cur.detail = i?.protection ? 'fronting' : 'your turn';
-  if (cur.key === 'members') cur.detail = i?.stage === 'activating' ? 'going live' : 'approve it';
+  if (cur.key === 'proof' && opts.fronted) cur.detail = i?.protection ? 'fronting' : 'set up';
+  if (cur.key === 'members')
+    cur.detail = i?.stage === 'activating' ? 'going live' : 'approval needed';
   return out;
 }
 

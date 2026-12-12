@@ -45,7 +45,7 @@ describe('modesVerdict', () => {
   const name = (id: string) => id.toUpperCase();
   test('what a new member gets', () => {
     expect(modesVerdict([mode({ isDefault: true, configuredDefault: true })], name)).toEqual({
-      line: 'New members get PRIVACY-REALITY.',
+      line: 'New members start with PRIVACY-REALITY where available.',
       warn: false,
     });
     expect(
@@ -53,7 +53,25 @@ describe('modesVerdict', () => {
         [mode({ id: 'a', configuredDefault: true }), mode({ id: 'b', isDefault: true })],
         name,
       ),
-    ).toEqual({ line: 'New members get B until a node serves A, the default.', warn: true });
+    ).toEqual({ line: 'New members start with B while A is unavailable.', warn: true });
     expect(modesVerdict([mode({})], name).warn).toBe(true);
+  });
+});
+
+describe('member availability', () => {
+  const pool = { backendId: 'remnawave', bound: false, hasNode: false };
+  test('an assigned group or serving node does not prove availability', () => {
+    const m = mode({ servedNodes: 1, placements: [pool], availableBackends: [] });
+    expect(servedPill(m).label).toBe('No pool');
+    expect(servedPill({ ...m, placements: [{ ...pool, bound: true }] }).label).toBe('No node yet');
+    expect(servedPill({ ...m, placements: [{ ...pool, bound: true, hasNode: true }] }).label).toBe(
+      'Unavailable',
+    );
+    expect(servedPill({ ...m, availableBackends: ['outline'] }).kind).toBe('ok');
+  });
+  test('a configured default during bring-up is not a usable mode', () => {
+    const m = mode({ isDefault: true, configuredDefault: true, availableBackends: [] });
+    expect(modesVerdict([m], () => 'Demo').line).toContain('no mode is available');
+    expect(modesVerdict([{ ...m, enabled: false }], () => 'Demo').line).toContain('Enable a mode');
   });
 });

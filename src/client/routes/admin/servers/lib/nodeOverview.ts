@@ -29,6 +29,7 @@ const plural = (count: number, one: string, many = `${one}s`) =>
 
 export interface WayCell {
   key: 'direct' | 'l4' | 'l7' | 'exit';
+  unused?: boolean;
   title: string;
   tone: UiTone;
   /** The dot in words, for a screen reader ("Reachable", "Some blocked", "Not in use"). */
@@ -120,10 +121,13 @@ function layerCell(key: 'l4' | 'l7', title: string, input: WaysInput): WayCell {
   const spares = edges.filter((e) => e.publication === 'unpublished');
   const retiring = edges.filter((e) => e.publication === 'draining');
   if (edges.length === 0)
-    return idle(
-      'None',
-      input.fronted ? 'This node has no address of this kind' : 'The node is not fronted',
-    );
+    return {
+      ...idle(
+        'None',
+        input.fronted ? 'This node has no address of this kind' : 'The node is not fronted',
+      ),
+      unused: true,
+    };
   const sub = [
     inUse.length > 1
       ? `${n(inUse.length)} in use`
@@ -617,7 +621,7 @@ export interface NodeProblem {
 
 export interface ProblemsInput {
   /** `nodeWords(node)`: the node's own state. */
-  status: { dot: 'green' | 'amber' | 'red' | 'blue' | 'grey'; sentence: string };
+  status?: { dot: 'green' | 'amber' | 'red' | 'blue' | 'grey'; sentence: string };
   /** `needsYou(tree)` rows about this node. */
   needs: readonly { key: string; text: string }[];
   /** `nodeNotes(node)`. */
@@ -629,14 +633,14 @@ const SEVERITY_RANK = { critical: 0, warning: 1, info: 2 } as const;
 /** The node's own problems, the worst first. A turned-off node is no problem: it was turned off. */
 export function nodeProblems(input: ProblemsInput): NodeProblem[] {
   const out: NodeProblem[] = [];
-  if (input.status.dot === 'red')
+  if (input.status?.dot === 'red')
     out.push({
       key: 'status',
       severity: 'critical',
       title: 'Node is down',
       fact: input.status.sentence,
     });
-  else if (input.status.dot === 'amber')
+  else if (input.status?.dot === 'amber')
     out.push({
       key: 'status',
       severity: 'warning',

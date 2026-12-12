@@ -1,7 +1,7 @@
 <script lang="ts">
   /**
    * All templates (`/admin/servers/providers/templates`). Each provider account
-   * also lists the templates it can use on its own Templates tab.
+   * also lists the templates it can use on its own Settings tab.
    * URL state: `?template=<id>` opens the editor, `?template=new&provider=<id>`
    * starts a new one. `?provider=<id>` (alone or with `?template=<id>`, the old
    * provider-filtered view) lands on that provider's first account, Templates
@@ -20,7 +20,7 @@
   } from '../../../lib/edgesApi';
   import { searchParam } from '../../../lib/urlState.svelte';
   import { router } from '../../../stores/router.svelte';
-  import SectionHeader from './components/SectionHeader.svelte';
+  import PageHeader from '../servers/ui/PageHeader.svelte';
   import { edgeErrorMessage } from './lib/edgeErrors';
   import { providerLabel } from './lib/format';
   import { edgesPaths } from './lib/routes';
@@ -60,26 +60,29 @@
       invalidateProviders(qc);
       toast.success(
         r.created === 0
-          ? 'Every provider already has a default template'
+          ? 'Templates already exist. No defaults were added.'
           : `${r.created} default template${r.created === 1 ? '' : 's'} created`,
       );
     },
     onError: (err: unknown) =>
-      toast.error('Could not seed the defaults', { description: edgeErrorMessage(err) }),
+      toast.error('Could not create defaults', { description: edgeErrorMessage(err) }),
   }));
 </script>
 
-<SectionHeader
-  title="All templates"
-  back={{ href: edgesPaths.providers(), label: 'Providers' }}
-  description="The parameters an edge is created with at a provider, like plan, timeouts and health checks. An account uses the template it names, or its provider's default. Each account also lists its own on its Templates tab."
->
-  {#snippet actions()}
-    <Button variant="outline" size="sm" disabled={seed.isPending} onclick={() => seed.mutate()}>
-      {seed.isPending ? 'Seeding' : 'Seed defaults'}
-    </Button>
+<PageHeader title="All templates" back={{ href: edgesPaths.providers(), label: 'Providers' }}>
+  {#snippet meta()}
+    <span>
+      Templates set the plan, timeouts and checks for new addresses. Changes can clear trust.
+    </span>
   {/snippet}
-</SectionHeader>
+  {#snippet primary()}
+    {#if templates.data?.templates.length === 0}
+      <Button disabled={seed.isPending} onclick={() => seed.mutate()}>
+        {seed.isPending ? 'Creating defaults' : 'Create defaults'}
+      </Button>
+    {/if}
+  {/snippet}
+</PageHeader>
 
 {#if filter}
   <p class="mb-4 text-sm text-muted-foreground">

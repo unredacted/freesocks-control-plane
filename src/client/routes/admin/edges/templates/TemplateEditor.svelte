@@ -185,8 +185,8 @@
     <span>
       <span class="font-medium">Default template</span>
       <span class="block text-xs text-muted-foreground">
-        Accounts in its scope with no template of their own use this one. It replaces the current
-        default of the same scope, and accounts whose template changes lose their qualification.
+        This replaces the default for the selected accounts. Explicit choices still apply. Locations
+        that switch settings can lose trust.
       </span>
     </span>
   </label>

@@ -73,6 +73,7 @@ describe('an account Templates tab', () => {
     app = mountWithQuery(new QueryClient(), TemplatesPanel, { account });
     flushSync();
     expect(links()).toEqual([
+      ['Limits and template', '/admin/servers/providers/acc-z?tab=settings&part=limits'],
       [
         'Template shared',
         '/admin/servers/providers/acc-z?tab=settings&part=templates&template=shared',
@@ -98,7 +99,8 @@ describe('All templates', () => {
       '/admin/servers/providers/templates?template=other-kind',
     ]);
     expect(document.body.textContent).toContain('Only Bravo');
-    expect(document.body.textContent).toContain('2 accounts can use these.');
+    expect(document.querySelector('tbody tr')?.textContent).toContain('Zulu');
+    expect(document.querySelector('tbody tr')?.textContent).not.toContain('Bravo');
   });
 
   test('shows one provider when asked', () => {

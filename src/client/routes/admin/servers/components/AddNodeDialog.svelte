@@ -39,10 +39,10 @@
    * "Add a node" (Nodes -> Add, docs/servers.md "Add a node"): a step dialog
    * (StepDialog) that takes a new machine from nothing to members.
    *
-   *   1 What it serves   the mode, and the backend when there are several
+   *   1 Connection mode  the mode, and the backend when there are several
    *   2 Name             a DNS-label name (the node role's rule) and, behind
    *                      NAT, the machine's public IPv4
-   *   3 Run              "With Ansible": a token for this node only
+   *   3 Install          "With Ansible": a token for this node only
    *                      (`admin:edges:register` bound to this backend and
    *                      name, shown once; "Use my existing token" skips it),
    *                      the vars, an inventory line and the exact deploy run.
@@ -54,7 +54,7 @@
    *                      (src/shared/nodeRoleRelease.ts). The code is never in
    *                      the URL; once the installer trades it the rail says
    *                      "code used HH:MM".
-   *   4 Online           the five stages (OnlineStages); a direct node is
+   *   4 Activation       the five stages (OnlineStages); a direct node is
    *                      proven by FCP's app check (DirectProof, the hand test
    *                      only as its fallback) and approved here (NodeApprovalCard);
    *                      a fronted one ends on "Front this node".
@@ -71,7 +71,7 @@
    */
   import { useQueryClient } from '@tanstack/svelte-query';
   import ChevronDown from '@lucide/svelte/icons/chevron-down';
-  import Info from '@lucide/svelte/icons/info';
+  import { codeOf } from '../lib/run';
   import KeyRound from '@lucide/svelte/icons/key-round';
   import { Button, buttonVariants } from '@client/components/ui/button';
   import * as DropdownMenu from '@client/components/ui/dropdown-menu';
@@ -151,13 +151,19 @@
     (step === 'serves' ? pickedServer : serverParam.value || pickedServer) ||
       (backends.length === 1 ? backends[0]!.slug : ''),
   );
-  const modeSlug = $derived(step === 'serves' ? pickedMode : modeParam.value || pickedMode);
   const backend = $derived(backends.find((b) => b.slug === serverSlug) ?? null);
-  const mode = $derived(backend?.modes.find((m) => m.slug === modeSlug) ?? null);
-  const fronted = $derived(!!mode && mode.shape.fronting !== 'direct');
   // A mode the backend cannot place yet would never reach members.
   const servable = (m: ModeSetupView) => m.placement === 'bound';
 
+  const available = $derived(backend?.modes.filter(servable) ?? []);
+  const modeSlug = $derived(
+    step === 'serves'
+      ? available.length === 1
+        ? available[0]!.slug
+        : pickedMode
+      : modeParam.value || pickedMode,
+  );
+  const mode = $derived(backend?.modes.find((m) => m.slug === modeSlug) ?? null);
   // --- step 2: name
   let name = $state(nameParam.value);
   let publicAddress = $state('');
@@ -230,7 +236,7 @@
     }
   });
   async function makeCode() {
-    if (!backend || !mode || enrolling) return;
+    if (!backend || !mode || !servable(mode) || enrolling) return;
     if (runInput.frontServer) {
       emailTried = true;
       if (emailProblem) return;
@@ -253,7 +259,10 @@
       enroll = res;
       now = Date.now();
     } catch (e) {
-      if (asked === enrollKey) enrollError = apiErrorMessage(e);
+      if (asked === enrollKey) {
+        const code = codeOf(e);
+        enrollError = code?.startsWith('servers.') ? serverErrorWords(code) : apiErrorMessage(e);
+      }
     } finally {
       enrolling = false;
     }
@@ -264,6 +273,8 @@
       installer &&
       step === 'run' &&
       way === 'machine' &&
+      mode &&
+      servable(mode) &&
       !runInput.frontServer &&
       enrollKey &&
       !enroll &&
@@ -325,6 +336,9 @@
   const intent = $derived(
     intents.data?.intents.find((i) => i.name === nameParam.value && !i.retirement) ?? null,
   );
+  // A resumed URL may omit the mode. The enrollment knows which check to show.
+  const activeMode = $derived(step === 'online' && intent ? intent.mode : mode);
+  const fronted = $derived(!!activeMode && activeMode.shape.fronting !== 'direct');
   const stages = $derived(onlineStages(intent, { fronted }));
   const progress = $derived(stageProgress(stages));
   const live = $derived(intent?.stage === 'live');
@@ -336,6 +350,10 @@
 
   // --- moving between steps
   function go(to: AddNodeStep) {
+    if (to === 'name' || to === 'serves') {
+      enrollError = null;
+      mintError = null;
+    }
     stepParam.value = to === 'serves' ? null : to;
   }
   function next() {
@@ -379,7 +397,7 @@
   const steps = $derived<StepDialogStep[]>([
     {
       id: 'serves',
-      title: 'What it serves',
+      title: 'Connection mode',
       ...(stepDone('serves') && mode
         ? { summary: backends.length > 1 && backend ? `${mode.name} · ${backend.name}` : mode.name }
         : {}),
@@ -397,7 +415,7 @@
     },
     {
       id: 'run',
-      title: 'Run',
+      title: 'Install',
       ...(stepDone('run')
         ? {
             summary:
@@ -407,13 +425,15 @@
                   ? `called in ${clock(intent.registeredAt)}`
                   : token
                     ? 'token made'
-                    : 'your own token',
+                    : way === 'ansible'
+                      ? 'Ansible'
+                      : 'Installer',
           }
         : {}),
     },
     {
       id: 'online',
-      title: 'Online',
+      title: 'Activation',
       ...(step === 'online'
         ? { note: live ? 'members get it' : `stage ${Math.min(progress.at, 5)} of 5` }
         : {}),
@@ -422,10 +442,10 @@
 
   // Inside another flow: this flow's place, as the note on the step that holds it.
   const STEP_TITLES: Record<AddNodeStep, string> = {
-    serves: 'What it serves',
+    serves: 'Connection mode',
     name: 'Name',
-    run: 'Run',
-    online: 'Online',
+    run: 'Install',
+    online: 'Activation',
   };
   const frameNote = $derived(
     step === 'online'
@@ -435,73 +455,78 @@
       : `${STEP_TITLES[step]}, ${ADD_NODE_STEPS.indexOf(step) + 1} of ${ADD_NODE_STEPS.length}`,
   );
 
-  const heading = $derived(
-    step === 'serves'
-      ? 'What will this node serve?'
-      : step === 'name'
-        ? 'Name the node'
-        : step === 'run'
-          ? way === 'ansible'
-            ? 'Run the node role'
-            : 'Run this on the server'
-          : live
-            ? `${nameParam.value} is live`
-            : `Bringing ${nameParam.value} online`,
+  const needsFront = $derived(fronted && intent?.stage === 'machine_ready' && !intent.protection);
+  const awaitingApproval = $derived(
+    !fronted && (intent?.stage === 'candidates_verified' || intent?.stage === 'awaiting_approval'),
   );
-  const description = $derived(
-    step === 'serves'
-      ? 'Members pick a mode. The node serves one, on one backend.'
-      : step === 'name'
-        ? 'Members never see it. FCP finds the node by this name, so keep it.'
-        : step === 'run'
-          ? way === 'ansible'
-            ? 'On your Ansible host, for a fresh Debian 12 or 13 server with a public address.'
-            : 'A fresh Debian 12 or 13 server with a public address. The code works once and for 30 minutes.'
-          : live
-            ? 'Members can get it now.'
-            : stopped
-              ? 'It stopped on the way.'
-              : fronted
-                ? 'Usually 3 to 5 minutes, then you front it.'
-                : 'Usually 3 to 5 minutes.',
-  );
-  const continueLabel = $derived(
-    step === 'run'
-      ? 'I ran it'
-      : step === 'online' && frame
-        ? frame.finishLabel
-        : step === 'online'
-          ? live
-            ? 'Done'
-            : stopped
-              ? 'Close'
-              : 'Close, keep running'
-          : 'Continue',
-  );
+  const heading = $derived.by(() => {
+    if (step === 'serves') {
+      if (!backends.length) return 'Set up a backend first';
+      if (!backend) return 'Choose a backend';
+      return available.length === 1 ? 'Add a new machine' : 'Choose a connection mode';
+    }
+    if (step === 'name') return 'Name the node';
+    if (step === 'run')
+      return way === 'ansible' ? 'Install with Ansible' : 'Install on the machine';
+    if (intents.isError) return 'Activation status unavailable';
+    if (live) return 'Node activated';
+    if (stopped) return 'Activation stopped';
+    if (!intent) return 'Waiting for the node';
+    if (needsFront) return 'Set up fronting';
+    if (awaitingApproval) return 'Review before activation';
+    return 'Activation progress';
+  });
+  const description = $derived.by(() => {
+    if (step === 'serves') {
+      if (!backend)
+        return backends.length > 1
+          ? 'The backend manages this machine and issues keys to members.'
+          : null;
+      if (available.length <= 1) return null;
+      return 'This node will serve one mode. Members choose the mode when they connect.';
+    }
+    if (step === 'name') return `${backend?.name ?? serverSlug} · ${mode?.name ?? modeSlug}`;
+    if (step === 'run')
+      return `${nameParam.value} · ${backend?.name ?? serverSlug} · ${mode?.name ?? modeSlug}`;
+    if (live && !intents.isError) return `Members can now connect through ${nameParam.value}.`;
+    return `${nameParam.value} · ${backend?.name ?? serverSlug}`;
+  });
+  const continueLabel = $derived(step === 'online' ? (frame?.finishLabel ?? 'Done') : 'Continue');
   const continueDisabled = $derived(
     step === 'serves'
       ? !backend || !mode || !servable(mode)
       : step === 'run'
-        ? way === 'machine' && (!enroll || codeNow === 'expired')
+        ? !backend ||
+          !mode ||
+          !servable(mode) ||
+          (way === 'machine' && (!enroll || codeNow === 'expired'))
         : false,
   );
   const railNote = $derived(
-    step === 'online'
-      ? null
-      : step === 'run'
-        ? 'Nothing changes until the command runs on your server.'
-        : 'Nothing is made until you run it on the server.',
+    step === 'serves' && backends.length > 0
+      ? 'Use a fresh Debian 12 or 13 server with a public address.'
+      : null,
+  );
+
+  const installing = $derived(
+    !!intent &&
+      !stopped &&
+      !intents.isError &&
+      (['registered', 'bootstrap_available', 'machine_applied', 'activating'].includes(
+        intent.stage,
+      ) ||
+        (intent.stage === 'machine_ready' && intent.appCheck?.state === 'running')),
   );
 
   const OPT =
-    'grid w-full grid-cols-[18px_minmax(0,1fr)_auto] items-start gap-2.5 rounded-[10px] border p-3 text-start outline-none focus-visible:ring-3 focus-visible:ring-ring/50';
+    'grid w-full grid-cols-[18px_minmax(0,1fr)] items-start gap-2.5 rounded-[10px] border p-3 text-start outline-none focus-visible:ring-3 focus-visible:ring-ring/50';
 </script>
 
 {#snippet code(label: string, value: string, copyLabel: string)}
   <div class="space-y-1.5">
     <div class="flex items-center justify-between gap-2">
       <span class="text-[12.5px] font-semibold">{label}</span>
-      <CopyButton {value} label={copyLabel} text="Copy" />
+      <CopyButton {value} label={copyLabel} text="Copy" class="max-sm:min-h-11" />
     </div>
     <pre
       class="bg-muted/60 text-body overflow-x-auto rounded-lg border px-3 py-2.5 font-mono text-xs leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]">{value}</pre>
@@ -510,37 +535,55 @@
 
 {#snippet otherWays()}
   <DropdownMenu.Root>
-    <DropdownMenu.Trigger class={buttonVariants({ variant: 'ghost', size: 'sm' })}>
+    <DropdownMenu.Trigger
+      class={buttonVariants({ variant: 'ghost', size: 'sm', class: 'max-sm:min-h-11' })}
+    >
       Other ways
       <ChevronDown class="size-4" aria-hidden="true" />
     </DropdownMenu.Trigger>
-    <DropdownMenu.Content align="start">
+    <DropdownMenu.Content align="start" class="max-w-[calc(100vw-2rem)]">
       <DropdownMenu.Item
         disabled={!backend && backends.length !== 1}
         onSelect={() => onByHand(backend?.slug ?? backends[0]!.slug)}
       >
-        Add by hand
+        <span>
+          {frame ? 'Go to Nodes to add by hand' : 'Add by hand'}<small
+            class="text-muted-foreground block"
+          >
+            For a machine you configure yourself
+          </small>
+        </span>
       </DropdownMenu.Item>
-      <DropdownMenu.Item onSelect={onAdopt}>Adopt a node the backend has</DropdownMenu.Item>
+      <DropdownMenu.Item onSelect={onAdopt}>
+        <span>
+          Adopt an existing node<small class="text-muted-foreground block">
+            Choose a node already on the backend
+          </small>
+        </span>
+      </DropdownMenu.Item>
     </DropdownMenu.Content>
   </DropdownMenu.Root>
-{/snippet}
-
-{#snippet footerNote()}
-  <!-- On a phone the footer has no room for it: the Online step says the same. -->
-  <span class="max-sm:hidden">Waiting for the node…</span>
 {/snippet}
 
 {#snippet footerActions()}
   {#if step === 'serves'}
     {@render otherWays()}
-  {:else if step === 'online' && intent?.nodeUuid}
-    <Link
-      href={serversPaths.node(intent.nodeUuid, { backend: serverSlug })}
-      class={buttonVariants({ variant: 'outline' })}
-    >
-      Open the node
-    </Link>
+  {:else if step === 'run'}
+    {#if !continueDisabled}
+      <Button variant="outline" class="max-sm:min-h-11" onclick={next}>Track activation</Button>
+    {/if}
+  {:else if step === 'online'}
+    {#if intent?.nodeUuid}
+      <Link
+        href={serversPaths.node(intent.nodeUuid, { backend: serverSlug })}
+        class={buttonVariants({ variant: 'outline', class: 'max-sm:min-h-11' })}
+      >
+        Open node
+      </Link>
+    {/if}
+    {#if !frame && !live}
+      <Button variant="ghost" class="max-sm:min-h-11" onclick={close}>Close</Button>
+    {/if}
   {/if}
 {/snippet}
 
@@ -551,29 +594,19 @@
   steps={frame ? frame.steps(frameNote) : steps}
   current={frame?.current ?? step}
   onStep={frame ? frame.onStep : (id) => go(id as AddNodeStep)}
-  mode={step === 'run' && installer
-    ? {
-        label: 'How to run it',
-        options: [
-          { id: 'machine', label: 'On the machine' },
-          { id: 'ansible', label: 'With Ansible' },
-        ],
-        value: way,
-        onChange: (id) => (way = id as 'machine' | 'ansible'),
-      }
-    : undefined}
   {heading}
   {description}
   {railNote}
-  running={step === 'online' && !live && !stopped}
+  running={step === 'online' && installing}
   onBack={back}
-  onContinue={next}
+  onContinue={step === 'run' ||
+  (step === 'online' && !frame && !live) ||
+  (step === 'serves' && (!backends.length || (backend && !available.length)))
+    ? undefined
+    : next}
   {continueLabel}
   {continueDisabled}
-  footerNote={step === 'run' && (way === 'ansible' || !!enroll) ? footerNote : undefined}
-  footerActions={step === 'serves' || (step === 'online' && intent?.nodeUuid)
-    ? footerActions
-    : undefined}
+  footerActions={step !== 'name' ? footerActions : undefined}
   onOpenChange={(o) => {
     if (!o) close();
   }}
@@ -581,8 +614,14 @@
   {#if step === 'serves'}
     {#if backends.length === 0}
       <p class="text-muted-foreground text-sm">
-        No backend can take a node yet. Set one up and turn on changes from here first.
+        No backend is ready. Check that setup is complete and changes are enabled.
       </p>
+      <Link
+        href={serversPaths.backends()}
+        class={buttonVariants({ variant: 'outline', class: 'mt-3 min-h-11 sm:min-h-9' })}
+      >
+        Check backends
+      </Link>
     {:else}
       {#if backends.length > 1}
         <div class="mb-4 space-y-1.5">
@@ -604,49 +643,56 @@
         </div>
       {/if}
       {#if backend}
-        <div class="flex flex-col gap-2" role="radiogroup" aria-label="Mode">
-          {#each backend.modes as m (m.slug)}
-            {@const on = m.slug === modeSlug}
-            {@const ok = servable(m)}
-            <button
-              type="button"
-              role="radio"
-              aria-checked={on}
-              disabled={!ok}
-              class={cn(
-                OPT,
-                on ? 'border-primary bg-primary/5' : 'bg-card',
-                !ok && 'cursor-not-allowed opacity-60',
-              )}
-              onclick={() => (pickedMode = m.slug)}
+        {#if available.length === 0}
+          <p class="text-sm" role="status">
+            No mode can issue keys here yet. Check this backend’s setup and <Link
+              class="underline"
+              href={serversPaths.pools()}
             >
-              <span
+              mode pools
+            </Link> in Settings.
+          </p>
+        {:else if available.length === 1 && mode}
+          <div class="bg-card space-y-1 rounded-lg border p-3 text-sm [overflow-wrap:anywhere]">
+            <b>{backend.name} · {mode.name}</b>
+            <p class="text-muted-foreground">{shapeWords(mode.shape)}</p>
+          </div>
+        {:else}
+          <fieldset class="flex flex-col gap-2">
+            <legend class="sr-only">Mode</legend>
+            {#each backend.modes as m (m.slug)}
+              {@const on = m.slug === modeSlug}
+              {@const ok = servable(m)}
+              <label
                 class={cn(
-                  'mt-0.5 size-4 rounded-full border-[1.5px]',
-                  on ? 'border-primary border-[5px]' : 'border-border',
-                )}
-                aria-hidden="true"
-              ></span>
-              <span class="min-w-0">
-                <b class="block text-[13.5px] font-semibold">{m.name}</b>
-                <small class="text-muted-foreground text-xs">
-                  {ok ? shapeWords(m.shape) : 'Not set up on this backend yet'}
-                </small>
-              </span>
-              <span
-                class={cn(
-                  'rounded-md border px-2 py-0.5 text-[11.5px]',
-                  m.shape.fronting === 'direct' ? 'text-muted-foreground' : 'text-info',
+                  OPT,
+                  on ? 'border-primary bg-primary/5' : 'bg-card',
+                  ok
+                    ? 'cursor-pointer focus-within:ring-2 focus-within:ring-ring'
+                    : 'cursor-not-allowed',
                 )}
               >
-                {m.shape.fronting === 'direct' ? 'Direct' : 'Fronted'}
-              </span>
-            </button>
-          {/each}
-        </div>
+                <input
+                  type="radio"
+                  class="accent-primary mt-0.5 size-4"
+                  name={`${uid}-mode`}
+                  checked={on}
+                  disabled={!ok}
+                  onchange={() => (pickedMode = m.slug)}
+                />
+                <span class="min-w-0 [overflow-wrap:anywhere]">
+                  <b class="block text-sm font-semibold">{m.name}</b>
+                  <small class="text-muted-foreground text-xs">
+                    {ok ? shapeWords(m.shape) : 'Unavailable until its mode pool is set up'}
+                  </small>
+                </span>
+              </label>
+            {/each}
+          </fieldset>
+        {/if}
         {#if mode && fronted}
           <p class="text-muted-foreground mt-3 text-xs">
-            Members reach a fronted node through provider addresses. You front it once it is online.
+            After installation, set up provider addresses before you approve this node.
           </p>
         {/if}
       {/if}
@@ -668,7 +714,7 @@
           bind:value={name}
           autocomplete="off"
           spellcheck={false}
-          placeholder="sin-direct-2"
+          placeholder="node-02"
           aria-invalid={tried && !!nameProblem}
           aria-describedby={`${uid}-name-hint`}
         />
@@ -678,7 +724,7 @@
         >
           {tried && nameProblem
             ? nameProblem
-            : 'Lowercase letters, digits and single hyphens, 3 to 30 characters.'}
+            : 'Use 3 to 30 lowercase letters, digits or single hyphens. Only admins see this name.'}
         </p>
       </div>
       <div class="space-y-1.5">
@@ -703,227 +749,298 @@
         >
           {tried && addressProblem
             ? addressProblem
-            : 'Only for a server behind NAT, where its own address is not the public one.'}
+            : 'Leave blank unless the machine is behind NAT. Then enter its public IPv4.'}
         </p>
       </div>
       <button type="submit" class="hidden" tabindex="-1" aria-hidden="true"></button>
     </form>
   {:else if step === 'run'}
-    {#if way === 'machine'}
-      <div class="space-y-3" data-slot="installer">
-        {#if runInput.frontServer && !enroll}
-          <form
-            class="space-y-3"
-            novalidate
-            onsubmit={(e) => {
-              e.preventDefault();
-              void makeCode();
-            }}
-          >
-            <div class="space-y-1.5">
-              <Label for={`${uid}-acme`}>Email for its certificate (optional)</Label>
-              <Input
-                id={`${uid}-acme`}
-                type="email"
-                class="min-h-11 sm:min-h-9"
-                bind:value={acmeEmail}
-                autocomplete="email"
-                spellcheck={false}
-                placeholder="you@example.org"
-                aria-invalid={emailTried && !!emailProblem}
-                aria-describedby={`${uid}-acme-hint`}
-              />
-              <p
-                id={`${uid}-acme-hint`}
-                class={cn(
-                  'text-xs',
-                  emailTried && emailProblem ? 'text-destructive' : 'text-muted-foreground',
-                )}
-              >
-                {emailTried && emailProblem
-                  ? emailProblem
-                  : 'The certificate account of its front server. Members never see it.'}
-              </p>
-            </div>
-            <Button size="sm" type="submit" disabled={enrolling}>Make the code</Button>
-          </form>
-        {:else if enroll && codeView}
-          <pre
-            class={cn(
-              'bg-muted/60 text-body overflow-x-auto rounded-lg border px-3 py-2.5 font-mono text-xs leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]',
-              codeNow === 'expired' && 'text-muted-foreground line-through',
-            )}
-            data-state={codeNow}>{command.slice(0, -enroll.code.length)}<span
-              class="whitespace-nowrap">{enroll.code}</span
-            ></pre>
-          {#if codeNow !== 'expired'}
-            <p class="text-muted-foreground -mt-1 text-xs">Logged in as root? Leave out sudo.</p>
-          {/if}
-          <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
-            {#if codeNow !== 'expired'}
-              <CopyButton value={command} label="Copy the command" text="Copy" />
-            {/if}
-            <span
+    {#if !backend || !mode || !servable(mode)}
+      <div class="space-y-3 text-sm">
+        <p role="alert">
+          The backend or mode is unavailable. Check your selection before installing.
+        </p>
+        <Button variant="outline" onclick={() => go('serves')}>Review connection mode</Button>
+      </div>
+    {:else}
+      {#if installer}
+        <fieldset class="bg-muted mb-4 grid grid-cols-2 gap-1 rounded-lg p-1">
+          <legend class="sr-only">Installation method</legend>
+          {#each ['machine', 'ansible'] as method}
+            <label
               class={cn(
-                'text-xs',
-                codeNow === 'expired' ? 'text-destructive' : 'text-muted-foreground',
+                'relative flex min-h-11 cursor-pointer items-center justify-center rounded-md text-center text-sm font-medium has-focus-visible:ring-2 sm:min-h-9',
+                way === method && 'bg-background shadow-sm',
               )}
-              role={codeNow === 'expired' ? 'alert' : undefined}
             >
-              {codeHint(codeView, now)}
-              {#if codeNow !== 'used'}
-                <span aria-hidden="true">·</span>
-                <button
-                  type="button"
-                  class="text-primary font-medium underline-offset-4 hover:underline disabled:opacity-60"
-                  disabled={enrolling}
-                  onclick={() => void makeCode()}
-                >
-                  Make a new code
-                </button>
-              {/if}
-            </span>
-          </div>
-          <p class="bg-muted/40 flex items-start gap-2 rounded-lg border p-3 text-[13px]">
-            <Info class="text-info mt-0.5 size-4 shrink-0" aria-hidden="true" />
-            <span>
-              It installs the node, connects it to <b class="font-semibold">{backend?.name}</b> and reports
-              back here. You can close this window.
-            </span>
-          </p>
-        {:else if enrolling}
-          <p class="text-muted-foreground text-sm" aria-live="polite">Making a code…</p>
-        {/if}
-        {#if enrollError}
-          <p class="text-destructive text-sm" role="alert">
-            The code was not made: {enrollError}
-            <button
-              type="button"
-              class="underline underline-offset-4"
-              onclick={() => {
-                enrollError = null;
+              <input
+                type="radio"
+                class="absolute inset-0 size-full cursor-pointer opacity-0"
+                name={`${uid}-way`}
+                bind:group={way}
+                value={method}
+              />
+              {method === 'machine' ? 'On the machine' : 'With Ansible'}
+            </label>
+          {/each}
+        </fieldset>
+      {/if}
+      {#if way === 'machine'}
+        <div class="space-y-3 max-sm:[&_button]:min-h-11" data-slot="installer">
+          {#if runInput.frontServer && !enroll}
+            <form
+              class="space-y-3"
+              novalidate
+              onsubmit={(e) => {
+                e.preventDefault();
                 void makeCode();
               }}
             >
-              Try again
-            </button>
-          </p>
-        {/if}
-      </div>
-    {:else}
-      <div class="space-y-5">
-        <section class="space-y-2" aria-labelledby={`${uid}-tok`}>
-          <h3 id={`${uid}-tok`} class="flex items-center gap-2 text-sm font-semibold">
-            <KeyRound class="text-muted-foreground size-4" aria-hidden="true" />
-            1. A token for this node
-          </h3>
-          {#if token}
-            {@render code('Its token, shown once', token, 'Copy the token')}
-            <p class="text-muted-foreground text-xs">
-              It can enroll only {nameParam.value} on {backend?.name}. Put it in your vault as
-              <code class="font-mono">{TOKEN_VAULT_VAR}</code>, then paste it when this asks:
-            </p>
-            {@render code('Vault it', VAULT_COMMAND, 'Copy the vault command')}
-          {:else if ownToken}
-            <p class="text-muted-foreground text-sm">
-              The role reads it from <code class="font-mono">{TOKEN_VAULT_VAR}</code>. It needs the
-              node registration scope for this backend, or the fleet token.
-            </p>
-            <div class="flex flex-wrap gap-2">
-              <Button size="sm" variant="outline" disabled={minting} onclick={mint}>
-                Make one here instead
-              </Button>
-              {#if tokenInput}
-                <Link
-                  href={nodeTokenHref(tokenInput)}
-                  class={buttonVariants({ variant: 'ghost', size: 'sm' })}
+              <div class="space-y-1.5">
+                <Label for={`${uid}-acme`}>Certificate email (optional)</Label>
+                <Input
+                  id={`${uid}-acme`}
+                  type="email"
+                  class="min-h-11 sm:min-h-9"
+                  bind:value={acmeEmail}
+                  autocomplete="email"
+                  spellcheck={false}
+                  placeholder="you@example.org"
+                  aria-invalid={emailTried && !!emailProblem}
+                  aria-describedby={`${uid}-acme-hint`}
+                />
+                <p
+                  id={`${uid}-acme-hint`}
+                  class={cn(
+                    'text-xs',
+                    emailTried && emailProblem ? 'text-destructive' : 'text-muted-foreground',
+                  )}
                 >
-                  Make one on the Tokens page
-                </Link>
-              {/if}
-            </div>
-          {:else}
-            <p class="text-muted-foreground text-sm">
-              It can enroll only {nameParam.value} on {backend?.name}, nothing else. FCP shows it
-              once.
-            </p>
-            <div class="flex flex-wrap gap-2">
-              <Button size="sm" disabled={minting || !tokenInput} onclick={mint}>
-                Make the token
-              </Button>
-              <Button size="sm" variant="ghost" onclick={() => (ownToken = true)}>
-                Use my existing token
-              </Button>
-            </div>
+                  {emailTried && emailProblem
+                    ? emailProblem
+                    : 'Use the contact for the front server’s certificate account. Members never see it.'}
+                </p>
+              </div>
+              <Button size="sm" type="submit" disabled={enrolling}>Create code</Button>
+            </form>
+          {:else if enroll && codeView}
+            {#if codeNow === 'waiting'}
+              <p class="text-sm">
+                Run this once on the new Debian 12 or 13 server. Omit <code>sudo</code> if you’re signed
+                in as root.
+              </p>
+              <pre
+                class="bg-muted/60 rounded-lg border p-3 text-xs leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]"
+                data-state={codeNow}>{command}</pre>
+              <div class="flex flex-wrap items-center gap-3">
+                <CopyButton
+                  value={command}
+                  label="Copy the command"
+                  text="Copy command"
+                  class="min-h-11 border-primary bg-primary text-primary-foreground hover:bg-primary/90 hover:text-primary-foreground sm:min-h-9"
+                />
+                <span class="text-muted-foreground text-xs">
+                  {codeHint(codeView, now)} · Keep this code private
+                </span>
+              </div>
+              <p class="text-muted-foreground text-sm">
+                When the node connects, this page switches to activation.
+              </p>
+              <button
+                type="button"
+                class="text-primary min-h-11 text-sm underline-offset-4 hover:underline sm:min-h-8"
+                disabled={enrolling}
+                onclick={() => void makeCode()}
+              >
+                Make a new code
+              </button>
+            {:else if codeNow === 'expired'}
+              <div class="space-y-2 rounded-lg border p-3 text-sm" role="alert">
+                <p class="font-medium">{codeHint(codeView, now)}</p>
+                <p>This command no longer works. Make a new code and run the updated command.</p>
+                <Button disabled={enrolling} onclick={() => void makeCode()}>
+                  Make a new code
+                </Button>
+              </div>
+            {:else}
+              <p role="status" class="text-sm">
+                {codeHint(codeView, now)}. Waiting for the installer to connect. No need to run it
+                again.
+              </p>
+            {/if}
+          {:else if enrolling}
+            <p class="text-muted-foreground text-sm" aria-live="polite">Making a code…</p>
           {/if}
-          {#if mintError}
+          {#if enrollError}
             <p class="text-destructive text-sm" role="alert">
-              The token was not made: {mintError}
-              {#if tokenInput}
-                <Link href={nodeTokenHref(tokenInput)} class="underline underline-offset-4">
-                  Make it on the Tokens page
-                </Link>
-              {/if}
+              Could not create the code. {enrollError}
+              <button
+                type="button"
+                class="min-h-11 underline underline-offset-4"
+                onclick={() => {
+                  enrollError = null;
+                  void makeCode();
+                }}
+              >
+                Try again
+              </button>
             </p>
           {/if}
-        </section>
-        <section class="space-y-3" aria-label="What to run">
-          {@render code('2. Playbook vars', newNodeVars(runInput), 'Copy the vars')}
-          {#if runInput.frontServer}
-            <p class="text-muted-foreground -mt-1 text-xs">
-              Put your own email in <code class="font-mono">remnawave_caddy_email</code>: the
-              certificate account of its front server.
-            </p>
-          {/if}
-          {@render code(
-            '3. Inventory line',
-            newNodeInventoryLine(runInput),
-            'Copy the inventory line',
-          )}
-          {@render code('4. Run it', newNodeCommand(runInput), 'Copy the command')}
-        </section>
-        <p class="text-muted-foreground text-xs">
-          The role sets the machine up, connects it to {backend?.name} and reports back here. You can
-          close this window.
-        </p>
-      </div>
+        </div>
+      {:else}
+        <div class="space-y-5 [overflow-wrap:anywhere] max-sm:[&_button]:min-h-11">
+          <section class="space-y-2" aria-labelledby={`${uid}-tok`}>
+            <h3 id={`${uid}-tok`} class="flex items-center gap-2 text-sm font-semibold">
+              <KeyRound class="text-muted-foreground size-4" aria-hidden="true" />
+              1. Choose a registration token
+            </h3>
+            {#if token}
+              {@render code('Save this token now', token, 'Copy the token')}
+              <p class="text-muted-foreground text-xs">
+                It can enroll only {nameParam.value} on {backend?.name}. Put it in your vault as
+                <code class="font-mono">{TOKEN_VAULT_VAR}</code>, then paste it when this asks:
+              </p>
+              {@render code('Store in Ansible Vault', VAULT_COMMAND, 'Copy the vault command')}
+            {:else if ownToken}
+              <p class="text-muted-foreground text-sm">
+                The role reads it from <code class="font-mono">{TOKEN_VAULT_VAR}</code>. It needs
+                the node registration scope for this backend, or the fleet token.
+              </p>
+              <div class="flex flex-wrap gap-2">
+                <Button size="sm" variant="outline" disabled={minting} onclick={mint}>
+                  Create token
+                </Button>
+                {#if tokenInput}
+                  <Link
+                    href={nodeTokenHref(tokenInput)}
+                    class={buttonVariants({ variant: 'ghost', size: 'sm' })}
+                  >
+                    Make one on the Tokens page
+                  </Link>
+                {/if}
+              </div>
+            {:else}
+              <p class="text-muted-foreground text-sm">
+                A new token only enrolls this node. It has no expiry and is shown once.
+              </p>
+              <div class="flex flex-wrap gap-2">
+                <Button size="sm" disabled={minting || !tokenInput} onclick={mint}>
+                  Create token
+                </Button>
+                <Button size="sm" variant="ghost" onclick={() => (ownToken = true)}>
+                  Use my existing token
+                </Button>
+              </div>
+            {/if}
+            {#if mintError}
+              <p class="text-destructive text-sm" role="alert">
+                Could not create the token. {mintError}
+                {#if tokenInput}
+                  <Link
+                    href={nodeTokenHref(tokenInput)}
+                    class="min-h-11 underline underline-offset-4"
+                  >
+                    Make it on the Tokens page
+                  </Link>
+                {/if}
+              </p>
+            {/if}
+          </section>
+          <section class="space-y-3" aria-label="What to run">
+            {@render code(
+              '2. Add to your playbook variables',
+              newNodeVars(runInput),
+              'Copy the vars',
+            )}
+            {#if runInput.frontServer}
+              <p class="text-muted-foreground -mt-1 text-xs">
+                Put your own email in <code class="font-mono">remnawave_caddy_email</code>: the
+                certificate account of its front server.
+              </p>
+            {/if}
+            {@render code(
+              '3. Add to your inventory',
+              newNodeInventoryLine(runInput),
+              'Copy the inventory line',
+            )}
+            {#if !runInput.publicAddress}
+              <p class="text-muted-foreground text-xs">
+                Replace SERVER_ADDRESS with the machine’s address.
+              </p>
+            {/if}
+            {@render code(
+              '4. Run on your Ansible host',
+              newNodeCommand(runInput),
+              'Copy the command',
+            )}
+          </section>
+          <p class="text-muted-foreground text-xs">
+            When the node connects, this page switches to activation.
+          </p>
+        </div>
+      {/if}
     {/if}
   {:else}
-    <div class="space-y-4">
-      <OnlineStages {intent} {fronted} />
-      {#if intent && intent.state === 'blocked'}
-        <p class="text-destructive text-sm" role="alert">
-          {serverErrorWords(intent.code)} Fix it, then run the role again.
-        </p>
-      {:else if intent && !fronted && intent.stage === 'machine_ready'}
-        <DirectProof slug={serverSlug} {intent} />
-      {:else if intent && !fronted && (intent.stage === 'candidates_verified' || intent.stage === 'awaiting_approval')}
-        <NodeApprovalCard
-          slug={serverSlug}
-          intentId={intent.id}
-          nodeName={intent.name}
-          fronted={false}
-          maintenance={intent.maintenance}
-        />
-      {:else if intent && fronted && intent.stage === 'machine_ready' && !intent.protection}
-        <div class="bg-card space-y-3 rounded-md border p-3 text-sm">
-          <p>
-            The machine is ready. Members reach it through provider addresses: front it next, then
-            approve it there.
-          </p>
-          <Button size="sm" onclick={() => onFront(serverSlug, intent.nodeUuid)}>
-            Front this node
+    <div class="space-y-4 [overflow-wrap:anywhere] max-sm:[&_button]:min-h-11">
+      {#if intents.isError}
+        <div class="space-y-2 text-sm" role="alert">
+          <p>Check again before repeating the installation.</p>
+          <Button
+            variant="outline"
+            disabled={intents.isFetching}
+            onclick={() => void intents.refetch()}
+          >
+            Try again
           </Button>
         </div>
-      {:else if !intent && way === 'machine' && codeNow === 'used'}
-        <p class="text-muted-foreground text-sm">
-          The installer used its code{codeView?.usedAt ? ` at ${clock(codeView.usedAt)}` : ''}.
-          Waiting for {nameParam.value} to call in.
-        </p>
-      {:else if !intent}
-        <p class="text-muted-foreground text-sm">
-          Waiting for {nameParam.value} to call in. It does as soon as the role reaches FCP.
-        </p>
+      {:else}
+        <OnlineStages {intent} {fronted} />
+        {#if intent && intent.state === 'blocked'}
+          <p class="text-destructive text-sm" role="alert">
+            {serverErrorWords(intent.code)} Review the installation output before retrying.
+          </p>
+        {:else if intent && !fronted && intent.stage === 'machine_ready'}
+          <DirectProof slug={serverSlug} {intent} />
+        {:else if intent && awaitingApproval}
+          <NodeApprovalCard
+            slug={serverSlug}
+            intentId={intent.id}
+            nodeName={intent.name}
+            fronted={false}
+            maintenance={intent.maintenance}
+          />
+        {:else if intent && needsFront}
+          <div class="bg-card space-y-3 rounded-md border p-3 text-sm">
+            <p>
+              The machine is ready. Choose provider addresses, test them and approve the node in the
+              fronting dialog.
+            </p>
+            <Button class="max-sm:min-h-11" onclick={() => onFront(serverSlug, intent.nodeUuid)}>
+              Front this node
+            </Button>
+          </div>
+        {:else if intent?.protection && fronted}
+          <Link
+            href={serversPaths.nodes({ run: intent.protection.runId })}
+            class={buttonVariants({ variant: 'default', class: 'max-sm:min-h-11' })}
+          >
+            Open fronting progress
+          </Link>
+        {:else if !intent}
+          <div class="space-y-2 text-sm" role="status">
+            {#if way === 'machine' && codeNow === 'expired'}
+              <p>The installation code expired. Return to the installer for a new command.</p>
+            {:else if way === 'machine' && codeNow === 'used'}
+              <p>The installer used the code. Allow 3 to 5 minutes for the node to connect.</p>
+            {:else}
+              <p>
+                Allow 3 to 5 minutes after starting the installation. If the node doesn’t connect,
+                check the installation output.
+              </p>
+            {/if}
+            <Button variant="outline" onclick={() => go('run')}>View instructions</Button>
+          </div>
+        {/if}
       {/if}
     </div>
   {/if}

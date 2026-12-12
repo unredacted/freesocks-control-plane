@@ -5,7 +5,7 @@
    *
    * Props: origin; onOpenRotation(rotationId)
    */
-  import * as Table from '@client/components/ui/table';
+  import ChevronRight from '@lucide/svelte/icons/chevron-right';
   import { Badge } from '@client/components/ui/badge';
   import { Button } from '@client/components/ui/button';
   import { Skeleton } from '@client/components/ui/skeleton';
@@ -39,78 +39,63 @@
 </script>
 
 <div class="space-y-3">
-  <p class="text-sm text-muted-foreground">
-    A rotation is one run that provisions, publishes or replaces an edge. Finished runs are kept for
-    90 days.
+  <p class="text-muted-foreground text-sm">
+    Open a run to check progress or see what changed. Finished runs stay here for 90 days.
   </p>
   {#if rotationsQ.isPending}
     <Skeleton class="h-40 w-full" />
   {:else if rotationsQ.error}
     <AdminListState error={rotationsQ.error} onRetry={() => void rotationsQ.refetch()} />
   {:else if rotations.length === 0}
-    <AdminListState emptyText="No rotations yet. Provision an edge from the Actions menu." />
+    <AdminListState emptyText="No runs yet. New addresses and replacements will appear here." />
   {:else}
-    <div class="overflow-x-auto rounded-lg border">
-      <Table.Root>
-        <Table.Header>
-          <Table.Row>
-            <Table.Head>Kind</Table.Head>
-            <Table.Head>Started by</Table.Head>
-            <Table.Head>Phase</Table.Head>
-            <Table.Head>Started</Table.Head>
-            <Table.Head>Duration</Table.Head>
-            <Table.Head>Outcome</Table.Head>
-            <Table.Head><span class="sr-only">Actions</span></Table.Head>
-          </Table.Row>
-        </Table.Header>
-        <Table.Body>
-          {#each rotations as r (r.id)}
-            <Table.Row
-              class="cursor-pointer"
-              tabindex={0}
-              onclick={() => onOpenRotation(r.id)}
-              onkeydown={(ev: KeyboardEvent) => {
-                if (ev.key === 'Enter' && ev.target === ev.currentTarget) onOpenRotation(r.id);
-              }}
-            >
-              <Table.Cell>
-                {ROTATION_KIND_LABELS[r.kind]}
-                {#if r.burn}<Badge variant="warning">Burn</Badge>{/if}
-                {#if r.force}<Badge variant="outline">Forced</Badge>{/if}
-              </Table.Cell>
-              <Table.Cell>{ROTATION_TRIGGER_LABELS[r.trigger]}</Table.Cell>
-              <Table.Cell>
+    <ul class="bg-card m-0 list-none divide-y rounded-xl border p-0">
+      {#each rotations as r (r.id)}
+        <li class="flex flex-wrap items-center gap-2 px-3 py-2">
+          <button
+            type="button"
+            class="hover:bg-muted flex min-w-0 flex-1 basis-64 items-center gap-2 rounded-lg p-1 text-start text-sm [overflow-wrap:anywhere]"
+            onclick={() => onOpenRotation(r.id)}
+          >
+            <span class="min-w-0 flex-1 space-y-1">
+              <span class="flex flex-wrap items-center gap-2">
+                <b>{ROTATION_KIND_LABELS[r.kind]}</b>
                 <StatusBadge kind="phase" value={r.phase} />
                 {#if !r.terminal}
-                  <span class="ms-1 text-xs text-muted-foreground">{r.progress.percent}%</span>
+                  <span class="text-xs">{r.progress.percent}%</span>
                 {/if}
-              </Table.Cell>
-              <Table.Cell title={new Date(r.startedAt).toLocaleString()}>
-                {relativeTime(r.startedAt)}
-              </Table.Cell>
-              <Table.Cell>{durationLabel(rotationDurationMs(r))}</Table.Cell>
-              <Table.Cell>{rotationOutcomeWords(r)}</Table.Cell>
-              <Table.Cell class="text-right">
-                {#if r.cancellable}
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onclick={(ev: MouseEvent) => {
-                      ev.stopPropagation();
-                      cancelId = r.id;
-                    }}
-                  >
-                    Cancel
-                  </Button>
-                {:else if r.cancelRequested && !r.terminal}
-                  <Badge variant="warning">Cancel requested</Badge>
-                {/if}
-              </Table.Cell>
-            </Table.Row>
-          {/each}
-        </Table.Body>
-      </Table.Root>
-    </div>
+                {#if r.burn}<Badge variant="warning">Burn</Badge>{/if}
+                {#if r.force}<Badge variant="outline">Forced</Badge>{/if}
+              </span>
+              <span class="block">{rotationOutcomeWords(r)}</span>
+              <span class="text-muted-foreground block text-xs">
+                {ROTATION_TRIGGER_LABELS[r.trigger]} ·
+                <time datetime={r.startedAt} title={new Date(r.startedAt).toLocaleString()}>
+                  {relativeTime(r.startedAt)}
+                </time>
+                · {durationLabel(rotationDurationMs(r))}
+              </span>
+            </span>
+            <ChevronRight
+              class="text-muted-foreground size-4 shrink-0 rtl:rotate-180"
+              aria-hidden="true"
+            />
+          </button>
+          {#if r.cancellable}
+            <Button
+              variant="outline"
+              size="sm"
+              class="max-sm:min-h-11"
+              onclick={() => (cancelId = r.id)}
+            >
+              Cancel
+            </Button>
+          {:else if r.cancelRequested && !r.terminal}
+            <Badge variant="warning">Cancel requested</Badge>
+          {/if}
+        </li>
+      {/each}
+    </ul>
   {/if}
 </div>
 

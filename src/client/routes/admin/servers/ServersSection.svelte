@@ -32,7 +32,7 @@
 </script>
 
 <AdminLayout>
-  <ServersTopbar />
+  <ServersTopbar overview={tabOf(section) === 'overview'} />
   <ServersNav current={tabOf(section)} {backend} />
   <!-- Every control 44px tall on a phone (globals.css `.touch-44`). -->
   <div class="touch-44">

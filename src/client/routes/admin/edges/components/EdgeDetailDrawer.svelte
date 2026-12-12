@@ -72,6 +72,7 @@
     nameBlockLines,
   } from '../lib/nameBlocks';
   import { formatBytes, providerLabel } from '../lib/format';
+  import { addressText } from '../simple/addressWords';
   import { showsPublication } from '../lib/pool';
   import { FIRST_NAME_WORDS, firstNameOffer } from '../lib/addressName';
   import { edgesPaths } from '../lib/routes';
@@ -98,6 +99,7 @@
     enabled: () => edgeId !== null,
   });
 
+  let heading = $state<HTMLElement | null>(null);
   let showRaw = $state(false);
   $effect(() => {
     void edgeId;
@@ -343,13 +345,26 @@
     if (!o) onClose();
   }}
 >
-  <Sheet.Content side="right" class="gap-0 sm:max-w-xl">
+  <Sheet.Content
+    side="right"
+    class="gap-0 sm:max-w-xl"
+    onOpenAutoFocus={(event) => {
+      event.preventDefault();
+      heading?.focus();
+    }}
+  >
     <Sheet.Header class="border-b">
-      <Sheet.Title>{edge ? `Edge ${edge.name}` : 'Edge'}</Sheet.Title>
+      <Sheet.Title
+        bind:ref={heading}
+        tabindex={-1}
+        class="outline-none pe-6 font-mono [overflow-wrap:anywhere]"
+      >
+        {edge ? addressText(edge) : 'Address details'}
+      </Sheet.Title>
       <Sheet.Description>
         {edge
-          ? `${providerLabel(edge.provider)} edge, status changed ${relativeTime(edge.statusChangedAt)}.`
-          : 'Identity, publication and the live provider snapshot of one edge.'}
+          ? `${providerLabel(edge.provider)} · Status changed ${relativeTime(edge.statusChangedAt)}`
+          : 'Address, checks and provider details.'}
       </Sheet.Description>
       {#if edge}
         <div class="flex flex-wrap items-center gap-1.5 pt-1">
@@ -367,7 +382,7 @@
     <div class="flex-1 space-y-6 overflow-y-auto p-4">
       {#if detail.isPending}
         <div class="space-y-3" role="status">
-          <span class="sr-only">Loading the edge</span>
+          <span class="sr-only">Loading the address</span>
           <Skeleton class="h-5 w-1/2" />
           <Skeleton class="h-24 w-full" />
           <Skeleton class="h-24 w-full" />

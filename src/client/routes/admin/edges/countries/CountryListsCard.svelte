@@ -9,7 +9,7 @@
   import { Card, CardContent } from '@client/components/ui/card';
   import Link from '@client/components/Link.svelte';
   import { countryListsQuery } from '@client/lib/countryListsApi';
-  import { edgesPaths } from '../lib/routes';
+  import { filteredLists } from './countryLinks';
   import { countsLine, listBadge, PREFER_BADGE, REGIME_WORDS } from './listWords';
 
   let { code }: { code: string } = $props();
@@ -19,19 +19,22 @@
 <Card class="mb-6">
   <CardContent class="space-y-2 py-4 text-sm">
     <p class="font-medium">Country lists</p>
-    {#if lists.isError}
+    {#if lists.isPending}<p>Loading…</p>{:else if lists.isError}
       <p class="text-muted-foreground">The lists could not be loaded.</p>
     {:else if (lists.data?.lists.length ?? 0) === 0}
       <p class="text-muted-foreground">
         FCP follows no list for this country.
-        <Link href={edgesPaths.lists()} class="underline underline-offset-2">Add one.</Link>
+        <Link href={filteredLists(code)} class="underline underline-offset-2">Add one.</Link>
       </p>
     {:else}
       <ul class="space-y-1">
         {#each lists.data?.lists ?? [] as l (l.id)}
           {@const badge = listBadge(l)}
           <li class="flex flex-wrap items-center gap-2">
-            <Link href={edgesPaths.list(l.id)} class="underline-offset-2 hover:underline">
+            <Link
+              href={filteredLists(code, l.id) + '&from=country'}
+              class="text-primary inline-flex min-h-11 items-center font-medium underline-offset-2 hover:underline [overflow-wrap:anywhere]"
+            >
               {l.label}
             </Link>
             <Badge variant={badge.tone}>{badge.label}</Badge>
@@ -42,6 +45,12 @@
           </li>
         {/each}
       </ul>
+      <Link
+        href={filteredLists(code)}
+        class="text-primary inline-flex min-h-11 items-center font-medium hover:underline"
+      >
+        Manage lists for this country
+      </Link>
     {/if}
   </CardContent>
 </Card>

@@ -20,7 +20,6 @@
    *   account: EdgeProviderAccountAdmin
    *   counts: usage row of the account (published, standby, draining, ...) | null
    *   onProblem: (problem) => void     a problem row's button
-   *   onLocations: () => void          "All locations"
    */
   import AlertTriangle from '@lucide/svelte/icons/triangle-alert';
   import Gauge from '@lucide/svelte/icons/gauge';
@@ -41,9 +40,11 @@
   import StatTiles, { type Stat } from '../../servers/ui/StatTiles.svelte';
   import StatusPill from '../../servers/ui/StatusPill.svelte';
   import TimelineRow from '../../servers/ui/TimelineRow.svelte';
+  import { edgesPaths } from '../lib/routes';
+  import { holdsAddresses } from './accountWords';
   import { relativeTime } from '../lib/time';
   import {
-    accountProblems,
+    monthNote,
     addressOf,
     inUseWords,
     locationPill,
@@ -57,11 +58,11 @@
     account: EdgeProviderAccountAdmin;
     counts: (Counts & { allocationsToday?: number; dailyAllocationBudget?: number }) | null;
     onProblem: (p: AccountProblem) => void;
-    onLocations: () => void;
+    problems: AccountProblem[];
   }
-  let { account: a, counts, onProblem, onLocations }: Props = $props();
+  let { account: a, counts, onProblem, problems }: Props = $props();
 
-  const problems = $derived(accountProblems(a));
+  const fronts = $derived(holdsAddresses(a));
   const zones = $derived(EDGE_PROVIDER_META[a.provider].layer === 'l7');
   const placeWord = $derived(
     zones
@@ -77,7 +78,7 @@
   const stats = $derived<Stat[]>([
     {
       label: 'In use',
-      value: used.value,
+      value: counts ? used.value : null,
       unit: used.unit,
       sub: counts && counts.draining > 0 ? `${counts.draining} retiring` : undefined,
     },
@@ -85,7 +86,7 @@
       label: 'This month',
       value: month?.value ?? null,
       unit: month?.unit,
-      sub: month ? undefined : 'No price set',
+      sub: monthNote(a.cost) || undefined,
     },
     {
       label: 'Made today',
@@ -164,51 +165,75 @@
       </Card>
     {/if}
 
-    <Card label="Use and cost" icon={Gauge}>
-      <StatTiles {stats} />
+    <Card label={fronts ? 'Use and cost' : 'Monthly cost'} icon={Gauge}>
+      {#snippet right()}
+        <Link
+          href={edgesPaths.provider(a.id, { tab: 'settings', part: 'cost' })}
+          class="text-primary inline-flex max-sm:min-h-11 items-center text-[13px] hover:underline"
+        >
+          Cost settings
+        </Link>
+      {/snippet}
+      <StatTiles
+        stats={fronts ? stats : stats.slice(1, 2)}
+        class="[overflow-wrap:anywhere] max-sm:[&>div]:px-2.5"
+      />
     </Card>
 
-    <Card
-      label="Addresses in use"
-      icon={Globe}
-      count={inUse.length}
-      foot={inUse.length > 0 || (counts && counts.standby + counts.draining > 0)
-        ? addrFoot
-        : undefined}
-    >
-      {#if summary.isPending}
-        <p class="text-muted-foreground border-t px-4 py-3 text-sm sm:px-[18px]">Reading…</p>
-      {:else if inUse.length === 0}
-        <p class="text-muted-foreground border-t px-4 py-3 text-sm sm:px-[18px]">
-          Nothing in use here yet.
-        </p>
-      {:else}
-        <ul>
-          {#each inUse as e (e.edgeId)}
-            {@const pill = poolPill(e)}
-            <li class="border-border/70 border-t">
-              <Link
-                href={e.href}
-                class="hover:bg-accent/60 focus-visible:ring-ring/50 grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-0.5 px-4 py-2.5 outline-none focus-visible:ring-3 focus-visible:ring-inset sm:px-[18px]"
-              >
-                <span class="min-w-0 truncate font-mono text-[13px]">{addressOf(e.addresses)}</span>
-                <StatusPill kind={pill.kind} label={pill.label} class="row-span-2 self-center" />
-                <span class="text-muted-foreground flex min-w-0 items-center gap-1.5 text-xs">
-                  {#if locationCountry(e.locationId)}<Flag
-                      code={locationCountry(e.locationId)!}
-                    />{/if}
-                  <span class="truncate">
-                    {e.node}{#if locationLabel(e.locationId)}{' · '}{locationLabel(
-                        e.locationId,
-                      )}{/if}
+    {#if fronts}
+      <Card
+        label="Addresses in use"
+        icon={Globe}
+        count={summary.data ? inUse.length : null}
+        foot={summary.data && (inUse.length > 0 || (counts && counts.standby + counts.draining > 0))
+          ? addrFoot
+          : undefined}
+      >
+        {#if summary.isPending}
+          <p class="text-muted-foreground border-t px-4 py-3 text-sm sm:px-[18px]">Reading…</p>
+        {:else if summary.isError}
+          <p class="border-t px-4 py-3 text-sm">
+            Could not load addresses. <button
+              class="text-primary min-h-11 underline"
+              onclick={() => void summary.refetch()}
+            >
+              Retry
+            </button>
+          </p>
+        {:else if inUse.length === 0}
+          <p class="text-muted-foreground border-t px-4 py-3 text-sm sm:px-[18px]">
+            Nothing in use here yet.
+          </p>
+        {:else}
+          <ul>
+            {#each inUse as e (e.edgeId)}
+              {@const pill = poolPill(e)}
+              <li class="border-border/70 border-t">
+                <Link
+                  href={e.href}
+                  class="hover:bg-accent/60 focus-visible:ring-ring/50 grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-0.5 px-4 py-2.5 outline-none focus-visible:ring-3 focus-visible:ring-inset sm:px-[18px]"
+                >
+                  <span class="min-w-0 truncate font-mono text-[13px]">
+                    {addressOf(e.addresses)}
                   </span>
-                </span>
-              </Link>
-            </li>
-          {/each}
-        </ul>
-      {/if}
-    </Card>
+                  <StatusPill kind={pill.kind} label={pill.label} class="row-span-2 self-center" />
+                  <span class="text-muted-foreground flex min-w-0 items-center gap-1.5 text-xs">
+                    {#if locationCountry(e.locationId)}<Flag
+                        code={locationCountry(e.locationId)!}
+                      />{/if}
+                    <span class="truncate">
+                      {e.node}{#if locationLabel(e.locationId)}{' · '}{locationLabel(
+                          e.locationId,
+                        )}{/if}
+                    </span>
+                  </span>
+                </Link>
+              </li>
+            {/each}
+          </ul>
+        {/if}
+      </Card>
+    {/if}
   </div>
 
   <div class="min-w-0 space-y-4">
@@ -230,21 +255,31 @@
         </ul>
       {/if}
       {#snippet foot()}
-        <button
-          type="button"
-          class="text-primary underline-offset-2 hover:underline"
-          onclick={onLocations}
+        <Link
+          href={edgesPaths.provider(a.id, { tab: 'locations' })}
+          class="text-primary inline-flex max-sm:min-h-11 items-center hover:underline"
         >
           {a.locations.length > 5
             ? `All ${a.locations.length} ${zones ? 'zones' : 'locations'}`
-            : 'Open Locations'}
-        </button>
+            : zones
+              ? 'Open zones'
+              : 'Open locations'}
+        </Link>
       {/snippet}
     </Card>
 
     <Card label="Recent activity" icon={History}>
       {#if activity.isPending}
         <p class="text-muted-foreground border-t px-4 py-3 text-sm sm:px-[18px]">Reading…</p>
+      {:else if activity.isError}
+        <p class="border-t px-4 py-3 text-sm">
+          Could not load activity. <button
+            class="text-primary min-h-11 underline"
+            onclick={() => void activity.refetch()}
+          >
+            Retry
+          </button>
+        </p>
       {:else if (activity.data ?? []).length === 0}
         <p class="text-muted-foreground border-t px-4 py-3 text-sm sm:px-[18px]">Nothing yet.</p>
       {:else}
@@ -264,7 +299,10 @@
         {/each}
       {/if}
       {#snippet foot()}
-        <Link href={accountAuditHref(a.id)} class="text-primary underline-offset-2 hover:underline">
+        <Link
+          href={accountAuditHref(a.id)}
+          class="text-primary inline-flex max-sm:min-h-11 items-center hover:underline"
+        >
           View account audit log
         </Link>
       {/snippet}

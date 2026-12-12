@@ -19,7 +19,7 @@
    * every action. "What a member gets" there is folded at the foot.
    *
    * Grouping and words: ./lib/snisModel.ts (pure, unit-tested); the reads
-   * and the problems: ./lib/snisReader.svelte.ts (shared with the header).
+   * and the problems: ./lib/snisReader.svelte.ts.
    */
   import { useQueryClient } from '@tanstack/svelte-query';
   import { toast } from 'svelte-sonner';
@@ -49,11 +49,9 @@
   import { searchParam } from '@client/lib/urlState.svelte';
   import { cn } from '@client/lib/utils';
   import ConfirmDialog from '../components/ConfirmDialog.svelte';
-  import { edgesPaths } from '../lib/routes';
   import { drainLength } from '../simple/drainWords';
   import AdvancedFold from '../../servers/ui/AdvancedFold.svelte';
   import Card from '../../servers/ui/Card.svelte';
-  import EmptyState from '../../servers/ui/EmptyState.svelte';
   import Flag from '../../servers/ui/Flag.svelte';
   import MemberSample from './MemberSample.svelte';
   import MoveNameDialog from './MoveNameDialog.svelte';
@@ -64,7 +62,6 @@
   import {
     inPlace,
     placeName,
-    snisLine,
     snisView,
     type SniFix,
     type SniProblem,
@@ -153,7 +150,9 @@
   // --- the groups ------------------------------------------------------------------------------
   let view = $derived(snisView(names, shownPrefs, country, curated, read.ranks));
   let filter = $state('');
-  const match = (r: SniRow) => !filter.trim() || r.name.includes(filter.trim().toLowerCase());
+  const query = $derived(filter.trim().toLowerCase());
+  const match = (r: SniRow) => r.name.includes(query);
+  const preferred = $derived(view.rows.preferred.filter(match));
   const PAGE = 50;
   let showAll = $state(false);
   let usable = $derived(view.rows.usable.filter(match));
@@ -161,6 +160,15 @@
   let blocked = $derived(view.rows.blocked.filter(match));
   let idle = $derived(view.rows.idle.filter(match));
   let lists = $derived(read.families.data?.families.length ?? 0);
+
+  const emptyLists = $derived(
+    !view.total &&
+      read.orders.length === tabs.length &&
+      !read.orders.some((o) => o.names.length) &&
+      !read.details.pending &&
+      !read.details.error,
+  );
+  const matched = $derived(preferred.length + usable.length + blocked.length + idle.length);
 
   // --- the sheet -------------------------------------------------------------------------------
   let open = $derived(sniParam.value || null);
@@ -241,7 +249,13 @@
   <DropdownMenu.Root>
     <DropdownMenu.Trigger>
       {#snippet child({ props })}
-        <Button {...props} variant="ghost" size="icon-sm" aria-label={`More for ${r.name}`}>
+        <Button
+          {...props}
+          variant="ghost"
+          size="icon-sm"
+          class="max-sm:size-11"
+          aria-label={`More for ${r.name}`}
+        >
           <Ellipsis class="size-4" />
         </Button>
       {/snippet}
@@ -259,7 +273,13 @@
   <DropdownMenu.Root>
     <DropdownMenu.Trigger>
       {#snippet child({ props })}
-        <Button {...props} variant="ghost" size="icon-sm" aria-label={`More for ${r.name}`}>
+        <Button
+          {...props}
+          variant="ghost"
+          size="icon-sm"
+          class="max-sm:size-11"
+          aria-label={`More for ${r.name}`}
+        >
           <Ellipsis class="size-4" />
         </Button>
       {/snippet}
@@ -278,7 +298,7 @@
   </DropdownMenu.Root>
 {/snippet}
 
-<SnisHeader current="snis" line={snisLine(view.total, lists, read.problems.length)} />
+<SnisHeader current="snis" />
 
 {#if read.config.isError}
   <p class="text-destructive text-sm">
@@ -286,123 +306,155 @@
       codeOf(read.config.error),
     )}
   </p>
+  <Button variant="outline" onclick={() => read.config.refetch()}>Retry</Button>
 {:else if read.loading}
-  <div class="space-y-3"><Skeleton class="h-10 w-72" /><Skeleton class="h-48 w-full" /></div>
+  <div class="space-y-3">
+    <Skeleton class="h-10 w-full max-w-72" /><Skeleton class="h-48 w-full" />
+  </div>
 {:else if read.families.isError}
   <p class="text-destructive text-sm">{sniErrorWords(codeOf(read.families.error))}</p>
-{:else if lists === 0}
-  <EmptyState
-    title="No SNI list yet"
-    body="A REALITY transport borrows the names on an SNI list. Make one with its cover site, or open a node's REALITY transport and choose Add an SNI list."
-    action={{ label: 'Open SNI lists', href: edgesPaths.sniLists() }}
-  />
-{:else}
+  <Button variant="outline" onclick={() => read.families.refetch()}>Retry</Button>
+{:else if lists > 0}
   {#if read.details.error}
-    <p class="text-destructive mb-3 text-sm">
-      Some lists could not be read: {sniErrorWords(codeOf(read.details.error))}
-    </p>
-  {/if}
-
-  <div class="mb-6">
-    <SniProblems problems={read.problems} {busy} {onFix} />
-  </div>
-
-  <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
-    <div role="tablist" aria-label="Seen from" class="flex flex-wrap items-center gap-1.5">
-      <span class="text-muted-foreground me-1 text-xs">Seen from</span>
-      {#each tabs as cc (cc)}
-        <button
-          type="button"
-          role="tab"
-          aria-selected={country === cc}
-          title={cc === EVERYWHERE ? undefined : placeName(cc)}
-          class={cn(
-            'focus-visible:ring-ring/50 inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-xs font-semibold outline-none focus-visible:ring-3',
-            country === cc
-              ? 'border-primary bg-primary/15 text-primary'
-              : 'text-muted-foreground hover:text-foreground border-border',
-          )}
-          onclick={() => (countryParam.value = cc)}
-        >
-          {#if cc !== EVERYWHERE}<Flag code={cc} size="sm" decorative />{/if}
-          {cc === EVERYWHERE ? countryTab(cc) : cc}
-        </button>
-      {/each}
-    </div>
-    <Input
-      type="search"
-      placeholder="Filter SNIs"
-      aria-label="Filter SNIs"
-      class="h-8 w-full sm:w-56"
-      bind:value={filter}
-    />
-  </div>
-
-  <div class="space-y-6">
-    <Card
-      label={country === EVERYWHERE ? 'Preferred everywhere' : `Preferred in ${placeName(country)}`}
-      icon={ListOrdered}
-      count={view.counts.preferred}
+    <div
+      role="alert"
+      class="bg-warning-soft mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg p-3 text-sm"
     >
-      {#snippet right()}
-        {#if shownPrefs && order.length > 0}
-          <span class="text-muted-foreground hidden text-xs sm:inline">
-            In this order, in groups of {shownPrefs.spread}
+      Some lists could not be read. Their names may be missing.
+      <Button variant="outline" onclick={read.retryDetails}>Retry</Button>
+    </div>
+  {/if}
+  {#if read.problems.length}
+    <div class="mb-4"><SniProblems problems={read.problems} {busy} {onFix} /></div>
+  {/if}
+  {#if emptyLists}
+    <div class="bg-card rounded-xl border p-5 text-sm">
+      <h2 class="font-display text-base font-bold">Add the first names to your list</h2>
+      <p class="text-muted-foreground mt-1">
+        Use Add SNIs to paste hostnames, or Find more SNIs to search the cover site. Each name is
+        checked before members can use it.
+      </p>
+    </div>
+  {:else}
+    <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
+      <div
+        role="group"
+        aria-label="Country"
+        class="flex flex-wrap items-center gap-1.5 max-[370px]:gap-1"
+      >
+        {#each tabs as cc (cc)}
+          <button
+            type="button"
+            aria-pressed={country === cc}
+            title={cc === EVERYWHERE ? undefined : placeName(cc)}
+            class={cn(
+              'focus-visible:ring-ring/50 inline-flex min-h-9 max-sm:min-h-11 items-center gap-1.5 rounded-full border px-2.5 max-[370px]:gap-1 max-[370px]:px-1 text-xs font-semibold outline-none focus-visible:ring-3',
+              country === cc
+                ? 'border-primary bg-primary/15 text-primary'
+                : 'text-muted-foreground hover:text-foreground border-border',
+            )}
+            onclick={() => (countryParam.value = cc)}
+          >
+            {#if cc !== EVERYWHERE}<Flag code={cc} size="sm" decorative />{/if}
+            {cc === EVERYWHERE ? countryTab(cc) : cc}
+          </button>
+        {/each}
+      </div>
+      <Input
+        type="search"
+        placeholder="Filter SNIs"
+        aria-label="Filter SNIs"
+        class="min-h-9 max-sm:min-h-11 w-full sm:w-56"
+        bind:value={filter}
+      />
+    </div>
+
+    <div class="space-y-4">
+      {#if query}
+        <div class="flex items-center justify-between gap-2 text-sm">
+          <span role="status">
+            {matched
+              ? `${matched} ${matched === 1 ? 'match' : 'matches'} ${inPlace(country)}`
+              : 'No matching SNIs'}
           </span>
-        {/if}
-      {/snippet}
-      {#if prefs.isPending}
-        <div class="p-4"><Skeleton class="h-16 w-full" /></div>
-      {:else if prefs.isError}
-        <p class="text-destructive p-4 text-sm">{sniErrorWords(codeOf(prefs.error))}</p>
-      {:else if view.rows.preferred.length === 0}
-        <p class="text-muted-foreground border-t px-4 py-4 text-sm">
-          Nothing preferred {inPlace(country)} yet. Choose Prefer on a usable SNI below.
-        </p>
-      {:else}
-        <div class="border-t">
-          <SniTable
-            rows={view.rows.preferred}
-            {curated}
-            label={`Preferred ${inPlace(country)}, in order`}
-            onOpen={(n) => (sniParam.value = n)}
-            onReorder={(next) => void saveOrder(country, next)}
-            action={preferredAction}
-          />
+          <Button variant="outline" size="sm" class="max-sm:min-h-11" onclick={() => (filter = '')}>
+            Clear filter
+          </Button>
         </div>
       {/if}
-    </Card>
-
-    <Card label="Usable" icon={CircleCheck} count={view.counts.usable}>
-      {#if usable.length === 0}
-        <p class="text-muted-foreground border-t px-4 py-4 text-sm">
-          {filter ? 'No usable SNI matches.' : `No other SNI is usable ${inPlace(country)}.`}
-        </p>
-      {:else}
-        <div class="border-t">
-          <SniTable
-            rows={usableShown}
-            {curated}
-            label="Usable"
-            onOpen={(n) => (sniParam.value = n)}
-            action={usableAction}
-          />
-        </div>
-        {#if usable.length > usableShown.length}
-          <div class="border-t px-4 py-2">
-            <Button variant="ghost" size="sm" onclick={() => (showAll = true)}>
-              Show all {usable.length}
-            </Button>
-          </div>
-        {/if}
+      {#if !query || preferred.length || prefs.isError || prefs.isPending}
+        <Card
+          label={country === EVERYWHERE
+            ? 'Preferred everywhere'
+            : `Preferred in ${placeName(country)}`}
+          icon={ListOrdered}
+          count={preferred.length}
+        >
+          {#if prefs.isPending}
+            <div class="p-4"><Skeleton class="h-16 w-full" /></div>
+          {:else if prefs.isError}
+            <div role="alert" class="flex flex-wrap items-center gap-3 p-4 text-sm">
+              The preferred order {inPlace(country)} could not be read.
+              <Button variant="outline" onclick={() => prefs.refetch()}>Retry</Button>
+            </div>
+          {:else if view.rows.preferred.length === 0}
+            <p class="text-muted-foreground border-t px-4 py-4 text-sm">
+              No names preferred yet. Open a usable name and choose Prefer.
+            </p>
+          {:else}
+            <div class="border-t">
+              <p class="text-muted-foreground px-4 pt-2 text-xs">
+                {#if query}
+                  Clear the filter to change the order.
+                {:else}
+                  {country === EVERYWHERE
+                    ? 'This order fills gaps in country preferences and applies when the country is unknown.'
+                    : `Members in ${placeName(country)} get usable names in this order.`}
+                  {#if shownPrefs && preferred.length > 1}
+                    Order can vary within groups of {shownPrefs.spread}. Moves save immediately.
+                  {/if}
+                {/if}
+              </p>
+              <SniTable
+                rows={preferred}
+                {curated}
+                label={`Preferred ${inPlace(country)}, in order`}
+                onOpen={(n) => (sniParam.value = n)}
+                onReorder={query ? undefined : (next) => void saveOrder(country, next)}
+                action={preferredAction}
+              />
+            </div>
+          {/if}
+        </Card>
       {/if}
-    </Card>
-
-    {#if view.counts.blocked > 0}
-      <Card label="Blocked" icon={Ban} count={view.counts.blocked} countTone="warn">
-        {#if blocked.length === 0}
-          <p class="text-muted-foreground border-t px-4 py-4 text-sm">No blocked SNI matches.</p>
-        {:else}
+      {#if !query || usable.length}
+        <Card label="Usable" icon={CircleCheck} count={usable.length}>
+          {#if usable.length === 0}
+            <p class="text-muted-foreground border-t px-4 py-4 text-sm">
+              No other SNI is usable {inPlace(country)}.
+            </p>
+          {:else}
+            <div class="border-t">
+              <SniTable
+                rows={usableShown}
+                {curated}
+                label="Usable"
+                onOpen={(n) => (sniParam.value = n)}
+                action={usableAction}
+              />
+            </div>
+            {#if usable.length > usableShown.length}
+              <div class="border-t px-4 py-2">
+                <Button variant="ghost" size="sm" onclick={() => (showAll = true)}>
+                  Show all {usable.length}
+                </Button>
+              </div>
+            {/if}
+          {/if}
+        </Card>
+      {/if}
+      {#if blocked.length}
+        <Card label="Blocked" icon={Ban} count={blocked.length} countTone="warn">
           <div class="border-t">
             <SniTable
               rows={blocked}
@@ -411,33 +463,42 @@
               onOpen={(n) => (sniParam.value = n)}
             />
           </div>
-        {/if}
-      </Card>
-    {/if}
+        </Card>
+      {/if}
 
-    {#if view.counts.idle > 0}
-      <AdvancedFold
-        label={`Not in use (${view.counts.idle})`}
-        hint="being checked, retired, or on a list no transport uses"
-      >
-        <Card icon={Hourglass}>
+      {#if idle.length && query}
+        <Card label="Not in use" icon={Hourglass} count={idle.length}>
           <SniTable rows={idle} {curated} label="Not in use" onOpen={(n) => (sniParam.value = n)} />
         </Card>
-      </AdvancedFold>
-    {/if}
+      {:else if idle.length}
+        <AdvancedFold label={`Not in use (${view.counts.idle})`} hint="checking or idle">
+          <Card icon={Hourglass}>
+            <SniTable
+              rows={idle}
+              {curated}
+              label="Not in use"
+              onOpen={(n) => (sniParam.value = n)}
+            />
+          </Card>
+        </AdvancedFold>
+      {/if}
 
-    <AdvancedFold label="What a member gets" hint={`one sample member ${inPlace(country)}`}>
-      <MemberSample
-        country={country === EVERYWHERE ? null : country}
-        onFix={(n) => {
-          const p = names.find((x) => x.row.name === n);
-          if (!p) return;
-          fixing = { slug: p.list.slug, name: n };
-          moveOpen = true;
-        }}
-      />
-    </AdvancedFold>
-  </div>
+      <AdvancedFold
+        label="What a member gets"
+        hint={country === EVERYWHERE ? 'sample' : placeName(country)}
+      >
+        <MemberSample
+          country={country === EVERYWHERE ? null : country}
+          onFix={(n) => {
+            const p = names.find((x) => x.row.name === n);
+            if (!p) return;
+            fixing = { slug: p.list.slug, name: n };
+            moveOpen = true;
+          }}
+        />
+      </AdvancedFold>
+    </div>
+  {/if}
 {/if}
 
 <NameSheet

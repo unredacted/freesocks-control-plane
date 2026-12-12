@@ -5,6 +5,7 @@ import {
   indexModeGroups,
   parseGroupList,
   poolSpread,
+  poolEdit,
   readPoolLines,
   UUID_RE,
 } from './modePools';
@@ -144,5 +145,27 @@ describe('POOLS_HOW_SET', () => {
     expect(POOLS_HOW_SET).toMatch(/^Setting up a backend adds each mode's group/);
     expect(POOLS_HOW_SET.split(/\.\s/).length).toBe(1);
     expect(POOLS_HOW_SET).not.toMatch(/role|bootstrap|squad/i);
+  });
+});
+
+describe('poolEdit', () => {
+  const id = 'abcdefab-1111-4111-8111-111111111111';
+  const index = indexModeGroups([
+    {
+      instance: { slug: 'sample', name: 'Sample' },
+      modeGroups: [{ name: 'A', groupUuid: id, membersCount: 0 }],
+    },
+  ]);
+  test('a blank field keeps its pool and separators alone cannot clear it', () => {
+    expect(poolEdit(' \n', index).changed).toBe(false);
+    expect(poolEdit(', ,', index).invalid).toBe(true);
+    expect(poolEdit(id + ',bad', index).invalid).toBe(true);
+  });
+  test('review counts the canonical IDs once and accepts unknown but valid IDs', () => {
+    expect(poolEdit([id.toUpperCase(), id, U3].join(','), index)).toMatchObject({
+      changed: true,
+      invalid: false,
+      uuids: [id, U3],
+    });
   });
 });

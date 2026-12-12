@@ -16,6 +16,8 @@ import WaysTab from './WaysTab.svelte';
 /** What a test changes about the mocked reads. */
 const data = vi.hoisted(() => ({
   edges: [] as unknown[],
+  delivery: null as string | null,
+  previewError: false,
   items: [] as unknown[],
   spares: [] as unknown[],
   rotations: [] as unknown[],
@@ -39,7 +41,8 @@ vi.mock('@client/lib/edgesApi', async (importOriginal) => ({
       id: 'r1',
       slug: 'node-a',
       label: 'Node A',
-      origin: { kind: 'manual' },
+      origin: { kind: data.delivery ? 'panel-node' : 'manual' },
+      bindingDeferred: data.delivery === 'direct',
       autoRotate: true,
       autoReplaceHolds: [],
       desiredPublished: 2,
@@ -52,7 +55,18 @@ vi.mock('@client/lib/edgesApi', async (importOriginal) => ({
   attentionQuery: () =>
     q({
       items: data.items,
-      origins: [{ slug: 'node-a', kind: 'blocked', dot: 'red', runId: null, failedRunId: null }],
+      origins: data.delivery
+        ? [
+            {
+              relaySlug: 'node-a',
+              status: {
+                delivery: { kind: data.delivery, code: null },
+                runId: null,
+                failedRunId: null,
+              },
+            },
+          ]
+        : [],
       fleet: null,
       generatedAt: new Date().toISOString(),
     }),
@@ -87,7 +101,11 @@ vi.mock('@client/lib/edgesApi', async (importOriginal) => ({
   relaySimulationsQuery: () => q(undefined),
   providersQuery: () => q({ accounts: [] }),
   templatesQuery: () => q({ templates: [] }),
-  preflightRelay: () => Promise.resolve({ blockers: [], warnings: [], wouldSelect: null }),
+  testLinksQuery: () => q([]),
+  preflightRelay: () =>
+    data.previewError
+      ? Promise.reject(new Error('Preview failed'))
+      : Promise.resolve({ blockers: [], warnings: [], wouldSelect: null }),
 }));
 
 function edge(id: string, v4: string, over: Record<string, unknown> = {}): EdgeAdmin {
@@ -200,6 +218,8 @@ afterEach(() => {
   app = null;
   document.body.innerHTML = '';
   data.edges = [];
+  data.delivery = null;
+  data.previewError = false;
   data.items = [];
   data.spares = [];
   data.rotations = [];
@@ -264,6 +284,55 @@ describe('Ways in', () => {
     // A replacement running on an address in use reads Replacing.
   });
 
+  test('delivery, not the presence of an address, determines what members get', async () => {
+    data.edges = [edge('e1', '192.0.2.1')];
+    data.delivery = 'direct';
+    const text = await mount();
+    expect(text).toContain('Members still use the direct address');
+    expect(text).not.toContain('Members use fronted addresses');
+    expect(button('Go live')).toBeTruthy();
+    unmount(app!);
+    data.delivery = 'dark';
+    expect(await mount()).toContain('Members can’t download a new configuration');
+    expect(button('Go live')).toBeUndefined();
+  });
+
+  test('a direct node without a transport does not claim members use its address', async () => {
+    const text = await mount({
+      slug: null,
+      direct: { address: '192.0.2.1', serves: [], seen: [] },
+    });
+    expect(text).toContain('No transport uses the direct address');
+    expect(text).not.toContain('Given to members');
+  });
+
+  test('a spare test keeps the selected address and country in its link and on close', async () => {
+    router.navigate('/n?address=s1&seen=IR', { replace: true });
+    data.countries = countries();
+    data.edges = [
+      edge('s1', '192.0.2.9', {
+        publication: 'unpublished',
+        verification: { required: true, current: false, stale: false, record: null },
+      }),
+    ];
+    await mount();
+    expect(document.querySelector('details[open]')).toBeTruthy();
+    await click(button('Test it'));
+    expect(router.searchParams.get('test')).toBe('s1');
+    await click(button('Close', document.querySelector('[data-slot=endpoint-test]')!));
+    expect(router.searchParams.get('test')).toBeNull();
+    expect(router.searchParams.get('address')).toBe('s1');
+    expect(router.searchParams.get('seen')).toBe('IR');
+  });
+
+  test('a failed replacement preview cannot be confirmed', async () => {
+    data.edges = [edge('e1', '192.0.2.1')];
+    data.previewError = true;
+    await mount();
+    await click(button('Replace'));
+    expect(button('Replace address', dialog())?.hasAttribute('disabled')).toBe(true);
+  });
+
   test('a replacement running on an address makes it Replacing', async () => {
     data.edges = [edge('e1', '192.0.2.1')];
     data.rotations = [{ kind: 'replace', terminal: false, targetEdgeId: 'e1' }];
@@ -307,8 +376,7 @@ describe('Ways in', () => {
     const more = document.querySelector<HTMLElement>('[aria-label="More for this address"]')!;
     more.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
     await settle();
-    // One ⋯ menu holds the rest, All details included.
-    expect(button('All details')).toBeTruthy();
+    expect(document.querySelector('a[href="/n?edge=e2"]')?.textContent).toContain('All details');
     await click(button(/Replace now, it is blocked/));
     expect(dialogTitles()).toEqual(['Replace 192.0.2.2 now?']);
   });

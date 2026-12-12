@@ -17,8 +17,10 @@
   import { Label } from '@client/components/ui/label';
   import { invalidateServers, previewProfilePatch, stagePortChange } from '@client/lib/serversApi';
   import type { ProfilePatchPreview, TransportView } from '../../../../../shared/contracts/servers';
-  import { codeOf } from '../lib/run';
-  import { portChangeTitle, portLabel, serverErrorWords } from '../lib/words';
+  import { portChangeTitle, portLabel, portChangeWords } from '../lib/words';
+  import { DIALOG_FIT, STICKY_FOOTER } from '../../edges/lib/dialogLayout';
+  import TransportNotice from './TransportNotice.svelte';
+  import { transportIssue, type TransportIssue } from '../lib/transportEdit';
 
   interface Props {
     open: boolean;
@@ -35,9 +37,12 @@
   let typed = $state('');
   let unmanaged = $state<'hold' | 'acknowledge'>('hold');
   let busy = $state(false);
+  let issue = $state<TransportIssue | null>(null);
+  let title = $state<HTMLDivElement | null>(null);
 
   $effect(() => {
     if (!open) return;
+    issue = null;
     port = '';
     preview = null;
     typed = '';
@@ -46,8 +51,6 @@
 
   let portOk = $derived(/^\d{1,5}$/.test(port.trim()) && +port >= 1 && +port <= 65535);
   let fw = $derived(preview?.firewall ?? null);
-  let byOperator = $derived(fw?.nodes.filter((n) => n.confirmedBy === 'operator') ?? []);
-  let byRole = $derived(fw?.nodes.filter((n) => n.confirmedBy === 'role') ?? []);
   // Nodes FCP does not manage need a treatment, as for every shared change.
   let unenrolled = $derived(fw?.nodes.filter((n) => !n.enrolled) ?? []);
   // More than one node restarting is a typed confirmation, as for every profile edit.
@@ -55,15 +58,19 @@
   let canStage = $derived(!!preview?.changed && (!needsTyped || typed.trim() === inbound.tag));
 
   async function doPreview() {
-    if (!portOk || busy) return;
+    if (!portOk || busy || issue?.uncertain) return;
+    issue = null;
+    typed = '';
+    unmanaged = 'hold';
     busy = true;
     try {
       preview = await previewProfilePatch(slug, profileUuid, [
         { op: 'setInboundPort', transportTag: inbound.tag, port: Number(port) },
       ]);
     } catch (e) {
-      toast.error(serverErrorWords(codeOf(e)));
+      issue = transportIssue(e);
     } finally {
+      title?.focus();
       busy = false;
     }
   }
@@ -78,145 +85,186 @@
         preview,
         unenrolled.length > 0 ? unmanaged : undefined,
       );
-      toast.success(
-        change.nodes.length === 0
-          ? `${portChangeTitle(change)}: no node listens there yet, so it is sent now.`
-          : `${portChangeTitle(change)}: staged. Nothing changes until every node lets the port in.`,
-      );
-      open = false;
+      if (
+        change.op?.state === 'outcome_unknown' ||
+        change.state === 'refused' ||
+        change.state === 'recovered'
+      ) {
+        issue =
+          change.op?.state === 'outcome_unknown'
+            ? { message: 'The backend has not confirmed the port change.', uncertain: true }
+            : { message: portChangeWords(change).sentence, uncertain: false };
+        preview = null;
+      } else {
+        toast.success(
+          change.state === 'waiting'
+            ? 'Port change staged. Check each firewall below.'
+            : portChangeTitle(change),
+        );
+        open = false;
+      }
     } catch (e) {
-      toast.error(serverErrorWords(codeOf(e)));
+      issue = transportIssue(e, true);
       preview = null;
     } finally {
       busy = false;
+      if (issue) title?.focus();
       invalidateServers(qc);
     }
   }
 </script>
 
-<Dialog.Root bind:open>
-  <Dialog.Content class="sm:max-w-lg">
-    <Dialog.Header>
-      <Dialog.Title>Change the port of <span class="break-all">{inbound.tag}</span></Dialog.Title>
+<Dialog.Root
+  {open}
+  onOpenChange={(next) => {
+    if (!busy) open = next;
+  }}
+>
+  <Dialog.Content
+    class={`${DIALOG_FIT} sm:max-w-lg [overflow-wrap:anywhere] max-sm:[&_[data-slot=dialog-footer]_button]:min-h-11`}
+    showCloseButton={!busy}
+  >
+    <Dialog.Header class="pe-8">
+      <Dialog.Title bind:ref={title} tabindex={-1} class="outline-none">
+        {preview ? 'Review port change' : 'Change listening port'}
+      </Dialog.Title>
       <Dialog.Description>
-        It listens on port {inbound.port ?? 'several ports'} today. Every node on it moves together.
+        <b>{inbound.tag}</b> · {#if preview?.changed}
+          {inbound.port} → {portLabel(fw?.port ?? Number(port), fw?.protocol)}
+          · {preview.profileName}
+        {:else}
+          Currently on port {inbound.port}. Every node serving this transport moves together.
+        {/if}
       </Dialog.Description>
     </Dialog.Header>
 
+    {#if issue}<TransportNotice {issue} {slug} />{/if}
     {#if !preview}
       <div class="space-y-1.5">
-        <Label for={`${uid}-port`}>New port</Label>
+        <Label for={uid}>New port</Label>
         <Input
-          id={`${uid}-port`}
+          id={uid}
           bind:value={port}
           inputmode="numeric"
           placeholder="8443"
           autocomplete="off"
+          disabled={busy || issue?.uncertain}
+          aria-invalid={!!port && !portOk}
+          aria-describedby={`${uid}-hint`}
         />
+        <p
+          id={`${uid}-hint`}
+          class={port && !portOk ? 'text-destructive' : 'text-muted-foreground'}
+        >
+          {port && !portOk
+            ? 'Enter a number from 1 to 65535.'
+            : 'Preview the affected nodes and addresses before making changes.'}
+        </p>
       </div>
-      <Dialog.Footer>
-        <Button variant="outline" onclick={() => (open = false)}>Cancel</Button>
-        <Button disabled={!portOk || busy} onclick={doPreview}>
-          {busy ? 'Reading the panel…' : 'Preview'}
-        </Button>
-      </Dialog.Footer>
+    {:else if !preview.changed}
+      <p role="status">This transport already listens on that port. Nothing will change.</p>
     {:else}
-      <div class="space-y-3 text-sm" aria-live="polite">
-        {#if !preview.changed}
-          <p>It already listens on that port. There is nothing to change.</p>
-        {:else}
-          <p class="font-medium">
-            {portChangeTitle({
-              transportTag: inbound.tag,
-              fromPort: inbound.port,
-              toPort: fw?.port ?? Number(port),
-              protocol: fw?.protocol,
-            })}
+      <div class="grid min-w-0 grid-cols-1 gap-3 text-sm" aria-live="polite">
+        {#if fw && fw.nodes.length}
+          <p>
+            Members keep port {inbound.port} until every firewall allows {portLabel(
+              fw.port,
+              fw.protocol,
+            )}. Managed nodes then close for maintenance until verified and approved.
           </p>
-          {#if !fw || fw.nodes.length === 0}
-            <p>No node serves this transport. It is sent at once.</p>
-          {:else}
-            <p>
-              Nothing is sent until every node below lets port {portLabel(fw.port, fw.protocol)} in. Members
-              keep the old port until then. The nodes then close for maintenance and reopen once verified
-              and approved on the new port.
+          <ul class="m-0 list-none divide-y rounded-lg border p-0">
+            {#each fw.nodes as n (n.name)}
+              <li class="px-3 py-2">
+                <b class="font-medium">{n.name}</b>{n.enrolled ? '' : ' · Unmanaged'}
+                <span class="text-muted-foreground block">
+                  {n.confirmedBy === 'operator'
+                    ? 'Open the port yourself, then confirm it here.'
+                    : 'Run the node role to open and confirm the port.'}
+                </span>
+              </li>
+            {/each}
+          </ul>
+        {:else}
+          <p>No node serves this transport. Applying sends the change immediately.</p>
+        {/if}
+        {#if preview.restartsNodes.length}
+          <p><b>Connections restart on</b> {preview.restartsNodes.join(', ')}</p>
+        {/if}
+        {#if fw && preview.movedAddresses.length}
+          <div>
+            <b>Moving to port {fw.port}</b>
+            {#each preview.movedAddresses as h}
+              <div class="text-muted-foreground">{h.remark} · {h.address}:{h.port} ({h.node})</div>
+            {/each}
+          </div>
+        {/if}
+        {#if preview.otherAddresses.length}
+          <div class="border-warning border-s-2 ps-3">
+            <b>Port stays the same</b>
+            {#each preview.otherAddresses as h}
+              <div>{h.remark} · {h.address}:{h.port}</div>
+            {/each}
+            <p class="text-muted-foreground m-0">
+              Update these yourself unless a forwarder maps the port.
             </p>
-            <ul class="bg-muted/30 space-y-1 rounded-md border p-3">
-              {#each byRole as n (n.name)}
-                <li class="flex flex-wrap gap-x-2">
-                  <span class="font-medium break-all">{n.name}</span>
-                  <span class="text-muted-foreground">The node role opens it and reports it.</span>
-                </li>
-              {/each}
-              {#each byOperator as n (n.name)}
-                <li class="flex flex-wrap gap-x-2">
-                  <span class="font-medium break-all">{n.name}</span>
-                  <span class="text-muted-foreground">
-                    No role runs here. You confirm its firewall once the port is open.
-                  </span>
-                </li>
-              {/each}
-            </ul>
-          {/if}
-          {#if fw && preview.movedAddresses.length > 0}
-            <div class="space-y-1">
-              <p>
-                {preview.movedAddresses.length === 1
-                  ? `This address moves to port ${fw.port} with its node`
-                  : `These addresses move to port ${fw.port} with their nodes`}, while the nodes are
-                closed:
-              </p>
-              <ul class="text-muted-foreground">
-                {#each preview.movedAddresses as h (h.node + h.remark + h.address)}
-                  <li class="break-all">{h.node}: {h.remark}, {h.address}:{h.port}</li>
-                {/each}
-              </ul>
-            </div>
-          {/if}
-          {#if preview.otherAddresses.length > 0}
-            <div class="space-y-1">
-              <p>
-                {preview.otherAddresses.length === 1
-                  ? 'This address keeps its port'
-                  : 'These addresses keep their port'}. Change it yourself unless something in front
-                of the node maps the port:
-              </p>
-              <ul class="text-muted-foreground">
-                {#each preview.otherAddresses as h (h.remark + h.address)}
-                  <li class="break-all">{h.remark}: {h.address}:{h.port}</li>
-                {/each}
-              </ul>
-            </div>
-          {/if}
-          {#if unenrolled.length > 0}
-            <div class="space-y-1.5">
-              <Label for={`${uid}-unmanaged`}>Nodes FCP does not manage that run this</Label>
-              <select
-                id={`${uid}-unmanaged`}
-                class="bg-background w-full rounded-md border px-3 py-2 text-sm"
-                bind:value={unmanaged}
-              >
-                <option value="hold">Hold them closed until I release them</option>
-                <option value="acknowledge">They change in place; I acknowledge that</option>
-              </select>
-            </div>
-          {/if}
-          {#if needsTyped}
-            <div class="space-y-1.5">
-              <Label for={`${uid}-typed`}>
-                Type <span class="font-mono font-semibold">{inbound.tag}</span> to confirm
-              </Label>
-              <Input id={`${uid}-typed`} bind:value={typed} autocomplete="off" spellcheck={false} />
-            </div>
-          {/if}
+          </div>
+        {/if}
+        {#if unenrolled.length}
+          <div class="min-w-0 space-y-1.5">
+            <Label for={`${uid}-unmanaged`}>Unmanaged nodes</Label>
+            <select
+              id={`${uid}-unmanaged`}
+              class="bg-background w-full min-w-0 rounded-md border px-2 py-2 text-sm max-sm:min-h-11"
+              bind:value={unmanaged}
+              disabled={busy}
+            >
+              <option value="hold">Hold closed until I release them</option>
+              <option value="acknowledge">I accept changing them in place</option>
+            </select>
+          </div>
+        {/if}
+        {#if needsTyped}
+          <div class="space-y-1.5">
+            <Label class="block" for={`${uid}-typed`}>
+              Type <b class="font-mono">{inbound.tag}</b> to confirm
+            </Label>
+            <Input
+              id={`${uid}-typed`}
+              bind:value={typed}
+              autocomplete="off"
+              autocapitalize="off"
+              spellcheck={false}
+              disabled={busy}
+            />
+          </div>
         {/if}
       </div>
-      <Dialog.Footer>
-        <Button variant="outline" disabled={busy} onclick={() => (preview = null)}>Back</Button>
-        <Button disabled={!canStage || busy} onclick={stage}>
-          {busy ? 'Working…' : fw && fw.nodes.length > 0 ? 'Wait for the firewalls' : 'Apply'}
-        </Button>
-      </Dialog.Footer>
     {/if}
+    <Dialog.Footer class={`${STICKY_FOOTER} flex-row flex-wrap justify-end`}>
+      <Button variant="ghost" disabled={busy} onclick={() => (open = false)}>
+        {issue?.uncertain ? 'Close' : 'Cancel'}
+      </Button>
+      {#if preview}
+        <Button
+          variant="outline"
+          disabled={busy}
+          onclick={() => {
+            preview = null;
+            title?.focus();
+          }}
+        >
+          Back
+        </Button>
+        {#if preview.changed}
+          <Button disabled={!canStage || busy} onclick={stage}>
+            {busy ? 'Working…' : fw?.nodes.length ? 'Stage change' : 'Apply now'}
+          </Button>
+        {/if}
+      {:else if !issue?.uncertain}
+        <Button disabled={!portOk || busy} onclick={doPreview}>
+          {busy ? 'Checking…' : 'Preview'}
+        </Button>
+      {/if}
+    </Dialog.Footer>
   </Dialog.Content>
 </Dialog.Root>

@@ -1,51 +1,13 @@
 <script lang="ts">
-  /**
-   * Servers -> Nodes (`/admin/servers/nodes`): every node of every backend in
-   * ONE table, with how members reach it (lib/nodesTable.ts builds the rows,
-   * components/NodesTable.svelte draws them). It replaced both the old
-   * per-backend Nodes list and the Edges home's fronted rows, and with
-   * "Technical columns" on it is also the old All origins page.
-   *
-   * Header (PageHeader): "Nodes", how many are online and how many people are
-   * on them, "+ Backend" (Add a backend, components/AddBackendDialog.svelte),
-   * "+ Node" (Add a node, a step dialog, components/AddNodeDialog.svelte, whose
-   * "Other ways" hold Add by hand and Adopt; with no backend it can be added
-   * to, a menu that sets one up) and More (Front a node, Add an origin by hand,
-   * Read the backends now). While changes from here are off, one line under it
-   * links to Settings.
-   *
-   * Then the backends as a strip of cards (components/BackendCard.svelte: dot,
-   * name, type and node count, when it was read, Details opens its sheet,
-   * components/BackendSheet.svelte, with today's Action needed and Details;
-   * Set up while it is not set up). Then the filter chips with counts (All,
-   * Action needed, Fronted, Direct, Retiring, Added by hand; with Technical
-   * details also the All origins filters and layers), a search box and the
-   * Columns menu (hide a column; Technical details), and the table, worst
-   * first (components/NodesTable.svelte). Adopting a node that already serves
-   * members is on its row.
-   *
-   * URL state (lib/nodesTable.ts and lib/routes.ts `NodesParams`): `?backend=`,
-   * `?show=`, `?layer=`, `?sort=`, `?columns=technical`, `?add=backend` (Add a
-   * backend), `?add=origin` (Add an origin by hand),
-   * `?add=node[&step=&server=&mode=&name=]` (Add a node, at its step), `?front=1[&backend=&node=]`
-   * (the fronting sheet, preset to a node), `?run=<id>` (a fronting run's
-   * progress in that sheet). Hidden columns are kept in this browser only.
-   *
-   * Everything shown is non-secret by construction (docs/servers.md). Wording:
-   * ./lib/words.ts and ./lib/nodesTable.ts (pure, unit-tested).
-   */
+  import { tick } from 'svelte';
   import { useQueryClient } from '@tanstack/svelte-query';
   import { toast } from 'svelte-sonner';
-  import Check from '@lucide/svelte/icons/check';
   import ChevronDown from '@lucide/svelte/icons/chevron-down';
   import Info from '@lucide/svelte/icons/info';
   import Plus from '@lucide/svelte/icons/plus';
-  import Search from '@lucide/svelte/icons/search';
   import Server from '@lucide/svelte/icons/server';
   import { Button } from '@client/components/ui/button';
   import * as DropdownMenu from '@client/components/ui/dropdown-menu';
-  import { Input } from '@client/components/ui/input';
-  import { Label } from '@client/components/ui/label';
   import { Skeleton } from '@client/components/ui/skeleton';
   import Link from '@client/components/Link.svelte';
   import {
@@ -81,21 +43,14 @@
   import AdoptNodeDialog from './components/AdoptNodeDialog.svelte';
   import BackendCard from './components/BackendCard.svelte';
   import BackendSheet from './components/BackendSheet.svelte';
+  import NodeFilters from './components/NodeFilters.svelte';
   import NodesTable from './components/NodesTable.svelte';
   import SetupSheet from './components/SetupSheet.svelte';
-  import Chip from './ui/Chip.svelte';
   import EmptyState from './ui/EmptyState.svelte';
   import PageHeader from './ui/PageHeader.svelte';
   import { toneOfDot, worstTone } from './ui/parts';
   import { codeOf } from './lib/run';
   import {
-    COLUMN_LABELS,
-    FILTER_LABELS,
-    LAYERS,
-    LAYER_LABELS,
-    NODE_COLUMNS,
-    NODE_FILTERS,
-    TECH_FILTERS,
     buildNodeRows,
     filterCounts,
     filterNodeRows,
@@ -109,14 +64,19 @@
     tableState,
     type BackendInput,
     type NodeColumn,
-    type NodeFilter,
     type NodeRow,
     type NodeSort,
   } from './lib/nodesTable';
   import { CHANGES_OFF, EMPTY_WORDS, READING_OFF, backendCardWords } from './lib/nodesPageWords';
-  import { backendOf } from './lib/routes';
+  import { backendOf, serversPaths } from './lib/routes';
   import { originAccountsOf } from './lib/setupChange';
-  import { needsYou, nodeRestarting, nodesBeingChanged, serverErrorWords } from './lib/words';
+  import {
+    needsYou,
+    setupWords,
+    nodeRestarting,
+    nodesBeingChanged,
+    serverErrorWords,
+  } from './lib/words';
 
   const qc = useQueryClient();
   const summary = serverSummaryQuery();
@@ -139,6 +99,12 @@
   const layer = $derived(parseLayer(layerParam.value, technical));
   const sort = $derived(parseSort(sortParam.value));
   const query = nodeFilter();
+
+  function clearFilters() {
+    query.value = '';
+    setSearchParams({ show: null, layer: null, backend: null });
+    document.getElementById('node-filter')?.focus();
+  }
 
   // Hidden columns: a per-viewer convenience, kept in this browser only.
   const COLUMNS_KEY = 'fcp.nodes.hiddenColumns';
@@ -165,7 +131,7 @@
   const multi = $derived(instances.length > 1);
   const backend = $derived(backendOf(router.search, instances));
   const observable = $derived(instances.filter((i) => i.observable));
-  // The backends the page shows (the Backend chip keeps one): only they are read.
+  // Fetch details for the selected backend, or all observable backends.
   const shownBackends = $derived(
     backend ? observable.filter((i) => i.slug === backend) : observable,
   );
@@ -179,7 +145,7 @@
   const opsLists = opsListsQuery(() => slugs);
   const observeOn = $derived(summary.data?.config['manage.observe'] ?? false);
   const manageOn = $derived(summary.data?.config['manage.enabled'] ?? false);
-  const anyWritable = $derived(observable.some((i) => i.writable));
+  const anyWritable = $derived(shownBackends.some((i) => i.writable));
   const at = (slug: string) => slugs.indexOf(slug);
   const treeOf = (slug: string) => trees[at(slug)]?.data ?? null;
   const setupOf = (slug: string) => setups[at(slug)]?.data ?? null;
@@ -218,14 +184,13 @@
     }),
   );
   const backendRows = $derived(filterNodeRows(allRows, { show: 'all', backend }));
-  const counts = $derived(filterCounts(backendRows));
-  const rows = $derived(
-    sortNodeRows(filterNodeRows(allRows, { show, layer, query: query.value, backend }), sort),
-  );
+  const matches = $derived(filterNodeRows(backendRows, { show: 'all', layer, query: query.value }));
+  const counts = $derived(filterCounts(matches));
+  const rows = $derived(sortNodeRows(filterNodeRows(matches, { show }), sort));
   const headerLine = $derived(fleetLine(backendRows));
   // The origin statuses are part of every fronted row: a failed read is an
   // error with Retry, never an empty status. A shown backend's tree that fails
-  // says so in its own status above (BackendStatus).
+  // leaves the other backends available with a per-backend retry above them.
   const table = $derived(
     tableState([
       ['summary', summary],
@@ -234,8 +199,28 @@
       ...trees.map((t) => ['tree', { isPending: t.isPending, isError: false }] as const),
     ]),
   );
-  const chips = $derived<NodeFilter[]>(
-    technical ? [...NODE_FILTERS, ...TECH_FILTERS] : [...NODE_FILTERS],
+  const failures = $derived(
+    shownBackends.flatMap((instance, idx) => {
+      const failed = [trees[idx], setups[idx], intentLists[idx], opsLists[idx]].filter(
+        (q) => q?.isError,
+      );
+      if (!failed.length) return [];
+      return [{ instance, retry: () => failed.forEach((q) => void q?.refetch()) }];
+    }),
+  );
+  const unread = $derived(
+    shownBackends.filter(
+      (i) => i.isActive && treeOf(i.slug)?.state.ok === false && !trees[at(i.slug)]?.isError,
+    ),
+  );
+  const incomplete = $derived(failures.length > 0 || unread.length > 0);
+  const showFilters = $derived(
+    allRows.length > 0 ||
+      !!backend ||
+      show !== 'all' ||
+      layer !== 'all' ||
+      !!query.value ||
+      technical,
   );
 
   // --- dialogs and sheets
@@ -267,7 +252,9 @@
   // A backend's sheet (from its card).
   let sheetFor = $state<string | null>(null);
   let backendSheetOpen = $state(false);
+  let detailsTrigger: HTMLElement | null = null;
   function openDetails(slug: string) {
+    detailsTrigger = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     sheetFor = slug;
     backendSheetOpen = true;
   }
@@ -304,6 +291,23 @@
   const needsSetup = (i: (typeof instances)[number]) =>
     i.isActive && i.writable && i.observable && setupOf(i.slug)?.exists === false;
   const setupTargets = $derived(shownBackends.filter(needsSetup));
+  const pendingSetup = $derived(
+    shownBackends.filter(
+      (i) =>
+        i.isActive && i.writable && setupOf(i.slug)?.exists && setupOf(i.slug)?.state !== 'ready',
+    ),
+  );
+
+  const showInventory = $derived(
+    instances.length > 0 || allRows.length > 0 || !!backend || technical,
+  );
+
+  // Filtering from the backend list should bring the results back into view.
+  async function showResults(patch: Record<string, string | null>) {
+    setSearchParams(patch);
+    await tick();
+    document.getElementById('node-results')?.focus();
+  }
   // The backends Add a node offers: set up, with their modes and the names already taken.
   const addNodeBackends = $derived<AddNodeBackend[]>(
     addTargets.flatMap((i) => {
@@ -325,20 +329,25 @@
     }),
   );
 
+  const readyToAdd = $derived(addNodeBackends.length > 0);
+  const waitingForSetup = $derived(!readyToAdd && setupTargets.length > 0);
+
   // --- the backend cards
   const now = $derived(summary.dataUpdatedAt || Date.now());
   const cardOf = (i: (typeof instances)[number]) => {
     const mine = allRows.filter((r) => r.backend?.slug === i.slug);
     // Its tree, once read, is fresher than the summary.
     const t = treeOf(i.slug);
-    const read = t
-      ? {
-          ...i,
-          ok: t.state.ok,
-          observedAt: t.state.observedAt,
-          counts: { nodes: t.nodes.length },
-        }
-      : i;
+    const read = trees[at(i.slug)]?.isError
+      ? { ...i, ok: false }
+      : t
+        ? {
+            ...i,
+            ok: t.state.ok,
+            observedAt: t.state.observedAt,
+            counts: { nodes: t.nodes.length },
+          }
+        : i;
     return {
       words: backendCardWords(read, {
         observeOn,
@@ -376,12 +385,12 @@
 
   // --- read the backends now
   let refreshing = $state(false);
-  async function refresh() {
+  async function refresh(targets = shownBackends) {
     if (refreshing || shownBackends.length === 0) return;
     refreshing = true;
     try {
       await Promise.all(
-        shownBackends.map(async (i) =>
+        targets.map(async (i) =>
           qc.setQueryData(serverKeys.tree(i.slug), await refreshServer(i.slug)),
         ),
       );
@@ -397,83 +406,74 @@
 
 <PageHeader title="Nodes">
   {#snippet meta()}
-    {#if headerLine}<span>{headerLine}</span>{/if}
+    {#if headerLine}<span>{headerLine}{incomplete ? ' · partial data' : ''}</span>{/if}
+    {#if instances.length}
+      <button
+        type="button"
+        class="text-primary hover:underline underline-offset-4 font-medium max-sm:-my-3"
+        onclick={() => document.getElementById('backend-list')?.focus()}
+      >
+        {instances.length}
+        {multi ? 'backends' : 'backend'}
+      </button>
+    {/if}
   {/snippet}
   {#snippet primary()}
-    <Button variant="outline" onclick={() => (backendOpen = true)}>
-      <Plus aria-hidden="true" />
-      Backend
-    </Button>
-    {#if addNodeBackends.length > 0}
-      <Button onclick={openAddNode}>
-        <Plus aria-hidden="true" />
-        Node
-      </Button>
-    {:else}
-      <DropdownMenu.Root>
-        <DropdownMenu.Trigger>
-          {#snippet child({ props })}
-            <Button {...props}>
-              <Plus aria-hidden="true" />
-              Node
-              <ChevronDown aria-hidden="true" />
-            </Button>
-          {/snippet}
-        </DropdownMenu.Trigger>
-        <DropdownMenu.Content align="end" class="max-w-72">
-          <p class="text-muted-foreground px-2 py-1.5 text-xs">
-            A node needs a backend that is set up first.
-          </p>
-          {#each setupTargets as i (i.slug)}
-            <DropdownMenu.Item onSelect={() => openSetup(i.slug)}>
-              Set up {i.name}
-            </DropdownMenu.Item>
-          {:else}
-            <DropdownMenu.Item onSelect={() => (backendOpen = true)}>
-              Add a backend
-            </DropdownMenu.Item>
-          {/each}
-        </DropdownMenu.Content>
-      </DropdownMenu.Root>
+    {#if readyToAdd}
+      <Button onclick={openAddNode}><Plus aria-hidden="true" /> Add a node</Button>
+    {:else if waitingForSetup}
+      {#if setupTargets.length === 1}
+        <Button onclick={() => openSetup(setupTargets[0]!.slug)}>Set up backend</Button>
+      {:else}
+        <DropdownMenu.Root>
+          <DropdownMenu.Trigger>
+            {#snippet child({ props })}
+              <Button {...props}>Set up backend <ChevronDown aria-hidden="true" /></Button>
+            {/snippet}
+          </DropdownMenu.Trigger>
+          <DropdownMenu.Content align="end" class="max-w-60 max-h-[65dvh] overflow-y-auto">
+            {#each setupTargets as i (i.slug)}
+              <DropdownMenu.Item
+                class="[overflow-wrap:anywhere] max-sm:min-h-11"
+                onSelect={() => openSetup(i.slug)}
+              >
+                {i.name}
+              </DropdownMenu.Item>
+            {/each}
+          </DropdownMenu.Content>
+        </DropdownMenu.Root>
+      {/if}
+    {:else if instances.length && !anyWritable && !backend}
+      <Button onclick={() => (backendOpen = true)}><Plus aria-hidden="true" />Add a backend</Button>
     {/if}
   {/snippet}
   {#snippet menu()}
-    <DropdownMenu.Item onSelect={openFront}>Front a node</DropdownMenu.Item>
-    <DropdownMenu.Item onSelect={() => (originOpen = true)}>
+    {#if instances.length && (anyWritable || backend)}
+      <DropdownMenu.Item class="max-sm:min-h-11" onSelect={() => (backendOpen = true)}>
+        Add a backend
+      </DropdownMenu.Item>
+    {/if}
+    <DropdownMenu.Item class="max-sm:min-h-11" onSelect={openFront}>Front a node</DropdownMenu.Item>
+    <DropdownMenu.Item class="max-sm:min-h-11" onSelect={() => (originOpen = true)}>
       Add an origin by hand
     </DropdownMenu.Item>
     <DropdownMenu.Separator />
-    <DropdownMenu.Item onSelect={refresh} disabled={refreshing || shownBackends.length === 0}>
+    <DropdownMenu.Item
+      class="max-sm:min-h-11"
+      onSelect={() => void refresh()}
+      disabled={refreshing || shownBackends.length === 0}
+    >
       Read the backends now
     </DropdownMenu.Item>
   {/snippet}
 </PageHeader>
 
-<div class="space-y-5">
-  {#if summary.data && observable.length > 0}
-    {@const notes = [
-      ...(!observeOn ? [{ ...READING_OFF, field: 'manage.observe' }] : []),
-      ...(!manageOn && anyWritable ? [{ ...CHANGES_OFF, field: 'manage.enabled' }] : []),
-    ]}
-    {#each notes as n (n.field)}
-      <p class="text-muted-foreground -mt-2 flex items-start gap-2 text-[13px]" role="status">
-        <Info class="mt-[3px] size-3.5 shrink-0" aria-hidden="true" />
-        <span>
-          {n.line}
-          <Link
-            href={edgesPaths.settings({ field: n.field })}
-            class="text-primary whitespace-nowrap underline underline-offset-4"
-          >
-            {n.link}
-          </Link>
-        </span>
-      </p>
-    {/each}
-  {/if}
-
+<div class="space-y-4">
   {#if summary.isError}
     <AdminListState error={summary.error} onRetry={() => void summary.refetch()} />
-  {:else if summary.data && instances.length === 0}
+  {:else if summary.isPending}
+    <Skeleton class="h-32" />
+  {:else if instances.length === 0}
     <EmptyState
       icon={Server}
       title={EMPTY_WORDS.noBackend.title}
@@ -481,148 +481,137 @@
       action={{ label: EMPTY_WORDS.noBackend.action, onclick: () => (backendOpen = true) }}
     />
   {/if}
+  {#if summary.data && shownBackends.length && (!observeOn || (!manageOn && anyWritable))}
+    <div class="text-muted-foreground flex items-start gap-2 text-[13px]" role="status">
+      <Info class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+      <div class="flex flex-wrap gap-x-4 gap-y-1">
+        {#each [...(!observeOn ? [{ ...READING_OFF, field: 'manage.observe' }] : []), ...(!manageOn && anyWritable ? [{ ...CHANGES_OFF, field: 'manage.enabled' }] : [])] as n (n.field)}
+          <span>
+            {n.line}
+            <Link
+              href={edgesPaths.settings({ field: n.field })}
+              class="text-primary underline underline-offset-4"
+            >
+              {n.link}
+            </Link>
+          </span>
+        {/each}
+      </div>
+    </div>
+  {/if}
 
-  {#if instances.length > 0}
-    <section
-      aria-label="Backends"
-      class="-mx-4 flex snap-x gap-3 overflow-x-auto px-4 pb-1 [contain:inline-size] sm:mx-0 sm:[contain:none] sm:grid sm:grid-cols-2 sm:overflow-visible sm:px-0 sm:pb-0 xl:grid-cols-3"
-      data-slot="backend-strip"
+  {#each failures as f (f.instance.slug)}
+    <div
+      class="flex flex-wrap items-center gap-2 rounded-lg bg-warning-soft text-warning px-3 py-2 text-sm"
+      role="status"
     >
-      {#each instances as i (i.slug)}
-        {@const card = cardOf(i)}
-        <BackendCard
-          name={i.name}
-          words={card.words}
-          attention={card.attention}
-          selected={backend === i.slug && multi}
-          onDetails={() => openDetails(i.slug)}
-          onAttention={() => setSearchParams({ backend: i.slug, show: 'attention' })}
-          onSetUp={needsSetup(i) ? () => openSetup(i.slug) : null}
-        />
-      {/each}
-    </section>
+      <span class="min-w-0 flex-1 basis-52 [overflow-wrap:anywhere]">
+        Could not load all data for {f.instance.name}. The list may be incomplete.
+      </span>
+      <Button size="sm" variant="outline" onclick={f.retry}>Retry</Button>
+    </div>
+  {/each}
+  {#each unread as i (i.slug)}
+    <div
+      class="flex flex-wrap items-center gap-2 rounded-lg bg-warning-soft text-warning px-3 py-2 text-sm"
+      role="status"
+    >
+      <span class="min-w-0 flex-1 basis-52 [overflow-wrap:anywhere]">
+        Could not read {i.name}. Node status may be out of date.
+      </span>
+      <Button size="sm" variant="outline" disabled={refreshing} onclick={() => void refresh([i])}>
+        Read again
+      </Button>
+    </div>
+  {/each}
+  {#each pendingSetup as i (i.slug)}
+    {@const setup = setupOf(i.slug)!}
+    <div
+      class="flex flex-wrap items-center gap-2 rounded-lg bg-muted px-3 py-2 text-sm"
+      role="status"
+    >
+      <span class="min-w-0 flex-1 basis-52 [overflow-wrap:anywhere]">
+        {i.name} · {setupWords(setup)}
+      </span>
+      <Button size="sm" variant="outline" onclick={() => openSetup(i.slug)}>
+        {setup.running ? 'View progress' : 'Review setup'}
+      </Button>
+    </div>
+  {/each}
+  {#if waitingForSetup && allRows.length}
+    <p class="text-muted-foreground text-sm [overflow-wrap:anywhere]">
+      Set up {setupTargets.length === 1 ? setupTargets[0]!.name : 'a backend'} before adding a node.
+    </p>
+  {:else if instances.length && !anyWritable}
+    <p class="text-muted-foreground text-sm">
+      {backend || !multi
+        ? 'This backend cannot accept new nodes here.'
+        : 'None of these backends can accept new nodes here.'}
+      <Link
+        href={serversPaths.backends({ backend: backend ?? undefined })}
+        class="text-primary underline underline-offset-4"
+      >
+        Review backend settings
+      </Link>
+    </p>
   {/if}
 
   {#if technical}
     <OriginsTechnical part="top" activeFilter={show} onFilter={(f) => (showParam.value = f)} />
   {/if}
 
-  {#if instances.length > 0 || allRows.length > 0}
-    <section aria-label="Nodes" class="space-y-3">
-      <div class="flex flex-wrap items-center gap-x-1.5 gap-y-2">
-        <div class="flex flex-wrap items-center gap-1.5" role="group" aria-label="Filter nodes">
-          {#each chips as f (f)}
-            <Chip
-              label={FILTER_LABELS[f]}
-              count={counts[f]}
-              tone={f === 'attention' && counts[f] > 0 ? 'warn' : 'muted'}
-              pressed={show === f}
-              onclick={() => (showParam.value = f === 'all' ? null : f)}
-            />
-          {/each}
-          {#if backend && multi}
-            <Chip
-              label={`Only ${instanceOf(backend)?.name ?? backend} ×`}
-              pressed
-              onclick={() => (backendParam.value = null)}
-            />
-          {/if}
-          {#if technical}
-            <span class="bg-border mx-1 h-4 w-px" aria-hidden="true"></span>
-            {#each LAYERS as l (l)}
-              <Chip
-                label={LAYER_LABELS[l]}
-                pressed={layer === l}
-                onclick={() => (layerParam.value = l === 'all' ? null : l)}
-              />
-            {/each}
-          {/if}
-        </div>
-        <div class="ms-auto flex items-center gap-1.5">
-          <div class="relative w-44 sm:w-56">
-            <Label for="node-filter" class="sr-only">Find a node</Label>
-            <Search
-              class="text-muted-foreground pointer-events-none absolute start-2.5 top-1/2 size-3.5 -translate-y-1/2"
-              aria-hidden="true"
-            />
-            <Input
-              id="node-filter"
-              type="search"
-              placeholder="Find a node"
-              class="h-8 ps-8 text-sm"
-              bind:value={query.value}
-            />
-          </div>
-          <DropdownMenu.Root>
-            <DropdownMenu.Trigger>
-              {#snippet child({ props })}
-                <Button {...props} variant="ghost" size="sm">
-                  Columns
-                  <ChevronDown aria-hidden="true" />
-                </Button>
-              {/snippet}
-            </DropdownMenu.Trigger>
-            <DropdownMenu.Content align="end">
-              {#each NODE_COLUMNS as c (c)}
-                {@const on = !hidden.includes(c)}
-                <DropdownMenu.Item
-                  role="menuitemcheckbox"
-                  aria-checked={on}
-                  closeOnSelect={false}
-                  onSelect={() => toggleColumn(c)}
-                >
-                  <Check class={on ? 'size-4' : 'size-4 opacity-0'} aria-hidden="true" />
-                  {COLUMN_LABELS[c]}
-                </DropdownMenu.Item>
-              {/each}
-              <DropdownMenu.Separator />
-              <DropdownMenu.Item
-                role="menuitemcheckbox"
-                aria-checked={technical}
-                onSelect={() => (columnsParam.value = technical ? null : 'technical')}
-              >
-                <Check class={technical ? 'size-4' : 'size-4 opacity-0'} aria-hidden="true" />
-                Technical details
-              </DropdownMenu.Item>
-            </DropdownMenu.Content>
-          </DropdownMenu.Root>
-        </div>
-      </div>
-
-      {#if table.kind === 'error' && table.failed === 'summary'}
-        <AdminListState error={summary.error} onRetry={() => void summary.refetch()} />
-      {:else if table.kind === 'error' && table.failed === 'edges'}
-        <AdminListState error={edgeSummary.error} onRetry={() => void edgeSummary.refetch()} />
-      {:else if table.kind === 'error'}
-        <AdminListState error={attention.error} onRetry={() => void attention.refetch()} />
-      {:else if table.kind === 'loading'}
+  {#if table.kind === 'error' && table.failed !== 'summary'}
+    {@const failed = table.failed === 'edges' ? edgeSummary : attention}
+    <p class="text-sm">
+      Could not load {table.failed === 'edges' ? 'node addresses' : 'address status'}. Retry to see
+      which nodes need action.
+    </p>
+    <AdminListState error={failed.error} onRetry={() => void failed.refetch()} />
+  {:else if showInventory && !summary.isError}
+    <section
+      aria-label="Nodes"
+      class="space-y-3 scroll-mt-4 outline-none"
+      id="node-results"
+      tabindex="-1"
+    >
+      {#if showFilters}
+        <NodeFilters
+          bind:query={query.value}
+          {instances}
+          {backend}
+          {show}
+          {layer}
+          {counts}
+          {technical}
+          {hidden}
+          {toggleColumn}
+        />
+        <span class="sr-only" role="status">{rows.length} results</span>
+      {/if}
+      {#if table.kind === 'loading'}
         <Skeleton class="h-32" />
-      {:else if allRows.length === 0}
+      {:else if rows.length === 0 && (query.value || show !== 'all' || layer !== 'all' || (backend && multi && !incomplete))}
         <EmptyState
-          title={EMPTY_WORDS.noNodes.title}
-          body={EMPTY_WORDS.noNodes.body}
-          action={addNodeBackends.length > 0
-            ? { label: EMPTY_WORDS.noNodes.action, onclick: openAddNode }
-            : setupTargets.length > 0
-              ? {
-                  label: `Set up ${setupTargets[0]!.name}`,
-                  onclick: () => openSetup(setupTargets[0]!.slug),
-                }
-              : null}
+          title={incomplete ? 'No matches in the available data' : EMPTY_WORDS.noMatch.title}
+          body="Try a different name or clear your filters."
+          action={{ label: EMPTY_WORDS.noMatch.action, onclick: clearFilters }}
         />
       {:else if rows.length === 0}
-        <EmptyState
-          title={EMPTY_WORDS.noMatch.title}
-          action={{
-            label: EMPTY_WORDS.noMatch.action,
-            onclick: () => {
-              query.value = '';
-              setSearchParams({ show: null, layer: null, backend: null });
-            },
-          }}
-        />
+        {#if !incomplete && instances.length && !pendingSetup.length}
+          <EmptyState
+            title={EMPTY_WORDS.noNodes.title}
+            body={waitingForSetup
+              ? 'Set up a backend to choose which connection modes your first node will serve.'
+              : readyToAdd
+                ? 'Add your first node to give members a way to connect.'
+                : EMPTY_WORDS.noNodes.body}
+          />
+        {/if}
       {:else}
-        <div class="bg-card overflow-hidden rounded-xl border">
+        {#if technical}<p class="text-muted-foreground text-xs">
+            Scroll across the table for technical details and actions.
+          </p>{/if}
+        <div class="bg-popover dark:bg-card overflow-hidden rounded-xl border">
           <NodesTable
             {rows}
             {technical}
@@ -642,6 +631,31 @@
     </section>
   {/if}
 
+  {#if instances.length}
+    <section
+      aria-label="Backends"
+      id="backend-list"
+      tabindex="-1"
+      class="bg-popover dark:bg-card scroll-mt-4 rounded-xl border overflow-hidden focus-visible:ring-ring focus-visible:ring-2 outline-none"
+    >
+      <h2 class="px-4 py-2.5 text-sm font-semibold">Backends</h2>
+      {#each instances as i (i.slug)}
+        {@const card = cardOf(i)}
+        <BackendCard
+          name={i.name}
+          words={card.words}
+          attention={card.attention}
+          selected={backend === i.slug && multi}
+          onDetails={() => openDetails(i.slug)}
+          onAttention={() => {
+            query.value = '';
+            void showResults({ backend: i.slug, show: 'attention', layer: null });
+          }}
+          onSetUp={needsSetup(i) && !waitingForSetup ? () => openSetup(i.slug) : null}
+        />
+      {/each}
+    </section>
+  {/if}
   {#if technical}
     <OriginsTechnical part="bottom" activeFilter={show} onFilter={(f) => (showParam.value = f)} />
   {/if}
@@ -651,10 +665,26 @@
   <BackendSheet
     bind:open={backendSheetOpen}
     instance={sheetInstance}
+    problems={table.kind === 'ready'
+      ? sortNodeRows(
+          allRows.filter(
+            (r) => r.backend?.slug === sheetInstance.slug && r.attention && r.guidance,
+          ),
+          'worst',
+        )
+      : []}
     {manageOn}
     {observeOn}
     filtered={backend === sheetInstance.slug}
-    onFilter={(on) => (backendParam.value = on ? sheetInstance.slug : null)}
+    onFilter={(on) => {
+      detailsTrigger = null;
+      backendParam.value = on ? sheetInstance.slug : null;
+    }}
+    onRestoreFocus={() => {
+      if (setupOpen) return;
+      if (detailsTrigger) detailsTrigger.focus();
+      else document.getElementById('node-results')?.focus();
+    }}
     onSetUp={() => openSetup(sheetInstance.slug)}
   />
 {/if}
@@ -682,8 +712,20 @@
       openAdd(slug);
     }}
     onAdopt={() => {
-      setSearchParams({ ...ADD_NODE_PARAMS, show: 'by-hand' });
-      toast.info('Pick the node to adopt: Adopt is in its row.');
+      // Added by hand lists standalone origins. Keep the current search and
+      // filters unless they hide every node the operator could adopt.
+      const eligible = (row: NodeRow) => row.adoptable && canAdopt(row);
+      if (!backendRows.some(eligible)) {
+        closeAddNode();
+        toast.info('There are no nodes to adopt on the selected backends.');
+        return;
+      }
+      if (rows.some(eligible)) void showResults(ADD_NODE_PARAMS);
+      else {
+        query.value = '';
+        void showResults({ ...ADD_NODE_PARAMS, show: null, layer: null });
+      }
+      toast.info('Choose Adopt on the row of an existing backend node.');
     }}
   />
 {/if}

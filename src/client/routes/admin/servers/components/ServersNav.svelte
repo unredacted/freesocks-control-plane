@@ -35,13 +35,20 @@
   ]);
 </script>
 
-<nav aria-label="Servers" class="border-border mb-6 flex flex-wrap items-center gap-x-5 border-b">
+<nav
+  aria-label="Servers"
+  class={cn(
+    'border-border mb-6 flex flex-wrap items-center gap-x-5 border-b',
+    current === 'overview' && 'max-sm:grid max-sm:grid-cols-3 max-sm:gap-x-2 max-sm:mb-4',
+  )}
+>
   {#each links as l (l.id)}
     <Link
       href={l.href}
       aria-current={current === l.id ? 'page' : undefined}
       class={cn(
         'focus-visible:ring-ring/50 -mb-px inline-flex min-h-11 items-center border-b-2 text-sm outline-none focus-visible:ring-3',
+        current === 'overview' && 'max-sm:justify-center',
         current === l.id
           ? 'border-foreground text-foreground font-medium'
           : 'text-muted-foreground hover:text-foreground border-transparent',

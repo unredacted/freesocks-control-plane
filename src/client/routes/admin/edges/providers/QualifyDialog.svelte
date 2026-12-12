@@ -15,10 +15,11 @@
   interface Props {
     open: boolean;
     account: { id: string; name: string; qualified: boolean } | null;
+    location?: boolean;
     tested: boolean;
     onQualify: (id: string, qualified: boolean) => Promise<void>;
   }
-  let { open = $bindable(false), account, tested, onQualify }: Props = $props();
+  let { open = $bindable(false), account, tested, location = false, onQualify }: Props = $props();
 
   const removing = $derived(account?.qualified === true);
   const CHECKLIST = [
@@ -32,12 +33,12 @@
 <ConfirmDialog
   bind:open
   title={removing
-    ? `Remove the trust of "${account?.name ?? ''}"?`
-    : `Trust "${account?.name ?? ''}" without a tested address?`}
+    ? `Remove trust from "${account?.name ?? ''}"?`
+    : `Trust "${account?.name ?? ''}" manually?`}
   body={removing
-    ? 'No new address or replacement is made here until it is trusted again. Addresses in use stay as they are.'
-    : 'An account is normally trusted when a real session first confirms one of its addresses. This override trusts it on your word. Every new address still needs its own test. Confirm each point first.'}
-  confirmLabel={removing ? 'Remove trust' : 'Trust this account'}
+    ? 'Existing addresses stay in use. New addresses and replacements pause here. Only an admin can restore trust after this change.'
+    : 'Manual trust overrides the automatic check. Verify all four points first. Each new address still needs its own test.'}
+  confirmLabel={removing ? 'Remove trust' : location ? 'Trust this location' : 'Trust this account'}
   danger={removing}
   onConfirm={() => (account ? onQualify(account.id, !account.qualified) : undefined)}
 >
@@ -51,8 +52,7 @@
       </p>
     {/if}
     <p class="mt-2 text-muted-foreground">
-      Changing the credentials, settings or template in use clears the trust. Replacing credentials
-      keeps it.
+      Changing the active template can clear trust. Using Replace credentials preserves it.
     </p>
   {/if}
 </ConfirmDialog>

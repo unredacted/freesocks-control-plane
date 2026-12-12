@@ -16,7 +16,9 @@
    *                                   with these (a mode's encrypted twin)
    */
   import { useQueryClient } from '@tanstack/svelte-query';
-  import { toast } from 'svelte-sonner';
+  import Link from '@client/components/Link.svelte';
+  import { edgesPaths } from '../../edges/lib/routes';
+  import { DIALOG_FIT, STICKY_FOOTER } from '../../edges/lib/dialogLayout';
   import { Button } from '@client/components/ui/button';
   import { Checkbox } from '@client/components/ui/checkbox';
   import * as Dialog from '@client/components/ui/dialog';
@@ -28,8 +30,9 @@
     ProfilePatchPreview,
     TransportTemplateOp,
   } from '../../../../../shared/contracts/servers';
-  import { codeOf, runWrite } from '../lib/run';
-  import { serverErrorWords, templateWords } from '../lib/words';
+  import { transportIssue, saveTransportEdit, type TransportIssue } from '../lib/transportEdit';
+  import TransportNotice from './TransportNotice.svelte';
+  import { templateWords } from '../lib/words';
 
   interface Props {
     open: boolean;
@@ -54,9 +57,12 @@
   let encrypted = $state(false);
   let preview = $state<ProfilePatchPreview | null>(null);
   let busy = $state(false);
+  let issue = $state<TransportIssue | null>(null);
+  let title = $state<HTMLDivElement | null>(null);
 
   $effect(() => {
     if (!open) return;
+    issue = null;
     tag = preset?.tag ?? '';
     kind = preset ? 'ws' : 'reality';
     port = preset ? String(preset.port) : '443';
@@ -68,23 +74,25 @@
     encrypted = !!preset;
     preview = null;
   });
-  // A loopback WebSocket sits behind the node proxy on a high port.
-  $effect(() => {
-    if (kind === 'ws' && port === '443') port = '8443';
-    if (kind !== 'ws' && port === '8443') port = '443';
-  });
+  // Suggest the default only when switching kinds. Never rewrite a port while typing.
+  function changeKind(next: typeof kind) {
+    if (next === 'ws' && port === '443') port = '8443';
+    if (kind === 'ws' && next !== 'ws' && port === '8443') port = '443';
+    kind = next;
+  }
 
   let familyRows = $derived((families.data?.families ?? []).filter((f) => f.enabled));
   let tagOk = $derived(/^[A-Za-z0-9_-]{2,40}$/.test(tag.trim()));
   let portOk = $derived(/^\d{1,5}$/.test(port.trim()) && +port >= 1 && +port <= 65535);
+  let validPort = $derived(portOk && (kind !== 'ws' || +port >= 1024));
   let valid = $derived(
     tagOk &&
-      portOk &&
+      validPort &&
       (kind === 'ws'
-        ? /^\/\S*$/.test(path.trim()) && +port >= 1024
+        ? /^\/\S*$/.test(path.trim())
         : kind === 'hysteria'
           ? /^[a-z0-9.-]{1,253}$/i.test(serverName.trim())
-          : familySlug !== ''),
+          : !families.isError && familyRows.some((f) => f.slug === familySlug)),
   );
   let added = $derived(
     preview?.ops[0]?.op === 'addInboundFromTemplate' ? preview.ops[0].template : null,
@@ -104,16 +112,18 @@
   }
 
   async function doPreview() {
-    if (!valid || busy) return;
+    if (!valid || busy || issue?.uncertain) return;
+    issue = null;
     busy = true;
     try {
       preview = await previewProfilePatch(slug, profileUuid, [
         { op: 'addInboundFromTemplate', transportTag: tag.trim(), template: template() },
       ]);
     } catch (e) {
-      toast.error(serverErrorWords(codeOf(e)));
+      issue = transportIssue(e);
     } finally {
       busy = false;
+      if (open) title?.focus();
     }
   }
 
@@ -122,45 +132,59 @@
     busy = true;
     try {
       const p = preview;
-      const op = await runWrite(qc, () => applyProfilePatch(slug, profileUuid, p));
-      if (op) open = false;
+      issue = await saveTransportEdit(qc, () => applyProfilePatch(slug, profileUuid, p));
+      if (!issue) open = false;
       else preview = null;
     } finally {
       busy = false;
+      if (open) title?.focus();
     }
   }
 </script>
 
-<Dialog.Root bind:open>
-  <Dialog.Content class="sm:max-w-lg">
-    <Dialog.Header>
-      <Dialog.Title>Add a transport to <span class="break-all">{profileName}</span></Dialog.Title>
+<Dialog.Root
+  {open}
+  onOpenChange={(next) => {
+    if (!busy) open = next;
+  }}
+>
+  <Dialog.Content
+    class={`${DIALOG_FIT} sm:max-w-lg [overflow-wrap:anywhere] max-sm:[&_[data-slot=dialog-footer]_button]:min-h-11 max-sm:[&_select]:min-h-11`}
+    showCloseButton={!busy}
+  >
+    <Dialog.Header class="pe-7">
+      <Dialog.Title bind:ref={title} tabindex={-1} class="outline-none">
+        {preview ? 'Review transport' : 'Add a transport'}
+      </Dialog.Title>
       <Dialog.Description>
-        Built the way setup builds one. No node serves it until it is assigned.
+        Add to {profileName}. Assign the transport to nodes separately.
       </Dialog.Description>
     </Dialog.Header>
+    {#if issue}<TransportNotice {issue} {slug} />{/if}
 
     {#if !preview}
-      <div class="space-y-3">
+      <fieldset class="min-w-0 space-y-3" disabled={busy || issue?.uncertain}>
         <div class="space-y-1.5">
           <Label for={`${uid}-kind`}>Kind</Label>
           <select
             id={`${uid}-kind`}
             class="bg-background w-full rounded-md border px-3 py-2 text-sm"
-            bind:value={kind}
+            value={kind}
+            onchange={(e) => changeKind(e.currentTarget.value as typeof kind)}
           >
-            <option value="reality">{templateWords('reality')}</option>
-            <option value="xhttp-reality">{templateWords('xhttp-reality')}</option>
-            <option value="ws">{templateWords('ws')}</option>
-            <option value="hysteria">{templateWords('hysteria')}</option>
+            <option value="reality">TCP with REALITY</option>
+            <option value="xhttp-reality">XHTTP with REALITY</option>
+            <option value="ws">WebSocket on loopback</option>
+            <option value="hysteria">Hysteria 2 over QUIC</option>
           </select>
         </div>
-        <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <div class="grid grid-cols-[minmax(0,1fr)_5rem] gap-3 sm:grid-cols-2">
           <div class="space-y-1.5">
-            <Label for={`${uid}-tag`}>Tag</Label>
+            <Label for={`${uid}-tag`}>Transport name</Label>
             <Input
               id={`${uid}-tag`}
               bind:value={tag}
+              aria-invalid={!!tag && !tagOk}
               placeholder="FREEDOM_XHTTP"
               autocomplete="off"
               spellcheck={false}
@@ -168,23 +192,44 @@
           </div>
           <div class="space-y-1.5">
             <Label for={`${uid}-port`}>Port</Label>
-            <Input id={`${uid}-port`} bind:value={port} inputmode="numeric" autocomplete="off" />
+            <Input
+              id={`${uid}-port`}
+              bind:value={port}
+              aria-invalid={!!port && !validPort}
+              inputmode="numeric"
+              autocomplete="off"
+            />
           </div>
         </div>
-        <p class="text-muted-foreground text-xs">
-          A mode added at setup takes the transport tagged with its group name in capitals.
-        </p>
+        {#if tag && !tagOk}
+          <p role="alert" class="text-destructive text-xs">
+            Use 2–40 letters, digits, underscores or hyphens.
+          </p>
+        {:else}
+          <p class="text-muted-foreground text-xs">
+            To match a mode at setup, use its group name in capitals.
+          </p>
+        {/if}
+        {#if port && !validPort}
+          <p role="alert" class="text-destructive text-xs">
+            Enter a port from {kind === 'ws' ? '1024' : '1'} to 65535.
+          </p>
+        {/if}
         {#if kind === 'ws'}
           <div class="space-y-1.5">
             <Label for={`${uid}-path`}>Path</Label>
             <Input id={`${uid}-path`} bind:value={path} autocomplete="off" spellcheck={false} />
+            {#if !/^\/\S*$/.test(path.trim())}
+              <p role="alert" class="text-destructive text-xs">
+                Start the path with / and remove spaces.
+              </p>
+            {/if}
           </div>
           <div class="flex items-start gap-2">
             <Checkbox id={`${uid}-enc`} bind:checked={encrypted} />
-            <Label for={`${uid}-enc`} class="font-normal">
-              Encrypt inside the connection (VLESS Encryption). A CDN in front then sees no traffic.
-              Apps that cannot do it are refused, so add it beside the plain transport on another
-              port and path, never in its place.
+            <Label for={`${uid}-enc`} class="leading-snug font-normal">
+              Use VLESS Encryption. Apps without support cannot connect. Keep the plain transport
+              and choose a different port and path.
             </Label>
           </div>
         {:else if kind === 'hysteria'}
@@ -197,48 +242,70 @@
               autocomplete="off"
               spellcheck={false}
             />
-            <p class="text-muted-foreground text-xs">
-              The SNI its certificate is for and apps send. Apps check the certificate by its
-              fingerprint, not by a certificate authority.
+            <p class="text-xs">
+              {#if serverName && !/^[a-z0-9.-]{1,253}$/i.test(serverName.trim())}
+                <span role="alert" class="text-destructive">
+                  Use letters, digits, dots and hyphens, up to 253 characters.
+                </span>
+              {:else}
+                <span class="text-muted-foreground">
+                  Apps verify the certificate for this name by its fingerprint.
+                </span>
+              {/if}
             </p>
           </div>
           <div class="flex items-center gap-2">
             <Checkbox id={`${uid}-obfs`} bind:checked={salamander} />
-            <Label for={`${uid}-obfs`} class="font-normal">
+            <Label for={`${uid}-obfs`} class="leading-snug font-normal">
               Obfuscate the packets (Salamander). Off, it looks like ordinary HTTP/3.
             </Label>
           </div>
         {:else}
           <div class="space-y-1.5">
-            <Label for={`${uid}-family`}>SNI list</Label>
-            <select
-              id={`${uid}-family`}
-              class="bg-background w-full rounded-md border px-3 py-2 text-sm"
-              bind:value={familySlug}
-            >
-              <option value="" disabled>Pick an SNI list</option>
-              {#each familyRows as f (f.id)}
-                <option value={f.slug}>{f.label}</option>
-              {/each}
-            </select>
-            <p class="text-muted-foreground text-xs">
-              The transport takes its target and its SNIs usable today.
-            </p>
+            {#if families.isError}
+              <p role="alert">
+                Could not load SNI lists. <Button
+                  variant="outline"
+                  size="sm"
+                  onclick={() => families.refetch()}
+                >
+                  Retry
+                </Button>
+              </p>
+            {:else if !families.isPending && !familyRows.length}
+              <p>
+                No enabled list is available. <Link
+                  class="text-primary underline"
+                  href={edgesPaths.sniLists()}
+                >
+                  Set up an SNI list
+                </Link> first.
+              </p>
+            {:else}
+              <Label for={`${uid}-family`}>SNI list</Label>
+              <select
+                id={`${uid}-family`}
+                class="bg-background w-full rounded-md border px-3 py-2 text-sm"
+                bind:value={familySlug}
+              >
+                <option value="" disabled>Pick an SNI list</option>
+                {#each familyRows as f (f.id)}
+                  <option value={f.slug}>{f.label}</option>
+                {/each}
+              </select>
+              <p class="text-muted-foreground text-xs">
+                Supplies the target site and usable server names.
+              </p>
+            {/if}
           </div>
           <div class="flex items-center gap-2">
             <Checkbox id={`${uid}-proxy`} bind:checked={proxyProtocol} />
-            <Label for={`${uid}-proxy`} class="font-normal">
-              The edge in front adds a PROXY protocol header
+            <Label for={`${uid}-proxy`} class="leading-snug font-normal">
+              The forwarder adds a PROXY protocol header
             </Label>
           </div>
         {/if}
-      </div>
-      <Dialog.Footer>
-        <Button variant="outline" onclick={() => (open = false)}>Cancel</Button>
-        <Button disabled={!valid || busy} onclick={doPreview}>
-          {busy ? 'Reading the panel…' : 'Preview'}
-        </Button>
-      </Dialog.Footer>
+      </fieldset>
     {:else}
       <div class="space-y-3 text-sm" aria-live="polite">
         {#if added}
@@ -247,17 +314,18 @@
             <p>{templateWords(added.kind)}, port {added.port}</p>
             {#if added.kind === 'hysteria'}
               <p class="text-muted-foreground break-all">
-                UDP port {added.port}, SNI {added.serverName}{added.salamander
-                  ? ', Salamander on'
-                  : ''}
+                SNI {added.serverName}{added.salamander ? ', Salamander on' : ''}
               </p>
             {:else if added.kind !== 'ws'}
-              <p class="text-muted-foreground break-all">
+              <p class="text-muted-foreground [overflow-wrap:anywhere]">
                 {added.serverNames?.length ?? 0}
-                {added.serverNames?.length === 1 ? 'SNI' : 'SNIs'}, from {added.target}
+                {added.serverNames?.length === 1 ? 'SNI' : 'SNIs'}, from {added.target} · PROXY header
+                {added.acceptProxyProtocol ? 'on' : 'off'}
               </p>
             {:else}
-              <p class="text-muted-foreground break-all">Path {added.path}</p>
+              <p class="text-muted-foreground break-all">
+                Path {added.path} · Encryption {added.encrypted ? 'on' : 'off'}
+              </p>
             {/if}
           </div>
         {/if}
@@ -268,24 +336,47 @@
           </p>
         {:else if added && added.kind !== 'ws'}
           <p class="text-muted-foreground">
-            Its REALITY key is made when the change is sent. It is never shown or stored here.
+            FCP generates the REALITY key on submission and never displays or stores it here.
           </p>
         {/if}
-        <p>
-          {#if preview.restartsNodes.length === 0}
-            No node runs this profile, so nothing restarts.
-          {:else}
-            The panel pushes the profile to {preview.restartsNodes.join(', ')}. People connected
-            there are cut off for a few seconds. Nobody is moved to the new transport.
-          {/if}
-        </p>
+        {#if !preview.changed}
+          <p>Nothing would change. Check the tag and settings.</p>
+        {:else if preview.restartsNodes.length === 0}
+          <p>No node runs this profile. Nothing restarts.</p>
+        {:else}
+          <div class="border-warning border-s-2 ps-3">
+            <b>Brief disconnection for members</b>
+            <p class="m-0">
+              Connections restart on {preview.restartsNodes.join(', ')}. Nobody moves to the new
+              transport.
+            </p>
+          </div>
+        {/if}
       </div>
-      <Dialog.Footer>
-        <Button variant="outline" disabled={busy} onclick={() => (preview = null)}>Back</Button>
-        <Button disabled={!preview.changed || busy} onclick={apply}>
-          {busy ? 'Working…' : 'Add it'}
-        </Button>
-      </Dialog.Footer>
     {/if}
+    <Dialog.Footer class={`${STICKY_FOOTER} flex-row flex-wrap justify-end`}>
+      <Button variant="ghost" disabled={busy} onclick={() => (open = false)}>
+        {issue?.uncertain ? 'Close' : 'Cancel'}
+      </Button>
+      {#if preview}
+        <Button
+          variant="outline"
+          disabled={busy}
+          onclick={() => {
+            preview = null;
+            title?.focus();
+          }}
+        >
+          Back
+        </Button>
+        {#if preview.changed}
+          <Button disabled={busy} onclick={apply}>{busy ? 'Adding…' : 'Add transport'}</Button>
+        {/if}
+      {:else if !issue?.uncertain}
+        <Button disabled={!valid || busy} onclick={doPreview}>
+          {busy ? 'Checking…' : 'Preview'}
+        </Button>
+      {/if}
+    </Dialog.Footer>
   </Dialog.Content>
 </Dialog.Root>

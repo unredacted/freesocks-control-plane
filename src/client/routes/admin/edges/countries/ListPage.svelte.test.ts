@@ -13,6 +13,7 @@ import {
   decideCountryListVersion,
   updateCountryList,
 } from '@client/lib/countryListsApi';
+import { router } from '@client/stores/router.svelte';
 import { mountWithQuery } from '../../../../testing/mountWithQuery';
 import ListPage from './ListPage.svelte';
 import ListsPage from './ListsPage.svelte';
@@ -91,6 +92,7 @@ afterEach(() => {
   if (app) unmount(app);
   app = null;
   vi.clearAllMocks();
+  router.navigate('/', { replace: true, scroll: false });
 });
 
 const button = (label: string) =>
@@ -196,6 +198,46 @@ describe('ListPage, Prefer its SNIs', () => {
 });
 
 describe('ListsPage', () => {
+  test('country filter survives opening a list and returning after an edit', async () => {
+    const data = {
+      enabled: true,
+      staleDays: 30,
+      defaultFetchHours: 24,
+      lists: [LIST, { ...LIST, id: 'l2', label: 'Other', country: 'AA' }],
+    };
+    router.navigate('/admin/servers/countries/lists', { replace: true, scroll: false });
+    vi.mocked(countryListsQuery).mockReturnValue(loaded(data) as never);
+    app = mountWithQuery(new QueryClient(), ListsPage, {});
+    flushSync();
+    const select = document.querySelector<HTMLSelectElement>(
+      'select[aria-label="Filter by country"]',
+    )!;
+    select.value = 'RU';
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+    flushSync();
+    const links = document.querySelectorAll('ul[aria-label="Country lists"] a');
+    expect(links).toHaveLength(1);
+    const href = links[0]!.getAttribute('href')!;
+    expect(href).toBe('/admin/servers/countries/lists/l1?country=RU');
+    await unmount(app);
+    router.navigate(href, { replace: true, scroll: false });
+    vi.mocked(countryListQuery).mockReturnValue(
+      loaded({
+        ...data,
+        list: { ...LIST, label: 'Edited' },
+        versions: [],
+        edges: null,
+        prefer: null,
+        preferSwitch: false,
+      }) as never,
+    );
+    app = mountWithQuery(new QueryClient(), ListPage, { id: 'l1' });
+    flushSync();
+    expect(document.querySelector('a')?.getAttribute('href')).toBe(
+      '/admin/servers/countries/lists?country=RU',
+    );
+  });
+
   test('lists each list with its state, and says when lists are off', () => {
     const lists: CountryListsResponse = {
       enabled: false,

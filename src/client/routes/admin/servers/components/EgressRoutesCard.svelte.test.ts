@@ -73,8 +73,37 @@ describe('EgressRoutesCard', () => {
   test('no last line when every backend is set up; one sentence of copy shows', () => {
     const text = mount(view([backend({ name: 'west' })]));
     expect(text).not.toContain('FCP has not set up');
-    expect(text).toContain('Sends the sites below from Freedom modes out through Cloudflare WARP');
+    expect(text).toContain('Only Freedom modes use Cloudflare WARP for these sites');
     expect(text).not.toContain('Privacy modes never use it');
     expect(text).not.toContain('—');
   });
+});
+
+test('reset prepares an unsaved list and discard restores the saved sites', () => {
+  const data = view([]);
+  data.defaults.rules = ['domain:example.net'];
+  expect(mount(data)).toContain('Custom list');
+  const button = (label: string) =>
+    [...document.querySelectorAll('button')].find((b) => b.textContent?.trim() === label)!;
+  button('Reset to defaults').click();
+  flushSync();
+  expect(document.querySelector('textarea')?.value).toBe('domain:example.net');
+  expect(document.body.textContent).toContain('Unsaved');
+  expect(button('Save sites').disabled).toBe(false);
+  button('Discard').click();
+  flushSync();
+  expect(document.querySelector('textarea')?.value).toBe('domain:example.com');
+  expect(button('Save sites').disabled).toBe(true);
+});
+
+test('read only links to the specific permission and cannot save', () => {
+  const data = view([backend({})]);
+  data.manageEnabled = false;
+  mount(data);
+  expect(document.querySelector('a')?.getAttribute('href')).toBe(
+    '/admin/servers/settings?field=manage.enabled',
+  );
+  expect(document.querySelector('textarea')?.disabled).toBe(true);
+  expect(document.querySelector<HTMLButtonElement>('#egress-quic')?.disabled).toBe(true);
+  expect(document.body.textContent).not.toContain('Save sites');
 });

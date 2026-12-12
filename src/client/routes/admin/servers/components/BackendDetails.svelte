@@ -34,17 +34,9 @@
 
 {#if tree.data}
   <section class="space-y-6" aria-label="Backend details">
-    {#if notes.length > 0}
-      <ul class="text-muted-foreground space-y-1 text-sm" aria-label="Notes">
-        {#each notes as n (n)}
-          <li>{n}</li>
-        {/each}
-      </ul>
-    {/if}
-
     {#if setup.data?.established && setup.data.state === 'ready'}
       <section aria-labelledby={`backend-setup-${slug}`}>
-        <div class="mb-1 flex items-center justify-between gap-3">
+        <div class="mb-1 flex flex-wrap items-center justify-between gap-3">
           <h2 id={`backend-setup-${slug}`} class="text-base font-semibold">Backend setup</h2>
           {#if canChangeSetup}
             <Button
@@ -59,11 +51,16 @@
         </div>
         <p class="text-muted-foreground text-sm">{setupSummary(setup.data)}</p>
       </section>
-    {/if}
-
-    {#if setup.data?.established && setup.data.state === 'ready'}
       <ModeTwinsCard {slug} {canWrite} />
     {/if}
+    {#if notes.length > 0}
+      <ul class="text-muted-foreground space-y-1 text-sm" aria-label="Notes">
+        {#each notes as n (n)}
+          <li>{n}</li>
+        {/each}
+      </ul>
+    {/if}
+
     <ModeGroupsCard {slug} tree={tree.data} {canWrite} />
     {#if canChangeSetup}
       <OpsList {slug} />

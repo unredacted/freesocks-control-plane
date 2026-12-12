@@ -36,10 +36,10 @@ export function accountTab(value: string | null | undefined): AccountTab {
 }
 
 /**
- * The parts of the Settings tab past the basics (`?part=` opens Advanced and
+ * The sections of Settings (`?part=` opens Advanced as needed and
  * scrolls to it): what an old tab link names lands on its part.
  */
-export const ACCOUNT_PARTS = ['templates', 'inventory'] as const;
+export const ACCOUNT_PARTS = ['cost', 'pool', 'limits', 'templates', 'inventory'] as const;
 export type AccountPart = (typeof ACCOUNT_PARTS)[number];
 export function accountPart(value: string | null | undefined): AccountPart | null {
   return (ACCOUNT_PARTS as readonly string[]).includes(value ?? '') ? (value as AccountPart) : null;

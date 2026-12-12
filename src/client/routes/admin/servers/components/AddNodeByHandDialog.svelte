@@ -14,6 +14,7 @@
    *
    * Props: open (bindable), slug, tree
    */
+  import { tick } from 'svelte';
   import { useQueryClient } from '@tanstack/svelte-query';
   import CircleCheck from '@lucide/svelte/icons/circle-check';
   import TriangleAlert from '@lucide/svelte/icons/triangle-alert';
@@ -25,7 +26,7 @@
   import { Skeleton } from '@client/components/ui/skeleton';
   import { createNode, placementCheckQuery } from '@client/lib/serversApi';
   import type { ServerTree } from '../../../../../shared/contracts/servers';
-  import { nodeFormProblems, placementCheck, placementLines } from '../lib/addNode';
+  import { nodeFieldProblems, placementCheck, placementLines } from '../lib/addNode';
   import { runWrite } from '../lib/run';
 
   interface Props {
@@ -80,7 +81,7 @@
 
   const form = $derived({ name, address, port, countryCode, profileUuid, transportUuids });
   const problems = $derived(
-    nodeFormProblems(
+    nodeFieldProblems(
       form,
       tree.nodes.map((n) => n.name),
     ),
@@ -100,7 +101,15 @@
 
   async function submit() {
     tried = true;
-    if (problems.length > 0 || busy) return;
+    if (busy) return;
+    if (Object.keys(problems).length) {
+      await tick();
+      document
+        .getElementById(`${uid}-form`)
+        ?.querySelector<HTMLElement>('[aria-invalid="true"],[data-invalid="true"]')
+        ?.focus();
+      return;
+    }
     busy = true;
     try {
       const op = await runWrite(qc, () =>
@@ -122,17 +131,26 @@
   const FIELD = 'min-h-11 sm:min-h-9';
 </script>
 
+{#snippet problem(field: keyof typeof problems)}
+  {#if tried && problems[field]}
+    <p role="alert" class="text-destructive text-sm" id={`${uid}-${field}-error`}>
+      {problems[field]}
+    </p>
+  {/if}
+{/snippet}
+
 <Dialog.Root bind:open>
-  <Dialog.Content class="max-h-[90dvh] overflow-y-auto sm:max-w-lg">
+  <Dialog.Content class="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-lg">
     <Dialog.Header>
       <Dialog.Title>Add a node by hand</Dialog.Title>
       <Dialog.Description>
-        Most nodes enroll themselves when you run the node role on the new machine. Add one by hand
-        only for a machine the node role does not run.
+        Add a record on {tree.instance.name} for a machine you already configured. This won’t install
+        software or test the connection.
       </Dialog.Description>
     </Dialog.Header>
     <form
-      class="space-y-4"
+      id={`${uid}-form`}
+      class="min-w-0 space-y-4 [overflow-wrap:anywhere]"
       novalidate
       onsubmit={(e) => {
         e.preventDefault();
@@ -143,56 +161,74 @@
         <Label for={`${uid}-name`}>Name</Label>
         <Input
           id={`${uid}-name`}
+          aria-invalid={tried && !!problems.name}
+          aria-errormessage={`${uid}-name-error`}
           class={FIELD}
           bind:value={name}
           autocomplete="off"
           spellcheck={false}
-          aria-describedby={`${uid}-name-hint`}
+          aria-describedby={tried && problems.name ? undefined : `${uid}-name-hint`}
         />
-        <p id={`${uid}-name-hint`} class="text-muted-foreground text-xs">
-          Members never see it. FCP finds the node by this name, so keep it.
-        </p>
+        {@render problem('name')}
+        {#if !tried || !problems.name}
+          <p id={`${uid}-name-hint`} class="text-muted-foreground text-xs">
+            Use a unique name for this backend. Only admins see it.
+          </p>
+        {/if}
       </div>
-      <div class="grid grid-cols-3 gap-3">
-        <div class="col-span-2 space-y-1.5">
+      <div class="grid grid-cols-[minmax(0,1fr)_6rem] gap-3">
+        <div class="space-y-1.5">
           <Label for={`${uid}-address`}>Address</Label>
           <Input
             id={`${uid}-address`}
+            aria-invalid={tried && !!problems.address}
+            aria-errormessage={`${uid}-address-error`}
             class={FIELD}
             bind:value={address}
             autocomplete="off"
             spellcheck={false}
           />
+          {@render problem('address')}
         </div>
         <div class="space-y-1.5">
           <Label for={`${uid}-port`}>Port</Label>
           <Input
             id={`${uid}-port`}
+            aria-invalid={tried && !!problems.port}
+            aria-errormessage={`${uid}-port-error`}
             class={FIELD}
             bind:value={port}
             inputmode="numeric"
             autocomplete="off"
             placeholder="Default"
           />
+          {@render problem('port')}
         </div>
       </div>
-      <p class="text-muted-foreground -mt-2 text-xs">
-        Where the backend reaches the node, not where members connect.
-      </p>
+      {#if !tried || !problems.address}
+        <p class="text-muted-foreground -mt-2 text-xs">
+          Enter the address the backend uses to reach this machine.
+        </p>
+      {/if}
       <div class="space-y-1.5">
         <Label for={`${uid}-country`}>Country code (optional)</Label>
         <Input
           id={`${uid}-country`}
+          aria-invalid={tried && !!problems.countryCode}
+          aria-errormessage={`${uid}-countryCode-error`}
           class="{FIELD} w-24 uppercase"
           bind:value={countryCode}
           maxlength={2}
           autocomplete="off"
         />
+        {@render problem('countryCode')}
       </div>
       <div class="space-y-1.5">
-        <Label for={`${uid}-profile`}>Profile it runs</Label>
+        <Label for={`${uid}-profile`}>Configuration profile</Label>
         <select
           id={`${uid}-profile`}
+          aria-invalid={tried && !!problems.profileUuid}
+          aria-errormessage={`${uid}-profileUuid-error`}
           class="bg-background border-input min-h-11 w-full rounded-md border px-3 py-2 text-sm sm:min-h-9"
           bind:value={profileUuid}
         >
@@ -201,10 +237,19 @@
             <option value={p.profileUuid}>{p.name}</option>
           {/each}
         </select>
+        {@render problem('profileUuid')}
       </div>
       {#if profile}
-        <fieldset class="space-y-1">
-          <legend class="text-sm font-medium">Transports it serves</legend>
+        <fieldset
+          tabindex="-1"
+          data-invalid={tried && !!problems.transportUuids}
+          aria-describedby={tried && problems.transportUuids
+            ? `${uid}-transportUuids-error`
+            : undefined}
+          class="space-y-1"
+        >
+          <legend class="text-sm font-medium">Active transports</legend>
+          {@render problem('transportUuids')}
           {#each profile.transports as t (t.transportUuid)}
             <label class="flex min-h-11 items-center gap-3 text-sm sm:min-h-8">
               <Checkbox
@@ -223,47 +268,49 @@
           {/each}
         </fieldset>
 
-        <section aria-labelledby={`${uid}-check`} class="rounded-lg border p-3">
-          <h3 id={`${uid}-check`} class="text-sm font-medium">Can members reach it?</h3>
-          <p class="text-muted-foreground mt-0.5 text-xs">
-            A member reaches a node through a mode group that lists its transport, in a mode's pool.
-          </p>
-          {#if pools.isPending}
-            <Skeleton class="mt-2 h-12 w-full" />
-          {:else}
-            <ul class="mt-2 space-y-1 text-sm" aria-label="Placement check">
-              {#each lines as l (l.text)}
-                <li class="flex items-start gap-2">
-                  {#if l.ok}
-                    <CircleCheck
-                      class="mt-0.5 size-4 shrink-0 text-emerald-600 dark:text-emerald-400"
-                      aria-label="Fine"
-                    />
-                  {:else}
-                    <TriangleAlert
-                      class="mt-0.5 size-4 shrink-0 text-amber-600 dark:text-amber-400"
-                      aria-label="Look at this"
-                    />
-                  {/if}
-                  <span class="min-w-0">{l.text}</span>
-                </li>
-              {/each}
-            </ul>
-            {#if pools.isError}
-              <p class="text-muted-foreground mt-2 text-xs">
-                The mode pools could not be checked just now.
-              </p>
+        {#if chosen.length > 0}
+          <section aria-labelledby={`${uid}-check`} class="rounded-lg border p-3">
+            <h3 id={`${uid}-check`} class="text-sm font-medium">Mode groups and pools</h3>
+            <p class="text-muted-foreground mt-0.5 text-xs">
+              Each selected transport needs a group in a mode pool before members can use it.
+            </p>
+            {#if pools.isPending}
+              <Skeleton class="mt-2 h-12 w-full" />
+            {:else}
+              <ul class="mt-2 space-y-1 text-sm" aria-label="Placement check">
+                {#each lines as l (l.text)}
+                  <li class="flex items-start gap-2">
+                    {#if l.ok}
+                      <CircleCheck
+                        class="mt-0.5 size-4 shrink-0 text-emerald-600 dark:text-emerald-400"
+                        aria-label="Fine"
+                      />
+                    {:else}
+                      <TriangleAlert
+                        class="mt-0.5 size-4 shrink-0 text-amber-600 dark:text-amber-400"
+                        aria-label="Look at this"
+                      />
+                    {/if}
+                    <span class="min-w-0">{l.text}</span>
+                  </li>
+                {/each}
+              </ul>
+              {#if pools.isError}
+                <p class="text-muted-foreground mt-2 text-xs">
+                  Could not check the mode pools.
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={pools.isFetching}
+                    onclick={() => void pools.refetch()}
+                  >
+                    Try again
+                  </Button>
+                </p>
+              {/if}
             {/if}
-          {/if}
-        </section>
-      {/if}
-
-      {#if tried && problems.length > 0}
-        <ul class="text-destructive space-y-0.5 text-sm" role="alert">
-          {#each problems as p (p)}
-            <li>{p}</li>
-          {/each}
-        </ul>
+          </section>
+        {/if}
       {/if}
 
       <Dialog.Footer>

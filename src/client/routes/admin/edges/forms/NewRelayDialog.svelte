@@ -149,7 +149,7 @@
   function submit(e: Event) {
     e.preventDefault();
     submitted = true;
-    if (!valid) return;
+    if (!valid || create.isPending) return;
     create.mutate();
   }
 </script>
@@ -159,13 +159,15 @@
     <Dialog.Header>
       <Dialog.Title>Add an origin by hand</Dialog.Title>
       <Dialog.Description>
-        A server that sits behind edges. Its members only get published edges, never the origin
-        address.
+        Choose the server your edges will connect to. Members see only published edges. Creating the
+        origin won’t provision an edge.
       </Dialog.Description>
     </Dialog.Header>
-    <form class="space-y-6" onsubmit={submit}>
+    <form
+      class="min-w-0 space-y-5 [overflow-wrap:anywhere] max-sm:[&_button]:min-h-11 max-sm:[&_input]:min-h-11"
+      onsubmit={submit}
+    >
       <section class="space-y-4">
-        <h3 class="text-sm font-semibold">Origin</h3>
         <OriginPicker
           bind:value={origin}
           {kinds}
@@ -179,7 +181,7 @@
 
       <section class="grid gap-4 sm:grid-cols-3">
         <div class="space-y-1.5">
-          <Label for={`${uid}-slug`}>Slug</Label>
+          <Label for={`${uid}-slug`}>Origin slug</Label>
           <Input
             id={`${uid}-slug`}
             class="font-mono"
@@ -194,9 +196,7 @@
               ? 'text-destructive text-xs'
               : 'text-muted-foreground text-xs'}
           >
-            {submitted && slugProblem
-              ? slugProblem
-              : 'The stable name of the origin, used in its page links.'}
+            {submitted && slugProblem ? slugProblem : 'Permanent name in page links.'}
           </p>
         </div>
         <div class="space-y-1.5">
@@ -217,12 +217,11 @@
       </section>
 
       <section class="space-y-3">
-        <div class="flex items-center justify-between gap-2">
+        <div class="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h3 class="text-sm font-semibold">Listeners</h3>
+            <h3 class="text-sm font-semibold">Listeners (optional)</h3>
             <p class="text-muted-foreground text-xs">
-              Optional now. Add them later on the Listeners tab. No edge can be provisioned without
-              a deployed listener.
+              You can add these later. Deploy a listener before creating an edge.
             </p>
           </div>
           <Button type="button" size="sm" variant="outline" onclick={addListener}>
@@ -231,7 +230,7 @@
         </div>
         {#each listeners as _, i (i)}
           <div class="space-y-3 rounded-lg border p-3">
-            <div class="flex items-center justify-between gap-2">
+            <div class="flex flex-wrap items-center justify-between gap-2">
               <p class="text-sm font-medium">
                 {listeners[i]!.listenerKey || 'New listener'}
                 <span class="text-muted-foreground font-normal">
@@ -276,7 +275,7 @@
       <Dialog.Footer class={STICKY_FOOTER}>
         <Button type="button" variant="outline" onclick={() => (open = false)}>Cancel</Button>
         <Button type="submit" disabled={create.isPending}>
-          {create.isPending ? 'Creating' : 'Create relay'}
+          {create.isPending ? 'Creating' : 'Create origin'}
         </Button>
       </Dialog.Footer>
     </form>

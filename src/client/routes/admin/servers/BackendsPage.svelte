@@ -23,7 +23,7 @@
   import * as AlertDialog from '@client/components/ui/alert-dialog';
   import { apiClient } from '@client/lib/api';
   import { apiErrorMessage } from '@client/lib/errors';
-  import { EDGE_PROVIDER_META } from '@client/lib/edgeProviderMeta';
+  import { originAccountsOf } from './lib/setupChange';
   import { providersQuery } from '@client/lib/edgesApi';
   import { invalidateServers } from '@client/lib/serversApi';
   import AdminListState from '../AdminListState.svelte';
@@ -50,7 +50,11 @@
   let scrolledTo: string | null = null;
   $effect(() => {
     const slug = wanted.value;
-    if (!slug || !servers.data || scrolledTo === slug) return;
+    if (!slug) {
+      scrolledTo = null;
+      return;
+    }
+    if (!servers.data?.some((s) => s.slug === slug) || scrolledTo === slug) return;
     scrolledTo = slug;
     const smooth = !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     void tick().then(() =>
@@ -61,11 +65,10 @@
   });
 
   // DNS accounts for node hostnames (Add a backend's setup step), switched-on first.
-  const originAccounts = $derived(
-    (providers.data?.accounts ?? [])
-      .filter((a) => EDGE_PROVIDER_META[a.provider].providesDns)
-      .sort((a, b) => Number(b.enabled) - Number(a.enabled))
-      .map((a) => ({ id: a.id, name: a.name, enabled: a.enabled, locations: a.locations })),
+  const originAccounts = $derived(originAccountsOf(providers.data?.accounts ?? []));
+  const empty = $derived(servers.data?.length === 0);
+  const missing = $derived(
+    wanted.value && servers.data && !servers.data.some((s) => s.slug === wanted.value),
   );
 
   let editing = $state<Server | null>(null);
@@ -85,30 +88,36 @@
       pendingDelete = null;
       toast.success('Backend removed');
     },
-    onError: (err) => {
-      toast.error('Could not remove the backend', { description: apiErrorMessage(err) });
-    },
   }));
 </script>
 
 <PageHeader title={BACKENDS_PAGE.title}>
   {#snippet meta()}<span>{BACKENDS_PAGE.meta}</span>{/snippet}
   {#snippet primary()}
-    <Button onclick={() => (adding = true)}>
-      <Plus class="size-4" aria-hidden="true" />
-      {BACKENDS_PAGE.add}
-    </Button>
+    {#if !empty}<Button class="max-sm:min-h-11" onclick={() => (adding = true)}>
+        <Plus class="size-4" aria-hidden="true" />
+        {BACKENDS_PAGE.add}
+      </Button>{/if}
   {/snippet}
 </PageHeader>
 
-<div class="space-y-8">
+<div class="space-y-5 [overflow-wrap:anywhere]">
+  {#if missing}<p class="text-warning text-sm" role="status">
+      The linked backend is no longer listed. <button
+        type="button"
+        class="min-h-11 underline"
+        onclick={() => (wanted.value = '')}
+      >
+        Clear selection
+      </button>
+    </p>{/if}
   {#if servers.isPending}
-    <div class="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+    <div class="grid gap-2">
       {#each [0, 1, 2] as i (i)}<Skeleton class="h-[104px] rounded-xl" />{/each}
     </div>
   {:else if servers.isError}
     <AdminListState error={servers.error} onRetry={() => void servers.refetch()} />
-  {:else if (servers.data?.length ?? 0) === 0}
+  {:else if empty}
     <EmptyState
       icon={Server}
       title={BACKENDS_PAGE.empty.title}
@@ -116,7 +125,7 @@
       action={{ label: BACKENDS_PAGE.add, onclick: () => (adding = true) }}
     />
   {:else}
-    <ul class="grid gap-3 sm:grid-cols-2 xl:grid-cols-3" aria-label="Backends">
+    <ul class="grid gap-2" aria-label="Backends">
       {#each servers.data ?? [] as s (s.id)}
         <li class="contents">
           <BackendSettingsCard
@@ -125,7 +134,10 @@
             {now}
             marked={wanted.value === s.slug}
             onEdit={() => (editing = s)}
-            onRemove={() => (pendingDelete = s)}
+            onRemove={() => {
+              remove.reset();
+              pendingDelete = s;
+            }}
           />
         </li>
       {/each}
@@ -158,27 +170,44 @@
     onClose={() => (editing = null)}
     onSaved={() => {
       editing = null;
+      invalidateServers(qc);
       void qc.invalidateQueries({ queryKey: queryKeys.adminBackendServers });
     }}
   />
 {/if}
 
-<AlertDialog.Root open={!!pendingDelete} onOpenChange={(o) => (o ? null : (pendingDelete = null))}>
+<AlertDialog.Root
+  open={!!pendingDelete}
+  onOpenChange={(o) => {
+    if (!o && !remove.isPending) pendingDelete = null;
+  }}
+>
   <AlertDialog.Content>
     <AlertDialog.Header>
-      <AlertDialog.Title>Remove "{pendingDelete?.name}"?</AlertDialog.Title>
+      <AlertDialog.Title class="[overflow-wrap:anywhere]">
+        Remove "{pendingDelete?.name}"?
+      </AlertDialog.Title>
       <AlertDialog.Description>
-        Keys on it keep working, but making them again fails. Move members off it first.
+        FCP reports {pendingDelete?.keyCount}
+        {pendingDelete?.keyCount === 1 ? 'key' : 'keys'} on this backend. Move or revoke remaining keys,
+        remove fronting and retire managed nodes first. Removal deletes this backend’s setup and history
+        in FCP.
       </AlertDialog.Description>
     </AlertDialog.Header>
-    <AlertDialog.Footer>
-      <AlertDialog.Cancel>Cancel</AlertDialog.Cancel>
-      <AlertDialog.Action
+    {#if remove.isError}
+      <p class="text-destructive text-sm" role="alert">
+        Could not remove the backend. {apiErrorMessage(remove.error)}
+      </p>
+    {/if}
+    <AlertDialog.Footer class="[&_button]:max-sm:min-h-11">
+      <AlertDialog.Cancel disabled={remove.isPending}>Cancel</AlertDialog.Cancel>
+      <Button
+        variant="destructive"
         onclick={() => pendingDelete && remove.mutate(pendingDelete.id)}
         disabled={remove.isPending}
       >
         {remove.isPending ? 'Removing…' : 'Remove'}
-      </AlertDialog.Action>
+      </Button>
     </AlertDialog.Footer>
   </AlertDialog.Content>
 </AlertDialog.Root>

@@ -139,7 +139,7 @@ describe('CountriesPage', () => {
     expect(cards[0]).toContain('1 of 2 ways in reachable · 5 networks checked');
     expect(cards[0]).toContain('quiet.example');
     expect(cards[1]).toContain('Reachable');
-    expect(cards[1]).toContain('Nothing blocked');
+    expect(cards[1]).not.toContain('Nothing blocked');
     expect(
       document.querySelector('ul[aria-label="Censored countries"] a')!.getAttribute('href'),
     ).toBe('/admin/servers/countries/AA');
@@ -148,6 +148,28 @@ describe('CountriesPage', () => {
     expect(rows[0]!.textContent).toContain('quiet.example');
     expect(document.querySelectorAll('table tbody .bg-destructive')).toHaveLength(1);
     expect(document.body.textContent).toContain('2 censored countries · 1 with a block');
+  });
+
+  test('missing evidence is counted separately and a block leads to the selected route', () => {
+    const keys = { answered: 0, guessed: 0 };
+    summary.countries = [
+      country('AA', keys, { proven: 0, blocked: 0, unknown: 1 }),
+      country('BB', keys, { proven: 0, blocked: 1, unknown: 0 }),
+    ];
+    views.list = [
+      viewOf('AA', [['a/b', 'quiet.example', 'unknown']]),
+      viewOf('BB', [['a/b', 'quiet.example', 'blocked']]),
+    ];
+    app = mountWithQuery(new QueryClient(), CountriesPage, {});
+    flushSync();
+    expect(document.body.textContent).toContain('1 with a block · 1 with missing evidence');
+    expect(document.body.textContent).not.toContain('Nothing blocked');
+    expect(
+      document.querySelector('ul[aria-label="Censored countries"] a')?.getAttribute('href'),
+    ).toBe('/admin/servers/countries/BB');
+    expect(document.querySelector('td a[aria-label*="Blocked"]')?.getAttribute('href')).toBe(
+      '/admin/servers/countries/BB?tab=reachability&target=edge%3Aa%2Fb',
+    );
   });
 
   test('the matrix head says how many rows it draws: 8 of 9 shown, then all 9', () => {

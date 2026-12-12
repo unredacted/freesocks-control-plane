@@ -183,3 +183,39 @@ describe('Settings -> Everyday', () => {
     expect(document.getElementById('setting-manage-observe')?.className).toContain('ring-2');
   });
 });
+
+test('a failed number keeps the draft, exposes the saved value and retries that key alone', async () => {
+  vi.mocked(patchEdgeConfig).mockRejectedValueOnce(new Error('failed'));
+  await mount();
+  const row = rowOf('Retiring time');
+  const input = row.querySelector('input')!;
+  const next = EDGE_DEFAULTS.drainMinutes + 1;
+  input.value = String(next);
+  input.dispatchEvent(new Event('input', { bubbles: true }));
+  input.dispatchEvent(new Event('blur'));
+  await vi.waitFor(() => expect(row.textContent).toContain('Retry'));
+  expect(input.value).toBe(String(next));
+  expect(row.querySelector('[role=alert]')?.textContent).toContain(
+    String(EDGE_DEFAULTS.drainMinutes),
+  );
+  row.querySelector('button')!.click();
+  await vi.waitFor(() => expect(row.textContent).not.toContain('Retry'));
+  expect(vi.mocked(patchEdgeConfig).mock.calls.map(([patch]) => patch)).toEqual([
+    { drainMinutes: next },
+    { drainMinutes: next },
+  ]);
+});
+
+test('a switch failure remains on its own row', async () => {
+  vi.mocked(patchEdgeConfig).mockRejectedValueOnce(new Error('failed'));
+  await mount();
+  const row = rowOf('Reachability checks');
+  row.querySelector<HTMLButtonElement>('[role=switch]')!.click();
+  await vi.waitFor(() =>
+    expect(row.querySelector('[role=alert]')?.textContent).toContain('Save failed'),
+  );
+  expect(rowOf('Retiring time').querySelector('[role=alert]')).toBeNull();
+  expect(row.querySelector('[role=switch]')?.getAttribute('aria-checked')).toBe(
+    String(EDGE_DEFAULTS.probe.enabled),
+  );
+});

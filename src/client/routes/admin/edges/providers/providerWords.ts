@@ -11,15 +11,13 @@
  * (they add up to the account's).
  *
  * Exports:
- *   accountPill(account)            the ONE state pill: Off / Can't connect / Not tested / At its limit / Trusted / Not trusted
- *   accountNext(account)            what a card that is not trusted asks: one line and its button
+ *   accountReadiness(account)     one state, explanation and next step for both pages
  *   kindLine(account)               "Load balancers · 4 locations", "CDN names · 1 zone"
  *   inUseWords(counts)              { value, unit } for "5 +2 spare"
  *   monthWords(cost)                { value, unit } for "41 of 80 EUR" (null: nothing known)
  *   capShare(cost)                  the bar under it: share of the monthly limit and its tone (null: no limit)
- *   amount(n)                       a whole number from 10 up, one decimal below
+ *   amount(n)                       monthly amounts to the nearest cent
  *   headerLine(accounts)            "3 accounts · about 64 EUR this month"
- *   accountVerdict(account, counts) the account header's one sentence
  *   accountProblems(account)        Action needed rows on the account Overview
  *   locationPill(location)          a location's ONE pill
  *   locationFacts(counts, max)      "2 in use · 1 spare · limit 8"
@@ -30,6 +28,7 @@ import type { EdgeProviderId } from '../../../../../shared/contracts/edgeProvide
 import { codeLabel } from '../../../../lib/edgeCodes';
 import { EDGE_PROVIDER_META } from '../../../../lib/edgeProviderMeta';
 import type { PillKind, UiTone } from '../../servers/ui/parts';
+import { edgesPaths } from '../lib/routes';
 import { holdsAddresses } from './accountWords';
 
 export interface Pill {
@@ -44,7 +43,11 @@ interface AccountLike {
   frontsTraffic?: boolean;
   lastTestOkAt: string | null;
   lastTestError: string | null;
-  locations: readonly unknown[];
+  locations: readonly LocationLike[];
+  hostnamePool?: readonly { state: string }[] | null;
+  maxLiveEdges?: number;
+  dailyAllocationBudget?: number;
+  allocationsToday?: number;
   cost?: CostLike | null;
 }
 
@@ -60,6 +63,7 @@ interface CostLike {
   spend: {
     totals: readonly { currency: string; monthly: number }[];
     unpriced: number;
+    plusTraffic?: boolean;
     edges: number;
     monthly: number;
     atCap: boolean;
@@ -71,33 +75,141 @@ const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? o
 /** Writes DNS records only: trust and addresses do not apply to it. */
 const dnsOnly = (a: AccountLike): boolean => !holdsAddresses(a);
 
-export function accountPill(a: AccountLike): Pill {
-  if (!a.enabled) return { kind: 'muted', label: 'Off' };
-  if (a.lastTestError !== null) return { kind: 'bad', label: "Can't connect" };
-  if (a.lastTestOkAt === null) return { kind: 'warn', label: 'Not tested' };
-  if (a.cost?.spend.atCap) return { kind: 'warn', label: 'At its limit' };
-  if (dnsOnly(a)) return { kind: 'ok', label: 'Connected' };
-  return a.qualified ? { kind: 'ok', label: 'Trusted' } : { kind: 'warn', label: 'Not trusted' };
+export type NextAction = 'enable' | 'credentials' | 'address';
+type Task = { button: string } & (
+  | { action: NextAction }
+  | { action: 'locations'; locationId?: string }
+  | { action: 'settings'; part: 'cost' | 'pool' | 'limits' }
+);
+interface Readiness {
+  pill: Pill;
+  line: string;
+  next: Task | null;
 }
 
-export type NextAction = 'enable' | 'credentials' | 'address';
-
-/** A card that is not ready says one line and offers one button (null: nothing to do). */
-export function accountNext(
-  a: AccountLike,
-): { line: string; action: NextAction; button: string } | null {
+/** Trust belongs to a location. The account flag alone doesn't imply room for a new address. */
+export function accountReadiness(a: AccountLike): Readiness {
   if (!a.enabled)
-    return { line: 'Off, so it makes no new addresses.', action: 'enable', button: 'Turn on' };
+    return {
+      pill: { kind: 'muted', label: 'Off' },
+      line: dnsOnly(a)
+        ? 'Turn on this account to write DNS records.'
+        : 'New addresses are paused while existing ones stay in use.',
+      next: { action: 'enable', button: 'Turn on' },
+    };
   if (a.lastTestError !== null)
     return {
-      line: 'Its credentials did not work on the last test.',
-      action: 'credentials',
-      button: 'Test again',
+      pill: { kind: 'bad', label: "Can't connect" },
+      line: codeLabel(a.lastTestError.replace(/^edge\./, '')) + ' · Check the keys in Settings.',
+      next: { action: 'credentials', button: 'Test again' },
     };
   if (a.lastTestOkAt === null)
-    return { line: 'Test its credentials first.', action: 'credentials', button: 'Test it' };
-  if (dnsOnly(a) || a.qualified) return null;
-  return { line: 'Make one test address to trust it.', action: 'address', button: 'Test it' };
+    return {
+      pill: { kind: 'warn', label: 'Not tested' },
+      line: 'Check that the provider accepts the stored keys.',
+      next: { action: 'credentials', button: 'Test credentials' },
+    };
+  if (dnsOnly(a))
+    return {
+      pill: { kind: 'ok', label: 'Connected' },
+      line: 'Writes DNS records for other accounts.',
+      next: null,
+    };
+  if (a.cost?.spend.atCap)
+    return {
+      pill: { kind: 'warn', label: 'At its limit' },
+      line: 'The monthly estimate leaves no room for new addresses.',
+      next: { action: 'settings', part: 'cost', button: 'Review limit' },
+    };
+  const zone = EDGE_PROVIDER_META[a.provider].layer === 'l7';
+  const place = zone ? 'zone' : 'location';
+  const enabled = a.locations.filter((l) => l.enabled);
+  const locations = {
+    action: 'locations',
+    button: zone ? 'View zones' : 'View locations',
+  } as const;
+  if (!enabled.length)
+    return {
+      pill: {
+        kind: 'warn',
+        label: a.locations.length ? 'All off' : zone ? 'No zone' : 'No location',
+      },
+      line: a.locations.length
+        ? `Turn on a ${place} to make addresses.`
+        : `Add a ${place} before making a test address.`,
+      next: locations,
+    };
+  if (a.hostnamePool && !a.hostnamePool.some((h) => h.state === 'free'))
+    return {
+      pill: { kind: 'warn', label: 'No free names' },
+      line: 'Add a hostname under a zone on this account.',
+      next: { action: 'settings', part: 'pool', button: 'Edit hostnames' },
+    };
+  if (a.dailyAllocationBudget && (a.allocationsToday ?? 0) >= a.dailyAllocationBudget)
+    return {
+      pill: { kind: 'warn', label: 'Daily limit' },
+      line: 'Wait until tomorrow or review the daily limit.',
+      next: { action: 'settings', part: 'limits', button: 'Review limits' },
+    };
+  if (
+    a.maxLiveEdges &&
+    a.locations.reduce((sum, l) => sum + (l.liveEdges ?? 0), 0) >= a.maxLiveEdges
+  )
+    return {
+      pill: { kind: 'warn', label: 'At capacity' },
+      line: 'The account has reached its address limit.',
+      next: { action: 'settings', part: 'limits', button: 'Review limits' },
+    };
+  const available = enabled.filter(
+    (l) => !l.checkError && (l.maxLiveEdges == null || (l.liveEdges ?? 0) < l.maxLiveEdges),
+  );
+  const trusted = available.filter((l) => l.qualified);
+  const failed = enabled.find((l) => l.checkError);
+  if (failed)
+    return {
+      pill: {
+        kind: trusted.length ? 'warn' : 'bad',
+        label: trusted.length ? 'Partial' : 'Check failed',
+      },
+      line: `${failed.label} failed its last check${trusted.length ? ' · ' + plural(trusted.length, 'other ' + place) + ' trusted' : ''}.`,
+      next: { ...locations, button: 'Review check', locationId: failed.id },
+    };
+  if (!available.length)
+    return {
+      pill: { kind: 'warn', label: 'At capacity' },
+      line: `Every enabled ${place} is at its address limit.`,
+      next: locations,
+    };
+  if (trusted.length)
+    return {
+      pill: { kind: 'ok', label: 'Trusted' },
+      line:
+        a.locations.length === 1
+          ? `Ready to make addresses in ${trusted[0]!.label}.`
+          : `${trusted.length} of ${plural(a.locations.length, place)} ready for new addresses.`,
+      next: null,
+    };
+  if (available.every((l) => l.autoQualifyHold))
+    return {
+      pill: { kind: 'warn', label: 'Trust removed' },
+      line: `Review the ${place} before restoring trust by hand.`,
+      next: { ...locations, button: 'Review trust', locationId: available[0]!.id },
+    };
+  return {
+    pill: { kind: 'warn', label: 'Not trusted' },
+    line: `Test an address through a node to establish trust in its ${place}.`,
+    next: { action: 'address', button: 'Test address' },
+  };
+}
+
+export function taskHref(id: string, task: Task) {
+  if (task.action === 'settings')
+    return edgesPaths.provider(id, { tab: 'settings', part: task.part });
+  if (task.action === 'locations') {
+    const href = edgesPaths.provider(id, { tab: 'locations' });
+    return task.locationId ? `${href}&location=${encodeURIComponent(task.locationId)}` : href;
+  }
+  return null;
 }
 
 export function kindLine(a: AccountLike): string {
@@ -117,15 +229,14 @@ export function kindLine(a: AccountLike): string {
 }
 
 export function inUseWords(c: Counts | null | undefined): { value: string; unit?: string } {
-  if (!c) return { value: '0' };
+  if (!c) return { value: '–' };
   return c.standby > 0
     ? { value: String(c.published), unit: `+${c.standby} spare` }
     : { value: String(c.published) };
 }
 
 export function amount(n: number): string {
-  if (n >= 10 || Number.isInteger(n)) return String(Math.round(n));
-  return String(Math.round(n * 10) / 10);
+  return String(Number(n.toFixed(2)));
 }
 
 export function monthWords(
@@ -168,18 +279,13 @@ export function headerLine(accounts: readonly { cost?: CostLike | null }[]): str
   return money.length > 0 ? `${count} · about ${money.join(' and ')} this month` : count;
 }
 
-export function accountVerdict(a: AccountLike, c: Counts | null | undefined): string {
-  if (!a.enabled) return 'Off: its addresses in use keep working, and it makes no new ones.';
-  if (a.lastTestError !== null) return 'Its credentials did not work on the last test.';
-  if (a.lastTestOkAt === null) return 'Its credentials have not been tested yet.';
-  if (a.cost?.spend.atCap) return 'At its monthly limit, so it makes no new addresses.';
-  if (dnsOnly(a)) return 'Works: it writes the address names in its DNS zones.';
-  if (!a.qualified) return 'Not trusted yet: its first test address trusts it.';
-  const n = c?.published ?? 0;
-  const where = a.locations.length;
-  return n === 0
-    ? 'Trusted, with nothing in use yet.'
-    : `Works: ${plural(n, 'address', 'addresses')} in use across ${plural(where, 'location')}.`;
+export function monthNote(cost: CostLike | null | undefined) {
+  if (!cost) return 'No monthly limit';
+  const notes = [];
+  if (cost.monthlyCap === null) notes.push('No monthly limit');
+  if (cost.spend.unpriced) notes.push(`${cost.spend.unpriced} unpriced`);
+  if (cost.spend.plusTraffic) notes.push('plus traffic');
+  return notes.join(' · ');
 }
 
 export interface AccountProblem {
@@ -200,11 +306,11 @@ interface LocationLike {
   qualified: boolean;
   autoQualifyHold?: boolean;
   checkError: string | null;
+  maxLiveEdges?: number | null;
+  liveEdges?: number;
 }
 
-export function accountProblems(
-  a: AccountLike & { locations: readonly LocationLike[] },
-): AccountProblem[] {
+export function accountProblems(a: AccountLike): AccountProblem[] {
   const out: AccountProblem[] = [];
   if (a.lastTestError !== null)
     out.push({
@@ -220,7 +326,7 @@ export function accountProblems(
       key: 'limit',
       tone: 'warn',
       title: 'At its monthly limit',
-      fact: 'No new address is made here until the month turns or the limit is raised.',
+      fact: 'Review the monthly estimate and limit before adding addresses.',
       action: 'limit',
       button: 'Change the limit',
     });
@@ -232,7 +338,7 @@ export function accountProblems(
         title: `${l.label}: the last check failed`,
         fact: codeLabel(l.checkError),
         action: 'location',
-        button: 'Open',
+        button: 'Review check',
         locationId: l.id,
       });
   return out;
@@ -248,8 +354,9 @@ export function locationPill(l: LocationLike): Pill {
 
 export function locationFacts(c: Counts | null | undefined, max: number | null): string {
   const parts: string[] = [];
-  const used = c ?? { published: 0, standby: 0, draining: 0 };
-  if (used.published + used.standby + used.draining === 0) parts.push('Nothing in use');
+  const used = c;
+  if (!used) parts.push('Usage unavailable');
+  else if (used.published + used.standby + used.draining === 0) parts.push('Nothing in use');
   else {
     parts.push(`${used.published} in use`);
     if (used.standby > 0) parts.push(`${used.standby} spare`);

@@ -266,12 +266,12 @@ export function locationTrustWords(
     return {
       label: 'Not trusted',
       tone: 'warning',
-      detail: 'Trust removed by hand: only an override trusts it again.',
+      detail: 'An admin removed trust. Only an admin can restore it.',
     };
   return {
     label: 'Not trusted yet',
     tone: 'muted',
-    detail: 'Its first tested address trusts it.',
+    detail: 'The first successful app test establishes trust here.',
   };
 }
 

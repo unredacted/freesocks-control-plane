@@ -4,7 +4,7 @@
    * chose this country themselves go (`delivery.country.exits`, docs/edges.md
    * "Exit location by country"), and this country's row of it. Save sends the
    * whole setting with only this row changed, in one `PATCH
-   * /api/v1/admin/settings`. The Countries tab's Delivery card edits every
+   * /api/v1/admin/settings`. The Delivery card in Settings edits every
    * country's row, plus the switch that makes the rows count.
    *
    * Props:
@@ -28,7 +28,7 @@
   import { apiErrorMessage } from '@client/lib/errors';
   import { appSettingsQuery, configQuery, queryKeys } from '@client/lib/queries';
   import { edgeKeys } from '@client/lib/edgesApi';
-  import { EXIT_SLOTS, exitRows, exitSentence, slotsOf, withSlot } from '@client/lib/countryExits';
+  import { EXIT_SLOTS, exitRows, slotsOf, withSlot } from '@client/lib/countryExits';
   import { AppSettingsRecord } from '@shared/contracts/admin';
   import type { CountryViewResponse } from '@shared/contracts/edges';
   import { edgesPaths } from '../lib/routes';
@@ -82,52 +82,73 @@
   <CardHeader>
     <CardTitle class="text-base">Exit for {name}</CardTitle>
     <CardDescription>
-      {exitSentence(
-        v.exits.map((e) => e.label),
-        v.switches.steering,
-      )}
+      {v.exits.length && v.switches.steering && v.listed
+        ? `Current order · ${v.exits.map((e) => e.label).join(' → ')}`
+        : 'Automatic currently uses the least-loaded location.'}
     </CardDescription>
   </CardHeader>
   <CardContent class="space-y-3 text-sm">
-    {#if settings.isPending}
+    {#if settings.isPending || cfg.isPending}
       <Skeleton class="h-10 w-full" />
-    {:else if settings.isError}
-      <p class="text-destructive">Could not load the settings: {apiErrorMessage(settings.error)}</p>
+    {:else if settings.isError || cfg.isError}
+      <p class="text-destructive">
+        Could not load exit choices. {apiErrorMessage(settings.error ?? cfg.error)}
+      </p>
+      <Button variant="outline" onclick={() => Promise.all([settings.refetch(), cfg.refetch()])}>
+        Try again
+      </Button>
     {:else}
       {#if !v.listed}
         <p class="text-muted-foreground">
           {name} is not on the censored-country list, so a row here is not used until it is.
         </p>
       {/if}
-      <div class="flex flex-wrap items-center gap-2">
+      <p>
+        Applies to new keys on Automatic when members chose this country themselves. Guessed
+        countries and existing keys are unaffected.
+      </p>
+      {#if !v.switches.steering}
+        <p class="text-warning">
+          Ordering by country is off. Saving this order will not activate it.
+        </p>
+      {/if}
+      <div class="grid gap-3 sm:grid-cols-3">
         {#each Array.from({ length: EXIT_SLOTS }, (_, i) => i) as i (i)}
-          <select
-            id={`${uid}-slot-${i}`}
-            aria-label={`${name}: location ${i + 1}`}
-            class="border-input bg-background h-9 rounded-md border px-2 text-sm"
-            value={slots[i]}
-            disabled={save.isPending || (i > 0 && !slots[i - 1])}
-            onchange={(e) => pick(i, e.currentTarget.value)}
-          >
-            <option value="">{i === 0 ? 'Least loaded' : 'None'}</option>
-            {#each cfg.data?.locations ?? [] as l (l.code)}
-              <option value={l.code}>{l.label}</option>
-            {/each}
-          </select>
+          <div class="min-w-0">
+            <label class="mb-1 block text-[13px] font-medium" for={`${uid}-slot-${i}`}>
+              {i === 0 ? 'First choice' : `Fallback ${i}`}
+            </label>
+            <select
+              id={`${uid}-slot-${i}`}
+              aria-label={`${name}: location ${i + 1}`}
+              class="border-input bg-background h-11 w-full sm:h-9 rounded-md border px-2 text-sm"
+              value={slots[i]}
+              disabled={save.isPending || (i > 0 && !slots[i - 1])}
+              onchange={(e) => pick(i, e.currentTarget.value)}
+            >
+              <option value="">{i === 0 ? 'Least loaded' : 'None'}</option>
+              {#each cfg.data?.locations ?? [] as l (l.code)}
+                <option value={l.code}>{l.label}</option>
+              {/each}
+            </select>
+          </div>
         {/each}
       </div>
       <p class="text-muted-foreground text-xs">
-        In order: the first that can take a new key wins. Never for a guessed country, and keys
-        already issued never move by themselves.
+        The first location with capacity gets the key.
         <Link
           href={edgesPaths.settings({ group: 'countries' })}
-          class="underline underline-offset-2"
+          class="text-primary font-medium hover:underline"
         >
-          Delivery, in Settings
+          Delivery settings
         </Link>
-        holds ordering by country and every country's row.
       </p>
-      <div class="flex justify-end gap-2">
+      {#if save.isError && dirty}
+        <p role="alert" class="text-destructive">
+          Could not save the exit. {apiErrorMessage(save.error)} Your choices are still here.
+        </p>
+      {/if}
+      <div class="flex flex-wrap justify-end gap-2 [&_button]:max-sm:min-h-11">
         {#if dirty}
           <Button variant="ghost" onclick={() => (draft = null)} disabled={save.isPending}>
             Undo changes

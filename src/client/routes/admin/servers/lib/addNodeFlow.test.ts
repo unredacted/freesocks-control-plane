@@ -28,7 +28,7 @@ describe('nodeNameProblem', () => {
       expect(nodeNameProblem(bad)).toMatch(/lowercase/);
   });
   it('refuses a name another node has', () => {
-    expect(nodeNameProblem('node-a', ['Node-A'])).toMatch(/already/);
+    expect(nodeNameProblem('node-a', ['Node-A'])).toMatch(/taken/);
   });
 });
 
@@ -107,8 +107,12 @@ describe('onlineStages', () => {
   it("a direct node's proof is FCP's app check", () => {
     const at = (appCheck: StageIntent['appCheck']) =>
       onlineStages(intent({ stage: 'machine_ready', appCheck }), { fronted: false })[3]!;
-    expect(at(null)).toMatchObject({ label: 'App check from FCP', detail: 'running' });
-    expect(at({ state: 'running', code: null })).toMatchObject({ state: 'current' });
+    expect(at(null)).toMatchObject({ label: 'App check from FCP', detail: 'check now' });
+    expect(at({ state: 'passed', code: null })).toMatchObject({ detail: 'check now' });
+    expect(at({ state: 'running', code: null })).toMatchObject({
+      state: 'current',
+      detail: 'running',
+    });
     expect(at({ state: 'failed', code: 'timeout' })).toMatchObject({
       state: 'failed',
       detail: 'failed',
@@ -124,7 +128,7 @@ describe('onlineStages', () => {
 
   it("a fronted node's proof is fronting it, done once its approval waits", () => {
     const ready = onlineStages(intent({ stage: 'machine_ready' }), { fronted: true });
-    expect(ready[3]).toMatchObject({ label: 'Fronted, its addresses tested', detail: 'your turn' });
+    expect(ready[3]).toMatchObject({ label: 'Fronting and address tests', detail: 'set up' });
     const waiting = onlineStages(
       intent({
         stage: 'machine_ready',
@@ -133,7 +137,7 @@ describe('onlineStages', () => {
       { fronted: true },
     );
     expect(waiting.map((s) => s.state)).toEqual(['done', 'done', 'done', 'done', 'current']);
-    expect(waiting[4]).toMatchObject({ detail: 'approve it' });
+    expect(waiting[4]).toMatchObject({ detail: 'approval needed' });
   });
 
   it('a stopped node marks where it stopped', () => {

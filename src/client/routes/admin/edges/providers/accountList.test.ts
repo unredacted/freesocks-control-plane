@@ -42,6 +42,7 @@ describe('account tabs', () => {
   it('reads a Settings part', () => {
     expect(accountPart('templates')).toBe('templates');
     expect(accountPart('inventory')).toBe('inventory');
+    for (const section of ['cost', 'pool', 'limits']) expect(accountPart(section)).toBe(section);
     expect(accountPart('nope')).toBeNull();
   });
 });

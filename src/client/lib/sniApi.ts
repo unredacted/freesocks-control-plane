@@ -339,6 +339,7 @@ export const huntQuery = () =>
 export const huntNetworkQuery = (slug: () => string) =>
   createQuery(() => ({
     queryKey: sniKeys.huntNetwork(slug()),
+    enabled: !!slug(),
     queryFn: () => fetchHuntNetwork(slug()),
     refetchInterval: 30_000,
   }));

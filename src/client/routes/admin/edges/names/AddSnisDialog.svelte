@@ -35,9 +35,11 @@
   let slug = $state('');
   let text = $state('');
   let busy = $state(false);
+  let error = $state('');
   // On opening: the preset list (a list's own page), else the one picked before.
   let wasOpen = false;
   $effect(() => {
+    if (open && !wasOpen) error = '';
     if (open && !wasOpen && preset && lists.some((l) => l.slug === preset)) slug = preset;
     else if (open && !lists.some((l) => l.slug === slug)) slug = lists[0]?.slug ?? '';
     wasOpen = open;
@@ -45,7 +47,8 @@
   let chosen = $derived(lists.find((l) => l.slug === slug) ?? null);
 
   async function add() {
-    if (!slug || text.trim() === '') return;
+    if (busy || !chosen || text.trim() === '') return;
+    error = '';
     busy = true;
     try {
       const r = await importNames(slug, text);
@@ -54,7 +57,7 @@
       text = '';
       open = false;
     } catch (e) {
-      toast.error(sniErrorWords(e instanceof ApiCallError ? e.payload.error.code : null));
+      error = sniErrorWords(e instanceof ApiCallError ? e.payload.error.code : null);
     } finally {
       busy = false;
       invalidateSni(qc);
@@ -63,11 +66,11 @@
 </script>
 
 <Dialog.Root bind:open>
-  <Dialog.Content class={`${DIALOG_FIT} sm:max-w-lg`}>
+  <Dialog.Content class={`${DIALOG_FIT} sm:max-w-lg max-sm:[&_button]:min-h-11`}>
     <Dialog.Header>
       <Dialog.Title>Add SNIs</Dialog.Title>
       <Dialog.Description>
-        Each SNI is checked against its list's cover site before it can be used.
+        Paste hostnames for one list. All transports using it share the names that pass its checks.
       </Dialog.Description>
     </Dialog.Header>
     {#if lists.length === 0}
@@ -77,7 +80,7 @@
       </p>
     {:else}
       <form
-        class="space-y-3 text-sm"
+        class="space-y-3 text-sm min-w-0"
         onsubmit={(e) => {
           e.preventDefault();
           void add();
@@ -88,7 +91,8 @@
           <select
             id={`${uid}-list`}
             bind:value={slug}
-            class="border-border bg-background min-h-9 w-full rounded-md border px-2 py-1.5"
+            disabled={busy}
+            class="border-border bg-background min-h-9 max-sm:min-h-11 w-full rounded-md border px-2 py-1.5"
           >
             {#each lists as l (l.slug)}
               <option value={l.slug}>{l.label} ({l.cover})</option>
@@ -100,6 +104,7 @@
           <textarea
             id={`${uid}-names`}
             bind:value={text}
+            disabled={busy}
             rows="6"
             spellcheck="false"
             autocapitalize="off"
@@ -109,12 +114,13 @@
             <p class="text-muted-foreground">Checked against {chosen.cover}.</p>
           {/if}
         </div>
+        {#if error}<p role="alert" class="text-destructive">{error}</p>{/if}
       </form>
     {/if}
     <Dialog.Footer class={STICKY_FOOTER}>
       <Button variant="outline" onclick={() => (open = false)}>Cancel</Button>
       {#if lists.length > 0}
-        <Button disabled={busy || !slug || text.trim() === ''} onclick={add}>
+        <Button disabled={busy || !chosen || text.trim() === ''} onclick={add}>
           {busy ? 'Adding…' : 'Add'}
         </Button>
       {/if}

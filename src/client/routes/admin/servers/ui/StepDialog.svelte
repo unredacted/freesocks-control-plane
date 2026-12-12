@@ -82,6 +82,8 @@
     children: Snippet;
     onOpenChange?: (open: boolean) => void;
     page?: boolean;
+    /** Backend onboarding has an in-step review as well as separate steps. */
+    onboarding?: boolean;
   }
   let {
     open = $bindable(false),
@@ -106,10 +108,15 @@
     children,
     onOpenChange,
     page = false,
+    onboarding = false,
   }: Props = $props();
   // The whole page: the step and its buttons keep a readable width in a wide window.
   const pageWidth = $derived(page ? 'mx-auto w-full max-w-[760px]' : '');
 
+  const onboardingStyle = $derived(
+    onboarding &&
+      'wrap-anywhere max-sm:[&_button:not([role=switch],[role=checkbox])]:min-h-11 max-sm:[&_input:not([type=checkbox],[type=radio])]:min-h-11 max-sm:[&_select]:min-h-11',
+  );
   const phone = new MediaQuery('max-width: 639.98px');
   const states = $derived(stepStates(steps, current, done));
   const index = $derived(
@@ -127,6 +134,16 @@
 
   // Opening (or moving to another step) reads the step's heading first, not the rail's first link.
   let headingEl = $state<HTMLElement | null>(null);
+  // Review and edit share a rail position. Reset scroll and announce the new
+  // heading on both transitions, including a review opened from the footer.
+  $effect(() => {
+    if (!open || !onboarding || !heading || !headingEl) return;
+    void current;
+    if (headingEl.closest('[data-slot=step-dialog]')?.querySelector('input[type=radio]:focus'))
+      return;
+    headingEl.focus({ preventScroll: true });
+    headingEl.closest('[data-step-body]')?.scrollTo?.(0, 0);
+  });
   const focusHeading = (e: Event) => {
     e.preventDefault();
     headingEl?.focus();
@@ -273,23 +290,42 @@
   </ol>
 {/snippet}
 
+{#snippet kicker()}
+  <div
+    class={cn('flex items-center gap-3', onboarding && 'max-sm:flex-wrap max-sm:gap-2 max-sm:pe-6')}
+  >
+    {@render dots()}
+    <span class="text-xs font-semibold sm:hidden">{title}</span>
+    <!-- A page after the steps (a flow's Done) is not one of them: no "Step n of m". -->
+    {#if afterSteps}
+      <p class="text-muted-foreground text-xs" data-slot="step-kicker">Done</p>
+    {:else}
+      <p class="text-muted-foreground text-xs" data-slot="step-kicker">
+        Step {index + 1} of {steps.length}
+      </p>
+    {/if}
+  </div>
+{/snippet}
+
 {#snippet frame()}
   {@render rail()}
   <div class="bg-background flex min-h-0 min-w-0 flex-1 flex-col">
-    <div class={cn('min-h-0 flex-1 overflow-y-auto px-5 pt-5 pb-4 sm:px-6', page && 'sm:pt-10')}>
+    {#if onboarding}
+      <!-- Reserve space for Close so it never covers a field while scrolling. -->
+      <div class={cn('shrink-0 px-5 pt-5 max-sm:pb-2 sm:px-6', page && 'sm:pt-10')}>
+        <div class={pageWidth}>{@render kicker()}</div>
+      </div>
+    {/if}
+    <div
+      data-step-body
+      class={cn(
+        'min-h-0 flex-1 overflow-y-auto px-5 pb-4 sm:px-6',
+        !onboarding && 'pt-5',
+        !onboarding && page && 'sm:pt-10',
+      )}
+    >
       <div class={pageWidth}>
-        <div class="flex items-center gap-3">
-          {@render dots()}
-          <span class="text-xs font-semibold sm:hidden">{title}</span>
-          <!-- A page after the steps (a flow's Done) is not one of them: no "Step n of m". -->
-          {#if afterSteps}
-            <p class="text-muted-foreground text-xs" data-slot="step-kicker">Done</p>
-          {:else}
-            <p class="text-muted-foreground text-xs" data-slot="step-kicker">
-              Step {index + 1} of {steps.length}
-            </p>
-          {/if}
-        </div>
+        {#if !onboarding}{@render kicker()}{/if}
         {#if phone.current}{@render toggle('mt-3 mb-4')}{/if}
         <DialogPrimitive.Title
           bind:ref={headingEl}
@@ -335,7 +371,8 @@
   </div>
 {/snippet}
 
-{#if phone.current}
+<!-- Keep onboarding fields mounted when resizing across the phone breakpoint. -->
+{#if phone.current && !onboarding}
   <Sheet.Root bind:open {onOpenChange}>
     <Sheet.Content
       side="bottom"
@@ -353,6 +390,9 @@
       data-slot="step-dialog"
       class={cn(
         DIALOG_FIT,
+        onboardingStyle,
+        onboarding &&
+          'max-sm:inset-0 max-sm:h-dvh max-sm:min-h-0 max-sm:max-h-none max-sm:max-w-none max-sm:translate-none max-sm:grid-cols-1 max-sm:rounded-none max-sm:ring-0 max-sm:[&_[data-slot=dialog-close]]:top-0 max-sm:[&_[data-slot=dialog-close]]:min-w-11',
         // One row held to the dialog's height: a long step scrolls inside the
         // pane and the footer stays in view (an auto row grew past it).
         'grid max-h-[min(40rem,calc(100dvh-2rem))] min-h-[26rem] grid-cols-[230px_minmax(0,1fr)] grid-rows-[minmax(0,1fr)] gap-0 overflow-hidden rounded-[14px] p-0 sm:max-w-[860px]',

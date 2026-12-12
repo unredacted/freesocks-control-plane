@@ -26,6 +26,7 @@
    *
    * Props: slug (the origin's), part
    */
+  import { Button } from '@client/components/ui/button';
   import { Badge } from '@client/components/ui/badge';
   import { Skeleton } from '@client/components/ui/skeleton';
   import AdminListState from '../../AdminListState.svelte';
@@ -116,7 +117,7 @@
   <div class="space-y-4">
     <div class="flex flex-wrap items-start justify-between gap-3">
       <div class="flex min-w-0 flex-wrap items-center gap-2">
-        <span class="font-mono text-sm">{relay.slug}</span>
+        <span class="font-mono text-sm break-all">{relay.slug}</span>
         <StatusBadge
           kind="status"
           value={relayState.value}
@@ -138,14 +139,34 @@
           <Badge variant={chip.tone} title={chip.title}>{chip.label}</Badge>
         {/if}
       </div>
-      <RelayActionsMenu
-        {relay}
-        {listeners}
-        edgeCount={edges.filter((e) => e.status !== 'destroyed').length}
-        onRotationStarted={openRotation}
-      />
+      {#if !edgesQ.data || !listenersQ.data}
+        {#if edgesQ.isError || listenersQ.isError}
+          <p role="alert" class="text-sm">
+            Could not check addresses and transports.
+            <Button
+              variant="outline"
+              size="sm"
+              onclick={() => {
+                if (edgesQ.isError) void edgesQ.refetch();
+                if (listenersQ.isError) void listenersQ.refetch();
+              }}
+            >
+              Retry
+            </Button>
+          </p>
+        {:else}
+          <Skeleton class="h-9 w-24" />
+        {/if}
+      {:else}
+        <RelayActionsMenu
+          {relay}
+          {listeners}
+          edgeCount={edges.filter((e) => e.status !== 'destroyed').length}
+          onRotationStarted={openRotation}
+        />
+      {/if}
     </div>
-    {#if needsFirstEdge}
+    {#if needsFirstEdge && listenersQ.isSuccess}
       <FirstEdgeCard
         {relay}
         {listeners}
@@ -168,12 +189,27 @@
 {:else if part === 'replacements'}
   <RotationsTab {relay} onOpenRotation={openRotation} />
 {:else if part === 'apps'}
-  <div class="grid gap-4 lg:grid-cols-2">
+  <div class="grid grid-cols-1 gap-4 xl:grid-cols-2">
     <DeliveryCard {relay} />
-    <OriginCard {relay} {listeners} connectionPlan={listenersQ.data?.connectionPlan ?? []} />
+    {#if listenersQ.isError}
+      <div>
+        <p class="font-medium">Connection plan unavailable</p>
+        <AdminListState error={listenersQ.error} onRetry={() => void listenersQ.refetch()} />
+      </div>
+    {:else if !listenersQ.data}
+      <Skeleton class="h-40 w-full" />
+    {:else}
+      <OriginCard {relay} {listeners} connectionPlan={listenersQ.data.connectionPlan} />
+    {/if}
   </div>
+{:else if (part === 'overrides' || part === 'checks') && !edgesQ.data}
+  {#if edgesQ.error}
+    <AdminListState error={edgesQ.error} onRetry={() => void edgesQ.refetch()} />
+  {:else}
+    <Skeleton class="h-40 w-full" />
+  {/if}
 {:else if part === 'overrides'}
-  <div class="grid gap-4 lg:grid-cols-2">
+  <div class="grid grid-cols-1 gap-4 xl:grid-cols-2">
     <PoolCard {relay} {edges} onOpenEdge={openEdge} />
     <DetectorCard {relay} {edges} onOpenEdge={openEdge} onRotationStarted={openRotation} />
   </div>

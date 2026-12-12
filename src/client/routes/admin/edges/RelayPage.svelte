@@ -24,6 +24,7 @@
   import { untrack } from 'svelte';
   import { ApiCallError } from '@client/lib/api';
   import * as Card from '@client/components/ui/card';
+  import { Button } from '@client/components/ui/button';
   import { Skeleton } from '@client/components/ui/skeleton';
   import Link from '@client/components/Link.svelte';
   import { relayLookupQuery } from '@client/lib/edgesApi';
@@ -82,7 +83,7 @@
   const PARTS: [DetailsPart, string][] = [
     ['identity', 'Identity'],
     ['addresses', 'Every address'],
-    ['transports', 'Transports, raw'],
+    ['transports', 'Ports and Hosts plan'],
     ['replacements', 'Replacements'],
     ['apps', 'What apps receive'],
     ['overrides', 'Overrides'],
@@ -115,26 +116,48 @@
 {:else if resolving || !relay}
   <SectionHeader title={`Origin ${slug}`} {back} />
   <div class="space-y-3">
-    <Skeleton class="h-9 w-80" />
+    <Skeleton class="h-9 w-full max-w-80" />
     <Skeleton class="h-40 w-full" />
   </div>
 {:else}
   <!-- A backend node whose page is not known: its technical details stay here. -->
   <SectionHeader
     title={relay.label ? `${relay.label} (${relay.slug})` : `Origin ${relay.slug}`}
-    description="Its node's page could not be found, so its technical details are shown here."
+    description="The backend node could not be found. You can still review its addresses, replacements and settings here."
+    class="[overflow-wrap:anywhere]"
     {back}
   />
   <div class="mb-6 space-y-4">
+    {#if summary.isError || tree.isError}
+      <Button
+        variant="outline"
+        onclick={() => (summary.isError ? summary.refetch() : tree.refetch())}
+      >
+        Retry node lookup
+      </Button>
+    {/if}
     <OriginNotices
       {relay}
       onOpenEdge={(edgeId) => setSearchParams({ edge: edgeId, rotation: null })}
       onOpenRotation={(rotationId) => setSearchParams({ rotation: rotationId, edge: null })}
     />
   </div>
-  <div class="space-y-8">
+  <nav
+    class="bg-card mb-5 flex flex-wrap gap-x-4 rounded-xl border px-4 py-1 text-sm"
+    aria-label="Technical details"
+  >
     {#each PARTS as [part, title] (part)}
-      <section class="space-y-3">
+      <a
+        href={`#details-${part}`}
+        class="text-primary inline-flex min-h-11 items-center underline-offset-4 hover:underline"
+      >
+        {title}
+      </a>
+    {/each}
+  </nav>
+  <div class="space-y-8 [overflow-wrap:anywhere]">
+    {#each PARTS as [part, title] (part)}
+      <section class="scroll-mt-4 space-y-3" id={`details-${part}`}>
         <h2 class="text-base font-semibold">{title}</h2>
         <TechnicalDetails {slug} {part} />
       </section>

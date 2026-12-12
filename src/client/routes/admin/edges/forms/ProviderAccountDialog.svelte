@@ -20,7 +20,7 @@
    *                   when a node is fronted (the regions the key reaches,
    *                   `RegionPicks`) or on the account page (`LocationPicker`).
    * Adding the account runs the key test right away, so the caller gets a tested
-   * account (or the reason the test failed, with Test again and Continue anyway).
+   * account (or the reason the test failed, with Test again and Finish later).
    *
    * Opened again after a close, the form is blank (secrets never outlive it).
    * Opened over Front a node it is a second dialog on top; closing it returns there.
@@ -441,23 +441,27 @@
     accountSteps({
       providerLabel: providerLabel(provider),
       name,
-      connected: connected && step === 'location',
+      connected: connected && !failedTest && step === 'location',
       placeWord,
     }),
   );
   const stepTitle = $derived(
-    step === 'provider'
-      ? W.provider.heading
-      : step === 'connect'
-        ? W.connect.heading(providerLabel(provider))
-        : W.location.heading(placeWord),
+    failedTest
+      ? 'Account saved. Verification failed'
+      : step === 'provider'
+        ? W.provider.heading
+        : step === 'connect'
+          ? W.connect.heading(providerLabel(provider))
+          : W.location.heading(placeWord),
   );
   const stepLead = $derived(
-    step === 'provider'
-      ? W.provider.lead
-      : step === 'connect'
-        ? W.connect.lead
-        : W.location.lead(placeWord),
+    failedTest
+      ? W.location.savedNotTested
+      : step === 'provider'
+        ? W.provider.lead
+        : step === 'connect'
+          ? W.connect.lead
+          : W.location.lead(placeWord),
   );
   const GROUP_TITLE = W.provider.groups;
 </script>
@@ -553,7 +557,6 @@
       disabled={discover.isPending}
       oninput={(e) => (credentials = { ...credentials, [c]: e.currentTarget.value })}
     />
-    <p class="text-muted-foreground text-xs">{W.connect.writeOnly}</p>
   </div>
 {/snippet}
 
@@ -615,7 +618,7 @@
   {/if}
 
   {#if step === 'provider'}
-    <div class="space-y-5" role="radiogroup" aria-label={W.provider.heading}>
+    <fieldset class="min-w-0 space-y-5" aria-label={W.provider.heading}>
       {#each groups as g (g.id)}
         <section class="space-y-2" aria-labelledby={`${uid}-g-${g.id}`}>
           <h3
@@ -624,46 +627,39 @@
           >
             {GROUP_TITLE[g.id as keyof typeof GROUP_TITLE] ?? g.title}
           </h3>
+          <p class="text-muted-foreground text-[13px]">
+            {providerCardHint(EDGE_PROVIDER_META[g.providers[0]!], g.providers.every(unfit))}
+          </p>
           <div class="grid gap-2 sm:grid-cols-2">
             {#each g.providers as p (p)}
               {@const m = EDGE_PROVIDER_META[p]}
               {@const off = unfit(p)}
-              <button
-                type="button"
-                role="radio"
-                aria-checked={provider === p}
-                disabled={off}
-                onclick={() => setProvider(p)}
+              <label
                 class={cn(
-                  'bg-card focus-visible:ring-ring/50 flex min-h-11 items-start gap-3 rounded-lg border px-3 py-2.5 text-start outline-none focus-visible:ring-3',
+                  'bg-card focus-within:ring-ring/50 flex min-h-11 items-center gap-2.5 rounded-lg border px-3 py-2 focus-within:ring-3',
                   provider === p ? 'border-primary bg-primary/5' : 'hover:border-foreground/30',
-                  off && 'cursor-not-allowed opacity-55',
+                  off ? 'cursor-not-allowed opacity-55' : 'cursor-pointer',
                 )}
               >
-                <span
-                  class={cn(
-                    'mt-0.5 grid size-4 shrink-0 place-items-center rounded-full border',
-                    provider === p && 'border-primary',
-                  )}
-                  aria-hidden="true"
-                >
-                  {#if provider === p}<span class="bg-primary size-2 rounded-full"></span>{/if}
+                <input
+                  type="radio"
+                  name={`${uid}-provider`}
+                  value={p}
+                  checked={provider === p}
+                  disabled={off}
+                  onchange={() => setProvider(p)}
+                  class="accent-primary size-4 shrink-0"
+                />
+                <span class="flex flex-wrap items-center gap-1.5 text-[13.5px] font-semibold">
+                  {providerLabel(p)}
+                  {#if m.needsDnsAccount && !off}<Chip label={W.provider.needsDns} />{/if}
                 </span>
-                <span class="min-w-0 flex-1">
-                  <span class="flex flex-wrap items-center gap-1.5">
-                    <b class="text-[13.5px] font-semibold">{providerLabel(p)}</b>
-                    {#if m.needsDnsAccount && !off}<Chip label={W.provider.needsDns} />{/if}
-                  </span>
-                  <span class="text-muted-foreground mt-0.5 block text-xs">
-                    {providerCardHint(m, off)}
-                  </span>
-                </span>
-              </button>
+              </label>
             {/each}
           </div>
         </section>
       {/each}
-    </div>
+    </fieldset>
   {:else if step === 'connect'}
     <div class="space-y-4">
       <div class="space-y-1.5 sm:max-w-sm">
@@ -742,20 +738,33 @@
       <div aria-live="polite">
         {#if discover.isError}
           {@const issue = edgeErrorIssue(discover.error)}
-          {#if issue}<CodeNote {issue} />{:else}<InlineError
+          {#if issue?.code.replace(/^edge\./, '') === 'credentials_failed'}
+            <InlineError message={W.connect.refused} />
+          {:else if issue}<CodeNote {issue} />{:else}<InlineError
               message={edgeErrorMessage(discover.error)}
             />{/if}
           <p class="text-muted-foreground mt-1 text-sm">{W.connect.nothingSaved}</p>
         {/if}
       </div>
     </div>
+  {:else if failedTest}
+    <div class="space-y-3" role="alert">
+      <CodeNote compact issue={{ code: testOutcome?.code ?? 'credentials_failed' }} />
+      <ProviderAnswer detail={testOutcome?.detail} />
+      {#if CREDENTIAL_HELP[provider]}<p class="text-muted-foreground text-xs">
+          {CREDENTIAL_HELP[provider]}
+        </p>{/if}
+      {#if retest.error}<InlineError message={edgeErrorMessage(retest.error)} />{/if}
+    </div>
   {:else}
     <div class="space-y-4">
       <div class="bg-card rounded-lg border px-3 py-2" aria-live="polite">
         {#if connected}
-          <p class="flex items-center gap-2 py-1 text-sm font-medium">
+          <p
+            class="flex flex-wrap items-center gap-2 py-1 text-sm font-medium [overflow-wrap:anywhere]"
+          >
             <CircleCheck class="text-success size-4" aria-hidden="true" />
-            {W.location.connected}
+            {W.location.connected} · {name.trim()}
           </p>
         {/if}
         {#each discoveredLists as l (l.label)}
@@ -882,22 +891,11 @@
       {:else if create.error}
         <InlineError message={edgeErrorMessage(create.error)} />
       {/if}
-      {#if failedTest}
-        <CodeNote
-          issue={{
-            code: testOutcome?.code ?? 'credentials_failed',
-            subject: name,
-            detail: W.location.savedNotTested,
-          }}
-        />
-        <ProviderAnswer detail={testOutcome?.detail} />
-        {#if CREDENTIAL_HELP[provider]}
-          <p class="text-muted-foreground text-xs">{CREDENTIAL_HELP[provider]}</p>
-        {/if}
-        {#if retest.error}<InlineError message={edgeErrorMessage(retest.error)} />{/if}
-      {:else}
-        <p class="text-muted-foreground text-xs">{W.location.untrustedNote}</p>
-      {/if}
+      <p class="text-muted-foreground text-[13px]">
+        {meta.role === 'dns' && (meta.dnsOnly || dnsUse === 'dns')
+          ? 'Saving verifies the keys for DNS access.'
+          : W.location.untrustedNote}
+      </p>
     </div>
   {/if}
 </StepDialog>

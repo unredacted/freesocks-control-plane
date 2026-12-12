@@ -45,16 +45,18 @@
 
 {#if codes.length > 0}
   <fieldset class="mt-5 space-y-2">
-    <legend class="text-sm font-medium">A country's own addresses replaced, by country</legend>
+    <legend class="text-sm font-medium">Daily limits by country</legend>
     <p class="text-muted-foreground text-xs">
-      Replacements a day per node and transport for one country. Blank follows the line above.
+      Leave blank to use the fleet limit of {form.num('audience.replacesPerDay')} per node and transport.
+      Enter 0 for manual replacement only.
     </p>
     <div class="flex flex-wrap gap-3">
       {#each codes as code (code)}
         <label class="flex items-center gap-2 text-sm">
           <span class="w-8 font-mono">{code}</span>
           <Input
-            class="w-20"
+            class="w-20 max-sm:h-11"
+            placeholder={String(form.num('audience.replacesPerDay'))}
             inputmode="numeric"
             aria-label={`Replacements a day for ${code}'s own addresses`}
             aria-invalid={bad.has(code)}

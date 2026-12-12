@@ -10,7 +10,7 @@
    *   hint: string            one sentence (element id `<id>-hint`, for the control's aria-describedby)
    *   labelFor?: string       the control's id, so the name is its label
    *   flash?: boolean         ring it for a moment (a deep link landed here)
-   *   stack?: boolean         on a phone the control goes under the words (a number, a value)
+   *   stack?: boolean         stack a value and its unit on a phone
    *   control: Snippet
    *   message?: Snippet       under the line (an error, a note); hidden while it draws nothing
    */
@@ -42,7 +42,7 @@
 <div
   {id}
   class={cn(
-    'border-border/70 grid scroll-mt-24 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1.5 border-t px-4 py-3 transition-shadow duration-300 motion-reduce:transition-none sm:grid-cols-[minmax(0,1fr)_minmax(0,220px)] sm:px-[18px]',
+    'border-border/70 grid scroll-mt-24 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1.5 border-t px-4 py-2.5 transition-shadow duration-300 motion-reduce:transition-none sm:px-[18px]',
     flash && 'ring-ring/60 ring-2 ring-inset',
   )}
   data-slot="setting-row"
@@ -57,14 +57,16 @@
   </div>
   <div
     class={cn(
-      'flex min-w-0 items-center justify-end gap-2',
-      stack && 'max-sm:col-span-full max-sm:justify-start',
+      'flex min-w-0 flex-wrap items-center justify-end gap-2 max-w-36 sm:max-w-44',
+      stack && 'max-sm:w-20 max-sm:flex-col max-sm:gap-1',
     )}
   >
     {@render control()}
   </div>
   {#if message}
     <!-- Hidden while the snippet draws nothing (a line without a note). -->
-    <div class="col-span-full text-xs empty:hidden">{@render message()}</div>
+    <div class="col-span-full text-xs [overflow-wrap:anywhere] empty:hidden">
+      {@render message()}
+    </div>
   {/if}
 </div>

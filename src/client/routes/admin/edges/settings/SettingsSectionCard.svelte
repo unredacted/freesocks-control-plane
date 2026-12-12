@@ -50,6 +50,7 @@
     type AdjustedValue,
     type FlatConfig,
   } from './configDiff';
+  import { ALL_FIELDS } from './fields';
   import type { ConfigForm } from './form.svelte';
 
   interface Props {
@@ -59,6 +60,7 @@
     meta?: string;
     form: ConfigForm;
     paths: string[];
+    filtered?: boolean;
     collapsible?: boolean;
     open?: boolean;
     onToggle?: (open: boolean) => void;
@@ -74,6 +76,7 @@
     meta,
     form,
     paths,
+    filtered = false,
     collapsible = false,
     open = true,
     onToggle,
@@ -139,11 +142,11 @@
 
 <section
   id={`settings-${id}`}
-  class="bg-card scroll-mt-20 overflow-hidden rounded-xl border"
+  class="scroll-mt-20 [overflow-wrap:anywhere]"
   aria-labelledby={`settings-${id}-title`}
 >
   {#snippet heading()}
-    <span class="min-w-0 flex-1">
+    <span class="min-w-0 flex-1 lg:grid lg:grid-cols-[40%_1fr] lg:items-center lg:gap-4">
       <span class="flex flex-wrap items-center gap-x-2 gap-y-1">
         <span id={`settings-${id}-title`} class="text-[15px] font-semibold">{title}</span>
         {#if meta}<span class="text-muted-foreground text-[12.5px]">{meta}</span>{/if}
@@ -151,7 +154,7 @@
           <Badge variant="warning">{count} unsaved</Badge>
         {/if}
       </span>
-      <span class="text-muted-foreground mt-0.5 block text-[13px]">{description}</span>
+      <span class="text-muted-foreground mt-0.5 block text-[13px] lg:mt-0">{description}</span>
     </span>
   {/snippet}
   {#if collapsible}
@@ -162,17 +165,18 @@
         class="hover:bg-muted/40 focus-visible:ring-ring/50 flex w-full items-start gap-3 font-sans font-normal px-4 py-3 text-start outline-none focus-visible:ring-3 focus-visible:ring-inset disabled:cursor-default sm:px-[18px]"
         aria-expanded={shown}
         aria-controls={`settings-${id}-body`}
-        disabled={count > 0 || invalid}
+        disabled={filtered || count > 0 || invalid}
         onclick={() => onToggle?.(!open)}
       >
         {@render heading()}
-        <ChevronDown
-          class={cn(
-            'text-muted-foreground mt-1 size-4 shrink-0 transition-transform duration-200 motion-reduce:transition-none',
-            shown && 'rotate-180',
-          )}
-          aria-hidden="true"
-        />
+        {#if !filtered && !count && !invalid}<ChevronDown
+            class={cn(
+              'text-muted-foreground mt-1 size-4 shrink-0 transition-transform duration-200 motion-reduce:transition-none',
+              shown && 'rotate-180',
+            )}
+            aria-hidden="true"
+          />
+        {/if}
       </button>
     </h2>
   {:else}
@@ -194,9 +198,11 @@
   >
     <div class="min-h-0 overflow-hidden">
       <div class="border-t px-4 py-4">
-        {#key epoch}
-          {@render children()}
-        {/key}
+        <div inert={save.isPending}>
+          {#key epoch}
+            {@render children()}
+          {/key}
+        </div>
 
         {#if adjusted.length > 0}
           <div
@@ -221,11 +227,12 @@
         {#if count > 0 || invalid}
           <div class="mt-4 border-t pt-3">
             {#if count > 0}
-              <p class="text-sm font-medium">Changes to save</p>
+              <p class="text-sm font-medium">Save only {title}</p>
               <ul class="mt-1 space-y-0.5 text-sm" aria-label={`Pending changes in ${title}`}>
                 {#each changes as c (c.display)}
                   <li>
-                    <code class="text-xs">{c.display}</code>:
+                    <span>{ALL_FIELDS.find((f) => f.path === c.display)?.label ?? c.display}</span>
+                    ·
                     <span class="text-muted-foreground">{formatConfigValue(c.from)}</span>
                     <span aria-hidden="true"> &rarr; </span><span class="sr-only"> becomes </span>
                     <span class="font-medium">{formatConfigValue(c.to)}</span>

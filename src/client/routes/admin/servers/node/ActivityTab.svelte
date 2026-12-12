@@ -14,6 +14,7 @@
    *   runHref?: (runId) => string               where a setup run link goes
    *   limit?: number                            Recently: the newest N rows only
    */
+  import Link from '@client/components/Link.svelte';
   import { Button } from '@client/components/ui/button';
   import { Skeleton } from '@client/components/ui/skeleton';
   import { auditActionLabel } from '@client/lib/edgeCodes';
@@ -88,6 +89,7 @@
     {#each g.entries as e (e.id)}
       {@const detail = auditDetailLine(e.payload, listenerName)}
       <TimelineRow
+        class="max-sm:min-h-11 [overflow-wrap:anywhere]"
         time={withDays ? timeLabel(e.createdAt) : shortWhen(e.createdAt, now)}
         timeTitle={withDays ? null : whenLabel(e.createdAt, now)}
         tone={activityTone(e)}
@@ -101,8 +103,16 @@
   {/each}
 {/snippet}
 
+{#snippet failure()}
+  {#if relayQ.isError}
+    <AdminListState error={relayQ.error} onRetry={() => void relayQ.refetch()} />
+  {:else}
+    <AdminListState error={timelineQ.error} onRetry={() => void timelineQ.refetch()} />
+  {/if}
+{/snippet}
+
 {#if limit !== undefined}
-  {#if timelineQ.isPending}
+  {#if relayQ.isError || timelineQ.isError}{@render failure()}{:else if timelineQ.isPending}
     <Skeleton class="mx-4 mb-3 h-16" />
   {:else if all.length === 0}
     <p class="text-muted-foreground border-border/70 m-0 border-t px-4 py-3 text-sm sm:px-[18px]">
@@ -113,35 +123,61 @@
   {/if}
 {:else}
   <div class="space-y-3" data-testid="node-activity">
-    <div class="flex flex-wrap gap-2" role="group" aria-label="Show">
-      {#each ACTIVITY_FILTERS as f (f)}
-        <Chip
-          label={ACTIVITY_FILTER_LABELS[f]}
-          count={f === 'all' ? null : counts[f] || null}
-          pressed={filter === f}
-          onclick={() => {
-            filter = f;
-            shown = 40;
-          }}
-        />
-      {/each}
+    <div class="flex flex-wrap items-center justify-between gap-x-4 text-sm">
+      <p class="text-muted-foreground m-0">
+        Recent changes to this origin and its addresses. Open an event for details.
+      </p>
+      <Link
+        href="/admin/audit"
+        class="text-primary inline-flex min-h-11 items-center font-medium hover:underline"
+      >
+        Audit log →
+      </Link>
     </div>
-    {#if timelineQ.isPending}
+    {#if all.length}
+      <div class="flex flex-wrap gap-2" role="group" aria-label="Show">
+        {#each ACTIVITY_FILTERS as f (f)}
+          <Chip
+            class="max-sm:h-11"
+            label={ACTIVITY_FILTER_LABELS[f]}
+            count={f === 'all' ? null : counts[f] || null}
+            pressed={filter === f}
+            onclick={() => {
+              filter = f;
+              shown = 40;
+            }}
+          />
+        {/each}
+      </div>
+    {/if}
+    {#if relayQ.isError || timelineQ.isError}{@render failure()}{:else if timelineQ.isPending}
       <Skeleton class="h-40 w-full" />
-    {:else if timelineQ.isError}
-      <AdminListState error={timelineQ.error} onRetry={() => void timelineQ.refetch()} />
     {:else}
-      <Card>
+      <Card class="bg-popover">
         {#if filtered.length === 0}
           <p class="text-muted-foreground m-0 px-4 py-4 text-sm sm:px-[18px]">
             {all.length === 0 ? NODE_PAGE_EMPTY.noActivity : NODE_PAGE_EMPTY.noActivityFilter}
+            {#if filter !== 'all'}<Button
+                variant="link"
+                onclick={() => {
+                  filter = 'all';
+                  shown = 40;
+                }}
+              >
+                Show all activity
+              </Button>{/if}
           </p>
         {:else}
           <div class="[&>*:first-child]:border-t-0">{@render rows(true)}</div>
         {/if}
         {#snippet foot()}
           {#if filtered.length > shown}
-            <Button variant="link" size="sm" class="h-auto p-0" onclick={() => (shown += 40)}>
+            <Button
+              variant="link"
+              size="sm"
+              class="h-auto p-0 max-sm:min-h-11"
+              onclick={() => (shown += 40)}
+            >
               Show older
             </Button>
           {:else}

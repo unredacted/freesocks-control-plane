@@ -35,9 +35,9 @@ export const SETUP_STEPS: readonly SetupStep[] = [...SETUP_RAIL, 'done'];
 export const STEP_TITLES: Record<SetupStep, string> = {
   connect: 'Connect your backend',
   members: 'How members connect',
-  setup: 'Set it up',
+  setup: 'Review and set up',
   node: 'Add your first node',
-  reach: 'Reach censored countries',
+  reach: 'Provider addresses',
   done: 'Done',
 };
 
@@ -92,7 +92,7 @@ export const MEMBER_CARDS: readonly MemberCard[] = [
   {
     id: 'privacy',
     mode: 'privacy-reality',
-    line: 'Members reach the node at its own address, over REALITY.',
+    line: 'Connect directly to the node.',
     needs: null,
     recommended: true,
     reality: true,
@@ -100,16 +100,16 @@ export const MEMBER_CARDS: readonly MemberCard[] = [
   {
     id: 'ws',
     mode: 'freedom-ws',
-    line: 'Members reach the node through a CDN address.',
-    needs: 'Needs a provider account',
+    line: 'Connect through a CDN.',
+    needs: 'Needs a provider and DNS zone.',
     recommended: false,
     reality: false,
   },
   {
     id: 'reality',
     mode: 'freedom-reality',
-    line: 'Members reach the node through a load balancer address.',
-    needs: 'Needs a load balancer account',
+    line: 'Use a provider address.',
+    needs: 'Needs a load balancer account.',
     recommended: false,
     reality: true,
   },

@@ -53,15 +53,14 @@ describe('LoggingPrivacyCard last check line', () => {
     const text = mount(check());
     expect(text).toContain('Last checked 12 minutes ago (automatic): 4 profiles, no logging.');
     expect(text).toContain('No logging');
-    // One sentence shows; the rest, the hourly check included, is under More.
-    expect(text).toContain('Keeps client IPs out of node logs');
-    expect(text).not.toContain('FCP checks every hour');
+    // Show the schedule and restart impact before expanding technical details.
+    expect(text).toContain('FCP checks Remnawave profiles hourly and disables IP logging');
+    expect(text).toContain('restarts affected nodes');
+    expect(text).not.toContain('statsUserOnline');
     const more = [...document.querySelectorAll('button')].find((b) => b.textContent === 'More');
     more!.click();
     flushSync();
-    expect(document.body.textContent).toContain(
-      'FCP checks every hour and turns logging off on its own',
-    );
+    expect(document.body.textContent).toContain('statsUserOnline');
     expect(document.body.textContent).not.toMatch(/docs\/privacy|§/);
   });
 
@@ -88,4 +87,18 @@ describe('LoggingPrivacyCard last check line', () => {
   test('no em-dash in the copy', () => {
     expect(mount(check({ profilesSkipped: 1 }))).not.toContain('—');
   });
+});
+
+test('a restart needs a second decision and can be cancelled', () => {
+  mount(check());
+  const button = (label: string) =>
+    [...document.querySelectorAll('button')].find((b) => b.textContent?.trim() === label);
+  button('Disable IP logging on all nodes')!.click();
+  flushSync();
+  expect(button('Confirm restart')).toBeDefined();
+  expect(document.querySelector('[role=alert]')?.textContent).toContain('interrupt connections');
+  button('Cancel')!.click();
+  flushSync();
+  expect(button('Confirm restart')).toBeUndefined();
+  expect(button('Disable IP logging on all nodes')).toBeDefined();
 });

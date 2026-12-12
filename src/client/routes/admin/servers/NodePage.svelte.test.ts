@@ -192,7 +192,8 @@ describe('the node page', () => {
     expect(text).toContain('Modes it serves');
     expect(text).toContain('free-group');
     expect(text).toContain('Action needed');
-    expect(text).toContain('Check now');
+    expect(text.match(/Check now/g)).toHaveLength(1);
+    expect(text).toContain('Partial status');
   });
 
   test('a tab link carries the page query and names the tab', async () => {
@@ -216,8 +217,8 @@ describe('the node page', () => {
     const menu = document.querySelector('nav[aria-label="Advanced"]')!;
     expect([...menu.querySelectorAll('a')].map((a) => a.textContent?.trim())).toEqual([
       'Identity',
-      'Hosts',
-      'Transports, raw',
+      'Backend addresses',
+      'Profile and groups',
       'Replacements',
       'What apps receive',
       'Overrides',
@@ -425,7 +426,7 @@ describe('a fronted transport: what members get', () => {
     expect(p.text).toContain('Reached Fronted');
   });
 
-  test('a node nothing fronts: direct, its addresses in Details, Edit and ⋯ on the card', async () => {
+  test('a node nothing fronts: direct addresses and the shared port change are separate', async () => {
     const p = await page([address('by-hand')]);
     expect(p.line).toBeNull();
     expect(p.text).toContain('Reached Direct, 1 address');
@@ -434,10 +435,14 @@ describe('a fronted transport: what members get', () => {
     expect(p.text).toContain('Running');
     expect(p.text).toContain('tcp/443');
     const card = p.section.querySelector('[data-testid="transport-card"]')!;
-    const head = [...card.querySelectorAll(':scope > div:first-child button')].map(
-      (b) => b.textContent?.trim() || b.getAttribute('aria-label'),
+    const details = card.querySelector('[data-testid="transport-details"]')!;
+    expect(details.querySelector('[aria-label="Edit by-hand"]')).not.toBeNull();
+    expect(details.textContent).toContain('Add an address');
+    expect(details.textContent).not.toContain('Change port');
+    expect(card.textContent).toContain('Change port');
+    expect(p.section.querySelector('a[href*="part=transports"]')?.getAttribute('href')).toBe(
+      '/admin/servers/nodes/n-1?backend=panel-a&tab=advanced&part=transports',
     );
-    expect(head).toEqual(['Edit', 'More for reality-in']);
   });
 });
 
@@ -590,6 +595,36 @@ describe('Transports grouped by mode: the encrypted twin on its row', () => {
 });
 
 describe('review fixes', () => {
+  test('an uncertain port operation never reports the change as sent', async () => {
+    const path = '/api/v1/admin/servers/panel-a/port-changes';
+    const saved = ANSWERS[path];
+    try {
+      ANSWERS[path] = {
+        changes: [
+          {
+            id: 'c',
+            profileUuid: 'p',
+            transportTag: 'SECURE',
+            fromPort: 443,
+            toPort: 8443,
+            state: 'applying',
+            code: null,
+            nodes: [],
+            op: { state: 'outcome_unknown' },
+          },
+        ],
+      };
+      await mount('/admin/servers/nodes/n-1?backend=panel-a&tab=transports', NodePage as never, {
+        uuid: 'n-1',
+      });
+      const change = document.querySelector('[aria-labelledby="port-changes"]')!;
+      expect(change.textContent).toContain('outcome unknown');
+      expect(change.textContent).not.toContain('Sent.');
+      expect(change.querySelector('button')).toBeNull();
+    } finally {
+      ANSWERS[path] = saved;
+    }
+  });
   test('a failed edge summary read is an error with Retry, never "reach this node directly"', async () => {
     failing.add('/api/v1/admin/edges/summary');
     await mount('/admin/servers/nodes/n-1?backend=panel-a&tab=ways', NodePage as never, {
@@ -622,6 +657,28 @@ describe('review fixes', () => {
 });
 
 describe('the old origin details address', () => {
+  test('manual nodes keep old Hosts links but point to their own ports', async () => {
+    await mount('/admin/servers/origins/office-box?tab=advanced&part=hosts', OriginPage as never, {
+      slug: 'office-box',
+    });
+    const section = document.querySelector('[data-testid="node-advanced"]')!;
+    expect(section.textContent).toContain('no backend addresses');
+    const link = section.querySelector<HTMLAnchorElement>('a[href*="part=transports"]')!;
+    expect(link.textContent).toContain('Ports and Hosts plan');
+    link.click();
+    await tick();
+    expect(router.search).toBe('?tab=advanced&part=transports');
+  });
+
+  test('the replacement link carries the run to the new page', async () => {
+    await mount(
+      '/admin/servers/origins/node-a/details?tab=rotations&rotation=r1',
+      RelayPage as never,
+      { slug: 'node-a' },
+    );
+    expect(router.search).toBe('?backend=panel-a&rotation=r1&tab=advanced&part=replacements');
+  });
+
   test('a backend node lands on its node page, at the tab that holds it now', async () => {
     await mount('/admin/servers/origins/node-a/details?tab=edges&edge=e1', RelayPage as never, {
       slug: 'node-a',
