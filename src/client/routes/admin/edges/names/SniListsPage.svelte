@@ -21,9 +21,8 @@
   import { transportName } from '@client/lib/transportName';
   import { cn } from '@client/lib/utils';
   import type { SniTransport, SniTransportsView } from '../../../../../shared/contracts/sni';
-  import AddSniListDialog from './AddSniListDialog.svelte';
+  import { Button } from '@client/components/ui/button';
   import CheckBars from '../../servers/ui/CheckBars.svelte';
-  import EmptyState from '../../servers/ui/EmptyState.svelte';
   import Flag from '../../servers/ui/Flag.svelte';
   import StatusPill from '../../servers/ui/StatusPill.svelte';
   import { edgesPaths } from '../lib/routes';
@@ -45,17 +44,21 @@
       queryKey: sniKeys.transports(slug),
       queryFn: () => fetchTransports(slug),
     })),
-    combine: (rs) => rs.map((r) => r.data ?? null),
+    combine: (rs) => rs.map((r) => ({ data: r.data ?? null, failed: r.isError, retry: r.refetch })),
   }));
   const trees = serverTreesQuery(() => backends);
   let byBackend = $derived(
     new Map(
       backends.map((slug, i) => [
         slug,
-        { view: (views[i] ?? null) as SniTransportsView | null, tree: trees[i]?.data ?? null },
+        {
+          view: (views[i]?.data ?? null) as SniTransportsView | null,
+          tree: trees[i]?.data ?? null,
+        },
       ]),
     ),
   );
+  const transportError = $derived(views.some((v) => v.failed));
   let allRead = $derived(backends.every((b) => byBackend.get(b)?.view));
   let transports = $derived(
     backends.flatMap((b) =>
@@ -69,35 +72,43 @@
       using: transports.filter((x) => x.t.list?.slug === d.family.slug),
     })),
   );
-  let line = $derived(
-    `${cards.length} ${cards.length === 1 ? 'SNI list' : 'SNI lists'} · REALITY borrows these names, and each node shows them in turn`,
-  );
-
   const pillOf = (backend: string, t: SniTransport) => {
     const sw = byBackend.get(backend)?.view?.switches;
     return sw ? transportPill(namesStep(t, sw, null), t) : null;
   };
   const barsOf = (backend: string, t: SniTransport) =>
     transportBars(byBackend.get(backend)?.tree?.nodes ?? [], t);
-
-  let addOpen = $state(false);
 </script>
 
-<SnisHeader current="lists" {line} />
+<SnisHeader current="lists" />
 
 {#if read.families.isPending}
   <div class="grid gap-4 md:grid-cols-2">
     <Skeleton class="h-48 w-full" /><Skeleton class="h-48 w-full" />
   </div>
 {:else if read.families.isError}
-  <p class="text-destructive text-sm">{sniErrorWords(codeOf(read.families.error))}</p>
-{:else if (read.families.data?.families.length ?? 0) === 0}
-  <EmptyState
-    title="No SNI list yet"
-    body="A REALITY transport borrows the names on an SNI list. Make one with its cover site; FCP checks every name against it before a member gets it."
-    action={{ label: 'New SNI list', onclick: () => (addOpen = true) }}
-  />
-{:else}
+  <p role="alert" class="text-destructive text-sm">
+    Could not load SNI lists. {sniErrorWords(codeOf(read.families.error))}
+  </p>
+  <Button variant="outline" onclick={() => read.families.refetch()}>Retry</Button>
+{:else if read.families.data?.families.length}
+  {#if read.details.error || transportError}
+    <div
+      role="alert"
+      class="bg-warning-soft mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg p-3 text-sm"
+    >
+      Some lists or transports could not be read.
+      <Button
+        variant="outline"
+        onclick={() => {
+          read.retryDetails();
+          for (const v of views) if (v.failed) void v.retry();
+        }}
+      >
+        Retry
+      </Button>
+    </div>
+  {/if}
   <ul class="grid gap-4 md:grid-cols-2" aria-label="SNI lists">
     {#each read.families.data?.families ?? [] as f (f.id)}
       {@const entry = cards.find((c) => c.card.slug === f.slug)}
@@ -109,7 +120,7 @@
             <h2 class="flex flex-wrap items-center gap-2">
               <Link
                 href={edgesPaths.family(f.slug)}
-                class="focus-visible:ring-ring/50 rounded-sm text-base font-semibold outline-none after:absolute after:inset-0 after:rounded-xl focus-visible:ring-3"
+                class="focus-visible:ring-ring/50 [overflow-wrap:anywhere] rounded-sm text-base font-semibold outline-none after:absolute after:inset-0 after:rounded-xl focus-visible:ring-3"
               >
                 {f.label}
               </Link>
@@ -118,10 +129,15 @@
               {/if}
             </h2>
             <p class="text-muted-foreground mt-0.5 text-sm">
-              {entry?.card.usedBy ?? ''}
+              {f.counts.total}
+              {f.counts.total === 1 ? 'SNI' : 'SNIs'}{entry && f.bindings
+                ? ` · ${entry.card.usedBy}`
+                : ''}
             </p>
-            <p class="text-muted-foreground/80 mt-0.5 truncate font-mono text-xs">
-              {f.target.address}:{f.target.port}{f.network ? ` · ${f.network.label}` : ''}
+            <p class="text-muted-foreground/80 mt-0.5 break-all font-mono text-xs">
+              Cover site · {f.target.address}:{f.target.port}{f.network
+                ? ` · ${f.network.label}`
+                : ''}
             </p>
           </div>
           <ChevronRight
@@ -130,11 +146,12 @@
           />
         </div>
 
-        {#if entry && entry.card.countries.length > 0}
+        {#if entry && f.counts.total && entry.card.countries.length > 0}
           <ul
             class="mt-3 flex flex-wrap gap-x-4 gap-y-1.5 px-4 text-sm sm:px-[18px]"
-            aria-label="Works in"
+            aria-label="Usable by country"
           >
+            <li class="text-muted-foreground text-xs self-center">Usable</li>
             {#each entry.card.countries as c (c.cc)}
               <li class="inline-flex items-center gap-1.5" title={c.label}>
                 <Flag code={c.cc} size="sm" />
@@ -151,17 +168,23 @@
               </li>
             {/each}
           </ul>
-        {:else if !entry}
+        {:else if !entry && !read.details.errorOf[f.slug]}
           <div class="px-4 pt-3 sm:px-[18px]"><Skeleton class="h-4 w-48" /></div>
         {/if}
 
         <div class="mt-4 flex-1 border-t">
-          {#if !entry || (f.bindings > 0 && !allRead)}
+          {#if read.details.errorOf[f.slug]}
+            <p class="text-warning px-4 py-3 text-sm">List details unavailable</p>
+          {:else if f.bindings && transportError && !entry?.using.length}
+            <p class="text-warning px-4 py-3 text-sm">Transport details unavailable</p>
+          {:else if !entry || (f.bindings > 0 && !allRead && !transportError)}
             <div class="px-4 py-3"><Skeleton class="h-8 w-full" /></div>
           {:else if entry.using.length === 0}
             <p class="text-muted-foreground px-4 py-3 text-sm sm:px-[18px]">
               {f.bindings === 0
-                ? 'No transport uses it yet. Open a node’s REALITY transport and choose Add an SNI list, or pick one on the list’s page.'
+                ? f.counts.total
+                  ? 'Choose a REALITY transport in list settings.'
+                  : 'Open this list to add or find names.'
                 : 'Its transports are not on any backend as Servers last read them.'}
             </p>
           {:else}
@@ -191,5 +214,3 @@
     {/each}
   </ul>
 {/if}
-
-<AddSniListDialog bind:open={addOpen} />

@@ -2,8 +2,8 @@
   /**
    * SNIs as rows (the SNIs view's groups, one SNI list's page): the SNI in
    * mono (a button that opens its sheet) with its list under it, ONE state
-   * pill, then a cell per censored country under its flag: a dot for what is
-   * known there (green works, amber reported, red blocked, a hollow ring when
+   * pill, then a cell per censored country under its flag: a symbol for what is
+   * known there (green works, amber reported, red blocked, a dash when
    * nothing is), or the SNI's place in that country's order when it is
    * preferred there. On a phone the cells sit under the name.
    *
@@ -25,6 +25,10 @@
   import { tick } from 'svelte';
   import { flip } from 'svelte/animate';
   import { prefersReducedMotion } from 'svelte/motion';
+  import Check from '@lucide/svelte/icons/check';
+  import Ban from '@lucide/svelte/icons/ban';
+  import TriangleAlert from '@lucide/svelte/icons/triangle-alert';
+  import Minus from '@lucide/svelte/icons/minus';
   import ChevronDown from '@lucide/svelte/icons/chevron-down';
   import ChevronUp from '@lucide/svelte/icons/chevron-up';
   import GripVertical from '@lucide/svelte/icons/grip-vertical';
@@ -52,10 +56,10 @@
   const cols = $derived(
     [
       ordered ? '52px' : null,
-      'minmax(0,1fr)',
-      'minmax(96px,auto)',
+      'minmax(128px,1fr)',
+      'minmax(154px,auto)',
       ...curated.map(() => '34px'),
-      ordered && action ? '104px' : ordered ? '64px' : action ? '44px' : null,
+      '104px',
     ]
       .filter(Boolean)
       .join(' '),
@@ -108,11 +112,12 @@
     }
   }
 
-  const DOT: Record<CountryCell['tone'], string> = {
-    ok: 'bg-success-solid',
-    warn: 'bg-warning',
-    bad: 'bg-destructive',
-    none: 'border-muted-foreground/45 border bg-transparent',
+  const SYMBOL = { ok: Check, bad: Ban, warn: TriangleAlert, none: Minus };
+  const COLOR = {
+    ok: 'text-success',
+    bad: 'text-destructive',
+    warn: 'text-warning',
+    none: 'text-muted-foreground/60',
   };
   const RANK: Record<CountryCell['tone'], string> = {
     ok: 'bg-success-soft text-success',
@@ -123,8 +128,9 @@
 </script>
 
 {#snippet cell(c: CountryCell, small: boolean)}
+  {@const Icon = SYMBOL[c.tone]}
   <span
-    class={cn('inline-flex items-center justify-center', small ? 'gap-1' : 'size-[22px]')}
+    class={cn('inline-flex items-center justify-center', small ? 'gap-0.5' : 'size-[22px]')}
     title={c.label}
   >
     {#if small}<Flag code={c.cc} size="sm" decorative />{/if}
@@ -139,13 +145,13 @@
         {c.rank}
       </span>
     {:else}
-      <span class={cn('size-2 rounded-full', DOT[c.tone])} aria-hidden="true"></span>
+      <Icon class={cn('size-3.5', COLOR[c.tone])} aria-hidden="true" />
     {/if}
     <span class="sr-only">{c.label}</span>
   </span>
 {/snippet}
 
-<div class="text-sm" role="table" aria-label={label}>
+<div class="overflow-x-auto text-sm" role="table" aria-label={label}>
   <div
     role="row"
     class="text-muted-foreground hidden items-center gap-x-3 border-b px-4 py-2 text-[11px] font-semibold tracking-wide uppercase sm:grid"
@@ -167,7 +173,7 @@
         role="row"
         animate:flip={{ duration: flipMs }}
         class={cn(
-          'bg-card grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1.5 px-4 py-2.5 sm:[grid-template-columns:var(--cols)]',
+          'bg-card grid grid-cols-12 items-center gap-y-1 px-4 py-2 sm:gap-x-3 sm:py-2.5 sm:[grid-template-columns:var(--cols)]',
           dragOver === i && dragFrom !== i && 'ring-primary ring-2 ring-inset',
           dragFrom === i && 'opacity-50',
         )}
@@ -211,10 +217,13 @@
             </span>
           </span>
         {/if}
-        <span role="cell" class="min-w-0 max-sm:row-span-2">
-          {#if ordered}
+        <span role="cell" class="min-w-0 max-sm:col-span-7">
+          {#if r.rank}
             <span
-              class="bg-primary/15 text-primary me-1.5 inline-flex h-5 min-w-5 items-center justify-center rounded-full px-1 align-middle font-mono text-[11px] font-semibold tabular-nums sm:hidden"
+              class={cn(
+                'bg-primary/15 text-primary me-1.5 inline-flex h-5 min-w-5 items-center justify-center rounded-full px-1 align-middle font-mono text-[11px] font-semibold tabular-nums',
+                ordered && 'sm:hidden',
+              )}
               aria-hidden="true"
             >
               {r.rank}
@@ -223,8 +232,9 @@
           <button
             type="button"
             class={cn(
-              'focus-visible:ring-ring/50 max-w-full truncate rounded-sm text-start align-middle font-mono text-[13px] outline-none hover:underline focus-visible:ring-3',
-              ordered ? 'inline-block max-w-[calc(100%-2rem)] sm:block sm:max-w-full' : 'block',
+              'focus-visible:ring-ring/50 max-w-full max-sm:min-h-11 break-all rounded-sm text-start text-primary font-medium align-middle font-mono text-[13px] outline-none hover:underline focus-visible:ring-3',
+              r.rank ? 'inline-block max-w-[calc(100%-2rem)]' : 'block',
+              ordered && 'sm:block sm:max-w-full',
             )}
             onclick={() => onOpen(r.name)}
           >
@@ -234,8 +244,12 @@
             <span class="text-muted-foreground block truncate text-xs">{r.page.list.label}</span>
           {/if}
         </span>
-        <span role="cell" class="justify-self-end max-sm:self-start sm:justify-self-start">
-          <StatusPill kind={r.pill.kind} label={r.pill.label} />
+        <span role="cell" class="min-w-0 max-sm:col-span-5 max-sm:justify-self-end">
+          <StatusPill
+            class="max-sm:h-auto max-sm:min-h-6 max-sm:whitespace-normal max-sm:[&>span:last-child]:text-clip max-sm:[&>span:last-child]:whitespace-normal"
+            kind={r.pill.kind}
+            label={r.pill.label}
+          />
         </span>
         {#each r.cells as c (c.cc)}
           <span role="cell" class="hidden justify-center sm:flex">{@render cell(c, false)}</span>
@@ -248,12 +262,16 @@
         {#if action || ordered}
           <span
             role="cell"
-            class="flex items-center justify-end gap-0.5 max-sm:col-start-2 max-sm:-me-2 max-sm:self-end"
+            class={cn(
+              'flex items-center justify-end gap-0.5 max-sm:col-end-13 max-sm:row-start-2 max-sm:-me-2',
+              ordered ? 'max-sm:col-start-7' : 'max-sm:col-start-11',
+            )}
           >
             {#if ordered}
               <Button
                 variant="ghost"
                 size="icon-sm"
+                class="max-sm:size-11"
                 aria-label={`Move ${r.name} up`}
                 disabled={i === 0}
                 onclick={() => move(i, -1)}
@@ -263,6 +281,7 @@
               <Button
                 variant="ghost"
                 size="icon-sm"
+                class="max-sm:size-11"
                 aria-label={`Move ${r.name} down`}
                 disabled={i === rows.length - 1}
                 onclick={() => move(i, 1)}
@@ -274,8 +293,17 @@
           </span>
         {/if}
         {#if curated.length > 0}
-          <!-- On a phone the countries take the row's whole width, under the name and pill. -->
-          <span role="cell" class="col-span-2 flex flex-wrap gap-x-2.5 gap-y-1 sm:hidden">
+          <span
+            role="cell"
+            class={cn(
+              'row-start-2 flex flex-wrap gap-x-1.5 gap-y-1 sm:hidden',
+              ordered
+                ? 'col-span-6 max-[370px]:grid max-[370px]:grid-cols-2'
+                : action
+                  ? 'col-span-10'
+                  : 'col-span-full',
+            )}
+          >
             {#each r.cells as c (c.cc)}{@render cell(c, true)}{/each}
           </span>
         {/if}

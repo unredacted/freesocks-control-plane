@@ -21,6 +21,7 @@
    *   checksFrom  countries its list's checks from inside run from
    *   onClose
    */
+  import { placeName } from './lib/snisModel';
   import { createQueries, useQueryClient } from '@tanstack/svelte-query';
   import { toast } from 'svelte-sonner';
   import * as Sheet from '@client/components/ui/sheet';
@@ -275,8 +276,11 @@
     if (!o) onClose();
   }}
 >
-  <Sheet.Content side="right" class="gap-0 sm:max-w-xl">
-    <Sheet.Header class="border-b">
+  <Sheet.Content
+    side="right"
+    class="gap-0 sm:max-w-xl [overflow-wrap:anywhere] max-sm:[&_button]:min-h-11 max-sm:[&_select]:min-h-11 max-sm:[&_button]:whitespace-normal max-sm:[&_button]:h-auto [&_select]:max-w-full [&_button]:max-w-full"
+  >
+    <Sheet.Header class="border-b pe-12">
       <Sheet.Title class="font-mono break-all">{name ?? 'SNI'}</Sheet.Title>
       <Sheet.Description>
         {#if page?.list.router}
@@ -292,22 +296,20 @@
       </Sheet.Description>
     </Sheet.Header>
 
-    <div class="flex-1 space-y-6 overflow-y-auto p-4 text-sm">
+    <div class="flex-1 space-y-4 overflow-y-auto p-4 text-sm">
       <section class="space-y-1" aria-label="Where it stands">
         {#if rank !== null && preferState}
-          <p>
-            <span class="font-medium">Preferred {whereWords(country)}, number {rank}.</span>
-            {PREFERENCE_STATE_WORDS[preferState]}
-          </p>
+          <p class="font-medium">Preferred {whereWords(country)}, number {rank}.</p>
+          {#if preferState !== 'active'}<p>{PREFERENCE_STATE_WORDS[preferState]}</p>{/if}
         {/if}
         {#if page && reason}
           <p class="flex items-start gap-2">
             <StatusDot dot="red" class="mt-1.5" />
             <span>
-              Not usable {whereWords(country)}. {notUsableSentence(reason, page, country)}
+              {notUsableSentence(reason, page, country)}
             </span>
           </p>
-        {:else if row && status}
+        {:else if row && status && (!preferState || preferState === 'active')}
           <p class="flex items-start gap-2">
             <StatusDot dot={status.dot} class="mt-1.5" />
             <span>{deliverySentence(row)}</span>
@@ -318,6 +320,101 @@
         {/if}
       </section>
 
+      {#if row && page}
+        <section class="space-y-1.5">
+          {@render section('Transports using this list')}
+          {#if ports.length === 0}
+            <p class="text-muted-foreground">No transport uses this list yet.</p>
+          {:else}
+            <ul class="space-y-1">
+              {#each ports as b (b.id)}
+                <li>
+                  {transportName(b.inboundTag)}
+                  <span class="text-muted-foreground">on {b.backendSlug}</span>
+                </li>
+              {/each}
+            </ul>
+            <p class="text-muted-foreground">
+              {row.delivery.nodes === 0
+                ? 'No node on these transports is fronted yet.'
+                : `Across all countries, members get this name on ${row.delivery.inUseOn} of ${row.delivery.nodes} ${row.delivery.nodes === 1 ? 'node' : 'nodes'}.`}
+            </p>
+          {/if}
+          <Link
+            href={edgesPaths.family(page.list.slug)}
+            class="text-primary inline-flex items-center max-sm:min-h-11 text-sm underline underline-offset-4"
+          >
+            Open {page.list.label}
+          </Link>
+        </section>
+      {/if}
+      <section class="space-y-3 bg-card rounded-lg border p-3" aria-label="Country preferences">
+        {@render section('Country preferences')}
+        <p class="text-muted-foreground text-xs">
+          Changes save immediately. A block takes priority over any preference in that country.
+        </p>
+        {#if curated.length > 0 || country === EVERYWHERE}
+          <div class="flex flex-wrap items-center gap-2">
+            <label class="sr-only" for={`${uid}-prefer`}>Country to prefer it in</label>
+            <select id={`${uid}-prefer`} bind:value={preferWhere} class={SELECT}>
+              <option value={EVERYWHERE}>Everywhere</option>
+              {#each curated as cc (cc)}<option value={cc}>{placeName(cc)}</option>{/each}
+            </select>
+            {#if rankIn(preferWhere) !== null}
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={busy}
+                onclick={() => prefer(preferWhere, false)}
+              >
+                Stop preferring
+              </Button>
+            {:else}
+              <Button
+                variant="default"
+                size="sm"
+                disabled={busy || !name || preferFull}
+                onclick={() => prefer(preferWhere, true)}
+              >
+                Prefer {whereWords(preferWhere)}
+              </Button>
+            {/if}
+            {#if preferFull}
+              <p class="text-muted-foreground basis-full text-xs">{fullWords(preferWhere)}</p>
+            {/if}
+          </div>
+        {/if}
+
+        {#if row && page}
+          {#if curated.length > 0}
+            <div class="flex flex-wrap items-center gap-2">
+              <label class="sr-only" for={`${uid}-block`}>Country to block it in</label>
+              <select id={`${uid}-block`} bind:value={where} class={SELECT}>
+                {#each curated as cc (cc)}<option value={cc}>{placeName(cc)}</option>{/each}
+              </select>
+              {#if row.blockedIn.includes(where)}
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={busy}
+                  onclick={() => judge(where, 'unknown')}
+                >
+                  Unblock in {where}
+                </Button>
+              {:else}
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={busy}
+                  onclick={() => judge(where, 'blocked')}
+                >
+                  Block in {where}
+                </Button>
+              {/if}
+            </div>
+          {/if}
+        {/if}
+      </section>
       {#if row && page}
         <section class="space-y-1.5">
           {@render section('Checks')}
@@ -367,7 +464,7 @@
               {#each states as s (s.cc)}
                 {@const v = row.vantage.find((x) => x.country === s.cc)}
                 {@const said = v ? vantageSuggestionWords(v) : null}
-                <li class="px-2.5 py-1.5">
+                <li class={s.cc === country ? 'bg-primary/5 px-2.5 py-1.5' : 'px-2.5 py-1.5'}>
                   <p class="flex flex-wrap items-baseline gap-x-2">
                     <span class="w-7 font-medium">{s.cc}</span>
                     <span
@@ -435,33 +532,6 @@
           {/each}
         </section>
 
-        <section class="space-y-1.5">
-          {@render section('Ports and nodes')}
-          {#if ports.length === 0}
-            <p class="text-muted-foreground">No port uses its list yet.</p>
-          {:else}
-            <ul class="space-y-1">
-              {#each ports as b (b.id)}
-                <li>
-                  {transportName(b.inboundTag)}
-                  <span class="text-muted-foreground">on {b.backendSlug}</span>
-                </li>
-              {/each}
-            </ul>
-            <p class="text-muted-foreground">
-              {row.delivery.nodes === 0
-                ? 'No node behind these ports is fronted yet.'
-                : `Handed out on ${row.delivery.inUseOn} of ${row.delivery.nodes} ${row.delivery.nodes === 1 ? 'node' : 'nodes'}.`}
-            </p>
-          {/if}
-          <Link
-            href={edgesPaths.family(page.list.slug)}
-            class="text-primary text-sm underline underline-offset-4"
-          >
-            Open the list
-          </Link>
-        </section>
-
         {#if history.length > 0}
           <section class="space-y-1.5">
             {@render section('History')}
@@ -472,69 +542,12 @@
         {/if}
       {/if}
 
-      <section class="space-y-3 border-t pt-4" aria-label="Actions">
-        {@render section('Actions')}
-        {#if curated.length > 0 || country === EVERYWHERE}
-          <div class="flex flex-wrap items-center gap-2">
-            <label class="sr-only" for={`${uid}-prefer`}>Country to prefer it in</label>
-            <select id={`${uid}-prefer`} bind:value={preferWhere} class={SELECT}>
-              <option value={EVERYWHERE}>Everywhere</option>
-              {#each curated as cc (cc)}<option value={cc}>{cc}</option>{/each}
-            </select>
-            {#if rankIn(preferWhere) !== null}
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={busy}
-                onclick={() => prefer(preferWhere, false)}
-              >
-                Stop preferring
-              </Button>
-            {:else}
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={busy || !name || preferFull}
-                onclick={() => prefer(preferWhere, true)}
-              >
-                Prefer {whereWords(preferWhere)}
-              </Button>
-            {/if}
-            {#if preferFull}
-              <p class="text-muted-foreground basis-full text-xs">{fullWords(preferWhere)}</p>
-            {/if}
-          </div>
-        {/if}
-
-        {#if row && page}
-          {#if curated.length > 0}
-            <div class="flex flex-wrap items-center gap-2">
-              <label class="sr-only" for={`${uid}-block`}>Country to block it in</label>
-              <select id={`${uid}-block`} bind:value={where} class={SELECT}>
-                {#each curated as cc (cc)}<option value={cc}>{cc}</option>{/each}
-              </select>
-              {#if row.blockedIn.includes(where)}
-                <Button
-                  variant="outline"
-                  size="sm"
-                  disabled={busy}
-                  onclick={() => judge(where, 'unknown')}
-                >
-                  Unblock in {where}
-                </Button>
-              {:else}
-                <Button
-                  variant="outline"
-                  size="sm"
-                  disabled={busy}
-                  onclick={() => judge(where, 'blocked')}
-                >
-                  Block in {where}
-                </Button>
-              {/if}
-            </div>
-          {/if}
-
+      {#if row && page}
+        <section class="space-y-3 border-t pt-4" aria-label="List actions">
+          {@render section('List actions')}
+          <p class="text-muted-foreground text-xs">
+            These changes apply across countries on {page.list.label}.
+          </p>
           <!-- A router list's SNI has it under its checks, beside where its own site lives. -->
           {#if !row.site && (row.useAnyway || offersUseAnyway(row))}
             <div>
@@ -561,7 +574,7 @@
             </div>
           {/if}
 
-          <div class="flex flex-wrap gap-2 border-t pt-3">
+          <div class="flex flex-wrap gap-2">
             {#if row.status === 'retired'}
               <Button variant="outline" size="sm" disabled={busy} onclick={() => act('reactivate')}>
                 Bring back
@@ -578,15 +591,15 @@
             {/if}
             {#if row.status !== 'burned'}
               <Button variant="outline" size="sm" disabled={busy} onclick={() => (burnOpen = true)}>
-                Burn
+                Block everywhere permanently
               </Button>
             {/if}
             <Button variant="ghost" size="sm" disabled={busy} onclick={() => act('recheck')}>
               Check again
             </Button>
           </div>
-        {/if}
-      </section>
+        </section>
+      {/if}
     </div>
   </Sheet.Content>
 </Sheet.Root>
@@ -604,10 +617,10 @@
 />
 <ConfirmDialog
   bind:open={burnOpen}
-  title={`Burn ${name ?? 'this SNI'}?`}
-  body="A burned SNI leaves every member's list at once and can never be used again."
+  title={`Permanently block ${name ?? 'this SNI'}?`}
+  body="This name leaves every member's list immediately. No list can ever use it again."
   typed="burn"
-  confirmLabel="Burn"
+  confirmLabel="Block permanently"
   danger
   onConfirm={() => {
     burnOpen = false;

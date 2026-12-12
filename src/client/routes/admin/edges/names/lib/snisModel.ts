@@ -1,6 +1,6 @@
 /**
  * The SNIs tab as the Servers rehaul draws it (pure, unit-tested in
- * snisModel.test.ts): every SNI in one of three groups, each row with ONE
+ * snisModel.test.ts): every SNI in one of four groups, each row with ONE
  * state pill and a cell per censored country (works, blocked, reported, or
  * its place in that country's order); the problems worth an operator's time;
  * and each SNI list as a card.
@@ -11,9 +11,7 @@
  *               its cover site, or outside its list's network
  *   Not in use  the rest, for now: being checked, list off, no transport, retired
  *
- * The same counts feed the header, the group chips and the tables, and the
- * same problem list feeds the Action needed card and every badge that counts
- * it, so no two places can disagree.
+ * The same counts feed the group chips and tables.
  */
 import { countryName } from '@client/lib/countries';
 import type {
@@ -258,13 +256,6 @@ export function snisView(
     idle: rows.idle.length,
   };
   return { rows, counts, total: names.length };
-}
-
-/** The SNIs view's line under its title: "22 SNIs on 2 SNI lists · 3 to look at". */
-export function snisLine(total: number, lists: number, problems: number): string {
-  const parts = [`${plural(total, 'SNI')} on ${plural(lists, 'SNI list')}`];
-  if (problems > 0) parts.push(`${problems} to look at`);
-  return parts.join(' · ');
 }
 
 // --- problems ---------------------------------------------------------------------------------

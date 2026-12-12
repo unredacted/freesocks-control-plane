@@ -60,9 +60,10 @@ const family = {
   requireH2: false,
   network: null,
   bindings: 1,
-  counts: { total: 4, ready: 3, waiting: 0, failing: 1, suspended: 0, retired: 0, burned: 0 },
+  counts: { total: 5, ready: 4, waiting: 0, failing: 1, suspended: 0, retired: 0, burned: 0 },
 };
 
+const reads: string[] = [];
 const answers: Record<string, unknown> = {};
 const puts: Array<{ path: string; body: unknown }> = [];
 let hold: Promise<void> | null = null;
@@ -72,8 +73,9 @@ vi.mock('@client/lib/api', async (importOriginal) => {
   return {
     ...real,
     apiClient: {
-      get: (path: string) =>
-        path in answers
+      get: (path: string) => {
+        reads.push(path);
+        return path in answers
           ? Promise.resolve(answers[path])
           : new Promise((_, reject) =>
               setTimeout(
@@ -83,7 +85,8 @@ vi.mock('@client/lib/api', async (importOriginal) => {
                   ),
                 5,
               ),
-            ),
+            );
+      },
       post: () => Promise.reject(new Error('no writes')),
       patch: () => Promise.reject(new Error('no writes')),
       put: (path: string, body: { country: string; names: string[] }) => {
@@ -174,6 +177,7 @@ afterEach(() => {
   document.body.innerHTML = '';
   for (const k of Object.keys(answers)) delete answers[k];
   puts.length = 0;
+  reads.length = 0;
   hold = null;
 });
 
@@ -205,7 +209,9 @@ describe('the SNIs view', () => {
   test('the country bar is Everywhere and the censored countries', async () => {
     serve(null);
     await mount('/admin/servers/snis');
-    const tabs = [...document.querySelectorAll('[role="tab"]')].map((t) => t.textContent?.trim());
+    const tabs = [...document.querySelectorAll('[aria-label="Country"] button')].map((t) =>
+      t.textContent?.trim(),
+    );
     expect(tabs).toEqual(['Everywhere', 'IR', 'CN']);
     buttons('IR')[0]!.click();
     await settle();
@@ -298,7 +304,7 @@ describe('the SNIs view', () => {
     expect(buttons('Find a list for it').length).toBe(1);
   });
 
-  test('the problem count is one number: the line, the view link and Action needed', async () => {
+  test('the view link counts names and Action needed counts problems', async () => {
     // Preferred in IR but blocked there, and the stranded name: two problems.
     serve(null, { IR: ['blocked.example'] });
     answers[`${BASE}/preferences?country=IR`] = {
@@ -308,11 +314,11 @@ describe('the SNIs view', () => {
     };
     await mount('/admin/servers/snis');
     const text = document.body.textContent?.replace(/\s+/g, ' ') ?? '';
-    expect(text).toContain('5 SNIs on 1 SNI list · 2 to look at');
+    expect(text).not.toContain('2 to look at');
     const link = [...document.querySelectorAll('nav[aria-label="SNIs"] a')].find((a) =>
       a.textContent?.includes('SNIs'),
     )!;
-    expect(link.textContent?.replace(/\s+/g, ' ').trim()).toBe('SNIs 2');
+    expect(link.textContent?.replace(/\s+/g, ' ').trim()).toBe('SNIs 5');
     const card = document.querySelector('section[aria-labelledby]')!;
     expect(card.textContent?.replace(/\s+/g, ' ')).toContain('Action needed 2');
     expect(card.querySelectorAll('[data-slot="problem-row"]').length).toBe(2);
@@ -358,7 +364,7 @@ describe('the SNIs view', () => {
     serve(null);
     await mount('/admin/servers/snis');
     const link = [...document.querySelectorAll('a')].find((a) =>
-      a.textContent?.includes('Switches, checks from inside and limits are in'),
+      a.textContent?.includes('SNI settings'),
     );
     expect(link?.getAttribute('href')).toBe('/admin/servers/settings/advanced?group=snis');
     // No sheet opens over the SNIs view any more.
@@ -376,9 +382,55 @@ describe('the SNIs view', () => {
     await mount('/admin/servers/snis?find=1&list=list-a');
     const dialog = document.querySelector('[role="dialog"]')!;
     expect(dialog.textContent).toContain('Step 2 of 3');
-    expect(dialog.textContent).toContain('Ask its cover site and the certificate logs');
+    expect(dialog.textContent).toContain('Search the cover site');
     // The rail keeps what was picked.
     expect(dialog.textContent).toContain('List A');
+  });
+
+  test('the first visit starts with a list and skips the blank network query', async () => {
+    serve([]);
+    answers[`${BASE}/families`] = { families: [] };
+    await mount('/admin/servers/snis');
+    expect(buttons('New SNI list')).toHaveLength(1);
+    expect(buttons('Add SNIs')).toHaveLength(0);
+    expect(reads.some((path) => path.includes('/hunt/networks/'))).toBe(false);
+    buttons('New SNI list')[0]!.click();
+    await settle();
+    expect(document.querySelector('[role="dialog"]')).toBeTruthy();
+  });
+
+  test('filtering preferred names keeps the full order intact', async () => {
+    serve(['two.example', 'three.example']);
+    await mount('/admin/servers/snis?country=IR');
+    const filter = document.querySelector<HTMLInputElement>('[aria-label="Filter SNIs"]')!;
+    filter.value = 'THREE';
+    filter.dispatchEvent(new Event('input', { bubbles: true }));
+    await settle();
+    expect(rows('Preferred in Iran, in order')).toEqual(['three.example']);
+    expect(buttons('Move three.example up')).toHaveLength(0);
+    expect(rows('Blocked')).toEqual([]);
+    buttons('Clear filter')[0]!.click();
+    await settle();
+    expect(rows('Preferred in Iran, in order')).toEqual(['two.example', 'three.example']);
+    expect(puts).toHaveLength(0);
+  });
+
+  test('discovery resolves old list links and leaves country on close', async () => {
+    serve([]);
+    answers[`${BASE}/families`] = { families: [{ ...family, formerSlugs: ['former'] }] };
+    answers[`${BASE}/hunt`] = {
+      config: { enabled: true },
+      families: [{ slug: family.slug, label: family.label, candidates: { total: 0, ready: 0 } }],
+      networks: [],
+    };
+    await mount('/admin/servers/snis?country=IR&find=1&list=former');
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain('List A');
+    buttons('Search now')[0]!.click();
+    await settle();
+    expect(buttons('Try again')).toHaveLength(1);
+    buttons('Close')[0]!.click();
+    await settle();
+    expect(router.search).toBe('?country=IR');
   });
 
   test('without the SNI settings, no country view is drawn', async () => {
@@ -386,6 +438,6 @@ describe('the SNIs view', () => {
     delete answers[`${BASE}/config`];
     await mount('/admin/servers/snis?country=IR');
     expect(document.body.textContent).toContain('The SNI settings could not be read');
-    expect(document.querySelector('[role="tablist"]')).toBeNull();
+    expect(document.querySelector('[aria-label="Country"]')).toBeNull();
   });
 });

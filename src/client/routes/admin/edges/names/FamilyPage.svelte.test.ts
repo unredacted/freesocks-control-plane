@@ -132,6 +132,28 @@ describe("an SNI list's page follows the list's slug", () => {
     expect(history.length).toBe(entries);
   });
 
+  test('a discovery link follows the renamed list without losing other parameters', async () => {
+    answers[`${BASE}/families/old-name`] = detail('new-name', 'New name', ['old-name']);
+    await mount('/admin/servers/snis/lists/old-name?find=1&list=old-name&country=IR', 'old-name');
+    expect(router.search).toBe('?find=1&list=new-name&country=IR');
+  });
+
+  test('removal in use explains how to detach each transport without offering delete', async () => {
+    const data = detail('list-a', 'List A');
+    answers[`${BASE}/families/list-a`] = {
+      ...data,
+      family: { ...data.family, bindings: 1 },
+      bindings: [{ id: 'b', backendSlug: 'backend-a', inboundTag: 'FREEDOM_REALITY' }],
+    };
+    await mount('/admin/servers/snis/lists/list-a', 'list-a');
+    await more('Remove this list');
+    const dialog = document.querySelector('[role="dialog"]')!;
+    expect(dialog.textContent).toContain('backend-a');
+    expect(dialog.textContent).toContain('Stop managing');
+    expect(button('Remove')).toBeUndefined();
+    expect(button('Review transports')).toBeTruthy();
+  });
+
   test('the address it has now is left alone', async () => {
     answers[`${BASE}/families/new-name`] = detail('new-name', 'New name', ['old-name']);
     await mount('/admin/servers/snis/lists/new-name', 'new-name');
