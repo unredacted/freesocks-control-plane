@@ -14,6 +14,8 @@
    * Props: open (bindable), slug, node (name + uuid), modes (the setup's), tree (the backend's)
    */
   import { useQueryClient } from '@tanstack/svelte-query';
+  import Link from '@client/components/Link.svelte';
+  import { serversPaths } from '../lib/routes';
   import { toast } from 'svelte-sonner';
   import { Button } from '@client/components/ui/button';
   import * as Dialog from '@client/components/ui/dialog';
@@ -41,6 +43,8 @@
   let externallyFronted = $state(false);
   let originHostname = $state('');
   let busy = $state(false);
+  let error = $state<string | null>(null);
+  let managed = $state(false);
   // Ticked addresses (none: FCP finds them by the node's name or address).
   let hostUuids = $state<string[]>([]);
   // Every opening starts blank: a tick left from another node would adopt
@@ -50,6 +54,8 @@
     const target = open ? (node?.nodeUuid ?? '') : null;
     if (target === openedFor) return;
     openedFor = target;
+    error = null;
+    managed = false;
     mode = '';
     externallyFronted = false;
     originHostname = '';
@@ -85,7 +91,8 @@
   };
 
   async function submit() {
-    if (!node || !mode) return;
+    if (busy || managed || !node || !picked || (websocket && !originHostname.trim())) return;
+    error = null;
     busy = true;
     try {
       const named = hostUuids.filter((u) => candidates.some((a) => a.addressUuid === u));
@@ -109,7 +116,10 @@
       );
       open = false;
     } catch (e) {
-      toast.error(adoptRefusalWords(codeOf(e), modes));
+      managed = codeOf(e) === 'servers.node_exists';
+      error = managed
+        ? 'FCP already manages this node. Open it to check its current settings.'
+        : adoptRefusalWords(codeOf(e), modes);
     } finally {
       busy = false;
       invalidateServers(qc);
@@ -118,26 +128,32 @@
 </script>
 
 <Dialog.Root bind:open>
-  <Dialog.Content class="sm:max-w-md">
+  <Dialog.Content
+    class="max-h-[calc(100dvh-2rem)] overflow-y-auto [overflow-wrap:anywhere] sm:max-w-md"
+  >
     <Dialog.Header>
       <Dialog.Title>Adopt {node?.name ?? 'this node'}</Dialog.Title>
       <Dialog.Description>
-        It already serves members. It goes live at once on its current addresses, and nothing
-        members hold changes. The node role never runs on it.
+        Keep the current addresses on {tree?.instance.name ?? slug}. Members keep their settings.
+        Adoption does not install software on the machine.
       </Dialog.Description>
     </Dialog.Header>
     <form
-      class="space-y-4"
+      class="min-w-0 space-y-4"
       onsubmit={(e) => {
         e.preventDefault();
         void submit();
       }}
     >
       <div class="space-y-1.5">
-        <Label for={`${uid}-mode`}>The mode it runs</Label>
+        <Label for={`${uid}-mode`}>Current connection mode</Label>
         <select
           id={`${uid}-mode`}
-          class="bg-background w-full rounded-md border px-3 py-2 text-sm"
+          class="bg-background min-h-11 w-full sm:min-h-9 rounded-md border px-3 py-2 text-sm"
+          onchange={() => {
+            hostUuids = [];
+            if (!managed) error = null;
+          }}
           bind:value={mode}
         >
           <option value="">Pick a mode</option>
@@ -159,20 +175,23 @@
       {/if}
       {#if candidates.length > 0}
         <fieldset class="space-y-1.5">
-          <legend class="text-sm font-medium">Its addresses</legend>
+          <legend class="text-sm font-medium">Member addresses</legend>
           <p class="text-muted-foreground text-sm">
-            Left unticked, FCP takes the ones that carry the node's name or address. Tick the right
-            ones if none do.
+            Leave blank to match by node name or address. Select addresses to use only those
+            instead.
           </p>
           <ul class="space-y-1">
             {#each candidates as a (a.addressUuid)}
-              <li class="flex items-start gap-2">
+              <li class="flex min-h-11 items-center gap-2 sm:min-h-8">
                 <Checkbox
                   id={`${uid}-h-${a.addressUuid}`}
                   checked={hostUuids.includes(a.addressUuid)}
                   onCheckedChange={(on) => toggle(a.addressUuid, on === true)}
                 />
-                <Label for={`${uid}-h-${a.addressUuid}`} class="font-normal break-all">
+                <Label
+                  for={`${uid}-h-${a.addressUuid}`}
+                  class="min-h-11 font-normal break-all sm:min-h-8"
+                >
                   {a.remark} ({a.address}:{a.port})
                 </Label>
               </li>
@@ -185,29 +204,51 @@
           <Label for={`${uid}-origin`}>Origin hostname</Label>
           <Input
             id={`${uid}-origin`}
+            class="min-h-11 sm:min-h-9"
+            required
             bind:value={originHostname}
             placeholder="node.example.org"
             autocomplete="off"
             spellcheck="false"
           />
           <p class="text-muted-foreground text-sm">
-            Required. The hostname its CDN fronts dial and its certificate is for. FCP's fronts use
-            it too. It cannot change after adoption.
+            Use the name on the origin certificate that the CDN connects to. You cannot change it
+            after adoption.
           </p>
         </div>
       {/if}
       {#if fronted}
         <div class="flex items-center gap-3">
           <Switch id={`${uid}-ext`} bind:checked={externallyFronted} />
-          <Label for={`${uid}-ext`} class="font-normal">
-            Its edge was made outside FCP (Edges takes over later)
+          <Label for={`${uid}-ext`} class="min-h-11 font-normal sm:min-h-8">
+            An external service manages the edge for now
           </Label>
         </div>
       {/if}
-      <Dialog.Footer>
+      {#if error}
+        <p role="alert" class="text-destructive text-sm">
+          {error}
+          {#if managed && node}
+            <Link
+              class="block min-h-11 py-2 text-primary underline"
+              href={serversPaths.node(node.nodeUuid, { backend: slug })}
+            >
+              Open node
+            </Link>
+          {/if}
+        </p>
+      {:else if picked}
+        <p class="bg-muted rounded-lg p-3 text-sm">
+          Adopting makes <strong>{node?.name}</strong> live immediately in {picked.name} mode.
+        </p>
+      {/if}
+      <Dialog.Footer class="max-sm:[&_button]:min-h-11">
         <Button type="button" variant="outline" onclick={() => (open = false)}>Close</Button>
-        <Button type="submit" disabled={busy || !mode || (websocket && !originHostname.trim())}>
-          Adopt
+        <Button
+          type="submit"
+          disabled={busy || managed || !picked || (websocket && !originHostname.trim())}
+        >
+          Adopt and go live
         </Button>
       </Dialog.Footer>
     </form>

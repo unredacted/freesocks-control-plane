@@ -9,6 +9,8 @@
    *
    * Props: intent (null before the node calls in), fronted, bar? (default true)
    */
+  import Check from '@lucide/svelte/icons/check';
+  import CircleAlert from '@lucide/svelte/icons/circle-alert';
   import { cn } from '@client/lib/utils';
   import { onlineStages, stageProgress, type StageIntent } from '../lib/addNodeFlow';
 
@@ -22,10 +24,10 @@
   const progress = $derived(stageProgress(stages));
 </script>
 
-<div data-slot="online-stages">
+<div data-slot="online-stages" class="space-y-2">
   {#if bar}
     <div
-      class="bg-muted mb-3 h-1.5 overflow-hidden rounded-full"
+      class="bg-muted h-1.5 overflow-hidden rounded-full"
       role="progressbar"
       aria-label="Progress"
       aria-valuemin={0}
@@ -45,26 +47,27 @@
     {#each stages as s (s.key)}
       <li
         class={cn(
-          'grid grid-cols-[22px_minmax(0,1fr)_auto] items-center gap-2 py-1.5 text-[13.5px]',
-          s.state === 'todo' && 'text-muted-foreground/70',
+          'grid grid-cols-[1.125rem_minmax(0,1fr)_auto] items-center gap-2 rounded-md px-2 py-1.5 text-[13px]',
+          s.state === 'todo' && 'text-muted-foreground',
+          s.state === 'current' && 'bg-primary/10 font-semibold',
+          s.state === 'failed' && 'bg-destructive/10 text-destructive font-semibold',
         )}
         aria-current={s.state === 'current' ? 'step' : undefined}
       >
         {#if s.state === 'done'}
-          <span class="text-primary font-bold" aria-hidden="true">✓</span>
-        {:else if s.state === 'current'}
+          <Check class="text-primary size-4" aria-hidden="true" />
+        {:else if s.state === 'failed'}
+          <CircleAlert class="size-4" aria-hidden="true" />
+        {:else}
           <span
-            class="border-border border-t-foreground size-3.5 animate-spin rounded-full border-2"
+            class={cn(
+              'mx-auto size-3 rounded-full border',
+              s.state === 'current' && 'border-primary border-[4px]',
+            )}
             aria-hidden="true"
           ></span>
-        {:else if s.state === 'failed'}
-          <span class="text-destructive font-bold" aria-hidden="true">✕</span>
-        {:else}
-          <span aria-hidden="true">·</span>
         {/if}
-        <span
-          class={cn('min-w-0', (s.state === 'current' || s.state === 'failed') && 'font-semibold')}
-        >
+        <span>
           {s.label}<span class="sr-only">
             {s.state === 'done'
               ? ', done'
@@ -77,11 +80,11 @@
         </span>
         <span
           class={cn(
-            'font-mono text-xs',
+            'text-xs tabular-nums',
             s.state === 'failed' ? 'text-destructive' : 'text-muted-foreground',
           )}
         >
-          {s.detail ?? ''}
+          {s.detail ?? (s.state === 'current' ? 'waiting' : '')}
         </span>
       </li>
     {/each}

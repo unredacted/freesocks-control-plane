@@ -47,7 +47,7 @@ function reviewWith(blockers: string[], atOnce: 'kept' | 'external' | null = nul
 let client: QueryClient;
 let app: ReturnType<typeof mountWithQuery> | null = null;
 
-function mount(blockers: string[], atOnce: 'kept' | 'external' | null = null) {
+function mount(blockers: string[], atOnce: 'kept' | 'external' | null = null, fronted = true) {
   vi.mocked(reviewQuery).mockReturnValue(reviewWith(blockers, atOnce) as never);
   vi.mocked(approveNode).mockReset().mockResolvedValue({ runId: 'run1' });
   client = new QueryClient();
@@ -55,7 +55,7 @@ function mount(blockers: string[], atOnce: 'kept' | 'external' | null = null) {
     slug: 'panel',
     intentId: 'i1',
     nodeName: 'node-a',
-    fronted: true,
+    fronted,
   });
   flushSync();
 }
@@ -94,6 +94,36 @@ describe('What you approve', () => {
       .click();
     await vi.waitFor(() => expect(approveNode).toHaveBeenCalled());
     expect(vi.mocked(approveNode).mock.lastCall).toEqual(['panel', 'i1', 'h1', true]);
+  });
+
+  test('a refused direct approval keeps the review and offers a fresh confirmation', async () => {
+    mount([], null, false);
+    vi.mocked(approveNode).mockRejectedValueOnce(new Error('unavailable'));
+    const label = 'Approve and activate';
+    button(label)!.click();
+    flushSync();
+    await tick();
+    const dialog = document.querySelector('[role="alertdialog"]')!;
+    expect(dialog.textContent).toContain('Members see the node only if that passes.');
+    expect(dialog.querySelector('input')).toBeNull();
+    [...dialog.querySelectorAll('button')].find((b) => b.textContent?.trim() === label)!.click();
+    await vi.waitFor(() =>
+      expect(document.querySelector('[role="alert"]')?.textContent).toContain('Try again'),
+    );
+    expect(button(label)?.disabled).toBe(false);
+    expect(approveNode).toHaveBeenCalledExactlyOnceWith('panel', 'i1', 'h1', false);
+  });
+
+  test('an external edge reopens at once and still requires the node name', async () => {
+    mount([], 'external');
+    expect(document.body.textContent).toContain('existing external edge');
+    button('Approve go-live')!.click();
+    flushSync();
+    await tick();
+    const dialog = document.querySelector('[role="alertdialog"]')!;
+    expect(dialog.querySelector('input')).not.toBeNull();
+    expect(dialog.textContent).toContain('again at once');
+    expect(approveNode).not.toHaveBeenCalled();
   });
 
   test('another blocker still keeps Approve off, and is named', () => {

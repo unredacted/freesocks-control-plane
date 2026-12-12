@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { nodeFormProblems, placementCheck, placementLines, type NodeForm } from './addNode';
+import { nodeFieldProblems, placementCheck, placementLines, type NodeForm } from './addNode';
 
 const form = (over: Partial<NodeForm> = {}): NodeForm => ({
   name: 'node-c',
@@ -11,7 +11,16 @@ const form = (over: Partial<NodeForm> = {}): NodeForm => ({
   ...over,
 });
 
-describe('nodeFormProblems', () => {
+describe('nodeFieldProblems', () => {
+  const nodeFormProblems = (input: NodeForm, taken?: string[]) =>
+    Object.values(nodeFieldProblems(input, taken));
+  test('identifies all fields that need a correction together', () => {
+    expect(
+      Object.keys(
+        nodeFieldProblems(form({ name: '', address: '', port: '0', transportUuids: [] })),
+      ),
+    ).toEqual(['name', 'address', 'port', 'transportUuids']);
+  });
   test('a complete form has none', () => {
     expect(nodeFormProblems(form())).toEqual([]);
     expect(nodeFormProblems(form({ port: '2222', countryCode: 'de' }))).toEqual([]);

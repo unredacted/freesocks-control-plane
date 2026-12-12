@@ -5,7 +5,7 @@
    * node's test links. It starts by itself when the machine is ready; this
    * shows where it is, why it failed, and "Check again".
    *
-   * The hand test (a test link per SNI and a "Works" tick) is the FALLBACK:
+   * The hand test (a test link per SNI and a "Confirm test" button) is the FALLBACK:
    * shown only when the check could not say (`unchecked`: no check service on
    * this deployment, no app for the transport, the service busy). The server
    * refuses a tick anywhere else (`handTestAllowed`).
@@ -19,7 +19,6 @@
    * Props: slug, intent (NodeIntentView), compact? (no box around it)
    */
   import { useQueryClient } from '@tanstack/svelte-query';
-  import { toast } from 'svelte-sonner';
   import Check from '@lucide/svelte/icons/check';
   import CircleAlert from '@lucide/svelte/icons/circle-alert';
   import LoaderCircle from '@lucide/svelte/icons/loader-circle';
@@ -32,7 +31,6 @@
   } from '@client/lib/serversApi';
   import { CLIENT_CHECK_COPY } from '@client/lib/edgeCodes';
   import type { DirectTestLink, NodeIntentView } from '../../../../../shared/contracts/servers';
-  import MoreText from '../../edges/components/MoreText.svelte';
   import TestLink from '../../edges/simple/TestLink.svelte';
   import { codeOf } from '../lib/run';
   import { serverErrorWords } from '../lib/words';
@@ -47,6 +45,7 @@
   let busy = $state(false);
   let link = $state<DirectTestLink | null>(null);
   let ticked = $state(false);
+  let error = $state<string | null>(null);
 
   const check = $derived(intent.appCheck);
   const proven = $derived(
@@ -62,11 +61,13 @@
   const why = $derived(copy ? copy.explain : check?.code ? serverErrorWords(check.code) : null);
 
   async function run(fn: () => Promise<unknown>) {
+    if (busy) return;
+    error = null;
     busy = true;
     try {
       await fn();
     } catch (e) {
-      toast.error(serverErrorWords(codeOf(e)));
+      error = serverErrorWords(codeOf(e));
     } finally {
       busy = false;
       invalidateServers(qc);
@@ -105,42 +106,49 @@
         class="text-muted-foreground mt-0.5 size-4 shrink-0 animate-spin"
         aria-hidden="true"
       />
-      <span>FCP is testing the node with real apps. This takes about a minute.</span>
+      <span>Testing with real apps. Results usually arrive within a minute.</span>
     </p>
   {:else if !check || check.state === 'passed'}
     <!-- No check for this machine yet (a node that was ready before the check
          existed), or a pass whose proof a later change took away: start it. -->
     <div class="space-y-2">
       <p class="text-sm">
-        <span class="font-medium">FCP has not tested this node with real apps yet.</span>
-        <span class="text-muted-foreground block">It takes about a minute.</span>
+        <span class="font-medium">Check that members can connect.</span>
+        <span class="text-muted-foreground block">
+          FCP tests the current settings with real apps in about a minute.
+        </span>
       </p>
-      <Button size="sm" variant="outline" disabled={busy} onclick={again}>Check now</Button>
+      <Button size="sm" class="max-sm:min-h-11" variant="outline" disabled={busy} onclick={again}>
+        Check now
+      </Button>
     </div>
   {:else if check.state === 'failed'}
     <div class="space-y-2" role="alert">
       <p class="flex items-start gap-2 text-sm">
         <CircleAlert class="text-destructive mt-0.5 size-4 shrink-0" aria-hidden="true" />
         <span>
-          <span class="font-medium">FCP's app check failed{copy ? `: ${copy.label}` : ''}.</span>
+          <span class="font-medium">App check failed.</span>
           {#if why}
             <span class="text-muted-foreground block">
-              <MoreText text={[why, copy?.fix].filter(Boolean).join(' ')} />
+              {why}
             </span>
           {/if}
+          {#if copy?.fix}<span class="mt-1 block">{copy.fix}</span>{/if}
         </span>
       </p>
-      <Button size="sm" variant="outline" disabled={busy} onclick={again}>Check again</Button>
+      <Button size="sm" class="max-sm:min-h-11" variant="outline" disabled={busy} onclick={again}>
+        Check again
+      </Button>
     </div>
   {:else}
     <!-- unchecked: the check could not say. The hand test is the fallback. -->
     <div class="space-y-3">
       <p class="text-sm">
         <span class="font-medium">
-          FCP could not run its app check{copy ? `: ${copy.label}` : ''}.
+          App check unavailable{copy ? ` · ${copy.label}` : ''}.
         </span>
         <span class="text-muted-foreground block">
-          Test it by hand instead: open the test link in an app, load a page, then tick Works.
+          Open each test link in an app. Confirm only after a page loads through every link.
         </span>
       </p>
       {#if link}
@@ -163,7 +171,7 @@
             />
           {/each}
           <div class="flex flex-wrap gap-2">
-            <Button class="h-11 sm:h-9" disabled={busy} onclick={works}>Works</Button>
+            <Button class="h-11 sm:h-9" disabled={busy} onclick={works}>Confirm test</Button>
             <Button class="h-11 sm:h-9" variant="ghost" disabled={busy} onclick={again}>
               Check again
             </Button>
@@ -171,12 +179,21 @@
         {/if}
       {:else}
         <div class="flex flex-wrap gap-2">
-          <Button size="sm" variant="outline" disabled={busy} onclick={buildLink}>
+          <Button
+            size="sm"
+            class="max-sm:min-h-11"
+            variant="outline"
+            disabled={busy}
+            onclick={buildLink}
+          >
             Build a test link
           </Button>
-          <Button size="sm" variant="ghost" disabled={busy} onclick={again}>Check again</Button>
+          <Button size="sm" class="max-sm:min-h-11" variant="ghost" disabled={busy} onclick={again}>
+            Check again
+          </Button>
         </div>
       {/if}
     </div>
   {/if}
+  {#if error}<p role="alert" class="text-destructive text-sm">{error}</p>{/if}
 </div>

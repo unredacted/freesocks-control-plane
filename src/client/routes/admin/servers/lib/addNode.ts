@@ -6,7 +6,7 @@
  * node arrives; this is for a machine the role does not run.
  *
  * Exports:
- *   nodeFormProblems(form)                     what keeps the form from being sent, in words
+ *   nodeFieldProblems(form)                     what keeps the form from being sent, in words
  *   placementCheck(transports, groups, pools)  per transport: the mode groups that list it;
  *                                              per pool: what the backend says about it
  *   placementLines(check)                      the check as plain lines (ok / warn)
@@ -29,26 +29,26 @@ export interface NodeForm {
  */
 const NAME_RE = /^[A-Za-z0-9 ._-]{3,30}$/;
 
-export function nodeFormProblems(f: NodeForm, takenNames: readonly string[] = []): string[] {
-  const out: string[] = [];
+export function nodeFieldProblems(f: NodeForm, takenNames: readonly string[] = []) {
+  const errors: Partial<Record<keyof NodeForm, string>> = {};
   const name = f.name.trim();
-  if (!name) out.push('Give the node a name.');
+  if (!name) errors.name = 'Give the node a name.';
   else if (!NAME_RE.test(name))
-    out.push('Use 3 to 30 letters, digits, spaces, dots, dashes or underscores in the name.');
+    errors.name = 'Use 3 to 30 letters, digits, spaces, dots, dashes or underscores in the name.';
   else if (takenNames.some((n) => n.toLowerCase() === name.toLowerCase()))
-    out.push('Another node already has this name.');
-  // The server's rule too: an address of at least two characters.
-  if (f.address.trim().length < 2) out.push('Say where the backend reaches the node.');
+    errors.name = 'Another node already has this name.';
+  if (f.address.trim().length < 2) errors.address = 'Say where the backend reaches the node.';
   if (f.port.trim() !== '') {
     const port = Number(f.port);
     if (!Number.isInteger(port) || port < 1 || port > 65535)
-      out.push('The port is a whole number from 1 to 65535.');
+      errors.port = 'The port is a whole number from 1 to 65535.';
   }
   if (f.countryCode.trim() !== '' && !/^[A-Za-z]{2}$/.test(f.countryCode.trim()))
-    out.push('The country code is two letters.');
-  if (!f.profileUuid) out.push('Pick the profile it runs.');
-  else if (f.transportUuids.length === 0) out.push('Pick at least one transport it serves.');
-  return out;
+    errors.countryCode = 'The country code is two letters.';
+  if (!f.profileUuid) errors.profileUuid = 'Pick the profile it runs.';
+  else if (!f.transportUuids.length)
+    errors.transportUuids = 'Pick at least one transport it serves.';
+  return errors;
 }
 
 type Group = ServerTree['modeGroups'][number];

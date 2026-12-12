@@ -729,7 +729,7 @@
         query = '';
         void showResults({ ...ADD_NODE_PARAMS, show: null, layer: null });
       }
-      toast.info('Choose Adopt on a node that is already running.');
+      toast.info('Choose Adopt on the row of an existing backend node.');
     }}
   />
 {/if}

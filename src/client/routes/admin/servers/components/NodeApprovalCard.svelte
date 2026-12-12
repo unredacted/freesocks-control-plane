@@ -58,6 +58,7 @@
   // Set once the approval went through: the card says so instead of offering it again
   // while the node (and on Edges the run) moves on.
   let approved = $state(false);
+  let error = $state<string | null>(null);
 
   const label = $derived(fronted ? 'Approve go-live' : 'Approve and activate');
   const blocked = (code: string) => !!review.data?.blockers.some((b) => b.split(':')[0] === code);
@@ -68,7 +69,7 @@
     review.data?.blockers.filter((b) => b.split(':')[0] !== 'servers.maintenance_required') ?? [],
   );
   const closesGate = $derived(blocked('servers.maintenance_required') && others.length === 0);
-  const canApprove = $derived(!!review.data && others.length === 0);
+  const canApprove = $derived(!!review.data && !review.isError && others.length === 0);
   // The approval takes the node live itself: no protection run rehearses first.
   const atOnce = $derived(review.data?.display.atOnce ?? null);
   // A listener with no tested address yet is named too, so nothing is approved unseen.
@@ -81,12 +82,13 @@
   );
 
   async function endMaintenance() {
+    error = null;
     busy = true;
     try {
       await finishMaintenance(slug, intentId);
       toast.success(`Maintenance on ${nodeName} is finished. Approve it to reopen it.`);
     } catch (e) {
-      toast.error(serverErrorWords(codeOf(e)));
+      error = serverErrorWords(codeOf(e));
     } finally {
       busy = false;
       invalidateServers(qc);
@@ -96,7 +98,8 @@
   async function approve() {
     const data = review.data;
     open = false;
-    if (!data) return;
+    if (!data || !canApprove || busy) return;
+    error = null;
     busy = true;
     try {
       await approveNode(slug, intentId, data.reviewHash, closesGate);
@@ -110,7 +113,7 @@
       );
       onApproved?.();
     } catch (e) {
-      toast.error(serverErrorWords(codeOf(e)));
+      error = serverErrorWords(codeOf(e));
     } finally {
       busy = false;
       invalidateServers(qc);
@@ -122,8 +125,10 @@
   <Button variant="outline" disabled={busy} onclick={endMaintenance}>Finish maintenance</Button>
 {/snippet}
 
-<div class="bg-card space-y-2 rounded-md border p-3 text-sm">
-  <p class="font-medium">What you approve</p>
+<div
+  class="bg-card space-y-3 rounded-lg border p-3 text-sm [overflow-wrap:anywhere] max-sm:[&_button]:min-h-11"
+>
+  {#if !approved}<p class="font-semibold">What you approve · {nodeName}</p>{/if}
   {#if approved}
     <p class="flex items-center gap-1 text-emerald-700 dark:text-emerald-300" role="status">
       <Check class="size-4" aria-hidden="true" />
@@ -136,16 +141,19 @@
   {:else if review.isPending}
     <Skeleton class="h-16 w-full" />
   {:else if review.isError || !review.data}
-    <p class="text-destructive">{serverErrorWords(codeOf(review.error))}</p>
+    <p class="text-destructive" role="alert">
+      Could not load the approval details. {serverErrorWords(codeOf(review.error))}
+    </p>
     <div class="flex flex-wrap gap-2">
-      <Button size="sm" variant="outline" onclick={() => void review.refetch()}>
-        Read it again
-      </Button>
+      <Button size="sm" variant="outline" onclick={() => void review.refetch()}>Try again</Button>
       {#if inMaintenance}{@render finishButton()}{/if}
     </div>
   {:else}
     {@const s = review.data.shape}
-    <ul class="text-muted-foreground space-y-1">
+    <ul class="space-y-1">
+      {#if atOnce === 'external'}<li>
+          Members reconnect immediately through the existing external edge.
+        </li>{/if}
       {#if fronted}
         {#each review.data.display.standbys as standby (`${standby.listenerKey}:${standby.locationLabel ?? ''}:${standby.endpoint ?? ''}`)}
           <li>{standbyWords(standby)}</li>
@@ -161,25 +169,29 @@
           <li>Members get {a.address}:{a.port}{a.sni ? ` as ${a.sni}` : ''}.</li>
         {/each}
       {/if}
-      <li>
+      <li class="text-muted-foreground text-xs">
         Profile revision {s.configRevision.slice(0, 8)}, templates {Object.keys(
           s.subscriptionTemplates,
         ).length} matched.
       </li>
     </ul>
     {#if others.length > 0}
-      <ul class="space-y-1 text-amber-700 dark:text-amber-300">
+      <ul
+        role="alert"
+        class="space-y-1 rounded-md bg-amber-500/10 p-2 text-amber-700 dark:text-amber-300"
+      >
         {#each others as b (b)}<li>{blockerWords(b)}</li>{/each}
       </ul>
     {/if}
     {#if closesGate}
-      <p class="text-muted-foreground">{blockerWords('servers.maintenance_required')}</p>
+      <p class="rounded-md bg-muted p-2">{blockerWords('servers.maintenance_required')}</p>
     {/if}
     <div class="flex flex-wrap gap-2">
       <Button disabled={busy || !canApprove} onclick={() => (open = true)}>{label}</Button>
       {#if inMaintenance}{@render finishButton()}{/if}
     </div>
   {/if}
+  {#if error}<p role="alert" class="text-destructive">{error}</p>{/if}
 </div>
 
 <ConfirmDialog
