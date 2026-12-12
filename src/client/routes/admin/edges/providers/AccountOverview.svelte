@@ -34,6 +34,7 @@
   import { edgeSummaryQuery } from '@client/lib/edgesApi';
   import { targetAuditQuery } from '@client/lib/queries';
   import type { EdgeProviderAccountAdmin } from '@shared/contracts/edges';
+  import { accountAuditHref } from '../../servers/lib/serverAudit';
   import Card from '../../servers/ui/Card.svelte';
   import Flag from '../../servers/ui/Flag.svelte';
   import ProblemRow from '../../servers/ui/ProblemRow.svelte';
@@ -263,8 +264,8 @@
         {/each}
       {/if}
       {#snippet foot()}
-        <Link href="/admin/audit" class="text-primary underline-offset-2 hover:underline">
-          Audit log
+        <Link href={accountAuditHref(a.id)} class="text-primary underline-offset-2 hover:underline">
+          View account audit log
         </Link>
       {/snippet}
     </Card>

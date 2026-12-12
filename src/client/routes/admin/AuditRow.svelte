@@ -22,11 +22,11 @@
   let open = $state(false);
 </script>
 
-<Card>
-  <CardHeader class="py-3">
+<Card class="min-w-0 gap-2 py-3 [overflow-wrap:anywhere]">
+  <CardHeader class="min-w-0 grid-cols-1">
     <CardTitle class="text-sm font-mono">{entry.action}</CardTitle>
   </CardHeader>
-  <CardContent class="py-2 text-xs space-y-1">
+  <CardContent class="min-w-0 text-xs space-y-1">
     <div>
       Actor: <strong>{entry.actorType}</strong>
       {entry.actorId ?? ''}
@@ -45,7 +45,8 @@
     {/if}
     {#if payload !== null}
       <div class="mt-2">
-        <pre class="text-xs bg-muted px-2 py-1 rounded overflow-x-auto">{JSON.stringify(
+        <pre
+          class="text-xs whitespace-pre-wrap bg-muted px-2 py-1 rounded overflow-x-auto">{JSON.stringify(
             redact(payload),
             null,
             2,
@@ -56,14 +57,16 @@
           >
             {open ? 'Hide raw payload' : 'Show raw payload (may contain PII)'}
           </Collapsible.Trigger>
-          <Collapsible.Content>
-            <pre
-              class="text-xs bg-amber-500/5 border border-amber-500/30 px-2 py-1 rounded overflow-x-auto mt-1">{JSON.stringify(
-                payload,
-                null,
-                2,
-              )}</pre>
-          </Collapsible.Content>
+          {#if open}
+            <Collapsible.Content>
+              <pre
+                class="text-xs whitespace-pre-wrap bg-amber-500/5 border border-amber-500/30 px-2 py-1 rounded overflow-x-auto mt-1">{JSON.stringify(
+                  payload,
+                  null,
+                  2,
+                )}</pre>
+            </Collapsible.Content>
+          {/if}
         </Collapsible.Root>
       </div>
     {/if}

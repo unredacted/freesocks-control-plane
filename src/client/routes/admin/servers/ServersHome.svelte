@@ -65,6 +65,7 @@
     setupsQuery,
   } from '@client/lib/serversApi';
   import { searchParam, setSearchParams } from '@client/lib/urlState.svelte';
+  import { nodeFilter } from './lib/nodeFilter.svelte';
   import { router } from '@client/stores/router.svelte';
   import AdminListState from '../AdminListState.svelte';
   import ConfirmDialog from '../edges/components/ConfirmDialog.svelte';
@@ -137,7 +138,7 @@
   const show = $derived(parseShow(showParam.value, technical));
   const layer = $derived(parseLayer(layerParam.value, technical));
   const sort = $derived(parseSort(sortParam.value));
-  let query = $state('');
+  const query = nodeFilter();
 
   // Hidden columns: a per-viewer convenience, kept in this browser only.
   const COLUMNS_KEY = 'fcp.nodes.hiddenColumns';
@@ -219,7 +220,7 @@
   const backendRows = $derived(filterNodeRows(allRows, { show: 'all', backend }));
   const counts = $derived(filterCounts(backendRows));
   const rows = $derived(
-    sortNodeRows(filterNodeRows(allRows, { show, layer, query, backend }), sort),
+    sortNodeRows(filterNodeRows(allRows, { show, layer, query: query.value, backend }), sort),
   );
   const headerLine = $derived(fleetLine(backendRows));
   // The origin statuses are part of every fronted row: a failed read is an
@@ -549,7 +550,7 @@
               type="search"
               placeholder="Find a node"
               class="h-8 ps-8 text-sm"
-              bind:value={query}
+              bind:value={query.value}
             />
           </div>
           <DropdownMenu.Root>
@@ -615,7 +616,7 @@
           action={{
             label: EMPTY_WORDS.noMatch.action,
             onclick: () => {
-              query = '';
+              query.value = '';
               setSearchParams({ show: null, layer: null, backend: null });
             },
           }}

@@ -151,3 +151,33 @@ describe('Servers top bar', () => {
     expect(options).toEqual(['203.0.113.14 ams-front-2']);
   });
 });
+
+test('search follows the keyboard selection and stays out of other dialogs', async () => {
+  await mount();
+  const shortcut = () => {
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', metaKey: true }));
+    flushSync();
+  };
+  const dialog = document.createElement('div');
+  dialog.setAttribute('role', 'dialog');
+  dialog.setAttribute('data-state', 'open');
+  document.body.append(dialog);
+  shortcut();
+  dialog.remove();
+  expect(document.querySelector('input[role=combobox]')).toBeNull();
+  shortcut();
+  await tick();
+  const input = document.querySelector<HTMLInputElement>('input[role=combobox]')!;
+  input.value = '-';
+  input.dispatchEvent(new Event('input', { bubbles: true }));
+  flushSync();
+  const options = document.querySelectorAll<HTMLElement>('[role=option]');
+  const last = options[options.length - 1]!;
+  last.scrollIntoView = vi.fn();
+  input.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true }));
+  await tick();
+  await tick();
+  expect(last.getAttribute('aria-selected')).toBe('true');
+  expect(input.getAttribute('aria-activedescendant')).toBe(last.id);
+  expect(last.scrollIntoView).toHaveBeenCalledWith({ block: 'nearest' });
+});

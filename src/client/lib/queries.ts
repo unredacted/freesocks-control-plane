@@ -603,6 +603,7 @@ const AuditPage = z.object({
   nextCursor: z.string().nullable(),
 });
 export interface AuditFilters {
+  target?: { type: string; id: string };
   action: string;
   actorType: string;
   /** Epoch-ms lower bound as a string ('' = none); the UI derives it from a date. */
@@ -610,14 +611,18 @@ export interface AuditFilters {
 }
 export const adminAuditQuery = (filtersRef: () => AuditFilters) =>
   createInfiniteQuery(() => {
-    const { action, actorType, since } = filtersRef();
+    const { action, actorType, since, target } = filtersRef();
     return {
       // Same ['admin','audit'] prefix so prefix invalidations still hit every
       // filter combination (mirrors adminUsersQuery).
-      queryKey: [...queryKeys.adminAudit, action, actorType, since],
+      queryKey: [...queryKeys.adminAudit, action, actorType, since, target],
       initialPageParam: undefined as string | undefined,
       queryFn: ({ pageParam }: { pageParam: string | undefined }) => {
         const params = new URLSearchParams();
+        if (target) {
+          params.set('targetType', target.type);
+          params.set('targetId', target.id);
+        }
         if (action) params.set('action', action);
         if (actorType) params.set('actorType', actorType);
         if (since) params.set('since', since);

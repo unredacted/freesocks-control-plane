@@ -41,14 +41,28 @@
   );
   const words = $derived(fleetChipWords(action.summary, tones, action.incomplete));
 
+  let trigger = $state<HTMLButtonElement>();
   let open = $state(false);
   const mac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform);
 
   function onKey(e: KeyboardEvent) {
-    if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'k') {
-      e.preventDefault();
-      open = true;
-    }
+    if (
+      e.defaultPrevented ||
+      !(e.metaKey || e.ctrlKey) ||
+      e.altKey ||
+      e.shiftKey ||
+      e.key.toLowerCase() !== 'k'
+    )
+      return;
+    // Don't move focus away from a drawer or an unfinished confirmation.
+    if (
+      document.querySelector(
+        '[role="dialog"][data-state="open"], [role="alertdialog"][data-state="open"]',
+      )
+    )
+      return;
+    e.preventDefault();
+    open = true;
   }
 </script>
 
@@ -69,6 +83,7 @@
   <button
     type="button"
     class="bg-muted/40 text-muted-foreground hover:text-foreground focus-visible:ring-ring/50 flex min-h-9 max-w-[380px] min-w-0 flex-1 items-center gap-2 rounded-lg border px-2.5 text-[13px] outline-none focus-visible:ring-3"
+    bind:this={trigger}
     aria-haspopup="dialog"
     aria-keyshortcuts={mac ? 'Meta+K' : 'Control+K'}
     onclick={() => (open = true)}
@@ -91,4 +106,4 @@
   {/if}
 </div>
 
-<FleetSearch bind:open {fleet} />
+<FleetSearch bind:open {fleet} {trigger} />
