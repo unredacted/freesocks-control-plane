@@ -27,6 +27,7 @@
   import Ellipsis from '@lucide/svelte/icons/ellipsis';
   import ListChecks from '@lucide/svelte/icons/list-checks';
   import Waypoints from '@lucide/svelte/icons/waypoints';
+  import { DIALOG_FIT, STICKY_FOOTER } from '../lib/dialogLayout';
   import * as Dialog from '@client/components/ui/dialog';
   import { Button } from '@client/components/ui/button';
   import { Checkbox } from '@client/components/ui/checkbox';
@@ -638,7 +639,7 @@
   {#if detail.bindings.length}
     <Dialog.Root bind:open={removeOpen}>
       <Dialog.Content
-        class="max-h-[90dvh] overflow-y-auto sm:max-w-md max-sm:[&_button]:min-h-11"
+        class={`${DIALOG_FIT} sm:max-w-md max-sm:[&_button]:min-h-11`}
         onCloseAutoFocus={(event) => {
           if (reviewTransports) {
             reviewTransports = false;
@@ -660,7 +661,7 @@
             <li class="break-all p-3">{transportName(b.inboundTag)} · {b.backendSlug}</li>
           {/each}
         </ul>
-        <Dialog.Footer>
+        <Dialog.Footer class={STICKY_FOOTER}>
           <Button variant="outline" onclick={() => (removeOpen = false)}>Cancel</Button>
           <Button
             onclick={() => {
