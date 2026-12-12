@@ -115,6 +115,8 @@ export interface NodeRow {
   status: OriginStatus | null;
   dot: RowDot;
   sentence: string;
+  /** A short diagnosis only when the node itself supplied the winning status. */
+  guidance?: { label: string; fix: string };
   hint?: NodeHint;
   restarting?: boolean;
   /** Something here waits for someone. */
@@ -244,6 +246,21 @@ function runOf(status: OriginStatus | null): string | null {
   return status.runId ?? status.failedRunId;
 }
 
+function nodeGuidance(node: NodeView, restarting: boolean, neverReached: boolean) {
+  if (node.isDisabled) return { label: 'Disabled', fix: 'Turned off on the backend.' };
+  if (!node.online && neverReached && restarting) return;
+  if (!node.online && neverReached)
+    return {
+      label: 'Not connected yet',
+      fix: `Check the address and that ${node.port ? `port ${node.port}` : 'the node port'} is open to the backend.`,
+    };
+  if (!node.profile) return { label: 'No config profile', fix: 'Assign a profile on the backend.' };
+  if (node.transports.length === 0)
+    return { label: 'No transport', fix: 'Enable a transport on the backend.' };
+  if (!node.online && !restarting)
+    return { label: 'Unreachable', fix: 'Check the node address and port.' };
+}
+
 function originStatusWords(status: OriginStatus | null): RowStatus | null {
   if (!status) return null;
   const words: RowStatus = { dot: status.dot, sentence: originSentence(status) };
@@ -299,10 +316,8 @@ export function buildNodeRows(input: BuildInput): NodeRow[] {
       if (origin) claimed.add(origin.relay.id);
       const status = statusOf(origin);
       const restarting = b.restarting?.(node, intent) ?? false;
-      const w = nodeWords(node, {
-        restarting,
-        neverReached: !!intent && intentNeverReached(intent),
-      });
+      const neverReached = !!intent && intentNeverReached(intent);
+      const w = nodeWords(node, { restarting, neverReached });
       const stage = intent ? stageWords(intent) : null;
       const picked = pickStatus([
         stage && stage.dot !== 'green' ? stage : null,
@@ -328,6 +343,7 @@ export function buildNodeRows(input: BuildInput): NodeRow[] {
         status,
         dot: picked.dot,
         sentence: picked.sentence,
+        guidance: picked === w ? nodeGuidance(node, restarting, neverReached) : undefined,
         hint: picked.hint,
         restarting: !node.online && restarting,
         attention:

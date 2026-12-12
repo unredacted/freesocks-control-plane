@@ -271,6 +271,7 @@ describe('buildNodeRows', () => {
     expect(row!.origin?.relay.slug).toBe('node-one');
     expect(row!.dot).toBe('amber');
     expect(row!.sentence).toBe('1 address is offline.');
+    expect(row!.guidance).toBeUndefined();
     expect(row!.attention).toBe(true);
     expect(rowMatches(row!, 'fronted')).toBe(true);
     expect(rowMatches(row!, 'direct')).toBe(false);
@@ -293,6 +294,7 @@ describe('buildNodeRows', () => {
       statuses: new Map([['node-one', status()]]),
     });
     expect(offline!.dot).toBe('red');
+    expect(offline!.guidance?.label).toBe('Unreachable');
     expect(offline!.sentence).toBe('The backend cannot reach this node.');
     const [waiting] = buildNodeRows({
       backends: [backend({ intents: [intent({ stage: 'awaiting_approval' })] })],
@@ -301,6 +303,7 @@ describe('buildNodeRows', () => {
     });
     expect(waiting!.sentence).toBe('Waiting for your approval.');
     expect(waiting!.attention).toBe(true);
+    expect(waiting!.guidance).toBeUndefined();
   });
 
   test('a restart is not an outage', () => {
@@ -311,6 +314,7 @@ describe('buildNodeRows', () => {
     });
     expect(row!.dot).toBe('amber');
     expect(row!.sentence).toMatch(/Restarting/);
+    expect(row!.guidance).toBeUndefined();
   });
 
   test("the backend's Action needed marks its node", () => {
