@@ -653,14 +653,12 @@ pick stays while it is served, and with no served mode nothing changes. A change
 
 ## Connection modes
 
-`/admin/connection-modes` (`AdminConnectionModes.svelte`, its own leaf under Servers). One
-sentence, what a new member gets (`lib/connectionModesWords.ts` `modesVerdict`; it says so when
-the default's pool has no node and members get another mode), then one card per mode by group:
-its name, one line (`modeLine`), ONE state pill (`servedPill`: "Served by N nodes", Not read yet,
-No node yet, Off; N = the nodes a read saw in its pools, `servedNodes` on the admin catalog read)
-and Make default / Edit. Under Advanced: the groups and modes as the editor lists them (placement
-per backend, order, the fallback and the censorship pick live in the mode editor) and the country
-preferences.
+`/admin/connection-modes` (`AdminConnectionModes.svelte`) shows the effective default alongside
+the configured choice when they differ. A member's own backend can narrow the choices further.
+Edit a group at its heading or a mode in its row. The row shows availability, the pool link
+and the default action. Expand it for backend details, delivery, order, backup and removal.
+Country preferences are below the groups. The group default selects a mode within that
+group only. Disabling a group hides its modes without changing their individual switches.
 
 ## Setting up a backend
 
@@ -2246,15 +2244,13 @@ The Settings tab has four sub-views, a row of chips under the tab bar
   opening under the card (the same card as on Nodes); Remove is under More. **Add a backend** is the
   step dialog Nodes opens. Under the cards, "For every backend": the node logging privacy check and
   the egress routes. `?backend=<slug>` marks one card and brings it into view.
-- **Mode pools** (`/admin/servers/settings/mode-pools`, `servers/PoolsPage.svelte`): an expert
-  view. One line at the top says how pools are set today (`modePools.ts` `POOLS_HOW_SET`): Set up a
-  backend (`convex/backendSetup.ts`, its placements step) adds each mode's group to its mode's
-  pool, so the editor here is for moving new keys by hand. It says which mode groups each
-  connection mode issues new keys into, and the node load per placement. The uuids a mode holds
-  are write-only, so the page names groups from what the client knows (`servers/lib/modePools.ts`):
-  each backend's pool check says how many of a mode's groups it holds (and which grant no
-  transport), every typed uuid is named from the mode groups each backend reports, and so is each
-  node load row. Each name links to its backend's card, and the page links to Connection modes.
+- **Mode pools** (`/admin/servers/settings/mode-pools`, `servers/PoolsPage.svelte`) shows group
+  counts by backend. Both pages accept `?mode=<slug>` to focus a mode. Backend setup normally
+  adds the groups. To replace a pool for future keys, choose groups from the backend inventory
+  or paste UUIDs. Review all changed pools together. Blank fields keep existing assignments.
+  Pool contents are write-only. The inventory and node load identify groups and link to
+  backend settings and node transports, but cannot reveal the saved list for a mode.
+  Removing Xray from a mode keeps the pool for reuse if Xray is selected again.
 
 #### Add a node
 

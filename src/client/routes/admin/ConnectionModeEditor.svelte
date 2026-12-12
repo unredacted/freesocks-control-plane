@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import * as Dialog from '@client/components/ui/dialog';
   import { Button } from '@client/components/ui/button';
   import { Input } from '@client/components/ui/input';
@@ -13,6 +14,8 @@
   import { BACKEND_IDS } from '../../../shared/contracts/backends';
   import { createMutation } from '@tanstack/svelte-query';
   import { toast } from 'svelte-sonner';
+  import { ModeSlug } from '@shared/contracts/connectionModes';
+  import { adminFamilyName, adminModeName } from '@client/lib/connectionModeCopy';
   import { z } from 'zod';
 
   /**
@@ -20,7 +23,7 @@
    * immutable wire id (it is what member rows store) — set once at create. A
    * label is required for admin-created modes; built-ins may leave it blank to
    * keep the translated copy. Placement pools are NOT edited here (they are
-   * backend-specific and write-only — Admin → Remnawave).
+   * backend-specific and write-only).
    */
   interface Props {
     mode?: AdminConnectionMode;
@@ -33,7 +36,7 @@
   let { mode, families, modes = [], onClose, onSaved }: Props = $props();
 
   let open = $state(true);
-  const isEdit = !!mode;
+  const isEdit = $derived(!!mode);
 
   const init = ((m: Props['mode']) => ({
     slug: m?.id ?? '',
@@ -47,7 +50,7 @@
     backends: new Set<string>(m?.backends ?? ['remnawave']),
     order: m?.order ?? 0,
     fallbackModeSlug: m?.fallbackModeSlug ?? '',
-  }))(mode);
+  }))(untrack(() => mode));
 
   let slug = $state(init.slug);
   let label = $state(init.label);
@@ -67,12 +70,33 @@
     ),
   );
 
+  const group = $derived(families.find((f) => f.id === family));
+  const backup = $derived(backupChoices.find((m) => m.id === fallbackModeSlug));
+  const dependents = $derived(modes.filter((m) => m.fallbackModeSlug === mode?.id && !!mode));
+  const conflict = $derived(
+    dependents.find((m) => m.family !== family || m.backends.some((b) => !backends.has(b))),
+  );
+  const backupError = $derived(
+    conflict
+      ? `${adminModeName(conflict)} uses this backup. Keep its group and all its backends.`
+      : fallbackModeSlug && dependents.length
+        ? 'A mode used as a backup cannot have its own backup.'
+        : fallbackModeSlug && !backup
+          ? 'Select a backup in this group or choose None.'
+          : backup && [...backends].some((b) => !backup.backends.includes(b))
+            ? 'Choose a backup that supports every selected backend.'
+            : null,
+  );
+  const pool = $derived(mode?.placements.find((p) => p.backendId === 'remnawave'));
+
   function toggleBackend(id: string, on: boolean) {
     const next = new Set(backends);
     if (on) next.add(id);
     else next.delete(id);
     backends = next;
   }
+
+  const invalidSlug = $derived(!isEdit && !ModeSlug.safeParse(slug.trim()).success);
 
   const save = createMutation(() => ({
     mutationFn: async () => {
@@ -106,9 +130,6 @@
       onSaved();
       toast.success(isEdit ? 'Mode updated' : 'Mode created');
     },
-    onError: (err) => {
-      toast.error('Save failed', { description: apiErrorMessage(err) });
-    },
   }));
 
   function onOpenChange(next: boolean) {
@@ -118,82 +139,101 @@
 </script>
 
 <Dialog.Root bind:open {onOpenChange}>
-  <Dialog.Content class="sm:max-w-lg max-h-[90vh] overflow-y-auto">
-    <Dialog.Header>
-      <Dialog.Title>{isEdit ? `Edit mode: ${mode?.id}` : 'Add a connection mode'}</Dialog.Title>
+  <Dialog.Content
+    class="sm:max-w-lg max-h-[90dvh] overflow-y-auto grid-cols-1 [overflow-wrap:anywhere] max-sm:[&_button:not([role=checkbox])]:min-h-11 max-sm:[&_select]:min-h-11 max-sm:[&_input]:min-h-11 max-sm:[&_label:has(button)]:min-h-11"
+  >
+    <Dialog.Header class="pe-8 text-start">
+      <Dialog.Title>{mode ? `Edit ${adminModeName(mode)}` : 'Add a mode'}</Dialog.Title>
       <Dialog.Description>
-        A transport leaf inside a family. New modes ship unselectable until they are enabled AND (on
-        placement-capable backends) a placement pool is bound in Admin → Remnawave.
+        {#if mode}<code>{mode.id}</code>{:else}Choose how members connect and receive their
+          settings.{/if}
       </Dialog.Description>
     </Dialog.Header>
 
     <div class="space-y-4">
       {#if !isEdit}
         <div>
-          <label class="text-xs text-muted-foreground mb-1 block" for="cm-slug">Slug</label>
-          <Input id="cm-slug" bind:value={slug} placeholder="e.g. stealth-x" autocomplete="off" />
-          <p class="text-xs text-muted-foreground/80 mt-1">
-            The permanent id members' accounts store (lowercase letters, digits, hyphens). It cannot
-            be changed later — renaming means create + delete.
+          <label class="text-[13px] font-medium mb-1 block" for="cm-slug">Permanent ID</label>
+          <Input
+            id="cm-slug"
+            bind:value={slug}
+            aria-invalid={!!slug && invalidSlug}
+            aria-describedby="mode-id-help"
+            placeholder="e.g. stealth-x"
+            autocomplete="off"
+          />
+          <p
+            id="mode-id-help"
+            class="text-xs mt-1 {slug && invalidSlug
+              ? 'text-destructive'
+              : 'text-muted-foreground'}"
+          >
+            Use 1 to 32 lowercase letters, digits or hyphens. Start with a letter or digit.
           </p>
         </div>
       {/if}
       <div>
-        <label class="text-xs text-muted-foreground mb-1 block" for="cm-label">Label</label>
+        <label class="text-[13px] font-medium mb-1 block" for="cm-label">Label</label>
         <Input id="cm-label" bind:value={label} placeholder="e.g. Stealth X" maxlength={64} />
         {#if mode?.builtIn}
-          <p class="text-xs text-muted-foreground/80 mt-1">
-            Built-in mode: leave blank to use the translated name in every language.
+          <p class="text-xs text-muted-foreground mt-1">
+            Leave blank for the translated name. A custom label appears in every language.
           </p>
         {:else}
-          <p class="text-xs text-muted-foreground/80 mt-1">
+          <p class="text-xs text-muted-foreground mt-1">
             Required. Shown verbatim in every language.
           </p>
         {/if}
       </div>
       <div>
-        <label class="text-xs text-muted-foreground mb-1 block" for="cm-desc">Description</label>
+        <label class="text-[13px] font-medium mb-1 block" for="cm-desc">Description</label>
         <textarea
           id="cm-desc"
           bind:value={description}
           rows={2}
           maxlength={500}
-          placeholder="Shown under the transport in the member picker."
+          placeholder="Shown under the mode name."
           class="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"></textarea>
       </div>
       <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <div>
-          <label class="text-xs text-muted-foreground mb-1 block" for="cm-family">Family</label>
+          <label class="text-[13px] font-medium mb-1 block" for="cm-family">Group</label>
           <select
             id="cm-family"
             bind:value={family}
             class="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
           >
+            {#if !group}<option value={family} disabled>Choose a group</option>{/if}
             {#each families as f (f.id)}
-              <option value={f.id}>{f.label ?? f.id}</option>
+              <option value={f.id}>{adminFamilyName(f)}{f.enabled ? '' : ' (off)'}</option>
             {/each}
           </select>
         </div>
-        <div>
-          <label class="text-xs text-muted-foreground mb-1 block" for="cm-delivery">
-            Delivery style
-          </label>
-          <select
-            id="cm-delivery"
-            bind:value={deliveryStyle}
-            class="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
-          >
-            <option value="url">Subscription link (auto-updating)</option>
-            <option value="rawConfig">Raw config (manual copy)</option>
-          </select>
-          <p class="text-xs text-muted-foreground/80 mt-1">
-            Raw config hides the CDN-fetched link and suppresses public mirrors (the privacy
-            posture).
-          </p>
-        </div>
+        <label class="flex items-center gap-3 text-sm sm:pt-5">
+          <Checkbox checked={enabled} onCheckedChange={(v) => (enabled = v === true)} />
+          <span>Enabled</span>
+        </label>
       </div>
+      {#if !group}
+        <p class="text-destructive text-sm">Choose an existing group to restore this mode.</p>
+      {:else if !enabled && mode?.ownEnabled}
+        <p class="rounded-md bg-warning-soft p-3 text-sm">
+          Members keep their keys and see “Currently unavailable” until they switch. Pool
+          assignments stay in place.
+          {#if mode.isDefault}
+            New members will need another default.{/if}
+        </p>
+      {:else if enabled && !group.enabled}
+        <p class="text-warning text-sm">
+          Turn on {adminFamilyName(group)} for members to see this mode.
+        </p>
+      {:else if enabled && !init.enabled}
+        <p class="text-muted-foreground text-sm">
+          Members can choose this mode again where its backend requirements are met.
+        </p>
+      {/if}
       <div>
-        <span class="text-xs text-muted-foreground mb-1 block">Backends</span>
+        <span class="text-[13px] font-medium mb-1 block">Backends</span>
         <div class="flex flex-wrap gap-3">
           {#each BACKEND_IDS as b (b)}
             <label class="flex items-center gap-2 text-sm">
@@ -205,31 +245,44 @@
             </label>
           {/each}
         </div>
-        <p class="text-xs text-muted-foreground/80 mt-1">
-          Which backend types offer this mode. At least one is required.
-        </p>
+        {#if !backends.size}
+          <p class="text-destructive text-sm">Select at least one backend.</p>
+        {:else if !backends.has('remnawave') && init.backends.has('remnawave') && mode}
+          <p class="mt-1 text-warning text-sm">
+            Removing Xray keeps its pool assignments. Selecting it again reuses them.
+          </p>
+        {:else if backends.has('remnawave')}
+          <p class="mt-1 text-muted-foreground text-xs">
+            {#if pool?.bound}
+              Xray keeps its {pool.boundCount} assigned {pool.boundCount === 1
+                ? 'group'
+                : 'groups'}.{#if !pool.hasNode}
+                Check that a node serves this pool.{/if}
+            {:else if mode && !init.backends.has('remnawave')}
+              Xray reuses any saved pool. Check Mode pools after saving.
+            {:else}
+              After saving, assign groups in Mode pools. Xray needs a node in the pool.
+            {/if}
+          </p>
+        {/if}
       </div>
-      <div>
-        <label class="text-xs text-muted-foreground mb-1 block" for="cm-backup">Backup mode</label>
-        <select
-          id="cm-backup"
-          bind:value={fallbackModeSlug}
-          class="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
-        >
-          <option value="">None</option>
-          {#each backupChoices as m (m.id)}
-            <option value={m.id}>{m.label ?? m.id}</option>
-          {/each}
-        </select>
-        <p class="text-xs text-muted-foreground/80 mt-1">
-          Members of this mode are also placed in the backup mode, on the same node, so their config
-          carries its entry too (a Hysteria mode's REALITY backup). The mode is offered only where a
-          node serves both.
-        </p>
-      </div>
-      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+      <div class="grid grid-cols-1 sm:grid-cols-[minmax(0,1fr)_6rem] gap-3">
         <div>
-          <label class="text-xs text-muted-foreground mb-1 block" for="cm-order">Order</label>
+          <label class="text-[13px] font-medium mb-1 block" for="cm-delivery">Delivery</label>
+          <select
+            id="cm-delivery"
+            bind:value={deliveryStyle}
+            class="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+          >
+            <option value="url">Subscription link (auto-updating)</option>
+            <option value="rawConfig">Raw config (manual copy)</option>
+          </select>
+          {#if deliveryStyle === 'rawConfig'}<p class="text-xs text-muted-foreground mt-1">
+              Hides the CDN link and suppresses public mirrors.
+            </p>{/if}
+        </div>
+        <div>
+          <label class="text-[13px] font-medium mb-1 block" for="cm-order">Order</label>
           <Input
             id="cm-order"
             type="number"
@@ -237,19 +290,40 @@
             oninput={(e) => (order = parseInt((e.target as HTMLInputElement).value, 10) || 0)}
           />
         </div>
-        <div class="flex flex-col gap-2 pt-5">
-          <label class="flex items-center gap-3 text-sm">
-            <Checkbox checked={enabled} onCheckedChange={(v) => (enabled = v === true)} />
-            <span>Enabled</span>
-          </label>
-        </div>
+      </div>
+      <div>
+        <label class="text-[13px] font-medium mb-1 block" for="cm-backup">Backup mode</label>
+        <select
+          id="cm-backup"
+          bind:value={fallbackModeSlug}
+          class="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+        >
+          <option value="">None</option>
+          {#if fallbackModeSlug && !backup}<option disabled value={fallbackModeSlug}>
+              {fallbackModeSlug} (outside group)
+            </option>{/if}
+          {#each backupChoices as m (m.id)}<option value={m.id}>{adminModeName(m)}</option>{/each}
+        </select>
+        {#if backupError}
+          <p class="mt-1 text-sm text-destructive">{backupError}</p>
+        {:else if backup}
+          <p class="mt-1 text-xs text-muted-foreground">
+            Members get both entries. A node must serve both modes.{#if !backup.enabled}
+              Enable {adminModeName(backup)} first.{/if}
+          </p>
+        {:else if dependents.length}
+          <p class="mt-1 text-xs text-muted-foreground">
+            Backup for {dependents.map(adminModeName).join(', ')}. Turning this off also makes those
+            modes unavailable.
+          </p>
+        {/if}
       </div>
       <label class="flex items-center gap-3 text-sm">
         <Checkbox
           checked={isFamilyDefault}
           onCheckedChange={(v) => (isFamilyDefault = v === true)}
         />
-        <span>Family default (what clicking the parent card selects)</span>
+        <span>Select first in this group</span>
       </label>
       <label class="flex items-center gap-3 text-sm">
         <Checkbox
@@ -259,27 +333,25 @@
         <span>Censorship recommendation</span>
       </label>
       <p class="text-xs text-muted-foreground/80 -mt-2">
-        Suggested to members in the admin-listed censored countries (only while enabled and
-        available on their backend).
+        Suggest in listed countries when available on the member’s backend.
       </p>
-      {#if isEdit && mode && mode.ownEnabled && !enabled}
-        <p class="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs">
-          Members currently on this mode keep their key and see it as "Currently unavailable" until
-          they switch.
-        </p>
-      {/if}
     </div>
 
+    {#if save.isError}
+      <p role="alert" class="text-destructive text-sm">{apiErrorMessage(save.error)}</p>
+    {/if}
     <Dialog.Footer>
-      <Button variant="ghost" onclick={() => (open = false)} disabled={save.isPending}>
+      <Button variant="ghost" onclick={() => onOpenChange(false)} disabled={save.isPending}>
         Cancel
       </Button>
       <Button
         onclick={() => save.mutate()}
         disabled={save.isPending ||
           backends.size === 0 ||
-          !family ||
-          (!isEdit && (!slug.trim() || !label.trim())) ||
+          !group ||
+          !!backupError ||
+          invalidSlug ||
+          (!isEdit && !label.trim()) ||
           (isEdit && !mode?.builtIn && !label.trim())}
       >
         {save.isPending ? 'Saving…' : isEdit ? 'Save changes' : 'Create mode'}
