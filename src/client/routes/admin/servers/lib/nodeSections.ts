@@ -80,8 +80,8 @@ export type AdvancedPart = (typeof ADVANCED_PARTS)[number];
 
 export const PART_LABELS: Record<AdvancedPart, string> = {
   identity: 'Identity',
-  hosts: 'Hosts',
-  transports: 'Transports, raw',
+  hosts: 'Backend addresses',
+  transports: 'Profile and groups',
   replacements: 'Replacements',
   apps: 'What apps receive',
   overrides: 'Overrides',

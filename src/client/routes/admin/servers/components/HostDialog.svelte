@@ -17,7 +17,9 @@
   import { createAddress, deleteAddress, updateAddress } from '@client/lib/serversApi';
   import type { AddressView } from '../../../../../shared/contracts/servers';
   import ConfirmDialog from '../../edges/components/ConfirmDialog.svelte';
-  import { runWrite } from '../lib/run';
+  import { DIALOG_FIT, STICKY_FOOTER } from '../../edges/lib/dialogLayout';
+  import { saveTransportEdit, type TransportIssue } from '../lib/transportEdit';
+  import TransportNotice from './TransportNotice.svelte';
 
   interface Props {
     open: boolean;
@@ -38,11 +40,14 @@
   let disabled = $state(false);
   let restore = $state(false);
   let busy = $state(false);
+  let issue = $state<TransportIssue | null>(null);
+  let title = $state<HTMLDivElement | null>(null);
   let removeOpen = $state(false);
 
   // A fresh form every time it opens.
   $effect(() => {
     if (!open) return;
+    issue = null;
     remark = host?.remark ?? '';
     address = host?.address ?? '';
     port = String(host?.port ?? 443);
@@ -57,7 +62,7 @@
   const orNull = (s: string) => (s.trim() === '' ? null : s.trim());
 
   async function save() {
-    if (!valid || busy) return;
+    if (!valid || busy || issue?.uncertain) return;
     busy = true;
     try {
       const fields = {
@@ -68,95 +73,140 @@
         fingerprint: orNull(fingerprint),
         isDisabled: disabled,
       };
-      const op = await runWrite(qc, () =>
+      issue = await saveTransportEdit(qc, () =>
         host
           ? updateAddress(slug, host.addressUuid, fields)
           : createAddress(slug, { ...fields, transportUuid, restore }),
       );
-      if (op) open = false;
+      if (!issue) open = false;
+      else title?.focus();
     } finally {
       busy = false;
     }
   }
 
   async function remove() {
-    if (!host) return;
-    removeOpen = false;
-    open = false;
-    await runWrite(qc, () => deleteAddress(slug, host.addressUuid));
+    if (!host || busy || issue?.uncertain) return;
+    const uuid = host.addressUuid;
+    busy = true;
+    try {
+      issue = await saveTransportEdit(qc, () => deleteAddress(slug, uuid));
+      removeOpen = false;
+      if (!issue) open = false;
+      else title?.focus();
+    } finally {
+      busy = false;
+    }
   }
 </script>
 
-<Dialog.Root bind:open>
-  <Dialog.Content class="sm:max-w-md">
-    <Dialog.Header>
-      <Dialog.Title>{host ? `Change ${host.remark}` : 'Add an address'}</Dialog.Title>
+<Dialog.Root
+  {open}
+  onOpenChange={(next) => {
+    if (!busy) open = next;
+  }}
+>
+  <Dialog.Content
+    class={`${DIALOG_FIT} sm:max-w-md [overflow-wrap:anywhere] max-sm:[&_[data-slot=dialog-footer]_button]:min-h-11`}
+    showCloseButton={!busy}
+  >
+    <Dialog.Header class="pe-7">
+      <Dialog.Title bind:ref={title} tabindex={-1} class="outline-none">
+        {host ? 'Edit address' : 'Add an address'}
+      </Dialog.Title>
       <Dialog.Description>
-        For <span class="break-all">{transportTag}</span>. Members see it at their next update.
+        {transportTag} · Changes reach apps at their next update. The listening port stays the same.
       </Dialog.Description>
     </Dialog.Header>
+    {#if issue}<TransportNotice {slug} {issue} />{/if}
     <form
-      class="space-y-3"
+      class="min-w-0 space-y-3"
       onsubmit={(e) => {
         e.preventDefault();
         void save();
       }}
     >
-      <div class="space-y-1.5">
-        <Label for={`${uid}-remark`}>Name shown in the app</Label>
-        <Input id={`${uid}-remark`} bind:value={remark} autocomplete="off" spellcheck={false} />
-      </div>
-      <div class="grid grid-cols-3 gap-3">
-        <div class="col-span-2 space-y-1.5">
-          <Label for={`${uid}-address`}>Address</Label>
-          <Input id={`${uid}-address`} bind:value={address} autocomplete="off" spellcheck={false} />
+      <fieldset class="min-w-0 space-y-3" disabled={busy || issue?.uncertain}>
+        <div class="space-y-1.5">
+          <Label for={`${uid}-remark`}>Name shown in the app</Label>
+          <Input id={`${uid}-remark`} bind:value={remark} autocomplete="off" spellcheck={false} />
+        </div>
+        <div class="grid grid-cols-3 gap-3">
+          <div class="col-span-2 space-y-1.5">
+            <Label for={`${uid}-address`}>Address</Label>
+            <Input
+              id={`${uid}-address`}
+              bind:value={address}
+              autocomplete="off"
+              spellcheck={false}
+            />
+          </div>
+          <div class="space-y-1.5">
+            <Label for={`${uid}-port`}>Port</Label>
+            <Input
+              id={`${uid}-port`}
+              bind:value={port}
+              inputmode="numeric"
+              autocomplete="off"
+              aria-invalid={!portOk}
+            />
+          </div>
+        </div>
+        {#if !portOk}
+          <p role="alert" class="text-destructive text-sm">Enter a port from 1 to 65535.</p>
+        {/if}
+        <div class="space-y-1.5">
+          <Label for={`${uid}-sni`}>Server name (SNI, optional)</Label>
+          <Input id={`${uid}-sni`} bind:value={sni} autocomplete="off" spellcheck={false} />
         </div>
         <div class="space-y-1.5">
-          <Label for={`${uid}-port`}>Port</Label>
+          <Label for={`${uid}-fp`}>Browser fingerprint (optional)</Label>
           <Input
-            id={`${uid}-port`}
-            bind:value={port}
-            inputmode="numeric"
+            id={`${uid}-fp`}
+            bind:value={fingerprint}
+            placeholder="chrome"
             autocomplete="off"
-            aria-invalid={!portOk}
+            spellcheck={false}
           />
         </div>
-      </div>
-      <div class="space-y-1.5">
-        <Label for={`${uid}-sni`}>Server name (SNI, optional)</Label>
-        <Input id={`${uid}-sni`} bind:value={sni} autocomplete="off" spellcheck={false} />
-      </div>
-      <div class="space-y-1.5">
-        <Label for={`${uid}-fp`}>Browser fingerprint (optional)</Label>
-        <Input
-          id={`${uid}-fp`}
-          bind:value={fingerprint}
-          placeholder="chrome"
-          autocomplete="off"
-          spellcheck={false}
-        />
-      </div>
-      <div class="flex items-center gap-2">
-        <Checkbox id={`${uid}-off`} bind:checked={disabled} />
-        <Label for={`${uid}-off`} class="font-normal">Do not give this to members for now</Label>
-      </div>
-      {#if !host}
-        <div class="flex items-start gap-2">
-          <Checkbox id={`${uid}-restore`} bind:checked={restore} />
-          <Label for={`${uid}-restore`} class="leading-snug font-normal">
-            Bring back this exact address if it was removed on purpose
+        <div class="flex items-center gap-2">
+          <Checkbox id={`${uid}-off`} bind:checked={disabled} />
+          <Label for={`${uid}-off`} class="leading-snug font-normal">
+            Keep this address out of subscriptions
           </Label>
         </div>
-      {/if}
-      <Dialog.Footer class="gap-2 sm:justify-between">
-        {#if host}
-          <Button type="button" variant="ghost" onclick={() => (removeOpen = true)}>Remove</Button>
+        {#if !host}
+          <div class="flex items-start gap-2">
+            <Checkbox id={`${uid}-restore`} bind:checked={restore} />
+            <Label for={`${uid}-restore`} class="leading-snug font-normal">
+              Restore this exact address if it was deliberately removed
+            </Label>
+          </div>
+        {/if}
+      </fieldset>
+      <Dialog.Footer
+        class={`${STICKY_FOOTER} flex-row flex-wrap items-center justify-between gap-2`}
+      >
+        {#if host && !issue?.uncertain}
+          <Button
+            type="button"
+            variant="ghost"
+            class="text-destructive"
+            disabled={busy}
+            onclick={() => (removeOpen = true)}
+          >
+            Remove
+          </Button>
         {:else}
           <span></span>
         {/if}
         <span class="flex gap-2">
-          <Button type="button" variant="outline" onclick={() => (open = false)}>Cancel</Button>
-          <Button type="submit" disabled={!valid || busy}>{busy ? 'Working…' : 'Save'}</Button>
+          <Button type="button" variant="outline" disabled={busy} onclick={() => (open = false)}>
+            {issue?.uncertain ? 'Close' : 'Cancel'}
+          </Button>
+          {#if !issue?.uncertain}<Button type="submit" disabled={!valid || busy}>
+              {busy ? 'Working…' : 'Save'}
+            </Button>{/if}
         </span>
       </Dialog.Footer>
     </form>
@@ -166,7 +216,7 @@
 <ConfirmDialog
   bind:open={removeOpen}
   title={`Remove ${host?.remark ?? ''}?`}
-  body="Members stop getting it at their next update."
+  body={`Members stop getting ${host?.address}:${host?.port} at their next update.`}
   confirmLabel="Remove"
   danger
   onConfirm={remove}
