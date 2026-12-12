@@ -101,6 +101,15 @@ describe('qualification state', () => {
     qualified: true,
     qualifiedTemplateHash: 'h-mine',
   };
+  it('skips another account’s template and falls back in creation order', () => {
+    const rows = [
+      tpl('a', { createdAt: '2026-02-01' }),
+      tpl('z', { createdAt: '2026-01-01' }),
+      tpl('other', { accountId: 'other' }),
+    ];
+    expect(effectiveTemplate(rows, { ...account, defaultTemplateId: 'other' })?.id).toBe('z');
+  });
+
   it('prefers the named template, then the account default, then the provider default', () => {
     expect(effectiveTemplate(templates, account)?.id).toBe('mine');
     expect(effectiveTemplate(templates, { ...account, defaultTemplateId: 'global' })?.id).toBe(

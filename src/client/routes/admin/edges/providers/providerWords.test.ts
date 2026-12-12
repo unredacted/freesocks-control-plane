@@ -1,9 +1,9 @@
 import { describe, expect, test } from 'vitest';
 import {
-  accountNext,
-  accountPill,
+  accountReadiness,
+  taskHref,
   accountProblems,
-  accountVerdict,
+  monthNote,
   addressOf,
   amount,
   capShare,
@@ -33,19 +33,25 @@ const cost = (o: {
   },
 });
 
-const acct = (o: Partial<Parameters<typeof accountPill>[0]> = {}) => ({
+const acct = (o: Partial<Parameters<typeof accountReadiness>[0]> = {}) => ({
   provider: 'upcloud' as const,
   enabled: true,
   qualified: true,
   frontsTraffic: false,
   lastTestOkAt: '2026-12-08T00:00:00.000Z',
   lastTestError: null,
-  locations: [{}, {}, {}, {}],
+  locations: Array.from({ length: 4 }, (_, i) => ({
+    id: String(i),
+    enabled: true,
+    qualified: o.qualified ?? true,
+    checkError: null,
+    label: 'Place ' + i,
+  })),
   cost: null,
   ...o,
 });
 
-describe('accountPill: one pill, worst state first', () => {
+describe('accountReadiness: one pill, worst state first', () => {
   test.each([
     [{ enabled: false, lastTestError: 'edge.x' }, 'muted', 'Off'],
     [{ lastTestError: 'edge.auth' }, 'bad', "Can't connect"],
@@ -54,44 +60,91 @@ describe('accountPill: one pill, worst state first', () => {
     [{ qualified: false }, 'warn', 'Not trusted'],
     [{}, 'ok', 'Trusted'],
   ])('%o -> %s %s', (o, kind, label) => {
-    expect(accountPill(acct(o as never))).toEqual({ kind, label });
+    expect(accountReadiness(acct(o as never)).pill).toEqual({ kind, label });
   });
   test('a DNS-only account is connected, never trusted or not', () => {
-    expect(accountPill(acct({ provider: 'cloudflare', qualified: false }))).toEqual({
+    expect(accountReadiness(acct({ provider: 'cloudflare', qualified: false })).pill).toEqual({
       kind: 'ok',
       label: 'Connected',
     });
-    expect(accountNext(acct({ provider: 'cloudflare', qualified: false }))).toBeNull();
+    expect(accountReadiness(acct({ provider: 'cloudflare', qualified: false })).next).toBeNull();
   });
 });
 
-describe('accountNext', () => {
-  test('an untrusted account asks for one test address', () => {
-    expect(accountNext(acct({ qualified: false }))).toEqual({
-      line: 'Make one test address to trust it.',
+describe('next step', () => {
+  test('distinguishes account checks from address checks', () => {
+    expect(accountReadiness(acct({ qualified: false })).next).toEqual({
       action: 'address',
-      button: 'Test it',
+      button: 'Test address',
     });
+    expect(accountReadiness(acct({ lastTestOkAt: null })).next?.action).toBe('credentials');
+    expect(accountReadiness(acct({ lastTestError: 'edge.auth' })).next?.button).toBe('Test again');
+    expect(accountReadiness(acct({ enabled: false })).next?.action).toBe('enable');
+    expect(accountReadiness(acct()).next).toBeNull();
   });
-  test('untested and failing ask for a credential test; off asks to turn on; trusted asks nothing', () => {
-    expect(accountNext(acct({ lastTestOkAt: null }))?.action).toBe('credentials');
-    expect(accountNext(acct({ lastTestError: 'edge.auth' }))?.button).toBe('Test again');
-    expect(accountNext(acct({ enabled: false }))?.action).toBe('enable');
-    expect(accountNext(acct())).toBeNull();
+  test('does not offer an address when there is nowhere to make it', () => {
+    const loc = acct({ qualified: false }).locations[0]!;
+    for (const locations of [
+      [],
+      [{ ...loc, enabled: false }],
+      [{ ...loc, autoQualifyHold: true }],
+      [{ ...loc, maxLiveEdges: 1, liveEdges: 1 }],
+    ]) {
+      expect(accountReadiness(acct({ locations })).next?.action).toBe('locations');
+    }
+    expect(accountReadiness(acct({ locations: [loc], hostnamePool: [] })).next).toMatchObject({
+      part: 'pool',
+    });
+    expect(
+      accountReadiness(acct({ hostnamePool: [{ state: 'taken' }, { state: 'other_zone' }] })).next,
+    ).toMatchObject({ part: 'pool' });
+    expect(accountReadiness(acct({ hostnamePool: [{ state: 'free' }] })).next).toBeNull();
+  });
+  test('keeps working locations visible alongside the exact failing one', () => {
+    const loc = acct().locations[0]!;
+    const { pill, next } = accountReadiness(
+      acct({ locations: [loc, { ...loc, id: 'x&y', checkError: 'zone_x' }] }),
+    );
+    expect(pill.label).toBe('Partial');
+    expect(taskHref('sample', next!)).toBe(
+      '/admin/servers/providers/sample?tab=locations&location=x%26y',
+    );
+  });
+  test('daily, live and monthly limits have different fixes', () => {
+    expect(
+      accountReadiness(acct({ dailyAllocationBudget: 0, allocationsToday: 3 })).next,
+    ).toBeNull();
+    expect(
+      accountReadiness(acct({ dailyAllocationBudget: 3, allocationsToday: 3 })).next,
+    ).toMatchObject({ part: 'limits' });
+    expect(
+      accountReadiness(
+        acct({ maxLiveEdges: 2, locations: [{ ...acct().locations[0]!, liveEdges: 2 }] }),
+      ).next,
+    ).toMatchObject({ part: 'limits' });
+    const next = accountReadiness(
+      acct({ cost: cost({ cap: 10, monthly: 10, atCap: true }), qualified: false }),
+    ).next!;
+    expect(taskHref('a', next)).toBe('/admin/servers/providers/a?tab=settings&part=cost');
+    expect(monthNote(cost({}))).toBe('No monthly limit');
   });
 });
 
 describe('kindLine', () => {
   test('load balancers count locations, CDNs count zones', () => {
     expect(kindLine(acct())).toBe('Load balancers · 4 locations');
-    expect(kindLine(acct({ locations: [{}] }))).toBe('Load balancers · 1 location');
-    expect(kindLine(acct({ provider: 'fastly', locations: [{}] }))).toBe('CDN names · 1 zone');
+    expect(kindLine(acct({ locations: acct().locations.slice(0, 1) }))).toBe(
+      'Load balancers · 1 location',
+    );
+    expect(kindLine(acct({ provider: 'fastly', locations: acct().locations.slice(0, 1) }))).toBe(
+      'CDN names · 1 zone',
+    );
     expect(kindLine(acct({ provider: 'cloudflare', frontsTraffic: true, locations: [] }))).toBe(
       'CDN names · no zone yet',
     );
-    expect(kindLine(acct({ provider: 'cloudflare', locations: [{}, {}] }))).toBe(
-      'DNS records · 2 zones',
-    );
+    expect(
+      kindLine(acct({ provider: 'cloudflare', locations: acct().locations.slice(0, 2) })),
+    ).toBe('DNS records · 2 zones');
   });
 });
 
@@ -102,11 +155,12 @@ describe('numbers', () => {
       unit: '+2 spare',
     });
     expect(inUseWords({ published: 2, standby: 0, draining: 0 })).toEqual({ value: '2' });
-    expect(inUseWords(null)).toEqual({ value: '0' });
+    expect(inUseWords(null)).toEqual({ value: '–' });
   });
-  test('amount: whole from 10, one decimal below', () => {
-    expect(amount(41.3)).toBe('41');
-    expect(amount(4.25)).toBe('4.3');
+  test('monthly estimates and limits keep cents', () => {
+    expect(amount(41.3)).toBe('41.3');
+    expect(amount(4.25)).toBe('4.25');
+    expect(amount(0.01)).toBe('0.01');
     expect(amount(8)).toBe('8');
   });
   test('this month: against the limit, or the estimate alone', () => {
@@ -147,16 +201,6 @@ describe('numbers', () => {
 });
 
 describe('account page', () => {
-  test('the verdict follows the pill', () => {
-    expect(accountVerdict(acct(), { published: 5, standby: 2, draining: 0 })).toBe(
-      'Works: 5 addresses in use across 4 locations.',
-    );
-    expect(accountVerdict(acct({ qualified: false }), null)).toMatch(/^Not trusted yet/);
-    expect(accountVerdict(acct({ enabled: false }), null)).toMatch(/^Off/);
-    expect(accountVerdict(acct({ cost: cost({ cap: 10, monthly: 10, atCap: true }) }), null)).toBe(
-      'At its monthly limit, so it makes no new addresses.',
-    );
-  });
   test('problems: credentials, the limit, a failed location check (not one that is off)', () => {
     const p = accountProblems({
       ...acct({ lastTestError: 'edge.auth', cost: cost({ cap: 10, monthly: 10, atCap: true }) }),
@@ -188,7 +232,7 @@ describe('locations and addresses', () => {
     expect(locationFacts({ published: 1, standby: 0, draining: 1 }, null)).toBe(
       '1 in use · 1 retiring',
     );
-    expect(locationFacts(null, 4)).toBe('Nothing in use · limit 4');
+    expect(locationFacts(null, 4)).toBe('Usage unavailable · limit 4');
   });
   test('an address in use', () => {
     expect(poolPill({ health: 'online', unreachableIn: [] }).label).toBe('In use');

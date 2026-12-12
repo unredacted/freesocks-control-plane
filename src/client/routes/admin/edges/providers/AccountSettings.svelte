@@ -86,13 +86,22 @@
 
   // Advanced opens itself for a part a link names, and scrolls to it.
   let advancedOpen = $state(false);
-  $effect(() => {
-    if (!part) return;
-    advancedOpen = true;
+  function reveal(part: AccountPart) {
+    if (part !== 'pool' && part !== 'cost') advancedOpen = true;
     void tick().then(() =>
       document.getElementById(`part-${part}`)?.scrollIntoView({ block: 'start' }),
     );
+  }
+  $effect(() => {
+    if (part) reveal(part);
   });
+
+  const sections = [
+    { id: 'cost', label: 'Monthly limit' },
+    { id: 'limits', label: 'Limits and template' },
+    { id: 'templates', label: 'Templates' },
+    { id: 'inventory', label: 'Inventory' },
+  ] as const;
 
   const accountNames = $derived(
     Object.fromEntries((providers.data?.accounts ?? []).map((x) => [x.id, x.name])),
@@ -149,16 +158,38 @@
 </script>
 
 <div class="space-y-4">
+  <nav
+    class="text-primary flex flex-wrap gap-x-5 text-sm font-medium"
+    aria-label="Account settings"
+  >
+    {#each sections as item}
+      <Link
+        href={edgesPaths.provider(a.id, { tab: 'settings', part: item.id })}
+        onclick={(event) => {
+          if (
+            part === item.id &&
+            !(event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)
+          ) {
+            event.preventDefault();
+            reveal(item.id);
+          }
+        }}
+        class="inline-flex min-h-11 items-center hover:underline"
+      >
+        {item.label}
+      </Link>
+    {/each}
+  </nav>
   <Card label="Credentials" icon={KeyRound}>
     {#snippet right()}
       <StatusPill kind={toneOfBadge(tested.tone)} label={tested.label} />
     {/snippet}
     {#each Object.entries(a.credentialsSet) as [k, set] (k)}
-      <KvRow label={credentialLabel(k)} keyWidth="160px">
+      <KvRow label={credentialLabel(k)} keyWidth="min(35%,160px)">
         <span class={set ? '' : 'text-destructive'}>{set ? 'Stored, never shown' : 'Missing'}</span>
       </KvRow>
     {/each}
-    <KvRow label="Last test" keyWidth="160px">
+    <KvRow label="Last test" keyWidth="min(35%,160px)">
       {tested.detail}
       <ProviderAnswer detail={a.lastTestErrorDetail} />
     </KvRow>
@@ -174,18 +205,18 @@
 
   {#if a.hostnamePool !== null}
     {#key a.id}
-      <HostnamePoolCard account={a} />
+      <div id="part-pool" class="scroll-mt-24"><HostnamePoolCard account={a} /></div>
     {/key}
   {/if}
 
   {#key a.id}
-    <CostCard account={a} />
+    <div id="part-cost" class="scroll-mt-24"><CostCard account={a} /></div>
   {/key}
 
   <Card label="On or off" icon={Power}>
-    <KvRow label={a.enabled ? 'On' : 'Off'} keyWidth="160px">
+    <KvRow label={a.enabled ? 'On' : 'Off'} keyWidth="min(35%,160px)">
       {a.enabled
-        ? 'FCP may make new addresses here.'
+        ? 'This account is enabled. Checks and limits still apply.'
         : 'No new address is made here. The ones in use keep working.'}
     </KvRow>
     {#snippet foot()}
@@ -207,7 +238,9 @@
   >
     <div class="space-y-6 pt-3">
       {#key a.id}
-        <LimitsCard account={a} templates={tplList} />
+        <div id="part-limits" class="scroll-mt-24">
+          <LimitsCard account={a} templates={tplList} />
+        </div>
       {/key}
 
       {#if isDnsAccount}
@@ -337,8 +370,7 @@
             {
               label: 'Template in use',
               value: tpl ? tpl.name : 'None yet',
-              hint:
-                tpl && a.defaultTemplateId === null ? 'The default of this provider' : undefined,
+              hint: tpl && a.defaultTemplateId === null ? 'Inherited default' : undefined,
             },
           ]}
           columns={1}

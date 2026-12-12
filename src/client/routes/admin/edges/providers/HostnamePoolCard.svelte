@@ -79,25 +79,33 @@
       Add a hostname to the site in the provider's dashboard, then list it here.
     </KvRow>
   {/if}
+  {#if pool.length && !pool.some((p) => p.state === 'free')}
+    <p class="bg-warning-soft m-0 px-4 py-3 text-sm">
+      No free hostnames. Add a name at the provider, verify ownership, then edit this list. Existing
+      addresses keep their names.
+    </p>
+  {/if}
   {#each pool as p (p.hostname)}
     {@const w = POOL_STATE_WORDS[p.state]}
-    <KvRow label={p.hostname} keyWidth="min(60%, 320px)" class="font-mono">
-      {#snippet right()}
-        <span class="flex items-center gap-2 font-sans">
-          {#if p.state === 'taken'}
-            <Button
-              size="sm"
-              variant="ghost"
-              disabled={release.isPending}
-              onclick={() => release.mutate(p.hostname)}
-            >
-              Offer again
-            </Button>
-          {/if}
-          <StatusPill kind={w.kind} label={w.label} title={w.hint} />
-        </span>
-      {/snippet}
-    </KvRow>
+    <div class="flex flex-wrap items-center justify-between gap-2 border-t px-4 py-2.5 text-sm">
+      <span class="font-mono [overflow-wrap:anywhere]">{p.hostname}</span>
+      <span class="flex items-center gap-2 font-sans">
+        {#if p.state === 'taken'}
+          <Button
+            size="sm"
+            variant="ghost"
+            disabled={release.isPending}
+            onclick={() => release.mutate(p.hostname)}
+          >
+            Offer again
+          </Button>
+        {/if}
+        <StatusPill kind={w.kind} label={w.label} title={w.hint} />
+      </span>
+      {#if p.state === 'other_zone'}<span class="text-muted-foreground w-full text-xs">
+          {w.hint}
+        </span>{/if}
+    </div>
   {/each}
   {#if editing}
     <div class="border-border/70 space-y-2 border-t px-4 py-3 sm:px-[18px]">

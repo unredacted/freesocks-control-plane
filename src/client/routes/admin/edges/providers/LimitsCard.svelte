@@ -1,6 +1,6 @@
 <script lang="ts">
   /**
-   * Limits and selection of one account: live-edge cap, daily allocation
+   * Limits and template of one account: live-edge cap, daily allocation
    * budget, priority and the template it provisions from. One PATCH with only
    * the changed fields.
    *
@@ -94,9 +94,9 @@
 
 <Card>
   <CardHeader>
-    <CardTitle class="text-base">Limits and selection</CardTitle>
+    <CardTitle class="text-base">Limits and template</CardTitle>
     <CardDescription>
-      How much FCP may create in this account, and how it ranks against the other accounts.
+      Choose how many addresses this account can make and which settings to use for new ones.
     </CardDescription>
   </CardHeader>
   <CardContent class="space-y-4">
@@ -139,13 +139,13 @@
       >
         <Select.Trigger id="acct-template" class="w-full">
           {defaultTemplateId === null
-            ? `Provider default${fallback ? ` (${fallback.name})` : ''}`
+            ? `Automatic${fallback ? ` (${fallback.name})` : ''}`
             : (usable.find((t) => t.id === defaultTemplateId)?.name ??
               'A template that was removed')}
         </Select.Trigger>
         <Select.Content>
           <Select.Item value={NONE}>
-            Provider default{fallback ? ` (${fallback.name})` : ''}
+            Automatic{fallback ? ` (${fallback.name})` : ''}
           </Select.Item>
           {#each usable as t (t.id)}
             <Select.Item value={t.id}>{t.name}</Select.Item>
@@ -154,7 +154,8 @@
       </Select.Root>
       {#if templateMoves}
         <p class="text-xs text-amber-700 dark:text-amber-300">
-          New addresses here will use different parameters, so saving clears the trust.
+          Saving can clear trust for locations that use this template. Existing addresses keep their
+          settings.
         </p>
       {/if}
     </div>

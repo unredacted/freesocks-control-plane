@@ -19,7 +19,7 @@ const account = (o: Record<string, unknown> = {}) => ({
   fake: false,
   lastTestOkAt: '2026-12-08T00:00:00.000Z',
   lastTestError: null,
-  locations: [{}, {}, {}, {}],
+  locations: [{ id: 'l', label: 'Sample', enabled: true, qualified: o.qualified ?? true }],
   cost: {
     paid: 'list',
     perEdgeMonthly: null,
@@ -53,7 +53,7 @@ describe('AccountCard', () => {
     const text = card.textContent!.replace(/\s+/g, ' ');
     expect(text).toContain('LB account A');
     expect(text).toContain('Trusted');
-    expect(text).toContain('Load balancers · 4 locations');
+    expect(text).toContain('Ready to make addresses in Sample');
     expect(text).toContain('In use 5 +2 spare');
     expect(text).toContain('This month 41 of 80 EUR');
     expect(card.querySelector('[role="img"]')?.getAttribute('aria-label')).toBe(
@@ -63,13 +63,21 @@ describe('AccountCard', () => {
     expect(card.querySelector('button')).toBeNull();
   });
 
+  test('shows usage and the limit even when blocked and links to the fix', () => {
+    const card = show({ account: account({ hostnamePool: [] }) });
+    expect(card.textContent).toContain('No free names');
+    expect(card.textContent).toContain('41 of 80 EUR');
+    expect(card.querySelector('a[href*="part=pool"]')).not.toBeNull();
+    expect(card.querySelector('button')).toBeNull();
+  });
+
   test('a card that is not trusted says one line and has one button', () => {
     const onNext = vi.fn();
     const card = show({ account: account({ qualified: false, cost: null }), onNext });
     const text = card.textContent!.replace(/\s+/g, ' ');
     expect(text).toContain('Not trusted');
-    expect(text).toContain('Make one test address to trust it.');
-    expect(text).not.toContain('In use');
+    expect(text).toContain('Test an address through a node');
+    expect(text).toContain('No monthly limit');
     const buttons = card.querySelectorAll('button');
     expect(buttons).toHaveLength(1);
     buttons[0]!.click();

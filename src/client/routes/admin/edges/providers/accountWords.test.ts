@@ -53,7 +53,7 @@ describe('locationTrustWords', () => {
   it('says how a location was trusted, or how it will be', () => {
     expect(locationTrustWords(base, NOW)).toMatchObject({
       label: 'Not trusted yet',
-      detail: 'Its first tested address trusts it.',
+      detail: 'The first successful app test establishes trust here.',
     });
     expect(
       locationTrustWords(
