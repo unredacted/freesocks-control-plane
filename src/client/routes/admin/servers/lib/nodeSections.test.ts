@@ -31,8 +31,8 @@ describe('node page tabs', () => {
   test('the Advanced menu, in order', () => {
     expect(ADVANCED_PARTS.map((p) => PART_LABELS[p])).toEqual([
       'Identity',
-      'Hosts',
-      'Transports, raw',
+      'Backend addresses',
+      'Profile and groups',
       'Replacements',
       'What apps receive',
       'Overrides',

@@ -2,12 +2,12 @@
   /**
    * A node page's Advanced tab: everything rare, behind a left menu
    * (`?part=`, lib/nodeSections.ts ADVANCED_PARTS). Raw ids and tags are in
-   * mono here and only here. On a phone the menu is a row that scrolls sideways.
+   * mono here and only here. On a phone the menu expands in place.
    *
    *   Identity            the node's ids and facts, then its origin's badges and
    *                       Actions menu (edges/relay/TechnicalDetails.svelte, identity)
-   *   Hosts               every Host of its transports, each with Edit (FCP's own are not edited)
-   *   Transports, raw     the origin's transport cards and Hosts plan, else each transport's raw fields
+   *   Backend addresses               every Host of its transports, each with Edit (FCP's own are not edited)
+   *   Profile and groups     the origin's transport cards and Hosts plan, else each transport's raw fields
    *   Replacements        every provision / publish / replace run
    *   What apps receive   delivery and the connection plan
    *   Overrides           the pool and the block detector
@@ -23,6 +23,7 @@
   import type { Snippet } from 'svelte';
   import Link from '@client/components/Link.svelte';
   import { Button } from '@client/components/ui/button';
+  import ChevronDown from '@lucide/svelte/icons/chevron-down';
   import { countryLabel } from '../lib/words';
   import { realCountry } from '../ui/flags';
   import { cn } from '@client/lib/utils';
@@ -70,8 +71,21 @@
   function click(e: MouseEvent, p: AdvancedPart) {
     if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
     e.preventDefault();
+    menuOpen = false;
     onPick(p);
+    picker?.focus({ preventScroll: true });
   }
+  let picker = $state<HTMLButtonElement>();
+  let menuOpen = $state(false);
+  const uid = $props.id();
+  const label = (p: AdvancedPart) => {
+    if (!node && p === 'transports') return 'Ports and Hosts plan';
+    return PART_LABELS[p];
+  };
+  // Historical links still resolve, even for a page with no backend record.
+  const parts = $derived(
+    ADVANCED_PARTS.filter((p) => node || p === part || (p !== 'hosts' && p !== 'logging')),
+  );
   const hosts = $derived(
     (node?.transports ?? []).flatMap((t) => t.addresses.map((h) => ({ t, h }))),
   );
@@ -84,38 +98,58 @@
 
 {#snippet needsOrigin()}
   <p class="text-muted-foreground rounded-xl border p-4 text-sm">
-    {NODE_PAGE_EMPTY.advancedDirect}
+    No fronting information is available for this node. Check Ways in to see how members reach it.
   </p>
 {/snippet}
 
-<div class="grid items-start gap-4 md:grid-cols-[200px_minmax(0,1fr)]" data-testid="node-advanced">
-  <nav aria-label="Advanced" class="-mx-4 overflow-x-auto px-4 md:mx-0 md:px-0">
-    <ul class="m-0 flex list-none gap-0.5 p-0 text-[13px] max-md:min-w-max md:flex-col">
-      {#each ADVANCED_PARTS as p (p)}
-        <li class={cn(p === 'remove' && 'md:mt-2')}>
+<div
+  class="grid items-start gap-4 grid-cols-1 md:grid-cols-[200px_minmax(0,1fr)]"
+  data-testid="node-advanced"
+>
+  <nav aria-label="Advanced" class="min-w-0">
+    <button
+      type="button"
+      bind:this={picker}
+      class="bg-card flex min-h-11 w-full items-center justify-between gap-2 rounded-lg border px-3 text-start text-sm font-semibold md:hidden"
+      aria-controls={uid}
+      aria-expanded={menuOpen}
+      onclick={() => (menuOpen = !menuOpen)}
+    >
+      {label(part)}
+      <ChevronDown class={cn('size-4 shrink-0', menuOpen && 'rotate-180')} aria-hidden="true" />
+    </button>
+    <ul
+      id={uid}
+      class={cn(
+        'm-0 list-none rounded-xl border bg-card p-1 text-[13px] max-md:mt-1',
+        !menuOpen && 'max-md:hidden',
+      )}
+    >
+      {#each parts as p (p)}
+        <li class={cn((p === 'replacements' || p === 'remove') && 'mt-1 border-t pt-1')}>
           <a
             href={hrefOf(p)}
             aria-current={p === part ? 'page' : undefined}
             onclick={(e) => click(e, p)}
             class={cn(
-              'focus-visible:ring-ring/50 block rounded-[7px] px-2.5 py-[7px] whitespace-nowrap outline-none focus-visible:ring-3',
+              'focus-visible:ring-ring/50 flex min-h-11 items-center rounded-lg px-2.5 py-2 outline-none focus-visible:ring-3 md:min-h-9',
               p === part
-                ? 'bg-muted text-foreground font-semibold'
-                : 'text-muted-foreground hover:text-foreground',
-              p === 'remove' && p !== part && 'text-destructive hover:text-destructive',
+                ? 'bg-primary/10 text-primary font-semibold'
+                : 'text-muted-foreground hover:bg-muted hover:text-foreground',
+              p === 'remove' && 'text-destructive',
             )}
           >
-            {PART_LABELS[p]}
+            {label(p)}
           </a>
         </li>
       {/each}
     </ul>
   </nav>
 
-  <div class="min-w-0 space-y-4">
+  <div class="min-w-0 space-y-4 [overflow-wrap:anywhere]">
     {#if part === 'identity'}
       {#if node}
-        <Card label="Identity">
+        <Card label="Node identity">
           <KvRow label="Name"><span class="font-mono text-[12.5px]">{node.name}</span></KvRow>
           <KvRow label="Node id">
             <span class="font-mono text-[12.5px] break-all">{node.nodeUuid}</span>
@@ -126,7 +160,9 @@
           </KvRow>
           {#if backend}
             <KvRow label="Backend">
-              <span class="font-mono text-[12.5px]">{backend.slug}</span>
+              <span class="font-mono text-[12.5px]">
+                {backend.name}{backend.name !== backend.slug ? ` (${backend.slug})` : ''}
+              </span>
             </KvRow>
           {/if}
           {#if node.profile}
@@ -178,66 +214,68 @@
       {/if}
     {:else if part === 'hosts'}
       {#if !node}
-        <p class="text-muted-foreground rounded-xl border p-4 text-sm">
-          A node added by hand has no backend Hosts. Its Hosts plan is under Transports, raw.
+        <p class="bg-card rounded-xl border p-4 text-sm">
+          This node has no backend addresses to edit here.
+          <a
+            href={hrefOf('transports')}
+            onclick={(e) => click(e, 'transports')}
+            class="text-primary underline"
+          >
+            View ports and the Hosts plan
+          </a>
         </p>
       {:else}
-        <Card label="Hosts" count={hosts.length}>
+        <Card label="Backend addresses" count={hosts.length}>
           {#if hosts.length === 0}
-            <p
-              class="text-muted-foreground border-border/70 m-0 border-t px-4 py-3 text-sm sm:px-[18px]"
-            >
-              No Host on the backend names this node.
+            <p class="text-muted-foreground m-0 border-t p-4 text-sm">
+              No backend addresses on these transports.{#if canWrite && node.transports.length}
+                Add an address from Transports.{/if}
             </p>
           {:else}
-            <div class="overflow-x-auto border-t">
-              <table class="w-full border-collapse text-[13px]">
-                <thead>
-                  <tr class="text-muted-foreground text-left text-[11.5px]">
-                    <th class="px-3 py-2 ps-4 font-semibold sm:ps-[18px]">Remark</th>
-                    <th class="px-3 py-2 font-semibold">Transport tag</th>
-                    <th class="px-3 py-2 font-semibold">Address</th>
-                    <th class="px-3 py-2 font-semibold">State</th>
-                    <th class="px-3 py-2"><span class="sr-only">Edit</span></th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {#each hosts as { t, h } (h.addressUuid)}
-                    <tr class="border-border/70 border-t">
-                      <td class="px-3 py-2 ps-4 font-mono text-xs break-all sm:ps-[18px]">
-                        {h.remark}
-                      </td>
-                      <td class="px-3 py-2 font-mono text-xs break-all">{t.tag}</td>
-                      <td class="px-3 py-2 font-mono text-xs break-all">{h.address}:{h.port}</td>
-                      <td class="px-3 py-2">
-                        {#if h.fcpOwned}
-                          <StatusPill kind="info" label="FCP keeps it" />
-                        {:else if h.operatorFront}
-                          <StatusPill kind="warn" label="Old front" />
-                        {:else if h.isDisabled}
-                          <StatusPill kind="muted" label="Off" />
-                        {:else}
-                          <StatusPill kind="ok" label="In use" />
-                        {/if}
-                      </td>
-                      <td class="px-3 py-2 text-end">
-                        {#if canWrite && onEditHost && !h.fcpOwned}
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            class="h-7"
-                            aria-label={`Edit ${h.remark}`}
-                            onclick={() => onEditHost(t, h)}
-                          >
-                            Edit
-                          </Button>
-                        {/if}
-                      </td>
-                    </tr>
-                  {/each}
-                </tbody>
-              </table>
-            </div>
+            <ul class="m-0 list-none p-0">
+              {#each hosts as { t, h } (h.addressUuid)}
+                <li
+                  class="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 border-t px-4 py-3 text-[13px] sm:grid-cols-[minmax(0,1fr)_auto_auto]"
+                >
+                  <div>
+                    <b class="font-semibold">{h.remark}</b>
+                    <span class="text-muted-foreground ms-1.5 font-mono text-xs">{t.tag}</span>
+                    <div class="font-mono text-xs">{h.address}:{h.port}</div>
+                  </div>
+                  <div>
+                    {#if h.fcpOwned}
+                      <StatusPill kind="info" label="Managed by FCP" />
+                    {:else if h.operatorFront}
+                      <StatusPill kind="warn" label="Old front" />
+                    {:else if h.isDisabled}
+                      <StatusPill kind="muted" label="Off" />
+                    {:else}
+                      <StatusPill kind="ok" label="Enabled" />
+                    {/if}
+                  </div>
+                  {#if canWrite && onEditHost && !h.fcpOwned}
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      class="max-sm:col-span-2 max-sm:min-h-11"
+                      aria-label={`Edit ${h.remark}`}
+                      onclick={() => onEditHost(t, h)}
+                    >
+                      Edit
+                    </Button>
+                  {/if}
+                </li>
+              {/each}
+            </ul>
+            <p class="text-muted-foreground m-0 border-t px-4 py-3 text-[13px]">
+              {#if hosts.some(({ h }) => h.fcpOwned)}
+                FCP updates managed templates automatically. See Ways in for the addresses members
+                receive.
+              {:else}
+                An address here is a Host on the backend. Editing it does not move the transport to
+                a new port.
+              {/if}
+            </p>
           {/if}
         </Card>
       {/if}
@@ -246,30 +284,42 @@
         <TechnicalDetails slug={relaySlug} part="transports" />
       {/if}
       {#if node && node.transports.length > 0}
-        <Card label="Transports on the backend" count={node.transports.length}>
+        <Card label={node.profile?.name ?? 'Backend transports'} count={node.transports.length}>
+          {#if backend}
+            <p class="text-muted-foreground m-0 border-t px-4 py-3 text-[13px]">
+              To review mode groups, open <Link
+                href={serversPaths.nodes({ backend: backend.slug })}
+                class="text-primary underline"
+              >
+                Nodes
+              </Link> and choose Details for {backend.name}. Changes there can affect other nodes.
+            </p>
+          {/if}
           {#each node.transports as t (t.transportUuid)}
             <div class="border-border/70 border-t px-4 py-3 sm:px-[18px]">
               <p class="m-0 font-mono text-[12.5px] font-semibold break-all">{t.tag}</p>
               <dl
                 class="text-muted-foreground mt-1 grid grid-cols-[max-content_minmax(0,1fr)] gap-x-4 gap-y-0.5 font-mono text-xs"
               >
-                <dt>uuid</dt>
+                <dt>Transport ID</dt>
                 <dd class="m-0 break-all">{t.transportUuid}</dd>
-                <dt>protocol</dt>
+                <dt>Protocol</dt>
                 <dd class="m-0">
                   {t.protocol} · {t.network} · {t.security}{t.encrypted ? ' · encrypted' : ''}
                 </dd>
-                <dt>listen</dt>
+                <dt>Listens on</dt>
                 <dd class="m-0 break-all">
                   {t.listen ?? '*'}:{t.port ?? '*'}{t.path ? ` ${t.path}` : ''}
                 </dd>
-                {#if t.realityTarget}<dt>target</dt>
+                {#if t.realityTarget}<dt>Target</dt>
                   <dd class="m-0 break-all">{t.realityTarget}</dd>{/if}
-                {#if t.realityPublicKey}<dt>public key</dt>
+                {#if t.realityPublicKey}<dt>Public key</dt>
                   <dd class="m-0 break-all">{t.realityPublicKey}</dd>{/if}
                 {#if t.serverNames?.length}<dt>SNIs</dt>
                   <dd class="m-0 break-all">{t.serverNames.join(', ')}</dd>{/if}
-                <dt>groups</dt>
+                {#if t.tlsServerName}<dt>Server name</dt>
+                  <dd class="m-0 break-all">{t.tlsServerName}</dd>{/if}
+                <dt>Mode groups</dt>
                 <dd class="m-0 break-all">
                   {t.modeGroups.map((g) => `${g.name} (${g.groupUuid})`).join(', ') || 'none'}
                 </dd>
@@ -277,8 +327,10 @@
             </div>
           {/each}
         </Card>
-      {:else if !relaySlug}
-        {@render needsOrigin()}
+      {:else if node}
+        <p class="bg-card rounded-xl border p-4 text-sm">
+          {NODE_PAGE_EMPTY.noTransports} Check its profile on the backend.
+        </p>
       {/if}
     {:else if part === 'replacements' || part === 'apps' || part === 'overrides'}
       {#if relaySlug}
@@ -286,24 +338,39 @@
       {:else}
         {@render needsOrigin()}
       {/if}
+    {:else if part === 'logging' && !node}
+      <p class="bg-card rounded-xl border p-4 text-sm">
+        No backend node is linked here. Check logging and egress on the machine that runs this
+        service.
+      </p>
     {:else if part === 'logging'}
       <Card label="Logging and egress">
-        <KvRow label="Xray logs" keyWidth="110px">
+        <KvRow label="Xray logs" keyWidth="80px">
           FCP keeps client addresses out of every node's logs, checked each hour.
           {#snippet right()}
-            <Link href={serversPaths.backends()} class="underline underline-offset-4">Change</Link>
+            <Link
+              href={serversPaths.backends({ backend: backend?.slug })}
+              class="underline underline-offset-4"
+            >
+              Change
+            </Link>
           {/snippet}
         </KvRow>
-        <KvRow label="WARP egress" keyWidth="110px">
-          {#if !warp || warp.backend === 'off'}
-            Off: every site goes out from the node itself.
-          {:else if warp.node}
+        <KvRow label="WARP egress" keyWidth="80px">
+          {#if warp?.backend === 'off'}
+            Off. Traffic goes out from the node itself.
+          {:else if warp?.node}
             {WARP_WORDS[warp.node]}{warp.backend === 'provision' ? ', routes not in use yet' : ''}.
           {:else}
             Not known for this node.
           {/if}
           {#snippet right()}
-            <Link href={serversPaths.backends()} class="underline underline-offset-4">Change</Link>
+            <Link
+              href={serversPaths.backends({ backend: backend?.slug })}
+              class="underline underline-offset-4"
+            >
+              Change
+            </Link>
           {/snippet}
         </KvRow>
       </Card>

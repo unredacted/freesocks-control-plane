@@ -17,14 +17,9 @@
     portChangesQuery,
   } from '@client/lib/serversApi';
   import StatusDot from '../../edges/simple/StatusDot.svelte';
-  import { codeOf } from '../lib/run';
-  import {
-    firewallNodeWords,
-    portChangeTitle,
-    portChangeWords,
-    portLabel,
-    serverErrorWords,
-  } from '../lib/words';
+  import { transportIssue, type TransportIssue } from '../lib/transportEdit';
+  import TransportNotice from './TransportNotice.svelte';
+  import { firewallNodeWords, portChangeTitle, portChangeWords, portLabel } from '../lib/words';
 
   let {
     slug,
@@ -48,14 +43,16 @@
   );
   let busy = $state(false);
 
+  let issue = $state<TransportIssue | null>(null);
   async function act(run: () => Promise<unknown>, done: string) {
     if (busy) return;
     busy = true;
+    issue = null;
     try {
       await run();
       toast.success(done);
     } catch (e) {
-      toast.error(serverErrorWords(codeOf(e)));
+      issue = transportIssue(e, true);
     } finally {
       busy = false;
       invalidateServers(qc);
@@ -63,37 +60,68 @@
   }
 </script>
 
+{#if changes.isError}
+  <p role="alert" class="text-sm">
+    Could not check port changes. {changes.data ? 'Showing the last known status.' : ''}
+    <Button
+      variant="outline"
+      size="sm"
+      disabled={changes.isFetching}
+      onclick={() => changes.refetch()}
+    >
+      Retry
+    </Button>
+  </p>
+{/if}
+{#if issue}<TransportNotice {issue} {slug} inSheet={!profileUuid} />{/if}
 {#if shown.length > 0}
   <section aria-labelledby="port-changes" class="space-y-3">
     <h2 id="port-changes" class="text-base font-semibold">Port changes</h2>
     {#each shown as c (c.id)}
       {@const w = portChangeWords(c)}
-      <div class="rounded-lg border p-3 text-sm">
+      {@const unknown = c.op?.state === 'outcome_unknown' || c.code === 'servers.op_uncertain'}
+      <div class="bg-card space-y-2 rounded-xl border p-4 text-sm [overflow-wrap:anywhere]">
         <p class="flex items-center gap-2 font-medium">
-          <StatusDot dot={w.dot} />
+          <StatusDot dot={unknown ? 'red' : w.dot} />
           <span class="break-all">{portChangeTitle(c)}</span>
         </p>
-        <p class="text-muted-foreground mt-1">{w.sentence}</p>
+        {#if unknown}
+          <TransportNotice
+            {slug}
+            inSheet={!profileUuid}
+            issue={{
+              uncertain: true,
+              message:
+                c.op?.state === 'outcome_unknown'
+                  ? 'Port change outcome unknown.'
+                  : 'An earlier change is still unresolved.',
+            }}
+          />
+        {:else}
+          <p class="text-muted-foreground m-0" role="status">{w.sentence}</p>
+        {/if}
         {#if c.state === 'waiting' && c.nodes.length > 0}
-          <ul class="mt-2 space-y-1.5" aria-label="Nodes this change waits for">
+          <ul class="list-none divide-y border-y p-0" aria-label="Nodes this change waits for">
             {#each c.nodes as n (n.name)}
-              <li class="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <li class="flex flex-wrap items-center gap-x-3 gap-y-1 py-2">
                 <span class="font-medium break-all">{n.name}</span>
-                <span class="text-muted-foreground">
+                <span class="text-muted-foreground min-w-0 flex-1 basis-56">
                   {firewallNodeWords(n, portLabel(c.toPort, c.protocol))}
                 </span>
                 {#if canWrite && n.confirmedBy === 'operator' && n.state === 'waiting'}
                   <Button
                     variant="outline"
                     size="sm"
-                    disabled={busy}
+                    disabled={busy || changes.isError}
+                    class="max-sm:min-h-11"
+                    aria-label={`Confirm ${n.name} allows ${portLabel(c.toPort, c.protocol)}`}
                     onclick={() =>
                       act(
                         () => acknowledgePortChange(slug, c.id, [n.name]),
                         `${n.name}: confirmed.`,
                       )}
                   >
-                    Its firewall lets {portLabel(c.toPort, c.protocol)} in
+                    Confirm {portLabel(c.toPort, c.protocol)} is open
                   </Button>
                 {/if}
               </li>
@@ -104,8 +132,8 @@
           <Button
             variant="ghost"
             size="sm"
-            class="-ms-2 mt-2"
-            disabled={busy}
+            class="-ms-2 max-sm:min-h-11"
+            disabled={busy || changes.isError}
             onclick={() => act(() => cancelPortChange(slug, c.id), 'Cancelled. Nothing was sent.')}
           >
             Cancel this change

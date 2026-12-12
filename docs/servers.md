@@ -2532,15 +2532,13 @@ The tabs:
   Run step (`?front=1&run=<id>`), and closing the dialog leaves `?run=` so the Overview tab shows
   the same progress inline. Under 640 px the diagram is a list of the same ways in.
 - **Transports** (`servers/node/TransportCards.svelte`, the rows from `lib/transportRows.ts`):
-  one card per transport: a letter tile, its name and port line, a state pill
-  (`transportPill`), its 24 h bars, **Edit** (Change port, Edit SNIs by hand, Add an address)
-  and **⋯** (Front this node, the firewall confirm of an extra mode, the SNI list, the twin's and
-  an extra mode's Stop). Under the head: one sentence (whether members get it) and four facts:
-  Mode, Reached, SNI list (`sniFact`), Encryption (`encryptionFact`). Under them a REALITY
-  transport's **SNIs** with their one next step (`TransportNames`) and **Details** (what members
-  get, the addresses each with Edit, old fronts, the twin's route, listen address, target, mode
-  groups, tag). Waiting port changes come first; turning on the encrypted twin or another mode
-  comes after the cards. The old SNIs and Modes sections are folded into these cards.
+  each card shows the member impact, its port, status and 24 hours of checks. Addresses
+  and server names expand separately. FCP's address templates cannot be edited by hand.
+  **Change port** previews all affected nodes, firewall confirmations and address changes.
+  Adding a transport changes the profile and requires a separate assignment before a node
+  serves it. An uncertain write points to the backend's **Recent changes** under Nodes,
+  Details. Waiting port changes come first. Stop actions stay in the menu on the twin or
+  extra mode, with the option to turn on another mode below the cards.
 - **Checks** (`servers/node/ChecksTab.svelte`, `checkMatrix` in `waysWords.ts`): one matrix, a row
   per transport, worst first; a column for FCP's app check and one per country the node is
   checked from (the same countries as Ways in; the table scrolls sideways when narrow), each
@@ -2555,11 +2553,13 @@ The tabs:
   Node role: `activityKinds`) and "Show older". A row opens its details
   (`edges/simple/ActivityEventSheet.svelte`).
 - **Advanced** (`servers/node/AdvancedTab.svelte`, `?part=`): a menu of Identity (the ids and
-  facts in mono, then the origin's badges and Actions menu), Hosts (every Host of its
-  transports, each with Edit unless FCP keeps it), Transports raw (the origin's transport cards
+  facts in mono, then the origin's badges and Actions menu), Backend addresses (every Host
+  of its transports, each with Edit unless FCP keeps it), Profile and groups (the origin's transport cards
   and Hosts plan, then each transport's raw fields), Replacements, What apps receive (delivery
   and the connection plan), Overrides (pool and detector), Logging and egress, and Pause or
-  remove (`NodeActions` as a list, and Stop fronting). The old origin page's parts are drawn by
+  remove (`NodeActions` as a list, and Stop fronting). On a phone the current section opens
+  the menu. Without a backend node, Ports and Hosts plan replaces Profile and groups and old
+  links to backend-only sections explain where to look. The old origin page's parts are drawn by
   `edges/relay/TechnicalDetails.svelte` one `part` at a time.
 
 An address's drawer (`?edge=<id>`) and a replacement's (`?rotation=<id>`) open on any tab

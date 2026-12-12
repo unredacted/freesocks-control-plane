@@ -1,21 +1,8 @@
 <script lang="ts">
   /**
-   * A node's Transports tab: one card per transport (lib/transportRows.ts,
-   * docs/servers.md "A node's Transports"). Each card: an icon tile, its name
-   * and where it listens, a state pill, its last 24 hours of checks, Edit and
-   * ⋯, then one sentence (whether members get it) and four facts: Mode,
-   * Reached, SNI list, Encryption. Under them, Details (the Hosts with Edit,
-   * the Host FCP keeps, old fronts, listen address, target, mode groups, tag)
-   * and, on a REALITY transport, its SNIs with their one next step
-   * (TransportNames). The old SNIs and Modes sections live here now.
-   *
-   *   Edit   Change port, Edit SNIs by hand, Add an address
-   *   ⋯      Front this node, the twin's and an extra mode's Stop and
-   *          firewall confirm, the SNI list, Add a transport
-   *
-   * Under the cards: the port changes in flight (PortChangesCard), and turning
-   * on the encrypted twin or another mode (EncryptedTwinCard, ExtraModesCard);
-   * once one has its transport, its status and Stop are on that card.
+   * Keep the member impact and any action needed on the card. Addresses
+   * and SNIs expand in place. A port change affects the shared profile.
+   * Stop actions stay in the menu for a twin or an extra mode.
    *
    * Props: slug, node, intent, canWrite, fronted (null while unknown),
    * notLiveYet, sniList, sniTransports (the SNI read, for TransportNames),
@@ -24,7 +11,7 @@
   import { useQueryClient } from '@tanstack/svelte-query';
   import { toast } from 'svelte-sonner';
   import Ellipsis from '@lucide/svelte/icons/ellipsis';
-  import ChevronDown from '@lucide/svelte/icons/chevron-down';
+  import { patchSearch } from '../lib/nodeSections';
   import { Button } from '@client/components/ui/button';
   import * as DropdownMenu from '@client/components/ui/dropdown-menu';
   import Link from '@client/components/Link.svelte';
@@ -130,26 +117,6 @@
   const extra = (mode: string, action: 'firewall-confirmed' | 'remove', done: string) =>
     intent && act(() => extraModeAction(slug, intent.id, mode, action), done);
 
-  /** The icon tile: the transport's kind in one letter, coloured by how it is reached. */
-  function tile(t: NodeTransport): { letter: string; look: string } {
-    const letter =
-      t.protocol === 'hysteria'
-        ? 'H'
-        : t.security === 'reality'
-          ? 'R'
-          : t.network === 'ws'
-            ? 'W'
-            : t.network === 'xhttp'
-              ? 'X'
-              : t.network.slice(0, 1).toUpperCase();
-    return {
-      letter,
-      look:
-        t.security === 'reality' || t.protocol === 'hysteria'
-          ? 'bg-primary/15 text-primary'
-          : 'bg-info-soft text-info',
-    };
-  }
   const DOT = { ok: 'bg-success', warn: 'bg-warning', muted: 'bg-muted-status' } as const;
   const REACH_TONE: Record<TransportRow['reach'], 'ok' | 'warn' | 'muted'> = {
     fronted: 'ok',
@@ -176,26 +143,26 @@
           : `${t.protocol === 'hysteria' ? 'udp' : 'tcp'}/${t.port}`;
     return [t.path ? `path ${t.path}` : null, where].filter(Boolean).join(' · ');
   }
-  const hasEdit = (r: TransportRow) =>
-    r.changePort ||
-    r.addAddress === 'row' ||
-    r.addAddress === 'details' ||
-    (canWrite && !!node.profile && r.snis);
+  // Use the shell's tab link so the backend, run and open drawer survive.
+  const profileHref = $derived.by(() => {
+    const [path = '', query] = waysHref.split('?');
+    return patchSearch(path, query ?? '', { tab: 'advanced', part: 'transports' });
+  });
 </script>
 
 {#snippet hostRow(t: NodeTransport, host: AddressView)}
-  <li class="flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
+  <li class="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 sm:flex sm:flex-wrap">
     <span class={host.isDisabled ? 'text-muted-foreground line-through' : ''}>
       <span class="break-all">{host.remark}</span>
     </span>
-    <span class="text-muted-foreground font-mono text-xs break-all">
+    <span class="text-muted-foreground col-start-1 font-mono text-xs break-all">
       {host.address}:{host.port}{host.sni ? ` · ${host.sni}` : ''}{host.isDisabled ? ' · off' : ''}
     </span>
     {#if canWrite}
       <Button
         variant="ghost"
         size="sm"
-        class="-my-1 h-7 px-2"
+        class="col-start-2 row-span-2 row-start-1 ms-auto px-2 max-sm:min-h-11"
         aria-label={`Edit ${host.remark}`}
         onclick={() => onEditHost(t, host)}
       >
@@ -209,9 +176,9 @@
   {@const t = r.transport}
   {@const split = splitAddresses(t.addresses)}
   {@const count = split.members.length}
-  <details class="group text-sm" data-testid="transport-details">
-    <summary class="text-muted-foreground w-fit cursor-pointer text-[13px]">
-      Details{count > 0 ? ` · ${count} ${count === 1 ? 'address' : 'addresses'}` : ''}
+  <details class="text-sm" data-testid="transport-details">
+    <summary class="text-primary w-fit cursor-pointer py-2 text-[13px] font-medium max-sm:py-3">
+      Addresses{count > 0 ? ` · ${count}` : ''}
     </summary>
     <div class="bg-background mt-2 space-y-3 rounded-md border p-3">
       {#if split.owned.length > 0}
@@ -233,17 +200,12 @@
                   {part.text}
                 </Link>{:else}{part.text}{/if}{/each}
           </p>
-          <p class="text-muted-foreground mt-1">
-            FCP keeps one Host for it as a template and points it at the fronts itself. It is not
-            edited by hand.
-          </p>
+          <p class="text-muted-foreground mt-1">FCP updates the address template automatically.</p>
         </div>
       {/if}
       {#if count > 0}
         <div>
-          <h4 class="text-muted-foreground text-xs font-medium uppercase">
-            {notLiveYet ? 'Addresses members will get once live' : 'Addresses members get'}
-          </h4>
+          <h4 class="text-muted-foreground text-xs font-medium uppercase">Backend addresses</h4>
           <ul class="mt-1 space-y-1">
             {#each split.members as host (host.addressUuid)}
               {@render hostRow(t, host)}
@@ -251,13 +213,16 @@
           </ul>
         </div>
       {/if}
-      {#if r.addAddress === 'details'}
+      {#if r.addAddress}
         <div>
           <Button variant="outline" size="sm" onclick={() => onEditHost(t, null)}>
             Add an address
           </Button>
           <p class="text-muted-foreground mt-1 text-xs">
-            Members get an address made by hand as it stands. FCP does not check or replace it.
+            {#if r.addAddress === 'details'}
+              A manual address can expose the node directly.
+            {/if}
+            FCP does not check or replace manual addresses.
           </p>
         </div>
       {/if}
@@ -274,56 +239,25 @@
           </ul>
         </div>
       {/if}
-      {#if r.twin && intent?.twin?.route && intent.twin.state !== 'removing'}
-        <p class="text-muted-foreground break-all">
-          Route on the node’s front server: {intent.twin.route.path} to 127.0.0.1:{intent.twin.route
-            .port}.
-          {#if intent.twin.state === 'activating'}
-            {intent.twin.routeBy === 'operator'
-              ? 'No role runs this node, so it is added by hand.'
-              : intent.twin.routeServed === true
-                ? 'The node role was handed it on its last run.'
-                : 'Run the node role on this node to add it.'}
-          {/if}
-        </p>
-      {/if}
-      <dl class="grid grid-cols-[max-content_minmax(0,1fr)] gap-x-4 gap-y-0.5">
-        <dt class="text-muted-foreground">
-          {t.modeGroups.length === 1 ? 'Mode group' : 'Mode groups'}
-        </dt>
-        <dd class="break-all">
-          {t.modeGroups.length === 0 ? 'None' : t.modeGroups.map((g) => g.name).join(', ')}
-        </dd>
-        <dt class="text-muted-foreground">Listens on</dt>
-        <dd class="font-mono text-xs break-all">
-          {t.listen ?? 'every address'}{t.port !== null ? `, port ${t.port}` : ''}
-        </dd>
-        {#if t.realityTarget}
-          <dt class="text-muted-foreground">REALITY target</dt>
-          <dd class="font-mono text-xs break-all">{t.realityTarget}</dd>
-        {/if}
-        {#if t.tlsServerName}
-          <dt class="text-muted-foreground">Server name</dt>
-          <dd class="font-mono text-xs break-all">{t.tlsServerName}</dd>
-        {/if}
-        <dt class="text-muted-foreground">Tag</dt>
-        <dd class="font-mono text-xs break-all">{t.tag}</dd>
-      </dl>
     </div>
   </details>
 {/snippet}
 
 <div class="space-y-4" data-testid="node-transports">
-  <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
-    <h2 class="font-display m-0 text-lg font-bold">
-      {node.transports.length === 1 ? '1 transport' : `${node.transports.length} transports`} on this
-      node
-    </h2>
-    <span class="text-muted-foreground text-[13px]">checked every 10 min</span>
+  <div class="flex flex-wrap items-center justify-between gap-2 [overflow-wrap:anywhere]">
+    <div class="min-w-0">
+      <h2 class="font-display m-0 text-lg font-bold">Member connections</h2>
+      {#if node.profile}
+        <Link
+          href={profileHref}
+          class="text-primary text-[13px] break-words underline-offset-4 hover:underline"
+        >
+          Profile and groups · {node.profile.name}
+        </Link>
+      {/if}
+    </div>
     {#if canWrite && node.profile}
-      <Button variant="outline" size="sm" class="ms-auto" onclick={onAddTransport}>
-        Add a transport
-      </Button>
+      <Button variant="outline" size="sm" onclick={onAddTransport}>Add a transport</Button>
     {/if}
   </div>
 
@@ -341,12 +275,19 @@
   {/each}
 
   {#if node.transports.length === 0}
-    <p class="text-muted-foreground text-sm">{NODE_PAGE_EMPTY.noTransports}</p>
+    <p class="bg-card rounded-xl border p-4 text-sm">
+      {NODE_PAGE_EMPTY.noTransports}
+      {#if node.profile}
+        Check the transport assignments on the backend. Adding one to the profile alone won't
+        connect this node.
+      {:else}
+        Assign a profile on the backend first.
+      {/if}
+    </p>
   {:else}
     <ul class="flex list-none flex-col gap-4 p-0">
       {#each rows as { r, g } (r.transport.transportUuid)}
         {@const t = r.transport}
-        {@const ic = tile(t)}
         {@const pill = transportPill(r.dot)}
         {@const list = sniList(t.transportUuid)}
         {@const sni = sniFact({
@@ -360,63 +301,23 @@
           hasTwin: twinGroups.has(g.key),
         })}
         {@const bars = barsOf(t.tag)}
+        {@const names = sniTransports?.transports.find((x) => x.transportUuid === t.transportUuid)}
         <li class="bg-card overflow-hidden rounded-xl border" data-testid="transport-card">
-          <div class="flex flex-wrap items-center gap-3 px-4 py-3.5 sm:px-[18px]">
-            <span
-              class={cn(
-                'grid size-[34px] shrink-0 place-items-center rounded-[9px] text-[13px] font-bold',
-                ic.look,
-              )}
-              aria-hidden="true"
-            >
-              {ic.letter}
-            </span>
-            <span class="min-w-0 flex-1 basis-56 sm:flex-none">
-              <b class="block text-[14.5px] font-bold break-words">{r.title}</b>
-              <span
-                class="text-muted-foreground block font-mono text-xs break-words"
-                title={r.tech}
-              >
-                {portLine(t)}
-              </span>
-            </span>
+          <div class="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 pt-3 sm:px-[18px]">
+            <h3 class="m-0 min-w-0 text-base font-bold [overflow-wrap:anywhere]" title={r.tech}>
+              {r.title}
+            </h3>
             <StatusPill kind={pill.kind} label={pill.label} title={r.sentence} />
-            <span
-              class="order-last w-full sm:order-none sm:ms-auto sm:w-auto sm:max-w-[340px] sm:flex-1"
-            >
-              {#if bars.length > 0}
-                <CheckBars states={bars} label={`${r.title}, last 24 hours`} />
-              {/if}
+            <span class="text-muted-foreground font-mono text-xs [overflow-wrap:anywhere]">
+              {portLine(t)}
             </span>
-            <span class="flex items-center gap-1.5 max-sm:ms-auto">
-              {#if canWrite && hasEdit(r)}
-                <DropdownMenu.Root>
-                  <DropdownMenu.Trigger>
-                    {#snippet child({ props })}
-                      <Button {...props} size="sm" variant="outline" class="h-7">
-                        Edit <ChevronDown aria-hidden="true" />
-                      </Button>
-                    {/snippet}
-                  </DropdownMenu.Trigger>
-                  <DropdownMenu.Content align="end" class="w-56">
-                    {#if r.changePort}
-                      <DropdownMenu.Item onSelect={() => onChangePort(t)}>
-                        Change port…
-                      </DropdownMenu.Item>
-                    {/if}
-                    {#if r.snis && node.profile && !(list && list !== 'unknown')}
-                      <DropdownMenu.Item onSelect={() => onEditNames(t)}>
-                        Edit SNIs by hand…
-                      </DropdownMenu.Item>
-                    {/if}
-                    {#if r.addAddress}
-                      <DropdownMenu.Item onSelect={() => onEditHost(t, null)}>
-                        Add an address…
-                      </DropdownMenu.Item>
-                    {/if}
-                  </DropdownMenu.Content>
-                </DropdownMenu.Root>
-              {/if}
+            {#if bars.length > 0}
+              <span class="ms-auto flex w-full items-center gap-2 sm:max-w-64">
+                <span class="text-muted-foreground shrink-0 text-xs">24 h</span>
+                <CheckBars class="flex-1" states={bars} label={`${r.title}, last 24 hours`} />
+              </span>
+            {/if}
+            {#if canWrite && ((r.twin && intent?.twin && intent.twin.state !== 'removing') || (r.extraMode && r.extraMode.state !== 'removing'))}
               <DropdownMenu.Root>
                 <DropdownMenu.Trigger>
                   {#snippet child({ props })}
@@ -424,7 +325,7 @@
                       {...props}
                       size="sm"
                       variant="ghost"
-                      class="h-7 px-2"
+                      class="px-2 max-sm:min-h-11"
                       aria-label={`More for ${r.title}`}
                     >
                       <Ellipsis aria-hidden="true" />
@@ -432,44 +333,14 @@
                   {/snippet}
                 </DropdownMenu.Trigger>
                 <DropdownMenu.Content align="end" class="w-64">
-                  {#if r.frontNode}
-                    <DropdownMenu.Item onSelect={onFront}>Front this node…</DropdownMenu.Item>
-                  {/if}
-                  {#if canWrite && r.extraMode?.state === 'waiting_firewall' && r.extraMode.firewall.confirmedBy === 'operator'}
-                    {@const m = r.extraMode}
-                    <DropdownMenu.Item
-                      disabled={busy}
-                      onSelect={() =>
-                        extra(m.slug, 'firewall-confirmed', 'Confirmed. Turning it on.')}
-                    >
-                      Its firewall lets {m.firewall.port}{m.firewall.protocol === 'udp'
-                        ? ' (UDP)'
-                        : ''} in
-                    </DropdownMenu.Item>
-                  {/if}
-                  {#if list && list !== 'unknown'}
-                    <DropdownMenu.Item onSelect={() => undefined}>
-                      {#snippet child({ props })}
-                        <Link {...props} href={edgesPaths.family(list.slug)}>
-                          Open the SNI list
-                        </Link>
-                      {/snippet}
-                    </DropdownMenu.Item>
-                  {/if}
-                  <DropdownMenu.Item onSelect={() => undefined}>
-                    {#snippet child({ props })}
-                      <Link {...props} href={waysHref}>Ways in</Link>
-                    {/snippet}
-                  </DropdownMenu.Item>
                   {#if canWrite && r.twin && intent?.twin && intent.twin.state !== 'removing'}
-                    <DropdownMenu.Separator />
                     <DropdownMenu.Item variant="destructive" disabled={busy} onSelect={stopTwin}>
                       Stop serving the twin
                     </DropdownMenu.Item>
                   {/if}
                   {#if canWrite && r.extraMode && r.extraMode.state !== 'removing'}
                     {@const m = r.extraMode}
-                    <DropdownMenu.Separator />
+
                     <DropdownMenu.Item
                       variant="destructive"
                       disabled={busy}
@@ -480,13 +351,41 @@
                   {/if}
                 </DropdownMenu.Content>
               </DropdownMenu.Root>
-            </span>
+            {/if}
           </div>
 
-          <div class="px-4 pb-3 text-[13.5px] sm:px-[18px]">
+          <div class="px-4 pt-1.5 pb-3 text-[13.5px] sm:px-[18px]">
             <p class="m-0" role="status">{r.sentence}</p>
             {#if r.frontNode}
               <Button size="sm" class="mt-2" onclick={onFront}>Front this node</Button>
+            {:else if t.modeGroups.length === 0 && r.reach !== 'twin' && !r.extraMode}
+              <p class="text-muted-foreground m-0">
+                Open <Link
+                  href={serversPaths.nodes({ backend: slug })}
+                  class="text-primary underline"
+                >
+                  Nodes
+                </Link>
+                and choose Details for {slug} to review mode groups.
+              </p>
+            {/if}
+            {#if r.addAddress === 'row' && t.addresses.length === 0 && !r.frontNode}
+              <Button size="sm" class="mt-2" onclick={() => onEditHost(t, null)}>
+                Add an address
+              </Button>
+            {:else if !r.frontNode && r.reach === 'none' && fronted === false && r.addAddress === 'details' && !r.extraMode}
+              <Link class="text-primary underline" href={waysHref}>Review ways in</Link>
+            {/if}
+            {#if canWrite && r.extraMode?.state === 'waiting_firewall' && r.extraMode.firewall.confirmedBy === 'operator'}
+              {@const m = r.extraMode}
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={busy}
+                onclick={() => extra(m.slug, 'firewall-confirmed', 'Confirmed. Turning it on.')}
+              >
+                Its firewall lets {m.firewall.port}{m.firewall.protocol === 'udp' ? ' (UDP)' : ''} in
+              </Button>
             {/if}
             {#if r.oldFronts}
               <p class="text-warning border-warning mt-1.5 border-s-2 ps-2">{r.oldFronts}</p>
@@ -534,7 +433,7 @@
                 )}
               >
                 {#if list && list !== 'unknown'}
-                  <Link href={edgesPaths.family(list.slug)} class="hover:underline">
+                  <Link href={edgesPaths.family(list.slug)} class="text-primary hover:underline">
                     {sni.text}
                   </Link>
                 {:else}
@@ -559,24 +458,61 @@
             </div>
           </dl>
 
-          <div class="border-border/70 space-y-2 border-t px-4 py-2.5 sm:px-[18px]">
+          <div class="border-border/70 border-t px-4 py-1 sm:px-[18px]">
+            {#if r.twin && intent?.twin?.route && intent.twin.state !== 'removing'}
+              <p class="text-muted-foreground break-all">
+                Route on the node’s front server: {intent.twin.route.path} to 127.0.0.1:{intent.twin
+                  .route.port}.
+                {#if intent.twin.state === 'activating'}
+                  {intent.twin.routeBy === 'operator'
+                    ? 'No role runs this node, so it is added by hand.'
+                    : intent.twin.routeServed === true
+                      ? 'The node role was handed it on its last run.'
+                      : 'Run the node role on this node to add it.'}
+                {/if}
+              </p>
+            {/if}
+            <div class="flex flex-wrap items-start justify-between gap-x-2">
+              {#if t.addresses.length || r.addAddress === 'details' || (r.frontNode && r.addAddress)}
+                <div class="min-w-0 flex-1 basis-36">{@render details(r)}</div>
+              {/if}
+              {#if r.changePort}
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  class="ms-auto max-sm:min-h-11"
+                  onclick={() => onChangePort(t)}
+                >
+                  Change port…
+                </Button>
+              {/if}
+            </div>
             {#if r.snis && t.security === 'reality' && !sniError}
               <details class="text-sm" data-testid="transport-snis">
-                <summary class="text-muted-foreground w-fit cursor-pointer text-[13px]">
-                  SNIs{t.serverNames ? ` · ${t.serverNames.length}` : ''}
+                <summary
+                  class="text-primary w-fit cursor-pointer py-2 text-[13px] font-medium max-sm:py-3"
+                >
+                  Server names (SNIs){t.serverNames ? ` · ${t.serverNames.length}` : ''}
                 </summary>
                 <div class="mt-2">
-                  <TransportNames
-                    backendSlug={slug}
-                    nodeUuid={node.nodeUuid}
-                    transport={sniTransports?.transports.find(
-                      (x) => x.transportUuid === t.transportUuid,
-                    )}
-                    switches={sniTransports?.switches}
-                    names={t.serverNames ?? []}
-                    serversHref={serversPaths.nodes({ backend: slug })}
-                    onEditByHand={canWrite && node.profile ? () => onEditNames(t) : undefined}
-                  />
+                  {#if !names && sniTransports}
+                    <p class="m-0 break-all">{t.serverNames?.join(', ') || 'No names set.'}</p>
+                  {:else}
+                    <TransportNames
+                      backendSlug={slug}
+                      nodeUuid={node.nodeUuid}
+                      transport={names}
+                      switches={sniTransports?.switches}
+                      names={t.serverNames ?? []}
+                      serversHref={serversPaths.nodes({ backend: slug })}
+                      onEditByHand={canWrite && node.profile ? () => onEditNames(t) : undefined}
+                    />
+                  {/if}
+                  {#if !names && canWrite && node.profile && list === null}
+                    <Button size="sm" variant="outline" onclick={() => onEditNames(t)}>
+                      Edit SNIs by hand…
+                    </Button>
+                  {/if}
                 </div>
               </details>
             {:else if r.snis && sniError}
@@ -584,7 +520,11 @@
                 Could not read whether FCP manages these SNIs. Reload to try again.
               </p>
             {/if}
-            {@render details(r)}
+            {#if r.snis && canWrite && node.profile && list === null && t.security !== 'reality'}
+              <Button size="sm" variant="ghost" onclick={() => onEditNames(t)}>
+                Edit SNIs by hand…
+              </Button>
+            {/if}
           </div>
         </li>
       {/each}
