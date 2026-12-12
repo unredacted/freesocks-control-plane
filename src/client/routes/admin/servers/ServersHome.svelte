@@ -681,8 +681,8 @@
       openAdd(slug);
     }}
     onAdopt={() => {
-      setSearchParams({ ...ADD_NODE_PARAMS, show: 'by-hand' });
-      toast.info('Pick the node to adopt: Adopt is in its row.');
+      setSearchParams({ ...ADD_NODE_PARAMS, show: null });
+      toast.info('Choose Adopt on the row of an existing backend node.');
     }}
   />
 {/if}
