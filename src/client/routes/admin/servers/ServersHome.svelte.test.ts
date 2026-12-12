@@ -99,11 +99,14 @@ const status = (published: number) => ({
   fronted: true,
 });
 
+const setup = { exists: true, established: true, state: 'ready', running: false, modes: [] };
 const ANSWERS: Record<string, unknown> = {
   '/api/v1/admin/servers/summary': {
     config: { 'manage.observe': true, 'manage.enabled': false },
     instances: [instance('b-1', 'panel-a', 'Panel A'), instance('b-2', 'panel-b', 'Panel B')],
   },
+  '/api/v1/admin/servers/panel-a/setup': setup,
+  '/api/v1/admin/servers/panel-b/setup': setup,
   '/api/v1/admin/servers/panel-a/tree': tree('b-1', 'panel-a', [
     node('n-1', 'node-direct', 12),
     node('n-2', 'node-fronted', 30),
@@ -153,6 +156,7 @@ const ANSWERS: Record<string, unknown> = {
 };
 
 const asked: string[] = [];
+const post = vi.fn<(path: string) => Promise<unknown>>();
 const failing = new Set<string>();
 
 vi.mock('@client/lib/api', async (importOriginal) => ({
@@ -164,7 +168,7 @@ vi.mock('@client/lib/api', async (importOriginal) => ({
         ? Promise.resolve(ANSWERS[path])
         : Promise.reject(new Error(`no ${path}`));
     },
-    post: () => Promise.reject(new Error('no writes')),
+    post: (path: string) => post(path),
     patch: () => Promise.reject(new Error('no writes')),
     put: () => Promise.reject(new Error('no writes')),
     delete: () => Promise.reject(new Error('no writes')),
@@ -177,16 +181,23 @@ async function mount(url: string): Promise<string> {
   router.navigate(url, { replace: true });
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   app = mountWithQuery(client, ServersHome, {} as never);
+  await settle();
+  return (document.body.textContent ?? '').replace(/\s+/g, ' ');
+}
+
+const button = (name: string) =>
+  [...document.querySelectorAll('button')].find((b) => b.textContent?.trim() === name);
+async function settle() {
   for (let i = 0; i < 10; i++) {
     await new Promise((r) => setTimeout(r, 0));
     await tick();
   }
   flushSync();
-  return (document.body.textContent ?? '').replace(/\s+/g, ' ');
 }
 
 afterEach(() => {
   asked.length = 0;
+  post.mockReset();
   failing.clear();
   if (app) unmount(app);
   app = null;
@@ -246,7 +257,7 @@ describe('Nodes', () => {
     text = await mount('/admin/servers/nodes?backend=panel-b');
     expect(text).toContain('node-b');
     expect(text).not.toContain('node-direct');
-    expect(text).toContain('Only Panel B');
+    expect(text).toContain('Backend · Panel B');
   });
 
   test('Technical details bring the All origins columns, without a second Action needed', async () => {
@@ -290,6 +301,131 @@ describe('Nodes', () => {
       expect(add).toBeDefined();
     } finally {
       summary.instances = kept;
+    }
+  });
+
+  test('only the two quick filters are shown and counts follow local search', async () => {
+    await mount('/admin/servers/nodes?backend=panel-a&sort=online');
+    const chips = () =>
+      [...document.querySelectorAll('[aria-label="Filter nodes"] button')].map((b) =>
+        b.textContent?.replace(/\s+/g, ' ').trim(),
+      );
+    expect(chips()).toEqual(['All 3', 'Action needed 0']);
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: '/' }));
+    const input = document.querySelector<HTMLInputElement>('#node-filter')!;
+    expect(document.activeElement).toBe(input);
+    input.value = 'DIRECT';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    await tick();
+    expect(chips()).toEqual(['All 1', 'Action needed 0']);
+    expect(document.querySelectorAll('tbody tr')).toHaveLength(1);
+    expect(router.search).toBe('?backend=panel-a&sort=online');
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    await tick();
+    expect(input.value).toBe('');
+    expect(chips()[0]).toBe('All 3');
+  });
+
+  test('failed tree read leaves other rows available and retries the failed backend', async () => {
+    const path = '/api/v1/admin/servers/panel-b/tree';
+    failing.add(path);
+    const text = await mount('/admin/servers/nodes?sort=name');
+    expect(text).toContain('Could not load all data for Panel B');
+    expect(text).toContain('node-direct');
+    expect(text).not.toContain('node-b');
+    failing.clear();
+    asked.length = 0;
+    button('Retry')!.click();
+    await settle();
+    expect(asked).toEqual([path]);
+    expect(document.body.textContent).toContain('node-b');
+    expect(button('Retry')).toBeUndefined();
+    expect(router.search).toBe('?sort=name');
+  });
+
+  test('a blocked backend offers setup and an eligible one opens node creation with list state intact', async () => {
+    const path = '/api/v1/admin/servers/panel-b/setup';
+    const summary = ANSWERS['/api/v1/admin/servers/summary'] as { config: Record<string, boolean> };
+    const url = '/admin/servers/nodes?backend=panel-b&show=direct&sort=online';
+    try {
+      ANSWERS[path] = { ...setup, state: null, exists: false, established: false };
+      await mount(url);
+      expect(button('Set up backend')).toBeDefined();
+      expect(button('Add a node')).toBeUndefined();
+      unmount(app!);
+      ANSWERS[path] = setup;
+      summary.config['manage.enabled'] = true;
+      await mount(url);
+      expect(button('Set up backend')).toBeUndefined();
+      button('Add a node')!.click();
+      await settle();
+      expect(router.searchParams.get('add')).toBe('node');
+      expect(router.searchParams.get('show')).toBe('direct');
+      expect(router.searchParams.get('backend')).toBe('panel-b');
+      expect(document.querySelector('[role="dialog"]')).not.toBeNull();
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      await settle();
+      expect(router.pathname + router.search).toBe(url);
+    } finally {
+      summary.config['manage.enabled'] = false;
+      ANSWERS[path] = setup;
+    }
+  });
+
+  test('clearing an empty result preserves technical columns and sort', async () => {
+    await mount(
+      '/admin/servers/nodes?backend=panel-b&columns=technical&layer=l7&show=fronted&sort=name',
+    );
+    button('Show all nodes')!.click();
+    await settle();
+    expect(router.search).toBe('?columns=technical&sort=name');
+    expect(document.body.textContent).toContain('office-box');
+    expect(document.body.textContent).toContain('node-fronted');
+  });
+
+  test('finishing backend creation refreshes the list and preserves the selected view', async () => {
+    const summaryPath = '/api/v1/admin/servers/summary';
+    const summary = ANSWERS[summaryPath] as { instances: unknown[] };
+    const saved = instance('b-3', 'sample', 'Sample');
+    const url = '/admin/servers/nodes?backend=panel-b&show=direct&sort=name';
+    post.mockImplementation(async (path) => {
+      if (path === '/api/v1/admin/backend-servers/test-connection')
+        return { ok: true, keyCount: 0 };
+      if (path === '/api/v1/admin/backend-servers') {
+        ANSWERS[summaryPath] = { ...summary, instances: [...summary.instances, saved] };
+        return saved;
+      }
+      if (path === '/api/v1/admin/servers/sample/refresh') return tree('b-3', 'sample', []);
+      throw new Error('unexpected write');
+    });
+    ANSWERS['/api/v1/admin/servers/sample/setup'] = setup;
+    try {
+      await mount(url + '&add=backend');
+      for (const [suffix, value] of [
+        ['name', 'Sample'],
+        ['url', 'https://sample.invalid'],
+        ['token', 'test-only'],
+      ] as const) {
+        const field = document.querySelector<HTMLInputElement>(`input[id$="-${suffix}"]`)!;
+        field.value = value;
+        field.dispatchEvent(new Event('input', { bubbles: true }));
+      }
+      await settle();
+      button('Continue')!.click();
+      await settle();
+      button('Add backend')!.click();
+      await settle();
+      button('Continue')!.click();
+      await settle();
+      button('See its nodes')!.click();
+      await settle();
+      expect(router.pathname + router.search).toBe(url);
+      expect(document.querySelector('[aria-label="Backend Sample"]')).not.toBeNull();
+      expect(document.querySelector('tbody')?.textContent).toContain('node-b');
+      expect(document.querySelector('tbody')?.textContent).not.toContain('node-direct');
+    } finally {
+      ANSWERS[summaryPath] = summary;
+      delete ANSWERS['/api/v1/admin/servers/sample/setup'];
     }
   });
 

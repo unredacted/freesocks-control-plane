@@ -27,6 +27,7 @@
    *   busySlug?: string | null                  an origin whose row action is in flight
    *   onProvision / onProbe                     the origin row actions
    */
+  import ArrowUp from '@lucide/svelte/icons/arrow-up';
   import ArrowDown from '@lucide/svelte/icons/arrow-down';
   import ChevronRight from '@lucide/svelte/icons/chevron-right';
   import * as Table from '@client/components/ui/table';
@@ -105,7 +106,12 @@
     {#if onSort}
       <button type="button" class={SORT_BTN} onclick={() => onSort(key)}>
         {label}
-        {#if sort === key}<ArrowDown class="size-3" aria-hidden="true" />{/if}
+        {#if sort === key}
+          {#if key === 'name'}<ArrowUp class="size-3" aria-hidden="true" />{:else}<ArrowDown
+              class="size-3"
+              aria-hidden="true"
+            />{/if}
+        {/if}
       </button>
     {:else}
       {label}
@@ -113,7 +119,7 @@
   </Table.Head>
 {/snippet}
 
-<Table.Root data-slot="nodes-table">
+<Table.Root data-slot="nodes-table" class={technical ? 'min-w-max' : 'node-list'}>
   <Table.Header>
     <Table.Row class="hover:bg-transparent">
       {@render sortHead('Node', 'name')}
@@ -131,7 +137,7 @@
       {#if shown('ways')}<Table.Head class={cn(HEAD, 'hidden sm:table-cell')}>
           Ways in
         </Table.Head>{/if}
-      <Table.Head class="w-6"><span class="sr-only">Open</span></Table.Head>
+      <Table.Head class="w-6"><span class="sr-only">Node actions</span></Table.Head>
       {#if technical}<OriginHeads />{/if}
     </Table.Row>
   </Table.Header>
@@ -151,7 +157,7 @@
         onclick={(e) => openRow(e, href)}
         data-dot={row.dot}
       >
-        <Table.Cell class="py-2.5">
+        <Table.Cell class="node-name py-2.5 ps-3">
           <div class="flex items-center gap-2.5">
             <!-- No country draws an empty space of the same size: names stay in line. -->
             <Flag code={row.countryCode} size="md" decorative class="shrink-0" />
@@ -159,44 +165,41 @@
               {#if href}
                 <Link
                   {href}
-                  class="focus-visible:ring-ring/50 rounded-sm font-mono text-[13.5px] font-medium whitespace-nowrap underline-offset-4 outline-none hover:underline focus-visible:ring-3"
+                  class="focus-visible:ring-ring/50 rounded-sm font-mono text-[13.5px] font-medium [overflow-wrap:anywhere] underline-offset-4 outline-none hover:underline focus-visible:ring-3"
                 >
                   {row.name}
                 </Link>
               {:else}
-                <span class="font-mono text-[13.5px] font-medium whitespace-nowrap">
+                <span class="font-mono text-[13.5px] font-medium [overflow-wrap:anywhere]">
                   {row.name}
                 </span>
               {/if}
               {#if place.length > 0}
-                <div class="text-muted-foreground truncate text-xs">{place.join(' · ')}</div>
+                <div class="text-muted-foreground text-xs [overflow-wrap:anywhere]">
+                  {place.join(' · ')}
+                </div>
               {/if}
             </div>
           </div>
         </Table.Cell>
-        <Table.Cell class="min-w-32 py-2.5 text-sm">
-          <StatusPill kind={pill.kind} label={pill.label} title={row.sentence || undefined} />
+        <Table.Cell class="node-status min-w-36 py-2.5 text-sm">
+          <StatusPill
+            kind={pill.kind}
+            label={row.guidance?.label ?? pill.label}
+            title={row.sentence || undefined}
+          />
           {#if row.dot !== 'green' && sentence.lead}
             <span
-              class="text-muted-foreground mt-1 block max-w-64 text-xs max-sm:hidden"
+              class="text-muted-foreground mt-1 block max-w-64 text-xs [overflow-wrap:anywhere]"
               title={sentence.rest ? row.sentence : undefined}
             >
-              {sentence.lead}
+              {row.guidance?.fix ?? sentence.lead}
             </span>
           {/if}
-          {#if row.runId || (row.adoptable && canAdopt(row))}
-            <div class="mt-1 flex flex-wrap gap-2">
-              {#if row.runId}
-                <Button size="sm" variant="outline" onclick={() => onOpenRun(row.runId!)}>
-                  Show progress
-                </Button>
-              {/if}
-              {#if row.adoptable && canAdopt(row)}
-                <Button size="sm" variant="ghost" onclick={() => onAdopt(row)}>
-                  Adopt as an enrolled node
-                </Button>
-              {/if}
-            </div>
+          {#if row.runId}
+            <Button size="sm" variant="outline" class="mt-1" onclick={() => onOpenRun(row.runId!)}>
+              Show progress
+            </Button>
           {/if}
         </Table.Cell>
         {#if shown('checks')}
@@ -205,8 +208,12 @@
           </Table.Cell>
         {/if}
         {#if shown('online')}
-          <Table.Cell class="py-2.5 text-end font-mono text-[13px] tabular-nums">
-            {#if row.usersOnline !== null}{row.usersOnline.toLocaleString('en-US')}{/if}
+          <Table.Cell class="node-online py-2.5 text-end font-mono text-[13px] tabular-nums">
+            {#if row.usersOnline !== null}{row.usersOnline.toLocaleString('en-US')}<span
+                class="mobile-online font-sans text-xs text-muted-foreground"
+              >
+                online
+              </span>{/if}
           </Table.Cell>
         {/if}
         {#if shown('load')}
@@ -215,17 +222,37 @@
           </Table.Cell>
         {/if}
         {#if shown('modes')}
-          <Table.Cell class="text-muted-foreground hidden py-2.5 text-[13px] md:table-cell">
+          <Table.Cell
+            class="text-muted-foreground hidden py-2.5 text-[13px] [overflow-wrap:anywhere] md:table-cell"
+          >
             {row.modes.join(', ')}
           </Table.Cell>
         {/if}
         {#if shown('ways')}
-          <Table.Cell class="hidden py-2.5 sm:table-cell" title={ways.title}>
+          <Table.Cell class="node-ways hidden py-2.5 sm:table-cell" title={ways.title}>
             <Chip label={ways.label} tone={ways.tone} />
           </Table.Cell>
         {/if}
-        <Table.Cell class="text-muted-foreground w-6 py-2.5 ps-0">
-          {#if href}<ChevronRight class="size-4 rtl:rotate-180" aria-hidden="true" />{/if}
+        <Table.Cell class="node-action text-muted-foreground w-6 py-2.5 ps-0">
+          <div class="flex items-center justify-end gap-1">
+            {#if row.adoptable && canAdopt(row)}
+              <Button
+                size="sm"
+                variant="ghost"
+                class="text-muted-foreground px-1.5 text-xs"
+                aria-label={`Adopt ${row.name} as an enrolled node`}
+                title="Adopt as an enrolled node"
+                onclick={() => onAdopt(row)}
+              >
+                Adopt <span class="sr-only">as an enrolled node</span>
+              </Button>
+            {/if}
+
+            {#if href}<ChevronRight
+                class="size-4 rtl:rotate-180 max-sm:hidden"
+                aria-hidden="true"
+              />{/if}
+          </div>
         </Table.Cell>
         {#if technical}
           <OriginCells
@@ -240,3 +267,76 @@
     {/each}
   </Table.Body>
 </Table.Root>
+
+<style>
+  .mobile-online {
+    display: none;
+  }
+  /* Keep a single set of row links and sort controls. The technical table
+     keeps its horizontal scroll area for cross-column comparisons. */
+  @media (max-width: 39.99rem) {
+    :global(.node-list) .mobile-online {
+      display: inline;
+      margin-inline-start: 4px;
+    }
+    :global(.node-list),
+    :global(.node-list thead),
+    :global(.node-list tbody) {
+      display: block;
+    }
+    :global(.node-list thead tr) {
+      display: flex;
+      align-items: center;
+      padding: 0 4px;
+    }
+    :global(.node-list th) {
+      height: auto;
+    }
+    :global(.node-list th[aria-sort]) {
+      color: var(--foreground);
+    }
+    :global(.node-list tbody tr) {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      align-items: center;
+      padding: 10px 12px;
+      gap: 4px 8px;
+    }
+    :global(.node-list td) {
+      padding: 0;
+    }
+    :global(.node-list .node-name) {
+      grid-area: 1/1;
+    }
+    :global(.node-list .node-name a) {
+      display: inline-flex;
+      align-items: center;
+      min-height: 44px;
+      padding-block: 10px;
+      margin-block: -10px;
+      max-width: 100%;
+    }
+    :global(.node-list .node-online) {
+      grid-area: 1/2;
+    }
+    :global(.node-list .node-status) {
+      grid-area: 2/1/3/-1;
+      padding-inline-end: 94px;
+      align-self: start;
+    }
+    :global(.node-list .node-action) {
+      grid-area: 2/2;
+      align-self: end;
+    }
+    :global(.node-list .node-action:has(button)) {
+      margin-top: 20px;
+      margin-bottom: -8px;
+    }
+    :global(.node-list .node-ways) {
+      display: block;
+      grid-area: 2/2;
+      align-self: start;
+      text-align: end;
+    }
+  }
+</style>
