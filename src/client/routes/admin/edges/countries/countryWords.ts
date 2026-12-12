@@ -1,12 +1,12 @@
 /**
  * One country's page: its header and its Overview and Addresses tabs, as data
- * and words (pure; unit-tested in countryWords.test.ts). The counts are the
+ * and words (covered in CountryPage.svelte.test.ts). The counts are the
  * server's totals (countriesWords.ts explains the one count), so the header,
- * the tiles, the tab badge and the Addresses table agree.
+ * the tab badge and the Addresses table agree.
  *
  * Exports:
  *   countryHeader(view, now)         pill, one meta line, the verdict sentence
- *   countryOverview(view, now)       the four tiles, what fails here, one line per other tab
+ *   countryOverview(view, now)       what fails here, one line per other tab
  *   addressRows(view, now)           every address from here, ways in first, worst first
  *   ADDRESS_STATE                    a row's one pill per state
  */
@@ -38,14 +38,6 @@ import {
 
 const num = (n: number) => n.toLocaleString('en-US');
 
-/** One tile (the shape StatTiles takes; a .ts file cannot import a type from a .svelte module). */
-export interface Stat {
-  label: string;
-  value: string | number | null;
-  unit?: string;
-  sub?: string;
-}
-
 /** The header: the pill, "8 of 9 ways in reachable · 5 networks checked", and one sentence. */
 export function countryHeader(
   v: CountryViewResponse,
@@ -55,6 +47,11 @@ export function countryHeader(
   const meta: string[] = [];
   const ways = waysLine(t, networksChecked(v));
   if (ways) meta.push(ways);
+  if (t.servedOverV6 > 0) meta.push(`${num(t.servedOverV6)} work over IPv6`);
+  if (v.listed && v.keys.counted) {
+    const n = v.keys.answered + v.keys.guessed;
+    meta.push(`${num(n)} ${n === 1 ? 'key' : 'keys'} set to this country`);
+  }
   meta.push(
     t.lastEvidenceAt ? `Newest evidence ${relativeTime(t.lastEvidenceAt, now)}` : 'No evidence yet',
   );
@@ -62,18 +59,24 @@ export function countryHeader(
   if (!v.listed) verdict = 'Not on the censored-country list, so nothing is checked from here.';
   else if (wayCount(t) === 0)
     verdict = 'No way in is in use, so members here are handed nothing fronted.';
+  else if (!v.switches.render)
+    verdict = 'Members receive no fronted addresses while rendering is off.';
   else if (t.originsAtRisk > 0)
     verdict =
       t.originsAtRisk === 1
         ? 'One node has no working way in from here.'
         : `${t.originsAtRisk} nodes have no working way in from here.`;
-  else if (t.addresses.blocked > 0)
-    verdict =
-      t.addresses.blocked === 1
-        ? 'One way in is blocked here; members here are handed the others.'
-        : `${t.addresses.blocked} ways in are blocked here; members here are handed the others.`;
-  else if (t.addresses.proven === 0) verdict = 'Nothing is known from here yet.';
-  else verdict = 'Members here can connect.';
+  else if (t.addresses.blocked && (!v.switches.steering || !v.switches.countryChecks))
+    verdict = 'Members may receive blocked addresses because delivery by country is inactive.';
+  else if (t.addresses.blocked)
+    verdict = t.addresses.proven
+      ? 'Some ways in are blocked. Check which addresses members receive.'
+      : 'No alternative has been confirmed reachable from here.';
+  else if (t.addresses.unknown)
+    verdict = t.addresses.proven
+      ? 'Some ways in still need evidence.'
+      : 'Too little evidence to tell whether members can connect.';
+  else verdict = 'All ways in are reachable from here.';
   return { pill: countryPill(t), meta, verdict };
 }
 
@@ -86,6 +89,7 @@ export interface CountryProblem {
   why: string[];
   tab: CountryTab | null;
   tabLabel: string;
+  target?: string;
 }
 
 export interface AboutRow {
@@ -97,49 +101,12 @@ export interface AboutRow {
 
 const nodeOf = (o: CountryViewResponse['origins'][number]) => o.label ?? o.nodeName ?? o.slug;
 
-/** The Overview tab: four tiles, what fails here, one line per other tab. */
+/** The Overview tab: what fails here, one line per other tab. */
 export function countryOverview(
   v: CountryViewResponse,
   now: number,
-): { stats: Stat[]; problems: CountryProblem[]; about: AboutRow[] } {
+): { problems: CountryProblem[]; about: AboutRow[] } {
   const t = v.totals;
-  const total = wayCount(t);
-  const networks = networksChecked(v);
-  const keysTotal = v.keys.answered + v.keys.guessed;
-  const stats: Stat[] = [
-    {
-      label: 'Ways in reachable',
-      value: total > 0 ? num(t.addresses.proven) : null,
-      unit: total > 0 ? `of ${num(total)}` : undefined,
-      sub: total > 0 ? undefined : 'none in use',
-    },
-    {
-      label: 'Blocked here',
-      value: total > 0 ? num(t.addresses.blocked) : null,
-      sub:
-        t.servedOverV6 > 0
-          ? `${num(t.servedOverV6)} more work over IPv6`
-          : t.addresses.unknown > 0
-            ? `${num(t.addresses.unknown)} not known`
-            : undefined,
-    },
-    {
-      label: 'Networks checked',
-      value: networks,
-      sub: networks ? 'in the newest round' : undefined,
-    },
-    {
-      label: 'Keys set to it',
-      value: v.listed && v.keys.counted ? num(keysTotal) : null,
-      sub:
-        v.listed && v.keys.counted && keysTotal > 0
-          ? `${num(v.keys.answered)} answered, ${num(v.keys.guessed)} guessed`
-          : !v.listed
-            ? 'not on the list'
-            : undefined,
-    },
-  ];
-
   const problems: CountryProblem[] = [];
   for (const o of v.origins) {
     if (o.atRisk)
@@ -150,7 +117,7 @@ export function countryOverview(
         subject: nodeOf(o),
         fact: 'Every address in use is blocked here',
         why: [
-          'Members here on this node are handed blocked addresses until one is replaced or a new one works.',
+          'Review the addresses on this node and replace a blocked address or add a working one.',
         ],
         tab: 'addresses',
         tabLabel: 'See its addresses',
@@ -163,44 +130,62 @@ export function countryOverview(
           id: `blocked:${a.edgeId ?? a.address}`,
           severity: 'warning',
           title: a.address,
+          target: a.edgeId ? `edge:${a.edgeId}` : undefined,
           subject: nodeOf(o),
           fact: `Blocked here · ${protocolLine(l)}`,
-          why: [addressWhy(a), untilLine(a.until, now)].filter((x): x is string => !!x),
+
+          why: [addressWhy(a), roundLine(a, now), untilLine(a.until, now)].filter(
+            (x): x is string => !!x,
+          ),
           tab: 'addresses',
           tabLabel: 'See every address',
         });
       }
   }
   const coverage = coverageNote(v.probes, v.sources, v.switches.probes, now);
+  if (t.addresses.unknown > 0 && !coverage) {
+    problems.push({
+      id: 'unknown',
+      severity: 'info',
+      title:
+        t.addresses.unknown === 1
+          ? 'One way in needs evidence'
+          : `${t.addresses.unknown} ways in need evidence`,
+      subject: null,
+      fact: 'Missing or inconclusive checks do not establish a block.',
+      why: ['Review the latest results and check whether a source can measure from here.'],
+      tab: 'reachability',
+      tabLabel: 'Check results',
+    });
+  }
   if (coverage)
     problems.push({
-      id: 'coverage',
+      id: v.probes.asked ? 'coverage' : 'checks',
       severity: 'info',
-      title: 'Outside checks fall short',
+      title: v.probes.asked ? 'Missing results from outside checks' : 'Address checks are off here',
       subject: null,
-      fact: null,
-      why: [coverage],
-      tab: 'reachability',
-      tabLabel: 'Open Reachability',
+      fact: coverage,
+      why: ['Check which sources have answered recently.'],
+      tab: v.probes.asked ? 'reachability' : 'checks',
+      tabLabel: v.probes.asked ? 'Open Reachability' : 'Checks from here',
     });
-  const off = [
-    ...(v.listed
-      ? []
-      : ['This country is not on the censored-country list, so nothing is checked from here.']),
-    ...switchNotes(v.switches, v.listed),
-  ];
-  if (off.length > 0)
+  // Inside checks are opt-in. An intentional opt-out is already in the Checks row.
+  const off = switchNotes(v.switches, v.listed?.checkNamesInside ? v.listed : null);
+  if (off.length && v.listed) {
     problems.push({
       id: 'off',
       severity: 'info',
-      title:
-        off.length === 1 ? 'Something is switched off' : `${off.length} things are switched off`,
+      title: off[0]!,
       subject: null,
       fact: null,
-      why: off,
-      tab: v.listed ? 'checks' : null,
+      why:
+        off.length > 1
+          ? off.slice(1)
+          : ['Review which checks run from this country before changing delivery.'],
+      tab: 'checks',
       tabLabel: 'Checks from here',
     });
+  }
 
   const reach = coverageLines(v.probes, v.sources, v.switches.probes, now)[0];
   const about: AboutRow[] = [
@@ -244,7 +229,7 @@ export function countryOverview(
       line: `${comparedWith(v.controls, (c) => countryName(c, 'en')).replace(/^compared with /, '')}, to tell a block from an outage.`,
       tab: null,
     });
-  return { stats, problems, about };
+  return { problems, about };
 }
 
 // --- the Addresses tab ---------------------------------------------------------------------------
@@ -260,6 +245,7 @@ export const ADDRESS_STATE: Record<'ok' | 'warn' | 'bad' | 'none', PillKind> = {
 export interface AddressRow {
   id: string;
   address: string;
+  target: string | null;
   /** Its IPv6 address beside an IPv4 one. */
   v6: string | null;
   node: string;
@@ -310,6 +296,7 @@ export function addressRows(v: CountryViewResponse, now: number): AddressRow[] {
     rows.push({
       id: `${a.kind}:${a.edgeId ?? `${o.slug}:${a.address}`}:${transport}`,
       address: a.address,
+      target: a.edgeId ? `edge:${a.edgeId}` : null,
       v6: a.v6?.address ?? null,
       node: nodeOf(o),
       nodeSlug: o.slug,

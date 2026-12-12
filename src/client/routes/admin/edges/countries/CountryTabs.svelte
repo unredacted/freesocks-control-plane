@@ -4,7 +4,7 @@
    * and "More" with Country lists, Checks from here and Exit (./sections.ts).
    * Each is a link to `?tab=` on the same page (a search-only change: the page
    * is not remounted). A tab under More shows as the bar's last item while it
-   * is open. Scrolls sideways on a phone.
+   * is open. Wraps on a phone.
    *
    * Props:
    *   code: string               the country
@@ -37,7 +37,7 @@
 
 <nav
   aria-label="Country"
-  class="border-border mb-5 flex items-center gap-x-5 overflow-x-auto overflow-y-hidden border-b whitespace-nowrap [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+  class="border-border mb-5 flex flex-wrap items-center gap-x-4 border-b sm:gap-x-5"
 >
   {#each COUNTRY_TABS as t (t.id)}
     {@const c = counts[t.id]}

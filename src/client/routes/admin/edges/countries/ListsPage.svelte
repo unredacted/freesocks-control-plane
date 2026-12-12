@@ -8,6 +8,8 @@
    * All wording lives in ./listWords.ts (pure, unit-tested).
    */
   import ChevronRight from '@lucide/svelte/icons/chevron-right';
+  import { searchParam } from '@client/lib/urlState.svelte';
+  import { filteredLists, listCountry } from './countryLinks';
   import { router } from '@client/stores/router.svelte';
   import { Badge } from '@client/components/ui/badge';
   import { Button } from '@client/components/ui/button';
@@ -30,6 +32,19 @@
   } from './listWords';
 
   const lists = countryListsQuery();
+  const filter = searchParam('country');
+  const country = $derived(listCountry(filter.value));
+  const codes = $derived(
+    [
+      ...new Set([country, ...(lists.data?.lists ?? []).map((l) => l.country)].filter(Boolean)),
+    ].sort(),
+  );
+  const visible = $derived(
+    (lists.data?.lists ?? [])
+      .filter((l) => !country || l.country === country)
+      .sort((a, b) => Number(!!b.held) - Number(!!a.held)),
+  );
+  const held = $derived(visible.filter((l) => l.held).length);
   let adding = $state(false);
   let now = $state(Date.now());
 </script>
@@ -38,17 +53,25 @@
 
 <SectionHeader
   title="Country lists"
-  description="Community lists of hostnames and addresses that work, or are blocked, in a country. FCP keeps each change as a version and holds any that looks wrong for you. Lists are evidence only, unless you set a list of what works to prefer its SNIs."
+  description="Use community reports to check addresses and names. Only lists set to prefer SNIs can change which names members receive."
 >
   {#snippet actions()}
-    <Button size="sm" onclick={() => (adding = true)}>Add a list</Button>
+    <Button
+      class="max-sm:min-h-11"
+      size="sm"
+      disabled={!lists.data}
+      onclick={() => (adding = true)}
+    >
+      Add a list
+    </Button>
   {/snippet}
 </SectionHeader>
 
 {#if lists.isPending}
   <p class="text-muted-foreground text-sm">Loading…</p>
 {:else if lists.isError}
-  <p class="text-destructive text-sm">The lists could not be loaded. Try again shortly.</p>
+  <p class="text-destructive text-sm">The lists could not be loaded.</p>
+  <Button variant="outline" onclick={() => lists.refetch()}>Try again</Button>
 {:else if lists.data}
   {#if !lists.data.enabled}
     <Card class="mb-4">
@@ -61,20 +84,47 @@
       </CardContent>
     </Card>
   {/if}
-  {#if lists.data.lists.length === 0}
+  {#if codes.length}
+    <div class="mb-3 flex flex-wrap items-center justify-between gap-2 text-sm">
+      <span aria-live="polite" class="font-medium">
+        {visible.length}
+        {visible.length === 1 ? 'list' : 'lists'}{held ? ` · ${held} awaiting review` : ''}
+      </span>
+      <select
+        aria-label="Filter by country"
+        class="border-input bg-background min-h-11 max-w-full rounded-md border px-3 sm:min-h-9"
+        value={country}
+        onchange={(e) => (filter.value = e.currentTarget.value)}
+      >
+        <option value="">All countries</option>
+        {#each codes as code (code)}<option value={code}>{countryLabel(code)}</option>{/each}
+      </select>
+    </div>
+  {/if}
+  {#if !visible.length && country}
+    <p class="text-muted-foreground py-3 text-sm">
+      No lists for {countryLabel(country)}.
+      <button
+        class="text-primary min-h-11 font-medium hover:underline"
+        onclick={() => (filter.value = '')}
+      >
+        Show all countries
+      </button>
+    </p>
+  {:else if lists.data.lists.length === 0}
     <Card>
       <CardContent class="text-muted-foreground py-8 text-center text-sm">
         No list yet. Add one by its address, or paste a copy.
       </CardContent>
     </Card>
   {:else}
-    <ul class="space-y-3" aria-label="Country lists">
-      {#each lists.data.lists as l (l.id)}
+    <ul class="bg-card divide-y overflow-hidden rounded-xl border" aria-label="Country lists">
+      {#each visible as l (l.id)}
         {@const badge = listBadge(l)}
         <li>
           <Link
-            href={edgesPaths.list(l.id)}
-            class="hover:bg-accent/40 focus-visible:ring-ring/50 flex min-h-14 items-center gap-3 rounded-lg border px-4 py-3 outline-none focus-visible:ring-3"
+            href={filteredLists(country, l.id)}
+            class="hover:bg-accent/40 focus-visible:ring-ring/50 flex min-h-14 items-center gap-3 px-4 py-3 outline-none focus-visible:ring-3 focus-visible:ring-inset [overflow-wrap:anywhere]"
           >
             <span class="min-w-0 flex-1">
               <span class="flex flex-wrap items-center gap-2">
@@ -104,6 +154,7 @@
   <ListDialog
     bind:open={adding}
     defaultFetchHours={lists.data.defaultFetchHours}
-    onSaved={(id) => router.navigate(edgesPaths.list(id))}
+    defaultCountry={country}
+    onSaved={(id) => router.navigate(filteredLists(country, id))}
   />
 {/if}

@@ -53,6 +53,7 @@
 
 <Button
   size="sm"
+  class="max-sm:min-h-11"
   variant="outline"
   disabled={!listed || choices.length === 0}
   title={!listed
@@ -62,7 +63,7 @@
       : undefined}
   onclick={start}
 >
-  Mark an address for this country
+  Mark an address <span class="max-[360px]:sr-only">for this country</span>
 </Button>
 
 <Dialog.Root bind:open={picking}>

@@ -22,6 +22,7 @@
   import StatusPill from '../../servers/ui/StatusPill.svelte';
   import { edgesPaths } from '../lib/routes';
   import { relativeTime } from '../lib/time';
+  import { countryRuns } from './countryLinks';
   import { addressRows } from './countryWords';
   import { HANDED_SCOPE, meantForWords } from './words';
 
@@ -59,7 +60,7 @@
             onclick={() => (open = isOpen ? null : r.id)}
           >
             <span class="min-w-0">
-              <span class="block truncate font-mono text-[12.5px]">{r.address}</span>
+              <span class="block break-all font-mono text-[12.5px]">{r.address}</span>
               <span class="text-muted-foreground block truncate text-[12px]">
                 {r.transport} · {r.use}{r.v6 ? ` · ${r.v6}` : ''}
               </span>
@@ -89,13 +90,23 @@
                 {r.lastAt
                   ? `Last checked from here ${relativeTime(r.lastAt, now)}.`
                   : 'Not checked from here yet.'}
+              </p>
+              <div class="flex flex-wrap items-center gap-x-4">
+                {#if r.target}
+                  <Link
+                    href={countryRuns(code, r.target)}
+                    class="text-primary inline-flex min-h-11 items-center font-medium hover:underline"
+                  >
+                    Run history
+                  </Link>
+                {/if}
                 <Link
                   href={edgesPaths.node(r.nodeSlug)}
-                  class="text-primary ms-1 font-medium hover:underline"
+                  class="text-primary inline-flex min-h-11 items-center font-medium hover:underline"
                 >
                   Open its node
                 </Link>
-              </p>
+              </div>
             </div>
           {/if}
         </li>

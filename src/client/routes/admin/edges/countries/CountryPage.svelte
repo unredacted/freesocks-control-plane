@@ -6,7 +6,7 @@
    * Check now probes its ways in; Mark an address), then one tab at a time
    * (CountryTabs, ./sections.ts):
    *
-   *   Overview        four numbers, the 24-hour bars, what fails here, one line per tab
+   *   Overview        affected addresses, 24-hour bars and delivery settings
    *   Addresses       every address from here, one pill each, opening into why
    *   SNIs            what a sample member here gets, then the SNIs of each transport
    *   Reachability    the outside checks of its addresses from here, with each one's
@@ -19,7 +19,7 @@
    * Words: ./countryWords.ts, ./countriesWords.ts, ./words.ts (pure, unit-tested).
    */
   import { createMutation, useQueryClient } from '@tanstack/svelte-query';
-  import { toast } from 'svelte-sonner';
+  import Link from '@client/components/Link.svelte';
   import { Button } from '@client/components/ui/button';
   import { Skeleton } from '@client/components/ui/skeleton';
   import { countryName } from '@client/lib/countries';
@@ -77,12 +77,7 @@
 
   const checkNow = createMutation(() => ({
     mutationFn: () => requestProbes(wayKeys),
-    onSuccess: (res) => {
-      invalidateCountries(qc);
-      toast.success(probeRequestSummary(res));
-    },
-    onError: (err: unknown) =>
-      toast.error('The check was refused', { description: edgeErrorMessage(err) }),
+    onSuccess: () => invalidateCountries(qc),
   }));
 </script>
 
@@ -93,7 +88,7 @@
   status={header?.pill ?? null}
   verdict={header?.verdict ?? null}
   updatedAt={view.dataUpdatedAt}
-  onRefresh={() => view.refetch()}
+  onRefresh={() => Promise.all([view.refetch(), history.refetch()])}
 >
   {#snippet meta()}
     {#each header?.meta ?? [] as m (m)}<span>{m}</span>{/each}
@@ -102,15 +97,29 @@
     {#if view.data}
       <CountryMarkAddress {code} origins={view.data.origins} listed={!!view.data.listed} />
       <Button
+        class="min-h-11 sm:min-h-9"
         disabled={wayKeys.length === 0 || checkNow.isPending}
         title={wayKeys.length === 0 ? 'No way in is in use to check.' : undefined}
         onclick={() => checkNow.mutate()}
       >
-        Check now
+        {checkNow.isPending ? 'Requesting…' : 'Check now'}
       </Button>
     {/if}
   {/snippet}
 </PageHeader>
+{#if checkNow.data || checkNow.isError}
+  <p role="status" class="mb-3 text-sm" class:text-destructive={checkNow.isError}>
+    {checkNow.isError
+      ? edgeErrorMessage(checkNow.error)
+      : checkNow.data && probeRequestSummary(checkNow.data)}
+    <Link
+      href={edgesPaths.country(code, { tab: 'reachability' })}
+      class="text-primary font-medium hover:underline"
+    >
+      View checks
+    </Link>
+  </p>
+{/if}
 
 <CountryTabs
   {code}
@@ -128,7 +137,14 @@
 {#if view.isPending}
   <Skeleton class="h-40 w-full rounded-xl" />
 {:else if view.isError}
-  <p class="text-destructive text-sm">This country could not be read. Try again shortly.</p>
+  <p class="text-destructive text-sm">
+    This country could not be read. <button
+      class="min-h-11 underline"
+      onclick={() => view.refetch()}
+    >
+      Try again
+    </button>
+  </p>
 {:else if view.data}
   {@const v = view.data}
   {#if tab === 'overview'}
@@ -145,7 +161,23 @@
     </div>
     <CountrySnis view={v} />
   {:else if tab === 'reachability'}
-    <div class="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,26rem)]">
+    <div class="mb-3 flex flex-wrap items-center justify-between gap-x-3 text-[13px]">
+      <span>
+        Outside checks measure individual connections. A failed check alone does not confirm a
+        block.
+      </span>
+      <Link
+        href={edgesPaths.reachability({ target: target.value || undefined })}
+        class="text-primary inline-flex min-h-11 items-center font-medium hover:underline"
+      >
+        Check sources
+      </Link>
+    </div>
+    <div
+      class={target.value
+        ? 'grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,24rem)]'
+        : ''}
+    >
       <ReachMatrix
         country={code}
         openTarget={target.value || null}
