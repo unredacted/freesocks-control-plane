@@ -6,9 +6,9 @@
    *
    *   1 Connect your backend      ./ConnectStep.svelte
    *   2 How members connect       ./MembersStep.svelte
-   *   3 Set it up                 ./RunStep.svelte
+   *   3 Review and set up         ./RunStep.svelte
    *   4 Add your first node       ../components/AddNodeDialog.svelte inside this rail
-   *   5 Reach censored countries  ./ReachStep.svelte (optional, "Later")
+   *   5 Provider addresses        ./ReachStep.svelte (optional, "Skip for now")
    *     Done                      ./DoneStep.svelte
    *
    * It opens on its own after sign-in while no backend exists
@@ -74,11 +74,12 @@
   const summary = serverSummaryQuery();
   const instances = $derived(summary.data?.instances ?? []);
   const backend = $derived(
-    instances.find((i) => i.slug === backendParam.value) ??
-      instances.find((i) => i.slug === SETUP_BACKEND_SLUG) ??
-      instances.find((i) => i.backend === 'remnawave') ??
-      instances[0] ??
-      null,
+    backendParam.value
+      ? (instances.find((i) => i.slug === backendParam.value) ?? null)
+      : (instances.find((i) => i.slug === SETUP_BACKEND_SLUG) ??
+          instances.find((i) => i.backend === 'remnawave') ??
+          instances[0] ??
+          null),
   );
   const remnawave = $derived(backend?.backend === 'remnawave');
   const panelSlug = $derived(backend && remnawave ? backend.slug : null);
@@ -90,7 +91,9 @@
   const nodeCount = $derived(
     tree.data || intents.data ? Math.max(tree.data?.nodes.length ?? 0, liveIntents.length) : null,
   );
-  const setUp = $derived(!!setup.data?.exists && setup.data.state === 'ready');
+  const setUp = $derived(
+    !!setup.data?.exists && !setup.data.running && setup.data.state === 'ready',
+  );
   const manageOn = $derived(summary.data?.config['manage.enabled'] ?? false);
 
   // --- where the flow is
@@ -98,8 +101,10 @@
     !!summary.data && (!panelSlug || (!!setup.data && (!!tree.data || tree.isError))),
   );
   const step = $derived.by((): SetupStep | null => {
-    if (isSetupStep(stepParam.value)) return stepParam.value;
+    if (summary.data && stepParam.value === 'connect') return 'connect';
     if (!loaded) return null;
+    if (isSetupStep(stepParam.value)) return stepParam.value;
+    if (backend && !remnawave) return 'connect';
     return resumeStep({
       backend: backend ? { slug: backend.slug } : null,
       setup: setup.data ?? null,
@@ -120,6 +125,9 @@
     setSearchParams({ step: to, ...extra });
   }
 
+  // A bare resume must retry the saved setup, including custom modes and
+  // per-mode lists. Only a new selection in Members replaces that request.
+  let useSaved = $state(untrack(() => !modesParam.value));
   // --- step 2's picks, kept in the URL
   let modes = $state<string[]>(
     untrack(() => (modesParam.value ? parseModes(modesParam.value) : ['privacy-reality'])),
@@ -134,10 +142,22 @@
     if (untrack(() => dnsParam.value) !== accountId) dnsParam.value = accountId;
     if (untrack(() => zoneParam.value) !== zoneId) zoneParam.value = zoneId;
   });
+  // Back from a resumed run restores the original picks for the editable
+  // wizard fields. The retry itself keeps the complete stored request.
+  let restored = false;
+  $effect(() => {
+    const view = setup.data;
+    if (restored || !useSaved || !view?.exists || step !== 'setup') return;
+    restored = true;
+    modes = parseModes(view.modes.map((m) => m.slug).join(','));
+    listSlug = view.modes.find((m) => m.familySlug)?.familySlug ?? null;
+    if (view.originDns)
+      origin = { accountId: view.originDns.accountId, zoneId: view.originDns.zoneId };
+  });
   // Written once step 2 has been seen, so step 1's address stays clean.
   $effect(() => {
     const v = modes.join(',');
-    if (step === 'connect' || step === null) return;
+    if (step !== 'members' && (step !== 'setup' || useSaved)) return;
     if (untrack(() => modesParam.value) !== v) modesParam.value = v;
   });
   $effect(() => {
@@ -147,9 +167,10 @@
   // Named as Connection modes names them (setupNames.ts).
   const catalog = adminConnectionModesQuery();
   const modeTitles = $derived(
-    (setUp && setup.data ? setup.data.modes.map((m) => m.slug) : modes).map((m) =>
-      setupModeName(m, catalog.data),
-    ),
+    ((setUp || (step === 'setup' && useSaved && setup.data?.exists)) && setup.data
+      ? setup.data.modes.map((m) => m.slug)
+      : modes
+    ).map((m) => setupModeName(m, catalog.data)),
   );
 
   // --- step 4: Add a node, in this rail
@@ -209,7 +230,7 @@
   // changes on: opened before that (a link, the rail), the step says what is
   // missing and goes back to where it is made.
   const missing = $derived.by((): 'connect' | 'setup' | 'done' | null => {
-    if (step !== 'setup' && step !== 'node') return null;
+    if (step !== 'setup' && step !== 'node' && step !== 'members') return null;
     if (!backend) return 'connect';
     if (!remnawave) return 'done';
     if (step === 'node' && nodeBackends.length === 0) return 'setup';
@@ -225,13 +246,22 @@
         : { ...EMPTY_FOOTER, primary: { label: STEP_TITLES[to], run: () => go(to) } };
   });
   const leftButton = $derived(
-    footer.back ?? (step ? backOf[step] && { label: 'Back', run: backOf[step]! } : null),
+    footer.back ??
+      (step && !missing ? backOf[step] && { label: 'Back', run: backOf[step]! } : null),
   );
 </script>
 
 <!-- The dialog is the page: no admin header or menu behind it, only "Loading…" until the step is known. -->
 {#if !step}
-  <p class="text-muted-foreground py-12 text-center text-sm">Loading…</p>
+  <div class="mx-auto max-w-md space-y-4 p-8 text-center text-sm">
+    {#if summary.isError || setup.isError}
+      <p role="alert">Could not load backend setup. Check your connection and try again.</p>
+      <Button onclick={() => (summary.isError ? summary.refetch() : setup.refetch())}>
+        Try again
+      </Button>
+      <Button variant="outline" onclick={close}>Open Overview</Button>
+    {:else}<p role="status">Loading…</p>{/if}
+  </div>
 {/if}
 
 {#snippet extras()}
@@ -271,6 +301,7 @@
   <StepDialog
     open={true}
     page
+    onboarding
     title={W.title}
     steps={rail}
     current={step}
@@ -278,8 +309,7 @@
     onStep={step === 'connect' ? undefined : onStep}
     heading={head.heading || STEP_TITLES[step]}
     description={head.description || null}
-    railNote={W.railNote}
-    running={step === 'setup' && !!setup.data?.running}
+    railNote={step === 'connect' ? W.railNote : null}
     onBack={leftButton?.run}
     backLabel={leftButton?.label}
     onContinue={footer.primary?.run}
@@ -299,6 +329,7 @@
             ? { slug: backend.slug, name: backend.name, backend: backend.backend }
             : null}
           adopted={adoptParam.value === '1'}
+          established={!!setup.data?.established}
           onConnected={(r) =>
             go(r.backend === 'remnawave' ? 'members' : 'done', {
               backend: r.slug,
@@ -307,19 +338,24 @@
           bind:footer
           bind:head
         />
-      {:else if step === 'members'}
+      {:else if step === 'members' && !missing}
         <MembersStep
           bind:modes
           bind:listSlug
           bind:origin
           {setUp}
-          onNext={() => go('setup')}
+          configured={setup.data?.modes.map((m) => m.slug) ?? []}
+          onNext={() => {
+            useSaved = false;
+            go('setup');
+          }}
           bind:footer
           bind:head
         />
       {:else if step === 'setup' && panelSlug}
         <RunStep
           slug={panelSlug}
+          {useSaved}
           modes={setupModesFor(modes, listSlug)}
           originDns={originDnsFor(modes, origin)}
           adopt={adoptParam.value === '1'}
@@ -334,7 +370,11 @@
       {:else if missing}
         <!-- A step that needs what an earlier one makes: say so, and go back to it. -->
         <div class="space-y-3">
-          <p class="text-muted-foreground text-sm">{W.missing[missing]}</p>
+          <p class="text-muted-foreground text-sm">
+            {setUp && !manageOn
+              ? 'Allow changes to add a node to this backend.'
+              : W.missing[missing]}
+          </p>
           {#if setUp && !manageOn}<ChangesConsent />{/if}
         </div>
       {/if}

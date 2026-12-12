@@ -1,287 +1,363 @@
 <script lang="ts">
-  /**
-   * Set up FCP, step 1: Connect your backend. Add a backend's own fields and
-   * requests (../components/BackendConnectFields.svelte,
-   * ../lib/backendConnector.svelte.ts), laid out for a first run: the panel
-   * address and API token, the name and slug (`remnawave-primary`, the node
-   * role's default) under Advanced, "Other backend types" for Outline, and one
-   * consent line, "Let FCP manage this backend", on by default: Connect then
-   * turns on reading the backends and changes from here in one audited call.
-   *
-   * A panel that already has nodes is adopted: one sentence, then the slug
-   * typed to confirm (the set-up run takes it over as it is).
-   *
-   * Props:
-   *   existing: { slug, name, backend } | null   the backend already connected
-   *   adopted: boolean                           the adoption was confirmed (URL)
-   *   onConnected: ({ slug, backend, adopt }) => void
-   *   footer: StepFooter                         (bindable, out)
-   *   head: { heading, description }             (bindable, out)
-   */
+  /** Shared by first-run setup and Add a backend. Only first run offers the
+   * audited, combined consent. Adding another backend leaves both switches alone. */
+  import { onDestroy, tick, untrack } from 'svelte';
   import { useQueryClient } from '@tanstack/svelte-query';
-  import { toast } from 'svelte-sonner';
   import CircleCheck from '@lucide/svelte/icons/circle-check';
-  import CircleX from '@lucide/svelte/icons/circle-x';
   import LoaderCircle from '@lucide/svelte/icons/loader-circle';
   import { Input } from '@client/components/ui/input';
   import { Label } from '@client/components/ui/label';
-  import { consentToManage, invalidateServers, serverTreeQuery } from '@client/lib/serversApi';
+  import {
+    consentToManage,
+    invalidateServers,
+    serverTreeQuery,
+    serverSummaryQuery,
+  } from '@client/lib/serversApi';
   import { invalidateSni } from '@client/lib/sniApi';
-  import { cn } from '@client/lib/utils';
-  import type { BackendId } from '../../../../../shared/contracts/backends';
+  import type { BackendId } from '@shared/contracts/backends';
   import BackendConnectFields from '../components/BackendConnectFields.svelte';
-  import { ADD_BACKEND_WORDS, TYPE_WORDS } from '../lib/addBackendWords';
+  import {
+    ADD_BACKEND_WORDS as W,
+    TYPE_WORDS,
+    checkLines,
+    type ConnectionProgress,
+  } from '../lib/addBackendWords';
   import { BackendConnector } from '../lib/backendConnector.svelte';
   import {
     NEW_BACKEND,
     backendPayload,
     newBackendProblem,
+    slugOf,
     type BackendFormValues,
   } from '../lib/backendForm';
-  import { codeOf } from '../lib/run';
-  import { serverErrorWords } from '../lib/words';
   import { SETUP_BACKEND_SLUG } from './setupModel';
   import { EMPTY_FOOTER, type StepFooter } from './stepFooter';
-  import { SETUP_WORDS as W } from './setupWords';
+  import { SETUP_WORDS } from './setupWords';
 
   interface Props {
-    existing: { slug: string; name: string; backend: string } | null;
-    adopted: boolean;
+    firstRun?: boolean;
+    existing?: { slug: string; name: string; backend: string } | null;
+    adopted?: boolean;
+    established?: boolean;
     onConnected: (r: { slug: string; backend: BackendId; adopt: boolean }) => void;
     footer?: StepFooter;
     head?: { heading: string; description: string };
+    progress?: ConnectionProgress;
   }
   let {
-    existing,
-    adopted,
+    firstRun = true,
+    existing = null,
+    adopted = false,
+    established = false,
     onConnected,
     footer = $bindable(EMPTY_FOOTER),
     head = $bindable({ heading: '', description: '' }),
+    progress = $bindable(),
   }: Props = $props();
   const qc = useQueryClient();
   const uid = $props.id();
   const connector = new BackendConnector(qc);
-
-  let v = $state<BackendFormValues>({
-    ...NEW_BACKEND,
-    name: SETUP_BACKEND_SLUG,
-    slug: SETUP_BACKEND_SLUG,
-  });
+  const summary = serverSummaryQuery();
+  const initial = untrack(() => (firstRun ? SETUP_BACKEND_SLUG : ''));
+  let v = $state<BackendFormValues>({ ...NEW_BACKEND, name: initial, slug: initial });
+  let slugTyped = $state(false);
+  const slug = $derived(firstRun || slugTyped ? v.slug : slugOf(v.name));
+  const values = (): BackendFormValues => ({ ...v, slug });
   let advancedOpen = $state(false);
   let consent = $state(true);
   let busy = $state(false);
+  let reviewing = $state(false);
   let formProblem = $state<string | null>(null);
-  const problem = $derived(formProblem ?? connector.problem);
-  const values = (): BackendFormValues => ({ ...v });
-
-  // The backend once connected (now, or before this tab was opened).
-  const connected = $derived(
-    connector.saved ? { ...connector.saved, backend: v.backend as string } : existing,
-  );
-  const tree = serverTreeQuery(() =>
-    connected && connected.backend === 'remnawave' ? connected.slug : null,
-  );
-  const nodesOnPanel = $derived(
-    connector.read.phase === 'done' ? connector.read.nodes : (tree.data?.nodes.length ?? null),
-  );
-  // A panel with nodes is adopted, once confirmed by typing its slug.
-  const mustAdopt = $derived(!!connected && !adopted && (nodesOnPanel ?? 0) > 0);
+  let consentProblem = $state(false);
   let typed = $state('');
-
-  // Anything typed in the connection fields: the last test no longer holds.
-  $effect(() => {
-    void v.backend;
-    void v.baseUrl;
-    void v.apiToken;
-    void v.apiUrl;
-    connector.untest();
+  let closed = false;
+  onDestroy(() => {
+    closed = true;
+    connector.reset();
   });
 
-  async function test() {
-    formProblem = null;
-    await connector.runTest(values());
+  const connected = $derived(
+    connector.saved ? { ...connector.saved, backend: v.backend } : existing,
+  );
+  const connectedType = $derived(connected?.backend === 'remnawave' ? 'remnawave' : 'outline');
+  const tree = serverTreeQuery(() =>
+    firstRun && connected?.backend === 'remnawave' ? connected.slug : null,
+  );
+  const nodes = $derived(
+    connector.read.phase === 'done' ? connector.read.nodes : tree.data?.nodes.length,
+  );
+  const mustAdopt = $derived(firstRun && connected && !established && !adopted && (nodes ?? 0) > 0);
+  const testing = $derived(connector.test.phase === 'running');
+  const status = $derived({
+    name: v.name,
+    test: connector.test,
+    added: connector.added,
+    read: connector.read,
+    setup: 'idle' as const,
+  });
+  const facts = $derived(checkLines(v.backend, status));
+  const panel = $derived(v.backend === 'remnawave');
+  const manageOn = $derived(summary.data?.config['manage.enabled']);
+  const reviewHost = $derived.by(() => {
+    // Never echo credentials, paths or query strings, especially the Outline API URL.
+    try {
+      return new URL(panel ? v.baseUrl : v.apiUrl).host;
+    } catch {
+      return '';
+    }
+  });
+
+  function edit() {
+    if (busy || testing) return;
+    reviewing = false;
+    connector.reset();
   }
 
-  async function connect() {
-    formProblem = newBackendProblem(values());
-    if (formProblem) return;
+  async function test() {
+    if (busy || testing || connected || closed) return;
+    const input = values();
+    formProblem = newBackendProblem(input);
+    if (!input.slug.trim()) formProblem ??= 'Enter a slug under Advanced.';
+    if (!formProblem && input.maxKeys.trim() && !/^[1-9]\d*$/.test(input.maxKeys.trim())) {
+      formProblem = 'Enter a positive whole number for the key limit or leave it blank.';
+      advancedOpen = true;
+    }
+    if (formProblem) {
+      if ((firstRun && !input.name.trim()) || (input.name.trim() && !input.slug.trim()))
+        advancedOpen = true;
+      await tick();
+      document.getElementById(uid + '-problem')?.focus();
+      return;
+    }
     try {
-      backendPayload(values());
+      backendPayload(input);
     } catch (e) {
       formProblem = (e as Error).message;
       advancedOpen = true;
+      await tick();
+      document.getElementById(uid + '-problem')?.focus();
       return;
     }
-    if (connector.added === 'failed') connector.added = 'no';
+    reviewing = true;
+    await connector.runTest(input);
+  }
+
+  async function save() {
+    if (busy || connected || connector.test.phase !== 'ok') return;
     busy = true;
+    const input = values();
     try {
-      if (connector.test.phase !== 'ok' && !(await connector.runTest(values()))) return;
-      const saved = await connector.add(values());
-      if (!saved) return;
-      if (consent && v.backend === 'remnawave') {
+      const saved = await connector.add(input);
+      if (!saved || closed) return;
+      v.apiToken = v.apiUrl = '';
+      if (!firstRun) return;
+      if (consent && panel) {
         try {
           await consentToManage(saved.slug);
-        } catch (e) {
-          toast.error(serverErrorWords(codeOf(e)));
+        } catch {
+          consentProblem = true;
+          return;
         } finally {
           invalidateServers(qc);
           invalidateSni(qc);
         }
       }
-      const nodes = connector.read.phase === 'done' ? connector.read.nodes : 0;
-      if (v.backend !== 'remnawave' || nodes === 0)
-        onConnected({ slug: saved.slug, backend: v.backend, adopt: false });
+      if (!closed && (!panel || (connector.read.phase === 'done' && !connector.read.nodes)))
+        onConnected({ slug: saved.slug, backend: input.backend, adopt: false });
     } finally {
       busy = false;
     }
   }
 
-  const switchType = () => {
-    v.backend = v.backend === 'remnawave' ? 'outline' : 'remnawave';
-    formProblem = null;
+  const forward = () => {
+    if (!connected || busy || (mustAdopt && typed.trim() !== connected.slug)) return;
+    onConnected({
+      slug: connected.slug,
+      backend: connectedType,
+      adopt: !!mustAdopt || adopted,
+    });
   };
 
   $effect(() => {
-    if (connected && mustAdopt) {
-      head = { heading: W.adopt.heading, description: W.adopt.description };
+    progress = { type: v.backend, status, reviewing, slug: connector.saved?.slug ?? null };
+    if (connected) {
+      const outline = connected.backend === 'outline';
+      head = mustAdopt
+        ? SETUP_WORDS.adopt
+        : {
+            heading: busy ? 'Adding backend…' : firstRun ? 'Backend connected' : 'Backend added',
+            description: outline
+              ? 'Outline needs no extra setup.'
+              : 'You can choose connection modes now or come back later.',
+          };
       footer = {
         ...EMPTY_FOOTER,
         primary: {
-          label: W.adopt.action,
-          run: () => onConnected({ slug: connected.slug, backend: 'remnawave', adopt: true }),
-          disabled: typed.trim() !== connected.slug,
+          label: mustAdopt ? SETUP_WORDS.adopt.action : outline ? 'Done' : 'Choose modes',
+          run: forward,
+          busy,
+          disabled: !!mustAdopt && typed.trim() !== connected.slug,
         },
       };
-    } else if (connected) {
-      head = { heading: W.connected.heading, description: W.connected.description };
+    } else if (reviewing) {
+      const failed = connector.test.phase === 'failed';
+      head = {
+        heading: testing ? 'Testing connection…' : failed ? 'Connection failed' : 'Review backend',
+        description:
+          testing || failed
+            ? 'Nothing has been saved.'
+            : 'Check who can get new keys before you save.',
+      };
       footer = {
         ...EMPTY_FOOTER,
+        back: busy || testing ? null : { label: 'Back', run: edit },
         primary: {
-          label: 'Continue',
-          run: () =>
-            onConnected({
-              slug: connected.slug,
-              backend: connected.backend as BackendId,
-              adopt: adopted,
-            }),
+          label: failed ? 'Test again' : testing ? 'Testing…' : 'Add backend',
+          run: failed ? test : save,
+          busy: busy || testing,
         },
       };
     } else {
-      head = {
-        heading: ADD_BACKEND_WORDS.connect[v.backend].heading,
-        description: ADD_BACKEND_WORDS.connect[v.backend].description,
-      };
-      footer = {
-        primary: { label: W.connect.action, run: () => void connect(), busy },
-        extras: [
-          {
-            label: W.connect.test,
-            variant: 'outline',
-            run: () => void test(),
-            disabled: busy,
-            busy: connector.test.phase === 'running' && !busy,
-          },
-        ],
-        back: {
-          label: v.backend === 'remnawave' ? W.connect.otherTypes : TYPE_WORDS.remnawave,
-          run: switchType,
-          disabled: busy,
-        },
-        note: null,
-      };
+      head = W.connect[v.backend];
+      footer = { ...EMPTY_FOOTER, primary: { label: 'Test connection', run: test } };
     }
   });
 </script>
 
-{#if connected && mustAdopt}
-  <div class="space-y-4">
-    <p class="text-sm">
-      {W.adopt.line(nodesOnPanel ?? 0)}
-    </p>
-    <div class="space-y-1.5">
-      <Label for={`${uid}-typed`}>Type {connected.slug} to adopt it</Label>
+<div class="space-y-4 text-sm [overflow-wrap:anywhere]">
+  {#if connected && mustAdopt}
+    <div class="bg-card space-y-2 rounded-xl border p-4">
+      <h3 class="font-semibold">{connected.name} · {nodes} {nodes === 1 ? 'node' : 'nodes'}</h3>
+      <p>{W.adoption}</p>
+    </div>
+    <div class="space-y-2">
+      <Label for={uid + '-typed'}>Type {connected.slug} to confirm adoption</Label>
       <Input
-        id={`${uid}-typed`}
+        id={uid + '-typed'}
         bind:value={typed}
         autocomplete="off"
         spellcheck={false}
         class="font-mono"
       />
     </div>
-  </div>
-{:else if connected}
-  <ol class="divide-y rounded-lg border" data-slot="connected">
-    <li class="flex items-start gap-3 px-3.5 py-3 text-sm">
-      <CircleCheck class="text-success mt-0.5 size-4 shrink-0" aria-hidden="true" />
-      <span class="min-w-0 flex-1">{W.connected.line(connected.name)}</span>
-      <span class="text-muted-foreground shrink-0 text-xs">
-        {TYPE_WORDS[connected.backend as BackendId] ?? connected.backend}
-      </span>
-    </li>
-    {#if connected.backend === 'remnawave'}
-      <li class="flex items-start gap-3 px-3.5 py-3 text-sm">
-        <CircleCheck class="text-success mt-0.5 size-4 shrink-0" aria-hidden="true" />
-        <span class="min-w-0 flex-1">{W.connected.nodes(nodesOnPanel)}</span>
-      </li>
-    {/if}
-  </ol>
-{:else}
-  <form
-    class="space-y-4"
-    onsubmit={(e) => {
-      e.preventDefault();
-      void connect();
-    }}
-  >
-    <BackendConnectFields
-      bind:values={v}
-      slug={v.slug}
-      onSlug={(typed) => (v.slug = typed)}
-      nameIn="advanced"
-      bind:advancedOpen
-      advancedHint={W.connect.advancedHint}
-    />
-    {#if connector.test.phase !== 'idle'}
-      <p
-        class={cn(
-          'flex items-start gap-2 text-sm',
-          connector.test.phase === 'failed' && 'text-destructive',
-        )}
-        role="status"
-        aria-live="polite"
-      >
-        {#if connector.test.phase === 'running'}
-          <LoaderCircle class="text-info mt-0.5 size-4 shrink-0 animate-spin" aria-hidden="true" />
-          {W.connect.testing}
-        {:else if connector.test.phase === 'ok'}
-          <CircleCheck class="text-success mt-0.5 size-4 shrink-0" aria-hidden="true" />
-          {W.connect.reached}
-        {:else if connector.test.phase === 'failed'}
-          <CircleX class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-          {connector.test.error}
-        {/if}
+  {:else if connected}
+    <div class="bg-card divide-y rounded-xl border" data-slot="connected" role="status">
+      <div class="flex flex-wrap items-center gap-2 p-4">
+        <CircleCheck class="text-success size-4 shrink-0" aria-hidden="true" />
+        <strong>{connected.name}</strong>
+        <span class="text-muted-foreground ms-auto text-xs">{TYPE_WORDS[connectedType]}</span>
+      </div>
+      {#if connected.backend === 'remnawave'}
+        <div class="space-y-1 p-4">
+          {#if connector.read.phase === 'failed' || tree.isError}
+            <p class="text-warning">
+              Saved, but FCP could not read the nodes. Refresh the backend on Nodes to check again.
+            </p>
+          {:else if nodes !== undefined}
+            <p>{nodes} {nodes === 1 ? 'node' : 'nodes'} found</p>
+          {:else}
+            <p>Reading nodes…</p>
+          {/if}
+          {#if manageOn === false}<p>Read only. You can allow changes before setup.</p>{/if}
+        </div>
+      {:else if facts[0]?.fact}<p class="p-4">{facts[0].fact}</p>{/if}
+    </div>
+  {:else if !reviewing}
+    <form
+      class="space-y-4"
+      oninput={() => (formProblem = null)}
+      onsubmit={(e) => {
+        e.preventDefault();
+        void test();
+      }}
+    >
+      <BackendConnectFields
+        bind:values={v}
+        {slug}
+        onSlug={(typed) => {
+          slugTyped = true;
+          v.slug = typed;
+        }}
+        nameIn={firstRun ? 'advanced' : 'basics'}
+        bind:advancedOpen
+        advancedHint={firstRun ? 'Name, slug, limits' : 'Slug, access, limits'}
+      />
+      {#if formProblem}<p id={uid + '-problem'} tabindex="-1" class="text-destructive" role="alert">
+          {formProblem}
+        </p>{/if}
+      <button type="submit" class="hidden" tabindex="-1" aria-hidden="true"></button>
+    </form>
+  {:else if testing}
+    <p role="status" class="flex items-center gap-2">
+      <LoaderCircle class="size-4 animate-spin" />Checking access to {reviewHost ||
+        TYPE_WORDS[v.backend]}…
+    </p>
+  {:else if connector.test.phase === 'failed'}
+    <div
+      role="alert"
+      class="bg-destructive/5 border-destructive/30 space-y-2 rounded-xl border p-4"
+    >
+      <p class="text-destructive font-semibold">{connector.test.error}</p>
+      <p>
+        {panel
+          ? 'Go back to check the panel address and API token. Make sure the token is still active.'
+          : 'Go back to check the full API URL from Outline Manager and the server certificate.'}
       </p>
-    {/if}
-    {#if v.backend === 'remnawave'}
-      <label
-        class={cn(
-          'grid cursor-pointer grid-cols-[18px_minmax(0,1fr)] items-start gap-2.5 rounded-[10px] border p-3',
-          consent ? 'border-primary bg-primary/5' : 'bg-card',
-        )}
-      >
+    </div>
+  {:else}
+    <div class="bg-card divide-y rounded-xl border">
+      <p class="text-success flex items-center gap-2 px-4 py-3 font-semibold" role="status">
+        <CircleCheck class="size-4 shrink-0" aria-hidden="true" /> Connection tested
+        {#if facts[0]?.fact}
+          · {facts[0].fact}{/if}
+      </p>
+      <dl class="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 p-4">
+        <dt class="text-muted-foreground">Backend</dt>
+        <dd>{v.name.trim()}</dd>
+        <dt class="text-muted-foreground">Type</dt>
+        <dd>{TYPE_WORDS[v.backend]}</dd>
+        {#if reviewHost}<dt class="text-muted-foreground">Host</dt>
+          <dd>{reviewHost}</dd>{/if}
+        {#if v.name.trim() !== slug.trim()}
+          <dt class="text-muted-foreground">Slug</dt>
+          <dd class="font-mono">{slug.trim()}</dd>
+        {/if}
+        <dt class="text-muted-foreground">New keys</dt>
+        <dd>
+          {!v.isActive
+            ? 'Off'
+            : v.allowedTierIds.length
+              ? 'Selected tiers only'
+              : 'Every tier'}{v.isActive && v.maxKeys ? ' · Limit ' + v.maxKeys : ''}
+        </dd>
+        {#if v.locationLabel.trim()}<dt class="text-muted-foreground">Location</dt>
+          <dd>{v.locationLabel}</dd>{/if}
+      </dl>
+    </div>
+    {#if firstRun && panel}
+      <label class="flex cursor-pointer items-start gap-3 rounded-xl border p-4">
         <input
           type="checkbox"
-          class="accent-primary mt-0.5 size-4"
+          class="accent-primary mt-0.5 size-4 shrink-0"
           bind:checked={consent}
+          disabled={busy}
           data-slot="manage-consent"
         />
-        <span class="min-w-0">
-          <b class="block text-[13.5px] font-semibold">{W.consent.title}</b>
-          <small class="text-muted-foreground block text-xs">{W.consent.line}</small>
+        <span>
+          <b class="block">Let FCP manage backends</b>
+          <span class="text-muted-foreground mt-1 block text-[13px]">
+            {consent
+              ? 'Allow changes and read nodes every 10 minutes across supported backends. You can turn both off in Settings.'
+              : 'Keep the current settings. Adding this backend leaves management permissions unchanged.'}
+          </span>
         </span>
       </label>
     {/if}
-    {#if problem}<p class="text-destructive text-sm" role="alert">{problem}</p>{/if}
-    <button type="submit" class="hidden" tabindex="-1" aria-hidden="true"></button>
-  </form>
-{/if}
+    {#if connector.problem}<p class="text-destructive" role="alert">
+        {connector.problem} Go back to edit the details or try again.
+      </p>{/if}
+  {/if}
+  {#if consentProblem}<p role="alert" class="text-destructive">
+      Backend saved. FCP could not enable management. Review access in Settings, then try again.
+    </p>{/if}
+</div>

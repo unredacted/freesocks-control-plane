@@ -15,7 +15,12 @@
 import type { BackendId } from '../../../../../shared/contracts/backends';
 import type { StepDialogStep } from '../ui/parts';
 
-export type AddBackendStep = 'connect' | 'check' | 'setup';
+export interface ConnectionProgress {
+  type: BackendId;
+  status: AddBackendState;
+  reviewing: boolean;
+  slug: string | null;
+}
 
 /** What the Check step has done so far. */
 export interface AddBackendState {
@@ -145,29 +150,25 @@ export const ADD_BACKEND_WORDS = {
   connect: {
     remnawave: {
       heading: 'Connect your Remnawave panel',
-      description: 'FCP gives out keys from it and reads its nodes.',
+      description: 'Enter the address and token to test access. This test saves nothing.',
     },
     outline: {
       heading: 'Connect your Outline server',
-      description: 'FCP gives out keys from it.',
+      description: 'Test the API URL from Outline Manager before saving.',
     },
   },
-  check: {
-    heading: 'Check the connection',
-    description: 'FCP reaches it first, then adds it and reads what it holds.',
-  },
+  adoption:
+    'FCP keeps the profile, nodes and keys and takes over changes. It can rename existing groups. Setup stops if a group would lose a transport in use. FCP replaces the app templates, so some members may need to pick their server again after refresh.',
   setup: {
-    heading: 'Set up modes',
-    description:
-      'Pick the modes this backend serves; FCP makes the profile, its transports and a group per mode.',
+    heading: 'Choose connection modes',
+    description: 'Keep the modes this backend will serve. Each gets a transport and a group.',
   },
   setupDone: {
-    made: 'Set up: the profile, its transports and a group per mode',
-    adopted: 'Adopted and set up, keeping its profile as it was',
-    next: 'A node serves these modes once the node role enrolls it, or once you add it on Nodes.',
+    made: 'Profile and groups ready',
+    adopted: 'Adopted with the existing profile',
+    next: 'Open Nodes to add a machine or check existing nodes.',
   },
-  railNote: 'Nothing changes on your backend until you set it up.',
-  addedNote: 'It is added. Closing this keeps it, and its card on Nodes offers Set up.',
+  railNote: 'You can review access before saving.',
+  addedNote: 'Backend saved. You can finish setup from Nodes.',
   readLater: 'FCP reads it again within ten minutes',
-  advancedHint: 'slug, place, map, priority, limits, tiers',
 } as const;

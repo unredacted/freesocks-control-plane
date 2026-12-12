@@ -136,9 +136,7 @@
     onchange={(e) => pickAccount((e.currentTarget as HTMLSelectElement).value)}
   >
     <option value="">
-      {required
-        ? 'Pick a DNS account'
-        : "No managed zone: set each node's hostname in its settings"}
+      {required ? 'Pick a DNS account' : 'Set hostnames manually'}
     </option>
     {#each choices as a (a.id)}
       <option value={a.id}>{a.name}{a.enabled ? '' : ' (off)'}</option>
@@ -192,7 +190,10 @@
     </div>
   {/if}
   <p class="text-muted-foreground text-xs">
-    A WebSocket node behind a CDN front gets the node hostname &lt;label&gt;.&lt;zone&gt;, which FCP
-    manages in this zone.
+    {#if !required && !accountId}
+      Set the hostname in each node’s settings, or pick a DNS account for FCP to manage hostnames.
+    {:else}
+      FCP manages &lt;label&gt;.&lt;zone&gt; for each WebSocket node behind a CDN front.
+    {/if}
   </p>
 </div>
