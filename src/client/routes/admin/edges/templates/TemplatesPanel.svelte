@@ -19,13 +19,7 @@
   import { Badge } from '@client/components/ui/badge';
   import { Button } from '@client/components/ui/button';
   import { Skeleton } from '@client/components/ui/skeleton';
-  import {
-    Card,
-    CardContent,
-    CardDescription,
-    CardHeader,
-    CardTitle,
-  } from '@client/components/ui/card';
+  import Card from '../../servers/ui/Card.svelte';
   import * as DropdownMenu from '@client/components/ui/dropdown-menu';
   import * as Sheet from '@client/components/ui/sheet';
   import * as Table from '@client/components/ui/table';
@@ -70,8 +64,9 @@
   const all = $derived(templates.data?.templates ?? []);
   const schemas = $derived(templates.data?.schemas ?? {});
   const accounts = $derived(providers.data?.accounts ?? []);
-  const accountName = (id: string | null) =>
-    id === null ? null : (accounts.find((a) => a.id === id)?.name ?? 'an account that was removed');
+  const accountName = (id: string) =>
+    accounts.find((a) => a.id === id)?.name ??
+    (providers.data ? 'a removed account' : 'name unavailable');
 
   /** One group per provider (All templates), or the account's provider with what it can use. */
   const groups = $derived(
@@ -80,7 +75,6 @@
           {
             provider: account.provider,
             templates: availableTo(all, account),
-            accounts: accounts.filter((a) => a.provider === account.provider),
           },
         ]
       : EDGE_PROVIDER_IDS.filter((p) => schemas[p] !== undefined)
@@ -88,8 +82,25 @@
           .map((p) => ({
             provider: p,
             templates: all.filter((t) => t.provider === p),
-            accounts: accounts.filter((a) => a.provider === p),
           })),
+  );
+
+  const populated = $derived(groups.filter((g) => g.templates.length || account || provider));
+  const unused = $derived(groups.filter((g) => !g.templates.length && !account && !provider));
+  const defaults = $derived(
+    accounts.map((a) => ({ account: a, id: effectiveTemplate(all, a)?.id })),
+  );
+  const overrides = $derived(
+    accounts.flatMap((a) =>
+      (a.locations ?? [])
+        .filter((l) => l.defaultTemplateId)
+        .map((l) => ({
+          accountId: a.id,
+          name: a.name,
+          location: l.label,
+          id: l.defaultTemplateId,
+        })),
+    ),
   );
 
   // --- the account's template in use ----------------------------------------------------------------
@@ -150,49 +161,50 @@
   <AdminListState error={templates.error} onRetry={() => void templates.refetch()} />
 {:else if all.length === 0 && !account}
   <AdminListState
-    emptyText="No templates yet. Use Seed defaults to create one per provider from the built-in parameters, then adjust them here."
+    emptyText="No templates yet. Create defaults to start with one editable template per provider."
   />
 {:else}
-  <div class="space-y-6">
-    {#each groups as g (g.provider)}
-      <Card>
-        <CardHeader>
-          <div class="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <CardTitle class="text-base">
-                {account ? 'Templates' : providerLabel(g.provider)}
-              </CardTitle>
-              <CardDescription>
-                {#if account}
-                  The templates this account can make addresses from: its own, and the ones every
-                  {providerLabel(g.provider)} account shares.
-                {:else}
-                  {g.accounts.length === 0
-                    ? 'No account of this provider yet.'
-                    : `${g.accounts.length} account${g.accounts.length === 1 ? '' : 's'} can use these.`}
-                {/if}
-              </CardDescription>
-            </div>
-            <Button size="sm" variant="outline" onclick={() => openNew(g.provider)}>
-              New template
-            </Button>
-          </div>
-        </CardHeader>
-        <CardContent>
+  <div class="space-y-4">
+    {#if providers.isError}
+      <AdminListState error={providers.error} onRetry={() => void providers.refetch()} />
+    {/if}
+    {#each populated as g (g.provider)}
+      <Card label={account ? 'Templates' : providerLabel(g.provider)} count={g.templates.length}>
+        {#snippet right()}
+          <Button
+            size="sm"
+            variant="outline"
+            class="max-sm:min-h-11"
+            onclick={() => openNew(g.provider)}
+          >
+            New template
+          </Button>
+        {/snippet}
+        {#if account}
+          <p class="text-muted-foreground px-4 pb-3 text-[13px]">
+            Choose the account default under
+            <Link
+              class="text-primary underline"
+              href={edgesPaths.provider(account.id, { tab: 'settings', part: 'limits' })}
+            >
+              Limits and template
+            </Link>. A location can use its own template.
+          </p>
+        {/if}
+        <div class="px-3 pb-2">
           {#if g.templates.length === 0}
-            <AdminListState
-              emptyText={account
-                ? 'No template for this provider yet. Use Seed defaults on All templates, or New template to write one.'
-                : 'No template for this provider. Use Seed defaults, or New template to write one.'}
-            />
+            <p class="text-muted-foreground px-1 pb-2 text-sm">
+              New addresses use the built-in settings. Create a template to customize them.
+            </p>
           {:else}
-            <Table.Root>
-              <Table.Header>
+            <Table.Root
+              class="max-lg:block max-lg:[&_td]:px-1 max-lg:[&_td]:py-0.5 max-lg:[&_tbody]:block"
+            >
+              <Table.Header class="max-lg:sr-only">
                 <Table.Row>
                   <Table.Head>Name</Table.Head>
                   <Table.Head>Available to</Table.Head>
-                  <Table.Head>Parameters</Table.Head>
-                  <Table.Head>{account ? 'Role here' : 'Used by'}</Table.Head>
+                  <Table.Head>{account ? 'Role here' : 'Default for'}</Table.Head>
                   <Table.Head>Changed</Table.Head>
                   <Table.Head><span class="sr-only">Actions</span></Table.Head>
                 </Table.Row>
@@ -203,11 +215,26 @@
                   {@const diff = schema
                     ? changedKeys(asParams(t.params), schema.defaults, schema.fields).length
                     : 0}
-                  {@const users = namedBy(t)}
-                  <Table.Row>
+                  {@const users = defaults.filter((d) => d.id === t.id).map((d) => d.account.name)}
+                  {@const places = overrides.filter(
+                    (o) => o.id === t.id && (!account || o.accountId === account.id),
+                  )}
+                  <Table.Row
+                    class="border-t text-[13px] [overflow-wrap:anywhere] max-lg:grid max-lg:py-2"
+                  >
                     <Table.Cell>
-                      <Link href={hrefOf(t.id)} class="font-medium hover:underline">{t.name}</Link>
+                      <Link
+                        href={hrefOf(t.id)}
+                        class="text-primary inline-flex items-center font-semibold hover:underline max-sm:min-h-11"
+                      >
+                        {t.name}
+                      </Link>
                       {#if t.isDefault}<Badge variant="info" class="ms-2">Default</Badge>{/if}
+                      <div class="text-muted-foreground text-xs">
+                        {diff === 0
+                          ? 'Provider defaults'
+                          : `${diff} custom setting${diff === 1 ? '' : 's'}`}
+                      </div>
                     </Table.Cell>
                     <Table.Cell>
                       {#if t.accountId === null}
@@ -219,42 +246,44 @@
                       {/if}
                     </Table.Cell>
                     <Table.Cell>
-                      {#if diff === 0}
-                        <span class="text-muted-foreground">Provider defaults</span>
-                      {:else}
-                        <Badge variant="neutral">
-                          {diff} differ{diff === 1 ? 's' : ''} from default
-                        </Badge>
-                      {/if}
-                    </Table.Cell>
-                    <Table.Cell>
                       {#if account}
                         {#if inUse?.id === t.id}
                           <Badge variant="success">In use</Badge>
-                          {#if stale}
-                            <span class="ms-1 text-xs text-muted-foreground">
-                              changed since it was trusted
-                            </span>
-                          {/if}
-                        {:else}
+                          {#if stale}<span class="text-warning">
+                              Changed since trust was granted
+                            </span>{/if}
+                        {:else if places.length === 0}
                           <span class="text-muted-foreground">Available</span>
                         {/if}
-                      {:else if users.length > 0}
-                        {users.map((a) => a.name).join(', ')}
-                      {:else if t.isDefault}
-                        <span class="text-muted-foreground">Accounts that name no template</span>
+                      {:else if !providers.data}
+                        Account details unavailable
                       {:else}
-                        <span class="text-muted-foreground">No account names it</span>
+                        {#if users.length}
+                          <span class="text-muted-foreground me-1 lg:hidden">
+                            Default for
+                          </span>{users.join(', ')}
+                        {:else}
+                          <span class="lg:hidden">Not an account default</span>
+                          <span class="hidden lg:inline">No accounts</span>
+                        {/if}
                       {/if}
+                      {#each places as place}
+                        <div>{account ? 'Location' : place.name} · {place.location}</div>
+                      {/each}
                     </Table.Cell>
-                    <Table.Cell class="whitespace-nowrap text-muted-foreground" title={t.updatedAt}>
-                      {relativeTime(t.updatedAt)}
+                    <Table.Cell class="text-muted-foreground" title={t.updatedAt}>
+                      <span class="me-1 lg:hidden">Changed</span>{relativeTime(t.updatedAt)}
                     </Table.Cell>
-                    <Table.Cell class="text-right">
+                    <Table.Cell class="lg:text-right">
                       <DropdownMenu.Root>
                         <DropdownMenu.Trigger>
                           {#snippet child({ props })}
-                            <Button {...props} variant="ghost" size="sm" class="h-7 px-2">
+                            <Button
+                              {...props}
+                              variant="ghost"
+                              size="sm"
+                              class="px-2 max-sm:min-h-11"
+                            >
                               Actions<span class="sr-only"> for {t.name}</span>
                             </Button>
                           {/snippet}
@@ -275,9 +304,31 @@
               </Table.Body>
             </Table.Root>
           {/if}
-        </CardContent>
+        </div>
       </Card>
     {/each}
+    {#if unused.length}
+      <Card label="Providers without templates">
+        <p class="text-muted-foreground px-4 pb-3 text-[13px]">
+          These providers use built-in settings.
+        </p>
+        <ul class="m-0 grid list-none gap-x-6 px-4 pb-2 sm:grid-cols-2">
+          {#each unused as g (g.provider)}
+            <li class="flex flex-wrap items-center justify-between gap-2 border-t py-1.5 text-sm">
+              {providerLabel(g.provider)}
+              <Button
+                size="sm"
+                variant="ghost"
+                class="text-primary max-sm:min-h-11"
+                onclick={() => openNew(g.provider)}
+              >
+                New template<span class="sr-only"> for {providerLabel(g.provider)}</span>
+              </Button>
+            </li>
+          {/each}
+        </ul>
+      </Card>
+    {/if}
   </div>
 {/if}
 
@@ -294,7 +345,7 @@
       </Sheet.Title>
       <Sheet.Description>
         {editorProvider
-          ? `${providerLabel(editorProvider)} parameters. A save that changes an account's template in use clears its trust.`
+          ? `${providerLabel(editorProvider)} settings for new addresses. Changing active parameters can clear trust.`
           : 'Template parameters.'}
       </Sheet.Description>
     </Sheet.Header>

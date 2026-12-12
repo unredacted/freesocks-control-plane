@@ -133,7 +133,7 @@ export function issueInWords(
 
 type TemplateLike = Pick<
   EdgeTemplateAdmin,
-  'id' | 'provider' | 'accountId' | 'isDefault' | 'paramsHash' | 'name'
+  'id' | 'provider' | 'accountId' | 'isDefault' | 'paramsHash' | 'name' | 'createdAt'
 >;
 interface AccountLike {
   id: string;
@@ -155,11 +155,16 @@ export function effectiveTemplate<T extends TemplateLike>(
   templates: readonly T[],
   account: Pick<AccountLike, 'id' | 'provider' | 'defaultTemplateId'>,
 ): T | null {
-  const own = templates.filter((t) => t.provider === account.provider);
+  const own = templates.filter(
+    (t) => t.provider === account.provider && (t.accountId === null || t.accountId === account.id),
+  );
+  // The server falls back to the earliest shared row, but lists rows alphabetically.
+  const shared = own.filter((t) => t.accountId === null);
   return (
     own.find((t) => t.id === account.defaultTemplateId) ??
     own.find((t) => t.isDefault && t.accountId === account.id) ??
-    own.find((t) => t.isDefault && t.accountId === null) ??
+    shared.find((t) => t.isDefault) ??
+    shared.sort((a, b) => (a.createdAt ?? '').localeCompare(b.createdAt ?? ''))[0] ??
     null
   );
 }

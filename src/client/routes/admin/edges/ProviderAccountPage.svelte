@@ -19,7 +19,8 @@
    */
   import { useQueryClient } from '@tanstack/svelte-query';
   import { toast } from 'svelte-sonner';
-  import { Button } from '@client/components/ui/button';
+  import Link from '@client/components/Link.svelte';
+  import { Button, buttonVariants } from '@client/components/ui/button';
   import * as DropdownMenu from '@client/components/ui/dropdown-menu';
   import { Skeleton } from '@client/components/ui/skeleton';
   import { ApiCallError } from '../../../lib/api';
@@ -57,10 +58,9 @@
   } from './providers/accountList';
   import { isTested } from './providers/accountWords';
   import {
-    accountNext,
-    accountPill,
+    accountReadiness,
+    taskHref,
     accountProblems,
-    accountVerdict,
     kindLine,
     type AccountProblem,
   } from './providers/providerWords';
@@ -101,9 +101,25 @@
       : [],
   );
 
-  const pill = $derived(a ? accountPill(a) : null);
-  const next = $derived(a ? accountNext(a) : null);
-  const problems = $derived(a ? accountProblems(a) : []);
+  const readiness = $derived(a ? accountReadiness(a) : null);
+  const next = $derived(readiness?.next);
+  const destination = $derived(next ? taskHref(id, next) : null);
+  const atDestination = $derived(
+    next?.action === 'locations'
+      ? tab === 'locations' && (!next.locationId || locationParam.value === next.locationId)
+      : next?.action === 'settings' && tab === 'settings' && partParam.value === next.part,
+  );
+  // Keep additional issues visible without repeating the main action.
+  const problems = $derived(
+    a
+      ? accountProblems(a).filter((p) => {
+          if (next?.action === 'locations' && next.locationId)
+            return p.locationId !== next.locationId;
+          if (next?.action === 'settings' && next.part === 'cost') return p.action !== 'limit';
+          return next?.action !== 'credentials' || p.action !== 'credentials';
+        })
+      : [],
+  );
   const tabs = $derived(
     ACCOUNT_TABS.map((t) => ({
       id: t,
@@ -142,11 +158,11 @@
     if (!a || !next) return;
     if (next.action === 'address') setSearchParams({ front: '1', run: null });
     else if (next.action === 'credentials') test();
-    else toggle();
+    else if (next.action === 'enable') toggle();
   }
   function onProblem(p: AccountProblem) {
     if (p.action === 'credentials') test();
-    else if (p.action === 'limit') setSearchParams({ tab: 'settings', part: null });
+    else if (p.action === 'limit') setSearchParams({ tab: 'settings', part: 'cost' });
     else if (p.action === 'location')
       setSearchParams({ tab: 'locations', location: p.locationId ?? null });
     else setSearchParams({ front: '1', run: null });
@@ -185,8 +201,9 @@
 {:else}
   <PageHeader
     title={a.name}
-    status={pill}
-    verdict={accountVerdict(a, u)}
+    status={readiness?.pill}
+    verdict={readiness?.line}
+    class="[overflow-wrap:anywhere]"
     back={{ href: edgesPaths.providers(), label: 'Providers' }}
   >
     {#snippet chips()}
@@ -195,22 +212,21 @@
     {/snippet}
     {#snippet meta()}
       <span>{kindLine(a)}</span>
-      {#if a.lastTestOkAt}<span>Tested {relativeTime(a.lastTestOkAt)}</span>{/if}
-      <span>Added {relativeTime(a.createdAt)}</span>
+      {#if a.lastTestOkAt}<span>Keys last verified {relativeTime(a.lastTestOkAt)}</span>{/if}
     {/snippet}
     {#snippet primary()}
-      {#if next}
+      {#if destination && next}
+        {#if !atDestination}
+          <Link href={destination} class={buttonVariants()}>{next.button}</Link>
+        {/if}
+      {:else if next}
         <Button disabled={acct.test.isPending || acct.setEnabled.isPending} onclick={runNext}>
           {acct.test.isPending ? 'Testing' : next.button}
-        </Button>
-      {:else}
-        <Button variant="outline" disabled={acct.test.isPending} onclick={test}>
-          {acct.test.isPending ? 'Testing' : 'Test credentials'}
         </Button>
       {/if}
     {/snippet}
     {#snippet menu()}
-      {#if next}
+      {#if next?.action !== 'credentials'}
         <DropdownMenu.Item disabled={acct.test.isPending} onSelect={test}>
           Test credentials
         </DropdownMenu.Item>
@@ -234,9 +250,19 @@
 
   <TabBar {tabs} current={tab} {hrefOf} onPick={pick} label="Account" testid="account-tabs" />
 
+  {#if usage.isError && tab !== 'settings'}
+    <p class="mb-3 text-sm" role="status">
+      Address counts are unavailable. <button
+        class="text-primary min-h-11 underline"
+        onclick={() => void usage.refetch()}
+      >
+        Retry counts
+      </button>
+    </p>
+  {/if}
   <div data-testid="account-tab-body">
     {#if tab === 'overview'}
-      <AccountOverview account={a} counts={u} {onProblem} onLocations={() => pick('locations')} />
+      <AccountOverview account={a} counts={u} {problems} {onProblem} />
     {:else if tab === 'locations'}
       <AccountLocations
         account={a}

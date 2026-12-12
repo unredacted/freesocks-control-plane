@@ -1,18 +1,6 @@
 <script lang="ts">
   /**
-   * Provider accounts (`/admin/servers/providers`). Header (PageHeader): the
-   * title, one line ("3 accounts · about 64 EUR this month"), "+ Account" and
-   * More (All templates). Then one card per account (providers/AccountCard:
-   * its pill, what it makes and where, In use with its spares and this month
-   * against its limit; while it is not ready, one line and one button). A card
-   * opens the account page. Words: providers/providerWords.ts.
-   *
-   * A card's button: "Test it" on an account that is not trusted opens Front a
-   * node (`?front=1&account=<id>`) with that account's place picked, so the
-   * run makes its first test address; on an account whose credentials were
-   * never tested or failed it runs the credential test; on one that is off it
-   * turns it on.
-   *
+   * Provider accounts. Only credential tests and enabling write from the list.
    * URL state: `?add=1` opens Add a provider account (a step dialog), on the
    * provider `?provider=` names when there is one; `?front=1&account=` /
    * `?run=` Front a node and its run. The old `?edit=new` redirects to
@@ -23,7 +11,7 @@
   import Plus from '@lucide/svelte/icons/plus';
   import Building from '@lucide/svelte/icons/building-2';
   import { Button } from '@client/components/ui/button';
-  import * as DropdownMenu from '@client/components/ui/dropdown-menu';
+  import Link from '@client/components/Link.svelte';
   import { Skeleton } from '@client/components/ui/skeleton';
   import { router } from '../../../stores/router.svelte';
   import { searchParam, setSearchParams } from '../../../lib/urlState.svelte';
@@ -79,7 +67,7 @@
     router.navigate(edgesPaths.provider(accountId));
   }
 
-  // Front a node, opened by "Test it" for one account.
+  // Front a node, opened by "Test address" for one account.
   const frontOpen = $derived(frontParam.value === '1' || runParam.value !== '');
   function closeFront() {
     setSearchParams({ front: null, account: null, run: null });
@@ -104,15 +92,15 @@
     {#if accounts.length > 0}<span>{headerLine(accounts)}</span>{/if}
   {/snippet}
   {#snippet primary()}
-    <Button onclick={() => (add.value = '1')}>
-      <Plus aria-hidden="true" />
-      Account
-    </Button>
-  {/snippet}
-  {#snippet menu()}
-    <DropdownMenu.Item onSelect={() => router.navigate(edgesPaths.templates())}>
-      All templates
-    </DropdownMenu.Item>
+    <Link
+      href={edgesPaths.templates()}
+      class="text-primary inline-flex min-h-11 items-center px-2 text-sm font-medium hover:underline"
+    >
+      Templates
+    </Link>
+    {#if providers.isPending || providers.isError || accounts.length}
+      <Button onclick={() => (add.value = '1')}><Plus aria-hidden="true" />Add account</Button>
+    {/if}
   {/snippet}
 </PageHeader>
 
@@ -129,11 +117,24 @@
   <EmptyState
     icon={Building}
     title="No provider account yet"
-    body="Add one and FCP can make addresses that hide your nodes."
+    body="Connect a provider to make addresses for your nodes or manage their DNS records."
     action={{ label: 'Add an account', onclick: () => (add.value = '1') }}
   />
 {:else}
-  <ul class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3" aria-label="Provider accounts">
+  {#if usage.isError}
+    <p role="status" class="mb-3 text-sm">
+      Address counts are unavailable. <button
+        class="text-primary min-h-11 underline"
+        onclick={() => void usage.refetch()}
+      >
+        Retry counts
+      </button>
+    </p>
+  {/if}
+  <ul
+    class="bg-card m-0 grid list-none divide-y rounded-xl border p-0"
+    aria-label="Provider accounts"
+  >
     {#each accounts as a (a.id)}
       <li>
         <AccountCard

@@ -54,26 +54,26 @@ export const ACCOUNT_WORDS = {
   railNote: 'Keys are stored write-only. FCP never shows them again.',
   provider: {
     heading: 'Which provider?',
-    lead: 'FCP makes the addresses that front your nodes in an account of yours there.',
+    lead: 'Choose where to create addresses or manage DNS records.',
     groups: {
       l4: 'Load balancers',
       l7: 'CDNs',
-      dns: 'DNS only',
+      dns: 'DNS providers',
     },
     cantCarry: "Can't carry this node's transports",
     needsDns: 'Needs a DNS account',
   },
   connect: {
     heading: (provider: string) => `Connect ${provider}`,
-    lead: 'FCP asks the provider what these keys reach. Nothing is saved yet.',
+    lead: 'Check what the keys can access. This step saves nothing.',
     name: 'Account name',
     namePlaceholder: 'Main account',
     nameHelp: 'Only admins see it.',
-    writeOnly: 'Write only. Never shown again.',
     connect: 'Connect',
     connecting: 'Connecting',
     asking: (provider: string) => `Asking ${provider} what these keys reach.`,
-    nothingSaved: 'Nothing was saved. Check the keys and connect again.',
+    refused: 'The provider refused these keys. Check them and connect again.',
+    nothingSaved: 'Nothing was saved.',
     dnsFirst: 'Add a DNS account first',
     needsName: 'Give the account a name.',
     nameTaken: 'Another account already has this name.',
@@ -83,14 +83,12 @@ export const ACCOUNT_WORDS = {
     heading: (place: 'zone' | 'location') =>
       place === 'zone' ? 'A first zone' : 'A first location',
     lead: (place: 'zone' | 'location') =>
-      place === 'zone'
-        ? 'Optional. Leave it empty to add only the account: any zone its key reaches can be picked when you front a node.'
-        : 'Optional. Leave it empty to add only the account: any region its key reaches can be picked when you front a node.',
-    connected: 'Connected. The provider accepted these keys.',
+      `Optional. Choose a ${place} now or later when you front a node.`,
+    connected: 'Provider responded',
     seen: (n: number) => (n === 0 ? 'none' : `${n}`),
-    connectAgain: 'Connect again',
+    connectAgain: 'Refresh list',
     advanced: 'Advanced',
-    advancedHint: 'limits, options, more placement',
+    advancedHint: 'address limits and options',
     maxLive: 'Addresses at most',
     maxLiveHelp: 'FCP makes no more addresses than this in the account.',
     perDay: 'New addresses a day',
@@ -98,15 +96,14 @@ export const ACCOUNT_WORDS = {
     priority: 'Priority',
     priorityHelp: 'Lower numbers are tried first.',
     stillNeeded: (list: string) => `Still needed: ${list}.`,
-    add: 'Add account and test it',
+    add: 'Add account and verify',
     adding: 'Adding and testing',
     testAgain: 'Test again',
     testing: 'Testing',
-    continueAnyway: 'Continue anyway',
-    savedNotTested:
-      'Saved, but the key test failed. Nothing can be made in it until a test passes.',
+    continueAnyway: 'Finish later',
+    savedNotTested: 'Retry the test now or finish later from the account’s Settings.',
     untrustedNote:
-      'A new account is tested but not trusted: its first address is tested before members get it.',
+      'Saving verifies the keys. The first address must pass an app test before members use it.',
     regionNear: (country: string | null) =>
       country
         ? `The node is in ${country}. A region close to it keeps the extra hop short.`

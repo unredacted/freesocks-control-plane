@@ -275,11 +275,11 @@
       {@const grades = gradesOf(l)}
       {@const isOpen = open === l.id}
       {@const cost = eachCost(l)}
-      <li class="border-border/70 border-t" data-testid="location-row">
-        <div class="flex items-center gap-2 px-4 py-2.5 sm:gap-3 sm:px-[18px]">
+      <li class="border-border/70 border-t [overflow-wrap:anywhere]" data-testid="location-row">
+        <div class="flex items-center gap-2 px-4 py-2.5 max-sm:flex-wrap sm:gap-3 sm:px-[18px]">
           <button
             type="button"
-            class="focus-visible:ring-ring/50 flex min-w-0 flex-1 items-center gap-2.5 rounded-sm text-start outline-none focus-visible:ring-3 sm:gap-3"
+            class="focus-visible:ring-ring/50 flex min-h-11 min-w-0 flex-1 items-center gap-2.5 rounded-sm max-sm:basis-full text-start outline-none focus-visible:ring-3 sm:gap-3"
             aria-expanded={isOpen}
             onclick={() => (open = isOpen ? null : l.id)}
           >
@@ -322,7 +322,11 @@
               />
             {/if}
           </button>
-          <StatusPill kind={pill.kind} label={pill.label} class="shrink-0" />
+          <StatusPill
+            kind={pill.kind}
+            label={pill.label}
+            class="shrink-0 max-sm:ms-6 max-sm:me-auto"
+          />
           <DropdownMenu.Root>
             <DropdownMenu.Trigger>
               {#snippet child({ props })}
@@ -406,16 +410,45 @@
         {#if isOpen}
           {@const trust = locationTrustWords(l, now)}
           <div class="bg-muted/30 border-border/70 border-t" data-testid="location-details">
-            <KvRow label="Trust"><MoreText text={trust.detail} /></KvRow>
             {#if l.checkError}
-              <KvRow label="Last check">
-                <span class="text-destructive">
-                  Refused: {codeLabel(l.checkError)}{codeFix(l.checkError)
-                    ? `. ${codeFix(l.checkError)}`
-                    : ''}. No new address is made here until a check passes.
-                </span>
-              </KvRow>
+              <div
+                class="bg-destructive/5 flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-sm"
+              >
+                <div class="min-w-0 flex-1 basis-48">
+                  <p class="text-destructive m-0 font-semibold">{codeLabel(l.checkError)}</p>
+                  <p class="mt-1">
+                    {codeFix(l.checkError) ?? 'Resolve the problem at the provider.'} New addresses here
+                    need a passing check.
+                  </p>
+                </div>
+                {#if checked}
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={check.isPending}
+                    onclick={() => check.mutate(l.id)}
+                  >
+                    Check again
+                  </Button>
+                {/if}
+              </div>
             {/if}
+            <KvRow label="Trust" keyWidth="min(32%,120px)">
+              {trust.detail}
+              {#if !l.qualified && l.autoQualifyHold}
+                <Button
+                  size="sm"
+                  class="mt-2"
+                  variant="outline"
+                  onclick={() => {
+                    trusting = l;
+                    trustOpen = true;
+                  }}
+                >
+                  Review trust
+                </Button>
+              {/if}
+            </KvRow>
             {#if !zones && l.pricing}
               {@const pr = l.pricing}
               <KvRow label="Plan">
@@ -592,6 +625,7 @@
 
 <QualifyDialog
   bind:open={trustOpen}
+  location
   account={trusting
     ? { id: trusting.id, name: `${account.name}, ${trusting.label}`, qualified: trusting.qualified }
     : null}
