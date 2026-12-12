@@ -3,15 +3,9 @@
    * Overview (`/admin/servers`, the first tab of the Servers tab bar): the
    * fleet at a glance. Top to bottom:
    *
-   *   the hero        a verdict ("Works, with 1 warning · checked 2 min ago"),
-   *                   the headline ("9 nodes online · 1,284 people connected"),
-   *                   three stats, and beside them ONE Action needed list,
-   *                   worst first, one button per line, with the automation
-   *                   line at its foot ("Automatic replacement: on · Settings")
-   *   Getting started the first-run steps, only until the first node is fronted
-   *                   (the fleet readiness checklist nests in "Front a node")
-   *   Nodes           the worst five nodes with their 24 h check bars
-   *   countries       one card per censored country, with its 24 h bars
+   *   Fleet summary and grouped issues, followed by the busiest tasks.
+   *   Resume setup when the fleet is empty. Once nodes exist, optional
+   *   fronting steps follow the nodes and countries.
    *
    * URL state: `?protect=1` opens the protect sheet (`&server=<slug>&node=<uuid>`
    * preselect a node, as the Nodes page links to it), `?run=<id>` opens a run's
@@ -60,8 +54,10 @@
   import NodesCard from '../../servers/overview/NodesCard.svelte';
   import OverviewHero from '../../servers/overview/OverviewHero.svelte';
   import {
+    type StartStep,
     countryCards,
     fleetNodeCounts,
+    fleetTones,
     gettingStarted,
     heroStats,
     nodeKey,
@@ -72,6 +68,7 @@
     trafficToday,
   } from '../../servers/overview/fleetModel';
   import { frontedCount, oldestRead } from '../../servers/overview/overviewModel';
+  import { nodeRestarting, nodesBeingChanged } from '../../servers/lib/words';
   import { buildNodeRows, type BackendInput } from '../../servers/lib/nodesTable';
   import AdminListState from '../../AdminListState.svelte';
   import type { AttentionItem } from '../lib/attention';
@@ -136,14 +133,19 @@
 
   // --- the fleet: the Nodes table's rows, worst first
   const nodeInputs = $derived<BackendInput[]>(
-    feedBackends.flatMap((i) => {
-      const view = reports[i.slug]?.view;
+    feedBackends.flatMap((i): BackendInput[] => {
+      const report = reports[i.slug];
+      const view = report?.view;
+      const applying = nodesBeingChanged(report?.ops ?? []);
+      const now = Date.now();
       return view
         ? [
             {
               instance: { id: i.id, slug: i.slug, name: i.name },
               nodes: view.nodes,
               intents: view.intents,
+              restarting: (node, intent) =>
+                nodeRestarting(intent, applying.has(node.nodeUuid), now),
             },
           ]
         : [];
@@ -175,15 +177,23 @@
   );
   const nodeCounts = $derived(fleetNodeCounts(rows, readIndex));
   const nodesUnread = $derived(backendReports.some((r) => r.input.readFailed));
-  const allNodes = $derived(backendReports.flatMap((r) => r.view?.nodes ?? []));
+  const allNodes = $derived(backendReports.flatMap((r) => (r.nodes ? (r.view?.nodes ?? []) : [])));
   // A loaded empty fleet is "0 fronted", not "not known".
-  const fronted = $derived(attention.data ? frontedCount(attention.data.origins ?? []) : null);
+  const fronted = $derived(
+    !attention.isError && attention.data ? frontedCount(attention.data.origins ?? []) : null,
+  );
 
+  const treesPending = $derived(
+    backendReports.length < feedBackends.length ||
+      backendReports.some((r) => !r.view && !r.input.readFailed),
+  );
   const verdict = $derived(
     overviewVerdict({
+      tones: fleetTones(rows),
+      countries: countries.data?.countries,
       nodes: nodeCounts,
       severities: groups.map((g) => g.severity),
-      incomplete: attention.isError,
+      incomplete: attention.isError || countries.isError || providers.isError,
       nodesUnread,
       anyBackend: (servers.data?.instances.length ?? 0) > 0,
     }),
@@ -200,23 +210,24 @@
     }),
   );
 
-  const nodesLoading = $derived(
-    servers.isPending ||
-      summary.isPending ||
-      (feedBackends.length > 0 && backendReports.length === 0),
-  );
-
-  // --- country cards and Getting started
   const cards = $derived(countryCards(countries.data?.countries ?? [], allNodes));
+  let historyOpen = $state(false);
+  const previewSize = 5;
+  const hasHistory = $derived(
+    [...lines.slice(0, previewSize), ...cards].some((row) =>
+      row.bars?.some((mark) => mark !== 'none'),
+    ),
+  );
   const start = $derived(
     gettingStarted({
-      backends: servers.data ? servers.data.instances.length : null,
-      nodes: nodeCounts ? nodeCounts.total : feedBackends.length === 0 && servers.data ? 0 : null,
-      countries: countries.data ? countries.data.countries.length : null,
-      providerAccounts: providers.data ? providers.data.accounts.length : null,
+      backends: servers.data?.instances.length ?? null,
+      nodes: nodesUnread || treesPending ? null : lines.length,
+      countries: countries.isError ? null : (countries.data?.countries.length ?? null),
+      providerAccounts: providers.isError ? null : (providers.data?.accounts.length ?? null),
       fronted,
     }),
   );
+  const firstRun = $derived(start !== null && !start.optional);
 
   // The oldest read of everything shown, so the line never claims fresher data.
   const updatedAt = $derived(
@@ -314,7 +325,9 @@
 <div class="space-y-4">
   {#if summary.isError}
     <AdminListState error={summary.error} onRetry={() => void summary.refetch()} />
-  {:else if summary.isPending || attention.isPending || servers.isPending}
+  {:else if servers.isError}
+    <AdminListState error={servers.error} onRetry={() => void servers.refetch()} />
+  {:else if summary.isPending || servers.isPending || attention.isPending}
     <Skeleton class="h-48 w-full rounded-xl" />
   {:else}
     {#if testEdgeIds.length > 0}
@@ -354,11 +367,23 @@
       />
     {/if}
 
+    {#snippet setupCard(step: StartStep)}
+      <GettingStarted
+        current={step}
+        readiness={setup.data ?? null}
+        onFront={openProtect}
+        onAccount={() => (accountParam.value = 'new')}
+      />
+    {/snippet}
+    {#if start && !start.optional}
+      {@render setupCard(start)}
+    {/if}
+
     {#snippet panel()}
       <!-- A failed edge attention read shows inline; the other sources' rows still list. -->
       <ActionNeeded
         variant="panel"
-        max={4}
+        max={Math.max(1, action.summary.critical)}
         rows={actionRows}
         {onAction}
         edgeError={attention.isError ? attention.error : null}
@@ -367,7 +392,7 @@
     {/snippet}
     {#snippet foot()}
       <!-- The switches themselves are on Settings -> Everyday; here only where they stand. -->
-      {#if automation !== null}
+      {#if automation !== null && (!firstRun || automation)}
         <p class="m-0">
           Automatic replacement:
           <b class="text-foreground">{automation ? 'on' : 'off'}</b>
@@ -386,41 +411,47 @@
         </p>
       {/if}
     {/snippet}
-    <OverviewHero
-      {verdict}
-      {headline}
-      {stats}
-      {updatedAt}
-      onRefresh={refreshNow}
-      actionCount={action.summary.total}
-      actionTone={action.summary.tone === 'bad' || action.summary.tone === 'warn'
-        ? action.summary.tone
-        : 'muted'}
-      {panel}
-      {foot}
-    />
-
-    {#if start.show}
-      <GettingStarted
-        steps={start.steps}
-        done={start.done}
-        readiness={setup.data ?? null}
-        onFront={openProtect}
-        onAccount={() => (accountParam.value = 'new')}
+    {#if treesPending}
+      <Skeleton class="h-16 w-full rounded-xl" />
+    {/if}
+    {#if !firstRun && !treesPending}
+      <OverviewHero
+        verdict={!action.ready && !action.summary.critical
+          ? { tone: 'muted', label: 'Checking…' }
+          : verdict}
+        stats={[...headline, ...stats]}
+        {updatedAt}
+        onRefresh={refreshNow}
+        {hasHistory}
+        bind:historyOpen
       />
     {/if}
-
-    <!-- A first run says "no nodes" once, in Getting started: no empty Nodes card or country cards. -->
-    {#if !(start.show && lines.length === 0 && !nodesLoading)}
-      <NodesCard
-        {lines}
-        total={nodeCounts?.total ?? 0}
-        loading={nodesLoading}
-        onFront={!start.show && lines.length > 0 ? openProtect : undefined}
-      />
-
-      {#if cards.length > 0}<CountryCards {cards} />{/if}
+    {#if actionRows.length > 0 || attention.isError}
+      <div class="bg-popover min-w-0 overflow-hidden rounded-2xl border">
+        {@render panel()}
+      </div>
     {/if}
+    {#if !treesPending && !firstRun}
+      <div
+        class="grid items-start gap-4 {lines.length && cards.length
+          ? 'lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]'
+          : ''}"
+      >
+        {#if lines.length > 0}
+          <NodesCard
+            {lines}
+            max={previewSize}
+            {historyOpen}
+            onFront={fronted !== null && fronted > 0 ? openProtect : undefined}
+          />
+        {/if}
+        {#if cards.length > 0}<CountryCards {cards} {historyOpen} />{/if}
+      </div>
+    {/if}
+    {#if start?.optional}{@render setupCard(start)}{/if}
+    <div class="text-muted-foreground flex flex-wrap gap-x-4 gap-y-1 text-[13px] empty:hidden">
+      {@render foot()}
+    </div>
   {/if}
 </div>
 

@@ -17,7 +17,16 @@ import { tagOfName, transportName } from '../../../../lib/transportName';
 
 export type Dot = 'green' | 'amber' | 'red' | 'grey';
 
+// A short explanation for compact lists. Keep it on the same candidate as
+// its severity so it can never describe a different issue after ranking.
+export interface NodeHint {
+  label: string;
+  next?: string;
+  common?: 'profile' | 'transport';
+}
+
 export interface NodeWords {
+  hint?: NodeHint;
   dot: Dot;
   sentence: string;
 }
@@ -32,22 +41,57 @@ export function nodeWords(
     Partial<Pick<NodeView, 'port'>>,
   opts: { restarting?: boolean; neverReached?: boolean } = {},
 ): NodeWords {
-  if (n.isDisabled) return { dot: 'grey', sentence: 'Turned off on the backend.' };
+  if (n.isDisabled)
+    return { dot: 'grey', hint: { label: 'Disabled' }, sentence: 'Turned off on the backend.' };
   if (!n.online && opts.neverReached && opts.restarting)
-    return { dot: 'amber', sentence: 'Being set up by the node role. Back in a moment.' };
+    return {
+      dot: 'amber',
+      hint: { label: 'Setting up' },
+      sentence: 'Being set up by the node role. Back in a moment.',
+    };
   if (!n.online && opts.neverReached) {
     const port = n.port ? `port ${n.port}` : "the node's port";
     return {
       dot: 'red',
+      hint: {
+        label: 'Unreachable',
+        next: n.port ? `Check address and port ${n.port}` : 'Check address and port',
+      },
       sentence: `The backend cannot reach this node yet. Check that ${port} is open to the backend and that its address is right.`,
     };
   }
-  if (!n.profile) return { dot: 'amber', sentence: 'No config profile, so it serves nothing.' };
+  if (!n.profile)
+    return {
+      dot: 'amber',
+      hint: {
+        label: 'No config profile',
+        next: 'Assign one on the backend',
+        common: 'profile',
+      },
+      sentence: 'No config profile, so it serves nothing.',
+    };
   if (n.transports.length === 0)
-    return { dot: 'amber', sentence: 'Has a profile, but no transport is on.' };
+    return {
+      dot: 'amber',
+      hint: {
+        label: 'No transport',
+        next: 'Enable one on the backend',
+        common: 'transport',
+      },
+      sentence: 'Has a profile, but no transport is on.',
+    };
   if (!n.online && opts.restarting)
-    return { dot: 'amber', sentence: 'Restarting while a change is applied. Back in a moment.' };
-  if (!n.online) return { dot: 'red', sentence: 'The backend cannot reach this node.' };
+    return {
+      dot: 'amber',
+      hint: { label: 'Restarting', next: 'Applying changes' },
+      sentence: 'Restarting while a change is applied. Back in a moment.',
+    };
+  if (!n.online)
+    return {
+      dot: 'red',
+      hint: { label: 'Unreachable', next: 'Check address and port' },
+      sentence: 'The backend cannot reach this node.',
+    };
   const people = n.usersOnline === 1 ? '1 person' : `${n.usersOnline} people`;
   return { dot: 'green', sentence: `Online, ${people} connected.` };
 }
@@ -769,26 +813,43 @@ export function stageWords(i: {
   retirement: { stage: string } | null;
   mode?: { shape: { fronting: string } };
   protection?: ProtectionLike | null;
-}): { dot: Dot; sentence: string } {
+}): NodeWords {
   if (i.retirement) {
     const s = i.retirement.stage;
     // A role's request leaves the node serving until the admin decides.
     if (s === 'needs_admin')
       return i.disposition === 'retiring'
-        ? { dot: 'amber', sentence: 'Retiring. Waiting for you to confirm the retirement.' }
+        ? {
+            dot: 'amber',
+            hint: { label: 'Retiring', next: 'Confirm retirement' },
+            sentence: 'Retiring. Waiting for you to confirm the retirement.',
+          }
         : {
             dot: 'amber',
+            hint: { label: 'Retirement requested', next: 'Review before retiring' },
             sentence: 'The node role asked to retire it. It serves members until you decide.',
           };
     if (s === 'ready_to_wipe')
-      return { dot: 'grey', sentence: 'Retired here. Waiting for the machine to be wiped.' };
+      return {
+        dot: 'grey',
+        hint: { label: 'Awaiting wipe' },
+        sentence: 'Retired here. Waiting for the machine to be wiped.',
+      };
     if (s === 'retired') return { dot: 'grey', sentence: 'Retired.' };
     return { dot: 'grey', sentence: 'Retiring. Members no longer get it.' };
   }
   if (i.maintenance)
-    return { dot: 'amber', sentence: 'Closed for maintenance. Finish it, then approve again.' };
+    return {
+      dot: 'amber',
+      hint: { label: 'Maintenance', next: 'Approve again when finished' },
+      sentence: 'Closed for maintenance. Finish it, then approve again.',
+    };
   if (i.state === 'blocked')
-    return { dot: 'red', sentence: `Stopped: ${serverErrorWords(i.code)}` };
+    return {
+      dot: 'red',
+      hint: { label: 'Stopped', next: serverErrorWords(i.code) },
+      sentence: `Stopped: ${serverErrorWords(i.code)}`,
+    };
   const fronted = !!i.mode && i.mode.shape.fronting !== 'direct';
   // Once approved (activating) the run's parked need is stale for a moment: the stage speaks.
   const p = fronted && i.stage !== 'activating' ? (i.protection ?? null) : null;
@@ -796,6 +857,7 @@ export function stageWords(i: {
     if (p.need === 'node_not_approved')
       return {
         dot: 'amber',
+        hint: { label: 'Approval needed', next: 'Review the tested addresses' },
         sentence:
           i.stage === 'live'
             ? 'Live. Its new addresses are tested and wait for you to approve go-live.'
@@ -804,6 +866,7 @@ export function stageWords(i: {
     // What the run waits for, as what to do: never only that something waits.
     return {
       dot: 'amber',
+      hint: { label: 'Setup paused', next: runNeedStep(p.need) },
       sentence:
         i.stage === 'live'
           ? `Live. Its fronting is waiting. ${runNeedStep(p.need)}`
@@ -815,39 +878,71 @@ export function stageWords(i: {
     case 'registered':
       return {
         dot: 'grey',
+        hint: { label: 'Waiting for setup' },
         sentence: 'Enrolled. Waiting for the role to fetch its configuration.',
       };
     case 'bootstrap_available':
-      return { dot: 'grey', sentence: 'Configuration served. Waiting for the role to apply it.' };
+      return {
+        dot: 'grey',
+        hint: { label: 'Applying configuration' },
+        sentence: 'Configuration served. Waiting for the role to apply it.',
+      };
     case 'machine_applied':
-      return { dot: 'amber', sentence: 'The role applied it. Checking the machine.' };
+      return {
+        dot: 'amber',
+        hint: { label: 'Checking machine' },
+        sentence: 'The role applied it. Checking the machine.',
+      };
     case 'machine_ready':
       return fronted
-        ? { dot: 'amber', sentence: 'The machine is ready. Front it to go live.' }
-        : { dot: 'amber', sentence: 'The machine is ready. FCP is testing it with real apps.' };
+        ? {
+            dot: 'amber',
+            hint: { label: 'Ready', next: 'Set up fronting' },
+            sentence: 'The machine is ready. Front it to go live.',
+          }
+        : {
+            dot: 'amber',
+            hint: { label: 'Testing apps' },
+            sentence: 'The machine is ready. FCP is testing it with real apps.',
+          };
     case 'candidates_verified':
       return fronted
         ? {
             dot: 'amber',
+            hint: { label: 'Approval needed', next: 'Review the tested addresses' },
             sentence: 'Its addresses are tested. Approve go-live in its fronting progress.',
           }
-        : { dot: 'amber', sentence: 'Tested. Review and approve to release it to members.' };
+        : {
+            dot: 'amber',
+            hint: { label: 'Approval needed', next: 'Review before going live' },
+            sentence: 'Tested. Review and approve to release it to members.',
+          };
     case 'awaiting_approval':
       return fronted
         ? {
             dot: 'amber',
+            hint: { label: 'Approval needed', next: 'Review fronting progress' },
             sentence: 'Waiting for you to approve go-live in its fronting progress.',
           }
-        : { dot: 'amber', sentence: 'Waiting for your approval.' };
+        : {
+            dot: 'amber',
+            hint: { label: 'Approval needed', next: 'Review before going live' },
+            sentence: 'Waiting for your approval.',
+          };
     case 'activating':
       return {
         dot: 'amber',
+        hint: { label: 'Going live' },
         sentence: 'Releasing to members. Nobody sees it until this finishes.',
       };
     case 'live':
       return i.disposition === 'live'
         ? { dot: 'green', sentence: 'Live for members.' }
-        : { dot: 'amber', sentence: 'Approved, but not served right now.' };
+        : {
+            dot: 'amber',
+            hint: { label: 'Not serving members' },
+            sentence: 'Approved, but not served right now.',
+          };
     default:
       return { dot: 'grey', sentence: 'Enrolled.' };
   }
