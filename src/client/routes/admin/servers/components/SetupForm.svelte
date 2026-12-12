@@ -1,11 +1,11 @@
 <script lang="ts">
   /**
    * "Set up this backend" (docs/servers.md "Setting up a backend"): the profile
-   * name, the modes the backend serves (a table, pre-filled with the four
+   * name, the modes the backend serves (pre-filled with the four
    * defaults: each a connection mode, a group name, a shape and, for REALITY,
    * the server-name family whose target and names its transport carries), and
    * the DNS account and the one of its zones WebSocket nodes get their origin
-   * names in (./OriginDnsFields.svelte, shared with Set up FCP). One press;
+   * names in (./OriginDnsFields.svelte, shared with Set up FCP). Review first, then submit;
    * the sheet then shows the run as it goes. A backend that already has nodes
    * or addresses is adopted after a typed confirmation. Nothing here
    * is a secret: keys are made on the way and kept nowhere.
@@ -33,7 +33,7 @@
    * `request()` is the Set up / Change setup press, for a caller that draws
    * its own button (Add a backend).
    */
-  import { untrack } from 'svelte';
+  import { tick, untrack } from 'svelte';
   import { useQueryClient } from '@tanstack/svelte-query';
   import { toast } from 'svelte-sonner';
   import Trash2 from '@lucide/svelte/icons/trash-2';
@@ -42,7 +42,12 @@
   import { Label } from '@client/components/ui/label';
   import { Switch } from '@client/components/ui/switch';
   import { adminConnectionModesQuery } from '@client/lib/queries';
-  import { invalidateServers, serverSummaryQuery, startSetup } from '@client/lib/serversApi';
+  import {
+    invalidateServers,
+    serverKeys,
+    serverSummaryQuery,
+    startSetup,
+  } from '@client/lib/serversApi';
   import { familiesQuery } from '@client/lib/sniApi';
   import {
     DEFAULT_MODE_SETUP,
@@ -52,7 +57,10 @@
   } from '../../../../../shared/contracts/servers';
   import ConfirmDialog from '../../edges/components/ConfirmDialog.svelte';
   import type { ZoneChoice } from '../../edges/forms/zones';
-  import StatusDot from '../../edges/simple/StatusDot.svelte';
+  import SetupProgress from '../setup/SetupProgress.svelte';
+  import { setupModeName } from '../setup/setupNames';
+  import { ADD_BACKEND_WORDS } from '../lib/addBackendWords';
+  import { edgesPaths } from '../../edges/lib/routes';
   import ChangesConsent from './ChangesConsent.svelte';
   import OriginDnsFields from './OriginDnsFields.svelte';
   import { codeOf } from '../lib/run';
@@ -62,7 +70,7 @@
     setupInputOf,
     type OriginAccount,
   } from '../lib/setupChange';
-  import { serverErrorWords, setupWords, shapeWords } from '../lib/words';
+  import { serverErrorWords, shapeWords } from '../lib/words';
 
   interface Props {
     slug: string;
@@ -94,6 +102,7 @@
   /** A mode row; `kept` = already set up, so sent back exactly as it is and not shown for editing. */
   type Row = ModeSetupInput & { key: number; kept: boolean };
   let seq = 0;
+  let firstNewKey = $state(0);
   const rowOf = (m: ModeSetupInput, kept = false): Row => ({
     ...m,
     ws: m.ws ? { ...m.ws } : undefined,
@@ -107,25 +116,32 @@
   let originAccountId = $state('');
   let originZoneId = $state('');
   let adoptOpen = $state(false);
+  let reviewOpen = $state(false);
+  let problem = $state<string | null>(null);
+  let message = $state<HTMLElement>();
   let changeOpen = $state(false);
 
   // A backend FCP writes is changed, never set up afresh.
   let changing = $derived(setup?.established ?? false);
+  const running = $derived(setup?.running ?? false);
   // The backend the form was filled in for: never sent to another one.
   let filledFor = $state<string | null>(null);
   // Opened (or opened on another backend): filled in with the current setup (a
   // failed one too), else the defaults.
   $effect(() => {
-    if (!active) return;
+    if (!active || running) return;
     const forSlug = slug;
     untrack(() => {
       filledFor = forSlug;
+      problem = null;
+      reviewOpen = changeOpen = adoptOpen = false;
       const current = setupInputOf(setup);
       const setUp = setUpSlugs(setup);
       profileName = current?.profileName ?? 'FreeSocks-Config';
       rows = current
         ? current.modes.map((m) => rowOf(m, changing && setUp.has(m.slug)))
         : DEFAULT_MODE_SETUP.map((m) => rowOf(m));
+      firstNewKey = seq;
       originAccountId = current?.originDns?.accountId ?? '';
       originZoneId = current?.originDns?.zoneId ?? '';
     });
@@ -211,6 +227,9 @@
 
   /** What is wrong with the form before anything is sent, in words, or null. */
   function formProblem(): string | null {
+    if (!profileName.trim()) return 'Enter a profile name.';
+    if (rows.some((r) => !r.slug || !r.name.trim()))
+      return 'Choose a connection mode and enter its group name.';
     if (rows.length === 0) return 'Keep at least one mode.';
     for (const r of rows)
       if (isReality(r) && !r.familySlug)
@@ -222,53 +241,48 @@
     return null;
   }
 
-  /** A change is said in words first (the confirmation), then sent. */
-  function askChange() {
-    const problem = formProblem();
-    if (problem) toast.error(problem);
-    else if (changeWords?.changed) changeOpen = true;
+  function validate() {
+    problem =
+      filledFor !== slug ? 'The backend changed. Close this and open it again.' : formProblem();
+    if (problem) void tick().then(() => message?.focus());
+    return !problem;
   }
 
   async function submit(adopt = false) {
-    if (!manageOn) return;
-    if (filledFor !== slug) {
-      toast.error('The backend changed. Close this and open it again.');
-      return;
-    }
-    const problem = formProblem();
-    if (problem) {
-      toast.error(problem);
-      return;
-    }
+    if (!manageOn || busy || running || !validate()) return;
     const done = changing ? (changeWords?.done ?? '') : '';
     busy = true;
     try {
-      await startSetup(slug, input(adopt));
+      const target = slug;
+      const result = await startSetup(target, input(adopt));
+      qc.setQueryData(serverKeys.setup(target), result);
       if (done) toast.success(done);
     } catch (e) {
       const code = codeOf(e);
       if (code === 'servers.adopt_required' && !adopt) adoptOpen = true;
-      else toast.error(serverErrorWords(code));
+      else {
+        problem = serverErrorWords(code);
+        await tick();
+        message?.focus();
+      }
     } finally {
       busy = false;
       invalidateServers(qc);
     }
   }
 
-  let running = $derived(setup?.running ?? false);
   // The form shows while the backend is not set up (or a set-up one is changed).
-  let showForm = $derived(changing || !setup?.exists || setup.state !== 'ready');
+  let showForm = $derived(!running && (changing || !setup?.exists || setup.state !== 'ready'));
   $effect(() => {
     ready = showForm && manageOn && !busy && !running && (!changing || !!changeWords?.changed);
   });
 
   /** The Set up (or Change setup) press. */
   export function request() {
-    if (!manageOn) return;
-    if (changing) askChange();
-    else void submit();
+    if (!ready || !validate()) return;
+    if (changing) changeOpen = true;
+    else reviewOpen = true;
   }
-  let status = $derived(setup ? setupWords(setup) : null);
   let currentAccountName = $derived(
     accounts.find((a) => a.id === setup?.originDns?.accountId)?.name ?? null,
   );
@@ -280,16 +294,12 @@
   };
 </script>
 
-<div class="space-y-6">
+<div
+  class="space-y-4 wrap-anywhere max-sm:[&_input]:min-h-11 max-sm:[&_select]:min-h-11 max-sm:[&_button:not([role=switch])]:min-h-11"
+>
   {#if showForm}<ChangesConsent />{/if}
   {#if setup?.exists}
-    <p class="flex items-center gap-2 text-sm" role="status">
-      <StatusDot
-        dot={setup.state === 'ready' ? 'green' : setup.state === 'failed' ? 'red' : 'amber'}
-      />
-      {status ?? (setup.adopted ? 'The backend is adopted and set up.' : 'The backend is set up.')}
-      {#if setup.step && running}<span class="text-muted-foreground">({setup.step})</span>{/if}
-    </p>
+    <SetupProgress view={setup} />
     {#if setup.modes.length > 0}
       <ul class="text-muted-foreground space-y-1 text-sm">
         {#each setup.modes as m (m.slug)}
@@ -325,10 +335,10 @@
   {#if showForm}
     <form
       class="space-y-4"
+      oninput={() => (problem = null)}
       onsubmit={(e) => {
         e.preventDefault();
-        if (changing) askChange();
-        else void submit();
+        request();
       }}
     >
       {#if changing}
@@ -349,53 +359,97 @@
             A new mode needs its transport in the profile first. Add it with Add a transport on a
             node's page, then set up the mode here to give it a group and placement.
           {:else}
-            One transport per mode, and one mode per node. Members reach a direct node at its own
-            address and a fronted node through its addresses. REALITY modes take their site and SNIs
-            from an SNI list under Advanced, Server names.
+            Each node serves one mode. Remove any modes you do not plan to use.
           {/if}
         </p>
+        {#if rows.some((r) => !r.kept && isReality(r)) && !familyRows.length && !families.isPending}
+          {#if families.isError}
+            <p role="alert" class="text-destructive text-sm">Could not read SNI lists.</p>
+            <Button type="button" variant="outline" onclick={() => void families.refetch()}>
+              Reload lists
+            </Button>
+          {:else}
+            <p class="text-warning text-[13px]">
+              REALITY needs a checked SNI. <a
+                class="underline"
+                href={edgesPaths.sniLists()}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                Open SNI lists in a new tab
+              </a> to create a list, then return here.
+            </p>
+          {/if}
+        {/if}
         <div class="space-y-3">
           {#each rows.filter((x) => !x.kept) as r (r.key)}
-            <div class="bg-card space-y-2 rounded-md border p-3">
-              <div class="grid grid-cols-1 gap-2 sm:grid-cols-3">
-                <div class="space-y-1">
-                  <Label for={`${uid}-slug-${r.key}`} class="text-xs">Connection mode</Label>
-                  <select
-                    id={`${uid}-slug-${r.key}`}
-                    class="bg-background w-full rounded-md border px-2 py-1.5 text-sm"
-                    bind:value={r.slug}
-                  >
-                    <option value="">Pick a mode</option>
-                    {#each knownModes as m (m.id)}
-                      <option value={m.id}>{m.label ?? m.id}{m.enabled ? '' : ' (off)'}</option>
-                    {/each}
-                  </select>
+            <div class="bg-card space-y-2 rounded-xl border p-3">
+              <div class="flex items-center justify-between gap-2">
+                <div>
+                  <p class="text-sm font-semibold">
+                    {r.slug ? setupModeName(r.slug, catalog.data) : 'New mode'}
+                  </p>
+                  <p class="text-muted-foreground text-xs">{shapeWords(r.shape)}</p>
                 </div>
-                <div class="space-y-1">
-                  <Label for={`${uid}-name-${r.key}`} class="text-xs">
-                    Group name on the backend
-                  </Label>
-                  <Input
-                    id={`${uid}-name-${r.key}`}
-                    bind:value={r.name}
-                    autocomplete="off"
-                    spellcheck={false}
-                  />
-                </div>
-                <div class="space-y-1">
-                  <Label for={`${uid}-shape-${r.key}`} class="text-xs">Shape</Label>
-                  <select
-                    id={`${uid}-shape-${r.key}`}
-                    class="bg-background w-full rounded-md border px-2 py-1.5 text-sm"
-                    value={shapeKey(r.shape)}
-                    onchange={(e) => setShape(r, (e.currentTarget as HTMLSelectElement).value)}
+                <div class="flex justify-end self-end">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    class="text-destructive max-sm:min-w-11"
+                    aria-label={`Remove ${r.name || 'this mode'}`}
+                    onclick={() => removeRow(r.key)}
                   >
-                    {#each MODE_SHAPES as s (shapeKey(s))}
-                      <option value={shapeKey(s)}>{shapeWords(s)}</option>
-                    {/each}
-                  </select>
+                    <Trash2 class="size-4" />
+                  </Button>
                 </div>
               </div>
+              <details open={r.key >= firstNewKey} class="text-sm">
+                <summary class="text-primary cursor-pointer py-1 max-sm:py-3">
+                  Mode, group and shape
+                </summary>
+                <div class="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                  <div class="space-y-1">
+                    <Label for={`${uid}-slug-${r.key}`} class="text-xs">Connection mode</Label>
+                    <select
+                      id={`${uid}-slug-${r.key}`}
+                      class="bg-background w-full rounded-md border px-2 py-1.5 text-sm"
+                      bind:value={r.slug}
+                    >
+                      <option value="">Pick a mode</option>
+                      {#each knownModes as m (m.id)}
+                        <option value={m.id}>
+                          {setupModeName(m.id, catalog.data)}{m.enabled ? '' : ' (off)'}
+                        </option>
+                      {/each}
+                    </select>
+                  </div>
+                  <div class="space-y-1">
+                    <Label for={`${uid}-name-${r.key}`} class="text-xs">
+                      Group name on the backend
+                    </Label>
+                    <Input
+                      id={`${uid}-name-${r.key}`}
+                      bind:value={r.name}
+                      autocomplete="off"
+                      spellcheck={false}
+                    />
+                  </div>
+                  <div class="space-y-1">
+                    <Label for={`${uid}-shape-${r.key}`} class="text-xs">Shape</Label>
+                    <select
+                      id={`${uid}-shape-${r.key}`}
+                      class="bg-background w-full rounded-md border px-2 py-1.5 text-sm"
+                      value={shapeKey(r.shape)}
+                      onchange={(e) => setShape(r, (e.currentTarget as HTMLSelectElement).value)}
+                    >
+                      {#each MODE_SHAPES as s (shapeKey(s))}
+                        <option value={shapeKey(s)}>{shapeWords(s)}</option>
+                      {/each}
+                    </select>
+                  </div>
+                </div>
+              </details>
               <div class="grid grid-cols-1 gap-2 sm:grid-cols-3">
                 {#if isReality(r)}
                   <div class="space-y-1 sm:col-span-2">
@@ -412,12 +466,6 @@
                         </option>
                       {/each}
                     </select>
-                    {#if familyRows.length === 0}
-                      <p class="text-xs text-amber-700 dark:text-amber-300">
-                        No SNI list yet. Add one under Advanced, Server names, and let its SNIs pass
-                        their check.
-                      </p>
-                    {/if}
                   </div>
                   {#if r.shape.fronting === 'edge-l4'}
                     <div class="flex items-center gap-2 self-end pb-1.5">
@@ -459,18 +507,6 @@
                     />
                   </div>
                 {/if}
-                <div class="flex justify-end self-end">
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="ghost"
-                    class="text-destructive"
-                    aria-label={`Remove ${r.name || 'this mode'}`}
-                    onclick={() => removeRow(r.key)}
-                  >
-                    <Trash2 class="size-4" />
-                  </Button>
-                </div>
               </div>
             </div>
           {/each}
@@ -496,13 +532,21 @@
           <p class="text-muted-foreground">{changeWords.effect}</p>
         </div>
       {/if}
+      <p
+        class="text-destructive text-sm empty:hidden"
+        tabindex="-1"
+        bind:this={message}
+        role="alert"
+      >
+        {problem ?? ''}
+      </p>
       {#if actions}
         <div class="flex flex-wrap justify-end gap-2">
           {#if onClose}
             <Button type="button" variant="outline" onclick={onClose}>Close</Button>
           {/if}
           <Button type="submit" disabled={!ready}>
-            {changing ? 'Change setup' : 'Set up'}
+            {changing ? 'Change setup' : 'Review setup'}
           </Button>
         </div>
       {/if}
@@ -515,6 +559,31 @@
     {/if}
   {/if}
 </div>
+
+<ConfirmDialog
+  bind:open={reviewOpen}
+  title="Review setup"
+  body={`FCP will set up ${profileName.trim()} on ${slug}, create a transport and a group per mode and install app templates.`}
+  confirmLabel="Set up"
+  cancelLabel="Back"
+  onConfirm={() => {
+    reviewOpen = false;
+    void submit();
+  }}
+>
+  <ul class="divide-y rounded-xl border text-sm wrap-anywhere">
+    {#each rows as r (r.key)}
+      <li class="space-y-1 p-3">
+        <p class="font-semibold">{setupModeName(r.slug, catalog.data)}</p>
+        <p>{shapeWords(r.shape)} · Group {r.name}</p>
+        {#if isReality(r)}<p>SNI list · {listOf(r.familySlug)?.label ?? r.familySlug}</p>{/if}
+      </li>
+    {/each}
+  </ul>
+  {#if originZoneId}<p class="text-sm">
+      DNS zone · {zones.find((z) => z.id === originZoneId)?.name ?? originZoneId}
+    </p>{/if}
+</ConfirmDialog>
 
 <ConfirmDialog
   bind:open={changeOpen}
@@ -530,7 +599,7 @@
 <ConfirmDialog
   bind:open={adoptOpen}
   title="Adopt this backend?"
-  body="It already has nodes or addresses. FCP becomes its writer and adopts the profile as it is, keys included. Groups from an earlier setup are renamed in place. If a group would lose a transport its members use, the setup stops. FCP's subscription templates replace the backend's, so apps take FCP's settings at their next refresh and some pick their server again once."
+  body={'This backend already has nodes or addresses. ' + ADD_BACKEND_WORDS.adoption}
   typed={slug}
   confirmLabel="Adopt"
   danger

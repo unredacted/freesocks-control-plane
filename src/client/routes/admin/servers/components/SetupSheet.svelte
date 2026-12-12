@@ -26,14 +26,16 @@
 <Sheet.Root bind:open>
   <Sheet.Content side="right" class="gap-0 overflow-y-auto sm:max-w-2xl">
     <Sheet.Header class="border-b">
-      <Sheet.Title>{changing ? "Change this backend's setup" : 'Set up this backend'}</Sheet.Title>
+      <Sheet.Title>
+        {setup?.running ? 'Setting up' : changing ? 'Change setup' : 'Set up'} · {slug}
+      </Sheet.Title>
       <Sheet.Description>
-        {#if changing}
+        {#if setup?.running}You can close this sheet while setup runs.
+        {:else if changing}
           The profile and the set-up modes stay as they are. Add a mode, or pick the zone for
           WebSocket node hostnames. You see what a change does before it runs.
         {:else}
-          The modes this backend serves, each with a transport and a group. REALITY modes also take
-          an SNI list. Keys are made during setup and never stored.
+          Choose connection modes, then review what FCP will create. Setup keys are never stored.
         {/if}
       </Sheet.Description>
     </Sheet.Header>

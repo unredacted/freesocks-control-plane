@@ -27,14 +27,16 @@
   const summary = serverSummaryQuery();
   const off = $derived(summary.data ? !summary.data.config['manage.enabled'] : false);
   let saving = $state(false);
+  let problem = $state<string | null>(null);
 
   async function turnOn() {
     saving = true;
+    problem = null;
     try {
       await patchServerConfig({ 'manage.enabled': true });
       toast.success(CONSENT_WORDS.done);
     } catch (e) {
-      toast.error(serverErrorWords(codeOf(e)));
+      problem = serverErrorWords(codeOf(e));
     } finally {
       saving = false;
       invalidateServers(qc);
@@ -53,9 +55,11 @@
     data-slot="changes-consent"
   >
     <ShieldCheck class="text-info size-4 shrink-0" aria-hidden="true" />
-    <span class="min-w-0 flex-1 basis-56">{CONSENT_WORDS.line}</span>
-    <Button size="sm" variant="outline" disabled={saving} onclick={turnOn}>
-      {CONSENT_WORDS.action}
-    </Button>
+    <span class="min-w-0 flex-1 basis-56">
+      <strong class="block">Read only</strong>Allow FCP to set up modes, add nodes and change
+      transports across supported backends.
+    </span>
+    <Button size="sm" variant="outline" disabled={saving} onclick={turnOn}>Allow changes</Button>
+    {#if problem}<p class="text-destructive w-full" role="alert">{problem}</p>{/if}
   </div>
 {/if}

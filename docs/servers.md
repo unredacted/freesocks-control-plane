@@ -605,20 +605,22 @@ embedded Add a node keeps its own under `?nodeStep=&server=&mode=&name=`), and w
 flow opens on the first one not done (`setupModel.ts` `resumeStep`: no backend -> 1, not set up ->
 2, set-up running or stopped -> 3, no node -> 4, else 5).
 
-1. **Connect your backend.** Add a backend's own fields and requests
-   (`components/BackendConnectFields.svelte`, `lib/backendConnector.svelte.ts`, shared with Nodes'
-   Add a backend): panel address and API token, Test connection, and under Advanced the name and
-   slug (both `remnawave-primary`, the node role's default), place, map, priority, key cap and
-   tiers. "Other backend types" switches to Outline (Outline then goes straight to Done). The
-   consent line **Let FCP manage this backend** is on by default: Connect then calls
-   `POST {slug}/manage-consent`, which turns on `servers.manage.observe` and
-   `servers.manage.enabled` together, writes only what was off, and is audited as
-   `servers.manage.consented {backendSlug, changedKeys}`. A panel that already has nodes branches
-   into Adopt: one sentence, then its slug typed to confirm; the set-up run is then asked with
-   `adopt: true` (§ Adopting a backend).
+1. **Connect your backend.** Choose Remnawave or Outline and test the connection. The test
+   saves nothing. Review the host, name and access for new keys, then choose **Add backend**.
+   Back keeps the inputs and requires another test. Advanced includes the name and slug
+   (both default to `remnawave-primary`), place, map, priority, key cap and tiers. Outline
+   goes straight to Done. The shared connection step (`setup/ConnectStep.svelte`) offers
+   **Let FCP manage backends** only on first run with Remnawave. It starts checked.
+   Saving with consent calls `POST {slug}/manage-consent`, which turns on
+   `servers.manage.observe` and `servers.manage.enabled` across supported backends,
+   writes only what was off and is audited as
+   `servers.manage.consented {backendSlug, changedKeys}`. Leaving it unchecked preserves
+   both settings. A failed read or consent request leaves the backend saved.
+   Adoption is separate. Confirm the slug before continuing with an existing fleet.
+   If the backend requires adoption at setup time, a typed confirmation is also available there.
 2. **How members connect.** The seeded modes as cards (`MEMBER_CARDS`): `privacy-reality`
    (recommended), `freedom-ws` (needs a provider account) and `freedom-reality` (needs a load
-   balancer account); `freedom-xhttp` under Advanced. Each card carries the mode catalogue's own
+   balancer account); `freedom-xhttp` under **More modes**. Each card carries the mode catalogue's own
    name (`setupNames.ts`, the name Connection modes shows, renames included). A WebSocket pick
    also asks for the DNS account and zone its nodes get their hostnames in
    (`components/OriginDnsFields.svelte`, the setup form's own fields; "Add a DNS account" when
@@ -630,15 +632,16 @@ flow opens on the first one not done (`setupModel.ts` `resumeStep`: no backend -
    starts their check at once (`cronGates.sniQualifyNow`, the `sni-qualify` lease; a run already
    going is looked at again every 20 s, ten times). The step goes on once one SNI has passed: the
    set-up run needs a usable one (`servers.family_empty`).
-3. **Set it up.** `POST {slug}/setup` with the picked modes (`setupModesFor`, the REALITY ones on
-   the list) and no origin zone, then the run line by line in plain words (`runLines` over the
-   setup view's `step`). Closing never stops it. While changes from here are off, one line turns
-   them on.
+3. **Review and set up.** Review the backend, profile, modes, SNI lists and any DNS zone.
+   **Allow changes** turns on management writes if needed. **Set up** sends
+   `POST {slug}/setup`. The current step, progress and any reason for stopping appear
+   together (`SetupProgress.svelte`). A bare resume retries the saved setup, including custom
+   modes and their individual lists. Closing the wizard lets the run continue.
 4. **Add your first node.** Add a node (`components/AddNodeDialog.svelte`) inside this rail: its
    `frame` prop puts Set up FCP's title and steps on the rail and its own place as the note on
    step 4 ("Name, 2 of 4"); Online ends on Continue instead of Close.
-5. **Reach censored countries** (optional; "Later" skips it): Add a provider account, then Front
-   a node, through the dialogs Overview and Nodes use.
+5. **Provider addresses** (optional). Choose **Skip for now** to finish, or add a provider
+   account and front a node through the same dialogs as Overview and Nodes.
 
 **Done.** `POST /api/v1/admin/connection-modes/served-default` (`setupFlow.finish`, settings
 scope): the default becomes the first mode, in catalog order, that members can get and that a
@@ -2091,7 +2094,7 @@ surface (`src/shared/crypto/envelope.ts`): the responses carry node and Host add
 | `POST {slug}/placements/validate`                                                                                | `admin:servers:read`   | Check the mode group pools in mode placements against the mode groups the backend has.                                                                           |
 | `GET {slug}/setup`, `POST {slug}/setup`                                                                          | read / manage          | The backend's setup workflow (§ Setting up a backend): its view, and start / resume / adopt.                                                                     |
 | `GET config`, `PATCH config`                                                                                     | `admin:settings:*`     | The switches. Audited as `servers.config.update {changedKeys}`.                                                                                                  |
-| `POST {slug}/manage-consent`                                                                                     | `admin:settings:write` | Set up FCP's "Let FCP manage this backend": both switches on, only what was off. Audited as `servers.manage.consented {backendSlug, changedKeys}`.               |
+| `POST {slug}/manage-consent`                                                                                     | `admin:settings:write` | Set up FCP's "Let FCP manage backends": both switches on, only what was off. Audited as `servers.manage.consented {backendSlug, changedKeys}`.                   |
 | `POST {slug}/addresses`, `PATCH` / `DELETE {slug}/addresses/{uuid}`, `POST {slug}/addresses/reorder`             | `admin:servers:manage` | Address writes. Answer the op. Rate-limited (`admin.servers.panel-write`).                                                                                       |
 | `POST {slug}/modeGroups`, `PATCH` / `DELETE {slug}/modeGroups/{uuid}`                                            | `admin:servers:manage` | Mode group writes.                                                                                                                                               |
 | `POST {slug}/nodes`, `PATCH` / `DELETE {slug}/nodes/{uuid}`, `POST {slug}/nodes/{uuid}/enable\|disable\|restart` | `admin:servers:manage` | Node writes. `DELETE ...?removeOnly=1` is "remove from backend".                                                                                                 |
@@ -2443,19 +2446,21 @@ node, one that adds a node (or sets a backend up first).
 **Add a backend** (`servers/components/AddBackendDialog.svelte`, `?add=backend`) is a step dialog
 (`servers/ui/StepDialog.svelte`) in three steps (`servers/lib/addBackendWords.ts`):
 
-1. **Connect**: the type on the rail's toggle (Remnawave panel or Outline), a name, the address and
+1. **Connect**: the backend type (Remnawave panel or Outline), a name, the address and
    its token (a Remnawave panel) or the Manager API URL (Outline). The slug (from the name until it
    is typed), the place members see and its code, the map position, priority, the key cap, tiers,
    Prometheus (Outline) and "Give out new keys from it" sit under **Advanced**, which says how many
    of them differ from a new backend's. The form's logic is the editor's under Settings, Backends
    (`servers/lib/backendForm.ts`: test body, payload, slug, what changed).
 2. **Check**: FCP reaches it (`POST backend-servers/test-connection`; a Remnawave panel reports no
-   key count, so none is shown), then **Add backend** saves it (`POST backend-servers`) and reads its
-   nodes once (`POST {slug}/refresh`; a read that fails is not the end, the regular read follows).
+   key count, so none is shown). Review the connection and access, then **Add backend** saves it (`POST backend-servers`) and reads its
+   nodes once (`POST {slug}/refresh`; a failed read leaves the backend saved).
 3. **Set up modes** (a Remnawave panel only): the setup form (`servers/components/SetupForm.svelte`,
-   the same form the setup sheet holds), with the consent line when changes from here are off.
+   the same form the setup sheet holds). Expand a mode to edit its group and shape. Choose
+   **Review setup** to see the proposed changes before submitting. Adoption and changes to
+   an established setup have separate confirmations.
    **Skip for now** leaves it to its card's Set up. Once set up, the step lists the profile and its
-   modes and **See its nodes** closes the dialog.
+   modes and **Done** closes the dialog.
 
 Closing never undoes anything: a backend once added stays, and a setup run keeps going. Settings ->
 Backends opens this same dialog for Add a backend; its Edit is the editor with every field on one
