@@ -1,10 +1,11 @@
 <script lang="ts">
+  import { tick } from 'svelte';
   import { serversPaths } from './servers/lib/routes';
   import AdminLayout from './AdminLayout.svelte';
   import ConnectionModeEditor from './ConnectionModeEditor.svelte';
   import ConnectionModeFamilyEditor from './ConnectionModeFamilyEditor.svelte';
   import CountryPreferencesCard from './CountryPreferencesCard.svelte';
-  import { Card, CardHeader, CardTitle, CardContent } from '@client/components/ui/card';
+  import { Card, CardHeader, CardContent } from '@client/components/ui/card';
   import { Skeleton } from '@client/components/ui/skeleton';
   import { Button } from '@client/components/ui/button';
   import * as AlertDialog from '@client/components/ui/alert-dialog';
@@ -25,32 +26,30 @@
   import Plus from '@lucide/svelte/icons/plus';
   import { z } from 'zod';
   import * as DropdownMenu from '@client/components/ui/dropdown-menu';
-  import { cn } from '@client/lib/utils';
+  import Link from '@client/components/Link.svelte';
+  import ChevronDown from '@lucide/svelte/icons/chevron-down';
   import AdvancedFold from './servers/ui/AdvancedFold.svelte';
   import Chip from './servers/ui/Chip.svelte';
   import PageHeader from './servers/ui/PageHeader.svelte';
   import StatusPill from './servers/ui/StatusPill.svelte';
   import { modeLine, modesVerdict, servedPill } from './servers/lib/connectionModesWords';
 
-  /**
-   * Connection modes (`/admin/connection-modes`, its own leaf under Servers):
-   * how members connect, as plain cards (docs/servers.md "Connection modes").
-   *
-   * Header: one sentence, what a new member gets (`modesVerdict`; it says so
-   * when the default's pool has no node and members get another mode), and More
-   * (Add a mode, Add a group, Set up FCP). Then one card per mode, by group:
-   * its name, one line (`modeLine`), ONE state pill ("Served by N nodes", or
-   * why not: `servedPill`, from the nodes a read saw in its pool), Default, and
-   * Make default / Edit.
-   *
-   * Under Advanced: the groups and modes as the editor lists them (edit,
-   * remove, placement per backend, order, the fallback and the censorship pick
-   * live in the mode editor) and the country preferences. Placement POOLS are
-   * set by the backend set-up and the node role; Settings, Mode pools shows them.
-   */
   const catalog = adminConnectionModesQuery();
   const qc = useQueryClient();
 
+  // These dialogs mount outside their triggers. Restore keyboard focus after
+  // the portal has closed, including when a successful save unmounts it.
+  let trigger: HTMLElement | null = null;
+  function closeEditor() {
+    creatingMode = creatingFamily = false;
+    editingMode = editingFamily = null;
+    const button = trigger;
+    void tick().then(() => button?.focus({ preventScroll: true }));
+  }
+  function savedEditor() {
+    closeEditor();
+    invalidate();
+  }
   let creatingFamily = $state(false);
   let creatingMode = $state(false);
   let editingFamily = $state<AdminConnectionModeFamily | null>(null);
@@ -66,7 +65,7 @@
   const facts = (m: AdminConnectionMode) => ({
     ...m,
     // A backend with node placement (Remnawave): its pool says who serves it.
-    placed: m.placements.length > 0,
+    placed: m.backends.includes('remnawave'),
   });
   const verdict = $derived(
     catalog.data
@@ -76,22 +75,15 @@
         })
       : null,
   );
-  let advancedOpen = $state(false);
-  // The admin's pick while no node serves it: new members land on `isDefault` instead.
-  let strandedDefault = $derived(
-    modes.find((m) => m.configuredDefault === true && !m.isDefault) ?? null,
-  );
-  /** Why an enabled mode is not offered on a backend, in words (null: it is offered). */
-  function placementWords(
-    m: AdminConnectionMode,
-    summary: AdminConnectionMode['placements'][number] | undefined,
-  ): { text: string; warn: boolean } {
-    if (!summary) return { text: 'no placement needed', warn: false };
-    if (!summary.bound) return { text: 'no pool bound', warn: true };
-    if (!summary.hasNode)
-      return { text: `${summary.boundCount} bound, no node in its pool`, warn: m.enabled };
-    return { text: `${summary.boundCount} bound`, warn: false };
-  }
+
+  let expanded = $state<string | null>(null);
+  const temporary = $derived(modes.some((m) => m.configuredDefault && !m.isDefault));
+  const selected = $derived(router.searchParams.get('mode'));
+  const target = $derived(modes.find((m) => m.id === selected)?.id);
+  $effect(() => {
+    if (target) document.getElementById('mode-' + target)?.focus();
+  });
+  const nameOf = (id: string) => adminModeName(modes.find((m) => m.id === id) ?? { id });
   // Family sections in order, then a bucket for orphan modes (family row gone)
   // so nothing is ever unmanageable (the old editors hid orphans entirely).
   let sections = $derived([
@@ -154,13 +146,46 @@
 </script>
 
 <AdminLayout>
-  <PageHeader title="Connection modes" verdict={verdict?.line ?? null}>
+  <PageHeader
+    class="[overflow-wrap:anywhere] max-sm:[&_button]:min-h-11"
+    title="Connection modes"
+    verdict={verdict?.line ?? null}
+  >
+    {#snippet primary()}
+      {#if families.length}
+        <Button
+          class="max-sm:h-11"
+          onclick={(e) => {
+            trigger = e.currentTarget;
+            creatingMode = true;
+          }}
+        >
+          <Plus /> Add a mode
+        </Button>
+      {:else if catalog.data}
+        <Button
+          class="max-sm:h-11"
+          onclick={(e) => {
+            trigger = e.currentTarget;
+            creatingFamily = true;
+          }}
+        >
+          <Plus /> Add a group
+        </Button>
+      {/if}
+    {/snippet}
     {#snippet menu()}
-      <DropdownMenu.Item onSelect={() => (creatingMode = true)} disabled={families.length === 0}>
-        Add a mode
-      </DropdownMenu.Item>
-      <DropdownMenu.Item onSelect={() => (creatingFamily = true)}>Add a group</DropdownMenu.Item>
-      <DropdownMenu.Separator />
+      {#if families.length}
+        <DropdownMenu.Item
+          onSelect={() => {
+            trigger = document.querySelector('[data-slot="page-header"] [aria-haspopup="menu"]');
+            creatingFamily = true;
+          }}
+        >
+          Add a group
+        </DropdownMenu.Item>
+        <DropdownMenu.Separator />
+      {/if}
       <DropdownMenu.Item onSelect={() => router.navigate(serversPaths.setup())}>
         Set up FCP
       </DropdownMenu.Item>
@@ -179,269 +204,211 @@
   {:else if catalog.isError}
     <AdminListState error={catalog.error} onRetry={() => void catalog.refetch()} />
   {:else}
-    <div class="space-y-6">
+    <div class="space-y-4 text-sm [overflow-wrap:anywhere] max-sm:[&_button]:min-h-11">
       {#each sections as section (section.family?.id ?? '__orphans__')}
         {@const f = section.family}
-        {#if section.children.length > 0}
-          <section aria-label={f ? adminFamilyName(f) : 'No group'} data-slot="mode-group">
-            <h2
-              class="text-muted-foreground mb-2 text-[11.5px] font-semibold tracking-[0.06em] uppercase"
-            >
-              {f ? adminFamilyName(f) : 'No group'}
-            </h2>
-            <ul class="m-0 grid list-none grid-cols-1 gap-3 p-0 md:grid-cols-2 xl:grid-cols-3">
-              {#each section.children as m (m.id)}
-                {@const pill = servedPill(facts(m))}
-                {@const Icon = resolveModeIcon(f?.iconId)}
-                <li
-                  class={cn(
-                    'bg-card flex flex-col gap-3 rounded-xl border p-4',
-                    !m.enabled && 'opacity-75',
-                  )}
-                  data-slot="mode-card"
-                  data-mode={m.id}
+        {@const Icon = resolveModeIcon(f?.iconId)}
+        <section
+          class="bg-card divide-y rounded-xl border"
+          data-slot="mode-group"
+          aria-label={f ? adminFamilyName(f) : 'No group'}
+        >
+          <div class="flex flex-wrap items-center gap-x-3 px-4 py-2">
+            <Icon class="text-primary size-4 shrink-0" aria-hidden="true" />
+            <h2 class="font-semibold">{f ? adminFamilyName(f) : 'No group'}</h2>
+            {#if f}
+              {#if !f.enabled}<StatusPill kind="muted" label="Group off" />{/if}
+              <div class="ms-auto flex flex-wrap gap-1">
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onclick={(e) => {
+                    trigger = e.currentTarget;
+                    editingFamily = f;
+                  }}
                 >
-                  <div class="flex items-start gap-3">
-                    <span
-                      class="bg-primary/10 text-primary grid size-8 shrink-0 place-items-center rounded-lg"
-                      aria-hidden="true"
-                    >
-                      <Icon class="size-4" />
-                    </span>
-                    <div class="min-w-0 flex-1">
-                      <p class="m-0 flex flex-wrap items-center gap-1.5 text-sm font-semibold">
-                        {adminModeName(m)}
-                        {#if m.isDefault}
-                          <Chip label="Default" tone="accent" />
-                        {:else if m.configuredDefault}
-                          <Chip label="Default, not served" tone="warn" />
-                        {/if}
-                      </p>
-                      {#if modeLine(m)}
-                        <p class="text-muted-foreground m-0 mt-0.5 text-[12.5px]">{modeLine(m)}</p>
-                      {/if}
-                    </div>
-                  </div>
-                  <div>
-                    <StatusPill kind={pill.kind} label={pill.label} />
-                  </div>
-                  <div
-                    class="border-border/70 -mx-4 mt-auto -mb-4 flex items-center justify-end gap-1 border-t px-3 py-2"
+                  Edit group
+                </Button>
+                {#if !section.children.length}
+                  <Button
+                    variant="ghost"
+                    class="text-destructive"
+                    size="sm"
+                    onclick={() => (pendingDelete = { kind: 'family', entity: f })}
                   >
-                    {#if !(m.configuredDefault ?? m.isDefault) && m.enabled}
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        onclick={() => makeDefault.mutate(m.id)}
-                        disabled={makeDefault.isPending}
-                      >
-                        Make default
-                      </Button>
+                    Remove group
+                  </Button>
+                {/if}
+              </div>
+            {:else}
+              <p class="text-warning">
+                Edit each mode to move it into a group before members can use it.
+              </p>
+            {/if}
+          </div>
+          {#if !section.children.length}
+            <p class="text-muted-foreground px-4 py-3">
+              Hidden until you add and enable a mode in this group.
+            </p>
+          {/if}
+          {#each section.children as m (m.id)}
+            {@const pill = servedPill(facts(m))}
+            {@const pool = m.placements.find((p) => p.backendId === 'remnawave')}
+            {@const open = expanded === m.id}
+            <div
+              id={'mode-' + m.id}
+              tabindex="-1"
+              class="scroll-mt-6 px-4 py-3 focus:ring-2 focus:ring-ring"
+              data-slot="mode-card"
+              data-mode={m.id}
+            >
+              <div
+                class="flex flex-wrap items-center gap-x-3 gap-y-1 lg:grid lg:grid-cols-[minmax(0,1fr)_14rem_12rem]"
+              >
+                <div class="min-w-0 flex-1 basis-52">
+                  <div class="flex flex-wrap items-center gap-2">
+                    <h3 class="font-semibold">{adminModeName(m)}</h3>
+                    {#if m.isDefault && m.enabled && m.availableBackends.length}
+                      <Chip label={temporary ? 'Default for now' : 'Default'} tone="accent" />
+                    {:else if m.configuredDefault ?? m.isDefault}
+                      <Chip label="Configured default" tone="warn" />
                     {/if}
-                    <Button size="sm" variant="outline" onclick={() => (editingMode = m)}>
-                      Edit
-                    </Button>
                   </div>
-                </li>
-              {/each}
-            </ul>
-          </section>
-        {/if}
-      {/each}
-    </div>
-
-    <AdvancedFold
-      bind:open={advancedOpen}
-      label="Advanced"
-      hint="groups, placement, order, fallback, censorship pick, countries"
-      class="mt-6"
-    >
-      <div class="space-y-4 pt-3">
-        <div class="flex flex-wrap gap-2">
-          <Button variant="outline" size="sm" onclick={() => (creatingFamily = true)}>
-            <Plus class="size-4" />
-            Add a group
-          </Button>
-          <Button size="sm" onclick={() => (creatingMode = true)} disabled={families.length === 0}>
-            <Plus class="size-4" />
-            Add a mode
-          </Button>
-        </div>
-        {#each sections as section (section.family?.id ?? '__orphans__')}
-          {@const f = section.family}
-          {@const FamIcon = f ? resolveModeIcon(f.iconId) : null}
-          <Card>
-            <CardHeader>
-              <CardTitle class="text-lg flex items-center justify-between flex-wrap gap-2">
-                <span class="flex items-center gap-2">
-                  {#if FamIcon}<FamIcon class="size-4 text-primary" />{/if}
-                  {#if f}
-                    <span>{adminFamilyName(f)}</span>
-                    <code class="text-xs font-normal text-muted-foreground">{f.id}</code>
-                  {:else}
-                    <span>No group</span>
-                  {/if}
-                </span>
-                <span class="flex items-center gap-2">
-                  {#if f && !f.enabled}
-                    <span class="text-xs px-2 py-1 rounded bg-muted text-muted-foreground">
-                      Disabled
-                    </span>
-                  {/if}
-                  {#if f}
-                    <Button size="sm" variant="outline" onclick={() => (editingFamily = f)}>
-                      Edit
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="destructive"
-                      disabled={section.children.length > 0}
-                      title={section.children.length > 0
-                        ? 'Move or delete its modes first'
-                        : undefined}
-                      onclick={() => (pendingDelete = { kind: 'family', entity: f })}
-                    >
-                      Remove
-                    </Button>
-                  {/if}
-                </span>
-              </CardTitle>
-              {#if f?.audience}
-                <p class="text-xs text-muted-foreground">{f.audience}</p>
-              {/if}
-              {#if !f}
-                <p class="text-xs text-muted-foreground">
-                  These modes name a group that no longer exists. Members cannot get them until they
-                  are moved to a group (Edit) or removed.
-                </p>
-              {/if}
-            </CardHeader>
-            <CardContent class="space-y-2">
-              {#if section.children.length === 0}
-                <p class="text-sm text-muted-foreground">
-                  No modes yet. A group with no mode on is hidden from members.
-                </p>
-              {/if}
-              {#each section.children as m (m.id)}
-                <div
-                  class="rounded-lg border border-border p-3 flex flex-wrap items-center justify-between gap-2"
-                >
-                  <div class="min-w-0">
-                    <div class="flex items-center gap-2 flex-wrap text-sm">
-                      <span class="font-semibold">{adminModeName(m)}</span>
-                      <code class="text-xs text-muted-foreground">{m.id}</code>
-                      <span class="text-xs px-1.5 py-0.5 rounded bg-primary/10 text-primary">
-                        {m.deliveryStyle === 'rawConfig' ? 'raw config' : 'URL'}
-                      </span>
-                      {#if m.isDefault}
-                        <span class="text-xs px-1.5 py-0.5 rounded bg-primary/10 text-primary">
-                          {strandedDefault ? 'Default for now' : 'Default'}
-                        </span>
-                      {:else if m.configuredDefault}
-                        <span
-                          class="text-xs px-1.5 py-0.5 rounded bg-amber-500/10 text-amber-600 dark:text-amber-400"
-                        >
-                          Default, not offered
-                        </span>
-                      {/if}
-                      {#if m.isFamilyDefault}
-                        <span class="text-xs px-1.5 py-0.5 rounded bg-muted text-muted-foreground">
-                          group default
-                        </span>
-                      {/if}
-                      {#if m.isCensorshipRecommended}
-                        <span class="text-xs px-1.5 py-0.5 rounded bg-muted text-muted-foreground">
-                          censorship pick
-                        </span>
-                      {/if}
-                      {#if !m.enabled}
-                        <span class="text-xs px-1.5 py-0.5 rounded bg-muted text-muted-foreground">
-                          Disabled
-                        </span>
-                      {/if}
-                    </div>
-                    <div
-                      class="mt-1 flex items-center gap-2 flex-wrap text-xs text-muted-foreground"
-                    >
-                      {#each m.backends as b (b)}
-                        {@const words = placementWords(
-                          m,
-                          m.placements.find((p) => p.backendId === b),
-                        )}
-                        <span
-                          class="rounded px-1.5 py-0.5 {words.warn
-                            ? 'bg-amber-500/10 text-amber-600 dark:text-amber-400'
-                            : 'bg-muted'}"
-                        >
-                          {ADMIN_BACKEND_LABELS[b as keyof typeof ADMIN_BACKEND_LABELS] ?? b}:
-                          {words.text}
-                        </span>
-                      {/each}
-                      <span class="tabular-nums">order {m.order}</span>
-                    </div>
-                  </div>
-                  <div class="flex items-center gap-2">
-                    <Button size="sm" variant="outline" onclick={() => (editingMode = m)}>
-                      Edit
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="destructive"
-                      onclick={() => (pendingDelete = { kind: 'mode', entity: m })}
-                    >
-                      Remove
-                    </Button>
-                  </div>
+                  {#if modeLine(m)}<p class="text-muted-foreground mt-1 text-[13px]">
+                      {modeLine(m)}
+                    </p>{/if}
                 </div>
-              {/each}
-            </CardContent>
-          </Card>
-        {/each}
+                <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
+                  <StatusPill kind={pill.kind} label={pill.label} />
+                  {#if m.backends.includes('remnawave')}
+                    <Link
+                      href={serversPaths.pools() + '?mode=' + encodeURIComponent(m.id)}
+                      class="text-primary inline-flex min-h-7 items-center text-[13px] font-semibold hover:underline max-sm:min-h-11"
+                    >
+                      {pool && !pool.bound
+                        ? 'Assign groups'
+                        : pool?.boundCount
+                          ? pool.boundCount + ' ' + (pool.boundCount === 1 ? 'group' : 'groups')
+                          : 'View pool'}
+                    </Link>
+                  {/if}
+                  {#if m.backends.length > 1}
+                    <p class="text-muted-foreground w-full text-xs">
+                      Available on {m.availableBackends
+                        .map(
+                          (b) => ADMIN_BACKEND_LABELS[b as keyof typeof ADMIN_BACKEND_LABELS] ?? b,
+                        )
+                        .join(', ') || 'no backend'}
+                    </p>
+                  {/if}
+                </div>
+                <div class="ms-auto flex flex-wrap items-center justify-end gap-1">
+                  {#if !(m.configuredDefault ?? m.isDefault) && m.enabled}
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onclick={() => makeDefault.mutate(m.id)}
+                      disabled={makeDefault.isPending}
+                    >
+                      Make default
+                    </Button>
+                  {/if}
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onclick={(e) => {
+                      trigger = e.currentTarget;
+                      editingMode = m;
+                    }}
+                  >
+                    Edit
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    class="max-sm:size-11"
+                    aria-expanded={open}
+                    aria-label="Mode details"
+                    onclick={() => (expanded = open ? null : m.id)}
+                  >
+                    <ChevronDown class={open ? 'rotate-180' : ''} />
+                  </Button>
+                </div>
+              </div>
+              {#if open}
+                <div
+                  class="bg-background mt-3 flex flex-wrap items-center gap-3 rounded-lg p-3 text-[13px]"
+                >
+                  <div class="min-w-0 flex-1 basis-64 space-y-1">
+                    <p>
+                      <code>{m.id}</code> · {m.deliveryStyle === 'rawConfig'
+                        ? 'Raw config'
+                        : 'Subscription link'} · Order {m.order}
+                      {#if m.isFamilyDefault}
+                        · Group default{/if}
+                      {#if m.isCensorshipRecommended}
+                        · Censorship recommendation{/if}
+                      {#if m.fallbackModeSlug}
+                        · Backup {nameOf(m.fallbackModeSlug)}{/if}
+                    </p>
+                    {#each m.backends as b (b)}
+                      <p class="text-muted-foreground">
+                        {ADMIN_BACKEND_LABELS[b as keyof typeof ADMIN_BACKEND_LABELS] ?? b} · {m.availableBackends.includes(
+                          b,
+                        )
+                          ? 'Available'
+                          : 'Unavailable'}
+                        {#if b === 'remnawave'}
+                          · {pool
+                            ? !pool.bound
+                              ? 'No groups assigned'
+                              : !pool.hasNode
+                                ? 'No node in pool'
+                                : pool.boundCount +
+                                  (pool.boundCount === 1 ? ' assigned group' : ' assigned groups')
+                            : 'Pool status unknown'}
+                        {:else}
+                          · No pool required{/if}
+                      </p>
+                    {/each}
+                  </div>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    class="text-destructive"
+                    onclick={() => (pendingDelete = { kind: 'mode', entity: m })}
+                  >
+                    Remove mode
+                  </Button>
+                </div>
+              {/if}
+            </div>
+          {/each}
+        </section>
+      {/each}
+      <AdvancedFold label="Country preferences">
         <CountryPreferencesCard {modes} {families} />
-      </div>
-    </AdvancedFold>
+      </AdvancedFold>
+    </div>
   {/if}
 
-  {#if creatingFamily}
+  {#if creatingFamily || editingFamily}
     <ConnectionModeFamilyEditor
-      onClose={() => (creatingFamily = false)}
-      onSaved={() => {
-        creatingFamily = false;
-        invalidate();
-      }}
+      family={editingFamily ?? undefined}
+      childNames={editingFamily
+        ? modes.filter((m) => m.family === editingFamily?.id).map(adminModeName)
+        : []}
+      onClose={closeEditor}
+      onSaved={savedEditor}
     />
   {/if}
-  {#if editingFamily}
-    <ConnectionModeFamilyEditor
-      family={editingFamily}
-      onClose={() => (editingFamily = null)}
-      onSaved={() => {
-        editingFamily = null;
-        invalidate();
-      }}
-    />
-  {/if}
-  {#if creatingMode}
+  {#if creatingMode || editingMode}
     <ConnectionModeEditor
+      mode={editingMode ?? undefined}
       {families}
       {modes}
-      onClose={() => (creatingMode = false)}
-      onSaved={() => {
-        creatingMode = false;
-        invalidate();
-      }}
-    />
-  {/if}
-  {#if editingMode}
-    <ConnectionModeEditor
-      mode={editingMode}
-      {families}
-      {modes}
-      onClose={() => (editingMode = null)}
-      onSaved={() => {
-        editingMode = null;
-        invalidate();
-      }}
+      onClose={closeEditor}
+      onSaved={savedEditor}
     />
   {/if}
 
@@ -449,17 +416,17 @@
     open={!!pendingDelete}
     onOpenChange={(o) => (o ? null : (pendingDelete = null))}
   >
-    <AlertDialog.Content>
+    <AlertDialog.Content class="[overflow-wrap:anywhere] max-sm:[&_button]:min-h-11">
       <AlertDialog.Header>
         <AlertDialog.Title>
           Remove {pendingDelete?.kind === 'family' ? 'group' : 'mode'} "{pendingDelete?.entity.id}"?
         </AlertDialog.Title>
         <AlertDialog.Description>
           {#if pendingDelete?.kind === 'mode'}
-            The server refuses while members are on this mode (disable it instead), or while it is
-            the default. Its placement bindings are removed with it.
+            Removing this mode deletes its pool assignments. If members still use it, turn it off
+            instead. Choose another default before removing the current one.
           {:else}
-            The server refuses while the group still has modes.
+            This removes the empty group. A group with modes must be emptied first.
           {/if}
         </AlertDialog.Description>
       </AlertDialog.Header>

@@ -18,6 +18,8 @@ export interface ModeFacts {
   servedUnknown: boolean;
   /** Backends with no node placement (Outline): served by the backend itself. */
   placed: boolean;
+  availableBackends?: readonly string[];
+  placements?: readonly { backendId: string; bound: boolean; hasNode: boolean }[];
 }
 
 const plural = (n: number, one: string, many: string) =>
@@ -26,6 +28,17 @@ const plural = (n: number, one: string, many: string) =>
 /** One pill per mode: color, glyph and word (StatusPill). */
 export function servedPill(m: ModeFacts): { kind: PillKind; label: string } {
   if (!m.enabled) return { kind: 'muted', label: 'Off' };
+  if (m.availableBackends?.length === 0) {
+    const pool = m.placements?.find((p) => p.backendId === 'remnawave');
+    if (pool && !pool.bound) return { kind: 'warn', label: 'No pool' };
+    if (pool && !pool.hasNode)
+      return m.servedUnknown
+        ? { kind: 'info', label: 'Not read yet' }
+        : { kind: 'warn', label: 'No node yet' };
+    return { kind: 'warn', label: 'Unavailable' };
+  }
+  if (m.availableBackends?.length && !m.availableBackends.includes('remnawave'))
+    return { kind: 'ok', label: 'Available' };
   if (!m.placed) return { kind: 'ok', label: 'Served by its backend' };
   if (m.servedNodes > 0)
     return { kind: 'ok', label: `Served by ${plural(m.servedNodes, 'node', 'nodes')}` };
@@ -55,11 +68,17 @@ export function modesVerdict(
 ): { line: string; warn: boolean } {
   const effective = modes.find((m) => m.isDefault) ?? null;
   const picked = modes.find((m) => m.configuredDefault) ?? null;
-  if (!effective) return { line: 'No mode is on: new members get no key yet.', warn: true };
-  if (picked && picked.id !== effective.id)
+  if (!effective || !effective.enabled)
+    return { line: 'Enable a mode in an active group to offer a default.', warn: true };
+  if (effective.availableBackends?.length === 0)
     return {
-      line: `New members get ${nameOf(effective.id)} until a node serves ${nameOf(picked.id)}, the default.`,
+      line: `${nameOf(effective.id)} is the default, but no mode is available yet.`,
       warn: true,
     };
-  return { line: `New members get ${nameOf(effective.id)}.`, warn: false };
+  if (picked && picked.id !== effective.id)
+    return {
+      line: `New members start with ${nameOf(effective.id)} while ${nameOf(picked.id)} is unavailable.`,
+      warn: true,
+    };
+  return { line: `New members start with ${nameOf(effective.id)} where available.`, warn: false };
 }

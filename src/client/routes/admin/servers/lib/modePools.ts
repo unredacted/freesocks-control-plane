@@ -165,3 +165,16 @@ export function poolSpread(
  */
 export const POOLS_HOW_SET =
   "Setting up a backend adds each mode's group to its mode's pool, so change these only to move new keys by hand.";
+
+/** Build exactly what the batch review shows. Blank keeps a pool, and
+ * separators alone must never turn an accidental paste into a clear. */
+export function poolEdit(text: string, index: GroupIndex) {
+  const lines = readPoolLines(text, index);
+  const uuids = [...new Set(lines.map((line) => (line.kind === 'group' ? line.saved : line.text)))];
+  return {
+    lines,
+    uuids,
+    changed: !!text.trim(),
+    invalid: !!text.trim() && (!lines.length || lines.some((l) => l.kind === 'invalid')),
+  };
+}
