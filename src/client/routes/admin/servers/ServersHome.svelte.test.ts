@@ -411,13 +411,13 @@ describe('Nodes', () => {
         field.dispatchEvent(new Event('input', { bubbles: true }));
       }
       await settle();
-      button('Continue')!.click();
+      button('Test connection')!.click();
       await settle();
       button('Add backend')!.click();
       await settle();
-      button('Continue')!.click();
+      button('Choose modes')!.click();
       await settle();
-      button('See its nodes')!.click();
+      button('Done')!.click();
       await settle();
       expect(router.pathname + router.search).toBe(url);
       expect(document.querySelector('[aria-label="Backend Sample"]')).not.toBeNull();

@@ -598,27 +598,29 @@ The role repository implements this; FCP only describes it.
 `/admin/setup` (`src/client/routes/admin/servers/setup/`): the first-run flow, a step dialog that
 is the whole page (no admin header or menu behind it, `StepDialog` `page`) with five steps on its
 rail and one primary button each. It opens on its own after sign-in
-while no backend exists (once per tab, `setupAutoOpen.svelte.ts`), the Overview's Getting started
-resumes it (Add a backend and Add a node link here), and it can be run again. A closed tab keeps
+while no backend exists (once per tab, `setupAutoOpen.svelte.ts`). The Overview links here
+without a step so the wizard can resume an unfinished setup. A closed tab keeps
 its place: the step and step 2's picks are in the URL (`?step=&backend=&modes=&list=&dns=&zone=&adopt=`; the
 embedded Add a node keeps its own under `?nodeStep=&server=&mode=&name=`), and with no step the
 flow opens on the first one not done (`setupModel.ts` `resumeStep`: no backend -> 1, not set up ->
 2, set-up running or stopped -> 3, no node -> 4, else 5).
 
-1. **Connect your backend.** Add a backend's own fields and requests
-   (`components/BackendConnectFields.svelte`, `lib/backendConnector.svelte.ts`, shared with Nodes'
-   Add a backend): panel address and API token, Test connection, and under Advanced the name and
-   slug (both `remnawave-primary`, the node role's default), place, map, priority, key cap and
-   tiers. "Other backend types" switches to Outline (Outline then goes straight to Done). The
-   consent line **Let FCP manage this backend** is on by default: Connect then calls
-   `POST {slug}/manage-consent`, which turns on `servers.manage.observe` and
-   `servers.manage.enabled` together, writes only what was off, and is audited as
-   `servers.manage.consented {backendSlug, changedKeys}`. A panel that already has nodes branches
-   into Adopt: one sentence, then its slug typed to confirm; the set-up run is then asked with
-   `adopt: true` (§ Adopting a backend).
+1. **Connect your backend.** Choose Remnawave or Outline and test the connection. The test
+   saves nothing. Review the host, name and access for new keys, then choose **Add backend**.
+   Back keeps the inputs and requires another test. Advanced includes the name and slug
+   (both default to `remnawave-primary`), place, map, priority, key cap and tiers. Outline
+   goes straight to Done. The shared connection step (`setup/ConnectStep.svelte`) offers
+   **Let FCP manage backends** only on first run with Remnawave. It starts checked.
+   Saving with consent calls `POST {slug}/manage-consent`, which turns on
+   `servers.manage.observe` and `servers.manage.enabled` across supported backends,
+   writes only what was off and is audited as
+   `servers.manage.consented {backendSlug, changedKeys}`. Leaving it unchecked preserves
+   both settings. A failed read or consent request leaves the backend saved.
+   Adoption is separate. Confirm the slug before continuing with an existing fleet.
+   If the backend requires adoption at setup time, a typed confirmation is also available there.
 2. **How members connect.** The seeded modes as cards (`MEMBER_CARDS`): `privacy-reality`
    (recommended), `freedom-ws` (needs a provider account) and `freedom-reality` (needs a load
-   balancer account); `freedom-xhttp` under Advanced. Each card carries the mode catalogue's own
+   balancer account); `freedom-xhttp` under **More modes**. Each card carries the mode catalogue's own
    name (`setupNames.ts`, the name Connection modes shows, renames included). A WebSocket pick
    also asks for the DNS account and zone its nodes get their hostnames in
    (`components/OriginDnsFields.svelte`, the setup form's own fields; "Add a DNS account" when
@@ -630,15 +632,16 @@ flow opens on the first one not done (`setupModel.ts` `resumeStep`: no backend -
    starts their check at once (`cronGates.sniQualifyNow`, the `sni-qualify` lease; a run already
    going is looked at again every 20 s, ten times). The step goes on once one SNI has passed: the
    set-up run needs a usable one (`servers.family_empty`).
-3. **Set it up.** `POST {slug}/setup` with the picked modes (`setupModesFor`, the REALITY ones on
-   the list) and no origin zone, then the run line by line in plain words (`runLines` over the
-   setup view's `step`). Closing never stops it. While changes from here are off, one line turns
-   them on.
+3. **Review and set up.** Review the backend, profile, modes, SNI lists and any DNS zone.
+   **Allow changes** turns on management writes if needed. **Set up** sends
+   `POST {slug}/setup`. The current step, progress and any reason for stopping appear
+   together (`SetupProgress.svelte`). A bare resume retries the saved setup, including custom
+   modes and their individual lists. Closing the wizard lets the run continue.
 4. **Add your first node.** Add a node (`components/AddNodeDialog.svelte`) inside this rail: its
    `frame` prop puts Set up FCP's title and steps on the rail and its own place as the note on
    step 4 ("Name, 2 of 4"); Online ends on Continue instead of Close.
-5. **Reach censored countries** (optional; "Later" skips it): Add a provider account, then Front
-   a node, through the dialogs Overview and Nodes use.
+5. **Provider addresses** (optional). Choose **Skip for now** to finish, or add a provider
+   account and front a node through the same dialogs as Overview and Nodes.
 
 **Done.** `POST /api/v1/admin/connection-modes/served-default` (`setupFlow.finish`, settings
 scope): the default becomes the first mode, in catalog order, that members can get and that a
@@ -2091,7 +2094,7 @@ surface (`src/shared/crypto/envelope.ts`): the responses carry node and Host add
 | `POST {slug}/placements/validate`                                                                                | `admin:servers:read`   | Check the mode group pools in mode placements against the mode groups the backend has.                                                                           |
 | `GET {slug}/setup`, `POST {slug}/setup`                                                                          | read / manage          | The backend's setup workflow (§ Setting up a backend): its view, and start / resume / adopt.                                                                     |
 | `GET config`, `PATCH config`                                                                                     | `admin:settings:*`     | The switches. Audited as `servers.config.update {changedKeys}`.                                                                                                  |
-| `POST {slug}/manage-consent`                                                                                     | `admin:settings:write` | Set up FCP's "Let FCP manage this backend": both switches on, only what was off. Audited as `servers.manage.consented {backendSlug, changedKeys}`.               |
+| `POST {slug}/manage-consent`                                                                                     | `admin:settings:write` | Set up FCP's "Let FCP manage backends": both switches on, only what was off. Audited as `servers.manage.consented {backendSlug, changedKeys}`.                   |
 | `POST {slug}/addresses`, `PATCH` / `DELETE {slug}/addresses/{uuid}`, `POST {slug}/addresses/reorder`             | `admin:servers:manage` | Address writes. Answer the op. Rate-limited (`admin.servers.panel-write`).                                                                                       |
 | `POST {slug}/modeGroups`, `PATCH` / `DELETE {slug}/modeGroups/{uuid}`                                            | `admin:servers:manage` | Mode group writes.                                                                                                                                               |
 | `POST {slug}/nodes`, `PATCH` / `DELETE {slug}/nodes/{uuid}`, `POST {slug}/nodes/{uuid}/enable\|disable\|restart` | `admin:servers:manage` | Node writes. `DELETE ...?removeOnly=1` is "remove from backend".                                                                                                 |
@@ -2144,29 +2147,27 @@ hero, the Nodes card, the country cards, Getting started, the top bar) and
 `servers/overview/overviewModel.ts` (the Action needed rows), both unit-tested. A figure not known
 is left out, never shown as 0. Top to bottom:
 
-- **The hero**: a verdict line ("Works", "Works, 3 to look at", "10 to look at, 2 critical",
-  "Down, no node online"; a source that could not be read never reads "Works" alone) with when it
-  was read and a Check again button; the headline ("6 nodes online · 1,284 people connected",
-  people from each node's `numbers.online.now`); and up to three figures: Nodes online (of N,
-  n fronted), Traffic today (since 00:00 UTC), Countries with a block (which).
-- **Action needed**, a card of its own beside the hero (under it on a phone): ONE list, worst
-  first, one line per kind
-  (`groupRows`), four lines then "Show all". Its foot says where Automatic replacement stands
-  ("Automatic replacement: on · Settings") and, while new work is paused, "New work: paused ·
-  Settings"; each link opens its line on Settings -> Everyday (no switch is flipped here).
-  The two cards are each as tall as what they hold (`OverviewHero.svelte`), so a long list
-  never stretches the hero into an empty box.
-- **Nodes**: the worst five nodes (status, 24 h checks from members' side, people online, load,
-  how members reach it: Direct, Fronted · N, Added by hand), "All N nodes", "+ Node" and Front a
-  node.
-- **One card per censored country**: the Countries tab's own pill and line, from ONE model
-  (`countriesWords.ts` `countryCard`: blocked, a node at risk, not known, reachable; "8 of 9
-  ways in reachable", then what the rest are, "1 blocked, 2 not known") and the country's 24 h
-  bars across every node. The two pages read the same summary with that one rule, so a country
-  never reads "Reachable" on one and "7 not known" on the other (`fleetModel.test.ts` "one
-  country, one reading"). The
-  name is never cut: in a narrow card the pill goes under it (a container query; the Countries
-  cards do the same).
+- **First visit.** An empty fleet has one prompt to connect a backend or continue setup.
+  Both lead to `/admin/setup` so a partially configured backend resumes at the right step.
+  A failed backend read never triggers first-run guidance.
+- **Fleet summary.** The headline gives nodes online and people connected. The status line
+  leads with the most urgent condition. Refresh uses the oldest read behind the figures.
+  Fronted nodes, traffic today (from 00:00 UTC) and countries with a block appear when
+  applicable. The country figure counts only countries with evidence. A known block
+  takes priority over a healthy summary. Planned restarts use the same rules as Nodes
+  and stay out of the outage count.
+- **Action needed.** The Overview shows all critical groups or the top remaining issue.
+  Review opens the fix and affected items for a group. “Show all” expands the rest of
+  the queue. Empty queues disappear. A failed read keeps its retry action.
+- **Nodes and country checks.** Two linked lists sit side by side on wide screens. The
+  first five nodes show the most urgent cause and a short next step in place of routine
+  metadata. Where every node needs a config profile or every node needs a transport,
+  the fix appears once above the rows and each row identifies its backend. Healthy rows
+  show the route, people online and load when known. “View all” opens Nodes. “Front a node” stays available on an already fronted fleet. Country status
+  comes from the same `countriesWords.ts` model as the Countries tab. If no country has
+  an address to check, the list explains that once. “24 h history” reveals the half-hour
+  checks for both lists when readings exist.
+- **Settings.** Automatic replacement and paused work link to their controls in Settings.
 
 **A node's country.** No country (empty, null, or the backend's own "no country", `XX`) is
 read by ONE test, `servers/ui/flags.ts` `realCountry`: `Flag` then draws an empty space of the
@@ -2184,21 +2185,20 @@ never at `machine_ready`: `intentNeverReached`) counts only the role's fresh rep
 by the node role"); otherwise it is down (red, critical) and says which port to open and to check
 its address. Past those windows any offline node is down.
 
-- **Getting started**, only until the first node is fronted: add a backend, a node, the
-  censored countries, a provider account (its button opens Add a provider account right there),
-  then Front a node (the fleet readiness checklist folds under that step). On a first run the empty Nodes card and country cards are left out.
+**Optional fronting.** Once a node exists, “Use a provider address” follows the fleet until
+a node is fronted. It offers the next task (choose countries, connect an account or front
+a node), with the readiness checklist under “View requirements”.
 
-**One problem count.** The verdict, the Action needed badge and the Servers top bar's fleet
-chip all show the number of lines Action needed lists ("For later" left out, notes included):
-`fleetModel.ts` `actionSummary`, worded `toLookAt` ("10 to look at"). Both the Overview and the
+**One problem count.** The Overview and the fleet chip on the other tabs count
+the same groups, including notes and excluding “For later”. The verdict highlights the
+highest priority condition using the same `fleetModel.ts` `actionSummary`. Both the Overview and the
 top bar build that list with `servers/lib/actionNeeded.svelte.ts` from the same cached queries
 (each renders one `BackendFeed` per backend), never a second way of counting; the chip's dots
-are still one per node. With nothing listed the chip says "All working" (or "Not all read",
-"Not checked yet", "No nodes"). `fleetModel.test.ts` "one problem count" pins it.
+are still one per node. With an empty queue, red or amber nodes still give
+“Check nodes” and a matching severity on the Overview. An incomplete check reads “Not all read”. `fleetModel.test.ts` "one problem count" pins it.
 
-**One node count.** The hero's headline ("8 nodes online"), its "Nodes online" stat, the verdict's
-"nodes offline" and the Nodes card ("Nodes 8", "All 8 nodes") all read `fleetModel.ts`
-`fleetNodeCounts` over the card's own rows (`buildNodeRows`): every listed row counts, an origin
+**One node count.** The headline and offline verdict use `fleetModel.ts` `fleetNodeCounts`
+over the Nodes card’s own rows (`buildNodeRows`). Every listed row counts, an origin
 added by hand included. A panel node is online when its panel says so (a switched-off node is
 listed, never offline); an origin added by hand by its checks (green or amber online, red
 offline); a node or origin of a panel that could not be read is listed but neither, and with
@@ -2207,7 +2207,8 @@ count" and the Overview test pin it.
 
 **The top bar** (`components/ServersTopbar.svelte`, above the tab bar on every Servers page):
 the search (⌘K or Ctrl+K: nodes, censored countries, addresses, `fleetModel.ts` `searchFleet`)
-and the fleet chip, which opens the Overview when something is listed, else Nodes. Its fleet is
+appears beside the page title on Overview. On other tabs it sits beside a fleet chip, which opens
+the Overview when something is listed, else Nodes. Its fleet is
 `servers/lib/fleet.svelte.ts` (the Nodes table's rows).
 
 #### Settings
@@ -2437,19 +2438,21 @@ node, one that adds a node (or sets a backend up first).
 **Add a backend** (`servers/components/AddBackendDialog.svelte`, `?add=backend`) is a step dialog
 (`servers/ui/StepDialog.svelte`) in three steps (`servers/lib/addBackendWords.ts`):
 
-1. **Connect**: the type on the rail's toggle (Remnawave panel or Outline), a name, the address and
+1. **Connect**: the backend type (Remnawave panel or Outline), a name, the address and
    its token (a Remnawave panel) or the Manager API URL (Outline). The slug (from the name until it
    is typed), the place members see and its code, the map position, priority, the key cap, tiers,
    Prometheus (Outline) and "Give out new keys from it" sit under **Advanced**, which says how many
    of them differ from a new backend's. The form's logic is the editor's under Settings, Backends
    (`servers/lib/backendForm.ts`: test body, payload, slug, what changed).
 2. **Check**: FCP reaches it (`POST backend-servers/test-connection`; a Remnawave panel reports no
-   key count, so none is shown), then **Add backend** saves it (`POST backend-servers`) and reads its
-   nodes once (`POST {slug}/refresh`; a read that fails is not the end, the regular read follows).
+   key count, so none is shown). Review the connection and access, then **Add backend** saves it (`POST backend-servers`) and reads its
+   nodes once (`POST {slug}/refresh`; a failed read leaves the backend saved).
 3. **Set up modes** (a Remnawave panel only): the setup form (`servers/components/SetupForm.svelte`,
-   the same form the setup sheet holds), with the consent line when changes from here are off.
+   the same form the setup sheet holds). Expand a mode to edit its group and shape. Choose
+   **Review setup** to see the proposed changes before submitting. Adoption and changes to
+   an established setup have separate confirmations.
    **Skip for now** leaves it to its card's Set up. Once set up, the step lists the profile and its
-   modes and **See its nodes** closes the dialog.
+   modes and **Done** closes the dialog.
 
 Closing never undoes anything: a backend once added stays, and a setup run keeps going. Settings ->
 Backends opens this same dialog for Add a backend; its Edit is the editor with every field on one

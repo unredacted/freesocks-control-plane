@@ -28,12 +28,12 @@
    *                                    other sources' rows still list
    *   onEdgeRetry?: () => void         reads edge attention again
    *   variant?: 'section' | 'panel'    'section' (default): its own heading and bordered list;
-   *                                    'panel': inside a card that draws the heading (the
-   *                                    Overview's hero), rows flush with the card's edges
+   *                                    'panel': review the most urgent groups first on Overview
    */
   import type { Snippet } from 'svelte';
   import { useQueryClient } from '@tanstack/svelte-query';
   import { toast } from 'svelte-sonner';
+  import CircleAlert from '@lucide/svelte/icons/circle-alert';
   import ChevronRight from '@lucide/svelte/icons/chevron-right';
   import { Button } from '@client/components/ui/button';
   import { cn } from '@client/lib/utils';
@@ -84,6 +84,7 @@
   const qc = useQueryClient();
   const split = $derived(splitLater(rows));
   const groups = $derived(groupRows(split.now));
+  let reviewing = $state<string | null>(null);
   let showAll = $state(false);
   const shown = $derived(showAll ? groups : groups.slice(0, max));
   let busyKey = $state<string | null>(null);
@@ -210,10 +211,7 @@
         No action needed.
       </p>
     {:else}
-      <ul
-        class={cn('divide-y', panel ? 'border-border/70 border-t' : 'bg-card rounded-lg border')}
-        aria-label={title}
-      >
+      <ul class={cn('divide-y', panel ? '' : 'bg-card rounded-lg border')} aria-label={title}>
         {#each shown as g (g.key)}
           <li>
             {#if g.rows.length === 1}
@@ -227,16 +225,27 @@
               {@const kind = edgeKindWords(g)}
               {#snippet groupDetails()}
                 {#if kind}
-                  <p>{kind.explain}</p>
-                  {#if kind.shared}
-                    <!-- Said once here; the nested rows leave out the reason they share. -->
-                    <p>
-                      <span class="text-foreground font-medium">Reason:</span>
-                      {codeLabel(kind.shared)}.
-                    </p>
-                  {/if}
-                  {#if kind.fix}
-                    <p><span class="text-foreground font-medium">What to do:</span> {kind.fix}</p>
+                  {#if panel && !showAll}
+                    {#if kind.fix}<p class="text-foreground">{kind.fix}</p>{/if}
+                    <details>
+                      <summary class="text-primary cursor-pointer font-medium">
+                        Why this happened
+                      </summary>
+                      <p class="mt-1">{kind.explain}</p>
+                      {#if kind.shared}<p>{codeLabel(kind.shared)}.</p>{/if}
+                    </details>
+                  {:else}
+                    <p>{kind.explain}</p>
+                    {#if kind.shared}
+                      <!-- Said once here; the nested rows leave out the reason they share. -->
+                      <p>
+                        <span class="text-foreground font-medium">Reason:</span>
+                        {codeLabel(kind.shared)}.
+                      </p>
+                    {/if}
+                    {#if kind.fix}
+                      <p><span class="text-foreground font-medium">What to do:</span> {kind.fix}</p>
+                    {/if}
                   {/if}
                   <AttentionList
                     items={g.rows.flatMap((r) => (r.source === 'edge' ? [r.item] : []))}
@@ -255,26 +264,85 @@
                   </ul>
                 {/if}
               {/snippet}
-              <IssueRow
-                severity={g.severity}
-                title={g.title}
-                count={g.rows.length}
-                subject={groupSubjects(g)}
-                details={groupDetails}
-              />
+              {#if panel && !showAll}
+                {@const open = reviewing === g.key}
+                <div
+                  class={cn(
+                    'flex flex-wrap items-center gap-3 px-4 py-4 sm:px-5',
+                    g.severity === 'critical'
+                      ? 'bg-destructive/5'
+                      : g.severity === 'warning'
+                        ? 'bg-warning-soft'
+                        : 'bg-info-soft',
+                  )}
+                >
+                  <CircleAlert
+                    aria-hidden="true"
+                    class={cn(
+                      'hidden size-6 sm:block',
+                      g.severity === 'critical'
+                        ? 'text-destructive'
+                        : g.severity === 'warning'
+                          ? 'text-warning'
+                          : 'text-info',
+                    )}
+                  />
+                  <div class="min-w-[min(100%,10rem)] flex-1">
+                    <h2 class="text-balance font-semibold">{g.title}</h2>
+                    <p class="text-muted-foreground mt-1 text-[13px] wrap-anywhere">
+                      {groupSubjects(g)}
+                    </p>
+                  </div>
+                  <Button
+                    size="sm"
+                    class="max-sm:ms-auto"
+                    aria-expanded={open}
+                    aria-label={(open ? 'Close review' : 'Review') + ': ' + g.title}
+                    onclick={() => (reviewing = open ? null : g.key)}
+                  >
+                    {open ? 'Close review' : 'Review'}
+                    <ChevronRight class={open ? 'rotate-90' : ''} aria-hidden="true" />
+                  </Button>
+                </div>
+                {#if open}
+                  <div class="text-muted-foreground space-y-2 border-t p-4 text-sm">
+                    {@render groupDetails()}
+                  </div>
+                {/if}
+              {:else}
+                <IssueRow
+                  severity={g.severity}
+                  title={g.title}
+                  count={g.rows.length}
+                  subject={groupSubjects(g)}
+                  details={groupDetails}
+                />
+              {/if}
             {/if}
           </li>
         {/each}
       </ul>
-      {#if groups.length > max && !showAll}
-        <Button
-          variant="ghost"
-          size="sm"
-          class={cn(panel && 'mx-2 my-1')}
-          onclick={() => (showAll = true)}
+      {#if groups.length > max && (panel || !showAll)}
+        <div
+          class={cn(
+            panel &&
+              'flex flex-wrap items-center justify-between gap-x-2 border-t px-4 py-1 sm:px-5',
+          )}
         >
-          Show all {groups.length}
-        </Button>
+          {#if panel}<span class="text-muted-foreground text-xs">{counts}</span>{/if}
+          <Button
+            variant="ghost"
+            size="sm"
+            class={cn(panel && 'text-primary -mx-2')}
+            aria-expanded={showAll}
+            onclick={() => {
+              showAll = !showAll;
+              reviewing = null;
+            }}
+          >
+            {#if showAll}Show fewer{:else}Show all {groups.length}{/if}
+          </Button>
+        </div>
       {/if}
     {/if}
     {#if split.later.length > 0}

@@ -2,14 +2,14 @@
   /**
    * The Servers top bar, above the tab bar on every Servers page: a search box
    * (nodes, censored countries, addresses; ⌘K or Ctrl+K opens it from
-   * anywhere in the section) and the fleet chip (one dot per node, then the
+   * anywhere in the section) and, outside Overview, the fleet chip (one dot per node, then the
    * Action needed count, "3 to look at", or "All working"), which opens the
    * Overview when something is listed, else the Nodes tab.
    *
    * Reads the fleet through lib/fleet.svelte.ts and the Action needed list
    * through lib/actionNeeded.svelte.ts, with one BackendFeed per backend: the
    * queries the Overview and Nodes tabs read anyway. The count is the
-   * Overview's own (its verdict and its Action needed badge), never a second
+   * Overview's own issue count, never a second
    * way of counting.
    */
   import Search from '@lucide/svelte/icons/search';
@@ -22,6 +22,7 @@
   import { serversPaths } from '../lib/routes';
   import FleetSearch from './FleetSearch.svelte';
 
+  let { overview = false }: { overview?: boolean } = $props();
   const fleet = fleetReader();
   const tones = $derived(fleetTones(fleet.rows));
 
@@ -65,8 +66,14 @@
   />
 {/each}
 
-<div class="border-border/70 mb-3 flex items-center gap-2.5 border-b pb-2.5">
+<div
+  class={overview
+    ? 'mb-2 flex items-center justify-between gap-4'
+    : 'border-border/70 mb-3 flex items-center gap-2.5 border-b pb-2.5'}
+>
+  {#if overview}<h1 class="font-display text-3xl font-bold tracking-tight">Servers</h1>{/if}
   <button
+    class:overview
     type="button"
     class="bg-muted/40 text-muted-foreground hover:text-foreground focus-visible:ring-ring/50 flex min-h-9 max-w-[380px] min-w-0 flex-1 items-center gap-2 rounded-lg border px-2.5 text-[13px] outline-none focus-visible:ring-3"
     aria-haspopup="dialog"
@@ -74,14 +81,17 @@
     onclick={() => (open = true)}
   >
     <Search class="size-3.5 shrink-0" aria-hidden="true" />
-    <span class="truncate">Search nodes, countries, addresses</span>
+    {#if overview}<span class="sm:hidden">Search</span>{/if}
+    <span class={overview ? 'hidden truncate sm:inline' : 'truncate'}>
+      Search nodes, countries, addresses
+    </span>
     <kbd
       class="text-muted-foreground ms-auto hidden rounded border px-1.5 font-mono text-[11px] sm:inline"
     >
       {mac ? '⌘K' : 'Ctrl K'}
     </kbd>
   </button>
-  {#if !fleet.pending && action.ready && fleet.rows.length > 0}
+  {#if !overview && !fleet.pending && action.ready && fleet.rows.length > 0}
     <FleetChip
       {tones}
       {words}
@@ -92,3 +102,15 @@
 </div>
 
 <FleetSearch bind:open {fleet} />
+
+<style>
+  button.overview {
+    flex: 0 1 auto;
+    background: var(--popover);
+  }
+  @media (min-width: 40rem) {
+    button.overview {
+      width: 20rem;
+    }
+  }
+</style>

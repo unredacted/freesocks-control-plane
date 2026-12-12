@@ -18,6 +18,7 @@
   import { Input } from '@client/components/ui/input';
   import { Label } from '@client/components/ui/label';
   import { adminTiersQuery } from '@client/lib/queries';
+  import { TYPE_WORDS } from '../lib/addBackendWords';
   import AdvancedFold from '../ui/AdvancedFold.svelte';
   import { advancedChanged, type BackendFormValues } from '../lib/backendForm';
 
@@ -40,6 +41,13 @@
   const uid = $props.id();
   const tiers = adminTiersQuery();
   const accessTiers = $derived((tiers.data ?? []).filter((t) => t.backend === v.backend));
+  // A tier belongs to one backend type. Keep the picks when switching back.
+  const tierPicks = new Map<string, string[]>();
+  function switchType(type: BackendFormValues['backend']) {
+    tierPicks.set(v.backend, v.allowedTierIds);
+    v.backend = type;
+    v.allowedTierIds = tierPicks.get(type) ?? [];
+  }
   const changed = $derived(advancedChanged({ ...v, slug }));
 </script>
 
@@ -47,9 +55,28 @@
   <div class="space-y-1.5">
     <Label for={`${uid}-name`}>Name</Label>
     <Input id={`${uid}-name`} bind:value={v.name} placeholder="eu-1" autocomplete="off" />
-    <p class="text-muted-foreground text-xs">What this page calls it. Members never see it.</p>
+    <p class="text-muted-foreground text-xs">Only admins see this name.</p>
   </div>
 {/snippet}
+
+<fieldset class="grid grid-cols-2 gap-1 rounded-lg border p-1">
+  <legend class="sr-only">Backend type</legend>
+  {#each ['remnawave', 'outline'] as const as type (type)}
+    <label
+      class="has-checked:bg-primary/10 has-checked:text-primary has-focus-visible:ring-ring flex min-h-11 cursor-pointer items-center justify-center rounded-md px-1 text-center text-[13px] font-medium has-checked:font-semibold has-focus-visible:ring-2"
+    >
+      <input
+        type="radio"
+        class="sr-only"
+        name={uid + '-type'}
+        value={type}
+        checked={v.backend === type}
+        onchange={() => switchType(type)}
+      />
+      {TYPE_WORDS[type]}
+    </label>
+  {/each}
+</fieldset>
 
 {#if nameIn === 'basics'}{@render nameField()}{/if}
 {#if v.backend === 'remnawave'}
@@ -73,7 +100,7 @@
       class="font-mono"
     />
     <p class="text-muted-foreground text-xs">
-      In the panel under Settings, API tokens. Kept by FCP, never shown again.
+      In Remnawave, open Settings → API tokens. FCP hides the token after saving.
     </p>
   </div>
 {:else}
@@ -83,7 +110,7 @@
       id={`${uid}-api`}
       type="password"
       bind:value={v.apiUrl}
-      placeholder="https://host:port/secret"
+      placeholder="https://host.example:port/…"
       autocomplete="off"
       class="font-mono"
     />
@@ -106,7 +133,12 @@
   {/if}
 {/if}
 
-<AdvancedFold bind:open={advancedOpen} {changed} hint={advancedHint}>
+<AdvancedFold
+  class="[&_[data-slot=advanced-fold-trigger]>span:first-of-type]:shrink-0"
+  bind:open={advancedOpen}
+  {changed}
+  hint={advancedHint}
+>
   <div class="space-y-4 pt-2">
     {#if nameIn === 'advanced'}{@render nameField()}{/if}
     <div class="space-y-1.5">
@@ -119,7 +151,7 @@
         class="font-mono"
       />
       <p class="text-muted-foreground text-xs">
-        Lowercase letters, digits and hyphens; used in links and the audit log.
+        Use lowercase letters, digits and hyphens. This appears in links and the audit log.
       </p>
     </div>
     <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -164,18 +196,19 @@
         />
       </div>
       <div class="space-y-1.5">
-        <Label for={`${uid}-max`}>Most keys</Label>
+        <Label for={`${uid}-max`}>Key limit</Label>
         <Input
           id={`${uid}-max`}
-          type="number"
-          min={1}
+          type="text"
+          inputmode="numeric"
+          pattern="[1-9][0-9]*"
           placeholder="No limit"
           bind:value={v.maxKeys}
         />
       </div>
     </div>
     <p class="text-muted-foreground text-xs">
-      No place: members cannot pick it by location. No map position: no dot on the member map.
+      Add a place for the location picker and coordinates for the member map.
     </p>
     <fieldset class="space-y-2">
       <legend class="text-sm font-medium">Who can use it</legend>

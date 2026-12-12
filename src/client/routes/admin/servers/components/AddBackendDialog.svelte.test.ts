@@ -8,6 +8,7 @@ import AddBackendDialog from './AddBackendDialog.svelte';
  * Add a backend against canned answers: the connection test passes, and the
  * add itself is whatever each test puts in `addAnswer`.
  */
+const testAnswer = vi.fn(async () => ({ ok: true, keyCount: 0 }));
 let addAnswer: () => Promise<unknown> = () => Promise.reject(new Error('no add'));
 
 vi.mock('@client/lib/api', async (importOriginal) => ({
@@ -21,8 +22,7 @@ vi.mock('@client/lib/api', async (importOriginal) => ({
           })
         : Promise.reject(new Error(`no ${path}`)),
     post: (path: string) => {
-      if (path === '/api/v1/admin/backend-servers/test-connection')
-        return Promise.resolve({ ok: true, keyCount: 0 });
+      if (path === '/api/v1/admin/backend-servers/test-connection') return testAnswer();
       if (path === '/api/v1/admin/backend-servers') return addAnswer();
       return Promise.reject(new Error(`no ${path}`));
     },
@@ -60,12 +60,13 @@ async function openAndCheck() {
   type('url', 'https://panel.example.org');
   type('token', 'secret');
   await settle();
-  button('Continue')!.click();
+  button('Test connection')!.click();
   await settle();
   return props;
 }
 
 afterEach(() => {
+  testAnswer.mockClear();
   addAnswer = () => Promise.reject(new Error('no add'));
   if (app) unmount(app);
   app = null;
@@ -73,6 +74,33 @@ afterEach(() => {
 });
 
 describe('Add a backend', () => {
+  test('a failed test cannot save, and Back keeps the values for a fresh test', async () => {
+    testAnswer.mockRejectedValueOnce(new Error('Offline'));
+    const save = vi.fn(async () => ({ slug: 'eu-1', name: 'EU' }));
+    addAnswer = save;
+    await openAndCheck();
+    expect(button('Add backend')).toBeUndefined();
+    expect(button('Test again')).toBeDefined();
+    await settle();
+    button('Back')!.click();
+    await settle();
+    expect(document.querySelector<HTMLInputElement>('input[id$="-name"]')?.value).toBe('eu-1');
+    type('url', 'https://other.example/path');
+    button('Test connection')!.click();
+    await settle();
+    expect(testAnswer).toHaveBeenCalledTimes(2);
+    expect(text()).toContain('other.example');
+    expect(text()).not.toContain('/path');
+    expect(text()).not.toContain('secret');
+    expect(save).not.toHaveBeenCalled();
+    expect(document.querySelector('[data-slot=manage-consent]')).toBeNull();
+    button('Add backend')!.click();
+    await settle();
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(text()).toContain('could not read the nodes');
+    expect(button('Choose modes')).toBeDefined();
+  });
+
   test('Back stays after a failed add, and the next add tries again', async () => {
     await openAndCheck();
     expect(text()).toContain('Step 2 of 3');
@@ -85,7 +113,7 @@ describe('Add a backend', () => {
     button('Back')!.click();
     await settle();
     expect(text()).toContain('Step 1 of 3');
-    button('Continue')!.click();
+    button('Test connection')!.click();
     await settle();
     expect(button('Add backend')?.disabled).toBe(false);
   });
@@ -109,7 +137,7 @@ describe('Add a backend', () => {
     type('url', 'https://panel.example.org');
     type('token', 'secret');
     await settle();
-    button('Continue')!.click();
+    button('Test connection')!.click();
     await settle();
     expect(button('Add backend')).toBeDefined();
   });

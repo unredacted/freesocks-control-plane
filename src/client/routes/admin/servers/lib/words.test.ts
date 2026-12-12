@@ -787,6 +787,7 @@ describe('enrolled nodes', () => {
     expect(stageWords({ ...base, stage: 'registered' }).dot).toBe('grey');
     expect(stageWords({ ...base, stage: 'machine_ready' })).toEqual({
       dot: 'amber',
+      hint: { label: 'Testing apps' },
       sentence: 'The machine is ready. FCP is testing it with real apps.',
     });
     expect(stageWords({ ...base, stage: 'live', disposition: 'live' })).toEqual({
@@ -841,7 +842,11 @@ describe('enrolled nodes', () => {
         stage: 'machine_ready',
         protection: { state: 'needs_you', need: 'node_not_approved' },
       }),
-    ).toEqual({ dot: 'amber', sentence: 'Tested. Waiting for you to approve go-live.' });
+    ).toEqual({
+      dot: 'amber',
+      hint: { label: 'Approval needed', next: 'Review the tested addresses' },
+      sentence: 'Tested. Waiting for you to approve go-live.',
+    });
     expect(
       stageWords({
         ...fronted,
@@ -1331,6 +1336,7 @@ describe('a node the backend has never reached', () => {
     // Right after the role ran, it is being set up.
     expect(nodeWords(offline as never, { restarting: true, neverReached: true })).toEqual({
       dot: 'amber',
+      hint: { label: 'Setting up' },
       sentence: 'Being set up by the node role. Back in a moment.',
     });
     // Online once, it reads as any node.

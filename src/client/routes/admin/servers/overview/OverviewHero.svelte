@@ -1,56 +1,31 @@
 <script lang="ts">
-  /**
-   * The Overview's top: the hero card (the verdict, "Works, with 1 warning ·
-   * checked 2 min ago"; the headline, "9 nodes online · 1,284 people
-   * connected"; up to three stats) and beside it (below it on a narrow screen)
-   * the Action needed card, worst first, with the automation line at its foot.
-   * Each card is as tall as what it holds: a long Action needed list never
-   * stretches the hero into an empty box. fleetModel.ts words all of it.
-   *
-   * Props:
-   *   verdict: Verdict
-   *   headline: { lead: string; people: string | null }
-   *   stats: Stat[]                 a stat not known is already left out
-   *   updatedAt: number             the oldest read behind the page (ms; 0: none yet)
-   *   onRefresh?: () => Promise<unknown>
-   *   actionCount: number           lines in Action needed (For later left out)
-   *   actionTone: 'muted' | 'warn' | 'bad'
-   *   panel: Snippet                the Action needed list (ActionNeeded variant="panel")
-   *   foot?: Snippet                the automation line
-   */
-  import type { Snippet } from 'svelte';
+  /** Live fleet numbers, current status, refresh and the history toggle. */
+
+  import History from '@lucide/svelte/icons/history';
   import RefreshCw from '@lucide/svelte/icons/refresh-cw';
-  import TriangleAlert from '@lucide/svelte/icons/triangle-alert';
+  import StatusPill from '../ui/StatusPill.svelte';
   import { cn } from '@client/lib/utils';
-  import CardHead from '../ui/CardHead.svelte';
-  import StatTiles, { type Stat } from '../ui/StatTiles.svelte';
+
   import { ago } from '../lib/words';
-  import type { Verdict } from './fleetModel';
+  import type { Verdict, Stat } from './fleetModel';
 
   interface Props {
+    hasHistory: boolean;
+    historyOpen: boolean;
     verdict: Verdict;
-    headline: { lead: string; people: string | null };
     stats: readonly Stat[];
     updatedAt: number;
-    onRefresh?: () => Promise<unknown>;
-    actionCount: number;
-    actionTone: 'muted' | 'warn' | 'bad';
-    panel: Snippet;
-    foot?: Snippet;
+    onRefresh: () => Promise<unknown>;
   }
   let {
+    hasHistory,
+    historyOpen = $bindable(),
     verdict,
-    headline,
     stats,
     updatedAt,
     onRefresh,
-    actionCount,
-    actionTone,
-    panel,
-    foot,
   }: Props = $props();
 
-  const uid = $props.id();
   let now = $state(Date.now());
   $effect(() => {
     const timer = setInterval(() => (now = Date.now()), 15_000);
@@ -60,7 +35,7 @@
 
   let refreshing = $state(false);
   async function refresh() {
-    if (!onRefresh || refreshing) return;
+    if (refreshing) return;
     refreshing = true;
     try {
       await onRefresh();
@@ -69,76 +44,56 @@
       now = Date.now();
     }
   }
-
-  const DOT = {
-    ok: 'bg-success',
-    warn: 'bg-warning',
-    bad: 'bg-destructive',
-    info: 'bg-info',
-    muted: 'bg-muted-status',
-  } as const;
 </script>
 
-<div class="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,460px)]">
-  <section
-    class="bg-card text-card-foreground min-w-0 overflow-hidden rounded-xl border pt-4 pb-1"
-    aria-labelledby={`${uid}-headline`}
-  >
-    <div class="flex flex-col gap-1 px-4 pb-3.5 sm:px-[18px]">
-      <p
-        class="text-muted-foreground m-0 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[12.5px]"
-        role="status"
-      >
-        <span class={cn('size-2 shrink-0 rounded-full', DOT[verdict.tone])} aria-hidden="true"
-        ></span>
-        <b class="text-foreground font-semibold">{verdict.label}</b>
-        {#if checked}
-          <span aria-hidden="true">·</span>
-          <span class="inline-flex items-center gap-1 whitespace-nowrap">
-            checked {checked}
-            {#if onRefresh}
-              <button
-                type="button"
-                class="hover:text-foreground hover:bg-accent focus-visible:ring-ring/50 -my-1 inline-flex size-6 items-center justify-center rounded-md outline-none focus-visible:ring-3"
-                aria-label="Check again now"
-                title="Check again now"
-                onclick={refresh}
+<header class="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
+  <dl class="grid min-w-0 flex-1 grid-cols-2 gap-x-3 gap-y-4 sm:flex sm:flex-wrap sm:gap-x-8">
+    {#each stats as stat (stat.label)}
+      <div title={stat.sub}>
+        <dt class="text-muted-foreground text-[13px] font-medium">{stat.label}</dt>
+        {#if stat.value !== null}
+          <dd
+            class="font-display mt-1 flex items-baseline gap-2 text-3xl leading-none font-semibold tracking-tight tabular-nums"
+          >
+            {typeof stat.value === 'number' ? stat.value.toLocaleString('en') : stat.value}
+            {#if stat.unit}<span
+                class="text-muted-foreground text-base font-normal tracking-normal"
               >
-                <RefreshCw class={cn('size-3', refreshing && 'animate-spin')} aria-hidden="true" />
-              </button>
-            {/if}
-          </span>
-        {/if}
-      </p>
-      <h1
-        id={`${uid}-headline`}
-        class="font-display m-0 text-[22px] leading-tight font-bold sm:text-[26px]"
-      >
-        {headline.lead}
-        {#if headline.people}
-          <span class="text-muted-foreground font-semibold">· {headline.people}</span>
-        {/if}
-      </h1>
-    </div>
-    {#if stats.length > 0}<StatTiles {stats} />{/if}
-  </section>
-  <section
-    class="bg-card text-card-foreground flex min-w-0 flex-col overflow-hidden rounded-xl border"
-    aria-label="Action needed"
-  >
-    <CardHead
-      label="Action needed"
-      icon={TriangleAlert}
-      count={actionCount > 0 ? actionCount : null}
-      countTone={actionTone}
-    />
-    <div class="min-w-0 flex-1">{@render panel()}</div>
-    {#if foot}
-      <div
-        class="text-muted-foreground border-border/70 space-y-1 border-t px-4 py-2.5 text-[12.5px] sm:px-[18px]"
-      >
-        {@render foot()}
+                {stat.unit}
+              </span>{/if}
+          </dd>
+        {:else}<dd class="sr-only">Unavailable</dd>{/if}
       </div>
-    {/if}
-  </section>
-</div>
+    {/each}
+  </dl>
+  <div
+    class="flex w-full flex-wrap items-center justify-between gap-x-3 sm:w-auto sm:flex-col sm:items-end"
+  >
+    <span role="status"><StatusPill kind={verdict.tone} label={verdict.label} size="lg" /></span>
+    <div class="flex flex-wrap items-center gap-x-1">
+      {#if hasHistory}
+        <button
+          type="button"
+          aria-pressed={historyOpen}
+          class="text-muted-foreground hover:bg-accent aria-pressed:bg-primary/10 aria-pressed:text-primary inline-flex min-h-8 items-center gap-1.5 rounded-lg px-2 text-xs font-medium"
+          onclick={() => (historyOpen = !historyOpen)}
+        >
+          <History class="size-3.5" aria-hidden="true" />24 h history
+        </button>
+      {/if}
+      {#if checked}
+        <button
+          type="button"
+          class="text-muted-foreground hover:text-foreground hover:bg-accent focus-visible:ring-ring/50 inline-flex min-h-8 items-center gap-2 rounded-md px-2 text-xs outline-none focus-visible:ring-3"
+          aria-label={`Check again now, last checked ${checked}`}
+          title="Check again now"
+          disabled={refreshing}
+          onclick={refresh}
+        >
+          <RefreshCw class={cn('size-3.5', refreshing && 'animate-spin')} aria-hidden="true" />
+          {refreshing ? 'Checking…' : `Checked ${checked}`}
+        </button>
+      {/if}
+    </div>
+  </div>
+</header>

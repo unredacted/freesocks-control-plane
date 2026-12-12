@@ -4,7 +4,7 @@
    * opening the dialog Overview and Nodes use: Add a provider account
    * (../../edges/forms/ProviderAccountDialog.svelte), then Front a node
    * (../../edges/simple/FrontNodeDialog.svelte, its run kept in `?run=`).
-   * "Later" skips to Done; the Overview's Getting started keeps both.
+   * "Skip for now" goes to Done; the Overview's Getting started keeps both.
    *
    * Props:
    *   backendSlug: string | null    preset for Front a node
@@ -12,8 +12,8 @@
    *   footer, head                  (bindable, out)
    */
   import { useQueryClient } from '@tanstack/svelte-query';
-  import Check from '@lucide/svelte/icons/check';
   import { Button } from '@client/components/ui/button';
+  import Check from '@lucide/svelte/icons/check';
   import { attentionQuery, invalidateOverview, providersQuery } from '@client/lib/edgesApi';
   import { searchParam, setSearchParams } from '@client/lib/urlState.svelte';
   import { cn } from '@client/lib/utils';
@@ -68,8 +68,7 @@
     head = { heading: W.heading, description: W.description };
     footer = {
       ...EMPTY_FOOTER,
-      back: next ? { label: W.later, run: onNext } : null,
-      primary: next ? { label: next.action, run: next.run } : { label: 'Continue', run: onNext },
+      primary: { label: next ? W.later : 'Finish', run: onNext },
     };
   });
 </script>
@@ -103,9 +102,9 @@
         </p>
         {#if !r.done}<p class="text-muted-foreground m-0 text-[12.5px]">{r.line}</p>{/if}
       </div>
-      {#if !r.done && !current}
+      {#if !r.done}
         <div class="col-start-2 sm:col-start-auto">
-          <Button size="sm" variant="outline" onclick={r.run}>{r.action}</Button>
+          <Button variant={current ? 'outline' : 'link'} onclick={r.run}>{r.action}</Button>
         </div>
       {/if}
     </li>
