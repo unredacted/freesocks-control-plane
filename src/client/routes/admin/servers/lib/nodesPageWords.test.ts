@@ -36,7 +36,7 @@ describe('backendCardWords', () => {
     expect(backendCardWords(card(), ctx)).toEqual({
       tone: 'ok',
       type: 'Remnawave · 6 nodes',
-      line: 'read 2 min ago · changes from here on',
+      line: 'read 2 min ago · changes enabled',
       stale: false,
     });
     expect(
@@ -78,19 +78,21 @@ describe('backendCardWords', () => {
     expect(backendCardWords(old, ctx)).toMatchObject({
       tone: 'warn',
       stale: true,
-      line: 'read 1 h ago · changes from here on',
+      line: 'read 1 h ago · changes enabled',
     });
     expect(backendCardWords(old, { ...ctx, observeOn: false })).toMatchObject({
       tone: 'ok',
       stale: false,
-      line: 'read 1 h ago · changes from here on',
+      line: 'read 1 h ago · changes enabled',
     });
     // A critical row stays critical.
     expect(backendCardWords(old, { ...ctx, worst: 'bad' }).tone).toBe('bad');
   });
 
-  test('a backend FCP cannot write says nothing about the changes switch', () => {
-    expect(backendCardWords(card({ writable: false }), ctx).line).toBe('read 2 min ago');
+  test('a backend FCP cannot write says it is read only', () => {
+    expect(backendCardWords(card({ writable: false }), ctx).line).toBe(
+      'read 2 min ago · read only',
+    );
   });
 
   test('type labels', () => {

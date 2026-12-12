@@ -65,6 +65,7 @@
     modes: string[];
     listSlug: string | null;
     origin: { accountId: string; zoneId: string };
+    configured: string[];
     setUp: boolean;
     onNext: () => void;
     footer?: StepFooter;
@@ -74,6 +75,7 @@
     modes = $bindable([]),
     listSlug = $bindable(null),
     origin = $bindable({ accountId: '', zoneId: '' }),
+    configured,
     setUp,
     onNext,
     footer = $bindable(EMPTY_FOOTER),
@@ -106,10 +108,14 @@
   const wantsList = $derived(needsSniList(modes));
 
   // --- the SNI list
-  let way = $state<'new' | 'existing'>('new');
+  let choice = $state<'new' | 'existing' | null>(null);
+
   let picked = $state('');
   let site = $state('');
   let snisText = $state('');
+  const way = $derived(
+    !usable.length ? 'new' : (choice ?? (site || snisText ? 'new' : 'existing')),
+  );
   let tried = $state(false);
   let making = $state(false);
   let makeError = $state<string | null>(null);
@@ -117,9 +123,6 @@
   const snis = $derived(parseSnis(snisText));
   const siteProblem = $derived('problem' in cover ? cover.problem : null);
   const sniProblem = $derived(snisProblem(snis));
-  $effect(() => {
-    if (usable.length > 0 && !listSlug && way === 'new' && !site && !snisText) way = 'existing';
-  });
 
   // The list's SNIs, read every 3 s until one passes.
   const detail = createQuery(() => ({
@@ -222,7 +225,7 @@
         : {
             ...EMPTY_FOOTER,
             primary: {
-              label: 'Continue',
+              label: 'Review setup',
               run: () => void next(),
               busy: continuing,
               disabled: problem !== null,
@@ -232,12 +235,12 @@
   });
 
   const OPT =
-    'grid w-full cursor-pointer grid-cols-[18px_minmax(0,1fr)_auto] items-start gap-2.5 rounded-[10px] border p-3 text-start outline-none has-[:focus-visible]:ring-3 has-[:focus-visible]:ring-ring/50';
+    'grid w-full cursor-pointer grid-cols-[18px_minmax(0,1fr)] items-start gap-2.5 rounded-none border-s-2 border-transparent p-3 text-start outline-none has-[:focus-visible]:ring-3 has-[:focus-visible]:ring-ring/50';
 </script>
 
 {#snippet card(mode: string, title: string, line: string, chip: string | null, hint: boolean)}
   {@const on = modes.includes(mode)}
-  <label class={cn(OPT, on ? 'border-primary bg-primary/5' : 'bg-card')} data-mode={mode}>
+  <label class={cn(OPT, on ? 'border-s-primary bg-primary/5' : 'bg-card')} data-mode={mode}>
     <input
       type="checkbox"
       class="accent-primary mt-0.5 size-4"
@@ -247,212 +250,245 @@
     />
     <span class="min-w-0">
       <b class="block text-[13.5px] font-semibold">{title}</b>
-      <small class="text-muted-foreground block text-xs">{line}</small>
+      <small class="text-muted-foreground block text-[13px]">
+        {line}
+        {#if chip}<span class={hint ? 'text-success font-medium' : ''}>{chip}</span>{/if}
+      </small>
     </span>
-    {#if chip}
-      <span
-        class={cn(
-          'rounded-md border px-2 py-0.5 text-[11.5px] whitespace-nowrap max-sm:col-start-2 max-sm:justify-self-start',
-          hint ? 'text-success border-success/30' : 'text-muted-foreground',
-        )}
-      >
-        {chip}
-      </span>
-    {/if}
   </label>
 {/snippet}
 
 <div class="space-y-4">
-  <div class="flex flex-col gap-2" role="group" aria-label="Ways members connect">
-    {#each MEMBER_CARDS as c (c.id)}
-      {@render card(
-        c.mode,
-        nameOf(c.mode),
-        c.line,
-        c.recommended ? 'Recommended' : c.needs,
-        c.recommended,
-      )}
-    {/each}
-  </div>
-
-  {#if wantsList && !setUp}
-    <section
-      class="bg-muted/30 space-y-3 rounded-[10px] border p-3.5"
-      aria-labelledby={`${uid}-list`}
-      data-slot="sni-list"
+  {#if setUp}
+    <ul class="bg-card divide-y rounded-xl border text-sm">
+      {#each configured as id (id)}<li class="flex items-center gap-2 p-4">
+          <CircleCheck class="text-success size-4" aria-hidden="true" />{nameOf(id)}
+        </li>{/each}
+    </ul>
+  {:else}
+    <div
+      class="divide-y overflow-hidden rounded-xl border"
+      role="group"
+      aria-label="Ways members connect"
     >
-      <div>
-        <h3 id={`${uid}-list`} class="text-sm font-semibold">{L.heading}</h3>
-        <p class="text-muted-foreground text-xs">{L.line}</p>
-      </div>
-      {#if listSlug}
-        <ul class="bg-card divide-y rounded-lg border" aria-live="polite">
-          {#each names as n (n.name)}
-            <li class="flex items-start gap-3 px-3 py-2.5 text-sm">
-              {#if n.qualification === 'ok'}
-                <CircleCheck class="text-success mt-0.5 size-4 shrink-0" aria-hidden="true" />
-              {:else if n.qualification === 'failed'}
-                <CircleX class="text-destructive mt-0.5 size-4 shrink-0" aria-hidden="true" />
-              {:else}
-                <LoaderCircle
-                  class="text-info mt-0.5 size-4 shrink-0 animate-spin"
-                  aria-hidden="true"
-                />
-              {/if}
-              <span class="min-w-0 flex-1">
-                <span class="block font-mono text-[13px]">{n.name}</span>
-                <span class="text-muted-foreground block text-xs">{checkSentence(n)}</span>
-              </span>
-            </li>
-          {:else}
-            <li class="text-muted-foreground px-3 py-2.5 text-sm">{L.checking}</li>
-          {/each}
-        </ul>
-        {#if check}
-          <p
-            class={cn('text-sm', check.ready ? 'text-success' : 'text-muted-foreground')}
-            role="status"
-          >
-            {check.line}
-          </p>
-        {/if}
-        <Button
-          variant="link"
-          size="sm"
-          class="h-auto px-0"
-          onclick={() => {
-            listSlug = null;
-            tried = false;
-          }}
-        >
-          {check && !check.ready && names.every((n) => n.qualification !== 'pending')
-            ? L.tryOthers
-            : L.another}
-        </Button>
-      {:else}
-        {#if usable.length > 0}
-          <div class="flex flex-wrap gap-1.5" role="radiogroup" aria-label={L.heading}>
-            {#each [['existing', L.useExisting], ['new', L.makeNew]] as const as [id, label] (id)}
-              <button
-                type="button"
-                role="radio"
-                aria-checked={way === id}
-                class={cn(
-                  'rounded-md border px-2.5 py-1 text-xs',
-                  way === id ? 'bg-primary text-primary-foreground border-transparent' : 'bg-card',
-                )}
-                onclick={() => (way = id)}
-              >
-                {label}
-              </button>
-            {/each}
-          </div>
-        {/if}
-        {#if way === 'existing' && usable.length > 0}
-          <div class="space-y-1.5">
-            <Label for={`${uid}-pick`}>SNI list</Label>
-            <select
-              id={`${uid}-pick`}
-              class="bg-background w-full rounded-md border px-3 py-2 text-sm"
-              bind:value={picked}
-            >
-              <option value="">Pick an SNI list</option>
-              {#each usable as f (f.slug)}
-                <option value={f.slug}>{f.label} ({f.counts.ready} usable)</option>
-              {/each}
-            </select>
-          </div>
-        {:else}
-          <form
-            class="space-y-3"
-            novalidate
-            onsubmit={(e) => {
-              e.preventDefault();
-              void make();
-            }}
-          >
-            <div class="space-y-1.5">
-              <Label for={`${uid}-site`}>{L.site}</Label>
-              <Input
-                id={`${uid}-site`}
-                bind:value={site}
-                placeholder={L.sitePlaceholder}
-                autocomplete="off"
-                spellcheck={false}
-                class="font-mono"
-                aria-invalid={tried && !!siteProblem}
-              />
-              <p
-                class={cn(
-                  'text-xs',
-                  tried && siteProblem ? 'text-destructive' : 'text-muted-foreground',
-                )}
-              >
-                {tried && siteProblem ? siteProblem : L.siteHelp}
-              </p>
-            </div>
-            <div class="space-y-1.5">
-              <Label for={`${uid}-snis`}>{L.snis}</Label>
-              <textarea
-                id={`${uid}-snis`}
-                bind:value={snisText}
-                placeholder={L.snisPlaceholder}
-                rows="3"
-                spellcheck="false"
-                autocapitalize="off"
-                aria-invalid={tried && !!sniProblem}
-                class="border-input focus-visible:ring-ring/50 w-full rounded-md border bg-transparent px-3 py-2 font-mono text-sm outline-none focus-visible:ring-3"
-              ></textarea>
-              <p
-                class={cn(
-                  'text-xs',
-                  tried && sniProblem ? 'text-destructive' : 'text-muted-foreground',
-                )}
-              >
-                {tried && sniProblem ? sniProblem : L.snisHelp}
-              </p>
-            </div>
-            <button type="submit" class="hidden" tabindex="-1" aria-hidden="true"></button>
-          </form>
-        {/if}
-      {/if}
-      {#if makeError}<p class="text-destructive text-sm" role="alert">{makeError}</p>{/if}
-    </section>
-  {/if}
-
-  {#if wantsOrigin}
-    <section
-      class="bg-muted/30 space-y-3 rounded-[10px] border p-3.5"
-      aria-label={W.origin.heading}
-      data-slot="origin-dns"
-    >
-      {#if providers.isPending}
-        <p class="text-muted-foreground text-sm">Loading…</p>
-      {:else if dnsAccounts.length === 0}
-        <p class="text-sm">{W.origin.none}</p>
-        <Button variant="outline" size="sm" onclick={() => (accountOpen = true)}>
-          {W.origin.add}
-        </Button>
-      {:else}
-        <OriginDnsFields
-          accounts={dnsAccounts}
-          current={null}
-          active={wantsOrigin}
-          required
-          bind:accountId={origin.accountId}
-          bind:zoneId={origin.zoneId}
-        />
-      {/if}
-    </section>
-  {/if}
-
-  <AdvancedFold label={W.more} hint={W.moreHint}>
-    <div class="flex flex-col gap-2 pt-2">
-      {#each MORE_MODES as m (m.mode)}
-        {@render card(m.mode, nameOf(m.mode), m.line, null, false)}
+      {#each MEMBER_CARDS as c (c.id)}
+        {@render card(
+          c.mode,
+          nameOf(c.mode),
+          c.line,
+          c.recommended ? 'Recommended' : c.needs,
+          c.recommended,
+        )}
       {/each}
     </div>
-  </AdvancedFold>
+
+    <AdvancedFold label={W.more} hint={W.moreHint}>
+      <div class="flex flex-col gap-2 pt-2">
+        {#each MORE_MODES as m (m.mode)}
+          {@render card(m.mode, nameOf(m.mode), m.line, null, false)}
+        {/each}
+      </div>
+    </AdvancedFold>
+    {#if !modes.length}
+      <p class="text-warning text-sm" role="status">Choose at least one mode to continue.</p>
+    {/if}
+    {#if wantsList}
+      <section
+        class="bg-card space-y-3 rounded-xl border p-3.5"
+        aria-labelledby={`${uid}-list`}
+        data-slot="sni-list"
+      >
+        <div>
+          <h3 id={`${uid}-list`} class="text-sm font-semibold">{L.heading}</h3>
+          <p class="text-muted-foreground text-xs">{L.line}</p>
+        </div>
+        {#if listSlug}
+          {#if detail.isError && !detail.data}
+            <p role="alert" class="text-destructive text-sm">
+              Could not read this list. Check that it still exists or choose another.
+            </p>
+            <Button variant="outline" onclick={() => void detail.refetch()}>Try again</Button>
+          {:else}
+            <p class="text-sm font-medium">{detail.data?.family.label ?? listSlug}</p>
+            <ul class="bg-card divide-y rounded-lg border" aria-live="polite">
+              {#each names as n (n.name)}
+                <li class="flex items-start gap-3 px-3 py-2.5 text-sm">
+                  {#if n.qualification === 'ok'}
+                    <CircleCheck class="text-success mt-0.5 size-4 shrink-0" aria-hidden="true" />
+                  {:else if n.qualification === 'failed'}
+                    <CircleX class="text-destructive mt-0.5 size-4 shrink-0" aria-hidden="true" />
+                  {:else}
+                    <LoaderCircle
+                      class="text-info mt-0.5 size-4 shrink-0 animate-spin"
+                      aria-hidden="true"
+                    />
+                  {/if}
+                  <span class="min-w-0 flex-1">
+                    <span class="block font-mono text-[13px]">{n.name}</span>
+                    <span class="text-muted-foreground block text-xs">{checkSentence(n)}</span>
+                  </span>
+                </li>
+              {:else}
+                <li class="text-muted-foreground px-3 py-2.5 text-sm">{L.checking}</li>
+              {/each}
+            </ul>
+          {/if}
+          {#if check}
+            <p
+              class={cn('text-sm', check.ready ? 'text-success' : 'text-muted-foreground')}
+              role="status"
+            >
+              {check.line}
+            </p>
+          {/if}
+          <Button
+            variant="link"
+            size="sm"
+            class="h-auto px-0"
+            onclick={() => {
+              listSlug = null;
+              tried = false;
+            }}
+          >
+            {check && !check.ready && names.every((n) => n.qualification !== 'pending')
+              ? L.tryOthers
+              : L.another}
+          </Button>
+        {:else}
+          {#if families.isError && !families.data}
+            <p class="text-destructive text-sm" role="alert">Could not load existing lists.</p>
+            <Button variant="outline" onclick={() => void families.refetch()}>Reload lists</Button>
+          {/if}
+          {#if usable.length > 0}
+            <div class="flex flex-wrap gap-1.5" role="radiogroup" aria-label={L.heading}>
+              {#each [['existing', L.useExisting], ['new', L.makeNew]] as const as [id, label] (id)}
+                <label
+                  class={cn(
+                    'flex min-h-10 cursor-pointer items-center rounded-lg border px-3 text-xs has-focus-visible:ring-2 max-sm:min-h-11',
+                    way === id
+                      ? 'bg-primary/10 text-primary border-primary font-semibold'
+                      : 'bg-card',
+                  )}
+                >
+                  <input
+                    class="sr-only"
+                    name={uid + '-way'}
+                    type="radio"
+                    value={id}
+                    checked={way === id}
+                    onchange={() => (choice = id)}
+                  />
+                  {label}
+                </label>
+              {/each}
+            </div>
+          {/if}
+          {#if way === 'existing' && usable.length > 0}
+            <div class="space-y-1.5">
+              <Label for={`${uid}-pick`}>SNI list</Label>
+              <select
+                id={`${uid}-pick`}
+                class="bg-background w-full rounded-md border px-3 py-2 text-sm"
+                bind:value={picked}
+              >
+                <option value="">Pick an SNI list</option>
+                {#each usable as f (f.slug)}
+                  <option value={f.slug}>{f.label} ({f.counts.ready} usable)</option>
+                {/each}
+              </select>
+            </div>
+          {:else}
+            <form
+              class="space-y-3"
+              novalidate
+              onsubmit={(e) => {
+                e.preventDefault();
+                void make();
+              }}
+            >
+              <div class="space-y-1.5">
+                <Label for={`${uid}-site`}>{L.site}</Label>
+                <Input
+                  id={`${uid}-site`}
+                  bind:value={site}
+                  placeholder={L.sitePlaceholder}
+                  autocomplete="off"
+                  spellcheck={false}
+                  class="font-mono"
+                  aria-invalid={tried && !!siteProblem}
+                />
+                <p
+                  class={cn(
+                    'text-xs',
+                    tried && siteProblem ? 'text-destructive' : 'text-muted-foreground',
+                  )}
+                >
+                  {tried && siteProblem ? siteProblem : L.siteHelp}
+                </p>
+              </div>
+              <div class="space-y-1.5">
+                <Label for={`${uid}-snis`}>{L.snis}</Label>
+                <textarea
+                  id={`${uid}-snis`}
+                  bind:value={snisText}
+                  placeholder={L.snisPlaceholder}
+                  rows="3"
+                  spellcheck="false"
+                  autocapitalize="off"
+                  aria-invalid={tried && !!sniProblem}
+                  class="border-input focus-visible:ring-ring/50 w-full rounded-md border bg-transparent px-3 py-2 font-mono text-sm outline-none focus-visible:ring-3"
+                ></textarea>
+                <p
+                  class={cn(
+                    'text-xs',
+                    tried && sniProblem ? 'text-destructive' : 'text-muted-foreground',
+                  )}
+                >
+                  {tried && sniProblem ? sniProblem : L.snisHelp}
+                </p>
+              </div>
+              <button type="submit" class="hidden" tabindex="-1" aria-hidden="true"></button>
+            </form>
+          {/if}
+        {/if}
+        {#if config.data && !config.data.config.enabled}
+          <p class="text-muted-foreground text-xs">Continuing turns on SNI checks in FCP.</p>
+        {/if}
+        {#if makeError}<p class="text-destructive text-sm" role="alert">{makeError}</p>{/if}
+      </section>
+    {/if}
+
+    {#if wantsOrigin}
+      <section
+        class="bg-card space-y-3 rounded-xl border p-3.5"
+        aria-label={W.origin.heading}
+        data-slot="origin-dns"
+      >
+        {#if providers.isError && !providers.data}
+          <p role="alert" class="text-destructive text-sm">Could not load DNS accounts.</p>
+          <Button variant="outline" onclick={() => void providers.refetch()}>
+            Reload accounts
+          </Button>
+        {:else if providers.isPending}
+          <p class="text-muted-foreground text-sm">Loading…</p>
+        {:else if dnsAccounts.length === 0}
+          <p class="text-sm">{W.origin.none}</p>
+          <Button variant="outline" size="sm" onclick={() => (accountOpen = true)}>
+            {W.origin.add}
+          </Button>
+        {:else}
+          <OriginDnsFields
+            accounts={dnsAccounts}
+            current={null}
+            active={wantsOrigin}
+            required
+            bind:accountId={origin.accountId}
+            bind:zoneId={origin.zoneId}
+          />
+        {/if}
+      </section>
+    {/if}
+  {/if}
 </div>
 
 <ProviderAccountDialog bind:open={accountOpen} onCreated={() => (accountOpen = false)} />

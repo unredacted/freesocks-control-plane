@@ -44,7 +44,7 @@ import { edgesPaths } from '../../edges/lib/routes';
 import { nodeMatches } from './nodeFilter';
 import { serversPaths } from './routes';
 import { machineNameShown } from './machineName';
-import { canConfirmWipe, intentNeverReached, nodeWords, stageWords } from './words';
+import { canConfirmWipe, intentNeverReached, nodeWords, stageWords, type NodeHint } from './words';
 import type { CheckState } from '../ui/parts';
 
 export type OriginRow = z.infer<typeof RelayPoolSummary>;
@@ -115,6 +115,10 @@ export interface NodeRow {
   status: OriginStatus | null;
   dot: RowDot;
   sentence: string;
+  /** A short diagnosis only when the node itself supplied the winning status. */
+  guidance?: { label: string; fix: string };
+  hint?: NodeHint;
+  restarting?: boolean;
   /** Something here waits for someone. */
   attention: boolean;
   retiring: boolean;
@@ -205,10 +209,14 @@ const RANK: Record<RowDot, number> = { red: 4, amber: 3, blue: 2, grey: 1, green
  * The most urgent of several { dot, sentence }: the worst dot wins, the
  * earlier one on a tie. With nothing but green, the first.
  */
-export function pickStatus(
-  candidates: ReadonlyArray<{ dot: RowDot; sentence: string } | null | undefined>,
-): { dot: RowDot; sentence: string } {
-  let best: { dot: RowDot; sentence: string } | null = null;
+interface RowStatus {
+  dot: RowDot;
+  sentence: string;
+  hint?: NodeHint;
+}
+
+export function pickStatus(candidates: ReadonlyArray<RowStatus | null | undefined>): RowStatus {
+  let best: RowStatus | null = null;
   for (const c of candidates) {
     if (!c) continue;
     if (!best || RANK[c.dot] > RANK[best.dot]) best = c;
@@ -238,8 +246,33 @@ function runOf(status: OriginStatus | null): string | null {
   return status.runId ?? status.failedRunId;
 }
 
-function originStatusWords(status: OriginStatus | null): { dot: RowDot; sentence: string } | null {
-  return status ? { dot: status.dot, sentence: originSentence(status) } : null;
+function nodeGuidance(node: NodeView, restarting: boolean, neverReached: boolean) {
+  if (node.isDisabled) return { label: 'Disabled', fix: 'Turned off on the backend.' };
+  if (!node.online && neverReached && restarting) return;
+  if (!node.online && neverReached)
+    return {
+      label: 'Not connected yet',
+      fix: `Check the address and that ${node.port ? `port ${node.port}` : 'the node port'} is open to the backend.`,
+    };
+  if (!node.profile) return { label: 'No config profile', fix: 'Assign a profile on the backend.' };
+  if (node.transports.length === 0)
+    return { label: 'No transport', fix: 'Enable a transport on the backend.' };
+  if (!node.online && !restarting)
+    return { label: 'Unreachable', fix: 'Check the node address and port.' };
+}
+
+function originStatusWords(status: OriginStatus | null): RowStatus | null {
+  if (!status) return null;
+  const words: RowStatus = { dot: status.dot, sentence: originSentence(status) };
+  // A running setup takes priority over an earlier delivery problem.
+  if (status.runId) return words;
+  if (status.kind === 'unprotected')
+    words.hint = { label: 'No active address', next: 'Review ways in' };
+  if (status.kind === 'needs-you' && status.code === 'members_dark')
+    words.hint = { label: 'No address for members', next: 'Check addresses and rendering' };
+  if (status.kind === 'needs-you' && status.code === 'rotation_failed')
+    words.hint = { label: 'Run failed', next: 'Check Activity' };
+  return words;
 }
 
 function originAttention(origin: OriginRow | null, status: OriginStatus | null): boolean {
@@ -283,10 +316,8 @@ export function buildNodeRows(input: BuildInput): NodeRow[] {
       if (origin) claimed.add(origin.relay.id);
       const status = statusOf(origin);
       const restarting = b.restarting?.(node, intent) ?? false;
-      const w = nodeWords(node, {
-        restarting,
-        neverReached: !!intent && intentNeverReached(intent),
-      });
+      const neverReached = !!intent && intentNeverReached(intent);
+      const w = nodeWords(node, { restarting, neverReached });
       const stage = intent ? stageWords(intent) : null;
       const picked = pickStatus([
         stage && stage.dot !== 'green' ? stage : null,
@@ -312,6 +343,9 @@ export function buildNodeRows(input: BuildInput): NodeRow[] {
         status,
         dot: picked.dot,
         sentence: picked.sentence,
+        guidance: picked === w ? nodeGuidance(node, restarting, neverReached) : undefined,
+        hint: picked.hint,
+        restarting: !node.online && restarting,
         attention:
           picked.dot === 'red' ||
           picked.dot === 'amber' ||
@@ -351,6 +385,7 @@ export function buildNodeRows(input: BuildInput): NodeRow[] {
         status,
         dot: st.dot,
         sentence: st.sentence,
+        hint: st.hint,
         attention: st.dot === 'amber' || st.dot === 'red' || waitsForWipe(intent),
         retiring: true,
         adoptable: false,
@@ -388,6 +423,7 @@ export function buildNodeRows(input: BuildInput): NodeRow[] {
       status,
       dot: words?.dot ?? 'grey',
       sentence: words?.sentence ?? '',
+      hint: words?.hint,
       attention: words?.dot === 'red' || words?.dot === 'amber' || originAttention(origin, status),
       retiring: false,
       adoptable: false,

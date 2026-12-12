@@ -1,19 +1,5 @@
 <script lang="ts">
-  /**
-   * A backend's details, opened from its card on Nodes: its status line, its
-   * Action needed rows and its Details (setup, encryption, mode groups,
-   * recent changes), both open (./BackendStatus.svelte), and its port changes
-   * while there are any. Under the title: show only its nodes in the table,
-   * and edit its connection under Settings, Backends.
-   *
-   * Props:
-   *   open: boolean (bindable)
-   *   instance: the summary row (slug, name, isActive, writable, setUp)
-   *   manageOn, observeOn: the two switches
-   *   filtered: boolean                  the table shows only this backend
-   *   onFilter: (on: boolean) => void
-   *   onSetUp: () => void                opens the setup sheet
-   */
+  import type { NodeRow } from '../lib/nodesTable';
   import Link from '@client/components/Link.svelte';
   import { Button } from '@client/components/ui/button';
   import * as Sheet from '@client/components/ui/sheet';
@@ -22,6 +8,7 @@
 
   interface Props {
     open: boolean;
+    problems?: NodeRow[];
     instance: {
       slug: string;
       name: string;
@@ -34,22 +21,34 @@
     filtered: boolean;
     onFilter: (on: boolean) => void;
     onSetUp: () => void;
+    onRestoreFocus?: () => void;
   }
   let {
     open = $bindable(false),
     instance,
+    problems,
     manageOn,
     observeOn,
     filtered,
     onFilter,
     onSetUp,
+    onRestoreFocus,
   }: Props = $props();
 </script>
 
 <Sheet.Root bind:open>
-  <Sheet.Content side="right" class="gap-0 overflow-y-auto sm:max-w-2xl">
+  <Sheet.Content
+    side="right"
+    class="touch-44 gap-0 overflow-y-auto sm:max-w-2xl"
+    onCloseAutoFocus={(e) => {
+      if (onRestoreFocus) {
+        e.preventDefault();
+        onRestoreFocus();
+      }
+    }}
+  >
     <Sheet.Header class="border-b">
-      <Sheet.Title>{instance.name}</Sheet.Title>
+      <Sheet.Title class="pe-10 [overflow-wrap:anywhere]">{instance.name}</Sheet.Title>
       <Sheet.Description class="flex flex-wrap items-center gap-x-3 gap-y-1">
         <Button
           size="sm"
@@ -60,18 +59,19 @@
             open = false;
           }}
         >
-          {filtered ? 'Show every node' : 'Show only its nodes'}
+          {filtered ? 'Clear backend filter' : 'Filter to this backend'}
         </Button>
         <Link
           href={serversPaths.backends({ backend: instance.slug })}
-          class="text-primary text-xs underline underline-offset-4"
+          class="text-primary inline-flex items-center text-[13px] underline underline-offset-4"
         >
-          Edit its connection in Settings
+          Connection settings
         </Link>
       </Sheet.Description>
     </Sheet.Header>
     {#if open}
       <BackendStatus
+        {problems}
         slug={instance.slug}
         name={instance.name}
         canWrite={manageOn && instance.writable && instance.setUp}
@@ -84,7 +84,6 @@
           open = false;
           onSetUp();
         }}
-        expanded
       />
     {/if}
   </Sheet.Content>
