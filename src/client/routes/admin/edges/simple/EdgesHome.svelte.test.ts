@@ -6,7 +6,14 @@ import { mountWithQuery } from '../../../../testing/mountWithQuery';
 import EdgesHome from './EdgesHome.svelte';
 
 /** What a test changes about the mocked reads. */
-const flags = vi.hoisted(() => ({ attentionFails: false, panelOk: true, manualOrigin: false }));
+const flags = vi.hoisted(() => ({
+  empty: false,
+  grouped: false,
+  quiet: false,
+  attentionFails: false,
+  panelOk: true,
+  manualOrigin: false,
+}));
 
 /** An origin added by hand (no backend node), and its status. */
 const MANUAL = vi.hoisted(() => ({
@@ -87,23 +94,24 @@ vi.mock('@client/lib/edgesApi', async (importOriginal) => ({
           refetch: () => Promise.resolve(),
         }
       : q({
-          items: [
-            {
-              id: 'block:e1',
-              kind: 'block_suspected',
-              severity: 'warning',
-              relaySlug: 'node-a',
-              relayId: 'r1',
-              edgeId: 'e1',
-              listenerKey: null,
-              accountId: null,
-              rotationId: null,
-              code: null,
-              facts: {},
-              action: 'open_relay',
-              since: null,
-            },
-          ],
+          items:
+            flags.empty || flags.quiet
+              ? []
+              : (flags.grouped ? ['e1', 'e2'] : ['e1']).map((edgeId) => ({
+                  id: 'block:' + edgeId,
+                  kind: 'block_suspected',
+                  severity: 'warning',
+                  relaySlug: 'node-a',
+                  relayId: 'r1',
+                  edgeId,
+                  listenerKey: null,
+                  accountId: null,
+                  rotationId: null,
+                  code: null,
+                  facts: {},
+                  action: 'open_relay',
+                  since: null,
+                })),
           origins: flags.manualOrigin ? [MANUAL.status] : [],
           fleet: null,
           generatedAt: new Date().toISOString(),
@@ -137,7 +145,9 @@ vi.mock('@client/lib/serversApi', async (importOriginal) => ({
   serverSummaryQuery: () =>
     q({
       config: { 'manage.enabled': true, 'manage.observe': true },
-      instances: [{ slug: 'main', name: 'Main', observable: true, writable: true, setUp: true }],
+      instances: flags.empty
+        ? []
+        : [{ slug: 'main', name: 'Main', observable: true, writable: true, setUp: true }],
     }),
   serverTreeQuery: () =>
     q({
@@ -197,7 +207,9 @@ vi.mock('@client/lib/serversApi', async (importOriginal) => ({
           extraModes: [],
         },
       ],
-      holds: [{ id: 'h1', heldNodeNames: ['node-a'], since: new Date().toISOString() }],
+      holds: flags.quiet
+        ? []
+        : [{ id: 'h1', heldNodeNames: ['node-a'], since: new Date().toISOString() }],
     }),
   setupQuery: () => q({ exists: true, state: 'ready', running: false, code: null }),
   opsQuery: () => q({ ops: [] }),
@@ -215,6 +227,9 @@ afterEach(() => {
   if (app) unmount(app);
   app = null;
   client.clear();
+  flags.empty = false;
+  flags.grouped = false;
+  flags.quiet = false;
   flags.attentionFails = false;
   flags.panelOk = true;
   flags.manualOrigin = false;
@@ -233,20 +248,23 @@ describe('Overview', () => {
     await mountHome();
 
     const status = document.querySelector('[role="status"]:not([aria-label])');
-    expect(status?.textContent).toMatch(/Works, 2 to look at · checked just now/);
-    expect(document.querySelector('h1')?.textContent?.replace(/\s+/g, ' ').trim()).toBe(
-      '1 node online · 1,284 people connected',
+    expect(status?.textContent).toMatch(/2 warnings/);
+    expect(document.querySelector('button[aria-label^="Check again now"]')?.textContent).toMatch(
+      /Checked just now/,
     );
-    const stats = [...document.querySelectorAll('[data-slot="stat-tiles"] dt')].map(
-      (d) => d.textContent,
-    );
-    // Traffic is not reported by the node: its stat is left out.
-    expect(stats).toEqual(['Nodes online', 'Countries with a block']);
-    // Edge attention and the backend's hold, in one list.
-    const rows = document.querySelectorAll('ul[aria-label="Action needed"] > li');
+    const stats = [...document.querySelectorAll('header dl dt')].map((d) => d.textContent);
+    expect(stats).toEqual(['Nodes online', 'People connected', 'Countries with a block']);
+    expect(document.querySelector('header dl')?.textContent).toContain('1,284');
+    const list = document.querySelector('ul[aria-label="Action needed"]')!;
+    expect(list.children).toHaveLength(1);
+    const show = [...document.querySelectorAll('button')].find((b) =>
+      b.textContent?.includes('Show all 2'),
+    )!;
+    show.click();
+    await tick();
+    const rows = list.querySelectorAll(':scope > li');
     expect(rows).toHaveLength(2);
-    // The badge counts the same lines as the verdict (and the top bar's chip).
-    expect(document.querySelector('[data-slot="count-badge"]')?.textContent?.trim()).toBe('2');
+    expect(show.getAttribute('aria-expanded')).toBe('true');
     expect(rows[0]?.textContent).toMatch(/Block suspected/);
     expect(rows[1]?.textContent).toMatch(/node-a is held closed since a profile change/);
     // The fleet switches moved out: Settings -> Everyday has them, one link away.
@@ -263,10 +281,40 @@ describe('Overview', () => {
     ).toBe(false);
   });
 
+  test('review opens the affected group and keeps the reason available', async () => {
+    flags.grouped = true;
+    await mountHome();
+    const review = document.querySelector<HTMLButtonElement>(
+      'button[aria-label="Review: Block suspected"]',
+    )!;
+    expect(review.getAttribute('aria-expanded')).toBe('false');
+    review.click();
+    await tick();
+    expect(review.getAttribute('aria-expanded')).toBe('true');
+    expect(document.querySelector('ul[aria-label="Action needed"] summary')?.textContent).toMatch(
+      /Why this happened/,
+    );
+    review.click();
+    await tick();
+    expect(review.getAttribute('aria-expanded')).toBe('false');
+  });
+
+  test('the history toggle shows and hides both sets of checks', async () => {
+    await mountHome();
+    const history = document.querySelector<HTMLButtonElement>('button[aria-pressed]')!;
+    expect(document.querySelectorAll('[data-slot="check-bars"]')).toHaveLength(0);
+    history.click();
+    await tick();
+    expect(history.getAttribute('aria-pressed')).toBe('true');
+    expect(document.querySelectorAll('[data-slot="check-bars"]')).toHaveLength(2);
+    history.click();
+    await tick();
+    expect(document.querySelectorAll('[data-slot="check-bars"]')).toHaveLength(0);
+  });
+
   test('the Nodes card and the country cards', async () => {
     await mountHome();
-    const table = document.querySelector('table');
-    const row = table?.querySelector('tbody tr');
+    const row = document.querySelector('ul[aria-label="Nodes"] li');
     expect(row?.textContent).toMatch(/node-a/);
     expect(row?.textContent).toMatch(/Germany/);
     expect(row?.querySelector('a')?.getAttribute('href')).toBe(
@@ -274,20 +322,45 @@ describe('Overview', () => {
     );
     const card = document.querySelector('a[href="/admin/servers/countries/XA"]');
     expect(card?.textContent).toMatch(/1 blocked/);
-    expect(card?.textContent).toMatch(/2 of 3 ways in reachable, 1 blocked/);
+    expect(card?.textContent?.replace(/\s+/g, ' ')).toContain('2 of 3 addresses reachable');
+    expect(row?.textContent).toContain('No config profile');
+    expect(row?.textContent).toContain('Assign one on the backend');
+    const description = row?.querySelector('a')?.getAttribute('aria-describedby');
+    expect(document.getElementById(description!)?.textContent).toContain('No config profile');
   });
 
-  test('Getting started shows until a node is fronted', async () => {
+  test('a direct fleet leads with nodes and keeps optional setup closed', async () => {
     await mountHome();
-    const steps = [...document.querySelectorAll('ol > li')];
-    expect(steps.map((li) => li.getAttribute('aria-current'))).toEqual([
-      null,
-      null,
-      null,
-      'step',
-      null,
-    ]);
-    expect(steps[3]?.textContent).toMatch(/Connect a provider account/);
+    const optional = document.querySelector('details');
+    expect(optional?.open).toBe(false);
+    expect(optional?.textContent).toContain('Connect an account');
+    expect(
+      document.querySelector('ul[aria-label="Nodes"]')!.compareDocumentPosition(optional!) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(document.querySelector('a[href="/admin/servers/nodes"]')?.textContent).toMatch(
+      /View all/,
+    );
+  });
+
+  test('a fresh fleet gives one route into setup without an empty queue', async () => {
+    flags.empty = true;
+    await mountHome();
+    expect(document.querySelector('h2')?.textContent).toBe('Connect a backend');
+    expect(document.querySelectorAll('a[href="/admin/setup"]')).toHaveLength(1);
+    expect(document.body.textContent).not.toContain('Country checks');
+    expect(
+      document.querySelector('ul[aria-label="Nodes"], details, [aria-label="Action needed"]'),
+    ).toBeNull();
+  });
+
+  test('an established quiet fleet skips the empty issue panel and setup', async () => {
+    flags.quiet = true;
+    flags.manualOrigin = true;
+    await mountHome();
+    expect(document.querySelector('[aria-label="Action needed"], details')).toBeNull();
+    expect(document.body.textContent).toContain('Fronted nodes');
+    expect(document.querySelector('ul[aria-label="Nodes"]')).not.toBeNull();
   });
 
   test('a failed edge attention read shows inline; the backend rows still list', async () => {
@@ -304,19 +377,19 @@ describe('Overview', () => {
   test('a failed panel read is not counted as online and is listed as Action needed', async () => {
     flags.panelOk = false;
     await mountHome();
-    expect(document.querySelector('h1')?.textContent).toMatch(/Node status could not be read/);
+    expect(document.querySelector('header dl')?.textContent).toMatch(
+      /Node status could not be read/,
+    );
     expect(document.body.textContent).toMatch(/The panel could not be read/);
+    expect(document.querySelector('a[href="/admin/setup"]')).toBeNull();
   });
 
   test('an origin added by hand counts once, the same in the hero and on the Nodes card', async () => {
     flags.manualOrigin = true;
     await mountHome();
-    const h1 = document.querySelector('h1')?.textContent ?? '';
-    expect(h1).toMatch(/^2 nodes online/);
-    const card = [...document.querySelectorAll('section, [data-slot="card"]')].find((el) =>
-      /^\s*Nodes/.test(el.textContent ?? ''),
-    );
-    expect(document.body.textContent).toMatch(/Nodes online\s*2\s*of 2/);
+    const online = document.querySelector('header dl dd');
+    expect(online?.textContent).toMatch(/2\s*of 2/);
+    const card = document.querySelector('ul[aria-label="Nodes"]')?.closest('section');
     expect(card?.querySelector('[data-slot="count-badge"]')?.textContent?.trim()).toBe('2');
   });
 });

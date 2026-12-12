@@ -598,8 +598,8 @@ The role repository implements this; FCP only describes it.
 `/admin/setup` (`src/client/routes/admin/servers/setup/`): the first-run flow, a step dialog that
 is the whole page (no admin header or menu behind it, `StepDialog` `page`) with five steps on its
 rail and one primary button each. It opens on its own after sign-in
-while no backend exists (once per tab, `setupAutoOpen.svelte.ts`), the Overview's Getting started
-resumes it (Add a backend and Add a node link here), and it can be run again. A closed tab keeps
+while no backend exists (once per tab, `setupAutoOpen.svelte.ts`). The Overview links here
+without a step so the wizard can resume an unfinished setup. A closed tab keeps
 its place: the step and step 2's picks are in the URL (`?step=&backend=&modes=&list=&dns=&zone=&adopt=`; the
 embedded Add a node keeps its own under `?nodeStep=&server=&mode=&name=`), and with no step the
 flow opens on the first one not done (`setupModel.ts` `resumeStep`: no backend -> 1, not set up ->
@@ -2144,29 +2144,27 @@ hero, the Nodes card, the country cards, Getting started, the top bar) and
 `servers/overview/overviewModel.ts` (the Action needed rows), both unit-tested. A figure not known
 is left out, never shown as 0. Top to bottom:
 
-- **The hero**: a verdict line ("Works", "Works, 3 to look at", "10 to look at, 2 critical",
-  "Down, no node online"; a source that could not be read never reads "Works" alone) with when it
-  was read and a Check again button; the headline ("6 nodes online · 1,284 people connected",
-  people from each node's `numbers.online.now`); and up to three figures: Nodes online (of N,
-  n fronted), Traffic today (since 00:00 UTC), Countries with a block (which).
-- **Action needed**, a card of its own beside the hero (under it on a phone): ONE list, worst
-  first, one line per kind
-  (`groupRows`), four lines then "Show all". Its foot says where Automatic replacement stands
-  ("Automatic replacement: on · Settings") and, while new work is paused, "New work: paused ·
-  Settings"; each link opens its line on Settings -> Everyday (no switch is flipped here).
-  The two cards are each as tall as what they hold (`OverviewHero.svelte`), so a long list
-  never stretches the hero into an empty box.
-- **Nodes**: the worst five nodes (status, 24 h checks from members' side, people online, load,
-  how members reach it: Direct, Fronted · N, Added by hand), "All N nodes", "+ Node" and Front a
-  node.
-- **One card per censored country**: the Countries tab's own pill and line, from ONE model
-  (`countriesWords.ts` `countryCard`: blocked, a node at risk, not known, reachable; "8 of 9
-  ways in reachable", then what the rest are, "1 blocked, 2 not known") and the country's 24 h
-  bars across every node. The two pages read the same summary with that one rule, so a country
-  never reads "Reachable" on one and "7 not known" on the other (`fleetModel.test.ts` "one
-  country, one reading"). The
-  name is never cut: in a narrow card the pill goes under it (a container query; the Countries
-  cards do the same).
+- **First visit.** An empty fleet has one prompt to connect a backend or continue setup.
+  Both lead to `/admin/setup` so a partially configured backend resumes at the right step.
+  A failed backend read never triggers first-run guidance.
+- **Fleet summary.** The headline gives nodes online and people connected. The status line
+  leads with the most urgent condition. Refresh uses the oldest read behind the figures.
+  Fronted nodes, traffic today (from 00:00 UTC) and countries with a block appear when
+  applicable. The country figure counts only countries with evidence. A known block
+  takes priority over a healthy summary. Planned restarts use the same rules as Nodes
+  and stay out of the outage count.
+- **Action needed.** The Overview shows all critical groups or the top remaining issue.
+  Review opens the fix and affected items for a group. “Show all” expands the rest of
+  the queue. Empty queues disappear. A failed read keeps its retry action.
+- **Nodes and country checks.** Two linked lists sit side by side on wide screens. The
+  first five nodes show the most urgent cause and a short next step in place of routine
+  metadata. Where every node needs a config profile or every node needs a transport,
+  the fix appears once above the rows and each row identifies its backend. Healthy rows
+  show the route, people online and load when known. “View all” opens Nodes. “Front a node” stays available on an already fronted fleet. Country status
+  comes from the same `countriesWords.ts` model as the Countries tab. If no country has
+  an address to check, the list explains that once. “24 h history” reveals the half-hour
+  checks for both lists when readings exist.
+- **Settings.** Automatic replacement and paused work link to their controls in Settings.
 
 **A node's country.** No country (empty, null, or the backend's own "no country", `XX`) is
 read by ONE test, `servers/ui/flags.ts` `realCountry`: `Flag` then draws an empty space of the
@@ -2184,21 +2182,20 @@ never at `machine_ready`: `intentNeverReached`) counts only the role's fresh rep
 by the node role"); otherwise it is down (red, critical) and says which port to open and to check
 its address. Past those windows any offline node is down.
 
-- **Getting started**, only until the first node is fronted: add a backend, a node, the
-  censored countries, a provider account (its button opens Add a provider account right there),
-  then Front a node (the fleet readiness checklist folds under that step). On a first run the empty Nodes card and country cards are left out.
+**Optional fronting.** Once a node exists, “Use a provider address” follows the fleet until
+a node is fronted. It offers the next task (choose countries, connect an account or front
+a node), with the readiness checklist under “View requirements”.
 
-**One problem count.** The verdict, the Action needed badge and the Servers top bar's fleet
-chip all show the number of lines Action needed lists ("For later" left out, notes included):
-`fleetModel.ts` `actionSummary`, worded `toLookAt` ("10 to look at"). Both the Overview and the
+**One problem count.** The Overview and the fleet chip on the other tabs count
+the same groups, including notes and excluding “For later”. The verdict highlights the
+highest priority condition using the same `fleetModel.ts` `actionSummary`. Both the Overview and the
 top bar build that list with `servers/lib/actionNeeded.svelte.ts` from the same cached queries
 (each renders one `BackendFeed` per backend), never a second way of counting; the chip's dots
-are still one per node. With nothing listed the chip says "All working" (or "Not all read",
-"Not checked yet", "No nodes"). `fleetModel.test.ts` "one problem count" pins it.
+are still one per node. With an empty queue, red or amber nodes still give
+“Check nodes” and a matching severity on the Overview. An incomplete check reads “Not all read”. `fleetModel.test.ts` "one problem count" pins it.
 
-**One node count.** The hero's headline ("8 nodes online"), its "Nodes online" stat, the verdict's
-"nodes offline" and the Nodes card ("Nodes 8", "All 8 nodes") all read `fleetModel.ts`
-`fleetNodeCounts` over the card's own rows (`buildNodeRows`): every listed row counts, an origin
+**One node count.** The headline and offline verdict use `fleetModel.ts` `fleetNodeCounts`
+over the Nodes card’s own rows (`buildNodeRows`). Every listed row counts, an origin
 added by hand included. A panel node is online when its panel says so (a switched-off node is
 listed, never offline); an origin added by hand by its checks (green or amber online, red
 offline); a node or origin of a panel that could not be read is listed but neither, and with
@@ -2207,7 +2204,8 @@ count" and the Overview test pin it.
 
 **The top bar** (`components/ServersTopbar.svelte`, above the tab bar on every Servers page):
 the search (⌘K or Ctrl+K: nodes, censored countries, addresses, `fleetModel.ts` `searchFleet`)
-and the fleet chip, which opens the Overview when something is listed, else Nodes. Its fleet is
+appears beside the page title on Overview. On other tabs it sits beside a fleet chip, which opens
+the Overview when something is listed, else Nodes. Its fleet is
 `servers/lib/fleet.svelte.ts` (the Nodes table's rows).
 
 #### Settings

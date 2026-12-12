@@ -7,6 +7,7 @@ import { groupRows, mergeAttention, splitLater } from './overviewModel';
 import { countryPill as countriesPill, waysLine } from '../../edges/countries/countriesWords';
 import {
   actionSummary,
+  commonNodeHint,
   countryCards,
   fleetChipWords,
   fleetTones,
@@ -37,47 +38,52 @@ const verdict = (v: Partial<VerdictInput>) =>
   });
 
 describe('overviewVerdict', () => {
-  test('works, or works with the Action needed count', () => {
-    expect(verdict({})).toEqual({ tone: 'ok', label: 'Works' });
+  test('shows the highest priority condition without repeating the queue total', () => {
+    expect(verdict({})).toEqual({ tone: 'ok', label: 'All working' });
     expect(verdict({ severities: ['warning'] })).toEqual({
       tone: 'warn',
-      label: 'Works, 1 to look at',
+      label: '1 warning',
     });
     // Notes count like any line (the badge and the chip count them), in the note colour.
-    expect(verdict({ severities: ['warning', 'warning', 'info'] }).label).toBe(
-      'Works, 3 to look at',
-    );
+    expect(verdict({ severities: ['warning', 'warning', 'info'] }).label).toBe('2 warnings');
     expect(verdict({ severities: ['info'] })).toEqual({
       tone: 'info',
-      label: 'Works, 1 to look at',
+      label: '1 note',
     });
   });
 
   test('critical first, then nodes offline', () => {
     expect(verdict({ severities: ['critical', 'warning', 'warning'] })).toEqual({
       tone: 'bad',
-      label: '3 to look at, 1 critical',
+      label: '1 critical issue',
     });
     expect(verdict({ nodes: { online: 8, total: 9 }, severities: ['warning'] })).toEqual({
       tone: 'warn',
-      label: 'Works, 1 node offline, 1 to look at',
+      label: '1 node offline',
     });
     expect(verdict({ nodes: { online: 8, total: 9 } })).toEqual({
       tone: 'warn',
-      label: 'Works, 1 node offline',
+      label: '1 node offline',
     });
     expect(verdict({ nodes: { online: 0, total: 3 }, severities: ['critical'] })).toEqual({
       tone: 'bad',
-      label: 'Down, no node online, 1 to look at',
+      label: 'No nodes online',
     });
   });
 
   test('never "Works" when a source could not be read', () => {
     expect(verdict({ incomplete: true })).toEqual({
       tone: 'warn',
-      label: 'Works, some checks could not be read',
+      label: 'Some checks unavailable',
     });
     expect(verdict({ nodesUnread: true }).tone).toBe('warn');
+  });
+
+  test('disabled or retiring nodes alone do not mean an outage', () => {
+    expect(verdict({ nodes: { online: 0, total: 2, offline: 0 } })).toEqual({
+      tone: 'muted',
+      label: 'No active nodes',
+    });
   });
 
   test('a first run: nothing set up, or no nodes yet', () => {
@@ -93,26 +99,24 @@ describe('overviewVerdict', () => {
 });
 
 describe('overviewHeadline', () => {
-  test('nodes online and people connected', () => {
+  test('keeps the online count distinct from fleet size and connected people', () => {
     expect(
-      overviewHeadline({ nodes: { online: 9, total: 9 }, people: 1284, nodesUnread: false }),
-    ).toEqual({ lead: '9 nodes online', people: '1,284 people connected' });
+      overviewHeadline({ nodes: { online: 8, total: 9 }, people: 1284, nodesUnread: false }),
+    ).toEqual([
+      { label: 'Nodes online', value: 8, unit: 'of 9' },
+      { label: 'People connected', value: 1284 },
+    ]);
     expect(
-      overviewHeadline({ nodes: { online: 8, total: 9 }, people: 1, nodesUnread: false }),
-    ).toEqual({ lead: '8 of 9 nodes online', people: '1 person connected' });
+      overviewHeadline({ nodes: { online: 1, total: 1 }, people: null, nodesUnread: false }),
+    ).toEqual([{ label: 'Nodes online', value: 1, unit: 'of 1' }]);
   });
-
-  test('no people line when not known or no node', () => {
-    expect(
-      overviewHeadline({ nodes: { online: 1, total: 1 }, people: null, nodesUnread: false }).people,
-    ).toBeNull();
-    expect(overviewHeadline({ nodes: null, people: 5, nodesUnread: false })).toEqual({
-      lead: 'No nodes yet',
-      people: null,
-    });
-    expect(overviewHeadline({ nodes: null, people: null, nodesUnread: true }).lead).toBe(
-      'Node status could not be read',
-    );
+  test('distinguishes an unread fleet from an empty one', () => {
+    expect(overviewHeadline({ nodes: null, people: 5, nodesUnread: false })).toEqual([
+      { label: 'No nodes yet', value: null },
+    ]);
+    expect(overviewHeadline({ nodes: null, people: null, nodesUnread: true })).toEqual([
+      { label: 'Node status could not be read', value: null },
+    ]);
   });
 });
 
@@ -187,7 +191,7 @@ describe('heroStats', () => {
       countries: [country('IR', { blocked: 1 }), country('RU'), country('CN'), country('TR')],
     });
     expect(stats).toEqual([
-      { label: 'Nodes online', value: 9, unit: 'of 9', sub: '3 fronted' },
+      { label: 'Fronted nodes', value: 3 },
       { label: 'Traffic today', value: '3.1', unit: 'TB', sub: 'since 00:00 UTC' },
       { label: 'Countries with a block', value: 1, unit: 'of 4', sub: 'Iran' },
     ]);
@@ -201,7 +205,36 @@ describe('heroStats', () => {
         trafficToday: null,
         countries: null,
       }),
-    ).toEqual([{ label: 'Nodes online', value: 1, unit: 'of 2', sub: undefined }]);
+    ).toEqual([]);
+    expect(
+      heroStats({
+        nodes: { online: 1, total: 1 },
+        fronted: 0,
+        trafficToday: null,
+        countries: [
+          country(
+            'XA',
+            { proven: 0, unknown: 3 },
+            { names: { proven: 0, blocked: 0, unknown: 1 } },
+          ),
+        ],
+      }),
+    ).toEqual([]);
+  });
+
+  test('unobserved countries do not count as successes or inflate the checked count', () => {
+    const unknown = country(
+      'XA',
+      { proven: 0, unknown: 6 },
+      { names: { proven: 0, blocked: 0, unknown: 0 } },
+    );
+    const countries = [country('IR', { blocked: 2 }), unknown, country('CN')];
+    expect(heroStats({ nodes: null, fronted: null, trafficToday: null, countries })).toMatchObject([
+      { value: 1, unit: 'of 2 checked' },
+    ]);
+    expect(verdict({ countries })).toEqual({ tone: 'warn', label: 'Country blocks detected' });
+    expect(verdict({ countries: [unknown] }).label).toBe('Country checks incomplete');
+    expect(verdict({ countries, severities: ['critical'] }).tone).toBe('bad');
   });
 
   test('names at most two blocking countries', () => {
@@ -274,6 +307,15 @@ describe('the Nodes card', () => {
     });
     expect(waysInChip(row({}))).toEqual({ label: 'Direct', tone: 'muted' });
     expect(waysInChip(row({ byHand: true, origin: origin(1) })).label).toBe('Added by hand');
+  });
+
+  test('a common fix is only shown if it covers every node, including ones outside the preview', () => {
+    const hint = { label: 'No config profile', common: 'profile' } as const;
+    const profile = row({ hint, dot: 'amber' });
+    const lines = nodeLines(Array(6).fill(profile), new Map());
+    expect(commonNodeHint(lines)).toContain('All 6 nodes need a config profile');
+    expect(commonNodeHint(lines.slice(0, 1))).toBeNull();
+    expect(commonNodeHint([...lines, ...nodeLines([row({})], new Map())])).toBeNull();
   });
 
   test('a row takes its numbers and bars from its node view', () => {
@@ -399,63 +441,39 @@ describe('one country, one reading', () => {
 describe('gettingStarted', () => {
   const empty = { backends: 0, nodes: 0, countries: 0, providerAccounts: 0, fronted: 0 };
 
-  test('the first step not done is current; done steps count', () => {
-    const g = gettingStarted(empty);
-    expect(g.show).toBe(true);
-    expect(g.done).toBe(0);
-    expect(g.steps.map((s) => [s.id, s.state])).toEqual([
-      ['backend', 'current'],
-      ['node', 'upcoming'],
-      ['countries', 'upcoming'],
-      ['provider', 'upcoming'],
-      ['front', 'upcoming'],
-    ]);
-    const later = gettingStarted({ ...empty, backends: 1, nodes: 3, providerAccounts: 1 });
-    expect(later.done).toBe(3);
-    expect(later.steps.map((s) => s.state)).toEqual([
-      'done',
-      'done',
-      'current',
-      'done',
-      'upcoming',
-    ]);
-  });
-
-  test('a backend and a first node go through Set up FCP', () => {
-    const g = gettingStarted(empty);
-    expect(g.steps[0]!.action).toEqual({ kind: 'link', label: 'Set up FCP', href: '/admin/setup' });
-    expect(g.steps[1]!.action).toEqual({
-      kind: 'link',
-      label: 'Add a node',
-      href: '/admin/setup?step=node',
+  test('first visit and resume both let setup decide the next step', () => {
+    expect(gettingStarted(empty)).toMatchObject({
+      optional: false,
+      title: 'Connect a backend',
+      action: { kind: 'link', label: 'Set up FCP', href: '/admin/setup' },
+    });
+    expect(gettingStarted({ ...empty, backends: 1 })).toMatchObject({
+      optional: false,
+      title: 'Set up your first node',
+      action: { kind: 'link', label: 'Continue setup', href: '/admin/setup' },
     });
   });
 
-  test('a provider account is added right there, in its own dialog', () => {
-    const g = gettingStarted({ ...empty, backends: 1, nodes: 1, countries: 2 });
-    const step = g.steps.find((s) => s.id === 'provider')!;
-    expect(step.state).toBe('current');
-    expect(step.action).toEqual({ kind: 'account', label: 'Connect an account' });
-  });
-
-  test('the last step opens the Front a node dialog', () => {
-    const g = gettingStarted({
-      backends: 1,
-      nodes: 1,
-      countries: 2,
-      providerAccounts: 1,
-      fronted: 0,
+  const direct = { ...empty, backends: 1, nodes: 2 };
+  test('only one optional next action for a fleet with nodes', () => {
+    expect(gettingStarted(direct)).toMatchObject({
+      optional: true,
+      action: { kind: 'link', href: '/admin/servers/countries' },
     });
-    expect(g.steps.at(-1)).toMatchObject({
-      id: 'front',
-      state: 'current',
+    expect(gettingStarted({ ...direct, countries: 2 })).toMatchObject({
+      optional: true,
+      action: { kind: 'account' },
+    });
+    expect(gettingStarted({ ...direct, countries: 2, providerAccounts: 1 })).toMatchObject({
+      optional: true,
       action: { kind: 'front' },
     });
   });
 
-  test('hidden once a node is fronted, and while that is not read', () => {
-    expect(gettingStarted({ ...empty, fronted: 1 }).show).toBe(false);
-    expect(gettingStarted({ ...empty, fronted: null }).show).toBe(false);
+  test('no setup suggestion while a prerequisite is unknown or after fronting', () => {
+    for (const key of Object.keys(direct))
+      expect(gettingStarted({ ...direct, [key]: null })).toBeNull();
+    expect(gettingStarted({ ...direct, fronted: 1 })).toBeNull();
   });
 });
 
@@ -483,7 +501,7 @@ describe('one problem count', () => {
     meantFor: { locations: blocked, blocked },
   });
 
-  test('the verdict, the Action needed badge and the fleet chip all count the lines Action needed lists', () => {
+  test('the verdict counts critical groups within the badge and fleet chip total', () => {
     // The Overview's list, built as the page builds it (lib/actionNeeded.svelte.ts).
     const rows = mergeAttention({
       edge: [
@@ -506,21 +524,25 @@ describe('one problem count', () => {
 
     const v = verdict({ severities: lines.map((g) => g.severity) });
     const chip = fleetChipWords(a, ['ok', 'ok', 'bad'], false);
-    // Each says the same number: the lines the list draws, not its items, not the nodes.
-    expect(v.label).toBe(`${n} to look at, 1 critical`);
+    expect(v.label).toBe('1 critical issue');
     expect(chip).toEqual({ label: `${n} to look at`, tone: 'bad' });
   });
 
   test('nothing listed: the chip says what the dots say, never a count', () => {
     const none = actionSummary([]);
-    expect(fleetChipWords(none, ['ok', 'warn'], false)).toEqual({
+    for (const tone of ['warn', 'bad'] as const) {
+      const tones = ['ok', tone] as const;
+      expect(fleetChipWords(none, tones, false)).toEqual({ label: 'Check nodes', tone });
+      expect(verdict({ tones }).tone).toBe(tone);
+    }
+    expect(fleetChipWords(none, ['ok'], false)).toEqual({
       label: 'All working',
       tone: 'ok',
     });
     expect(fleetChipWords(none, ['ok'], true).label).toBe('Not all read');
     expect(fleetChipWords(none, ['muted'], false).label).toBe('Not checked yet');
     expect(fleetChipWords(none, [], false).label).toBe('No nodes');
-    expect(verdict({ severities: [] }).label).toBe('Works');
+    expect(verdict({ severities: [] }).label).toBe('All working');
   });
 });
 

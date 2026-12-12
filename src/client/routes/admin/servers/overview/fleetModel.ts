@@ -5,17 +5,16 @@
  * module only reads what the page already holds:
  *
  *   actionSummary(severities)   THE problem count: Action needed's lines, by severity;
- *                               the verdict, the Action needed badge and the fleet chip
- *                               all show its total ("3 to look at")
- *   overviewVerdict(input)      the one-line verdict: "Works, 3 to look at"
- *   overviewHeadline(input)     "9 nodes online" + "1,284 people connected"
- *   heroStats(input)            Nodes online, Traffic today, Countries with a block
+ *                               the badge and fleet chip show the total
+ *   overviewVerdict(input)      the highest priority condition
+ *   overviewHeadline(input)     online nodes and connected people
+ *   heroStats(input)            Fronted nodes, Traffic today, Countries with a block
  *                               (a figure not known is left out, never shown as 0)
  *   nodeLines(rows, nodes)      the Nodes card's rows, worst first (sortNodeLines)
  *   waysInChip(row)             "Fronted · 3", "Direct", "Added by hand"
  *   mergeBars(lists)            the worst mark per half hour over several bar lists
  *   countryCards(countries, nodes)  one card per censored country
- *   gettingStarted(input)       the first-run steps, until the first node is fronted
+ *   gettingStarted(input)       the next task until the first node is fronted
  *   fleetTones(rows)            one tone per node for the fleet chip's dots
  *   fleetChipWords(a, tones, incomplete)  the fleet chip's words
  *   searchFleet(query, input)   the top bar's search: nodes, countries, addresses
@@ -23,12 +22,13 @@
  * Words follow docs/servers.md: plain, short, no dashes.
  */
 import type { CheckMark, NodeView } from '@shared/contracts/servers';
-import { countryLabel } from '../lib/words';
+import { splitLead } from '@client/lib/splitLead';
+import { countryLabel, type NodeHint } from '../lib/words';
 import { ROW_PILL, rowHref, type NodeRow, type RowDot } from '../lib/nodesTable';
 import { serversPaths } from '../lib/routes';
 import { edgesPaths } from '../../edges/lib/routes';
 import { formatBytes } from '../../edges/lib/format';
-import { countryCard } from '../../edges/countries/countriesWords';
+import { countryCard, wayCount } from '../../edges/countries/countriesWords';
 import type { PillKind, UiTone } from '../ui/parts';
 import type { Severity } from './overviewModel';
 
@@ -47,8 +47,7 @@ export interface Stat {
 
 /**
  * How many lines Action needed lists ("For later" left out), by severity. The
- * ONE count the Overview and the top bar show: the hero's verdict, the Action
- * needed badge and the fleet chip all say `total`, so they never disagree.
+ * Overview and the fleet chip on the other tabs use the same total.
  */
 export interface ActionSummary {
   total: number;
@@ -78,11 +77,14 @@ export const toLookAt = (n: number) => `${n.toLocaleString('en')} to look at`;
 // --- the verdict ------------------------------------------------------------------------------------
 
 export interface VerdictInput {
+  /** A row can report a problem before there is a matching Action needed group. */
+  tones?: readonly UiTone[];
+  countries?: readonly CountryCardInput[];
   /** The fleet's node numbers (`fleetNodeCounts`; null: no node listed). */
   nodes: { online: number; total: number; offline?: number } | null;
   /** The severity of each Action needed line ("For later" left out). */
   severities: readonly Severity[];
-  /** A source could not be read (edge attention): never "Works" with nothing behind it. */
+  /** A source could not be read (edge attention): never "All working" with nothing behind it. */
   incomplete: boolean;
   /** A backend's panel could not be read. */
   nodesUnread: boolean;
@@ -95,35 +97,46 @@ export interface Verdict {
   label: string;
 }
 
-/**
- * The verdict above the headline: what members get, in a few words, with the
- * Action needed count (`actionSummary`) whenever it is not 0. No node online
- * first, then critical lines, then nodes offline and the other lines; "Works"
- * alone only when nothing is listed and every source was read.
- */
+function nodeWarning(tones: readonly UiTone[]): Verdict | null {
+  const critical = tones.filter((t) => t === 'bad').length;
+  const warnings = tones.filter((t) => t === 'warn').length;
+  if (critical) return { tone: 'bad', label: plural(critical, 'critical node') };
+  if (warnings)
+    return {
+      tone: 'warn',
+      label: plural(warnings, 'node') + (warnings === 1 ? ' needs review' : ' need review'),
+    };
+  return null;
+}
+
+/** The count badge already gives the total. Lead with the most important condition. */
 export function overviewVerdict(v: VerdictInput): Verdict {
-  if (!v.anyBackend && v.severities.length === 0) return { tone: 'muted', label: 'Not set up yet' };
   const a = actionSummary(v.severities);
-  const count = a.total > 0 ? toLookAt(a.total) : null;
   const nodes = v.nodes && v.nodes.total > 0 ? v.nodes : null;
-  if (nodes && nodes.online === 0)
-    return { tone: 'bad', label: ['Down, no node online', count].filter(Boolean).join(', ') };
-  if (a.critical > 0) return { tone: 'bad', label: `${count}, ${a.critical} critical` };
   const offline = nodes ? (nodes.offline ?? nodes.total - nodes.online) : 0;
-  const parts = ['Works'];
-  if (offline > 0) parts.push(`${plural(offline, 'node')} offline`);
-  if (count) parts.push(count);
-  if (parts.length > 1)
-    return { tone: offline > 0 || a.warnings > 0 ? 'warn' : 'info', label: parts.join(', ') };
-  if (v.nodesUnread) return { tone: 'warn', label: 'Works, a backend could not be read' };
-  if (v.incomplete) return { tone: 'warn', label: 'Works, some checks could not be read' };
+  if (nodes && nodes.online === 0 && offline > 0 && !v.nodesUnread)
+    return { tone: 'bad', label: 'No nodes online' };
+  if (a.critical > 0) return { tone: 'bad', label: plural(a.critical, 'critical issue') };
+  if (v.nodesUnread) return { tone: 'warn', label: 'Backend data incomplete' };
+  if (v.incomplete) return { tone: 'warn', label: 'Some checks unavailable' };
+  if (offline > 0) return { tone: 'warn', label: `${plural(offline, 'node')} offline` };
+  const warning = nodeWarning(v.tones ?? []);
+  if (warning?.tone === 'bad') return warning;
+  if (a.warnings > 0) return { tone: 'warn', label: plural(a.warnings, 'warning') };
+  if (warning) return warning;
+  if (v.countries?.some(countryBlocks)) return { tone: 'warn', label: 'Country blocks detected' };
+  if (a.notes > 0) return { tone: 'info', label: plural(a.notes, 'note') };
+  if (!v.anyBackend) return { tone: 'muted', label: 'Not set up yet' };
   if (!nodes) return { tone: 'muted', label: 'No nodes yet' };
-  return { tone: 'ok', label: 'Works' };
+  if (nodes.online === 0) return { tone: 'muted', label: 'No active nodes' };
+  if (v.countries?.some((c) => c.totals.addresses.unknown > 0 || !hasCountryResult(c)))
+    return { tone: 'info', label: 'Country checks incomplete' };
+  return { tone: 'ok', label: 'All working' };
 }
 
 // --- the headline -----------------------------------------------------------------------------------
 
-/** The fleet's node numbers: the hero's headline and stat, the verdict and the Nodes card all read these. */
+/** The fleet's node numbers: the hero's headline, the verdict and the Nodes card all read these. */
 export interface NodeCounts {
   /** Every row the Nodes card lists (and the Nodes tab): nodes, retiring nodes, origins added by hand. */
   total: number;
@@ -156,7 +169,7 @@ export function fleetNodeCounts(rows: readonly NodeRow[], nodes: NodeIndex): Nod
       if (!view) unread++;
       else if (view.isDisabled) continue;
       else if (view.online) online++;
-      else offline++;
+      else if (!row.restarting) offline++;
     } else if (!row.byHand) unread++;
     else if (row.dot === 'green' || row.dot === 'amber') online++;
     else if (row.dot === 'red') offline++;
@@ -165,26 +178,21 @@ export function fleetNodeCounts(rows: readonly NodeRow[], nodes: NodeIndex): Nod
   return { total: rows.length, online, offline };
 }
 
-/** "9 nodes online" (or "8 of 9 nodes online") and "1,284 people connected" (null: not known). */
 export function overviewHeadline(h: {
   nodes: { online: number; total: number } | null;
   people: number | null;
   nodesUnread: boolean;
-}): { lead: string; people: string | null } {
+}): Stat[] {
   const n = h.nodes;
-  let lead: string;
-  if (n && n.total > 0)
-    lead =
-      n.online === n.total
-        ? `${plural(n.total, 'node')} online`
-        : `${n.online.toLocaleString('en')} of ${plural(n.total, 'node')} online`;
-  else if (h.nodesUnread) lead = 'Node status could not be read';
-  else lead = 'No nodes yet';
-  const people =
-    h.people !== null && n && n.total > 0
-      ? `${plural(h.people, 'person', 'people')} connected`
-      : null;
-  return { lead, people };
+  if (!n || !n.total)
+    return [
+      { label: h.nodesUnread ? 'Node status could not be read' : 'No nodes yet', value: null },
+    ];
+  const stats: Stat[] = [
+    { label: 'Nodes online', value: n.online, unit: 'of ' + n.total.toLocaleString('en') },
+  ];
+  if (h.people !== null) stats.push({ label: 'People connected', value: h.people });
+  return stats;
 }
 
 /** People online over these nodes, from their numbers (else the backend's count); null for none. */
@@ -212,6 +220,9 @@ export interface CountryCardInput {
 export const countryBlocks = (c: CountryCardInput): boolean =>
   c.totals.originsAtRisk > 0 || c.totals.addresses.blocked > 0 || c.totals.names.blocked > 0;
 
+const hasCountryResult = (c: CountryCardInput) =>
+  countryBlocks(c) || c.totals.addresses.proven > 0 || c.totals.names.proven > 0;
+
 export interface StatsInput {
   nodes: { online: number; total: number } | null;
   /** Fronted nodes (null: not read). */
@@ -224,27 +235,23 @@ export interface StatsInput {
 /** Up to three stats; one whose number is not known is left out. */
 export function heroStats(s: StatsInput): Stat[] {
   const out: Stat[] = [];
-  if (s.nodes && s.nodes.total > 0)
-    out.push({
-      label: 'Nodes online',
-      value: s.nodes.online,
-      unit: `of ${s.nodes.total.toLocaleString('en')}`,
-      sub: s.fronted !== null ? `${s.fronted.toLocaleString('en')} fronted` : undefined,
-    });
+  if (s.nodes && s.nodes.total > 0 && s.fronted !== null && s.fronted > 0)
+    out.push({ label: 'Fronted nodes', value: s.fronted });
   if (s.trafficToday !== null) {
     const [num, unit] = formatBytes(s.trafficToday).split(' ');
     out.push({ label: 'Traffic today', value: num ?? null, unit, sub: 'since 00:00 UTC' });
   }
-  if (s.countries && s.countries.length > 0) {
-    const blocked = s.countries.filter(countryBlocks);
+  const checked = s.countries?.filter(hasCountryResult);
+  if (checked?.length) {
+    const blocked = checked.filter(countryBlocks);
     const names = blocked.map((c) => countryLabel(c.country) ?? c.country);
     out.push({
       label: 'Countries with a block',
       value: blocked.length,
-      unit: `of ${s.countries.length}`,
+      unit: `of ${checked.length}${checked.length === s.countries?.length ? '' : ' checked'}`,
       sub:
         names.length === 0
-          ? 'none'
+          ? undefined
           : names.length <= 2
             ? names.join(', ')
             : `${names.slice(0, 2).join(', ')} and ${names.length - 2} more`,
@@ -287,7 +294,9 @@ export interface NodeLine {
   place: string | null;
   pill: { kind: PillKind; label: string };
   dot: RowDot;
-  /** Why the pill says what it says (hover). */
+  backend: string | null;
+  hint?: NodeHint;
+  /** Detailed status for the linked node. */
   sentence: string;
   attention: boolean;
   /** 48 half hours, or null when nothing was checked. */
@@ -318,6 +327,28 @@ export function sortNodeLines<L extends Pick<NodeLine, 'dot' | 'attention' | 'on
 export type NodeIndex = ReadonlyMap<string, NodeView>;
 export const nodeKey = (slug: string, uuid: string) => `${slug}:${uuid}`;
 
+// Group only identical remedies shared by the entire fleet, including rows
+// below the preview limit. A node with a higher-priority issue keeps its own.
+export function commonNodeHint(lines: readonly NodeLine[]): string | null {
+  const kind = lines[0]?.hint?.common;
+  if (!kind || lines.length < 2 || !lines.every((l) => l.hint?.common === kind)) return null;
+  return kind === 'profile'
+    ? `All ${lines.length} nodes need a config profile. Assign one on each node’s backend.`
+    : `All ${lines.length} nodes lack an active transport. Enable one on each node’s backend.`;
+}
+
+function nodeHint(row: NodeRow): NodeHint | undefined {
+  if (row.hint || row.dot === 'green') return row.hint;
+  // The winning origin or lifecycle sentence already carries its reason.
+  // Use the lead as the status. A setup run's second sentence gives the task.
+  const { lead, rest } = splitLead(row.sentence);
+  if (!lead) return undefined;
+  return {
+    label: lead.replace(/\.$/, ''),
+    next: row.status?.kind === 'needs-you' && row.status.runId ? rest : undefined,
+  };
+}
+
 /** The Nodes card's rows from the Nodes table's rows (nodesTable.ts), worst first. */
 export function nodeLines(rows: readonly NodeRow[], nodes: NodeIndex): NodeLine[] {
   return sortNodeLines(
@@ -332,6 +363,8 @@ export function nodeLines(rows: readonly NodeRow[], nodes: NodeIndex): NodeLine[
         name: row.name,
         countryCode: row.countryCode,
         place: countryLabel(row.countryCode),
+        backend: row.backend?.name ?? null,
+        hint: nodeHint(row),
         pill: ROW_PILL[row.dot],
         dot: row.dot,
         sentence: row.sentence,
@@ -385,6 +418,8 @@ function countryBars(nodes: ReadonlyArray<Pick<NodeView, 'checks'>>, country: st
 }
 
 export interface CountryCard {
+  reachable: number;
+  total: number;
   code: string;
   name: string;
   pill: { kind: PillKind; label: string };
@@ -415,6 +450,8 @@ export function countryCards(
       code: c.country.toUpperCase(),
       name: countryLabel(c.country) ?? c.country,
       // The Countries tab's pill, never a second rule (countriesWords `countryCard`).
+      reachable: c.totals.addresses.proven,
+      total: wayCount(c.totals),
       pill: countryCard(c.totals).pill,
       summary: countrySummary(c.totals),
       bars: mergeBars(countryBars(nodes, c.country)),
@@ -425,93 +462,65 @@ export function countryCards(
 
 // --- Getting started --------------------------------------------------------------------------------
 
-export type StartStepId = 'backend' | 'node' | 'countries' | 'provider' | 'front';
 export type StartAction =
   | { kind: 'link'; label: string; href: string }
   | { kind: 'front'; label: string }
   | { kind: 'account'; label: string };
 
 export interface StartStep {
-  id: StartStepId;
   title: string;
-  /** One sentence: what doing it gives. */
   line: string;
-  state: 'done' | 'current' | 'upcoming';
   action: StartAction;
+  optional: boolean;
 }
 
 export interface StartInput {
   backends: number | null;
-  /** Nodes over every backend read (null: none read yet). */
   nodes: number | null;
   countries: number | null;
   providerAccounts: number | null;
   fronted: number | null;
 }
 
-const START_STEPS: ReadonlyArray<{
-  id: StartStepId;
-  title: string;
-  line: string;
-  action: StartAction;
-  done: (i: StartInput) => boolean;
-}> = [
-  {
-    id: 'backend',
-    title: 'Add a backend',
-    line: 'The panel FCP gives out keys from.',
-    // Set up FCP resumes where it stopped (`/admin/setup`).
-    action: { kind: 'link', label: 'Set up FCP', href: serversPaths.setup() },
-    done: (i) => (i.backends ?? 0) > 0,
-  },
-  {
-    id: 'node',
-    title: 'Add a node',
-    line: 'A machine members connect to.',
-    action: { kind: 'link', label: 'Add a node', href: serversPaths.setup('node') },
-    done: (i) => (i.nodes ?? 0) > 0,
-  },
-  {
-    id: 'countries',
-    title: 'Choose the censored countries',
-    line: 'FCP checks every way in from each of them.',
-    action: { kind: 'link', label: 'Choose countries', href: edgesPaths.countries() },
-    done: (i) => (i.countries ?? 0) > 0,
-  },
-  {
-    id: 'provider',
-    title: 'Connect a provider account',
-    line: 'Where FCP makes the addresses that front a node.',
-    action: { kind: 'account', label: 'Connect an account' },
-    done: (i) => (i.providerAccounts ?? 0) > 0,
-  },
-  {
-    id: 'front',
-    title: 'Front a node',
+/** Only offer the next task. An unread source isn't evidence of a missing prerequisite. */
+export function gettingStarted(i: StartInput): StartStep | null {
+  if (i.fronted !== 0 || i.nodes === null || i.backends === null) return null;
+  if (i.nodes === 0) {
+    // Setup knows whether the backend is ready, still needs consent or has an unfinished run.
+    const fresh = i.backends === 0;
+    return {
+      optional: false,
+      title: fresh ? 'Connect a backend' : 'Set up your first node',
+      line: fresh
+        ? 'Your backend issues keys. A node is the machine members connect to.'
+        : 'Finish configuring your backend and connect the machine members will use.',
+      action: {
+        kind: 'link',
+        label: fresh ? 'Set up FCP' : 'Continue setup',
+        href: serversPaths.setup(),
+      },
+    };
+  }
+  if (i.countries === null || i.providerAccounts === null) return null;
+  if (i.countries === 0)
+    return {
+      optional: true,
+      title: 'Country checks',
+      line: 'Choose where to check whether members can connect.',
+      action: { kind: 'link', label: 'Choose countries', href: edgesPaths.countries() },
+    };
+  if (i.providerAccounts === 0)
+    return {
+      optional: true,
+      title: 'Connect a provider account',
+      line: 'A provider supplies addresses that members use to reach a node.',
+      action: { kind: 'account', label: 'Connect an account' },
+    };
+  return {
+    optional: true,
+    title: 'Set up fronting',
     line: "Members get a provider address instead of the node's own.",
     action: { kind: 'front', label: 'Front a node' },
-    done: (i) => (i.fronted ?? 0) > 0,
-  },
-];
-
-/**
- * The first-run steps: each done from what is already there, the first one
- * not done is current. `show` is false once a node is fronted, and while the
- * fronted count is not read (the card never flashes on a busy fleet).
- */
-export function gettingStarted(i: StartInput): { show: boolean; done: number; steps: StartStep[] } {
-  const firstOpen = START_STEPS.findIndex((s) => !s.done(i));
-  const steps = START_STEPS.map((s, idx): StartStep => ({
-    id: s.id,
-    title: s.title,
-    line: s.line,
-    state: s.done(i) ? 'done' : idx === firstOpen ? 'current' : 'upcoming',
-    action: s.action,
-  }));
-  return {
-    show: i.fronted === 0,
-    done: steps.filter((s) => s.state === 'done').length,
-    steps,
   };
 }
 
@@ -531,7 +540,7 @@ export const fleetTones = (rows: ReadonlyArray<Pick<NodeRow, 'dot'>>): UiTone[] 
 
 /**
  * The fleet chip's words: the Action needed count (`actionSummary`, the same
- * number as the Overview's verdict and badge), else what the dots say.
+ * number as the Overview's queue), else what the dots say.
  * `incomplete`: a source could not be read, so "All working" would be a guess.
  */
 export function fleetChipWords(
@@ -542,8 +551,9 @@ export function fleetChipWords(
   if (a.total > 0) return { label: toLookAt(a.total), tone: a.tone };
   if (tones.length === 0) return { label: 'No nodes', tone: 'muted' };
   if (incomplete) return { label: 'Not all read', tone: 'muted' };
-  if (tones.some((t) => t === 'ok' || t === 'warn' || t === 'bad'))
-    return { label: 'All working', tone: 'ok' };
+  const warning = nodeWarning(tones);
+  if (warning) return { label: 'Check nodes', tone: warning.tone };
+  if (tones.includes('ok')) return { label: 'All working', tone: 'ok' };
   return { label: 'Not checked yet', tone: 'muted' };
 }
 

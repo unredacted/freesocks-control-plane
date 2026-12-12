@@ -7,7 +7,6 @@ import {
 } from '../../../../../shared/contracts/servers';
 import {
   fleetNodeCounts,
-  heroStats,
   nodeKey,
   nodeLines,
   overviewHeadline,
@@ -580,6 +579,47 @@ describe('review fixes', () => {
   });
 });
 
+describe('Overview node guidance', () => {
+  test('the winning status carries its own fix even if a profile is also missing', () => {
+    const rows = buildNodeRows({
+      backends: [
+        backend({ nodes: [node({ profile: null })], intents: [intent({ maintenance: true })] }),
+      ],
+      origins: [],
+      statuses: new Map(),
+    });
+    expect(rows[0]?.hint).toMatchObject({ label: 'Maintenance' });
+    expect(rows[0]?.hint?.common).toBeUndefined();
+  });
+  test('a delivery failure explains what to check on an origin added by hand', () => {
+    const rows = buildNodeRows({
+      backends: [],
+      origins: [origin('manual')],
+      statuses: new Map([
+        ['manual', status({ kind: 'needs-you', code: 'members_dark', dot: 'red' })],
+      ]),
+    });
+    expect(rows[0]?.hint).toEqual({
+      label: 'No address for members',
+      next: 'Check addresses and rendering',
+    });
+  });
+  test('a planned restart is neither online nor a confirmed outage', () => {
+    const offline = node({ online: false });
+    const rows = buildNodeRows({
+      backends: [backend({ nodes: [offline], restarting: () => true })],
+      origins: [],
+      statuses: new Map(),
+    });
+    expect(rows[0]?.hint?.label).toBe('Restarting');
+    expect(fleetNodeCounts(rows, new Map([[nodeKey('panel-a', 'n-1'), offline]]))).toEqual({
+      total: 1,
+      online: 0,
+      offline: 0,
+    });
+  });
+});
+
 describe('status pill words', () => {
   // A row's colour comes from several kinds of state (a safety pause or a
   // critical attention item is red too; a disabled or retiring node is grey),
@@ -778,11 +818,9 @@ describe('one node count', () => {
     expect(lines).toHaveLength(8);
     expect(counts).toEqual({ total: 8, online: 8, offline: 0 });
     expect(counts!.total).toBe(lines.length);
-    expect(overviewHeadline({ nodes: counts, people: null, nodesUnread: false }).lead).toBe(
-      '8 nodes online',
-    );
-    const [stat] = heroStats({ nodes: counts, fronted: null, trafficToday: null, countries: null });
-    expect(stat).toMatchObject({ label: 'Nodes online', value: 8, unit: 'of 8' });
+    expect(overviewHeadline({ nodes: counts, people: null, nodesUnread: false })).toEqual([
+      { label: 'Nodes online', value: 8, unit: 'of 8' },
+    ]);
   });
 
   test('a red origin is offline, a switched-off node is listed but not offline', () => {
@@ -802,7 +840,7 @@ describe('one node count', () => {
         nodesUnread: false,
         anyBackend: true,
       }).label,
-    ).toBe('Works');
+    ).toBe('All working');
   });
 
   test('no row, no count', () => {
