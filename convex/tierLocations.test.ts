@@ -43,6 +43,11 @@ async function world(
     preferredLocation?: string;
     /** A second Kansas City group (another server in the same location). */
     secondMciGroup?: boolean;
+    /**
+     * Chicago's panel is inactive: the healthcheck writes no stats for its
+     * group, only the panel reading has seen it there (prod's ord1 shape).
+     */
+    chiObservedOnly?: boolean;
   } = {},
 ) {
   const t = convexTest(schema, modules);
@@ -75,7 +80,7 @@ async function world(
         locationLabel: label,
         ...(allowed ? { allowedTierIds: allowed } : {}),
         config: { type: 'remnawave', baseUrl: `https://${slug}.example`, apiToken: 'tok' },
-        isActive: true,
+        isActive: !(o.chiObservedOnly && slug === 'chi'),
         priority: 0,
         keyCount: 0,
         lastHealthOkAt: now,
@@ -90,9 +95,17 @@ async function world(
       config: JSON.stringify({ squadUuids: squads }),
       updatedAt: now,
     });
+    if (o.chiObservedOnly)
+      await ctx.db.insert('panelSquads', {
+        backendServerId: chi,
+        squadUuid: SQUAD_CHI,
+        name: 'Freedom-WebSocket',
+        inboundUuids: [],
+        observedAt: now,
+      });
     for (const [serverId, placement, usersOnline] of [
       [mci, SQUAD_MCI, 50],
-      [chi, SQUAD_CHI, 0],
+      ...(o.chiObservedOnly ? [] : ([[chi, SQUAD_CHI, 0]] as const)),
       ...(o.secondMciGroup ? ([[mci, SQUAD_MCI_2, 60]] as const) : []),
     ] as const)
       await ctx.db.insert('remnawaveNodeStats', {
@@ -315,6 +328,23 @@ describe('Switch server stays in the location', () => {
     });
     expect(res).toMatchObject({ ok: false, code: 'server.no_alternative' });
     expect((await activeSub(w))._id).toBe(w.subId);
+  });
+  test("a group seen only on another (inactive) panel is not this panel's", async () => {
+    // Prod 2026-12: the mode pool lists a Chicago group, Chicago's panel is
+    // inactive (no node stats), and the button offered a move whose PATCH named
+    // Chicago's group on the Kansas City panel, which refused it every time.
+    const w = await world({ member: true, keyAt: 'MCI', chiObservedOnly: true });
+    expect(await w.t.query(internal.account.switchServerAvailable, { userId: w.userId })).toBe(
+      false,
+    );
+    const res = await w.t.action(internal.account.switchServer, {
+      userId: w.userId,
+      reason: 'slow',
+    });
+    expect(res).toMatchObject({ ok: false, code: 'server.no_alternative' });
+    const sub = await activeSub(w);
+    expect(sub._id).toBe(w.subId);
+    expect(sub.backendPlacement).toBe(SQUAD_MCI);
   });
   test('another server in the same location is a move', async () => {
     const w = await world({ member: true, keyAt: 'MCI', secondMciGroup: true });
