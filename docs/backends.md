@@ -599,11 +599,17 @@ How a placement is chosen for Remnawave (all Remnawave-local, under
 - **Multi-backend pairing (2026-07-16):** a mode's pool may span several backends, and
   a mode group UUID only exists on its own backend — so issuance resolves the
   **(placement, backend) pair together** (`resolvePlacementTarget`): each pool mode group
-  is attributed to its backend via its `remnawaveNodeStats` row and the pick pins
-  `issueUser` to that instance (`pinServerId`). A mode group with no stats row yet
+  is attributed to its backend via its `remnawaveNodeStats` row, else (2026-12-12) via
+  the `panelSquads` row of the panel FCP read it on (`placementPanels`: the stats cron
+  covers active instances only, the panel reading every instance), and the pick pins
+  `issueUser` to that instance (`pinServerId`). A mode group neither source knows
   (bring-up) can't be attributed; the pick then falls back to the historical
   global behavior. The in-place mode switch hard-pins to the key's OWN backend and
-  falls back to a re-issue when the target mode has no mode group there. **Admin →
+  falls back to a re-issue when the target mode has no mode group there. A group seen
+  on ANOTHER panel never counts as this one's: before that, a pool listing an
+  inactive panel's group (no stats row) let "Switch server" offer a move whose PATCH
+  named that group on the key's own panel, which refused it (foreign key, `A039`)
+  on every press. **Admin →
   Remnawave** shows a read-only per-placement node-load backend
   (`GET /api/v1/admin/remnawave/node-stats`, scope `admin:servers:read`).
 - **Locations (member-facing):** a backend-server row may carry a `location` code

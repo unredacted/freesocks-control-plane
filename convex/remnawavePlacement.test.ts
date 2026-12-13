@@ -490,6 +490,99 @@ describe('resolvePlacementTarget', () => {
     ).toEqual({ placement: 'sq-unobserved', serverId: mci });
   });
 
+  describe('a group observed on another panel (no stats row there)', () => {
+    // Prod shape: each mode's pool lists one group per panel, the second panel
+    // is inactive, so the healthcheck cron never writes stats for its groups.
+    // Only the panel reading (`panelSquads`) knows where they live.
+    function observe(
+      t: ReturnType<typeof convexTest>,
+      backendServerId: Id<'backendServers'>,
+      squadUuid: string,
+    ) {
+      return t.run((ctx) =>
+        ctx.db.insert('panelSquads', {
+          backendServerId,
+          squadUuid,
+          name: squadUuid,
+          inboundUuids: [],
+          observedAt: Date.now(),
+        }),
+      );
+    }
+
+    async function twoPanels() {
+      const t = convexTest(schema, modules);
+      const mci = await seedLocatedServer(t, { slug: 'mci', location: 'MCI' });
+      const ord = await seedLocatedServer(t, { slug: 'ord', location: 'ORD', isActive: false });
+      await bindPool(t, 'freedom-ws', ['sq-mci', 'sq-ord']);
+      await seedNode(t, mci, { placement: 'sq-mci', usersOnline: 40 });
+      await observe(t, mci, 'sq-mci');
+      await observe(t, ord, 'sq-ord');
+      return { t, mci, ord };
+    }
+
+    test('an in-place switch pinned to this panel never picks it', async () => {
+      const { t, mci } = await twoPanels();
+      for (const r of [0, 0.5, 0.99]) {
+        expect(
+          await t.run((ctx) =>
+            resolvePlacementTarget(ctx.db, 'freedom-ws', {
+              onlyServerId: mci as string,
+              rand: () => r,
+            }),
+          ),
+        ).toEqual({ placement: 'sq-mci', serverId: mci });
+      }
+    });
+
+    test('switch server with nothing else on this panel resolves null (re-issue decides)', async () => {
+      const { t, mci } = await twoPanels();
+      expect(
+        await t.run((ctx) =>
+          resolvePlacementTarget(ctx.db, 'freedom-ws', {
+            onlyServerId: mci as string,
+            excludePlacement: 'sq-mci',
+          }),
+        ),
+      ).toEqual({ placement: null, serverId: null });
+    });
+
+    test('a new key is never issued into it', async () => {
+      const { t, mci } = await twoPanels();
+      expect(
+        await t.run((ctx) =>
+          resolvePlacementTarget(ctx.db, 'freedom-ws', { excludePlacement: 'sq-mci' }),
+        ),
+      ).toEqual({ placement: null, serverId: null });
+      expect(
+        await t.run((ctx) => resolvePlacementTarget(ctx.db, 'freedom-ws', { rand: () => 0.99 })),
+      ).toEqual({ placement: 'sq-mci', serverId: mci });
+    });
+
+    test('a group observed on THIS panel without stats stays eligible', async () => {
+      const { t, mci } = await twoPanels();
+      await bindPool(t, 'privacy-reality', ['sq-mci-new']);
+      await observe(t, mci, 'sq-mci-new');
+      expect(
+        await t.run((ctx) =>
+          resolvePlacementTarget(ctx.db, 'privacy-reality', { onlyServerId: mci as string }),
+        ),
+      ).toEqual({ placement: 'sq-mci-new', serverId: mci });
+    });
+
+    test('two active panels with no stats yet pair through the observation', async () => {
+      const t = convexTest(schema, modules);
+      const mci = await seedLocatedServer(t, { slug: 'mci', location: 'MCI' });
+      const ams = await seedLocatedServer(t, { slug: 'ams', location: 'AMS' });
+      await bindPool(t, 'freedom-ws', ['sq-mci', 'sq-ams']);
+      await observe(t, mci, 'sq-mci');
+      await observe(t, ams, 'sq-ams');
+      expect(
+        await t.run((ctx) => resolvePlacementTarget(ctx.db, 'freedom-ws', { location: 'AMS' })),
+      ).toEqual({ placement: 'sq-ams', serverId: ams });
+    });
+  });
+
   test('bring-up (no stats rows at all): global pick, no backend pin', async () => {
     const t = convexTest(schema, modules);
     await seedLocatedServer(t, { slug: 'mci', location: 'MCI' });

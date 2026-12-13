@@ -34,7 +34,7 @@ import {
   freedomDirectRefusal,
   freedomEdgesOnly,
 } from './lib/edges/freedomDelivery';
-import { poolFromConfig } from './lib/remnawavePlacement';
+import { placementPanels, poolFromConfig } from './lib/remnawavePlacement';
 import { hysteriaAppBackends, resolveClients } from './lib/clientCatalog';
 import { isHysteriaMode } from '../src/shared/hysteriaModes';
 
@@ -289,21 +289,14 @@ const modeRowOf = (db: DatabaseReader, slug: string) =>
     .withIndex('by_slug', (q) => q.eq('slug', slug))
     .unique();
 
-/** The backends a mode's pool has a group on (attributed through the node stats). */
+/** The backends a mode's pool has a group on (lib/remnawavePlacement.placementPanels). */
 async function backendsHosting(db: DatabaseReader, slug: string): Promise<string[]> {
   const row = await db
     .query('modePlacements')
     .withIndex('by_mode_backend', (q) => q.eq('modeSlug', slug).eq('backend', 'remnawave'))
     .unique();
-  const out = new Set<string>();
-  for (const placement of row ? poolFromConfig(row.config) : []) {
-    const stats = await db
-      .query('remnawaveNodeStats')
-      .withIndex('by_placement', (q) => q.eq('placement', placement))
-      .unique();
-    if (stats) out.add(stats.backendServerId as string);
-  }
-  return [...out];
+  const panels = await placementPanels(db, row ? poolFromConfig(row.config) : []);
+  return [...new Set(panels.values())];
 }
 
 /** The re-issue anti-downgrade gate for `backend` (see PlacementResolver). */

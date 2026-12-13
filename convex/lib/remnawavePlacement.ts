@@ -397,6 +397,51 @@ async function placementWeights(
 }
 
 /**
+ * The backend each of `placements` lives on, as far as FCP can tell: its
+ * `remnawaveNodeStats` row (the healthcheck cron's, active instances only), else
+ * the `panelSquads` row of the panel FCP observed it on (every instance FCP
+ * reads, active or not). A group UUID exists on exactly one panel, so either
+ * source is authoritative. Absent from the map = unknown (bring-up, a group
+ * made since the last read): never proof of being foreign.
+ */
+export async function placementPanels(
+  db: DatabaseReader,
+  placements: readonly string[],
+): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  const unknown: string[] = [];
+  for (const placement of placements) {
+    const row = await db
+      .query('remnawaveNodeStats')
+      .withIndex('by_placement', (q) => q.eq('placement', placement))
+      .unique();
+    if (row) out.set(placement, row.backendServerId as string);
+    else unknown.push(placement);
+  }
+  if (unknown.length === 0) return out;
+  // Operator-scale: one row per panel instance, one read per (panel, group).
+  const panels = await db
+    .query('backendServers')
+    .withIndex('by_backend_active', (q) => q.eq('backend', 'remnawave'))
+    .collect();
+  for (const placement of unknown) {
+    for (const panel of panels) {
+      const seen = await db
+        .query('panelSquads')
+        .withIndex('by_server_uuid', (q) =>
+          q.eq('backendServerId', panel._id).eq('squadUuid', placement),
+        )
+        .first();
+      if (seen) {
+        out.set(placement, panel._id as string);
+        break;
+      }
+    }
+  }
+  return out;
+}
+
+/**
  * The (placement, server) pair a NEW Remnawave key issues into — the multi-backend
  * generalization of `pickByNodeLoad`. A mode's mode group pool may span several
  * backends (one backend per location); the mode group UUID sent at issuance MUST exist on
@@ -465,15 +510,11 @@ export async function resolvePlacementTarget(
       : fullPool;
   if (pool.length === 0) return { placement: null, serverId: null };
 
-  // Attribute each pool mode group to its backend via the node-stats cache.
+  // Attribute each pool mode group to its backend (node stats, else the groups
+  // FCP has observed on each panel: `placementPanels`).
   const statsByPlacement = new Map<string, { serverId: string }>();
-  for (const placement of pool) {
-    const row = await db
-      .query('remnawaveNodeStats')
-      .withIndex('by_placement', (q) => q.eq('placement', placement))
-      .unique();
-    if (row) statsByPlacement.set(placement, { serverId: row.backendServerId as string });
-  }
+  for (const [placement, serverId] of await placementPanels(db, pool))
+    statsByPlacement.set(placement, { serverId });
 
   const activeServers = await db
     .query('backendServers')
@@ -488,10 +529,14 @@ export async function resolvePlacementTarget(
   if (opts.onlyServerId) {
     // HARD pin: the in-place switch can only use mode groups on the key's own backend.
     // Capacity (maxKeys) deliberately does NOT apply — no new key is minted, the
-    // existing one just moves mode groups on the same backend. A mode group with NO stats
-    // row can't be proven foreign, so it stays eligible (single-backend deploys
-    // and bring-up have no attribution yet); if it does turn out to be another
-    // backend's mode group, the PATCH fails and the caller falls back to a re-issue.
+    // existing one just moves mode groups on the same backend. A mode group no
+    // backend can be tied to (no stats row, never observed on any panel) can't
+    // be proven foreign, so it stays eligible (single-backend deploys and
+    // bring-up have no attribution yet); if it does turn out to be another
+    // backend's mode group, the PATCH fails and the caller falls back to a
+    // re-issue. A group observed on ANOTHER panel is foreign: a mode pooled
+    // across two locations whose second panel has no node stats (an inactive
+    // instance) must never send that panel's group to this one.
     const ids = new Set(servers.map((s) => s._id as string));
     // FCP's own check may use an instance out of the issuance pool too.
     if (opts.includeInactive)
