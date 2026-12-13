@@ -28,8 +28,10 @@ const REPO = join(CONVEX, '..');
 
 /**
  * Modules the subscription route and the member account pages call many times a second,
- * with the most zod schemas each may build at load. Measured at 291 (delivery path) and
- * 756 (account, which also loads the billing processors) when this test was written.
+ * with the most zod schemas each may build at load. Measured at 291 (delivery path), 756
+ * (account, which also loads the billing processors) and 3,574 (`http.ts`, which every HTTP
+ * request evaluates whole, including the request schemas its routes validate with) when
+ * this test was written.
  */
 const HOT_MODULES: Record<string, number> = {
   'deliveryContext.ts': 500,
@@ -45,6 +47,7 @@ const HOT_MODULES: Record<string, number> = {
   'backendServers.ts': 500,
   'lifecycle.ts': 500,
   'account.ts': 1000,
+  'http.ts': 4500,
 };
 
 /** zod's schema constructor; every schema built (and every method that copies one) runs it. */
@@ -108,15 +111,13 @@ describe('module weight: what the hot modules build at load', () => {
 /**
  * Contracts with hundreds of schemas that the backend may use only for types, except in
  * the files listed (each with why). A value import from one of these makes every module
- * that reaches the importing file build the whole contract on every call.
+ * that reaches the importing file build the whole contract on every call. Request bodies
+ * the routes validate with live in `serverRequests.ts` / `sniRequests.ts`, which the
+ * backend imports instead.
  */
 const HEAVY_CONTRACTS: Record<string, Record<string, string>> = {
-  'src/shared/contracts/servers.ts': {
-    'convex/httpServers.ts': 'validates Admin -> Servers request bodies (admin routes only)',
-  },
-  'src/shared/contracts/sni.ts': {
-    'convex/httpEdges.ts': 'validates SNI request bodies (admin routes only)',
-  },
+  'src/shared/contracts/servers.ts': {},
+  'src/shared/contracts/sni.ts': {},
   'src/shared/contracts/connectionModes.ts': {},
 };
 

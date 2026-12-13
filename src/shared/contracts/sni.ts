@@ -6,6 +6,8 @@
 import { z } from 'zod';
 import { CLIENT_CHECK_ENGINES, CLIENT_CHECK_VERDICTS } from './edgeCodes';
 
+export * from './sniRequests';
+
 export const SniConfig = z.object({
   enabled: z.boolean(),
   /** `edge.sni.autoConfirm`: FCP's own client check tests a send's names on each node. */
@@ -278,20 +280,6 @@ export const SniBinding = z.object({
   rolloutId: z.string().nullable(),
 });
 export type SniBinding = z.infer<typeof SniBinding>;
-
-/** `POST …/families/{slug}/bind`: bind a family to one REALITY transport of a backend. */
-export const SniBindRequest = z.object({
-  backendSlug: z.string(),
-  transportTag: z.string(),
-  /** The exact transport (a tag is unique per profile only). */
-  transportUuid: z.string().optional(),
-  /**
-   * Take the names the transport lists now into the family: a transport whose
-   * names were set by hand (a node FCP does not manage, an adopted node).
-   */
-  takeNames: z.boolean().optional(),
-});
-export type SniBindRequest = z.infer<typeof SniBindRequest>;
 
 export const SniFamilyDetail = z.object({
   family: SniFamilySummary,
@@ -947,22 +935,6 @@ export const SniTransportsView = z.object({
   transports: z.array(SniTransport),
 });
 export type SniTransportsView = z.infer<typeof SniTransportsView>;
-
-/** `POST sni/transports/manage`. */
-export const SniManageRequest = z.object({
-  backendSlug: z.string().min(1),
-  transportUuid: z.string().min(1),
-  /** Only work out the suggestions (the network); nothing is written. */
-  dryRun: z.boolean().optional(),
-  /** An existing family with the same target, instead of a new one. */
-  family: z.string().min(1).optional(),
-  network: z.string().min(1).nullable().optional(),
-  label: z.string().max(80).optional(),
-  requireH2: z.boolean().optional(),
-  /** The node whose page asked: its place becomes an unplaced network's. */
-  nodeUuid: z.string().min(1).optional(),
-});
-export type SniManageRequest = z.infer<typeof SniManageRequest>;
 
 export const SniManageDryRun = z.object({
   dryRun: z.literal(true),

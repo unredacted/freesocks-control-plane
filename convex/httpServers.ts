@@ -52,7 +52,7 @@ import {
   type ProfilePatchOp,
   type ProfilePatchPreview,
   type TransportTemplateOp,
-} from '../src/shared/contracts/servers';
+} from '../src/shared/contracts/serverRequests';
 import { findLegacyField, LEGACY, type LegacySpec } from './lib/legacyFields';
 import type { PatchOp, TransportTemplate } from './lib/backend/patchOps';
 import { ConvexError } from 'convex/values';
