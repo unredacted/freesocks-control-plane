@@ -255,8 +255,9 @@ The rules:
 - **Backend code imports only types from a schema-heavy contract.** A constant or helper the
   backend needs lives in a zod-free file beside it (`serverTimings.ts`, `sniRules.ts`,
   `privateDelivery.ts` in `src/shared/contracts/`), re-exported by the contract so the SPA's
-  imports do not change. The HTTP route modules that validate admin request bodies
-  (`httpServers.ts`, `httpEdges.ts`) are the listed exceptions.
+  imports do not change. Request bodies the HTTP routes validate with live the same way in
+  `serverRequests.ts` and `sniRequests.ts`: `http.ts` evaluates every route module on every
+  HTTP request, subscription fetches included.
 - **Schemas the backend uses build on first use**: `lazy(() => z.object(...))` and
   `lazyRecord({ key: () => ... })` from `convex/lib/lazy.ts`, called as `Schema()` where it is
   used. A value is built at most once per evaluation.
@@ -265,9 +266,8 @@ The rules:
   value import from a schema-heavy contract. A failure there is fixed with one of the two
   rules above, not by raising the budget.
 
-`http.ts` still builds about 12,000 schemas per HTTP request, almost all of them the admin
-request-body schemas in `servers.ts` and `sni.ts` that the route modules import; making those
-lazy is the next step if HTTP-action CPU matters.
+`http.ts` builds about 3,600 schemas per HTTP request (it built about 20,000 before this),
+most of them the request schemas its routes validate with.
 
 ## 6. Cutover to Convex (P11, start fresh)
 

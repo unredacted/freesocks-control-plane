@@ -27,7 +27,7 @@ import { EDGE_DDOS_CHANGE_STATES } from './lib/edges/providers/types';
 import { namedSpareWaivesTrust } from './lib/edges/rotation';
 import { parseTargetKey } from './probes';
 import { findLegacyField, LEGACY } from './lib/legacyFields';
-import { SniBindRequest, SniManageRequest } from '../src/shared/contracts/sni';
+import { SniBindRequest, SniManageRequest } from '../src/shared/contracts/sniRequests';
 import { SniPreferencePut } from '../src/shared/contracts/sniPreferences';
 
 const PREFIX = '/api/v1/admin/edges/';
