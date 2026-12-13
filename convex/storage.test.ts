@@ -723,11 +723,134 @@ describe('a change members must see reaches every mirror in one pass', () => {
     expect(await claim()).toBe(true);
     expect(await claim()).toBe(false);
     expect(await claim()).toBe(false);
-    expect(await progress(false)).toBe(false);
+    expect((await progress(false)).again).toBe(false);
     // The end of the pass: one more round for the two requests it absorbed...
-    expect(await progress(true)).toBe(true);
+    expect((await progress(true)).again).toBe(true);
     // ...and then it is over: the next request starts a pass of its own.
-    expect(await progress(true)).toBe(false);
+    expect((await progress(true)).again).toBe(false);
     expect(await claim()).toBe(true);
   });
+
+  test('the round after absorbed requests is full when any of them asked for a full one', async () => {
+    const t = convexTest(schema, modules);
+    const claim = (full: boolean) => t.mutation(internal.mirrorProviders.claimMirrorPass, { full });
+    const done = () => t.mutation(internal.mirrorProviders.noteMirrorPass, { done: true });
+    // A change-triggered pass runs; more changes come in: the next round skips too.
+    expect(await claim(false)).toBe(true);
+    expect(await claim(false)).toBe(false);
+    expect(await done()).toEqual({ again: true, full: false });
+    // That round runs; the six-hourly sweep asks meanwhile: the round after is full,
+    // and a later change-triggered request does not turn it back.
+    expect(await claim(true)).toBe(false);
+    expect(await claim(false)).toBe(false);
+    expect(await done()).toEqual({ again: true, full: true });
+    expect(await done()).toEqual({ again: false, full: false });
+  });
+
+  test('a change-triggered pass skips a key whose delivery token has not moved, the sweep renders it', async () => {
+    vi.stubEnv('DEV_MOCK_BACKEND', '');
+    vi.stubEnv('ENVIRONMENT', 'production');
+    vi.useFakeTimers();
+    const t = convexTest(schema, modules);
+    // The copy already holds this key's body (no S3 write in this test: every pass confirms).
+    const hash = await allFormats(memberBody(pinSubscriptionToNode(RAW, 'short1').content));
+    const subId = await t.run(async (ctx) => {
+      const tierId = await ctx.db.insert('tiers', {
+        slug: 'free',
+        name: 'Free',
+        backend: 'remnawave',
+        monthlyTrafficGb: 50,
+        deviceLimit: 1,
+        hwidLimit: 1,
+        hwidEnabled: true,
+        trafficStrategy: 'MONTH',
+        isDefaultFree: true,
+        isActive: true,
+        priority: 0,
+        expirationDaysAfterMembershipLapse: 0,
+        updatedAt: Date.now(),
+      });
+      const userId = await ctx.db.insert('users', {
+        tierId,
+        status: 'active',
+        updatedAt: Date.now(),
+      });
+      const backendServerId = await ctx.db.insert('backendServers', {
+        backend: 'remnawave',
+        name: 'n1',
+        slug: 'n1',
+        config: { type: 'remnawave', baseUrl: 'https://panel.test', apiToken: 'tok' },
+        isActive: true,
+        priority: 0,
+        keyCount: 1,
+        updatedAt: Date.now(),
+      });
+      await ctx.db.insert('mirrorProviders', {
+        name: 'p1',
+        endpoint: 'https://s3.invalid',
+        bucket: 'b',
+        publicUrl: 'https://cdn.test',
+        region: 'auto',
+        accessKeyId: 'ak',
+        secretAccessKey: 'sk',
+        isActive: true,
+        priority: 0,
+        updatedAt: Date.now(),
+      });
+      return ctx.db.insert('subscriptions', {
+        userId,
+        backend: 'remnawave',
+        backendUserId: 'k1',
+        backendShortId: 'short1',
+        backendServerId,
+        subscriptionUrl: 'https://panel.test/sub/short1',
+        subscriptionMirrors: [{ provider: 'p1', publicUrl: 'https://cdn.test/x', objectPath: 'x' }],
+        rawContentHash: hash,
+        state: 'active',
+        updatedAt: Date.now(),
+      });
+    });
+    const fetches = vi.fn(async () => new Response(RAW, { status: 200 }));
+    vi.stubGlobal('fetch', fetches);
+    const panelFetches = () =>
+      fetches.mock.calls.filter((c) => String((c as unknown[])[0]).startsWith('https://panel.test'))
+        .length;
+    const changed = async () => {
+      await t.run((ctx) => scheduleMirrorRefresh(ctx));
+      await t.finishAllScheduledFunctions(vi.runAllTimers);
+    };
+    const copyRow = () =>
+      t.run(async (ctx) =>
+        ctx.db
+          .query('mirrorCopies')
+          .withIndex('by_subscription', (q) => q.eq('subscriptionId', subId))
+          .first(),
+      );
+
+    // No token yet (a legacy mirror): the change-triggered pass renders the key and the
+    // copy now records the token it holds a body for.
+    await changed();
+    expect(panelFetches()).toBe(MIRROR_FORMATS.length);
+    const row = await copyRow();
+    expect(row).toMatchObject({ state: 'in_sync' });
+    expect(row!.servedToken).toEqual(expect.any(String));
+    expect(row!.servedNodes).toHaveLength(MIRROR_FORMATS.length);
+
+    // Nothing this key is served moved: the next change-triggered pass fetches nothing.
+    await changed();
+    expect(panelFetches()).toBe(MIRROR_FORMATS.length);
+
+    // The key's own delivery moved (a server or mode switch bumps deliveryRev): rendered again.
+    await t.run(async (ctx) => {
+      const sub = (await ctx.db.get(subId))!;
+      await ctx.db.patch(subId, { deliveryRev: (sub.deliveryRev ?? 0) + 1 });
+    });
+    await changed();
+    expect(panelFetches()).toBe(2 * MIRROR_FORMATS.length);
+
+    // The six-hourly sweep renders every key, unchanged or not.
+    await t.action(internal.storage.refreshActiveMirrors, {});
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    expect(panelFetches()).toBe(3 * MIRROR_FORMATS.length);
+  }, 60_000);
 });

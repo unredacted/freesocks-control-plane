@@ -4,11 +4,11 @@
  *
  * Convex evaluates a function's whole module graph in a fresh context on every call, so
  * whatever those modules build at load (a zod schema, a table derived from one) is paid
- * for by every call, used or not. On prod in December 2026 a query that read one document
- * took about 100 ms of CPU because its graph built about 18,000 zod schemas on each call
+ * for by every call, used or not: a query that reads one document once cost many times
+ * its database work because its graph built about 18,000 zod schemas on each call
  * (docs/convex-self-hosting.md "Module weight"). This test bundles each hot module the
  * way the Convex CLI does, evaluates it once in a fresh context and counts the zod
- * schemas built: a module over its budget fails here, before it reaches prod.
+ * schemas built: a module over its budget fails here, before it is deployed.
  *
  * Fixing a failure: build the schema on first use (`lazy` / `lazyRecord` in
  * convex/lib/lazy.ts), or import the constant or helper you need from a zod-free file
@@ -99,9 +99,9 @@ async function zodSchemasBuiltAtLoad(entry: string): Promise<number> {
  * The modules a subscription fetch runs, many times a second. Each loads only what that
  * path uses: no zod at all, and none of these hubs, whose graphs reach most of the
  * backend (the backend registry and its adapters, the provider templates, the setup and
- * enrolment machinery). Measured on prod's Convex image in December 2026, a call into a
- * module that reached `nodeIntents.ts` cost about 12 ms of CPU locally (about 55 ms on
- * prod) against 0.8 ms for an empty module. A helper the delivery path needs from a hub
+ * enrolment machinery). Measured locally on the pinned Convex backend image, a call into
+ * a module that reached `nodeIntents.ts` cost about 12 ms of CPU against 0.8 ms for an
+ * empty module. A helper the delivery path needs from a hub
  * moves to a light module the hub re-exports (`lib/backend/nodeReads.ts`,
  * `lib/edges/relayReads.ts`, `lib/edges/providerFacts.ts` and others).
  */

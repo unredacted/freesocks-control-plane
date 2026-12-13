@@ -86,9 +86,15 @@ function syncOf(c: Copy): CopySync {
   };
 }
 
-/** Write a copy's new sync (absent fields cleared) and bump the counter when its state moved. */
+/**
+ * Write a copy's new sync (absent fields cleared) and bump the counter when its state moved.
+ * The served token is cleared too unless `extra` sets it: it stands only for the copy's
+ * latest write being a clean, current check (`recordCheck`).
+ */
 async function writeSync(ctx: MutationCtx, row: Copy, next: CopySync, extra: Partial<Copy> = {}) {
   await ctx.db.patch(row._id, {
+    servedToken: undefined,
+    servedNodes: undefined,
     reason: undefined,
     checkedAt: undefined,
     syncedAt: undefined,
@@ -281,7 +287,16 @@ export interface MirrorItem {
    * What each copy holds as far as FCP knows (null = unknown): the per-copy
    * skip-if-unchanged; and the formats its objects were written in.
    */
-  copies: { provider: string; objectHash: string | null; formats: MirrorFormat[] }[];
+  copies: {
+    provider: string;
+    objectHash: string | null;
+    formats: MirrorFormat[];
+    /** The ledger's view, for a change-triggered pass's skip (absent: a legacy mirror). */
+    state?: Doc<'mirrorCopies'>['state'];
+    servedHash?: string;
+    servedToken?: string;
+    servedNodes?: string[];
+  }[];
   /** The row's `deliveryRev` at read: an upload that outlives an in-place move stamps nothing. */
   deliveryRev: number;
   /** The row's `countryRev` at read: a check that straddles a country change records no sync. */
@@ -317,7 +332,16 @@ export async function mirrorItemOf(
     copies: s.subscriptionMirrors.map((m) => {
       const row = rows.find((r) => r.provider === m.provider);
       const formats = mirrorFormatsOf(m);
-      if (row) return { provider: m.provider, objectHash: row.objectHash ?? null, formats };
+      if (row)
+        return {
+          provider: m.provider,
+          objectHash: row.objectHash ?? null,
+          formats,
+          state: row.state,
+          ...(row.servedHash ? { servedHash: row.servedHash } : {}),
+          ...(row.servedToken ? { servedToken: row.servedToken } : {}),
+          ...(row.servedNodes ? { servedNodes: row.servedNodes } : {}),
+        };
       return {
         provider: m.provider,
         objectHash: m.status !== 'failed' ? (s.rawContentHash ?? null) : null,
@@ -435,7 +459,14 @@ export const recordCheck = internalMutation({
     countryRev: v.number(),
     at: v.number(),
     served: v.union(
-      v.object({ hash: v.string(), epoch: v.union(v.number(), v.null()), stub: v.boolean() }),
+      v.object({
+        hash: v.string(),
+        epoch: v.union(v.number(), v.null()),
+        stub: v.boolean(),
+        /** The delivery token the body was rendered under, and each format's node. */
+        token: v.optional(v.string()),
+        nodes: v.optional(v.array(v.string())),
+      }),
       v.null(),
     ),
     outcomes: v.array(v.object({ provider: v.string(), outcome: outcomeValidator })),
@@ -458,7 +489,15 @@ export const recordCheck = internalMutation({
       const next = afterCheck(syncOf(row), o, a.at, current ? a.served : null);
       // A write that a move overtook keeps the reason the move gave it.
       if (!current && o.kind === 'uploaded' && row.state === 'stale') next.reason = row.reason;
-      await writeSync(ctx, row, next);
+      // The token the copy is now known to hold a body for: only a confirmation
+      // or a clean write of a current check sets it; anything else clears it, so
+      // a change-triggered pass renders the key again.
+      const clean = o.kind === 'confirmed' || (o.kind === 'uploaded' && !o.moved);
+      const token =
+        current && clean && next.state === 'in_sync' && a.served?.token && a.served.nodes
+          ? { servedToken: a.served.token, servedNodes: a.served.nodes }
+          : { servedToken: undefined, servedNodes: undefined };
+      await writeSync(ctx, row, next, token);
       recorded++;
     }
     return { recorded };

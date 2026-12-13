@@ -243,10 +243,10 @@ runs again each time. So anything a module builds at load (a zod schema, a table
 one, a registry of either) costs CPU on every call of every function that can reach it, whether
 the call uses it or not.
 
-In December 2026 this was most of the prod backend's CPU. The delivery path (`deliveryContext`,
-`subscriptions`, `edgeRender` and the rest) reached about 18,000 zod schema constructions per
-evaluation, so a query that read one document took about 100 ms of CPU, and each subscription
-fetch makes about a dozen such calls. Most of it came from two client contracts (`servers.ts`
+The delivery path (`deliveryContext`, `subscriptions`, `edgeRender` and the rest) once reached
+about 18,000 zod schema constructions per evaluation, so a query that read one document cost
+many times its database work, and each subscription fetch makes about a dozen such calls. Most
+of it came from two client contracts (`servers.ts`
 and `sni.ts`, hundreds of schemas each) imported for one constant and three slug helpers, plus
 the provider template, Remnawave response and edge account-settings schemas, all built at load.
 
@@ -274,11 +274,11 @@ The rules:
   contract is refused. A failure there is fixed with one of the rules above, not by raising
   a budget or listing an exception.
 
-What costs is code that RUNS at load, not code size. Measured on prod's Convex image, idle,
-CPU per call: an empty module 0.8 ms; 2.2 MiB of code inside a function that never runs,
-700 KiB of word-list data or 12,000 plain constants, all still 0.8 ms; 12,000 exports about
-13 ms; zod's own setup 2.3 ms; a module reaching `nodeIntents` about 12 ms (about 55 ms on
-prod). So a heavy module only costs the calls whose graph reaches it.
+What costs is code that RUNS at load, not code size. Measured locally on the pinned Convex
+backend image, idle, CPU per call: an empty module 0.8 ms; 2.2 MiB of code inside a function
+that never runs, 700 KiB of word-list data or 12,000 plain constants, all still 0.8 ms; 12,000
+exports about 13 ms; zod's own setup 2.3 ms; a module reaching `nodeIntents` about 12 ms. So a
+heavy module only costs the calls whose graph reaches it.
 
 `http.ts` builds about 3,600 schemas per HTTP request (it built about 20,000 before this),
 most of them the request schemas its routes validate with.
