@@ -1115,6 +1115,9 @@ async function refreshOneSubMirrors(
       hash,
       epoch: rendered.renderedEpoch,
       stub: rendered.validated?.stub === true,
+      // What a change-triggered pass compares to skip this key next time.
+      token: tokenBefore,
+      nodes: nodes.map((n) => n ?? ''),
     };
     const heldOf = (name: string) => sub.copies.find((c) => c.provider === name)?.objectHash;
     // Formats a copy held that the key no longer keeps (its backend changed
@@ -1427,6 +1430,13 @@ const PASS_RUN_BUDGET_MS = 4 * 60_000;
 interface PassArgs {
   cursor: string | null;
   pass?: 'start' | 'continue';
+  /**
+   * A change-triggered round (`scheduleMirrorRefresh`): a key whose every copy holds the
+   * body last rendered for it, under a delivery token that has not moved since, is skipped
+   * without a fetch (`unchangedSinceLastRender`). Absent: every key is rendered (the
+   * six-hourly sweep, which also catches what changed on the panel's side).
+   */
+  skipUnchanged?: boolean;
   /** Paging the active keys (the one pass that gives legacy mirrors their ledger rows). */
   seed?: boolean;
   /** The key the previous page ended on (refreshed whole: skip the rest of its copies). */
@@ -1446,23 +1456,29 @@ interface PassArgs {
 async function runMirrorPass(
   ctx: ActionCtx,
   a: PassArgs,
-): Promise<{ refreshed: number; scanned: number; done: boolean }> {
+): Promise<{ refreshed: number; scanned: number; skipped: number; done: boolean }> {
   const set = await refreshSet(ctx);
   if (set.byName.size === 0) {
     // No mirror to keep: a running pass ends here (a request it absorbed
     // goes round once more and ends the same way), a new one never starts.
-    if (
-      a.pass === 'continue' &&
-      (await ctx.runMutation(internal.mirrorProviders.noteMirrorPass, { done: true }))
-    )
-      await ctx.scheduler.runAfter(0, internal.storage.drainMirrors, {
-        cursor: null,
-        pass: 'continue',
-      });
-    return { refreshed: 0, scanned: 0, done: true };
+    if (a.pass === 'continue') {
+      const r = await ctx.runMutation(internal.mirrorProviders.noteMirrorPass, { done: true });
+      if (r.again)
+        await ctx.scheduler.runAfter(0, internal.storage.drainMirrors, {
+          cursor: null,
+          pass: 'continue',
+          ...(r.full ? {} : { skipUnchanged: true }),
+        });
+    }
+    return { refreshed: 0, scanned: 0, skipped: 0, done: true };
   }
-  if (a.pass === 'start' && !(await ctx.runMutation(internal.mirrorProviders.claimMirrorPass, {})))
-    return { refreshed: 0, scanned: 0, done: true };
+  if (
+    a.pass === 'start' &&
+    !(await ctx.runMutation(internal.mirrorProviders.claimMirrorPass, {
+      full: a.skipUnchanged !== true,
+    }))
+  )
+    return { refreshed: 0, scanned: 0, skipped: 0, done: true };
   const next = a.pass ? ('continue' as const) : undefined;
   const seed = a.seed ?? !(await ctx.runQuery(internal.mirrorCopies.isSeeded, {}));
   const deadline = Date.now() + PASS_RUN_BUDGET_MS;
@@ -1470,6 +1486,7 @@ async function runMirrorPass(
   let after = a.after;
   let refreshed = 0;
   let scanned = 0;
+  let skipped = 0;
   for (;;) {
     // Annotated (not inferred) to break the internal-API self-reference cycle.
     const res: MirrorPage = seed
@@ -1481,21 +1498,26 @@ async function runMirrorPass(
         });
     for (const item of res.items) {
       scanned++;
+      if (a.skipUnchanged && (await unchangedSinceLastRender(ctx, set, item))) {
+        skipped++;
+        continue;
+      }
       if ((await refreshOneSubMirrors(ctx, set, item)).length > 0) refreshed++;
     }
     after = res.items.at(-1)?.id ?? after;
     if (res.isDone) {
       if (seed) await ctx.runMutation(internal.mirrorCopies.markSeeded, {});
       // A request that came in meanwhile: once more from the first key.
-      if (
-        a.pass &&
-        (await ctx.runMutation(internal.mirrorProviders.noteMirrorPass, { done: true }))
-      )
-        await ctx.scheduler.runAfter(0, internal.storage.drainMirrors, {
-          cursor: null,
-          pass: next,
-        });
-      return { refreshed, scanned, done: true };
+      if (a.pass) {
+        const r = await ctx.runMutation(internal.mirrorProviders.noteMirrorPass, { done: true });
+        if (r.again)
+          await ctx.scheduler.runAfter(0, internal.storage.drainMirrors, {
+            cursor: null,
+            pass: next,
+            ...(r.full ? {} : { skipUnchanged: true }),
+          });
+      }
+      return { refreshed, scanned, skipped, done: true };
     }
     cursor = res.continueCursor;
     if (Date.now() >= deadline) break;
@@ -1506,8 +1528,48 @@ async function runMirrorPass(
     seed,
     ...(after ? { after } : {}),
     ...(next ? { pass: next } : {}),
+    ...(a.skipUnchanged ? { skipUnchanged: true } : {}),
   });
-  return { refreshed, scanned, done: false };
+  return { refreshed, scanned, skipped, done: false };
+}
+
+/**
+ * Whether a change-triggered round may skip this key without fetching it: every copy is
+ * in sync and holds the body last rendered for it (`servedHash`), all under one recorded
+ * delivery token, and the token computed now for the same nodes is that one. The token is
+ * what the fronted route's body cache keys on too (the place's delivery epoch, the key's
+ * delivery and country revisions, its address lane), so a change that alters what this
+ * key may be served moves it. A copy of a provider being removed, or one the ledger does
+ * not describe (a legacy mirror), is never skipped.
+ */
+async function unchangedSinceLastRender(
+  ctx: ActionCtx,
+  set: RefreshSet,
+  item: MirrorItem,
+): Promise<boolean> {
+  if (!item.objectPath || item.providers.length === 0) return false;
+  if (item.providers.some((n) => !set.byName.has(n))) return false;
+  const copies = item.providers.map((n) => item.copies.find((c) => c.provider === n));
+  const first = copies[0];
+  if (!first?.servedToken || !first.servedNodes) return false;
+  const nodesKey = first.servedNodes.join('\n');
+  for (const c of copies)
+    if (
+      !c ||
+      c.state !== 'in_sync' ||
+      !c.objectHash ||
+      c.objectHash !== c.servedHash ||
+      c.servedToken !== first.servedToken ||
+      (c.servedNodes ?? []).join('\n') !== nodesKey
+    )
+      return false;
+  const now = await mirrorToken(
+    ctx,
+    item.id,
+    item.backendServerId,
+    first.servedNodes.map((n) => n || undefined),
+  );
+  return now === first.servedToken;
 }
 
 /** A mirror pass, started now (`scheduleMirrorRefresh`) or continued from its cursor (`runMirrorPass`). */
@@ -1517,8 +1579,12 @@ export const drainMirrors = internalAction({
     pass: v.optional(v.union(v.literal('start'), v.literal('continue'))),
     seed: v.optional(v.boolean()),
     after: v.optional(v.id('subscriptions')),
+    skipUnchanged: v.optional(v.boolean()),
   },
-  handler: async (ctx, a): Promise<{ refreshed: number; scanned: number; done: boolean }> =>
+  handler: async (
+    ctx,
+    a,
+  ): Promise<{ refreshed: number; scanned: number; skipped: number; done: boolean }> =>
     runMirrorPass(ctx, a),
 });
 

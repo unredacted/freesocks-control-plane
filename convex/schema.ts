@@ -1185,6 +1185,13 @@ export default defineSchema({
     servedEpoch: v.optional(v.union(v.number(), v.null())),
     // The served body is the unavailable stub (an edge-required place with nothing to render).
     stub: v.optional(v.boolean()),
+    // The delivery token the confirmed body was rendered under (storage.ts
+    // `mirrorToken`) and the node each format's body resolved to ('' = none).
+    // Set only when the copy was confirmed or written with no policy move; a
+    // change-triggered pass skips a key whose token has not moved since
+    // (docs/mirrors.md "Passes"). Holds no content and no address.
+    servedToken: v.optional(v.string()),
+    servedNodes: v.optional(v.array(v.string())),
     // Consecutive failed attempts, and the last failure.
     failures: v.number(),
     lastError: v.optional(v.string()),

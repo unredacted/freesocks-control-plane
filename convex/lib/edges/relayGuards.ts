@@ -131,13 +131,20 @@ export async function assertNoRotationOrQuarantine(db: DatabaseReader, origin: D
 
 /**
  * Members must stop receiving what changed (an edge left the pool, a node was
- * closed, a binding claimed or released): every mirrored key is rendered again
- * in ONE full pass from the first key to the last (`storage.drainMirrors`),
- * not the six-hourly sweep's window of a few thousand keys. Requests while a
- * pass runs coalesce into one more round of it.
+ * closed, a binding claimed or released): ONE pass over every mirrored key from
+ * the first to the last (`storage.drainMirrors`) renders again each key whose
+ * delivery token moved, and skips the others without a fetch; the six-hourly
+ * sweep renders every key. Requests while a pass runs coalesce into one more
+ * round of it.
  */
 export async function scheduleMirrorRefresh(ctx: MutationCtx) {
-  await ctx.scheduler.runAfter(0, internal.storage.drainMirrors, { cursor: null, pass: 'start' });
+  // A change-triggered round: keys whose delivery token did not move are skipped
+  // (convex/storage.ts `unchangedSinceLastRender`); the six-hourly sweep renders all.
+  await ctx.scheduler.runAfter(0, internal.storage.drainMirrors, {
+    cursor: null,
+    pass: 'start',
+    skipUnchanged: true,
+  });
 }
 
 /**

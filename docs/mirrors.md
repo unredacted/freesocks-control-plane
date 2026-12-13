@@ -72,10 +72,19 @@ flow, "Trouble connecting?", right under the key on `/account` and `/get-account
   same URLs). The account card says "This also shapes your mirror links." on a key with mirrors and
   warns that Automatic leaves them with no country. A privacy-family key keeps the old transient
   region picker.
-- **Keeping it current.** A full pass (`storage.drainMirrors`) re-renders every mirrored key and
-  rewrites each copy whose object does not hold that body. It runs every six hours
-  (`mirror-refresh`) and at once for any change members must see (an edge leaves the pool, a node
-  closes, a key is held or released, lanes move: `scheduleMirrorRefresh`). One key's own changes
+- **Keeping it current.** A pass (`storage.drainMirrors`) visits every mirrored key and rewrites
+  each copy whose object does not hold the body FCP serves now. The six-hourly sweep
+  (`mirror-refresh`) renders every key, so it also catches what changed on the panel's side. A
+  change members must see (an edge leaves the pool, a node closes, a key is held or released,
+  lanes move: `scheduleMirrorRefresh`) starts a pass at once that renders only the keys it can
+  affect: a key whose every copy holds the body last rendered for it, under a delivery token that
+  has not moved since, is skipped without a fetch (`unchangedSinceLastRender`). The token is the
+  one the fronted route's body cache keys on (the place's delivery epoch, the key's delivery and
+  country revisions, its address lane), recorded on the copy (`servedToken`, `servedNodes`) only
+  by a clean, current check and cleared by any other write to the copy. Before this, every such
+  change re-rendered and re-fetched every mirrored key in three formats, and with changes arriving
+  more often than a pass takes, the passes ran back to back. Requests while a pass runs coalesce
+  into one more round; that round is full if any of them was the sweep. One key's own changes
   refresh only that key, at once: a mode or server switch or a pin rotation
   (`invalidateDelivery`), the member's country (`setStoredCountry`), a re-issue that carries the
   mirror. The pass pages the ledger, so its cost follows the mirrors members asked for, not every

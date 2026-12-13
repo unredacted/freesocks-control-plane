@@ -199,6 +199,8 @@ const MIRROR_PASS_STALE_MS = 30 * 60_000;
 interface MirrorPass {
   running: boolean;
   again: boolean;
+  /** A request absorbed for the next round asked for a FULL round (every key rendered). */
+  againFull?: boolean;
   at: number;
 }
 
@@ -226,33 +228,52 @@ async function writeMirrorPass(
   else await ctx.db.insert('appState', { key: MIRROR_PASS_KEY, value, updatedAt: Date.now() });
 }
 
-/** A requested pass starts: true = it is THE pass now; false = one runs and goes round again. */
+/**
+ * A requested pass starts: true = it is THE pass now; false = one runs and goes round
+ * again. `full` (the default): the round renders every key; false: a change-triggered
+ * round, which skips keys whose delivery token has not moved (storage.ts). One full
+ * request among those absorbed makes the next round full.
+ */
 export const claimMirrorPass = internalMutation({
-  args: {},
-  handler: async (ctx): Promise<boolean> => {
+  args: { full: v.optional(v.boolean()) },
+  handler: async (ctx, { full }): Promise<boolean> => {
     const now = Date.now();
+    const wantsFull = full !== false;
     const { row, pass } = await mirrorPassOf(ctx.db);
     if (pass.running && pass.at > now - MIRROR_PASS_STALE_MS) {
-      if (!pass.again) await writeMirrorPass(ctx, row, { ...pass, again: true });
+      if (!pass.again || (wantsFull && !pass.againFull))
+        await writeMirrorPass(ctx, row, {
+          ...pass,
+          again: true,
+          againFull: pass.againFull === true || wantsFull,
+        });
       return false;
     }
-    await writeMirrorPass(ctx, row, { running: true, again: false, at: now });
+    await writeMirrorPass(ctx, row, { running: true, again: false, againFull: false, at: now });
     return true;
   },
 });
 
-/** The pass finished a run (`done`: it reached the last key). Returns whether it goes round again. */
+/**
+ * The pass finished a run (`done`: it reached the last key). Returns whether it goes round
+ * again, and whether that round is a full one (a full request was among those absorbed).
+ */
 export const noteMirrorPass = internalMutation({
   args: { done: v.boolean() },
-  handler: async (ctx, { done }): Promise<boolean> => {
+  handler: async (ctx, { done }): Promise<{ again: boolean; full: boolean }> => {
     const now = Date.now();
     const { row, pass } = await mirrorPassOf(ctx.db);
     if (!done) {
       await writeMirrorPass(ctx, row, { ...pass, running: true, at: now });
-      return false;
+      return { again: false, full: false };
     }
-    await writeMirrorPass(ctx, row, { running: pass.again, again: false, at: now });
-    return pass.again;
+    await writeMirrorPass(ctx, row, {
+      running: pass.again,
+      again: false,
+      againFull: false,
+      at: now,
+    });
+    return { again: pass.again, full: pass.again && pass.againFull === true };
   },
 });
 
