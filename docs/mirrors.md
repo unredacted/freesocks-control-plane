@@ -81,9 +81,9 @@ flow, "Trouble connecting?", right under the key on `/account` and `/get-account
   has not moved since, is skipped without a fetch (`unchangedSinceLastRender`). The token is the
   one the fronted route's body cache keys on (the place's delivery epoch, the key's delivery and
   country revisions, its address lane), recorded on the copy (`servedToken`, `servedNodes`) only
-  by a clean, current check and cleared by any other write to the copy. Before this, every such
-  change re-rendered and re-fetched every mirrored key in three formats, and with changes arriving
-  more often than a pass takes, the passes ran back to back. Requests while a pass runs coalesce
+  by a clean, current check and cleared by any other write to the copy, so a burst of changes
+  costs the keys they reach, not three fetches and renders of every mirrored key each. Requests
+  while a pass runs coalesce
   into one more round; that round is full if any of them was the sweep. One key's own changes
   refresh only that key, at once: a mode or server switch or a pin rotation
   (`invalidateDelivery`), the member's country (`setStoredCountry`), a re-issue that carries the

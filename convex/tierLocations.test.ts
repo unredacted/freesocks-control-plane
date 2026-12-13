@@ -44,8 +44,8 @@ async function world(
     /** A second Kansas City group (another server in the same location). */
     secondMciGroup?: boolean;
     /**
-     * Chicago's panel is inactive: the healthcheck writes no stats for its
-     * group, only the panel reading has seen it there (prod's ord1 shape).
+     * The second panel is inactive: the healthcheck writes no stats for its
+     * group, only the panel reading has seen it there.
      */
     chiObservedOnly?: boolean;
   } = {},
@@ -330,9 +330,9 @@ describe('Switch server stays in the location', () => {
     expect((await activeSub(w))._id).toBe(w.subId);
   });
   test("a group seen only on another (inactive) panel is not this panel's", async () => {
-    // Prod 2026-12: the mode pool lists a Chicago group, Chicago's panel is
-    // inactive (no node stats), and the button offered a move whose PATCH named
-    // Chicago's group on the Kansas City panel, which refused it every time.
+    // The mode pool lists a group of an inactive panel (no node stats): the button
+    // must not offer a move whose PATCH would name that group on this key's own
+    // panel, which refuses it.
     const w = await world({ member: true, keyAt: 'MCI', chiObservedOnly: true });
     expect(await w.t.query(internal.account.switchServerAvailable, { userId: w.userId })).toBe(
       false,
