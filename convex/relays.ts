@@ -127,6 +127,19 @@ export {
   scheduleMirrorRefresh,
 } from './lib/edges/relayGuards';
 import { audienceForPublish } from './edgeAudiences';
+import {
+  deliveryBindingFor,
+  refreshTemplateEdges,
+  relayForBackendNode,
+  todayKey,
+} from './lib/edges/relayReads';
+// Delivery-path reads live in lib/edges/relayReads.ts (module weight); re-exported here.
+export {
+  deliveryBindingFor,
+  refreshTemplateEdges,
+  relayForBackendNode,
+  todayKey,
+} from './lib/edges/relayReads';
 
 type Db = DatabaseReader;
 
@@ -313,35 +326,6 @@ async function settleDeliveryBinding(
   }
   // keep-dark: the binding stays active with the departed slug; members on the
   // node stay unavailable until another origin claims it (or an operator releases).
-}
-
-/** The active binding covering (backend server, node) or the whole server; null = raw delivery. */
-export async function deliveryBindingFor(
-  db: Db,
-  backendServerId: Id<'backendServers'>,
-  nodeName: string | undefined,
-): Promise<Doc<'edgeDeliveryBindings'> | null> {
-  if (nodeName) {
-    // A name a renamed node had (a pin not drained yet) is that node's binding.
-    for (const name of [nodeName, await currentNodeName(db, backendServerId, nodeName)]) {
-      if (!name) continue;
-      const byNode = await db
-        .query('edgeDeliveryBindings')
-        .withIndex('by_server_node', (q) =>
-          q.eq('backendServerId', backendServerId).eq('nodeName', name),
-        )
-        .unique();
-      if (byNode && byNode.state === 'active') return byNode;
-      if (byNode) break;
-    }
-  }
-  const byServer = await db
-    .query('edgeDeliveryBindings')
-    .withIndex('by_server_node', (q) =>
-      q.eq('backendServerId', backendServerId).eq('nodeName', undefined),
-    )
-    .unique();
-  return byServer && byServer.state === 'active' ? byServer : null;
 }
 
 /** Operator release of a `keep-dark` binding left behind by a deleted origin. */
@@ -574,10 +558,6 @@ export function mapRelayAdmin(
   };
 }
 
-export function todayKey(now = Date.now()): string {
-  return new Date(now).toISOString().slice(0, 10);
-}
-
 // --- reads --------------------------------------------------------------------------------------
 
 export const listForAdmin = internalQuery({
@@ -615,33 +595,6 @@ export const listEnabled = internalQuery({
       .withIndex('by_enabled', (q) => q.eq('enabled', true))
       .collect(),
 });
-
-/**
- * The origin behind a subscription's resolved place: the backend node it was
- * pinned to, or the whole backend server. The attribution + render lookup.
- */
-export async function relayForBackendNode(
-  db: Db,
-  backendServerId: Id<'backendServers'>,
-  nodeName: string | undefined,
-): Promise<Doc<'relays'> | null> {
-  if (nodeName) {
-    // A name a renamed node had (a pin not drained yet) is that node's origin.
-    for (const name of [nodeName, await currentNodeName(db, backendServerId, nodeName)]) {
-      if (!name) continue;
-      const byNode = await db
-        .query('relays')
-        .withIndex('by_node', (q) => q.eq('backendServerId', backendServerId).eq('nodeName', name))
-        .unique();
-      if (byNode) return byNode;
-    }
-  }
-  const rows = await db
-    .query('relays')
-    .withIndex('by_backend_server', (q) => q.eq('backendServerId', backendServerId))
-    .collect();
-  return rows.find((r) => r.origin.kind === 'backend-server') ?? null;
-}
 
 // --- validation ---------------------------------------------------------------------------------
 
@@ -1914,27 +1867,6 @@ export async function checkPublishable(
   if (edge.managed && !providerHealthSatisfies(edge.provider, edge.health, requireHealth))
     return { ok: false, code: 'edge_unhealthy' };
   return { ok: true };
-}
-
-/** After a pool change: each listener's template edge = its lowest-index published edge. */
-export async function refreshTemplateEdges(ctx: MutationCtx, origin: Doc<'relays'>): Promise<void> {
-  const listeners = await listenersOf(ctx, origin._id);
-  const relay = (await ctx.db.get(origin._id)) ?? origin;
-  for (const l of listeners) {
-    let pick: Id<'edges'> | undefined;
-    for (const edgeId of relay.publishedEdgeIds) {
-      if (!edgeId) continue;
-      const e = await ctx.db.get(edgeId);
-      // A contained address is never the template: the backend's Host (and
-      // every raw body) would carry it to everyone.
-      if (e && e.listenerId === l._id && e.publication === 'published' && !e.audience?.length) {
-        pick = e._id;
-        break;
-      }
-    }
-    if ((l.templateEdgeId ?? undefined) !== pick)
-      await ctx.db.patch(l._id, { templateEdgeId: pick, updatedAt: Date.now() });
-  }
 }
 
 export const publishEdge = internalMutation({

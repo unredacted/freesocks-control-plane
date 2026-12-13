@@ -14,7 +14,7 @@
  */
 import { offeredThrough } from './lib/edges/sni/router';
 import { ownCodesOf } from './lib/edges/ownPools';
-import { locationKeyOf } from './lib/edges/locations';
+import { locationKeyOf } from './lib/edges/locationKey';
 import { verificationListenersOf } from './lib/edges/verificationContext';
 import { withheldNoteOf } from './lib/edges/withheldNotes';
 import { twinRemarksOf } from './lib/edges/listenerEncryption';
@@ -60,9 +60,9 @@ import { qualificationBinding, qualificationVerdict } from './lib/edges/frontChe
 import { needsEndpointVerification, verificationCurrent } from './lib/edges/verification';
 import type { EdgeRenderContext } from './lib/edges/renderPipeline';
 import { gateToken, isCandidateEdge, type NodeGate } from './lib/backend/deliveryGate';
-import { nodeAddressesOf, nodeGateFor } from './nodeIntents';
-import { deliveryBindingFor, relayForBackendNode } from './relays';
-import { listenersOf } from './relayListeners';
+import { nodeAddressesOf, nodeGateFor } from './lib/backend/nodeReads';
+import { deliveryBindingFor, relayForBackendNode } from './lib/edges/relayReads';
+import { listenersOf } from './lib/edges/relayReads';
 import { resolveSniConfig } from './lib/sniConfig';
 import { resolveWhere } from './lib/edges/sni/country';
 import { namesJudged } from './lib/edges/sni/marks';

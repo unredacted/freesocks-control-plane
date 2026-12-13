@@ -28,7 +28,7 @@ import type { Doc, Id } from './_generated/dataModel';
 import { v } from 'convex/values';
 import { internal } from './_generated/api';
 import { recordHeartbeat } from './cronHeartbeat';
-import { locationKeyOf } from './lib/edges/locations';
+import { locationKeyOf } from './lib/edges/locationKey';
 import { edgeLayerOf } from './lib/edges/providers/capabilities';
 import type { LatencyInputs } from './lib/edges/latency';
 import type { PublishedEdge } from './lib/edges/assignment';

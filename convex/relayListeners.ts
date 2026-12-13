@@ -55,6 +55,9 @@ import {
   withCountryMarks,
 } from './lib/edges/sni/marks';
 import { listenerNetworkOf } from './lib/edges/networkScope';
+import { listenersOf } from './lib/edges/relayReads';
+// listenersOf lives in lib/edges/relayReads.ts (module weight); re-exported here.
+export { listenersOf } from './lib/edges/relayReads';
 
 export type Listener = Doc<'relayListeners'>;
 
@@ -112,16 +115,6 @@ export const listenerSpecValidator = v.object({
 });
 
 // --- reads ---------------------------------------------------------------------------------
-
-export async function listenersOf(
-  ctx: { db: DatabaseReader },
-  relayId: Id<'relays'>,
-): Promise<Listener[]> {
-  return ctx.db
-    .query('relayListeners')
-    .withIndex('by_relay', (q) => q.eq('relayId', relayId))
-    .collect();
-}
 
 export async function listenerByKey(
   ctx: { db: DatabaseReader },

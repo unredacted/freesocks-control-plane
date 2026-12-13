@@ -15,7 +15,7 @@ import {
   type FrontingAccount,
 } from './providers/capabilities';
 import type { EdgeProviderId } from '../edgeProviderIds';
-import { costTieKeys } from './pricing';
+import { costTieKeys } from './costTies';
 import { frontHostAccepted, type OriginTransport } from './layers';
 export const ROTATION_PHASES = [
   'select',

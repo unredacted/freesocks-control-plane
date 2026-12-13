@@ -28,18 +28,13 @@ const REPO = join(CONVEX, '..');
 
 /**
  * Modules the subscription route and the member account pages call many times a second,
- * with the most zod schemas each may build at load. Measured at 291 (delivery path), 756
+ * with the most zod schemas each may build at load (the delivery path itself, which builds
+ * none, is held to that below). Measured at 291 (`edgeHostHides`), 756
  * (account, which also loads the billing processors) and 3,574 (`http.ts`, which every HTTP
  * request evaluates whole, including the request schemas its routes validate with) when
  * this test was written.
  */
 const HOT_MODULES: Record<string, number> = {
-  'deliveryContext.ts': 500,
-  'subscriptions.ts': 500,
-  'edgeRender.ts': 500,
-  'freedomDelivery.ts': 500,
-  'edgeLanes.ts': 500,
-  'edgeTrust.ts': 500,
   'edgeHostHides.ts': 500,
   'memberCountry.ts': 500,
   'rateLimits.ts': 500,
@@ -99,6 +94,60 @@ async function zodSchemasBuiltAtLoad(entry: string): Promise<number> {
   });
   return ctx.__zodInits as number;
 }
+
+/**
+ * The modules a subscription fetch runs, many times a second. Each loads only what that
+ * path uses: no zod at all, and none of these hubs, whose graphs reach most of the
+ * backend (the backend registry and its adapters, the provider templates, the setup and
+ * enrolment machinery). Measured on prod's Convex image in December 2026, a call into a
+ * module that reached `nodeIntents.ts` cost about 12 ms of CPU locally (about 55 ms on
+ * prod) against 0.8 ms for an empty module. A helper the delivery path needs from a hub
+ * moves to a light module the hub re-exports (`lib/backend/nodeReads.ts`,
+ * `lib/edges/relayReads.ts`, `lib/edges/providerFacts.ts` and others).
+ */
+const DELIVERY_PATH = [
+  'deliveryContext.ts',
+  'subscriptions.ts',
+  'edgeRender.ts',
+  'freedomDelivery.ts',
+  'edgeLanes.ts',
+  'edgeTrust.ts',
+];
+const HUBS = [
+  'convex/nodeIntents.ts',
+  'convex/relays.ts',
+  'convex/relayListeners.ts',
+  'convex/backendSetup.ts',
+  'convex/lib/backends/registry.ts',
+  'convex/lib/edges/providers/templates.ts',
+  'convex/lib/edges/accountSettings.ts',
+];
+
+async function bundledInputs(entry: string): Promise<string[]> {
+  const out = await build({
+    entryPoints: [join(CONVEX, entry)],
+    bundle: true,
+    write: false,
+    format: 'esm',
+    platform: 'browser',
+    mainFields: ['module', 'main'],
+    conditions: ['convex', 'module'],
+    target: 'esnext',
+    logLevel: 'silent',
+    metafile: true,
+  });
+  return Object.keys(out.metafile.inputs).map((p) => relative(REPO, join(process.cwd(), p)));
+}
+
+describe('module weight: the delivery path loads no zod and no hub', () => {
+  for (const entry of DELIVERY_PATH) {
+    test(`${entry}`, async () => {
+      const inputs = await bundledInputs(entry);
+      expect(inputs.filter((p) => p.includes('node_modules/zod/')).slice(0, 1)).toEqual([]);
+      expect(inputs.filter((p) => HUBS.includes(p))).toEqual([]);
+    }, 30_000);
+  }
+});
 
 describe('module weight: what the hot modules build at load', () => {
   for (const [entry, budget] of Object.entries(HOT_MODULES)) {

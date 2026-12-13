@@ -40,11 +40,11 @@ import {
   bumpEpochAndRefresh,
   scheduleMirrorRefresh,
 } from './lib/edges/relayGuards';
-import { listenersOf } from './relayListeners';
+import { listenersOf } from './lib/edges/relayReads';
 import { countDeficit, keepsCounts } from './lib/edges/providerSet';
 import { setStateOf } from './lib/edges/setState';
 import { suspectedOf } from './edgeTrust';
-import { refreshTemplateEdges, todayKey } from './relays';
+import { refreshTemplateEdges, todayKey } from './lib/edges/relayReads';
 
 type Origin = Doc<'relays'>;
 type Edge = Doc<'edges'>;

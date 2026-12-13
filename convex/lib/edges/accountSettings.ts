@@ -34,6 +34,8 @@ import type { EdgeProviderId } from '../edgeProviderIds';
 import { canonicalJson } from './providers/template';
 import { addressFamily, isPublicIpLiteral } from './ip';
 import { HOSTNAME_POOL_MAX, normalizePoolInput } from './hostnamePool';
+import { EDGE_INTENT_FACTS, EDGE_OBSERVED_PLACEMENT } from './providerFacts';
+export { EDGE_INTENT_FACTS, EDGE_OBSERVED_PLACEMENT } from './providerFacts';
 
 /** One hostname of a pool: lower case, at least three labels' worth of name under a zone. */
 const POOL_HOSTNAME = lazy(() =>
@@ -351,31 +353,6 @@ export const EDGE_PLACEMENT_SETTINGS: Record<EdgeProviderId, readonly string[]> 
   projectShield: ['dnsAccountId', 'zoneId', 'zoneName', 'ipv4', 'ipv6'],
 };
 
-/**
- * Placement values a location may leave empty because the provider has a
- * default of its own that the credential test reads and the account keeps as
- * an observed fact (`observedSettings`, never a secret): the adapter config
- * takes the fact in the value's place, and a location with neither is not
- * offered (`missing`, `placeProblemOf`), so a create never goes out without it.
- */
-export const EDGE_OBSERVED_PLACEMENT: Record<
-  EdgeProviderId,
-  Readonly<Record<string, { fact: string; missing: string }>>
-> = {
-  gcore: {},
-  upcloud: {},
-  // The API key's default project (IAM), for a location with no Project id.
-  scaleway: { projectId: { fact: 'defaultProjectId', missing: 'project_unresolved' } },
-  ovh: {},
-  cloudflare: {},
-  fastly: {},
-  cloudfront: {},
-  gandi: {},
-  edgeone: {},
-  cloudflareSpectrum: {},
-  projectShield: {},
-};
-
 /** Account settings that still LOCATE every edge of the account: locked while any non-destroyed edge references it. */
 export const EDGE_LOCATING_SETTINGS: Record<EdgeProviderId, readonly string[]> = {
   gcore: [],
@@ -442,38 +419,6 @@ export const EDGE_RETEST_SETTINGS: Record<EdgeProviderId, readonly string[]> = {
  */
 export const EDGE_NEW_ACCOUNT_SETTINGS: Partial<Record<EdgeProviderId, Record<string, unknown>>> = {
   fastly: { domainModel: 'versionless' },
-};
-
-/**
- * How the provider is driven, frozen into every NEW edge's intent: `planned`
- * unless the account's setting of the same name says otherwise (an intent
- * default the operator may set, `domainModel`), while an intent without the
- * key predates it and keeps `legacy`. `edgeProviderOps.loadAdapter` gives the
- * adapter the account's choice (else `planned`) when it plans, and the edge's
- * own value (else `legacy`) afterwards.
- */
-export const EDGE_INTENT_FACTS: Record<
-  EdgeProviderId,
-  Readonly<Record<string, { planned: string; legacy: string }>>
-> = {
-  gcore: {},
-  upcloud: {},
-  scaleway: {},
-  ovh: {},
-  cloudflare: {},
-  // A versionless (Domain Management) domain instead of a version's domain;
-  // and on the zone's wildcard, a versionless domain the front activates on
-  // the wildcard's certificate (`activated`) instead of a classic one, which
-  // every wildcard front planned before it keeps (`classic`).
-  fastly: {
-    domainModel: { planned: 'versionless', legacy: 'classic' },
-    wildcardDomain: { planned: 'activated', legacy: 'classic' },
-  },
-  cloudfront: {},
-  gandi: {},
-  edgeone: {},
-  cloudflareSpectrum: {},
-  projectShield: {},
 };
 
 /**
