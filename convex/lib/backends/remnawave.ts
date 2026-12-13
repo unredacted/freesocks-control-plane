@@ -17,6 +17,7 @@
  * sees the bare id. See docs/backends.md "Remnawave API contract".
  */
 import { z } from 'zod';
+import { lazy } from '../lazy';
 import { fetchBackendProbe } from '../urlSafety';
 // The panel's User-Agent rules and FCP's rewrites of the app UAs it misreads.
 import { normalizeSubscriptionUserAgent } from './remnawaveUserAgent';
@@ -85,69 +86,73 @@ export interface RemnawaveConfig {
 // user — that would break issuance and the account view outright. Unknown
 // statuses map to 'unknown' in toState; an unknown strategy falls back to
 // NO_RESET (it only feeds the "resets in N days" hint).
-const TrafficLimitStrategy = z.enum(['NO_RESET', 'DAY', 'WEEK', 'MONTH']).catch('NO_RESET');
-const RemnawaveUserStatus = z.string();
+const TrafficLimitStrategy = lazy(() =>
+  z.enum(['NO_RESET', 'DAY', 'WEEK', 'MONTH']).catch('NO_RESET'),
+);
+const RemnawaveUserStatus = lazy(() => z.string());
 
-const RemnawaveUser = z
-  .object({
-    // Identity: 2.x backends return `uuid` (+ a numeric `id` nobody used); 3.x
-    // backends return ONLY the numeric `id`. At least one must be present
-    // (refined below) — `panelUserId()` picks the one the backend addresses by.
-    uuid: z.string().uuid().optional(),
-    id: z.number().int().nonnegative().optional(),
-    shortUuid: z.string(),
-    // The VLESS credential (present on create and get); the L7 front
-    // qualification authenticates with it. Lenient: absent on exotic backends.
-    vlessUuid: z.string().uuid().nullish(),
-    // The Trojan credential of the same user: the L7 proof of a Trojan
-    // transport authenticates with it. Lenient like the VLESS id.
-    trojanPassword: z.string().min(1).nullish(),
-    username: z.string(),
-    status: RemnawaveUserStatus,
-    trafficLimitBytes: z.number().int().nonnegative().nullable(),
-    trafficLimitStrategy: TrafficLimitStrategy,
-    // The reset anchor for the member's "resets in N days" hint. Display-only
-    // string; nullish on NO_RESET tiers / older backends (kept lenient like the
-    // device dates so a format change can't fail-parse the whole user).
-    lastTrafficResetAt: z.string().nullish(),
-    // LEGACY / CREATE-response fallback. Remnawave omits used traffic on the CREATE
-    // response (a brand-new user has used nothing) → default to 0 so issuance parses.
-    // Older backends also carried it here on GET. Newer backends moved it under
-    // `userTraffic` (below); toState prefers that and only falls back to this.
-    usedTrafficBytes: z
-      .number()
-      .int()
-      .nonnegative()
-      .nullish()
-      .transform((v) => v ?? 0),
-    // Remnawave 2.x nests per-user used traffic here on GET /api/users/{uuid}
-    // (the flat top-level `usedTrafficBytes` no longer exists on GET). Kept lenient
-    // like the device dates — a backend shape change must never fail-parse the whole
-    // user (that silent-0 masking is exactly what broke the account traffic counter).
-    // Extra siblings (lifetimeUsedTrafficBytes/…) are stripped by z.object.
-    // `onlineAt` lives here too (2.x and 3.x both nest it under userTraffic);
-    // the flat top-level `onlineAt` below is the legacy location.
-    userTraffic: z
-      .object({
-        usedTrafficBytes: z.number().int().nonnegative().nullish(),
-        onlineAt: z.string().nullish(),
-      })
-      .nullish(),
-    // Backend-side "last seen online" stamp — the closest per-user liveness signal
-    // Remnawave exposes (there is no live-connection list). Display-only string,
-    // kept lenient like the device dates; surfaced on the admin Live-details
-    // expander. Legacy flat location; toState prefers `userTraffic.onlineAt`.
-    onlineAt: z.string().nullish(),
-    expireAt: z.string().datetime().nullable(),
-    hwidDeviceLimit: z.number().int().nonnegative().nullable(),
-    // Plain string, matching the backend contract (z.string(), not .url()) — a
-    // relative or scheme-odd subscription URL must not fail-parse the user.
-    subscriptionUrl: z.string(),
-  })
-  .refine((u) => u.uuid != null || u.id != null, {
-    message: 'user carries neither uuid (Remnawave 2.x) nor id (Remnawave 3.x)',
-  });
-type RemnawaveUser = z.infer<typeof RemnawaveUser>;
+const RemnawaveUser = lazy(() =>
+  z
+    .object({
+      // Identity: 2.x backends return `uuid` (+ a numeric `id` nobody used); 3.x
+      // backends return ONLY the numeric `id`. At least one must be present
+      // (refined below) — `panelUserId()` picks the one the backend addresses by.
+      uuid: z.string().uuid().optional(),
+      id: z.number().int().nonnegative().optional(),
+      shortUuid: z.string(),
+      // The VLESS credential (present on create and get); the L7 front
+      // qualification authenticates with it. Lenient: absent on exotic backends.
+      vlessUuid: z.string().uuid().nullish(),
+      // The Trojan credential of the same user: the L7 proof of a Trojan
+      // transport authenticates with it. Lenient like the VLESS id.
+      trojanPassword: z.string().min(1).nullish(),
+      username: z.string(),
+      status: RemnawaveUserStatus(),
+      trafficLimitBytes: z.number().int().nonnegative().nullable(),
+      trafficLimitStrategy: TrafficLimitStrategy(),
+      // The reset anchor for the member's "resets in N days" hint. Display-only
+      // string; nullish on NO_RESET tiers / older backends (kept lenient like the
+      // device dates so a format change can't fail-parse the whole user).
+      lastTrafficResetAt: z.string().nullish(),
+      // LEGACY / CREATE-response fallback. Remnawave omits used traffic on the CREATE
+      // response (a brand-new user has used nothing) → default to 0 so issuance parses.
+      // Older backends also carried it here on GET. Newer backends moved it under
+      // `userTraffic` (below); toState prefers that and only falls back to this.
+      usedTrafficBytes: z
+        .number()
+        .int()
+        .nonnegative()
+        .nullish()
+        .transform((v) => v ?? 0),
+      // Remnawave 2.x nests per-user used traffic here on GET /api/users/{uuid}
+      // (the flat top-level `usedTrafficBytes` no longer exists on GET). Kept lenient
+      // like the device dates — a backend shape change must never fail-parse the whole
+      // user (that silent-0 masking is exactly what broke the account traffic counter).
+      // Extra siblings (lifetimeUsedTrafficBytes/…) are stripped by z.object.
+      // `onlineAt` lives here too (2.x and 3.x both nest it under userTraffic);
+      // the flat top-level `onlineAt` below is the legacy location.
+      userTraffic: z
+        .object({
+          usedTrafficBytes: z.number().int().nonnegative().nullish(),
+          onlineAt: z.string().nullish(),
+        })
+        .nullish(),
+      // Backend-side "last seen online" stamp — the closest per-user liveness signal
+      // Remnawave exposes (there is no live-connection list). Display-only string,
+      // kept lenient like the device dates; surfaced on the admin Live-details
+      // expander. Legacy flat location; toState prefers `userTraffic.onlineAt`.
+      onlineAt: z.string().nullish(),
+      expireAt: z.string().datetime().nullable(),
+      hwidDeviceLimit: z.number().int().nonnegative().nullable(),
+      // Plain string, matching the backend contract (z.string(), not .url()) — a
+      // relative or scheme-odd subscription URL must not fail-parse the user.
+      subscriptionUrl: z.string(),
+    })
+    .refine((u) => u.uuid != null || u.id != null, {
+      message: 'user carries neither uuid (Remnawave 2.x) nor id (Remnawave 3.x)',
+    }),
+);
+type RemnawaveUser = z.infer<ReturnType<typeof RemnawaveUser>>;
 
 /**
  * The id this backend addresses the user by: the 2.x `uuid` when present, else
@@ -178,14 +183,16 @@ function numericId(rawId: string): number {
 // userAgent/requestIp) are stripped by Zod — we deliberately do NOT surface the
 // IP or user-agent (metadata minimization). Dates are kept as plain strings
 // (display-only), so a backend date-format change can't fail-parse the whole list.
-const HwidDevice = z.object({
-  hwid: z.string(),
-  platform: z.string().nullish(),
-  deviceModel: z.string().nullish(),
-  createdAt: z.string().nullish(),
-  updatedAt: z.string().nullish(),
-});
-const HwidDevicesResponse = z.object({ devices: z.array(HwidDevice).default([]) });
+const HwidDevice = lazy(() =>
+  z.object({
+    hwid: z.string(),
+    platform: z.string().nullish(),
+    deviceModel: z.string().nullish(),
+    createdAt: z.string().nullish(),
+    updatedAt: z.string().nullish(),
+  }),
+);
+const HwidDevicesResponse = lazy(() => z.object({ devices: z.array(HwidDevice()).default([]) }));
 
 class RemnawaveApiError extends Error {
   meta?: Record<string, unknown>;
@@ -455,13 +462,14 @@ export function profilePosture(
   };
 }
 
-const ConfigProfileRow = z.object({ uuid: z.string(), name: z.string(), config: z.unknown() });
+const ConfigProfileRow = lazy(() =>
+  z.object({ uuid: z.string(), name: z.string(), config: z.unknown() }),
+);
 // The list endpoint wraps in { response: ... }; after `call` unwraps, tolerate
 // both { configProfiles: [...] } and a bare array.
-const ConfigProfilesList = z.union([
-  z.object({ configProfiles: z.array(ConfigProfileRow) }),
-  z.array(ConfigProfileRow),
-]);
+const ConfigProfilesList = lazy(() =>
+  z.union([z.object({ configProfiles: z.array(ConfigProfileRow()) }), z.array(ConfigProfileRow())]),
+);
 
 /**
  * Enforce the no-client-IP-logging posture on EVERY Remnawave config profile
@@ -489,7 +497,7 @@ export async function remnawaveHardenLogging(
   const listed = await call(cfg, {
     method: 'GET',
     path: '/api/config-profiles',
-    schema: ConfigProfilesList,
+    schema: ConfigProfilesList(),
     sensitive: true,
   });
   const rows = Array.isArray(listed) ? listed : listed.configProfiles;
@@ -503,7 +511,7 @@ export async function remnawaveHardenLogging(
       const full = await call(cfg, {
         method: 'GET',
         path: `/api/config-profiles/${p.uuid}`,
-        schema: ConfigProfileRow,
+        schema: ConfigProfileRow(),
         sensitive: true,
       });
       const merged = hardenXrayLoggingConfig(full.config);
@@ -667,7 +675,7 @@ export async function remnawaveIssueUser(
           ? [...new Set([spec.placement, ...(spec.extraPlacements ?? [])])]
           : undefined,
       },
-      schema: RemnawaveUser,
+      schema: RemnawaveUser(),
     });
   } catch (err) {
     const status = err instanceof RemnawaveApiError ? err.meta?.status : undefined;
@@ -702,7 +710,7 @@ export async function remnawaveFindUserByUsername(
     user = await call(cfg, {
       method: 'GET',
       path: `/api/users/by-username/${encodeURIComponent(username)}`,
-      schema: RemnawaveUser,
+      schema: RemnawaveUser(),
     });
   } catch (err) {
     if (isRemnawaveNotFound(err)) return null;
@@ -726,7 +734,7 @@ async function listDevices(cfg: RemnawaveConfig, backendUserId: string): Promise
       // `devices/{user}` (path param, NOT a query) — the uuid on 2.x, the
       // numeric id on 3.x; the path template is the same. See docs/backends.md.
       path: `/api/hwid/devices/${encodeURIComponent(backendUserId)}`,
-      schema: HwidDevicesResponse,
+      schema: HwidDevicesResponse(),
     });
     return result.devices.map((d) => ({
       hwid: d.hwid,
@@ -774,7 +782,7 @@ export async function remnawaveGetUser(
   const user = await call(cfg, {
     method: 'GET',
     path: `/api/users/${backendUserId}`,
-    schema: RemnawaveUser,
+    schema: RemnawaveUser(),
   });
   return toState(user, await listDevices(cfg, backendUserId));
 }
@@ -785,10 +793,12 @@ export async function remnawaveGetUser(
  * per-node / per-country breakdown (`series` / `topNodes`) which we DELIBERATELY
  * DROP — only the aggregate sparkline reaches the member (metadata minimization).
  */
-const UserUsageResponse = z.object({
-  categories: z.array(z.string()).default([]),
-  sparklineData: z.array(z.number()).default([]),
-});
+const UserUsageResponse = lazy(() =>
+  z.object({
+    categories: z.array(z.string()).default([]),
+    sparklineData: z.array(z.number()).default([]),
+  }),
+);
 
 export async function remnawaveGetUserUsage(
   cfg: RemnawaveConfig,
@@ -801,7 +811,7 @@ export async function remnawaveGetUserUsage(
   const result = await call(cfg, {
     method: 'GET',
     path: `/api/bandwidth-stats/users/${encodeURIComponent(backendUserId)}?start=${ymd(start)}&end=${ymd(end)}&topNodesLimit=1`,
-    schema: UserUsageResponse,
+    schema: UserUsageResponse(),
   });
   return {
     points: result.sparklineData,
@@ -813,20 +823,24 @@ export async function remnawaveGetUserUsage(
 // Fleet observability from two backend endpoints (both admin, read-only). Schemas
 // pick only what the dashboard shows; unknown fields are stripped. Traffic totals
 // arrive as bigint strings, so parse to Number for display (beta-scale safe).
-const SystemStatsResponse = z.object({
-  onlineStats: z.object({ onlineNow: z.number() }),
-  nodes: z.object({ totalOnline: z.number(), totalBytesLifetime: z.string() }),
-});
-const RecapResponse = z.object({
-  thisMonth: z.object({ traffic: z.string() }),
-  total: z.object({ nodes: z.number(), traffic: z.string(), distinctCountries: z.number() }),
-  version: z.string(),
-});
+const SystemStatsResponse = lazy(() =>
+  z.object({
+    onlineStats: z.object({ onlineNow: z.number() }),
+    nodes: z.object({ totalOnline: z.number(), totalBytesLifetime: z.string() }),
+  }),
+);
+const RecapResponse = lazy(() =>
+  z.object({
+    thisMonth: z.object({ traffic: z.string() }),
+    total: z.object({ nodes: z.number(), traffic: z.string(), distinctCountries: z.number() }),
+    version: z.string(),
+  }),
+);
 
 export async function remnawaveFleetStats(cfg: RemnawaveConfig): Promise<FleetStats> {
   const [sys, recap] = await Promise.all([
-    call(cfg, { method: 'GET', path: '/api/system/stats', schema: SystemStatsResponse }),
-    call(cfg, { method: 'GET', path: '/api/system/stats/recap', schema: RecapResponse }),
+    call(cfg, { method: 'GET', path: '/api/system/stats', schema: SystemStatsResponse() }),
+    call(cfg, { method: 'GET', path: '/api/system/stats/recap', schema: RecapResponse() }),
   ]);
   const toNum = (s: string) => {
     const n = Number(s);
@@ -847,22 +861,26 @@ export async function remnawaveFleetStats(cfg: RemnawaveConfig): Promise<FleetSt
 // The origin-edge flip repoints the ADDRESS of a slot's template Host. Hosts are
 // uuid-addressed on 2.x and 3.x alike (the 3.x numeric-id change touched users
 // only). Lenient schema: only the fields the origin layer reads.
-const HostRow = z.object({
-  uuid: z.string(),
-  remark: z.string(),
-  address: z.string(),
-  port: z.number().int(),
-  sni: z.string().nullish(),
-  host: z.string().nullish(),
-  isDisabled: z.boolean().nullish(),
-  inbound: z
-    .object({ configProfileUuid: z.string(), configProfileInboundUuid: z.string() })
-    .nullish(),
-});
+const HostRow = lazy(() =>
+  z.object({
+    uuid: z.string(),
+    remark: z.string(),
+    address: z.string(),
+    port: z.number().int(),
+    sni: z.string().nullish(),
+    host: z.string().nullish(),
+    isDisabled: z.boolean().nullish(),
+    inbound: z
+      .object({ configProfileUuid: z.string(), configProfileInboundUuid: z.string() })
+      .nullish(),
+  }),
+);
 // (unwrapped) either a bare array or { hosts: [...] } depending on backend version.
-const HostsResponse = z.union([z.array(HostRow), z.object({ hosts: z.array(HostRow) })]);
+const HostsResponse = lazy(() =>
+  z.union([z.array(HostRow()), z.object({ hosts: z.array(HostRow()) })]),
+);
 
-function toBackendHost(h: z.infer<typeof HostRow>): BackendHost {
+function toBackendHost(h: z.infer<ReturnType<typeof HostRow>>): BackendHost {
   return {
     uuid: h.uuid,
     remark: h.remark,
@@ -879,7 +897,7 @@ function toBackendHost(h: z.infer<typeof HostRow>): BackendHost {
 
 /** GET /api/hosts — every Host on the backend (small, operator-managed list). */
 export async function remnawaveListHosts(cfg: RemnawaveConfig): Promise<BackendHost[]> {
-  const res = await call(cfg, { method: 'GET', path: '/api/hosts', schema: HostsResponse });
+  const res = await call(cfg, { method: 'GET', path: '/api/hosts', schema: HostsResponse() });
   const rows = Array.isArray(res) ? res : res.hosts;
   return rows.map(toBackendHost);
 }
@@ -997,9 +1015,11 @@ export async function remnawaveDeleteHost(cfg: RemnawaveConfig, uuid: string): P
  * reads 0). Days are UTC, inclusive. Read loosely: anything unexpected means
  * "no traffic figure this cycle", never a failed node list.
  */
-const NodesUsageResponse = z.object({
-  series: z.array(z.object({ uuid: z.string(), total: z.coerce.number() }).passthrough()),
-});
+const NodesUsageResponse = lazy(() =>
+  z.object({
+    series: z.array(z.object({ uuid: z.string(), total: z.coerce.number() }).passthrough()),
+  }),
+);
 
 export function utcDay(at: number): string {
   return new Date(at).toISOString().slice(0, 10);
@@ -1014,7 +1034,7 @@ export async function remnawaveNodesTrafficToday(
     const res = await call(cfg, {
       method: 'GET',
       path: `/api/bandwidth-stats/nodes?start=${day}&end=${day}&topNodesLimit=1`,
-      schema: NodesUsageResponse,
+      schema: NodesUsageResponse(),
     });
     const out = new Map<string, number>();
     for (const sr of res.series)
@@ -1029,7 +1049,7 @@ export async function remnawaveNodesTrafficToday(
 export async function remnawaveGetNodeInventory(cfg: RemnawaveConfig): Promise<NodeInventoryRow[]> {
   const now = Date.now();
   const [nodes, traffic] = await Promise.all([
-    call(cfg, { method: 'GET', path: '/api/nodes', schema: NodesResponse }),
+    call(cfg, { method: 'GET', path: '/api/nodes', schema: NodesResponse() }),
     remnawaveNodesTrafficToday(cfg, now),
   ]);
   return nodes.map((n) => ({
@@ -1057,9 +1077,11 @@ export async function remnawaveGetNodeInventory(cfg: RemnawaveConfig): Promise<N
 // the whole cron. Field names verified against remnawave/backend `main` (nodes.schema,
 // internal-mode groups accessible-nodes command) — re-confirm on a backend upgrade.
 
-const InternalSquadsResponse = z.object({
-  internalSquads: z.array(z.object({ uuid: z.string(), name: z.string() })),
-});
+const InternalSquadsResponse = lazy(() =>
+  z.object({
+    internalSquads: z.array(z.object({ uuid: z.string(), name: z.string() })),
+  }),
+);
 
 // A config-profile inbound row as the backend derives it from the profile's
 // Xray config (`ConfigProfileInboundsSchema` in remnawave/backend): the same
@@ -1067,7 +1089,7 @@ const InternalSquadsResponse = z.object({
 // profile's `inbounds`. Only `uuid` + `tag` are read; the row's `rawInbound`
 // (the complete inbound JSON, private key included) is DELIBERATELY not in
 // the schema, so zod strips it at the boundary.
-const ConfigProfileInboundRef = z.object({ uuid: z.string(), tag: z.string() });
+const ConfigProfileInboundRef = lazy(() => z.object({ uuid: z.string(), tag: z.string() }));
 
 // The node's Xray version: 3.x reports `versions.xray` (null while the node has
 // not answered), 2.x a top-level `xrayVersion`. Which clients a REALITY
@@ -1089,12 +1111,14 @@ function nodeXrayVersion(n: {
  *  `system` is null while a node is disconnected and its shape is newer than
  *  the rest of the node, so anything unexpected means "no CPU report" and
  *  never fails the whole node list. */
-const NodeCpuReport = z.object({
-  info: z.object({ cpus: z.number().int().positive() }),
-  stats: z.object({ loadAvg: z.array(z.number().nonnegative()).min(1) }),
-});
+const NodeCpuReport = lazy(() =>
+  z.object({
+    info: z.object({ cpus: z.number().int().positive() }),
+    stats: z.object({ loadAvg: z.array(z.number().nonnegative()).min(1) }),
+  }),
+);
 export function nodeCpu(system: unknown): { cpuLoad5: number; cpuCores: number } | null {
-  const r = NodeCpuReport.safeParse(system);
+  const r = NodeCpuReport().safeParse(system);
   if (!r.success) return null;
   const avg = r.data.stats.loadAvg;
   // [1, 5, 15] minutes: the 5-minute figure, so a short spike doesn't count.
@@ -1106,39 +1130,43 @@ export function nodeCpu(system: unknown): { cpuLoad5: number; cpuCores: number }
 // remnawave/backend `libs/contract/models/nodes.schema.ts`
 // (`configProfile.activeConfigProfileUuid` + `activeInbounds[]`); the
 // `configProfileUuid` spelling is accepted as a tolerance for older backends.
-const NodesResponse = z.array(
-  z.object({
-    uuid: z.string(),
-    name: z.string().nullish(),
-    address: z.string().nullish(),
-    port: z.number().nullish(),
-    countryCode: z.string().nullish(),
-    isConnected: z.boolean().nullish(),
-    isDisabled: z.boolean().nullish(),
-    usersOnline: z.number().nullish(),
-    trafficUsedBytes: z.number().nullish(),
-    ...NodeXrayVersionFields,
-    /** Parsed by nodeCpu() alone, never validated here (see there). */
-    system: z.unknown().optional(),
-    configProfile: z
-      .object({
-        activeConfigProfileUuid: z.string().nullish(),
-        configProfileUuid: z.string().nullish(),
-        activeInbounds: z.array(ConfigProfileInboundRef).nullish(),
-      })
-      .nullish(),
-  }),
+const NodesResponse = lazy(() =>
+  z.array(
+    z.object({
+      uuid: z.string(),
+      name: z.string().nullish(),
+      address: z.string().nullish(),
+      port: z.number().nullish(),
+      countryCode: z.string().nullish(),
+      isConnected: z.boolean().nullish(),
+      isDisabled: z.boolean().nullish(),
+      usersOnline: z.number().nullish(),
+      trafficUsedBytes: z.number().nullish(),
+      ...NodeXrayVersionFields,
+      /** Parsed by nodeCpu() alone, never validated here (see there). */
+      system: z.unknown().optional(),
+      configProfile: z
+        .object({
+          activeConfigProfileUuid: z.string().nullish(),
+          configProfileUuid: z.string().nullish(),
+          activeInbounds: z.array(ConfigProfileInboundRef()).nullish(),
+        })
+        .nullish(),
+    }),
+  ),
 );
 
 // --- Node inbound discovery --------------------------------------------------
 
 /** A config profile with its derived inbound rows (`GET /api/config-profiles/{uuid}`). */
-const ConfigProfileWithInbounds = z.object({
-  uuid: z.string(),
-  name: z.string(),
-  config: z.unknown(),
-  inbounds: z.array(ConfigProfileInboundRef).nullish(),
-});
+const ConfigProfileWithInbounds = lazy(() =>
+  z.object({
+    uuid: z.string(),
+    name: z.string(),
+    config: z.unknown(),
+    inbounds: z.array(ConfigProfileInboundRef()).nullish(),
+  }),
+);
 
 function str(v: unknown): string | null {
   return typeof v === 'string' && v.length > 0 ? v : null;
@@ -1231,7 +1259,7 @@ export async function remnawaveListNodeInbounds(
   cfg: RemnawaveConfig,
   nodeUuid: string,
 ): Promise<BackendTransport[]> {
-  const nodes = await call(cfg, { method: 'GET', path: '/api/nodes', schema: NodesResponse });
+  const nodes = await call(cfg, { method: 'GET', path: '/api/nodes', schema: NodesResponse() });
   const node = nodes.find((n) => n.uuid === nodeUuid);
   if (!node) throw new RemnawaveApiError('Remnawave node not found on /api/nodes', { status: 404 });
   const profileUuid =
@@ -1242,7 +1270,7 @@ export async function remnawaveListNodeInbounds(
   const profile = await call(cfg, {
     method: 'GET',
     path: `/api/config-profiles/${encodeURIComponent(profileUuid)}`,
-    schema: ConfigProfileWithInbounds,
+    schema: ConfigProfileWithInbounds(),
     sensitive: true,
   });
   const uuidByTag = new Map((profile.inbounds ?? []).map((i) => [i.tag, i.uuid]));
@@ -1267,25 +1295,29 @@ export async function remnawaveListNodeInbounds(
 }
 
 // /api/internal-mode groups/{uuid}/accessible-nodes → (unwrapped) { accessibleNodes: [{ uuid, … }] }.
-const AccessibleNodesResponse = z.object({
-  accessibleNodes: z.array(z.object({ uuid: z.string() })),
-});
+const AccessibleNodesResponse = lazy(() =>
+  z.object({
+    accessibleNodes: z.array(z.object({ uuid: z.string() })),
+  }),
+);
 
 // /api/bandwidth-stats/nodes/realtime — best-effort; shape is version-sensitive,
 // so parse VERY loosely: an array of { nodeUuid?/uuid?, ...bytes-ish }. We only
 // use it as a secondary tiebreak and skip it silently if it doesn't parse.
-const RealtimeNodesResponse = z
-  .array(
-    z
-      .object({
-        nodeUuid: z.string().nullish(),
-        uuid: z.string().nullish(),
-        totalBytes: z.number().nullish(),
-        bytes: z.number().nullish(),
-      })
-      .passthrough(),
-  )
-  .nullish();
+const RealtimeNodesResponse = lazy(() =>
+  z
+    .array(
+      z
+        .object({
+          nodeUuid: z.string().nullish(),
+          uuid: z.string().nullish(),
+          totalBytes: z.number().nullish(),
+          bytes: z.number().nullish(),
+        })
+        .passthrough(),
+    )
+    .nullish(),
+);
 
 /**
  * Per-placement (per-mode group) load snapshot for node placement. Aggregates each
@@ -1307,7 +1339,7 @@ export async function remnawavePlacementNodes(
   const res = await call(cfg, {
     method: 'GET',
     path: `/api/internal-squads/${encodeURIComponent(placement)}/accessible-nodes`,
-    schema: AccessibleNodesResponse,
+    schema: AccessibleNodesResponse(),
   });
   return res.accessibleNodes.map((n) => n.uuid);
 }
@@ -1316,9 +1348,9 @@ export async function remnawaveGetNodeStats(cfg: RemnawaveConfig): Promise<NodeS
   const squads = await call(cfg, {
     method: 'GET',
     path: '/api/internal-squads',
-    schema: InternalSquadsResponse,
+    schema: InternalSquadsResponse(),
   });
-  const nodes = await call(cfg, { method: 'GET', path: '/api/nodes', schema: NodesResponse });
+  const nodes = await call(cfg, { method: 'GET', path: '/api/nodes', schema: NodesResponse() });
   const nodeById = new Map(nodes.map((n) => [n.uuid, n]));
 
   // Secondary signal: realtime per-node bytes. Best-effort — never fail the pull.
@@ -1327,7 +1359,7 @@ export async function remnawaveGetNodeStats(cfg: RemnawaveConfig): Promise<NodeS
     const rt = await call(cfg, {
       method: 'GET',
       path: '/api/bandwidth-stats/nodes/realtime',
-      schema: RealtimeNodesResponse,
+      schema: RealtimeNodesResponse(),
     });
     for (const r of rt ?? []) {
       const id = r.nodeUuid ?? r.uuid;
@@ -1340,12 +1372,12 @@ export async function remnawaveGetNodeStats(cfg: RemnawaveConfig): Promise<NodeS
 
   const out = await Promise.all(
     squads.internalSquads.map(async (squad): Promise<NodeStats> => {
-      let accessible: z.infer<typeof AccessibleNodesResponse>;
+      let accessible: z.infer<ReturnType<typeof AccessibleNodesResponse>>;
       try {
         accessible = await call(cfg, {
           method: 'GET',
           path: `/api/internal-squads/${encodeURIComponent(squad.uuid)}/accessible-nodes`,
-          schema: AccessibleNodesResponse,
+          schema: AccessibleNodesResponse(),
         });
       } catch {
         // A mode group whose node membership can't be read is emitted as unroutable
@@ -1436,7 +1468,7 @@ export async function remnawaveUpdateUser(
     method: 'PATCH',
     path: '/api/users',
     body,
-    schema: RemnawaveUser,
+    schema: RemnawaveUser(),
   });
 }
 
@@ -1681,68 +1713,73 @@ export async function remnawaveTestConnection(
 // parse exactly what their feature reads, and widening them would widen what
 // every existing caller accepts. All extra fields are nullish (a backend that
 // lacks one degrades to "unknown", never to a parse failure).
-const ObservedHostRow = z.object({
-  uuid: z.string(),
-  remark: z.string(),
-  address: z.string(),
-  port: z.number().int(),
-  sni: z.string().nullish(),
-  host: z.string().nullish(),
-  path: z.string().nullish(),
-  alpn: z.string().nullish(),
-  fingerprint: z.string().nullish(),
-  securityLayer: z.string().nullish(),
-  isDisabled: z.boolean().nullish(),
-  isHidden: z.boolean().nullish(),
-  tag: z.string().nullish(),
-  viewPosition: z.number().nullish(),
-  inbound: z
-    .object({
-      configProfileUuid: z.string().nullish(),
-      configProfileInboundUuid: z.string().nullish(),
-    })
-    .nullish(),
-  nodes: z.array(z.string()).nullish(),
-  pinnedPeerCertSha256: z.string().nullish(),
-  // Remnawave 3.x: per-client rewrites. Read as data, compared as canonical JSON.
-  mapper: z.unknown().nullish(),
-});
-const ObservedHostsResponse = z.union([
-  z.array(ObservedHostRow),
-  z.object({ hosts: z.array(ObservedHostRow) }),
-]);
-
-const ObservedSquadsResponse = z.object({
-  internalSquads: z.array(
-    z.object({
-      uuid: z.string(),
-      name: z.string(),
-      inbounds: z.array(ConfigProfileInboundRef).nullish(),
-      info: z.object({ membersCount: z.number().nullish() }).nullish(),
-    }),
-  ),
-});
-
-const ObservedNodesResponse = z.array(
+const ObservedHostRow = lazy(() =>
   z.object({
     uuid: z.string(),
-    name: z.string().nullish(),
-    address: z.string().nullish(),
-    port: z.number().nullish(),
-    countryCode: z.string().nullish(),
-    isConnected: z.boolean().nullish(),
+    remark: z.string(),
+    address: z.string(),
+    port: z.number().int(),
+    sni: z.string().nullish(),
+    host: z.string().nullish(),
+    path: z.string().nullish(),
+    alpn: z.string().nullish(),
+    fingerprint: z.string().nullish(),
+    securityLayer: z.string().nullish(),
     isDisabled: z.boolean().nullish(),
-    usersOnline: z.number().nullish(),
-    tags: z.array(z.string()).nullish(),
-    ...NodeXrayVersionFields,
-    configProfile: z
+    isHidden: z.boolean().nullish(),
+    tag: z.string().nullish(),
+    viewPosition: z.number().nullish(),
+    inbound: z
       .object({
-        activeConfigProfileUuid: z.string().nullish(),
         configProfileUuid: z.string().nullish(),
-        activeInbounds: z.array(ConfigProfileInboundRef).nullish(),
+        configProfileInboundUuid: z.string().nullish(),
       })
       .nullish(),
+    nodes: z.array(z.string()).nullish(),
+    pinnedPeerCertSha256: z.string().nullish(),
+    // Remnawave 3.x: per-client rewrites. Read as data, compared as canonical JSON.
+    mapper: z.unknown().nullish(),
   }),
+);
+const ObservedHostsResponse = lazy(() =>
+  z.union([z.array(ObservedHostRow()), z.object({ hosts: z.array(ObservedHostRow()) })]),
+);
+
+const ObservedSquadsResponse = lazy(() =>
+  z.object({
+    internalSquads: z.array(
+      z.object({
+        uuid: z.string(),
+        name: z.string(),
+        inbounds: z.array(ConfigProfileInboundRef()).nullish(),
+        info: z.object({ membersCount: z.number().nullish() }).nullish(),
+      }),
+    ),
+  }),
+);
+
+const ObservedNodesResponse = lazy(() =>
+  z.array(
+    z.object({
+      uuid: z.string(),
+      name: z.string().nullish(),
+      address: z.string().nullish(),
+      port: z.number().nullish(),
+      countryCode: z.string().nullish(),
+      isConnected: z.boolean().nullish(),
+      isDisabled: z.boolean().nullish(),
+      usersOnline: z.number().nullish(),
+      tags: z.array(z.string()).nullish(),
+      ...NodeXrayVersionFields,
+      configProfile: z
+        .object({
+          activeConfigProfileUuid: z.string().nullish(),
+          configProfileUuid: z.string().nullish(),
+          activeInbounds: z.array(ConfigProfileInboundRef()).nullish(),
+        })
+        .nullish(),
+    }),
+  ),
 );
 
 /**
@@ -1816,13 +1853,13 @@ export async function remnawaveObservePanel(
   digestKey: string,
 ): Promise<PanelObservation> {
   const [nodeRows, hostRows, squadRows, listed] = await Promise.all([
-    call(cfg, { method: 'GET', path: '/api/nodes', schema: ObservedNodesResponse }),
-    call(cfg, { method: 'GET', path: '/api/hosts', schema: ObservedHostsResponse }),
-    call(cfg, { method: 'GET', path: '/api/internal-squads', schema: ObservedSquadsResponse }),
+    call(cfg, { method: 'GET', path: '/api/nodes', schema: ObservedNodesResponse() }),
+    call(cfg, { method: 'GET', path: '/api/hosts', schema: ObservedHostsResponse() }),
+    call(cfg, { method: 'GET', path: '/api/internal-squads', schema: ObservedSquadsResponse() }),
     call(cfg, {
       method: 'GET',
       path: '/api/config-profiles',
-      schema: ConfigProfilesList,
+      schema: ConfigProfilesList(),
       sensitive: true,
     }),
   ]);
@@ -1831,7 +1868,7 @@ export async function remnawaveObservePanel(
     const full = await call(cfg, {
       method: 'GET',
       path: `/api/config-profiles/${encodeURIComponent(p.uuid)}`,
-      schema: ConfigProfileWithInbounds,
+      schema: ConfigProfileWithInbounds(),
       sensitive: true,
     });
     profiles.push(await observeConfigProfile(full, digestKey));
@@ -1858,7 +1895,9 @@ export async function remnawaveObservePanel(
   };
 }
 
-function mapObservedHosts(rows: z.infer<typeof ObservedHostsResponse>): ObservedAddress[] {
+function mapObservedHosts(
+  rows: z.infer<ReturnType<typeof ObservedHostsResponse>>,
+): ObservedAddress[] {
   return (Array.isArray(rows) ? rows : rows.hosts).map((h) => ({
     hostUuid: h.uuid,
     remark: h.remark,
@@ -1888,12 +1927,14 @@ export async function remnawaveListModeGroups(cfg: RemnawaveConfig): Promise<Obs
     await call(cfg, {
       method: 'GET',
       path: '/api/internal-squads',
-      schema: ObservedSquadsResponse,
+      schema: ObservedSquadsResponse(),
     }),
   );
 }
 
-function mapObservedSquads(rows: z.infer<typeof ObservedSquadsResponse>): ObservedModeGroup[] {
+function mapObservedSquads(
+  rows: z.infer<ReturnType<typeof ObservedSquadsResponse>>,
+): ObservedModeGroup[] {
   return rows.internalSquads.map((sq) => ({
     squadUuid: sq.uuid,
     name: sq.name,
@@ -1936,7 +1977,7 @@ function hostBody(f: BackendAddressFields): Record<string, unknown> {
   return body;
 }
 
-const CreatedUuid = z.object({ uuid: z.string() });
+const CreatedUuid = lazy(() => z.object({ uuid: z.string() }));
 
 export async function remnawaveManageCreateHost(
   cfg: RemnawaveConfig,
@@ -1946,7 +1987,7 @@ export async function remnawaveManageCreateHost(
     method: 'POST',
     path: '/api/hosts',
     body: hostBody(spec),
-    schema: CreatedUuid,
+    schema: CreatedUuid(),
   });
   return { hostUuid: made.uuid };
 }
@@ -1984,7 +2025,7 @@ export async function remnawaveCreateSquad(
     method: 'POST',
     path: '/api/internal-squads',
     body: { name: spec.name, inbounds: spec.inboundUuids },
-    schema: CreatedUuid,
+    schema: CreatedUuid(),
   });
   return { squadUuid: made.uuid };
 }
@@ -2010,7 +2051,7 @@ export async function remnawaveDeleteSquad(cfg: RemnawaveConfig, squadUuid: stri
 
 export async function remnawaveReadHosts(cfg: RemnawaveConfig): Promise<ObservedAddress[]> {
   return mapObservedHosts(
-    await call(cfg, { method: 'GET', path: '/api/hosts', schema: ObservedHostsResponse }),
+    await call(cfg, { method: 'GET', path: '/api/hosts', schema: ObservedHostsResponse() }),
   );
 }
 
@@ -2019,32 +2060,34 @@ export async function remnawaveReadSquads(cfg: RemnawaveConfig): Promise<Observe
     await call(cfg, {
       method: 'GET',
       path: '/api/internal-squads',
-      schema: ObservedSquadsResponse,
+      schema: ObservedSquadsResponse(),
     }),
   );
 }
 
-const NodeStatusResponse = z.array(
-  z.object({
-    uuid: z.string(),
-    name: z.string().nullish(),
-    address: z.string().nullish(),
-    port: z.number().nullish(),
-    countryCode: z.string().nullish(),
-    isDisabled: z.boolean().nullish(),
-    lastStatusChange: z.string().nullish(),
-    configProfile: z
-      .object({
-        activeConfigProfileUuid: z.string().nullish(),
-        configProfileUuid: z.string().nullish(),
-        activeInbounds: z.array(ConfigProfileInboundRef).nullish(),
-      })
-      .nullish(),
-  }),
+const NodeStatusResponse = lazy(() =>
+  z.array(
+    z.object({
+      uuid: z.string(),
+      name: z.string().nullish(),
+      address: z.string().nullish(),
+      port: z.number().nullish(),
+      countryCode: z.string().nullish(),
+      isDisabled: z.boolean().nullish(),
+      lastStatusChange: z.string().nullish(),
+      configProfile: z
+        .object({
+          activeConfigProfileUuid: z.string().nullish(),
+          configProfileUuid: z.string().nullish(),
+          activeInbounds: z.array(ConfigProfileInboundRef()).nullish(),
+        })
+        .nullish(),
+    }),
+  ),
 );
 
 export async function remnawaveReadNodeStatus(cfg: RemnawaveConfig): Promise<PanelNodeStatus[]> {
-  const rows = await call(cfg, { method: 'GET', path: '/api/nodes', schema: NodeStatusResponse });
+  const rows = await call(cfg, { method: 'GET', path: '/api/nodes', schema: NodeStatusResponse() });
   return rows.map((n) => ({
     nodeUuid: n.uuid,
     name: n.name ?? n.uuid,
@@ -2096,7 +2139,7 @@ export async function remnawaveCreateNode(
         activeInboundUuids: spec.activeInboundUuids,
       },
     }),
-    schema: CreatedUuid,
+    schema: CreatedUuid(),
   });
   return { nodeUuid: made.uuid };
 }
@@ -2158,7 +2201,7 @@ async function readFullProfile(cfg: RemnawaveConfig, profileUuid: string) {
   return call(cfg, {
     method: 'GET',
     path: `/api/config-profiles/${encodeURIComponent(profileUuid)}`,
-    schema: ConfigProfileWithInbounds,
+    schema: ConfigProfileWithInbounds(),
     sensitive: true,
   });
 }
@@ -2320,7 +2363,7 @@ export async function remnawaveCreateProfile(
     method: 'POST',
     path: '/api/config-profiles',
     body: { name: spec.name, config: spec.config },
-    schema: CreatedUuid,
+    schema: CreatedUuid(),
     sensitive: true,
     timeoutMs: Math.max(cfg.timeoutMs ?? 8000, PROFILE_WRITE_TIMEOUT_MS),
   });
@@ -2328,24 +2371,28 @@ export async function remnawaveCreateProfile(
 }
 
 /** `GET /api/keygen` answers `{ pubKey }`: the field name is legacy, the value is the node `SECRET_KEY`. */
-const KeygenResponse = z.object({ pubKey: z.string().min(1) });
+const KeygenResponse = lazy(() => z.object({ pubKey: z.string().min(1) }));
 
 export async function remnawaveNodeSecret(cfg: RemnawaveConfig): Promise<string> {
   const out = await call(cfg, {
     method: 'GET',
     path: '/api/keygen',
-    schema: KeygenResponse,
+    schema: KeygenResponse(),
     sensitive: true,
   });
   return out.pubKey;
 }
 
-const SubscriptionTemplateRef = z.object({ uuid: z.string(), templateType: z.string() });
-const SubscriptionTemplatesList = z.union([
-  z.array(SubscriptionTemplateRef),
-  z.object({ templates: z.array(SubscriptionTemplateRef) }),
-]);
-const SubscriptionTemplateFull = SubscriptionTemplateRef.extend({
+const SubscriptionTemplateRef = lazy(() =>
+  z.object({ uuid: z.string(), templateType: z.string() }),
+);
+const SubscriptionTemplatesList = lazy(() =>
+  z.union([
+    z.array(SubscriptionTemplateRef()),
+    z.object({ templates: z.array(SubscriptionTemplateRef()) }),
+  ]),
+);
+const SubscriptionTemplateFull = SubscriptionTemplateRef().extend({
   templateJson: z.unknown().nullish(),
   encodedTemplateYaml: z.string().nullish(),
 });
@@ -2356,7 +2403,7 @@ export async function remnawaveListSubscriptionTemplates(
   const rows = await call(cfg, {
     method: 'GET',
     path: '/api/subscription-templates',
-    schema: SubscriptionTemplatesList,
+    schema: SubscriptionTemplatesList(),
     sensitive: true,
   });
   return (Array.isArray(rows) ? rows : rows.templates).map((r) => ({
@@ -2455,7 +2502,7 @@ export async function remnawaveUserCredential(
   const user = await call(cfg, {
     method: 'GET',
     path: `/api/users/${backendUserId}`,
-    schema: RemnawaveUser,
+    schema: RemnawaveUser(),
     sensitive: true,
   });
   return { protocolUuid: user.vlessUuid ?? null };

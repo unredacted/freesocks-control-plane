@@ -74,7 +74,7 @@ const cfg: CloudflareConfig = {
 };
 
 /** The template as the CMS stores it: the zone mode is NOT one of its fields. */
-const bareTpl = CloudflareTemplate.parse({});
+const bareTpl = CloudflareTemplate().parse({});
 
 /**
  * The zone encryption mode reaches the adapter as an EXTRA rendered template
@@ -310,15 +310,15 @@ describe('cloudflare: request bodies', () => {
     const body = cloudflareRecordBody(
       cfg,
       specFor(),
-      CloudflareTemplate.parse({ recordTags: { team: 'edge' }, answerFamily: 'ipv4' }),
+      CloudflareTemplate().parse({ recordTags: { team: 'edge' }, answerFamily: 'ipv4' }),
     );
     expect(body).toMatchObject({ tags: ['team:edge'], settings: { ipv4_only: true }, ttl: 1 });
     expect(
-      cloudflareRecordBody(cfg, specFor(), CloudflareTemplate.parse({ answerFamily: 'ipv6' }))
+      cloudflareRecordBody(cfg, specFor(), CloudflareTemplate().parse({ answerFamily: 'ipv6' }))
         .settings,
     ).toEqual({ ipv6_only: true });
     expect(
-      cloudflareRecordBody(cfg, specFor(), CloudflareTemplate.parse({ answerFamily: 'both' })),
+      cloudflareRecordBody(cfg, specFor(), CloudflareTemplate().parse({ answerFamily: 'both' })),
     ).not.toHaveProperty('settings');
   });
 

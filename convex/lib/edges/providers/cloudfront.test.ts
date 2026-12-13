@@ -78,7 +78,7 @@ function specOf(over: Partial<EdgeSpec> = {}, name = 'fcp-relay-node-one-0123abc
   };
 }
 
-const tpl = CloudFrontTemplate.parse({});
+const tpl = CloudFrontTemplate().parse({});
 
 let aws: FakeCloudFrontAccount;
 let dns: FakeDnsZone;

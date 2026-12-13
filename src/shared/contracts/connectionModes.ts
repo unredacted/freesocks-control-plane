@@ -60,13 +60,7 @@ export const MemberCurrentMode = z.object({
 });
 export type MemberCurrentMode = z.infer<typeof MemberCurrentMode>;
 
-/** These modes deliver configuration through the sealed account by default. */
-export function requiresPrivateDelivery(
-  style: string | undefined,
-  family: string | null | undefined,
-): boolean {
-  return style === 'rawConfig' || family === 'privacy';
-}
+export { requiresPrivateDelivery } from './privateDelivery';
 
 /** Response from the member's connection-mode switch. */
 export const SwitchModeResponse = z.object({

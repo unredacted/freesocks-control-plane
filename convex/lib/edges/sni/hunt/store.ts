@@ -6,7 +6,7 @@
  */
 import type { DatabaseReader, DatabaseWriter } from '../../../../_generated/server';
 import type { Id } from '../../../../_generated/dataModel';
-import { usableCandidate } from '../../../../../src/shared/contracts/sni';
+import { usableCandidate } from '../../../../../src/shared/contracts/sniRules';
 
 export interface HuntScope {
   networkId?: Id<'edgeNetworks'>;

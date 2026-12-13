@@ -11,7 +11,7 @@ const spec = {
   name: 'fcp-relay-o1-deadbeef',
   listeners: [{ edgePort: 443, members: [{ address: '198.51.100.7', port: 443 }] }],
 };
-const tpl = GcoreTemplate.parse({});
+const tpl = GcoreTemplate().parse({});
 const emptyLedger: Ledger = { steps: [], resources: [] };
 
 describe('gcore: request shapes', () => {
@@ -35,9 +35,9 @@ describe('gcore: request shapes', () => {
   });
 
   test('an IPv6-only family is refused at template validation (publishing needs an IPv4)', () => {
-    expect(GcoreTemplate.safeParse({ ipFamily: 'ipv6' }).success).toBe(false);
-    expect(GcoreTemplate.safeParse({ ipFamily: 'ipv4' }).success).toBe(true);
-    expect(GcoreTemplate.safeParse({ ipFamily: 'dual' }).success).toBe(true);
+    expect(GcoreTemplate().safeParse({ ipFamily: 'ipv6' }).success).toBe(false);
+    expect(GcoreTemplate().safeParse({ ipFamily: 'ipv4' }).success).toBe(true);
+    expect(GcoreTemplate().safeParse({ ipFamily: 'dual' }).success).toBe(true);
   });
 
   test('a private VIP is never surfaced as the public v4; the floating ip is', () => {
@@ -56,7 +56,7 @@ describe('gcore: request shapes', () => {
   });
 
   test('private VIP mode requires a network + subnet and adds a new floating ip', () => {
-    const priv = GcoreTemplate.parse({ vipMode: 'private' });
+    const priv = GcoreTemplate().parse({ vipMode: 'private' });
     expect(() => gcoreLbBody(cfg, spec, priv)).toThrow(/networkId/);
     const body = gcoreLbBody({ ...cfg, networkId: 'net', subnetId: 'sub' }, spec, priv);
     expect(body).toMatchObject({
@@ -81,7 +81,7 @@ describe('gcore: options', () => {
   });
 
   test('the node timeouts stay on the listener, where FCP always sent them', () => {
-    const l = gcoreLbBody(cfg, spec, GcoreTemplate.parse({ timeoutMemberDataMs: 120_000 }))
+    const l = gcoreLbBody(cfg, spec, GcoreTemplate().parse({ timeoutMemberDataMs: 120_000 }))
       .listeners[0]!;
     expect(l).toMatchObject({ timeout_member_connect: 5000, timeout_member_data: 120_000 });
     // Nothing nobody chose is added to the pool: a replacement sends what it did.
@@ -93,7 +93,7 @@ describe('gcore: options', () => {
     const pool = gcoreLbBody(
       cfg,
       spec,
-      GcoreTemplate.parse({
+      GcoreTemplate().parse({
         healthMonitor: {
           delay: 10,
           timeout: 5,

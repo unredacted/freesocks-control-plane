@@ -8,6 +8,7 @@ import { z } from 'zod';
 import type { EdgeProviderId } from '../../edgeProviderIds';
 import type { TemplateFieldDescriptor } from './types';
 import { parseCidr } from '../ip';
+import { lazy, lazyRecord } from '../../lazy';
 import {
   deepMerge,
   describeFields,
@@ -40,63 +41,65 @@ const GCORE_MONITOR_TYPES = ['TCP', 'TLS-HELLO', 'PING', 'HTTP', 'HTTPS'] as con
 export const GCORE_DDOS_MODES = ['off', 'on', 'required'] as const;
 export type GcoreDdosMode = (typeof GCORE_DDOS_MODES)[number];
 
-export const GcoreTemplate = z.object({
-  flavor: z.string().min(1).max(64).default('lb1-1-2'),
-  /** public = the provider assigns a public VIP directly; private = private VIP + floating IP. */
-  vipMode: z.enum(['public', 'private']).default('public'),
-  /**
-   * Publishing needs an IPv4 (the template Host and every member's primary
-   * entry are v4), so an IPv6-only edge could never be published: refused.
-   */
-  ipFamily: z
-    .enum(['dual', 'ipv4', 'ipv6'])
-    .default('dual')
-    .refine((f) => f !== 'ipv6', {
-      message: 'IPv6-only edges cannot be published (an IPv4 is required): use dual or ipv4',
-    }),
-  lbAlgorithm: z.enum(['ROUND_ROBIN', 'LEAST_CONNECTIONS', 'SOURCE_IP']).default('ROUND_ROBIN'),
-  timeoutClientDataMs: z.number().int().min(1_000).max(3_600_000).default(300_000),
-  timeoutMemberConnectMs: z.number().int().min(1_000).max(60_000).default(5_000),
-  timeoutMemberDataMs: z.number().int().min(1_000).max(3_600_000).default(300_000),
-  /** 0 = provider default (field omitted). */
-  connectionLimit: z.number().int().min(0).max(1_000_000).default(0),
-  allowedCidrs: z.array(z.string().min(1)).max(100).default([]),
-  healthMonitor: z
-    .object({
-      delay: z.number().int().min(1).max(600).default(10),
-      timeout: z.number().int().min(1).max(600).default(5),
-      maxRetries: z.number().int().min(1).max(10).default(3),
-      maxRetriesDown: z.number().int().min(1).max(10).default(3),
-      // Options added with provider options: optional, the adapter applies the default.
-      type: z.enum(GCORE_MONITOR_TYPES).optional(),
-      httpMethod: z.enum(HTTP_METHODS).optional(),
-      urlPath: z
-        .string()
-        .regex(/^\/[^?#%]{0,254}$/, 'a path starting with /, without ? # or %')
-        .optional(),
-      expectedCodes: z
-        .string()
-        .regex(/^\d{3}(-\d{3})?(,\d{3}(-\d{3})?)*$/, 'like 200, 200,202 or 200-299')
-        .optional(),
-      httpVersion: z.enum(['1.0', '1.1']).optional(),
-      domainName: z
-        .string()
-        .regex(/^[A-Za-z0-9._-]{1,253}$/, 'a host name')
-        .optional(),
-      port: z.number().int().min(1).max(65_535).optional(),
-    })
-    .default({ delay: 10, timeout: 5, maxRetries: 3, maxRetriesDown: 3 }),
-  tags: z.record(z.string().min(1).max(64), z.string().max(128)).default({}),
-  // Advanced DDoS protection (gcoreDdos.ts), added after the first schema:
-  // optional, so a stored template's hash never moves (the adapter applies
-  // the defaults: off, BGP on).
-  /** `on`: turned on as the edge is created, the edge goes on without it; `required`: or no edge. */
-  ddosProtection: z.enum(GCORE_DDOS_MODES).optional(),
-  /** A profile template of the region, by name or number; absent = the region's only one. */
-  ddosProfileTemplate: z.string().trim().min(1).max(100).optional(),
-  ddosBgp: z.boolean().optional(),
-});
-export type GcoreTemplateParams = z.infer<typeof GcoreTemplate>;
+export const GcoreTemplate = lazy(() =>
+  z.object({
+    flavor: z.string().min(1).max(64).default('lb1-1-2'),
+    /** public = the provider assigns a public VIP directly; private = private VIP + floating IP. */
+    vipMode: z.enum(['public', 'private']).default('public'),
+    /**
+     * Publishing needs an IPv4 (the template Host and every member's primary
+     * entry are v4), so an IPv6-only edge could never be published: refused.
+     */
+    ipFamily: z
+      .enum(['dual', 'ipv4', 'ipv6'])
+      .default('dual')
+      .refine((f) => f !== 'ipv6', {
+        message: 'IPv6-only edges cannot be published (an IPv4 is required): use dual or ipv4',
+      }),
+    lbAlgorithm: z.enum(['ROUND_ROBIN', 'LEAST_CONNECTIONS', 'SOURCE_IP']).default('ROUND_ROBIN'),
+    timeoutClientDataMs: z.number().int().min(1_000).max(3_600_000).default(300_000),
+    timeoutMemberConnectMs: z.number().int().min(1_000).max(60_000).default(5_000),
+    timeoutMemberDataMs: z.number().int().min(1_000).max(3_600_000).default(300_000),
+    /** 0 = provider default (field omitted). */
+    connectionLimit: z.number().int().min(0).max(1_000_000).default(0),
+    allowedCidrs: z.array(z.string().min(1)).max(100).default([]),
+    healthMonitor: z
+      .object({
+        delay: z.number().int().min(1).max(600).default(10),
+        timeout: z.number().int().min(1).max(600).default(5),
+        maxRetries: z.number().int().min(1).max(10).default(3),
+        maxRetriesDown: z.number().int().min(1).max(10).default(3),
+        // Options added with provider options: optional, the adapter applies the default.
+        type: z.enum(GCORE_MONITOR_TYPES).optional(),
+        httpMethod: z.enum(HTTP_METHODS).optional(),
+        urlPath: z
+          .string()
+          .regex(/^\/[^?#%]{0,254}$/, 'a path starting with /, without ? # or %')
+          .optional(),
+        expectedCodes: z
+          .string()
+          .regex(/^\d{3}(-\d{3})?(,\d{3}(-\d{3})?)*$/, 'like 200, 200,202 or 200-299')
+          .optional(),
+        httpVersion: z.enum(['1.0', '1.1']).optional(),
+        domainName: z
+          .string()
+          .regex(/^[A-Za-z0-9._-]{1,253}$/, 'a host name')
+          .optional(),
+        port: z.number().int().min(1).max(65_535).optional(),
+      })
+      .default({ delay: 10, timeout: 5, maxRetries: 3, maxRetriesDown: 3 }),
+    tags: z.record(z.string().min(1).max(64), z.string().max(128)).default({}),
+    // Advanced DDoS protection (gcoreDdos.ts), added after the first schema:
+    // optional, so a stored template's hash never moves (the adapter applies
+    // the defaults: off, BGP on).
+    /** `on`: turned on as the edge is created, the edge goes on without it; `required`: or no edge. */
+    ddosProtection: z.enum(GCORE_DDOS_MODES).optional(),
+    /** A profile template of the region, by name or number; absent = the region's only one. */
+    ddosProfileTemplate: z.string().trim().min(1).max(100).optional(),
+    ddosBgp: z.boolean().optional(),
+  }),
+);
+export type GcoreTemplateParams = z.infer<ReturnType<typeof GcoreTemplate>>;
 
 const GCORE_HTTP_CHECK = { key: 'healthMonitor.type', in: ['HTTP', 'HTTPS'] };
 const GCORE_DDOS_ON = { key: 'ddosProtection', in: ['on', 'required'] };
@@ -389,35 +392,37 @@ const WEEKDAYS = [
   'sunday',
 ] as const;
 
-export const UpcloudTemplate = z.object({
-  plan: z.string().min(1).max(64).default('development'),
-  delegateFloatingIp: z.boolean().default(true),
-  timeoutClient: z.number().int().min(10).max(86_400).default(300),
-  timeoutServer: z.number().int().min(10).max(86_400).default(300),
-  timeoutTunnel: z.number().int().min(10).max(3_024_000).default(3600),
-  healthCheck: z
-    .object({
-      interval: z.number().int().min(1).max(3600).default(10),
-      // Not an UpCloud setting (never sent); kept so stored templates parse as before.
-      timeout: z.number().int().min(1).max(600).default(10),
-      fall: z.number().int().min(1).max(100).default(3),
-      rise: z.number().int().min(1).max(100).default(3),
-    })
-    .default({ interval: 10, timeout: 10, fall: 3, rise: 3 }),
-  labels: z
-    .array(z.object({ key: z.string().min(1).max(32), value: z.string().max(255) }))
-    .max(10)
-    .default([]),
-  // Options added with provider options: optional, the adapter applies the default.
-  maxSessions: z.number().int().min(1).max(500_000).optional(),
-  closeOnFailure: z.boolean().optional(),
-  maintenanceDow: z.enum(WEEKDAYS).optional(),
-  maintenanceTime: z
-    .string()
-    .regex(/^([01]\d|2[0-3]):[0-5]\d:[0-5]\dZ$/, 'a UTC time like 03:00:00Z')
-    .optional(),
-});
-export type UpcloudTemplateParams = z.infer<typeof UpcloudTemplate>;
+export const UpcloudTemplate = lazy(() =>
+  z.object({
+    plan: z.string().min(1).max(64).default('development'),
+    delegateFloatingIp: z.boolean().default(true),
+    timeoutClient: z.number().int().min(10).max(86_400).default(300),
+    timeoutServer: z.number().int().min(10).max(86_400).default(300),
+    timeoutTunnel: z.number().int().min(10).max(3_024_000).default(3600),
+    healthCheck: z
+      .object({
+        interval: z.number().int().min(1).max(3600).default(10),
+        // Not an UpCloud setting (never sent); kept so stored templates parse as before.
+        timeout: z.number().int().min(1).max(600).default(10),
+        fall: z.number().int().min(1).max(100).default(3),
+        rise: z.number().int().min(1).max(100).default(3),
+      })
+      .default({ interval: 10, timeout: 10, fall: 3, rise: 3 }),
+    labels: z
+      .array(z.object({ key: z.string().min(1).max(32), value: z.string().max(255) }))
+      .max(10)
+      .default([]),
+    // Options added with provider options: optional, the adapter applies the default.
+    maxSessions: z.number().int().min(1).max(500_000).optional(),
+    closeOnFailure: z.boolean().optional(),
+    maintenanceDow: z.enum(WEEKDAYS).optional(),
+    maintenanceTime: z
+      .string()
+      .regex(/^([01]\d|2[0-3]):[0-5]\d:[0-5]\dZ$/, 'a UTC time like 03:00:00Z')
+      .optional(),
+  }),
+);
+export type UpcloudTemplateParams = z.infer<ReturnType<typeof UpcloudTemplate>>;
 
 export const UPCLOUD_TEMPLATE_FIELDS: TemplateFieldDescriptor[] = [
   {
@@ -587,37 +592,39 @@ export function durationMs(value: string): number | null {
   return Number(m[1]) * unit + fracUnits / scale;
 }
 
-export const ScalewayTemplate = z.object({
-  type: z.string().min(1).max(32).default('LB-S'),
-  ipv6: z.boolean().default(true),
-  forwardPortAlgorithm: z.enum(['roundrobin', 'leastconn', 'first']).default('roundrobin'),
-  timeoutClient: z.string().regex(DURATION).default('600s'),
-  timeoutServer: z.string().regex(DURATION).default('600s'),
-  timeoutTunnel: z.string().regex(DURATION).default('3600s'),
-  timeoutConnect: z.string().regex(DURATION).default('5s'),
-  healthCheck: z
-    .object({
-      checkDelay: z.string().regex(DURATION).default('5s'),
-      checkTimeout: z.string().regex(DURATION).default('3s'),
-      checkMaxRetries: z.number().int().min(1).max(20).default(3),
-      // Options added with provider options: optional, the adapter applies the default.
-      transientCheckDelay: z.string().regex(DURATION).optional(),
-    })
-    .default({ checkDelay: '5s', checkTimeout: '3s', checkMaxRetries: 3 }),
-  tags: z.array(z.string().min(1).max(64)).max(10).default([]),
-  description: z.string().max(200).optional(),
-  reverse: z
-    .string()
-    .max(253)
-    .regex(/^[a-z0-9.-]*$/, 'a host name in lowercase letters, digits, dots and dashes')
-    .optional(),
-  maxConnections: z.number().int().min(1).max(3_000_000).optional(),
-  timeoutQueue: z.string().regex(DURATION).optional(),
-  maxRetries: z.number().int().min(0).max(100).optional(),
-  closeOnFailure: z.boolean().optional(),
-  connectionRateLimit: z.number().int().min(0).max(1_000_000).optional(),
-});
-export type ScalewayTemplateParams = z.infer<typeof ScalewayTemplate>;
+export const ScalewayTemplate = lazy(() =>
+  z.object({
+    type: z.string().min(1).max(32).default('LB-S'),
+    ipv6: z.boolean().default(true),
+    forwardPortAlgorithm: z.enum(['roundrobin', 'leastconn', 'first']).default('roundrobin'),
+    timeoutClient: z.string().regex(DURATION).default('600s'),
+    timeoutServer: z.string().regex(DURATION).default('600s'),
+    timeoutTunnel: z.string().regex(DURATION).default('3600s'),
+    timeoutConnect: z.string().regex(DURATION).default('5s'),
+    healthCheck: z
+      .object({
+        checkDelay: z.string().regex(DURATION).default('5s'),
+        checkTimeout: z.string().regex(DURATION).default('3s'),
+        checkMaxRetries: z.number().int().min(1).max(20).default(3),
+        // Options added with provider options: optional, the adapter applies the default.
+        transientCheckDelay: z.string().regex(DURATION).optional(),
+      })
+      .default({ checkDelay: '5s', checkTimeout: '3s', checkMaxRetries: 3 }),
+    tags: z.array(z.string().min(1).max(64)).max(10).default([]),
+    description: z.string().max(200).optional(),
+    reverse: z
+      .string()
+      .max(253)
+      .regex(/^[a-z0-9.-]*$/, 'a host name in lowercase letters, digits, dots and dashes')
+      .optional(),
+    maxConnections: z.number().int().min(1).max(3_000_000).optional(),
+    timeoutQueue: z.string().regex(DURATION).optional(),
+    maxRetries: z.number().int().min(0).max(100).optional(),
+    closeOnFailure: z.boolean().optional(),
+    connectionRateLimit: z.number().int().min(0).max(1_000_000).optional(),
+  }),
+);
+export type ScalewayTemplateParams = z.infer<ReturnType<typeof ScalewayTemplate>>;
 
 const SCALEWAY_DURATION_HELP = 'In seconds with an s, like 600s or 2.5s.';
 
@@ -822,40 +829,42 @@ export const SCALEWAY_TEMPLATE_FIELDS: TemplateFieldDescriptor[] = [
 /** Health check kinds a TCP pool accepts (OVH's compatibility matrix). */
 const OVH_MONITOR_TYPES = ['tcp', 'tls-hello', 'ping', 'http', 'https'] as const;
 
-export const OvhTemplate = z.object({
-  /** Required at provisioning time: the regional LB flavor id (see inventory.flavors). */
-  flavorId: z.string().max(64).default(''),
-  gatewayModel: z.enum(['s', 'm', 'l', 'xl', '2xl', '3xl']).default('s'),
-  // `sourceIp` is the stored spelling; the API's is `sourceIP` (ovhLbBody maps it).
-  algorithm: z.enum(['roundRobin', 'leastConnections', 'sourceIp']).default('roundRobin'),
-  healthMonitor: z
-    .object({
-      delay: z.number().int().min(1).max(600).default(5),
-      timeout: z.number().int().min(1).max(600).default(3),
-      maxRetries: z.number().int().min(1).max(10).default(3),
-      // Options added with provider options: optional, the adapter applies the default.
-      type: z.enum(OVH_MONITOR_TYPES).optional(),
-      maxRetriesDown: z.number().int().min(1).max(10).optional(),
-      httpMethod: z.enum(HTTP_METHODS).optional(),
-      urlPath: z
-        .string()
-        .regex(/^\/[\x21-\x7e]{0,254}$/, 'a path starting with /')
-        .optional(),
-      expectedCodes: z
-        .string()
-        .regex(/^\d{3}(-\d{3})?(,\d{3}(-\d{3})?)*$/, 'like 200, 200,202 or 200-299')
-        .optional(),
-      httpVersion: z.enum(['1.0', '1.1']).optional(),
-      domainName: z.string().max(253).optional(),
-    })
-    .default({ delay: 5, timeout: 3, maxRetries: 3 }),
-  timeoutClientDataMs: z.number().int().min(1000).max(3_600_000).default(300_000),
-  // Never sent (see its descriptor); `nodeIdleTimeoutMs` is the one that is.
-  timeoutMemberDataMs: z.number().int().min(1000).max(3_600_000).default(300_000),
-  nodeIdleTimeoutMs: z.number().int().min(1000).max(3_600_000).optional(),
-  allowedCidrs: z.array(z.string().min(1)).max(50).default([]),
-});
-export type OvhTemplateParams = z.infer<typeof OvhTemplate>;
+export const OvhTemplate = lazy(() =>
+  z.object({
+    /** Required at provisioning time: the regional LB flavor id (see inventory.flavors). */
+    flavorId: z.string().max(64).default(''),
+    gatewayModel: z.enum(['s', 'm', 'l', 'xl', '2xl', '3xl']).default('s'),
+    // `sourceIp` is the stored spelling; the API's is `sourceIP` (ovhLbBody maps it).
+    algorithm: z.enum(['roundRobin', 'leastConnections', 'sourceIp']).default('roundRobin'),
+    healthMonitor: z
+      .object({
+        delay: z.number().int().min(1).max(600).default(5),
+        timeout: z.number().int().min(1).max(600).default(3),
+        maxRetries: z.number().int().min(1).max(10).default(3),
+        // Options added with provider options: optional, the adapter applies the default.
+        type: z.enum(OVH_MONITOR_TYPES).optional(),
+        maxRetriesDown: z.number().int().min(1).max(10).optional(),
+        httpMethod: z.enum(HTTP_METHODS).optional(),
+        urlPath: z
+          .string()
+          .regex(/^\/[\x21-\x7e]{0,254}$/, 'a path starting with /')
+          .optional(),
+        expectedCodes: z
+          .string()
+          .regex(/^\d{3}(-\d{3})?(,\d{3}(-\d{3})?)*$/, 'like 200, 200,202 or 200-299')
+          .optional(),
+        httpVersion: z.enum(['1.0', '1.1']).optional(),
+        domainName: z.string().max(253).optional(),
+      })
+      .default({ delay: 5, timeout: 3, maxRetries: 3 }),
+    timeoutClientDataMs: z.number().int().min(1000).max(3_600_000).default(300_000),
+    // Never sent (see its descriptor); `nodeIdleTimeoutMs` is the one that is.
+    timeoutMemberDataMs: z.number().int().min(1000).max(3_600_000).default(300_000),
+    nodeIdleTimeoutMs: z.number().int().min(1000).max(3_600_000).optional(),
+    allowedCidrs: z.array(z.string().min(1)).max(50).default([]),
+  }),
+);
+export type OvhTemplateParams = z.infer<ReturnType<typeof OvhTemplate>>;
 
 const OVH_HTTP_CHECK = { key: 'healthMonitor.type', in: ['http', 'https'] };
 
@@ -1078,12 +1087,14 @@ const LABEL_FIELDS = {
  * Cloudflare record tags: `name:value`, a name of letters, digits, - and _
  * (32 at most), a value of 100 at most; paid zones only (a Free zone refuses them).
  */
-const RECORD_TAGS = z
-  .record(
-    z.string().regex(/^[A-Za-z0-9_-]{1,32}$/, 'letters, digits, - and _'),
-    z.string().max(100),
-  )
-  .refine((t) => Object.keys(t).length <= 20, { message: 'at most 20 tags' });
+const RECORD_TAGS = lazy(() =>
+  z
+    .record(
+      z.string().regex(/^[A-Za-z0-9_-]{1,32}$/, 'letters, digits, - and _'),
+      z.string().max(100),
+    )
+    .refine((t) => Object.keys(t).length <= 20, { message: 'at most 20 tags' }),
+);
 
 /** The hostname label fields' descriptors, shared by the L7 providers. */
 const LABEL_FIELD_DESCRIPTORS: TemplateFieldDescriptor[] = [
@@ -1133,27 +1144,29 @@ const LABEL_FIELD_DESCRIPTORS: TemplateFieldDescriptor[] = [
   },
 ];
 
-export const CloudflareTemplate = z.object({
-  ...LABEL_FIELDS,
-  /** Marker prefix for the DNS record comment (the discovery/ownership key follows). */
-  commentPrefix: z.string().max(24).default('fcp'),
-  /**
-   * Any origin port other than the zone mode's effective default (443 for full/
-   * strict, 80 for flexible) needs an Origin Rule (destination-port override,
-   * 10 rules on Free). False refuses such slots at plan time.
-   */
-  allowOriginPortOverride: z.boolean().default(true),
-  // Options added with provider options: optional, the adapter applies the default.
-  answerFamily: z.enum(['both', 'ipv4', 'ipv6']).optional(),
-  recordTags: RECORD_TAGS.optional(),
-  /** Absent (every front planned before the option too) = the header rule removes the member's address. */
-  forwardClientAddress: z.boolean().optional(),
-});
-export type CloudflareTemplateParams = z.infer<typeof CloudflareTemplate>;
+export const CloudflareTemplate = lazy(() =>
+  z.object({
+    ...LABEL_FIELDS,
+    /** Marker prefix for the DNS record comment (the discovery/ownership key follows). */
+    commentPrefix: z.string().max(24).default('fcp'),
+    /**
+     * Any origin port other than the zone mode's effective default (443 for full/
+     * strict, 80 for flexible) needs an Origin Rule (destination-port override,
+     * 10 rules on Free). False refuses such slots at plan time.
+     */
+    allowOriginPortOverride: z.boolean().default(true),
+    // Options added with provider options: optional, the adapter applies the default.
+    answerFamily: z.enum(['both', 'ipv4', 'ipv6']).optional(),
+    recordTags: RECORD_TAGS().optional(),
+    /** Absent (every front planned before the option too) = the header rule removes the member's address. */
+    forwardClientAddress: z.boolean().optional(),
+  }),
+);
+export type CloudflareTemplateParams = z.infer<ReturnType<typeof CloudflareTemplate>>;
 
 /** Gandi LiveDNS builds no edge, so it has nothing to tune. */
-export const GandiTemplate = z.object({});
-export type GandiTemplateParams = z.infer<typeof GandiTemplate>;
+export const GandiTemplate = lazy(() => z.object({}));
+export type GandiTemplateParams = z.infer<ReturnType<typeof GandiTemplate>>;
 export const GANDI_TEMPLATE_FIELDS: TemplateFieldDescriptor[] = [];
 
 export const CLOUDFLARE_TEMPLATE_FIELDS: TemplateFieldDescriptor[] = [
@@ -1226,38 +1239,40 @@ const TLS_VERSIONS = ['1.0', '1.1', '1.2', '1.3'] as const;
  */
 const FASTLY_WS_UNPROVEN = 'Its effect on a WebSocket front is not proven yet.';
 
-export const FastlyTemplate = z.object({
-  ...LABEL_FIELDS,
-  /**
-   * The Host header the front sends the origin: the fronted hostname (the node
-   * accepts any / the minted name) or the origin address itself.
-   */
-  overrideHost: z.enum(['hostname', 'origin']).default('hostname'),
-  /** Comment stamped on the service (never the public hostname). */
-  serviceComment: z.string().max(64).default('origin edge'),
-  // Options added with provider options: optional, the adapter applies the default.
-  /** Unset = on (`fastlyBackendBody`). */
-  preferIpv6: z.boolean().optional(),
-  minTlsVersion: z.enum(TLS_VERSIONS).optional(),
-  maxTlsVersion: z.enum(TLS_VERSIONS).optional(),
-  sslCiphers: z
-    .string()
-    .max(500)
-    .regex(/^[A-Za-z0-9:+!@_.-]*$/, 'an OpenSSL cipher list')
-    .optional(),
-  connectTimeoutMs: z.number().int().min(100).max(60_000).optional(),
-  firstByteTimeoutMs: z.number().int().min(100).max(600_000).optional(),
-  maxConn: z.number().int().min(1).max(100_000).optional(),
-  tcpKeepalive: z.boolean().optional(),
-  tcpKeepaliveTime: z.number().int().min(1).max(7200).optional(),
-  tcpKeepaliveInterval: z.number().int().min(1).max(300).optional(),
-  tcpKeepaliveProbes: z.number().int().min(1).max(30).optional(),
-  forwardClientAddress: z.boolean().optional(),
-  dnsTtl: z.union([z.literal(1), z.number().int().min(60).max(86_400)]).optional(),
-  dnsTags: RECORD_TAGS.optional(),
-  dnsFlatten: z.boolean().optional(),
-});
-export type FastlyTemplateParams = z.infer<typeof FastlyTemplate>;
+export const FastlyTemplate = lazy(() =>
+  z.object({
+    ...LABEL_FIELDS,
+    /**
+     * The Host header the front sends the origin: the fronted hostname (the node
+     * accepts any / the minted name) or the origin address itself.
+     */
+    overrideHost: z.enum(['hostname', 'origin']).default('hostname'),
+    /** Comment stamped on the service (never the public hostname). */
+    serviceComment: z.string().max(64).default('origin edge'),
+    // Options added with provider options: optional, the adapter applies the default.
+    /** Unset = on (`fastlyBackendBody`). */
+    preferIpv6: z.boolean().optional(),
+    minTlsVersion: z.enum(TLS_VERSIONS).optional(),
+    maxTlsVersion: z.enum(TLS_VERSIONS).optional(),
+    sslCiphers: z
+      .string()
+      .max(500)
+      .regex(/^[A-Za-z0-9:+!@_.-]*$/, 'an OpenSSL cipher list')
+      .optional(),
+    connectTimeoutMs: z.number().int().min(100).max(60_000).optional(),
+    firstByteTimeoutMs: z.number().int().min(100).max(600_000).optional(),
+    maxConn: z.number().int().min(1).max(100_000).optional(),
+    tcpKeepalive: z.boolean().optional(),
+    tcpKeepaliveTime: z.number().int().min(1).max(7200).optional(),
+    tcpKeepaliveInterval: z.number().int().min(1).max(300).optional(),
+    tcpKeepaliveProbes: z.number().int().min(1).max(30).optional(),
+    forwardClientAddress: z.boolean().optional(),
+    dnsTtl: z.union([z.literal(1), z.number().int().min(60).max(86_400)]).optional(),
+    dnsTags: RECORD_TAGS().optional(),
+    dnsFlatten: z.boolean().optional(),
+  }),
+);
+export type FastlyTemplateParams = z.infer<ReturnType<typeof FastlyTemplate>>;
 
 const FASTLY_KEEPALIVE = { key: 'tcpKeepalive', in: [true] };
 
@@ -1473,23 +1488,25 @@ const CLOUDFRONT_ORIGIN_TLS = ['TLSv1.2', 'TLSv1.1', 'TLSv1'] as const;
  * is optional and the adapter applies the default (`CLOUDFRONT_DEFAULTS` in
  * providers/cloudfront.ts), so a stored template parses to what it was saved as.
  */
-export const CloudFrontTemplate = z.object({
-  ...LABEL_FIELDS,
-  priceClass: z.enum(CLOUDFRONT_PRICE_CLASSES).optional(),
-  ipv6: z.boolean().optional(),
-  viewerHttpVersion: z.enum(CLOUDFRONT_HTTP_VERSIONS).optional(),
-  viewerMinTlsVersion: z.enum(CLOUDFRONT_VIEWER_TLS).optional(),
-  originMinTlsVersion: z.enum(CLOUDFRONT_ORIGIN_TLS).optional(),
-  originConnectTimeoutS: z.number().int().min(1).max(10).optional(),
-  originConnectAttempts: z.number().int().min(1).max(3).optional(),
-  originReadTimeoutS: z.number().int().min(1).max(120).optional(),
-  originKeepaliveTimeoutS: z.number().int().min(1).max(300).optional(),
-  forwardClientAddress: z.boolean().optional(),
-  dnsTtl: z.union([z.literal(1), z.number().int().min(60).max(86_400)]).optional(),
-  dnsTags: RECORD_TAGS.optional(),
-  dnsFlatten: z.boolean().optional(),
-});
-export type CloudFrontTemplateParams = z.infer<typeof CloudFrontTemplate>;
+export const CloudFrontTemplate = lazy(() =>
+  z.object({
+    ...LABEL_FIELDS,
+    priceClass: z.enum(CLOUDFRONT_PRICE_CLASSES).optional(),
+    ipv6: z.boolean().optional(),
+    viewerHttpVersion: z.enum(CLOUDFRONT_HTTP_VERSIONS).optional(),
+    viewerMinTlsVersion: z.enum(CLOUDFRONT_VIEWER_TLS).optional(),
+    originMinTlsVersion: z.enum(CLOUDFRONT_ORIGIN_TLS).optional(),
+    originConnectTimeoutS: z.number().int().min(1).max(10).optional(),
+    originConnectAttempts: z.number().int().min(1).max(3).optional(),
+    originReadTimeoutS: z.number().int().min(1).max(120).optional(),
+    originKeepaliveTimeoutS: z.number().int().min(1).max(300).optional(),
+    forwardClientAddress: z.boolean().optional(),
+    dnsTtl: z.union([z.literal(1), z.number().int().min(60).max(86_400)]).optional(),
+    dnsTags: RECORD_TAGS().optional(),
+    dnsFlatten: z.boolean().optional(),
+  }),
+);
+export type CloudFrontTemplateParams = z.infer<ReturnType<typeof CloudFrontTemplate>>;
 
 export const CLOUDFRONT_TEMPLATE_FIELDS: TemplateFieldDescriptor[] = [
   ...LABEL_FIELD_DESCRIPTORS,
@@ -1673,14 +1690,16 @@ export const CLOUDFRONT_TEMPLATE_FIELDS: TemplateFieldDescriptor[] = [
  * Every key but the label settings is optional and the adapter applies the
  * declared default (providers/edgeone.ts `effectiveEdgeOneParams`).
  */
-export const EdgeOneTemplate = z.object({
-  ...LABEL_FIELDS,
-  overrideHost: z.enum(['hostname', 'origin']).optional(),
-  ipv6: z.enum(['follow', 'on', 'off']).optional(),
-  serviceArea: z.enum(['overseas', 'global', 'mainland']).optional(),
-  dnsTtl: z.union([z.literal(1), z.number().int().min(60).max(86_400)]).optional(),
-});
-export type EdgeOneTemplateParams = z.infer<typeof EdgeOneTemplate>;
+export const EdgeOneTemplate = lazy(() =>
+  z.object({
+    ...LABEL_FIELDS,
+    overrideHost: z.enum(['hostname', 'origin']).optional(),
+    ipv6: z.enum(['follow', 'on', 'off']).optional(),
+    serviceArea: z.enum(['overseas', 'global', 'mainland']).optional(),
+    dnsTtl: z.union([z.literal(1), z.number().int().min(60).max(86_400)]).optional(),
+  }),
+);
+export type EdgeOneTemplateParams = z.infer<ReturnType<typeof EdgeOneTemplate>>;
 
 export const EDGEONE_TEMPLATE_FIELDS: TemplateFieldDescriptor[] = [
   ...LABEL_FIELD_DESCRIPTORS,
@@ -1751,11 +1770,13 @@ export const EDGEONE_TEMPLATE_FIELDS: TemplateFieldDescriptor[] = [
  * says how the operator set the site, so FCP knows which Host the node receives.
  * No label settings: the name comes from the account's pool.
  */
-export const ProjectShieldTemplate = z.object({
-  overrideHost: z.enum(['hostname', 'origin']).optional(),
-  dnsTtl: z.union([z.literal(1), z.number().int().min(60).max(86_400)]).optional(),
-});
-export type ProjectShieldTemplateParams = z.infer<typeof ProjectShieldTemplate>;
+export const ProjectShieldTemplate = lazy(() =>
+  z.object({
+    overrideHost: z.enum(['hostname', 'origin']).optional(),
+    dnsTtl: z.union([z.literal(1), z.number().int().min(60).max(86_400)]).optional(),
+  }),
+);
+export type ProjectShieldTemplateParams = z.infer<ReturnType<typeof ProjectShieldTemplate>>;
 
 export const PROJECT_SHIELD_TEMPLATE_FIELDS: TemplateFieldDescriptor[] = [
   {
@@ -1794,17 +1815,19 @@ export const PROJECT_SHIELD_TEMPLATE_FIELDS: TemplateFieldDescriptor[] = [
  * holding the node's address and creates the application on the location's
  * zone. Cloudflare picks the application's anycast addresses.
  */
-export const SpectrumTemplate = z.object({
-  // No address-family choice: a Pro or Business Worker application takes no
-  // `edge_ips`, and Cloudflare gives it an IPv4 and an IPv6 of its choosing.
-  /**
-   * The relay Worker's CPU limit in milliseconds a connection. Absent = the
-   * Workers plan's default (30 seconds on Workers Paid; a Free plan has 10 ms
-   * and refuses a limit).
-   */
-  cpuLimitMs: z.number().int().min(10).max(300_000).optional(),
-});
-export type SpectrumTemplateParams = z.infer<typeof SpectrumTemplate>;
+export const SpectrumTemplate = lazy(() =>
+  z.object({
+    // No address-family choice: a Pro or Business Worker application takes no
+    // `edge_ips`, and Cloudflare gives it an IPv4 and an IPv6 of its choosing.
+    /**
+     * The relay Worker's CPU limit in milliseconds a connection. Absent = the
+     * Workers plan's default (30 seconds on Workers Paid; a Free plan has 10 ms
+     * and refuses a limit).
+     */
+    cpuLimitMs: z.number().int().min(10).max(300_000).optional(),
+  }),
+);
+export type SpectrumTemplateParams = z.infer<ReturnType<typeof SpectrumTemplate>>;
 
 export const SPECTRUM_TEMPLATE_FIELDS: TemplateFieldDescriptor[] = [
   {
@@ -1828,10 +1851,12 @@ export const SPECTRUM_TEMPLATE_FIELDS: TemplateFieldDescriptor[] = [
  * edge's intent and outside the template hash (lib/edges/providers/options.ts).
  * Every key is optional: absent = the declared default.
  */
-export const FastlyCertificateOptions = z.object({
-  certificateAuthority: z.enum(['certainly', 'lets-encrypt', 'globalsign']).optional(),
-  certificateScope: z.enum(['per_host', 'wildcard']).optional(),
-});
+export const FastlyCertificateOptions = lazy(() =>
+  z.object({
+    certificateAuthority: z.enum(['certainly', 'lets-encrypt', 'globalsign']).optional(),
+    certificateScope: z.enum(['per_host', 'wildcard']).optional(),
+  }),
+);
 
 export const FASTLY_CERTIFICATE_FIELDS: TemplateFieldDescriptor[] = [
   {
@@ -1876,9 +1901,11 @@ export const FASTLY_CERTIFICATE_FIELDS: TemplateFieldDescriptor[] = [
  * front's own name never reaches the Certificate Transparency logs. The scope
  * is still an option so each edge's intent freezes it, as Fastly's does.
  */
-export const CloudFrontCertificateOptions = z.object({
-  certificateScope: z.enum(['wildcard']).optional(),
-});
+export const CloudFrontCertificateOptions = lazy(() =>
+  z.object({
+    certificateScope: z.enum(['wildcard']).optional(),
+  }),
+);
 
 export const CLOUDFRONT_CERTIFICATE_FIELDS: TemplateFieldDescriptor[] = [
   {
@@ -1907,7 +1934,7 @@ export const EDGE_NEW_ACCOUNT_OPTION_DEFAULTS: Partial<
   cloudfront: { certificateScope: 'wildcard' },
 };
 
-const NO_CERTIFICATE = z.object({});
+const NO_CERTIFICATE = lazy(() => z.object({}));
 
 // --- registry ----------------------------------------------------------------------
 
@@ -1925,19 +1952,19 @@ function template(schema: z.ZodType, fields: TemplateFieldDescriptor[]): Templat
   };
 }
 
-export const EDGE_TEMPLATES: Record<EdgeProviderId, TemplateDefinition> = {
-  gcore: template(GcoreTemplate, GCORE_TEMPLATE_FIELDS),
-  upcloud: template(UpcloudTemplate, UPCLOUD_TEMPLATE_FIELDS),
-  scaleway: template(ScalewayTemplate, SCALEWAY_TEMPLATE_FIELDS),
-  ovh: template(OvhTemplate, OVH_TEMPLATE_FIELDS),
-  cloudflare: template(CloudflareTemplate, CLOUDFLARE_TEMPLATE_FIELDS),
-  fastly: template(FastlyTemplate, FASTLY_TEMPLATE_FIELDS),
-  cloudfront: template(CloudFrontTemplate, CLOUDFRONT_TEMPLATE_FIELDS),
-  gandi: template(GandiTemplate, GANDI_TEMPLATE_FIELDS),
-  edgeone: template(EdgeOneTemplate, EDGEONE_TEMPLATE_FIELDS),
-  cloudflareSpectrum: template(SpectrumTemplate, SPECTRUM_TEMPLATE_FIELDS),
-  projectShield: template(ProjectShieldTemplate, PROJECT_SHIELD_TEMPLATE_FIELDS),
-};
+export const EDGE_TEMPLATES: Record<EdgeProviderId, TemplateDefinition> = lazyRecord({
+  gcore: () => template(GcoreTemplate(), GCORE_TEMPLATE_FIELDS),
+  upcloud: () => template(UpcloudTemplate(), UPCLOUD_TEMPLATE_FIELDS),
+  scaleway: () => template(ScalewayTemplate(), SCALEWAY_TEMPLATE_FIELDS),
+  ovh: () => template(OvhTemplate(), OVH_TEMPLATE_FIELDS),
+  cloudflare: () => template(CloudflareTemplate(), CLOUDFLARE_TEMPLATE_FIELDS),
+  fastly: () => template(FastlyTemplate(), FASTLY_TEMPLATE_FIELDS),
+  cloudfront: () => template(CloudFrontTemplate(), CLOUDFRONT_TEMPLATE_FIELDS),
+  gandi: () => template(GandiTemplate(), GANDI_TEMPLATE_FIELDS),
+  edgeone: () => template(EdgeOneTemplate(), EDGEONE_TEMPLATE_FIELDS),
+  cloudflareSpectrum: () => template(SpectrumTemplate(), SPECTRUM_TEMPLATE_FIELDS),
+  projectShield: () => template(ProjectShieldTemplate(), PROJECT_SHIELD_TEMPLATE_FIELDS),
+});
 
 export interface CertificateDefinition {
   schema: z.ZodType<Record<string, unknown>>;
@@ -1951,23 +1978,23 @@ function certificate(schema: z.ZodType, fields: TemplateFieldDescriptor[]): Cert
   };
 }
 
-export const EDGE_CERTIFICATE_OPTIONS: Record<EdgeProviderId, CertificateDefinition> = {
-  gcore: certificate(NO_CERTIFICATE, []),
-  upcloud: certificate(NO_CERTIFICATE, []),
-  scaleway: certificate(NO_CERTIFICATE, []),
-  ovh: certificate(NO_CERTIFICATE, []),
-  cloudflare: certificate(NO_CERTIFICATE, []),
-  fastly: certificate(FastlyCertificateOptions, FASTLY_CERTIFICATE_FIELDS),
-  cloudfront: certificate(CloudFrontCertificateOptions, CLOUDFRONT_CERTIFICATE_FIELDS),
-  gandi: certificate(NO_CERTIFICATE, []),
+export const EDGE_CERTIFICATE_OPTIONS: Record<EdgeProviderId, CertificateDefinition> = lazyRecord({
+  gcore: () => certificate(NO_CERTIFICATE(), []),
+  upcloud: () => certificate(NO_CERTIFICATE(), []),
+  scaleway: () => certificate(NO_CERTIFICATE(), []),
+  ovh: () => certificate(NO_CERTIFICATE(), []),
+  cloudflare: () => certificate(NO_CERTIFICATE(), []),
+  fastly: () => certificate(FastlyCertificateOptions(), FASTLY_CERTIFICATE_FIELDS),
+  cloudfront: () => certificate(CloudFrontCertificateOptions(), CLOUDFRONT_CERTIFICATE_FIELDS),
+  gandi: () => certificate(NO_CERTIFICATE(), []),
   // EdgeOne's free certificate, one per front: nothing to choose.
-  edgeone: certificate(NO_CERTIFICATE, []),
+  edgeone: () => certificate(NO_CERTIFICATE(), []),
   // An L4 relay: TLS passes through untouched.
-  cloudflareSpectrum: certificate(NO_CERTIFICATE, []),
+  cloudflareSpectrum: () => certificate(NO_CERTIFICATE(), []),
   // Shield's own certificate for each hostname, or one the operator uploaded
   // there: nothing FCP chooses.
-  projectShield: certificate(NO_CERTIFICATE, []),
-};
+  projectShield: () => certificate(NO_CERTIFICATE(), []),
+});
 
 /** Every option of a provider, tuning then certificate: what the forms render. */
 export function optionFieldsOf(provider: EdgeProviderId): TemplateFieldDescriptor[] {
@@ -2340,10 +2367,11 @@ export function checkBuiltParams(
  * A location may set its own value for each (`edgeLocations.regionalParams`),
  * laid over the template when it provisions (lib/edges/locations.ts).
  */
-export const EDGE_TEMPLATE_REGIONAL_FIELDS: Record<EdgeProviderId, readonly string[]> =
+export const EDGE_TEMPLATE_REGIONAL_FIELDS: Record<EdgeProviderId, readonly string[]> = lazyRecord(
   Object.fromEntries(
     (Object.keys(EDGE_TEMPLATES) as EdgeProviderId[]).map((p) => [
       p,
-      EDGE_TEMPLATES[p].fields.filter((f) => f.regional).map((f) => f.key),
+      () => EDGE_TEMPLATES[p].fields.filter((f) => f.regional).map((f) => f.key),
     ]),
-  ) as unknown as Record<EdgeProviderId, readonly string[]>;
+  ) as unknown as Record<EdgeProviderId, () => readonly string[]>,
+);

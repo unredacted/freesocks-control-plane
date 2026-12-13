@@ -348,9 +348,9 @@ async function upcloudZones(cfg: UpcloudConfig): Promise<Array<{ id: string; lab
 
 export const upcloudProvider: EdgeProvider<UpcloudConfig, UpcloudTemplateParams> = {
   id: 'upcloud',
-  templateSchema: UpcloudTemplate,
+  templateSchema: UpcloudTemplate(),
   templateFields: UPCLOUD_TEMPLATE_FIELDS,
-  defaultTemplate: UpcloudTemplate.parse({}),
+  defaultTemplate: UpcloudTemplate().parse({}),
 
   async testCredentials(cfg) {
     try {

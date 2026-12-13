@@ -54,9 +54,9 @@ async function domainsOf(apiToken: string, step: string) {
 
 export const gandiProvider: EdgeProvider<GandiConfig, GandiTemplateParams> = {
   id: 'gandi',
-  templateSchema: GandiTemplate,
+  templateSchema: GandiTemplate(),
   templateFields: GANDI_TEMPLATE_FIELDS,
-  defaultTemplate: GandiTemplate.parse({}),
+  defaultTemplate: GandiTemplate().parse({}),
 
   /**
    * The token is accepted by LiveDNS and reaches at least one domain. Which

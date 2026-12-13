@@ -733,9 +733,9 @@ export async function listZones(
 
 export const cloudflareProvider: EdgeProvider<CloudflareConfig, CloudflareTemplateParams> = {
   id: 'cloudflare',
-  templateSchema: CloudflareTemplate,
+  templateSchema: CloudflareTemplate(),
   templateFields: CLOUDFLARE_TEMPLATE_FIELDS,
-  defaultTemplate: CloudflareTemplate.parse({}),
+  defaultTemplate: CloudflareTemplate().parse({}),
 
   /**
    * The token works, is active and reaches at least one zone. The account is

@@ -67,7 +67,7 @@ import {
   firewallPortsFor,
 } from './lib/backend/portRequirements';
 import { currentNodeName, formerNamesByName, runningRenameOf } from './lib/backend/nodeAliases';
-import { WIPE_ACK_GRACE_MS } from '../src/shared/contracts/servers';
+import { WIPE_ACK_GRACE_MS } from '../src/shared/contracts/serverTimings';
 
 const refuse = (code: string, message: string): never => {
   throw new ConvexError({ code, message });

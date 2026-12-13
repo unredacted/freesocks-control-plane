@@ -34,7 +34,7 @@ import {
   type Qualification,
 } from './lib/edges/sni/family';
 import { parseRealityTarget } from './lib/edges/inboundMapping';
-import { SNI_LIST_SLUG, isReservedSniListSlug } from '../src/shared/contracts/sni';
+import { SNI_LIST_SLUG, isReservedSniListSlug } from '../src/shared/contracts/sniRules';
 import { renamedSlug, sniFamilyBySlug, withFormerSlug } from './lib/edges/sni/slug';
 import { frontsOffNetwork } from './lib/edges/sni/router';
 import {

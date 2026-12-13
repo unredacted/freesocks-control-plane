@@ -235,6 +235,40 @@ A new cron that touches many rows uses one of these, never `ctx.scheduler.runAft
 over rows. We do not use `@convex-dev/workpool`: these three patterns cover the lanes in
 about 100 lines, with no component, no extra dependency and no extra tables to deploy.
 
+### Module weight
+
+The backend evaluates a function's whole module graph in a fresh V8 context on **every call**:
+the compiled code is cached, but the top level of every module the function's file reaches
+runs again each time. So anything a module builds at load (a zod schema, a table derived from
+one, a registry of either) costs CPU on every call of every function that can reach it, whether
+the call uses it or not.
+
+In December 2026 this was most of the prod backend's CPU. The delivery path (`deliveryContext`,
+`subscriptions`, `edgeRender` and the rest) reached about 18,000 zod schema constructions per
+evaluation, so a query that read one document took about 100 ms of CPU, and each subscription
+fetch makes about a dozen such calls. Most of it came from two client contracts (`servers.ts`
+and `sni.ts`, hundreds of schemas each) imported for one constant and three slug helpers, plus
+the provider template, Remnawave response and edge account-settings schemas, all built at load.
+
+The rules:
+
+- **Backend code imports only types from a schema-heavy contract.** A constant or helper the
+  backend needs lives in a zod-free file beside it (`serverTimings.ts`, `sniRules.ts`,
+  `privateDelivery.ts` in `src/shared/contracts/`), re-exported by the contract so the SPA's
+  imports do not change. The HTTP route modules that validate admin request bodies
+  (`httpServers.ts`, `httpEdges.ts`) are the listed exceptions.
+- **Schemas the backend uses build on first use**: `lazy(() => z.object(...))` and
+  `lazyRecord({ key: () => ... })` from `convex/lib/lazy.ts`, called as `Schema()` where it is
+  used. A value is built at most once per evaluation.
+- `convex/moduleWeight.test.ts` bundles the hot modules the way the CLI does, evaluates each
+  once and counts the zod schemas built, against a budget per module; it also refuses a new
+  value import from a schema-heavy contract. A failure there is fixed with one of the two
+  rules above, not by raising the budget.
+
+`http.ts` still builds about 12,000 schemas per HTTP request, almost all of them the admin
+request-body schemas in `servers.ts` and `sni.ts` that the route modules import; making those
+lazy is the next step if HTTP-action CPU matters.
+
 ## 6. Cutover to Convex (P11, start fresh)
 
 No data is migrated (free users churn within the expiry window; there are no OIDC

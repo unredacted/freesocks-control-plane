@@ -20,7 +20,7 @@ import {
   SNI_LIST_SLUG,
   isReservedSniListSlug,
   sniListSlugFor,
-} from '../../../../src/shared/contracts/sni';
+} from '../../../../src/shared/contracts/sniRules';
 
 /** The list at a slug: the one that has it now, else the one that held it before a rename. */
 export async function sniFamilyBySlug(

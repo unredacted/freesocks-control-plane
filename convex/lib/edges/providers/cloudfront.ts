@@ -969,9 +969,9 @@ function refusedCreate(e: unknown, resources: ChildResource[]): StepOutcome | nu
 
 export const cloudFrontProvider: EdgeProvider<CloudFrontConfig, CloudFrontTemplateParams> = {
   id: 'cloudfront',
-  templateSchema: CloudFrontTemplate,
+  templateSchema: CloudFrontTemplate(),
   templateFields: CLOUDFRONT_TEMPLATE_FIELDS,
-  defaultTemplate: CloudFrontTemplate.parse({}),
+  defaultTemplate: CloudFrontTemplate().parse({}),
 
   async certificatePreflight(cfg) {
     const caa = await caaPreflight(cfg);

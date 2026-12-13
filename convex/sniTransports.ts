@@ -18,7 +18,7 @@ import { writeAuditLog } from './lib/audit';
 import { parseRealityTarget } from './lib/edges/inboundMapping';
 import { onNetwork, hasPrefixes } from './lib/edges/networks';
 import { sameTarget } from './lib/edges/sni/family';
-import { isReservedSniListSlug } from '../src/shared/contracts/sni';
+import { isReservedSniListSlug } from '../src/shared/contracts/sniRules';
 import {
   countDeliveries,
   familySlugForTransport,

@@ -379,9 +379,9 @@ function ledgerIncomplete(step: string, what: string): EdgeProviderError {
 
 export const spectrumProvider: EdgeProvider<SpectrumConfig, SpectrumTemplateParams> = {
   id: 'cloudflareSpectrum',
-  templateSchema: SpectrumTemplate,
+  templateSchema: SpectrumTemplate(),
   templateFields: SPECTRUM_TEMPLATE_FIELDS,
-  defaultTemplate: SpectrumTemplate.parse({}),
+  defaultTemplate: SpectrumTemplate().parse({}),
 
   /**
    * The token works, is active and reaches at least one zone, and can read

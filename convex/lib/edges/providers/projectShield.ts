@@ -395,9 +395,9 @@ async function awaitServing(cfg: ProjectShieldConfig, hostname: string): Promise
 export const projectShieldProvider: EdgeProvider<ProjectShieldConfig, ProjectShieldTemplateParams> =
   {
     id: 'projectShield',
-    templateSchema: ProjectShieldTemplate,
+    templateSchema: ProjectShieldTemplate(),
     templateFields: PROJECT_SHIELD_TEMPLATE_FIELDS,
-    defaultTemplate: ProjectShieldTemplate.parse({}),
+    defaultTemplate: ProjectShieldTemplate().parse({}),
 
     /**
      * The key is the site's: it reads the site's allowlists and its reCAPTCHA

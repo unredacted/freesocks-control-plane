@@ -1596,9 +1596,9 @@ async function versionlessDnsReadiness(
 
 export const fastlyProvider: EdgeProvider<FastlyConfig, FastlyTemplateParams> = {
   id: 'fastly',
-  templateSchema: FastlyTemplate,
+  templateSchema: FastlyTemplate(),
   templateFields: FASTLY_TEMPLATE_FIELDS,
-  defaultTemplate: FastlyTemplate.parse({}),
+  defaultTemplate: FastlyTemplate().parse({}),
 
   async certificatePreflight(cfg) {
     const caa = await caaPreflight(cfg);
