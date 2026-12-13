@@ -3837,7 +3837,12 @@ a network such a list carried before.
 8. Check "What a member gets" for the port's mode and a country, then a fetched subscription.
 
 **Turning it off**: **Turn the router off** on the same card. Names only their own site serves
-drain first (the SNI drain time), then the cover site is the port's target again.
+drain first (the SNI drain time), then the cover site is the port's target again. While it
+turns off, nothing new is offered through the router: FCP's own client check tests no name
+there (`routerPending` answers nothing), and a receipt that passes anyway (one started before,
+or a person's test link) never offers a name only the router serves again. Before this, each
+such pass put the name back and the turn-off retired it again with a new drain, so a router on
+a fronted port never finished turning off.
 
 Costs and risks: the port's address answers as many sites; every handshake also connects to
 that name's real site from the node; a node that cannot bind the router port stops serving

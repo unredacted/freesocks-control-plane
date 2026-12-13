@@ -1088,6 +1088,9 @@ export async function routerPending(
   /** A Re-prove: names already offered here are tested again too (`proven` excepted). */
   reprove?: { proven: ReadonlySet<string> },
 ): Promise<string[]> {
+  // A router being turned off offers nothing new: it would only put back the
+  // names its turn-off just retired, and the turn-off would never finish.
+  if (b.router?.state === 'reverting') return [];
   const proofs = await proofsOf(db, b._id, listener._id);
   const active = new Set(
     (listener.tlsNames ?? []).filter((n) => n.status === 'active').map((n) => n.name),
