@@ -38,8 +38,9 @@ import {
 } from './lib/edges/freedomDelivery';
 import { extraModeTiersOf } from './lib/extraModeNodes';
 import { poolFromConfig } from './lib/remnawavePlacement';
-import { blockedNamesOf } from './nodeIntents';
-import { relayForBackendNode, scheduleMirrorRefresh } from './relays';
+import { blockedNamesOf } from './lib/backend/nodeReads';
+import { relayForBackendNode } from './lib/edges/relayReads';
+import { scheduleMirrorRefresh } from './lib/edges/relayGuards';
 import type { FreedomWithheldReason } from '../src/shared/contracts/edgeCodes';
 import type { ModeFronting } from '../src/shared/contracts/servers';
 import type { AttentionItem } from './edgeOperator';

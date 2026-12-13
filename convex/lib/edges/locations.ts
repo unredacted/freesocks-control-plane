@@ -19,6 +19,8 @@ import type { EdgeProviderId } from '../edgeProviderIds';
 import { canonicalJson } from './providers/template';
 import { EDGE_TEMPLATE_REGIONAL_FIELDS } from './providers/templates';
 import type { EdgePlacement } from './accountSettings';
+import { locationKeyOf } from './locationKey';
+export { locationKeyOf } from './locationKey';
 
 /** The place key of a provider that is not geographic (one location per account). */
 export const ANYCAST_PLACE = 'anycast';
@@ -56,11 +58,6 @@ export function placeKeyOf(placement: EdgePlacement): string {
     case 'projectShield':
       return ANYCAST_PLACE;
   }
-}
-
-/** `<provider>:<placeKey>`: the account-agnostic identity of a place. */
-export function locationKeyOf(provider: EdgeProviderId | string, placeKey: string): string {
-  return `${provider}:${placeKey}`;
 }
 
 /** Canonical identity of a placement (key order never matters). */

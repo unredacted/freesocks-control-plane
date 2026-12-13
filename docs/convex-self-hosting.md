@@ -261,10 +261,24 @@ The rules:
 - **Schemas the backend uses build on first use**: `lazy(() => z.object(...))` and
   `lazyRecord({ key: () => ... })` from `convex/lib/lazy.ts`, called as `Schema()` where it is
   used. A value is built at most once per evaluation.
-- `convex/moduleWeight.test.ts` bundles the hot modules the way the CLI does, evaluates each
-  once and counts the zod schemas built, against a budget per module; it also refuses a new
-  value import from a schema-heavy contract. A failure there is fixed with one of the two
-  rules above, not by raising the budget.
+- **The delivery path loads only what it uses.** The modules a subscription fetch runs
+  (`deliveryContext`, `subscriptions`, `edgeRender`, `freedomDelivery`, `edgeLanes`,
+  `edgeTrust`) load no zod and none of the hub modules whose graphs reach most of the
+  backend (`nodeIntents`, `relays`, `relayListeners`, `backendSetup`, the backend registry,
+  the provider templates, the edge account settings). A helper they need from a hub lives in
+  a light module the hub re-exports: `lib/backend/nodeReads.ts`, `lib/edges/relayReads.ts`,
+  `lib/edges/providerFacts.ts`, `lib/edges/locationKey.ts`, `lib/edges/costTies.ts`.
+- `convex/moduleWeight.test.ts` bundles the hot modules the way the CLI does: the delivery
+  path must bundle no zod and no hub; other hot modules are evaluated once and the zod
+  schemas they build counted against a budget; and a new value import from a schema-heavy
+  contract is refused. A failure there is fixed with one of the rules above, not by raising
+  a budget or listing an exception.
+
+What costs is code that RUNS at load, not code size. Measured on prod's Convex image, idle,
+CPU per call: an empty module 0.8 ms; 2.2 MiB of code inside a function that never runs,
+700 KiB of word-list data or 12,000 plain constants, all still 0.8 ms; 12,000 exports about
+13 ms; zod's own setup 2.3 ms; a module reaching `nodeIntents` about 12 ms (about 55 ms on
+prod). So a heavy module only costs the calls whose graph reaches it.
 
 `http.ts` builds about 3,600 schemas per HTTP request (it built about 20,000 before this),
 most of them the request schemas its routes validate with.

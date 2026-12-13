@@ -30,7 +30,7 @@ import {
 } from './providers/capabilities';
 import type { ListenerProto } from './protocols';
 import { zoneModeCarriesOrigin, type OriginTransport } from './layers';
-import { EDGE_INTENT_FACTS } from './accountSettings';
+import { EDGE_INTENT_FACTS } from './providerFacts';
 import type { EdgeProviderId } from '../edgeProviderIds';
 
 /** FNV-1a 64-bit as 16 hex chars (isolate-safe, no WebCrypto; same function the template hash uses). */

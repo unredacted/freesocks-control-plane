@@ -18,7 +18,7 @@
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { DatabaseReader } from '../../_generated/server';
 import { listenerLayers } from './layers';
-import { locationKeyOf } from './locations';
+import { locationKeyOf } from './locationKey';
 import { accountsForSlot } from './rotation';
 import { frontsAllowed } from './providers/capabilities';
 import { placeProblemOf } from './l7Place';

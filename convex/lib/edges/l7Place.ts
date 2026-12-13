@@ -10,7 +10,7 @@
 import type { Doc, Id } from '../../_generated/dataModel';
 import type { DatabaseReader } from '../../_generated/server';
 import { intentPlaceOf, parseObservedSettings, type IntentPlace } from './intent';
-import { EDGE_OBSERVED_PLACEMENT } from './accountSettings';
+import { EDGE_OBSERVED_PLACEMENT } from './providerFacts';
 import {
   EDGE_PROVIDER_CAPABILITIES,
   edgeLayerOf,
