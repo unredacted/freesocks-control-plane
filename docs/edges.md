@@ -4244,7 +4244,9 @@ an SNI list's page and in a country page's SNIs section) answers it for **one sa
   ONE reason, the first that holds: retired (or burned); its cover site refuses it (failing or
   suspended, with the check's own sentence); being checked; blocked there (a mark, the list's or
   the port's copy); over the port's limit (eligible, but `planAllowlist` leaves it out: the port's
-  allowlist is full); not on the node yet (being sent, or waiting for a test there); blocked in
+  allowlist is full); not on the node yet (being sent, or waiting for a test there); off-network
+  (on the node, but no address the member was given offers it: a cover-site router's name whose
+  own site is on another network than those addresses, not allowed off-network); blocked in
   another country (no judged country: offered only where nothing else is left); usable, not in this
   member's slots (each member gets a few names, in an order of their own). The most fixable
   reasons come first, and the answer stays small whatever the lists hold: at most 200 per port and
