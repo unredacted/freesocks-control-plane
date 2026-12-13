@@ -612,9 +612,9 @@ const settleRef = (lbId: string) => `settle:${lbId}`;
 
 export const scalewayProvider: EdgeProvider<ScalewayConfig, ScalewayTemplateParams> = {
   id: 'scaleway',
-  templateSchema: ScalewayTemplate,
+  templateSchema: ScalewayTemplate(),
   templateFields: SCALEWAY_TEMPLATE_FIELDS,
-  defaultTemplate: ScalewayTemplate.parse({}),
+  defaultTemplate: ScalewayTemplate().parse({}),
 
   async testCredentials(cfg) {
     try {

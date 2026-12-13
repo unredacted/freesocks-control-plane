@@ -23,7 +23,7 @@ const spec = {
   name: 'fcp-relay-o1-feedface',
   listeners: [{ edgePort: 443, members: [{ address: '198.51.100.7', port: 443 }] }],
 };
-const tpl = OvhTemplate.parse({ flavorId: 'small' });
+const tpl = OvhTemplate().parse({ flavorId: 'small' });
 const base = '/1.0/cloud/project/svc-1/region/GRA9/loadbalancing';
 
 /** Route: /auth/time answers the clock; everything else goes to `rest`. */
@@ -47,14 +47,14 @@ describe('ovh: options', () => {
     const old = ovhLbBody(
       cfg,
       spec,
-      OvhTemplate.parse({ flavorId: 'small', timeoutMemberDataMs: 120_000 }),
+      OvhTemplate().parse({ flavorId: 'small', timeoutMemberDataMs: 120_000 }),
     ).listeners[0]!;
     expect(old).toMatchObject({ timeoutClientData: 300_000 });
     expect(old).not.toHaveProperty('timeoutMemberData');
     const chosen = ovhLbBody(
       cfg,
       spec,
-      OvhTemplate.parse({ flavorId: 'small', nodeIdleTimeoutMs: 120_000 }),
+      OvhTemplate().parse({ flavorId: 'small', nodeIdleTimeoutMs: 120_000 }),
     ).listeners[0]!;
     expect(chosen).toMatchObject({ timeoutMemberData: 120_000 });
   });
@@ -63,7 +63,7 @@ describe('ovh: options', () => {
     const pool = ovhLbBody(
       cfg,
       spec,
-      OvhTemplate.parse({ flavorId: 'small', algorithm: 'sourceIp' }),
+      OvhTemplate().parse({ flavorId: 'small', algorithm: 'sourceIp' }),
     ).listeners[0]!.pool;
     expect(pool.algorithm).toBe('sourceIP');
   });
@@ -72,7 +72,7 @@ describe('ovh: options', () => {
     const hm = ovhLbBody(
       cfg,
       spec,
-      OvhTemplate.parse({
+      OvhTemplate().parse({
         flavorId: 'small',
         healthMonitor: {
           delay: 10,
@@ -100,7 +100,7 @@ describe('ovh: options', () => {
     const body = ovhLbBody(
       { ...cfg, gatewayId: undefined },
       spec,
-      OvhTemplate.parse({ flavorId: 'small', gatewayModel: '2xl' }),
+      OvhTemplate().parse({ flavorId: 'small', gatewayModel: '2xl' }),
     );
     expect(body.network.private).toMatchObject({ gatewayCreate: { model: '2xl' } });
   });
@@ -130,7 +130,7 @@ describe('ovh: body + signing', () => {
     });
     const noGw = ovhLbBody({ ...cfg, gatewayId: undefined }, spec, tpl);
     expect(noGw.network.private).toMatchObject({ gatewayCreate: { model: 's' } });
-    expect(() => ovhLbBody(cfg, spec, OvhTemplate.parse({}))).toThrow(/flavorId/);
+    expect(() => ovhLbBody(cfg, spec, OvhTemplate().parse({}))).toThrow(/flavorId/);
   });
 
   test('every call is signed and the secrets never appear in error text', async () => {

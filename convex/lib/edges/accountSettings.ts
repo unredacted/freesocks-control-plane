@@ -29,78 +29,91 @@
  * `accountSettings.test.ts` pins that the three lists cover every schema key.
  */
 import { z } from 'zod';
+import { lazy, lazyRecord } from '../lazy';
 import type { EdgeProviderId } from '../edgeProviderIds';
 import { canonicalJson } from './providers/template';
 import { addressFamily, isPublicIpLiteral } from './ip';
 import { HOSTNAME_POOL_MAX, normalizePoolInput } from './hostnamePool';
 
 /** One hostname of a pool: lower case, at least three labels' worth of name under a zone. */
-const POOL_HOSTNAME = z
-  .string()
-  .max(253)
-  .regex(
-    /^(?!-)[a-z0-9-]{1,63}(?<!-)(\.(?!-)[a-z0-9-]{1,63}(?<!-)){2,}$/,
-    'a hostname like front.example.org',
-  );
+const POOL_HOSTNAME = lazy(() =>
+  z
+    .string()
+    .max(253)
+    .regex(
+      /^(?!-)[a-z0-9-]{1,63}(?<!-)(\.(?!-)[a-z0-9-]{1,63}(?<!-)){2,}$/,
+      'a hostname like front.example.org',
+    ),
+);
 
 /** Account-level settings per provider: identifiers and intent defaults (never a place). */
-export const EDGE_SETTINGS_SCHEMAS = {
-  gcore: z.object({ type: z.literal('gcore') }),
-  upcloud: z.object({ type: z.literal('upcloud') }),
-  scaleway: z.object({
-    type: z.literal('scaleway'),
-    accessKey: z.string().regex(/^SCW[A-Z0-9]{17}$/, 'access key like SCWXXXXXXXXXXXXXXXXX'),
-  }),
-  ovh: z.object({
-    type: z.literal('ovh'),
-    applicationKey: z.string().min(1).max(128),
-    // The API endpoint the application key was issued for: part of the
-    // credential's identity, never a location.
-    endpoint: z.enum(['ovh-eu', 'ovh-ca', 'ovh-us']),
-  }),
+export const EDGE_SETTINGS_SCHEMAS = lazyRecord({
+  gcore: () => z.object({ type: z.literal('gcore') }),
+  upcloud: () => z.object({ type: z.literal('upcloud') }),
+  scaleway: () =>
+    z.object({
+      type: z.literal('scaleway'),
+      accessKey: z.string().regex(/^SCW[A-Z0-9]{17}$/, 'access key like SCWXXXXXXXXXXXXXXXXX'),
+    }),
+  ovh: () =>
+    z.object({
+      type: z.literal('ovh'),
+      applicationKey: z.string().min(1).max(128),
+      // The API endpoint the application key was issued for: part of the
+      // credential's identity, never a location.
+      endpoint: z.enum(['ovh-eu', 'ovh-ca', 'ovh-us']),
+    }),
   // L7: the token alone. `accountId` is the Cloudflare account an
   // account-owned token belongs to (its verify endpoint needs it when no zone
   // has been read yet); the zones the token reaches are locations.
-  cloudflare: z.object({
-    type: z.literal('cloudflare'),
-    accountId: z
-      .string()
-      .regex(/^[0-9a-f]{32}$/)
-      .optional(),
-  }),
+  cloudflare: () =>
+    z.object({
+      type: z.literal('cloudflare'),
+      accountId: z
+        .string()
+        .regex(/^[0-9a-f]{32}$/)
+        .optional(),
+    }),
   // L7: Fastly services. The DNS account and zone a front's records live in,
   // and its TLS configuration, are its location's; certificates are
   // Fastly-managed TLS subscriptions.
-  fastly: z.object({
-    type: z.literal('fastly'),
-    // How a new front's hostname is attached to its service: its own
-    // (versionless, Domain Management) domain, or a domain on the service
-    // version (classic; Fastly offers it only to accounts from before
-    // 2025-09-16). Absent = versionless for a new edge (EDGE_INTENT_FACTS).
-    // An account property, not a node's choice: it stays a setting.
-    domainModel: z.enum(['versionless', 'classic']).optional(),
-  }),
+  fastly: () =>
+    z.object({
+      type: z.literal('fastly'),
+      // How a new front's hostname is attached to its service: its own
+      // (versionless, Domain Management) domain, or a domain on the service
+      // version (classic; Fastly offers it only to accounts from before
+      // 2025-09-16). Absent = versionless for a new edge (EDGE_INTENT_FACTS).
+      // An account property, not a node's choice: it stays a setting.
+      domainModel: z.enum(['versionless', 'classic']).optional(),
+    }),
   // L7: CloudFront distributions with ACM certificates. The IAM access key id
   // is the public half of the key pair (a credential identifier); the DNS
   // account and zone a front's records live in are its location's.
-  cloudfront: z.object({
-    type: z.literal('cloudfront'),
-    accessKeyId: z.string().regex(/^AKIA[A-Z0-9]{16}$/, 'access key id like AKIAXXXXXXXXXXXXXXXX'),
-  }),
+  cloudfront: () =>
+    z.object({
+      type: z.literal('cloudfront'),
+      accessKeyId: z
+        .string()
+        .regex(/^AKIA[A-Z0-9]{16}$/, 'access key id like AKIAXXXXXXXXXXXXXXXX'),
+    }),
   // DNS only: the personal access token alone; the domains it reaches are locations.
-  gandi: z.object({ type: z.literal('gandi') }),
+  gandi: () => z.object({ type: z.literal('gandi') }),
   // L7: EdgeOne acceleration domains. The CAM sub-user's SecretId is the
   // public half of its key pair (a credential identifier); the site is the
   // Tencent Cloud site the account lives on, whose API host every call goes
   // to (another site is another API: locating). The EdgeOne zone, and the DNS
   // account of a zone connected by CNAME, are a location's.
-  edgeone: z.object({
-    type: z.literal('edgeone'),
-    // Letters and digits only. No prefix is required: older keys start
-    // AKID, newer Tencent Cloud International keys do not.
-    secretId: z.string().regex(/^[A-Za-z0-9]{12,128}$/, 'SecretId is 12 to 128 letters and digits'),
-    site: z.enum(['intl', 'china']).optional(),
-  }),
+  edgeone: () =>
+    z.object({
+      type: z.literal('edgeone'),
+      // Letters and digits only. No prefix is required: older keys start
+      // AKID, newer Tencent Cloud International keys do not.
+      secretId: z
+        .string()
+        .regex(/^[A-Za-z0-9]{12,128}$/, 'SecretId is 12 to 128 letters and digits'),
+      site: z.enum(['intl', 'china']).optional(),
+    }),
   // L4: Cloudflare Spectrum applications with a Worker origin. The token
   // alone, like the Cloudflare DNS account; `accountId` is the account an
   // account-owned token belongs to. The relay Worker always lives in the
@@ -108,53 +121,57 @@ export const EDGE_SETTINGS_SCHEMAS = {
   // from the zone when the edge is made; the zones the token reaches are
   // locations. `tokenAccountId`: a Cloudflare CDN account whose token this
   // account uses instead of its own (EDGE_TOKEN_SOURCE).
-  cloudflareSpectrum: z.object({
-    type: z.literal('cloudflareSpectrum'),
-    accountId: z
-      .string()
-      .regex(/^[0-9a-f]{32}$/)
-      .optional(),
-    tokenAccountId: z.string().min(1).max(64).optional(),
-  }),
+  cloudflareSpectrum: () =>
+    z.object({
+      type: z.literal('cloudflareSpectrum'),
+      accountId: z
+        .string()
+        .regex(/^[0-9a-f]{32}$/)
+        .optional(),
+      tokenAccountId: z.string().min(1).max(64).optional(),
+    }),
   // L7: one Project Shield site, made by hand in its dashboard. `siteId` is
   // the site the API key belongs to (its API URLs carry it): another id is
   // another site, with other addresses and another origin, so it locates the
   // account. `hostnames` is the pool: the names the operator added to the site,
   // which new fronts are named from (a list, or one string of names separated
   // by commas, spaces or line breaks, as the account form sends it).
-  projectShield: z.object({
-    type: z.literal('projectShield'),
-    siteId: z.string().regex(/^[0-9]{6,24}$/, 'site id is the number in the site API URLs'),
-    hostnames: z
-      .preprocess(
-        normalizePoolInput,
-        z
-          .array(POOL_HOSTNAME)
-          .max(HOSTNAME_POOL_MAX, `at most ${HOSTNAME_POOL_MAX} hostnames`)
-          .refine((l) => new Set(l).size === l.length, 'a hostname is listed twice')
-          // An empty form field is no list at all.
-          .optional(),
-      )
-      .optional(),
-  }),
-} as const;
+  projectShield: () =>
+    z.object({
+      type: z.literal('projectShield'),
+      siteId: z.string().regex(/^[0-9]{6,24}$/, 'site id is the number in the site API URLs'),
+      hostnames: z
+        .preprocess(
+          normalizePoolInput,
+          z
+            .array(POOL_HOSTNAME())
+            .max(HOSTNAME_POOL_MAX, `at most ${HOSTNAME_POOL_MAX} hostnames`)
+            .refine((l) => new Set(l).size === l.length, 'a hostname is listed twice')
+            // An empty form field is no list at all.
+            .optional(),
+        )
+        .optional(),
+    }),
+});
 
 /** A DNS zone id as the zone's provider issues it (Cloudflare: 32 hex characters). */
-const ZONE_ID = z.string().regex(/^[0-9a-f]{32}$/, 'zone id is 32 hex characters');
+const ZONE_ID = lazy(() => z.string().regex(/^[0-9a-f]{32}$/, 'zone id is 32 hex characters'));
 /** A DNS zone name, lower case, at least two labels. */
-const ZONE_NAME = z
-  .string()
-  .min(1)
-  .max(253)
-  .regex(
-    /^(?!-)[a-z0-9-]{1,63}(?<!-)(\.(?!-)[a-z0-9-]{1,63}(?<!-))+$/,
-    'zone name like example.org',
-  );
+const ZONE_NAME = lazy(() =>
+  z
+    .string()
+    .min(1)
+    .max(253)
+    .regex(
+      /^(?!-)[a-z0-9-]{1,63}(?<!-)(\.(?!-)[a-z0-9-]{1,63}(?<!-))+$/,
+      'zone name like example.org',
+    ),
+);
 /**
  * The zone a front's records go into, as its DNS account's provider names it:
  * a Cloudflare zone id, or a Gandi LiveDNS domain (which has no other id).
  */
-const DNS_ZONE_ID = z.union([ZONE_ID, ZONE_NAME]);
+const DNS_ZONE_ID = lazy(() => z.union([ZONE_ID(), ZONE_NAME()]));
 
 /**
  * Where an edge's resources live, per provider: what a LOCATION holds and each
@@ -164,95 +181,106 @@ const DNS_ZONE_ID = z.union([ZONE_ID, ZONE_NAME]);
  * that decides which addresses members reach). A CDN's place key is still
  * `anycast`: every zone of one CDN shares its address ranges.
  */
-export const EDGE_PLACEMENT_SCHEMAS = {
-  gcore: z.object({
-    type: z.literal('gcore'),
-    projectId: z.number().int().positive(),
-    regionId: z.number().int().positive(),
-    // Private VIP + floating-IP mode needs a network/subnet; public-VIP mode does not.
-    networkId: z.string().min(1).max(128).optional(),
-    subnetId: z.string().min(1).max(128).optional(),
-  }),
-  upcloud: z.object({
-    type: z.literal('upcloud'),
-    zone: z.string().regex(/^[a-z]{2}-[a-z]{3}\d$/, 'zone like de-fra1'),
-  }),
-  scaleway: z.object({
-    type: z.literal('scaleway'),
-    // Optional: the API key's default project is used when absent.
-    projectId: z.string().uuid().optional(),
-    zone: z.string().regex(/^[a-z]{2}-[a-z]{3}-\d$/, 'zone like fr-par-1'),
-  }),
-  ovh: z.object({
-    type: z.literal('ovh'),
-    serviceName: z.string().min(1).max(128),
-    regionName: z.string().min(1).max(64),
-    networkId: z.string().min(1).max(128),
-    subnetId: z.string().min(1).max(128),
-    gatewayId: z.string().min(1).max(128).optional(),
-  }),
-  cloudflare: z.object({ type: z.literal('cloudflare'), zoneId: ZONE_ID, zoneName: ZONE_NAME }),
-  fastly: z.object({
-    type: z.literal('fastly'),
-    // An edgeProviderAccounts id of a DNS provider (Cloudflare or Gandi).
-    dnsAccountId: z.string().min(1).max(64),
-    zoneId: DNS_ZONE_ID,
-    zoneName: ZONE_NAME,
-    // Absent = the Fastly account's default TLS configuration.
-    tlsConfigurationId: z.string().min(1).max(64).optional(),
-  }),
-  cloudfront: z.object({
-    type: z.literal('cloudfront'),
-    // An edgeProviderAccounts id of a DNS provider (Cloudflare or Gandi).
-    dnsAccountId: z.string().min(1).max(64),
-    zoneId: DNS_ZONE_ID,
-    zoneName: ZONE_NAME,
-  }),
-  // A LiveDNS domain: its id is its name.
-  gandi: z
-    .object({ type: z.literal('gandi'), zoneId: ZONE_NAME, zoneName: ZONE_NAME })
-    .refine((p) => p.zoneId === p.zoneName, {
-      message: 'a Gandi zone id is its domain name',
-      path: ['zoneId'],
+export const EDGE_PLACEMENT_SCHEMAS = lazyRecord({
+  gcore: () =>
+    z.object({
+      type: z.literal('gcore'),
+      projectId: z.number().int().positive(),
+      regionId: z.number().int().positive(),
+      // Private VIP + floating-IP mode needs a network/subnet; public-VIP mode does not.
+      networkId: z.string().min(1).max(128).optional(),
+      subnetId: z.string().min(1).max(128).optional(),
     }),
+  upcloud: () =>
+    z.object({
+      type: z.literal('upcloud'),
+      zone: z.string().regex(/^[a-z]{2}-[a-z]{3}\d$/, 'zone like de-fra1'),
+    }),
+  scaleway: () =>
+    z.object({
+      type: z.literal('scaleway'),
+      // Optional: the API key's default project is used when absent.
+      projectId: z.string().uuid().optional(),
+      zone: z.string().regex(/^[a-z]{2}-[a-z]{3}-\d$/, 'zone like fr-par-1'),
+    }),
+  ovh: () =>
+    z.object({
+      type: z.literal('ovh'),
+      serviceName: z.string().min(1).max(128),
+      regionName: z.string().min(1).max(64),
+      networkId: z.string().min(1).max(128),
+      subnetId: z.string().min(1).max(128),
+      gatewayId: z.string().min(1).max(128).optional(),
+    }),
+  cloudflare: () =>
+    z.object({ type: z.literal('cloudflare'), zoneId: ZONE_ID(), zoneName: ZONE_NAME() }),
+  fastly: () =>
+    z.object({
+      type: z.literal('fastly'),
+      // An edgeProviderAccounts id of a DNS provider (Cloudflare or Gandi).
+      dnsAccountId: z.string().min(1).max(64),
+      zoneId: DNS_ZONE_ID(),
+      zoneName: ZONE_NAME(),
+      // Absent = the Fastly account's default TLS configuration.
+      tlsConfigurationId: z.string().min(1).max(64).optional(),
+    }),
+  cloudfront: () =>
+    z.object({
+      type: z.literal('cloudfront'),
+      // An edgeProviderAccounts id of a DNS provider (Cloudflare or Gandi).
+      dnsAccountId: z.string().min(1).max(64),
+      zoneId: DNS_ZONE_ID(),
+      zoneName: ZONE_NAME(),
+    }),
+  // A LiveDNS domain: its id is its name.
+  gandi: () =>
+    z
+      .object({ type: z.literal('gandi'), zoneId: ZONE_NAME(), zoneName: ZONE_NAME() })
+      .refine((p) => p.zoneId === p.zoneName, {
+        message: 'a Gandi zone id is its domain name',
+        path: ['zoneId'],
+      }),
   // An EdgeOne zone (a site). A zone connected to EdgeOne by CNAME also names
   // the DNS account, and its zone of the same domain, that hold the fronts' CNAMEs.
-  edgeone: z
-    .object({
-      type: z.literal('edgeone'),
-      zoneId: z.string().regex(/^zone-[a-z0-9]{4,64}$/, 'EdgeOne zone id like zone-2abc...'),
-      zoneName: ZONE_NAME,
-      dnsAccountId: z.string().min(1).max(64).optional(),
-      dnsZoneId: DNS_ZONE_ID.optional(),
-    })
-    .refine((p) => !p.dnsAccountId === !p.dnsZoneId, {
-      message: 'a DNS account and its zone go together',
-      path: ['dnsZoneId'],
-    }),
+  edgeone: () =>
+    z
+      .object({
+        type: z.literal('edgeone'),
+        zoneId: z.string().regex(/^zone-[a-z0-9]{4,64}$/, 'EdgeOne zone id like zone-2abc...'),
+        zoneName: ZONE_NAME(),
+        dnsAccountId: z.string().min(1).max(64).optional(),
+        dnsZoneId: DNS_ZONE_ID().optional(),
+      })
+      .refine((p) => !p.dnsAccountId === !p.dnsZoneId, {
+        message: 'a DNS account and its zone go together',
+        path: ['dnsZoneId'],
+      }),
   // A Cloudflare zone on a plan that takes a Spectrum application with a
   // Worker origin (Pro or Business: one such application per zone).
-  cloudflareSpectrum: z.object({
-    type: z.literal('cloudflareSpectrum'),
-    zoneId: ZONE_ID,
-    zoneName: ZONE_NAME,
-  }),
+  cloudflareSpectrum: () =>
+    z.object({
+      type: z.literal('cloudflareSpectrum'),
+      zoneId: ZONE_ID(),
+      zoneName: ZONE_NAME(),
+    }),
   // The DNS zone a Project Shield site's hostnames live in, the DNS account
   // that writes their records, and the site's own Shield addresses (shown on
   // its dashboard), which every hostname's A and AAAA record points at.
-  projectShield: z.object({
-    type: z.literal('projectShield'),
-    dnsAccountId: z.string().min(1).max(64),
-    zoneId: DNS_ZONE_ID,
-    zoneName: ZONE_NAME,
-    ipv4: z
-      .string()
-      .refine((a) => addressFamily(a) === 'v4' && isPublicIpLiteral(a), 'a public IPv4 address'),
-    ipv6: z
-      .string()
-      .refine((a) => addressFamily(a) === 'v6' && isPublicIpLiteral(a), 'a public IPv6 address')
-      .optional(),
-  }),
-} as const;
+  projectShield: () =>
+    z.object({
+      type: z.literal('projectShield'),
+      dnsAccountId: z.string().min(1).max(64),
+      zoneId: DNS_ZONE_ID(),
+      zoneName: ZONE_NAME(),
+      ipv4: z
+        .string()
+        .refine((a) => addressFamily(a) === 'v4' && isPublicIpLiteral(a), 'a public IPv4 address'),
+      ipv6: z
+        .string()
+        .refine((a) => addressFamily(a) === 'v6' && isPublicIpLiteral(a), 'a public IPv6 address')
+        .optional(),
+    }),
+});
 
 export type EdgePlacementFor<P extends EdgeProviderId> = z.infer<
   (typeof EDGE_PLACEMENT_SCHEMAS)[P]

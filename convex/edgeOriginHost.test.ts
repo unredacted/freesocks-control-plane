@@ -43,7 +43,7 @@ function fakeFastly() {
   const seen: Array<{ call: string; overrideHost: unknown }> = [];
   const provider = {
     id: 'fastly',
-    templateSchema: FastlyTemplate,
+    templateSchema: FastlyTemplate(),
     templateFields: [],
     defaultTemplate: {},
     testCredentials: async () => ({ ok: true }),

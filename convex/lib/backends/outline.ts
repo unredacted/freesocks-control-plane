@@ -10,6 +10,7 @@
  * credential: never logged, never put in an error.
  */
 import { z } from 'zod';
+import { lazy } from '../lazy';
 import { fetchBackendProbe } from '../urlSafety';
 import type { IssuedUser, SubscriptionContent, UpdateUserPatch, UserState } from './types';
 
@@ -20,22 +21,26 @@ export interface OutlineServerConfig {
   timeoutMs?: number;
 }
 
-const OutlineAccessKey = z
-  .object({
-    id: z.string(),
-    name: z.string().nullable().optional(),
-    // Optional: a WSS / dynamic-config (ssconf://) key may not carry an inline
-    // ss:// accessUrl, so requiring it would fail the parse before issuance
-    // (Bug 15). Readers that need a URL guard for its absence.
-    accessUrl: z.string().optional(),
-    dataLimit: z.object({ bytes: z.number().int().nonnegative() }).optional(),
-  })
-  .passthrough();
-type OutlineAccessKey = z.infer<typeof OutlineAccessKey>;
+const OutlineAccessKey = lazy(() =>
+  z
+    .object({
+      id: z.string(),
+      name: z.string().nullable().optional(),
+      // Optional: a WSS / dynamic-config (ssconf://) key may not carry an inline
+      // ss:// accessUrl, so requiring it would fail the parse before issuance
+      // (Bug 15). Readers that need a URL guard for its absence.
+      accessUrl: z.string().optional(),
+      dataLimit: z.object({ bytes: z.number().int().nonnegative() }).optional(),
+    })
+    .passthrough(),
+);
+type OutlineAccessKey = z.infer<ReturnType<typeof OutlineAccessKey>>;
 
-const OutlineTransferMetrics = z.object({
-  bytesTransferredByUserId: z.record(z.string(), z.number().nonnegative()),
-});
+const OutlineTransferMetrics = lazy(() =>
+  z.object({
+    bytesTransferredByUserId: z.record(z.string(), z.number().nonnegative()),
+  }),
+);
 
 class OutlineApiError extends Error {
   meta: { status?: number; path?: string };
@@ -126,7 +131,7 @@ export async function outlineIssue(
     method: 'POST',
     path: '/access-keys',
     body: Object.keys(body).length > 0 ? body : undefined,
-    schema: OutlineAccessKey,
+    schema: OutlineAccessKey(),
   });
   if (spec.trafficLimitBytes !== null && spec.trafficLimitBytes > 0) {
     // A failed limit must NOT issue an unlimited key. The issuance saga never
@@ -171,14 +176,16 @@ export async function outlineIssue(
  * any failure: the cron treats a throw as "unhealthy". The `call` helper
  * scrubs the secret apiUrl from errors.
  */
-const OutlineAccessKeyList = z.object({ accessKeys: z.array(z.unknown()) }).passthrough();
+const OutlineAccessKeyList = lazy(() =>
+  z.object({ accessKeys: z.array(z.unknown()) }).passthrough(),
+);
 export async function outlineHealth(
   cfg: OutlineServerConfig,
   request: typeof fetchBackendProbe = fetch,
 ): Promise<{ keyCount: number }> {
   const list = await call(
     cfg,
-    { method: 'GET', path: '/access-keys', schema: OutlineAccessKeyList },
+    { method: 'GET', path: '/access-keys', schema: OutlineAccessKeyList() },
     request,
   );
   return { keyCount: list.accessKeys.length };
@@ -210,14 +217,14 @@ export async function outlineGetState(
   const key = await call(cfg, {
     method: 'GET',
     path: `/access-keys/${encodeURIComponent(backendUserId)}`,
-    schema: OutlineAccessKey,
+    schema: OutlineAccessKey(),
   });
   let usedTrafficBytes = 0;
   try {
     const metrics = await call(cfg, {
       method: 'GET',
       path: '/metrics/transfer',
-      schema: OutlineTransferMetrics,
+      schema: OutlineTransferMetrics(),
     });
     usedTrafficBytes = metrics.bytesTransferredByUserId[backendUserId] ?? 0;
   } catch {
@@ -284,7 +291,7 @@ export async function outlineFetchContent(
   const key = await call(cfg, {
     method: 'GET',
     path: `/access-keys/${encodeURIComponent(backendUserId)}`,
-    schema: OutlineAccessKey,
+    schema: OutlineAccessKey(),
   });
   // An Outline key IS its content: the ss:// URL is everything the client needs.
   // Returned as text so the S3 mirror flow has something to upload.

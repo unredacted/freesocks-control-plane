@@ -76,36 +76,13 @@ export const SniConfigView = z.object({
 });
 export type SniConfigView = z.infer<typeof SniConfigView>;
 
-/**
- * Slugs no SNI list may take: an SNI list's page is `/admin/servers/snis/<slug>`,
- * and the SNIs tab's own views sit beside it (Find more, Checks from inside
- * countries, More settings). The server refuses them, and a list made from a
- * port's tag skips them.
- */
-export const SNI_LIST_RESERVED_SLUGS = ['find', 'checks', 'settings'] as const;
-export const isReservedSniListSlug = (slug: string): boolean =>
-  (SNI_LIST_RESERVED_SLUGS as readonly string[]).includes(slug);
-
-/** What an SNI list's slug looks like: lowercase letters, digits and dashes, up to 40. */
-export const SNI_LIST_SLUG = /^[a-z0-9][a-z0-9-]{0,39}$/;
-
-/**
- * The slug a piece of text gives (a list's name, or its cover site's host):
- * `Shared cover A` -> `shared-cover-a`, `www.site.example` -> `site-example`.
- * '' when the text has no letter or digit. The create dialog suggests a slug
- * with it, and a rename moves a list's slug with it (the list's page is
- * `/admin/servers/snis/lists/<slug>`).
- */
-export function sniListSlugFor(text: string): string {
-  return text
-    .trim()
-    .toLowerCase()
-    .replace(/^www\./, '')
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '')
-    .slice(0, 40)
-    .replace(/-+$/, '');
-}
+export {
+  SNI_LIST_RESERVED_SLUGS,
+  SNI_LIST_SLUG,
+  isReservedSniListSlug,
+  sniListSlugFor,
+  usableCandidate,
+} from './sniRules';
 
 /** `PATCH …/sni/config`: any subset, the vantage block nested. */
 /** The countries are not patched here: they come from the censored-country list. */
@@ -604,18 +581,6 @@ export type HuntPlace = z.infer<typeof HuntPlace>;
 
 export const HUNT_SOURCES = ['cert', 'seed', 'pasted', 'toplist', 'ct', 'list'] as const;
 export const HUNT_STATES = ['new', 'added', 'ignored', 'gone', 'failing'] as const;
-
-/**
- * Usable: a found name still to decide (not ignored, added, gone or failing)
- * whose last check gave qualification's pass. The ONE definition every count,
- * filter and list of found names uses, on the server and on the page.
- */
-export function usableCandidate(c: {
-  state: string;
-  check?: { code: string | null } | null;
-}): boolean {
-  return c.state === 'new' && !!c.check && c.check.code === null;
-}
 
 /** A scope's counts: how many it holds, and how many are usable (`usableCandidate`). */
 export const HuntCounts = z.object({ total: z.number(), ready: z.number() });

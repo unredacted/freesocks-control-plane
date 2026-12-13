@@ -26,7 +26,7 @@ import { resolveLocations } from './lib/locations';
 import { locationOpenTo, serverAllowsTier, tierCanSwitchLocation } from './lib/locationAccess';
 import { ConvexError, v } from 'convex/values';
 import { randomHex } from './lib/crypto';
-import { requiresPrivateDelivery } from '../src/shared/contracts/connectionModes';
+import { requiresPrivateDelivery } from '../src/shared/contracts/privateDelivery';
 import { boundedUsername } from './lib/backends/username';
 import { issueNewSubscription } from './lib/issuance';
 import { carryPeriodEnd, liveCarryBytes, type CarryFields } from './lib/quotaCarry';

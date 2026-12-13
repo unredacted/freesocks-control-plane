@@ -64,7 +64,7 @@ import { huntName, parseSeed, siteOf, type SeedNetwork } from './lib/edges/sni/h
 import { bumpScope, candidateScope, scopeRow, touchScope } from './lib/edges/sni/hunt/store';
 import { MAX_NETWORKS } from './edgeNetworks';
 import { listLabels, onListsView } from './lib/edges/lists/facts';
-import { usableCandidate } from '../src/shared/contracts/sni';
+import { usableCandidate } from '../src/shared/contracts/sniRules';
 import {
   passesAfterCheck,
   scoreCandidate,

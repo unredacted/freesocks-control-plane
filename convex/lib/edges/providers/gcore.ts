@@ -297,9 +297,9 @@ async function pollTask(cfg: GcoreConfig, step: string, taskId: string): Promise
 
 export const gcoreProvider: EdgeProvider<GcoreConfig, GcoreTemplateParams> = {
   id: 'gcore',
-  templateSchema: GcoreTemplate,
+  templateSchema: GcoreTemplate(),
   templateFields: GCORE_TEMPLATE_FIELDS,
-  defaultTemplate: GcoreTemplate.parse({}),
+  defaultTemplate: GcoreTemplate().parse({}),
 
   async testCredentials(cfg) {
     try {

@@ -401,9 +401,9 @@ async function ovhRegions(cfg: OvhConfig): Promise<Array<{ id: string; label: st
 
 export const ovhProvider: EdgeProvider<OvhConfig, OvhTemplateParams> = {
   id: 'ovh',
-  templateSchema: OvhTemplate,
+  templateSchema: OvhTemplate(),
   templateFields: OVH_TEMPLATE_FIELDS,
-  defaultTemplate: OvhTemplate.parse({}),
+  defaultTemplate: OvhTemplate().parse({}),
 
   async testCredentials(cfg) {
     try {

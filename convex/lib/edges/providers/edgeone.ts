@@ -611,9 +611,9 @@ async function writeTrafficRecord(
 
 export const edgeOneProvider: EdgeProvider<EdgeOneConfig, EdgeOneTemplateParams> = {
   id: 'edgeone',
-  templateSchema: EdgeOneTemplate,
+  templateSchema: EdgeOneTemplate(),
   templateFields: EDGEONE_TEMPLATE_FIELDS,
-  defaultTemplate: EdgeOneTemplate.parse({}),
+  defaultTemplate: EdgeOneTemplate().parse({}),
 
   /**
    * The key lists its zones; with a zone at hand (a location's), it also

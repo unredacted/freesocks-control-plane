@@ -105,18 +105,18 @@ describe('gcore ddos: choosing the profile template', () => {
 
 describe('gcore ddos: the template option', () => {
   test('optional, so a stored template parses to the object it always did', () => {
-    expect(GcoreTemplate.parse({})).not.toHaveProperty('ddosProtection');
-    expect(GcoreTemplate.safeParse({ ddosProtection: 'sometimes' }).success).toBe(false);
+    expect(GcoreTemplate().parse({})).not.toHaveProperty('ddosProtection');
+    expect(GcoreTemplate().safeParse({ ddosProtection: 'sometimes' }).success).toBe(false);
   });
 
   test('off plans the load balancer alone; on or required adds the protection step after it', () => {
-    const off = gcoreProvider.planProvision(cfg, spec, GcoreTemplate.parse({}));
+    const off = gcoreProvider.planProvision(cfg, spec, GcoreTemplate().parse({}));
     expect(off.map((s) => s.kind)).toEqual(['create_lb']);
     for (const mode of ['on', 'required'] as const) {
       const steps = gcoreProvider.planProvision(
         cfg,
         spec,
-        GcoreTemplate.parse({ ddosProtection: mode }),
+        GcoreTemplate().parse({ ddosProtection: mode }),
       );
       expect(steps.map((s) => s.kind)).toEqual(['create_lb', DDOS_STEP_KIND]);
     }
@@ -127,10 +127,10 @@ describe('gcore ddos: the provisioning step', () => {
   const step = gcoreProvider.planProvision(
     cfg,
     spec,
-    GcoreTemplate.parse({ ddosProtection: 'required' }),
+    GcoreTemplate().parse({ ddosProtection: 'required' }),
   )[1]!;
   const tplOf = (over: Record<string, unknown>) =>
-    GcoreTemplate.parse({ ddosProtection: 'required', ...over });
+    GcoreTemplate().parse({ ddosProtection: 'required', ...over });
 
   test('creates the profile on the public IPv4, then turns it on, then records it', async () => {
     // Created inactive: the step turns it on with BGP.
@@ -395,9 +395,9 @@ describe('gcore ddos: review fixes', () => {
   const step = gcoreProvider.planProvision(
     cfg,
     spec,
-    GcoreTemplate.parse({ ddosProtection: 'required' }),
+    GcoreTemplate().parse({ ddosProtection: 'required' }),
   )[1]!;
-  const required = GcoreTemplate.parse({ ddosProtection: 'required' });
+  const required = GcoreTemplate().parse({ ddosProtection: 'required' });
 
   test("every page of the region's templates is read (count past the first page)", async () => {
     const stub = mockFetch((c) => {

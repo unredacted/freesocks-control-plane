@@ -39,7 +39,7 @@ const spec = {
   name: 'fcp-relay-o1-0badf00d',
   listeners: [{ edgePort: 443, members: [{ address: '198.51.100.7', port: 443 }] }],
 };
-const tpl = ScalewayTemplate.parse({});
+const tpl = ScalewayTemplate().parse({});
 
 type Fake = Record<string, ReturnType<typeof vi.fn>>;
 
@@ -102,7 +102,11 @@ describe('scaleway: plan + steps', () => {
       'create_frontend',
     ]);
     expect(steps.every((s) => s.discoverability !== 'none')).toBe(true);
-    const noV6 = scalewayProvider.planProvision(cfg, spec, ScalewayTemplate.parse({ ipv6: false }));
+    const noV6 = scalewayProvider.planProvision(
+      cfg,
+      spec,
+      ScalewayTemplate().parse({ ipv6: false }),
+    );
     expect(noV6.map((s) => s.kind)).not.toContain('allocate_ipv6');
   });
 
@@ -206,7 +210,7 @@ describe('scaleway: timings on the wire', () => {
     projectId: '11111111-2222-4333-8444-555555555555',
   };
   // A distinct value per field, so each one is seen landing in its own place.
-  const t = ScalewayTemplate.parse({
+  const t = ScalewayTemplate().parse({
     timeoutClient: '600s',
     timeoutServer: '300s',
     timeoutConnect: '4.5s',
@@ -349,14 +353,14 @@ describe('scaleway: timings on the wire', () => {
   });
 
   test('a stored value that is not whole milliseconds refuses the plan, before anything is created', () => {
-    const odd = ScalewayTemplate.parse({ timeoutConnect: '1.5ms' });
+    const odd = ScalewayTemplate().parse({ timeoutConnect: '1.5ms' });
     expect(() => scalewayProvider.planProvision(sdkCfg, spec, odd)).toThrow(
       expect.objectContaining({
         meta: expect.objectContaining({ code: 'template_invalid', retryable: false }),
       }),
     );
     // A stored duration in another unit is sent in the unit each field takes.
-    const legacy = ScalewayTemplate.parse({
+    const legacy = ScalewayTemplate().parse({
       timeoutQueue: '1500ms',
       healthCheck: { checkDelay: '1m', checkTimeout: '3s', checkMaxRetries: 3 },
     });
@@ -399,7 +403,7 @@ describe('scaleway: options', () => {
 
   test('each option reaches its API field', async () => {
     const api = fakeApi();
-    const t = ScalewayTemplate.parse({
+    const t = ScalewayTemplate().parse({
       reverse: 'edge.example.org',
       description: 'spare',
       maxConnections: 5000,

@@ -10,7 +10,7 @@ const spec = {
   name: 'fcp-relay-o1-cafebabe',
   listeners: [{ edgePort: 443, members: [{ address: '198.51.100.7', port: 443 }] }],
 };
-const tpl = UpcloudTemplate.parse({});
+const tpl = UpcloudTemplate().parse({});
 
 describe('upcloud: request shapes + plan', () => {
   test('create body: public IPv4 network, tcp frontend on the edge port, static member backend', () => {
@@ -58,7 +58,7 @@ describe('upcloud: request shapes + plan', () => {
     const body = upcloudLbBody(
       cfg,
       spec,
-      UpcloudTemplate.parse({
+      UpcloudTemplate().parse({
         maxSessions: 25_000,
         closeOnFailure: true,
         maintenanceDow: 'sunday',
@@ -87,7 +87,7 @@ describe('upcloud: request shapes + plan', () => {
     const noIp = upcloudProvider.planProvision(
       cfg,
       spec,
-      UpcloudTemplate.parse({ delegateFloatingIp: false }),
+      UpcloudTemplate().parse({ delegateFloatingIp: false }),
     );
     expect(noIp.map((s) => s.kind)).toEqual(['create_lb']);
   });
