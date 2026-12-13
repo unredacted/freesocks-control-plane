@@ -167,6 +167,26 @@ const copy = async (t: T, subId: Id<'subscriptions'>) =>
   (await t.run((ctx) => ctx.db.query('mirrorCopies').collect())).find(
     (c) => c.subscriptionId === subId,
   );
+/**
+ * Wait until no read-back rewrite is queued or running. A read that finds a copy wrong
+ * schedules `rewriteVerified`, and convex-test runs it beside the test: one still running
+ * when the test changes the bucket behind FCP's back would put the object back and hide
+ * the change from the next read.
+ */
+const rewritesDone = (t: T) =>
+  vi.waitFor(
+    async () => {
+      const busy = (
+        await t.run((ctx) => ctx.db.system.query('_scheduled_functions').collect())
+      ).filter(
+        (f) =>
+          f.name.includes('rewriteVerified') &&
+          (f.state.kind === 'pending' || f.state.kind === 'inProgress'),
+      );
+      expect(busy).toEqual([]);
+    },
+    { timeout: 15_000 },
+  );
 /** Every copy due a read of its public URL again (as if hours had passed). */
 const readAgainSoon = (t: T) =>
   t.run(async (ctx) => {
@@ -251,6 +271,7 @@ describe.skipIf(!ENDPOINT)('S3 mirrors against a real store', () => {
     expect(await t.action(internal.storage.verifyMirrorCopies, {})).toMatchObject({ match: 1 });
 
     // 6. Overwritten behind FCP's back: seen and put right.
+    await rewritesDone(t);
     await s3.send(
       new PutObjectCommand({
         Bucket: BUCKETS[0],
@@ -272,6 +293,7 @@ describe.skipIf(!ENDPOINT)('S3 mirrors against a real store', () => {
 
     // 6b. One format's object deleted behind FCP's back: the copy is missing it, and the
     //     rewrite puts it back (the others stay as they are).
+    await rewritesDone(t);
     await s3.send(new DeleteObjectCommand({ Bucket: BUCKETS[0], Key: `${key}.json` }));
     await readAgainSoon(t);
     expect(await t.action(internal.storage.verifyMirrorCopies, {})).toMatchObject({ missing: 1 });
