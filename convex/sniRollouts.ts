@@ -654,11 +654,18 @@ export async function acceptReceipt(
     .query('sniNames')
     .withIndex('by_family_seq', (q) => q.eq('familyId', b.familyId))
     .collect();
+  // A router being turned off drains the names only it serves: no receipt
+  // (one started before the turn-off, or a person's link) offers them again.
+  const turningOff = new Set(b.router?.state === 'reverting' ? (b.router.routerOnly ?? []) : []);
   const usable = new Set(
     family
       // A name drained for room is never handed out again by this generation.
       .filter(
-        (n) => n.status === 'active' && n.qualification.state === 'ok' && !displacedOn(n, b._id),
+        (n) =>
+          n.status === 'active' &&
+          n.qualification.state === 'ok' &&
+          !displacedOn(n, b._id) &&
+          !turningOff.has(n.name),
       )
       .map((n) => n.name),
   );

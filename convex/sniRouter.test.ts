@@ -32,6 +32,7 @@ import {
   registerRelay,
 } from './lib/edges/testing/fixtures';
 import { RETIRE_AFTER_MS } from './lib/edges/sni/router';
+import { routerPending } from './sniRouter';
 import { patchDefaultLocation } from './lib/edges/testing/reads';
 
 const modules = import.meta.glob('./**/*.*s');
@@ -462,6 +463,68 @@ describe('turning it off from active', () => {
     });
     expect(panel.patches).toBe(patches);
     expect(panel.config.inbounds[0].streamSettings.realitySettings.target).toBe('127.0.0.1:10400');
+  });
+
+  test('a name only the router serves is never offered again while it turns off', async () => {
+    const { t, bindingId, listenerId, edgeId } = await activeRouter();
+    // A send the router landed: its receipts can still be confirmed after the turn-off starts.
+    const sent = await t.action(internal.sniRollouts.start, { bindingId });
+    expect(sent.phase).toBe('panel_confirmed');
+    const rolloutId = sent.rolloutId!;
+    await t.mutation(internal.sniRouter.beginRevert, {
+      bindingId,
+      reason: 'operator',
+      routerOnly: ['b.example'],
+    });
+    expect(await t.mutation(internal.sniRouter.advance, { bindingId })).toMatchObject({
+      state: 'reverting',
+      waiting: { offered: 0, draining: 1 },
+    });
+    const statusOf = async (name: string) =>
+      (await t.run((ctx) => ctx.db.get(listenerId)))!.tlsNames!.find((n) => n.name === name)
+        ?.status;
+    expect(await statusOf('b.example')).toBe('retired');
+    // FCP's own test has nothing left to try here: its node check passed, but
+    // the router that would serve it is going away.
+    const pending = await t.run(async (ctx) => {
+      const b = (await ctx.db.get(bindingId))!;
+      const l = (await ctx.db.get(listenerId))!;
+      return routerPending(ctx.db, b, l, ['a.example', 'b.example']);
+    });
+    expect(pending).toEqual([]);
+    // A test that passes anyway (one started before, or a person's link) offers nothing.
+    const c = await t.query(internal.sniRollouts.receiptContext, {
+      rolloutId,
+      edgeId,
+      sni: 'b.example',
+    });
+    const receiptId = await t.mutation(internal.sniRollouts.recordReceipt, {
+      rolloutId,
+      generation: c.generation,
+      relayId: c.relayId,
+      listenerId: c.listenerId,
+      edgeId,
+      sni: c.sni,
+      isWitness: c.isWitness,
+      expectedToken: c.expectedToken,
+      endpoint: c.binding.endpoint,
+      listenerRevision: c.binding.listenerRevision,
+      configHash: c.binding.configHash,
+    });
+    await t.mutation(internal.sniRollouts.confirmReceipt, { receiptId });
+    expect(await statusOf('b.example')).toBe('retired');
+    // So once its drain is over the turn-off goes on, instead of draining it again.
+    await t.run(async (ctx) => {
+      const l = (await ctx.db.get(listenerId))!;
+      await ctx.db.patch(listenerId, {
+        tlsNames: l.tlsNames!.map((n) =>
+          n.name === 'b.example' ? { ...n, drainUntil: Date.now() - 1 } : n,
+        ),
+      });
+    });
+    expect(await t.mutation(internal.sniRouter.advance, { bindingId })).toEqual({
+      state: 'reverting',
+    });
   });
 });
 
