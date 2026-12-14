@@ -9,8 +9,10 @@ import {
   NOT_HANDED_ORDER,
   endpointWords,
   groupNotHanded,
+  modeOption,
   moreWords,
   noPortsWords,
+  portKeysWords,
   SAMPLE_UNLISTED,
   portTitle,
   reasonWords,
@@ -119,6 +121,37 @@ describe('endpoints and the sample line', () => {
     expect(
       portTitle({ relayLabel: null, relaySlug: 'node-1', transportTag: null, listenerKey: 'a' }),
     ).toBe('node-1 · a');
+  });
+});
+
+describe('the mode shown and who is on the node', () => {
+  test('a mode with no SNI here says so in the picker', () => {
+    expect(modeOption({ slug: 'a', label: 'Mode A', family: 'freedom', ports: true })).toBe(
+      'Mode A',
+    );
+    expect(modeOption({ slug: 'b', label: null, family: 'freedom', ports: false })).toBe(
+      'b (no SNIs here)',
+    );
+  });
+
+  test('a default that was passed over is named', () => {
+    expect(
+      sampleFootnote({
+        byMode: true,
+        truncated: false,
+        ports: [],
+        skippedDefault: { slug: 'a', label: 'Mode A' },
+      }),
+    ).toEqual(['The default mode, Mode A, has no SNIs here, so this shows another mode.']);
+  });
+
+  test('keys on the node: a count, a warning at none, nothing when unknown', () => {
+    expect(portKeysWords(null)).toBeNull();
+    expect(portKeysWords(0)).toBe(
+      'No member has a key of this mode on this node now. This is what one would get.',
+    );
+    expect(portKeysWords(1)).toBe('1 key of this mode on this node.');
+    expect(portKeysWords(8037)).toBe('8,037 keys of this mode on this node.');
   });
 });
 

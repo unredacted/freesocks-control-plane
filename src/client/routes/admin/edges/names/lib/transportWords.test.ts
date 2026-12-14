@@ -239,6 +239,41 @@ describe('the next step', () => {
   });
 });
 
+describe('a list with a site per SNI on a transport whose router is off', () => {
+  const waits = () => {
+    const t = transport({}, { toSend: 3 });
+    t.list!.needsRouter = true;
+    return t;
+  };
+
+  test('the step is the router, never a send FCP would refuse', () => {
+    const step = namesStep(waits(), on, NODE);
+    expect(step.kind).toBe('needs_router');
+    expect(STEP_BUTTON[step.kind]).toBeUndefined();
+    expect(stepWords(step, waits())).toBe(
+      '3 checked SNIs wait for this transport’s router. This list sends each SNI to its own site, so nothing more is sent here until the router is on. Members keep the SNIs they have.',
+    );
+    // Whatever the switches say: the refusal comes first.
+    expect(namesStep(waits(), { ...on, backendChanges: false }, NODE).kind).toBe('needs_router');
+    // Nothing to send: the router is not in the way of anything.
+    const idle = transport();
+    idle.list!.needsRouter = true;
+    expect(namesStep(idle, on, NODE).kind).toBe('done');
+  });
+
+  test('the status line and Action needed say what the SNIs wait for', () => {
+    expect(namesStatus(waits(), NODE).text).toBe('4 SNIs in use · 3 waiting for the router');
+    expect(namesNeedsYou({ switches: on, transports: [waits()] })).toEqual([
+      {
+        transport: 'VLESS REALITY',
+        key: 'names-router:t-1',
+        text: 'VLESS REALITY: 3 checked SNIs wait for its router. Turn the router on from the SNI list.',
+        family: 'vless-reality',
+      },
+    ]);
+  });
+});
+
 describe('the status line', () => {
   test("counts this node's members, then what waits", () => {
     const t = transport({}, { checking: 2, failing: 1 });

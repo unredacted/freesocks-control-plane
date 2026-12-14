@@ -206,6 +206,13 @@
             <Link href={serversHref} class="text-primary underline underline-offset-4">
               Set it up under Servers
             </Link>
+          {:else if step.kind === 'needs_router' && transport.list && nodeUuid !== null}
+            <Link
+              href={edgesPaths.family(transport.list.slug)}
+              class="text-primary underline underline-offset-4"
+            >
+              Turn it on from the SNI list
+            </Link>
           {:else if step.kind === 'list_off' && transport.list}
             <Link
               href={edgesPaths.family(transport.list.slug)}
