@@ -314,10 +314,9 @@ const COPY = {
     fix: 'Choose one of the catalogued combinations.',
   },
   reality_refuses_clients: {
-    label: 'REALITY refuses sing-box or Mihomo',
-    explain:
-      'A REALITY transport here refuses sing-box or Mihomo clients, while Xray clients get through.',
-    fix: 'Make the change each reason names. The warning clears within a few minutes.',
+    label: 'REALITY client compatibility',
+    explain: 'Some apps may fail to connect even when an Xray client works.',
+    fix: 'Check the node’s Xray version and the client version limits in realitySettings.',
   },
   client_refused: {
     label: 'A client cannot get through',

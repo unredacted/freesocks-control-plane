@@ -18,12 +18,16 @@
   import PageHeader from '../ui/PageHeader.svelte';
   import TabBar from '../ui/TabBar.svelte';
   import type { PillKind } from '../ui/parts';
+  import type { AttentionItem } from '../../edges/lib/attention';
+  import { useAcknowledgments } from '../lib/acknowledgments.svelte';
+  import { edgeAlert } from '../lib/alerts';
+  import Acknowledge from '../ui/Acknowledge.svelte';
 
   interface Props {
     title: string;
     flag?: string | null;
     status?: { kind: PillKind; label: string } | null;
-    diagnosis?: { kind: PillKind; label: string } | null;
+    diagnosis?: { kind: PillKind; label: string; alert?: AttentionItem } | null;
     next?: { href: string; label: string } | null;
     verdict?: string | null;
     back: { href: string; label: string; onclick?: (event: MouseEvent) => void };
@@ -56,6 +60,8 @@
   let expanded = $state(false);
   let trigger = $state<HTMLButtonElement>();
   const active = $derived(tabs.find((t) => t.id === current));
+  const prefs = useAcknowledgments();
+  const alert = $derived(diagnosis?.alert ? edgeAlert(diagnosis.alert) : null);
   function choose(tab: NodeTab) {
     if (expanded) trigger?.focus({ preventScroll: true });
     expanded = false;
@@ -121,7 +127,7 @@
   </div>
 </div>
 
-{#if verdict && diagnosis}
+{#if verdict && diagnosis && (!alert || (current !== 'overview' && !prefs().has(alert)))}
   <section
     class={cn(
       'mb-4 flex flex-wrap items-center justify-between gap-x-5 gap-y-2 rounded-xl border px-4 py-3 text-sm [overflow-wrap:anywhere]',
@@ -139,6 +145,7 @@
       <h2 class="font-display m-0 text-base font-bold">{diagnosis.label}</h2>
       <p class="m-0 mt-0.5">{verdict}</p>
     </div>
+    {#if alert}<Acknowledge items={[alert]} compact />{/if}
     {#if next}
       <Link
         href={next.href}

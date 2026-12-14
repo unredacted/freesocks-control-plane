@@ -6,12 +6,12 @@
  *
  * Exports:
  *   countryShort        "Iran"; an unknown code stays the code
- *   sniCardTitle / SNI_CARD_INTRO / SNI_CARD_EMPTY   the country page's SNI card
+ *   sniCardTitle   the country page's SNI card
  *   sniScopeBadge       the short badge of a scope (null: none shown)
  *   sniScopeLine        where else an SNI is used, in one sentence
  *   sniVerdictLine      what it counts as there, and why
  *   sniHandedLine       how many members there are handed it
- *   SNI_PREFER_BADGE / sniPreferLine   an SNI an allowlist puts first there, and what speaks against it
+ *   sniPreferLine   an SNI an allowlist puts first there, and what speaks against it
  *   sniSummaryLine      the countries list's count (null: no SNI in use)
  */
 import type { CountryViewSni } from '@shared/contracts/edges';
@@ -33,11 +33,6 @@ export function sniCardTitle(code: string): string {
   return `SNIs in ${countryShort(code)}`;
 }
 
-export const SNI_CARD_INTRO =
-  'Each SNI a member here may get, across all nodes, with its SNI list, its state here, and whether other countries use it too.';
-
-export const SNI_CARD_EMPTY = 'No transport in use here presents an SNI.';
-
 export function sniScopeBadge(s: Pick<CountryViewSni, 'scope'>, code: string): string | null {
   if (s.scope === 'only_here') return `Only for ${countryShort(code)}`;
   if (s.scope === 'not_here') return 'Not used here';
@@ -50,29 +45,31 @@ export function sniScopeLine(
 ): string {
   switch (s.scope) {
     case 'shared':
-      return 'Shared: used in every listed country and outside them.';
+      return 'Shared across all countries.';
     case 'some':
-      return `Shared, but not in ${orList(s.blockedElsewhere.map(countryShort))}: blocked there.`;
+      return `Shared except in ${orList(s.blockedElsewhere.map(countryShort))}.`;
     case 'only_here':
-      return `Only for ${countryShort(code)}: blocked in every other listed country.`;
+      return `Only for ${countryShort(code)}. Blocked in every other listed country.`;
     case 'not_here':
-      return `Not used in ${countryShort(code)}: blocked here.`;
+      return `Excluded from delivery in ${countryShort(code)}.`;
   }
 }
 
 export function sniVerdictLine(s: Pick<CountryViewSni, 'state' | 'basis'>): string {
+  if (s.basis === 'checks')
+    return `Checks suggest it ${s.state === 'blocked' ? 'is blocked' : 'works'}. No mark applied yet.`;
   return `${STATE_WORDS[s.state].label} here. ${NAME_BASIS_WORDS[s.basis]}`;
 }
 
 export function sniHandedLine(s: Pick<CountryViewSni, 'handed' | 'transports'>): string | null {
   const parts: string[] = [];
-  if (s.handed > 0) parts.push(`Handed to ${percent(s.handed)} of members here.`);
+  if (s.handed > 0)
+    parts.push(
+      `${s.transports > 1 && s.handed >= 0.01 ? 'Up to ' : ''}${percent(s.handed)} of sampled keys.`,
+    );
   if (s.transports > 1) parts.push(`On ${s.transports} transports.`);
   return parts.length > 0 ? parts.join(' ') : null;
 }
-
-/** The badge of an SNI an allowlist puts first for members there. */
-export const SNI_PREFER_BADGE = 'On a list of what works';
 
 /**
  * An SNI on an allowlist that prefers its SNIs (docs/edges.md "Names on a
@@ -82,10 +79,10 @@ export const SNI_PREFER_BADGE = 'On a list of what works';
 export function sniPreferLine(s: Pick<CountryViewSni, 'preferred' | 'preferDoubt'>): string | null {
   if (!s.preferred) return null;
   if (s.preferDoubt === 'checks')
-    return 'On a list of what works here, but the checks from inside say blocked. Members here still get it first. Mark it Blocked here on its SNI list to stop that.';
+    return 'An allowlist still prioritizes this SNI despite failed checks. Mark it blocked on its SNI list to stop delivery.';
   if (s.preferDoubt === 'reports')
-    return 'On a list of what works here, but members here report it more than other SNIs. Members here still get it first.';
-  return 'On a list of what works here, so members here get it before SNIs nobody has judged.';
+    return 'An allowlist still prioritizes this SNI despite unusually frequent member reports.';
+  return 'An allowlist prioritizes this SNI over untested alternatives.';
 }
 
 export function sniSummaryLine(

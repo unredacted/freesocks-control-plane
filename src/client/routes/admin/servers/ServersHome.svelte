@@ -44,6 +44,7 @@
   import BackendCard from './components/BackendCard.svelte';
   import BackendSheet from './components/BackendSheet.svelte';
   import NodeFilters from './components/NodeFilters.svelte';
+  import PagedRows from './ui/PagedRows.svelte';
   import NodesTable from './components/NodesTable.svelte';
   import SetupSheet from './components/SetupSheet.svelte';
   import EmptyState from './ui/EmptyState.svelte';
@@ -103,7 +104,7 @@
   const show = $derived(parseShow(showParam.value, technical));
   const layer = $derived(parseLayer(layerParam.value, technical));
   const sort = $derived(parseSort(sortParam.value));
-  const { filter: query, open: openNode, restore } = nodeFilter();
+  const { filter: query, open: openNode, restore, selectedKey } = nodeFilter();
 
   function clearFilters() {
     query.value = '';
@@ -164,9 +165,11 @@
   const backendInputs = $derived<BackendInput[]>(
     shownBackends.flatMap((instance, idx) => {
       const tree = trees[idx]?.data;
-      if (!tree) return [];
+      // Subscribe to data even while the tree is pending. Reading only isError
+      // can miss a successful intent read and offer adoption for managed nodes.
       const intents = intentLists[idx]?.data?.intents ?? [];
       const applying = nodesBeingChanged(opsLists[idx]?.data?.ops ?? []);
+      if (!tree) return [];
       const now = Date.now();
       return [
         {
@@ -211,7 +214,7 @@
       ...trees.map((t) => ['tree', { isPending: t.isPending, isError: false }] as const),
     ]),
   );
-  let restored = false;
+  let restored = $state(false);
   $effect(() => {
     if (restore && !restored && table.kind === 'ready') {
       restored = true;
@@ -314,7 +317,10 @@
     addOpen = true;
   }
   const canAdopt = (row: NodeRow) =>
-    !!row.backend && canWriteOn(row.backend.slug) && setupOf(row.backend.slug)?.state === 'ready';
+    !!row.backend &&
+    canWriteOn(row.backend.slug) &&
+    setupOf(row.backend.slug)?.state === 'ready' &&
+    intentLists[at(row.backend.slug)]?.isSuccess === true;
   function startAdopt(row: NodeRow) {
     if (!row.backend || !row.nodeUuid) return;
     adopt = { slug: row.backend.slug, node: { nodeUuid: row.nodeUuid, name: row.name } };
@@ -377,7 +383,8 @@
     if (requestedServer.value) return !target?.modes.some((m) => m.placement === 'bound');
     return !addNodeBackends.some((b) => b.modes.some((m) => m.placement === 'bound'));
   });
-  function showAdoptable(slug: string) {
+  let pager = $state<{ reveal(index: number): void }>();
+  async function showAdoptable(slug: string) {
     // Added by hand lists standalone origins. Keep the current search and
     // filters unless they hide every node the operator could adopt.
     const eligible = (row: NodeRow) => row.backend?.slug === slug && row.adoptable && canAdopt(row);
@@ -387,11 +394,12 @@
       toast.info('There are no nodes to adopt on the selected backends.');
       return;
     }
-    if (rows.some(eligible)) void showResults(target);
+    if (rows.some(eligible)) await showResults(target);
     else {
       query.value = '';
-      void showResults({ ...target, show: null, layer: null });
+      await showResults({ ...target, show: null, layer: null });
     }
+    pager?.reveal(rows.findIndex(eligible));
     toast.info('Choose Adopt on the row of an existing backend node.');
   }
   const readyToAdd = $derived(addNodeBackends.length > 0);
@@ -701,21 +709,33 @@
         {/if}
       {:else}
         <div class="bg-popover dark:bg-card overflow-hidden rounded-xl border">
-          <NodesTable
-            {rows}
-            {technical}
-            {hidden}
-            showBackend={multi}
-            {sort}
-            onSort={setSort}
-            onOpenNode={openNode}
-            {canAdopt}
-            onAdopt={startAdopt}
-            onOpenRun={openRun}
-            busySlug={originActions.busySlug}
-            onProvision={(row) => originActions.askProvision(row)}
-            onProbe={(row) => originActions.probe(row)}
-          />
+          {#key JSON.stringify([query.value, show, layer, backend, sort, technical])}
+            <PagedRows
+              bind:this={pager}
+              {rows}
+              label="nodes"
+              size={15}
+              initialIndex={restored ? 0 : rows.findIndex((row) => row.key === selectedKey)}
+            >
+              {#snippet children(page)}
+                <NodesTable
+                  rows={page}
+                  {technical}
+                  {hidden}
+                  showBackend={multi}
+                  {sort}
+                  onSort={setSort}
+                  onOpenNode={openNode}
+                  {canAdopt}
+                  onAdopt={startAdopt}
+                  onOpenRun={openRun}
+                  busySlug={originActions.busySlug}
+                  onProvision={(row) => originActions.askProvision(row)}
+                  onProbe={(row) => originActions.probe(row)}
+                />
+              {/snippet}
+            </PagedRows>
+          {/key}
         </div>
       {/if}
     </section>

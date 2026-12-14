@@ -38,7 +38,7 @@ Outline has nothing to observe and answers `servers.unsupported_backend`.
 | `servers.manage.enabled` | Every management write refuses (`servers.manage_disabled`). | Writes are accepted, subject to the gates under § Writes.                     |
 
 Turning either off never hands ownership of anything back to another writer. Both are the
-Backends lines of Settings -> Everyday ("Read the backends every ten minutes", "Allow changes
+Backends lines of Settings -> Everyday ("Refresh every ten minutes", "Allow changes
 from here"); Nodes and the Egress routes card say when one is off, with a link there.
 
 ## Observation
@@ -2233,8 +2233,8 @@ The Settings tab has four sub-views, a row of chips under the tab bar
   right; a number's range is its input's min / max and its message, never words) under small
   headings: Automation, Checks, What members get, Backends. Which lines are here is ONE list,
   `edges/settings/everyday.ts` `EVERYDAY` (the owner's pick; change it and nothing else). Each line
-  saves on its own: a switch when flipped, a number on Enter or when the field is left. "Replace
-  blocked addresses on their own" is the one automation switch (`POST edges/automation`) and asks
+  saves on its own: a switch when flipped, a number on Enter or when the field is left. "Automatically
+  replace blocked addresses" is the one automation switch (`POST edges/automation`) and asks
   first when turned on; "Pause new address work" asks first (with an optional reason); "Monthly
   spending limit" reads the provider accounts' caps (`spendSummary`) and links to Providers, as
   each account sets its own. `?field=<id>` scrolls to a line and marks it: the Overview, Nodes, the

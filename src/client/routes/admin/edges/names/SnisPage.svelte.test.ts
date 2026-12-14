@@ -4,6 +4,7 @@ import { afterEach, describe, expect, test, vi } from 'vitest';
 import { router } from '@client/stores/router.svelte';
 import { mountWithQuery } from '../../../../testing/mountWithQuery';
 import SnisPage from './SnisPage.svelte';
+import SniListsPage from './SniListsPage.svelte';
 
 /**
  * The SNIs view: a country bar, then Preferred (that
@@ -169,10 +170,10 @@ function serve(prefs: string[] | null, more: Record<string, string[]> = {}) {
     };
 }
 
-async function mount(url: string) {
+async function mount(url: string, page = SnisPage) {
   router.navigate(url, { replace: true });
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  app = mountWithQuery(client, SnisPage as never, {} as never);
+  app = mountWithQuery(client, page as never, {} as never);
   await settle(20);
 }
 
@@ -248,13 +249,16 @@ describe('the SNIs view', () => {
       /1\s?two\.example.*In use/,
     );
     expect(rows('Usable')).toEqual(['one.example']);
+    // One cell per censored country: works in IR, nothing known in CN.
+    expect(rowText('Usable', 'one.example')).toContain('Iran: works');
+    expect(rowText('Usable', 'one.example')).toContain('China: not known');
+    expect(rows('Blocked')).toEqual([]);
+    buttons('Blocked 2')[0]!.click();
+    await settle();
     // Blocked in IR, and refused by its cover site: the Blocked group, the reason as its pill.
     expect(rows('Blocked')).toEqual(['blocked.example', 'stranded.example']);
     expect(rowText('Blocked', 'blocked.example')).toContain('Blocked in IR');
     expect(rowText('Blocked', 'stranded.example')).toContain('Refused');
-    // One cell per censored country: works in IR, nothing known in CN.
-    expect(rowText('Usable', 'one.example')).toContain('Iran: works');
-    expect(rowText('Usable', 'one.example')).toContain('China: not known');
   });
 
   test("a cell shows the SNI's place in that country's order", async () => {
@@ -349,9 +353,9 @@ describe('the SNIs view', () => {
     const cards = [...document.querySelectorAll('section[aria-labelledby]')];
     const card = cards.find((c) => c.textContent?.includes('Action needed'))!;
     expect(cards[0]?.textContent).toContain('Everywhere fallback');
-    expect(cards.indexOf(card)).toBeGreaterThan(
-      cards.findIndex((c) => c.textContent?.includes('Usable alternatives')),
-    );
+    const other = cards.findIndex((c) => c.textContent?.includes('Other SNIs'));
+    expect(other).toBeGreaterThan(0);
+    expect(cards.indexOf(card)).toBeGreaterThan(other);
     expect(card.textContent?.replace(/\s+/g, ' ')).toContain('Action needed 2');
     expect(card.querySelectorAll('[data-slot="problem-row"]').length).toBe(2);
   });
@@ -618,4 +622,57 @@ describe('the SNIs view', () => {
     expect(document.body.textContent).toContain('The SNI settings could not be read');
     expect(document.querySelector('[aria-label="Country"]')).toBeNull();
   });
+});
+
+test('status paging keeps the full order separate and searches beyond the first page', async () => {
+  serve(['one.example', 'two.example']);
+  const detail = answers[`${BASE}/families/list-a`] as { names: ReturnType<typeof name>[] };
+  detail.names.push(
+    ...Array.from({ length: 16 }, (_, i) => name(`extra-${i.toString().padStart(2, '0')}.example`)),
+  );
+  await mount('/admin/servers/snis?country=IR');
+  expect(rows('Usable')).toHaveLength(12);
+  expect(rows('Usable')).not.toContain('extra-15.example');
+  buttons('Next SNIs')[0]!.click();
+  await settle();
+  expect(rows('Usable')).toContain('extra-15.example');
+  expect(rows('Preferred in Iran, in order')).toEqual(['one.example', 'two.example']);
+  buttons('Blocked 2')[0]!.click();
+  await settle();
+  expect(rows('Blocked')).toHaveLength(2);
+  const filter = document.querySelector<HTMLInputElement>('[aria-label="Filter SNIs"]')!;
+  filter.value = 'extra-15';
+  filter.dispatchEvent(new Event('input', { bubbles: true }));
+  await settle();
+  expect(rows('Usable')).toEqual(['extra-15.example']);
+  expect(puts).toEqual([]);
+});
+
+test('list rows name their backends and stay searchable if a transport read fails', async () => {
+  serve([]);
+  const second = { ...family, slug: 'list-b', id: 'f-2', label: 'List B', bindings: 0 };
+  answers[`${BASE}/families`] = { families: [family, second] };
+  answers[`${BASE}/families/list-b`] = {
+    ...(answers[`${BASE}/families/list-a`] as object),
+    family: second,
+    names: [],
+    bindings: [],
+  };
+  await mount('/admin/servers/snis/lists', SniListsPage);
+  const lists = document.querySelector('ul[aria-label="SNI lists"]')!;
+  expect(lists.children).toHaveLength(2);
+  expect(lists.textContent).toContain('node-a');
+  expect(lists.textContent).not.toContain('Eligible by country');
+  expect(reads.some((p) => p.endsWith('/tree'))).toBe(false);
+  const input = document.querySelector<HTMLInputElement>('[aria-label="Filter SNI lists"]')!;
+  input.value = 'NODE-A';
+  input.dispatchEvent(new Event('input', { bubbles: true }));
+  await settle();
+  expect(document.querySelector('ul[aria-label="SNI lists"]')!.children).toHaveLength(1);
+  buttons('Details for List A')[0]!.click();
+  await settle();
+  expect(document.body.textContent).toContain('Eligible by country');
+  expect(document.body.textContent).toContain('Transport details unavailable');
+  expect(reads).toContain('/api/v1/admin/servers/node-a/tree');
+  expect(puts).toEqual([]);
 });

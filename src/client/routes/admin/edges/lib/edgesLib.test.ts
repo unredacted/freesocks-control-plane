@@ -352,9 +352,15 @@ describe('attention', () => {
       'SNI list fam-b · 0 SNIs pass their check',
     );
     // A REALITY transport that refuses clients: which (the row words the rest).
-    expect(attentionFactsLine(item({ facts: { count: 1, refuses: ['singbox', 'mihomo'] } }))).toBe(
-      '1 affected · Refuses sing-box and Mihomo',
+    const compatibility = item({
+      kind: 'reality_refuses_clients',
+      facts: { count: 1, refuses: ['singbox', 'mihomo'] },
+    });
+    expect(attentionFactsLine(compatibility)).toBe('1 transport · sing-box and Mihomo');
+    expect(attentionFactsLine(compatibility, { brief: true })).toBe(
+      attentionFactsLine(compatibility),
     );
+    expect(attentionTarget(compatibility)).toBe('/admin/servers/origins/relay-a');
     // Where members were refused: the node and the app family, the most first.
     expect(
       attentionFactsLine(
@@ -625,14 +631,31 @@ describe('a REALITY refusal row', () => {
       }),
     );
     expect(h.own).toBe(true);
-    expect(h.label).toBe('REALITY refuses sing-box or Mihomo');
-    expect(h.explain).toMatch(/^VLESS_IN: Refuses sing-box .* and Mihomo .* clients\./);
-    expect(h.explain).toMatch(/minClientVer is 1\.8\.2, above what sing-box sends \(1\.8\.1\)/);
-    expect(h.explain).toMatch(/Set "minClientVer" to "1\.8\.1"/);
-    expect(h.explain).toMatch(/Remove "maxClientVer"/);
+    expect(h.label).toBe('REALITY client compatibility');
+    expect(h.explain).toMatch(/^VLESS_IN · The minimum version \(1\.8\.2\) blocks sing-box\./);
+    expect(h.explain).toMatch(/Set minClientVer to 1\.8\.1/);
+    expect(h.explain).toMatch(/maximum version \(1\.8\.1\) blocks Mihomo/);
+    expect(h.explain).toMatch(/remove maxClientVer or raise it to at least 1\.8\.2/);
   });
   it("falls back to the kind's words when it carries no verdict", () => {
-    expect(attentionHeading(row({ count: 1 }))).toMatchObject({ own: false });
+    expect(attentionHeading(row({ count: 1, transports: [null, {}] }))).toMatchObject({
+      own: false,
+      explain: expect.stringContaining('Check the node’s Xray version'),
+    });
+  });
+  it('names every affected transport but gives the same advice once', () => {
+    const refusal = {
+      refuses: ['singbox'],
+      reasons: [{ cause: 'core_unknown', families: ['singbox'] }],
+      xrayVersion: null,
+      minClientVer: '1.8.1',
+      maxClientVer: null,
+    };
+    const h = attentionHeading(
+      row({ transports: ['first', 'second'].map((tag) => ({ tag, refusal })) }),
+    );
+    expect(h.explain).toContain('first, second · sing-box may fail to connect');
+    expect(h.explain.match(/Xray version/g)).toHaveLength(1);
   });
 });
 

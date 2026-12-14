@@ -45,6 +45,7 @@
   const cfg = edgeConfigQuery();
   const matrix = probeMatrixQuery();
   const selected = $derived(matrix.data?.countries.find((c) => c === country.value) ?? null);
+  const source = searchParam('source');
   const audit = probeAuditQuery();
   const settingsHref = edgesPaths.settings({ section: 'probes' });
   const off = $derived(cfg.data?.config.probe.enabled === false);
@@ -61,6 +62,8 @@
   );
   function jump(id: string) {
     const section = document.getElementById(id);
+    const details = section?.closest('details');
+    if (details) details.open = true;
     section?.focus();
     section?.scrollIntoView({ block: 'start' });
   }
@@ -153,7 +156,7 @@
   {#if !matrix.data || matrix.data.targets.length}
     <p class="text-muted-foreground text-[13px]">
       {latest ? 'Latest outside result ' + relativeTime(latest) + '.' : 'No outside results yet.'}
-      A failed connection alone does not confirm a block. Compare the app check.
+      Compare failures with the app check before marking a block.
     </p>
     <ReachMatrix
       openTarget={target.value || null}
@@ -161,39 +164,47 @@
     />
   {/if}
 
-  <ProbeTimeChart bind:range={() => range, (r) => (rangeParam.value = encodeProbeRange(r))} />
-  <div id="check-sources" tabindex="-1" class="scroll-mt-4"><SourcesPanel /></div>
-
-  <div id="custom-targets" tabindex="-1" class="scroll-mt-4">
-    <Card label="Custom targets" icon={Crosshair}>
+  <details class="bg-card rounded-xl border" open={!!rangeParam.value}>
+    <summary class="cursor-pointer px-4 py-3 text-sm font-medium">
+      Trends and recent activity
+    </summary>
+    <ProbeTimeChart bind:range={() => range, (r) => (rangeParam.value = encodeProbeRange(r))} />
+    <Card label="Recent activity" icon={Activity}>
       <div class="border-border/70 border-t px-4 py-3 sm:px-[18px]">
-        <p class="text-muted-foreground mb-3 text-[13px]">
-          Any public host and port to watch from the same countries, like a cover site. Checked
-          every round when on, else only on demand.
-        </p>
-        <CustomTargets />
+        {#if audit.isPending}
+          <Skeleton class="h-16 w-full" />
+        {:else if audit.isError}
+          <AdminListState error={audit.error} onRetry={() => void audit.refetch()} />
+        {:else}
+          <Timeline
+            entries={audit.data?.entries ?? []}
+            max={10}
+            label="Recent activity"
+            emptyText="No check activity yet."
+            hrefFor={(e) =>
+              e.targetId && /^(edge|relay|custom):/.test(e.targetId)
+                ? edgesPaths.reachability({ target: e.targetId })
+                : null}
+          />
+        {/if}
       </div>
     </Card>
-  </div>
+  </details>
+  <details class="bg-card rounded-xl border" open={!!source.value || !!failures.length}>
+    <summary class="cursor-pointer px-4 py-3 text-sm font-medium">
+      Sources and custom targets
+    </summary>
+    <div id="check-sources" tabindex="-1" class="scroll-mt-4"><SourcesPanel /></div>
 
-  <Card label="Recent activity" icon={Activity}>
-    <div class="border-border/70 border-t px-4 py-3 sm:px-[18px]">
-      {#if audit.isPending}
-        <Skeleton class="h-16 w-full" />
-      {:else if audit.isError}
-        <AdminListState error={audit.error} onRetry={() => void audit.refetch()} />
-      {:else}
-        <Timeline
-          entries={audit.data?.entries ?? []}
-          max={10}
-          label="Recent activity"
-          emptyText="No check activity yet. Probe now asks for the first round."
-          hrefFor={(e) =>
-            e.targetId && /^(edge|relay|custom):/.test(e.targetId)
-              ? edgesPaths.reachability({ target: e.targetId })
-              : null}
-        />
-      {/if}
+    <div id="custom-targets" tabindex="-1" class="scroll-mt-4">
+      <Card label="Custom targets" icon={Crosshair}>
+        <div class="border-border/70 border-t px-4 py-3 sm:px-[18px]">
+          <p class="text-muted-foreground mb-3 text-[13px]">
+            Enabled targets run every round. Others run on demand.
+          </p>
+          <CustomTargets />
+        </div>
+      </Card>
     </div>
-  </Card>
+  </details>
 </div>

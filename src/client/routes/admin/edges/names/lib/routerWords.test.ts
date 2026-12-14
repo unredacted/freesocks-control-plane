@@ -31,6 +31,12 @@ describe('router words', () => {
     expect(reverting.text).not.toMatch(/\s{2}/);
   });
 
+  test('active and converting routers can omit the port', () => {
+    for (const state of ['active', 'converting'] as const) {
+      expect(routerLine(status({ state })).text).not.toMatch(/port|undefined/);
+    }
+  });
+
   test('a node line says what it proved and the fallback', () => {
     const n = {
       relaySlug: 'r',

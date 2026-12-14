@@ -96,6 +96,21 @@
     onOpenNode(href, key);
   }
 
+  // A page of identical setup problems needs one instruction. Keep the cause
+  // on every row, and keep individual fixes whenever the diagnoses differ.
+  const shared = $derived.by(() => {
+    const advice = rows[0]?.guidance;
+    return advice &&
+      rows.length >= 3 &&
+      rows.every(
+        (row) =>
+          row.dot !== 'green' &&
+          row.guidance?.label === advice.label &&
+          row.guidance.fix === advice.fix,
+      )
+      ? advice
+      : null;
+  });
   const HEAD = 'text-muted-foreground text-[11.5px] font-semibold tracking-[0.04em] uppercase';
   const SORT_BTN =
     'hover:text-foreground focus-visible:ring-ring/50 -mx-1 inline-flex items-center gap-1 rounded-sm px-1 uppercase outline-none focus-visible:ring-3';
@@ -122,6 +137,11 @@
   </Table.Head>
 {/snippet}
 
+{#if shared}
+  <p class="border-b px-4 py-2.5 text-sm">
+    <strong>{shared.label}</strong> · {shared.fix}
+  </p>
+{/if}
 <Table.Root data-slot="nodes-table" class="node-list table-fixed">
   <Table.Header>
     <Table.Row class="bg-muted/30 hover:bg-transparent">
@@ -206,7 +226,7 @@
             title={row.sentence || undefined}
           />
           {@const next = row.guidance?.fix ?? row.hint?.next ?? sentence.lead}
-          {#if row.dot !== 'green' && next}
+          {#if row.dot !== 'green' && next && !shared}
             <span
               class="text-muted-foreground mt-1 block text-[13px] leading-snug [overflow-wrap:anywhere]"
               title={sentence.rest ? row.sentence : undefined}

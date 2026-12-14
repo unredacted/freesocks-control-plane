@@ -4247,7 +4247,9 @@ an SNI list's page and in a country page's SNIs section) answers it for **one sa
   until the first recount; a backup mode's groups are not counted, their keys are that mode's
   members). With none, the port says nobody gets this now and the sample is what a member would
   get. Nodes with keys come first, before the cap on how many ports one sample reads, so the cap
-  leaves out empty nodes.
+  leaves out empty nodes. When multiple transports match, pick one in **Transport**.
+  The preview shows its first choice and backups. Expand **Other SNIs** for the remaining names
+  grouped by reason, with each explanation shown once.
 - **Per port** (`lib/edges/sni/preview.ts` `samplePort`, pure): the node's published addresses with
   every other port's out of the pool (a body carrying only this port, as the country view's
   "handed" does), run through the real `assignEndpoints` with the client's rule, the member's
@@ -5261,16 +5263,17 @@ follows the name on a rename (§ Renaming a list).
   serving it (Check it again, Retire it); the Checks from inside a country call it blocked (Mark it
   blocked there, `POST …/vantage/apply`) or disagree with your mark; members there report it. Each
   row opens into why it matters and its fix as buttons. Then a row of flags picks the country
-  (Everywhere, then the censored countries; `?country=`). Then the groups, each a card of rows
-  (`names/SniTable.svelte`) with ONE state pill per SNI and a cell per censored country under its
+  (Everywhere, then the censored countries; `?country=`). The SNI rows
+  (`names/SniTable.svelte`) show one state pill per SNI and a cell per censored country under its
   flag (a dot: green works, amber reported, red blocked, a hollow ring when nothing is known; or the
-  SNI's place in that country's order when it is preferred there):
-  **Preferred** in that country (`GET/PUT sni/preferences`, § Names for the member's country),
-  numbered, with a drag handle and Up / Down (arrow keys on the handle), saved whole on every move;
-  **Usable**, what a transport can hand out there (pill: In use, In use on N of M transports, Testing, Not sent to nodes yet, Needs a router, Ready, On node),
-  each with a ⋯ menu (Open, Prefer: last in the order); **Blocked**, what will not work (Marked blocked, Blocked in
-  XX, Refused, Off-network); and, folded, **Not in use** (Checking, List off, No transport,
-  Retired). "What a member gets" there is folded at the foot (`names/MemberSample.svelte` with the
+  SNI's place in that country's order when it is preferred there).
+  **Preferred** keeps the full order for that country (`GET/PUT sni/preferences`, § Names for the member's country).
+  Drag a handle or use Up / Down to move an entry. Each move saves the whole order.
+  The other names appear one group at a time, 12 per page. **Usable** names are in use on at
+  least one transport. **Awaiting delivery** names have yet to reach a transport. Both groups
+  have a menu to open a name or add it to the end of the order. **Blocked** includes blocked,
+  refused and off-network names. **Not in use** includes retired names and lists without a transport.
+  "What a member gets" is folded at the foot (`names/MemberSample.svelte` with the
   country fixed, `GET sni/sample`). A click on an SNI opens its sheet (`names/NameSheet.svelte`,
   `?sni=`): where it stands, its check against the cover site, each censored country (who marked it,
   the checks' evidence, its place in the order), the transports and nodes that carry it, its history,
@@ -5279,34 +5282,27 @@ follows the name on a rename (§ Renaming a list).
   Bring back, Burn, Check again; per country, the checks' suggestion with Apply (or "Use the
   checks instead" on a conflict) and "Check from there now" where its list's checks run. There are
   no 24 h bars per SNI: FCP keeps only the latest checks from inside per SNI and country.
-- SNI lists (`names/SniListsPage.svelte`; this replaced the Ports view): each list as a card, the
-  whole card a link to its page. Its head is the list's name and ONE pill (Off; N blocked; Not used
-  yet; N work), then "Used by N transports on M nodes" (from every backend's
-  `GET sni/transports`), its cover site, and per censored country how many of its SNIs work there
-  (amber where some are blocked there). Under it each transport that uses it: its name, backend,
-  port and node count, one pill from its next step (`transportPill`: In use, Not sent to nodes yet, Needs its router, Testing,
+- SNI lists (`names/SniListsPage.svelte`) can be searched by list, site, network or backend.
+  Each row links to its list and shows the backend slugs from the saved bindings, transport
+  and SNI counts, and status. Expand it for country results and transport details from
+  `GET sni/transports`. Each transport shows its name, backend, port, node count, a pill for
+  its next step (`transportPill`: In use, Not sent to nodes yet, Needs its router, Testing,
   Sending, Send failed, Off; a transport whose list sends each name to its own site while its
   router is off has the step `needs_router` and no "Send to the node", since that send is refused), and its 24 h check bars where the node checks have them
   (`transportBars`: the worst of the app check and every country's checks of that transport on
   each node behind it, from the node checks in the server tree, docs/servers.md "Node checks").
-- An SNI list's page (`names/FamilyPage.svelte`, cut down): a header with the way back to SNI lists,
-  the name and the card's pill, its cover site, HTTP/2 only, its network and how many transports
-  use it; "Add SNIs" (the dialog with this list picked); More: Find more SNIs (this list), Rename,
-  Remove this list. Rename changes its name (`label`, up to 80 characters; only admins see it;
-  `components/NameDialog.svelte`); the page's address follows the name (§ Renaming a list): the page
-  lands on the new address, the old one keeps working, and a name whose address is taken or
-  reserved is refused in the dialog. Nothing is sent to a node. Then Action needed: the list itself
-  (off: Turn it on; SNIs found for it: Add suggestions, `names/AddSuggestionsDialog.svelte`) and
-  its own SNIs' problems (the SNIs view's rules). Then **Transports using it**, one block per
-  transport (`names/FamilyPort.svelte`): its pill and 24 h bars, the node page's status line and
-  next step for every node at once (`TransportNames`), then each node behind it with what its
-  members get and, where SNIs wait for a test there, "Test one SNI". Then **SNIs**, its SNIs in the
-  same groups (Preferred here means preferred in any country; the cells say where), chips that filter
-  by group, a menu per row (Open, Check it again, Move to another list, Bring it back). Folded: "What
-  a member gets" on its transports, and Settings ("Use this list", whose line says what is true
-  now; the network; HTTP/2 only; using the list on another transport with the same cover site).
-  Picking many SNIs at once and the "Needs you / In use / All" filters are gone: each SNI's actions
-  are in its sheet, and finding more is the dialog.
+- An SNI list's page (`names/FamilyPage.svelte`) shows its cover site (default site for a router),
+  backend count, status and any pending alerts. **Add SNIs** selects the current list. **More**
+  offers discovery, rename (§ Renaming a list) and removal. A list must be detached before removal.
+  **Connected transports** groups rows by backend and shows the profile, port, nodes and status
+  of each attachment. Expand a row for its 24-hour checks, router, rollout, node links and tests.
+  **Attach transport** selects a backend and a REALITY transport with the same cover site.
+  The backend filter affects only the transport rows. Every attached transport shares the list,
+  so changes to an SNI apply across backends. **SNIs** shows 12 names at a time. Search covers
+  the whole selected group. Preferred includes names preferred in any country. On shared lists,
+  **Backends in use** counts each backend once if any of its nodes offers the name, including
+  when other nodes still need a test. Open the name to see delivery per transport, country
+  preferences and individual actions. The member preview and list settings start collapsed.
 - Find more SNIs (`names/FindMoreDialog.svelte`, a `StepDialog`): **Where to look** (an SNI list,
   the usual: more SNIs its cover site serves; or a network: sites whose every address is on it;
   with a line and "Turn it on" while finding SNIs is off), **Look** (for a list, "Look now" reads
@@ -6553,14 +6549,12 @@ Overview and Probes to Reachability):
   the member's own answer and by FCP's guess), the country's 24-hour bars, What fails here (each
   blocked way in opens into why; a node with no working way in left; what is switched off; outside
   checks that fall short) and one line per other tab linking to it.
-- **Addresses**: every address from here (ways in first, worst first, one pill each: Works,
-  Blocked, Some networks, Not known), each opening into why it counts as it does, how long that
-  stands, its lists and the evidence; then the provider locations set for it.
-- **SNIs**: first "What a member gets" for one sample member there (§ What a member gets; a
-  country off the censored-country list says it is not sampled), then the country's own list
-  (`CountrySnisCard`: each SNI once over every node, with its state here and whether it is
-  shared, only for this country or not used there), then each REALITY transport's SNIs from here,
-  with the name-check probe note.
+- **Addresses** shows ways in first, worst first. Larger lists have search and a status filter.
+  Expand an address for its evidence, duration and lists. Provider locations follow the addresses.
+- **SNIs** shows a sample delivery (§ What a member gets) where sampling is available.
+  `CountrySnis` combines the country's list and transport records into one row per name.
+  Search by name or list and filter by node or status. Expand a name for the evidence and
+  individual transport results. A node filter uses only that node's records.
 - **Reachability**: the Reachability matrix with only this country's column and each row's
   24-hour bars from here; Probe now and the run history work as on Reachability.
 - Under **More**: **Country lists** (the lists FCP follows for it), **Checks from here** (its two

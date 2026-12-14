@@ -16,7 +16,7 @@
  *          attentionActionLabel(item), AttentionPlan, AttentionConfirmCopy.
  */
 import { transportName } from '../../../../lib/transportName';
-import type { z } from 'zod';
+import { z } from 'zod';
 import type { AttentionItem as AttentionItemSchema } from '../../../../../shared/contracts/edges';
 import type { AttentionAction } from '../../../../../shared/contracts/edgeCodes';
 import { edgesPaths } from './routes';
@@ -24,7 +24,7 @@ import { serversPaths } from '../../servers/lib/routes';
 import { durationLabel } from './time';
 import { nameBlockLines, nameBlocksFrom } from './nameBlocks';
 import { RealityClientRefusal } from '../../../../../shared/contracts/realityClients';
-import { realityRefusalWords } from '../../../../lib/realityClientWords';
+import { realityAlertWords } from '../../../../lib/realityClientWords';
 import {
   ATTENTION_ACTION_LABELS,
   CLIENT_CHECK_COPY,
@@ -180,6 +180,8 @@ export function attentionTarget(item: AttentionItem): string {
     case 'provision':
       return relay({ tab: 'edges' });
     case 'open_relay':
+      if (item.kind === 'reality_refuses_clients' && !item.rotationId && slug)
+        return edgesPaths.node(slug);
       return relay(item.rotationId ? { tab: 'rotations', rotation: item.rotationId } : undefined);
     // Members dark: the origin's Delivery card says why and what fixes it.
     case 'open_setup':
@@ -311,7 +313,12 @@ export function attentionFactsLine(item: AttentionItem, opts: { brief?: boolean 
   if (standbys !== null && standbys > 0)
     out.push(`${standbys} ${standbys === 1 ? 'standby' : 'standbys'} ready`);
   const count = num('count');
-  if (count !== null) out.push(`${count} affected`);
+  if (count !== null)
+    out.push(
+      item.kind === 'reality_refuses_clients'
+        ? `${count} ${count === 1 ? 'transport' : 'transports'}`
+        : `${count} affected`,
+    );
   const attempts = num('attempts');
   if (attempts !== null) out.push(`${attempts} ${attempts === 1 ? 'attempt' : 'attempts'}`);
   const minutesLeft = num('minutesLeft');
@@ -365,16 +372,14 @@ export function attentionFactsLine(item: AttentionItem, opts: { brief?: boolean 
       );
     if (parts.length > 0) out.push(`Most: ${parts.join('; ')}`);
   }
-  const refuses = brief ? null : f['refuses'];
-  if (Array.isArray(refuses) && refuses.length > 0)
-    out.push(
-      `Refuses ${refuses
-        .map((x): string | null =>
-          x === 'singbox' ? 'sing-box' : x === 'mihomo' ? 'Mihomo' : null,
-        )
-        .filter((x): x is string => x !== null)
-        .join(' and ')}`,
-    );
+  const refuses = f['refuses'];
+  if (Array.isArray(refuses) && refuses.length > 0) {
+    const clients = refuses
+      .map((x): string | null => (x === 'singbox' ? 'sing-box' : x === 'mihomo' ? 'Mihomo' : null))
+      .filter((x): x is string => x !== null)
+      .join(' and ');
+    if (clients) out.push(clients);
+  }
   const families = brief ? null : f['families'];
   if (Array.isArray(families) && families.length > 0)
     out.push(families.filter((x): x is string => typeof x === 'string').join(', '));
@@ -421,8 +426,14 @@ export function attentionHeading(item: Pick<AttentionItem, 'kind' | 'facts'>): {
 } {
   const run = item.kind === 'rotation_failed' ? failedRunLabel(item.facts) : null;
   if (run) return { ...run, own: true };
-  const reality = item.kind === 'reality_refuses_clients' ? realityRowWords(item.facts) : null;
-  if (reality) return { label: codeLabel(item.kind), explain: reality, own: true };
+  if (item.kind === 'reality_refuses_clients') {
+    const reality = realityRowWords(item.facts);
+    return {
+      label: codeLabel(item.kind),
+      explain: reality ?? `${codeExplain(item.kind)} ${codeFix(item.kind)}`,
+      own: !!reality,
+    };
+  }
   const refused = item.kind === 'client_refused' ? clientRefusedWords(item.facts) : null;
   if (refused) return { label: codeLabel(item.kind), explain: refused, own: true };
   const front = item.kind === 'front_host_unused' ? frontUnusedWords(item.facts) : null;
@@ -450,6 +461,8 @@ function frontUnusedWords(facts: AttentionItem['facts']): string | null {
   return `${front} ${n(stale)} of the node's ${n(keys)} ${keys === 1 ? 'key' : 'keys'} ${stale === 1 ? 'has' : 'have'} not fetched since go-live. Those apps use it until the member updates the subscription. Once its traffic stops, delete it at its provider and its Host in the backend.`;
 }
 
+const realityTransport = z.object({ tag: z.string(), refusal: RealityClientRefusal });
+
 /**
  * A REALITY refusal row in words, from the verdicts it carries (`transports`:
  * tag + verdict each): which clients each transport refuses, why and the fix.
@@ -457,14 +470,18 @@ function frontUnusedWords(facts: AttentionItem['facts']): string | null {
  */
 function realityRowWords(facts: AttentionItem['facts']): string | null {
   const rows = Array.isArray(facts.transports) ? facts.transports : [];
-  const words = rows.flatMap((row: unknown) => {
-    const r = row as { tag?: unknown; refusal?: unknown };
-    const verdict = RealityClientRefusal.safeParse(r.refusal);
-    if (!verdict.success || typeof r.tag !== 'string') return [];
-    const w = realityRefusalWords(verdict.data);
-    return [`${r.tag}: ${w.title}. ${w.why} ${w.fix}`];
-  });
-  return words.length > 0 ? words.join(' ') : null;
+  const groups = new Map<string, string[]>();
+  for (const row of rows) {
+    const transport = realityTransport.safeParse(row);
+    if (!transport.success || !transport.data.refusal.reasons.length) continue;
+    const advice = realityAlertWords(transport.data.refusal);
+    const tags = groups.get(advice) ?? [];
+    tags.push(transport.data.tag);
+    groups.set(advice, tags);
+  }
+  return groups.size
+    ? [...groups].map(([advice, tags]) => `${tags.join(', ')} · ${advice}`).join('\n')
+    : null;
 }
 
 /**

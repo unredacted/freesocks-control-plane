@@ -62,7 +62,16 @@ describe('AccountCard', () => {
       '41 of 80 EUR this month',
     );
     expect(card.querySelector('a')?.getAttribute('href')).toBe('/admin/servers/providers/acc-a');
-    expect(card.querySelector('button')).toBeNull();
+    const details = card.querySelector<HTMLButtonElement>('button[aria-expanded]')!;
+    expect(details.getAttribute('aria-expanded')).toBe('false');
+    const region = document.getElementById(details.getAttribute('aria-controls')!)!;
+    expect(region.hidden).toBe(true);
+    details.click();
+    flushSync();
+    expect(region.hidden).toBe(false);
+    expect(region.textContent).toContain('Credentials');
+    expect(region.textContent).toContain('Sample');
+    expect(card.querySelector('button:not([aria-expanded])')).toBeNull();
   });
 
   test('shows usage and the limit even when blocked and links to the fix', () => {
@@ -70,7 +79,18 @@ describe('AccountCard', () => {
     expect(card.textContent).toContain('No free names');
     expect(card.textContent).toContain('Monthly limit 80 EUR');
     expect(card.querySelector('a[href*="part=pool"]')).not.toBeNull();
-    expect(card.querySelector('button')).toBeNull();
+    expect(card.querySelector('button:not([aria-expanded])')).toBeNull();
+  });
+
+  test('partial cost and traffic warnings remain visible before expanding an account', () => {
+    const cost = account().cost;
+    cost.spend.unpriced = 1;
+    cost.spend.plusTraffic = true;
+    const card = show({ account: account({ cost }) });
+    const facts = card.querySelector('dl')!;
+    expect(facts.textContent).toContain('Partially priced');
+    expect(facts.textContent).toContain('Traffic may cost extra');
+    expect(card.querySelector('[hidden]')?.textContent).toContain('Known cost 41 EUR');
   });
 
   test('an interrupted credential test remains visible alongside the saved result', () => {
@@ -80,14 +100,16 @@ describe('AccountCard', () => {
     );
   });
 
-  test('a card that is not trusted says one line and has one button', () => {
+  test('an untrusted account keeps the price warning and review action outside Details', () => {
     const onNext = vi.fn();
     const card = show({ account: account({ qualified: false, cost: null }), onNext });
     const text = card.textContent!.replace(/\s+/g, ' ');
     expect(text).toContain('Not trusted');
     expect(text).toContain('Test an address through a node');
     expect(text).toContain('Monthly limit unknown');
-    const buttons = card.querySelectorAll('button');
+    const buttons = card.querySelectorAll<HTMLButtonElement>('button:not([aria-expanded])');
+    expect(card.querySelector('[hidden]')?.contains(buttons[0]!)).toBe(false);
+    expect(buttons[0]?.parentElement?.textContent).toContain('Charges may apply');
     expect(buttons).toHaveLength(1);
     buttons[0]!.click();
     expect(onNext).toHaveBeenCalledWith('address');

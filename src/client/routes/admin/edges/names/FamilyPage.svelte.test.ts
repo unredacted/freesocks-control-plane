@@ -50,6 +50,7 @@ const detail = (slug: string, label: string, formerSlugs: string[] = []) => ({
 });
 
 const answers: Record<string, unknown> = {};
+const posts: Array<{ path: string; body: unknown }> = [];
 const patched: Array<{ path: string; body: unknown }> = [];
 const puts: Array<{ path: string; body: unknown }> = [];
 let patchAnswer: () => Promise<unknown> = () => Promise.reject(new Error('no writes'));
@@ -61,7 +62,12 @@ vi.mock('@client/lib/api', async (importOriginal) => ({
       path in answers
         ? Promise.resolve(answers[path])
         : new Promise((_, reject) => setTimeout(() => reject(new Error(`no ${path}`)), 5)),
-    post: () => Promise.reject(new Error('no writes')),
+    post: (path: string, body: unknown) => {
+      posts.push({ path, body });
+      return path in answers
+        ? Promise.resolve(answers[path])
+        : Promise.reject(new Error('no writes'));
+    },
     patch: (path: string, body: unknown) => {
       patched.push({ path, body });
       return patchAnswer();
@@ -104,6 +110,7 @@ afterEach(() => {
   document.body.innerHTML = '';
   for (const k of Object.keys(answers)) delete answers[k];
   patched.length = 0;
+  posts.length = 0;
   puts.length = 0;
   patchAnswer = () => Promise.reject(new Error('no writes'));
 });
@@ -297,6 +304,88 @@ describe('its SNIs, and its pill', () => {
     ...over,
   });
 
+  test('SNI delivery distinguishes mixed, partial and unknown backend use', async () => {
+    const data = detail('fam-a', 'Shared list');
+    answers[`${BASE}/config`] = { config: { enabled: true, curatedCountries: [] } };
+    answers[`${BASE}/families`] = { families: [data.family] };
+    const bindings = ['a', 'a', 'b'].map((backendSlug, i) => ({
+      id: String(i),
+      backendSlug,
+      inboundTag: 'SAME_TAG',
+    }));
+    const delivery = (counts: number[]) => ({
+      delivery: {
+        state: 'waiting_test',
+        inUseOn: counts.reduce((a, b) => a + b, 0),
+        nodes: 6,
+        onNode: true,
+        ports: bindings.map((b, i) => ({
+          bindingId: b.id,
+          backendSlug: b.backendSlug,
+          tag: b.inboundTag,
+          state: 'waiting_test',
+          inUseOn: counts[i],
+          nodes: 2,
+        })),
+      },
+    });
+    answers[`${BASE}/families/fam-a`] = {
+      ...data,
+      family: { ...data.family, bindings: bindings.length },
+      bindings,
+      names: [
+        sni('some.example', delivery([1, 1, 0])),
+        sni('all.example', delivery([1, 0, 1])),
+        sni('none.example', delivery([0, 0, 0])),
+        sni('unknown.example'),
+      ],
+    };
+    await mount('/admin/servers/snis/lists/fam-a', 'fam-a');
+    const cell = (name: string) =>
+      button(name).closest('[role="row"]')!.querySelectorAll('[role="cell"]')[2]!;
+    expect(cell('some.example').querySelector('button')?.textContent?.trim()).toBe('a');
+    expect(cell('all.example').textContent).toContain('a, b');
+    expect(cell('none.example').textContent).toContain('None');
+    expect(cell('unknown.example').textContent).toContain('Unknown');
+    cell('some.example').querySelector('button')!.click();
+    await settle();
+    expect(router.searchParams.get('sni')).toBe('some.example');
+    expect(document.querySelectorAll('[aria-label="Transports"] li')).toHaveLength(3);
+  });
+
+  test('search includes names beyond the current page and survives opening a sheet', async () => {
+    answers[`${BASE}/families/fam-a`] = {
+      ...detail('fam-a', 'Shared list'),
+      names: Array.from({ length: 60 }, (_, i) => sni(`name-${i}.example`)),
+    };
+    await mount('/admin/servers/snis/lists/fam-a', 'fam-a');
+    const names = () => document.querySelectorAll('[data-sni-name]');
+    expect(names()).toHaveLength(12);
+    const first = names()[0]!.textContent;
+    document.querySelector<HTMLButtonElement>('[aria-label="Next SNIs"]')!.click();
+    await settle();
+    expect(names()).toHaveLength(12);
+    expect(names()[0]!.textContent).not.toBe(first);
+    const search = document.querySelector<HTMLInputElement>('[aria-label="Filter SNIs"]')!;
+    search.value = 'NAME-59';
+    search.dispatchEvent(new Event('input', { bubbles: true }));
+    await settle();
+    expect(names()).toHaveLength(1);
+    button('name-59.example').click();
+    await settle();
+    document.querySelector<HTMLButtonElement>('[data-slot="sheet-close"]')!.click();
+    await settle();
+    expect(names()).toHaveLength(1);
+    expect(search.value).toBe('NAME-59');
+    search.value = 'missing';
+    search.dispatchEvent(new Event('input', { bubbles: true }));
+    await settle();
+    expect(names()).toHaveLength(0);
+    button('Clear filter').click();
+    await settle();
+    expect(names()).toHaveLength(12);
+  });
+
   test('the pill and the Unavailable chip count the same SNIs', async () => {
     answers[`${BASE}/families/fam-a`] = {
       ...detail('fam-a', 'Family A'),
@@ -376,5 +465,195 @@ describe('a name preferred in a country where it is blocked', () => {
     ]);
     // It did not just open the SNI's sheet.
     expect(router.search).not.toContain('sni=');
+  });
+});
+
+describe('backend attachments on a shared list', () => {
+  const page = '/admin/servers/snis/lists/fam-a';
+  const servers = '/api/v1/admin/servers';
+  const tag = 'SHARED_REALITY';
+  const portRows = () => [
+    ...document.querySelectorAll<HTMLButtonElement>(
+      'ul[aria-label="Connected transports"] > li > button',
+    ),
+  ];
+  const choose = async (select: HTMLSelectElement, value: string) => {
+    select.value = value;
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+    await settle();
+  };
+
+  test('same tag on multiple profiles and backends shows distinct nodes and scoped actions', async () => {
+    const data = detail('fam-a', 'Shared list');
+    const bindings = ['a', 'a', 'b', 'c', 'd', 'e'].map((backendSlug, i) => ({
+      id: String(i),
+      backendSlug,
+      inboundTag: tag,
+      profileUuid: `p-${i}`,
+    }));
+    answers[`${BASE}/families/fam-a`] = {
+      ...data,
+      family: {
+        ...data.family,
+        bindings: bindings.length,
+        target: { ...data.family.target, kind: 'sni-router' },
+      },
+      bindings,
+    };
+    for (const slug of ['a', 'b', 'c', 'd', 'e']) {
+      answers[`${servers}/${slug}/tree`] = {
+        instance: { name: `Backend ${slug.toUpperCase()}` },
+        nodes: [],
+      };
+      answers[`${BASE}/transports?backend=${slug}`] = {
+        switches: {
+          names: true,
+          backendSetUp: true,
+          backendChanges: true,
+          findNames: false,
+          autoTest: 'off',
+        },
+        transports: bindings
+          .filter((b) => b.backendSlug === slug)
+          .reverse()
+          .map((b) => ({
+            transportUuid: `transport-${b.id}`,
+            tag,
+            profileName: `Profile ${b.id}`,
+            profileUuid: b.profileUuid,
+            port: 443,
+            listed: 1,
+            list: {
+              slug: 'fam-a',
+              label: 'Shared list',
+              enabled: true,
+              bindingId: b.id,
+              counts: { inUse: 1, toSend: 0, waitingTest: 0, checking: 0 },
+              suggestions: 0,
+            },
+            profileNodes: [
+              { nodeUuid: b.profileUuid, name: `Node ${b.id}` },
+              { nodeUuid: 'other', name: 'Other node' },
+            ],
+            nodes: [
+              {
+                relaySlug: `relay-${b.id}`,
+                nodeUuid: b.profileUuid,
+                nodeName: `Node ${b.id}`,
+                serving: true,
+                inUse: 1,
+                waitingTest: 0,
+              },
+            ],
+            send: null,
+          })),
+      };
+    }
+    answers[`${BASE}/bindings/5/router`] = { enabled: true, state: 'off', nodes: [] };
+    await mount(page, 'fam-a');
+    expect(portRows()).toHaveLength(5);
+    expect(portRows()[0]?.textContent).toContain('Backend A');
+    expect(portRows()[0]?.textContent).toContain('Profile 0');
+    expect(portRows()[0]?.textContent).toContain('Node 0');
+    expect(portRows()[1]?.textContent).toContain('Node 1');
+    expect(document.querySelector('[aria-label="More SNI actions"]')).toBeNull();
+    await choose(
+      document.querySelector<HTMLSelectElement>('[aria-label="Filter transports by backend"]')!,
+      'e',
+    );
+    expect(portRows()).toHaveLength(1);
+    expect(portRows()[0]?.textContent).toContain('Backend E');
+    portRows()[0]!.click();
+    await settle();
+    expect(
+      document.querySelector('[href="/admin/servers/nodes/p-5?backend=e"]')?.textContent,
+    ).toContain('Node 5');
+    expect(
+      document.querySelector('[href="/admin/servers/nodes/other?backend=e"]')?.textContent,
+    ).toContain('Other node');
+    expect(
+      document.querySelector('[href="/admin/servers/settings/backends?backend=e"]'),
+    ).toBeTruthy();
+    button('Turn the router on').click();
+    await settle();
+    expect(document.querySelector('[role="alertdialog"]')?.textContent).toContain(
+      'e · Shared REALITY · Profile 5',
+    );
+    button('Cancel').click();
+    await settle();
+    expect(posts).toHaveLength(0);
+    await more('Remove this list');
+    button('Review transports').click();
+    await settle();
+    expect(portRows()).toHaveLength(6);
+  });
+
+  test('a failed read and a missing transport have distinct recovery actions', async () => {
+    const data = detail('fam-a', 'Shared list');
+    answers[`${BASE}/families/fam-a`] = {
+      ...data,
+      family: { ...data.family, bindings: 2 },
+      bindings: ['a', 'b'].map((backendSlug) => ({
+        backendSlug,
+        id: backendSlug,
+        inboundTag: tag,
+      })),
+    };
+    answers[`${BASE}/transports?backend=b`] = { transports: [] };
+    await mount(page, 'fam-a');
+    const [failed, missing] = portRows();
+    failed!.click();
+    missing!.click();
+    await settle();
+    expect(failed?.textContent).toContain('Read failed');
+    expect(failed?.parentElement?.textContent).toContain('Retry');
+    expect(failed?.parentElement?.textContent).not.toContain('Stop managing');
+    expect(missing?.textContent).toContain('Transport missing');
+    expect(missing?.parentElement?.textContent).toContain('Stop managing');
+  });
+
+  test('changing backend clears the previous choice even with identical tags and UUIDs', async () => {
+    answers[`${BASE}/families/fam-a`] = detail('fam-a', 'Shared list');
+    answers[`${servers}/summary`] = {
+      instances: ['a', 'b'].map((slug) => ({ slug, name: `Backend ${slug}`, observable: true })),
+    };
+    for (const slug of ['a', 'b']) {
+      answers[`${servers}/${slug}/tree`] = {
+        profiles: [
+          {
+            name: `Profile ${slug}`,
+            transports: [
+              {
+                tag,
+                transportUuid: 'same',
+                security: 'reality',
+                port: 443,
+                serverNames: ['one.example'],
+              },
+            ],
+          },
+        ],
+      };
+    }
+    answers[`${BASE}/families/fam-a/bind`] = { id: 'new' };
+    await mount(page, 'fam-a');
+    button('Attach transport').click();
+    await settle();
+    const [backend, transport] = document.querySelectorAll<HTMLSelectElement>('form select');
+    await choose(backend!, 'a');
+    await choose(transport!, 'same');
+    expect((button('Attach') as HTMLButtonElement).disabled).toBe(false);
+    await choose(backend!, 'b');
+    expect((button('Attach') as HTMLButtonElement).disabled).toBe(true);
+    expect(transport?.textContent).toContain('Profile b');
+    await choose(transport!, 'same');
+    button('Attach').click();
+    await settle();
+    expect(posts).toEqual([
+      {
+        path: `${BASE}/families/fam-a/bind`,
+        body: { backendSlug: 'b', transportTag: tag, transportUuid: 'same', takeNames: true },
+      },
+    ]);
   });
 });

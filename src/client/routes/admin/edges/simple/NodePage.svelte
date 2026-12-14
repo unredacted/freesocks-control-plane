@@ -245,6 +245,7 @@
   const service = $derived(
     serviceStatus({
       origin: status,
+      edgeItems,
       checks: matrix,
       warnings: edgeItems.some((i) => i.severity !== 'info'),
       incomplete: attention.isError || edgesQ.isError || listenersQ.isError || countriesQ.isError,

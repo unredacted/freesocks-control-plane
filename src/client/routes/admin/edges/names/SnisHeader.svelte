@@ -56,8 +56,8 @@
     {#if !empty && !firstNames}
       <span>
         {current === 'lists'
-          ? 'Each list groups names by cover site. Changes apply to every transport using the list.'
-          : 'Choose which server names members get first in each country.'}
+          ? 'List changes apply to every connected transport.'
+          : 'Set the preferred server names for each country.'}
       </span>
     {/if}
   {/snippet}

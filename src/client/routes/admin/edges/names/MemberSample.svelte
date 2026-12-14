@@ -1,27 +1,20 @@
 <script lang="ts">
   /**
-   * "What a member gets" (docs/edges.md "What a member gets"): one sample
-   * member, in one country, of one connection mode, with one client's app,
-   * run through the real assignment on every port. Per port: the address
-   * they try first and the backup, each with the SNIs handed, in order; then
-   * every SNI they were not handed, grouped by its one reason. "Try another
-   * member" picks another sample member (the order of SNIs differs per member).
-   *
-   * Read only. On an SNI list's page (`list`) the ports are the list's; on a
-   * country page (`country` fixed) every port that presents SNIs.
-   *
-   * Props:
-   *   list?: string     an SNI list's slug
-   *   country?: string | null  a fixed country (the country page, the SNIs page's
-   *                     country bar); null: fixed to no country; absent: a picker
-   *   onFix?: (sni) => void  "Find a list for it" on an SNI its cover site refuses
-   * Wording lives in ./lib/sampleWords.ts (pure, unit-tested).
+   * Preview one synthetic member's configuration in app order. The selected
+   * transport is local to the preview, so changing it keeps the same member.
+   * A list page supplies a list and offers a country picker. Country pages
+   * pass a fixed country (null for no country preference).
    */
+  import ChevronRight from '@lucide/svelte/icons/chevron-right';
+  import Shuffle from '@lucide/svelte/icons/shuffle';
+  import UserRound from '@lucide/svelte/icons/user-round';
   import { Button } from '@client/components/ui/button';
-  import { Card, CardContent, CardHeader, CardTitle } from '@client/components/ui/card';
   import { Skeleton } from '@client/components/ui/skeleton';
   import { ApiCallError } from '@client/lib/api';
   import { sampleQuery } from '@client/lib/sniApi';
+  import type { SniSamplePort } from '@shared/contracts/sni';
+  import type { CountryViewOrigin } from '@shared/contracts/edges';
+  import Card from '../../servers/ui/Card.svelte';
   import {
     endpointWords,
     groupNotHanded,
@@ -38,18 +31,25 @@
 
   let {
     list,
+    origins,
     country: fixedCountry,
     onFix,
-  }: { list?: string; country?: string | null; onFix?: (sni: string) => void } = $props();
+  }: {
+    list?: string;
+    origins?: CountryViewOrigin[];
+    country?: string | null;
+    onFix?: (sni: string) => void;
+  } = $props();
   const uid = $props.id();
   const SELECT =
-    'border-border bg-background min-h-9 min-w-0 max-w-full rounded-md border px-2 py-1.5 text-sm';
+    'border-input bg-background min-h-11 sm:min-h-9 w-full min-w-0 rounded-md border px-2 py-1.5 text-sm';
   const codeOf = (e: unknown) => (e instanceof ApiCallError ? e.payload.error.code : null);
 
   let picked = $state('');
   let mode = $state('');
   let client = $state('');
   let seed = $state(1);
+  let selected = $state('');
   let country = $derived(fixedCountry === undefined ? picked : (fixedCountry ?? ''));
   const sample = sampleQuery(() => ({
     ...(list ? { list } : {}),
@@ -58,123 +58,207 @@
     ...(client ? { client } : {}),
     seed: String(seed),
   }));
-  let s = $derived(sample.data);
+  const s = $derived(sample.data);
+  const portId = (port: SniSamplePort) => JSON.stringify([port.relaySlug, port.listenerKey]);
+  const port = $derived(s?.ports.find((p) => portId(p) === selected) ?? s?.ports[0]);
 </script>
 
-<Card>
-  <CardHeader class="flex flex-row flex-wrap items-center justify-between gap-2">
-    <CardTitle class="text-base">What a member gets</CardTitle>
-    <Button variant="outline" size="sm" onclick={() => (seed += 1)}>Try another member</Button>
-  </CardHeader>
-  <CardContent class="space-y-3 text-sm [overflow-wrap:anywhere]">
-    <div class="flex flex-wrap items-center gap-3">
-      {#if fixedCountry === undefined}
-        <label class="flex max-w-full flex-wrap items-center gap-2" for={`${uid}-country`}>
-          <span class="text-muted-foreground">Country</span>
-          <select id={`${uid}-country`} bind:value={picked} class={SELECT}>
-            <option value="">None</option>
-            {#each s?.countries ?? [] as c (c)}
-              <option value={c}>{c}</option>
-            {/each}
-          </select>
-        </label>
-      {/if}
-      <label class="flex max-w-full flex-wrap items-center gap-2" for={`${uid}-mode`}>
-        <span class="text-muted-foreground">Mode</span>
-        <!-- Shows the mode the sample really used (the default is passed over when it has no SNI here). -->
-        <select
-          id={`${uid}-mode`}
-          value={mode || (s?.mode?.slug ?? '')}
-          onchange={(e) => (mode = e.currentTarget.value)}
-          class={SELECT}
-        >
-          {#if !s?.mode}<option value="">Default</option>{/if}
-          {#each s?.modes ?? [] as m (m.slug)}
-            <option value={m.slug}>{modeOption(m)}</option>
-          {/each}
-        </select>
-      </label>
-      <label class="flex max-w-full flex-wrap items-center gap-2" for={`${uid}-client`}>
-        <span class="text-muted-foreground">App</span>
-        <select id={`${uid}-client`} bind:value={client} class={SELECT}>
-          <option value="">Other</option>
-          {#each (s?.clients ?? []).filter((c) => c !== 'other') as c (c)}
+<Card label="What a member gets" icon={UserRound} class="text-sm [overflow-wrap:anywhere]">
+  {#snippet right()}
+    <Button
+      variant="outline"
+      size="sm"
+      class="text-foreground min-h-11 sm:min-h-8"
+      disabled={sample.isPending}
+      onclick={() => (seed += 1)}
+    >
+      <Shuffle class="size-3.5" aria-hidden="true" />
+      <span class="sm:hidden">Try another</span><span class="hidden sm:inline">
+        Try another member
+      </span>
+    </Button>
+  {/snippet}
+
+  <div
+    class="grid grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)] gap-x-3 gap-y-2 border-t px-4 py-3 sm:flex sm:flex-wrap sm:items-center sm:gap-x-4 sm:px-[18px]"
+  >
+    {#if fixedCountry === undefined}
+      <label class="col-span-2 flex min-w-0 items-center gap-2" for={`${uid}-country`}>
+        <span class="text-muted-foreground shrink-0">Country</span>
+        <select id={`${uid}-country`} bind:value={picked} class={SELECT}>
+          <option value="">None</option>
+          {#each s?.countries ?? [] as c (c)}
             <option value={c}>{c}</option>
           {/each}
         </select>
       </label>
-    </div>
+    {/if}
+    <label class="grid min-w-0 max-w-full items-center gap-1 sm:flex sm:gap-2" for={`${uid}-mode`}>
+      <span class="text-muted-foreground shrink-0">Mode</span>
+      <select
+        id={`${uid}-mode`}
+        value={mode || (s?.mode?.slug ?? '')}
+        onchange={(e) => (mode = e.currentTarget.value)}
+        class={SELECT}
+      >
+        {#if !s?.mode}<option value="">Default</option>{/if}
+        {#each s?.modes ?? [] as m (m.slug)}
+          <option value={m.slug}>{modeOption(m)}</option>
+        {/each}
+      </select>
+    </label>
+    <label
+      class="grid min-w-0 max-w-full items-center gap-1 sm:flex sm:gap-2"
+      for={`${uid}-client`}
+    >
+      <span class="text-muted-foreground shrink-0">App</span>
+      <select id={`${uid}-client`} bind:value={client} class={SELECT}>
+        <option value="">Other</option>
+        {#each (s?.clients ?? []).filter((c) => c !== 'other') as c (c)}
+          <option value={c}>{c}</option>
+        {/each}
+      </select>
+    </label>
+    {#if s && s.ports.length && sampleLine(s)}
+      <span class="text-muted-foreground col-span-2 text-[12.5px] sm:ms-auto">{sampleLine(s)}</span>
+    {/if}
+  </div>
 
-    {#if sample.isPending}
-      <Skeleton class="h-24 w-full" />
-    {:else if sample.isError}
-      <p class="text-destructive">{sniErrorWords(codeOf(sample.error))}</p>
-    {:else if s}
-      <p class="text-muted-foreground">{sampleLine(s)}</p>
-      {#each s.ports as p (`${p.relaySlug}|${p.listenerKey}`)}
-        {@const groups = groupNotHanded(p)}
-        <section class="space-y-2 rounded-md border p-3" aria-label={portTitle(p)}>
-          <p class="font-medium">{portTitle(p)}</p>
-          {#if portKeysWords(p.keys)}
-            <p
-              class={p.keys === 0 ? 'text-amber-700 dark:text-amber-400' : 'text-muted-foreground'}
+  {#if sample.isPending}
+    <Skeleton class="h-24 w-full" />
+  {:else if sample.isError}
+    <p class="text-destructive px-4 pb-4" role="alert">{sniErrorWords(codeOf(sample.error))}</p>
+  {:else if s}
+    {#if port}
+      {@const p = port}
+      {@const groups = groupNotHanded(p)}
+      <div class="space-y-2 px-4 pb-3 sm:px-[18px]">
+        <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
+          {#if s.ports.length > 1}
+            <label
+              class="grid w-full min-w-0 max-w-full items-center gap-1 sm:flex sm:w-auto sm:gap-2"
+              for={`${uid}-port`}
+            >
+              <span class="text-muted-foreground shrink-0">Transport ({s.ports.length})</span>
+              <select
+                id={`${uid}-port`}
+                value={portId(p)}
+                onchange={(e) => (selected = e.currentTarget.value)}
+                class={SELECT}
+              >
+                {#each s.ports as option (portId(option))}
+                  <option value={portId(option)}>
+                    {portTitle(option, origins)}{option.skip ? ' (no delivery)' : ''}
+                  </option>
+                {/each}
+              </select>
+            </label>
+          {:else}
+            <h3 class="font-medium">{portTitle(p, origins)}</h3>
+          {/if}
+          {#if p.keys !== null}
+            <span
+              class="text-[12.5px] tabular-nums sm:ms-auto"
+              class:text-warning={p.keys === 0}
+              class:text-muted-foreground={p.keys !== 0}
             >
               {portKeysWords(p.keys)}
-            </p>
+            </span>
           {/if}
-          {#if skipWords(p.skip)}
-            <p class="text-muted-foreground">{skipWords(p.skip)}</p>
-          {/if}
-          {#each p.endpoints as e (e.edgeId)}
-            <div>
-              <p>{endpointWords(e)}</p>
-              {#if e.names.length > 0}
-                <ol class="ms-5 list-decimal font-mono text-xs">
-                  {#each e.names as n (n)}<li class="break-words">{n}</li>{/each}
-                </ol>
-              {/if}
-            </div>
-          {/each}
-          {#if groups.length > 0}
-            <div class="space-y-2 border-t pt-2">
-              <p class="text-muted-foreground">Not handed to this member</p>
-              {#each groups as g (g.reason)}
-                <div>
-                  <p class="font-medium">{g.label} ({g.names.length})</p>
-                  <ul class="space-y-1">
-                    {#each g.names as n (n.name)}
-                      <li>
-                        <span class="font-mono text-xs break-words">{n.name}</span>
-                        <span class="text-muted-foreground block">
-                          {n.why}
-                          {#if g.reason === 'cover_refuses' && onFix}
-                            <Button
-                              variant="link"
-                              size="sm"
-                              class="h-auto p-0 align-baseline"
-                              onclick={() => onFix(n.name)}
-                            >
-                              Find a list for it
-                            </Button>
-                          {/if}
-                        </span>
-                      </li>
+        </div>
+
+        {#if p.skip}
+          <p class="text-muted-foreground">{skipWords(p.skip)}</p>
+        {:else if p.endpoints.length}
+          <div
+            class="bg-muted/35 grid divide-y rounded-lg border"
+            class:sm:grid-cols-2={p.endpoints.length > 1}
+            class:sm:divide-x={p.endpoints.length > 1}
+            class:sm:divide-y-0={p.endpoints.length > 1}
+            aria-live="polite"
+          >
+            {#each p.endpoints as e (e.edgeId)}
+              <div class="min-w-0 space-y-1 px-3 py-2.5">
+                <p class="text-muted-foreground flex flex-wrap items-center gap-x-2 text-[12.5px]">
+                  <span class="font-semibold" class:text-primary={e.first}>
+                    {e.first ? 'First' : 'Backup'}
+                  </span>
+                  {endpointWords(e)}
+                </p>
+                {#if e.names.length}
+                  <ol
+                    class="font-mono text-[13px]"
+                    class:list-decimal={e.names.length > 1}
+                    class:ms-5={e.names.length > 1}
+                  >
+                    {#each e.names as n (n)}<li>{n}</li>{/each}
+                  </ol>
+                {:else if e.front}
+                  <p class="font-mono text-[13px]">{e.front}</p>
+                {:else}
+                  <p class="text-muted-foreground">No SNI</p>
+                {/if}
+              </div>
+            {/each}
+          </div>
+        {/if}
+
+        {#key p}
+          {#if groups.length}
+            <details class="group text-[13px]">
+              <summary
+                class="text-muted-foreground hover:text-foreground flex min-h-11 cursor-pointer list-none flex-wrap items-center gap-x-3 gap-y-1 sm:min-h-8 [&::-webkit-details-marker]:hidden"
+              >
+                <span class="text-foreground inline-flex items-center gap-1 font-medium">
+                  <ChevronRight
+                    class="size-4 transition-transform group-open:rotate-90"
+                    aria-hidden="true"
+                  />
+                  Other SNIs ({p.notHanded.length + p.notHandedMore})
+                </span>
+                {#each groups as g (g.reason)}
+                  <span>{g.label} · {g.count}</span>
+                {/each}
+                {#if p.notHandedMore}<span>{moreWords(p.notHandedMore)}</span>{/if}
+              </summary>
+              <div class="divide-y">
+                {#each groups as g (g.reason)}
+                  <section class="space-y-1 py-2">
+                    <h4 class="font-medium">{g.label} ({g.count})</h4>
+                    {#each g.causes as cause (cause.why)}
+                      <p class="text-muted-foreground">{cause.why}</p>
+                      <ul class="grid gap-x-4 gap-y-1 sm:grid-cols-2 lg:grid-cols-3">
+                        {#each cause.names as name (name)}
+                          <li class="flex min-w-0 flex-wrap items-center gap-x-2">
+                            <span class="font-mono">{name}</span>
+                            {#if g.reason === 'cover_refuses' && onFix}
+                              <Button
+                                variant="link"
+                                size="sm"
+                                class="h-auto p-0"
+                                onclick={() => onFix(name)}
+                              >
+                                Find a list for it
+                              </Button>
+                            {/if}
+                          </li>
+                        {/each}
+                      </ul>
                     {/each}
-                  </ul>
-                </div>
-              {/each}
-              {#if moreWords(p.notHandedMore)}
-                <p class="text-muted-foreground">{moreWords(p.notHandedMore)}</p>
-              {/if}
-            </div>
+                  </section>
+                {/each}
+              </div>
+            </details>
+          {:else if p.notHandedMore}
+            <p class="text-muted-foreground">{moreWords(p.notHandedMore)}</p>
           {/if}
-        </section>
-      {:else}
-        <p class="text-muted-foreground">{noPortsWords(!!list, s.unfrontedPorts)}</p>
-      {/each}
-      {#each sampleFootnote(s) as line (line)}
-        <p class="text-muted-foreground">{line}</p>
-      {/each}
+        {/key}
+      </div>
+    {:else}
+      <p class="text-muted-foreground px-4 pb-4">{noPortsWords(!!list, s.unfrontedPorts)}</p>
     {/if}
-  </CardContent>
+    {#each sampleFootnote(s) as line (line)}
+      <p class="text-muted-foreground border-t px-4 py-2 text-[12.5px]">{line}</p>
+    {/each}
+  {/if}
 </Card>

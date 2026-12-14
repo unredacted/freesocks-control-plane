@@ -1,5 +1,10 @@
 import type { NodeIntentView, NodeView } from '../../../../../shared/contracts/servers';
 import type { PillKind } from '../ui/parts';
+import {
+  attentionFactsLine,
+  attentionHeading,
+  type AttentionItem,
+} from '../../edges/lib/attention';
 import { originSentence } from '../../edges/lib/statusWords';
 import { matrixRank, type MatrixRow } from './waysWords';
 import type { ModeGroup } from './transportRows';
@@ -9,6 +14,8 @@ interface Service {
   kind: PillKind;
   label: string;
   verdict: string;
+  /** The Overview alert already carries this diagnosis and its acknowledgment. */
+  alert?: AttentionItem;
   repair?: 'groups' | 'rendering';
   next?: 'ways' | 'checks' | 'transports' | 'overview' | 'remove' | 'activity';
 }
@@ -17,6 +24,7 @@ type Origin = Parameters<typeof originSentence>[0];
 
 interface Evidence {
   origin: Origin | null;
+  edgeItems?: readonly AttentionItem[];
   checks: readonly MatrixRow[];
   groups?: readonly ModeGroup[];
   backend?: string;
@@ -27,7 +35,7 @@ interface Evidence {
 
 /** Backend connectivity, publication and the latest app and country checks are distinct signals. */
 export function serviceStatus(
-  { origin, checks, warnings, incomplete, groups, backend, canWrite }: Evidence,
+  { origin, edgeItems, checks, warnings, incomplete, groups, backend, canWrite }: Evidence,
   node?: NodeView,
   intent?: NodeIntentView | null,
   restarting = false,
@@ -160,7 +168,24 @@ export function serviceStatus(
       repair: 'groups',
     };
   }
-  if (origin && (origin.dot !== 'green' || origin.kind !== 'protected')) {
+  // The origin projects its highest-ranked alert as a status. The same
+  // compatibility warning also has a detailed, dismissible row on Overview.
+  // Keep independent outages and check failures visible even after review.
+  const compatibility =
+    origin?.kind === 'needs-you' &&
+    !origin.runId &&
+    origin.dot === 'amber' &&
+    origin.code === 'reality_refuses_clients'
+      ? edgeItems?.find((item) => item.kind === origin.code && item.severity === 'warning')
+      : undefined;
+  if (compatibility && origin?.offline)
+    return {
+      kind: 'bad',
+      label: 'Address offline',
+      verdict: originSentence({ ...origin, code: 'offline' }, { onNode: true }),
+      next: 'ways',
+    };
+  if (!compatibility && origin && (origin.dot !== 'green' || origin.kind !== 'protected')) {
     const kind = (
       { red: 'bad', amber: 'warn', grey: 'muted', blue: 'busy', green: 'info' } as const
     )[origin.dot];
@@ -231,6 +256,14 @@ export function serviceStatus(
         missing.map((r) => r.title).join(', ') +
         ' until assigned to a mode group.',
       repair: 'groups',
+    };
+  if (compatibility)
+    return {
+      kind: 'warn',
+      label: attentionHeading(compatibility).label,
+      verdict: attentionFactsLine(compatibility) || 'Some apps may fail to connect.',
+      alert: compatibility,
+      next: 'overview',
     };
   if (warnings)
     return {

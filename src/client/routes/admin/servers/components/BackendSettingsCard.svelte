@@ -66,8 +66,8 @@
 <article
   id={`backend-${server.slug}`}
   class={cn(
-    'bg-card grid min-w-0 scroll-mt-20 gap-2 rounded-xl border px-3.5 py-3 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-center',
-    marked && 'border-primary/60 ring-primary/20 ring-2',
+    'grid min-w-0 scroll-mt-20 gap-x-3 gap-y-1 px-4 py-2.5 md:grid-cols-[minmax(0,1fr)_auto] md:items-center',
+    marked && 'bg-primary/5 ring-primary/40 ring-2 ring-inset',
   )}
   aria-labelledby={`${uid}-name`}
   data-slot="backend-settings-card"
@@ -87,21 +87,19 @@
       {#if resume}
         <Link
           href={serversPaths.resumeSetup(server.slug)}
-          class="text-primary ms-auto inline-flex min-h-11 lg:ms-1 items-center text-[13px] font-semibold hover:underline sm:min-h-8"
+          class="text-primary ms-auto inline-flex min-h-11 items-center text-[13px] font-semibold hover:underline sm:min-h-7 md:ms-1"
         >
           Continue setup <ChevronRight aria-hidden="true" class="ms-1 size-3.5" />
         </Link>
       {/if}
     </div>
     <p class="text-muted-foreground m-0 text-[12.5px]">{typeLabel} · {backendFacts(server)}</p>
-    {#if server.isActive && health.tone !== 'ok'}
-      <p class="m-0 text-xs text-muted-foreground">Use Edit to test the connection.</p>
-    {:else if !server.isActive || (server.maxKeys != null && server.keyCount >= server.maxKeys)}
+    {#if !server.isActive || (server.maxKeys != null && server.keyCount >= server.maxKeys)}
       <p class="m-0 text-xs text-muted-foreground">Skipped for new keys.</p>
     {/if}
   </div>
-  <div class="flex flex-wrap items-center gap-1">
-    <Button size="sm" variant="outline" class="h-11 sm:h-8 px-2.5 text-xs" onclick={onEdit}>
+  <div class="flex flex-wrap items-center gap-1 max-sm:gap-0">
+    <Button size="sm" variant="outline" class="h-11 sm:h-8 px-2 text-xs" onclick={onEdit}>
       {BACKENDS_PAGE.edit}
     </Button>
     {#if remnawave}
@@ -123,7 +121,12 @@
         href={serversPaths.nodes({ backend: server.slug })}
         class="text-primary inline-flex h-11 sm:h-8 items-center px-2 text-xs underline underline-offset-4"
       >
-        {resume ? 'Nodes' : BACKENDS_PAGE.nodes}
+        {#if resume}
+          Nodes
+        {:else}
+          <span class="max-[360px]:hidden">{BACKENDS_PAGE.nodes}</span>
+          <span class="min-[360px]:hidden">Nodes</span>
+        {/if}
       </Link>
     {/if}
     <DropdownMenu.Root>

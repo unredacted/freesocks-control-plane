@@ -261,3 +261,11 @@ test('opening a row or its name records the same selection, while Adopt keeps it
     ['/admin/servers/nodes/n-1?backend=panel-a', base.key],
   ]);
 });
+
+test('an identical setup fix appears once, and distinct advice stays with the affected row', () => {
+  const guidance = { label: 'No profile', fix: 'Choose a profile.' };
+  const rows = [1, 2, 3].map((i) => ({ ...base, key: String(i), dot: 'amber' as const, guidance }));
+  const text = mount({ rows });
+  expect(text.match(/Choose a profile\./g)).toHaveLength(1);
+  expect(document.querySelectorAll('.node-status [data-slot="status-pill"]')).toHaveLength(3);
+});

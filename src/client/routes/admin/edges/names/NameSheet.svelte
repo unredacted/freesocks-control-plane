@@ -360,7 +360,7 @@
                 <div class="min-w-0">
                   <p class="font-semibold">
                     {ports.length === 1
-                      ? transportName(ports[0]!.inboundTag)
+                      ? `${ports[0]!.backendSlug || 'Missing backend'} · ${transportName(ports[0]!.inboundTag)}`
                       : ports.length
                         ? `${ports.length} transports`
                         : 'No transports'}
@@ -384,8 +384,10 @@
                   {#each lines as l (l.key)}
                     <li class="px-3 py-2">
                       <span class="block font-medium">
-                        {transportName(l.tag)}
-                        <span class="text-muted-foreground font-normal">on {l.backendSlug}</span>
+                        {l.backendSlug || 'Missing backend'}
+                        <span class="text-muted-foreground font-normal">
+                          · {transportName(l.tag)}
+                        </span>
                       </span>
                       <span
                         class={cn(

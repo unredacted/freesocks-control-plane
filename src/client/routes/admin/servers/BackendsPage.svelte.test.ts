@@ -118,3 +118,35 @@ test('a ready panel exposes fleet settings and links to Nodes', async () => {
   expect(document.querySelector('a[href*="/admin/setup"]')).toBeNull();
   expect(document.querySelector('a[href="/admin/servers/nodes?backend=sample"]')).toBeTruthy();
 });
+
+test('filters large inventories by slug and status and resets when a new backend is linked', async () => {
+  rows = Array.from({ length: 6 }, (_, i) => ({
+    ...backend,
+    id: String(i),
+    slug: 'pool-' + i,
+    isActive: i !== 0,
+  }));
+  await show('pool-0');
+  const search = document.querySelector<HTMLInputElement>('[aria-label="Search backends"]')!;
+  const filter = document.querySelector<HTMLSelectElement>('[aria-label="Filter backends"]')!;
+  const ids = () =>
+    Array.from(document.querySelectorAll('[data-slot="backend-settings-card"]'), (el) => el.id);
+  search.value = 'POOL-4';
+  search.dispatchEvent(new Event('input', { bubbles: true }));
+  flushSync();
+  expect(ids()).toEqual(['backend-pool-4']);
+  filter.value = 'Off';
+  filter.dispatchEvent(new Event('change', { bubbles: true }));
+  flushSync();
+  expect(ids()).toEqual([]);
+  expect(document.body.textContent).toContain('No matching backends');
+  expect(router.search).toBe('?backend=pool-0');
+  router.navigate('/admin/servers/settings/backends?backend=pool-2', {
+    replace: true,
+    scroll: false,
+  });
+  await tick();
+  flushSync();
+  expect(ids()).toHaveLength(6);
+  expect(document.getElementById('backend-pool-2')!.className).toContain('ring-2');
+});

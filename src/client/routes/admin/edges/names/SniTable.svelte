@@ -17,6 +17,7 @@
    *   curated      the censored countries, in order (one column each)
    *   label        what the rows are, for a screen reader ("Usable")
    *   showList     the list's name under each SNI (off on a list's own page)
+   *   backends?    delivery per backend on a shared list
    *   onOpen       open an SNI's sheet
    *   onReorder?   the new order, best first (Preferred only)
    *   action?      a Snippet<[SniRow]> at the row's end (one button, or a menu)
@@ -45,11 +46,21 @@
     curated: readonly string[];
     label: string;
     showList?: boolean;
+    backends?: Snippet<[SniRow]>;
     onOpen: (name: string) => void;
     onReorder?: (names: string[]) => void;
     action?: Snippet<[SniRow]>;
   }
-  let { rows, curated, label, showList = true, onOpen, onReorder, action }: Props = $props();
+  let {
+    rows,
+    curated,
+    label,
+    showList = true,
+    backends,
+    onOpen,
+    onReorder,
+    action,
+  }: Props = $props();
 
   const ordered = $derived(!!onReorder);
   // Four columns fit alongside the reorder controls at 46rem. Beyond that,
@@ -61,9 +72,10 @@
     [
       ordered ? '52px' : null,
       'minmax(128px,1fr)',
-      'minmax(154px,auto)',
+      backends ? 'minmax(0,12rem)' : 'minmax(154px,auto)',
+      backends ? 'minmax(120px,1fr)' : null,
       ...columns.map(() => '34px'),
-      action || ordered ? '104px' : null,
+      action || ordered ? (backends ? '40px' : '104px') : null,
     ]
       .filter(Boolean)
       .join(' '),
@@ -164,6 +176,7 @@
     {#if ordered}<span role="columnheader">Order</span>{/if}
     <span role="columnheader">SNI</span>
     <span role="columnheader">State</span>
+    {#if backends}<span role="columnheader">Backends in use</span>{/if}
     {#each columns as cc (cc)}
       <span role="columnheader" class="flex justify-center"><Flag code={cc} size="sm" /></span>
     {/each}
@@ -252,6 +265,15 @@
         <span role="cell" class="min-w-0 @max-[46rem]:col-span-5 @max-[46rem]:justify-self-end">
           <StatusPill kind={r.pill.kind} label={r.pill.label} />
         </span>
+        {#if backends}
+          <span
+            role="cell"
+            class="text-muted-foreground min-w-0 text-xs @max-[46rem]:col-span-9 @max-[46rem]:row-start-2"
+          >
+            <span class="@min-[46rem]:hidden">Backends in use · </span>
+            {@render backends(r)}
+          </span>
+        {/if}
         {#if !stacked}
           {#each r.cells as c (c.cc)}
             <span role="cell" class="hidden justify-center @min-[46rem]:flex">
@@ -303,8 +325,17 @@
             class={cn(
               'flex flex-wrap gap-x-2 gap-y-1.5',
               stacked ? 'col-span-full mt-1' : '@min-[46rem]:hidden',
-              !stacked && (ordered ? 'col-span-5' : action ? 'col-span-9' : 'col-span-full'),
-              stacked && (action || ordered) ? '@max-[46rem]:row-start-3' : 'row-start-2',
+              !stacked &&
+                (backends
+                  ? 'col-span-full'
+                  : ordered
+                    ? 'col-span-5'
+                    : action
+                      ? 'col-span-9'
+                      : 'col-span-full'),
+              backends || (stacked && (action || ordered))
+                ? '@max-[46rem]:row-start-3'
+                : 'row-start-2',
             )}
           >
             {#each r.cells as c (c.cc)}{@render cell(c, true)}{/each}

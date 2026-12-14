@@ -184,13 +184,15 @@
     <Skeleton class="h-5 w-64" />
   {:else}
     <div class="flex flex-wrap items-start justify-between gap-3">
-      <div class="min-w-0 flex-1 space-y-1">
+      <div class="min-w-0 flex-1 basis-60 space-y-1">
         <p class="flex flex-wrap items-center gap-2 font-medium" role="status">
           <StatusDot dot={status.dot} />
           {status.text}
         </p>
         <p class="text-muted-foreground">
-          <MoreText text={stepWords(step, transport)} />
+          {#if nodeUuid !== null || (step.kind !== 'done' && step.kind !== 'needs_router')}
+            <MoreText text={stepWords(step, transport)} />
+          {/if}
           {#if step.kind === 'names_off'}
             <Link
               href={edgesPaths.settings({ field: 'sni.enabled' })}
@@ -213,7 +215,7 @@
             >
               Turn it on from the SNI list
             </Link>
-          {:else if step.kind === 'list_off' && transport.list}
+          {:else if step.kind === 'list_off' && transport.list && nodeUuid !== null}
             <Link
               href={edgesPaths.family(transport.list.slug)}
               class="text-primary underline underline-offset-4"
@@ -231,7 +233,7 @@
           </p>
         {/if}
       </div>
-      <div class="flex shrink-0 flex-wrap items-center gap-2">
+      <div class="flex max-w-full flex-wrap items-center gap-2">
         {#if button}
           <Button variant={quiet ? 'outline' : 'default'} disabled={busy} onclick={next}>
             {button}
@@ -252,9 +254,11 @@
             <DropdownMenu.Content align="end" class="w-64">
               {#if transport.list}
                 {@const list = transport.list}
-                <DropdownMenu.Item onSelect={() => router.navigate(edgesPaths.family(list.slug))}>
-                  Open the SNI list
-                </DropdownMenu.Item>
+                {#if nodeUuid !== null}
+                  <DropdownMenu.Item onSelect={() => router.navigate(edgesPaths.family(list.slug))}>
+                    Open the SNI list
+                  </DropdownMenu.Item>
+                {/if}
                 <DropdownMenu.Item
                   disabled={busy || !switches.findNames}
                   onSelect={() => void lookForMore()}
@@ -303,7 +307,7 @@
         family={transport.list.slug}
         label={transport.list.label}
       />
-      <SendNamesDialog bind:open={sendOpen} {transport} />
+      <SendNamesDialog bind:open={sendOpen} {transport} {backendSlug} />
     {/if}
     {#if step.kind === 'test' && transport.send}
       <TestNameDialog bind:open={testOpen} send={transport.send} node={step.node} />
@@ -311,7 +315,7 @@
     <ConfirmDialog
       bind:open={stopOpen}
       title="Stop managing these SNIs?"
-      body="The SNIs stay on the node and with members. FCP stops checking and sending them, and you can edit them by hand again. The SNI list is kept."
+      body={`${backendSlug} · ${transport.tag} · ${transport.profileName}. The SNIs stay on the node and with members. FCP stops checking and sending them, and you can edit them by hand again. The SNI list is kept.`}
       confirmLabel="Stop managing"
       danger
       onConfirm={stop}
