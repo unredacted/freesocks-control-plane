@@ -25,7 +25,10 @@
   import { apiErrorMessage } from '@client/lib/errors';
   import { originAccountsOf } from './lib/setupChange';
   import { providersQuery } from '@client/lib/edgesApi';
-  import { invalidateServers } from '@client/lib/serversApi';
+  import Link from '@client/components/Link.svelte';
+  import { serversPaths } from './lib/routes';
+  import { supportsSetup } from './setup/setupModel';
+  import { invalidateServers, serverSummaryQuery } from '@client/lib/serversApi';
   import AdminListState from '../AdminListState.svelte';
   import { adminBackendServersQuery, queryKeys } from '@client/lib/queries';
   import { BackendServerAdmin } from '@shared/contracts/admin';
@@ -67,6 +70,10 @@
   // DNS accounts for node hostnames (Add a backend's setup step), switched-on first.
   const originAccounts = $derived(originAccountsOf(providers.data?.accounts ?? []));
   const empty = $derived(servers.data?.length === 0);
+  const summary = serverSummaryQuery();
+  const panels = $derived(summary.data?.instances.filter(supportsSetup) ?? []);
+  const applicable = $derived(!empty && panels.some((p) => p.setUp));
+  const tools = searchParam('tools');
   const missing = $derived(
     wanted.value && servers.data && !servers.data.some((s) => s.slug === wanted.value),
   );
@@ -92,9 +99,9 @@
 </script>
 
 <PageHeader title={BACKENDS_PAGE.title}>
-  {#snippet meta()}<span>{BACKENDS_PAGE.meta}</span>{/snippet}
+  {#snippet meta()}{#if !empty}<span>{BACKENDS_PAGE.meta}</span>{/if}{/snippet}
   {#snippet primary()}
-    {#if !empty}<Button class="max-sm:min-h-11" onclick={() => (adding = true)}>
+    {#if servers.data?.length}<Button class="max-sm:min-h-11" onclick={() => (adding = true)}>
         <Plus class="size-4" aria-hidden="true" />
         {BACKENDS_PAGE.add}
       </Button>{/if}
@@ -122,7 +129,7 @@
       icon={Server}
       title={BACKENDS_PAGE.empty.title}
       body={BACKENDS_PAGE.empty.body}
-      action={{ label: BACKENDS_PAGE.add, onclick: () => (adding = true) }}
+      action={{ label: 'Set up FCP', href: serversPaths.setup() }}
     />
   {:else}
     <ul class="grid gap-2" aria-label="Backends">
@@ -130,6 +137,7 @@
         <li class="contents">
           <BackendSettingsCard
             server={s}
+            resume={panels.some((p) => p.slug === s.slug && !p.setUp)}
             typeLabel={backendTypeLabel(s.backend)}
             {now}
             marked={wanted.value === s.slug}
@@ -144,16 +152,29 @@
     </ul>
   {/if}
 
-  <section class="space-y-4" aria-labelledby="backends-every">
-    <h2
-      id="backends-every"
-      class="text-muted-foreground m-0 text-[11.5px] font-bold tracking-[0.07em] uppercase"
+  {#if !applicable}
+    <Link
+      class="text-primary inline-flex min-h-11 items-center text-sm underline underline-offset-4"
+      href={serversPaths.backends({ backend: wanted.value, globalTools: tools.value !== 'global' })}
+      aria-expanded={tools.value === 'global'}
     >
-      {BACKENDS_PAGE.everyBackend}
-    </h2>
-    <LoggingPrivacyCard />
-    <EgressRoutesCard />
-  </section>
+      {tools.value === 'global'
+        ? 'Hide logging and egress settings'
+        : 'Show logging and egress settings for all backends'}
+    </Link>
+  {/if}
+  {#if applicable || tools.value === 'global'}
+    <section class="space-y-4" aria-labelledby="backends-every">
+      <h2
+        id="backends-every"
+        class="text-muted-foreground m-0 text-[11.5px] font-bold tracking-[0.07em] uppercase"
+      >
+        {BACKENDS_PAGE.everyBackend}
+      </h2>
+      <LoggingPrivacyCard />
+      <EgressRoutesCard />
+    </section>
+  {/if}
 </div>
 
 <AddBackendDialog

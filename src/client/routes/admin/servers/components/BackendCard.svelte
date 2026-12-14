@@ -72,7 +72,7 @@
     </Button>
   {/if}
   {#if onSetUp}
-    <Button variant="outline" size="sm" onclick={onSetUp}>Set up</Button>
+    <Button variant="outline" size="sm" onclick={onSetUp}>Continue setup</Button>
   {/if}
   <Button
     size="sm"

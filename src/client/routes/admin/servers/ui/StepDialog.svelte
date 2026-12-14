@@ -50,6 +50,9 @@
   import type { Snippet } from 'svelte';
   import { MediaQuery } from 'svelte/reactivity';
   import { Dialog as DialogPrimitive } from 'bits-ui';
+  import ChevronDown from '@lucide/svelte/icons/chevron-down';
+  import X from '@lucide/svelte/icons/x';
+  import { t } from '@client/lib/i18n/index.svelte';
   import Info from '@lucide/svelte/icons/info';
   import LoaderCircle from '@lucide/svelte/icons/loader-circle';
   import { Button } from '@client/components/ui/button';
@@ -111,10 +114,11 @@
     onboarding = false,
   }: Props = $props();
   // The whole page: the step and its buttons keep a readable width in a wide window.
-  const pageWidth = $derived(page ? 'mx-auto w-full max-w-[760px]' : '');
+  const pageWidth = $derived(page ? 'mx-auto w-full max-w-[620px]' : '');
+  let expanded = $state(false);
 
   const onboardingStyle = $derived(
-    onboarding &&
+    (onboarding || page) &&
       'wrap-anywhere max-sm:[&_button:not([role=switch],[role=checkbox])]:min-h-11 max-sm:[&_input:not([type=checkbox],[type=radio])]:min-h-11 max-sm:[&_select]:min-h-11',
   );
   const phone = new MediaQuery('max-width: 639.98px');
@@ -137,10 +141,11 @@
   // Review and edit share a rail position. Reset scroll and announce the new
   // heading on both transitions, including a review opened from the footer.
   $effect(() => {
-    if (!open || !onboarding || !heading || !headingEl) return;
+    if (!open || (!onboarding && !page) || !heading || !headingEl) return;
     void current;
     if (headingEl.closest('[data-slot=step-dialog]')?.querySelector('input[type=radio]:focus'))
       return;
+    expanded = false;
     headingEl.focus({ preventScroll: true });
     headingEl.closest('[data-step-body]')?.scrollTo?.(0, 0);
   });
@@ -182,10 +187,13 @@
 {#snippet rail()}
   <nav
     aria-label={`${title} steps`}
-    class="bg-card flex min-h-0 flex-col overflow-y-auto border-e px-4 py-[18px] max-sm:hidden"
+    class={cn(
+      'bg-card flex min-h-0 flex-col overflow-y-auto px-4 py-[18px]',
+      page ? 'mt-2 max-h-[45dvh] rounded-xl border' : 'border-e max-sm:hidden',
+    )}
     data-slot="step-rail"
   >
-    <p class="font-display mb-3 text-[15px] font-bold">{title}</p>
+    {#if !page}<p class="font-display mb-3 text-[15px] font-bold">{title}</p>{/if}
     {@render toggle('mb-4')}
     <ol class="flex flex-col">
       {#each steps as s, i (s.id)}
@@ -262,7 +270,7 @@
         </li>
       {/each}
     </ol>
-    {#if note}
+    {#if note && !page}
       <p
         class="text-muted-foreground mt-auto flex gap-1.5 pt-5 text-[11.5px]"
         data-slot="step-note"
@@ -308,52 +316,117 @@
 {/snippet}
 
 {#snippet frame()}
-  {@render rail()}
-  <div class="bg-background flex min-h-0 min-w-0 flex-1 flex-col">
-    {#if onboarding}
+  {#if !page}{@render rail()}{/if}
+  <div
+    class={cn(
+      'bg-background flex min-h-0 min-w-0 flex-1 flex-col',
+      page && 'px-4 pt-2 pb-3 sm:pt-5',
+    )}
+  >
+    {#if page}
+      <div class={cn(pageWidth, 'mb-4 shrink-0 sm:mb-5')}>
+        <div class="flex items-center gap-1">
+          <span class="font-display shrink-0 text-[15px] font-bold">{title}</span>
+          {#if steps[0]?.summary && current !== 'connect'}
+            <span class="text-muted-foreground truncate text-[13px]" title={steps[0].summary}>
+              · {steps[0].summary}
+            </span>
+          {/if}
+          <button
+            type="button"
+            aria-label={afterSteps
+              ? 'Setup progress, done'
+              : `Setup progress, step ${index + 1} of ${steps.length}`}
+            aria-expanded={expanded}
+            onclick={() => (expanded = !expanded)}
+            class="text-muted-foreground hover:text-foreground ms-auto flex h-11 shrink-0 items-center gap-1 rounded-md px-1 text-[13px]"
+          >
+            <span data-slot="step-kicker">
+              {afterSteps ? 'Done' : 'Step ' + (index + 1) + ' of ' + steps.length}
+            </span>
+            <ChevronDown class={cn('size-3.5', expanded && 'rotate-180')} aria-hidden="true" />
+          </button>
+          <DialogPrimitive.Close
+            class="text-muted-foreground hover:text-foreground -me-3 grid size-11 shrink-0 place-items-center rounded-md"
+            data-slot="dialog-close"
+          >
+            <X class="size-4" aria-hidden="true" /><span class="sr-only">{t('common.close')}</span>
+          </DialogPrimitive.Close>
+        </div>
+        <div class="bg-border h-1 overflow-hidden rounded-full" aria-hidden="true">
+          <div
+            class="bg-primary h-full"
+            style:width={afterSteps ? '100%' : ((index + 1) * 100) / steps.length + '%'}
+          ></div>
+        </div>
+        {#if expanded}{@render rail()}{/if}
+      </div>
+    {:else if onboarding}
       <!-- Reserve space for Close so it never covers a field while scrolling. -->
-      <div class={cn('shrink-0 px-5 pt-5 max-sm:pb-2 sm:px-6', page && 'sm:pt-10')}>
+      <div class="shrink-0 px-5 pt-5 max-sm:pb-2 sm:px-6">
         <div class={pageWidth}>{@render kicker()}</div>
       </div>
     {/if}
     <div
       data-step-body
       class={cn(
-        'min-h-0 flex-1 overflow-y-auto px-5 pb-4 sm:px-6',
-        !onboarding && 'pt-5',
-        !onboarding && page && 'sm:pt-10',
+        'min-h-0 overflow-y-auto pb-4',
+        page ? '-mx-2 px-2' : 'flex-1 px-5 sm:px-6',
+        !onboarding && !page && 'pt-5',
       )}
     >
       <div class={pageWidth}>
-        {#if !onboarding}{@render kicker()}{/if}
+        {#if !onboarding && !page}{@render kicker()}{/if}
+        {#if page && current === 'node' && step?.note}
+          <p class="text-muted-foreground mb-1 text-xs">{step.note}</p>
+        {/if}
         {#if phone.current}{@render toggle('mt-3 mb-4')}{/if}
         <DialogPrimitive.Title
           bind:ref={headingEl}
           tabindex={-1}
-          class="font-display mt-0.5 mb-1 text-[22px] leading-tight font-bold outline-none"
+          class={cn(
+            'font-display mt-0.5 mb-1 text-[22px] leading-tight font-bold outline-none',
+            page && 'tracking-tight sm:text-2xl',
+          )}
         >
           {heading ?? step?.title ?? title}
         </DialogPrimitive.Title>
         {#if description}
-          <DialogPrimitive.Description class="text-body text-[13.5px]">
+          <DialogPrimitive.Description
+            class={page ? 'text-muted-foreground text-sm' : 'text-body text-[13.5px]'}
+          >
             {description}
           </DialogPrimitive.Description>
         {:else}
           <DialogPrimitive.Description class="sr-only">{title}</DialogPrimitive.Description>
         {/if}
         <div class="mt-4">{@render children()}</div>
-        {#if note}<p class="text-muted-foreground mt-4 text-xs sm:hidden">{note}</p>{/if}
+        {#if note}<p class={cn('text-muted-foreground mt-4 text-xs', !page && 'sm:hidden')}>
+            {note}
+          </p>{/if}
       </div>
     </div>
     {#if onBack || onContinue || footerNote || footerActions}
-      <div class="shrink-0 border-t px-5 py-3 sm:px-6" data-slot="step-footer">
+      <div
+        class={cn('shrink-0', page ? 'pt-1' : 'border-t px-5 py-3 sm:px-6')}
+        data-slot="step-footer"
+      >
         <div class={cn('flex flex-wrap items-center gap-2', pageWidth)}>
           {#if onBack}
-            <Button variant="ghost" class="text-muted-foreground" onclick={onBack}>
+            <Button
+              variant="ghost"
+              class={page ? 'text-primary -ms-3' : 'text-muted-foreground'}
+              onclick={onBack}
+            >
               {backLabel}
             </Button>
           {/if}
-          <div class="ms-auto flex flex-wrap items-center justify-end gap-2">
+          <div
+            class={cn(
+              'ms-auto flex flex-wrap items-center justify-end gap-2',
+              page && '[&_button]:min-h-9 max-sm:[&_button]:min-h-11',
+            )}
+          >
             {#if footerNote}
               <span class="text-muted-foreground text-[12.5px]">{@render footerNote()}</span>
             {/if}
@@ -372,7 +445,7 @@
 {/snippet}
 
 <!-- Keep onboarding fields mounted when resizing across the phone breakpoint. -->
-{#if phone.current && !onboarding}
+{#if phone.current && !onboarding && !page}
   <Sheet.Root bind:open {onOpenChange}>
     <Sheet.Content
       side="bottom"
@@ -386,19 +459,21 @@
 {:else}
   <Dialog.Root bind:open {onOpenChange}>
     <Dialog.Content
+      showCloseButton={!page}
       onOpenAutoFocus={focusHeading}
       data-slot="step-dialog"
       class={cn(
         DIALOG_FIT,
         onboardingStyle,
         onboarding &&
+          !page &&
           'max-sm:inset-0 max-sm:h-dvh max-sm:min-h-0 max-sm:max-h-none max-sm:max-w-none max-sm:translate-none max-sm:grid-cols-1 max-sm:rounded-none max-sm:ring-0 max-sm:[&_[data-slot=dialog-close]]:top-0 max-sm:[&_[data-slot=dialog-close]]:min-w-11',
         // One row held to the dialog's height: a long step scrolls inside the
         // pane and the footer stays in view (an auto row grew past it).
         'grid max-h-[min(40rem,calc(100dvh-2rem))] min-h-[26rem] grid-cols-[230px_minmax(0,1fr)] grid-rows-[minmax(0,1fr)] gap-0 overflow-hidden rounded-[14px] p-0 sm:max-w-[860px]',
         // The whole page: the window, edge to edge (nothing shows behind it).
         page &&
-          'inset-0 h-dvh max-h-none w-full max-w-none translate-x-0 translate-y-0 grid-cols-[260px_minmax(0,1fr)] rounded-none ring-0 data-closed:zoom-out-100 data-open:zoom-in-100 sm:max-w-none',
+          'inset-0 h-dvh min-h-0 max-h-none w-full max-w-none translate-x-0 translate-y-0 grid-cols-1 rounded-none ring-0 data-closed:zoom-out-100 data-open:zoom-in-100 sm:max-w-none',
       )}
     >
       {@render frame()}
