@@ -50,7 +50,7 @@ describe('the Servers section', () => {
     expect(serversPaths.node('u1', { test: 'e1' })).toBe('/admin/servers/nodes/u1?test=e1');
   });
 
-  test('six tabs, and the tab each page lights up', () => {
+  test('sidebar destinations and their nested routes', () => {
     expect(SERVERS_TABS).toEqual([
       'overview',
       'nodes',
@@ -58,6 +58,9 @@ describe('the Servers section', () => {
       'snis',
       'providers',
       'settings',
+      'advanced',
+      'backends',
+      'pools',
     ]);
     const tab = (path: string) => tabOf(resolveSectionRoute(path));
     expect(tab(serversPaths.overview())).toBe('overview');
@@ -74,18 +77,17 @@ describe('the Servers section', () => {
     expect(tab(edgesPaths.family('f1'))).toBe('snis');
     expect(tab(edgesPaths.sniLists())).toBe('snis');
     expect(tab(edgesPaths.findNames().split('?')[0]!)).toBe('snis');
-    expect(tab(edgesPaths.settings({ group: 'snis' }).split('?')[0]!)).toBe('settings');
-    expect(tab(edgesPaths.advancedSettings())).toBe('settings');
+    expect(tab(edgesPaths.settings({ group: 'snis' }).split('?')[0]!)).toBe('advanced');
+    expect(tab(edgesPaths.advancedSettings())).toBe('advanced');
     expect(tab(edgesPaths.settings())).toBe('settings');
     // Reachability (the old Probes tab) is a sub-view of Countries.
     expect(tab(edgesPaths.reachability())).toBe('countries');
     expect(tab(edgesPaths.providers())).toBe('providers');
     expect(tab(edgesPaths.provider('a1'))).toBe('providers');
     expect(tab(edgesPaths.templates())).toBe('providers');
-    expect(tab(edgesPaths.settings())).toBe('settings');
-    expect(tab(serversPaths.backends())).toBe('settings');
-    expect(tab(serversPaths.pools())).toBe('settings');
-    expect(tab('/admin/servers/nope')).toBe('overview');
+    expect(tab(serversPaths.backends())).toBe('backends');
+    expect(tab(serversPaths.pools())).toBe('pools');
+    expect(tab('/admin/servers/nope')).toBeUndefined();
   });
 
   test('a page from either table resolves through one entry point', () => {
