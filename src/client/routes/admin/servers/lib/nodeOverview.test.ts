@@ -99,13 +99,18 @@ describe('the ways-in strip', () => {
       tone: 'ok',
       value: '198.51.100.22',
       mono: true,
-      sub: '1 in use, 1 spare, 1 retiring',
+      sub: 'Published 1, Spare 1, Retiring 1',
     });
   });
 
   test('several in use: a count; the worst health wins', () => {
     const l4 = waysStrip(ways({ edges: [edge(), edge({ health: 'degraded' })] }))[1]!;
-    expect(l4).toMatchObject({ value: '2 addresses', mono: false, tone: 'warn', sub: '2 in use' });
+    expect(l4).toMatchObject({
+      value: '2 addresses',
+      mono: false,
+      tone: 'warn',
+      sub: 'Published 2',
+    });
   });
 
   test('a CDN name; spares only is grey: none in use', () => {
@@ -133,8 +138,8 @@ describe('the ways-in strip', () => {
     const [, l4, l7] = waysStrip(
       ways({ edges: [unknown({ seen: 'ok' }), unknown({ seen: 'ok' }), cdn({ seen: 'ok' })] }),
     );
-    expect(l4).toMatchObject({ tone: 'ok', state: 'Reachable', sub: '2 in use' });
-    expect(l7).toMatchObject({ tone: 'ok', state: 'Reachable', sub: '1 in use' });
+    expect(l4).toMatchObject({ tone: 'ok', state: 'Reachable', sub: 'Published 2' });
+    expect(l7).toMatchObject({ tone: 'ok', state: 'Reachable', sub: 'Published 1' });
     // Not checked yet is not a problem either.
     expect(waysStrip(ways({ edges: [unknown()] }))[1]).toMatchObject({ tone: 'ok' });
     // Blocked from some country: amber.
@@ -500,7 +505,7 @@ describe('the node’s own Action needed rows', () => {
     expect(rows.map((r) => [r.severity, r.title])).toEqual([
       ['critical', 'Node is down'],
       ['critical', 'Key does not match'],
-      ['info', 'Transport not reached'],
+      ['info', 'Transport setup incomplete'],
     ]);
     expect(warningCount(rows.map((r) => r.severity))).toBe(2);
     expect(

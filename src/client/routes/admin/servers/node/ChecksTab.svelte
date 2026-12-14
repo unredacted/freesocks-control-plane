@@ -24,6 +24,8 @@
   import { Button } from '@client/components/ui/button';
   import { countryName } from '@client/lib/countries';
   import { cn } from '@client/lib/utils';
+  import type { NodeIntentView } from '@shared/contracts/servers';
+  import { checkAge, agoWords } from '../lib/nodeOverview';
   import Card from '../ui/Card.svelte';
   import CheckBars from '../ui/CheckBars.svelte';
   import Flag from '../ui/Flag.svelte';
@@ -37,6 +39,10 @@
   } from '../lib/waysWords';
 
   interface Props {
+    backend?: { label: string; lastRead: string; stale: boolean };
+    from?: string;
+    appCheck?: NodeIntentView['appCheck'];
+    newestCountry?: string | null;
     rows: readonly MatrixRow[];
     countries: readonly string[];
     checking?: boolean;
@@ -47,6 +53,10 @@
     empty: string;
   }
   let {
+    backend,
+    from,
+    appCheck,
+    newestCountry,
     rows,
     countries,
     checking = false,
@@ -107,6 +117,8 @@
     </span>
   {/if}
   {#if ran(c)}
+    {@const age = checkAge(from, c!.bars, Date.now())}
+    {#if age}<span class="text-muted-foreground block text-xs">{age}</span>{/if}
     <CheckBars states={hourly(c!.bars)} count={24} height={12} class="mt-1 w-24" {label} />
   {/if}
 {/snippet}
@@ -117,16 +129,24 @@
     return t === 'bad' || t === 'warn';
   })}
   <div
-    class="grid min-w-0 grid-cols-1 gap-3 p-3 [overflow-wrap:anywhere] sm:grid-cols-2 sm:px-[18px] xl:grid-cols-3"
+    class="grid min-w-0 grid-cols-1 gap-3 p-3 [overflow-wrap:anywhere] @min-[560px]:grid-cols-2 sm:px-[18px] @min-[850px]:grid-cols-3"
   >
     <div class="rounded-lg border bg-card p-3 [overflow-wrap:anywhere]">
       <div class="text-muted-foreground text-xs font-medium">{CHECKS_WORDS.todo}</div>
-      {#if r.todo.title !== r.todo.label}<div class="mt-0.5 text-sm font-semibold">
-          {r.todo.title}
-        </div>{/if}
-      <p class="text-muted-foreground mt-1 mb-2 text-[12.5px]">{r.todo.body}</p>
-      {#if r.todo.action && r.todo.label}
-        <Button class="max-sm:min-h-11" size="sm" onclick={() => onTodo(r)}>{r.todo.label}</Button>
+      {#if backend && !r.todo.action && matrixRank(r) === 1}
+        <p class="m-0 mt-1 text-sm">
+          The recorded checks passed. Group assignment and delivery are separate.
+        </p>
+      {:else}
+        {#if r.todo.title !== r.todo.label}<div class="mt-0.5 text-sm font-semibold">
+            {r.todo.title}
+          </div>{/if}
+        <p class="text-muted-foreground mt-1 mb-2 text-[12.5px]">{r.todo.body}</p>
+        {#if r.todo.action && r.todo.label}
+          <Button class="max-sm:min-h-11" size="sm" onclick={() => onTodo(r)}>
+            {r.todo.label}
+          </Button>
+        {/if}
       {/if}
     </div>
     {#if r.app.verdict}
@@ -177,7 +197,7 @@
       </div>
     {/each}
     {#if r.addresses.length > 0}
-      <div class="bg-background/60 rounded-lg border p-3 sm:col-span-2 xl:col-span-3">
+      <div class="bg-background/60 rounded-lg border p-3 col-span-full">
         <div class="text-muted-foreground mb-2 text-xs font-medium">{CHECKS_WORDS.addresses}</div>
         <ul class="m-0 grid list-none gap-2 p-0">
           {#each r.addresses as a (a.key)}
@@ -219,7 +239,35 @@
   </div>
 {/snippet}
 
-<div class="space-y-4" data-testid="node-checks">
+<div class="@container flex min-w-0 flex-col gap-4" data-testid="node-checks">
+  {#if backend}
+    <dl
+      class="bg-card m-0 grid divide-y rounded-xl border text-sm @min-[660px]:grid-cols-3 @min-[660px]:divide-x @min-[660px]:divide-y-0"
+    >
+      <div class="px-4 py-3">
+        <dt class="font-semibold">Backend connection</dt>
+        <dd class="m-0" class:text-warning={backend.stale}>{backend.label} · {backend.lastRead}</dd>
+      </div>
+      <div class="px-4 py-3">
+        <dt class="font-semibold">App check</dt>
+        <dd class="m-0 first-letter:uppercase">
+          {appCheck
+            ? appCheck.state + ' · ' + agoWords(appCheck.at, Date.now())
+            : showApp
+              ? 'See each transport below'
+              : 'No result in 24 hours'}
+        </dd>
+      </div>
+      <div class="px-4 py-3">
+        <dt class="font-semibold">Country checks</dt>
+        <dd class="m-0">Measure network reachability only</dd>
+      </div>
+    </dl>
+  {:else if newestCountry}
+    <p class="text-muted-foreground text-sm">
+      Newest country check · {agoWords(newestCountry, Date.now())}
+    </p>
+  {/if}
   <Card
     class="bg-popover"
     label={nothing ? 'Check results' : showApp ? 'App and country checks' : 'Country checks'}
@@ -237,8 +285,8 @@
         {empty}
       </p>
     {:else}
-      <!-- 640 px and up: the matrix -->
-      <div class="border-border/70 hidden overflow-x-auto border-t sm:block">
+      <!-- Use the available width inside the admin layout. -->
+      <div class="border-border/70 hidden overflow-x-auto border-t @min-[760px]:block">
         <table class="w-full border-collapse text-[13.5px]" data-testid="checks-matrix">
           <thead>
             <tr class="text-muted-foreground text-left text-[11.5px] font-semibold">
@@ -312,8 +360,8 @@
         </table>
       </div>
 
-      <!-- Under 640 px: a block per transport -->
-      <ul class="border-border/70 m-0 list-none divide-y border-t p-0 sm:hidden">
+      <!-- Narrow content: a block per transport -->
+      <ul class="border-border/70 m-0 list-none divide-y border-t p-0 @min-[760px]:hidden">
         {#each rows as r (r.tag)}
           {@const isOpen = open === r.tag}
           <li>

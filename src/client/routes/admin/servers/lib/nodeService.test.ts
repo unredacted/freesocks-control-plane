@@ -1,5 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import { NodeIntentView, NodeView } from '../../../../../shared/contracts/servers';
+import { transportGroups } from './transportRows';
+import { checkAge } from './nodeOverview';
 import { serviceStatus } from './nodeService';
 import { cellOf, checkTodo } from './waysWords';
 
@@ -108,5 +110,45 @@ describe('service status', () => {
     expect(
       serviceStatus({ ...evidence, checks: [{ ...row, app: cellOf(['bad']) }] }, node).verdict,
     ).toContain('app check');
+  });
+});
+
+describe('member availability', () => {
+  const groups = transportGroups({ node, intent: null, modes: [], fronted: false, canWrite: true });
+  test('a positive backend reading cannot override missing groups', () => {
+    const status = serviceStatus({ ...evidence, groups, backend: 'one', canWrite: true }, node);
+    expect(status).toMatchObject({ label: 'No group assigned', repair: 'groups' });
+    expect(status.verdict).toContain('on one');
+    expect(serviceStatus({ ...evidence, groups }, node).verdict).toContain('administrator');
+    expect(serviceStatus({ ...evidence, groups }, node, intent).label).toBe('Review needed');
+    expect(serviceStatus({ ...evidence, groups }, { ...node, online: false }).label).toBe(
+      'Unreachable',
+    );
+  });
+  test('published addresses alone cannot establish subscription delivery', () => {
+    const origin = { delivery: { kind: 'dark', code: 'render_disabled' }, published: 2 } as const;
+    const status = serviceStatus({ ...evidence, groups, origin: origin as never }, node);
+    expect(status).toMatchObject({ label: 'New configurations unavailable', repair: 'rendering' });
+    expect(status.verdict).toContain('last configuration');
+  });
+  test('a failed app check still counts when there is no transport history', () => {
+    const live = NodeIntentView.parse({
+      ...intent,
+      stage: 'live',
+      disposition: 'live',
+      modeEnabled: true,
+      appCheck: { state: 'failed', at: '2026-01-01T11:00Z', code: null },
+    });
+    expect(serviceStatus(evidence, node, live)).toMatchObject({
+      label: 'Degraded',
+      next: 'checks',
+    });
+  });
+  test('the latest non-empty bucket bounds check age', () => {
+    const now = Date.parse('2026-01-01T12:10Z');
+    expect(checkAge('2026-01-01T11:00Z', ['ok', 'none', 'none'], now)).toBe('40–70 min ago');
+    expect(checkAge('2026-01-01T11:00Z', ['none', 'none', 'bad'], now)).toBe('Within 30 min');
+    expect(checkAge('2026-01-01T11:00Z', ['none'], now)).toBeNull();
+    expect(checkAge(undefined, ['ok'], now)).toBeNull();
   });
 });

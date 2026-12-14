@@ -19,18 +19,25 @@
   import Link from '@client/components/Link.svelte';
   import { edgesPaths } from '../../edges/lib/routes';
   import { DIALOG_FIT, STICKY_FOOTER } from '../../edges/lib/dialogLayout';
+  import ProfileImpact from './ProfileImpact.svelte';
+  import ProfileResultNotice from './ProfileResult.svelte';
+  import { profileResult, writeFailure, type ProfileResult } from '../lib/profileChange';
   import { Button } from '@client/components/ui/button';
   import { Checkbox } from '@client/components/ui/checkbox';
   import * as Dialog from '@client/components/ui/dialog';
   import { Input } from '@client/components/ui/input';
   import { Label } from '@client/components/ui/label';
   import { familiesQuery } from '@client/lib/sniApi';
-  import { applyProfilePatch, previewProfilePatch } from '@client/lib/serversApi';
+  import {
+    applyProfilePatch,
+    previewProfilePatch,
+    invalidateServers,
+  } from '@client/lib/serversApi';
   import type {
     ProfilePatchPreview,
     TransportTemplateOp,
   } from '../../../../../shared/contracts/servers';
-  import { transportIssue, saveTransportEdit, type TransportIssue } from '../lib/transportEdit';
+  import { transportIssue, type TransportIssue } from '../lib/transportEdit';
   import TransportNotice from './TransportNotice.svelte';
   import { templateWords } from '../lib/words';
 
@@ -57,11 +64,14 @@
   let encrypted = $state(false);
   let preview = $state<ProfilePatchPreview | null>(null);
   let busy = $state(false);
+  let result = $state<ProfileResult | null>(null);
+  const submitted = $derived(!!result && !result.refused);
   let issue = $state<TransportIssue | null>(null);
   let title = $state<HTMLDivElement | null>(null);
 
   $effect(() => {
     if (!open) return;
+    result = null;
     issue = null;
     tag = preset?.tag ?? '';
     kind = preset ? 'ws' : 'reality';
@@ -112,8 +122,9 @@
   }
 
   async function doPreview() {
-    if (!valid || busy || issue?.uncertain) return;
+    if (!valid || busy || submitted || issue?.uncertain) return;
     issue = null;
+    result = null;
     busy = true;
     try {
       preview = await previewProfilePatch(slug, profileUuid, [
@@ -131,11 +142,12 @@
     if (!preview?.changed || busy) return;
     busy = true;
     try {
-      const p = preview;
-      issue = await saveTransportEdit(qc, () => applyProfilePatch(slug, profileUuid, p));
-      if (!issue) open = false;
-      else preview = null;
+      result = profileResult(await applyProfilePatch(slug, profileUuid, preview));
+    } catch (e) {
+      result = writeFailure(e);
     } finally {
+      preview = null;
+      invalidateServers(qc);
       busy = false;
       if (open) title?.focus();
     }
@@ -154,15 +166,18 @@
   >
     <Dialog.Header class="pe-7">
       <Dialog.Title bind:ref={title} tabindex={-1} class="outline-none">
-        {preview ? 'Review transport' : 'Add a transport'}
+        {submitted ? tag : preview ? 'Review transport' : 'Add a transport'}
       </Dialog.Title>
       <Dialog.Description>
         Add to {profileName}. Assign the transport to nodes separately.
       </Dialog.Description>
     </Dialog.Header>
     {#if issue}<TransportNotice {issue} {slug} />{/if}
+    {#if result}<ProfileResultNotice {slug} bind:result bind:busy />{/if}
 
-    {#if !preview}
+    {#if submitted}
+      <!-- The result replaces the form until closed. -->
+    {:else if !preview}
       <fieldset class="min-w-0 space-y-3" disabled={busy || issue?.uncertain}>
         <div class="space-y-1.5">
           <Label for={`${uid}-kind`}>Kind</Label>
@@ -341,22 +356,15 @@
         {/if}
         {#if !preview.changed}
           <p>Nothing would change. Check the tag and settings.</p>
-        {:else if preview.restartsNodes.length === 0}
-          <p>No node runs this profile. Nothing restarts.</p>
         {:else}
-          <div class="border-warning border-s-2 ps-3">
-            <b>Brief disconnection for members</b>
-            <p class="m-0">
-              Connections restart on {preview.restartsNodes.join(', ')}. Nobody moves to the new
-              transport.
-            </p>
-          </div>
+          <ProfileImpact {preview} />
+          <p>Existing nodes keep their transport assignments.</p>
         {/if}
       </div>
     {/if}
     <Dialog.Footer class={`${STICKY_FOOTER} flex-row flex-wrap justify-end`}>
       <Button variant="ghost" disabled={busy} onclick={() => (open = false)}>
-        {issue?.uncertain ? 'Close' : 'Cancel'}
+        {submitted || issue?.uncertain ? 'Close' : 'Cancel'}
       </Button>
       {#if preview}
         <Button
@@ -372,7 +380,7 @@
         {#if preview.changed}
           <Button disabled={busy} onclick={apply}>{busy ? 'Adding…' : 'Add transport'}</Button>
         {/if}
-      {:else if !issue?.uncertain}
+      {:else if !submitted && !issue?.uncertain}
         <Button disabled={!valid || busy} onclick={doPreview}>
           {busy ? 'Checking…' : 'Preview'}
         </Button>

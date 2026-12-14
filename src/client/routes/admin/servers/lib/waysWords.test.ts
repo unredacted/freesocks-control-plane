@@ -421,3 +421,15 @@ describe('review fixes (round 2)', () => {
     expect(testedLine(v({ record: { at, method: 'test_link' } }), true, NOW)).toBeNull();
   });
 });
+
+test('a broken app connection needs inspection before changing addresses for a country', () => {
+  expect(
+    checkTodo({
+      app: { tone: 'bad', word: 'blocked' },
+      blockedIn: ['CA'],
+      someIn: [],
+      fronted: true,
+      auto: false,
+    }).action,
+  ).toBe('transport');
+});

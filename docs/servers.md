@@ -2471,38 +2471,17 @@ held, paused and refused replacement cards are such rows, and Spread members is 
 `/admin/servers/nodes/{uuid}` is the node's ONE page (`servers/NodePage.svelte`), on a shell it
 shares with an origin added by hand (`servers/node/NodeShell.svelte`):
 
-- **Header**: a back link, the large flag, the name in mono, a status pill (`headerPill` in
-  `servers/lib/nodePageWords.ts`: Healthy, "Works, N warnings" counting the Action needed rows,
-  Down, Setting up, Off; the worse of the node's own state and its origin's), chips (Fronted, WARP
-  when the backend routes through WARP and this node confirmed it, Encrypted twin), one line of
-  facts (country, backend, the node's address with a copy button, Xray version, load), the
-  verdict sentence, **Check now** (a fronted node: a reachability check from every country, and
-  for every node the backend is read again) and **More** (`components/NodeActions.svelte`: Front
-  this node while nothing fronts it, Edit, Restart or Turn on, Pause, Retire, Stop and remove,
-  Remove from the backend only).
-- **Tabs** (`?tab=`, `servers/lib/nodeSections.ts`; none is Overview): Overview, Ways in,
-  Transports, Checks, Activity, Advanced. They are links: a click changes the address in place.
-  On a phone the bar scrolls sideways and every card stacks in one column.
-
-The tabs:
-
-- **Overview** (`servers/node/OverviewTab.svelte`, the models in `servers/lib/nodeOverview.ts`):
-  what the node says first (a rename, the quarantine resolver and a running replacement:
-  `edges/relay/OriginNotices.svelte`, a fronting run's progress inline with `?run=<id>`), then
-  the **ways-in strip** (`waysStrip`: Direct, Load balancer, CDN, Exit, each with a dot, its value
-  and one line), then two columns. The strip's dots are the Ways in tab's colours: addresses in
-  use and reachable green, one blocked from some checked country (or offline at its provider)
-  amber, every one offline red, none in use grey ("Not in use"). A provider that reports no
-  health and a country not checked yet are not problems, as on the Ways in tab. Left: **Action needed** (the node's own rows, `nodeProblems`:
-  down, a key that does not match, a transport members cannot reach; and its origin's attention
-  items through `AttentionList`, each with its real button; the worst one opens), the enrolled
-  node's activation and hand-over cards, **Checks** (`checkRows`: each transport's 24 h bars, the
-  app check and the first three countries) and **People and traffic** (`peopleStats` + the 24 h
-  line). Right: **Modes it serves** (`modesServed`: keys per mode group), **The machine**
-  (`machineRows`: CPU, Xray, machine name, who set it up) and **Recently** (the last three
-  events, "All activity"; the time column is `shortWhen`: "09:40" today, "Tue" within the week,
-  "3 Dec" before, never a cut word, the day in full on hover). A line whose number the server did not send ("Node numbers") is left
-  out, never shown as 0.
+- **Header**. The badge reports the backend connection. A separate message explains member
+  availability and links to the next step. A planned restart, maintenance, approval and retirement
+  take priority over transport advice. **Check now** requests country checks on a fronted node and
+  refreshes the backend. **More** keeps the existing node controls.
+- **Tabs**. Overview, Ways in, Transports, Checks, Activity and Advanced use the same links
+  under **Other sections** when space is limited. A missing `tab` opens Overview.
+- **Overview** (`servers/node/OverviewTab.svelte`). Pending approvals, maintenance, retirement,
+  active runs, replacements and other required work precede the address inventory. Published,
+  spare and retiring counts describe inventory. The header reports whether subscriptions can
+  deliver new configurations. Traffic, modes, recent events and a link to Checks follow.
+  Machine and exit details are under Advanced, Identity.
 - **Ways in** (`servers/node/WaysTab.svelte`, words and models in `servers/lib/waysWords.ts`):
   how members reach the node, drawn (`WaysDiagram`): the checked countries on top, every way in
   under them (the node's own address when members are given it, then the addresses in use, the
@@ -2532,8 +2511,13 @@ The tabs:
   and server names expand separately. FCP's address templates cannot be edited by hand.
   **Change port** previews all affected nodes, firewall confirmations and address changes.
   Adding a transport changes the profile and requires a separate assignment before a node
-  serves it. An uncertain write points to the backend's **Recent changes** under Nodes,
-  Details. Waiting port changes come first. Stop actions stay in the menu on the twin or
+  serves it. A transport without a group links directly to the selected backend's mode groups
+  (`review=groups`). Removing that parameter returns to the same node and section. The same
+  management switches and backend permissions apply. Profile previews list the restarting nodes
+  before submission. Submitted, applying, verified, failed and unknown results are distinct.
+  **Recheck** observes the same operation. Without an operation ID it refreshes the backend and
+  lists recent changes without inferring success. A stale edit requires a new preview.
+  Waiting port changes come first. Stop actions stay in the menu on the twin or
   extra mode, with the option to turn on another mode below the cards.
 - **Checks** (`servers/node/ChecksTab.svelte`, `checkMatrix` in `waysWords.ts`): one matrix, a row
   per transport, worst first; a column for FCP's app check and one per country the node is
@@ -2542,14 +2526,16 @@ The tabs:
   opens by itself when it has a problem: the app check's bars, each country that is not
   reachable with the networks that failed, **What to do** with one button (open the blocked
   address under Ways in, Front this node, or Transports) and each address's bars (`checks.addresses`).
-  A line the server sent nothing for is left out. Under 640 px each transport is a block of its
-  cells.
+  The backend reading and direct app check show their own ages. The history shows an estimated
+  age from the most recent nonempty half-hour bucket. Each transport becomes a block of results
+  when the available content width falls below 760 px.
 - **Activity** (`servers/node/ActivityTab.svelte`): the origin's timeline by day (Today,
   Yesterday, a weekday, a date) with filter chips (All, Problems, Addresses, Changes by people,
   Node role: `activityKinds`) and "Show older". A row opens its details
-  (`edges/simple/ActivityEventSheet.svelte`).
-- **Advanced** (`servers/node/AdvancedTab.svelte`, `?part=`): a menu of Identity (the ids and
-  facts in mono, then the origin's badges and Actions menu), Backend addresses (every Host
+  (`edges/simple/ActivityEventSheet.svelte`). Backend nodes also link to the backend-scoped
+  audit log with a return to the node's Activity tab.
+- **Advanced** (`servers/node/AdvancedTab.svelte`, `?part=`): a menu grouped by identity,
+  configuration and recovery. It includes Identity (ids, machine, exit and fronting details), Backend addresses (every Host
   of its transports, each with Edit unless FCP keeps it), Profile and groups (the origin's transport cards
   and Hosts plan, then each transport's raw fields), Replacements, What apps receive (delivery
   and the connection plan), Overrides (pool and detector), Logging and egress, and Pause or

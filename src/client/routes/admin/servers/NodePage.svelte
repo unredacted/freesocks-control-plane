@@ -1,13 +1,10 @@
 <script lang="ts">
   /**
    * One node (`/admin/servers/nodes/:uuid?backend=<slug>`), the node's ONE
-   * page: a header (node/NodeShell.svelte: back link, large flag, the name in
-   * mono, its status pill, chips Fronted / WARP / Encrypted twin, one line of
-   * facts, Check now and More) over six tabs (`?tab=`, lib/nodeSections.ts):
+   * page. NodeShell separates backend connectivity from member delivery
+   * and links to the next action, including this backend's mode groups.
    *
-   *   Overview    what the node says first, the ways-in strip, Action needed,
-   *               Checks, People and traffic, Modes it serves, The machine,
-   *               Recently (node/OverviewTab.svelte, lib/nodeOverview.ts)
+   *   Overview    delivery, required work and recent activity
    *   Ways in     how members reach the node, drawn: countries, every way in,
    *               the node; the open address (`?address=`), every address in
    *               one table and its settings (node/WaysTab.svelte); `?test=`
@@ -33,6 +30,10 @@
    * node role has handed it over. Wording: ./lib/words.ts, ./lib/nodePageWords.ts,
    * ./lib/waysWords.ts.
    */
+  import ModeGroupsCard from './components/ModeGroupsCard.svelte';
+  import OpsList from './components/OpsList.svelte';
+  import { edgesPaths } from '../edges/lib/routes';
+  import { STALE_READ_MS } from './lib/nodesPageWords';
   import { Button } from '@client/components/ui/button';
   import { Skeleton } from '@client/components/ui/skeleton';
   import Link from '@client/components/Link.svelte';
@@ -147,6 +148,7 @@
   import { transportGroups, REACH_WORDS } from './lib/transportRows';
   import { serversPaths, pickInstance } from './lib/routes';
   import {
+    ago,
     countryLabel,
     nodeRestarting,
     nodesBeingChanged,
@@ -218,6 +220,26 @@
   /** This page with some params changed. */
   const here = (patch: Record<string, string | null>) =>
     patchSearch(router.pathname, router.search, patch);
+  // Keep the backend and the originating tab. Never consume an arbitrary return URL.
+  const reviewingGroups = $derived(
+    router.searchParams.get('review') === 'groups' &&
+      !!slug &&
+      router.searchParams.get('backend') === slug,
+  );
+  let previousReview = false;
+  $effect(() => {
+    if (reviewingGroups === previousReview) return;
+    previousReview = reviewingGroups;
+    // Query-only navigation keeps this page mounted. Follow the scoped link
+    // back to its origin instead of leaving keyboard focus on the document.
+    const target = reviewingGroups
+      ? '[data-slot="page-header"] a'
+      : tab === 'advanced' && part === 'transports'
+        ? '[data-testid="node-advanced"] a[href*="review=groups"]'
+        : 'a[href*="review=groups"]';
+    document.querySelector<HTMLElement>(target)?.focus();
+  });
+  const groupsHref = $derived(here({ backend: slug, review: 'groups' }));
   const tabHref = (t: NodeTab) => here(tabPatch(t));
   const pickTab = (t: NodeTab) => setSearchParams(tabPatch(t));
   const partHref = (p: AdvancedPart) => here({ ...tabPatch('advanced'), part: p });
@@ -299,7 +321,7 @@
     if (!node) return null;
     const directRows = groups.flatMap((g) =>
       g.rows
-        .filter((r) => r.reach === 'direct')
+        .filter((r) => r.reach === 'direct' && !r.unassigned)
         .map((r) => ({ group: g.name, transport: r.transport })),
     );
     const tags = new Set(directRows.map((r) => r.transport.tag));
@@ -332,7 +354,7 @@
       node,
       direct: groups.flatMap((g) =>
         g.rows
-          .filter((r) => r.reach === 'direct')
+          .filter((r) => r.reach === 'direct' && !r.unassigned)
           .map(
             (r) =>
               `${g.name} · ${r.transport.security === 'reality' ? 'REALITY' : nameOf(r.transport.tag)}`,
@@ -388,7 +410,19 @@
           networks: networksOf,
           frontedOf: reachOfTag,
           auto: relay?.autoRotate ?? false,
-        })
+        }).map((row) =>
+          groups.some((g) => g.rows.some((r) => r.unassigned && r.transport.tag === row.tag))
+            ? {
+                ...row,
+                todo: {
+                  title: 'No group assigned',
+                  body: 'A country check can reach a transport even when no key grants access.',
+                  action: 'groups' as const,
+                  label: 'Review mode groups',
+                },
+              }
+            : row,
+        )
       : [],
   );
   const openAddress = (edgeId: string) => setSearchParams({ ...tabPatch('ways'), address: edgeId });
@@ -397,6 +431,7 @@
       const id = worstAddress(r);
       setSearchParams({ ...tabPatch('ways'), address: id });
     } else if (r.todo.action === 'front') openFront();
+    else if (r.todo.action === 'groups') setSearchParams({ backend: slug, review: 'groups' });
     else if (r.todo.action === 'transport') pickTab('transports');
   }
   const originStatus = $derived(relaySlug ? statusOf(attention.data?.origins, relaySlug) : null);
@@ -431,6 +466,9 @@
     node
       ? serviceStatus(
           {
+            groups,
+            backend: slug ?? undefined,
+            canWrite,
             origin: originStatus,
             checks: matrix,
             incomplete: partial,
@@ -446,6 +484,21 @@
         )
       : null,
   );
+  const connection = $derived.by(() => {
+    if (!node || !service) return null;
+    if (node.isDisabled) return { kind: 'muted' as const, label: 'Disabled' };
+    if (node.online) return { kind: 'ok' as const, label: 'Online' };
+    if (restarting)
+      return {
+        kind: 'busy' as const,
+        label: service.label === 'Setting up' ? 'Setting up' : 'Restarting',
+      };
+    return { kind: 'bad' as const, label: 'Offline' };
+  });
+  const observation = $derived(tree.data?.state.observedAt);
+  const age = $derived(observation ? Date.now() - Date.parse(observation) : null);
+  const lastRead = $derived(age !== null ? ago(age) : 'No reading');
+  const stale = $derived(tree.data?.state.ok === false || (age !== null && age > STALE_READ_MS));
   const checksWarn = $derived(
     rows.filter((r) =>
       [r.app, ...Object.values(r.countries)].some(
@@ -525,10 +578,11 @@
     if (!slug || checking) return;
     checking = true;
     try {
-      if (relay) await probeRelay(relay.id);
+      const probe = !reviewingGroups && relay;
+      if (probe) await probeRelay(probe.id);
       await refreshServer(slug);
       toast.success(
-        relay
+        probe
           ? 'Checking from every country now. Results come in over a few minutes.'
           : 'Read the backend again.',
       );
@@ -576,24 +630,64 @@
       audit log
     </Link>.
   </p>
+{:else if reviewingGroups && tree.data}
+  <PageHeader
+    title={backendName ?? slug}
+    back={{ href: here({ review: null }), label: 'Back to ' + TAB_LABELS[tab] }}
+  />
+  <div
+    class="bg-popover flex flex-col gap-4 rounded-xl border p-4 text-sm [overflow-wrap:anywhere]"
+  >
+    <p class="m-0">
+      <b>{node.name}</b> · {node.profile?.name ?? 'No profile'}
+      {#if node.transports.length}
+        <span class="text-muted-foreground block">
+          Transports on this node · {node.transports.map((t) => t.tag).join(', ')}
+        </span>
+      {/if}
+    </p>
+    <p class="border-warning border-s-2 ps-3">
+      {#if canWrite}
+        Choose the group for the intended mode and select its transport. Changes apply to all keys
+        in the group and can restart connections on other nodes.
+      {:else}
+        This view is read-only. Ask a backend administrator to open the mode group on {slug}, select
+        the transport and save the group.
+      {/if}
+    </p>
+    {#if stale}
+      <div class="flex flex-wrap items-center gap-2">
+        <span class="text-warning">Last read {lastRead}.</span>
+        <Button variant="outline" disabled={checking} onclick={checkNow}>
+          {checking ? 'Checking…' : 'Refresh backend'}
+        </Button>
+      </div>
+    {/if}
+    <ModeGroupsCard {slug} tree={tree.data} {canWrite} />
+  </div>
 {:else}
   {@const load = loadWords(numbers)}
   <NodeShell
     title={node.name}
     flag={node.countryCode}
-    status={service}
+    status={connection}
+    diagnosis={service}
     verdict={service?.verdict}
-    next={service?.next === 'remove'
-      ? canWrite && !(tab === 'advanced' && part === 'remove')
-        ? { href: partHref('remove'), label: 'Turn on options' }
-        : null
-      : service?.next && service.next !== tab
-        ? {
-            href: tabHref(service.next),
-            label:
-              service.next === 'overview' ? 'View details' : 'Open ' + TAB_LABELS[service.next],
-          }
-        : null}
+    next={service?.repair === 'groups'
+      ? { href: groupsHref, label: 'Review mode groups' }
+      : service?.repair === 'rendering'
+        ? { href: edgesPaths.settings({ group: 'subscriptions' }), label: 'Review rendering' }
+        : service?.next === 'remove'
+          ? canWrite && !(tab === 'advanced' && part === 'remove')
+            ? { href: partHref('remove'), label: 'Turn on options' }
+            : null
+          : service?.next && service.next !== tab
+            ? {
+                href: tabHref(service.next),
+                label:
+                  service.next === 'overview' ? 'View details' : 'Open ' + TAB_LABELS[service.next],
+              }
+            : null}
     {back}
     {tabs}
     current={tab}
@@ -620,7 +714,10 @@
         </span>
       {/if}
 
-      {#if load}<span>{load}</span>{/if}
+      {#if load && tab === 'overview'}<span>{load}</span>{/if}
+      {#if stale}<span class="text-warning">
+          Last read {lastRead}. Refresh before making changes.
+        </span>{/if}
     {/snippet}
     {#snippet actions()}
       <Button variant="outline" disabled={checking} onclick={checkNow}>
@@ -631,18 +728,18 @@
       {/if}
     {/snippet}
 
-    {#if !canWrite}
-      <p class="text-muted-foreground mb-3 text-sm">
+    {#if !canWrite && service?.repair !== 'groups'}
+      <p class="text-muted-foreground mb-3 text-[13px]">
         {#if !manageOn}
-          Backend changes are off. Review settings on the
-          <Link href={back.href} class="underline underline-offset-4">Nodes page</Link>.
+          Backend changes are off.
         {:else if instance && !instance.setUp}
-          Set up or adopt this backend on the <Link href={back.href} class="underline">
-            Nodes page
-          </Link> to make changes.
+          Set up or adopt this backend to make changes.
         {:else}
           This backend is read-only.
         {/if}
+        <Link href={serversPaths.nodes({ backend: slug })} class="underline underline-offset-4">
+          Backend settings
+        </Link>
       </p>
     {/if}
 
@@ -674,27 +771,15 @@
         problems={issues}
         transportsHref={tabHref('transports')}
         waysHref={tabHref('ways')}
-        {edgeItems}
+        edgeItems={service?.repair === 'rendering'
+          ? edgeItems.filter((i) => i.kind !== 'members_dark')
+          : edgeItems}
         onAttention={(item: AttentionItem) => runAttentionCall(item, attentionDeps)}
         checkRows={orderCheckRows(rows)}
-        countries={checkCountries(rows, 3)}
         checksHref={tabHref('checks')}
         stats={peopleStats(numbers)}
         line={numbers.online?.line.map((p) => p.max) ?? []}
         modes={modesServed({ transports: node.transports, numbers }, reachOf)}
-        machine={machineRows({
-          numbers,
-          xrayVersion: node.xrayVersion,
-          intent: intent
-            ? {
-                adopted: intent.adopted,
-                roleSeenAt: intent.roleSeenAt,
-                machineName: intent.machineName,
-              }
-            : null,
-          machineName: machineNameShown(node.name, intent?.machineName),
-          now: Date.now(),
-        })}
         recent={relaySlug ? recent : undefined}
         activityHref={tabHref('activity')}
       >
@@ -784,6 +869,9 @@
               null)}
         sniTransports={sniTransports.data}
         sniError={sniTransports.isError}
+        {groupsHref}
+        checksHref={tabHref('checks')}
+        groupsInHeader={service?.repair === 'groups'}
         barsOf={(tag) => rows.find((r) => r.tag === tag)?.bars ?? []}
         waysHref={tabHref('ways')}
         onEditHost={editHost}
@@ -800,6 +888,9 @@
       />
     {:else if tab === 'checks'}
       <ChecksTab
+        backend={{ label: connection?.label ?? 'Unknown', lastRead, stale }}
+        from={node.checks?.from}
+        appCheck={intent?.appCheck}
         rows={matrix}
         countries={countriesOf(countriesQ.data?.countries ?? [], checkCountries(rows))}
         {onTodo}
@@ -808,6 +899,25 @@
         empty={NODE_PAGE_EMPTY.noChecks}
       />
     {:else if tab === 'activity'}
+      <section
+        class="bg-card mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border px-4 py-3 text-sm [overflow-wrap:anywhere]"
+      >
+        <div>
+          <h2 class="m-0 text-base font-bold">Backend activity · {backendName}</h2>
+          <p class="text-muted-foreground m-0">
+            Audit includes changes to all nodes on this backend.
+          </p>
+        </div>
+        <Link
+          href={instance ? backendAuditHref(uuid, instance) : '/admin/audit'}
+          class="text-primary inline-flex min-h-11 items-center font-semibold hover:underline"
+        >
+          {instance ? 'View backend audit log' : 'View audit log'}
+        </Link>
+      </section>
+      {#if manageOn && instance?.writable}
+        <div class="bg-card mb-4 rounded-xl border p-4"><OpsList {slug} /></div>
+      {/if}
       {#if relaySlug}
         <ActivityTab slug={relaySlug} {detailsHref} {runHref} />
       {:else if frontingUnknown}
@@ -816,20 +926,26 @@
         </p>
       {:else}
         <div class="bg-card rounded-xl border p-4 text-sm" data-testid="node-activity">
-          <p class="m-0">
-            This node has no fronted addresses to track. For backend changes, open the audit log and
-            filter by action or date.
-          </p>
-          <Link
-            href={instance ? backendAuditHref(uuid, instance) : '/admin/audit'}
-            class="text-primary mt-2 inline-flex min-h-11 items-center underline underline-offset-4"
-          >
-            {instance ? 'View backend audit log' : 'View audit log'}
-          </Link>
+          <p class="m-0">This node has no fronted addresses to track.</p>
         </div>
       {/if}
     {:else}
       <AdvancedTab
+        machine={machineRows({
+          numbers,
+          xrayVersion: null,
+          intent: intent
+            ? {
+                adopted: intent.adopted,
+                roleSeenAt: intent.roleSeenAt,
+                machineName: intent.machineName,
+              }
+            : null,
+          machineName: null,
+          now: Date.now(),
+        })}
+        exit={cells.find((c) => c.key === 'exit')}
+        {groupsHref}
         {part}
         hrefOf={partHref}
         onPick={pickPart}

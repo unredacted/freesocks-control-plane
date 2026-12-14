@@ -65,7 +65,7 @@
   } from '../../servers/lib/waysWords';
   import WaysTab from '../../servers/node/WaysTab.svelte';
   import ChecksTab from '../../servers/node/ChecksTab.svelte';
-  import { edgeCountryLines } from '../lib/countryChecks';
+  import { edgeCountryLines, newestRoundAt } from '../lib/countryChecks';
   import { countryLine } from '../lib/statusWords';
   import { transportName } from '../lib/format';
   import { addressText } from './addressWords';
@@ -229,6 +229,14 @@
         })),
     });
   });
+  const newestCountry = $derived(
+    (countriesQ.data?.edges ?? [])
+      .filter((e) => edges.some((a) => a.id === e.edgeId && a.publication === 'published'))
+      .map(newestRoundAt)
+      .filter((at): at is string => !!at)
+      .sort()
+      .at(-1),
+  );
   function onTodo(r: MatrixRow) {
     if (r.todo.action === 'replace')
       setSearchParams({ ...tabPatch('ways'), address: worstAddress(r) });
@@ -274,8 +282,11 @@
   <NodeShell
     title={relay.label ?? (panelNode ? panelNode.nodeName : relay.slug)}
     flag={relay.locationCode}
-    status={service}
-    verdict={service.verdict}
+    status={panelNode ? service : null}
+    diagnosis={service}
+    verdict={panelNode || service.label === 'Manual setup'
+      ? service.verdict
+      : 'You distribute client settings by hand. ' + service.verdict}
     next={service.next && service.next !== 'remove' && service.next !== tab
       ? {
           href: tabHref(service.next),
@@ -327,12 +338,10 @@
         onAttention={(item) => runAttentionCall(item, attentionDeps)}
         waysHref={tabHref('ways')}
         checkRows={null}
-        countries={[]}
         checksHref={tabHref('checks')}
         stats={[]}
         line={[]}
         modes={null}
-        machine={null}
         {recent}
         activityHref={tabHref('activity')}
       >
@@ -360,6 +369,7 @@
       />
     {:else if tab === 'checks'}
       <ChecksTab
+        {newestCountry}
         rows={matrix}
         countries={countriesQ.data?.countries ?? []}
         {onTodo}

@@ -10,27 +10,9 @@
 </script>
 
 <script lang="ts">
-  /**
-   * The shell of a node's page (servers/NodePage.svelte, and the origin added
-   * by hand's edges/simple/NodePage.svelte): the header (PageHeader: back
-   * link, large flag, the name in mono, its StatusPill, chips, one line of
-   * facts, the verdict and the actions) and the tab bar under it. The tab
-   * bodies are the page's own (`children`), so a tab can be swapped without
-   * touching the shell.
-   *
-   * Tabs are links (`?tab=`, servers/lib/nodeSections.ts): a click changes the
-   * address in place, a middle-click opens the tab in a new window. On a phone
-   * the links wrap so every tab stays in reach.
-   *
-   * Props:
-   *   title, flag?, status?, verdict?, back        PageHeader's
-   *   chips?, meta?, actions?: Snippet               PageHeader's chips, meta and primary slot
-   *   tabs: { id, label, count?, countTone? }[]      in order
-   *   current: NodeTab
-   *   hrefOf: (tab) => string                        the tab's address
-   *   onPick: (tab) => void                          a plain click on a tab
-   *   children: Snippet                              the current tab's body
-   */
+  import ChevronLeft from '@lucide/svelte/icons/chevron-left';
+  import ChevronDown from '@lucide/svelte/icons/chevron-down';
+  import { cn } from '@client/lib/utils';
   import type { Snippet } from 'svelte';
   import Link from '@client/components/Link.svelte';
   import PageHeader from '../ui/PageHeader.svelte';
@@ -41,9 +23,10 @@
     title: string;
     flag?: string | null;
     status?: { kind: PillKind; label: string } | null;
+    diagnosis?: { kind: PillKind; label: string } | null;
     next?: { href: string; label: string } | null;
     verdict?: string | null;
-    back: { href: string; label: string };
+    back: { href: string; label: string; onclick?: (event: MouseEvent) => void };
     chips?: Snippet;
     meta?: Snippet;
     actions?: Snippet;
@@ -58,6 +41,7 @@
     flag = null,
     status = null,
     verdict = null,
+    diagnosis,
     next,
     back,
     chips,
@@ -69,38 +53,108 @@
     onPick,
     children,
   }: Props = $props();
+  let expanded = $state(false);
+  let trigger = $state<HTMLButtonElement>();
+  const active = $derived(tabs.find((t) => t.id === current));
+  function choose(tab: NodeTab) {
+    if (expanded) trigger?.focus({ preventScroll: true });
+    expanded = false;
+    onPick(tab);
+  }
 </script>
 
+<div class="mb-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+  <Link
+    href={back.href}
+    onclick={back.onclick}
+    class="text-primary inline-flex min-h-11 items-center gap-1 text-[13px] font-semibold hover:underline"
+  >
+    <ChevronLeft class="size-3.5 rtl:rotate-180" aria-hidden="true" />
+    {back.label}
+  </Link>
+  {#if actions}
+    <div class="flex flex-wrap gap-2 text-[13px]">{@render actions()}</div>
+  {/if}
+</div>
 <PageHeader
-  class="mb-2 [overflow-wrap:anywhere] max-sm:[&>a]:min-h-11 max-sm:[&>a]:mb-0"
+  class="mb-2 [overflow-wrap:anywhere] [&_h1]:text-2xl [&_h1]:tracking-tight [&_h1]:sm:text-[28px] max-sm:[&_[data-slot=page-meta]]:mt-0"
   {title}
-  mono
   {flag}
   {status}
   {chips}
   {meta}
-  {back}
-  primary={actions}
 />
-{#if verdict}
-  <div class="mb-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
-    <p class="m-0 font-medium [overflow-wrap:anywhere]" role="status">{verdict}</p>
+
+<div class="mb-3 @container">
+  <button
+    type="button"
+    bind:this={trigger}
+    aria-expanded={expanded}
+    aria-controls="node-navigation"
+    onclick={() => (expanded = !expanded)}
+    class="flex flex-wrap items-center gap-1.5 rounded-lg text-[13px] font-semibold @min-[580px]:hidden"
+    aria-label="Other sections"
+    aria-describedby="current-node-section"
+  >
+    <span
+      id="current-node-section"
+      class="bg-primary/10 text-primary inline-flex min-h-11 items-center rounded-lg px-3"
+    >
+      {active?.label}
+      {active?.count ?? ''}
+    </span>
+    <span class="bg-muted flex min-h-11 items-center gap-1 rounded-lg px-3">
+      Other sections <ChevronDown
+        aria-hidden="true"
+        class={cn('size-4', expanded && 'rotate-180')}
+      />
+    </span>
+  </button>
+  <div
+    id="node-navigation"
+    class={cn(
+      'min-w-0 [&_nav]:mb-0 [&_ul]:min-w-0 [&_ul]:flex-wrap @max-[580px]:[&_ul]:grid @max-[580px]:[&_ul]:grid-cols-2 @max-[580px]:[&_a]:min-h-11',
+      !expanded && '@max-[580px]:hidden',
+    )}
+  >
+    <TabBar {tabs} {current} {hrefOf} onPick={choose} label="Node" testid="node-tabs" />
+  </div>
+</div>
+
+{#if verdict && diagnosis}
+  <section
+    class={cn(
+      'mb-4 flex flex-wrap items-center justify-between gap-x-5 gap-y-2 rounded-xl border px-4 py-3 text-sm [overflow-wrap:anywhere]',
+      diagnosis.kind === 'warn'
+        ? 'border-warning/40 bg-warning-soft/55'
+        : diagnosis.kind === 'bad'
+          ? 'border-destructive/40 bg-destructive/5'
+          : diagnosis.kind === 'ok'
+            ? 'border-success/25 bg-success-soft/50'
+            : 'bg-card',
+    )}
+    aria-label="Member availability"
+  >
+    <div role="status" class="min-w-0 flex-1 basis-80">
+      <h2 class="font-display m-0 text-base font-bold">{diagnosis.label}</h2>
+      <p class="m-0 mt-0.5">{verdict}</p>
+    </div>
     {#if next}
       <Link
         href={next.href}
-        class="text-primary inline-flex items-center font-semibold hover:underline max-sm:min-h-11"
+        class={cn(
+          'inline-flex min-h-11 items-center rounded-lg text-[13px] font-semibold',
+          diagnosis.kind === 'warn' || diagnosis.kind === 'bad'
+            ? 'bg-primary text-primary-foreground px-3 hover:bg-primary/90'
+            : 'text-primary hover:underline',
+        )}
       >
-        {next.label} →
+        {next.label}
       </Link>
     {/if}
-  </div>
+  </section>
 {/if}
-<div
-  class="max-sm:[&_ul]:min-w-0 max-sm:[&_ul]:flex-wrap max-sm:[&_ul]:gap-x-4 max-sm:[&_a]:min-h-11"
->
-  <TabBar {tabs} {current} {hrefOf} {onPick} label="Node" testid="node-tabs" />
-</div>
 
-<div id="node-tab-body" data-testid="node-tab-body">
+<div id="node-tab-body" class="min-w-0" data-testid="node-tab-body">
   {@render children()}
 </div>

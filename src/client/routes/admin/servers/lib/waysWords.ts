@@ -380,8 +380,8 @@ export function orderCheckRows<T extends Pick<CheckRow, 'app' | 'countries'>>(
 export interface CheckTodo {
   title: string;
   body: string;
-  /** The button: replace an address (Ways in), front the node, open the transport, or none. */
-  action: 'replace' | 'front' | 'transport' | null;
+  /** The button: replace an address (Ways in), front the node, open the transport or its groups, or none. */
+  action: 'replace' | 'front' | 'transport' | 'groups' | null;
   label: string | null;
 }
 
@@ -394,6 +394,13 @@ export function checkTodo(input: {
   auto: boolean;
 }): CheckTodo {
   const { app, blockedIn, someIn, fronted, auto } = input;
+  if (app && app.tone !== 'ok')
+    return {
+      title: 'Look at the transport',
+      body: "FCP's own app could not connect through it. Check the transport's settings and the node's log.",
+      action: 'transport',
+      label: 'Open Transports',
+    };
   if (blockedIn.length > 0 || someIn.length > 0) {
     const names = (ccs: string[]) => ccs.map((cc) => countryName(cc, 'en')).join(', ');
     const where = [
@@ -418,13 +425,6 @@ export function checkTodo(input: {
       label: fronted === null ? null : 'Front this node',
     };
   }
-  if (app && app.tone !== 'ok')
-    return {
-      title: 'Look at the transport',
-      body: "FCP's own app could not connect through it. Check the transport's settings and the node's log.",
-      action: 'transport',
-      label: 'Open Transports',
-    };
   return {
     title: 'Nothing to do',
     body: 'Every check passed at its last run.',

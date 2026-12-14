@@ -14,6 +14,7 @@
   import { Label } from '@client/components/ui/label';
   import { createModeGroup, deleteModeGroup, updateModeGroup } from '@client/lib/serversApi';
   import type { ServerTree } from '../../../../../shared/contracts/servers';
+  import { DIALOG_FIT, STICKY_FOOTER } from '../../edges/lib/dialogLayout';
   import ConfirmDialog from '../../edges/components/ConfirmDialog.svelte';
   import { runWrite } from '../lib/run';
   import { groupLine } from '../lib/words';
@@ -51,8 +52,18 @@
   );
   let valid = $derived(/^[A-Za-z0-9_-]{2,20}$/.test(name.trim()));
 
+  const affected = $derived(
+    tree.nodes.filter((n) =>
+      n.transports.some(
+        (t) =>
+          picked.includes(t.transportUuid) !==
+          (editing?.transportUuids.includes(t.transportUuid) ?? false),
+      ),
+    ),
+  );
+
   async function save() {
-    if (!valid || busy) return;
+    if (!canWrite || !valid || busy) return;
     busy = true;
     try {
       const group = editing;
@@ -73,7 +84,7 @@
 
   async function remove() {
     const group = editing;
-    if (!group) return;
+    if (!canWrite || !group || busy) return;
     removeOpen = false;
     open = false;
     await runWrite(qc, () => deleteModeGroup(slug, group.groupUuid));
@@ -109,7 +120,7 @@
 </section>
 
 <Dialog.Root bind:open>
-  <Dialog.Content class="sm:max-w-md">
+  <Dialog.Content class={DIALOG_FIT + ' sm:max-w-md [overflow-wrap:anywhere]'}>
     <Dialog.Header>
       <Dialog.Title>{editing ? `Change ${editing.name}` : 'Add a mode group'}</Dialog.Title>
       <Dialog.Description>Keys in a group can use the transports ticked here.</Dialog.Description>
@@ -151,7 +162,11 @@
       </fieldset>
       {#if editing && !sameTransports}
         <p class="text-muted-foreground text-sm">
-          New transports are pushed to the nodes that serve them.
+          This group has {editing.membersCount ?? 'an unknown number of'} keys. Connections may restart
+          on nodes serving the changed transports.
+          {#if affected.length}<strong class="mt-1 block">
+              {affected.map((n) => n.name).join(', ')}
+            </strong>{/if}
         </p>
       {/if}
       {#if !editing}
@@ -162,15 +177,28 @@
           </Label>
         </div>
       {/if}
-      <Dialog.Footer class="gap-2 sm:justify-between">
+      <Dialog.Footer
+        class={STICKY_FOOTER +
+          ' flex-row flex-wrap items-center justify-between gap-2 sm:justify-between max-sm:[&_button]:min-h-11'}
+      >
         {#if editing}
-          <Button type="button" variant="ghost" onclick={() => (removeOpen = true)}>Remove</Button>
+          <Button
+            type="button"
+            variant="ghost"
+            class="text-destructive"
+            disabled={busy || !canWrite}
+            onclick={() => (removeOpen = true)}
+          >
+            Remove
+          </Button>
         {:else}
           <span></span>
         {/if}
-        <span class="flex gap-2">
+        <span class="ms-auto flex gap-2">
           <Button type="button" variant="outline" onclick={() => (open = false)}>Cancel</Button>
-          <Button type="submit" disabled={!valid || busy}>{busy ? 'Working…' : 'Save'}</Button>
+          <Button type="submit" disabled={!canWrite || !valid || busy}>
+            {busy ? 'Working…' : 'Save'}
+          </Button>
         </span>
       </Dialog.Footer>
     </form>

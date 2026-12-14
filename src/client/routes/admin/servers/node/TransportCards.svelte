@@ -10,6 +10,7 @@
    */
   import { useQueryClient } from '@tanstack/svelte-query';
   import { toast } from 'svelte-sonner';
+  import ChevronRight from '@lucide/svelte/icons/chevron-right';
   import Ellipsis from '@lucide/svelte/icons/ellipsis';
   import { patchSearch } from '../lib/nodeSections';
   import { Button } from '@client/components/ui/button';
@@ -42,7 +43,7 @@
     type TransportRow,
   } from '../lib/transportRows';
   import { frontsHint, serverErrorWords, splitAddresses, frontedAddressWords } from '../lib/words';
-  import { encryptionFact, sniFact, transportPill, NODE_PAGE_EMPTY } from '../lib/nodePageWords';
+  import { encryptionFact, sniFact, transportPill } from '../lib/nodePageWords';
   import CheckBars from '../ui/CheckBars.svelte';
   import StatusPill from '../ui/StatusPill.svelte';
   import PortChangesCard from '../components/PortChangesCard.svelte';
@@ -60,6 +61,9 @@
     sniTransports: SniTransportsView | undefined;
     sniError: boolean;
     barsOf: (tag: string) => CheckMark[];
+    groupsInHeader: boolean;
+    groupsHref: string;
+    checksHref: string;
     waysHref: string;
     onEditHost: (t: NodeTransport, host: AddressView | null) => void;
     onChangePort: (t: NodeTransport) => void;
@@ -78,6 +82,9 @@
     sniTransports,
     sniError,
     barsOf,
+    groupsInHeader,
+    groupsHref,
+    checksHref,
     waysHref,
     onEditHost,
     onChangePort,
@@ -244,23 +251,6 @@
 {/snippet}
 
 <div class="space-y-4" data-testid="node-transports">
-  <div class="flex flex-wrap items-center justify-between gap-2 [overflow-wrap:anywhere]">
-    <div class="min-w-0">
-      <h2 class="font-display m-0 text-lg font-bold">Member connections</h2>
-      {#if node.profile}
-        <Link
-          href={profileHref}
-          class="text-primary text-[13px] break-words underline-offset-4 hover:underline"
-        >
-          Profile and groups · {node.profile.name}
-        </Link>
-      {/if}
-    </div>
-    {#if canWrite && node.profile}
-      <Button variant="outline" size="sm" onclick={onAddTransport}>Add a transport</Button>
-    {/if}
-  </div>
-
   {#if node.profile}
     <PortChangesCard {slug} profileUuid={node.profile.profileUuid} {canWrite} />
   {/if}
@@ -275,15 +265,15 @@
   {/each}
 
   {#if node.transports.length === 0}
-    <p class="bg-card rounded-xl border p-4 text-sm">
-      {NODE_PAGE_EMPTY.noTransports}
-      {#if node.profile}
-        Check the transport assignments on the backend. Adding one to the profile alone won't
-        connect this node.
-      {:else}
-        Assign a profile on the backend first.
-      {/if}
-    </p>
+    {#if node.profile}
+      <Link
+        href={profileHref}
+        class="bg-card flex min-h-11 items-center justify-between rounded-xl border p-4 text-sm font-semibold [overflow-wrap:anywhere]"
+      >
+        Profile and groups · {node.profile.name}
+        <ChevronRight class="size-4 shrink-0" aria-hidden="true" />
+      </Link>
+    {/if}
   {:else}
     <ul class="flex list-none flex-col gap-4 p-0">
       {#each rows as { r, g } (r.transport.transportUuid)}
@@ -302,21 +292,23 @@
         })}
         {@const bars = barsOf(t.tag)}
         {@const names = sniTransports?.transports.find((x) => x.transportUuid === t.transportUuid)}
-        <li class="bg-card overflow-hidden rounded-xl border" data-testid="transport-card">
+        <li class="bg-popover overflow-hidden rounded-xl border" data-testid="transport-card">
           <div class="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 pt-3 sm:px-[18px]">
             <h3 class="m-0 min-w-0 text-base font-bold [overflow-wrap:anywhere]" title={r.tech}>
               {r.title}
             </h3>
-            <StatusPill kind={pill.kind} label={pill.label} title={r.sentence} />
+            <StatusPill
+              kind={r.unassigned ? 'warn' : pill.kind}
+              label={r.unassigned
+                ? 'Unassigned'
+                : r.reach === 'none' && r.dot === 'grey'
+                  ? 'No address'
+                  : pill.label}
+              title={r.sentence}
+            />
             <span class="text-muted-foreground font-mono text-xs [overflow-wrap:anywhere]">
               {portLine(t)}
             </span>
-            {#if bars.length > 0}
-              <span class="ms-auto flex w-full items-center gap-2 sm:max-w-64">
-                <span class="text-muted-foreground shrink-0 text-xs">24 h</span>
-                <CheckBars class="flex-1" states={bars} label={`${r.title}, last 24 hours`} />
-              </span>
-            {/if}
             {#if canWrite && ((r.twin && intent?.twin && intent.twin.state !== 'removing') || (r.extraMode && r.extraMode.state !== 'removing'))}
               <DropdownMenu.Root>
                 <DropdownMenu.Trigger>
@@ -355,25 +347,28 @@
           </div>
 
           <div class="px-4 pt-1.5 pb-3 text-[13.5px] sm:px-[18px]">
-            <p class="m-0" role="status">{r.sentence}</p>
-            {#if r.frontNode}
-              <Button size="sm" class="mt-2" onclick={onFront}>Front this node</Button>
-            {:else if t.modeGroups.length === 0 && r.reach !== 'twin' && !r.extraMode}
-              <p class="text-muted-foreground m-0">
-                Open <Link
-                  href={serversPaths.nodes({ backend: slug })}
-                  class="text-primary underline"
-                >
-                  Nodes
-                </Link>
-                and choose Details for {slug} to review mode groups.
-              </p>
+            {#if r.unassigned}
+              {#if !groupsInHeader}
+                <p class="m-0">
+                  No group assigned. <Link
+                    href={groupsHref}
+                    class="text-primary font-semibold underline underline-offset-4"
+                  >
+                    Review mode groups
+                  </Link>
+                </p>
+              {/if}
+            {:else}
+              <p class="m-0" role="status">{r.sentence}</p>
+              {#if r.frontNode}
+                <Button size="sm" class="mt-2" onclick={onFront}>Front this node</Button>
+              {/if}
             {/if}
-            {#if r.addAddress === 'row' && t.addresses.length === 0 && !r.frontNode}
+            {#if !r.unassigned && r.addAddress === 'row' && t.addresses.length === 0 && !r.frontNode}
               <Button size="sm" class="mt-2" onclick={() => onEditHost(t, null)}>
                 Add an address
               </Button>
-            {:else if !r.frontNode && r.reach === 'none' && fronted === false && r.addAddress === 'details' && !r.extraMode}
+            {:else if !r.unassigned && !r.frontNode && r.reach === 'none' && fronted === false && r.addAddress === 'details' && !r.extraMode}
               <Link class="text-primary underline" href={waysHref}>Review ways in</Link>
             {/if}
             {#if canWrite && r.extraMode?.state === 'waiting_firewall' && r.extraMode.firewall.confirmedBy === 'operator'}
@@ -392,71 +387,106 @@
             {/if}
           </div>
 
-          <dl
-            class="border-border/70 m-0 grid grid-cols-2 border-t md:grid-cols-4"
-            data-testid="transport-facts"
-          >
-            <div class="border-border/70 min-w-0 px-4 py-2.5 sm:px-[18px]">
-              <dt class="text-muted-foreground text-[11.5px]">Mode</dt>
-              <dd class="m-0 text-[13px] font-semibold break-words">
-                {g.name}
-                {#if g.role}<span class="text-muted-foreground font-normal">· {g.role}</span>{/if}
-              </dd>
-            </div>
-            <div class="border-border/70 min-w-0 border-s px-4 py-2.5 sm:px-[18px]">
-              <dt class="text-muted-foreground text-[11.5px]">Reached</dt>
-              <dd class="m-0 text-[13px] font-semibold">
-                {#snippet reached()}
+          <div class="divide-y border-t text-sm [overflow-wrap:anywhere]">
+            <Link
+              href={profileHref}
+              class="flex items-center gap-3 px-4 py-3 hover:bg-muted sm:px-[18px]"
+            >
+              <span class="min-w-0 flex-1">
+                <b class="block">Profile and groups</b>
+                <span class="text-muted-foreground text-[13px]">
+                  {node.profile?.name ?? 'No profile'} · {t.modeGroups.length}
+                  {t.modeGroups.length === 1 ? 'group' : 'groups'}
+                </span>
+              </span>
+              <ChevronRight class="size-4 shrink-0" aria-hidden="true" />
+            </Link>
+            <Link
+              href={checksHref}
+              class="flex items-center gap-3 px-4 py-3 hover:bg-muted sm:px-[18px]"
+            >
+              <span class="min-w-0 flex-1">
+                <b class="block">Check history</b>
+                <span class="text-muted-foreground text-[13px]">
+                  View app and country results separately
+                </span>
+              </span>
+              {#if bars.length > 0}
+                <span class="hidden w-60 shrink-0 items-center gap-2 lg:flex">
+                  <span class="text-muted-foreground shrink-0 text-xs">24 h</span>
+                  <CheckBars class="flex-1" states={bars} label={r.title + ', last 24 hours'} />
+                </span>
+              {/if}
+              <ChevronRight class="size-4 shrink-0" aria-hidden="true" />
+            </Link>
+          </div>
+          {#if !r.unassigned || r.snis || t.encrypted}
+            <dl
+              class="border-border/70 m-0 grid grid-cols-2 border-t lg:grid-cols-4"
+              data-testid="transport-facts"
+            >
+              <div class="border-border/70 min-w-0 px-4 py-2.5 sm:px-[18px]">
+                <dt class="text-muted-foreground text-[11.5px]">Mode</dt>
+                <dd class="m-0 text-[13px] font-semibold break-words">
+                  {g.name}
+                  {#if g.role}<span class="text-muted-foreground font-normal">· {g.role}</span>{/if}
+                </dd>
+              </div>
+              <div class="border-border/70 min-w-0 border-s px-4 py-2.5 sm:px-[18px]">
+                <dt class="text-muted-foreground text-[11.5px]">Reached</dt>
+                <dd class="m-0 text-[13px] font-semibold">
+                  {#snippet reached()}
+                    <span
+                      class={cn('size-2 shrink-0 rounded-full', DOT[REACH_TONE[r.reach]])}
+                      aria-hidden="true"
+                    ></span>
+                    <span>{reachedText(r)}</span>
+                  {/snippet}
+                  {#if r.toAddresses}
+                    <Link href={waysHref} class="inline-flex items-center gap-1.5 hover:underline">
+                      {@render reached()}
+                    </Link>
+                  {:else}
+                    <span class="inline-flex items-center gap-1.5">{@render reached()}</span>
+                  {/if}
+                </dd>
+              </div>
+              <div
+                class="border-border/70 min-w-0 border-t px-4 py-2.5 sm:px-[18px] lg:border-s lg:border-t-0"
+              >
+                <dt class="text-muted-foreground text-[11.5px]">SNI list</dt>
+                <dd
+                  class={cn(
+                    'm-0 text-[13px] font-semibold break-words',
+                    sni.tone === 'muted' && 'text-muted-foreground font-normal',
+                  )}
+                >
+                  {#if list && list !== 'unknown'}
+                    <Link href={edgesPaths.family(list.slug)} class="text-primary hover:underline">
+                      {sni.text}
+                    </Link>
+                  {:else}
+                    {sni.text}
+                  {/if}
+                </dd>
+              </div>
+              <div
+                class="border-border/70 min-w-0 border-s border-t px-4 py-2.5 sm:px-[18px] md:border-t-0"
+              >
+                <dt class="text-muted-foreground text-[11.5px]">Encryption</dt>
+                <dd class="m-0 flex items-center gap-1.5 text-[13px] font-semibold">
                   <span
-                    class={cn('size-2 shrink-0 rounded-full', DOT[REACH_TONE[r.reach]])}
+                    class={cn(
+                      'size-2 shrink-0 rounded-full',
+                      DOT[enc.tone === 'warn' ? 'warn' : enc.tone],
+                    )}
                     aria-hidden="true"
                   ></span>
-                  <span>{reachedText(r)}</span>
-                {/snippet}
-                {#if r.toAddresses}
-                  <Link href={waysHref} class="inline-flex items-center gap-1.5 hover:underline">
-                    {@render reached()}
-                  </Link>
-                {:else}
-                  <span class="inline-flex items-center gap-1.5">{@render reached()}</span>
-                {/if}
-              </dd>
-            </div>
-            <div
-              class="border-border/70 min-w-0 border-t px-4 py-2.5 sm:px-[18px] md:border-s md:border-t-0"
-            >
-              <dt class="text-muted-foreground text-[11.5px]">SNI list</dt>
-              <dd
-                class={cn(
-                  'm-0 text-[13px] font-semibold break-words',
-                  sni.tone === 'muted' && 'text-muted-foreground font-normal',
-                )}
-              >
-                {#if list && list !== 'unknown'}
-                  <Link href={edgesPaths.family(list.slug)} class="text-primary hover:underline">
-                    {sni.text}
-                  </Link>
-                {:else}
-                  {sni.text}
-                {/if}
-              </dd>
-            </div>
-            <div
-              class="border-border/70 min-w-0 border-s border-t px-4 py-2.5 sm:px-[18px] md:border-t-0"
-            >
-              <dt class="text-muted-foreground text-[11.5px]">Encryption</dt>
-              <dd class="m-0 flex items-center gap-1.5 text-[13px] font-semibold">
-                <span
-                  class={cn(
-                    'size-2 shrink-0 rounded-full',
-                    DOT[enc.tone === 'warn' ? 'warn' : enc.tone],
-                  )}
-                  aria-hidden="true"
-                ></span>
-                {enc.text}
-              </dd>
-            </div>
-          </dl>
+                  {enc.text}
+                </dd>
+              </div>
+            </dl>
+          {/if}
 
           <div class="border-border/70 border-t px-4 py-1 sm:px-[18px]">
             {#if r.twin && intent?.twin?.route && intent.twin.state !== 'removing'}
@@ -473,7 +503,7 @@
               </p>
             {/if}
             <div class="flex flex-wrap items-start justify-between gap-x-2">
-              {#if t.addresses.length || r.addAddress === 'details' || (r.frontNode && r.addAddress)}
+              {#if (r.unassigned && r.addAddress) || t.addresses.length || r.addAddress === 'details' || (r.frontNode && r.addAddress)}
                 <div class="min-w-0 flex-1 basis-36">{@render details(r)}</div>
               {/if}
               {#if r.changePort}
@@ -481,6 +511,7 @@
                   size="sm"
                   variant="ghost"
                   class="ms-auto max-sm:min-h-11"
+                  title="Preview changes to the shared profile"
                   onclick={() => onChangePort(t)}
                 >
                   Change port…
@@ -531,6 +562,11 @@
     </ul>
   {/if}
 
+  {#if canWrite && node.profile}
+    <Button variant="ghost" class="text-primary min-h-11" onclick={onAddTransport}>
+      Add a transport
+    </Button>
+  {/if}
   {#if intent}
     <ExtraModesCard {slug} {intent} {canWrite} onRows={onRows.extraModes} />
     <EncryptedTwinCard {slug} {intent} {canWrite} onRow={onRows.twin} />
