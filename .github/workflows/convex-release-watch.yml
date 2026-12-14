@@ -163,7 +163,7 @@ jobs:
 
       # The images run docker/convex-node/Dockerfile's Node. An end-of-life Node
       # line gets no more security releases, so its Dependabot entry would just
-      # go quiet. Fail from 90 days before the end (Node 22: 2027-04-30). The way
+      # go quiet. Fail from 90 days before the end (Node 24: 2028-04-30). The way
       # out is a major Convex builds against: convex-repin.yml's PR says when
       # upstream's .nvmrc moves. Last and always(), so it never hides the
       # stale-pin issue above.

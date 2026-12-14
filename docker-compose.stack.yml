@@ -82,7 +82,7 @@ services:
   backend:
     # Convex ships one image per commit, and EVERY image tag is a GitHub release
     # (`precompiled-<date>-<sha7>` in convex/convex-backend). So the tag here
-    # is the git sha of a release: 1447815 = precompiled-2026-10-22-1447815 (the npm 1.48.0 anchor).
+    # is the git sha of a release: 754b582 = precompiled-2026-12-02-754b582 (the npm 1.51.1 anchor).
     #
     # The tag is what makes an upgrade auditable. Convex stopped maintaining
     # self-hosted/CHANGELOG.md in 2025-09 ("check `git log` for a detailed
@@ -115,7 +115,7 @@ services:
     build:
       context: docker/convex-node
       args:
-        CONVEX_IMAGE: ghcr.io/convex/convex-backend:1447815c8c697c55a35ab0fff64aa7580ca01cc8@sha256:d52c213b4c24b49f5b60bd2ca4eec66f164e137e37c5237e924da2489ce357a1
+        CONVEX_IMAGE: ghcr.io/convex/convex-backend:754b58213adaf04d44e5b62833c56a78f7025893@sha256:b50c770a6b03ee70c61124b32a8abdcd0119e3460f018626601b6acd64d8d486
     pids_limit: 512
     restart: unless-stopped
     logging: *log
@@ -358,7 +358,7 @@ services:
     build:
       context: docker/convex-node
       args:
-        CONVEX_IMAGE: ghcr.io/convex/convex-dashboard:1447815c8c697c55a35ab0fff64aa7580ca01cc8@sha256:20a5e507c559af44877d85787c13d15405374b19b198e95aac91da202fc23dae
+        CONVEX_IMAGE: ghcr.io/convex/convex-dashboard:754b58213adaf04d44e5b62833c56a78f7025893@sha256:c15578dec4980597615430b937298b1f88e9c51ced46de23cd098dbe08f1f223
     pids_limit: 256
     restart: unless-stopped
     logging: *log
@@ -573,7 +573,7 @@ services:
   # deployer. The key is accepted by the backend because it shares INSTANCE_SECRET.
   # The plain upstream image: generate_key runs no Node, so it needs no overlay.
   keygen:
-    image: ghcr.io/convex/convex-backend:1447815c8c697c55a35ab0fff64aa7580ca01cc8@sha256:d52c213b4c24b49f5b60bd2ca4eec66f164e137e37c5237e924da2489ce357a1
+    image: ghcr.io/convex/convex-backend:754b58213adaf04d44e5b62833c56a78f7025893@sha256:b50c770a6b03ee70c61124b32a8abdcd0119e3460f018626601b6acd64d8d486
     pids_limit: 128
     restart: 'no'
     logging: *log
