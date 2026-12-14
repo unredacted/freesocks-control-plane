@@ -72,17 +72,16 @@ const refuse = (message: string): never => {
  * backend: a group's membership is its own backend's, so two backends that
  * reuse an inbound UUID never borrow each other's. Null = not known.
  */
-async function inboundsOfMode(
+export async function inboundsOfMode(
   db: Db,
   squads: readonly Doc<'panelSquads'>[],
   slug: string,
   fallback: string | null,
 ) {
-  const pool = [
-    ...(await resolveModeSquadPool(db, slug)),
-    ...(fallback ? await resolveModeSquadPool(db, fallback) : []),
-  ];
-  if (pool.length === 0) return { pool, inbounds: null };
+  // The mode's own groups: a key is counted under its own mode's group, never its backup's.
+  const own = await resolveModeSquadPool(db, slug);
+  const pool = [...own, ...(fallback ? await resolveModeSquadPool(db, fallback) : [])];
+  if (pool.length === 0) return { own, inbounds: null };
   const wanted = new Set(pool);
   const inbounds = new Map<Id<'backendServers'>, Set<string>>();
   for (const sq of squads) {
@@ -91,12 +90,13 @@ async function inboundsOfMode(
     for (const i of sq.inboundUuids) set.add(i);
     inbounds.set(sq.backendServerId, set);
   }
-  return { pool, inbounds };
+  return { own, inbounds };
 }
 
 /**
- * How many active keys of a mode's groups are pinned to one node (the
- * maintained counter, lib/nodeKeyCounts.ts; counts only). No pool: every key
+ * How many active keys of a mode's OWN groups are pinned to one node (the
+ * maintained counter, lib/nodeKeyCounts.ts; counts only). A backup mode's
+ * groups are left out: their keys are that mode's members. No pool: every key
  * on the node. Null: not counted yet, or the port is on no backend node.
  */
 export function keysOnNode(
@@ -287,13 +287,13 @@ export const sample = internalQuery({
     };
     // Each mode's groups, and whether any port here is in them.
     const squads = await db.query('panelSquads').collect();
-    const modeFacts = new Map<string, { pool: string[]; inbounds: Inbounds; ports: boolean }>();
+    const modeFacts = new Map<string, { own: string[]; inbounds: Inbounds; ports: boolean }>();
     for (const m of modes) {
-      const { pool, inbounds } = await inboundsOfMode(db, squads, m.id, m.fallbackModeSlug);
+      const { own, inbounds } = await inboundsOfMode(db, squads, m.id, m.fallbackModeSlug);
       const ports = relays.some((relay) =>
         (listenersByRelay.get(relay._id) ?? []).some((l) => shown(relay, l, inbounds)),
       );
-      modeFacts.set(m.id, { pool, inbounds, ports });
+      modeFacts.set(m.id, { own, inbounds, ports });
     }
     // The mode: the one asked for; else the default, unless it has no port to
     // show while another mode does (a default with no SNI opens an empty sample).
@@ -308,7 +308,7 @@ export const sample = internalQuery({
     const namesByCountry = mode?.family === 'freedom';
     const steer = namesByCountry && member.steer && !!country;
     const inbounds = mode ? (modeFacts.get(mode.id)?.inbounds ?? null) : null;
-    const pool = mode ? (modeFacts.get(mode.id)?.pool ?? []) : [];
+    const ownPool = mode ? (modeFacts.get(mode.id)?.own ?? []) : [];
     // Keys per node (counts only): a sample on a node nobody has a key on says so.
     const keyCounter = await readCounter(db, NODE_KEY_COUNTER);
     const keysByServer = new Map<string, ReturnType<typeof nodeKeysOfServer>>();
@@ -335,7 +335,7 @@ export const sample = internalQuery({
         (origin.nodeUuid ? nodeNames.get(server)?.get(origin.nodeUuid) : undefined) ??
         origin.nodeName ??
         null;
-      return keysOnNode(keysByServer.get(server) ?? null, name, pool);
+      return keysOnNode(keysByServer.get(server) ?? null, name, ownPool);
     };
     const lists = new Map<string, Awaited<ReturnType<typeof listFacts>>>();
     const listOf = async (id: Id<'sniFamilies'>) => {
@@ -359,12 +359,22 @@ export const sample = internalQuery({
       }
     > = [];
     let truncated = false;
+    // The nodes with a port to show, where the members are first: the cap
+    // below then leaves out empty nodes, never the ones members use (a stable
+    // sort: ties keep the node order).
+    const candidates: Array<{
+      relay: Doc<'relays'>;
+      listeners: Doc<'relayListeners'>[];
+      keys: number | null;
+    }> = [];
     for (const relay of relays) {
       const listeners = (listenersByRelay.get(relay._id) ?? []).filter((l) =>
         shown(relay, l, inbounds),
       );
-      if (listeners.length === 0) continue;
-      const keys = await keysOf(relay);
+      if (listeners.length > 0) candidates.push({ relay, listeners, keys: await keysOf(relay) });
+    }
+    candidates.sort((x, y) => (y.keys ?? -1) - (x.keys ?? -1));
+    for (const { relay, listeners, keys } of candidates) {
       const { published } = await publishedEdgesOf(
         { db },
         relay,
@@ -456,8 +466,6 @@ export const sample = internalQuery({
       }
       if (truncated) break;
     }
-    // Where the members are comes first (a stable sort: ties keep the node order).
-    ports.sort((x, y) => (y.keys ?? -1) - (x.keys ?? -1));
     return {
       seed,
       country,

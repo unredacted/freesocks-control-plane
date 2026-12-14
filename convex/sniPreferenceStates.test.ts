@@ -13,6 +13,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import schema from './schema';
 import { internal } from './_generated/api';
 import type { Id } from './_generated/dataModel';
+import { inboundsOfMode, keysOnNode } from './sniPreview';
 import {
   FIXTURE_CONFIG_PROFILE as PROFILE,
   FIXTURE_INBOUND as INBOUND,
@@ -351,5 +352,40 @@ describe('the sample render with no port shown', () => {
     // Only the mode's own groups count.
     await counter({ [`${serverId}|${WS}|node-one`]: 4, [`${serverId}|${REALITY}|node-one`]: 7 });
     expect((await t.query(internal.sniPreview.sample, {})).ports[0]!.keys).toBe(7);
+  });
+
+  test("a backup mode's groups choose the ports, and its keys are never counted as the mode's", async () => {
+    const { t, serverId } = await seed();
+    const { WS, REALITY } = await twoModes(t, serverId);
+    // A Map does not cross t.run: read what is needed inside it.
+    const facts = await t.run(async (ctx) => {
+      const f = await inboundsOfMode(
+        ctx.db,
+        await ctx.db.query('panelSquads').collect(),
+        'freedom-ws',
+        'privacy-reality',
+      );
+      return { own: f.own, port: f.inbounds?.get(serverId)?.has(INBOUND) ?? false };
+    });
+    // The port of the backup mode's group is shown.
+    expect(facts.port).toBe(true);
+    // The keys counted are the mode's own groups' only.
+    expect(facts.own).toEqual([WS]);
+    const byNode = new Map([
+      [
+        'node-one',
+        {
+          total: 9,
+          byGroup: [
+            { groupUuid: REALITY, keys: 7 },
+            { groupUuid: WS, keys: 2 },
+          ],
+        },
+      ],
+    ]);
+    expect(keysOnNode(byNode, 'node-one', facts.own)).toBe(2);
+    expect(keysOnNode(byNode, 'node-one', [])).toBe(9);
+    expect(keysOnNode(byNode, 'node-two', facts.own)).toBe(0);
+    expect(keysOnNode(null, 'node-one', facts.own)).toBeNull();
   });
 });

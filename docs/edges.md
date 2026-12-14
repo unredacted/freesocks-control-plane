@@ -4237,10 +4237,12 @@ an SNI list's page and in a country page's SNIs section) answers it for **one sa
   presents names. A mode narrows them to the transports its groups hold (and its backup mode's),
   as Servers last read the groups, each group on its own backend (two backends that reuse an
   inbound UUID never borrow each other's groups); a mode tied to no group shows every port and
-  says so. Each port says how many active keys of the mode's groups are pinned to its node (the
+  says so. Each port says how many active keys of the mode's own groups are pinned to its node (the
   maintained counter of docs/servers.md "Node numbers": a count, no key or member is read; unknown
-  until the first recount). With none, the port says nobody gets this now and the sample is what a
-  member would get. Ports with keys come first.
+  until the first recount; a backup mode's groups are not counted, their keys are that mode's
+  members). With none, the port says nobody gets this now and the sample is what a member would
+  get. Nodes with keys come first, before the cap on how many ports one sample reads, so the cap
+  leaves out empty nodes.
 - **Per port** (`lib/edges/sni/preview.ts` `samplePort`, pure): the node's published addresses with
   every other port's out of the pool (a body carrying only this port, as the country view's
   "handed" does), run through the real `assignEndpoints` with the client's rule, the member's
