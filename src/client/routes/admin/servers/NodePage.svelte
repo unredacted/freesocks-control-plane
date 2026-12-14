@@ -675,6 +675,7 @@
     status={connection}
     diagnosis={service}
     verdict={service?.verdict}
+    overviewListsIssues={issues.length > 0 || edgeItems.length > 0}
     next={service?.repair === 'groups'
       ? { href: groupsHref, label: 'Review mode groups' }
       : service?.repair === 'rendering'

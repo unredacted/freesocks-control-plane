@@ -286,6 +286,7 @@
     flag={relay.locationCode}
     status={panelNode ? service : null}
     diagnosis={service}
+    overviewListsIssues={edgeItems.length > 0}
     verdict={panelNode || service.label === 'Manual setup'
       ? service.verdict
       : 'You distribute client settings by hand. ' + service.verdict}
