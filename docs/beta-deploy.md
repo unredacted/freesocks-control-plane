@@ -861,10 +861,12 @@ save`, a registry push), treat its contents as disclosed.
 `.github/workflows/convex-repin.yml` opens a PR on the first Monday, anchored
 to the newest version announced on [ship.convex.dev](https://ship.convex.dev/)
 (the `convex` npm releases) that is **at least 7 days old**. An "anchor" is the
-first precompiled release whose commit contains the `npm release version X.Y.Z`
-commit — Convex publishes no notes for individual backend builds, so anchoring
-gives every bump real release notes and keeps the backend in lockstep with the
-Dependabot-managed `convex` CLI in `bun.lock` (land any open Dependabot
+first precompiled release whose commit contains that version's release commit
+(`npm release version X.Y.Z`, or `Bump convex to X.Y.Z and add changelog` from
+1.51.1) and whose images are on the registry — Convex publishes no notes for
+individual backend builds, so anchoring gives every bump real release notes and
+keeps the backend in lockstep with the Dependabot-managed `convex` CLI in
+`bun.lock` (land any open Dependabot
 `convex` PR in the same window; the deployer's pinned CLI is what pushes to the
 upgraded backend). Nothing auto-merges and nothing auto-deploys. A new pin
 soaks on **beta ≥3 days** before prod deploys the same commit.
@@ -930,6 +932,12 @@ before the prod deploy — the beta export is not a prod backup):
 
    Note the export does **not** cover the backend's `data` volume (file blobs)
    — see the coverage notes in § Backups & restore.
+
+   From the npm 1.51.1 anchor the backend can hold a deployment variable as a
+   _secret_: functions read it, but `convex env list` prints `[Secret omitted]`
+   in place of its value, so this capture would not hold it. Nothing here makes
+   one (the deployer's `convex env set` leaves variables readable). If you mark
+   one by hand, keep its value in `.env.convex` or the password manager.
 
 **Deploy.** Different from the §6 recipe (which recreates `web deployer` only)
 — an image re-pin must recreate the three Convex containers:

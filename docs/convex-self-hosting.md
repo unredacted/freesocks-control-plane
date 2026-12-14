@@ -173,15 +173,18 @@ Actions that use npm SDKs (`convex/relayProviderOps.ts`, `convex/relayProbeOps.t
 `convex/storage.ts`, …) run on the backend image's `/usr/bin/node`. Upstream
 (`ghcr.io/convex/convex-backend`) installs the exact version in that repo's `.nvmrc` and does
 not follow Node security releases (22.22.2 from March 2026 was still current upstream when
-22.23.4 shipped in October), so the stack builds `docker/convex-node/`: the pinned Convex
+22.23.4 shipped in October; the pinned release's 24.22.3 is behind the 24.24.0 security
+release), so the stack builds `docker/convex-node/`: the pinned Convex
 image with the official binary from a pinned `node:<x.y.z>-bookworm-slim` image copied over it.
 The dashboard, a Node server, gets the same overlay; `keygen` runs no Node and stays on the
 plain image. The overlay pin stays on the major in upstream's `.nvmrc` (the re-pin PR says when
-that major moves or passes the overlay). That folder has its own Dependabot entry, checked
+that major moves or passes the overlay): Node 24 since the npm 1.51.1 anchor, whose `.nvmrc` is
+24.22.3; it was Node 22 up to the npm 1.48.0 anchor. Dependabot ignores majors there, so the
+re-pin PR that crosses a major moves the overlay by hand. That folder has its own Dependabot entry, checked
 every day (`.github/dependabot.yml`), so a Node release, security or not, reaches a PR within a
 day; GitHub's advisory database never covers the Node runtime, so no security update would.
 An end-of-life Node line gets no security releases, so `convex-release-watch.yml` fails from 90
-days before the overlay major's end (Node 22 ends 2027-04-30). The deploy entrypoint runs
+days before the overlay major's end (Node 24 ends 2028-04-30). The deploy entrypoint runs
 `bunx convex run relayProviderOps:runtimeInfo` before `convex deploy` (when the running
 deployment already has it) and again after, and fails when the runtime is below the highest
 `engines.node` floor among the node-action dependencies (`scripts/node-floor.mjs`;
@@ -529,7 +532,7 @@ to, and there never has been. The images carry only per-commit git shas plus
 `latest` (the curated `self-hosted-release-<date>-<sha>` git tags stopped in
 2025-09). The monthly re-pin bridges the two: it pins the backend to the
 **anchor** of an npm release — the first precompiled build whose commit
-contains the `npm release version X.Y.Z` commit — so every image bump still
+contains that version's release commit — so every image bump still
 maps to a named, release-noted version.
 
 The npm half is not cosmetic: `docker/deploy-entrypoint.sh` runs `bunx convex …`
