@@ -42,7 +42,8 @@
     onFix,
   }: { list?: string; country?: string | null; onFix?: (sni: string) => void } = $props();
   const uid = $props.id();
-  const SELECT = 'border-border bg-background min-h-9 rounded-md border px-2 py-1.5 text-sm';
+  const SELECT =
+    'border-border bg-background min-h-9 min-w-0 max-w-full rounded-md border px-2 py-1.5 text-sm';
   const codeOf = (e: unknown) => (e instanceof ApiCallError ? e.payload.error.code : null);
 
   let picked = $state('');
@@ -65,10 +66,10 @@
     <CardTitle class="text-base">What a member gets</CardTitle>
     <Button variant="outline" size="sm" onclick={() => (seed += 1)}>Try another member</Button>
   </CardHeader>
-  <CardContent class="space-y-3 text-sm">
+  <CardContent class="space-y-3 text-sm [overflow-wrap:anywhere]">
     <div class="flex flex-wrap items-center gap-3">
       {#if fixedCountry === undefined}
-        <label class="flex items-center gap-2" for={`${uid}-country`}>
+        <label class="flex max-w-full flex-wrap items-center gap-2" for={`${uid}-country`}>
           <span class="text-muted-foreground">Country</span>
           <select id={`${uid}-country`} bind:value={picked} class={SELECT}>
             <option value="">None</option>
@@ -78,7 +79,7 @@
           </select>
         </label>
       {/if}
-      <label class="flex items-center gap-2" for={`${uid}-mode`}>
+      <label class="flex max-w-full flex-wrap items-center gap-2" for={`${uid}-mode`}>
         <span class="text-muted-foreground">Mode</span>
         <!-- Shows the mode the sample really used (the default is passed over when it has no SNI here). -->
         <select
@@ -93,7 +94,7 @@
           {/each}
         </select>
       </label>
-      <label class="flex items-center gap-2" for={`${uid}-client`}>
+      <label class="flex max-w-full flex-wrap items-center gap-2" for={`${uid}-client`}>
         <span class="text-muted-foreground">App</span>
         <select id={`${uid}-client`} bind:value={client} class={SELECT}>
           <option value="">Other</option>

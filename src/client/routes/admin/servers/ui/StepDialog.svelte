@@ -12,7 +12,7 @@
   /**
    * A guided flow, one step at a time (Add a node, Front a node, Set up FCP):
    * a rail on the left with the flow's name, an optional two-way toggle ("On
-   * the machine" / "With Ansible"), every step (a done step keeps a one-line
+   * the machine" / "With Ansible"), every step (a done step keeps a short
    * summary of what was chosen) and a note at its foot; the current step on
    * the right; a footer with Back on the left and the primary button on the
    * right. On a phone it opens as a full-height sheet, the rail shrunk to a row
@@ -233,7 +233,7 @@
               {#if state === 'done'}<span class="sr-only"> (done)</span>{/if}
               {#if state === 'done' && s.summary}
                 <small
-                  class="text-muted-foreground block truncate font-mono text-[11.5px]"
+                  class="text-muted-foreground block [overflow-wrap:anywhere] font-mono text-[11.5px]"
                   data-slot="step-summary"
                 >
                   {s.summary}
@@ -328,7 +328,10 @@
         <div class="flex items-center gap-1">
           <span class="font-display shrink-0 text-[15px] font-bold">{title}</span>
           {#if steps[0]?.summary && current !== 'connect'}
-            <span class="text-muted-foreground truncate text-[13px]" title={steps[0].summary}>
+            <span
+              class="text-muted-foreground min-w-0 [overflow-wrap:anywhere] text-[13px]"
+              title={steps[0].summary}
+            >
               · {steps[0].summary}
             </span>
           {/if}
@@ -370,7 +373,7 @@
     <div
       data-step-body
       class={cn(
-        'min-h-0 overflow-y-auto pb-4',
+        'min-h-0 overflow-y-auto pb-4 [overflow-wrap:anywhere]',
         page ? '-mx-2 px-2' : 'flex-1 px-5 sm:px-6',
         !onboarding && !page && 'pt-5',
       )}
@@ -423,7 +426,7 @@
           {/if}
           <div
             class={cn(
-              'ms-auto flex flex-wrap items-center justify-end gap-2',
+              'ms-auto flex min-w-0 max-w-full flex-wrap items-center justify-end gap-2 [overflow-wrap:anywhere] [&_button]:h-auto [&_button]:min-h-9 [&_button]:max-w-full [&_button]:whitespace-normal',
               page && '[&_button]:min-h-9 max-sm:[&_button]:min-h-11',
             )}
           >
@@ -470,7 +473,7 @@
           'max-sm:inset-0 max-sm:h-dvh max-sm:min-h-0 max-sm:max-h-none max-sm:max-w-none max-sm:translate-none max-sm:grid-cols-1 max-sm:rounded-none max-sm:ring-0 max-sm:[&_[data-slot=dialog-close]]:top-0 max-sm:[&_[data-slot=dialog-close]]:min-w-11',
         // One row held to the dialog's height: a long step scrolls inside the
         // pane and the footer stays in view (an auto row grew past it).
-        'grid max-h-[min(40rem,calc(100dvh-2rem))] min-h-[26rem] grid-cols-[230px_minmax(0,1fr)] grid-rows-[minmax(0,1fr)] gap-0 overflow-hidden rounded-[14px] p-0 sm:max-w-[860px]',
+        'grid max-h-[min(40rem,calc(100dvh-2rem))] min-h-[min(26rem,calc(100dvh-2rem))] grid-cols-[230px_minmax(0,1fr)] grid-rows-[minmax(0,1fr)] gap-0 overflow-hidden rounded-[14px] p-0 sm:max-w-[860px]',
         // The whole page: the window, edge to edge (nothing shows behind it).
         page &&
           'inset-0 h-dvh min-h-0 max-h-none w-full max-w-none translate-x-0 translate-y-0 grid-cols-1 rounded-none ring-0 data-closed:zoom-out-100 data-open:zoom-in-100 sm:max-w-none',

@@ -48,7 +48,7 @@
     <span class={cn(changed > 0 && 'text-foreground font-medium')}>
       {advancedFoldLabel(label, changed)}
     </span>
-    {#if hint}<span class="truncate">{hint}</span>{/if}
+    {#if hint}<span class="min-w-0 [overflow-wrap:anywhere]">{hint}</span>{/if}
   </Collapsible.Trigger>
   <Collapsible.Content class="space-y-4 border-t border-dashed px-3 pt-3 pb-4">
     {@render children()}

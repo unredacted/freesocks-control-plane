@@ -26,7 +26,11 @@ const country = (code: string, keys: { answered: number; guessed: number }, addr
   keys,
 });
 /** One country's view with these ways in (edge id, address, state). */
-const viewOf = (code: string, ways: Array<[string, string, string]>) => ({
+const viewOf = (
+  code: string,
+  ways: Array<[string, string, string]>,
+  round: { networks: number; at: number } | null = { networks: 5, at: Date.now() },
+) => ({
   country: code,
   origins: [
     {
@@ -45,7 +49,7 @@ const viewOf = (code: string, ways: Array<[string, string, string]>) => ({
             kind: 'edge',
             publication: 'published',
             v6: null,
-            evidence: { probes: null, round: { networks: 5, at: Date.now() } },
+            evidence: { probes: null, round },
           })),
         },
       ],
@@ -53,6 +57,7 @@ const viewOf = (code: string, ways: Array<[string, string, string]>) => ({
   ],
 });
 const views = vi.hoisted(() => ({ list: [] as unknown[] }));
+const requests = vi.hoisted(() => vi.fn());
 const summary = vi.hoisted(() => ({
   countries: [] as unknown[],
   render: true,
@@ -86,7 +91,15 @@ vi.mock('@client/lib/edgesApi', async (importOriginal) => ({
       keys: summary.keys,
       sources: [],
     }),
-  countryViewsQuery: () => ({ views: views.list, pending: false, error: null }),
+  countryViewsQuery: (codes: () => string[]) => ({
+    get views() {
+      const visible = codes();
+      requests(visible);
+      return views.list.filter((v) => visible.includes((v as { country: string }).country));
+    },
+    pending: false,
+    error: null,
+  }),
   probeMatrixQuery: () => loaded({ targets: [], sources: [] }),
   edgeCountriesQuery: () => loaded({ edges: [] }),
   probeRunsQuery: () =>
@@ -124,6 +137,8 @@ afterEach(() => {
   if (app) unmount(app);
   app = null;
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+  requests.mockClear();
   summary.countries = [];
   summary.render = true;
   views.list = [];
@@ -140,6 +155,85 @@ const keysCard = () =>
   )!;
 
 describe('CountriesPage', () => {
+  test('32 countries keep all summary choices but request only visible details, including on resize', () => {
+    const codes =
+      'IR RU CN TR NZ JP AU BR CA GB DE FR AR BE FI CH MX ZA GR KR PT US AE NL PL UY IE ES NO DK KE EG'.split(
+        ' ',
+      );
+    summary.countries = codes.map((cc) =>
+      country(cc, { answered: 0, guessed: 0 }, { proven: 1, blocked: 0, unknown: 0 }),
+    );
+    views.list = codes.map((cc) => viewOf(cc, [['e1', 'quiet.example', 'proven']]));
+    let width = 360;
+    let resize: () => void = () => {};
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(
+      () => new DOMRect(0, 0, width, 100),
+    );
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(callback: () => void) {
+          resize = callback;
+        }
+        observe() {}
+        disconnect() {}
+      },
+    );
+    router.navigate('/admin/servers/countries?country=NL&all=1', { replace: true, scroll: false });
+    app = mountWithQuery(new QueryClient(), CountriesPage, {});
+    flushSync();
+    expect(new Set(requests.mock.calls.flat(2))).toEqual(new Set(['NL']));
+    expect(
+      document.querySelectorAll('select[aria-label="Country for address results"] option'),
+    ).toHaveLength(32);
+    width = 784;
+    resize();
+    flushSync();
+    expect(requests).toHaveBeenLastCalledWith(['PT', 'US', 'AE', 'NL']);
+    expect(document.querySelectorAll('thead a')).toHaveLength(4);
+    document.querySelector<HTMLButtonElement>('[aria-label="Next countries"]')!.click();
+    flushSync();
+    expect(requests).toHaveBeenLastCalledWith(['PL', 'UY', 'IE', 'ES']);
+    expect(router.searchParams.get('all')).toBe('1');
+    expect(router.searchParams.get('country')).toBe('PL');
+    const jump = document.querySelector<HTMLSelectElement>('[aria-label="Jump to country"]')!;
+    jump.value = 'EG';
+    jump.dispatchEvent(new Event('change', { bubbles: true }));
+    flushSync();
+    expect(requests).toHaveBeenLastCalledWith(['NO', 'DK', 'KE', 'EG']);
+    expect(
+      document.querySelector<HTMLButtonElement>('[aria-label="Next countries"]')?.disabled,
+    ).toBe(true);
+    expect(document.querySelector('[data-country="EG"]')?.textContent).toContain('Works');
+    width = 320;
+    resize();
+    flushSync();
+    expect(requests).toHaveBeenLastCalledWith(['EG']);
+  });
+
+  test('untimed results agree with their cells even if the summary is older and a view is missing', () => {
+    summary.countries = ['IR', 'CN'].map((code) =>
+      country(code, { answered: 0, guessed: 0 }, { proven: 0, blocked: 0, unknown: 3 }),
+    );
+    views.list = [
+      viewOf(
+        'IR',
+        [
+          ['a', 'one.example', 'blocked'],
+          ['b', 'two.example', 'proven'],
+        ],
+        null,
+      ),
+    ];
+    app = mountWithQuery(new QueryClient(), CountriesPage, {});
+    flushSync();
+    const table = document.querySelector('[aria-label="Address evidence"]')!.textContent!;
+    expect(table).toContain('Works');
+    expect(table).toContain('1 blocked');
+    expect(table).toContain('No data');
+    expect(table).not.toMatch(/3 unknown|0 blocked|No recorded checks|No answers yet|Latest check/);
+  });
+
   test('one labelled column per country, worst first, with text even without colour', () => {
     summary.countries = [
       country('AA', { answered: 0, guessed: 0 }, { proven: 1, blocked: 1, unknown: 0 }),

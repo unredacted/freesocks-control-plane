@@ -11,6 +11,7 @@
   import { toast } from 'svelte-sonner';
   import { Button } from '@client/components/ui/button';
   import { Skeleton } from '@client/components/ui/skeleton';
+  import ResponsiveTable from '../../servers/ui/ResponsiveTable.svelte';
   import * as Table from '@client/components/ui/table';
   import Link from '@client/components/Link.svelte';
   import {
@@ -149,7 +150,7 @@
         {@const p = preview.data}
         <p class="text-sm">{summary(p)}</p>
         {#if p.modes.length > 0}
-          <Table.Root>
+          <ResponsiveTable>
             <Table.Header>
               <Table.Row>
                 <Table.Head>Mode</Table.Head>
@@ -162,10 +163,14 @@
             <Table.Body>
               {#each p.modes as m (`${m.serverSlug}:${m.mode}`)}
                 <Table.Row>
-                  <Table.Cell>{modeName(m)}</Table.Cell>
-                  <Table.Cell class="text-muted-foreground">{m.serverSlug}</Table.Cell>
-                  <Table.Cell>{m.nodes.servable} of {m.nodes.total}</Table.Cell>
-                  <Table.Cell>
+                  <Table.Cell data-label="Mode">{modeName(m)}</Table.Cell>
+                  <Table.Cell data-label="Backend" class="text-muted-foreground">
+                    {m.serverSlug}
+                  </Table.Cell>
+                  <Table.Cell data-label="Nodes covered">
+                    {m.nodes.servable} of {m.nodes.total}
+                  </Table.Cell>
+                  <Table.Cell data-label="Held back">
                     {#if m.withheldNodes.length === 0}
                       <span class="text-muted-foreground">None</span>
                     {:else}
@@ -188,7 +193,7 @@
                       </ul>
                     {/if}
                   </Table.Cell>
-                  <Table.Cell class="text-right">
+                  <Table.Cell data-label="Members affected" class="text-right">
                     {#if m.members.cutOff > 0}
                       <span class="text-destructive">{m.members.cutOff} get nothing</span>
                     {:else if m.members.moved > 0}
@@ -200,7 +205,7 @@
                 </Table.Row>
               {/each}
             </Table.Body>
-          </Table.Root>
+          </ResponsiveTable>
         {/if}
         <div class="flex flex-wrap gap-2">
           {#if s.on}

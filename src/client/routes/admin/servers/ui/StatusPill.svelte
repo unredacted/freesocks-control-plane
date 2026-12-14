@@ -38,8 +38,10 @@
   data-slot="status-pill"
   data-kind={kind}
   class={cn(
-    'inline-flex max-w-full items-center rounded-full font-semibold whitespace-nowrap',
-    size === 'lg' ? 'h-7 gap-1.5 ps-2.5 pe-3 text-[13px]' : 'h-6 gap-1.5 ps-2 pe-2.5 text-[12.5px]',
+    'inline-flex min-w-0 max-w-full items-center rounded-xl font-semibold whitespace-normal [overflow-wrap:anywhere]',
+    size === 'lg'
+      ? 'min-h-7 gap-1.5 ps-2.5 pe-3 text-[13px]'
+      : 'min-h-6 gap-1.5 ps-2 pe-2.5 text-[12.5px]',
     LOOK[kind],
     className,
   )}
@@ -53,5 +55,5 @@
   {:else}
     <span class="size-[7px] shrink-0 rounded-full bg-current" aria-hidden="true"></span>
   {/if}
-  <span class="truncate">{label}</span>
+  <span class="min-w-0">{label}</span>
 </span>

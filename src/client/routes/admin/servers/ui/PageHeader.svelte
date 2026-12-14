@@ -72,7 +72,7 @@
   }: Props = $props();
 </script>
 
-<header data-slot="page-header" class={cn('mb-5', className)}>
+<header data-slot="page-header" class={cn('mb-5 [overflow-wrap:anywhere]', className)}>
   {#if back}
     <Link
       href={back.href}
@@ -123,7 +123,7 @@
     {#if primary || menu}
       <div
         class={cn(
-          'flex shrink-0 flex-wrap items-center gap-2 sm:ms-auto',
+          'flex max-w-full flex-wrap items-center gap-2 sm:ms-auto',
           compact &&
             'max-sm:gap-1 [&>button]:rounded-md sm:[&>button]:h-9 max-sm:[&>button]:px-2 max-sm:[&>button]:text-[13px]',
         )}

@@ -13,6 +13,8 @@
    */
   import { tick } from 'svelte';
   import { searchParam, setSearchParams } from '@client/lib/urlState.svelte';
+  import CountryPager from '../countries/CountryPager.svelte';
+  import { countryColumns } from '../countries/countryColumns';
   import CountryPicker from '../countries/CountryPicker.svelte';
   import { createMutation, useQueryClient } from '@tanstack/svelte-query';
 
@@ -65,6 +67,9 @@
   const selectedCode = $derived(
     country ?? (columns.includes(picked.value) ? picked.value : columns[0]),
   );
+  const page = $derived(countryColumns(columns, selectedCode));
+  const pickCountry = (country: string) => setSearchParams({ country, target: null, source: null });
+  let header = $state<HTMLTableSectionElement>();
   const groups = $derived(reachGroups(matrix.data?.targets ?? [], columns, country));
   const rowCount = $derived(groups.reduce((n, g) => n + g.targets.length, 0));
   /** One country's 24-hour bars per row (its page's tab only). */
@@ -102,7 +107,7 @@
   function openAddress(key: string) {
     // On narrow screens the address belongs to the visible country. On desktop
     // the shared row label opens every country, as it did before cell links.
-    const single = window.matchMedia('(width < 64rem)').matches;
+    const single = header?.getClientRects().length === 0;
     return open(key, country ?? (single ? (selectedCode ?? null) : null), true);
   }
 
@@ -118,7 +123,7 @@
 <Card
   label={country ? 'Addresses from here' : 'Outside checks'}
   icon={Grid}
-  class="[&_[data-slot=card-head]]:flex-wrap [&_[data-slot=card-head]>div]:min-w-fit"
+  class="@container/results"
   count={rowCount || null}
 >
   {#snippet right()}
@@ -158,40 +163,45 @@
         </p>{/if}
     </div>
     {#if !country && selectedCode}
-      <div class="px-3 pb-3 lg:hidden">
-        <CountryPicker
-          codes={columns}
-          selected={selectedCode}
-          onPick={(code) => setSearchParams({ country: code, target: null })}
-        />
+      {#if page.previous || page.next}
+        <div class="hidden px-4 pb-3 @min-[768px]/results:block">
+          <CountryPager codes={columns} selected={selectedCode} onPick={pickCountry} />
+        </div>
+      {/if}
+      <div class="px-3 pb-3 @min-[768px]/results:hidden">
+        <CountryPicker codes={columns} selected={selectedCode} onPick={pickCountry} />
       </div>
     {/if}
     <div
-      class="border-border/70 relative overflow-auto border-t lg:max-h-[65vh] lg:scroll-ps-[18rem] lg:scroll-pt-12"
+      class="border-border/70 relative border-t @min-[768px]/results:overflow-y-auto @min-[768px]/results:max-h-[65vh] @min-[768px]/results:scroll-pt-12"
     >
-      <table class="w-full border-separate border-spacing-0 text-[13px] max-lg:block">
-        <thead class="bg-card sticky top-0 z-20 max-lg:hidden">
+      <table
+        class="w-full table-fixed border-separate border-spacing-0 text-[13px] @max-[768px]/results:block"
+      >
+        <thead bind:this={header} class="bg-card sticky top-0 z-20 @max-[768px]/results:hidden">
           <tr class="text-muted-foreground text-[11.5px] font-semibold tracking-[0.05em] uppercase">
-            <th class="bg-card sticky start-0 w-11 px-3 py-2"><span class="sr-only">Pick</span></th>
-            <th class="bg-card sticky start-11 px-2 py-2 text-start font-semibold">Address</th>
-            {#each columns as c (c)}
+            <th class="bg-card w-11 px-3 py-2"><span class="sr-only">Pick</span></th>
+            <th class="bg-card w-44 @min-[896px]/results:w-56 px-2 py-2 text-start font-semibold">
+              Address
+            </th>
+            {#each page.visible as c (c)}
               <th class="min-w-28 px-2 py-2 text-center">
                 <Flag code={c} class="align-middle" decorative />
                 {c}
               </th>
             {/each}
-            <th class="px-2 py-2 text-center font-semibold whitespace-nowrap" title={FCP_COLUMN}>
+            <th class="px-2 py-2 text-center font-semibold" title={FCP_COLUMN}>
               {APP_CHECK}
             </th>
           </tr>
         </thead>
         {#each groups as g (g.kind)}
-          <tbody class="max-lg:block">
-            <tr class="max-lg:block">
+          <tbody class="@max-[768px]/results:block">
+            <tr class="@max-[768px]/results:block">
               <th
-                colspan={columns.length + 3}
+                colspan={page.visible.length + 3}
                 scope="colgroup"
-                class="max-lg:block bg-muted text-muted-foreground border-border/70 border-t px-3 py-1.5 text-start text-[11.5px] font-semibold"
+                class="@max-[768px]/results:block bg-muted text-muted-foreground border-border/70 border-t px-3 py-1.5 text-start text-[11.5px] font-semibold"
               >
                 {g.label}
                 {#if g.note}<span class="font-normal"> · {g.note}</span>{/if}
@@ -201,13 +211,13 @@
               {@const isOpen = openTarget === t.key}
               <tr
                 class={cn(
-                  'max-lg:grid max-lg:grid-cols-[2.5rem_minmax(0,1fr)_7.25rem] max-lg:items-center max-lg:py-1 max-lg:border-t lg:[&>td]:border-t',
+                  '@max-[768px]/results:grid @max-[768px]/results:grid-cols-[2.5rem_minmax(0,1fr)_7.25rem] @max-[768px]/results:items-center @max-[768px]/results:py-1 @max-[768px]/results:border-t @min-[768px]/results:[&>td]:border-t',
                   isOpen && 'bg-accent/40',
                   !t.enabled && 'opacity-80',
                 )}
               >
                 <td
-                  class="bg-card text-center align-middle max-lg:flex max-lg:justify-center lg:sticky lg:start-0 lg:z-10 lg:min-w-11"
+                  class="bg-card text-center align-middle @max-[768px]/results:flex @max-[768px]/results:justify-center @min-[768px]/results:min-w-11"
                 >
                   <Checkbox
                     aria-label={`Pick ${targetName(t)}`}
@@ -218,7 +228,7 @@
                   />
                 </td>
                 <td
-                  class="bg-card min-w-0 px-1 py-2 align-middle [overflow-wrap:anywhere] lg:sticky lg:start-11 lg:z-10 lg:max-w-[15rem] lg:min-w-40 lg:px-2"
+                  class="bg-card min-w-0 px-1 py-2 align-middle [overflow-wrap:anywhere] @min-[768px]/results:px-2"
                 >
                   {#if onOpenTarget}
                     <button
@@ -254,21 +264,21 @@
                       ? `Last check ${relativeTime(t.reachability.updatedAt)}`
                       : 'Never checked'}
                   </span>
-                  <span class="text-muted-foreground block text-xs lg:hidden">
+                  <span class="text-muted-foreground block text-xs @min-[768px]/results:hidden">
                     {APP_CHECK} · {reachCell(t, INTERNAL_COUNTRY).label}
                   </span>
                   {#if notes[t.key]}
                     <span class="text-warning block text-[12px]">Last request: {notes[t.key]}</span>
                   {/if}
                 </td>
-                {#each [...columns, INTERNAL_COUNTRY] as c (c)}
+                {#each [...page.visible, INTERNAL_COUNTRY] as c (c)}
                   {@const cell = reachCell(t, c)}
                   {@const result = t.reachability.byCountry.find((x) => x.country === c)}
                   {@const label = c === INTERNAL_COUNTRY ? APP_CHECK : countryName(c, 'en') || c}
                   <td
                     class={cn(
                       'px-1 text-center align-middle',
-                      c !== selectedCode && 'max-lg:hidden',
+                      c !== selectedCode && '@max-[768px]/results:hidden',
                     )}
                   >
                     {#if c === INTERNAL_COUNTRY}
@@ -283,11 +293,11 @@
                         class="inline-flex min-h-11 max-w-full flex-col items-center justify-center rounded-md text-xs hover:underline focus-visible:ring-2"
                         onclick={() => open(t.key, c)}
                       >
-                        <span class="font-semibold lg:hidden">{c}</span>
+                        <span class="font-semibold @min-[768px]/results:hidden">{c}</span>
                         <StatusPill
                           kind={ADDRESS_STATE[cell.state]}
                           label={cell.label}
-                          class="max-lg:text-[11px]"
+                          class="@max-[768px]/results:text-[11px]"
                         />
                         {#if result}<span class="text-muted-foreground text-[11px]">
                             {relativeTime(result.lastAt)}

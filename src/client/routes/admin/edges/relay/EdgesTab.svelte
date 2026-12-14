@@ -14,6 +14,7 @@
     OriginAdmin,
     RelayListenerAdmin,
   } from '@shared/contracts/edges';
+  import ResponsiveTable from '../../servers/ui/ResponsiveTable.svelte';
   import * as Table from '@client/components/ui/table';
   import { Badge } from '@client/components/ui/badge';
   import { Button } from '@client/components/ui/button';
@@ -155,8 +156,8 @@
         : 'Every edge is destroyed. Provision a new one.'}
     />
   {:else}
-    <div class="overflow-x-auto rounded-lg border">
-      <Table.Root>
+    <div class="rounded-lg border">
+      <ResponsiveTable>
         <Table.Header>
           <Table.Row>
             <Table.Head>Layer</Table.Head>
@@ -180,14 +181,14 @@
                 if (ev.key === 'Enter' && ev.target === ev.currentTarget) onOpenEdge(e.id);
               }}
             >
-              <Table.Cell><LayerBadge layer={e.layer} /></Table.Cell>
-              <Table.Cell class="font-mono text-xs">
+              <Table.Cell data-label="Layer"><LayerBadge layer={e.layer} /></Table.Cell>
+              <Table.Cell data-label="Address" class="font-mono text-xs">
                 {edgeAddress(e) || 'No address yet'}
                 {#if e.addresses.v6 && e.addresses.v4}
                   <span class="block text-muted-foreground">{e.addresses.v6}</span>
                 {/if}
               </Table.Cell>
-              <Table.Cell>
+              <Table.Cell data-label="Account">
                 <span class="block">{accountName(e)}</span>
                 {#if e.provider}
                   <span class="block text-xs text-muted-foreground">
@@ -195,8 +196,10 @@
                   </span>
                 {/if}
               </Table.Cell>
-              <Table.Cell class="font-mono text-xs">{listenerKey(e)}</Table.Cell>
-              <Table.Cell>
+              <Table.Cell data-label="Listener" class="font-mono text-xs">
+                {listenerKey(e)}
+              </Table.Cell>
+              <Table.Cell data-label="State">
                 <div class="flex flex-wrap gap-1">
                   <StatusBadge kind="status" value={e.status} />
                   <StatusBadge kind="health" value={e.health} />
@@ -219,8 +222,10 @@
                   </span>
                 {/if}
               </Table.Cell>
-              <Table.Cell>{e.poolIndex !== null ? e.poolIndex + 1 : ''}</Table.Cell>
-              <Table.Cell>
+              <Table.Cell data-label="Position">
+                {e.poolIndex !== null ? e.poolIndex + 1 : ''}
+              </Table.Cell>
+              <Table.Cell data-label="Front check">
                 {#if q}
                   <Badge variant={q.tone} title={q.title}>{q.label}</Badge>
                 {:else}
@@ -232,13 +237,13 @@
                   </span>
                 {/if}
               </Table.Cell>
-              <Table.Cell class="text-right">
+              <Table.Cell data-label="Actions" class="text-right">
                 <EdgeActionsMenu {relay} edge={e} {onOpenEdge} {onRotationStarted} />
               </Table.Cell>
             </Table.Row>
           {/each}
         </Table.Body>
-      </Table.Root>
+      </ResponsiveTable>
     </div>
   {/if}
 </div>

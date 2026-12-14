@@ -19,12 +19,15 @@
   import { Button } from '@client/components/ui/button';
   import { Checkbox } from '@client/components/ui/checkbox';
   import { Skeleton } from '@client/components/ui/skeleton';
+  import ResponsiveTable from '../../servers/ui/ResponsiveTable.svelte';
   import * as Table from '@client/components/ui/table';
   import * as Tooltip from '@client/components/ui/tooltip';
   import AdminListState from '../../AdminListState.svelte';
   import { invalidateProbes, probeMatrixQuery, requestProbes } from '../../../../lib/edgesApi';
   import { edgeErrorMessage } from '../lib/edgeErrors';
   import { relativeTime } from '../lib/time';
+  import CountryPager from '../countries/CountryPager.svelte';
+  import { countryColumns } from '../countries/countryColumns';
   import ProbeRunsTable from './ProbeRunsTable.svelte';
   import {
     INTERNAL_COUNTRY,
@@ -58,7 +61,10 @@
   const qc = useQueryClient();
   const matrix = probeMatrixQuery();
   const groups = $derived(groupTargets(matrix.data?.targets ?? [], filter));
-  const countries = $derived(matrixColumns(matrix.data?.countries ?? [], country));
+  const codes = $derived(matrixColumns(matrix.data?.countries ?? [], country));
+  let picked = $state('');
+  const selectedCode = $derived(codes.includes(picked) ? picked : codes[0]);
+  const countries = $derived(countryColumns(codes, selectedCode).visible);
   const columnCount = $derived(countries.length + (compact ? 3 : 5));
 
   let localOpen = $state<string | null>(null);
@@ -114,20 +120,17 @@
       </Button>
     </div>
   {/if}
-  <Table.Root class="text-xs">
+  <CountryPager {codes} selected={selectedCode} onPick={(code) => (picked = code)} />
+  <p class="my-2 text-xs text-muted-foreground">
+    FCP checks the connection from here. A failure here too suggests an outage.
+  </p>
+  <ResponsiveTable class="text-xs">
     <Table.Header>
       <Table.Row>
         {#if !compact}<Table.Head class="w-8"><span class="sr-only">Select</span></Table.Head>{/if}
         <Table.Head>Target</Table.Head>
         {#each countries as c (c)}<Table.Head>{c}</Table.Head>{/each}
-        <Table.Head>
-          <Tooltip.Root>
-            <Tooltip.Trigger class="cursor-help underline decoration-dotted">FCP</Tooltip.Trigger>
-            <Tooltip.Content>
-              FCP's internal connect check. Failing here too means an outage, not a block.
-            </Tooltip.Content>
-          </Tooltip.Root>
-        </Table.Head>
+        <Table.Head>FCP</Table.Head>
         {#if !compact}<Table.Head>Updated</Table.Head>{/if}
         <Table.Head><span class="sr-only">Actions</span></Table.Head>
       </Table.Row>
@@ -152,7 +155,7 @@
         {#each g.targets as t (t.key)}
           <Table.Row class={t.enabled ? '' : 'opacity-75'}>
             {#if !compact}
-              <Table.Cell>
+              <Table.Cell data-label="Select">
                 <Checkbox
                   aria-label={`Select ${t.label}`}
                   checked={selected.has(t.key)}
@@ -160,7 +163,7 @@
                 />
               </Table.Cell>
             {/if}
-            <Table.Cell>
+            <Table.Cell data-label="Target" data-wide>
               <div class="font-medium">{t.label}</div>
               <div class="text-muted-foreground">
                 {#if compact}{KIND_SINGULAR[t.kind]}{:else}{targetDetail(t)}{/if}{t.enabled
@@ -173,7 +176,7 @@
             </Table.Cell>
             {#each [...countries, INTERNAL_COUNTRY] as c (c)}
               {@const x = matrixCell(t, c)}
-              <Table.Cell>
+              <Table.Cell data-label={c === INTERNAL_COUNTRY ? 'FCP' : c}>
                 {#if x.probed}
                   <Tooltip.Root>
                     <Tooltip.Trigger>
@@ -192,11 +195,11 @@
               </Table.Cell>
             {/each}
             {#if !compact}
-              <Table.Cell class="whitespace-nowrap text-muted-foreground">
+              <Table.Cell data-label="Updated" class="whitespace-nowrap text-muted-foreground">
                 {t.reachability.updatedAt ? relativeTime(t.reachability.updatedAt) : 'Never'}
               </Table.Cell>
             {/if}
-            <Table.Cell class="text-right whitespace-nowrap">
+            <Table.Cell data-label="Actions" data-wide class="text-right whitespace-nowrap">
               <Button
                 size="sm"
                 variant="ghost"
@@ -227,5 +230,5 @@
         {/each}
       {/each}
     </Table.Body>
-  </Table.Root>
+  </ResponsiveTable>
 {/if}

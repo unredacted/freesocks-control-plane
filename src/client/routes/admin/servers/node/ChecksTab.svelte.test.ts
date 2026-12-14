@@ -47,6 +47,22 @@ afterEach(() => {
 });
 
 describe('Checks', () => {
+  test('many countries use labelled rows with all readings and expandable detail', async () => {
+    const countries =
+      'IR RU CN TR NZ JP AU BR CA GB DE FR AR BE FI CH MX ZA GR KR PT US AE NL'.split(' ');
+    const readings = Object.fromEntries(countries.map((cc) => [cc, cellOf(bars(48, 'ok'))]));
+    await show({ countries, rows: [row('Transport', { countries: readings })] });
+    expect(document.querySelector('[data-testid="checks-matrix"]')).toBeNull();
+    expect(document.querySelectorAll('li dl dt')).toHaveLength(countries.length + 1);
+    expect(document.querySelectorAll('li dl [data-slot="check-bars"]')).toHaveLength(
+      countries.length + 1,
+    );
+    const toggle = document.querySelector<HTMLButtonElement>('li button[aria-expanded]')!;
+    toggle.click();
+    flushSync();
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+  });
+
   test('the worst row opens by itself with the networks that failed and what to do', async () => {
     const onTodo = vi.fn();
     const blocked = row('WebSocket', {

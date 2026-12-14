@@ -166,6 +166,9 @@ describe('NodesTable', () => {
     expect(text).toContain('Fronted · 3');
     expect(document.querySelector('[title="3 fronted, 1 spare"]')).not.toBeNull();
     expect(text).toContain('Provider check');
+    const details = document.querySelector('[aria-label="Technical details for Office box"]');
+    expect(details?.querySelectorAll('dt')).toHaveLength(8);
+    expect(details?.querySelector('[aria-label="Actions for origin manual-a"]')).not.toBeNull();
     expect(text).toContain('manual-a');
     expect(text).toContain('No origin: members connect directly.');
     const progress = [...document.querySelectorAll('button')].find((b) =>

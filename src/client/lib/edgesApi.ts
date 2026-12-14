@@ -30,7 +30,13 @@
  * Request-body types not in the contracts are declared here (`CreateProviderBody`,
  * `RelayPatch`, …); the coordinator may lift them into the contracts later.
  */
-import { createQueries, createQuery, type QueryClient } from '@tanstack/svelte-query';
+import { waitForCountryRead } from './countryViewReads';
+import {
+  createQueries,
+  createQuery,
+  type QueryClient,
+  type QueryFunctionContext,
+} from '@tanstack/svelte-query';
 import { z } from 'zod';
 import { ApiCallError, apiClient } from './api';
 import { noteOrigins } from './edgesLive';
@@ -1441,24 +1447,28 @@ export const edgeCountriesQuery = (
 export const countryViewSummaryQuery = () =>
   createQuery(() => ({
     queryKey: edgeKeys.countryViewSummary,
-    queryFn: fetchCountryViewSummary,
+    queryFn: async ({ client, signal }) => {
+      await waitForCountryRead(client, signal);
+      return fetchCountryViewSummary();
+    },
     staleTime: 30_000,
     refetchInterval: 60_000,
   }));
 
-/** One country's view: 60 s. */
-/**
- * Several countries in full at once (the Countries tab's ways-in matrix),
- * under the same keys as the country page, so one read serves both.
- */
+/** A comparison and a country page share the same detail cache. */
+const countryViewOptions = (code: string, comparison = false) => ({
+  queryKey: edgeKeys.countryView(code),
+  queryFn: async ({ client, signal }: QueryFunctionContext) => {
+    await waitForCountryRead(client, signal, comparison);
+    return fetchCountryView(code);
+  },
+  staleTime: 30_000,
+  refetchInterval: 60_000,
+});
+
 export const countryViewsQuery = (countries: () => readonly string[]) =>
   createQueries(() => ({
-    queries: countries().map((c) => ({
-      queryKey: edgeKeys.countryView(c),
-      queryFn: () => fetchCountryView(c),
-      staleTime: 30_000,
-      refetchInterval: 60_000,
-    })),
+    queries: countries().map((c) => countryViewOptions(c, true)),
     combine: (results) => ({
       views: results.map((r) => r.data).filter((d): d is CountryViewResponse => !!d),
       pending: results.some((r) => r.isPending),
@@ -1467,12 +1477,7 @@ export const countryViewsQuery = (countries: () => readonly string[]) =>
   }));
 
 export const countryViewQuery = (country: () => string) =>
-  createQuery(() => ({
-    queryKey: edgeKeys.countryView(country()),
-    queryFn: () => fetchCountryView(country()),
-    staleTime: 30_000,
-    refetchInterval: 60_000,
-  }));
+  createQuery(() => countryViewOptions(country()));
 
 export const probeSummaryQuery = (range: () => ProbeRange) =>
   createQuery(() => {

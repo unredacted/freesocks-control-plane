@@ -17,6 +17,7 @@
   import { Switch } from '@client/components/ui/switch';
   import * as Dialog from '@client/components/ui/dialog';
   import * as Select from '@client/components/ui/select';
+  import ResponsiveTable from '../../servers/ui/ResponsiveTable.svelte';
   import * as Table from '@client/components/ui/table';
   import type { ProbeTargetAdmin } from '../../../../../shared/contracts/edges';
   import AdminListState from '../../AdminListState.svelte';
@@ -159,7 +160,7 @@
     emptyText="No custom targets. Use Add target to watch any host and port from the configured countries."
   />
 {:else}
-  <Table.Root>
+  <ResponsiveTable>
     <Table.Header>
       <Table.Row>
         <Table.Head>Label</Table.Head>
@@ -172,7 +173,7 @@
     <Table.Body>
       {#each targets.data?.targets ?? [] as t (t.id)}
         <Table.Row>
-          <Table.Cell>
+          <Table.Cell data-label="Label">
             <div class="font-medium">
               {t.label}
               {#if t.referenceFor}
@@ -183,14 +184,16 @@
             </div>
             {#if t.notes}<div class="text-xs text-muted-foreground">{t.notes}</div>{/if}
           </Table.Cell>
-          <Table.Cell class="font-mono text-xs">{t.display}</Table.Cell>
-          <Table.Cell>{PROBE_CHECK_LABELS[t.probeProtocol] ?? t.probeProtocol}</Table.Cell>
-          <Table.Cell>
+          <Table.Cell data-label="Address" class="font-mono text-xs">{t.display}</Table.Cell>
+          <Table.Cell data-label="Check">
+            {PROBE_CHECK_LABELS[t.probeProtocol] ?? t.probeProtocol}
+          </Table.Cell>
+          <Table.Cell data-label="Schedule">
             <Badge variant={t.enabled ? 'success' : 'muted'}>
               {t.enabled ? 'Every round' : 'On demand only'}
             </Badge>
           </Table.Cell>
-          <Table.Cell class="text-right whitespace-nowrap">
+          <Table.Cell data-label="Actions" data-wide class="text-right whitespace-nowrap">
             <Button
               size="sm"
               variant="outline"
@@ -223,7 +226,7 @@
         </Table.Row>
       {/each}
     </Table.Body>
-  </Table.Root>
+  </ResponsiveTable>
 {/if}
 
 <ConfirmDialog
