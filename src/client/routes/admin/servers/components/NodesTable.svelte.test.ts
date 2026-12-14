@@ -223,3 +223,38 @@ describe('NodesTable', () => {
     expect(onSort).toHaveBeenCalledWith('online');
   });
 });
+
+test('the winning issue and next step stay together without empty metric columns', () => {
+  const text = mount({
+    rows: [
+      {
+        ...base,
+        dot: 'red',
+        hint: { label: 'No address for members', next: 'Check addresses and rendering' },
+        sentence: 'Members get nothing. Check addresses and rendering.',
+        load: null,
+        bars: null,
+        modes: [],
+      },
+    ],
+  });
+  const condition = document.querySelector('.node-status')?.textContent;
+  expect(condition).toContain('No address for members');
+  expect(condition).toContain('Check addresses and rendering');
+  expect(text).not.toContain('Checks, 24 h');
+  expect(document.querySelector('.node-load, .node-modes')).toBeNull();
+});
+
+test('opening a row or its name records the same selection, while Adopt keeps its own click', () => {
+  const onOpenNode = vi.fn();
+  mount({ rows: [{ ...base, adoptable: true }], onOpenNode });
+  document.querySelector<HTMLButtonElement>('.node-action button')!.click();
+  expect(onAdopt).toHaveBeenCalledOnce();
+  expect(onOpenNode).not.toHaveBeenCalled();
+  document.querySelector<HTMLElement>('.node-status')!.click();
+  document.querySelector<HTMLAnchorElement>('.node-name a')!.click();
+  expect(onOpenNode.mock.calls).toEqual([
+    ['/admin/servers/nodes/n-1?backend=panel-a', base.key],
+    ['/admin/servers/nodes/n-1?backend=panel-a', base.key],
+  ]);
+});

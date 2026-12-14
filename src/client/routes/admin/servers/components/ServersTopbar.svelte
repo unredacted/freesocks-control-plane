@@ -1,17 +1,5 @@
 <script lang="ts">
-  /**
-   * The Servers top bar, above the tab bar on every Servers page: a search box
-   * (nodes, censored countries, addresses; ⌘K or Ctrl+K opens it from
-   * anywhere in the section) and, outside Overview, the fleet chip (one dot per node, then the
-   * Action needed count, "3 to look at", or "All working"), which opens the
-   * Overview when something is listed, else the Nodes tab.
-   *
-   * Reads the fleet through lib/fleet.svelte.ts and the Action needed list
-   * through lib/actionNeeded.svelte.ts, with one BackendFeed per backend: the
-   * queries the Overview and Nodes tabs read anyway. The count is the
-   * Overview's own issue count, never a second
-   * way of counting.
-   */
+  // Search and the shared issue count. Overview already presents its own queue.
   import Search from '@lucide/svelte/icons/search';
   import { serverSummaryQuery } from '@client/lib/serversApi';
   import FleetChip from '../ui/FleetChip.svelte';
@@ -80,29 +68,20 @@
   />
 {/each}
 
-<div
-  class={overview
-    ? 'mb-2 flex items-center justify-between gap-4'
-    : 'border-border/70 mb-3 flex items-center gap-2.5 border-b pb-2.5'}
->
-  {#if overview}<h1 class="font-display text-3xl font-bold tracking-tight">Servers</h1>{/if}
+<span class="text-muted-foreground hidden text-sm font-semibold sm:inline">/ Servers</span>
+<div class="ms-auto flex items-center sm:gap-3">
   <button
-    class:overview
     type="button"
-    class="bg-muted/40 text-muted-foreground hover:text-foreground focus-visible:ring-ring/50 flex min-h-9 max-w-[380px] min-w-0 flex-1 items-center gap-2 rounded-lg border px-2.5 text-[13px] outline-none focus-visible:ring-3"
+    aria-label="Search nodes, countries, addresses"
+    class="text-muted-foreground hover:text-foreground focus-visible:ring-ring inline-flex min-h-11 min-w-11 items-center justify-center gap-2 rounded-md text-sm focus-visible:ring-2"
     bind:this={trigger}
     aria-haspopup="dialog"
     aria-keyshortcuts={mac ? 'Meta+K' : 'Control+K'}
     onclick={() => (open = true)}
   >
-    <Search class="size-3.5 shrink-0" aria-hidden="true" />
-    {#if overview}<span class="sm:hidden">Search</span>{/if}
-    <span class={overview ? 'hidden truncate sm:inline' : 'truncate'}>
-      Search nodes, countries, addresses
-    </span>
-    <kbd
-      class="text-muted-foreground ms-auto hidden rounded border px-1.5 font-mono text-[11px] sm:inline"
-    >
+    <Search class="size-5 sm:size-4" aria-hidden="true" />
+    <span class="hidden sm:inline">Search servers</span>
+    <kbd class="hidden rounded border px-1.5 font-mono text-xs sm:inline">
       {mac ? '⌘K' : 'Ctrl K'}
     </kbd>
   </button>
@@ -110,22 +89,11 @@
     <FleetChip
       {tones}
       {words}
+      compactCount={action.summary.total}
       href={action.summary.total > 0 ? serversPaths.overview() : serversPaths.nodes()}
-      class="ms-auto"
+      class="max-sm:min-h-11 max-sm:min-w-11 max-sm:justify-center max-sm:border-none max-sm:px-1"
     />
   {/if}
 </div>
 
 <FleetSearch bind:open {fleet} {trigger} />
-
-<style>
-  button.overview {
-    flex: 0 1 auto;
-    background: var(--popover);
-  }
-  @media (min-width: 40rem) {
-    button.overview {
-      width: 20rem;
-    }
-  }
-</style>

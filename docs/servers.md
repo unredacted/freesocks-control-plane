@@ -2131,7 +2131,7 @@ section, docs/edges.md "Admin section"):
 | Tab       | Path                                                                                                                                                                                                 | What                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Overview  | `/admin/servers`                                                                                                                                                                                     | Below ("The Overview"): verdict, figures, ONE Action needed list, nodes, countries, Getting started (`?protect=1`: Front a node, `?run=<id>`: its Run step, `?account=new`: Add a provider account).                                                                                                                                                                                                                                                                                                                                    |
-| Nodes     | `/admin/servers/nodes[?backend=<slug>][&show=][&sort=][&columns=technical][&add=backend]`                                                                                                            | Below. Every node of every backend in one table, worst first, above the backend list. **Technical details** (Columns menu) is the old All origins. An origin's details are at `/admin/servers/origins/<slug>/details`.                                                                                                                                                                                                                                                                                                                  |
+| Nodes     | `/admin/servers/nodes[?backend=<slug>][&show=][&sort=][&columns=technical][&add=backend]`                                                                                                            | Below. Every node of every backend in one table, worst first, above the backend list. **Technical details** (View menu) is the old All origins. An origin's details are at `/admin/servers/origins/<slug>/details`.                                                                                                                                                                                                                                                                                                                     |
 | Countries | `/admin/servers/countries[/<CC>][?tab=]`, `/admin/servers/countries/reachability`, `/admin/servers/countries/lists`                                                                                  | Sub-views Countries, Reachability and Country lists (below, "Countries and Reachability").                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | SNIs      | `/admin/servers/snis[?country=][&sni=]`, `/admin/servers/snis/lists[/<slug>]`                                                                                                                        | **SNIs**: Action needed, then every SNI seen from one country as Preferred / Usable / Blocked, one pill each, a cell per censored country (`?sni=` opens one in a sheet). **SNI lists**: each list as a card with the transports using it, and one list's page. Over both: Find more SNIs (`?find=1[&list=\|&network=]`, a step dialog) (the SNI settings are a group of Settings -> Advanced). The old `/snis/ports`, `/snis/find[/<network>]`, `/snis/settings`, `/snis/checks` and `?settings=1` redirect. docs/edges.md "The page". |
 | Providers | `/admin/servers/providers[/<id>]`, `/admin/servers/providers/templates`                                                                                                                              | Account cards (pill, In use with spares, this month against its limit; `?add=1` adds one, `?front=1&account=` makes a test address), one account (`?tab=overview                                                                                                                                                                                                                                                                                                                                                                        | locations | settings`, docs/edges.md), and all templates (under More). |
@@ -2204,8 +2204,10 @@ nothing known the hero says "Node status could not be read". `nodesTable.test.ts
 count" and the Overview test pin it.
 
 **The top bar** (`components/ServersTopbar.svelte`, above the tab bar on every Servers page):
-the search (⌘K or Ctrl+K: nodes, censored countries, addresses, `fleetModel.ts` `searchFleet`)
-appears beside the page title on Overview. On other tabs it sits beside a fleet chip, which opens
+Servers puts the main admin navigation in a menu to leave room for the inventory. On phones
+the six section links share a selector named for the current section. Search (⌘K or Ctrl+K)
+finds nodes, censored countries and addresses (`fleetModel.ts` `searchFleet`).
+Outside Overview it sits beside a fleet chip, which opens
 the Overview when something is listed, else Nodes. Its fleet is
 `servers/lib/fleet.svelte.ts` (the Nodes table's rows).
 
@@ -2385,7 +2387,8 @@ node, one per enrolled node whose panel row is gone while it retires, and one pe
 not a backend node row (**Added by hand**: a manual address or a whole server; also a backend node
 no panel lists any more).
 
-The header shows online nodes and people connected (`fleetLine`). **Add a node** opens the
+The header shows the number listed and, on wider screens, online nodes and people
+connected (`fleetLine`). **Add a node** opens the
 existing step dialog when a backend can accept a node. Otherwise the page offers the next
 available step, such as **Set up backend**. **More** includes **Add a backend** when it is
 not already on the page, **Front a node** (`?front=1[&backend=&node=]` and `?run=<id>` for
@@ -2396,12 +2399,14 @@ backend query fails, retry it above the list while continuing to work with the a
 **All** and **Action needed** show counts for the current backend, layer and search.
 **Filters** selects a backend (`?backend=`) and the other views (`?show=` for Fronted, Direct,
 Retiring or Added by hand). Manual origins remain visible with a backend selected. Press
-`/` to search by node name, machine name, origin slug or label and Escape to clear. Browser
-Back restores the last local search in memory without sending it in a URL. **Columns**
-can hide Checks, Online, Load, Modes or Ways in (kept in this browser only) or reveal
-**Technical details** (`?columns=technical`).
+`/` to search by node name, machine name, origin slug or label and Escape to clear.
+After opening a row, **Back to results**, the Nodes section link and browser Back return
+to the original filters, sort, selected row and scroll position. The search stays in memory
+for that history entry. Direct links and reloads have a plain **Nodes** link.
+**View** can hide Checks, Online, Load, Modes or Ways in (kept in this browser only) or
+reveal **Technical details** (`?columns=technical`).
 
-The backend count jumps to **Backends** below the table. Each row shows the backend's name,
+The backend count expands **Backends** below the table and focuses its heading. Each row shows the backend's name,
 type, node count, last read and number of nodes needing action when available. **Details**
 opens the backend sheet (`BackendSheet.svelte`) with links to connection settings and affected
 nodes, an option to filter the table, backend issues and any port changes. Expand **Setup
@@ -2410,7 +2415,9 @@ and activity** for setup, encrypted twins, mode groups and recent changes.
 The default order puts the most urgent rows first, followed by work in progress, rows with
 no alerts and healthy nodes. Within each group, rows needing action come first and retiring
 nodes come last. The **Node**, **Status** and **Online** headers sort by name, urgency and
-people connected respectively (`?sort=name|online`).
+people connected respectively (`?sort=name|online`). As the table narrows it drops Checks,
+Modes, Load and Ways in, in that order. When only a stacked list fits, the sort menu beside
+the quick filters offers the same three orders.
 
 Each row identifies the node, country, machine name and, when needed, its backend. **Status**
 shows the most urgent issue from the node, its activation stage or the associated addresses.
@@ -2421,9 +2428,9 @@ run offers **Show progress**. Eligible nodes offer **Adopt**.
 
 Technical details add the old All origins columns (origin slug and kind, layers, pool, provider
 check, qualification, delivery, detector, and a row menu with Technical details, Provision an edge
-and Probe now), its filters (Members dark, Quarantined, Nothing published; `?layer=` l4 / l7), the
-"New edge work is paused" banner, the fleet tiles and the Reachability chart. Needs attention and
-Readiness are not repeated there: the Overview lists the same rows and checklist.
+and Probe now) and its filters (Members dark, Quarantined, Nothing published and `?layer=` l4 / l7).
+A pause still shows the warning and the confirmation to resume work. **View** links to the
+fleet Overview and Countries → Reachability for summaries and charts.
 `/admin/servers/origins` (and the older `/admin/edges/advanced/origins`) redirect here with the
 technical details on (`?filter=` becomes `?show=`, `?new=1` becomes `?add=origin`), and
 `/admin/edges` lands on the fronted nodes.
