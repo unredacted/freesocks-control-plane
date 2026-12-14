@@ -142,6 +142,7 @@ export interface BuildInput {
   backends: readonly BackendInput[];
   origins: readonly OriginRow[];
   statuses: ReadonlyMap<string, OriginStatus>;
+  acknowledged?: ReadonlyMap<string, ReadonlySet<string>>;
   /**
    * Backends (by id) the page does not show (the Backend chip keeps another
    * one): their nodes' origins are left out, never listed as stray origins.
@@ -275,8 +276,25 @@ function originStatusWords(status: OriginStatus | null): RowStatus | null {
   return words;
 }
 
-function originAttention(origin: OriginRow | null, status: OriginStatus | null): boolean {
-  return (status?.attention ?? false) || (origin?.needsOperator ?? 0) > 0;
+const warning = (dot?: RowDot) => dot === 'red' || dot === 'amber';
+
+function originAttention(
+  origin: OriginRow | null,
+  status: OriginStatus | null,
+  input: BuildInput,
+): boolean {
+  if (!origin) return false;
+  const kinds = input.acknowledged?.get(origin.relay.slug);
+  if (
+    kinds &&
+    status &&
+    !status.runId &&
+    !status.offline &&
+    (!origin.needsOperator || kinds.has('needs_operator')) &&
+    (!warning(status.dot) || (status.kind === 'needs-you' && status.code && kinds.has(status.code)))
+  )
+    return false;
+  return warning(status?.dot) || !!status?.attention || origin.needsOperator > 0;
 }
 
 /** The modes a node serves: its enrolled mode and extra modes, else its mode groups. */
@@ -347,11 +365,11 @@ export function buildNodeRows(input: BuildInput): NodeRow[] {
         hint: picked.hint,
         restarting: !node.online && restarting,
         attention:
-          picked.dot === 'red' ||
-          picked.dot === 'amber' ||
+          warning(w.dot) ||
+          warning(stage?.dot) ||
           waitsForWipe(intent) ||
           (b.attentionNodes?.has(node.nodeUuid) ?? false) ||
-          originAttention(origin, status),
+          originAttention(origin, status, input),
         retiring,
         adoptable: !intent,
         runId: runOf(status),
@@ -424,7 +442,7 @@ export function buildNodeRows(input: BuildInput): NodeRow[] {
       dot: words?.dot ?? 'grey',
       sentence: words?.sentence ?? '',
       hint: words?.hint,
-      attention: words?.dot === 'red' || words?.dot === 'amber' || originAttention(origin, status),
+      attention: originAttention(origin, status, input),
       retiring: false,
       adoptable: false,
       runId: runOf(status),

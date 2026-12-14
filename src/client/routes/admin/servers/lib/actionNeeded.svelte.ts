@@ -12,10 +12,11 @@
  *   incomplete  a contributing source is unavailable or out of date
  */
 import { attentionQuery, countryViewSummaryQuery, providersQuery } from '@client/lib/edgesApi';
+import { observeAlerts, useAcknowledgments } from './acknowledgments.svelte';
+import { actionQueue, overviewAlert } from './alerts';
 import { observationSummary, type Observation } from '../overview/dataAge';
 import { actionSummary, type ActionSummary } from '../overview/fleetModel';
 import {
-  groupRows,
   mergeAttention,
   splitLater,
   type BackendInput,
@@ -26,6 +27,7 @@ import {
 export interface ActionNeeded {
   readonly rows: OverviewRow[];
   readonly groups: OverviewGroup[];
+  readonly acknowledged: OverviewRow[];
   readonly summary: ActionSummary;
   readonly ready: boolean;
   readonly incomplete: boolean;
@@ -43,6 +45,7 @@ export function actionNeededReader(
     missing: string[];
   }[],
   expected: () => number,
+  backendListReady?: () => boolean,
 ): ActionNeeded {
   const attention = attentionQuery();
   const countries = countryViewSummaryQuery();
@@ -59,12 +62,47 @@ export function actionNeededReader(
     }),
   );
   // One per line of Action needed: a kind on three nodes is one line. "For later" is not counted.
-  const groups = $derived(groupRows(splitLater(rows).now));
+  const prefs = useAcknowledgments();
+  const queue = $derived(actionQueue(rows, prefs()));
+  const groups = $derived(queue.groups);
+
+  // Only the persistent top bar observes the full feeds. The page, node and
+  // backend views may be filtered or unmount during navigation.
+  if (backendListReady) {
+    const live = $derived(splitLater(rows).now);
+    for (const source of ['edge', 'country', 'provider', 'servers', 'snis'] as const) {
+      observeAlerts(
+        () => source,
+        () => {
+          const query =
+            source === 'edge'
+              ? attention
+              : source === 'country'
+                ? countries
+                : source === 'provider'
+                  ? providers
+                  : null;
+          if (query) {
+            if (!query.data || query.isError || query.isFetching) return null;
+          } else if (
+            !backendListReady() ||
+            reports().length !== expected() ||
+            reports().some((r) => r.pending || r.missing.length || r.input.readFailed)
+          )
+            return null;
+          return live.filter((row) => row.source === source).map(overviewAlert);
+        },
+      );
+    }
+  }
   const summary = $derived(actionSummary(groups.map((g) => g.severity)));
 
   return {
     get rows() {
       return rows;
+    },
+    get acknowledged() {
+      return queue.acknowledged;
     },
     get groups() {
       return groups;

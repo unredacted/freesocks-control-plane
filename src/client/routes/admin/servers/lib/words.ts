@@ -262,6 +262,7 @@ export function nodeRestarting(
 export interface AttentionRow {
   /** Stable key for lists. */
   key: string;
+  condition?: unknown;
   text: string;
   /** Where the row leads; absent = the text is the whole point. */
   nodeUuid?: string;
@@ -281,6 +282,7 @@ export function needsYou(
       if (i.realityPublicKeyMismatch)
         out.push({
           key: `key:${n.nodeUuid}:${i.tag}`,
+          condition: [i.transportUuid, n.profile?.changedAt, i.realityPublicKey],
           text: `The stored public key for ${i.tag} on ${n.name} does not match its private key. Members given it cannot connect.`,
           nodeUuid: n.nodeUuid,
         });
@@ -288,11 +290,13 @@ export function needsYou(
     if (p.foreignEditAt)
       out.push({
         key: `edit:${p.profileUuid}`,
+        condition: p.foreignEditAt,
         text: `${p.name} was edited on the backend, so this page may be out of date. Check it, then press Seen it. Until then, any node FCP manages on it closes for maintenance at its next check.`,
       });
   if (tree.unattached.addresses.length > 0)
     out.push({
       key: 'unattached-addresses',
+      condition: [...tree.unattached.addresses].sort(),
       text: `${list(tree.unattached.addresses)} ${tree.unattached.addresses.length === 1 ? 'points' : 'point'} at a transport no node serves. People given ${tree.unattached.addresses.length === 1 ? 'it' : 'them'} cannot connect.`,
     });
   return out;

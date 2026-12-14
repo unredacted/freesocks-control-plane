@@ -610,6 +610,7 @@ export function dayGroups<E extends ActivityLike>(
 
 export interface NodeProblem {
   key: string;
+  condition?: unknown;
   severity: 'critical' | 'warning' | 'info';
   title: string;
   fact: string;
@@ -619,7 +620,7 @@ export interface ProblemsInput {
   /** `nodeWords(node)`: the node's own state. */
   status?: { dot: 'green' | 'amber' | 'red' | 'blue' | 'grey'; sentence: string };
   /** `needsYou(tree)` rows about this node. */
-  needs: readonly { key: string; text: string }[];
+  needs: readonly { key: string; text: string; condition?: unknown }[];
   /** `nodeNotes(node)`. */
   notes: readonly string[];
 }
@@ -646,6 +647,7 @@ export function nodeProblems(input: ProblemsInput): NodeProblem[] {
   for (const n of input.needs)
     out.push({
       key: n.key,
+      condition: n.condition,
       severity: n.key.startsWith('key:') ? 'critical' : 'warning',
       title: n.key.startsWith('key:') ? 'Key does not match' : 'Address with no node',
       fact: n.text,

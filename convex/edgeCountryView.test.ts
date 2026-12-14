@@ -314,6 +314,23 @@ describe('the country view', () => {
     expect((await t.fetch('/api/v1/admin/edges/countries/summary')).status).toBe(401);
   });
 
+  test('the summary identifies an affected set without listing the origins', async () => {
+    const { t, works, blocked } = await setup();
+    const read = () => t.query(internal.edgeCountryView.summaryRow, { country: 'IR' });
+    expect((await read())?.affectedDigest).toBeUndefined();
+    await t.run(async (ctx) => {
+      const first = await ctx.db.get(blocked);
+      await ctx.db.patch(works, {
+        countryState: first!.countryState,
+        reachability: first!.reachability,
+      });
+    });
+    const atRisk = await read();
+    expect(atRisk?.totals.originsAtRisk).toBe(1);
+    expect(atRisk?.affectedDigest).toMatch(/^[a-f0-9]{64}$/);
+    expect((await read())?.affectedDigest).toBe(atRisk?.affectedDigest);
+  });
+
   test('one count: the Countries cards and the ways-in matrix agree with the totals', async () => {
     const { t } = await setup();
     const cookie = await adminCookie(t);

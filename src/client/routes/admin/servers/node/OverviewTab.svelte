@@ -21,6 +21,15 @@
   import type { AttentionItem } from '../../edges/lib/attention';
   import Card from '../ui/Card.svelte';
   import KvRow from '../ui/KvRow.svelte';
+  import {
+    alertFor,
+    observeAlerts,
+    partitionAlerts,
+    useAcknowledgments,
+  } from '../lib/acknowledgments.svelte';
+  import { edgeAlert, keyAlert } from '../lib/alerts';
+  import Acknowledge from '../ui/Acknowledge.svelte';
+  import Acknowledged from '../ui/Acknowledged.svelte';
   import ProblemRow from '../ui/ProblemRow.svelte';
   import StatTiles from '../ui/StatTiles.svelte';
   import { NODE_PAGE_EMPTY } from '../lib/nodePageWords';
@@ -38,6 +47,8 @@
     notices?: Snippet;
     lifecycle?: Snippet;
     cells: readonly WayCell[];
+    backend?: string;
+    nodeUuid?: string;
     problems: readonly NodeProblem[];
     edgeItems: AttentionItem[];
     onAttention?: (item: AttentionItem) => void | Promise<unknown>;
@@ -59,8 +70,10 @@
     notices,
     lifecycle,
     cells,
-    problems,
-    edgeItems,
+    backend,
+    nodeUuid,
+    problems: allProblems,
+    edgeItems: allEdgeItems,
     onAttention,
     waysHref,
     transportsHref,
@@ -74,6 +87,22 @@
     activityHref,
   }: Props = $props();
 
+  const prefs = useAcknowledgments();
+  const source = $derived(`node:${backend}:${nodeUuid}`);
+  function identify(p: NodeProblem) {
+    // A backend key mismatch is the very same alert as in Overview and the drawer.
+    return p.key.startsWith('key:')
+      ? keyAlert(backend ?? '', p, p.fact)
+      : alertFor(source, p, p.title, p.fact);
+  }
+  observeAlerts(
+    () => source,
+    () => allProblems.map(identify),
+  );
+  const own = $derived(partitionAlerts(allProblems, identify, prefs()));
+  const edges = $derived(partitionAlerts(allEdgeItems, edgeAlert, prefs()));
+  const edgeItems = $derived(edges.pending);
+  const problems = $derived(own.pending);
   const count = $derived(problems.length + edgeItems.length);
   const worst = $derived(
     [...problems.map((p) => p.severity), ...edgeItems.map((i) => i.severity)].reduce<
@@ -100,10 +129,10 @@
 
   {#if lifecycle}{@render lifecycle()}{/if}
 
-  {#if count}
+  {#if allProblems.length || allEdgeItems.length}
     <Card
       class="bg-popover"
-      label="Action needed"
+      label={count ? 'Action needed' : 'Alerts'}
       icon={CircleAlert}
       count={count > 0 ? count : null}
       countTone={worst === 'critical' ? 'bad' : worst === 'warning' ? 'warn' : 'muted'}
@@ -115,21 +144,28 @@
               items={edgeItems}
               onAction={onAttention}
               layout="bare"
+              acknowledge="full"
               openFirst={edgeFirst}
             />
           {/if}
         {/snippet}
         {#if edgeFirst}{@render attention()}{/if}
         {#each problems as p (p.key)}
-          <ProblemRow
-            severity={p.severity}
-            title={p.title}
-            fact={p.fact}
-            flush
-            href={transportsHref}
-          />
+          <div class="flex flex-wrap items-center">
+            <div class="min-w-0 flex-1 basis-72">
+              <ProblemRow
+                severity={p.severity}
+                title={p.title}
+                fact={p.fact}
+                flush
+                href={transportsHref}
+              />
+            </div>
+            <div class="px-4 max-sm:ps-[58px]"><Acknowledge items={[identify(p)]} compact /></div>
+          </div>
         {/each}
         {#if !edgeFirst}{@render attention()}{/if}
+        <Acknowledged items={[...edges.acknowledged, ...own.acknowledged]} />
       </div>
     </Card>
   {/if}

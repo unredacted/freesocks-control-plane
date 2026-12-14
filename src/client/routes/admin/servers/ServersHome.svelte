@@ -79,7 +79,11 @@
     serverErrorWords,
   } from './lib/words';
 
+  import { acknowledgedOrigins, keyAlert } from './lib/alerts';
+  import { useAcknowledgments } from './lib/acknowledgments.svelte';
+
   const qc = useQueryClient();
+  const prefs = useAcknowledgments();
   const summary = serverSummaryQuery();
   const edgeSummary = edgeSummaryQuery();
   const attention = attentionQuery();
@@ -169,7 +173,11 @@
           instance: { id: instance.id, slug: instance.slug, name: instance.name },
           nodes: tree.nodes,
           intents,
-          attentionNodes: new Set(needsYou(tree).flatMap((r) => (r.nodeUuid ? [r.nodeUuid] : []))),
+          attentionNodes: new Set(
+            needsYou(tree).flatMap((r) =>
+              r.nodeUuid && !prefs().has(keyAlert(instance.slug, r, r.text)) ? [r.nodeUuid] : [],
+            ),
+          ),
           restarting: (node, intent) => nodeRestarting(intent, applying.has(node.nodeUuid), now),
         },
       ];
@@ -181,6 +189,7 @@
       backends: backendInputs,
       origins: edgeSummary.data?.relays ?? [],
       statuses,
+      acknowledged: acknowledgedOrigins(attention.data?.items ?? [], prefs()),
       hiddenBackendIds,
     }),
   );

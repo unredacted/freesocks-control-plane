@@ -52,6 +52,9 @@
     codeLabel,
     providerAnswerWords,
   } from '@client/lib/edgeCodes';
+  import Acknowledge from '../../servers/ui/Acknowledge.svelte';
+  import { edgeAlert } from '../../servers/lib/alerts';
+  import { useAcknowledgments } from '../../servers/lib/acknowledgments.svelte';
   import IssueRow from './IssueRow.svelte';
   import ConfirmDialog from './ConfirmDialog.svelte';
   import {
@@ -74,6 +77,7 @@
     layout?: 'list' | 'bare' | 'nested';
     sharedCode?: string | null;
     openFirst?: boolean;
+    acknowledge?: 'compact' | 'full';
     class?: string;
   }
   let {
@@ -84,9 +88,11 @@
     layout = 'list',
     sharedCode = null,
     openFirst = false,
+    acknowledge,
     class: className,
   }: Props = $props();
 
+  const prefs = useAcknowledgments();
   let showAll = $state(false);
   const shown = $derived(max !== undefined && !showAll ? items.slice(0, max) : items);
 
@@ -158,7 +164,12 @@
     {@const nestedLine = [item.listenerTag ? transportName(item.listenerTag) : null, brief]
       .filter(Boolean)
       .join(' · ')}
-    {@const hasDetails = showExplain || showCode || !!answer || (!!facts && facts !== brief)}
+    {@const hasDetails =
+      (!!acknowledge && !!prefs().key) ||
+      showExplain ||
+      showCode ||
+      !!answer ||
+      (!!facts && facts !== brief)}
     {#snippet details()}
       {#if showExplain}<p>{explain}</p>{/if}
       {#if showCode && item.code}
@@ -175,6 +186,10 @@
         <p><span class="text-foreground font-medium">What to do:</span> {fix}</p>
       {/if}
       {#if facts && facts !== brief}<p class="text-xs">{facts}</p>{/if}
+      {#if acknowledge}<Acknowledge
+          items={[edgeAlert(item)]}
+          compact={acknowledge === 'compact'}
+        />{/if}
     {/snippet}
     {#snippet button()}
       <Button

@@ -12,6 +12,8 @@ import type { NodeView } from '@shared/contracts/servers';
 import { attentionQuery, countryViewSummaryQuery, edgeSummaryQuery } from '@client/lib/edgesApi';
 import { intentsListsQuery, serverSummaryQuery, serverTreesQuery } from '@client/lib/serversApi';
 import { statusIndex } from '../../edges/overview/derive';
+import { acknowledgedOrigins } from './alerts';
+import { useAcknowledgments } from './acknowledgments.svelte';
 import { nodeKey } from '../overview/fleetModel';
 import { buildNodeRows, type BackendInput, type NodeRow } from './nodesTable';
 
@@ -26,6 +28,7 @@ export interface Fleet {
 }
 
 export function fleetReader(): Fleet {
+  const prefs = useAcknowledgments();
   const summary = serverSummaryQuery();
   const edgeSummary = edgeSummaryQuery();
   const attention = attentionQuery();
@@ -53,6 +56,7 @@ export function fleetReader(): Fleet {
       backends,
       origins: edgeSummary.data?.relays ?? [],
       statuses: statusIndex(attention.data?.origins),
+      acknowledged: acknowledgedOrigins(attention.data?.items ?? [], prefs()),
     }),
   );
   const nodes = $derived(

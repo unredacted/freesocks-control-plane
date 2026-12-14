@@ -4,7 +4,7 @@
   import { serverSummaryQuery } from '@client/lib/serversApi';
   import FleetChip from '../ui/FleetChip.svelte';
   import BackendFeed, { type BackendReport } from '../overview/BackendFeed.svelte';
-  import { fleetChipWords, fleetTones } from '../overview/fleetModel';
+  import { fleetChipWords, fleetTones, reviewTones } from '../overview/fleetModel';
   import { actionNeededReader } from '../lib/actionNeeded.svelte';
   import { fleetReader } from '../lib/fleet.svelte';
   import { serversPaths } from '../lib/routes';
@@ -29,8 +29,16 @@
   const action = actionNeededReader(
     () => backendReports,
     () => feedBackends.length,
+    () => !!servers.data && !servers.isError && !servers.isFetching,
   );
-  const words = $derived(fleetChipWords(action.summary, tones, action.incomplete));
+  const words = $derived(
+    fleetChipWords(
+      action.summary,
+      reviewTones(fleet.rows),
+      action.incomplete,
+      action.acknowledged[0]?.severity,
+    ),
+  );
 
   let trigger = $state<HTMLButtonElement>();
   let open = $state(false);
@@ -92,7 +100,7 @@
       {tones}
       {words}
       compactCount={action.summary.total}
-      href={action.summary.total > 0 || action.summary.notes > 0
+      href={action.summary.total > 0 || action.summary.notes > 0 || action.acknowledged.length > 0
         ? serversPaths.overview()
         : serversPaths.nodes()}
       class="max-sm:min-h-11 max-sm:min-w-11 max-sm:justify-center max-sm:border-none max-sm:px-1"

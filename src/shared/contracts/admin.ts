@@ -633,6 +633,11 @@ export const AdminCredentialsResponse = z.object({ credentials: z.array(AdminCre
  * Ansible post-deploy health-gate.
  */
 export const AdminStatusSummary = z.object({
+  /** Personal browser preferences. Absent for automation and on older servers. */
+  preferenceScope: z
+    .string()
+    .regex(/^[a-f0-9]{64}$/)
+    .optional(),
   users: z.object({
     active: z.number().int().nonnegative(),
     grace: z.number().int().nonnegative(),

@@ -21,7 +21,10 @@
   import ServersTopbar from './components/ServersTopbar.svelte';
   import SettingsNav from './components/SettingsNav.svelte';
   import { backendOf, resolveSectionRoute, tabOf } from './lib/routes';
+  import { provideAcknowledgments } from './lib/acknowledgments.svelte';
 
+  let { preferenceScope }: { preferenceScope?: string } = $props();
+  provideAcknowledgments(() => preferenceScope);
   const section = $derived(resolveSectionRoute(router.pathname));
   const summary = serverSummaryQuery();
   // The Nodes tab keeps the backend server the URL names (none: every backend).

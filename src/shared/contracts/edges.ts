@@ -2266,6 +2266,7 @@ export const CountryViewSummaryResponse = z.object({
       listed: CountryViewListed,
       probes: CountryViewCoverage.default(noCoverage),
       totals: CountryViewTotals,
+      affectedDigest: z.string().optional(),
       /** The worst share of members there on an address blocked there (null: nothing rendered). */
       worstOnBlocked: z.number().nullable(),
       /** Locations meant for it, and how many of them are blocked there. */

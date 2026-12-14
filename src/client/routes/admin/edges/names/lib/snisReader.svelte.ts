@@ -9,8 +9,12 @@ import { familiesQuery, sniConfigQuery, sniKeys } from '@client/lib/sniApi';
 import { familyDetailsQueries } from '@client/lib/sniPageApi';
 import { fetchSniPreferences, sniPreferenceKeys } from '@client/lib/sniPreferencesApi';
 import type { SniPreferenceView } from '../../../../../../shared/contracts/sniPreferences';
-import { ranksOf, sniProblems } from './snisModel';
+import { alertFor, observeAlerts } from '../../../servers/lib/acknowledgments.svelte';
+import { ranksOf, sniProblems, listProblems, type SniProblem } from './snisModel';
 import { countryTabs, pageNames } from './sniPageWords';
+
+export const sniAlert = (p: SniProblem) =>
+  alertFor('sni-problem', p, p.title, [p.subject, p.fact].filter(Boolean).join(' · '));
 
 export function snisReader() {
   const qc = useQueryClient();
@@ -30,6 +34,23 @@ export function snisReader() {
   const views = $derived(orders.filter((v): v is SniPreferenceView => !!v));
   const ranks = $derived(ranksOf(views));
   const problems = $derived(sniProblems(names, views));
+  observeAlerts(
+    () => 'sni-problem',
+    () => {
+      if (
+        !families.data ||
+        families.isError ||
+        !config.data ||
+        config.isError ||
+        details.pending ||
+        Object.keys(details.errorOf).length ||
+        views.length !== tabs.length
+      )
+        return null;
+      const lists = details.details.flatMap((detail) => listProblems(detail, []));
+      return [...problems, ...lists].map(sniAlert);
+    },
+  );
 
   return {
     config,

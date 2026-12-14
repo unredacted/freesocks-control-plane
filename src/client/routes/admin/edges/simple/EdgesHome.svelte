@@ -50,6 +50,8 @@
   import { observationSummary, providerChecks } from '../../servers/overview/dataAge';
   import FleetPreview from '../../servers/overview/FleetPreview.svelte';
   import { serverKeys, serverSummaryQuery } from '@client/lib/serversApi';
+  import { acknowledgedOrigins } from '../../servers/lib/alerts';
+  import { useAcknowledgments } from '../../servers/lib/acknowledgments.svelte';
   import { actionNeededReader } from '../../servers/lib/actionNeeded.svelte';
   import ActionNeeded from '../../servers/overview/ActionNeeded.svelte';
   import BackendFeed, { type BackendReport } from '../../servers/overview/BackendFeed.svelte';
@@ -61,7 +63,7 @@
     type StartStep,
     countryCards,
     fleetNodeCounts,
-    fleetTones,
+    reviewTones,
     gettingStarted,
     heroStats,
     nodeKey,
@@ -130,6 +132,7 @@
   );
 
   // --- Action needed: the same list (and count) as the top bar's fleet chip
+  const prefs = useAcknowledgments();
   const action = actionNeededReader(
     () => backendReports,
     () => feedBackends.length,
@@ -209,6 +212,7 @@
       origins: summary.data?.relays ?? [],
       hiddenBackendIds,
       statuses: statusIndex(attention.data?.origins),
+      acknowledged: acknowledgedOrigins(attention.data?.items ?? [], prefs()),
     }),
   );
   const lines = $derived(nodeLines(rows, nodeIndex));
@@ -242,10 +246,11 @@
   );
   const verdict = $derived(
     overviewVerdict({
-      tones: fleetTones(rows),
+      tones: reviewTones(rows),
       countries: countries.data?.countries,
       nodes: nodeCounts,
       severities: groups.map((g) => g.severity),
+      acknowledged: action.acknowledged[0]?.severity,
       incomplete,
       stale: age.stale,
       nodesUnread,

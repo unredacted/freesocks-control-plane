@@ -82,6 +82,8 @@ export interface VerdictInput {
   nodes: { online: number; total: number; offline?: number } | null;
   /** The severity of each Action needed line ("For later" left out). */
   severities: readonly Severity[];
+  /** A personal acknowledgment does not establish good health. */
+  acknowledged?: Severity;
   /** A failed contributing read prevents a healthy verdict. */
   incomplete: boolean;
   /** A backend's panel could not be read. */
@@ -125,6 +127,8 @@ export function overviewVerdict(v: VerdictInput): Verdict {
   if (a.warnings > 0) return { tone: 'warn', label: plural(a.warnings, 'warning') };
   if (warning) return warning;
   if (v.countries?.some(countryBlocks)) return { tone: 'warn', label: 'Country blocks detected' };
+  if (v.acknowledged && v.acknowledged !== 'info')
+    return { label: 'Acknowledged', tone: v.acknowledged === 'critical' ? 'bad' : 'warn' };
   if (a.notes > 0) return { tone: 'info', label: plural(a.notes, 'note') };
   if (!v.anyBackend) return { tone: 'muted', label: 'Not set up yet' };
   if (!nodes) return { tone: 'muted', label: 'No nodes yet' };
@@ -562,6 +566,11 @@ const DOT_TONE: Record<RowDot, UiTone> = {
 export const fleetTones = (rows: ReadonlyArray<Pick<NodeRow, 'dot'>>): UiTone[] =>
   rows.map((r) => DOT_TONE[r.dot]);
 
+export const reviewTones = (rows: readonly Pick<NodeRow, 'dot' | 'attention'>[]): UiTone[] =>
+  rows.map((r) =>
+    !r.attention && (r.dot === 'amber' || r.dot === 'red') ? 'muted' : DOT_TONE[r.dot],
+  );
+
 /**
  * The fleet chip's words: the Action needed count (`actionSummary`, the same
  * number as the Overview's queue), else what the dots say.
@@ -571,12 +580,16 @@ export function fleetChipWords(
   a: ActionSummary,
   tones: readonly UiTone[],
   incomplete: boolean,
+  acknowledged?: Severity,
 ): { label: string; tone: UiTone } {
   if (a.total > 0) return { label: plural(a.total, 'issue'), tone: a.tone };
   if (tones.length === 0) return { label: 'No nodes', tone: 'muted' };
   if (incomplete) return { label: 'Not all read', tone: 'muted' };
   const warning = nodeWarning(tones);
   if (warning) return { label: 'Check nodes', tone: warning.tone };
+  // Keep the zero-count chip short enough for the mobile navigation.
+  if (acknowledged && acknowledged !== 'info')
+    return { label: 'Reviewed', tone: acknowledged === 'critical' ? 'bad' : 'warn' };
   if (a.notes) return { label: plural(a.notes, 'note'), tone: 'info' };
   if (tones.includes('ok')) return { label: 'All working', tone: 'ok' };
   return { label: 'Not checked yet', tone: 'muted' };

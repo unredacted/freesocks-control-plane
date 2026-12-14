@@ -266,6 +266,8 @@ describe('a list with a site per SNI on a transport whose router is off', () => 
     expect(namesNeedsYou({ switches: on, transports: [waits()] })).toEqual([
       {
         transport: 'VLESS REALITY',
+        binding: 'b-1',
+        generation: 2,
         key: 'names-router:t-1',
         text: 'VLESS REALITY: 3 checked SNIs wait for its router. Turn the router on from the SNI list.',
         family: 'vless-reality',
@@ -365,6 +367,8 @@ describe('Action needed', () => {
     waiting.nodes[0]!.waitingTest = 1;
     expect(namesNeedsYou({ switches: on, transports: [waiting] })).toEqual([
       {
+        binding: 'b-1',
+        generation: 2,
         key: 'names-test:t-1:node-one',
         transport: 'VLESS REALITY',
         text: 'VLESS REALITY on node-one: 1 SNI waits for a test.',
@@ -434,6 +438,8 @@ describe('Action needed', () => {
     ];
     expect(namesNeedsYou({ switches: on, transports: [t] })).toMatchObject([
       {
+        binding: 'b-1',
+        generation: 2,
         key: 'names-test:t-1:node-one',
         text: 'VLESS REALITY on node-one: 1 SNI waits for a test.',
       },

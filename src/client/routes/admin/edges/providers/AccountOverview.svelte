@@ -12,6 +12,9 @@
   import { accountAuditHref } from '../../servers/lib/serverAudit';
   import Card from '../../servers/ui/Card.svelte';
   import Flag from '../../servers/ui/Flag.svelte';
+  import type { Alert } from '../../servers/lib/acknowledgments.svelte';
+  import Acknowledge from '../../servers/ui/Acknowledge.svelte';
+  import Acknowledged from '../../servers/ui/Acknowledged.svelte';
   import ProblemRow from '../../servers/ui/ProblemRow.svelte';
   import MonthlyCost from './MonthlyCost.svelte';
   import StatusPill from '../../servers/ui/StatusPill.svelte';
@@ -33,8 +36,10 @@
     counts: (Counts & { allocationsToday?: number; dailyAllocationBudget?: number }) | null;
     onProblem: (p: AccountProblem) => void;
     problems: AccountProblem[];
+    identify: (p: AccountProblem) => Alert;
+    acknowledged: Alert[];
   }
-  let { account: a, counts, onProblem, problems }: Props = $props();
+  let { account: a, counts, onProblem, problems, identify, acknowledged }: Props = $props();
 
   const fronts = $derived(holdsAddresses(a));
   const location = $derived(a.locations.length === 1 ? a.locations[0] : null);
@@ -93,15 +98,22 @@
 {/snippet}
 
 <div class="space-y-4 [overflow-wrap:anywhere]">
-  {#if problems.length > 0}
-    <Card label="Action needed" icon={AlertTriangle} count={problems.length} countTone="warn">
+  {#if problems.length || acknowledged.length}
+    <Card
+      label={problems.length ? 'Action needed' : 'Alerts'}
+      icon={AlertTriangle}
+      count={problems.length || null}
+      countTone="warn"
+    >
       {#each problems as p (p.key)}
         <ProblemRow severity={SEVERITY[p.tone]} title={p.title} fact={p.fact}>
           {#snippet action()}
             <Button size="sm" variant="outline" onclick={() => onProblem(p)}>{p.button}</Button>
           {/snippet}
+          {#snippet body()}<Acknowledge items={[identify(p)]} />{/snippet}
         </ProblemRow>
       {/each}
+      <Acknowledged items={acknowledged} />
     </Card>
   {/if}
 
