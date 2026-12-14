@@ -5,7 +5,8 @@
    * an operator can prioritize, then alternatives and exceptions.
    *
    *   Preferred    that country's order: numbered, drag or Up / Down to change
-   *                it (saved at once, `PUT sni/preferences`)
+   *                it (saved at once, `PUT sni/preferences`); places that share
+   *                one priority are drawn as one group that rotates (lib/ties.ts)
    *   Usable       a transport can hand it out there; its menu's Prefer puts one last
    *                in the order
    *   Blocked      it will not work: marked blocked, blocked there, refused,
@@ -466,6 +467,7 @@
                 label={`Preferred ${inPlace(country)}, in order`}
                 onOpen={(n) => (sniParam.value = n)}
                 onReorder={query ? undefined : (next) => void saveOrder(country, next)}
+                spread={shownPrefs?.spread}
                 action={preferredAction}
               />
             </div>

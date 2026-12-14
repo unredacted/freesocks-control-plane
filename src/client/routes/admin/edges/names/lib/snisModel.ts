@@ -1,8 +1,8 @@
 /**
  * The SNIs tab as the Servers rehaul draws it (pure, unit-tested in
  * snisModel.test.ts): every SNI in one of four groups, each row with ONE
- * state pill and a cell per censored country (works, blocked, reported, or
- * its place in that country's order); the problems worth an operator's time;
+ * state pill and a cell per censored country (works, blocked, may work, may
+ * be blocked, reported, or its place in that country's order); the problems worth an operator's time;
  * and each SNI list as a card.
  *
  *   Preferred   the picked country's order (sni/preferences)
@@ -37,6 +37,12 @@ import {
   type PageName,
 } from './sniPageWords';
 import { CHECK_WORDS } from './words';
+import {
+  SNI_STATUS_WORDS,
+  factsOfNameRow,
+  sniStatus,
+  type SniStatusTone,
+} from '../../lib/sniStatus';
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
@@ -223,7 +229,7 @@ export function ranksOf(views: readonly (SniPreferenceView | null | undefined)[]
   return out;
 }
 
-export type CellTone = 'ok' | 'warn' | 'bad' | 'none';
+export type CellTone = SniStatusTone;
 export interface CountryCell {
   cc: string;
   tone: CellTone;
@@ -239,27 +245,24 @@ export function ordinal(n: number): string {
   return `${n}${teen ? 'th' : (['th', 'st', 'nd', 'rd'][n % 10] ?? 'th')}`;
 }
 
-/** One cell per censored country: what is known there, and its place in that country's order. */
+/**
+ * One cell per censored country: what is known there (the one rule,
+ * ../../lib/sniStatus.ts, the same word a country's SNIs tab shows), and its
+ * place in that country's order.
+ */
 export function countryCells(
   r: SniNameRow,
   curated: readonly string[],
   ranks: Ranks,
 ): CountryCell[] {
   return curated.map((cc) => {
-    const tone: CellTone = r.blockedIn.includes(cc)
-      ? 'bad'
-      : r.provenIn.includes(cc)
-        ? 'ok'
-        : r.suspectIn.includes(cc)
-          ? 'warn'
-          : 'none';
+    const { label: word, tone } = SNI_STATUS_WORDS[sniStatus(factsOfNameRow(r, cc))];
     const rank = ranks.get(cc)?.get(r.name) ?? null;
-    const word = { bad: 'blocked', ok: 'works', warn: 'reported', none: 'not known' }[tone];
     return {
       cc,
       tone,
       rank,
-      label: `${placeName(cc)}: ${rank ? `preferred ${ordinal(rank)}, ` : ''}${word}`,
+      label: `${placeName(cc)}: ${rank ? `preferred ${ordinal(rank)}, ` : ''}${word.toLowerCase()}`,
     };
   });
 }
@@ -621,10 +624,14 @@ export function usedByWords(bindings: number, read: { transports: number; nodes:
 }
 
 /** The list's one pill: off, then blocked SNIs, then not used, else how many work. */
+/**
+ * A list's pill: off, then not used (no transport holds it, so what it holds
+ * reaches no member, blocked SNIs included), then blocked, else how many work.
+ */
 export function listPill(enabled: boolean, bindings: number, view: SnisView): Pill {
   if (!enabled) return { kind: 'muted', label: 'Off' };
+  if (bindings === 0) return { kind: 'muted', label: 'Not used' };
   if (view.counts.blocked > 0) return { kind: 'warn', label: `${view.counts.blocked} unavailable` };
-  if (bindings === 0) return { kind: 'muted', label: 'Not used yet' };
   const works = view.counts.preferred + view.counts.usable;
   return { kind: works > 0 ? 'ok' : 'warn', label: `${works} eligible` };
 }
@@ -658,6 +665,11 @@ export function listCard(
     }),
     view,
   };
+}
+
+/** SNI lists in use first, then the ones no transport uses; each part keeps its order. */
+export function usedFirst<T>(lists: readonly T[], bindings: (l: T) => number): T[] {
+  return [...lists.filter((l) => bindings(l) > 0), ...lists.filter((l) => bindings(l) === 0)];
 }
 
 // --- 24 h bars --------------------------------------------------------------------------------

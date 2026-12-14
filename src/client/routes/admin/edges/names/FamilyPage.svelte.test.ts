@@ -387,8 +387,12 @@ describe('its SNIs, and its pill', () => {
   });
 
   test('the pill and the Unavailable chip count the same SNIs', async () => {
+    const data = detail('fam-a', 'Family A');
     answers[`${BASE}/families/fam-a`] = {
-      ...detail('fam-a', 'Family A'),
+      ...data,
+      // In use: an unused list's pill says "Not used" first.
+      family: { ...data.family, bindings: 1 },
+      bindings: [{ id: 'b', backendSlug: 'backend-a', inboundTag: 'FREEDOM_REALITY' }],
       names: [
         sni('a.example'),
         sni('b.example'),

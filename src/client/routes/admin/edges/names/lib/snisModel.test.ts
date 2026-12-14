@@ -9,6 +9,7 @@ import {
   fixLabel,
   listCard,
   listPill,
+  usedFirst,
   listProblems,
   listView,
   mergeWorst,
@@ -364,11 +365,28 @@ describe('a list', () => {
     expect(view.rows.preferred[0]!.cells[0]!.rank).toBe(1);
   });
 
-  test('the pill: off first, then blocked, then not used, else how many work', () => {
+  test('the pill: off first, then not used, then blocked, else how many work', () => {
     const clean = listView(detail('c', [row('a.example')]), CURATED, new Map());
+    const blocked = listView(
+      detail('b', [row('a.example', { status: 'burned' })]),
+      CURATED,
+      new Map(),
+    );
     expect(listPill(false, 1, clean)).toEqual({ kind: 'muted', label: 'Off' });
-    expect(listPill(true, 0, clean)).toEqual({ kind: 'muted', label: 'Not used yet' });
+    expect(listPill(true, 0, clean)).toEqual({ kind: 'muted', label: 'Not used' });
+    expect(listPill(true, 0, blocked)).toEqual({ kind: 'muted', label: 'Not used' });
+    expect(listPill(true, 1, blocked).kind).toBe('warn');
     expect(listPill(true, 1, clean)).toEqual({ kind: 'ok', label: '1 eligible' });
+  });
+
+  test('lists in use first, unused ones sink and keep their order', () => {
+    const lists = [
+      { slug: 'a', bindings: 0 },
+      { slug: 'b', bindings: 2 },
+      { slug: 'c', bindings: 0 },
+      { slug: 'd', bindings: 1 },
+    ];
+    expect(usedFirst(lists, (l) => l.bindings).map((l) => l.slug)).toEqual(['b', 'd', 'a', 'c']);
   });
 
   test('which transports use it, on how many nodes', () => {

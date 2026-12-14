@@ -5,8 +5,15 @@ import type {
   CountryViewResponse,
   CountryViewSni,
 } from '@shared/contracts/edges';
-import { STATE_WORDS } from './words';
 import type { PillKind } from '../../servers/ui/parts';
+import {
+  SNI_STATUS_WORDS,
+  factsOfCountryName,
+  sniStatus,
+  type SniStatusTone,
+} from '../lib/sniStatus';
+
+const KIND: Record<SniStatusTone, PillKind> = { ok: 'ok', bad: 'bad', warn: 'warn', none: 'muted' };
 
 interface Entry {
   node: CountryViewOrigin;
@@ -45,36 +52,27 @@ export function countrySniRows(view: CountryViewResponse, nodeId = '') {
   }
   return [...groups].map(([name, { summary, entries }]) => {
     const source = summary ?? entries[0]!.sni;
+    // One word per SNI and country, by the rule the SNIs page reads
+    // (../lib/sniStatus.ts). Transports that disagree keep that word and say so.
+    const reported = entries.some(({ sni }) => sni.reports?.suspect);
+    const status = sniStatus(factsOfCountryName(source, reported));
+    const { label, tone } = SNI_STATUS_WORDS[status];
     const mixed = entries.some(
       ({ sni }) => sni.state !== source.state || sni.basis !== source.basis,
     );
-    const suggested = source.basis === 'checks';
-    const label = mixed
-      ? 'Mixed'
-      : suggested
-        ? source.state === 'blocked'
-          ? 'May be blocked'
-          : 'May work'
-        : STATE_WORDS[source.state].label;
-    const kind: PillKind =
-      mixed || suggested
-        ? 'warn'
-        : source.state === 'blocked'
-          ? 'bad'
-          : source.state === 'proven'
-            ? 'ok'
-            : 'muted';
     const coverFailed = entries.some(({ sni }) => sni.qualified === false);
     return {
       name,
       summary,
       entries,
       source,
+      status,
       label,
-      kind,
+      kind: KIND[tone],
+      mixed,
       draining: !summary && entries.every(({ sni }) => sni.status === 'retired'),
       coverFailed,
-      review: mixed || suggested || !!summary?.preferDoubt || coverFailed,
+      review: tone === 'warn' || mixed || !!summary?.preferDoubt || coverFailed,
     };
   });
 }

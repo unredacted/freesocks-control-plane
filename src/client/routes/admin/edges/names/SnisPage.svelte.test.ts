@@ -676,3 +676,83 @@ test('list rows name their backends and stay searchable if a transport read fail
   expect(reads).toContain('/api/v1/admin/servers/node-a/tree');
   expect(puts).toEqual([]);
 });
+
+test('an SNI list no transport uses sinks to the bottom and says Not used', async () => {
+  serve([]);
+  const unused = { ...family, slug: 'list-u', id: 'f-u', label: 'Site per SNI', bindings: 0 };
+  answers[`${BASE}/families`] = { families: [unused, family] };
+  answers[`${BASE}/families/list-u`] = {
+    ...(answers[`${BASE}/families/list-a`] as object),
+    family: unused,
+    names: [],
+    bindings: [],
+  };
+  await mount('/admin/servers/snis/lists', SniListsPage);
+  const items = [...document.querySelectorAll('ul[aria-label="SNI lists"] > li')];
+  expect(items.map((li) => li.querySelector('h2')?.textContent?.trim())).toEqual([
+    'List A',
+    'Site per SNI',
+  ]);
+  expect(items[1]!.textContent).toContain('Not used');
+  expect(items[0]!.textContent).not.toContain('Not used');
+});
+
+describe('one status per SNI and country, ties shown as ties', () => {
+  test('what the checks suggest there is the word the country tab shows', async () => {
+    serve(null);
+    (answers[`${BASE}/families/list-a`] as { names: unknown[] }).names.push(
+      name('suggested.example', {
+        vantage: [
+          {
+            country: 'CN',
+            latest: 'ok',
+            suggestion: 'proven',
+            reason: null,
+            provenance: 'probe',
+            decision: 'suggest',
+            okVantages: 3,
+            okNetworks: 2,
+            failVantages: 0,
+            failNetworks: 0,
+            pathFailures: 0,
+            reportsAgree: false,
+            lastAt: null,
+            lastOkAt: null,
+            lastRequestedAt: null,
+          },
+        ],
+      }),
+    );
+    await mount('/admin/servers/snis?country=IR');
+    expect(rowText('Usable', 'suggested.example')).toContain('China: may work');
+    expect(rowText('Usable', 'suggested.example')).toContain('Iran: not known');
+  });
+
+  test('places that share one priority are drawn as one group that rotates', async () => {
+    serve(['one.example', 'two.example', 'three.example']);
+    answers[`${BASE}/preferences?country=IR`] = order('IR', [
+      'one.example',
+      'two.example',
+      'three.example',
+      'blocked.example',
+    ]);
+    await mount('/admin/servers/snis?country=IR');
+    const table = document.querySelector(
+      '[role="table"][aria-label="Preferred in Iran, in order"]',
+    )!;
+    const tied = [...table.querySelectorAll('[role="rowgroup"] > [role="row"]')].map((r) =>
+      r.getAttribute('data-tie-band'),
+    );
+    expect(tied).toEqual(['0', '0', '0', null]);
+    expect(table.textContent).toContain(
+      'Places 1 to 3 rotate. Each member gets them in their own order.',
+    );
+    expect(table.textContent?.match(/rotate/g)).toHaveLength(1);
+  });
+
+  test('the list under an SNI is marked as a list', async () => {
+    serve(null);
+    await mount('/admin/servers/snis?country=IR');
+    expect(rowText('Usable', 'one.example')).toContain('List: List A');
+  });
+});

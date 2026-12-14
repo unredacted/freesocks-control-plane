@@ -5244,6 +5244,27 @@ at", the SNIs link's badge, the Action needed card) is one list (`sniProblems`),
 pill counts the same Blocked group its page shows (`listView`); `snisModel.test.ts` and the views'
 tests pin both.
 
+**One status per SNI and country.** The SNIs page (its country cells, the sheet's country list,
+the chips) and a country's SNIs tab say the same word for the same SNI in the same country, from
+one pure rule (`edges/lib/sniStatus.ts`, unit-tested against both sources), first match wins:
+
+| Word           | When                                                                  | Changes delivery |
+| -------------- | --------------------------------------------------------------------- | ---------------- |
+| Works          | a mark says it works there (an operator's, or one the checks applied) | yes              |
+| Blocked        | a mark says it is blocked there                                       | yes              |
+| May work       | the Checks from inside suggest it works there, and nobody applied it  | no               |
+| May be blocked | the checks, or a block list holding it, suggest it is blocked there   | no               |
+| Reported       | members there single it out in their reports                          | no               |
+| Not known      | none of these                                                         | no               |
+
+The SNIs page reads them from its list rows (`blockedIn` / `provenIn`, the checks' `vantage`
+suggestion, `suspectIn`); the country tab from the country view (`state` + `basis`, a transport's
+`reports`). Both suggestions come from the one server rule (`resolveSuggestion`,
+`lib/edges/sni/vantage.ts`). Before, the SNIs page skipped the suggestion and said "not known"
+where the country tab said "May work". The one gap left: the country tab reads the mark as copied
+onto each transport (what selection reads), the SNIs page the mark row, so for the time between a
+mark and the next send the two can differ; the country tab then shows "Differs by transport".
+
 **One "Add an SNI list" dialog** (`names/AddSniListDialog.svelte`, checks in
 `names/lib/addList.ts`) is opened from everywhere, prefilled from where it was opened: blank from
 SNI lists ("+ SNI list"); from a transport on a node's page (§ A transport's names: its own cover
@@ -5265,16 +5286,25 @@ follows the name on a rename (§ Renaming a list).
   row opens into why it matters and its fix as buttons. Then a row of flags picks the country
   (Everywhere, then the censored countries; `?country=`). The SNI rows
   (`names/SniTable.svelte`) show one state pill per SNI and a cell per censored country under its
-  flag (a dot: green works, amber reported, red blocked, a hollow ring when nothing is known; or the
-  SNI's place in that country's order when it is preferred there).
+  flag (a symbol for its status there, below; or the SNI's place in that country's order when it is
+  preferred there). Under each SNI, its list as "List: <name>", and for a list that sends each SNI
+  to its own site, that style in other words ("each SNI's own site"), so a list named after its
+  style never reads as a label of the SNI.
   **Preferred** keeps the full order for that country (`GET/PUT sni/preferences`, § Names for the member's country).
-  Drag a handle or use Up / Down to move an entry. Each move saves the whole order.
+  Drag a handle or use Up / Down to move an entry. Each move saves the whole order. Places that
+  share one priority (bands of `edge.sni.preferSpread`, the server's `preferenceBand`) are drawn as
+  one group with a bar at the start and one line over it ("Places 1 to 3 rotate. Each member gets
+  them in their own order.", `names/lib/ties.ts`): the order an operator sets is not the order
+  every member sees.
   The other names appear one group at a time, 12 per page. **Usable** names are in use on at
   least one transport. **Awaiting delivery** names have yet to reach a transport. Both groups
   have a menu to open a name or add it to the end of the order. **Blocked** includes blocked,
   refused and off-network names. **Not in use** includes retired names and lists without a transport.
   "What a member gets" is folded at the foot (`names/MemberSample.svelte` with the
-  country fixed, `GET sni/sample`). A click on an SNI opens its sheet (`names/NameSheet.svelte`,
+  country fixed, `GET sni/sample`). When the member's first SNI shares one priority with other
+  SNIs of the order that applies (the country's, else Everywhere's), a line under it names them and,
+  when the order puts another SNI first, says that the tie is why; only for a mode whose SNIs follow
+  the country, since another mode reads no order. A click on an SNI opens its sheet (`names/NameSheet.svelte`,
   `?sni=`): where it stands, its check against the cover site, each censored country (who marked it,
   the checks' evidence, its place in the order), the transports and nodes that carry it, its history,
   and the actions: Prefer in / Stop preferring, Block in / Unblock, Allow off-network, Move to
@@ -5284,7 +5314,9 @@ follows the name on a rename (§ Renaming a list).
   no 24 h bars per SNI: FCP keeps only the latest checks from inside per SNI and country.
 - SNI lists (`names/SniListsPage.svelte`) can be searched by list, site, network or backend.
   Each row links to its list and shows the backend slugs from the saved bindings, transport
-  and SNI counts, and status. Expand it for country results and transport details from
+  and SNI counts, and status. Lists no transport uses come last, their name greyed, with the pill
+  "Not used" (`listPill`: Off, then Not used, then N unavailable, else N eligible: what an unused
+  list holds reaches no member, blocked SNIs included). Expand it for country results and transport details from
   `GET sni/transports`. Each transport shows its name, backend, port, node count, a pill for
   its next step (`transportPill`: In use, Not sent to nodes yet, Needs its router, Testing,
   Sending, Send failed, Off; a transport whose list sends each name to its own site while its
@@ -6552,9 +6584,15 @@ Overview and Probes to Reachability):
 - **Addresses** shows ways in first, worst first. Larger lists have search and a status filter.
   Expand an address for its evidence, duration and lists. Provider locations follow the addresses.
 - **SNIs** shows a sample delivery (§ What a member gets) where sampling is available.
-  `CountrySnis` combines the country's list and transport records into one row per name.
-  Search by name or list and filter by node or status. Expand a name for the evidence and
-  individual transport results. A node filter uses only that node's records.
+  `CountrySnis` combines the country's list and transport records into one row per name. It is
+  read only: the SNIs page is the one place to change an SNI or the order. "Edit order" in its
+  header opens the SNIs page on this country, and every row ends in a link to the SNI there
+  (`/admin/servers/snis?country=CC&sni=<name>`, its sheet open): "Review" on a row that needs one
+  (a suggestion or report nobody acted on, transports that disagree, a failed cover check, a
+  preference in doubt), else "Open". Each row's word is the SNIs page's (§ The page, "One status
+  per SNI and country"); transports that disagree keep the country-wide word and add "Differs by
+  transport". Search by name or list and filter by node or status. Expand a name for the evidence
+  and individual transport results. A node filter uses only that node's records.
 - **Reachability**: the Reachability matrix with only this country's column and each row's
   24-hour bars from here; Probe now and the run history work as on Reachability.
 - Under **More**: **Country lists** (the lists FCP follows for it), **Checks from here** (its two
