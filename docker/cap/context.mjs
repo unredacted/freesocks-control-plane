@@ -13,6 +13,18 @@ export function getClientIp(request, server) {
 export const setVisitorSalt = () => {};
 export const maskIp = () => '';
 
+const blank = {
+  fp: '',
+  country: '',
+  asn: 0,
+  asn_org: '',
+  origin: '',
+  lang: '',
+  platform: '',
+  os: '',
+  browser: '',
+};
+
 export async function requestContext(request, server) {
   return {
     ip: getClientIp(request, server) || '',
@@ -20,14 +32,14 @@ export async function requestContext(request, server) {
     // agent verification. Do not derive visitor fingerprints from them.
     ua: request.headers.get('user-agent') || '',
     headers: request.headers,
-    fp: '',
-    country: '',
-    asn: 0,
-    asn_org: '',
-    origin: '',
-    lang: '',
-    platform: '',
-    os: '',
-    browser: '',
+    ...blank,
   };
+}
+
+// Cap 4.1.0: the context for a visitor a site's own backend reports (an
+// address, user agent and language in the request body, for gate events).
+// Nothing here calls that API. What it is given is dropped: no lookup, no
+// fingerprint, and the event it would describe is never recorded.
+export async function ipContext() {
+  return { ip: '', ua: '', ...blank };
 }
