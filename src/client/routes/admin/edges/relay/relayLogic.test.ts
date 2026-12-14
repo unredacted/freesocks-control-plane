@@ -1,6 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, test } from 'vitest';
 import type { EdgeAdmin } from '@shared/contracts/edges';
 import {
+  edgePrimaryFix,
   REASON_MAX,
   highlightedColumn,
   justificationText,
@@ -177,5 +178,35 @@ describe('misc', () => {
       }),
     ).toEqual({ tab: 'listeners', listener: 'main' });
     expect(timelineLinkParams({ targetType: 'relay', targetId: 'r1', payload: {} })).toBeNull();
+  });
+});
+
+describe('edgePrimaryFix', () => {
+  const res = (deleteState: 'present' | 'delete_requested' | 'confirmed_gone') =>
+    [{ deleteState }] as unknown as EdgeAdmin['resources'];
+  const e = (o: Partial<Pick<EdgeAdmin, 'status' | 'publication' | 'resources'>>) => ({
+    status: 'active' as EdgeAdmin['status'],
+    publication: 'published' as EdgeAdmin['publication'],
+    resources: [] as EdgeAdmin['resources'],
+    ...o,
+  });
+  test('the drawer leads with the fix the state calls for', () => {
+    expect(edgePrimaryFix(e({}))).toBe('replace');
+    expect(edgePrimaryFix(e({ publication: 'unpublished' }))).toBe('publish');
+    expect(edgePrimaryFix(e({ publication: 'draining' }))).toBeNull();
+    expect(edgePrimaryFix(e({ status: 'failed', publication: 'unpublished' }))).toBe(
+      'retry_destroy',
+    );
+    // Parked for the operator: destroy while something is left, else forget.
+    expect(
+      edgePrimaryFix(
+        e({ status: 'needs_operator', publication: 'draining', resources: res('present') }),
+      ),
+    ).toBe('destroy');
+    expect(
+      edgePrimaryFix(
+        e({ status: 'needs_operator', publication: 'draining', resources: res('confirmed_gone') }),
+      ),
+    ).toBe('forget');
   });
 });

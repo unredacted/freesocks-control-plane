@@ -2,7 +2,8 @@
   /**
    * Every action on ONE edge, as a dropdown: used by the edges table rows
    * (`variant="row"`, an icon trigger) and by the edge drawer footer
-   * (`variant="drawer"`, an "Actions" button). Dialogs are mounted only while open.
+   * (`variant="drawer"`: the one fix the address's state calls for as a button,
+   * `primaryAction`, then a "More" menu with the rest). Dialogs are mounted only while open.
    *
    * This is where ONE address is taken out of use or deleted (the node page's
    * Addresses list sends operators here with "Retire or remove"): Unpublish
@@ -46,7 +47,7 @@
   import ReplaceDialog from './ReplaceDialog.svelte';
   import SimulateBlockDialog from './SimulateBlockDialog.svelte';
   import { relayAction } from './actions.svelte';
-  import { edgeAddress, operatorFactsRows } from './relayLogic';
+  import { edgeAddress, edgePrimaryFix, operatorFactsRows } from './relayLogic';
   import { endNowWords } from '../simple/drainWords';
 
   interface Props {
@@ -78,6 +79,23 @@
     simulations.data?.available === true && relay.enabled && !relay.deleting,
   );
   const testBlockLive = $derived((simulations.data?.live ?? []).some((s) => s.edgeId === edge.id));
+  /** The one fix the drawer shows as a button (relayLogic.ts `edgePrimaryFix`). */
+  const primary = $derived.by((): { label: string; run: () => void } | null => {
+    switch (edgePrimaryFix(edge)) {
+      case 'forget':
+        return { label: 'Forget it', run: () => (resolveAction = 'forget') };
+      case 'destroy':
+        return { label: 'Destroy at the provider', run: () => (resolveAction = 'destroy') };
+      case 'replace':
+        return { label: 'Replace', run: () => (replaceKind = 'rotate') };
+      case 'publish':
+        return { label: 'Put in use', run: () => (publishOpen = true) };
+      case 'retry_destroy':
+        return { label: 'Retry destroy', run: retryDestroy };
+      default:
+        return null;
+    }
+  });
 
   let publishOpen = $state(false);
   let simulateOpen = $state(false);
@@ -92,27 +110,38 @@
     { title: string; body: string; confirm: string; danger: boolean; done: string }
   > = {
     destroy: {
-      title: 'Destroy this edge at the provider?',
+      title: 'Destroy this address at the provider?',
       body: 'FCP runs the destroy again from the start, using its record of what it created. Choose this when the resources below still exist and should go.',
       confirm: 'Destroy',
       danger: true,
       done: 'Destroy restarted.',
     },
     reactivate: {
-      title: 'Put this edge back into service?',
-      body: 'Choose this when you checked the provider and the resource is fine. The edge becomes an unpublished standby. No provider call is made.',
+      title: 'Use this address again?',
+      body: 'Choose this when you checked the provider and the resource is fine. It becomes a spare that members do not get yet. No provider call is made.',
       confirm: 'Reactivate',
       danger: false,
-      done: 'Edge reactivated as a standby.',
+      done: 'Back as a spare.',
     },
     forget: {
-      title: 'Forget this edge without calling the provider?',
-      body: 'Choose this only after removing the resources below at the provider by hand. FCP marks the edge destroyed and makes no call. Anything left keeps running and billing without FCP knowing.',
+      title: 'Forget this address without calling the provider?',
+      body: 'Choose this only after removing the resources below at the provider by hand. FCP marks the address destroyed and makes no call. Anything left keeps running and billing without FCP knowing.',
       confirm: 'Forget',
       danger: true,
-      done: 'Edge forgotten.',
+      done: 'Address forgotten.',
     },
   };
+
+  /** The three ways out of "FCP stopped", each with what it leaves behind. */
+  const RESOLVE_ITEMS: { action: ResolveOperatorAction; label: string; hint: string }[] = [
+    {
+      action: 'destroy',
+      label: 'Destroy at the provider',
+      hint: 'FCP deletes what it built there.',
+    },
+    { action: 'reactivate', label: 'Use it again', hint: 'Back as a spare. No provider call.' },
+    { action: 'forget', label: 'Forget it', hint: 'Only once nothing is left at the provider.' },
+  ];
 
   function qualify(): void {
     act.mutate({
@@ -151,29 +180,30 @@
 </script>
 
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-<span onclick={(e) => e.stopPropagation()}>
+<span class="inline-flex flex-wrap items-center gap-2" onclick={(e) => e.stopPropagation()}>
+  {#if variant === 'drawer' && primary}
+    <Button size="sm" disabled={act.isPending} onclick={primary.run}>{primary.label}</Button>
+  {/if}
   <DropdownMenu.Root>
     <DropdownMenu.Trigger>
       {#snippet child({ props })}
         {#if variant === 'row'}
-          <Button {...props} variant="ghost" size="icon" aria-label={`Actions for edge ${name}`}>
+          <Button {...props} variant="ghost" size="icon" aria-label={`Actions for address ${name}`}>
             <Ellipsis />
           </Button>
         {:else}
-          <Button {...props} variant="outline" size="sm">Actions</Button>
+          <Button {...props} variant="outline" size="sm">{primary ? 'More' : 'Actions'}</Button>
         {/if}
       {/snippet}
     </DropdownMenu.Trigger>
     <DropdownMenu.Content align="end" class="w-56">
       {#if canPublish}
-        <DropdownMenu.Item onSelect={() => (publishOpen = true)}>Publish</DropdownMenu.Item>
+        <DropdownMenu.Item onSelect={() => (publishOpen = true)}>Put in use</DropdownMenu.Item>
       {/if}
       {#if published}
-        <DropdownMenu.Item onSelect={() => (replaceKind = 'rotate')}>
-          Rotate (replace it)
-        </DropdownMenu.Item>
+        <DropdownMenu.Item onSelect={() => (replaceKind = 'rotate')}>Replace</DropdownMenu.Item>
         <DropdownMenu.Item onSelect={() => (replaceKind = 'burn')}>
-          Burn (replace, short drain)
+          Replace now, it is blocked
         </DropdownMenu.Item>
         <DropdownMenu.Item
           onSelect={() => {
@@ -181,7 +211,7 @@
             unpublishOpen = true;
           }}
         >
-          Unpublish (keep as standby)
+          Take out of use (keep as a spare)
         </DropdownMenu.Item>
         <DropdownMenu.Item
           variant="destructive"
@@ -190,12 +220,12 @@
             unpublishOpen = true;
           }}
         >
-          Retire (drain, then delete)
+          Retire (keep up for a while, then delete)
         </DropdownMenu.Item>
       {/if}
       {#if edge.layer === 'l7' && !gone}
         <DropdownMenu.Item onSelect={qualify} disabled={act.isPending}>
-          Qualify now
+          Test the front
         </DropdownMenu.Item>
       {/if}
       {#if variant === 'row' && onOpenEdge}
@@ -204,7 +234,7 @@
         </DropdownMenu.Item>
       {/if}
       {#if !gone}
-        <DropdownMenu.Item onSelect={probe} disabled={act.isPending}>Probe now</DropdownMenu.Item>
+        <DropdownMenu.Item onSelect={probe} disabled={act.isPending}>Check now</DropdownMenu.Item>
       {/if}
       {#if testBlockLive}
         <DropdownMenu.Item onSelect={endTestBlock} disabled={act.isPending}>
@@ -224,16 +254,18 @@
         <DropdownMenu.Separator />
         <!-- A label needs its group: bits-ui throws at render without one. -->
         <DropdownMenu.Group>
-          <DropdownMenu.Label>Resolve "needs operator"</DropdownMenu.Label>
-          <DropdownMenu.Item onSelect={() => (resolveAction = 'destroy')}>
-            Destroy at the provider
-          </DropdownMenu.Item>
-          <DropdownMenu.Item onSelect={() => (resolveAction = 'reactivate')}>
-            Reactivate
-          </DropdownMenu.Item>
-          <DropdownMenu.Item variant="destructive" onSelect={() => (resolveAction = 'forget')}>
-            Forget
-          </DropdownMenu.Item>
+          <DropdownMenu.Label>FCP stopped: you decide</DropdownMenu.Label>
+          {#each RESOLVE_ITEMS as it (it.action)}
+            <DropdownMenu.Item
+              variant={it.action === 'forget' ? 'destructive' : 'default'}
+              onSelect={() => (resolveAction = it.action)}
+            >
+              <span class="flex flex-col items-start">
+                <span>{it.label}</span>
+                <span class="text-muted-foreground text-xs">{it.hint}</span>
+              </span>
+            </DropdownMenu.Item>
+          {/each}
         </DropdownMenu.Group>
       {/if}
       {#if !gone}
@@ -277,15 +309,15 @@
   {#if unpublishOpen}
     <ActionConfirm
       bind:open={unpublishOpen}
-      title={keepActive ? `Unpublish ${name}?` : `Retire ${name}?`}
-      body="New subscriptions stop using this edge at once. Members who have it keep working until their app refreshes. If it is the last published edge, members on this origin lose service until another is published."
-      confirmLabel={keepActive ? 'Unpublish' : 'Retire'}
+      title={keepActive ? `Take ${name} out of use?` : `Retire ${name}?`}
+      body="New subscriptions stop using this address at once. Members who have it keep working until their app refreshes. If it is the last address in use, members on this node lose service until another is put in use."
+      confirmLabel={keepActive ? 'Take out of use' : 'Retire'}
       danger
       run={() =>
         act.mutateAsync({
           run: () => unpublishEdge(edge.id, keepActive),
           success: keepActive
-            ? 'Unpublished. The edge is a standby now.'
+            ? 'Taken out of use. It is a spare now.'
             : 'Retiring. It drains, then FCP deletes it.',
           also: (qc) => invalidateEdge(qc, edge.id),
           quiet: true,
@@ -294,10 +326,10 @@
       <div class="flex items-start gap-2">
         <Checkbox id={`keep-${edge.id}`} bind:checked={keepActive} class="mt-0.5" />
         <div>
-          <Label for={`keep-${edge.id}`}>Keep it as a standby</Label>
+          <Label for={`keep-${edge.id}`}>Keep it as a spare</Label>
           <p class="text-xs text-muted-foreground">
-            If on, the edge stays provisioned and can be published again at once. If off, it drains
-            for the origin's drain time and is then destroyed.
+            If on, the address stays and can be put in use again at once. If off, it is kept up for
+            the node's retiring time and then deleted.
           </p>
         </div>
       </div>
@@ -337,19 +369,19 @@
   {#if deleteOpen}
     <ActionConfirm
       bind:open={deleteOpen}
-      title={draining ? endNow.title : `Delete edge ${name}?`}
+      title={draining ? endNow.title : `Delete address ${name}?`}
       body={draining
         ? endNow.body
         : edge.managed
-          ? 'FCP destroys the provider resources of this edge and removes it from the origin. This cannot be undone.'
-          : 'FCP does not manage this edge, so nothing is destroyed at the provider. It is only removed from the origin.'}
+          ? 'FCP destroys the provider resources of this address and removes it from the node. This cannot be undone.'
+          : 'FCP does not manage this address, so nothing is destroyed at the provider. It is only removed from the node.'}
       typed={name}
-      confirmLabel={draining ? endNow.label : 'Delete edge'}
+      confirmLabel={draining ? endNow.label : 'Delete address'}
       danger
       run={() =>
         act.mutateAsync({
           run: () => deleteEdge(edge.id),
-          success: draining ? endNow.done : 'Edge deleted.',
+          success: draining ? endNow.done : 'Address deleted.',
           also: (qc) => invalidateEdge(qc, edge.id),
           quiet: true,
         })}
