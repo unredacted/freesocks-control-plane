@@ -55,6 +55,7 @@ const viewOf = (code: string, ways: Array<[string, string, string]>) => ({
 const views = vi.hoisted(() => ({ list: [] as unknown[] }));
 const summary = vi.hoisted(() => ({
   countries: [] as unknown[],
+  render: true,
   keys: {
     counted: false,
     countedAt: null as number | null,
@@ -66,6 +67,7 @@ const summary = vi.hoisted(() => ({
 
 vi.mock('@client/lib/edgesApi', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@client/lib/edgesApi')>()),
+  edgeConfigQuery: () => loaded({ config: { render: { enabled: summary.render } } }),
   countryViewSummaryQuery: () =>
     loaded({
       generatedAt: Date.now(),
@@ -73,7 +75,7 @@ vi.mock('@client/lib/edgesApi', async (importOriginal) => ({
         probes: true,
         countryChecks: true,
         steering: true,
-        render: true,
+        render: summary.render,
         names: true,
         nameChecks: true,
         realHost: true,
@@ -85,6 +87,28 @@ vi.mock('@client/lib/edgesApi', async (importOriginal) => ({
       sources: [],
     }),
   countryViewsQuery: () => ({ views: views.list, pending: false, error: null }),
+  probeMatrixQuery: () => loaded({ targets: [], sources: [] }),
+  edgeCountriesQuery: () => loaded({ edges: [] }),
+  probeRunsQuery: () =>
+    loaded({
+      runs: ['globalping', 'checkhost'].map((source, i) => ({
+        id: source,
+        source,
+        requestedAt: '2026-12-01T09:00:00Z',
+        trigger: 'cron',
+        status: 'finished',
+        ipVersion: 4,
+        controls: [],
+        probeProtocol: 'tcp',
+        roundId: 'round',
+        results: ['IR', 'RU'].map((country) => ({
+          country,
+          ok: i === 0,
+          control: false,
+          vantageClass: 'eyeball',
+        })),
+      })),
+    }),
   probeHistoryQuery: () =>
     loaded({
       from: '',
@@ -101,6 +125,7 @@ afterEach(() => {
   app = null;
   vi.restoreAllMocks();
   summary.countries = [];
+  summary.render = true;
   views.list = [];
   router.navigate('/', { replace: true, scroll: false });
   summary.keys = { counted: false, countedAt: null, optOut: 0, neither: 0, otherGuessed: 0 };
@@ -115,7 +140,7 @@ const keysCard = () =>
   )!;
 
 describe('CountriesPage', () => {
-  test('one card per country and the matrix agree: pill, ways line, blocked names, red cells', () => {
+  test('one labelled column per country, worst first, with text even without colour', () => {
     summary.countries = [
       country('AA', { answered: 0, guessed: 0 }, { proven: 1, blocked: 1, unknown: 0 }),
       country('BB', { answered: 0, guessed: 0 }, { proven: 2, blocked: 0, unknown: 0 }),
@@ -132,22 +157,18 @@ describe('CountriesPage', () => {
     ];
     app = mountWithQuery(new QueryClient(), CountriesPage, {});
     flushSync();
-    const cards = [...document.querySelectorAll('ul[aria-label="Censored countries"] > li')].map(
-      (li) => li.textContent ?? '',
-    );
-    expect(cards[0]).toContain('1 blocked');
-    expect(cards[0]).toContain('1 of 2 ways in reachable · 5 networks checked');
-    expect(cards[0]).toContain('quiet.example');
-    expect(cards[1]).toContain('Reachable');
-    expect(cards[1]).not.toContain('Nothing blocked');
-    expect(
-      document.querySelector('ul[aria-label="Censored countries"] a')!.getAttribute('href'),
-    ).toBe('/admin/servers/countries/AA');
-    // The matrix: worst row first, one red cell, in Iran's column only.
+    const headers = [...document.querySelectorAll('thead a')];
+    expect(headers[0]!.textContent).toContain('AA');
+    expect(headers[0]!.getAttribute('href')).toBe('/admin/servers/countries/AA');
+    expect(headers[1]!.textContent).toContain('BB');
+    expect(document.querySelector('thead')!.textContent).toContain('5 networks checked');
     const rows = [...document.querySelectorAll('table tbody tr')];
     expect(rows[0]!.textContent).toContain('quiet.example');
-    expect(document.querySelectorAll('table tbody .bg-destructive')).toHaveLength(1);
-    expect(document.body.textContent).toContain('2 censored countries · 1 with a block');
+    expect([...rows[0]!.querySelectorAll('td')].map((td) => td.textContent?.trim())).toEqual([
+      'Blocked',
+      'Works',
+    ]);
+    expect(document.querySelectorAll('table tbody [data-kind="bad"]')).toHaveLength(1);
   });
 
   test('missing evidence is counted separately and a block leads to the selected route', () => {
@@ -162,14 +183,71 @@ describe('CountriesPage', () => {
     ];
     app = mountWithQuery(new QueryClient(), CountriesPage, {});
     flushSync();
-    expect(document.body.textContent).toContain('1 with a block · 1 with missing evidence');
-    expect(document.body.textContent).not.toContain('Nothing blocked');
-    expect(
-      document.querySelector('ul[aria-label="Censored countries"] a')?.getAttribute('href'),
-    ).toBe('/admin/servers/countries/BB');
+    expect(document.body.textContent).toContain('Not known');
+    expect(document.querySelector('button[aria-pressed=true]')?.textContent).toContain('Barbados');
     expect(document.querySelector('td a[aria-label*="Blocked"]')?.getAttribute('href')).toBe(
-      '/admin/servers/countries/BB?tab=reachability&target=edge%3Aa%2Fb',
+      '/admin/servers/countries?country=BB&target=edge%3Aa%2Fb',
     );
+  });
+
+  test('working evidence survives disabled member delivery, missing sources and country selection', () => {
+    router.navigate('/admin/servers/countries?all=1&country=IR', { replace: true, scroll: false });
+    summary.render = false;
+    const keys = { answered: 0, guessed: 0 };
+    summary.countries = [
+      country('CN', keys, { proven: 0, blocked: 0, unknown: 1 }),
+      country('IR', keys, { proven: 1, blocked: 0, unknown: 0 }),
+    ];
+    views.list = [
+      viewOf('CN', [['a', 'quiet.example', 'unknown']]),
+      viewOf('IR', [['a', 'quiet.example', 'proven']]),
+    ];
+    app = mountWithQuery(new QueryClient(), CountriesPage, {});
+    flushSync();
+    expect(document.querySelector('[aria-label="Member delivery"] a')?.getAttribute('href')).toBe(
+      '/admin/servers/settings?field=render.enabled',
+    );
+    const text = document.body.textContent!;
+    expect(text.indexOf('No fronted addresses delivered')).toBeLessThan(
+      text.indexOf('Address evidence'),
+    );
+    expect(text).toContain('No source enabled');
+    expect(document.querySelector('button[aria-pressed=true]')?.textContent).toContain('Iran');
+    expect(document.querySelector('[data-country=IR]')?.textContent).toContain('Works');
+    button('China')!.click();
+    flushSync();
+    expect(router.searchParams.get('country')).toBe('CN');
+    expect(router.searchParams.get('all')).toBe('1');
+    expect(document.querySelector('[data-country=CN]')?.textContent).toContain('Not known');
+  });
+
+  test('history filters the selected country and source, then returns to the same cell', async () => {
+    router.navigate('/admin/servers/countries?all=1', { replace: true, scroll: false });
+    summary.countries = ['IR', 'RU'].map((c) =>
+      country(c, { answered: 0, guessed: 0 }, { proven: 1, blocked: 0, unknown: 0 }),
+    );
+    views.list = ['IR', 'RU'].map((c) => viewOf(c, [['e1', 'quiet.example', 'proven']]));
+    app = mountWithQuery(new QueryClient(), CountriesPage, {});
+    flushSync();
+    const cell = document.querySelector<HTMLAnchorElement>('[data-country=RU]')!;
+    cell.click();
+    await vi.waitFor(() => expect(document.activeElement?.id).toBe('run-history'));
+    expect(router.searchParams.get('target')).toBe('edge:e1');
+    const select = document.querySelector<HTMLSelectElement>('#run-history select')!;
+    select.value = 'checkhost';
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+    flushSync();
+    expect(router.searchParams.get('source')).toBe('checkhost');
+    const runs = document.querySelector('ol[aria-label="Rounds, newest first"]')!.textContent!;
+    expect(runs).toContain('check-host.net');
+    expect(runs).toContain('Russia');
+    expect(runs).not.toContain('Iran');
+    expect(runs).not.toContain('Globalping');
+    document.querySelector<HTMLButtonElement>('[aria-label="Close the run history"]')!.click();
+    await vi.waitFor(() => expect(document.activeElement).toBe(cell));
+    expect(router.searchParams.get('all')).toBe('1');
+    expect(router.searchParams.get('country')).toBe('RU');
+    expect(router.searchParams.has('target')).toBe(false);
   });
 
   test('the matrix head says how many rows it draws: 8 of 9 shown, then all 9', () => {
@@ -189,11 +267,9 @@ describe('CountriesPage', () => {
     app = mountWithQuery(new QueryClient(), CountriesPage, {});
     flushSync();
     const head = () =>
-      [...document.querySelectorAll('section')]
-        .find((x) => x.querySelector('h2')?.textContent?.includes('Ways in by country'))!
-        .querySelector('[data-slot="card-head"]')!
-        .textContent?.replace(/\s+/g, ' ')
-        .trim();
+      document
+        .querySelector('section[aria-label="Address evidence"]')!
+        .textContent?.replace(/\s+/g, ' ');
     expect(document.querySelectorAll('table tbody tr')).toHaveLength(8);
     expect(head()).toContain('8 of 9 shown · Show all');
     expect(head()).not.toContain('Show all 9');

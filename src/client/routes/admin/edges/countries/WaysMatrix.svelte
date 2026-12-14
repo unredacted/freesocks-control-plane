@@ -1,141 +1,268 @@
 <script lang="ts">
-  /**
-   * "Ways in by country": every way in (an address in use) against every
-   * censored country, a dot each, worst row first (countriesWords.ts
-   * `waysMatrix`, the same count as the cards above). The first `MATRIX_ROWS`
-   * rows show, and the head says so ("8 of 9 shown · Show all", `?all=1`). Each way in names its
-   * node (its page); a flag column opens that country. Scrolls sideways on a
-   * phone, the address column held in place.
-   *
-   * Props:
-   *   matrix: WaysMatrix
-   *   loading?: boolean      a country's view is still loading
-   */
-  import Waypoints from '@lucide/svelte/icons/waypoints';
+  import { tick } from 'svelte';
   import Link from '@client/components/Link.svelte';
   import { Skeleton } from '@client/components/ui/skeleton';
   import { countryName } from '@client/lib/countries';
-  import { searchParam } from '@client/lib/urlState.svelte';
-  import Card from '../../servers/ui/Card.svelte';
+  import { searchParam, setSearchParams } from '@client/lib/urlState.svelte';
+  import type {
+    CountryViewSummaryResponse,
+    CountryViewResponse,
+    ProbeHistoryResponse,
+  } from '@shared/contracts/edges';
   import Flag from '../../servers/ui/Flag.svelte';
-  import CellDot from '../probes/CellDot.svelte';
+  import StatusPill from '../../servers/ui/StatusPill.svelte';
+  import CheckBars from '../../servers/ui/CheckBars.svelte';
   import { edgesPaths } from '../lib/routes';
-  import { countryRuns } from './countryLinks';
   import { relativeTime } from '../lib/time';
-  import { MATRIX_EMPTY, MATRIX_ROWS, matrixMore, type WaysMatrix } from './countriesWords';
+  import RunHistory from '../probes/RunHistory.svelte';
+  import CountryPicker from './CountryPicker.svelte';
+  import { checkCoverage } from './coverage';
+  import { ADDRESS_STATE } from './countryWords';
+  import { MATRIX_ROWS, matrixMore, networksChecked, type WaysMatrix } from './countriesWords';
 
   interface Props {
     matrix: WaysMatrix;
-    loading?: boolean;
+    summary: CountryViewSummaryResponse;
+    ordered: CountryViewSummaryResponse['countries'];
+    views: CountryViewResponse[];
+    history?: ProbeHistoryResponse;
+    loading: boolean;
   }
-  let { matrix, loading = false }: Props = $props();
-
+  let { matrix, summary, ordered, views, history, loading }: Props = $props();
   const all = searchParam('all');
+  const picked = searchParam('country');
+  const target = searchParam('target');
+  const codes = $derived(ordered.map((c) => c.country));
+  const selected = $derived(
+    codes.includes(picked.value)
+      ? picked.value
+      : (codes.find((c) => matrix.rows.some((r) => r.cells[c])) ?? codes[0]!),
+  );
   const showAll = $derived(all.value === '1');
   const rows = $derived(showAll ? matrix.rows : matrix.rows.slice(0, MATRIX_ROWS));
   const more = $derived(matrixMore(matrix.rows.length, showAll));
+  const countries = $derived(
+    ordered.map((c) => ({
+      counts: c.totals.addresses,
+      href: edgesPaths.country(c.country) + (showAll ? '?all=1' : ''),
+      code: c.country,
+      name: countryName(c.country, 'en') || c.country,
+      coverage: checkCoverage(
+        c.probes,
+        summary.sources,
+        summary.switches.probes,
+        summary.generatedAt,
+      ),
+      networks: networksChecked(views.find((v) => v.country === c.country)),
+      bars: history?.countries.find((h) => h.country === c.country)?.bars,
+      risk: c.totals.originsAtRisk,
+    })),
+  );
+  const openRow = $derived(matrix.rows.find((r) => 'edge:' + r.id === target.value));
+  const current = $derived(countries.find((c) => c.code === selected)!);
+  const off = $derived(!summary.switches.probes);
+  const fresh = $derived(
+    ordered.filter((c) => c.probes.asked && c.probes.sources.some((s) => s.fresh)).length,
+  );
+  const checked = $derived(Math.max(0, ...matrix.rows.map((r) => r.lastAt ?? 0)));
+  const historyHref = (code: string, key: string) =>
+    edgesPaths.countries() +
+    '?' +
+    new URLSearchParams({
+      country: code,
+      target: key,
+      ...(showAll ? { all: '1' } : {}),
+    });
+  async function open(event: MouseEvent, code: string, key: string) {
+    if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
+    event.preventDefault();
+    setSearchParams({ country: code, target: key, source: null });
+    await tick();
+    document.getElementById('run-history')?.focus();
+  }
 </script>
 
-<Card label="Ways in by country" icon={Waypoints} count={matrix.rows.length || null}>
-  {#snippet right()}
-    {#if more}
-      <span class="tabular-nums">{more.shown}</span>
-      <span aria-hidden="true">·</span>
-      <button
-        type="button"
-        class="text-primary focus-visible:ring-ring/50 rounded-sm font-medium outline-none hover:underline focus-visible:ring-3"
-        onclick={() => (all.value = showAll ? '' : '1')}
+{#if target.value}
+  <div class="mb-4">
+    <RunHistory
+      targetKey={target.value}
+      country={selected}
+      addressHint={openRow?.address}
+      evidence={openRow?.cells[selected]?.label}
+      onClose={() => setSearchParams({ target: null, source: null })}
+    />
+  </div>
+{/if}
+<section aria-label="Address evidence" class="space-y-2.5">
+  <div class="flex flex-wrap items-center justify-between gap-2">
+    <h2 class="font-display text-lg font-bold">Address evidence</h2>
+    <Link
+      href={off ? edgesPaths.settings({ field: 'probe.enabled' }) : edgesPaths.reachability()}
+      class="text-primary text-[13px] font-medium hover:underline"
+    >
+      {#if off}<StatusPill kind="warn" label="Scheduled checks off" />
+      {:else if !summary.sources.length}<StatusPill kind="warn" label="No source enabled" />
+      {:else}{fresh} of {codes.length} countries with recent answers →{/if}
+    </Link>
+  </div>
+  <div class="space-y-2 lg:hidden">
+    <CountryPicker
+      {codes}
+      {selected}
+      onPick={(country) => setSearchParams({ country, target: null, source: null })}
+    />
+    <div
+      class="text-muted-foreground flex flex-wrap items-center justify-between gap-x-2 text-[13px]"
+      aria-live="polite"
+    >
+      <span>{off ? 'Outside checks' : current.coverage.label} · {current.coverage.age}</span>
+      <Link
+        class="text-primary inline-flex min-h-9 items-center font-medium hover:underline"
+        href={current.href}
       >
-        {more.button}
-      </button>
-    {:else}
-      <span>worst first</span>
+        Open {current.name} →
+      </Link>
+    </div>
+    {#if matrix.rows.length}
+      <p class="text-muted-foreground text-xs">
+        {matrix.rows.length} published · Select a result for sources and history.
+      </p>
     {/if}
-  {/snippet}
-  {#if loading && matrix.rows.length === 0}
-    <div class="px-4 pb-4 sm:px-[18px]"><Skeleton class="h-24 w-full" /></div>
-  {:else if matrix.rows.length === 0}
-    <p class="text-muted-foreground border-border/70 border-t px-4 py-4 text-sm sm:px-[18px]">
-      {MATRIX_EMPTY}
-    </p>
+    {#if current.risk}<p class="text-warning text-sm">
+        Every published address is blocked on at least one node.
+      </p>{/if}
+    {#if current.bars}<CheckBars
+        states={current.bars}
+        height={16}
+        label={current.name + ', last 24 hours'}
+      />{/if}
+  </div>
+  <p class="text-muted-foreground hidden text-[13px] lg:block">
+    {#if matrix.rows.length}
+      {matrix.rows.length} published · {checked
+        ? 'Latest check ' + relativeTime(checked, summary.generatedAt)
+        : 'No recorded checks'} · Select a result for sources and history.
+    {/if}
+  </p>
+  {#if loading && !matrix.rows.length}
+    <Skeleton class="h-24 w-full rounded-xl" />
   {:else}
-    <p class="text-muted-foreground m-0 px-4 pb-3 text-[13px]">
-      Select a result to see checks from that country. Not known means there is too little evidence
-      to decide.
-    </p>
-    <div class="border-border/70 relative overflow-x-auto border-t">
-      <table class="w-full border-collapse text-[13px]">
-        <thead>
-          <tr class="text-muted-foreground text-[11.5px] font-semibold tracking-[0.05em] uppercase">
-            <th class="bg-card sticky start-0 px-4 py-2 text-start font-semibold sm:px-[18px]">
-              Way in
+    <div
+      class="bg-card overflow-auto rounded-xl border lg:max-h-[65vh] lg:scroll-ps-[16rem] lg:scroll-pt-36"
+    >
+      <table class="w-full border-separate border-spacing-0 text-[13px] max-lg:table-fixed">
+        <thead class="sticky top-0 z-20 max-lg:hidden">
+          <tr>
+            <th
+              scope="col"
+              class="bg-card sticky start-0 z-10 w-64 min-w-56 border-b px-4 py-3 text-start"
+            >
+              Published address
+              <span class="text-muted-foreground block font-normal">Blocked first</span>
             </th>
-            <th class="hidden px-2 py-2 text-start font-semibold md:table-cell">Node</th>
-            {#each matrix.countries as c (c)}
-              <th class="px-2 py-2 text-center">
+            {#each countries as c (c.code)}
+              <th scope="col" class="bg-card min-w-36 border-b px-2 py-3 font-normal">
                 <Link
-                  href={edgesPaths.country(c)}
-                  class="focus-visible:ring-ring/50 inline-flex rounded-sm outline-none focus-visible:ring-3"
-                  aria-label={countryName(c, 'en')}
+                  href={c.href}
+                  class="text-primary inline-flex items-center gap-1.5 font-semibold hover:underline"
                 >
-                  <Flag code={c} decorative />
+                  <Flag code={c.code} decorative />{c.name} · {c.code}
                 </Link>
+                <span class="text-muted-foreground mt-1 block text-xs">
+                  {#if c.counts.blocked || c.counts.unknown}
+                    <span class="text-foreground block">
+                      {[
+                        c.counts.blocked ? `${c.counts.blocked} blocked` : '',
+                        c.counts.unknown ? `${c.counts.unknown} unknown` : '',
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')}
+                    </span>
+                  {/if}
+                  {#if c.risk}Node at risk ·
+                  {/if}
+                  {#if !off}{c.coverage.label} ·
+                  {/if}{c.coverage.age}
+                  {#if c.networks}
+                    · {c.networks} networks checked{/if}
+                </span>
+                {#if c.bars}<CheckBars
+                    states={c.bars}
+                    height={14}
+                    label={c.name + ', last 24 hours'}
+                    class="mx-auto mt-1 max-w-32 [&>div]:gap-px [&_i]:min-w-px"
+                  />{/if}
               </th>
             {/each}
-            <th class="px-4 py-2 text-end font-semibold sm:px-[18px]">Last check</th>
           </tr>
         </thead>
         <tbody>
           {#each rows as r (r.id)}
-            <tr class="border-border/70 border-t">
-              <td
-                class="bg-card sticky start-0 max-w-[9rem] sm:max-w-[16rem] px-4 py-2 sm:px-[18px]"
+            <tr class="[&:not(:last-child)>*]:border-b">
+              <th
+                scope="row"
+                class="bg-card px-3 py-2.5 text-start [overflow-wrap:anywhere] lg:sticky lg:start-0 lg:z-10 lg:max-w-64 lg:px-4"
               >
-                <span class="block truncate font-mono text-[12.5px]" title={r.address}>
-                  {r.address}
+                <span class="block text-sm font-semibold">{r.address}</span>
+                <Link
+                  href={edgesPaths.node(r.nodeSlug)}
+                  class="text-muted-foreground text-xs font-normal hover:underline"
+                >
+                  {r.node}
+                </Link>
+                <span class="text-muted-foreground hidden text-xs font-normal lg:inline">
+                  · {r.transport}
                 </span>
-                <span class="text-muted-foreground block truncate text-[12px]">{r.transport}</span>
-                <Link
-                  href={edgesPaths.node(r.nodeSlug)}
-                  class="text-primary block truncate font-mono text-xs md:hidden"
-                >
-                  {r.node}
-                </Link>
-              </td>
-              <td class="hidden px-2 py-2 whitespace-nowrap md:table-cell">
-                <Link
-                  href={edgesPaths.node(r.nodeSlug)}
-                  class="font-mono text-[12.5px] underline-offset-2 hover:underline"
-                >
-                  {r.node}
-                </Link>
-              </td>
-              {#each matrix.countries as c (c)}
+              </th>
+              {#each codes as c (c)}
                 {@const cell = r.cells[c]}
-                <td class="px-1 text-center">
+                {@const key = 'edge:' + r.id}
+                <td
+                  class={`px-1 text-center max-lg:w-[8.5rem] ${c === selected ? '' : 'max-lg:hidden'}`}
+                >
                   {#if cell}
                     <Link
-                      href={countryRuns(c, `edge:${r.id}`)}
-                      aria-label={`${r.address}, ${countryName(c, 'en')}, ${cell.label}. Run history`}
-                      class="inline-flex min-h-11 items-center gap-2 rounded px-1 text-xs whitespace-nowrap hover:underline"
+                      href={historyHref(c, key)}
+                      data-run-target={key}
+                      data-country={c}
+                      aria-label={`${r.address}, ${countryName(c, 'en') || c}, ${cell.label}. Run history`}
+                      class="focus-visible:ring-ring/60 inline-flex min-h-11 max-w-full items-center justify-center rounded-md outline-none hover:underline focus-visible:ring-2"
+                      onclick={(event) => open(event, c, key)}
                     >
-                      <CellDot state={cell.state} label={cell.label} />
-                      {cell.label}
+                      <StatusPill kind={ADDRESS_STATE[cell.state]} label={cell.label} />
                     </Link>
                   {:else}
-                    <CellDot state="none" label="Not read yet" />
+                    <span class="text-muted-foreground text-xs">
+                      {loading ? 'Loading' : 'No data'}
+                    </span>
                   {/if}
                 </td>
               {/each}
-              <td
-                class="text-muted-foreground px-4 py-2 text-end whitespace-nowrap tabular-nums sm:px-[18px]"
-              >
-                {r.lastAt ? relativeTime(r.lastAt) : 'Never'}
-              </td>
             </tr>
           {/each}
         </tbody>
       </table>
+      {#if rows.length === 0}
+        <p class="text-muted-foreground p-4 text-sm">
+          No published addresses to check. Open a country to review its settings.
+        </p>
+      {/if}
     </div>
+    {#if more}
+      <div class="flex items-center gap-2 text-sm">
+        {more.shown} ·
+        <button
+          class="text-primary min-h-11 font-medium hover:underline"
+          onclick={() => (all.value = showAll ? '' : '1')}
+        >
+          {more.button}
+        </button>
+      </div>
+    {/if}
   {/if}
-</Card>
+  {#if matrix.rows.length}
+    <p class="text-muted-foreground text-[13px]">
+      “Not known” means there is too little evidence to decide.
+    </p>
+  {/if}
+</section>

@@ -26,6 +26,7 @@
     if (entries.length === 0 || busy) return;
     busy = true;
     error = null;
+    results = null;
     try {
       results = (await lookupCountryLists(entries)).results;
     } catch (e) {
@@ -39,10 +40,11 @@
 <Card class="mt-6">
   <CardContent class="space-y-3 py-5 text-sm">
     <div>
-      <h2 class="text-base font-medium">Look something up</h2>
+      <h2 class="text-base font-medium">Look up names or addresses</h2>
       <p class="text-muted-foreground mt-1">
-        Hostnames or addresses, one per line. A wildcard covers the hostnames below it, not the
-        hostname itself.
+        Search active versions in all countries, regardless of the country filter. Enter one
+        hostname or address per line. A wildcard covers the hostnames below it, not the hostname
+        itself.
       </p>
     </div>
     <form
@@ -61,15 +63,20 @@
         placeholder="example.com&#10;192.0.2.1"
         autocapitalize="off"
         spellcheck={false}></textarea>
-      <Button type="submit" size="sm" disabled={entries.length === 0 || busy}>
+      <Button
+        class="max-sm:min-h-11"
+        type="submit"
+        size="sm"
+        disabled={entries.length === 0 || busy}
+      >
         {busy ? 'Looking…' : 'Look up'}
       </Button>
     </form>
     {#if error}
-      <p class="text-destructive">{error}</p>
+      <p role="alert" class="text-destructive">{error}</p>
     {/if}
     {#if results}
-      <ul class="divide-y rounded-md border" aria-label="Lookup results">
+      <ul class="divide-y rounded-md border" aria-label="Lookup results" aria-live="polite">
         {#each results as r (r.entry)}
           <li class="space-y-1 p-3">
             <p class="font-mono text-xs break-all">{r.entry}</p>

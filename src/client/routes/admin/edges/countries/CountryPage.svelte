@@ -2,7 +2,7 @@
   /**
    * Admin -> Servers -> Countries -> one country
    * (`/admin/servers/countries/<CC>[?tab=]`): "Can members here connect?"
-   * A header (back link, large flag, name, pill, one meta line, one sentence;
+   * A header (back link, large flag, name;
    * Check now probes its ways in; Mark an address), then one tab at a time
    * (CountryTabs, ./sections.ts):
    *
@@ -24,12 +24,13 @@
   import { Skeleton } from '@client/components/ui/skeleton';
   import { countryName } from '@client/lib/countries';
   import {
+    edgeKeys,
     countryViewQuery,
     invalidateCountries,
     probeHistoryQuery,
     requestProbes,
   } from '@client/lib/edgesApi';
-  import { searchParam } from '@client/lib/urlState.svelte';
+  import { searchParam, setSearchParams } from '@client/lib/urlState.svelte';
   import PageHeader from '../../servers/ui/PageHeader.svelte';
   import { edgeErrorMessage } from '../lib/edgeErrors';
   import { edgesPaths } from '../lib/routes';
@@ -46,6 +47,11 @@
   import CountryOverview from './CountryOverview.svelte';
   import CountrySnis from './CountrySnis.svelte';
   import CountryTabs from './CountryTabs.svelte';
+  import DeliveryNotice from './DeliveryNotice.svelte';
+  import { countrySection } from './countryLinks';
+  import { coverageLines } from './words';
+  import { checkCoverage } from './coverage';
+  import { wayCount } from './countriesWords';
   import { countryHeader } from './countryWords';
   import { countryTabOf } from './sections';
 
@@ -61,6 +67,22 @@
   const tabParam = searchParam('tab');
   const tab = $derived(countryTabOf(tabParam.value));
   const target = searchParam('target');
+  const address = searchParam('address');
+  const source = searchParam('source');
+  const all = searchParam('all');
+  function closeHistory() {
+    if (address.value) setSearchParams({ tab: 'addresses', target: null, source: null });
+    else target.value = '';
+  }
+  const reachHref = $derived(
+    edgesPaths.reachability({
+      target: target.value || undefined,
+      source: source.value || undefined,
+    }) +
+      (target.value || source.value ? '&' : '?') +
+      'country=' +
+      code,
+  );
   const name = $derived(countryName(code, 'en') || code);
   const header = $derived(view.data ? countryHeader(view.data, now) : null);
   const bars = $derived(history.data?.countries.find((c) => c.country === code)?.bars ?? null);
@@ -84,22 +106,25 @@
 <PageHeader
   title={name}
   flag={code}
-  back={{ href: edgesPaths.countries(), label: 'Countries' }}
-  status={header?.pill ?? null}
-  verdict={header?.verdict ?? null}
+  back={{
+    href: edgesPaths.countries() + '?country=' + code + (all.value === '1' ? '&all=1' : ''),
+    label: 'Countries',
+  }}
   updatedAt={view.dataUpdatedAt}
-  onRefresh={() => Promise.all([view.refetch(), history.refetch()])}
+  onRefresh={() =>
+    Promise.all([
+      view.refetch(),
+      history.refetch(),
+      qc.invalidateQueries({ queryKey: edgeKeys.config }),
+    ])}
 >
-  {#snippet meta()}
-    {#each header?.meta ?? [] as m (m)}<span>{m}</span>{/each}
-  {/snippet}
   {#snippet primary()}
     {#if view.data}
       <CountryMarkAddress {code} origins={view.data.origins} listed={!!view.data.listed} />
       <Button
         class="min-h-11 sm:min-h-9"
         disabled={wayKeys.length === 0 || checkNow.isPending}
-        title={wayKeys.length === 0 ? 'No way in is in use to check.' : undefined}
+        title={wayKeys.length === 0 ? 'No published addresses to check.' : undefined}
         onclick={() => checkNow.mutate()}
       >
         {checkNow.isPending ? 'Requesting…' : 'Check now'}
@@ -113,7 +138,7 @@
       ? edgeErrorMessage(checkNow.error)
       : checkNow.data && probeRequestSummary(checkNow.data)}
     <Link
-      href={edgesPaths.country(code, { tab: 'reachability' })}
+      href={countrySection(code, 'reachability', all.value === '1')}
       class="text-primary font-medium hover:underline"
     >
       View checks
@@ -147,6 +172,42 @@
   </p>
 {:else if view.data}
   {@const v = view.data}
+  {#if tab === 'overview' || tab === 'addresses'}
+    <DeliveryNotice
+      listed={!!v.listed}
+      switches={v.switches}
+      published={wayKeys.length > 0 || wayCount(v.totals) > 0}
+    />
+  {/if}
+  {#if tab === 'overview' || tab === 'addresses' || tab === 'reachability'}
+    {@const coverage = checkCoverage(v.probes, v.sources, v.switches.probes, now)}
+    <section aria-label="Address evidence" class="mb-3 space-y-1 text-sm">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <h2 class="font-display text-lg font-bold">Address evidence</h2>
+        <Link
+          href={!v.switches.probes
+            ? edgesPaths.settings({ field: 'probe.enabled' })
+            : !v.probes.asked
+              ? countrySection(code, 'checks', all.value === '1')
+              : reachHref}
+          class="text-primary inline-flex min-h-9 items-center text-[13px] font-medium hover:underline"
+        >
+          {coverage.label} →
+        </Link>
+      </div>
+      <p class="text-muted-foreground text-[13px]">
+        {[wayCount(v.totals) ? header?.pill.label : null, ...(header?.meta ?? []), coverage.age]
+          .filter(Boolean)
+          .join(' · ')}
+      </p>
+      {#if tab === 'reachability' && v.probes.asked && v.probes.sources.length}
+        {#each coverageLines(v.probes, v.sources, v.switches.probes, now) as line (line)}
+          <p class="text-muted-foreground text-[13px]">{line}</p>
+        {/each}
+      {/if}
+      {#if header?.verdict}<p>{header.verdict}</p>{/if}
+    </section>
+  {/if}
   {#if tab === 'overview'}
     <CountryOverview {code} view={v} {bars} {now} />
   {:else if tab === 'addresses'}
@@ -161,32 +222,12 @@
     </div>
     <CountrySnis view={v} />
   {:else if tab === 'reachability'}
-    <div class="mb-3 flex flex-wrap items-center justify-between gap-x-3 text-[13px]">
-      <span>
-        Outside checks measure individual connections. A failed check alone does not confirm a
-        block.
-      </span>
-      <Link
-        href={edgesPaths.reachability({ target: target.value || undefined })}
-        class="text-primary inline-flex min-h-11 items-center font-medium hover:underline"
-      >
-        Check sources
-      </Link>
-    </div>
-    <div
-      class={target.value
-        ? 'grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,24rem)]'
-        : ''}
-    >
+    <div class="space-y-4">
+      <RunHistory targetKey={target.value || null} country={code} onClose={closeHistory} />
       <ReachMatrix
         country={code}
         openTarget={target.value || null}
-        onOpenTarget={(k) => (target.value = k ?? '')}
-      />
-      <RunHistory
-        targetKey={target.value || null}
-        country={code}
-        onClose={() => (target.value = '')}
+        onOpenTarget={(key) => setSearchParams({ target: key, address: null })}
       />
     </div>
   {:else if tab === 'lists'}

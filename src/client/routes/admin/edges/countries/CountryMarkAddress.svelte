@@ -63,7 +63,7 @@
       : undefined}
   onclick={start}
 >
-  Mark an address <span class="max-[360px]:sr-only">for this country</span>
+  Mark an address <span class="max-sm:sr-only">for this country</span>
 </Button>
 
 <Dialog.Root bind:open={picking}>

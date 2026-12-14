@@ -15,6 +15,7 @@
   import MapPin from '@lucide/svelte/icons/map-pin';
   import Waypoints from '@lucide/svelte/icons/waypoints';
   import Link from '@client/components/Link.svelte';
+  import { searchParam } from '@client/lib/urlState.svelte';
   import { cn } from '@client/lib/utils';
   import type { CountryViewResponse } from '@shared/contracts/edges';
   import Card from '../../servers/ui/Card.svelte';
@@ -35,11 +36,18 @@
 
   const rows = $derived(addressRows(view, now));
   const inUse = $derived(rows.filter((r) => r.inUse).length);
-  let open = $state<string | null>(null);
+  const all = searchParam('all');
+  const restored = searchParam('address');
+  let open = $derived(restored.value);
 </script>
 
-<Card label="Addresses from here" icon={Waypoints} count={rows.length || null}>
-  {#snippet right()}<span>{inUse} in use · worst first</span>{/snippet}
+<Card
+  class="[&_[data-slot=card-head]]:flex-wrap"
+  label="Addresses"
+  icon={Waypoints}
+  count={rows.length || null}
+>
+  {#snippet right()}<span>{inUse} published</span>{/snippet}
   {#if rows.length === 0}
     <p class="text-muted-foreground border-border/70 border-t px-4 py-3 text-sm sm:px-[18px]">
       No node has an address yet.
@@ -57,19 +65,19 @@
               !r.inUse && 'opacity-80',
             )}
             aria-expanded={isOpen}
-            onclick={() => (open = isOpen ? null : r.id)}
+            onclick={() => (open = isOpen ? '' : r.id)}
           >
             <span class="min-w-0">
               <span class="block break-all font-mono text-[12.5px]">{r.address}</span>
-              <span class="text-muted-foreground block truncate text-[12px]">
+              <span class="text-muted-foreground block text-[12px] [overflow-wrap:anywhere]">
                 {r.transport} · {r.use}{r.v6 ? ` · ${r.v6}` : ''}
               </span>
             </span>
-            <span class="text-muted-foreground hidden truncate font-mono text-[12.5px] sm:block">
+            <span class="text-muted-foreground hidden break-all font-mono text-[12.5px] sm:block">
               {r.node}
             </span>
             <span class="text-muted-foreground hidden text-[12.5px] tabular-nums sm:block">
-              {r.handed ?? ''}
+              {r.handed ? 'Sample · ' + r.handed : ''}
             </span>
             <StatusPill kind={r.pill.kind} label={r.pill.label} />
             <ChevronDown
@@ -83,7 +91,7 @@
           {#if isOpen}
             <div class="bg-accent/20 space-y-1.5 px-4 pt-1 pb-3 text-[13px] sm:px-[18px]">
               <p class="text-muted-foreground m-0 sm:hidden">
-                {r.node}{r.handed ? ` · members here: ${r.handed}` : ''}
+                {r.node}{r.handed ? ` · sample: ${r.handed}` : ''}
               </p>
               {#each r.why as line (line)}<p class="m-0">{line}</p>{/each}
               <p class="text-muted-foreground m-0">
@@ -94,7 +102,11 @@
               <div class="flex flex-wrap items-center gap-x-4">
                 {#if r.target}
                   <Link
-                    href={countryRuns(code, r.target)}
+                    href={countryRuns(code, r.target, all.value === '1') +
+                      '&address=' +
+                      encodeURIComponent(r.id)}
+                    data-run-target={r.target}
+                    data-country={code}
                     class="text-primary inline-flex min-h-11 items-center font-medium hover:underline"
                   >
                     Run history
@@ -113,7 +125,8 @@
       {/each}
     </ul>
   {/if}
-  {#snippet foot()}{HANDED_SCOPE}{/snippet}
+  {#snippet foot()}{#if view.switches.render}{HANDED_SCOPE}{:else}Published addresses remain
+      available for checks.{/if}{/snippet}
 </Card>
 
 <div class="mt-4">

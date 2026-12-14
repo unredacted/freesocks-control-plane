@@ -11,6 +11,7 @@ import {
   countryListQuery,
   countryListsQuery,
   decideCountryListVersion,
+  lookupCountryLists,
   updateCountryList,
 } from '@client/lib/countryListsApi';
 import { router } from '@client/stores/router.svelte';
@@ -29,6 +30,7 @@ vi.mock('@client/lib/countryListsApi', async (importOriginal) => ({
   countryListQuery: vi.fn(),
   countryListsQuery: vi.fn(),
   decideCountryListVersion: vi.fn(),
+  lookupCountryLists: vi.fn(),
   updateCountryList: vi.fn(),
 }));
 
@@ -99,7 +101,7 @@ const button = (label: string) =>
   [...document.querySelectorAll('button')].find((b) => b.textContent?.trim() === label);
 
 describe('ListPage', () => {
-  test('a version waiting says why, and Use it decides it', async () => {
+  test('the first version explains consequences before approval', async () => {
     const detail: CountryListDetail = {
       enabled: true,
       staleDays: 30,
@@ -114,7 +116,10 @@ describe('ListPage', () => {
     app = mountWithQuery(new QueryClient(), ListPage, { id: 'l1' });
     flushSync();
     const text = document.body.textContent ?? '';
-    expect(text).toContain('A version waits for you');
+    expect(text).toContain('First version');
+    expect(text).toContain('Rejection leaves the list without an active version.');
+    expect(text.indexOf('Approve version')).toBeLessThan(text.indexOf('Paste a new copy'));
+    expect(text.indexOf('Evidence')).toBeLessThan(text.indexOf('Member preferences'));
     expect(text).toContain('This is the first version. Look it over before FCP uses it.');
     expect(text).toContain('1 hostname, 1 wildcard, 1 IPv4 range (256 addresses).');
     expect(text).toContain('Left out: 1 line that could not be read.');
@@ -122,7 +127,7 @@ describe('ListPage', () => {
     expect(text).toContain('Paste a new copy');
     expect(text).toContain('Hostnames as SNI candidates');
     expect(text).toContain('Its hostnames go nowhere.');
-    button('Use it')!.click();
+    button('Approve version')!.click();
     await vi.waitFor(() =>
       expect(decideCountryListVersion).toHaveBeenCalledWith('l1', 'v1', 'approve'),
     );
@@ -148,6 +153,64 @@ describe('ListPage, Prefer its SNIs', () => {
   });
   const prefer = () =>
     document.querySelector<HTMLButtonElement>('button[role="switch"][id$="-prefer"]')!;
+
+  test('a held update shows the change and member impact before rejection', async () => {
+    const data = detail();
+    const part = { common: 0, added: 0, removed: 0 };
+    data.list.held = version({
+      id: 'update',
+      heldReasons: ['replaced'],
+      diff: { names: { ...part, added: 7, removed: 4 }, v4: part, v6: part },
+    });
+    data.list.preferNames = true;
+    vi.mocked(countryListQuery).mockReturnValue(loaded(data) as never);
+    vi.mocked(decideCountryListVersion).mockResolvedValue({ ok: true });
+    app = mountWithQuery(new QueryClient(), ListPage, { id: 'l1' });
+    flushSync();
+    const text = document.body.textContent!;
+    expect(text).toContain('Pending update');
+    expect(text).toContain('7 hostnames new, 4 gone');
+    expect(text).toContain('Rejection keeps the current version.');
+    expect(text).toContain('Matching SNIs may move up for members in Russia');
+    button('Reject version')!.click();
+    await vi.waitFor(() =>
+      expect(decideCountryListVersion).toHaveBeenCalledWith('l1', 'update', 'reject'),
+    );
+  });
+
+  test('a failed decision keeps the pending version and shows the error beside it', async () => {
+    const data = detail();
+    data.list.held = version();
+    vi.mocked(countryListQuery).mockReturnValue(loaded(data) as never);
+    vi.mocked(decideCountryListVersion).mockRejectedValueOnce(new Error());
+    app = mountWithQuery(new QueryClient(), ListPage, { id: 'l1' });
+    flushSync();
+    button('Approve version')!.click();
+    await vi.waitFor(() =>
+      expect(document.querySelector('[role=alert]')?.textContent).toBeTruthy(),
+    );
+    expect(button('Reject version')?.disabled).toBe(false);
+  });
+
+  test('lookup uses all active lists and retains the country filter', async () => {
+    router.navigate('/admin/servers/countries/lists?country=RU', { replace: true, scroll: false });
+    vi.mocked(countryListsQuery).mockReturnValue(
+      loaded({ enabled: true, lists: [LIST], staleDays: 10, defaultFetchHours: 24 }) as never,
+    );
+    vi.mocked(lookupCountryLists).mockResolvedValue({
+      results: [{ entry: 'blue.example', kind: 'name', lists: [] }],
+    });
+    app = mountWithQuery(new QueryClient(), ListsPage, {});
+    flushSync();
+    const input = document.querySelector('textarea')!;
+    input.value = 'blue.example';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    flushSync();
+    button('Look up')!.click();
+    await vi.waitFor(() => expect(document.body.textContent).toContain('On no list.'));
+    expect(lookupCountryLists).toHaveBeenCalledWith(['blue.example']);
+    expect(router.searchParams.get('country')).toBe('RU');
+  });
 
   test('off: says so, counts what the list holds, and asks before turning on', async () => {
     vi.mocked(countryListQuery).mockReturnValue(loaded(detail()) as never);
@@ -262,9 +325,9 @@ describe('ListsPage', () => {
     flushSync();
     const text = document.body.textContent ?? '';
     expect(text).toContain('Country lists are off');
-    expect(text).toContain('Waiting for you');
+    expect(text).toContain('Pending review');
     expect(text).toContain('In use');
     expect(text).toContain('Fetched from example.com every 24 hours.');
-    expect(text).toContain('Look something up');
+    expect(text).toContain('Look up names or addresses');
   });
 });
