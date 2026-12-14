@@ -15,7 +15,9 @@
   const tones = $derived(fleetTones(fleet.rows));
 
   const servers = serverSummaryQuery();
-  const feedBackends = $derived((servers.data?.instances ?? []).filter((i) => i.observable));
+  const feedBackends = $derived(
+    (servers.data?.instances ?? []).filter((i) => i.observable && i.isActive),
+  );
   const reports = $state<Record<string, BackendReport>>({});
   function onBackendReport(slug: string, report: BackendReport | null) {
     if (report) reports[slug] = report;
@@ -90,7 +92,9 @@
       {tones}
       {words}
       compactCount={action.summary.total}
-      href={action.summary.total > 0 ? serversPaths.overview() : serversPaths.nodes()}
+      href={action.summary.total > 0 || action.summary.notes > 0
+        ? serversPaths.overview()
+        : serversPaths.nodes()}
       class="max-sm:min-h-11 max-sm:min-w-11 max-sm:justify-center max-sm:border-none max-sm:px-1"
     />
   {/if}

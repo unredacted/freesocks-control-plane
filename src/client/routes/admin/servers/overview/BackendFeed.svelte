@@ -5,8 +5,9 @@
   /** What one backend tells the Overview: its Action needed input, its node counts, its changes. */
   export interface BackendReport {
     input: BackendInput;
-    /** Nodes switched on, and how many are online (null until read, or when the panel read failed). */
-    nodes: { online: number; total: number } | null;
+    observation: import('./dataAge').Observation;
+    pending: boolean;
+    missing: string[];
     ops: readonly OpView[];
     /** Its nodes and enrolled nodes, for the Nodes card and the hero (null until the tree is read). */
     view: { nodes: readonly NodeView[]; intents: readonly NodeIntentView[] } | null;
@@ -39,7 +40,9 @@
   } from '@client/lib/serversApi';
   import { namesNeedsYou } from '../../edges/names/lib/transportWords';
   import { needsYou, setupWords } from '../lib/words';
-  import { backendNodeCounts, oldestRead, unadoptedCount } from './overviewModel';
+  import { ApiCallError } from '@client/lib/api';
+  import { observation } from './dataAge';
+  import { oldestRead, unadoptedCount } from './overviewModel';
 
   interface Props {
     slug: string;
@@ -64,7 +67,18 @@
   const report = $derived.by((): BackendReport => {
     const canWrite = manageOn && writable && setUp;
     const t = tree.data;
+    const checks = [
+      ['Enrollment', intents],
+      ['Setup', setup],
+      ['SNIs', transports],
+      ['Port changes', portChanges],
+      ['Recent changes', ops],
+    ] as const;
+    const denied = tree.error instanceof ApiCallError && [401, 403].includes(tree.error.status);
     return {
+      observation: observation(slug, name, t, tree.isError, !denied),
+      pending: tree.isPending || checks.some(([, q]) => q.isPending),
+      missing: checks.flatMap(([label, q]) => (q.isError ? [label] : [])),
       input: {
         slug,
         name,
@@ -84,9 +98,9 @@
         // As the Nodes page: "The panel could not be read" (cached nodes are not current).
         readFailed: tree.isError || t?.state.ok === false,
       },
-      nodes: backendNodeCounts(tree.isError ? null : (t ?? null)),
       ops: ops.data?.ops ?? [],
-      view: t && !tree.isError ? { nodes: t.nodes, intents: intents.data?.intents ?? [] } : null,
+      // A failed GET can still have a cached snapshot, dated by its observation.
+      view: t ? { nodes: t.nodes, intents: intents.data?.intents ?? [] } : null,
       updatedAt: oldestRead([
         tree.dataUpdatedAt,
         intents.dataUpdatedAt,
