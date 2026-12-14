@@ -183,7 +183,7 @@ describe('the node page', () => {
     const bar = document.querySelector('nav[aria-label="Node"]')!;
     expect(
       [...bar.querySelectorAll('a')].map((a) => a.textContent?.replace(/\d+/g, '').trim()),
-    ).toEqual(['Overview', 'Ways in', 'Transports', 'Checks', 'Activity', 'Advanced']);
+    ).toEqual(['Overview', 'Addresses', 'Transports', 'Checks', 'Activity', 'Advanced']);
     expect(bar.querySelector('[aria-current="page"]')?.textContent).toContain('Overview');
     expect(document.querySelector('h1')?.textContent?.trim()).toBe('node-a');
     expect(document.querySelector('[data-slot=status-pill]')?.textContent).toContain('Online');
@@ -251,8 +251,15 @@ describe('the node page', () => {
     await mount('/admin/servers/nodes/n-1?backend=panel-a&tab=activity', NodePage as never, {
       uuid: 'n-1',
     });
-    expect(document.querySelector('a[href^="/admin/audit"]')?.getAttribute('href')).toBe(
+    // Under "Changes on the backend", after this node's own events.
+    const backendLink = [...document.querySelectorAll('a[href^="/admin/audit"]')].find(
+      (a) => a.textContent?.trim() === 'View backend audit log',
+    );
+    expect(backendLink?.getAttribute('href')).toBe(
       '/admin/audit?targetType=backend_server&targetId=b-1&node=n-1&backend=panel-a',
+    );
+    expect(document.querySelector('details summary')?.textContent).toContain(
+      'Changes on the backend',
     );
   });
 
@@ -433,7 +440,7 @@ describe('a fronted transport: what members get', () => {
   test("the Host FCP keeps is not an address to edit: one line says the node's addresses and its SNI list", async () => {
     const p = await page([address('node-a-relay', { fcpOwned: true })], { sni: managed });
     expect(p.line?.textContent?.replace(/\s+/g, ' ').trim()).toBe(
-      "One of this node's addresses under Ways in, with an SNI from the SNI list Shared cover.",
+      "One of this node's addresses, with an SNI from the SNI list Shared cover.",
     );
     // The template's own remark, address and SNI are not shown as what members get.
     expect(p.text).not.toContain('node-a-relay');
@@ -445,7 +452,7 @@ describe('a fronted transport: what members get', () => {
       a.getAttribute('href'),
     ]);
     expect(links).toEqual([
-      ["this node's addresses under Ways in", '/admin/servers/nodes/n-1?backend=panel-a&tab=ways'],
+      ["this node's addresses", '/admin/servers/nodes/n-1?backend=panel-a&tab=ways'],
       ['Shared cover', '/admin/servers/snis/lists/shared-cover'],
     ]);
     // The SNI list is a fact on the card, a link to the list.
@@ -456,7 +463,7 @@ describe('a fronted transport: what members get', () => {
     const byHand = { ...managed, transports: [{ ...managed.transports[0]!, list: null }] };
     const p = await page([address('node-a-relay', { fcpOwned: true })], { sni: byHand });
     expect(p.line?.textContent?.replace(/\s+/g, ' ').trim()).toBe(
-      "One of this node's addresses under Ways in, with one of the SNIs set on it by hand.",
+      "One of this node's addresses, with one of the SNIs set on it by hand.",
     );
     expect([...p.line!.querySelectorAll('a')].map((a) => a.getAttribute('href'))).toEqual([
       '/admin/servers/nodes/n-1?backend=panel-a&tab=ways',
@@ -474,7 +481,7 @@ describe('a fronted transport: what members get', () => {
     }
     const line = p.section.querySelector('[data-testid="fronted-addresses"]')!;
     expect(line.textContent?.replace(/\s+/g, ' ').trim()).toBe(
-      "One of this node's addresses under Ways in, with one of its SNIs.",
+      "One of this node's addresses, with one of its SNIs.",
     );
     expect(line.textContent).not.toMatch(/by hand|SNI list/);
     expect([...line.querySelectorAll('a')].map((a) => a.getAttribute('href'))).toEqual([
@@ -486,9 +493,7 @@ describe('a fronted transport: what members get', () => {
 
   test('a transport without SNIs says the addresses only', async () => {
     const p = await page([address('node-a-relay', { fcpOwned: true })], { security: 'tls' });
-    expect(p.line?.textContent?.replace(/\s+/g, ' ').trim()).toBe(
-      "One of this node's addresses under Ways in.",
-    );
+    expect(p.line?.textContent?.replace(/\s+/g, ' ').trim()).toBe("One of this node's addresses.");
   });
 
   test('addresses made by hand and the operator fronts: in Details, each with Edit', async () => {
@@ -800,6 +805,6 @@ describe('the old origin details address', () => {
     const bar = document.querySelector('nav[aria-label="Node"]')!;
     expect(
       [...bar.querySelectorAll('a')].map((a) => a.textContent?.replace(/\d+/g, '').trim()),
-    ).toEqual(['Overview', 'Ways in', 'Checks', 'Activity', 'Advanced']);
+    ).toEqual(['Overview', 'Addresses', 'Checks', 'Activity', 'Advanced']);
   });
 });

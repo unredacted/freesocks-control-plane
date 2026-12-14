@@ -370,7 +370,7 @@
                 Add an address
               </Button>
             {:else if !r.unassigned && !r.frontNode && r.reach === 'none' && fronted === false && r.addAddress === 'details' && !r.extraMode}
-              <Link class="text-primary underline" href={waysHref}>Review ways in</Link>
+              <Link class="text-primary underline" href={waysHref}>Review addresses</Link>
             {/if}
             {#if canWrite && r.extraMode?.state === 'waiting_firewall' && r.extraMode.firewall.confirmedBy === 'operator'}
               {@const m = r.extraMode}

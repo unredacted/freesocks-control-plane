@@ -268,7 +268,7 @@ function originStatusWords(status: OriginStatus | null): RowStatus | null {
   // A running setup takes priority over an earlier delivery problem.
   if (status.runId) return words;
   if (status.kind === 'unprotected')
-    words.hint = { label: 'No active address', next: 'Review ways in' };
+    words.hint = { label: 'No active address', next: 'Review addresses' };
   if (status.kind === 'needs-you' && status.code === 'members_dark')
     words.hint = { label: 'No address for members', next: 'Check addresses and rendering' };
   if (status.kind === 'needs-you' && status.code === 'rotation_failed')

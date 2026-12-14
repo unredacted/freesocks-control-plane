@@ -124,7 +124,7 @@
     const shared = codes.size === 1 ? [...codes][0] : null;
     const fix =
       first.item.kind === 'auto_replace_held'
-        ? 'Check other sites on this provider from the same country. If they also fail, leave the hold in place. Otherwise check who receives this transport. In Ways in, open “Automatic replacement is held” and choose Resume.'
+        ? 'Check other sites on this provider from the same country. If they also fail, leave the hold in place. Otherwise check who receives this transport. On the node’s Addresses tab, open “Automatic replacement is held” and choose Resume.'
         : ((shared ? codeFix(shared) : undefined) ?? codeFix(first.item.kind));
     return {
       explain: codeExplain(first.item.kind),

@@ -903,25 +903,6 @@
         empty={NODE_PAGE_EMPTY.noChecks}
       />
     {:else if tab === 'activity'}
-      <section
-        class="bg-card mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border px-4 py-3 text-sm [overflow-wrap:anywhere]"
-      >
-        <div>
-          <h2 class="m-0 text-base font-bold">Backend activity · {backendName}</h2>
-          <p class="text-muted-foreground m-0">
-            Audit includes changes to all nodes on this backend.
-          </p>
-        </div>
-        <Link
-          href={instance ? backendAuditHref(uuid, instance) : '/admin/audit'}
-          class="text-primary inline-flex min-h-11 items-center font-semibold hover:underline"
-        >
-          {instance ? 'View backend audit log' : 'View audit log'}
-        </Link>
-      </section>
-      {#if manageOn && instance?.writable}
-        <div class="bg-card mb-4 rounded-xl border p-4"><OpsList {slug} /></div>
-      {/if}
       {#if relaySlug}
         <ActivityTab slug={relaySlug} {detailsHref} {runHref} />
       {:else if frontingUnknown}
@@ -933,6 +914,26 @@
           <p class="m-0">This node has no fronted addresses to track.</p>
         </div>
       {/if}
+      <!-- This node's own events first; the backend's changes cover every node on it. -->
+      <details class="bg-card mt-4 rounded-xl border text-sm [overflow-wrap:anywhere]">
+        <summary class="flex min-h-11 cursor-pointer items-center px-4 py-2 font-semibold">
+          Changes on the backend · {backendName}
+        </summary>
+        <div class="border-border/70 border-t px-4 py-3">
+          <p class="text-muted-foreground m-0">
+            These cover every node on this backend, not only this one.
+            <Link
+              href={instance ? backendAuditHref(uuid, instance) : '/admin/audit'}
+              class="text-primary font-semibold hover:underline"
+            >
+              {instance ? 'View backend audit log' : 'View audit log'}
+            </Link>
+          </p>
+          {#if manageOn && instance?.writable}
+            <div class="mt-3"><OpsList {slug} /></div>
+          {/if}
+        </div>
+      </details>
     {:else}
       <AdvancedTab
         machine={machineRows({

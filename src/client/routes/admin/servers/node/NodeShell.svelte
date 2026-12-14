@@ -127,7 +127,8 @@
   </div>
 </div>
 
-{#if verdict && diagnosis && (!alert || (current !== 'overview' && !prefs().has(alert)))}
+<!-- On Overview a warning is in its Action needed card already: never said twice. -->
+{#if verdict && diagnosis && (current === 'overview' ? !alert && diagnosis.kind !== 'warn' && diagnosis.kind !== 'bad' : !alert || !prefs().has(alert))}
   <section
     class={cn(
       'mb-4 flex flex-wrap items-center justify-between gap-x-5 gap-y-2 rounded-xl border px-4 py-3 text-sm [overflow-wrap:anywhere]',

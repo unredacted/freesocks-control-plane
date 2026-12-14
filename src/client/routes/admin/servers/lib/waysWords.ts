@@ -656,7 +656,7 @@ export function worstAddress(row: Pick<MatrixRow, 'addresses'>): string | null {
 // --- words ---------------------------------------------------------------------------
 
 export const WAYS_WORDS = {
-  head: 'Ways in',
+  head: 'Addresses',
   seenFrom: 'Seen from',
   allCountries: 'All countries',
   diagramLabel: 'How members reach this node, from each checked country',

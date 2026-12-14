@@ -847,7 +847,7 @@
       variant="outline"
       href={edgesPaths.node(run.relaySlug) + (run.state === 'done_unbound' ? '?tab=ways' : '')}
     >
-      {run.state === 'done_unbound' ? 'Open Ways in' : W.run.openNode}
+      {run.state === 'done_unbound' ? 'Open Addresses' : W.run.openNode}
     </Button>
   {/if}
 {/snippet}

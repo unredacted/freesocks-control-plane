@@ -19,7 +19,7 @@ describe('node page tabs', () => {
   test('the tabs, in order, and the shorter set of an origin added by hand', () => {
     expect(NODE_TABS.map((t) => TAB_LABELS[t])).toEqual([
       'Overview',
-      'Ways in',
+      'Addresses',
       'Transports',
       'Checks',
       'Activity',

@@ -144,7 +144,7 @@ describe('originSentence', () => {
       '1 address is offline.',
     );
     expect(originSentence(status({ kind: 'needs-you', code: 'members_dark' }))).toBe(
-      'Members can’t download new configurations. Review delivery under Ways in.',
+      'Members can’t download new configurations. Review delivery under Addresses.',
     );
     expect(originSentence(status({ kind: 'off' }))).toBe('Fronting is switched off for this node.');
     expect(originSentence(status({ kind: 'not-live', published: 1 }))).toBe(
