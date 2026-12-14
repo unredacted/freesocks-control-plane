@@ -43,7 +43,7 @@
 
 <div
   data-slot="card-head"
-  class={cn('flex min-h-[50px] items-center gap-2.5 px-4 py-3 sm:px-[18px]', className)}
+  class={cn('flex min-h-[50px] flex-wrap items-center gap-2.5 px-4 py-3 sm:px-[18px]', className)}
 >
   {#if Icon}
     <span
@@ -56,13 +56,15 @@
   <svelte:element
     this={`h${level}`}
     {id}
-    class="text-muted-foreground m-0 font-sans text-[11.5px] font-bold tracking-[0.07em] uppercase"
+    class="text-muted-foreground m-0 min-w-0 [overflow-wrap:anywhere] font-sans text-[11.5px] font-bold tracking-[0.07em] uppercase"
   >
     {label}
   </svelte:element>
   {#if count !== null && count !== undefined}<CountBadge {count} tone={countTone} />{/if}
   {#if right}
-    <div class="text-muted-foreground ms-auto flex min-w-0 items-center gap-2 text-[12.5px]">
+    <div
+      class="text-muted-foreground ms-auto flex min-w-0 max-w-full flex-wrap items-center gap-2 text-[12.5px]"
+    >
       {@render right()}
     </div>
   {/if}

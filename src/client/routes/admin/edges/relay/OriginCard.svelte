@@ -14,6 +14,7 @@
     RelayListenerAdmin,
   } from '@shared/contracts/edges';
   import * as Card from '@client/components/ui/card';
+  import ResponsiveTable from '../../servers/ui/ResponsiveTable.svelte';
   import * as Table from '@client/components/ui/table';
   import { Button } from '@client/components/ui/button';
   import Link from '@client/components/Link.svelte';
@@ -151,7 +152,7 @@
             Nothing yet. Publish an edge to see it here.
           </p>
         {:else}
-          <Table.Root>
+          <ResponsiveTable>
             <Table.Header>
               <Table.Row>
                 <Table.Head>Listener</Table.Head>
@@ -163,17 +164,23 @@
             <Table.Body>
               {#each connectionPlan as row (row.listenerKey)}
                 <Table.Row>
-                  <Table.Cell class="font-mono text-xs">{row.listenerKey}</Table.Cell>
-                  <Table.Cell class="font-mono text-xs">
+                  <Table.Cell data-label="Listener" class="font-mono text-xs">
+                    {row.listenerKey}
+                  </Table.Cell>
+                  <Table.Cell data-label="Dial" class="font-mono text-xs">
                     {row.address}:{row.port}
                     <CopyButton value={`${row.address}:${row.port}`} label="Copy address" />
                   </Table.Cell>
-                  <Table.Cell class="font-mono text-xs">{row.sni ?? 'none'}</Table.Cell>
-                  <Table.Cell class="font-mono text-xs">{row.host ?? 'none'}</Table.Cell>
+                  <Table.Cell data-label="SNI" class="font-mono text-xs">
+                    {row.sni ?? 'none'}
+                  </Table.Cell>
+                  <Table.Cell data-label="Host header" class="font-mono text-xs">
+                    {row.host ?? 'none'}
+                  </Table.Cell>
                 </Table.Row>
               {/each}
             </Table.Body>
-          </Table.Root>
+          </ResponsiveTable>
         {/if}
       </div>
     {/if}

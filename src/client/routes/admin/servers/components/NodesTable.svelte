@@ -36,7 +36,6 @@
   import LoadMeter from '../ui/LoadMeter.svelte';
   import StatusPill from '../ui/StatusPill.svelte';
   import OriginCells from '../../edges/overview/OriginCells.svelte';
-  import OriginHeads from '../../edges/overview/OriginHeads.svelte';
   import type { OriginRow } from '../../edges/overview/derive';
   import {
     ROW_PILL,
@@ -84,6 +83,9 @@
   const checks = $derived(shown('checks') && rows.some((r) => r.bars));
   const modes = $derived(shown('modes') && rows.some((r) => r.modes.length));
   const load = $derived(shown('load') && rows.some((r) => r.load !== null));
+  const columnCount = $derived(
+    3 + [checks, shown('online'), load, modes, shown('ways')].filter(Boolean).length,
+  );
   const hasAdopt = $derived(rows.some((r) => r.adoptable && canAdopt(r)));
 
   // The whole row is a shortcut to the node; its controls keep their own clicks.
@@ -104,9 +106,6 @@
     class={cn(HEAD, extra)}
     aria-sort={sort === key ? (key === 'name' ? 'ascending' : 'descending') : undefined}
   >
-    {#if technical && key === 'name'}
-      <span class="technical-label">Node and status</span>
-    {/if}
     {#if onSort}
       <button type="button" class={SORT_BTN} onclick={() => onSort(key)}>
         {label}
@@ -123,10 +122,7 @@
   </Table.Head>
 {/snippet}
 
-<Table.Root
-  data-slot="nodes-table"
-  class={cn('node-list', technical ? 'technical' : 'table-fixed')}
->
+<Table.Root data-slot="nodes-table" class="node-list table-fixed">
   <Table.Header>
     <Table.Row class="bg-muted/30 hover:bg-transparent">
       {@render sortHead('Node', 'name', 'node-heading ps-3')}
@@ -145,7 +141,6 @@
       <Table.Head class={cn('node-action', hasAdopt ? 'w-24' : 'w-8')}>
         <span class="sr-only">Node actions</span>
       </Table.Head>
-      {#if technical}<OriginHeads />{/if}
     </Table.Row>
   </Table.Header>
   <Table.Body>
@@ -280,23 +275,26 @@
             {#if href}<ChevronRight class="size-4 rtl:rotate-180" aria-hidden="true" />{/if}
           </div>
         </Table.Cell>
-        {#if technical}
-          <OriginCells
-            row={row.origin}
-            status={row.status}
-            busy={!!row.origin && busySlug === row.origin.relay.slug}
-            {onProvision}
-            {onProbe}
-          />
-        {/if}
       </Table.Row>
+      {#if technical}
+        <Table.Row class="bg-muted/25" aria-label={`Technical details for ${row.name}`}>
+          <Table.Cell colspan={columnCount} class="node-details px-3 [overflow-wrap:anywhere]">
+            <OriginCells
+              row={row.origin}
+              status={row.status}
+              busy={!!row.origin && busySlug === row.origin.relay.slug}
+              {onProvision}
+              {onProbe}
+            />
+          </Table.Cell>
+        </Table.Row>
+      {/if}
     {/each}
   </Table.Body>
 </Table.Root>
 
 <style>
-  .mobile-online,
-  .technical-label {
+  .mobile-online {
     display: none;
   }
   /* A full set of 48 bars needs 190px. Remove the widest optional
@@ -320,25 +318,6 @@
     :global(.node-list .node-ways) {
       display: none;
     }
-  }
-  /* Technical columns scroll within the table. Constrain long names and
-     notes so they cannot push the rest of the inventory out of reach. */
-  :global(.node-list.technical :is(.node-name, .node-status)) {
-    min-width: 14rem;
-    max-width: 18rem;
-  }
-  :global(.node-list.technical .node-modes) {
-    min-width: 7rem;
-    max-width: 10rem;
-  }
-  :global(.node-list.technical .node-checks) {
-    min-width: 13rem;
-  }
-  :global(.node-list.technical .node-ways) {
-    min-width: 7rem;
-  }
-  :global(.node-list.technical .node-action ~ td) {
-    white-space: nowrap;
   }
   @container nodes (width < 36rem) {
     .mobile-online {
@@ -390,44 +369,9 @@
       display: none;
     }
 
-    /* Keep the same first screen of information when columns are added.
-       The origin headers and cells use identical tracks to the right. */
-    :global(.node-list.technical thead) {
-      display: block;
-    }
-    :global(.node-list.technical thead tr),
-    :global(.node-list.technical tbody tr) {
-      display: grid;
-      width: max-content;
-      grid-template-columns: calc(100cqi - 7.25rem) 5rem 12rem 8rem repeat(5, 10rem) 4rem;
-      column-gap: 8px;
-      padding-inline: 12px;
-      align-items: center;
-    }
-    :global(.node-list.technical thead :is(.node-condition, .node-online, .node-action)),
-    :global(.node-list.technical .node-heading button) {
-      display: none;
-    }
-    .technical-label {
-      display: inline;
-    }
-    :global(.node-list.technical .node-heading) {
-      grid-column: span 2;
+    :global(.node-list .node-details) {
+      grid-column: 1 / -1;
       padding: 0;
-    }
-    :global(.node-list.technical .node-heading),
-    :global(.node-list.technical .node-action ~ th) {
-      display: flex;
-      align-items: center;
-    }
-    :global(.node-list.technical .node-action ~ td) {
-      grid-row: 1/3;
-      white-space: normal;
-      overflow-wrap: anywhere;
-    }
-    :global(.node-list.technical td[colspan]) {
-      max-width: 15rem;
-      grid-column: 3/-1;
     }
   }
 </style>

@@ -92,6 +92,8 @@
   const ran = (c: CheckCell | undefined) => !!c && c.bars.some((b) => b !== 'none');
   // No app check on any row (a node added by hand has none): its column is left out.
   const showApp = $derived(rows.some((r) => !!r.app.verdict || ran(r.app)));
+  // Allow 120px per result (including the bars), plus transport and toggle.
+  const fitsTable = $derived(countries.length + Number(showApp) <= 4);
   // Nothing checked: no verdict anywhere (a node added by hand has verdicts and no bars).
   const nothing = $derived(
     rows.every((r) => !r.app.verdict && Object.values(r.countries).every((c) => !c.verdict)),
@@ -143,7 +145,11 @@
           </div>{/if}
         <p class="text-muted-foreground mt-1 mb-2 text-[12.5px]">{r.todo.body}</p>
         {#if r.todo.action && r.todo.label}
-          <Button class="max-sm:min-h-11" size="sm" onclick={() => onTodo(r)}>
+          <Button
+            class="h-auto min-h-9 max-w-full whitespace-normal max-sm:min-h-11"
+            size="sm"
+            onclick={() => onTodo(r)}
+          >
             {r.todo.label}
           </Button>
         {/if}
@@ -202,18 +208,18 @@
         <ul class="m-0 grid list-none gap-2 p-0">
           {#each r.addresses as a (a.key)}
             <li
-              class="grid items-center gap-x-4 gap-y-1 sm:grid-cols-[minmax(0,220px)_repeat(auto-fit,minmax(110px,1fr))]"
+              class="grid items-center gap-x-4 gap-y-1 grid-cols-[repeat(auto-fit,minmax(min(100%,110px),1fr))] [&>:first-child]:col-span-full [&>span]:flex [&>span]:flex-wrap [&>span]:gap-x-1"
             >
               {#if a.edgeId && onAddress}
                 <button
                   type="button"
-                  class="truncate text-start max-sm:min-h-11 font-mono text-[12.5px] hover:underline"
+                  class="text-start max-sm:min-h-11 font-mono text-[12.5px] hover:underline"
                   onclick={() => onAddress(a.edgeId!)}
                 >
                   {a.label}
                 </button>
               {:else}
-                <span class="truncate font-mono text-[12.5px]">{a.label}</span>
+                <span class="font-mono text-[12.5px]">{a.label}</span>
               {/if}
               {#if a.app.verdict}
                 <span>
@@ -286,82 +292,90 @@
       </p>
     {:else}
       <!-- Use the available width inside the admin layout. -->
-      <div class="border-border/70 hidden overflow-x-auto border-t @min-[760px]:block">
-        <table class="w-full border-collapse text-[13.5px]" data-testid="checks-matrix">
-          <thead>
-            <tr class="text-muted-foreground text-left text-[11.5px] font-semibold">
-              <th class="px-3 py-2 ps-4 font-semibold whitespace-nowrap sm:ps-[18px]">
-                {CHECKS_WORDS.transport}
-              </th>
-              {#if showApp}
-                <th class="px-3 py-2 font-semibold whitespace-nowrap">{CHECKS_WORDS.app}</th>
-              {/if}
-              {#each countries as cc (cc)}
-                <th class="px-3 py-2 font-semibold whitespace-nowrap">
-                  <span class="inline-flex items-center gap-1.5">
-                    <Flag code={cc} decorative />{countryName(cc, 'en')}
-                  </span>
+      {#if fitsTable}
+        <div class="border-border/70 hidden border-t @min-[760px]:block">
+          <table class="w-full border-collapse text-[13.5px]" data-testid="checks-matrix">
+            <thead>
+              <tr class="text-muted-foreground text-left text-[11.5px] font-semibold">
+                <th class="px-3 py-2 ps-4 font-semibold [overflow-wrap:anywhere] sm:ps-[18px]">
+                  {CHECKS_WORDS.transport}
                 </th>
-              {/each}
-              <th class="w-10 px-3 py-2"><span class="sr-only">Open</span></th>
-            </tr>
-          </thead>
-          <tbody>
-            {#each rows as r (r.tag)}
-              {@const isOpen = open === r.tag}
-              <tr
-                class={cn(
-                  'border-border/70 hover:bg-accent/40 cursor-pointer border-t align-top',
-                  isOpen && 'bg-accent/40',
-                )}
-                onclick={() => toggle(r.tag)}
-              >
-                <td class="min-w-[160px] px-3 py-2.5 ps-4 sm:ps-[18px]">
-                  <b class="font-semibold">{r.name}</b>
-                  <span class="text-muted-foreground/80 block font-mono text-xs">{r.where}</span>
-                </td>
                 {#if showApp}
-                  <td class="px-3 py-2.5">
-                    {@render cell(r.app, `${r.name}, ${CHECKS_WORDS.app}`)}
-                  </td>
+                  <th class="px-3 py-2 font-semibold [overflow-wrap:anywhere]">
+                    {CHECKS_WORDS.app}
+                  </th>
                 {/if}
                 {#each countries as cc (cc)}
-                  <td class="px-3 py-2.5">
-                    {@render cell(r.countries[cc], `${r.name}, ${countryName(cc, 'en')}`)}
-                  </td>
+                  <th class="px-3 py-2 font-semibold [overflow-wrap:anywhere]">
+                    <span class="inline-flex items-center gap-1.5">
+                      <Flag code={cc} decorative />{countryName(cc, 'en')}
+                    </span>
+                  </th>
                 {/each}
-                <td class="px-3 py-2.5 pe-4">
-                  <button
-                    type="button"
-                    class="text-muted-foreground hover:text-foreground grid size-7 place-items-center rounded-md"
-                    aria-expanded={isOpen}
-                    aria-controls={`${uid}-${r.tag}`}
-                    aria-label={CHECKS_WORDS.open(r.name)}
-                    onclick={(e) => {
-                      e.stopPropagation();
-                      toggle(r.tag);
-                    }}
-                  >
-                    <ChevronDown
-                      class={cn('size-4 transition-transform', isOpen && 'rotate-180')}
-                    />
-                  </button>
-                </td>
+                <th class="w-10 px-3 py-2"><span class="sr-only">Open</span></th>
               </tr>
-              {#if isOpen}
-                <tr id={`${uid}-${r.tag}`} class="bg-accent/20">
-                  <td colspan={countries.length + (showApp ? 3 : 2)} class="p-0">
-                    {@render details(r)}
+            </thead>
+            <tbody>
+              {#each rows as r (r.tag)}
+                {@const isOpen = open === r.tag}
+                <tr
+                  class={cn(
+                    'border-border/70 hover:bg-accent/40 cursor-pointer border-t align-top',
+                    isOpen && 'bg-accent/40',
+                  )}
+                  onclick={() => toggle(r.tag)}
+                >
+                  <td class="min-w-[160px] [overflow-wrap:anywhere] px-3 py-2.5 ps-4 sm:ps-[18px]">
+                    <b class="font-semibold">{r.name}</b>
+                    <span class="text-muted-foreground/80 block font-mono text-xs">{r.where}</span>
+                  </td>
+                  {#if showApp}
+                    <td class="px-3 py-2.5">
+                      {@render cell(r.app, `${r.name}, ${CHECKS_WORDS.app}`)}
+                    </td>
+                  {/if}
+                  {#each countries as cc (cc)}
+                    <td class="px-3 py-2.5">
+                      {@render cell(r.countries[cc], `${r.name}, ${countryName(cc, 'en')}`)}
+                    </td>
+                  {/each}
+                  <td class="px-3 py-2.5 pe-4">
+                    <button
+                      type="button"
+                      class="text-muted-foreground hover:text-foreground grid size-7 place-items-center rounded-md"
+                      aria-expanded={isOpen}
+                      aria-controls={`${uid}-${r.tag}`}
+                      aria-label={CHECKS_WORDS.open(r.name)}
+                      onclick={(e) => {
+                        e.stopPropagation();
+                        toggle(r.tag);
+                      }}
+                    >
+                      <ChevronDown
+                        class={cn('size-4 transition-transform', isOpen && 'rotate-180')}
+                      />
+                    </button>
                   </td>
                 </tr>
-              {/if}
-            {/each}
-          </tbody>
-        </table>
-      </div>
-
-      <!-- Narrow content: a block per transport -->
-      <ul class="border-border/70 m-0 list-none divide-y border-t p-0 @min-[760px]:hidden">
+                {#if isOpen}
+                  <tr id={`${uid}-${r.tag}`} class="bg-accent/20">
+                    <td colspan={countries.length + (showApp ? 3 : 2)} class="p-0">
+                      {@render details(r)}
+                    </td>
+                  </tr>
+                {/if}
+              {/each}
+            </tbody>
+          </table>
+        </div>
+      {/if}
+      <!-- Narrow content or many countries: a block per transport -->
+      <ul
+        class={cn(
+          'border-border/70 m-0 list-none divide-y border-t p-0 [overflow-wrap:anywhere]',
+          fitsTable && '@min-[760px]:hidden',
+        )}
+      >
         {#each rows as r (r.tag)}
           {@const isOpen = open === r.tag}
           <li>
@@ -372,7 +386,7 @@
               onclick={() => toggle(r.tag)}
             >
               <span class="min-w-0">
-                <b class="block truncate text-sm font-semibold">{r.name}</b>
+                <b class="block text-sm font-semibold">{r.name}</b>
                 <span class="text-muted-foreground block font-mono text-xs">{r.where}</span>
               </span>
               <ChevronDown
@@ -380,7 +394,7 @@
               />
             </button>
             <dl
-              class="m-0 grid grid-cols-[minmax(0,1fr)_auto] gap-x-2 gap-y-2 px-4 pb-3 [overflow-wrap:anywhere]"
+              class="m-0 grid grid-cols-[minmax(0,1fr)_auto] gap-x-2 gap-y-2 px-4 pb-3 [overflow-wrap:anywhere] @min-[520px]:grid-cols-[repeat(2,minmax(0,1fr)_auto)] @min-[840px]:grid-cols-[repeat(3,minmax(0,1fr)_auto)]"
             >
               {#if showApp}
                 <dt class="text-muted-foreground text-xs">{CHECKS_WORDS.app}</dt>

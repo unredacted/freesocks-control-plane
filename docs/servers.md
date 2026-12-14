@@ -2359,20 +2359,20 @@ pause line.
 The Countries tab has three sub-views, a row of chips under the tab bar
 (`edges/countries/CountriesNav.svelte`): **Countries | Reachability | Country lists**.
 
-- **Countries** (`edges/countries/CountriesPage.svelte`): one card per censored country (its
-  flag, a pill, "8 of 9 ways in reachable · 5 networks checked", its 24-hour bars, and the ways in
-  that fail there), then **Ways in by country**: every address in use against every censored
-  country, a dot each, worst row first; the first 8 rows show and the head says so ("8 of 9 shown ·
-  Show all", `matrixMore`), `?all=1` shows the rest. Under them, **Keys by country**: three tiles
-  for the keys no listed country holds (opted out, no answer or guess, guessed elsewhere) and one
-  lead line, the rest behind More (`keyWords.ts` `keysCard`). A card opens the country.
-- **One count.** A country's "ways in" are its addresses in use (published edge addresses), the
-  server's `totals.addresses`. The card's pill and line read the summary's totals; the matrix
-  reads each country's view (`GET countries/{CC}`, fetched for every listed country under the
-  same keys the country page uses), which the server builds from the same addresses. So a card and
-  its column agree: green cells are `proven`, red ones `blocked`, the rest `unknown`. A node's own
-  address is not a way in here (it is not in the totals). "Networks checked" is the most networks
-  one check round reached over its ways in; the bars are `GET probes/history` (below). Pinned by
+- **Countries** (`edges/countries/CountriesPage.svelte`) orders all listed countries by
+  risk from the summary. Address evidence compares up to four at a time, or one in a narrow
+  panel. Use the arrows or jump to a country. The URL keeps the selected country when
+  opening history or returning from detail. The comparison sorts published addresses by
+  the worst results in the visible countries. It shows eight rows initially and `?all=1`
+  shows the rest. **Keys by country** includes keys that no listed country owns.
+- **Counts and reads.** The full summary provides each country's published address totals
+  (`totals.addresses`). Column counts use the results in the loaded view, which may be newer.
+  The comparison requests `GET countries/{CC}` only for visible countries,
+  using the same cache as the country page. Refresh reads the active views. Rapid paging
+  can pause for the next read window so that summary and individual reads have room in the
+  shared budget. Direct node addresses are excluded from the comparison. “Networks checked”
+  is the most networks one check round reached over the published addresses. History bars
+  come from `GET probes/history`. Counts are covered by
   `convex/edgeCountryView.test.ts` ("one count") and `edges/countries/countriesWords.test.ts`.
 - **The censored-country list and Delivery** are the Countries group of Settings -> Advanced
   (`/admin/servers/settings/advanced?group=countries`): one line under the cards ("Which countries
@@ -2390,7 +2390,7 @@ The Countries tab has three sub-views, a row of chips under the tab bar
 - **Reachability** (`edges/probes/ReachabilityPage.svelte`, the old Probes page): the checks from
   outside. **Sources** as master and detail (`?source=`); the **matrix** of every address FCP
   watches (ways in, nodes' own addresses, base domains, custom targets; grouped, worst first)
-  against every country the checks ask, the **App check** (FCP's own connect check) last; tick rows
+  against the checked countries, grouped as on Countries, with the **App check** (FCP's own connect check) last; tick rows
   and **Probe now**; a row's address opens its **Run history** (`?target=`: its bars per country,
   then its rounds, each naming the countries it was compared with), then **Results over time**
   (`?range=`; chip filters Failed by country / Reached and failed, tiles counted in networks, the
@@ -2451,7 +2451,7 @@ online, load, modes and how members connect. Unknown figures stay blank. Select 
 its page or a manual origin to open `/admin/servers/origins/<slug>`. A live or stopped fronting
 run offers **Show progress**. Eligible nodes offer **Adopt**.
 
-Technical details add the old All origins columns (origin slug and kind, layers, pool, provider
+Technical details show a labelled group below each node with its origin information (origin slug and kind, layers, pool, provider
 check, qualification, delivery, detector, and a row menu with Technical details, Provision an edge
 and Probe now) and its filters (Members dark, Quarantined, Nothing published and `?layer=` l4 / l7).
 A pause still shows the warning and the confirmation to resume work. **View** links to the
@@ -2546,8 +2546,8 @@ shares with an origin added by hand (`servers/node/NodeShell.svelte`):
   extra mode, with the option to turn on another mode below the cards.
 - **Checks** (`servers/node/ChecksTab.svelte`, `checkMatrix` in `waysWords.ts`): one matrix, a row
   per transport, worst first; a column for FCP's app check and one per country the node is
-  checked from (the same countries as Ways in; the table scrolls sideways when narrow), each
-  cell the newest verdict over its 24 h bars (an hour a bar, from "Node numbers"). The worst row
+  checked from. Narrow panels and larger country sets use a list per transport. Each
+  cell shows the newest verdict over its 24 h bars (an hour a bar, from "Node numbers"). The worst row
   opens by itself when it has a problem: the app check's bars, each country that is not
   reachable with the networks that failed, **What to do** with one button (open the blocked
   address under Ways in, Front this node, or Transports) and each address's bars (`checks.addresses`).

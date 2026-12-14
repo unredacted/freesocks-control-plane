@@ -12,6 +12,7 @@
    * Props:
    *   targetKey: string      `edge:<id>` | `origin:<id>` | `custom:<id>`
    */
+  import ResponsiveTable from '../../servers/ui/ResponsiveTable.svelte';
   import * as Table from '@client/components/ui/table';
   import { Skeleton } from '@client/components/ui/skeleton';
   import { countryName } from '@client/lib/countries';
@@ -67,7 +68,7 @@
     No runs recorded for this target yet. Use Probe now to request one.
   </p>
 {:else}
-  <Table.Root class="text-xs">
+  <ResponsiveTable class="text-xs">
     <Table.Header>
       <Table.Row>
         <Table.Head>When</Table.Head>
@@ -87,8 +88,7 @@
           {@const verdicts = decided(round.roundId)}
           <Table.Row class="bg-muted/40 hover:bg-muted/40">
             <Table.Cell colspan={8}>
-              <!-- Sticky and narrow: the matrix scrolls sideways, the heading stays readable. -->
-              <div class="sticky left-0 max-w-xl whitespace-normal">
+              <div class="max-w-xl">
                 <span class="font-medium">Round</span>
                 <span title={round.requestedAt}>{relativeTime(round.requestedAt)}</span>,
                 {round.runs.length}
@@ -114,26 +114,32 @@
         {/if}
         {#each round.runs as r (r.id)}
           <Table.Row>
-            <Table.Cell class="whitespace-nowrap" title={r.requestedAt}>
+            <Table.Cell data-label="When" class="whitespace-nowrap" title={r.requestedAt}>
               {relativeTime(r.requestedAt)}
             </Table.Cell>
-            <Table.Cell>{PROBE_SOURCE_LABELS[r.source] ?? r.source}</Table.Cell>
-            <Table.Cell class="whitespace-nowrap">
+            <Table.Cell data-label="Source">{PROBE_SOURCE_LABELS[r.source] ?? r.source}</Table.Cell>
+            <Table.Cell data-label="Path" class="whitespace-nowrap">
               {familyLabel(r.ipVersion)}{r.port ? `, port ${r.port}` : ''}
             </Table.Cell>
-            <Table.Cell>{PROBE_CHECK_LABELS[r.probeProtocol] ?? r.probeProtocol}</Table.Cell>
-            <Table.Cell>
+            <Table.Cell data-label="Check">
+              {PROBE_CHECK_LABELS[r.probeProtocol] ?? r.probeProtocol}
+            </Table.Cell>
+            <Table.Cell data-label="Status">
               {PROBE_RUN_STATUS_LABELS[r.status] ?? r.status}
               {#if r.error}
                 {@const f = probeFailureWords(r.error)}
                 <span class="text-muted-foreground block" title={f.sentence}>{f.label}</span>
               {/if}
             </Table.Cell>
-            <Table.Cell>{PROBE_TRIGGER_LABELS[r.trigger] ?? r.trigger}</Table.Cell>
-            <Table.Cell class="tabular-nums">{r.okVantages} / {r.failVantages}</Table.Cell>
-            <Table.Cell>
+            <Table.Cell data-label="Asked by">
+              {PROBE_TRIGGER_LABELS[r.trigger] ?? r.trigger}
+            </Table.Cell>
+            <Table.Cell data-label="Ok / failing" class="tabular-nums">
+              {r.okVantages} / {r.failVantages}
+            </Table.Cell>
+            <Table.Cell data-label="Per country">
               {#each countryTally(r.results) as n (`${n.control ? 'c' : 'v'}:${n.country}`)}
-                <span class="me-2 whitespace-nowrap">
+                <span class="me-2 inline-block max-w-full">
                   {countryLabel(n.country)}
                   {#if n.control}<span class="text-muted-foreground">control</span>{/if}
                   <span class={n.fail > 0 && n.ok === 0 ? 'text-destructive' : ''}>
@@ -151,5 +157,5 @@
         {/each}
       {/each}
     </Table.Body>
-  </Table.Root>
+  </ResponsiveTable>
 {/if}

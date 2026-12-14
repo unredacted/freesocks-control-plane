@@ -700,9 +700,6 @@
           />
         {/if}
       {:else}
-        {#if technical}<p class="text-muted-foreground text-xs">
-            Scroll across the table for technical details and actions.
-          </p>{/if}
         <div class="bg-popover dark:bg-card overflow-hidden rounded-xl border">
           <NodesTable
             {rows}

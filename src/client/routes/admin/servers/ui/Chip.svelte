@@ -32,10 +32,10 @@
   } as const;
   const look = $derived(
     cn(
-      'inline-flex h-5 items-center gap-1 rounded-full px-[7px] text-[11.5px] font-semibold whitespace-nowrap',
+      'inline-flex min-h-5 max-w-full items-center gap-1 rounded-full px-[7px] text-[11.5px] font-semibold whitespace-normal [overflow-wrap:anywhere]',
       LOOK[pressed ? 'accent' : tone],
       onclick &&
-        'focus-visible:ring-ring/50 h-7 px-2.5 text-xs outline-none hover:brightness-110 focus-visible:ring-3',
+        'focus-visible:ring-ring/50 min-h-7 px-2.5 text-xs outline-none hover:brightness-110 focus-visible:ring-3',
       className,
     ),
   );

@@ -15,6 +15,7 @@
     RelayListenerAdmin,
   } from '@shared/contracts/edges';
   import * as Card from '@client/components/ui/card';
+  import ResponsiveTable from '../../servers/ui/ResponsiveTable.svelte';
   import * as Table from '@client/components/ui/table';
   import { Button } from '@client/components/ui/button';
   import { Skeleton } from '@client/components/ui/skeleton';
@@ -128,8 +129,8 @@
         {#if hostsPlan.hosts.length === 0}
           <AdminListState emptyText="Nothing to write yet. Publish an edge to see its Host here." />
         {:else}
-          <div class="overflow-x-auto">
-            <Table.Root>
+          <div class="min-w-0">
+            <ResponsiveTable>
               <Table.Header>
                 <Table.Row>
                   <Table.Head>Listener</Table.Head>
@@ -143,22 +144,28 @@
               <Table.Body>
                 {#each hostsPlan.hosts as h (h.listenerKey)}
                   <Table.Row>
-                    <Table.Cell class="font-mono text-xs">{h.listenerKey}</Table.Cell>
-                    <Table.Cell class="font-mono text-xs">
+                    <Table.Cell data-label="Listener" class="font-mono text-xs">
+                      {h.listenerKey}
+                    </Table.Cell>
+                    <Table.Cell data-label="Remark" class="font-mono text-xs">
                       {h.remark}<CopyButton value={h.remark} label="Copy remark" />
                     </Table.Cell>
-                    <Table.Cell class="font-mono text-xs">
+                    <Table.Cell data-label="Address" class="font-mono text-xs">
                       {h.address}:{h.port}<CopyButton value={h.address} label="Copy address" />
                     </Table.Cell>
-                    <Table.Cell class="font-mono text-xs">{h.sni ?? 'none'}</Table.Cell>
-                    <Table.Cell class="font-mono text-xs">{h.host ?? 'none'}</Table.Cell>
-                    <Table.Cell class="font-mono text-xs">
+                    <Table.Cell data-label="SNI" class="font-mono text-xs">
+                      {h.sni ?? 'none'}
+                    </Table.Cell>
+                    <Table.Cell data-label="Host header" class="font-mono text-xs">
+                      {h.host ?? 'none'}
+                    </Table.Cell>
+                    <Table.Cell data-label="Transport" class="font-mono text-xs">
                       {h.inbound.configProfileInboundUuid}
                     </Table.Cell>
                   </Table.Row>
                 {/each}
               </Table.Body>
-            </Table.Root>
+            </ResponsiveTable>
           </div>
         {/if}
       </Card.Content>

@@ -4,8 +4,8 @@
    * account's are its DNS zones). A row: the flag of where members are told it
    * is, its name (Default when there are several), ONE pill (Off / Check failed
    * / Trusted / Trust removed / Not trusted), "2 in use · 1 spare · limit 8"
-   * with what one address there costs a month, how each checked country sees
-   * it (a flag and a dot each), how full it is, and a More menu with every
+   * with what one address there costs a month, the checked country results
+   * (a summary for more than four), how full it is, and a More menu with every
    * action (trust, check again, prices, rename, default, switch off, remove).
    * Opening a row shows its details: trust, plan, countries it is meant for,
    * the name in apps, the network, how each country sees it (with Mark for a
@@ -280,13 +280,14 @@
       {@const pill = locationPill(l)}
       {@const c = countsOf(l.id)}
       {@const grades = gradesOf(l)}
+      {@const blocked = grades.filter((g) => g.grade?.state === 'blocked').length}
       {@const isOpen = open === l.id}
       {@const cost = eachCost(l)}
       <li class="border-border/70 border-t [overflow-wrap:anywhere]" data-testid="location-row">
-        <div class="flex items-center gap-2 px-4 py-2.5 max-sm:flex-wrap sm:gap-3 sm:px-[18px]">
+        <div class="flex flex-wrap items-center gap-2 px-4 py-2.5 sm:gap-3 sm:px-[18px]">
           <button
             type="button"
-            class="focus-visible:ring-ring/50 flex min-h-11 min-w-0 flex-1 items-center gap-2.5 rounded-sm max-sm:basis-full text-start outline-none focus-visible:ring-3 sm:gap-3"
+            class="focus-visible:ring-ring/50 flex min-h-11 min-w-0 flex-1 basis-56 items-center gap-2.5 rounded-sm max-sm:basis-full text-start outline-none focus-visible:ring-3 sm:gap-3"
             aria-expanded={isOpen}
             onclick={() => (open = isOpen ? null : l.id)}
           >
@@ -313,20 +314,25 @@
                   Per new address · <strong>{cost}</strong>
                 </span>
               {/if}
+              {#if grades.length > 4}
+                <span class="text-muted-foreground mt-1 block text-xs">
+                  {grades.length} countries{#if blocked}
+                    · {blocked} blocked{/if} · {isOpen ? 'Hide details' : 'Show details'}
+                </span>
+              {:else if grades.length}
+                <span
+                  class="mt-1 flex flex-wrap items-center gap-2"
+                  aria-label="How countries see it"
+                >
+                  {#each grades as g (g.country)}
+                    <span class="inline-flex items-center gap-1 text-xs" title={nameOf(g.country)}>
+                      <Flag code={g.country} />
+                      {g.words.label}
+                    </span>
+                  {/each}
+                </span>
+              {/if}
             </span>
-            {#if grades.length > 0}
-              <span class="hidden items-center gap-2 md:flex" aria-label="How countries see it">
-                {#each grades as g (g.country)}
-                  <span
-                    class="inline-flex items-center gap-1 text-xs"
-                    title={`${nameOf(g.country)}: ${g.words.label}`}
-                  >
-                    <Flag code={g.country} />
-                    <i class={cn('size-1.5 rounded-full', DOT[toneOfBadge(g.words.tone)])}></i>
-                  </span>
-                {/each}
-              </span>
-            {/if}
             {#if l.maxLiveEdges}
               <LoadMeter
                 fraction={l.maxLiveEdges > 0 ? l.liveEdges / l.maxLiveEdges : null}
@@ -511,7 +517,7 @@
                 <label class="flex flex-wrap items-center gap-2">
                   <span class="sr-only">Network of {l.label}</span>
                   <select
-                    class="border-input bg-background h-11 rounded-md border px-2 text-xs sm:h-8"
+                    class="border-input bg-background h-11 min-w-0 max-w-full rounded-md border px-2 text-xs sm:h-8"
                     value={l.network?.slug ?? ''}
                     disabled={netWrite.isPending || !networks.data}
                     onchange={(e) =>
@@ -530,10 +536,12 @@
               <KvRow label="Seen from">
                 <ul class="flex flex-wrap gap-x-4 gap-y-1">
                   {#each grades as g (g.country)}
-                    <li class="flex items-center gap-1.5 text-[13px]">
+                    <li class="flex max-w-full flex-wrap items-center gap-1.5 text-[13px]">
                       <Flag code={g.country} />
                       <i class={cn('size-1.5 rounded-full', DOT[toneOfBadge(g.words.tone)])}></i>
-                      {g.words.label}{#if g.words.mark}<span class="text-muted-foreground">
+                      {g.country} · {g.words.label}{#if g.words.mark}<span
+                          class="text-muted-foreground"
+                        >
                           · {g.words.mark}
                         </span>{/if}
                     </li>

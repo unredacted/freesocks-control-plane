@@ -5,7 +5,7 @@
    * pill, then a cell per censored country under its flag: a symbol for what is
    * known there (green works, amber reported, red blocked, a dash when
    * nothing is), or the SNI's place in that country's order when it is
-   * preferred there. On a phone the cells sit under the name.
+   * preferred there. On a phone or with many countries the cells wrap under the name.
    *
    * With `onReorder` the rows are a country's order: each has a drag handle
    * and Up / Down (the arrow keys on the handle do the same); a move is saved
@@ -52,14 +52,18 @@
   let { rows, curated, label, showList = true, onOpen, onReorder, action }: Props = $props();
 
   const ordered = $derived(!!onReorder);
+  // Four columns fit alongside the reorder controls at 46rem. Beyond that,
+  // pair each result with its flag in a wrapping row below the name.
+  const stacked = $derived(curated.length > 4);
+  const columns = $derived(stacked ? [] : curated);
   // Lead (handle + place), the SNI, its pill, a column per country, the action.
   const cols = $derived(
     [
       ordered ? '52px' : null,
       'minmax(128px,1fr)',
       'minmax(154px,auto)',
-      ...curated.map(() => '34px'),
-      '104px',
+      ...columns.map(() => '34px'),
+      action || ordered ? '104px' : null,
     ]
       .filter(Boolean)
       .join(' '),
@@ -130,7 +134,7 @@
 {#snippet cell(c: CountryCell, small: boolean)}
   {@const Icon = SYMBOL[c.tone]}
   <span
-    class={cn('inline-flex items-center justify-center', small ? 'gap-0.5' : 'size-[22px]')}
+    class={cn('inline-flex items-center justify-center', small ? 'min-w-10 gap-1' : 'size-[22px]')}
     title={c.label}
   >
     {#if small}<Flag code={c.cc} size="sm" decorative />{/if}
@@ -151,16 +155,16 @@
   </span>
 {/snippet}
 
-<div class="@container overflow-x-auto text-sm" role="table" aria-label={label}>
+<div class="@container text-sm [overflow-wrap:anywhere]" role="table" aria-label={label}>
   <div
     role="row"
-    class="text-muted-foreground hidden items-center gap-x-3 border-b px-4 py-2 text-[11px] font-semibold tracking-wide uppercase @min-[43rem]:grid"
+    class="text-muted-foreground hidden items-center gap-x-3 border-b px-4 py-2 text-[11px] font-semibold tracking-wide uppercase @min-[46rem]:grid"
     style:grid-template-columns={cols}
   >
     {#if ordered}<span role="columnheader">Order</span>{/if}
     <span role="columnheader">SNI</span>
     <span role="columnheader">State</span>
-    {#each curated as cc (cc)}
+    {#each columns as cc (cc)}
       <span role="columnheader" class="flex justify-center"><Flag code={cc} size="sm" /></span>
     {/each}
     {#if action || ordered}<span role="columnheader" class="sr-only">Actions</span>{/if}
@@ -173,7 +177,7 @@
         role="row"
         animate:flip={{ duration: flipMs }}
         class={cn(
-          'bg-card grid grid-cols-12 items-center gap-y-1 px-4 py-2 @min-[43rem]:gap-x-3 @min-[43rem]:py-2.5 @min-[43rem]:[grid-template-columns:var(--cols)]',
+          'bg-card grid grid-cols-12 items-center gap-y-1 px-4 py-2 @min-[46rem]:gap-x-3 @min-[46rem]:py-2.5 @min-[46rem]:[grid-template-columns:var(--cols)]',
           dragOver === i && dragFrom !== i && 'ring-primary ring-2 ring-inset',
           dragFrom === i && 'opacity-50',
         )}
@@ -190,13 +194,13 @@
         }}
       >
         {#if ordered}
-          <span role="cell" class="hidden items-center gap-1 @min-[43rem]:flex">
+          <span role="cell" class="hidden items-center gap-1 @min-[46rem]:flex">
             <span
               role="button"
               tabindex={0}
               draggable={true}
               aria-label={`Move ${r.name}: drag, or use the arrow keys`}
-              class="text-muted-foreground hover:text-foreground focus-visible:ring-ring/50 hidden size-7 shrink-0 cursor-grab items-center justify-center rounded-sm outline-none focus-visible:ring-3 @min-[43rem]:flex"
+              class="text-muted-foreground hover:text-foreground focus-visible:ring-ring/50 hidden size-7 shrink-0 cursor-grab items-center justify-center rounded-sm outline-none focus-visible:ring-3 @min-[46rem]:flex"
               ondragstart={(e) => {
                 dragFrom = i;
                 e.dataTransfer?.setData('text/plain', r.name);
@@ -217,12 +221,12 @@
             </span>
           </span>
         {/if}
-        <span role="cell" class="min-w-0 @max-[43rem]:col-span-7">
+        <span role="cell" class="min-w-0 @max-[46rem]:col-span-7">
           {#if r.rank}
             <span
               class={cn(
                 'bg-primary/15 text-primary me-1.5 inline-flex h-5 min-w-5 items-center justify-center rounded-full px-1 align-middle font-mono text-[11px] font-semibold tabular-nums',
-                ordered && '@min-[43rem]:hidden',
+                ordered && '@min-[46rem]:hidden',
               )}
               aria-hidden="true"
             >
@@ -232,9 +236,9 @@
           <button
             type="button"
             class={cn(
-              'focus-visible:ring-ring/50 max-w-full @max-[43rem]:min-h-11 break-all rounded-sm text-start text-primary font-medium align-middle font-mono text-[13px] outline-none hover:underline focus-visible:ring-3',
+              'focus-visible:ring-ring/50 max-w-full @max-[46rem]:min-h-11 break-all rounded-sm text-start text-primary font-medium align-middle font-mono text-[13px] outline-none hover:underline focus-visible:ring-3',
               r.rank ? 'inline-block max-w-[calc(100%-2rem)]' : 'block',
-              ordered && '@min-[43rem]:block @min-[43rem]:max-w-full',
+              ordered && '@min-[46rem]:block @min-[46rem]:max-w-full',
             )}
             data-sni-name={r.name}
             onclick={() => onOpen(r.name)}
@@ -242,39 +246,37 @@
             {r.name}
           </button>
           {#if showList && r.page}
-            <span class="text-muted-foreground block truncate text-xs">{r.page.list.label}</span>
+            <span class="text-muted-foreground block text-xs">{r.page.list.label}</span>
           {/if}
         </span>
-        <span role="cell" class="min-w-0 @max-[43rem]:col-span-5 @max-[43rem]:justify-self-end">
-          <StatusPill
-            class="@max-[43rem]:h-auto @max-[43rem]:min-h-6 @max-[43rem]:whitespace-normal @max-[43rem]:[&>span:last-child]:text-clip @max-[43rem]:[&>span:last-child]:whitespace-normal"
-            kind={r.pill.kind}
-            label={r.pill.label}
-          />
+        <span role="cell" class="min-w-0 @max-[46rem]:col-span-5 @max-[46rem]:justify-self-end">
+          <StatusPill kind={r.pill.kind} label={r.pill.label} />
         </span>
-        {#each r.cells as c (c.cc)}
-          <span role="cell" class="hidden justify-center @min-[43rem]:flex">
-            {@render cell(c, false)}
-          </span>
-        {/each}
-        {#if r.cells.length < curated.length}
-          {#each curated.slice(r.cells.length) as cc (cc)}
-            <span role="cell" class="hidden @min-[43rem]:block"></span>
+        {#if !stacked}
+          {#each r.cells as c (c.cc)}
+            <span role="cell" class="hidden justify-center @min-[46rem]:flex">
+              {@render cell(c, false)}
+            </span>
           {/each}
+          {#if r.cells.length < curated.length}
+            {#each curated.slice(r.cells.length) as cc (cc)}
+              <span role="cell" class="hidden @min-[46rem]:block"></span>
+            {/each}
+          {/if}
         {/if}
         {#if action || ordered}
           <span
             role="cell"
             class={cn(
-              'flex items-center justify-end gap-0.5 @max-[43rem]:col-end-13 @max-[43rem]:row-start-2 @max-[43rem]:-me-2',
-              ordered ? '@max-[43rem]:col-start-7' : '@max-[43rem]:col-start-11',
+              'flex items-center justify-end gap-0.5 @max-[46rem]:col-end-13 @max-[46rem]:row-start-2 @max-[46rem]:-me-2',
+              ordered ? '@max-[46rem]:col-start-6' : '@max-[46rem]:col-start-10',
             )}
           >
             {#if ordered}
               <Button
                 variant="ghost"
                 size="icon-sm"
-                class="@max-[43rem]:size-11 aria-disabled:opacity-50"
+                class="@max-[46rem]:size-11 aria-disabled:opacity-50"
                 aria-label={`Move ${r.name} up`}
                 aria-disabled={i === 0}
                 onclick={() => move(i, -1)}
@@ -284,7 +286,7 @@
               <Button
                 variant="ghost"
                 size="icon-sm"
-                class="@max-[43rem]:size-11 aria-disabled:opacity-50"
+                class="@max-[46rem]:size-11 aria-disabled:opacity-50"
                 aria-label={`Move ${r.name} down`}
                 aria-disabled={i === rows.length - 1}
                 onclick={() => move(i, 1)}
@@ -299,12 +301,10 @@
           <span
             role="cell"
             class={cn(
-              'row-start-2 flex flex-wrap gap-x-1.5 gap-y-1 @min-[43rem]:hidden',
-              ordered
-                ? 'col-span-6 max-[370px]:grid max-[370px]:grid-cols-2'
-                : action
-                  ? 'col-span-10'
-                  : 'col-span-full',
+              'flex flex-wrap gap-x-2 gap-y-1.5',
+              stacked ? 'col-span-full mt-1' : '@min-[46rem]:hidden',
+              !stacked && (ordered ? 'col-span-5' : action ? 'col-span-9' : 'col-span-full'),
+              stacked && (action || ordered) ? '@max-[46rem]:row-start-3' : 'row-start-2',
             )}
           >
             {#each r.cells as c (c.cc)}{@render cell(c, true)}{/each}

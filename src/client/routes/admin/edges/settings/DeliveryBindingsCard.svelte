@@ -10,6 +10,7 @@
   import { toast } from 'svelte-sonner';
   import { Button } from '@client/components/ui/button';
   import { Skeleton } from '@client/components/ui/skeleton';
+  import ResponsiveTable from '../../servers/ui/ResponsiveTable.svelte';
   import * as Table from '@client/components/ui/table';
   import {
     deliveryBindingsQuery,
@@ -66,7 +67,7 @@
         No place is edge-required yet. Registering an origin makes its node one.
       </p>
     {:else}
-      <Table.Root>
+      <ResponsiveTable>
         <Table.Header>
           <Table.Row>
             <Table.Head>Place</Table.Head>
@@ -79,8 +80,10 @@
         <Table.Body>
           {#each bindings.data?.bindings ?? [] as b (b.id)}
             <Table.Row>
-              <Table.Cell>{b.nodeName ? `Node ${b.nodeName}` : 'Whole backend server'}</Table.Cell>
-              <Table.Cell>
+              <Table.Cell data-label="Place">
+                {b.nodeName ? `Node ${b.nodeName}` : 'Whole backend server'}
+              </Table.Cell>
+              <Table.Cell data-label="Origin">
                 {#if b.relayPresent}
                   <Link href={edgesPaths.relay(b.relaySlug)} class="text-primary hover:underline">
                     {b.relaySlug}
@@ -89,7 +92,7 @@
                   <span class="text-muted-foreground">{b.relaySlug} (deleted)</span>
                 {/if}
               </Table.Cell>
-              <Table.Cell>
+              <Table.Cell data-label="State">
                 {#if b.state === 'released'}
                   <StatusBadge kind="readiness" value="released" label="Released" tone="neutral" />
                 {:else if b.relayPresent}
@@ -103,8 +106,10 @@
                   />
                 {/if}
               </Table.Cell>
-              <Table.Cell class="text-muted-foreground">{relativeTime(b.updatedAt)}</Table.Cell>
-              <Table.Cell class="text-right">
+              <Table.Cell data-label="Changed" class="text-muted-foreground">
+                {relativeTime(b.updatedAt)}
+              </Table.Cell>
+              <Table.Cell data-label="Action" class="text-right">
                 {#if b.state === 'active' && !b.relayPresent}
                   <Button
                     size="sm"
@@ -125,7 +130,7 @@
             </Table.Row>
           {/each}
         </Table.Body>
-      </Table.Root>
+      </ResponsiveTable>
     {/if}
   </div>
 </section>

@@ -8,6 +8,8 @@
     countryViewsQuery,
     probeHistoryQuery,
   } from '@client/lib/edgesApi';
+  import { searchParam } from '@client/lib/urlState.svelte';
+  import { countryColumns } from './countryColumns';
   import { router } from '@client/stores/router.svelte';
   import UpdatedAgo from '../../UpdatedAgo.svelte';
   import Card from '../../servers/ui/Card.svelte';
@@ -35,18 +37,42 @@
     ),
   );
   const codes = $derived(ordered.map((c) => c.country));
+  const picked = searchParam('country');
+  const selected = $derived(codes.includes(picked.value) ? picked.value : (codes[0] ?? ''));
+  // Measure the panel before subscribing, including when the summary is cached.
+  // A phone should never request four views just to discard three on mount.
+  let compact = $state<boolean | undefined>();
+  function measure(header: HTMLElement) {
+    if (typeof ResizeObserver === 'undefined') {
+      compact = false;
+      return;
+    }
+    const update = () => (compact = header.getBoundingClientRect().width < 768);
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(header);
+    return { destroy: () => observer.disconnect() };
+  }
+  const visible = $derived(
+    compact === undefined || !selected
+      ? []
+      : compact
+        ? [selected]
+        : countryColumns(codes, selected).visible,
+  );
   const refresh = () =>
     Promise.all([
-      qc.invalidateQueries({ queryKey: edgeKeys.countries }),
+      // Only refresh the mounted comparison. Other pages keep their cached views.
+      qc.refetchQueries({ queryKey: edgeKeys.countries, type: 'active' }, { cancelRefetch: false }),
       qc.invalidateQueries({ queryKey: edgeKeys.config }),
       history.refetch(),
     ]);
-  const views = countryViewsQuery(() => codes);
+  const views = countryViewsQuery(() => visible);
   const matrix = $derived(waysMatrix(views.views));
   const manageHref = edgesPaths.settings({ group: 'countries' });
 </script>
 
-<header class="mb-3 flex flex-wrap items-center justify-between gap-2">
+<header use:measure class="mb-3 flex flex-wrap items-center justify-between gap-2">
   <h1 class="font-display text-xl font-bold">Countries</h1>
   {#if summary.dataUpdatedAt}<UpdatedAgo at={summary.dataUpdatedAt} onRefresh={refresh} />{/if}
 </header>
@@ -82,9 +108,12 @@
       {matrix}
       summary={s}
       {ordered}
+      {selected}
+      {visible}
+      failed={!!views.error}
       views={views.views}
       history={history.data}
-      loading={views.pending}
+      loading={compact === undefined || views.pending}
     />
   {/if}
 

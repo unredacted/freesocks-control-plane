@@ -14,6 +14,7 @@
   import { Badge } from '@client/components/ui/badge';
   import { Button } from '@client/components/ui/button';
   import { Skeleton } from '@client/components/ui/skeleton';
+  import ResponsiveTable from '../../servers/ui/ResponsiveTable.svelte';
   import * as Table from '@client/components/ui/table';
   import * as Select from '@client/components/ui/select';
   import type { EdgeLocationAdmin } from '../../../../../shared/contracts/edges';
@@ -115,7 +116,7 @@
           emptyText="The provider lists no resource in this account. Front a node to make the first one."
         />
       {:else}
-        <Table.Root>
+        <ResponsiveTable>
           <Table.Header>
             <Table.Row>
               <Table.Head>Name</Table.Head>
@@ -128,14 +129,14 @@
           <Table.Body>
             {#each inv.loadBalancers as r (r.id)}
               <Table.Row>
-                <Table.Cell>
+                <Table.Cell data-label="Name">
                   <div class="font-medium">{r.name}</div>
                   <div class="flex items-center gap-1 font-mono text-xs text-muted-foreground">
                     {r.id}
                     <CopyButton value={r.id} label="Copy the resource id" />
                   </div>
                 </Table.Cell>
-                <Table.Cell>
+                <Table.Cell data-label="Owner">
                   {#if inventoryOwner(r) === 'fcp'}
                     <Badge variant="success">FCP address</Badge>
                   {:else}
@@ -145,8 +146,10 @@
                     </div>
                   {/if}
                 </Table.Cell>
-                <Table.Cell>{r.status ? humanizeCode(r.status) : 'Not reported'}</Table.Cell>
-                <Table.Cell class="font-mono text-xs">
+                <Table.Cell data-label="Provider status">
+                  {r.status ? humanizeCode(r.status) : 'Not reported'}
+                </Table.Cell>
+                <Table.Cell data-label="Addresses" class="font-mono text-xs">
                   {#each address(r.addresses) as a (a)}<div>{a}</div>{:else}
                     <span class="font-sans text-muted-foreground">None yet</span>
                   {/each}
@@ -159,20 +162,24 @@
                     </div>
                   {/if}
                 </Table.Cell>
-                <Table.Cell class="whitespace-nowrap text-muted-foreground" title={r.createdAt}>
+                <Table.Cell
+                  data-label="Created"
+                  class="whitespace-nowrap text-muted-foreground"
+                  title={r.createdAt}
+                >
                   {r.createdAt ? relativeTime(r.createdAt) : 'Unknown'}
                 </Table.Cell>
               </Table.Row>
             {/each}
           </Table.Body>
-        </Table.Root>
+        </ResponsiveTable>
       {/if}
     </section>
 
     {#if inv.ips.length > 0}
       <section class="space-y-2">
         <h3 class="text-sm font-semibold">Reserved addresses</h3>
-        <Table.Root>
+        <ResponsiveTable>
           <Table.Header>
             <Table.Row>
               <Table.Head>Address</Table.Head>
@@ -183,8 +190,8 @@
             {#each inv.ips as ip (ip.id)}
               {@const owner = inv.loadBalancers.find((r) => r.id === ip.attachedTo)}
               <Table.Row>
-                <Table.Cell class="font-mono text-xs">{ip.address}</Table.Cell>
-                <Table.Cell>
+                <Table.Cell data-label="Address" class="font-mono text-xs">{ip.address}</Table.Cell>
+                <Table.Cell data-label="Attached to">
                   {#if owner}{owner.name}{:else if ip.attachedTo}
                     <span class="font-mono text-xs">{ip.attachedTo}</span>
                   {:else}
@@ -196,7 +203,7 @@
               </Table.Row>
             {/each}
           </Table.Body>
-        </Table.Root>
+        </ResponsiveTable>
       </section>
     {/if}
 

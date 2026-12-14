@@ -13,8 +13,7 @@
    * under the header with an accent underline on the current one and an
    * optional count. A plain click calls `onPick` (the page changes `?tab=` in
    * place); a middle-click or a modified click opens the tab in a new window.
-   * On a phone the bar scrolls sideways, with no scrollbar drawn (the
-   * underline's -1px overlap would otherwise turn on a vertical one too).
+   * Links wrap within the page, including beside the admin sidebar.
    *
    * Props:
    *   tabs: { id, label, count?, countTone? }[]    in order
@@ -45,20 +44,16 @@
   }
 </script>
 
-<nav
-  aria-label={label}
-  class="border-border -mx-4 mb-5 overflow-x-auto overflow-y-hidden border-b px-4 [scrollbar-width:none] sm:mx-0 sm:px-0 [&::-webkit-scrollbar]:hidden"
-  data-testid={testid}
->
-  <ul class="flex min-w-max gap-x-[22px] text-[13.5px]">
+<nav aria-label={label} class="border-border mb-5 border-b" data-testid={testid}>
+  <ul class="flex flex-wrap gap-x-[22px] text-[13.5px]">
     {#each tabs as t (t.id)}
-      <li>
+      <li class="min-w-0">
         <a
           href={hrefOf(t.id)}
           aria-current={t.id === current ? 'page' : undefined}
           onclick={(e) => click(e, t.id)}
           class={cn(
-            'focus-visible:ring-ring/50 -mb-px flex items-center gap-1.5 rounded-t-sm border-b-2 py-[9px] whitespace-nowrap outline-none focus-visible:ring-3',
+            'focus-visible:ring-ring/50 -mb-px flex min-h-11 items-center gap-1.5 rounded-t-sm border-b-2 py-[9px] [overflow-wrap:anywhere] outline-none focus-visible:ring-3',
             t.id === current
               ? 'border-primary text-foreground font-semibold'
               : 'text-muted-foreground hover:text-foreground border-transparent',

@@ -212,6 +212,22 @@ const rowText = (label: string, sni: string) =>
     .trim();
 
 describe('the SNIs view', () => {
+  test('many countries keep every labelled verdict and reorder action without a column per flag', async () => {
+    serve(['one.example', 'two.example']);
+    const curatedCountries =
+      'IR RU CN TR NZ JP AU BR CA GB DE FR AR BE FI CH MX ZA GR KR PT US AE NL'.split(' ');
+    answers[`${BASE}/config`] = { config: { enabled: true, curatedCountries } };
+    Object.assign(answers[`${BASE}/families/list-a`] as object, { curatedCountries });
+    await mount('/admin/servers/snis?country=IR');
+    const row = document.querySelector('[data-sni-name="one.example"]')!.closest('[role=row]')!;
+    const table = row.closest('[role=table]')!;
+    expect(table.querySelectorAll('[role=columnheader]')).toHaveLength(4);
+    expect(row.querySelectorAll('[title]')).toHaveLength(curatedCountries.length);
+    expect(row.textContent).toContain('Netherlands');
+    expect(row.querySelector('[aria-label="Move one.example down"]')).not.toBeNull();
+    expect(row.querySelector('[aria-label="More for one.example"]')).not.toBeNull();
+  });
+
   test('the country bar is Everywhere and the censored countries', async () => {
     serve(null);
     await mount('/admin/servers/snis');
