@@ -285,17 +285,29 @@ export const sample = internalQuery({
           (inbounds.get(relay.backendServerId)?.has(inbound) ?? false))
       );
     };
+    // The ports published through an L4 address: there the member is handed the
+    // port's own names. An L7 front presents only its own hostname.
+    const throughL4 = new Set<string>();
+    for (const relay of relays)
+      for (const e of await db
+        .query('edges')
+        .withIndex('by_relay_publication', (q) =>
+          q.eq('relayId', relay._id).eq('publication', 'published'),
+        )
+        .collect())
+        if ((e.layer ?? 'l4') === 'l4') throughL4.add(e.listenerId);
     /**
-     * A shown port that hands out SNIs someone chose: it is on an SNI list, or
-     * it is REALITY (its names set by hand). A port that only presents its
-     * front's own hostname (WebSocket through a CDN) is shown, with no SNI to
-     * hand out.
+     * A shown port that hands out SNIs: it is on an SNI list, it is REALITY
+     * (its names set by hand), or it presents names through an L4 address (a
+     * TLS port behind a load balancer). A port reached only through L7 fronts
+     * (WebSocket through a CDN) is shown, with no SNI of its own to hand out.
      */
     const handsSnis = (relay: Doc<'relays'>, l: Doc<'relayListeners'>, inbounds: Inbounds) => {
       if (!shown(relay, l, inbounds)) return false;
       const inbound = l.panelBinding?.configProfileInboundUuid;
       return (
         protocolNeedsTarget(l) ||
+        throughL4.has(l._id) ||
         (!!relay.backendServerId &&
           !!inbound &&
           transports.has(`${relay.backendServerId}|${inbound}`))

@@ -4229,8 +4229,9 @@ an SNI list's page and in a country page's SNIs section) answers it for **one sa
 - **Inputs:** a country (fixed on a country page; any censored-country code, or none, on a list
   page), a connection mode (when none is picked: the default, unless no port of it hands out SNIs while
   another mode's does, in which case that mode is shown and the answer names the default it
-  passed over, `skippedDefault`; a port hands out SNIs when it is on an SNI list or is REALITY, so
-  a mode whose ports only present their front's own hostname does not count; the picker marks
+  passed over, `skippedDefault`; a port hands out SNIs when it is on an SNI list, is REALITY, or is
+  published through an L4 address, so a mode whose ports are reached only through L7 fronts, which
+  present their own hostname, does not count; the picker marks
   each mode with no such port), the app (a client family, which decides
   the format and so how many names an endpoint carries), and a stable sample member. The member is
   a key derived from a seed the page holds (`sniPreview.sampleKeyOf`): the same seed is the same

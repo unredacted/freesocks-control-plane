@@ -398,7 +398,7 @@ export const SniSample = z.object({
       slug: z.string(),
       label: z.string().nullable(),
       family: z.string(),
-      /** A port in the mode's groups hands out SNIs here: one on an SNI list, or a REALITY one. */
+      /** A port in the mode's groups hands out SNIs here: on an SNI list, REALITY, or published through an L4 address. */
       ports: z.boolean().default(true),
     }),
   ),

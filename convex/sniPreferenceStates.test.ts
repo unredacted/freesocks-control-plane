@@ -362,6 +362,20 @@ describe('the sample render with no port shown', () => {
     // Asked for, the WebSocket port is still shown.
     const asked = await t.query(internal.sniPreview.sample, { mode: 'freedom-ws' });
     expect(asked.ports.map((p) => p.transportTag)).toEqual(['WS_IN']);
+    // Published through an L4 address, the port hands out its own names: the default stays.
+    await t.run(async (ctx) => {
+      const ws = (await ctx.db.query('relayListeners').collect()).find(
+        (l) => l.listenerKey === 'w',
+      )!;
+      const { _id, _creationTime, ...edge } = (await ctx.db.query('edges').first())!;
+      void _id;
+      void _creationTime;
+      await ctx.db.insert('edges', { ...edge, listenerId: ws._id, name: `${edge.name}-w` });
+    });
+    const l4 = await t.query(internal.sniPreview.sample, {});
+    expect(l4.mode?.slug).toBe('freedom-ws');
+    expect(l4.skippedDefault).toBeNull();
+    expect(l4.modes.map((m) => m.ports)).toEqual([true, true]);
   });
 
   test("each port says how many keys of the mode sit on its node (a count, never a member's)", async () => {
