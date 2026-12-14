@@ -49,7 +49,12 @@ import {
   EdgeDdosView,
   EdgeDdosChangeResponse,
 } from '../src/shared/contracts/edges';
-import { scopeFor, throttlePolicyFor, throttlePolicyForGet } from './httpEdges';
+import {
+  MAX_PREFERENCE_LOCATION_IDS,
+  scopeFor,
+  throttlePolicyFor,
+  throttlePolicyForGet,
+} from './httpEdges';
 import { __setEdgeProviderForTests } from './lib/edges/providers/registry';
 import { qualificationBinding } from './lib/edges/frontCheck/binding';
 import type { AdoptionInspection } from './lib/edges/providers/types';
@@ -1887,5 +1892,31 @@ describe('origin admin routes: an edge DDoS protection', () => {
       (await adopted.call('POST', `${adopted.edgeId}/ddos`, { action: 'disable' })).status,
     ).toBe(409);
     expect(fake.changes).toEqual([]);
+  });
+});
+
+describe('country preferences routes', () => {
+  test('a location set too large is refused whole, never cut short', async () => {
+    const { call } = await seed();
+    const ids = Array.from({ length: MAX_PREFERENCE_LOCATION_IDS + 1 }, (_, i) => `loc-${i}`);
+    for (const path of ['countries/IR/preferences', 'countries/IR/preferences/estimate']) {
+      const r = await call('POST', path, { edgeLocationIds: ids });
+      expect(r.status).toBe(400);
+      expect(await r.text()).toMatch(/at most/);
+    }
+    // The read works for an admin session.
+    expect((await call('GET', 'countries/IR/preferences')).status).toBe(200);
+  });
+
+  test('changing exits by token also needs the settings scope', async () => {
+    const { t } = await seed();
+    const manage = bearerCall(t, await token(t, ['admin:servers:manage']));
+    expect((await manage('POST', 'countries/IR/preferences', { exits: ['a'] })).status).toBe(403);
+    // Address locations alone need only the servers scope.
+    expect((await manage('POST', 'countries/IR/preferences', { edgeLocationIds: [] })).status).toBe(
+      200,
+    );
+    const both = bearerCall(t, await token(t, ['admin:servers:manage', 'admin:settings:write']));
+    expect((await both('POST', 'countries/IR/preferences', { exits: ['a'] })).status).toBe(200);
   });
 });

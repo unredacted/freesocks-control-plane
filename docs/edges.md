@@ -6424,7 +6424,8 @@ is stored: it reads and writes the two settings that already existed, for one co
   `GET countries/{CC}/preferences` (one country: `exits`, `exitChoices` from the member
   catalog, every edge location with `meantFor`, `others`, `inUse`, `locked`);
   `POST countries/{CC}/preferences {exits?, edgeLocationIds?}` (each part optional; `exits: []`
-  = least loaded, `edgeLocationIds` is the whole wanted set);
+  = least loaded, `edgeLocationIds` is the whole wanted set, refused past 1000 ids rather than
+  cut short);
   `POST countries/{CC}/preferences/estimate {edgeLocationIds}` (read only).
 - **Rollback.** Nothing to undo: the settings and fields are the ones the previous build reads.
 

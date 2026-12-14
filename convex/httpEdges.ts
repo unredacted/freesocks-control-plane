@@ -364,6 +364,9 @@ export function throttlePolicyForGet(parts: string[]): RateLimitPolicyKey | null
   return null;
 }
 
+/** The most location ids a country preferences save or estimate takes (the whole set, never truncated). */
+export const MAX_PREFERENCE_LOCATION_IDS = 1000;
+
 /** Countries of the summary built at once: each is one query (a few of the backend's pool). */
 export const COUNTRY_SUMMARY_PARALLEL = 4;
 
@@ -2295,13 +2298,20 @@ const postHandler: Handler = async (ctx, _req, parts, admin, body) => {
       const ids = body.edgeLocationIds;
       if (ids !== undefined && (!Array.isArray(ids) || ids.some((x) => typeof x !== 'string')))
         return errorJson('validation', 'edgeLocationIds must be a list of location ids', 400);
+      // The whole wanted set: never cut short (a cut would drop the rest's country).
+      if (Array.isArray(ids) && ids.length > MAX_PREFERENCE_LOCATION_IDS)
+        return errorJson(
+          'validation',
+          `edgeLocationIds may hold at most ${MAX_PREFERENCE_LOCATION_IDS} locations`,
+          400,
+        );
       if (d === 'estimate' && !parts[4]) {
         if (ids === undefined)
           return errorJson('validation', 'edgeLocationIds must be a list of location ids', 400);
         return json(
           await ctx.runQuery(internal.countryPreferences.estimate, {
             country: b,
-            edgeLocationIds: (ids as string[]).slice(0, 256),
+            edgeLocationIds: ids as string[],
           }),
         );
       }
@@ -2322,7 +2332,7 @@ const postHandler: Handler = async (ctx, _req, parts, admin, body) => {
           await ctx.runMutation(internal.countryPreferences.save, {
             country: b,
             ...(exits !== undefined ? { exits: exits as string[] } : {}),
-            ...(ids !== undefined ? { edgeLocationIds: (ids as string[]).slice(0, 256) } : {}),
+            ...(ids !== undefined ? { edgeLocationIds: ids as string[] } : {}),
             ...act,
           }),
         );
