@@ -95,10 +95,25 @@ describe('NodeProvidersCard removal', () => {
   });
 
   test('no location is removed here, even with several', () => {
-    mount({ isPending: false, isError: false, data: view });
+    mount({ isPending: false, isError: false, data: view }, { onAdd: () => {} });
     const labels = [...document.querySelectorAll('button')].map((b) => b.textContent?.trim());
     expect(labels).not.toContain('Remove');
     expect(labels).toContain('Add a location');
+  });
+
+  test('"Add a location" opens the guided flow; without it there is no button', () => {
+    const onAdd = vi.fn();
+    mount({ isPending: false, isError: false, data: view }, { onAdd });
+    [...document.querySelectorAll('button')]
+      .find((b) => b.textContent?.trim() === 'Add a location')!
+      .click();
+    expect(onAdd).toHaveBeenCalledOnce();
+    if (app) unmount(app);
+    app = null;
+    document.body.innerHTML = '';
+    mount({ isPending: false, isError: false, data: view });
+    const labels = [...document.querySelectorAll('button')].map((b) => b.textContent?.trim());
+    expect(labels).not.toContain('Add a location');
   });
 
   test('"Retire or remove" goes to Technical details', () => {

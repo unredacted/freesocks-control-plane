@@ -972,9 +972,14 @@
               <Button
                 size="sm"
                 variant="outline"
-                onclick={() => router.navigate(edgesPaths.node(presetTaken!.relaySlug))}
+                onclick={() =>
+                  router.navigate(
+                    presetAccount
+                      ? edgesPaths.addLocation(presetTaken!.relaySlug, presetAccount)
+                      : edgesPaths.node(presetTaken!.relaySlug),
+                  )}
               >
-                {W.node.openNode}
+                {presetAccount ? W.node.addLocation : W.node.openNode}
               </Button>
             </div>
           {:else if presetMissing}
@@ -1068,6 +1073,15 @@
                         <StatusPill kind="muted" label="Offline" />
                       {/if}
                     </label>
+                    {#if taken && presetAccount && n.relaySlug}
+                      <!-- A fronted node takes this account from its page, as a new location. -->
+                      <Link
+                        href={edgesPaths.addLocation(n.relaySlug, presetAccount)}
+                        class={cn(LINK, 'mt-1 inline-block px-1 text-xs')}
+                      >
+                        {W.node.addLocation}
+                      </Link>
+                    {/if}
                   </li>
                 {/each}
               </ul>

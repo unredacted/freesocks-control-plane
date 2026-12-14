@@ -105,7 +105,7 @@ describe('AccountCard', () => {
     const card = show({ account: account({ qualified: false, cost: null }), onNext });
     const text = card.textContent!.replace(/\s+/g, ' ');
     expect(text).toContain('Not trusted');
-    expect(text).toContain('Test an address through a node');
+    expect(text).toContain('Use it on a node');
     expect(text).toContain('Monthly limit unknown');
     const buttons = card.querySelectorAll<HTMLButtonElement>('button:not([aria-expanded])');
     expect(card.querySelector('[hidden]')?.contains(buttons[0]!)).toBe(false);

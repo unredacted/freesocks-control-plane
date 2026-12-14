@@ -2582,15 +2582,16 @@ The section has the simple screens and the technical pages.
   the drain ends early, audited `edge.delete` with `drainEndedEarly`; members who have not
   refreshed lose it), only while no rotation, restore or pause holds the origin. "All details"
   opens the address's sheet (`?edge=`, its menu and its **Countries** menu: **Mark for a
-  country**). **Add an address** (`SpareDialog`: "Once tested, it may be put in use at once"
+  country**). **Add a location** (a backend node only; `?wayAction=location`, below) and
+  **Add a spare address** (`SpareDialog`: "Once tested, it may be put in use at once"
   only when the dry run's `takesSlot` allows it, else that it stays a spare and why) sits below
   the inventory. **More** includes **Bring in an address you already
   run** (`ImportFrontDialog`: an existing load balancer or CDN name), **Add or remove a location** (one
   dialog: the provider set's picks with their addresses in use and spare, cooling, untrusted,
   what members miss, the addresses still missing, added by automatic upkeep only while
   `edge.enabled` and `edge.autoProvisionToDesired` are on for an enabled node no setup owns
-  (`upkeepAddsMissing`) and only in a trusted location, Add a location with the regions an
-  account reaches, then the Locations card's **Remove**, which drains that location's
+  (`upkeepAddsMissing`) and only in a trusted location, its **Add a location** opening the same
+  guided flow, then the Locations card's **Remove**, which drains that location's
   addresses and never removes the last, § "Provider sets"), **Front again** (an enrolled node
   live behind edges: a re-protect run, see "Guided setup runs"; the primary action in the card
   head while the node waits to be fronted again, as are Go live and Continue setup) and
@@ -7358,6 +7359,22 @@ remaining picks make (`edge.set_would_uncover`); then its addresses drain, its s
 cancelled, and `desiredPublished` keeps room for the survivors plus what the set still lacks.
 The card's **Add a location** also offers the regions a load balancer account reaches that are
 no location yet (§ "Provider accounts and locations", "Picking a region").
+
+**Adding a location, guided** (`edges/simple/AddLocationDialog.svelte`, words and choices in
+`addLocationWords.ts`). One flow, from the node's Ways in (`?tab=ways&wayAction=location`, also
+the Locations dialog's button), in four steps: **Account** (the enabled accounts that front
+traffic, as cards with trust and how many places each offers this node; a load balancer on a
+WebSocket node and an account whose credentials never passed are greyed with why; "Add a
+provider account" on top), **Location** (that account's places only: its locations that carry a
+transport of the node, one picked for you when it is the only one, the regions its key reaches,
+and "New location in this account"), **Review** (what is made, that members get it only after
+the tests, the trust state, one address's price; **Add location** posts `{add: [locationId]}`)
+and **Progress** (the run, and "Which countries should use it first?": the location's
+`meantFor`, edited in the account page's MeantForDialog). `wayAccount` (and `wayLocation`)
+start it on that account's places (or on Review): the account page's **Use on a node**
+(`providers/UseOnNodeDialog.svelte`: the fronted backend nodes, each opening
+`edgesPaths.addLocation`, or Front a node for one not fronted yet) links there, as does a
+location row's menu and Front a node's line under a node fronted already.
 
 **Addresses per location** (`convex/edgePickWants.ts`; `relays.providerSet[].want`). A pick may
 ask for a COUNT: this many published addresses (1 to 8) of EACH transport the location carries

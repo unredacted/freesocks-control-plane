@@ -45,7 +45,7 @@
   import * as AlertDialog from '@client/components/ui/alert-dialog';
   import * as DropdownMenu from '@client/components/ui/dropdown-menu';
   import { router } from '@client/stores/router.svelte';
-  import { searchParam } from '@client/lib/urlState.svelte';
+  import { searchParam, setSearchParams } from '@client/lib/urlState.svelte';
   import { countryName } from '@client/lib/countries';
   import {
     codeExplain,
@@ -104,6 +104,7 @@
   import { CONFIRM_FIT, DIALOG_FIT } from '../../edges/lib/dialogLayout';
   import EndpointTestCard from '../../edges/simple/EndpointTestCard.svelte';
   import NodeProvidersCard from '../../edges/simple/NodeProvidersCard.svelte';
+  import AddLocationDialog from '../../edges/simple/AddLocationDialog.svelte';
   import LanesCard from '../../edges/simple/LanesCard.svelte';
   import PausedCard from '../../edges/simple/PausedCard.svelte';
   import SpareDialog from '../../edges/simple/SpareDialog.svelte';
@@ -198,6 +199,13 @@
   const countriesQ = edgeCountriesQuery({ busy: (d) => anyCountryCheckPending(d) });
   const clientCheckStatus = clientCheckStatusQuery();
   const actionParam = searchParam('wayAction');
+  // "Add a location" may start on one account (and location): the account page's "Use on a node".
+  const wayAccountParam = searchParam('wayAccount');
+  const wayLocationParam = searchParam('wayLocation');
+  function openAddLocation() {
+    locationsOpen = false;
+    actionParam.value = 'location';
+  }
   const testParam = searchParam('test');
   const renderingHref = edgesPaths.settings({ field: 'render.enabled' });
   const advancedHref = (part: AdvancedPart) =>
@@ -1213,14 +1221,21 @@
       {@render routes()}
       {#if relay}
         <div class="flex flex-wrap items-center justify-between gap-2">
-          <Button
-            variant="link"
-            class="px-0"
-            disabled={busy}
-            onclick={() => (actionParam.value = 'add')}
-          >
-            {WAYS_WORDS.add}
-          </Button>
+          <div class="flex flex-wrap items-center gap-x-4">
+            {#if relay.origin.kind === 'panel-node'}
+              <Button variant="link" class="px-0" disabled={busy} onclick={openAddLocation}>
+                {WAYS_WORDS.addLocation}
+              </Button>
+            {/if}
+            <Button
+              variant="link"
+              class="px-0"
+              disabled={busy}
+              onclick={() => (actionParam.value = 'add')}
+            >
+              {WAYS_WORDS.add}
+            </Button>
+          </div>
           <DropdownMenu.Root>
             <DropdownMenu.Trigger>
               {#snippet child({ props })}
@@ -1522,6 +1537,25 @@
       select(edgeId);
     }}
   />
+  {#if relay.origin.kind === 'panel-node'}
+    <AddLocationDialog
+      bind:open={
+        () => actionParam.value === 'location' && !inventoryError && !loading,
+        (open) => {
+          if (open) actionParam.value = 'location';
+        }
+      }
+      relay={{ id: relay.id, slug: relay.slug, name }}
+      {busy}
+      account={wayAccountParam.value || null}
+      location={wayLocationParam.value || null}
+      nameOf={(key) => {
+        const l = listeners.find((x) => x.listenerKey === key);
+        return l ? transportName(l) : key;
+      }}
+      onClose={() => setSearchParams({ wayAction: null, wayAccount: null, wayLocation: null })}
+    />
+  {/if}
   <Dialog.Root bind:open={locationsOpen}>
     <Dialog.Content class={`${DIALOG_FIT} sm:max-w-2xl`}>
       <Dialog.Header>
@@ -1550,6 +1584,7 @@
               locationsOpen = false;
               router.navigate(runLink(id));
             }}
+            onAdd={openAddLocation}
           />
           <NodeLocationsCard relay={{ id: relay.id, slug: relay.slug }} {busy} />
         </div>

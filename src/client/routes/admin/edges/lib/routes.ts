@@ -145,6 +145,17 @@ export const edgesPaths = {
   node: (slug: string, params?: { test?: string | null }) =>
     withSearch(`${R}/origins/${enc(slug)}`, params),
   /**
+   * A node's "Add a location" (Ways in), started on one provider account and,
+   * when given, one of its locations: the account page's "Use on a node".
+   */
+  addLocation: (slug: string, account: string, location?: string | null) =>
+    withSearch(`${R}/origins/${enc(slug)}`, {
+      tab: 'ways',
+      wayAction: 'location',
+      wayAccount: account,
+      wayLocation: location,
+    }),
+  /**
    * All origins: the Nodes table with its technical columns (`filter` and
    * `layer` as All origins spelled them; `new: '1'` opens "Add an origin by hand").
    */

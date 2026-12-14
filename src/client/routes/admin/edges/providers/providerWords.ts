@@ -199,8 +199,8 @@ export function accountReadiness(a: AccountLike): Readiness {
     };
   return {
     pill: { kind: 'warn', label: 'Not trusted' },
-    line: `Test an address through a node to earn trust (charges may apply).`,
-    next: { action: 'address', button: 'Review test' },
+    line: 'Use it on a node: its first address is tested, and passing makes it trusted (charges may apply).',
+    next: { action: 'address', button: 'Use on a node' },
   };
 }
 

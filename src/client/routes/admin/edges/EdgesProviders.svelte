@@ -31,6 +31,7 @@
   import { accountReadiness, headerLine, type NextAction } from './providers/providerWords';
   import { useAccountActions } from './providers/useAccountActions.svelte';
   import FrontNodeDialog from './simple/FrontNodeDialog.svelte';
+  import UseOnNodeDialog from './providers/UseOnNodeDialog.svelte';
 
   const qc = useQueryClient();
   const providers = providersQuery();
@@ -71,7 +72,10 @@
     router.navigate(edgesPaths.provider(accountId));
   }
 
-  // Front a node, opened by "Review test" for one account.
+  // "Use on a node" for one account: a fronted node gets it from its page, a new one is fronted here.
+  let useFor = $state<{ id: string; name: string } | null>(null);
+  let useOpen = $state(false);
+  // Front a node, opened from "Use on a node" for one account.
   const frontOpen = $derived(frontParam.value === '1' || runParam.value !== '');
   function closeFront() {
     setSearchParams({ front: null, account: null, run: null });
@@ -81,7 +85,9 @@
   let busyId = $state<string | null>(null);
   function onNext(id: string, action: NextAction) {
     if (action === 'address') {
-      setSearchParams({ front: '1', account: id, run: null });
+      const a = accounts.find((x) => x.id === id);
+      useFor = { id, name: a?.name ?? 'this account' };
+      useOpen = true;
       return;
     }
     busyId = id;
@@ -195,6 +201,14 @@
 <ProviderAccountDialog bind:open={addOpen} provider={preset ?? null} {onCreated} />
 
 {#if frontOpen}
+  {#if useFor}
+    {@const target = useFor}
+    <UseOnNodeDialog
+      bind:open={useOpen}
+      account={target}
+      onFrontNew={() => setSearchParams({ front: '1', account: target.id, run: null })}
+    />
+  {/if}
   <FrontNodeDialog
     open={frontOpen}
     runId={runParam.value || null}

@@ -20,6 +20,7 @@
    *   counts?: usage rows per location ({ id, published, standby, draining })
    *   accountNames?: Record<string, string>   account id -> name (a front's DNS account)
    *   openId?: string | null                  the row shown open
+   *   onUse?: (location) => void              "Use on a node" in a row's menu (absent: none)
    */
   import { DIALOG_FIT } from '../lib/dialogLayout';
   import { createMutation, useQueryClient } from '@tanstack/svelte-query';
@@ -90,8 +91,10 @@
     counts?: readonly (Counts & { id: string })[];
     accountNames?: Record<string, string>;
     openId?: string | null;
+    /** "Use on a node" for one location: which node gets addresses there. */
+    onUse?: (location: { id: string; label: string }) => void;
   }
-  let { account, counts = [], accountNames = {}, openId = null }: Props = $props();
+  let { account, counts = [], accountNames = {}, openId = null, onUse }: Props = $props();
 
   const qc = useQueryClient();
   const places = $derived(hasLocations(account.provider));
@@ -360,6 +363,11 @@
               {/snippet}
             </DropdownMenu.Trigger>
             <DropdownMenu.Content align="end">
+              {#if onUse && l.enabled}
+                <DropdownMenu.Item onSelect={() => onUse({ id: l.id, label: l.label })}>
+                  Use on a node
+                </DropdownMenu.Item>
+              {/if}
               <DropdownMenu.Item
                 onSelect={() => {
                   trusting = l;
