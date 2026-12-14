@@ -3,14 +3,8 @@
    * The Nodes table: one row per node of every backend and per origin added by
    * hand (rows from ../lib/nodesTable.ts, already sorted and filtered).
    *
-   * Columns: Node (flag, the name in mono, then the place, the machine name and,
-   * with more than one backend, the backend), Status (a StatusPill, and the
-   * row's one sentence when it is not fine), Checks, 24 h (CheckBars), Online,
-   * Load (LoadMeter), Modes, Ways in (a chip: "Fronted · 3" or "Direct"), and a
-   * chevron. A number the server does not know leaves its cell empty. The
-   * Columns menu hides any of the middle five (`hidden`); "Technical details"
-   * adds the old All origins columns (../../edges/overview/OriginCells.svelte).
-   * Node, Status and Online sort the table (`sort` / `onSort`).
+   * The name and condition share the space left after optional columns.
+   * The enclosing inventory sets the container width, including in technical view.
    *
    * A row opens the node: its name is the link, the rest of the row is a
    * shortcut (its own buttons keep their clicks).
@@ -18,7 +12,7 @@
    * Props:
    *   rows: NodeRow[]
    *   technical: boolean                        the origin columns
-   *   hidden?: NodeColumn[]                     columns the Columns menu hides
+   *   hidden?: NodeColumn[]                     columns the View menu hides
    *   showBackend: boolean                      more than one backend: name it on each row
    *   sort?: NodeSort, onSort?: (s) => void     the header buttons
    *   canAdopt: (row: NodeRow) => boolean       offer "Adopt" on a row without an enrolled node
@@ -61,6 +55,7 @@
     showBackend: boolean;
     sort?: NodeSort;
     onSort?: (sort: NodeSort) => void;
+    onOpenNode?: (href: string, key: string) => void;
     canAdopt: (row: NodeRow) => boolean;
     onAdopt: (row: NodeRow) => void;
     onOpenRun: (runId: string) => void;
@@ -75,6 +70,7 @@
     showBackend,
     sort = 'worst',
     onSort,
+    onOpenNode = (href) => router.navigate(href),
     canAdopt,
     onAdopt,
     onOpenRun,
@@ -85,12 +81,17 @@
 
   const shown = (c: NodeColumn) => !hidden.includes(c);
 
+  const checks = $derived(shown('checks') && rows.some((r) => r.bars));
+  const modes = $derived(shown('modes') && rows.some((r) => r.modes.length));
+  const load = $derived(shown('load') && rows.some((r) => r.load !== null));
+  const hasAdopt = $derived(rows.some((r) => r.adoptable && canAdopt(r)));
+
   // The whole row is a shortcut to the node; its controls keep their own clicks.
-  function openRow(e: MouseEvent, href: string | null) {
+  function openRow(e: MouseEvent, href: string | null, key: string) {
     if (!href) return;
     const target = e.target as HTMLElement | null;
     if (target?.closest('a,button,[role="menuitem"],[data-slot="dropdown-menu-trigger"]')) return;
-    router.navigate(href);
+    onOpenNode(href, key);
   }
 
   const HEAD = 'text-muted-foreground text-[11.5px] font-semibold tracking-[0.04em] uppercase';
@@ -103,6 +104,9 @@
     class={cn(HEAD, extra)}
     aria-sort={sort === key ? (key === 'name' ? 'ascending' : 'descending') : undefined}
   >
+    {#if technical && key === 'name'}
+      <span class="technical-label">Node and status</span>
+    {/if}
     {#if onSort}
       <button type="button" class={SORT_BTN} onclick={() => onSort(key)}>
         {label}
@@ -119,25 +123,28 @@
   </Table.Head>
 {/snippet}
 
-<Table.Root data-slot="nodes-table" class={technical ? 'min-w-max' : 'node-list'}>
+<Table.Root
+  data-slot="nodes-table"
+  class={cn('node-list', technical ? 'technical' : 'table-fixed')}
+>
   <Table.Header>
-    <Table.Row class="hover:bg-transparent">
-      {@render sortHead('Node', 'name')}
-      {@render sortHead('Status', 'worst')}
-      {#if shown('checks')}
-        <Table.Head class={cn(HEAD, 'hidden w-[22%] min-w-36 lg:table-cell')}>
-          Checks, 24 h
-        </Table.Head>
+    <Table.Row class="bg-muted/30 hover:bg-transparent">
+      {@render sortHead('Node', 'name', 'node-heading ps-3')}
+      {@render sortHead('Status', 'worst', 'node-condition')}
+      {#if checks}
+        <Table.Head class={cn(HEAD, 'node-checks w-[13rem]')}>Checks, 24 h</Table.Head>
       {/if}
-      {#if shown('online')}{@render sortHead('Online', 'online', 'text-end')}{/if}
-      {#if shown('load')}<Table.Head class={cn(HEAD, 'hidden sm:table-cell')}>Load</Table.Head>{/if}
-      {#if shown('modes')}<Table.Head class={cn(HEAD, 'hidden md:table-cell')}>
-          Modes
-        </Table.Head>{/if}
-      {#if shown('ways')}<Table.Head class={cn(HEAD, 'hidden sm:table-cell')}>
-          Ways in
-        </Table.Head>{/if}
-      <Table.Head class="w-6"><span class="sr-only">Node actions</span></Table.Head>
+      {#if shown('online')}{@render sortHead(
+          'Online',
+          'online',
+          'node-online w-[5.25rem] text-end',
+        )}{/if}
+      {#if load}<Table.Head class={cn(HEAD, 'node-load w-16')}>Load</Table.Head>{/if}
+      {#if modes}<Table.Head class={cn(HEAD, 'node-modes w-28')}>Modes</Table.Head>{/if}
+      {#if shown('ways')}<Table.Head class={cn(HEAD, 'node-ways w-28')}>Ways in</Table.Head>{/if}
+      <Table.Head class={cn('node-action', hasAdopt ? 'w-24' : 'w-8')}>
+        <span class="sr-only">Node actions</span>
+      </Table.Head>
       {#if technical}<OriginHeads />{/if}
     </Table.Row>
   </Table.Header>
@@ -153,8 +160,9 @@
         showBackend ? (row.backend?.name ?? 'Added by hand') : row.byHand ? 'Added by hand' : null,
       ].filter(Boolean)}
       <Table.Row
-        class={href ? 'cursor-pointer' : undefined}
-        onclick={(e) => openRow(e, href)}
+        class={href ? 'cursor-pointer focus-within:bg-primary/5' : undefined}
+        id={`node-row-${row.key}`}
+        onclick={(e) => openRow(e, href, row.key)}
         data-dot={row.dot}
       >
         <Table.Cell class="node-name py-2.5 ps-3">
@@ -165,13 +173,26 @@
               {#if href}
                 <Link
                   {href}
-                  class="focus-visible:ring-ring/50 rounded-sm font-mono text-[13.5px] font-medium [overflow-wrap:anywhere] underline-offset-4 outline-none hover:underline focus-visible:ring-3"
+                  onclick={(event) => {
+                    if (
+                      event.defaultPrevented ||
+                      event.button !== 0 ||
+                      event.metaKey ||
+                      event.ctrlKey ||
+                      event.shiftKey ||
+                      event.altKey
+                    )
+                      return;
+                    event.preventDefault();
+                    onOpenNode(href, row.key);
+                  }}
+                  class="focus-visible:ring-ring/50 rounded-sm font-mono text-[13.5px] font-semibold [overflow-wrap:anywhere] underline-offset-4 outline-none hover:underline focus-visible:ring-3"
                 >
-                  {row.name}
+                  <bdi>{row.name}</bdi>
                 </Link>
               {:else}
-                <span class="font-mono text-[13.5px] font-medium [overflow-wrap:anywhere]">
-                  {row.name}
+                <span class="font-mono text-[13.5px] font-semibold [overflow-wrap:anywhere]">
+                  <bdi>{row.name}</bdi>
                 </span>
               {/if}
               {#if place.length > 0}
@@ -182,18 +203,20 @@
             </div>
           </div>
         </Table.Cell>
-        <Table.Cell class="node-status min-w-36 py-2.5 text-sm">
+        <Table.Cell class="node-status py-2.5 text-sm">
           <StatusPill
             kind={pill.kind}
-            label={row.guidance?.label ?? pill.label}
+            label={row.guidance?.label ?? row.hint?.label ?? pill.label}
+            class="h-auto min-h-6 rounded-md whitespace-normal [overflow-wrap:anywhere] [&>span:last-child]:whitespace-normal"
             title={row.sentence || undefined}
           />
-          {#if row.dot !== 'green' && sentence.lead}
+          {@const next = row.guidance?.fix ?? row.hint?.next ?? sentence.lead}
+          {#if row.dot !== 'green' && next}
             <span
-              class="text-muted-foreground mt-1 block max-w-64 text-xs [overflow-wrap:anywhere]"
+              class="text-muted-foreground mt-1 block text-[13px] leading-snug [overflow-wrap:anywhere]"
               title={sentence.rest ? row.sentence : undefined}
             >
-              {row.guidance?.fix ?? sentence.lead}
+              {next}
             </span>
           {/if}
           {#if row.runId}
@@ -202,13 +225,15 @@
             </Button>
           {/if}
         </Table.Cell>
-        {#if shown('checks')}
-          <Table.Cell class="hidden py-2.5 lg:table-cell">
+        {#if checks}
+          <Table.Cell class="node-checks py-2.5">
             {#if row.bars}<CheckBars states={row.bars} height={16} />{/if}
           </Table.Cell>
         {/if}
         {#if shown('online')}
-          <Table.Cell class="node-online py-2.5 text-end font-mono text-[13px] tabular-nums">
+          <Table.Cell
+            class="node-online py-2.5 [overflow-wrap:anywhere] text-end font-mono text-[13px] tabular-nums"
+          >
             {#if row.usersOnline !== null}{row.usersOnline.toLocaleString('en-US')}<span
                 class="mobile-online font-sans text-xs text-muted-foreground"
               >
@@ -216,24 +241,28 @@
               </span>{/if}
           </Table.Cell>
         {/if}
-        {#if shown('load')}
-          <Table.Cell class="hidden py-2.5 sm:table-cell">
+        {#if load}
+          <Table.Cell class="node-load py-2.5">
             {#if row.load !== null}<LoadMeter fraction={row.load} />{/if}
           </Table.Cell>
         {/if}
-        {#if shown('modes')}
+        {#if modes}
           <Table.Cell
-            class="text-muted-foreground hidden py-2.5 text-[13px] [overflow-wrap:anywhere] md:table-cell"
+            class="node-modes text-muted-foreground py-2.5 text-[13px] [overflow-wrap:anywhere]"
           >
             {row.modes.join(', ')}
           </Table.Cell>
         {/if}
         {#if shown('ways')}
-          <Table.Cell class="node-ways hidden py-2.5 sm:table-cell" title={ways.title}>
-            <Chip label={ways.label} tone={ways.tone} />
+          <Table.Cell class="node-ways py-2.5" title={ways.title}>
+            <Chip
+              label={ways.label}
+              tone={ways.tone}
+              class="h-auto min-h-5 max-w-full whitespace-normal [overflow-wrap:anywhere]"
+            />
           </Table.Cell>
         {/if}
-        <Table.Cell class="node-action text-muted-foreground w-6 py-2.5 ps-0">
+        <Table.Cell class="node-action text-muted-foreground py-2.5 ps-0">
           <div class="flex items-center justify-end gap-1">
             {#if row.adoptable && canAdopt(row)}
               <Button
@@ -248,10 +277,7 @@
               </Button>
             {/if}
 
-            {#if href}<ChevronRight
-                class="size-4 rtl:rotate-180 max-sm:hidden"
-                aria-hidden="true"
-              />{/if}
+            {#if href}<ChevronRight class="size-4 rtl:rotate-180" aria-hidden="true" />{/if}
           </div>
         </Table.Cell>
         {#if technical}
@@ -269,40 +295,72 @@
 </Table.Root>
 
 <style>
-  .mobile-online {
+  .mobile-online,
+  .technical-label {
     display: none;
   }
-  /* Keep a single set of row links and sort controls. The technical table
-     keeps its horizontal scroll area for cross-column comparisons. */
-  @media (max-width: 39.99rem) {
-    :global(.node-list) .mobile-online {
-      display: inline;
-      margin-inline-start: 4px;
+  /* A full set of 48 bars needs 190px. Remove the widest optional
+     columns first and keep at least 12rem each for Node and Status. */
+  @container nodes (width < 65rem) {
+    :global(.node-list .node-checks) {
+      display: none;
+    }
+  }
+  @container nodes (width < 54rem) {
+    :global(.node-list .node-modes) {
+      display: none;
+    }
+  }
+  @container nodes (width < 47rem) {
+    :global(.node-list .node-load) {
+      display: none;
+    }
+  }
+  @container nodes (width < 42rem) {
+    :global(.node-list .node-ways) {
+      display: none;
+    }
+  }
+  /* Technical columns scroll within the table. Constrain long names and
+     notes so they cannot push the rest of the inventory out of reach. */
+  :global(.node-list.technical :is(.node-name, .node-status)) {
+    min-width: 14rem;
+    max-width: 18rem;
+  }
+  :global(.node-list.technical .node-modes) {
+    min-width: 7rem;
+    max-width: 10rem;
+  }
+  :global(.node-list.technical .node-checks) {
+    min-width: 13rem;
+  }
+  :global(.node-list.technical .node-ways) {
+    min-width: 7rem;
+  }
+  :global(.node-list.technical .node-action ~ td) {
+    white-space: nowrap;
+  }
+  @container nodes (width < 36rem) {
+    .mobile-online {
+      display: block;
     }
     :global(.node-list),
-    :global(.node-list thead),
     :global(.node-list tbody) {
       display: block;
     }
-    :global(.node-list thead tr) {
-      display: flex;
-      align-items: center;
-      padding: 0 4px;
-    }
-    :global(.node-list th) {
-      height: auto;
-    }
-    :global(.node-list th[aria-sort]) {
-      color: var(--foreground);
+    :global(.node-list thead) {
+      display: none;
     }
     :global(.node-list tbody tr) {
       display: grid;
       grid-template-columns: minmax(0, 1fr) auto;
       align-items: center;
-      padding: 10px 12px;
-      gap: 4px 8px;
+      padding: 12px;
+      gap: 6px 8px;
     }
-    :global(.node-list td) {
+    :global(.node-list tbody tr :is(.node-name, .node-online, .node-status, .node-action)) {
+      min-width: 0;
+      max-width: none;
       padding: 0;
     }
     :global(.node-list .node-name) {
@@ -320,23 +378,56 @@
       grid-area: 1/2;
     }
     :global(.node-list .node-status) {
-      grid-area: 2/1/3/-1;
-      padding-inline-end: 94px;
-      align-self: start;
+      grid-area: 2/1/3/3;
+    }
+    :global(.node-list tr:has(.node-action button) .node-status) {
+      grid-column-end: 2;
     }
     :global(.node-list .node-action) {
       grid-area: 2/2;
-      align-self: end;
     }
-    :global(.node-list .node-action:has(button)) {
-      margin-top: 20px;
-      margin-bottom: -8px;
+    :global(.node-list .node-action svg) {
+      display: none;
     }
-    :global(.node-list .node-ways) {
+
+    /* Keep the same first screen of information when columns are added.
+       The origin headers and cells use identical tracks to the right. */
+    :global(.node-list.technical thead) {
       display: block;
-      grid-area: 2/2;
-      align-self: start;
-      text-align: end;
+    }
+    :global(.node-list.technical thead tr),
+    :global(.node-list.technical tbody tr) {
+      display: grid;
+      width: max-content;
+      grid-template-columns: calc(100cqi - 7.25rem) 5rem 12rem 8rem repeat(5, 10rem) 4rem;
+      column-gap: 8px;
+      padding-inline: 12px;
+      align-items: center;
+    }
+    :global(.node-list.technical thead :is(.node-condition, .node-online, .node-action)),
+    :global(.node-list.technical .node-heading button) {
+      display: none;
+    }
+    .technical-label {
+      display: inline;
+    }
+    :global(.node-list.technical .node-heading) {
+      grid-column: span 2;
+      padding: 0;
+    }
+    :global(.node-list.technical .node-heading),
+    :global(.node-list.technical .node-action ~ th) {
+      display: flex;
+      align-items: center;
+    }
+    :global(.node-list.technical .node-action ~ td) {
+      grid-row: 1/3;
+      white-space: normal;
+      overflow-wrap: anywhere;
+    }
+    :global(.node-list.technical td[colspan]) {
+      max-width: 15rem;
+      grid-column: 3/-1;
     }
   }
 </style>

@@ -3,7 +3,6 @@
   import { useQueryClient } from '@tanstack/svelte-query';
   import { toast } from 'svelte-sonner';
   import ChevronDown from '@lucide/svelte/icons/chevron-down';
-  import Info from '@lucide/svelte/icons/info';
   import Plus from '@lucide/svelte/icons/plus';
   import Server from '@lucide/svelte/icons/server';
   import { Button } from '@client/components/ui/button';
@@ -67,7 +66,7 @@
     type NodeRow,
     type NodeSort,
   } from './lib/nodesTable';
-  import { CHANGES_OFF, EMPTY_WORDS, READING_OFF, backendCardWords } from './lib/nodesPageWords';
+  import { EMPTY_WORDS, backendCardWords } from './lib/nodesPageWords';
   import { backendOf, serversPaths } from './lib/routes';
   import { originAccountsOf } from './lib/setupChange';
   import {
@@ -98,7 +97,7 @@
   const show = $derived(parseShow(showParam.value, technical));
   const layer = $derived(parseLayer(layerParam.value, technical));
   const sort = $derived(parseSort(sortParam.value));
-  const query = nodeFilter();
+  const { filter: query, open: openNode, restore } = nodeFilter();
 
   function clearFilters() {
     query.value = '';
@@ -187,6 +186,8 @@
   const matches = $derived(filterNodeRows(backendRows, { show: 'all', layer, query: query.value }));
   const counts = $derived(filterCounts(matches));
   const rows = $derived(sortNodeRows(filterNodeRows(matches, { show }), sort));
+  const manualReads = $derived(shownBackends.length > 0 && !observeOn);
+  const changesOff = $derived(!manageOn && anyWritable);
   const headerLine = $derived(fleetLine(backendRows));
   // The origin statuses are part of every fronted row: a failed read is an
   // error with Retry, never an empty status. A shown backend's tree that fails
@@ -199,6 +200,13 @@
       ...trees.map((t) => ['tree', { isPending: t.isPending, isError: false }] as const),
     ]),
   );
+  let restored = false;
+  $effect(() => {
+    if (restore && !restored && table.kind === 'ready') {
+      restored = true;
+      void tick().then(restore);
+    }
+  });
   const failures = $derived(
     shownBackends.flatMap((instance, idx) => {
       const failed = [trees[idx], setups[idx], intentLists[idx], opsLists[idx]].filter(
@@ -333,6 +341,15 @@
   const waitingForSetup = $derived(!readyToAdd && setupTargets.length > 0);
 
   // --- the backend cards
+  let backendsOpen = $state(false);
+  async function revealBackends() {
+    backendsOpen = true;
+    await tick();
+    const trigger = document.querySelector<HTMLElement>('#backend-list summary');
+    trigger?.focus();
+    trigger?.scrollIntoView({ block: 'start' });
+  }
+
   const now = $derived(summary.dataUpdatedAt || Date.now());
   const cardOf = (i: (typeof instances)[number]) => {
     const mine = allRows.filter((r) => r.backend?.slug === i.slug);
@@ -404,14 +421,21 @@
   const setSort = (s: NodeSort) => (sortParam.value = s === 'worst' ? null : s);
 </script>
 
-<PageHeader title="Nodes">
+<PageHeader title="Nodes" compact class="mb-3">
   {#snippet meta()}
-    {#if headerLine}<span>{headerLine}{incomplete ? ' · partial data' : ''}</span>{/if}
+    {#if table.kind === 'ready' && backendRows.length}
+      <span class="max-[360px]:sr-only">
+        {backendRows.length} listed{incomplete ? ' · partial data' : ''}
+      </span>
+    {/if}
+    {#if headerLine}<span class="max-sm:hidden">{headerLine}</span>{/if}
     {#if instances.length}
       <button
         type="button"
         class="text-primary hover:underline underline-offset-4 font-medium max-sm:-my-3"
-        onclick={() => document.getElementById('backend-list')?.focus()}
+        onclick={revealBackends}
+        aria-controls="backend-list"
+        aria-expanded={backendsOpen}
       >
         {instances.length}
         {multi ? 'backends' : 'backend'}
@@ -468,7 +492,7 @@
   {/snippet}
 </PageHeader>
 
-<div class="space-y-4">
+<div class="space-y-3">
   {#if summary.isError}
     <AdminListState error={summary.error} onRetry={() => void summary.refetch()} />
   {:else if summary.isPending}
@@ -481,22 +505,35 @@
       action={{ label: EMPTY_WORDS.noBackend.action, onclick: () => (backendOpen = true) }}
     />
   {/if}
-  {#if summary.data && shownBackends.length && (!observeOn || (!manageOn && anyWritable))}
-    <div class="text-muted-foreground flex items-start gap-2 text-[13px]" role="status">
-      <Info class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-      <div class="flex flex-wrap gap-x-4 gap-y-1">
-        {#each [...(!observeOn ? [{ ...READING_OFF, field: 'manage.observe' }] : []), ...(!manageOn && anyWritable ? [{ ...CHANGES_OFF, field: 'manage.enabled' }] : [])] as n (n.field)}
-          <span>
-            {n.line}
-            <Link
-              href={edgesPaths.settings({ field: n.field })}
-              class="text-primary underline underline-offset-4"
-            >
-              {n.link}
-            </Link>
-          </span>
-        {/each}
+  {#if summary.data && (manualReads || changesOff || (waitingForSetup && allRows.length))}
+    <div
+      class="flex flex-wrap items-center justify-between gap-x-4 rounded-xl border bg-muted/50 px-3 py-2 text-[13px] sm:px-4 sm:py-3"
+      role="status"
+    >
+      <div class="min-w-0 space-y-1 [overflow-wrap:anywhere]">
+        {#if manualReads || changesOff}
+          <p class="font-semibold text-sm">
+            {[manualReads && 'Manual reads', changesOff && 'Changes off']
+              .filter(Boolean)
+              .join(' · ')}
+          </p>
+        {/if}
+        {#if waitingForSetup && allRows.length}
+          <p class="text-muted-foreground">
+            Set up {setupTargets.length === 1 ? setupTargets[0]!.name : 'a backend'} to add a node.
+          </p>
+        {:else if manualReads}
+          <p class="text-muted-foreground">Status may be stale between reads.</p>
+        {/if}
       </div>
+      {#if manualReads || changesOff}
+        <Link
+          href={edgesPaths.settings({ field: manualReads ? 'manage.observe' : 'manage.enabled' })}
+          class="text-primary inline-flex items-center font-semibold hover:underline underline-offset-4"
+        >
+          Review settings
+        </Link>
+      {/if}
     </div>
   {/if}
 
@@ -538,11 +575,7 @@
       </Button>
     </div>
   {/each}
-  {#if waitingForSetup && allRows.length}
-    <p class="text-muted-foreground text-sm [overflow-wrap:anywhere]">
-      Set up {setupTargets.length === 1 ? setupTargets[0]!.name : 'a backend'} before adding a node.
-    </p>
-  {:else if instances.length && !anyWritable}
+  {#if instances.length && !anyWritable}
     <p class="text-muted-foreground text-sm">
       {backend || !multi
         ? 'This backend cannot accept new nodes here.'
@@ -557,7 +590,7 @@
   {/if}
 
   {#if technical}
-    <OriginsTechnical part="top" activeFilter={show} onFilter={(f) => (showParam.value = f)} />
+    <OriginsTechnical />
   {/if}
 
   {#if table.kind === 'error' && table.failed !== 'summary'}
@@ -570,7 +603,7 @@
   {:else if showInventory && !summary.isError}
     <section
       aria-label="Nodes"
-      class="space-y-3 scroll-mt-4 outline-none"
+      class="@container/nodes space-y-3 scroll-mt-4 outline-none"
       id="node-results"
       tabindex="-1"
     >
@@ -585,6 +618,8 @@
           {technical}
           {hidden}
           {toggleColumn}
+          {sort}
+          onSort={setSort}
         />
         <span class="sr-only" role="status">{rows.length} results</span>
       {/if}
@@ -619,6 +654,7 @@
             showBackend={multi}
             {sort}
             onSort={setSort}
+            onOpenNode={openNode}
             {canAdopt}
             onAdopt={startAdopt}
             onOpenRun={openRun}
@@ -632,13 +668,22 @@
   {/if}
 
   {#if instances.length}
-    <section
-      aria-label="Backends"
+    <details
+      bind:open={backendsOpen}
       id="backend-list"
-      tabindex="-1"
-      class="bg-popover dark:bg-card scroll-mt-4 rounded-xl border overflow-hidden focus-visible:ring-ring focus-visible:ring-2 outline-none"
+      class="group bg-popover dark:bg-card rounded-xl border"
     >
-      <h2 class="px-4 py-2.5 text-sm font-semibold">Backends</h2>
+      <summary
+        class="flex cursor-pointer items-center justify-between gap-3 rounded-xl px-3 py-3 text-sm hover:bg-muted/40 focus-visible:ring-2 focus-visible:ring-ring sm:px-4 scroll-mt-4"
+      >
+        <span>
+          <strong>{instances.length} {multi ? 'backends' : 'backend'}</strong>
+          <span class="text-muted-foreground mt-0.5 block text-[13px]">
+            Setup, recent reads and permissions
+          </span>
+        </span>
+        <ChevronDown class="size-4 shrink-0 -rotate-90 group-open:rotate-0" aria-hidden="true" />
+      </summary>
       {#each instances as i (i.slug)}
         {@const card = cardOf(i)}
         <BackendCard
@@ -654,10 +699,7 @@
           onSetUp={needsSetup(i) && !waitingForSetup ? () => openSetup(i.slug) : null}
         />
       {/each}
-    </section>
-  {/if}
-  {#if technical}
-    <OriginsTechnical part="bottom" activeFilter={show} onFilter={(f) => (showParam.value = f)} />
+    </details>
   {/if}
 </div>
 

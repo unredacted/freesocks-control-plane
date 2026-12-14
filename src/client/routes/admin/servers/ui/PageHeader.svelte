@@ -23,6 +23,7 @@
    *   class?: string
    */
   import type { Snippet } from 'svelte';
+  import Ellipsis from '@lucide/svelte/icons/ellipsis';
   import ChevronDown from '@lucide/svelte/icons/chevron-down';
   import ChevronLeft from '@lucide/svelte/icons/chevron-left';
   import Link from '@client/components/Link.svelte';
@@ -37,6 +38,7 @@
 
   interface Props {
     title: string;
+    compact?: boolean;
     mono?: boolean;
     flag?: string | null;
     status?: { kind: PillKind; label: string } | null;
@@ -45,7 +47,7 @@
     verdict?: string | null;
     updatedAt?: number;
     onRefresh?: () => Promise<unknown>;
-    back?: { href: string; label: string };
+    back?: { href: string; label: string; onclick?: (event: MouseEvent) => void };
     primary?: Snippet;
     menu?: Snippet;
     menuLabel?: string;
@@ -53,6 +55,7 @@
   }
   let {
     title,
+    compact = false,
     mono = false,
     flag = null,
     status = null,
@@ -73,17 +76,23 @@
   {#if back}
     <Link
       href={back.href}
+      onclick={back.onclick}
       class="text-muted-foreground hover:text-foreground focus-visible:ring-ring/50 mb-2 inline-flex items-center gap-1 rounded-sm text-[13px] outline-none focus-visible:ring-3"
     >
       <ChevronLeft class="size-3.5 rtl:rotate-180" aria-hidden="true" />
       {back.label}
     </Link>
   {/if}
-  <div class="flex flex-wrap items-center gap-x-4 gap-y-3 max-sm:items-start">
+  <div
+    class={cn(
+      'flex flex-wrap items-center gap-x-4 gap-y-3 max-sm:items-start',
+      compact && 'max-sm:gap-1',
+    )}
+  >
     {#if realCountry(flag)}
       <Flag code={flag} size="lg" class="max-sm:h-[26px] max-sm:w-[38px] max-sm:rounded-md" />
     {/if}
-    <div class="min-w-0 flex-1 basis-48">
+    <div class={cn('min-w-0 flex-1 basis-48', compact && 'max-sm:basis-16')}>
       <div class="flex flex-wrap items-center gap-2.5">
         <h1
           class={cn(
@@ -91,6 +100,7 @@
             mono
               ? 'font-mono text-[21px] leading-tight font-medium tracking-[-0.02em] sm:text-[28px]'
               : 'font-display text-xl leading-tight font-bold',
+            compact && 'text-2xl tracking-tight',
           )}
         >
           {title}
@@ -100,7 +110,10 @@
       </div>
       {#if meta}
         <div
-          class="text-muted-foreground mt-1.5 flex flex-wrap items-center gap-x-3.5 gap-y-1 text-[13px]"
+          class={cn(
+            'text-muted-foreground mt-1.5 flex flex-wrap items-center gap-x-3.5 gap-y-1 text-[13px]',
+            compact && 'max-sm:mt-0.5 max-sm:gap-x-2 max-sm:text-xs',
+          )}
           data-slot="page-meta"
         >
           {@render meta()}
@@ -108,15 +121,22 @@
       {/if}
     </div>
     {#if primary || menu}
-      <div class="flex shrink-0 flex-wrap items-center gap-2 sm:ms-auto">
+      <div
+        class={cn(
+          'flex shrink-0 flex-wrap items-center gap-2 sm:ms-auto',
+          compact &&
+            'max-sm:gap-1 [&>button]:rounded-md sm:[&>button]:h-9 max-sm:[&>button]:px-2 max-sm:[&>button]:text-[13px]',
+        )}
+      >
         {#if primary}{@render primary()}{/if}
         {#if menu}
           <DropdownMenu.Root>
             <DropdownMenu.Trigger>
               {#snippet child({ props })}
-                <Button {...props} variant="outline">
-                  {menuLabel}
-                  <ChevronDown aria-hidden="true" />
+                <Button {...props} variant="outline" class={compact ? 'max-sm:w-11' : undefined}>
+                  {#if compact}<Ellipsis class="sm:hidden" aria-hidden="true" />{/if}
+                  <span class={compact ? 'max-sm:sr-only' : undefined}>{menuLabel}</span>
+                  <ChevronDown class={compact ? 'max-sm:hidden' : undefined} aria-hidden="true" />
                 </Button>
               {/snippet}
             </DropdownMenu.Trigger>
