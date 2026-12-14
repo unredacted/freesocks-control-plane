@@ -57,6 +57,7 @@
   import { optionProblems, overrides, pickBase, problemLine } from '../lib/options';
   import { asParams, deepEqual, type Params } from '../templates/params';
   import CodeNote from '../components/CodeNote.svelte';
+  import AddressReview from '../components/AddressReview.svelte';
   import EdgeCostLine from '../components/EdgeCostLine.svelte';
   import AdminListState from '../../AdminListState.svelte';
   import ConfirmDialog from '../components/ConfirmDialog.svelte';
@@ -157,6 +158,8 @@
   const inUseNote = $derived.by(() => {
     if (!config.data || renew) return null;
     const check = where ? named.data : preflight.data;
+    if (check?.wouldSelect?.takesSlot === false && !relay.publishedEdgeIds.some(Boolean))
+      return 'It will remain a spare. The open slot is reserved for a different location.';
     return spareInUseWords(config.data.config, relay, {
       takesSlot: check?.wouldSelect?.takesSlot ?? null,
       missing: setQ.data?.missing ?? [],
@@ -277,6 +280,16 @@
       {/if}
     </div>
   {/if}
+  <AddressReview
+    {relay}
+    accountId={where
+      ? picks.find((p) => p.locationId === where)?.accountId
+      : preflight.data?.wouldSelect?.accountId}
+    locationId={where || preflight.data?.wouldSelect?.locationId}
+    test={renew
+      ? 'Spare reported as failing. Test its replacement before publishing.'
+      : 'Test the new address before publishing.'}
+  />
   {#if !renew}
     <!-- What the new address costs a month, before it is created. -->
     <EdgeCostLine

@@ -2562,31 +2562,29 @@ The section has the simple screens and the technical pages.
   docs/servers.md "The page"): a backend node's Servers node page, and for an origin that is not
   a backend node (manual, a whole Outline server) the same shell at
   `/admin/servers/origins/<slug>` (a backend node's origin address redirects to its node page,
-  `nodeHomeOf`, keeping its query). The tab draws countries, ways in and the node with lines
-  coloured by each country's verdict (`edgeCountryLines` + `countryLine`, the networks of the
-  newest round), the open address (`?address=`) with its actions, and **Every address**: one
-  row and one state each (In use, Spare, Replacing while a `replace` rotation of it runs,
-  Retiring), then Replace automatically (origin `autoRotate`, captioned when the global switch
-  is off), Locations and Trusted addresses as settings rows. The node's status sentence is the
-  page header's. Its actions: **Replace** (`ReplaceDialog`, which states the drain: the
-  origin's `drainMinutes`, or `edge.burnedDrainMinutes` for "Replace now, it is blocked" under
-  More; with no tested spare to switch to it says where Automatic would create the new address
-  and prices it as "The new address"), **Retire** (unpublish without `keepActive`: it drains for
-  the origin's drain time, then the reconcile deletes it) and **Take out of use** (unpublish
-  with `keepActive`, the address waits as a spare), **Check now** (one round from every checked
-  country, `POST countries/check`), **Check with FCP's app** on an L4 address while the client
-  check is configured; on a spare **Put in use** where the `pool_below_desired` item names it (a
-  publish; when that spare would stay a spare because the free slot is held for a location the
-  node still lacks, the confirm says so and offers Replace address, asking which address when
-  several of its transport are in use) or **Test it**, and **Delete**; on a retiring address
-  (it says when it is deleted, from `drainUntil` and the 5-minute reconcile) **Keep as a spare**
+  `nodeHomeOf`, keeping its query). The tab explains member delivery separately from published
+  inventory. **Routes by country** shows the newest checks (`edgeCountryLines` and `countryLine`).
+  The selected address (`?address=`) opens inline. **Address settings** holds Replace automatically
+  (origin `autoRotate`), Locations and Trusted addresses. **Address actions** includes **Replace**
+  (`ReplaceDialog`) and **Retire**. Replacement reviews include the affected node, test status,
+  daily limits and new address pricing when available. The drain follows the origin's `drainMinutes`,
+  or `edge.burnedDrainMinutes` for "Replace now, it is blocked".
+  **Retire** unpublishes without `keepActive`. The address drains for the origin's drain time
+  before reconciliation deletes it. **Take out of use** unpublishes with `keepActive` and
+  leaves a billable spare. **Check now** requests a round from every checked country
+  (`POST countries/check`). **Check with FCP's app** is available for L4 when configured.
+  **Review spare** opens a publication review for the eligible spare named by
+  `pool_below_desired`. When a slot is reserved, the review can offer replacement of a
+  published address on the same transport. Spares also support **Test it** when needed
+  and **Delete**. A retiring address shows its deletion time
+  (from `drainUntil` and the 5-minute reconcile) and offers **Keep as a spare**
   (the operator `reactivate`; never for a burned one) and **Delete now** (`DELETE edges/{id}`,
   the drain ends early, audited `edge.delete` with `drainEndedEarly`; members who have not
   refreshed lose it), only while no rotation, restore or pause holds the origin. "All details"
   opens the address's sheet (`?edge=`, its menu and its **Countries** menu: **Mark for a
   country**). **Add an address** (`SpareDialog`: "Once tested, it may be put in use at once"
-  only when the dry run's `takesSlot` allows it, else that it stays a spare and why) sits in
-  Every address's head and the ⋯ menu; the ⋯ menu also has **Bring in an address you already
+  only when the dry run's `takesSlot` allows it, else that it stays a spare and why) sits below
+  the inventory. **More** includes **Bring in an address you already
   run** (`ImportFrontDialog`: an existing load balancer or CDN name), **Add or remove a location** (one
   dialog: the provider set's picks with their addresses in use and spare, cooling, untrusted,
   what members miss, the addresses still missing, added by automatic upkeep only while
