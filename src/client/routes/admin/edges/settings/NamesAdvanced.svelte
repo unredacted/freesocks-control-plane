@@ -13,6 +13,9 @@
    *
    * Wording lives in ./lib/huntWords.ts and ./lib/words.ts (pure, unit-tested).
    */
+  import AutoSaveStatus from './AutoSaveStatus.svelte';
+  import { keepFocusVisible } from './keepFocusVisible';
+  import DirtyNavigationGuard from '@client/lib/DirtyNavigationGuard.svelte';
   import { useQueryClient } from '@tanstack/svelte-query';
   import { toast } from 'svelte-sonner';
   import { Button } from '@client/components/ui/button';
@@ -57,14 +60,20 @@
   const SELECT = 'border-border bg-background min-h-9 rounded-md border px-2 py-1.5 text-sm';
 
   let busy = $state(false);
-  async function run<T>(work: () => Promise<T>): Promise<T | null> {
+  let savingKey = $state('');
+  let failures = $state<Record<string, string>>({});
+  async function run<T>(work: () => Promise<T>, key = ''): Promise<T | null> {
     busy = true;
+    savingKey = key;
+    delete failures[key];
     try {
       return await work();
     } catch (e) {
-      toast.error(sniErrorWords(codeOf(e)));
+      if (key) failures[key] = sniErrorWords(codeOf(e));
+      else toast.error(sniErrorWords(codeOf(e)));
       return null;
     } finally {
+      savingKey = '';
       busy = false;
       invalidateSni(qc);
     }
@@ -80,18 +89,42 @@
   let sweepOpen = $state(false);
   const placeOf = (n: SniHuntOverview['networks'][number]) =>
     places[n.slug] ?? { country: n.hunt.place?.country ?? '', city: n.hunt.place?.city ?? '' };
-  async function saveHunt(n: SniHuntOverview['networks'][number], enabled: boolean) {
+  async function saveHunt(n: SniHuntOverview['networks'][number], enabled?: boolean) {
     const p = placeOf(n);
     const place = p.country.trim() ? parsePlace(p.country, p.city) : null;
+    const placeKey = `place:${n.slug}`;
+    delete failures[placeKey];
     if (p.country.trim() && !place) {
-      toast.error(sniErrorWords('edge.network.bad_place'));
+      failures[placeKey] = sniErrorWords('edge.network.bad_place');
       return;
     }
-    const done = await run(() => setNetworkHunt(n.slug, { enabled, ...(place ? { place } : {}) }));
+    const done = await run(
+      () =>
+        setNetworkHunt(n.slug, { enabled: enabled ?? n.hunt.enabled, ...(place ? { place } : {}) }),
+      enabled === undefined ? placeKey : n.slug,
+    );
     if (done !== null) {
       toast.success('Saved.');
+      delete places[n.slug];
       changing = changing.filter((s) => s !== n.slug);
     }
+  }
+
+  const editedPlaces = $derived(
+    (hunt.data?.networks ?? []).filter(
+      (n) =>
+        places[n.slug] &&
+        (places[n.slug]!.country !== (n.hunt.place?.country ?? '') ||
+          places[n.slug]!.city !== (n.hunt.place?.city ?? '')),
+    ),
+  );
+  function resetDraft() {
+    for (const slug in places) delete failures[`place:${slug}`];
+    places = {};
+    changing = [];
+    importText = '';
+    seedMode = false;
+    importScope = '';
   }
 
   // --- imports -------------------------------------------------------------------------------
@@ -142,7 +175,7 @@
 
 {#if hunt.isPending}
   <p class="text-muted-foreground text-sm">Loading…</p>
-{:else if hunt.isError}
+{:else if hunt.isError && !hunt.data}
   <p class="text-destructive text-sm">{sniErrorWords(codeOf(hunt.error))}</p>
 {:else if hunt.data}
   {@const h = hunt.data}
@@ -153,7 +186,8 @@
       disabled={busy}
       aria-describedby={`${uid}-enabled-help`}
       bind:checked={
-        () => h.config.enabled, (v) => void run(() => patchSniConfig({ hunt: { enabled: v } }))
+        () => h.config.enabled,
+        (v) => void run(() => patchSniConfig({ hunt: { enabled: v } }), 'hunt.enabled')
       }
     />
     <div>
@@ -161,6 +195,7 @@
       <p id={`${uid}-enabled-help`} class="text-muted-foreground">
         {huntSwitchLine(h.config.enabled, h.config.sweepEveryDays)}
       </p>
+      <AutoSaveStatus saving={savingKey === 'hunt.enabled'} error={failures['hunt.enabled']} />
     </div>
   </div>
 
@@ -175,9 +210,10 @@
         <ul class="divide-y rounded-md border" aria-label="Networks">
           {#each h.networks as n (n.slug)}
             {@const p = placeOf(n)}
+            {@const placeKey = `place:${n.slug}`}
             <li class="space-y-2 p-3">
               <div class="flex flex-wrap items-center justify-between gap-3">
-                <div class="min-w-0 flex-1">
+                <div class="min-w-0 flex-1 basis-48 [overflow-wrap:anywhere]">
                   <p class="font-medium">{n.label}</p>
                   <p class="text-muted-foreground">
                     {n.candidates.total}
@@ -190,7 +226,10 @@
                     disabled={busy}
                     bind:checked={() => n.hunt.enabled, (v) => void saveHunt(n, v)}
                   />
-                  <span>Include it in the top-sites search</span>
+                  <span>
+                    Include it in the top-sites search
+                    <AutoSaveStatus saving={savingKey === n.slug} error={failures[n.slug]} />
+                  </span>
                 </label>
                 <Link
                   href={edgesPaths.findNames({ network: n.slug })}
@@ -220,6 +259,7 @@
                     <Input
                       id={`${uid}-${n.slug}-cc`}
                       class="w-24"
+                      disabled={busy}
                       value={p.country}
                       placeholder="US"
                       oninput={(e) =>
@@ -234,20 +274,19 @@
                     <Input
                       id={`${uid}-${n.slug}-city`}
                       class="w-48"
+                      disabled={busy}
                       value={p.city}
                       oninput={(e) =>
                         (places = { ...places, [n.slug]: { ...p, city: e.currentTarget.value } })}
                     />
                   </div>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    disabled={busy}
-                    onclick={() => saveHunt(n, n.hunt.enabled)}
-                  >
-                    Save the place
+                  <Button size="sm" variant="outline" disabled={busy} onclick={() => saveHunt(n)}>
+                    {savingKey === placeKey ? 'Saving…' : 'Save the place'}
                   </Button>
                 </div>
+                {#if failures[placeKey]}
+                  <p class="text-destructive text-sm" role="alert">{failures[placeKey]}</p>
+                {/if}
                 <p class="text-muted-foreground">
                   Found SNIs are timed from probes there. A cover site near the node is harder to
                   spot, because the node relays every check to it.
@@ -304,13 +343,18 @@
     </CardHeader>
     <CardContent class="space-y-3 text-sm">
       <label class="flex items-center gap-2">
-        <input type="checkbox" bind:checked={seedMode} />
+        <input type="checkbox" disabled={busy} bind:checked={seedMode} />
         <span>This is a seed file (JSON from a study)</span>
       </label>
       {#if !seedMode}
         <label class="flex flex-wrap items-center gap-2">
           <span>Into</span>
-          <select bind:value={importScope} class={SELECT} aria-label="Where the SNIs go">
+          <select
+            bind:value={importScope}
+            disabled={busy}
+            class={SELECT}
+            aria-label="Where the SNIs go"
+          >
             <option value="" disabled>a network or an SNI list</option>
             {#each h.networks as n (n.slug)}
               <option value={`network:${n.slug}`}>Network {n.label}</option>
@@ -322,6 +366,7 @@
         </label>
       {/if}
       <textarea
+        disabled={busy}
         bind:value={importText}
         rows="6"
         spellcheck="false"
@@ -390,7 +435,37 @@
 {/if}
 
 <AddSniListDialog
+  protectDraft
   bind:open={addOpen}
   from={addFrom}
   onAdded={() => toast.success('SNI list made. Import the seed again to fill it.')}
+/>
+
+{#if importText || editedPlaces.length}
+  <div
+    use:keepFocusVisible
+    class="bg-popover sticky bottom-3 z-20 mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border px-4 py-3 text-sm shadow-md"
+  >
+    <div role="status" class="min-w-0 max-h-[24dvh] overflow-y-auto">
+      <p class="m-0 font-semibold">Unsaved changes · Finding names</p>
+      {#if importText}<p class="text-muted-foreground m-0 text-[13px]">
+          Import text is ready for review.
+        </p>{/if}
+      {#each editedPlaces as n (n.slug)}
+        <p class="text-muted-foreground m-0 text-[13px] [overflow-wrap:anywhere]">
+          {n.label} · {n.hunt.place?.country ?? 'Unset'}
+          {n.hunt.place?.city ?? ''} → {placeOf(n).country}
+          {placeOf(n).city}
+        </p>
+      {/each}
+    </div>
+    <Button variant="ghost" disabled={busy} onclick={resetDraft}>Discard edits</Button>
+  </div>
+{/if}
+
+<DirtyNavigationGuard
+  label="Finding names"
+  dirty={!!importText || !!editedPlaces.length}
+  saving={busy}
+  onDiscard={resetDraft}
 />

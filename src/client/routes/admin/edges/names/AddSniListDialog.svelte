@@ -30,6 +30,7 @@
    */
   import { transportName } from '@client/lib/transportName';
   import { untrack } from 'svelte';
+  import DirtyNavigationGuard from '@client/lib/DirtyNavigationGuard.svelte';
   import { useQueryClient } from '@tanstack/svelte-query';
   import { toast } from 'svelte-sonner';
   import { Button } from '@client/components/ui/button';
@@ -68,9 +69,11 @@
     open = $bindable(false),
     from = { kind: 'site' },
     onAdded,
+    protectDraft = false,
   }: {
     open: boolean;
     from?: AddListFrom;
+    protectDraft?: boolean;
     onAdded?: (slug: string) => void;
   } = $props();
   const qc = useQueryClient();
@@ -137,6 +140,13 @@
     });
   });
 
+  const dirty = $derived(
+    protectDraft &&
+      open &&
+      from.kind === 'site' &&
+      JSON.stringify(draft) !== JSON.stringify(draftFrom(from.prefill)),
+  );
+
   async function addFromForm() {
     tried = true;
     if (problem || busy) return;
@@ -182,9 +192,14 @@
       invalidateSni(qc);
     }
   }
+  let guard: DirtyNavigationGuard;
+  function setOpen(value: boolean) {
+    if (value) open = true;
+    else guard.request(() => (open = false));
+  }
 </script>
 
-<Dialog.Root bind:open>
+<Dialog.Root bind:open={() => open, setOpen}>
   <Dialog.Content class={`${DIALOG_FIT} sm:max-w-lg`}>
     <Dialog.Header>
       <Dialog.Title>Add an SNI list</Dialog.Title>
@@ -280,7 +295,7 @@
         {/if}
       </div>
       <Dialog.Footer class={STICKY_FOOTER}>
-        <Button variant="outline" onclick={() => (open = false)}>Cancel</Button>
+        <Button variant="outline" onclick={() => setOpen(false)}>Cancel</Button>
         <Button disabled={busy || (!existing && !preview && !previewError)} onclick={addFromPort}>
           {busy ? 'Working…' : existing ? 'Use this list' : 'Add the list'}
         </Button>
@@ -409,10 +424,18 @@
           <p class="text-destructive text-sm" role="alert">{problem}</p>
         {/if}
         <Dialog.Footer class={STICKY_FOOTER}>
-          <Button type="button" variant="outline" onclick={() => (open = false)}>Cancel</Button>
+          <Button type="button" variant="outline" onclick={() => setOpen(false)}>Cancel</Button>
           <Button type="submit" disabled={busy}>{busy ? 'Working…' : 'Add'}</Button>
         </Dialog.Footer>
       </form>
     {/if}
   </Dialog.Content>
 </Dialog.Root>
+
+<DirtyNavigationGuard
+  bind:this={guard}
+  label="New SNI list"
+  {dirty}
+  saving={protectDraft && open && busy}
+  onDiscard={() => (open = false)}
+/>

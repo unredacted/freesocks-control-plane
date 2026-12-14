@@ -26,6 +26,7 @@
     bounds?: { min: number; max: number };
     unit: string;
     disabled?: boolean;
+    dirty?: boolean;
     error?: string | null;
     onSave: (next: number) => Promise<unknown>;
   }
@@ -36,6 +37,7 @@
     bounds,
     unit,
     disabled = false,
+    dirty = $bindable(false),
     error = $bindable(null),
     onSave,
   }: Props = $props();
@@ -54,6 +56,7 @@
 
   const parsed = $derived(parseBounded(text, { min: bounds?.min, max: bounds?.max }));
   $effect(() => {
+    dirty = draft !== null && (!parsed.ok || parsed.value !== value || failure !== null);
     error = parsed.ok
       ? failure
         ? `Save failed. ${failure} Last read value · ${show(value)} ${unit}.`

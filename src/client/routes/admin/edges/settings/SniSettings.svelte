@@ -1,32 +1,14 @@
 <script lang="ts">
-  /**
-   * Settings -> Advanced -> SNIs, its last part (docs/edges.md "Admin
-   * section"): the numeric `edge.sni.*` knobs, one card per block of
-   * `PATCH sni/config` (checking SNIs on lists, finding SNIs, checks from
-   * inside countries). Each field says its default; its range is the input's
-   * min / max and its message. A card saves only what changed in it, and "Use
-   * the defaults" fills its fields (saved with Save, like any edit). The server
-   * clamps every value to the same bounds. A search hides the knobs it does
-   * not match (`visible`), and a card with none.
-   *
-   * The catalog and its checks live in ./lib/sniKnobs.ts (pure, unit-tested).
-   */
   import { useQueryClient } from '@tanstack/svelte-query';
   import { toast } from 'svelte-sonner';
+  import ChevronDown from '@lucide/svelte/icons/chevron-down';
   import { Badge } from '@client/components/ui/badge';
   import { Button } from '@client/components/ui/button';
-  import {
-    Card,
-    CardContent,
-    CardDescription,
-    CardHeader,
-    CardTitle,
-  } from '@client/components/ui/card';
   import { Input } from '@client/components/ui/input';
   import { Label } from '@client/components/ui/label';
   import { ApiCallError } from '@client/lib/api';
   import { invalidateSni, patchSniConfig, sniConfigQuery } from '@client/lib/sniApi';
-  import SectionHeader from '../components/SectionHeader.svelte';
+  import { cn } from '@client/lib/utils';
   import {
     KNOB_GROUPS,
     changedFromDefault,
@@ -35,158 +17,191 @@
     knobDefault,
     knobValue,
     knobsOf,
+    type Knob,
     type KnobGroup,
   } from '../names/lib/sniKnobs';
   import { sniErrorWords } from '../names/lib/words';
+  import { sniKnobEntryId } from './fields';
+  import { fieldDomId } from './search';
+  import PendingChanges from './PendingChanges.svelte';
 
+  let {
+    group,
+    field,
+    flash,
+    related,
+  }: {
+    group: KnobGroup;
+    field?: string;
+    flash?: string | null;
+    related?: import('svelte').Snippet;
+  } = $props();
   const qc = useQueryClient();
-  /** `level`: 2 inside a Settings group; `visible`: which knobs a search leaves (by knob id). */
-  let { level = 1, visible }: { level?: 1 | 2; visible?: (knobId: string) => boolean } = $props();
-  const shownKnobs = (g: KnobGroup) => knobsOf(g).filter((k) => visible?.(k.id) ?? true);
-  const uid = $props.id();
   const config = sniConfigQuery();
   const codeOf = (e: unknown) => (e instanceof ApiCallError ? e.payload.error.code : null);
-
-  // Typed values by knob id; a field not here shows its value now.
+  const knobs = $derived(knobsOf(group));
+  const title = $derived(
+    { lists: 'List checks', checks: 'Country check limits', find: 'Search limits' }[group],
+  );
+  const description = $derived(KNOB_GROUPS.find((g) => g.id === group)?.description);
+  let expanded = $derived(knobs.slice(1).some((k) => sniKnobEntryId(k.id) === field));
   let edits = $state<Record<string, string>>({});
-  let saving = $state<KnobGroup | null>(null);
+  let saving = $state(false);
+  let failure = $state<string | null>(null);
+  let bar = $state<PendingChanges>();
+  const current = (k: Knob) => (config.data ? knobValue(config.data, k) : k.default);
+  const values = $derived(
+    Object.fromEntries(knobs.map((k) => [k.id, edits[k.id] ?? String(current(k))])),
+  );
+  const errors = $derived(groupErrors(group, values));
+  const invalid = $derived(Object.keys(errors).length > 0);
+  const changes = $derived(
+    knobs
+      .filter(
+        (k) => edits[k.id] !== undefined && (errors[k.id] || Number(edits[k.id]) !== current(k)),
+      )
+      .map((k) => ({ label: k.label, from: String(current(k)), to: edits[k.id] || 'empty' })),
+  );
 
-  function valuesOf(group: KnobGroup): Record<string, string> {
-    const view = config.data;
-    const out: Record<string, string> = {};
-    for (const k of knobsOf(group))
-      out[k.id] = edits[k.id] ?? (view ? String(knobValue(view, k)) : '');
-    return out;
+  function discard() {
+    edits = {};
+    failure = null;
   }
-  function clear(group: KnobGroup) {
-    const next = { ...edits };
-    for (const k of knobsOf(group)) delete next[k.id];
-    edits = next;
+  function useDefaults() {
+    failure = null;
+    edits = Object.fromEntries(knobs.map((k) => [k.id, String(k.default)]));
+    if (knobs.slice(1).some((k) => current(k) !== k.default)) expanded = true;
   }
-  function useDefaults(group: KnobGroup) {
-    const next = { ...edits };
-    for (const k of knobsOf(group)) next[k.id] = String(k.default);
-    edits = next;
-  }
-  async function save(group: KnobGroup) {
-    const view = config.data;
-    if (!view) return;
-    const patch = groupPatch(group, edits, view);
+  async function save() {
+    if (!config.data || saving) return;
+    const patch = groupPatch(group, edits, config.data);
     if (!patch) return;
-    saving = group;
+    saving = true;
+    failure = null;
     try {
       await patchSniConfig(patch);
-      clear(group);
-      toast.success('Saved.');
-    } catch (e) {
-      toast.error(sniErrorWords(codeOf(e)));
-    } finally {
-      saving = null;
       invalidateSni(qc);
+      await config.refetch({ cancelRefetch: false });
+      discard();
+      toast.success(`${title} saved.`);
+    } catch (e) {
+      failure = sniErrorWords(codeOf(e));
+    } finally {
+      saving = false;
     }
   }
 </script>
 
-<SectionHeader
-  {level}
-  title="SNI numbers"
-  description="The numbers behind SNI lists, finding SNIs and the checks from inside countries; the defaults suit most setups."
-/>
+{#snippet control(k: Knob)}
+  {@const entry = sniKnobEntryId(k.id)}
+  {@const id = fieldDomId(entry)}
+  {@const error = errors[k.id]}
+  <div
+    {id}
+    class={cn(
+      'min-w-0 space-y-1.5 rounded-md',
+      flash === entry && 'ring-ring/60 ring-offset-card ring-2 ring-offset-4',
+    )}
+  >
+    <Label for="{id}-input">{k.label}</Label>
+    <div class="flex items-center gap-2">
+      <Input
+        id="{id}-input"
+        class="h-11 w-40 sm:h-10"
+        type="number"
+        inputmode="numeric"
+        min={k.min}
+        max={k.max}
+        autocomplete="off"
+        value={values[k.id]}
+        aria-invalid={error ? true : undefined}
+        aria-describedby="{id}-help"
+        oninput={(event) => {
+          failure = null;
+          edits[k.id] = event.currentTarget.value;
+        }}
+      />
+      <span class="text-muted-foreground">{k.unit}</span>
+    </div>
+    <p id="{id}-help" class="text-muted-foreground m-0 text-[13px]">
+      {#if error}<span class="text-destructive block" role="alert">{error}</span>{/if}
+      {knobDefault(k)}
+      {k.help}
+    </p>
+  </div>
+{/snippet}
 
 {#if config.isPending}
-  <p class="text-muted-foreground text-sm">Loading…</p>
+  <p role="status" class="text-muted-foreground text-sm">Loading…</p>
+  {@render related?.()}
+{:else if config.data}
+  {@const changed = changedFromDefault(group, config.data)}
+  <form
+    class="bg-card rounded-xl border text-sm"
+    aria-label={title}
+    novalidate
+    onsubmit={(e) => {
+      e.preventDefault();
+      bar?.review();
+    }}
+  >
+    <fieldset disabled={saving} class="min-w-0">
+      <div class="flex flex-wrap items-center justify-between gap-2 px-4 pt-4">
+        <div class="flex flex-wrap items-center gap-2">
+          <h2 class="m-0 text-[15px] font-semibold">{title}</h2>
+          {#if changes.length}
+            <Badge variant="success">
+              {changes.length}
+              {changes.length === 1 ? 'edit' : 'edits'}
+            </Badge>
+          {:else if changed}
+            <Badge variant="info">{changed} changed from default</Badge>
+          {/if}
+        </div>
+        {#if changes.length || changed || invalid}
+          <Button variant="ghost" size="sm" class="max-sm:h-11" type="button" onclick={useDefaults}>
+            Use the defaults
+          </Button>
+        {/if}
+      </div>
+      <p class="text-muted-foreground m-0 px-4 text-[13px]">{description}</p>
+      <div class={cn('grid gap-5 p-4', (expanded || group !== 'lists') && 'sm:grid-cols-2')}>
+        {#each knobs as k, i (k.id)}
+          {#if group !== 'lists' || i === 0 || expanded}
+            {@render control(k)}
+          {/if}
+        {/each}
+      </div>
+      {#if group === 'lists'}
+        <button
+          type="button"
+          class="hover:bg-muted/40 flex min-h-11 w-full items-center justify-between gap-2 border-t px-4 text-start font-semibold"
+          aria-expanded={expanded}
+          disabled={invalid && expanded}
+          onclick={() => (expanded = !expanded)}
+        >
+          Other list checks
+          <ChevronDown class={cn('size-4', expanded && 'rotate-180')} aria-hidden="true" />
+        </button>
+      {/if}
+      <button class="sr-only" type="submit" tabindex="-1" disabled={invalid || !changes.length}>
+        Review list changes
+      </button>
+    </fieldset>
+  </form>
+  {@render related?.()}
+  <PendingChanges
+    bind:this={bar}
+    label={title}
+    {changes}
+    {invalid}
+    {saving}
+    error={failure}
+    note={group === 'lists' ? 'These checks apply to every SNI list.' : description}
+    onSave={save}
+    onDiscard={discard}
+  />
 {:else if config.isError}
   <p class="text-destructive text-sm">{sniErrorWords(codeOf(config.error))}</p>
-{:else if config.data}
-  {@const view = config.data}
-  <div class="space-y-6">
-    {#each KNOB_GROUPS.filter((x) => shownKnobs(x.id).length > 0) as g (g.id)}
-      {@const values = valuesOf(g.id)}
-      {@const errors = groupErrors(g.id, values)}
-      {@const patch = groupPatch(g.id, edits, view)}
-      {@const changed = changedFromDefault(g.id, view)}
-      <Card>
-        <CardHeader>
-          <CardTitle class="flex flex-wrap items-center gap-2 text-base">
-            <h2 id={`${uid}-${g.id}`}>{g.title}</h2>
-            {#if changed > 0}
-              <Badge variant="secondary">
-                {changed} changed from default
-              </Badge>
-            {/if}
-          </CardTitle>
-          <CardDescription>{g.description}</CardDescription>
-        </CardHeader>
-        <CardContent>
-          <form
-            class="space-y-4 text-sm"
-            aria-labelledby={`${uid}-${g.id}`}
-            novalidate
-            onsubmit={(e) => {
-              e.preventDefault();
-              void save(g.id);
-            }}
-          >
-            <div class="grid gap-4 sm:grid-cols-2">
-              {#each shownKnobs(g.id) as k (k.id)}
-                {@const id = `${uid}-${k.id.replace('.', '-')}`}
-                {@const error = errors[k.id]}
-                <div class="space-y-1.5">
-                  <Label for={id}>{k.label}</Label>
-                  <div class="flex items-center gap-2">
-                    <Input
-                      {id}
-                      class="w-36"
-                      type="number"
-                      inputmode="numeric"
-                      min={k.min}
-                      max={k.max}
-                      autocomplete="off"
-                      value={values[k.id]}
-                      aria-invalid={error ? true : undefined}
-                      aria-describedby={`${id}-help`}
-                      oninput={(e) => (edits = { ...edits, [k.id]: e.currentTarget.value })}
-                    />
-                    <span class="text-muted-foreground">{k.unit}</span>
-                  </div>
-                  <p id={`${id}-help`} class="text-muted-foreground">
-                    {#if error}
-                      <span class="text-destructive block">{error}</span>
-                    {/if}
-                    {k.help}
-                    {knobDefault(k)}
-                  </p>
-                </div>
-              {/each}
-            </div>
-            <div class="flex flex-wrap items-center gap-2">
-              <Button type="submit" size="sm" disabled={!patch || saving !== null}>
-                {saving === g.id ? 'Saving…' : 'Save'}
-              </Button>
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                disabled={saving !== null}
-                onclick={() => useDefaults(g.id)}
-              >
-                Use the defaults
-              </Button>
-              {#if knobsOf(g.id).some((k) => edits[k.id] !== undefined)}
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="ghost"
-                  disabled={saving !== null}
-                  onclick={() => clear(g.id)}
-                >
-                  Undo changes
-                </Button>
-              {/if}
-            </div>
-          </form>
-        </CardContent>
-      </Card>
-    {/each}
-  </div>
+  {@render related?.()}
 {/if}

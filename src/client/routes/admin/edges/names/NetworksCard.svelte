@@ -8,6 +8,7 @@
    * All wording lives in ./lib/words.ts (pure, unit-tested).
    */
   import { DIALOG_FIT, STICKY_FOOTER } from '../lib/dialogLayout';
+  import DirtyNavigationGuard from '@client/lib/DirtyNavigationGuard.svelte';
   import { useQueryClient } from '@tanstack/svelte-query';
   import { toast } from 'svelte-sonner';
   import { Button } from '@client/components/ui/button';
@@ -81,6 +82,13 @@
     ranges = n.manualPrefixes.join('\n');
     open = true;
   }
+  const dirty = $derived(
+    open &&
+      (label !== (editing?.label ?? '') ||
+        slug !== (editing?.slug ?? '') ||
+        asns !== (editing?.asns.map((a) => `AS${a}`).join(' ') ?? '') ||
+        ranges !== (editing?.manualPrefixes.join('\n') ?? '')),
+  );
   async function save() {
     if (!valid || busy) return;
     const body = {
@@ -104,6 +112,11 @@
 
   let removing = $state<EdgeNetworkView | null>(null);
   let removeOpen = $state(false);
+  let guard: DirtyNavigationGuard;
+  function setOpen(value: boolean) {
+    if (value) open = true;
+    else guard.request(() => (open = false));
+  }
 </script>
 
 <Card class="mt-8">
@@ -173,7 +186,7 @@
   </CardContent>
 </Card>
 
-<Dialog.Root bind:open>
+<Dialog.Root bind:open={() => open, setOpen}>
   <Dialog.Content class={`${DIALOG_FIT} sm:max-w-md`}>
     <Dialog.Header>
       <Dialog.Title>{editing ? `Edit ${editing.label}` : 'Add a network'}</Dialog.Title>
@@ -227,7 +240,7 @@
           aria-invalid={parsedRanges === null}></textarea>
       </div>
       <Dialog.Footer class={STICKY_FOOTER}>
-        <Button type="button" variant="outline" onclick={() => (open = false)}>Cancel</Button>
+        <Button type="button" variant="outline" onclick={() => setOpen(false)}>Cancel</Button>
         <Button type="submit" disabled={!valid || busy}>{busy ? 'Working…' : 'Save'}</Button>
       </Dialog.Footer>
     </form>
@@ -245,4 +258,12 @@
     const slugToRemove = removing.slug;
     await run(() => removeNetwork(slugToRemove));
   }}
+/>
+
+<DirtyNavigationGuard
+  bind:this={guard}
+  label="Network"
+  {dirty}
+  saving={open && busy}
+  onDiscard={() => (open = false)}
 />
