@@ -222,20 +222,50 @@ const api = (name: string): Reply => ({
 });
 const NOT_FOUND: Reply = { status: 404, body: { msg: 'Record not found' } };
 
+// The default provider remembers one thing: a deactivated version stays off
+// until one is activated again (reset by `serve`). The service detail says so,
+// as the real one does.
+let versionOff = false;
+
+/** The service detail with `active` as its live version (null: none is live). */
+function detailWithActive(active: number | null): Reply {
+  const body = fixture('service-detail-active.json') as Record<string, unknown>;
+  const versions = (body.versions as { number: number }[]).map((v) => ({
+    ...v,
+    active: v.number === active,
+  }));
+  return {
+    status: 200,
+    body: {
+      ...body,
+      active_version:
+        active === null ? null : { ...(body.active_version as object), number: active },
+      versions,
+    },
+  };
+}
+
 function defaultReply(c: Call): Reply {
   const p = c.path;
   const m = c.method;
   if (m === 'POST' && p === '/service') return ok('service-create.json');
   if (m === 'GET' && p === '/service/search') return ok('service-search.json');
-  if (m === 'GET' && p === `/service/${SVC}/details`) return ok('service-detail-active.json');
+  if (m === 'GET' && p === `/service/${SVC}/details`)
+    return versionOff ? detailWithActive(null) : ok('service-detail-active.json');
   if (m === 'GET' && p === '/service') return ok('service-list.json');
   if (m === 'GET' && p === `/service/${SVC}/domain`) return ok('service-domains.json');
   if (m === 'DELETE' && p === `/service/${SVC}`) return { status: 200, body: { status: 'ok' } };
   if (m === 'GET' && p === `/service/${SVC}/version`) return ok('version-list.json');
   if (m === 'PUT' && /\/version\/\d+\/clone$/.test(p)) return ok('version-clone.json');
   if (m === 'GET' && /\/version\/\d+\/validate$/.test(p)) return ok('version-validate-ok.json');
-  if (m === 'PUT' && /\/version\/\d+\/activate$/.test(p)) return ok('version-activate.json');
-  if (m === 'PUT' && /\/version\/\d+\/deactivate$/.test(p)) return ok('version-activate.json');
+  if (m === 'PUT' && /\/version\/\d+\/activate$/.test(p)) {
+    versionOff = false;
+    return ok('version-activate.json');
+  }
+  if (m === 'PUT' && /\/version\/\d+\/deactivate$/.test(p)) {
+    versionOff = true;
+    return ok('version-activate.json');
+  }
   if (m === 'PUT' && /\/version\/\d+$/.test(p)) return ok('version-clone.json');
   if (m === 'POST' && /\/backend$/.test(p)) return ok('backend-create.json');
   if (m === 'GET' && /\/backend\/origin$/.test(p)) return ok('backend-create.json');
@@ -284,6 +314,7 @@ afterEach(async () => {
 });
 
 async function serve(route: Route = defaultReply): Promise<Recorder> {
+  versionOff = false;
   rec = await startRecorder(route);
   __setFastlyBasePath(rec.base);
   return rec;
@@ -1527,7 +1558,10 @@ describe('fastly: destroy', () => {
   });
 
   test('a partially provisioned edge destroys only what the ledger recorded', async () => {
-    const r = await serve();
+    // No version was ever activated, and the service detail says so.
+    const r = await serve((c) =>
+      c.path === `/service/${SVC}/details` ? detailWithActive(null) : defaultReply(c),
+    );
     const dns = fakeDns();
     // Provisioning stopped after the domain: no product, no version, no TLS, no DNS.
     let ledger: Ledger = { steps: [], resources: [] };
@@ -1573,6 +1607,8 @@ describe('fastly: destroy', () => {
       `DELETE /tls/subscriptions/${SUB}`,
       `GET /service/${SVC}/details`,
       `PUT /service/${SVC}/version/1/deactivate`,
+      // The service step reads the detail itself: nothing is live any more.
+      `GET /service/${SVC}/details`,
       `DELETE /service/${SVC}`,
       `GET /service/${SVC}/version/1/backend/origin`,
       `GET /service/${SVC}/version/1/snippet/ws-upgrade`,
@@ -1647,6 +1683,82 @@ describe('fastly: destroy', () => {
       expect(await fastlyProvider.runDestroy(cfg, child, ledger)).toEqual({
         status: 'confirmed_gone',
       });
+    expect(r.calls.every((c) => c.method === 'GET')).toBe(true);
+  });
+
+  test('a version built since, outside FCP, is the one taken down', async () => {
+    // The ledger recorded version 1; version 2 was cloned and activated in the
+    // provider's own console. The service stays active until THAT one is off.
+    let live: number | null = 2;
+    const r = await serve((c) => {
+      if (c.path === `/service/${SVC}/details`) return detailWithActive(live);
+      if (c.method === 'PUT' && /\/version\/\d+\/deactivate$/.test(c.path)) live = null;
+      return defaultReply(c);
+    });
+    fakeDns();
+    const ledger = await provision();
+    const version = ledger.resources.find((x) => x.kind === 'active_version')!;
+    expect(JSON.parse(version.meta!).version).toBe(1);
+    expect(await fastlyProvider.confirmDestroyed!(cfg, version, ledger)).toEqual({
+      status: 'still_present',
+    });
+    r.calls.length = 0;
+    expect(await fastlyProvider.runDestroy(cfg, version, ledger)).toEqual({
+      status: 'delete_requested',
+    });
+    expect(r.calls.filter((c) => c.method !== 'GET').map((c) => `${c.method} ${c.path}`)).toEqual([
+      `PUT /service/${SVC}/version/2/deactivate`,
+    ]);
+    expect(await fastlyProvider.confirmDestroyed!(cfg, version, ledger)).toEqual({
+      status: 'confirmed_gone',
+    });
+  });
+
+  test('a service whose version row is already settled still loses its live version first', async () => {
+    // A ledger from before: the version row reads gone, yet version 2 is live.
+    // No version step is left in the plan, so the service step takes it down.
+    let live: number | null = 2;
+    const r = await serve((c) => {
+      if (c.path === `/service/${SVC}/details`) return detailWithActive(live);
+      if (c.method === 'PUT' && /\/version\/\d+\/deactivate$/.test(c.path)) live = null;
+      // The provider refuses to delete a service with a live version.
+      if (c.method === 'DELETE' && c.path === `/service/${SVC}` && live !== null)
+        return { status: 400, body: { msg: 'Bad request', detail: 'Service is active' } };
+      return defaultReply(c);
+    });
+    fakeDns();
+    const provisioned = await provision();
+    const ledger: Ledger = {
+      ...provisioned,
+      resources: provisioned.resources.map((x) =>
+        x.kind === 'active_version' ? { ...x, deleteState: 'confirmed_gone' as const } : x,
+      ),
+    };
+    const plan = fastlyProvider.planDestroy(cfg, ledger);
+    expect(plan.map(fastlyDestroyKey)).not.toContain('active_version');
+    const service = plan.find((x) => x.kind === 'service')!;
+    r.calls.length = 0;
+    expect(await fastlyProvider.runDestroy(cfg, service, ledger)).toEqual({
+      status: 'delete_requested',
+    });
+    expect(r.calls.map((c) => `${c.method} ${c.path}`)).toEqual([
+      `GET /service/${SVC}/details`,
+      `PUT /service/${SVC}/version/2/deactivate`,
+      `DELETE /service/${SVC}`,
+    ]);
+  });
+
+  test('a service that is already gone needs no version call', async () => {
+    const r = await serve((c) =>
+      c.path === `/service/${SVC}/details` ? NOT_FOUND : defaultReply(c),
+    );
+    fakeDns();
+    const ledger = await provision();
+    const service = ledger.resources.find((x) => x.kind === 'service')!;
+    r.calls.length = 0;
+    expect(await fastlyProvider.runDestroy(cfg, service, ledger)).toEqual({
+      status: 'confirmed_gone',
+    });
     expect(r.calls.every((c) => c.method === 'GET')).toBe(true);
   });
 

@@ -151,12 +151,13 @@ async function seed() {
 /** An admin-added Gcore-scoped listener `g` on the seeded origin, plus a Gcore account. */
 async function gcoreListener(
   s: Awaited<ReturnType<typeof seed>>,
-  opts: { qualified?: boolean } = {},
+  opts: { qualified?: boolean; apiKey?: string } = {},
 ) {
   const accountId = await createAccount(s.t, {
     provider: 'gcore',
     name: 'acct-g',
     qualified: opts.qualified,
+    ...(opts.apiKey ? { credentials: { apiKey: opts.apiKey } } : {}),
   });
   const { id: listenerId } = await s.t.mutation(internal.relayListeners.upsert, {
     relayId: s.relayId,
@@ -216,9 +217,9 @@ async function managedEdge(
 async function gcoreDestroyingEdge(
   s: Awaited<ReturnType<typeof seed>>,
   deleteState: 'present' | 'delete_requested',
-  opts: { kind?: string; destroyAttempts?: number } = {},
+  opts: { kind?: string; destroyAttempts?: number; apiKey?: string } = {},
 ) {
-  const { accountId, listenerId } = await gcoreListener(s);
+  const { accountId, listenerId } = await gcoreListener(s, { apiKey: opts.apiKey });
   const { id: edgeId } = await insertPlanned(s.t, {
     relayId: s.relayId,
     listenerId,
@@ -1005,6 +1006,47 @@ describe('edgeReconcile', () => {
     expect(e.failure?.code).toBe('destroy_attempts_exhausted');
     // The adapter never called the provider for a kind it does not know.
     expect(edgeCalls(stub.calls, '/cloud/')).toHaveLength(0);
+  });
+
+  test('a delete the provider refuses keeps its answer on the edge, through the park', async () => {
+    mockFetch((c) => {
+      if (new URL(c.url).hostname === 'panel.example') return jsonRes({ response: [] });
+      if (c.path === '/cloud/v1/loadbalancers/11/22/lb-g') {
+        if (c.method === 'GET') return jsonRes({ id: 'lb-g', provisioning_status: 'ACTIVE' });
+        if (c.method === 'DELETE') return jsonRes({ message: 'the balancer is in use' }, 409);
+      }
+      throw new Error(`unexpected ${c.method} ${c.url}`);
+    });
+    const s = await seed();
+    // One attempt short of the cap: this pass is refused, the next one parks.
+    // (A key too short to redact in place suppresses a provider's words whole.)
+    const edgeId = await gcoreDestroyingEdge(s, 'present', {
+      destroyAttempts: 47,
+      apiKey: 'test-key-long-enough-to-redact',
+    });
+    const r1 = await run(s.t);
+    expect(r1.errors).toBe(1);
+    let e = (await s.t.query(internal.edges.get, { id: edgeId }))!;
+    expect(e.status).toBe('destroying');
+    expect(e.failure).toMatchObject({ step: 'destroy', status: 409 });
+    expect(e.failure?.detail).toContain('the balancer is in use');
+    const refusedCode = e.failure?.code;
+    expect(refusedCode).toBeTruthy();
+    await run(s.t);
+    e = (await s.t.query(internal.edges.get, { id: edgeId }))!;
+    expect(e.status).toBe('needs_operator');
+    // The park names itself, and still says what the provider answered.
+    expect(e.failure).toMatchObject({
+      step: 'destroy',
+      code: 'destroy_attempts_exhausted',
+      status: 409,
+    });
+    expect(e.failure?.detail).toContain('the balancer is in use');
+    // The audit row carries the codes, never the provider's words.
+    const audit = await s.t.run((ctx) => ctx.db.query('auditLog').collect());
+    const row = audit.find((a) => a.action === 'edge.destroy_failed');
+    expect(row?.payload).toMatchObject({ attempts: 48, lastCode: refusedCode, status: 409 });
+    expect(JSON.stringify(row?.payload)).not.toContain('in use');
   });
 
   test('a udp listener is refused at planning, before any provider call', async () => {

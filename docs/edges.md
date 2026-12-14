@@ -3126,7 +3126,9 @@ any point, and never writes twice what it cannot prove:
   cleared) and calls the setup run's terminal hook with the generation it stored. A failed run
   marks its new edge `failed`; outside a running rotation the reconcile settles unresolved steps
   by discovery and turns failed or cancelled edges into destroy runs (at most 48 attempts, then
-  `needs_operator`). A drained edge is destroyed only while no rotation runs on its origin: the
+  `needs_operator`; a delete the provider refused keeps its HTTP status and its words on the
+  parked edge, and the code it failed with goes to the `edge.destroy_failed` audit row as
+  `lastCode`). A drained edge is destroyed only while no rotation runs on its origin: the
   edge a replace swapped out is what its rollback puts back, so a drain that ends during a
   stuck flip waits for the run to end. Attention `rotation_stuck` (critical) fires after an hour, before the wall
   clock ends the run. A maintenance freeze blocks starts only; steps, re-kicks, rollbacks and
@@ -7512,6 +7514,11 @@ classic domain) and the WebSockets product. The children are never deleted on th
 the edge's own service gone (`ownServiceOf`, never a candidate discovery could not prove) they
 are confirmed gone without a call, and otherwise read back on the service's version (a 404 is
 gone), so a service deleted under a ledger that never recorded it cannot leave them waiting.
+The version taken down is whichever one is live when the walk gets there, not only the one the
+edge activated: a version cloned and activated since, in Fastly's own console, keeps the
+service active, and Fastly does not delete an active service. The service step reads the
+service too and deactivates a live version before its delete, so a ledger whose version row
+was settled earlier still ends with the service gone.
 
 - **Switching domains.** On the account page, Domains, "A new front's name is": its own
   domain linked to the service (versionless, the default) or a domain on the service version

@@ -2469,11 +2469,21 @@ export const runDestroy = internalAction({
     ledger,
     edgeId: v.optional(v.id('edges')),
   },
-  handler: (ctx, a): Promise<DestroyOutcome> =>
-    tracked(ctx, a.accountId, async (seen) => {
-      const { provider, cfg } = await loadAdapter(ctx, a.accountId, a.edgeId, seen);
-      return provider.runDestroy(cfg, a.resource, a.ledger as Ledger);
-    }),
+  handler: (ctx, a): Promise<DestroyOutcome> => {
+    // A delete the provider refuses comes back with its reason, scrubbed of these.
+    const names: string[] = [];
+    refusalNames(names, { ledger: a.ledger as Ledger });
+    return tracked(
+      ctx,
+      a.accountId,
+      async (seen) => {
+        const { provider, cfg, intent } = await loadAdapter(ctx, a.accountId, a.edgeId, seen);
+        refusalNames(names, { intent, cfg });
+        return provider.runDestroy(cfg, a.resource, a.ledger as Ledger);
+      },
+      names,
+    );
+  },
 });
 
 export const confirmDestroyed = internalAction({
