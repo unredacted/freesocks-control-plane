@@ -20,6 +20,9 @@
  *   over_cap       eligible, but the port's allowlist is full
  *   not_on_node    eligible, not handed out on this node yet (being sent,
  *                  or waiting for a test there)
+ *   off_network    on the node, but its own site is not on the network of
+ *                  any address this member was given, and no operator allowed
+ *                  it off-network (a cover-site router's name, `offeredThrough`)
  *   blocked_elsewhere  the member's country is not one names are judged in,
  *                  and the name is blocked in a country that is: offered only
  *                  where no other name is left
@@ -49,6 +52,7 @@ export type NotHandedReason =
   | 'blocked'
   | 'over_cap'
   | 'not_on_node'
+  | 'off_network'
   | 'blocked_elsewhere'
   | 'outside_slots';
 
@@ -58,6 +62,7 @@ export const REASON_ORDER: readonly NotHandedReason[] = [
   'blocked',
   'over_cap',
   'not_on_node',
+  'off_network',
   'checking',
   'blocked_elsewhere',
   'retired',
@@ -177,7 +182,10 @@ function namesOf(e: AssignedEndpoint | null): string[] {
 /**
  * Why one name of the list was not handed to the sample member on this port,
  * or null when it was. `facts` absent = a name the port carries that is not on
- * the list (set by hand): judged by the port's copy alone.
+ * the list (set by hand): judged by the port's copy alone. `given` = the
+ * addresses the member was handed: a name none of them offers (each address's
+ * `serverNames` already leaves out a router name whose own site is on another
+ * network, unless it was allowed off-network) is `off_network`.
  */
 export function whyNotHanded(
   name: string,
@@ -185,6 +193,7 @@ export function whyNotHanded(
   port: Pick<PreviewPort, 'names' | 'overCap'>,
   handed: ReadonlySet<string>,
   where: CountryContext | null,
+  given: readonly PublishedEdge[] = [],
 ): NotHanded | null {
   if (handed.has(name)) return null;
   const out = (reason: NotHandedReason, code: string | null = null): NotHanded => ({
@@ -207,6 +216,13 @@ export function whyNotHanded(
   const blockedIn = new Set([...(facts?.blockedIn ?? []), ...(onPort?.blockedIn ?? [])]);
   if (country && blockedIn.has(country)) return out('blocked');
   if (!onPort) return out(port.overCap.has(name) ? 'over_cap' : 'not_on_node');
+  // An L7 front's own hostname is the name: only addresses that present names count.
+  const presenting = given.filter((e) => !edgeHostname(e));
+  if (
+    presenting.length > 0 &&
+    !presenting.some((e) => e.serverNames.some((n) => n.sni === name && n.status === 'active'))
+  )
+    return out('off_network');
   // On the port and not blocked there: without a judged country, a name blocked
   // in some judged country is the last resort (`rankSniHrwTiered`).
   if (where && !country && (countryTier(onPort, where) ?? 0) > 0) {
@@ -241,9 +257,9 @@ export function samplePort(
     curated: s.curated,
   };
   const candidates = [...list.keys(), ...[...activeOn(port.names)].filter((n) => !list.has(n))];
-  const explain = (handed: ReadonlySet<string>) =>
+  const explain = (handed: ReadonlySet<string>, given: readonly PublishedEdge[] = []) =>
     candidates
-      .map((n) => whyNotHanded(n, list.get(n) ?? null, port, handed, where))
+      .map((n) => whyNotHanded(n, list.get(n) ?? null, port, handed, where, given))
       .filter((x): x is NotHanded => x !== null)
       .map((x, i) => ({ x, i }))
       .sort(
@@ -286,6 +302,7 @@ export function samplePort(
     ? (kept[0]?.role ?? null)
     : (firstEndpointOf(a, s.rule.backupFirst === true)?.role ?? null);
   const endpoints: SampleEndpoint[] = [];
+  const given: PublishedEdge[] = [];
   for (const [e, meant] of [
     [a.primary, a.primaryMeantFor === true],
     [a.backup, a.backupMeantFor === true],
@@ -294,6 +311,7 @@ export function samplePort(
     const mine = kept?.filter((k) => k.role === e.role) ?? null;
     // Cut by the cap: the body does not carry this endpoint at all.
     if (mine && mine.length === 0) continue;
+    given.push(e.edge);
     const front = edgeHostname(e.edge);
     const names = front
       ? []
@@ -319,7 +337,7 @@ export function samplePort(
     skip,
     endpoints,
     handed,
-    notHanded: explain(new Set(handed)),
+    notHanded: explain(new Set(handed), given),
     notHandedMore: 0,
   };
 }

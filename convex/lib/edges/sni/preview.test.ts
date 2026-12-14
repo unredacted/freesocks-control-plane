@@ -140,6 +140,55 @@ describe('whyNotHanded', () => {
     });
   });
 
+  test('on the node but offered by none of the member’s addresses: off-network', () => {
+    const none = new Set<string>();
+    const both = port([active('on.example'), active('far.example')]);
+    // The router's render leaves an off-network name out of each address's names.
+    const given = [
+      pub({ edgeId: 'e1', poolIndex: 0, serverNames: [active('on.example')] }),
+      pub({ edgeId: 'e2', poolIndex: 1, serverNames: [active('on.example')] }),
+    ];
+    expect(
+      whyNotHanded('far.example', fact('far.example'), both, none, where, given),
+    ).toMatchObject({ reason: 'off_network' });
+    // One address offers it: just a slot.
+    const one = [given[0]!, pub({ edgeId: 'e3', poolIndex: 2, serverNames: [...both.names] })];
+    expect(whyNotHanded('far.example', fact('far.example'), both, none, where, one)).toMatchObject({
+      reason: 'outside_slots',
+    });
+    // A mark there still wins.
+    expect(
+      whyNotHanded(
+        'far.example',
+        fact('far.example', { blockedIn: ['AA'] }),
+        both,
+        none,
+        where,
+        given,
+      ),
+    ).toMatchObject({ reason: 'blocked' });
+    // An L7 front presents its own hostname: it says nothing about names.
+    const front = [
+      pub({ edgeId: 'e4', poolIndex: 3, layer: 'l7', addresses: { hostname: 'front.example' } }),
+    ];
+    expect(
+      whyNotHanded('far.example', fact('far.example'), both, none, where, front),
+    ).toMatchObject({ reason: 'outside_slots' });
+  });
+
+  test('samplePort names an off-network name for what it is', () => {
+    const all = ['a.example', 'b.example', 'c.example', 'd.example'].map((n) => active(n));
+    const offered = all.slice(0, 3);
+    const pubd = [
+      pub({ edgeId: 'e-near', poolIndex: 0, serverNames: offered, meantFor: ['AA'] }),
+      pub({ edgeId: 'e-far', poolIndex: 1, provider: 'p2', serverNames: offered }),
+    ];
+    const list = new Map(all.map((n) => [n.sni, fact(n.sni)] as const));
+    const s = samplePort({ published: pubd }, port(all), list, SETTINGS, new Map());
+    expect(s.handed).not.toContain('d.example');
+    expect(s.notHanded.find((r) => r.name === 'd.example')?.reason).toBe('off_network');
+  });
+
   test('a country names are not judged in: a name blocked somewhere is the last resort', () => {
     const nowhere = { country: 'ZZ', curated: ['AA', 'BB'] };
     const both = port([active('fine.example'), active('some.example', { blockedIn: ['BB'] })]);

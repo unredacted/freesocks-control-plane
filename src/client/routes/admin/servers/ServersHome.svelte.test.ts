@@ -3,6 +3,7 @@ import { flushSync, tick, unmount } from 'svelte';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { router } from '@client/stores/router.svelte';
 import { mountWithQuery } from '../../../testing/mountWithQuery';
+import { resultsBack } from './lib/nodeFilter.svelte';
 import ServersHome from './ServersHome.svelte';
 
 // The probe chart's library reads a media query when it loads; jsdom has none.
@@ -201,6 +202,8 @@ afterEach(() => {
   failing.clear();
   if (app) unmount(app);
   app = null;
+  // A fresh entry isolates the in-memory search and selected row across tests.
+  router.navigate('/admin/servers/nodes', { scroll: false });
   document.body.innerHTML = '';
 });
 
@@ -213,7 +216,7 @@ describe('Nodes', () => {
     expect(text).toContain('Direct');
     expect(text).toContain('Added by hand');
     expect(text).toContain('Panel A');
-    expect(text).toContain('Columns');
+    expect(text).toContain('View');
     expect(text).not.toContain('Provider check');
     // The header: people online across both backends; one card per backend.
     expect(text).toContain('3 online · 47 people');
@@ -237,11 +240,11 @@ describe('Nodes', () => {
 
   test('changes from here off: one line with a link to Settings, no switches', async () => {
     const text = await mount('/admin/servers/nodes');
-    expect(text).toContain('Changes from here are off');
+    expect(text).toContain('Changes off');
     const link = [...document.querySelectorAll('a')].find((a) =>
-      a.textContent?.includes('Turn them on in Settings'),
+      a.textContent?.includes('Review settings'),
     );
-    expect(link?.getAttribute('href')).toContain('/settings');
+    expect(link?.getAttribute('href')).toContain('/settings?field=manage.enabled');
     expect(document.querySelector('[role="switch"]')).toBeNull();
   });
 
@@ -264,7 +267,8 @@ describe('Nodes', () => {
     const text = await mount('/admin/servers/nodes?columns=technical');
     expect(text).toContain('Provider check');
     expect(text).toContain('Qualification');
-    expect(text).toContain('Members dark');
+    expect(document.querySelector('[aria-label="Fleet figures"]')).toBeNull();
+    expect(text).not.toContain('Reachability');
     expect(text).toContain('No origin: members connect directly.');
     expect(text).not.toContain('Needs attention');
     expect(text).not.toContain('Readiness');
@@ -457,4 +461,90 @@ test('Back restores the name filter only for the original list entry', async () 
   expect(input().value).toBe('node-direct');
   input().value = '';
   input().dispatchEvent(new Event('input', { bubbles: true }));
+});
+
+test('the list sort control and the header buttons share order and preserve scope', async () => {
+  await mount('/admin/servers/nodes?backend=panel-a&sort=online');
+  const sort = document.querySelector<HTMLButtonElement>('[aria-label="Sort nodes by Online"]')!;
+  sort.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+  await settle();
+  const byName = [
+    ...document.querySelectorAll<HTMLElement>('[data-slot="dropdown-menu-item"]'),
+  ].find((item) => item.textContent?.trim() === 'Name');
+  expect(byName).toBeDefined();
+  byName!.click();
+  await settle();
+  expect(router.search).toBe('?backend=panel-a&sort=name');
+  expect(document.querySelector('th[aria-sort=ascending]')?.textContent).toContain('Node');
+  expect(sort.getAttribute('aria-label')).toBe('Sort nodes by Name');
+  button('Status')!.click();
+  await settle();
+  expect(router.search).toBe('?backend=panel-a');
+  expect(sort.getAttribute('aria-label')).toBe('Sort nodes by Status');
+});
+
+test('View links out for fleet figures and reachability and enables technical filters', async () => {
+  await mount('/admin/servers/nodes?sort=name');
+  const menu = async (label: string) => {
+    button(label)!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    await settle();
+    return document.querySelector<HTMLElement>('[role=menu]')!;
+  };
+  const view = await menu('View');
+  expect(view.querySelector('a[href="/admin/servers"]')?.textContent).toContain('Fleet overview');
+  expect(
+    view.querySelector('a[href="/admin/servers/countries/reachability"]')?.textContent,
+  ).toContain('Reachability');
+  const technical = [
+    ...view.querySelectorAll<HTMLElement>('[data-slot="dropdown-menu-item"]'),
+  ].find((item) => item.textContent?.trim() === 'Technical details');
+  technical!.click();
+  await settle();
+  expect(router.search).toBe('?sort=name&columns=technical');
+  expect(document.querySelector('[aria-label="Fleet figures"]')).toBeNull();
+  const filters = await menu('Filters');
+  expect(filters.textContent).toContain('Members dark');
+  expect(filters.textContent).toContain('L7 only');
+});
+
+test('only the detail entry opened by the list can go back to its search and selected row', async () => {
+  const url = '/admin/servers/nodes?backend=panel-a&sort=name&columns=technical';
+  router.navigate(url, { scroll: false });
+  await mount(url);
+  const original = history.state;
+  const input = () => document.querySelector<HTMLInputElement>('#node-filter')!;
+  input().value = 'NoDe-Di';
+  input().dispatchEvent(new Event('input', { bubbles: true }));
+  await tick();
+  input().setSelectionRange(1, 4);
+  const link = () => document.querySelector<HTMLAnchorElement>('.node-name a')!;
+  const detail = link().getAttribute('href')!;
+  const scroll = vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
+  const back = vi.spyOn(history, 'back').mockImplementation(() => {});
+  try {
+    link().click();
+    await unmount(app!);
+    app = null;
+    expect(router.pathname + router.search).toBe(detail);
+    expect(JSON.stringify(history.state)).not.toContain('NoDe-Di');
+    const destination = resultsBack()!;
+    expect(destination).toMatchObject({ href: url, label: 'Back to results' });
+    destination.onclick(new MouseEvent('click', { ctrlKey: true }));
+    expect(back).not.toHaveBeenCalled();
+    destination.onclick(new MouseEvent('click'));
+    expect(back).toHaveBeenCalledOnce();
+
+    router.navigate(detail, { scroll: false });
+    expect(resultsBack()).toBeUndefined();
+    history.replaceState(original, '', url);
+    window.dispatchEvent(new PopStateEvent('popstate', { state: original }));
+    await mount(url);
+    expect(document.activeElement).toBe(link());
+    expect(input().value).toBe('NoDe-Di');
+    expect([input().selectionStart, input().selectionEnd]).toEqual([1, 4]);
+    expect(router.pathname + router.search).toBe(url);
+  } finally {
+    scroll.mockRestore();
+    back.mockRestore();
+  }
 });

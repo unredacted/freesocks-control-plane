@@ -39,6 +39,8 @@
   } from '@client/lib/edgesApi';
   import CodeNote from '../components/CodeNote.svelte';
   import PreflightPanel from '../components/PreflightPanel.svelte';
+  import AddressReview from '../components/AddressReview.svelte';
+  import { testedWord } from '../simple/addressWords';
   import EdgeCostLine from '../components/EdgeCostLine.svelte';
   import ConfirmDialog from '../components/ConfirmDialog.svelte';
   import { edgeAddress, replaceAutoWords } from './relayLogic';
@@ -55,6 +57,7 @@
     /** A tested spare of the same transport to start on (else Automatic). */
     spareEdgeId?: string | null;
     brief?: boolean;
+    deliveryNote?: string;
     onClose: () => void;
     onStarted: (rotationId: string) => void;
   }
@@ -66,6 +69,7 @@
     edges = [],
     spareEdgeId = null,
     brief = false,
+    deliveryNote,
     onClose,
     onStarted,
   }: Props = $props();
@@ -166,11 +170,15 @@
   const usesSpare = $derived(
     !!choice.spareEdgeId || (where === 'auto' && !!preflight.data?.wouldSelect?.standbyEdgeId),
   );
+  const spare = $derived(
+    spares.find((s) => s.id === (choice.spareEdgeId ?? preflight.data?.wouldSelect?.standbyEdgeId)),
+  );
   const impact = $derived.by(() => {
     if (relay.origin.kind === 'manual')
       return 'Update your clients by hand after the replacement. FCP does not send them subscriptions.';
     if (blockers.some((b) => b.code === 'hosts_operator_managed'))
       return 'You must update the address on the backend before members can switch.';
+    if (deliveryNote) return deliveryNote;
     if (relay.bindingDeferred) return 'Members stay on the direct address until you go live.';
     return 'Members using this address switch on their next subscription refresh.';
   });
@@ -242,6 +250,20 @@
   {:else if autoWords}
     <!-- Nothing to choose from: still say where Automatic would create the new address. -->
     <p class="mb-2 text-sm [overflow-wrap:anywhere]">{autoWords}</p>
+  {/if}
+  {#if brief}
+    <AddressReview
+      {relay}
+      replacement
+      existing={usesSpare}
+      accountId={preflight.data?.wouldSelect?.accountId}
+      locationId={preflight.data?.wouldSelect?.locationId}
+      test={usesSpare
+        ? spare
+          ? (testedWord(spare, false)?.word ?? 'No app test required')
+          : 'Spare test result unavailable'
+        : 'New address not tested yet'}
+    />
   {/if}
   <div class="bg-muted/50 my-3 space-y-2 rounded-lg p-3 text-sm">
     <p>{impact}</p>

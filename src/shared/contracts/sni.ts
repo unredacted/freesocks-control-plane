@@ -316,6 +316,7 @@ export const SNI_NOT_HANDED_REASONS = [
   'blocked',
   'over_cap',
   'not_on_node',
+  'off_network',
   'blocked_elsewhere',
   'outside_slots',
 ] as const;
