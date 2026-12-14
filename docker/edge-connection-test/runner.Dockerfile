@@ -10,7 +10,7 @@
 # The Bun version is packageManager's (passed in by the run script), like the
 # rest of the compat stack.
 ARG BUN_VERSION
-FROM docker:29.10.1-cli@sha256:960ff7847fdf81be967b26b92fb38d89a2c887452d9c4e235e82b39737183967 AS docker-cli
+FROM docker:29.10.2-cli@sha256:7033d6e9290fd5ef08d3844decb87257ec87670a62865d5be57f8fa10bbb3a08 AS docker-cli
 FROM oven/bun:${BUN_VERSION} AS bun
 FROM node:24.24.0-bookworm-slim@sha256:115c0283a4266dd3efe6c0cd3841738842d8fd66fb8b4fd2eebbaee2ff7d27b8
 COPY --from=docker-cli /usr/local/bin/docker /usr/local/bin/docker
