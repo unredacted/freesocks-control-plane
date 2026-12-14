@@ -69,6 +69,7 @@
   } from './lib/nodesTable';
   import { CHANGES_OFF, EMPTY_WORDS, READING_OFF, backendCardWords } from './lib/nodesPageWords';
   import { backendOf, serversPaths } from './lib/routes';
+  import { setupReady, supportsSetup } from './setup/setupModel';
   import { originAccountsOf } from './lib/setupChange';
   import {
     needsYou,
@@ -234,10 +235,18 @@
   let backendOpen = $state(false);
   $effect(() => {
     if (addParam.value === 'origin') originOpen = true;
-    if (addParam.value === 'backend') backendOpen = true;
+    if (addParam.value === 'backend' && summary.data) {
+      if (instances.length) backendOpen = true;
+      else router.navigate(serversPaths.setup(), { replace: true });
+    }
   });
   $effect(() => {
-    if (!originOpen && !backendOpen && addParam.value && addParam.value !== 'node')
+    if (
+      !originOpen &&
+      !backendOpen &&
+      (addParam.value === 'origin' ||
+        (addParam.value === 'backend' && summary.data && instances.length))
+    )
       addParam.value = null;
   });
   // Add a node: its step dialog keeps every step in the URL (`?add=node&step=...`).
@@ -270,6 +279,13 @@
     invalidateOverview(qc);
   }
   function openSetup(slug: string) {
+    // Keep the full editor for changing an established setup. Resume new
+    // backends in the same flow as Overview and Settings, including retries.
+    const instance = instanceOf(slug);
+    if (instance && supportsSetup(instance) && !setupReady(setupOf(slug))) {
+      router.navigate(serversPaths.resumeSetup(slug));
+      return;
+    }
     setupFor = slug;
     setupOpen = true;
   }
@@ -289,12 +305,11 @@
   // A backend that can be written to but is not set up yet: its card offers
   // Set up, whatever the changes switch says (the form turns it on).
   const needsSetup = (i: (typeof instances)[number]) =>
-    i.isActive && i.writable && i.observable && setupOf(i.slug)?.exists === false;
+    supportsSetup(i) && setupOf(i.slug)?.exists === false;
   const setupTargets = $derived(shownBackends.filter(needsSetup));
   const pendingSetup = $derived(
     shownBackends.filter(
-      (i) =>
-        i.isActive && i.writable && setupOf(i.slug)?.exists && setupOf(i.slug)?.state !== 'ready',
+      (i) => supportsSetup(i) && setupOf(i.slug)?.exists && !setupReady(setupOf(i.slug)),
     ),
   );
 
@@ -312,7 +327,7 @@
   const addNodeBackends = $derived<AddNodeBackend[]>(
     addTargets.flatMap((i) => {
       const setup = setupOf(i.slug);
-      if (setup?.state !== 'ready') return [];
+      if (!setup || !setupReady(setup) || !supportsSetup(i)) return [];
       const idx = at(i.slug);
       return [
         {
@@ -423,12 +438,12 @@
       <Button onclick={openAddNode}><Plus aria-hidden="true" /> Add a node</Button>
     {:else if waitingForSetup}
       {#if setupTargets.length === 1}
-        <Button onclick={() => openSetup(setupTargets[0]!.slug)}>Set up backend</Button>
+        <Button onclick={() => openSetup(setupTargets[0]!.slug)}>Continue setup</Button>
       {:else}
         <DropdownMenu.Root>
           <DropdownMenu.Trigger>
             {#snippet child({ props })}
-              <Button {...props}>Set up backend <ChevronDown aria-hidden="true" /></Button>
+              <Button {...props}>Continue setup <ChevronDown aria-hidden="true" /></Button>
             {/snippet}
           </DropdownMenu.Trigger>
           <DropdownMenu.Content align="end" class="max-w-60 max-h-[65dvh] overflow-y-auto">
@@ -478,7 +493,7 @@
       icon={Server}
       title={EMPTY_WORDS.noBackend.title}
       body={EMPTY_WORDS.noBackend.body}
-      action={{ label: EMPTY_WORDS.noBackend.action, onclick: () => (backendOpen = true) }}
+      action={{ label: EMPTY_WORDS.noBackend.action, href: serversPaths.setup() }}
     />
   {/if}
   {#if summary.data && shownBackends.length && (!observeOn || (!manageOn && anyWritable))}
@@ -534,7 +549,7 @@
         {i.name} · {setupWords(setup)}
       </span>
       <Button size="sm" variant="outline" onclick={() => openSetup(i.slug)}>
-        {setup.running ? 'View progress' : 'Review setup'}
+        {setup.running ? 'View progress' : 'Continue setup'}
       </Button>
     </div>
   {/each}

@@ -286,7 +286,7 @@ describe('Nodes', () => {
     expect(text).not.toContain('node-fronted');
   });
 
-  test('no backend: one empty state that opens Add a backend', async () => {
+  test('no backend: use the same first-run entry as Overview', async () => {
     const summary = ANSWERS['/api/v1/admin/servers/summary'] as { instances: unknown[] };
     const kept = summary.instances;
     summary.instances = [];
@@ -295,10 +295,9 @@ describe('Nodes', () => {
       expect(text).toContain('No backend yet');
       // An origin added by hand needs no backend: it is still listed.
       expect(text).toContain('office-box');
-      const add = [...document.querySelectorAll('button')].find(
-        (b) => b.textContent?.trim() === 'Add a backend',
+      expect(document.querySelector('a[href="/admin/setup"]')?.textContent?.trim()).toBe(
+        'Set up FCP',
       );
-      expect(add).toBeDefined();
     } finally {
       summary.instances = kept;
     }
@@ -350,13 +349,15 @@ describe('Nodes', () => {
     try {
       ANSWERS[path] = { ...setup, state: null, exists: false, established: false };
       await mount(url);
-      expect(button('Set up backend')).toBeDefined();
+      expect(button('Continue setup')).toBeDefined();
       expect(button('Add a node')).toBeUndefined();
+      button('Continue setup')!.click();
+      expect(router.pathname + router.search).toBe('/admin/setup?backend=panel-b');
       unmount(app!);
       ANSWERS[path] = setup;
       summary.config['manage.enabled'] = true;
       await mount(url);
-      expect(button('Set up backend')).toBeUndefined();
+      expect(button('Continue setup')).toBeUndefined();
       button('Add a node')!.click();
       await settle();
       expect(router.searchParams.get('add')).toBe('node');

@@ -15,6 +15,7 @@
   import { codeOf } from '../lib/run';
   import { serverErrorWords, shapeWords } from '../lib/words';
   import { setupInputOf } from '../lib/setupChange';
+  import { membersProblem, setupReady } from './setupModel';
   import { setupModeName } from './setupNames';
   import SetupProgress from './SetupProgress.svelte';
   import { EMPTY_FOOTER, type StepFooter } from './stepFooter';
@@ -45,17 +46,28 @@
   const manageOn = $derived(summary.data?.config['manage.enabled'] ?? false);
   const setup = setupQuery(() => slug);
   const view = $derived(setup.data ?? null);
-  const ready = $derived(!!view?.exists && view.state === 'ready' && !view.running);
+  const ready = $derived(setupReady(view));
   const stopped = $derived(!!view?.exists && !view.running && !ready);
   const saved = $derived(view && (useSaved || ready || view.running) ? setupInputOf(view) : null);
   const plan = $derived(saved ?? { profileName: 'FreeSocks-Config', modes, originDns });
+  // A fresh review link still needs the selections from step two. Retry
+  // an existing request intact, including custom transports and per-mode lists.
+  const missing = $derived(
+    saved
+      ? null
+      : membersProblem(
+          modes.map((m) => m.slug),
+          modes.some((m) => !!m.familySlug),
+          !!originDns,
+        ),
+  );
   const adopting = $derived(adopt || !!view?.adopted);
   let sending = $state(false);
   let refused = $state<string | null>(null);
   let confirmAdopt = $state(false);
 
   async function start(confirmed = false) {
-    if (sending || !view || view.running || ready || !manageOn) return;
+    if (sending || !view || view.running || ready || !manageOn || missing) return;
     sending = true;
     refused = null;
     try {
@@ -98,7 +110,7 @@
               label: sending ? 'Starting…' : stopped ? 'Try again' : 'Set up',
               run: () => void start(),
               busy: sending,
-              disabled: !plan.modes.length,
+              disabled: !!missing || !plan.modes.length,
             },
     };
   });
@@ -106,8 +118,19 @@
 
 <div class="space-y-4 text-sm [overflow-wrap:anywhere]">
   {#if view?.exists}<SetupProgress {view} />{/if}
+  {#if missing && modes.length}
+    <p role="alert" class="text-warning">Go back to finish the requirements. {missing}</p>
+  {/if}
   {#if refused}<p class="text-destructive" role="alert">{refused}</p>{/if}
-  {#if !ready}<ChangesConsent />{/if}
+  {#if !ready && !view?.running}
+    {#if adopting}
+      <div class="bg-warning/10 space-y-1 rounded-xl border p-4">
+        <b>Adopt {slug}</b>
+        <p>{ADD_BACKEND_WORDS.adoption}</p>
+      </div>
+    {/if}
+    <ChangesConsent />
+  {/if}
   <div class="bg-card divide-y rounded-xl border">
     <dl class="grid grid-cols-[auto_minmax(0,1fr)] gap-x-5 gap-y-2 p-4">
       <dt class="text-muted-foreground">Backend</dt>

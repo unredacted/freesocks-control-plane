@@ -597,19 +597,22 @@ The role repository implements this; FCP only describes it.
 
 `/admin/setup` (`src/client/routes/admin/servers/setup/`): the first-run flow, a step dialog that
 is the whole page (no admin header or menu behind it, `StepDialog` `page`) with five steps on its
-rail and one primary button each. It opens on its own after sign-in
-while no backend exists (once per tab, `setupAutoOpen.svelte.ts`). The Overview links here
-without a step so the wizard can resume an unfinished setup. A closed tab keeps
-its place: the step and step 2's picks are in the URL (`?step=&backend=&modes=&list=&dns=&zone=&adopt=`; the
-embedded Add a node keeps its own under `?nodeStep=&server=&mode=&name=`), and with no step the
+progress menu. It opens on its own after sign-in while no backend exists (once per tab,
+`setupAutoOpen.svelte.ts`). Overview, empty Nodes and empty Backends link here. With an
+existing backend, Add a backend keeps the shorter connection dialog. **Continue setup** on
+Nodes and Backends opens `/admin/setup?backend=<slug>` for an unfinished backend. Backends
+keeps global logging and egress settings under **Show logging and egress settings for all
+backends** until an active Remnawave backend is set up. A closed tab keeps its place. The
+step and step 2's picks are in the URL (`?step=&backend=&part=&modes=&list=&dns=&zone=&adopt=`).
+Add a node uses `?nodeStep=&server=&mode=&name=`. With no step the
 flow opens on the first one not done (`setupModel.ts` `resumeStep`: no backend -> 1, not set up ->
 2, set-up running or stopped -> 3, no node -> 4, else 5).
 
 1. **Connect your backend.** Choose Remnawave or Outline and test the connection. The test
    saves nothing. Review the host, name and access for new keys, then choose **Add backend**.
    Back keeps the inputs and requires another test. Advanced includes the name and slug
-   (both default to `remnawave-primary`), place, map, priority, key cap and tiers. Outline
-   goes straight to Done. The shared connection step (`setup/ConnectStep.svelte`) offers
+   (both default to `remnawave-primary` or `outline-primary`), place, map, priority, key cap and tiers. Outline
+   goes straight to Done without changing the default mode. The shared connection step (`setup/ConnectStep.svelte`) offers
    **Let FCP manage backends** only on first run with Remnawave. It starts checked.
    Saving with consent calls `POST {slug}/manage-consent`, which turns on
    `servers.manage.observe` and `servers.manage.enabled` across supported backends,
@@ -618,20 +621,21 @@ flow opens on the first one not done (`setupModel.ts` `resumeStep`: no backend -
    both settings. A failed read or consent request leaves the backend saved.
    Adoption is separate. Confirm the slug before continuing with an existing fleet.
    If the backend requires adoption at setup time, a typed confirmation is also available there.
-2. **How members connect.** The seeded modes as cards (`MEMBER_CARDS`): `privacy-reality`
-   (recommended), `freedom-ws` (needs a provider account) and `freedom-reality` (needs a load
-   balancer account); `freedom-xhttp` under **More modes**. Each card carries the mode catalogue's own
-   name (`setupNames.ts`, the name Connection modes shows, renames included). A WebSocket pick
-   also asks for the DNS account and zone its nodes get their hostnames in
-   (`components/OriginDnsFields.svelte`, the setup form's own fields; "Add a DNS account" when
-   there is none), kept in the URL as `?dns=&zone=` and sent as the run's `originDns`: without it
-   a WebSocket node's setup stops at `servers.origin_hostname_missing`. A REALITY pick asks for its SNI list inline: one the deployment has, or a cover
-   site and SNIs typed here. There is no default cover site or SNI anywhere. Making it turns on
-   `edge.sni.enabled` (`PATCH edges/sni/config`) and calls `POST edges/sni/start-list`, which
-   makes the list and its SNIs in one write (no SNI usable: refused, no empty list left) and
-   starts their check at once (`cronGates.sniQualifyNow`, the `sni-qualify` lease; a run already
-   going is looked at again every 20 s, ten times). The step goes on once one SNI has passed: the
-   set-up run needs a usable one (`servers.family_empty`).
+2. **How members connect.** Choose one or more routes. Direct uses `privacy-reality`, a CDN
+   uses `freedom-ws` and a load balancer uses `freedom-reality` or `freedom-xhttp` under **More
+   modes**. Each route shows its current catalog name. Choosing routes makes no writes.
+   Requirements stay inside step 2, with names before DNS when both are needed.
+   - **Server names** (`part=names`). For REALITY, choose an enabled SNI list or enter a cover
+     site. There is no default site or name. Selecting a list shows its checks. If checks are
+     off, **Enable checks** turns on `edge.sni.enabled` for all lists. New lists show a review
+     before saving, including any switch changes (`PATCH edges/sni/config`). Pasted names and
+     the list are saved together (`POST edges/sni/start-list`), then checked immediately.
+     **Find names** offers to enable discovery if needed, save a list and read its site's
+     certificate. A failed search leaves the saved list available. Review selected candidates
+     before adding them. At least one active name must pass before continuing.
+   - **DNS zone** (`part=dns`). WebSocket nodes need a DNS account and zone for their
+     hostnames. Add an account if needed. **Refresh zones** requests an updated catalog.
+     The selected account and zone stay in `?dns=&zone=` and become the run's `originDns`.
 3. **Review and set up.** Review the backend, profile, modes, SNI lists and any DNS zone.
    **Allow changes** turns on management writes if needed. **Set up** sends
    `POST {slug}/setup`. The current step, progress and any reason for stopping appear
@@ -643,7 +647,8 @@ flow opens on the first one not done (`setupModel.ts` `resumeStep`: no backend -
 5. **Provider addresses** (optional). Choose **Skip for now** to finish, or add a provider
    account and front a node through the same dialogs as Overview and Nodes.
 
-**Done.** `POST /api/v1/admin/connection-modes/served-default` (`setupFlow.finish`, settings
+**Done.** For Remnawave, review the default mode and choose **Apply default** or **Skip**.
+Only **Apply default** calls `POST /api/v1/admin/connection-modes/served-default` (`setupFlow.finish`, settings
 scope): the default becomes the first mode, in catalog order, that members can get and that a
 read says a node serves (`lib/setupFlow.ts` `pickServedDefault` over
 `lib/remnawavePlacement.ts` `servedNodeCounts`). An unread pool never counts (availability lets

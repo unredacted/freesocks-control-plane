@@ -42,6 +42,7 @@
     onConnected: (r: { slug: string; backend: BackendId; adopt: boolean }) => void;
     footer?: StepFooter;
     head?: { heading: string; description: string };
+    choosingOutline?: boolean;
     progress?: ConnectionProgress;
   }
   let {
@@ -52,6 +53,7 @@
     onConnected,
     footer = $bindable(EMPTY_FOOTER),
     head = $bindable({ heading: '', description: '' }),
+    choosingOutline = $bindable(false),
     progress = $bindable(),
   }: Props = $props();
   const qc = useQueryClient();
@@ -179,6 +181,7 @@
   };
 
   $effect(() => {
+    choosingOutline = firstRun && !panel;
     progress = { type: v.backend, status, reviewing, slug: connector.saved?.slug ?? null };
     if (connected) {
       const outline = connected.backend === 'outline';
@@ -321,6 +324,10 @@
         {#if v.name.trim() !== slug.trim()}
           <dt class="text-muted-foreground">Slug</dt>
           <dd class="font-mono">{slug.trim()}</dd>
+        {/if}
+        {#if !panel}
+          <dt class="text-muted-foreground">WebSocket</dt>
+          <dd>{v.websocketEnabled ? v.websocketDomain : 'Off'}</dd>
         {/if}
         <dt class="text-muted-foreground">New keys</dt>
         <dd>

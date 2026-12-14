@@ -18,6 +18,7 @@ import {
   DEFAULT_MODE_SETUP,
   type BackendSetupView,
   type ModeSetupInput,
+  type ServerSummary,
 } from '../../../../../shared/contracts/servers';
 import type { StepDialogStep } from '../ui/parts';
 
@@ -48,6 +49,17 @@ export function isSetupStep(s: string): s is SetupStep {
   return (SETUP_STEPS as readonly string[]).includes(s);
 }
 
+type Instance = ServerSummary['instances'][number];
+
+/** Management consent is separate. These capabilities cannot be granted by setup. */
+export const supportsSetup = (
+  backend: Pick<Instance, 'backend' | 'isActive' | 'writable' | 'observable'>,
+) => backend.backend === 'remnawave' && backend.isActive && backend.writable && backend.observable;
+
+export const setupReady = (
+  view: Pick<BackendSetupView, 'exists' | 'state' | 'running'> | null | undefined,
+) => !!view?.exists && !view.running && view.state === 'ready';
+
 /** What is already there, read from FCP (null: not read yet). */
 export interface SetupFacts {
   /** The backend this flow sets up (null: none added yet). */
@@ -67,7 +79,7 @@ export interface SetupFacts {
 export function resumeStep(f: SetupFacts): SetupStep {
   if (!f.backend || f.adoptPending) return 'connect';
   if (!f.setup || !f.setup.exists) return 'members';
-  if (f.setup.running || f.setup.state !== 'ready') return 'setup';
+  if (!setupReady(f.setup)) return 'setup';
   if ((f.nodes ?? 0) === 0) return 'node';
   return 'reach';
 }
@@ -92,7 +104,7 @@ export const MEMBER_CARDS: readonly MemberCard[] = [
   {
     id: 'privacy',
     mode: 'privacy-reality',
-    line: 'Connect directly to the node.',
+    line: 'Direct to a node',
     needs: null,
     recommended: true,
     reality: true,
@@ -100,15 +112,15 @@ export const MEMBER_CARDS: readonly MemberCard[] = [
   {
     id: 'ws',
     mode: 'freedom-ws',
-    line: 'Connect through a CDN.',
-    needs: 'Needs a provider and DNS zone.',
+    line: 'Through a CDN',
+    needs: 'Needs a CDN account and DNS zone.',
     recommended: false,
     reality: false,
   },
   {
     id: 'reality',
     mode: 'freedom-reality',
-    line: 'Use a provider address.',
+    line: 'Through a load balancer',
     needs: 'Needs a load balancer account.',
     recommended: false,
     reality: true,
@@ -119,7 +131,7 @@ export const MEMBER_CARDS: readonly MemberCard[] = [
 export const MORE_MODES: readonly { mode: string; line: string }[] = [
   {
     mode: 'freedom-xhttp',
-    line: 'REALITY with XHTTP behind a load balancer. Fewer apps carry it.',
+    line: 'Through a load balancer',
   },
 ];
 
@@ -343,8 +355,8 @@ export function doneWords(
   modeName: string | null,
 ): string {
   if (!r) return 'Picking the default mode…';
-  if (!r.served || !modeName)
-    return 'No mode is served yet. New members get the first one a node serves.';
+  if (r.served && !modeName) return 'The default mode is set. See Connection modes for details.';
+  if (!r.served) return 'No mode is served yet. New members get the first one a node serves.';
   return r.changed
     ? `New members get ${modeName}: it is the default now.`
     : `New members get ${modeName}.`;

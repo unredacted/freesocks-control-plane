@@ -104,8 +104,8 @@ export const CONSENT_WORDS = {
 export const EMPTY_WORDS = {
   noBackend: {
     title: 'No backend yet',
-    body: 'Connect a backend to see its nodes and choose how members connect.',
-    action: 'Add a backend',
+    body: 'Connect a Remnawave panel or an Outline server to issue keys.',
+    action: 'Set up FCP',
   },
   noNodes: {
     title: 'No nodes yet',

@@ -53,13 +53,16 @@ export const serversPaths = {
     return `${SERVERS_ROOT}/nodes${qs ? `?${qs}` : ''}`;
   },
   /** Settings -> Backends; `backend` brings one backend server's row into view. */
-  backends: (opts: { backend?: string } = {}) =>
-    withBackend(`${SERVERS_ROOT}/settings/backends`, opts.backend),
+  backends: (opts: { backend?: string; globalTools?: boolean } = {}) => {
+    const base = withBackend(`${SERVERS_ROOT}/settings/backends`, opts.backend);
+    return opts.globalTools ? base + (opts.backend ? '&' : '?') + 'tools=global' : base;
+  },
   /** Settings -> Mode pools. */
   pools: () => `${SERVERS_ROOT}/settings/mode-pools`,
   /** Set up FCP (`/admin/setup`); `step` opens it at a step, else it resumes where it stopped. */
   setup: (step?: 'connect' | 'members' | 'setup' | 'node' | 'reach' | 'done') =>
     `/admin/setup${step ? `?step=${step}` : ''}`,
+  resumeSetup: (slug: string) => withBackend('/admin/setup', slug),
   /** One node of a backend (`test` opens the edges panel's test card for that address). */
   node: (uuid: string, opts: { backend?: string; test?: string } = {}) => {
     const path = withBackend(`${SERVERS_ROOT}/nodes/${encodeURIComponent(uuid)}`, opts.backend);

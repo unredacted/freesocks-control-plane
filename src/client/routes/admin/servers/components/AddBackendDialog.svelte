@@ -5,6 +5,7 @@
   import { Button } from '@client/components/ui/button';
   import { setupQuery } from '@client/lib/serversApi';
   import StepDialog from '../ui/StepDialog.svelte';
+  import { setupReady } from '../setup/setupModel';
   import ConnectStep from '../setup/ConnectStep.svelte';
   import { EMPTY_FOOTER, type StepFooter } from '../setup/stepFooter';
   import {
@@ -28,7 +29,7 @@
   let slug = $state<string | null>(null);
   const setup = setupQuery(() => (open ? slug : null));
   const setupRunning = $derived(!!setup.data?.running);
-  const setupDone = $derived(!!setup.data?.exists && setup.data.state === 'ready' && !setupRunning);
+  const setupDone = $derived(setupReady(setup.data));
   let form = $state<ReturnType<typeof SetupForm> | null>(null);
   let formReady = $state(false);
   let formBusy = $state(false);

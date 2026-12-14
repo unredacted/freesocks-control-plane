@@ -1,15 +1,5 @@
 <script lang="ts">
-  /**
-   * Set up FCP, Done: the default mode becomes the first mode a node serves
-   * (`POST connection-modes/served-default`, never one whose pool is empty or
-   * unread), once, as the step opens. Then links to the Overview and to
-   * Connection modes.
-   *
-   * Props:
-   *   onOverview: () => void
-   *   footer, head        (bindable, out)
-   */
-  import { untrack } from 'svelte';
+  // Opening a completion link or skipping address setup must never write.
   import { useQueryClient } from '@tanstack/svelte-query';
   import CircleCheck from '@lucide/svelte/icons/circle-check';
   import Info from '@lucide/svelte/icons/info';
@@ -24,11 +14,13 @@
   import { SETUP_WORDS } from './setupWords';
 
   interface Props {
+    outline: boolean;
     onOverview: () => void;
     footer?: StepFooter;
     head?: { heading: string; description: string };
   }
   let {
+    outline,
     onOverview,
     footer = $bindable(EMPTY_FOOTER),
     head = $bindable({ heading: '', description: '' }),
@@ -36,42 +28,73 @@
   const W = SETUP_WORDS.done;
   const qc = useQueryClient();
   const catalog = adminConnectionModesQuery();
-  let result = $state<{ defaultMode: string; changed: boolean; served: boolean } | null>(null);
+  let result = $state<Awaited<ReturnType<typeof pickServedDefault>> | null>(null);
   let failed = $state<string | null>(null);
-
-  $effect(() => {
-    untrack(() => {
-      pickServedDefault()
-        .then((r) => {
-          result = r;
-          void qc.invalidateQueries({ queryKey: queryKeys.adminConnectionModes });
-          void qc.invalidateQueries({ queryKey: queryKeys.config });
-        })
-        .catch((e) => (failed = apiErrorMessage(e)));
-    });
-  });
-
+  let busy = $state(false);
+  async function applyDefault() {
+    if (busy || outline || result) return;
+    busy = true;
+    failed = null;
+    try {
+      result = await pickServedDefault();
+      void qc.invalidateQueries({ queryKey: queryKeys.adminConnectionModes });
+      void qc.invalidateQueries({ queryKey: queryKeys.config });
+    } catch (e) {
+      failed = apiErrorMessage(e);
+    } finally {
+      busy = false;
+    }
+  }
   const modeName = $derived.by(() => {
     const m = catalog.data?.modes.find((x) => x.id === result?.defaultMode);
     return m ? adminModeFullName(m, catalog.data?.families ?? []) : null;
   });
-
   $effect(() => {
-    head = { heading: W.heading, description: W.description };
-    footer = { ...EMPTY_FOOTER, primary: { label: W.overview, run: onOverview } };
+    const review = !outline && !result;
+    head = outline
+      ? { heading: 'Outline connected', description: 'This backend needs no further setup.' }
+      : review
+        ? {
+            heading: 'Review the default mode',
+            description: 'This affects new members across FCP.',
+          }
+        : { heading: W.heading, description: W.description };
+    footer = review
+      ? {
+          ...EMPTY_FOOTER,
+          back: { label: 'Skip', run: onOverview },
+          primary: { label: 'Apply default', run: () => void applyDefault(), busy },
+        }
+      : { ...EMPTY_FOOTER, primary: { label: W.overview, run: onOverview } };
   });
 </script>
 
-<div class="space-y-4">
-  <p class="flex items-start gap-2 text-sm" role="status" aria-live="polite">
-    {#if result?.served}
-      <CircleCheck class="text-success mt-0.5 size-4 shrink-0" aria-hidden="true" />
+{#if !outline}
+  <div class="space-y-4">
+    {#if result}
+      <p class="flex items-start gap-2 text-sm" role="status">
+        {#if result.served}
+          <CircleCheck class="text-success mt-0.5 size-4 shrink-0" aria-hidden="true" />
+        {:else}
+          <Info class="text-muted-foreground mt-0.5 size-4 shrink-0" aria-hidden="true" />
+        {/if}
+        {doneWords(result, modeName)}
+      </p>
     {:else}
-      <Info class="text-muted-foreground mt-0.5 size-4 shrink-0" aria-hidden="true" />
+      <div class="bg-popover space-y-2 rounded-xl border p-4">
+        <b>Use the first available mode</b>
+        <p>
+          FCP keeps the current default if a node serves it. Otherwise it picks the first available
+          mode in catalog order that a node serves.
+        </p>
+        <p class="text-muted-foreground">
+          If no node serves a mode yet, the default stays the same.
+        </p>
+      </div>
+      {#if failed}<p role="alert" class="text-destructive">{failed}</p>{/if}
     {/if}
-    <span>{failed ?? doneWords(result, modeName)}</span>
-  </p>
-  <Link href="/admin/connection-modes" class={buttonVariants({ variant: 'outline', size: 'sm' })}>
-    {W.modes}
-  </Link>
-</div>
+    <Link href="/admin/connection-modes" class={buttonVariants({ variant: 'outline', size: 'sm' })}>
+      {W.modes}
+    </Link>
+  </div>
+{/if}
