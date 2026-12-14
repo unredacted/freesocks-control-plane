@@ -2,13 +2,15 @@ import type { NodeIntentView, NodeView } from '../../../../../shared/contracts/s
 import type { PillKind } from '../ui/parts';
 import { originSentence } from '../../edges/lib/statusWords';
 import { matrixRank, type MatrixRow } from './waysWords';
+import type { ModeGroup } from './transportRows';
 import { intentNeverReached, nodeWords, stageWords } from './words';
 
 interface Service {
   kind: PillKind;
   label: string;
   verdict: string;
-  next?: 'checks' | 'transports' | 'overview' | 'remove' | 'activity';
+  repair?: 'groups' | 'rendering';
+  next?: 'ways' | 'checks' | 'transports' | 'overview' | 'remove' | 'activity';
 }
 
 type Origin = Parameters<typeof originSentence>[0];
@@ -16,13 +18,16 @@ type Origin = Parameters<typeof originSentence>[0];
 interface Evidence {
   origin: Origin | null;
   checks: readonly MatrixRow[];
+  groups?: readonly ModeGroup[];
+  backend?: string;
+  canWrite?: boolean;
   warnings: boolean;
   incomplete: boolean;
 }
 
 /** Backend connectivity, publication and the latest app and country checks are distinct signals. */
 export function serviceStatus(
-  { origin, checks, warnings, incomplete }: Evidence,
+  { origin, checks, warnings, incomplete, groups, backend, canWrite }: Evidence,
   node?: NodeView,
   intent?: NodeIntentView | null,
   restarting = false,
@@ -62,14 +67,14 @@ export function serviceStatus(
         label: never ? 'Setting up' : 'Restarting',
         verdict: never
           ? 'Wait for the node role to finish setup.'
-          : 'Wait for the change to finish, then check the backend again.',
+          : 'Member connections may drop briefly. Wait for the restart, then refresh the backend.',
       };
     return {
       kind: 'bad',
       label: never ? 'Never reached' : 'Unreachable',
       verdict: never
         ? nodeWords(node, { neverReached: true }).sentence
-        : 'The backend lost contact. Check the machine, its address and port, then refresh the backend.',
+        : 'The backend lost contact. Members may be unable to connect. Check the machine, its address and port, then refresh the backend.',
     };
   }
   if (
@@ -108,13 +113,16 @@ export function serviceStatus(
     return {
       kind: 'warn',
       label: 'No config profile',
-      verdict: 'Assign a config profile on the backend before this node can serve members.',
+      verdict:
+        'Members cannot use this node yet. Open the node on the backend, assign a profile and select the transports it should serve.',
     };
   if (node && !node.transports.length)
     return {
       kind: 'warn',
       label: 'No transport',
-      verdict: 'Add a transport to the profile so members have a way to connect.',
+      verdict: node.profile?.transportCount
+        ? 'Members have no way in. Select a transport from this profile on the backend.'
+        : 'Members have no way in. Add a transport to the profile, then assign it to this node on the backend.',
       next: 'transports',
     };
   if (intent && !intent.modeEnabled)
@@ -124,6 +132,34 @@ export function serviceStatus(
       verdict: 'Members cannot select this mode.',
       next: 'overview',
     };
+  if (node && origin?.delivery.kind === 'dark') {
+    const rendering = ['render_disabled', 'render_off'].includes(origin.delivery.code ?? '');
+    return {
+      kind: 'bad',
+      label: 'New configurations unavailable',
+      verdict:
+        (rendering ? 'Rendering is off. ' : '') + 'Existing clients keep their last configuration.',
+      ...(rendering && origin.published ? { repair: 'rendering' } : { next: 'ways' }),
+    };
+  }
+  const rows = groups?.flatMap((g) => g.rows) ?? [];
+  const missing = rows.filter((r) => r.unassigned);
+  if (missing.length && missing.length === rows.length) {
+    const where = backend ? ' on ' + backend : '';
+    const subject = missing.length === 1 ? 'this transport' : 'these transports';
+    return {
+      kind: 'warn',
+      label: 'No group assigned',
+      verdict:
+        'Members cannot use ' +
+        subject +
+        '. ' +
+        (canWrite
+          ? 'Assign ' + (missing.length === 1 ? 'it' : 'them') + ' to a mode group' + where + '.'
+          : 'Ask a backend administrator to add ' + subject + ' to a mode group' + where + '.'),
+      repair: 'groups',
+    };
+  }
   if (origin && (origin.dot !== 'green' || origin.kind !== 'protected')) {
     const kind = (
       { red: 'bad', amber: 'warn', grey: 'muted', blue: 'busy', green: 'info' } as const
@@ -142,6 +178,35 @@ export function serviceStatus(
       next: origin.code === 'rotation_failed' ? 'activity' : 'overview',
     };
   }
+  if (node && incomplete)
+    return {
+      kind: 'muted',
+      label: 'Partial status',
+      verdict: 'Member delivery is unknown. Check the missing readings below.',
+    };
+  if (rows.length && rows.every((r) => r.reach === 'none' && !r.extraMode && !r.unassigned))
+    return {
+      kind: 'warn',
+      label: 'No member address',
+      verdict: rows.some((r) => r.frontNode)
+        ? 'This mode needs fronting before members receive addresses.'
+        : 'Members have no active address. Review the addresses on each transport.',
+      next: 'transports',
+    };
+  if (origin?.delivery.kind === 'degraded')
+    return {
+      kind: 'warn',
+      label: 'Delivery interrupted',
+      verdict: 'A sample configuration failed. Some members may be unable to refresh.',
+      next: 'ways',
+    };
+  if (intent?.appCheck?.state === 'failed' && !checks.some((r) => r.app.verdict))
+    return {
+      kind: 'warn',
+      label: 'Degraded',
+      verdict: 'The last app check failed. Review the result before confirming member access.',
+      next: 'checks',
+    };
   const failing = checks.find((r) => matrixRank(r) >= 2);
   if (failing) {
     const app = failing.app.verdict?.tone;
@@ -155,12 +220,52 @@ export function serviceStatus(
       next: 'checks',
     };
   }
-  const verdict = node
-    ? nodeWords(node).sentence
-    : origin
-      ? originSentence(origin, { onNode: true })
-      : 'Address status is unavailable.';
-  if (incomplete || (!node && !origin)) return { kind: 'muted', label: 'Partial status', verdict };
-  if (warnings) return { kind: 'warn', label: 'Needs attention', verdict, next: 'overview' };
-  return { kind: 'ok', label: node ? 'Online' : 'In use', verdict };
+  if (incomplete || (!node && !origin))
+    return { kind: 'muted', label: 'Partial status', verdict: 'Member delivery is unknown.' };
+  if (missing.length)
+    return {
+      kind: 'warn',
+      label: 'Some transports unassigned',
+      verdict:
+        'Members cannot use ' +
+        missing.map((r) => r.title).join(', ') +
+        ' until assigned to a mode group.',
+      repair: 'groups',
+    };
+  if (warnings)
+    return {
+      kind: 'warn',
+      label: 'Needs attention',
+      verdict: 'Review the issues affecting this node before changing service.',
+      next: 'overview',
+    };
+  if (!node)
+    return {
+      kind: 'info',
+      label: 'Manual setup',
+      verdict:
+        'You distribute client settings by hand. FCP does not update subscriptions for this node.',
+      next: 'ways',
+    };
+  if (origin?.delivery.kind === 'serving')
+    return {
+      kind: 'ok',
+      label: 'Fronted delivery',
+      verdict: 'Members receive published addresses through their subscriptions.',
+      next: 'ways',
+    };
+  if (rows.some((r) => r.reach === 'direct' && r.dot === 'green'))
+    return {
+      kind: 'ok',
+      label: 'Direct delivery',
+      verdict:
+        'Members can receive a direct address. Check app and country results for connection problems.',
+      next: 'checks',
+    };
+  return {
+    kind: 'muted',
+    label: 'Delivery unconfirmed',
+    verdict: 'Review transport assignments and address availability.',
+    next: 'transports',
+  };
 }

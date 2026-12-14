@@ -14,7 +14,7 @@ export function transportIssue(error: unknown, writing = false): TransportIssue 
   const uncertain =
     code === 'servers.outcome_unknown' ||
     code === 'servers.op_uncertain' ||
-    (writing && (!(error instanceof ApiCallError) || error.status >= 500));
+    (writing && (!(error instanceof ApiCallError) || error.status === 0 || error.status >= 500));
   return {
     uncertain,
     message: uncertain

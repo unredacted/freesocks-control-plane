@@ -24,6 +24,9 @@
   import Link from '@client/components/Link.svelte';
   import { Button } from '@client/components/ui/button';
   import ChevronDown from '@lucide/svelte/icons/chevron-down';
+  import Cpu from '@lucide/svelte/icons/cpu';
+  import type { MachineRow, WayCell } from '../lib/nodeOverview';
+  import { loadLevel } from '../ui/parts';
   import { countryLabel } from '../lib/words';
   import { realCountry } from '../ui/flags';
   import { cn } from '@client/lib/utils';
@@ -45,6 +48,9 @@
     relaySlug: string | null;
     node: NodeView | null;
     backend: { slug: string; name: string } | null;
+    groupsHref?: string;
+    machine?: MachineRow[];
+    exit?: WayCell;
     machineName?: string | null;
     canWrite: boolean;
     warp?: {
@@ -61,6 +67,9 @@
     relaySlug,
     node,
     backend,
+    groupsHref,
+    machine,
+    exit,
     machineName = null,
     canWrite,
     warp = null,
@@ -86,6 +95,11 @@
   const parts = $derived(
     ADVANCED_PARTS.filter((p) => node || p === part || (p !== 'hosts' && p !== 'logging')),
   );
+  const sections = [
+    { title: 'Identity', ids: ['identity', 'apps'] },
+    { title: 'Configuration', ids: ['hosts', 'transports', 'overrides', 'logging'] },
+    { title: 'Recovery', ids: ['replacements', 'remove'] },
+  ];
   const hosts = $derived(
     (node?.transports ?? []).flatMap((t) => t.addresses.map((h) => ({ t, h }))),
   );
@@ -103,14 +117,14 @@
 {/snippet}
 
 <div
-  class="grid items-start gap-4 grid-cols-1 md:grid-cols-[200px_minmax(0,1fr)]"
+  class="grid items-start gap-4 grid-cols-1 lg:grid-cols-[200px_minmax(0,1fr)]"
   data-testid="node-advanced"
 >
   <nav aria-label="Advanced" class="min-w-0">
     <button
       type="button"
       bind:this={picker}
-      class="bg-card flex min-h-11 w-full items-center justify-between gap-2 rounded-lg border px-3 text-start text-sm font-semibold md:hidden"
+      class="bg-card flex min-h-11 w-full items-center justify-between gap-2 rounded-lg border px-3 text-start text-sm font-semibold lg:hidden"
       aria-controls={uid}
       aria-expanded={menuOpen}
       onclick={() => (menuOpen = !menuOpen)}
@@ -121,32 +135,43 @@
     <ul
       id={uid}
       class={cn(
-        'm-0 list-none rounded-xl border bg-card p-1 text-[13px] max-md:mt-1',
-        !menuOpen && 'max-md:hidden',
+        'm-0 list-none rounded-xl border bg-card p-1 text-[13px] max-lg:mt-1',
+        !menuOpen && 'max-lg:hidden',
       )}
     >
-      {#each parts as p (p)}
-        <li class={cn((p === 'replacements' || p === 'remove') && 'mt-1 border-t pt-1')}>
-          <a
-            href={hrefOf(p)}
-            aria-current={p === part ? 'page' : undefined}
-            onclick={(e) => click(e, p)}
-            class={cn(
-              'focus-visible:ring-ring/50 flex min-h-11 items-center rounded-lg px-2.5 py-2 outline-none focus-visible:ring-3 md:min-h-9',
-              p === part
-                ? 'bg-primary/10 text-primary font-semibold'
-                : 'text-muted-foreground hover:bg-muted hover:text-foreground',
-              p === 'remove' && 'text-destructive',
-            )}
-          >
-            {label(p)}
-          </a>
+      {#each sections as section (section.title)}
+        <li class="border-border/70 border-t p-1 first:border-t-0">
+          <span class="text-muted-foreground block px-2.5 py-1 text-xs font-semibold">
+            {section.title}
+          </span>
+          {#each parts.filter((p) => section.ids.includes(p)) as p (p)}
+            <a
+              href={hrefOf(p)}
+              aria-current={p === part ? 'page' : undefined}
+              onclick={(e) => click(e, p)}
+              class={cn(
+                'focus-visible:ring-ring/50 flex min-h-11 items-center rounded-lg px-2.5 py-2 outline-none focus-visible:ring-3 lg:min-h-9',
+                p === part
+                  ? 'bg-primary/10 text-primary font-semibold'
+                  : 'text-muted-foreground hover:bg-muted hover:text-foreground',
+                p === 'remove' && 'text-destructive',
+              )}
+            >
+              {label(p)}
+            </a>
+          {/each}
         </li>
       {/each}
     </ul>
   </nav>
 
   <div class="min-w-0 space-y-4 [overflow-wrap:anywhere]">
+    {#if part === 'remove'}
+      <p class="border-destructive/40 bg-destructive/5 m-0 rounded-xl border px-4 py-3 text-sm">
+        <b class="block">Service changes</b>
+        These actions can interrupt connections or remove addresses. Check the impact before confirming.
+      </p>
+    {/if}
     {#if part === 'identity'}
       {#if node}
         <Card label="Node identity">
@@ -211,6 +236,43 @@
             <TechnicalDetails slug={relaySlug} part="identity" />
           </div>
         </Card>
+      {/if}
+      {#if machine && machine.length > 0}
+        <Card class="bg-popover" label="The machine" icon={Cpu}>
+          {#each machine as row (row.key)}
+            <KvRow label={row.label} keyWidth="84px">
+              {#if row.fraction !== undefined}
+                <span class="flex items-center gap-2.5">
+                  <span
+                    class="bg-muted h-1 min-w-12 flex-1 overflow-hidden rounded-full"
+                    aria-hidden="true"
+                  >
+                    <span
+                      class={cn(
+                        'block h-full rounded-full',
+                        loadLevel(row.fraction) === 3 ? 'bg-warning' : 'bg-primary',
+                      )}
+                      style:width={`${Math.round(row.fraction * 100)}%`}
+                    ></span>
+                  </span>
+                </span>
+                <span class="text-muted-foreground block text-xs">{row.value}</span>
+              {:else}
+                <span
+                  class={row.key === 'xray' || row.key === 'machine'
+                    ? 'font-mono text-[12.5px]'
+                    : ''}
+                >
+                  {row.value}
+                </span>
+              {/if}
+            </KvRow>
+          {/each}
+        </Card>
+      {/if}
+
+      {#if exit}
+        <Card label="Exit"><KvRow label={exit.value}>{exit.sub}</KvRow></Card>
       {/if}
     {:else if part === 'hosts'}
       {#if !node}
@@ -285,14 +347,15 @@
       {/if}
       {#if node && node.transports.length > 0}
         <Card label={node.profile?.name ?? 'Backend transports'} count={node.transports.length}>
-          {#if backend}
+          {#if backend && groupsHref}
             <p class="text-muted-foreground m-0 border-t px-4 py-3 text-[13px]">
-              To review mode groups, open <Link
-                href={serversPaths.nodes({ backend: backend.slug })}
-                class="text-primary underline"
+              <Link
+                href={groupsHref}
+                class="text-primary font-semibold underline underline-offset-4"
               >
-                Nodes
-              </Link> and choose Details for {backend.name}. Changes there can affect other nodes.
+                Mode groups on {backend.name}
+              </Link>
+              · Changes can affect other nodes.
             </p>
           {/if}
           {#each node.transports as t (t.transportUuid)}

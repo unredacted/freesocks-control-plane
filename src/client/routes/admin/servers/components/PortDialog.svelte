@@ -10,14 +10,16 @@
    * Props: open (bindable), slug, profileUuid, transport
    */
   import { useQueryClient } from '@tanstack/svelte-query';
-  import { toast } from 'svelte-sonner';
+  import ProfileImpact from './ProfileImpact.svelte';
+  import ProfileResultNotice from './ProfileResult.svelte';
+  import { portResult, writeFailure, type ProfileResult } from '../lib/profileChange';
   import { Button } from '@client/components/ui/button';
   import * as Dialog from '@client/components/ui/dialog';
   import { Input } from '@client/components/ui/input';
   import { Label } from '@client/components/ui/label';
   import { invalidateServers, previewProfilePatch, stagePortChange } from '@client/lib/serversApi';
   import type { ProfilePatchPreview, TransportView } from '../../../../../shared/contracts/servers';
-  import { portChangeTitle, portLabel, portChangeWords } from '../lib/words';
+  import { portLabel } from '../lib/words';
   import { DIALOG_FIT, STICKY_FOOTER } from '../../edges/lib/dialogLayout';
   import TransportNotice from './TransportNotice.svelte';
   import { transportIssue, type TransportIssue } from '../lib/transportEdit';
@@ -37,11 +39,14 @@
   let typed = $state('');
   let unmanaged = $state<'hold' | 'acknowledge'>('hold');
   let busy = $state(false);
+  let result = $state<ProfileResult | null>(null);
+  const submitted = $derived(!!result && !result.refused);
   let issue = $state<TransportIssue | null>(null);
   let title = $state<HTMLDivElement | null>(null);
 
   $effect(() => {
     if (!open) return;
+    result = null;
     issue = null;
     port = '';
     preview = null;
@@ -58,8 +63,9 @@
   let canStage = $derived(!!preview?.changed && (!needsTyped || typed.trim() === inbound.tag));
 
   async function doPreview() {
-    if (!portOk || busy || issue?.uncertain) return;
+    if (!portOk || busy || submitted || issue?.uncertain) return;
     issue = null;
+    result = null;
     typed = '';
     unmanaged = 'hold';
     busy = true;
@@ -85,30 +91,13 @@
         preview,
         unenrolled.length > 0 ? unmanaged : undefined,
       );
-      if (
-        change.op?.state === 'outcome_unknown' ||
-        change.state === 'refused' ||
-        change.state === 'recovered'
-      ) {
-        issue =
-          change.op?.state === 'outcome_unknown'
-            ? { message: 'The backend has not confirmed the port change.', uncertain: true }
-            : { message: portChangeWords(change).sentence, uncertain: false };
-        preview = null;
-      } else {
-        toast.success(
-          change.state === 'waiting'
-            ? 'Port change staged. Check each firewall below.'
-            : portChangeTitle(change),
-        );
-        open = false;
-      }
+      result = portResult(change);
     } catch (e) {
-      issue = transportIssue(e, true);
-      preview = null;
+      result = writeFailure(e);
     } finally {
       busy = false;
-      if (issue) title?.focus();
+      preview = null;
+      title?.focus();
       invalidateServers(qc);
     }
   }
@@ -126,10 +115,12 @@
   >
     <Dialog.Header class="pe-8">
       <Dialog.Title bind:ref={title} tabindex={-1} class="outline-none">
-        {preview ? 'Review port change' : 'Change listening port'}
+        {submitted ? 'Port change' : preview ? 'Review port change' : 'Change listening port'}
       </Dialog.Title>
       <Dialog.Description>
-        <b>{inbound.tag}</b> · {#if preview?.changed}
+        <b>{inbound.tag}</b> · {#if submitted}
+          Requested port {port}
+        {:else if preview?.changed}
           {inbound.port} → {portLabel(fw?.port ?? Number(port), fw?.protocol)}
           · {preview.profileName}
         {:else}
@@ -139,7 +130,10 @@
     </Dialog.Header>
 
     {#if issue}<TransportNotice {issue} {slug} />{/if}
-    {#if !preview}
+    {#if result}<ProfileResultNotice {slug} bind:result bind:busy />{/if}
+    {#if submitted}
+      <!-- The result replaces the form until closed. -->
+    {:else if !preview}
       <div class="space-y-1.5">
         <Label for={uid}>New port</Label>
         <Input
@@ -187,9 +181,7 @@
         {:else}
           <p>No node serves this transport. Applying sends the change immediately.</p>
         {/if}
-        {#if preview.restartsNodes.length}
-          <p><b>Connections restart on</b> {preview.restartsNodes.join(', ')}</p>
-        {/if}
+        <ProfileImpact {preview} />
         {#if fw && preview.movedAddresses.length}
           <div>
             <b>Moving to port {fw.port}</b>
@@ -242,7 +234,7 @@
     {/if}
     <Dialog.Footer class={`${STICKY_FOOTER} flex-row flex-wrap justify-end`}>
       <Button variant="ghost" disabled={busy} onclick={() => (open = false)}>
-        {issue?.uncertain ? 'Close' : 'Cancel'}
+        {submitted || issue?.uncertain ? 'Close' : 'Cancel'}
       </Button>
       {#if preview}
         <Button
@@ -260,7 +252,7 @@
             {busy ? 'Working…' : fw?.nodes.length ? 'Stage change' : 'Apply now'}
           </Button>
         {/if}
-      {:else if !issue?.uncertain}
+      {:else if !submitted && !issue?.uncertain}
         <Button disabled={!portOk || busy} onclick={doPreview}>
           {busy ? 'Checking…' : 'Preview'}
         </Button>

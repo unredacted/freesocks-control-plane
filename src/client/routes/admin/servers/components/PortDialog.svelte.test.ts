@@ -16,6 +16,7 @@ const preview = {
   changed: true,
   profileName: 'Example',
   restartsNodes: ['one', 'two'],
+  affectedRelays: [],
   otherAddresses: [],
   movedAddresses: [],
   firewall: {

@@ -41,6 +41,8 @@ export interface TransportRow {
   transport: NodeTransport;
   title: string;
   reach: Reach;
+  /** A normal transport needs a group even when it already has an address. */
+  unassigned: boolean;
   dot: Dot;
   sentence: string;
   /** Link the sentence to the Addresses section (members get the node's fronts). */
@@ -195,6 +197,7 @@ function row(t: NodeTransport, mode: ReturnType<typeof modeOf>, input: RowsInput
         ? 'direct'
         : 'none';
 
+  const unassigned = !t.twin && !extra && t.modeGroups.length === 0;
   let dot: Dot;
   let sentence: string;
   let toAddresses = false;
@@ -248,6 +251,7 @@ function row(t: NodeTransport, mode: ReturnType<typeof modeOf>, input: RowsInput
             t.modeGroups.map((g) => g.name),
           ),
     reach,
+    unassigned,
     dot,
     sentence,
     toAddresses,
@@ -261,7 +265,7 @@ function row(t: NodeTransport, mode: ReturnType<typeof modeOf>, input: RowsInput
     addAddress:
       !canWrite || t.twin ? null : frontedMode || reach === 'fronted' || extra ? 'details' : 'row',
     changePort: writable && portChangeable(t),
-    frontNode: own && frontedMode && input.fronted === false && reach === 'none',
+    frontNode: !unassigned && own && frontedMode && input.fronted === false && reach === 'none',
     snis: t.security === 'reality' || (t.serverNames?.length ?? 0) > 0,
     twin: t.twin && !!intent?.twin,
     extraMode: extra,

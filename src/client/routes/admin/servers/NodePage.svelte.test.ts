@@ -184,7 +184,8 @@ describe('the node page', () => {
     ).toEqual(['Overview', 'Ways in', 'Transports', 'Checks', 'Activity', 'Advanced']);
     expect(bar.querySelector('[aria-current="page"]')?.textContent).toContain('Overview');
     expect(document.querySelector('h1')?.textContent?.trim()).toBe('node-a');
-    expect(text).toContain('Online, 7 people connected.');
+    expect(document.querySelector('[data-slot=status-pill]')?.textContent).toContain('Online');
+    expect(text).toContain('Member delivery is unknown');
     expect(text).toContain('Fronted');
     expect(text).toContain('Netherlands');
     expect(text).toContain('Backend Panel A');
@@ -217,17 +218,40 @@ describe('the node page', () => {
     const menu = document.querySelector('nav[aria-label="Advanced"]')!;
     expect([...menu.querySelectorAll('a')].map((a) => a.textContent?.trim())).toEqual([
       'Identity',
+      'What apps receive',
       'Backend addresses',
       'Profile and groups',
-      'Replacements',
-      'What apps receive',
       'Overrides',
       'Logging and egress',
+      'Replacements',
       'Pause or remove',
     ]);
     expect(menu.querySelector('[aria-current="page"]')?.textContent?.trim()).toBe('Identity');
     expect(text).toContain('Node id');
     expect(text).toContain('n-1');
+  });
+
+  test('the group review returns to the same backend, node and advanced part and stays read-only', async () => {
+    const start = '/admin/servers/nodes/n-1?backend=panel-a&tab=advanced&part=transports';
+    await mount(start, NodePage as never, { uuid: 'n-1' });
+    const link = document.querySelector<HTMLAnchorElement>(
+      '[data-testid=node-advanced] a[href*="review=groups"]',
+    )!;
+    expect(link.getAttribute('href')).toBe(start + '&review=groups');
+    link.click();
+    await tick();
+    expect(document.body.textContent).toContain('This view is read-only');
+    expect(document.body.textContent).not.toContain('Add a group');
+    expect(document.querySelector('header a')?.getAttribute('href')).toBe(start);
+  });
+
+  test('the backend audit scope is available for a fronted node', async () => {
+    await mount('/admin/servers/nodes/n-1?backend=panel-a&tab=activity', NodePage as never, {
+      uuid: 'n-1',
+    });
+    expect(document.querySelector('a[href^="/admin/audit"]')?.getAttribute('href')).toBe(
+      '/admin/audit?targetType=backend_server&targetId=b-1&node=n-1&backend=panel-a',
+    );
   });
 
   test('?tab=transports shows a card per transport', async () => {

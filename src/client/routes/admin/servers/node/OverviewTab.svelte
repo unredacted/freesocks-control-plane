@@ -12,33 +12,27 @@
    */
   import type { Snippet } from 'svelte';
   import CircleAlert from '@lucide/svelte/icons/circle-alert';
-  import Radar from '@lucide/svelte/icons/radar';
   import TrendingUp from '@lucide/svelte/icons/trending-up';
   import Layers from '@lucide/svelte/icons/layers';
-  import Cpu from '@lucide/svelte/icons/cpu';
   import History from '@lucide/svelte/icons/history';
 
   import Link from '@client/components/Link.svelte';
-  import { cn } from '@client/lib/utils';
   import AttentionList from '../../edges/components/AttentionList.svelte';
   import type { AttentionItem } from '../../edges/lib/attention';
   import Card from '../ui/Card.svelte';
   import KvRow from '../ui/KvRow.svelte';
   import ProblemRow from '../ui/ProblemRow.svelte';
   import StatTiles from '../ui/StatTiles.svelte';
-  import { loadLevel } from '../ui/parts';
-  import { CHECK_NOTE, NODE_PAGE_EMPTY } from '../lib/nodePageWords';
+  import { NODE_PAGE_EMPTY } from '../lib/nodePageWords';
   import {
     sparkPath,
     type CheckRow,
-    type MachineRow,
     type ModeServed,
     type NodeProblem,
     type StatModel,
     type WayCell,
   } from '../lib/nodeOverview';
   import WaysStrip from './WaysStrip.svelte';
-  import ChecksTable from './ChecksTable.svelte';
 
   interface Props {
     notices?: Snippet;
@@ -51,15 +45,12 @@
     transportsHref?: string;
     /** null: no Checks card (an origin added by hand: its checks are on the Checks tab). */
     checkRows: readonly CheckRow[] | null;
-    countries: readonly string[];
     checksHref: string;
     stats: readonly StatModel[];
     line: readonly number[];
     /** null: no card (an origin added by hand serves no mode of its own). */
     modes: readonly ModeServed[] | null;
 
-    /** null: no card. */
-    machine: readonly MachineRow[] | null;
     /** The Recently card's rows; none: no card (nothing fronts the node). */
     recent?: Snippet;
     activityHref: string;
@@ -74,13 +65,11 @@
     waysHref,
     transportsHref,
     checkRows,
-    countries,
     checksHref,
     stats,
     line,
     modes,
 
-    machine,
     recent,
     activityHref,
   }: Props = $props();
@@ -145,34 +134,22 @@
     </Card>
   {/if}
 
-  <WaysStrip {cells} hrefOf={(cell) => (cell.key === 'exit' ? null : waysHref)} />
+  <WaysStrip
+    cells={cells.filter((c) => c.key !== 'exit' && (modes || c.key !== 'direct'))}
+    hrefOf={() => waysHref}
+  />
 
   <div class="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_300px]">
     {#if checkRows || stats.length || spark}
-      <div class="flex min-w-0 flex-col gap-4">
+      <div class="flex min-w-0 flex-col gap-4" class:col-span-full={!modes?.length && !recent}>
         {#if checkRows}
-          <Card class="bg-popover" label="Checks" icon={Radar}>
-            {#snippet right()}
-              <Link
-                href={checksHref}
-                class="text-primary inline-flex items-center hover:underline max-sm:min-h-11"
-              >
-                All checks →
-              </Link>
-            {/snippet}
-            {#if !anyChecks}
-              <p
-                class="text-muted-foreground border-border/70 m-0 border-t px-4 py-3 text-sm sm:px-[18px]"
-              >
-                {NODE_PAGE_EMPTY.noChecks}
-              </p>
-            {:else}
-              <ChecksTable rows={checkRows} {countries} />
-            {/if}
-            {#snippet foot()}
-              {CHECK_NOTE}
-            {/snippet}
-          </Card>
+          <Link
+            href={checksHref}
+            class="bg-card flex flex-wrap items-center justify-between gap-2 rounded-xl border px-4 py-3 text-sm hover:bg-muted"
+          >
+            <span>{anyChecks ? 'App and country results' : NODE_PAGE_EMPTY.noChecks}</span>
+            <span class="text-primary font-semibold">View checks →</span>
+          </Link>
         {/if}
 
         {#if stats.length > 0 || spark}
@@ -215,15 +192,8 @@
       class="flex min-w-0 flex-col gap-4"
       class:col-span-full={!checkRows && !stats.length && !spark}
     >
-      {#if modes}
+      {#if modes?.length}
         <Card class="bg-popover" label="Modes it serves" icon={Layers}>
-          {#if modes.length === 0}
-            <p
-              class="text-muted-foreground border-border/70 m-0 border-t px-4 py-3 text-sm sm:px-[18px]"
-            >
-              {NODE_PAGE_EMPTY.noModes}
-            </p>
-          {/if}
           {#each modes as m (m.name)}
             <KvRow label={m.name} strong hint={m.hint} keyWidth="minmax(0,1fr)">
               {#snippet right()}
@@ -234,40 +204,6 @@
                   </span>
                 {/if}
               {/snippet}
-            </KvRow>
-          {/each}
-        </Card>
-      {/if}
-
-      {#if machine && machine.length > 0}
-        <Card class="bg-popover" label="The machine" icon={Cpu}>
-          {#each machine as row (row.key)}
-            <KvRow label={row.label} keyWidth="84px">
-              {#if row.fraction !== undefined}
-                <span class="flex items-center gap-2.5">
-                  <span
-                    class="bg-muted h-1 min-w-12 flex-1 overflow-hidden rounded-full"
-                    aria-hidden="true"
-                  >
-                    <span
-                      class={cn(
-                        'block h-full rounded-full',
-                        loadLevel(row.fraction) === 3 ? 'bg-warning' : 'bg-primary',
-                      )}
-                      style:width={`${Math.round(row.fraction * 100)}%`}
-                    ></span>
-                  </span>
-                </span>
-                <span class="text-muted-foreground block text-xs">{row.value}</span>
-              {:else}
-                <span
-                  class={row.key === 'xray' || row.key === 'machine'
-                    ? 'font-mono text-[12.5px]'
-                    : ''}
-                >
-                  {row.value}
-                </span>
-              {/if}
             </KvRow>
           {/each}
         </Card>

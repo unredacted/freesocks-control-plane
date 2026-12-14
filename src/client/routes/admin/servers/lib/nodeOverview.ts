@@ -129,18 +129,14 @@ function layerCell(key: 'l4' | 'l7', title: string, input: WaysInput): WayCell {
       unused: true,
     };
   const sub = [
-    inUse.length > 1
-      ? `${n(inUse.length)} in use`
-      : inUse.length === 1
-        ? '1 in use'
-        : 'none in use',
-    spares.length ? plural(spares.length, 'spare') : null,
-    retiring.length ? `${n(retiring.length)} retiring` : null,
+    `Published ${n(inUse.length)}`,
+    spares.length ? `Spare ${n(spares.length)}` : null,
+    retiring.length ? `Retiring ${n(retiring.length)}` : null,
   ]
     .filter(Boolean)
     .join(', ');
   // None in use: grey, like an address the Ways in tab lists as a spare or retiring.
-  if (inUse.length === 0) return idle('Spare only', sub);
+  if (inUse.length === 0) return idle(spares.length ? 'Spare only' : 'Retiring', sub);
   const tones = inUse.map(inUseTone);
   const tone: 'ok' | 'warn' | 'bad' = tones.every((t) => t === 'bad')
     ? 'bad'
@@ -655,7 +651,12 @@ export function nodeProblems(input: ProblemsInput): NodeProblem[] {
       fact: n.text,
     });
   input.notes.forEach((text, i) =>
-    out.push({ key: `note:${i}`, severity: 'info', title: 'Transport not reached', fact: text }),
+    out.push({
+      key: `note:${i}`,
+      severity: 'info',
+      title: 'Transport setup incomplete',
+      fact: text,
+    }),
   );
   return out
     .map((p, i) => ({ p, i }))
@@ -666,3 +667,19 @@ export function nodeProblems(input: ProblemsInput): NodeProblem[] {
 /** How many rows count as warnings in the header pill (notes do not). */
 export const warningCount = (severities: readonly string[]): number =>
   severities.filter((s) => s === 'critical' || s === 'warning').length;
+
+/** The projection gives half-hour buckets, never an exact probe time. */
+export function checkAge(
+  from: string | undefined,
+  bars: readonly CheckMark[],
+  now: number,
+): string | null {
+  const i = bars.findLastIndex((mark) => mark !== 'none');
+  if (!from || i < 0) return null;
+  const minutes = Math.ceil((now - Date.parse(from)) / 60000) - i * 30;
+  if (!Number.isFinite(minutes) || minutes < 0) return null;
+  if (minutes <= 30) return 'Within 30 min';
+  return minutes < 120
+    ? `${minutes - 30}–${minutes} min ago`
+    : `About ${Math.round((minutes - 15) / 60)} h ago`;
+}
