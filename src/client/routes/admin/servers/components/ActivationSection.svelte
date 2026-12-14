@@ -53,6 +53,7 @@
   import type { NodeIntentView } from '../../../../../shared/contracts/servers';
   import ConfirmDialog from '../../edges/components/ConfirmDialog.svelte';
   import { edgesPaths } from '../../edges/lib/routes';
+  import { serversPaths } from '../lib/routes';
   import StatusDot from '../../edges/simple/StatusDot.svelte';
   import { codeOf } from '../lib/run';
   import {
@@ -372,7 +373,16 @@
             text="Front again makes new addresses: test each one, then approve go-live. Without that, it goes live again through the addresses it has."
           />
         </p>
-        <Button size="sm" variant="outline" onclick={protect}>Front again</Button>
+        <!-- Front again lives on the node's Addresses tab (it rebuilds this origin's
+             addresses); the protect sheet only fronts a node no origin covers. -->
+        {#if intent.nodeUuid}
+          <Link
+            href={`${serversPaths.node(intent.nodeUuid, { backend: slug })}&tab=ways`}
+            class="text-primary inline-flex min-h-11 items-center font-semibold hover:underline"
+          >
+            Front again from Addresses
+          </Link>
+        {/if}
       </div>
     {:else if canProtect}
       <div class="bg-card mt-3 space-y-3 rounded-md border p-3 text-sm">
