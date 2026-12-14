@@ -6,6 +6,8 @@ import {
   parseGroupList,
   poolSpread,
   poolEdit,
+  togglePoolGroup,
+  groupChoices,
   readPoolLines,
   UUID_RE,
 } from './modePools';
@@ -168,4 +170,31 @@ describe('poolEdit', () => {
       uuids: [id, U3],
     });
   });
+});
+
+test('search groups by backend or group, keeping shared IDs in both locations', () => {
+  const index = indexModeGroups(trees);
+  expect(groupChoices(index, ' privacy ').map((b) => [b.name, b.groups.length])).toEqual([
+    ['Panel A', 1],
+    ['Panel B', 1],
+  ]);
+  expect(groupChoices(index, 'PANEL-A')[0]?.groups.map((g) => g.name)).toEqual([
+    'freedom-a',
+    'privacy-a',
+  ]);
+  expect(groupChoices(index, 'missing')).toEqual([]);
+});
+
+test('deselect removes every canonical copy but preserves unrelated expert input', () => {
+  const id = 'abcdefab-1111-4111-8111-111111111111';
+  const index = indexModeGroups([
+    {
+      instance: trees[0]!.instance,
+      modeGroups: [{ groupUuid: id, name: 'Travel', membersCount: 1 }],
+    },
+  ]);
+  const text = [id, id.toUpperCase(), U3, 'bad', id].join(',');
+  expect(togglePoolGroup(text, id, index)).toBe(U3 + '\nbad');
+  expect(togglePoolGroup('', id, index)).toBe(id);
+  expect(poolEdit(togglePoolGroup(id, id, index), index).changed).toBe(false);
 });
