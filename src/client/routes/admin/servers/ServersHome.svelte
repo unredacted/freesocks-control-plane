@@ -40,6 +40,7 @@
   import AddBackendDialog from './components/AddBackendDialog.svelte';
   import AddNodeByHandDialog from './components/AddNodeByHandDialog.svelte';
   import AddNodeDialog, { type AddNodeBackend } from './components/AddNodeDialog.svelte';
+  import NodeStartDialog, { type PausedEnrollment } from './components/NodeStartDialog.svelte';
   import AdoptNodeDialog from './components/AdoptNodeDialog.svelte';
   import BackendCard from './components/BackendCard.svelte';
   import BackendSheet from './components/BackendSheet.svelte';
@@ -224,6 +225,7 @@
   );
 
   // --- dialogs and sheets
+  let paused = $state<PausedEnrollment | null>(null);
   let addFor = $state<string | null>(null);
   let addOpen = $state(false);
   let adopt = $state<{ slug: string; node: { nodeUuid: string; name: string } } | null>(null);
@@ -274,6 +276,7 @@
     setupOpen = true;
   }
   function openAdd(slug: string) {
+    closeAddNode();
     addFor = slug;
     addOpen = true;
   }
@@ -320,6 +323,9 @@
           slug: i.slug,
           name: i.name,
           modes: setup.modes,
+          adoptable: backendRows.some(
+            (row) => row.backend?.slug === i.slug && row.adoptable && canAdopt(row),
+          ),
           takenNames: [
             ...(treeOf(i.slug)?.nodes.map((n) => n.name) ?? []),
             ...(intentLists[idx]?.data?.intents.map((n) => n.name) ?? []),
@@ -329,6 +335,33 @@
     }),
   );
 
+  const requestedServer = searchParam('server');
+  const chooseEntry = $derived.by(() => {
+    const params = router.searchParams;
+    if (!params.get('step') && !params.get('mode') && !params.get('name')) return true;
+    // Allow a bookmarked activation to report progress even during a failed read.
+    if (params.get('step') === 'online') return false;
+    const target = addNodeBackends.find((b) => b.slug === requestedServer.value);
+    if (requestedServer.value) return !target?.modes.some((m) => m.placement === 'bound');
+    return !addNodeBackends.some((b) => b.modes.some((m) => m.placement === 'bound'));
+  });
+  function showAdoptable(slug: string) {
+    // Added by hand lists standalone origins. Keep the current search and
+    // filters unless they hide every node the operator could adopt.
+    const eligible = (row: NodeRow) => row.backend?.slug === slug && row.adoptable && canAdopt(row);
+    const target = { ...ADD_NODE_PARAMS, ...(multi ? { backend: slug } : {}) };
+    if (!backendRows.some(eligible)) {
+      closeAddNode();
+      toast.info('There are no nodes to adopt on the selected backends.');
+      return;
+    }
+    if (rows.some(eligible)) void showResults(target);
+    else {
+      query.value = '';
+      void showResults({ ...target, show: null, layer: null });
+    }
+    toast.info('Choose Adopt on the row of an existing backend node.');
+  }
   const readyToAdd = $derived(addNodeBackends.length > 0);
   const waitingForSetup = $derived(!readyToAdd && setupTargets.length > 0);
 
@@ -695,9 +728,28 @@
   onDone={() => invalidateServers(qc)}
 />
 
-{#if addNodeOpen}
+{#if addNodeOpen && chooseEntry}
+  <NodeStartDialog
+    backends={addNodeBackends}
+    selected={requestedServer.value}
+    entry={{
+      instances: instances.filter((i) => !backend || i.slug === backend),
+      loading: summary.isPending || (manageOn && table.kind === 'loading'),
+      failed: summary.isError || failures.length > 0,
+      manageOn,
+      observeOn,
+      onOrigin: () => setSearchParams({ ...ADD_NODE_PARAMS, add: 'origin' }),
+      onRetry: () => invalidateServers(qc),
+      resume: paused,
+    }}
+    onAdopt={showAdoptable}
+    onByHand={openAdd}
+    onClose={closeAddNode}
+  />
+{:else if addNodeOpen}
   <AddNodeDialog
     backends={addNodeBackends}
+    onPause={(value) => (paused = value)}
     onClose={closeAddNode}
     onFront={(slug, nodeUuid) =>
       setSearchParams({
@@ -707,32 +759,14 @@
         backend: slug,
         node: nodeUuid,
       })}
-    onByHand={(slug) => {
-      closeAddNode();
-      openAdd(slug);
-    }}
-    onAdopt={() => {
-      // Added by hand lists standalone origins. Keep the current search and
-      // filters unless they hide every node the operator could adopt.
-      const eligible = (row: NodeRow) => row.adoptable && canAdopt(row);
-      if (!backendRows.some(eligible)) {
-        closeAddNode();
-        toast.info('There are no nodes to adopt on the selected backends.');
-        return;
-      }
-      if (rows.some(eligible)) void showResults(ADD_NODE_PARAMS);
-      else {
-        query.value = '';
-        void showResults({ ...ADD_NODE_PARAMS, show: null, layer: null });
-      }
-      toast.info('Choose Adopt on the row of an existing backend node.');
-    }}
+    onByHand={openAdd}
+    onAdopt={showAdoptable}
   />
 {/if}
 {#if addFor && treeOf(addFor) && canWriteOn(addFor)}
   <AddNodeByHandDialog bind:open={addOpen} slug={addFor} tree={treeOf(addFor)!} />
 {/if}
-{#if adopt && treeOf(adopt.slug)}
+{#if adopt && treeOf(adopt.slug) && canWriteOn(adopt.slug) && setupOf(adopt.slug)?.state === 'ready'}
   <AdoptNodeDialog
     bind:open={adoptOpen}
     slug={adopt.slug}

@@ -32,6 +32,7 @@
     value: OriginDraft;
     disabled?: boolean;
     lockKind?: boolean;
+    registration?: boolean;
     kinds?: OriginKind[];
     onchange?: (next: OriginDraft) => void;
   }
@@ -39,6 +40,7 @@
     value = $bindable(),
     disabled = false,
     lockKind = false,
+    registration = false,
     kinds,
     onchange,
   }: Props = $props();
@@ -64,7 +66,11 @@
       hint: 'An address you enter by hand. FCP serves nothing for it, so you set up clients from the connection plan.',
     },
   ];
-  const KINDS = $derived(ALL_KINDS.filter((k) => !kinds || kinds.includes(k.id)));
+  const KINDS = $derived(
+    registration && kinds
+      ? kinds.flatMap((id) => ALL_KINDS.filter((k) => k.id === id))
+      : ALL_KINDS.filter((k) => !kinds || kinds.includes(k.id)),
+  );
   const kindHint = $derived(ALL_KINDS.find((k) => k.id === value.kind)?.hint ?? '');
 
   function patch(p: Partial<OriginDraft>) {
@@ -125,7 +131,9 @@
 
 <div class="space-y-4">
   <fieldset class="space-y-1.5" disabled={disabled || lockKind}>
-    <legend class="text-sm font-medium">Origin kind</legend>
+    <legend class="text-sm font-medium">
+      {registration ? 'What will the provider connect to?' : 'Origin kind'}
+    </legend>
     <div class="bg-muted inline-flex rounded-lg p-0.5" role="radiogroup" aria-label="Origin kind">
       {#each KINDS as k (k.id)}
         <button
@@ -144,7 +152,7 @@
         </button>
       {/each}
     </div>
-    <p class="text-muted-foreground text-xs">{kindHint}</p>
+    {#if !registration}<p class="text-muted-foreground text-xs">{kindHint}</p>{/if}
   </fieldset>
 
   {#if value.kind !== 'manual'}
@@ -262,7 +270,7 @@
     <Input
       id={`${uid}-address`}
       class="font-mono"
-      placeholder="198.51.100.10 or origin.example"
+      placeholder={registration ? 'cedar.example' : '198.51.100.10 or origin.example'}
       value={value.address}
       {disabled}
       aria-invalid={addressProblem !== null}
@@ -275,7 +283,9 @@
       class={cn('text-xs', addressProblem ? 'text-destructive' : 'text-muted-foreground')}
     >
       {addressProblem ??
-        'What edges connect to. A public IP address or hostname. Members never see it.'}
+        (registration
+          ? 'Use a public IP address or hostname. Members won’t see it.'
+          : 'What edges connect to. A public IP address or hostname. Members never see it.')}
     </p>
   </div>
 </div>

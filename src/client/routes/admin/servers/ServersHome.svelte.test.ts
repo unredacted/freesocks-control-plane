@@ -458,3 +458,54 @@ test('Back restores the name filter only for the original list entry', async () 
   input().value = '';
   input().dispatchEvent(new Event('input', { bubbles: true }));
 });
+
+test('an unready enrollment link still offers a manual origin and a way to check permissions', async () => {
+  await mount('/admin/servers/nodes?add=node&backend=panel-b&sort=name');
+  const dialog = document.querySelector('[role=dialog]')!;
+  expect(dialog.textContent).toContain('What are you adding?');
+  expect(dialog.textContent).not.toContain('Step 1 of 4');
+  expect(dialog.querySelector('a[href*="manage.enabled"]')?.getAttribute('target')).toBe('_blank');
+  const manual = [...dialog.querySelectorAll('button')].find((b) =>
+    b.textContent?.includes('An address I manage'),
+  )!;
+  manual.click();
+  await settle();
+  expect(router.searchParams.get('add')).toBe('origin');
+  expect(router.searchParams.get('backend')).toBe('panel-b');
+  expect(document.body.textContent).toContain('You distribute the connection plan');
+  expect(post).not.toHaveBeenCalled();
+});
+
+test.each(['direct', 'by-hand'])(
+  'adoption only clears a %s filter if it hides the eligible node',
+  async (show) => {
+    const summary = ANSWERS['/api/v1/admin/servers/summary'] as { config: Record<string, boolean> };
+    const path = '/api/v1/admin/servers/panel-b/setup';
+    try {
+      summary.config['manage.enabled'] = true;
+      ANSWERS[path] = { ...setup, modes: [{ name: 'Direct', slug: 'direct', placement: 'bound' }] };
+      await mount('/admin/servers/nodes?add=node&server=panel-b&sort=name&show=' + show);
+      const dialog = document.querySelector('[role=dialog]')!;
+      expect(dialog.querySelector('select')?.value).toBe('panel-b');
+      for (const path of [
+        'A new machine',
+        'An existing backend node',
+        'An address I manage myself',
+      ])
+        expect(dialog.textContent).toContain(path);
+      const adopt = [...dialog.querySelectorAll('button')].find((b) =>
+        b.textContent?.includes('An existing backend node'),
+      )!;
+      adopt.click();
+      await settle();
+      expect(router.searchParams.get('backend')).toBe('panel-b');
+      expect(router.searchParams.get('show')).toBe(show === 'direct' ? 'direct' : null);
+      expect(router.searchParams.get('sort')).toBe('name');
+      expect(router.searchParams.has('add')).toBe(false);
+      expect(post).not.toHaveBeenCalled();
+    } finally {
+      summary.config['manage.enabled'] = false;
+      ANSWERS[path] = setup;
+    }
+  },
+);

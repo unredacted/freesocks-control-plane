@@ -14,6 +14,9 @@
    * Props: open (bindable), slug, node (name + uuid), modes (the setup's), tree (the backend's)
    */
   import { useQueryClient } from '@tanstack/svelte-query';
+  import { tick } from 'svelte';
+  import ConfirmDialog from '../../edges/components/ConfirmDialog.svelte';
+  import { DIALOG_FIT, STICKY_FOOTER } from '../../edges/lib/dialogLayout';
   import Link from '@client/components/Link.svelte';
   import { serversPaths } from '../lib/routes';
   import { toast } from 'svelte-sonner';
@@ -42,6 +45,7 @@
   let mode = $state('');
   let externallyFronted = $state(false);
   let originHostname = $state('');
+  let review = $state(false);
   let busy = $state(false);
   let error = $state<string | null>(null);
   let managed = $state(false);
@@ -54,6 +58,7 @@
     const target = open ? (node?.nodeUuid ?? '') : null;
     if (target === openedFor) return;
     openedFor = target;
+    review = false;
     error = null;
     managed = false;
     mode = '';
@@ -90,17 +95,23 @@
     hostUuids = on ? [...new Set([...hostUuids, uuid])] : hostUuids.filter((u) => u !== uuid);
   };
 
+  // A refresh must never silently replace an explicit selection with automatic matching.
+  const named = $derived(candidates.filter((a) => hostUuids.includes(a.addressUuid)));
+  const changed = $derived(named.length !== hostUuids.length);
+  const ready = $derived(
+    !!node && !!picked && !managed && !changed && (!websocket || !!originHostname.trim()),
+  );
+
   async function submit() {
-    if (busy || managed || !node || !picked || (websocket && !originHostname.trim())) return;
+    if (!open || !review || busy || !ready || !node || !picked) return;
     error = null;
     busy = true;
     try {
-      const named = hostUuids.filter((u) => candidates.some((a) => a.addressUuid === u));
       const r = await adoptNode(slug, {
         nodeUuid: node.nodeUuid,
         mode,
         externallyFronted: fronted && externallyFronted,
-        ...(!fronted && named.length > 0 ? { hostUuids: named } : {}),
+        ...(!fronted && named.length > 0 ? { hostUuids: named.map((a) => a.addressUuid) } : {}),
         ...(websocket && originHostname.trim() !== ''
           ? { originHostname: originHostname.trim() }
           : {}),
@@ -111,8 +122,8 @@
           : '';
       toast.success(
         (r.addresses > 0
-          ? `${node.name} adopted with ${r.addresses} address${r.addresses === 1 ? '' : 'es'}.`
-          : `${node.name} adopted.`) + kept,
+          ? `${node.name} is now managed in ${picked.name} with ${r.addresses} address${r.addresses === 1 ? '' : 'es'}.`
+          : `${node.name} is now managed in ${picked.name}.`) + kept,
       );
       open = false;
     } catch (e) {
@@ -121,7 +132,10 @@
         ? 'FCP already manages this node. Open it to check its current settings.'
         : adoptRefusalWords(codeOf(e), modes);
     } finally {
+      review = false;
       busy = false;
+      await tick();
+      if (error) document.getElementById(uid + '-error')?.focus();
       invalidateServers(qc);
     }
   }
@@ -129,20 +143,29 @@
 
 <Dialog.Root bind:open>
   <Dialog.Content
-    class="max-h-[calc(100dvh-2rem)] overflow-y-auto [overflow-wrap:anywhere] sm:max-w-md"
+    class={`${DIALOG_FIT} grid-cols-1 wrap-anywhere sm:max-w-lg max-sm:[&_[data-slot=dialog-close]]:size-11`}
   >
-    <Dialog.Header>
-      <Dialog.Title>Adopt {node?.name ?? 'this node'}</Dialog.Title>
+    <Dialog.Header class="pe-9">
+      <Dialog.Title class="font-display text-xl font-bold">
+        Adopt {node?.name ?? 'this node'}
+      </Dialog.Title>
       <Dialog.Description>
-        Keep the current addresses on {tree?.instance.name ?? slug}. Members keep their settings.
-        Adoption does not install software on the machine.
+        Backend {tree?.instance.name ?? slug} · Existing node
       </Dialog.Description>
     </Dialog.Header>
+    <div class="bg-muted/50 space-y-2 rounded-xl border p-3 text-sm">
+      <p>
+        <b>What stays</b> · Members keep their settings. You maintain the machine. No software is installed.
+      </p>
+      <p>
+        <b>What changes</b> · FCP takes over member access, maintenance and retirement for this node.
+      </p>
+    </div>
     <form
       class="min-w-0 space-y-4"
       onsubmit={(e) => {
         e.preventDefault();
-        void submit();
+        if (ready && !busy) review = true;
       }}
     >
       <div class="space-y-1.5">
@@ -152,6 +175,8 @@
           class="bg-background min-h-11 w-full sm:min-h-9 rounded-md border px-3 py-2 text-sm"
           onchange={() => {
             hostUuids = [];
+            externallyFronted = false;
+            originHostname = '';
             if (!managed) error = null;
           }}
           bind:value={mode}
@@ -162,6 +187,19 @@
           {/each}
         </select>
       </div>
+      {#if !modes.length}
+        <p role="status">
+          No connection mode is set up.
+          <a
+            class="text-primary underline"
+            href={serversPaths.setup() + '?backend=' + encodeURIComponent(slug)}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            Review setup in a new tab
+          </a>, then return here.
+        </p>
+      {/if}
       {#if refusal}
         <!-- A warning: adopting still works, and members on Xray clients connect. -->
         <div
@@ -225,8 +263,19 @@
           </Label>
         </div>
       {/if}
+      {#if changed}
+        <p role="alert">
+          An address is no longer available. <button
+            type="button"
+            class="text-primary underline"
+            onclick={() => (hostUuids = [])}
+          >
+            Reset the selection
+          </button>
+        </p>
+      {/if}
       {#if error}
-        <p role="alert" class="text-destructive text-sm">
+        <p id={uid + '-error'} tabindex="-1" role="alert" class="text-destructive text-sm">
           {error}
           {#if managed && node}
             <Link
@@ -239,18 +288,49 @@
         </p>
       {:else if picked}
         <p class="bg-muted rounded-lg p-3 text-sm">
-          Adopting makes <strong>{node?.name}</strong> live immediately in {picked.name} mode.
+          You’ll review {picked.name} before confirming. Adoption marks the node live immediately on its
+          current addresses.
         </p>
       {/if}
-      <Dialog.Footer class="max-sm:[&_button]:min-h-11">
+      <Dialog.Footer class={`${STICKY_FOOTER} sm:flex-wrap max-sm:[&_button]:min-h-11`}>
         <Button type="button" variant="outline" onclick={() => (open = false)}>Close</Button>
-        <Button
-          type="submit"
-          disabled={busy || managed || !picked || (websocket && !originHostname.trim())}
-        >
-          Adopt and go live
-        </Button>
+        <Button type="submit" disabled={busy || !ready}>Review adoption</Button>
       </Dialog.Footer>
     </form>
+    <ConfirmDialog
+      bind:open={review}
+      title={`Adopt ${node?.name}?`}
+      body="FCP will mark this node live immediately. Members keep their current settings. There is no separate activation step."
+      confirmLabel="Confirm adoption"
+      cancelLabel="Back"
+      confirmDisabled={!ready}
+      {busy}
+      onConfirm={submit}
+    >
+      <div class="space-y-2 wrap-anywhere">
+        <b>{tree?.instance.name ?? slug} · {picked?.name}</b>
+        {#if changed || !picked}
+          <p role="alert">The selection changed. Go back and check the mode and addresses.</p>
+        {:else if fronted}
+          <p>
+            {externallyFronted
+              ? 'Your external service keeps managing the front.'
+              : 'FCP keeps the existing tested provider addresses.'}
+          </p>
+          {#if websocket}
+            <p>Origin hostname · <b>{originHostname.trim()}</b></p>
+            <p>You cannot edit this hostname after adoption.</p>
+          {/if}
+        {:else if named.length}
+          <p>FCP will use only these member addresses.</p>
+          {#each named as address (address.addressUuid)}
+            <p>{address.remark} · {address.address}:{address.port}</p>
+          {/each}
+        {:else}
+          <p>FCP will match enabled member addresses by node name or address on this mode.</p>
+        {/if}
+        {#if refusal}<p class="text-warning">{refusal.title}</p>{/if}
+      </div>
+    </ConfirmDialog>
   </Dialog.Content>
 </Dialog.Root>

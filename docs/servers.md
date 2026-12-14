@@ -1925,16 +1925,15 @@ script to that file. A POSIX `sh` script, `set -eu`, which:
 
 ### Operator steps
 
-1. Servers -> Nodes -> Add -> **Add a node**: pick the mode, then name the node (and give its
-   public IPv4 if the server is behind NAT).
-2. On **Run**, keep **On the machine**. For a WebSocket node give the email for its certificate
-   and press **Make the code**; for any other node the code is made as the tab opens.
-3. On a fresh Debian 12 or 13 server with a public address, paste the line within 30 minutes.
-   Logged in as root (a fresh server often has no `sudo`)? Leave out `sudo`. A code works once: if it expired or was already used, press **Make
-   a new code** and run the new line.
-4. Press **I ran it**. The rail says "code used HH:MM" once the installer traded the code; the
-   Online step follows the node until members can get it, as with Ansible. The dialog can be
-   closed; the node page shows the same stages.
+1. In Servers → Nodes, choose **Add a node** and **A new machine**. Select the backend
+   and mode, then name the node. Give its public IPv4 if the server is behind NAT.
+2. On **Install**, choose **On the machine**. A WebSocket node can supply a certificate email.
+   Review the target and press **Create code**. Opening the step never creates a code.
+3. On a fresh Debian 12 or 13 server with a public address, paste the command within 30 minutes.
+   Leave out `sudo` if logged in as root. If the code expired unused, choose **Make a new code**
+   and copy the new command. If the installer used it, wait for the machine to connect.
+4. Choose **Track activation** or wait for the node to register. The activation step distinguishes
+   registration, approval and member access. The node page shows progress after registration.
 5. The token the code became is on **API tokens** as "Node role: <name> on <backend>
    (installer)". Revoking it cuts the node role off on that machine.
 
@@ -2254,33 +2253,43 @@ The Settings tab has four sub-views, a row of chips under the tab bar
 
 #### Add a node
 
-Nodes -> Add -> **Add a node** (`components/AddNodeDialog.svelte`, pure logic in
-`servers/lib/addNodeFlow.ts` and `servers/lib/handToRole.ts`) is a step dialog; every step is in
-the URL (`?add=node&step=&server=&mode=&name=`), so a reload or a closed dialog resumes it.
+**Add a node** opens a choice of a new machine, an existing backend node or a manual address
+(`components/NodeStartDialog.svelte`). Backend setup and permission links open in another tab.
+Return and choose **Check again**. A manual origin works without a backend.
 
-1. **What it serves**: the mode (and the backend when there are several). A mode the backend has
-   not placed yet cannot be picked.
-2. **Name**: the node role's rule (3 to 30 lowercase letters and digits, single hyphens) and,
-   behind NAT, the machine's public IPv4 (`node_public_address`).
-3. **Run**. "With Ansible" mints a token for this node only (`admin:edges:register` with the
-   registration boundary of this backend and this name, no expiry, shown once; "Use my existing
-   token" skips it and links the same token on the Tokens page), then prints the playbook vars
+**A new machine** opens `components/AddNodeDialog.svelte` (logic in `servers/lib/addNodeFlow.ts`
+and `servers/lib/handToRole.ts`). Its URL (`?add=node&step=&server=&mode=&name=`) resumes the step.
+Closing during installation or activation also offers **Resume** on the same Nodes page.
+Only these URL fields are kept. Enter any public address or certificate email again before
+requesting another command. Changing backend or mode drops the displayed command and ignores
+pending replies. Previously copied codes retain their original scope and expiry.
+
+1. In **Connection mode**, choose a mode that the backend has placed in a pool.
+2. In **Name**, use 3 to 30 lowercase letters and digits with single hyphens. Behind NAT,
+   supply the machine's public IPv4 (`node_public_address`).
+3. In **Install**, choose **With Ansible** or **On the machine**. For Ansible, create a token
+   scoped to this backend and node name (`admin:edges:register`, no expiry, shown once) or
+   select **Use my existing token**. The dialog shows the playbook variables
    (`fcp_api_url`, `fcp_api_token` from `vault_fcp_api_token`, `fcp_remnawave_panel_slug`, and
    `remnawave_caddy_email` for a WebSocket node), one inventory line and the exact
-   `ansible-playbook ... -e operation_mode=deploy -e node_mode=... -e node_name=...` run. "On the
-   machine" is the one-line installer (§ Installing a node with one line), shown only while a node
-   role release is pinned (`src/shared/nodeRoleRelease.ts`), and then first: a single-use code
-   for this backend, mode and name (with the public address, and for a WebSocket node the
-   certificate email it asks for first), the `curl ... | sudo sh -s -- FSE-...` line with Copy
-   and the hint to leave out `sudo` as root, "Expires at HH:MM" and **Make a new code**. The code is never in the URL; once the installer
-   trades it, the line and the rail say "code used HH:MM".
-4. **Online**: five stages in plain words (the node called in, fetched its setup, checked the
-   machine, FCP's app check, members can get it), the same list the node page shows while the
-   node is on its way. A direct node ends on its approval; a fronted one on "Front this node".
+   `ansible-playbook ... -e operation_mode=deploy -e node_mode=... -e node_name=...` run.
+   **On the machine** is the default when a node role release is pinned
+   (`src/shared/nodeRoleRelease.ts`). Choose **Create code** to get a single-use command
+   for this backend, mode and name with any public address and WebSocket certificate email
+   supplied. The code stays out of the URL. The command disappears when used or expired.
+4. **Activation** follows registration, configuration download, the machine check, the app
+   check and member access. For a direct node, review and approve the addresses. For a
+   fronted node, continue with **Front this node**. The node page tracks the same stages.
 
-"Other ways" holds **Add by hand** (one node row on the backend, for a machine the role does not
-run) and **Adopt**. The latter returns to the Nodes list, where each eligible node has an
-**Adopt** action. It keeps the backend and sort, clearing filters only if they hide all eligible nodes.
+**An existing backend node** returns to the Nodes list for the chosen backend. Sorting stays
+in place. Search and filters clear only if they hide all eligible nodes. **Adopt** reviews the
+mode, address selection and any fixed origin hostname before confirmation. The node becomes
+live in FCP immediately. The admin still maintains the machine.
+
+**An address I manage myself** opens the same form as `?add=origin`. A manual origin requires
+the operator to distribute client settings. The review shows the permanent slug, target and
+optional listeners. Creating it publishes nothing. **Add a backend record** is separate, for a
+machine already configured but missing from the backend.
 
 #### Words
 
@@ -2386,7 +2395,7 @@ not a backend node row (**Added by hand**: a manual address or a whole server; a
 no panel lists any more).
 
 The header shows online nodes and people connected (`fleetLine`). **Add a node** opens the
-existing step dialog when a backend can accept a node. Otherwise the page offers the next
+choice of starting points when a backend can accept a node. Otherwise the page offers the next
 available step, such as **Set up backend**. **More** includes **Add a backend** when it is
 not already on the page, **Front a node** (`?front=1[&backend=&node=]` and `?run=<id>` for
 progress), **Add an origin by hand** (`?add=origin`) and **Read the backends now**. When
@@ -2454,11 +2463,9 @@ Closing never undoes anything: a backend once added stays, and a setup run keeps
 Backends opens this same dialog for Add a backend; its Edit is the editor with every field on one
 form.
 
-**Add a node** (with changes allowed and the backend set up) writes one node row by hand: name,
-where the backend reaches it, country, the profile it runs and the transports it serves. The
-dialog says first that the node role is the normal way a node arrives (it enrolls the machine;
-FCP writes the row, the addresses and the approval) and that this is for a machine the role does
-not run. Before anything is sent it shows the placement check: the mode groups that list each
+**Add a backend record** (with changes allowed and the backend set up) writes one node row
+for a machine the operator already configured. Review its name, address, port, country, profile
+and transports before confirming. The placement check shows the mode groups that list each
 chosen transport, and what `placements/validate` says about every mode's pool (an empty pool, a
 mode group this backend does not have, a mode group with no transport). The create is the
 ledger's node create (`POST {slug}/nodes`, sent once).
