@@ -2142,22 +2142,30 @@ section, docs/edges.md "Admin section"):
 `/admin/servers` (`edges/simple/EdgesHome.svelte`) answers "is anything wrong, and what do I do?"
 from what the other tabs already read. The pure parts are `servers/overview/fleetModel.ts` (the
 hero, the Nodes card, the country cards, Getting started, the top bar) and
-`servers/overview/overviewModel.ts` (the Action needed rows), both unit-tested. A figure not known
-is left out, never shown as 0. Top to bottom:
+`servers/overview/overviewModel.ts` (the Action needed rows), both unit-tested. `servers/overview/dataAge.ts`
+dates the contributing snapshots. Missing figures are marked unknown or left out.
 
 - **First visit.** An empty fleet has one prompt to connect a backend or continue setup.
   Both lead to `/admin/setup` so a partially configured backend resumes at the right step.
   A failed backend read never triggers first-run guidance.
-- **Fleet summary.** The headline gives nodes online and people connected. The status line
-  leads with the most urgent condition. Refresh uses the oldest read behind the figures.
-  Fronted nodes, traffic today (from 00:00 UTC) and countries with a block appear when
-  applicable. The country figure counts only countries with evidence. A known block
-  takes priority over a healthy summary. Planned restarts use the same rules as Nodes
-  and stay out of the outage count.
-- **Action needed.** The Overview shows all critical groups or the top remaining issue.
-  Review opens the fix and affected items for a group. “Show all” expands the rest of
-  the queue. Empty queues disappear. A failed read keeps its retry action.
-- **Nodes and country checks.** Two linked lists sit side by side on wide screens. The
+- **Fleet summary.** The headline gives nodes online and people connected. The oldest
+  backend reading comes from the returned trees’ successful observations and any older
+  contributing people or traffic samples. After an hour the summary shows last known
+  figures with their timestamp. **Data sources** names each backend and distinguishes
+  observations, failed attempts, provider account tests and cache reads. Inactive backends
+  are excluded. **Reload overview** reads saved data. **Refresh backend** makes the
+  rate-limited read of one active, observable backend with `admin:servers:read`.
+  Incomplete reads mark affected figures partial or unknown and keep retries available.
+  The country figure counts only countries with evidence. Planned restarts stay out of
+  the outage count.
+- **Needs attention.** Within each severity, delivery loss comes before maintenance.
+  The Overview shows all critical groups or the first warning. Review opens the affected
+  items and their next checks. A held replacement links to the node’s **Ways in** tab,
+  where **Automatic replacement is held** contains **Resume**. Notes expand separately.
+  Critical issues have a compact Fleet panel with links to Nodes and Countries, a common
+  diagnosis when one applies and traffic today when available.
+- **Nodes and country checks.** On a quiet fleet or with **24 h history** open, the
+  two linked lists sit side by side on wide screens. The
   first five nodes show the most urgent cause and a short next step in place of routine
   metadata. Where every node needs a config profile or every node needs a transport,
   the fix appears once above the rows and each row identifies its backend. Healthy rows
@@ -2188,19 +2196,19 @@ a node is fronted. It offers the next task (choose countries, connect an account
 a node), with the readiness checklist under “View requirements”.
 
 **One problem count.** The Overview and the fleet chip on the other tabs count
-the same groups, including notes and excluding “For later”. The verdict highlights the
+the same critical and warning groups. Notes and “For later” are separate. The verdict highlights the
 highest priority condition using the same `fleetModel.ts` `actionSummary`. Both the Overview and the
 top bar build that list with `servers/lib/actionNeeded.svelte.ts` from the same cached queries
-(each renders one `BackendFeed` per backend), never a second way of counting; the chip's dots
+(each renders one `BackendFeed` per active observable backend), never a second way of counting; the chip's dots
 are still one per node. With an empty queue, red or amber nodes still give
 “Check nodes” and a matching severity on the Overview. An incomplete check reads “Not all read”. `fleetModel.test.ts` "one problem count" pins it.
 
 **One node count.** The headline and offline verdict use `fleetModel.ts` `fleetNodeCounts`
-over the Nodes card’s own rows (`buildNodeRows`). Every listed row counts, an origin
+over the Nodes card’s own rows (`buildNodeRows`). Every listed Overview row counts, an origin
 added by hand included. A panel node is online when its panel says so (a switched-off node is
 listed, never offline); an origin added by hand by its checks (green or amber online, red
-offline); a node or origin of a panel that could not be read is listed but neither, and with
-nothing known the hero says "Node status could not be read". `nodesTable.test.ts` "one node
+offline); a failed read retains the dated snapshot if one exists, marked partial. Without a
+snapshot its status is unknown. `nodesTable.test.ts` "one node
 count" and the Overview test pin it.
 
 **The top bar** (`components/ServersTopbar.svelte`, above the tab bar on every Servers page):

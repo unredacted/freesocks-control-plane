@@ -41,12 +41,13 @@ export interface Stat {
   value: string | number | null;
   unit?: string;
   sub?: string;
+  qualifier?: string;
 }
 
 // --- the problem count ------------------------------------------------------------------------------
 
 /**
- * How many lines Action needed lists ("For later" left out), by severity. The
+ * Count issues by kind. Notes have their own count and never add to the total. The
  * Overview and the fleet chip on the other tabs use the same total.
  */
 export interface ActionSummary {
@@ -63,16 +64,13 @@ export function actionSummary(severities: readonly Severity[]): ActionSummary {
   const warnings = severities.filter((s) => s === 'warning').length;
   const notes = severities.length - critical - warnings;
   return {
-    total: severities.length,
+    total: critical + warnings,
     critical,
     warnings,
     notes,
     tone: critical > 0 ? 'bad' : warnings > 0 ? 'warn' : notes > 0 ? 'info' : 'muted',
   };
 }
-
-/** "1 to look at", "10 to look at": the count's words, the same everywhere. */
-export const toLookAt = (n: number) => `${n.toLocaleString('en')} to look at`;
 
 // --- the verdict ------------------------------------------------------------------------------------
 
@@ -84,10 +82,11 @@ export interface VerdictInput {
   nodes: { online: number; total: number; offline?: number } | null;
   /** The severity of each Action needed line ("For later" left out). */
   severities: readonly Severity[];
-  /** A source could not be read (edge attention): never "All working" with nothing behind it. */
+  /** A failed contributing read prevents a healthy verdict. */
   incomplete: boolean;
   /** A backend's panel could not be read. */
   nodesUnread: boolean;
+  stale?: boolean;
   /** Any backend at all. */
   anyBackend: boolean;
 }
@@ -114,11 +113,12 @@ export function overviewVerdict(v: VerdictInput): Verdict {
   const a = actionSummary(v.severities);
   const nodes = v.nodes && v.nodes.total > 0 ? v.nodes : null;
   const offline = nodes ? (nodes.offline ?? nodes.total - nodes.online) : 0;
-  if (nodes && nodes.online === 0 && offline > 0 && !v.nodesUnread)
+  if (nodes && nodes.online === 0 && offline > 0 && !v.nodesUnread && !v.stale && !v.incomplete)
     return { tone: 'bad', label: 'No nodes online' };
   if (a.critical > 0) return { tone: 'bad', label: plural(a.critical, 'critical issue') };
   if (v.nodesUnread) return { tone: 'warn', label: 'Backend data incomplete' };
   if (v.incomplete) return { tone: 'warn', label: 'Some checks unavailable' };
+  if (v.stale) return { tone: 'warn', label: 'Last known status' };
   if (offline > 0) return { tone: 'warn', label: `${plural(offline, 'node')} offline` };
   const warning = nodeWarning(v.tones ?? []);
   if (warning?.tone === 'bad') return warning;
@@ -182,16 +182,22 @@ export function overviewHeadline(h: {
   nodes: { online: number; total: number } | null;
   people: number | null;
   nodesUnread: boolean;
+  partial?: boolean;
+  lastKnown?: boolean;
 }): Stat[] {
   const n = h.nodes;
-  if (!n || !n.total)
-    return [
-      { label: h.nodesUnread ? 'Node status could not be read' : 'No nodes yet', value: null },
-    ];
+  if ((!n || !n.total) && !h.nodesUnread) return [{ label: 'No nodes yet', value: null }];
+  const qualifier = h.partial ? 'Partial' : h.lastKnown ? 'Last known' : undefined;
   const stats: Stat[] = [
-    { label: 'Nodes online', value: n.online, unit: 'of ' + n.total.toLocaleString('en') },
+    {
+      label: 'Nodes online',
+      value: n?.online ?? null,
+      unit: n ? 'of ' + n.total.toLocaleString('en') : undefined,
+      qualifier,
+    },
   ];
-  if (h.people !== null) stats.push({ label: 'People connected', value: h.people });
+  if (h.people !== null || h.nodesUnread)
+    stats.push({ label: 'People connected', value: h.people, qualifier });
   return stats;
 }
 
@@ -230,17 +236,30 @@ export interface StatsInput {
   /** Bytes moved today over every node that reports it (null: none does). */
   trafficToday: number | null;
   countries: readonly CountryCardInput[] | null;
+  frontedFailed?: boolean;
+  countriesFailed?: boolean;
+  trafficQualifier?: string;
 }
 
-/** Up to three stats; one whose number is not known is left out. */
+/** Up to three stats. A failed source gets an explicit unknown or last known value. */
 export function heroStats(s: StatsInput): Stat[] {
   const out: Stat[] = [];
-  if (s.nodes && s.nodes.total > 0 && s.fronted !== null && s.fronted > 0)
-    out.push({ label: 'Fronted nodes', value: s.fronted });
+  if (s.frontedFailed || (s.nodes && s.nodes.total > 0 && s.fronted !== null && s.fronted > 0))
+    out.push({
+      label: 'Fronted nodes',
+      value: s.fronted,
+      qualifier: s.frontedFailed ? 'Last known' : undefined,
+    });
   if (s.trafficToday !== null) {
     const [num, unit] = formatBytes(s.trafficToday).split(' ');
-    out.push({ label: 'Traffic today', value: num ?? null, unit, sub: 'since 00:00 UTC' });
-  }
+    out.push({
+      label: 'Traffic today',
+      value: num ?? null,
+      unit,
+      sub: 'since 00:00 UTC',
+      qualifier: s.trafficQualifier,
+    });
+  } else if (s.trafficQualifier) out.push({ label: 'Traffic today', value: null });
   const checked = s.countries?.filter(hasCountryResult);
   if (checked?.length) {
     const blocked = checked.filter(countryBlocks);
@@ -248,6 +267,11 @@ export function heroStats(s: StatsInput): Stat[] {
     out.push({
       label: 'Countries with a block',
       value: blocked.length,
+      qualifier: s.countriesFailed
+        ? 'Last known'
+        : checked.length !== s.countries?.length
+          ? 'Partial'
+          : undefined,
       unit: `of ${checked.length}${checked.length === s.countries?.length ? '' : ' checked'}`,
       sub:
         names.length === 0
@@ -256,7 +280,7 @@ export function heroStats(s: StatsInput): Stat[] {
             ? names.join(', ')
             : `${names.slice(0, 2).join(', ')} and ${names.length - 2} more`,
     });
-  }
+  } else if (s.countriesFailed) out.push({ label: 'Countries with a block', value: null });
   return out;
 }
 
@@ -548,11 +572,12 @@ export function fleetChipWords(
   tones: readonly UiTone[],
   incomplete: boolean,
 ): { label: string; tone: UiTone } {
-  if (a.total > 0) return { label: toLookAt(a.total), tone: a.tone };
+  if (a.total > 0) return { label: plural(a.total, 'issue'), tone: a.tone };
   if (tones.length === 0) return { label: 'No nodes', tone: 'muted' };
   if (incomplete) return { label: 'Not all read', tone: 'muted' };
   const warning = nodeWarning(tones);
   if (warning) return { label: 'Check nodes', tone: warning.tone };
+  if (a.notes) return { label: plural(a.notes, 'note'), tone: 'info' };
   if (tones.includes('ok')) return { label: 'All working', tone: 'ok' };
   return { label: 'Not checked yet', tone: 'muted' };
 }

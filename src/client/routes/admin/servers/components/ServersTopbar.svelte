@@ -3,7 +3,7 @@
    * The Servers top bar, above the tab bar on every Servers page: a search box
    * (nodes, censored countries, addresses; ⌘K or Ctrl+K opens it from
    * anywhere in the section) and, outside Overview, the fleet chip (one dot per node, then the
-   * Action needed count, "3 to look at", or "All working"), which opens the
+   * Action needed count, "3 issues", or "All working"), which opens the
    * Overview when something is listed, else the Nodes tab.
    *
    * Reads the fleet through lib/fleet.svelte.ts and the Action needed list
@@ -27,7 +27,9 @@
   const tones = $derived(fleetTones(fleet.rows));
 
   const servers = serverSummaryQuery();
-  const feedBackends = $derived((servers.data?.instances ?? []).filter((i) => i.observable));
+  const feedBackends = $derived(
+    (servers.data?.instances ?? []).filter((i) => i.observable && i.isActive),
+  );
   const reports = $state<Record<string, BackendReport>>({});
   function onBackendReport(slug: string, report: BackendReport | null) {
     if (report) reports[slug] = report;
@@ -110,7 +112,9 @@
     <FleetChip
       {tones}
       {words}
-      href={action.summary.total > 0 ? serversPaths.overview() : serversPaths.nodes()}
+      href={action.summary.total > 0 || action.summary.notes > 0
+        ? serversPaths.overview()
+        : serversPaths.nodes()}
       class="ms-auto"
     />
   {/if}
