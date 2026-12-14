@@ -5302,7 +5302,8 @@ follows the name on a rename (§ Renaming a list).
   refused and off-network names. **Not in use** includes retired names and lists without a transport.
   "What a member gets" is folded at the foot (`names/MemberSample.svelte` with the
   country fixed, `GET sni/sample`). When the member's first SNI shares one priority with other
-  SNIs of the order that applies (the country's, else Everywhere's), a line under it names them and,
+  SNIs of the order that applies (the country's, else Everywhere's) that the same port can hand
+  out (what it handed, and what it lists as also eligible), a line under it names them and,
   when the order puts another SNI first, says that the tie is why; only for a mode whose SNIs follow
   the country, since another mode reads no order. A click on an SNI opens its sheet (`names/NameSheet.svelte`,
   `?sni=`): where it stands, its check against the cover site, each censored country (who marked it,

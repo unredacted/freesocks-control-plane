@@ -34,7 +34,7 @@
     sampleLine,
     skipWords,
   } from './lib/sampleWords';
-  import { sampleTieWords } from './lib/ties';
+  import { sampleTieWords, usableOn } from './lib/ties';
   import { sniErrorWords } from './lib/words';
 
   let {
@@ -81,8 +81,8 @@
     }));
   const countryOrder = orderQuery(() => s?.country ?? EVERYWHERE);
   const everywhereOrder = orderQuery(() => EVERYWHERE);
-  const tieOf = (first: string) =>
-    ordered ? sampleTieWords(first, [countryOrder.data, everywhereOrder.data]) : null;
+  const tieOf = (first: string, on: SniSamplePort) =>
+    ordered ? sampleTieWords(first, [countryOrder.data, everywhereOrder.data], usableOn(on)) : null;
 </script>
 
 <Card label="What a member gets" icon={UserRound} class="text-sm [overflow-wrap:anywhere]">
@@ -208,7 +208,7 @@
                   {endpointWords(e)}
                 </p>
                 {#if e.names.length}
-                  {@const tie = e.first ? tieOf(e.names[0]!) : null}
+                  {@const tie = e.first ? tieOf(e.names[0]!, p) : null}
                   <!-- One priority shared: why this member's first SNI is not the order's first. -->
                   <ol
                     class="font-mono text-[13px]"

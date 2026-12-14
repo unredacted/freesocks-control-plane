@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import type { SniPreferenceView } from '../../../../../../shared/contracts/sniPreferences';
-import { bandsOf, preferenceBand, sampleTieWords, tieGroups, tieWords } from './ties';
+import { bandsOf, preferenceBand, sampleTieWords, tieGroups, tieWords, usableOn } from './ties';
 
 describe('preferenceBand', () => {
   test('bands of spread, as the server counts them', () => {
@@ -52,14 +52,22 @@ describe('sampleTieWords', () => {
     names: names.map(([name, state = 'active'], i) => ({ name, rank: i + 1, state })),
   });
   const ir = order('IR', [['a.example'], ['b.example'], ['c.example'], ['d.example']]);
+  const ALL = new Set([
+    'a.example',
+    'b.example',
+    'c.example',
+    'd.example',
+    'x.example',
+    'y.example',
+  ]);
 
   test('first pick is not the first of the order: says why', () => {
-    expect(sampleTieWords('b.example', [ir])).toBe(
+    expect(sampleTieWords('b.example', [ir], ALL)).toBe(
       'Tied: b.example shares one priority with a.example and c.example. That is why it comes before a.example, first in the order. Each member gets tied SNIs in their own order.',
     );
   });
   test('first pick is the first of the order: another member may differ', () => {
-    expect(sampleTieWords('a.example', [ir])).toBe(
+    expect(sampleTieWords('a.example', [ir], ALL)).toBe(
       'Tied: a.example shares one priority with b.example and c.example. Another member may get b.example or c.example first.',
     );
   });
@@ -69,17 +77,39 @@ describe('sampleTieWords', () => {
       ['b.example', 'blocked_there'],
       ['c.example', 'unusable'],
     ]);
-    expect(sampleTieWords('a.example', [o])).toBeNull();
+    expect(sampleTieWords('a.example', [o], ALL)).toBeNull();
   });
   test('alone in its band, or in no order: nothing to say', () => {
-    expect(sampleTieWords('d.example', [ir])).toBeNull();
-    expect(sampleTieWords('x.example', [ir])).toBeNull();
+    expect(sampleTieWords('d.example', [ir], ALL)).toBeNull();
+    expect(sampleTieWords('x.example', [ir], ALL)).toBeNull();
     expect(
-      sampleTieWords('a.example', [order('IR', [['a.example'], ['b.example']], 1)]),
+      sampleTieWords('a.example', [order('IR', [['a.example'], ['b.example']], 1)], ALL),
     ).toBeNull();
   });
+  test('only names this port can hand out tie with it', () => {
+    // a.example is in use, but on another transport: not a choice here.
+    expect(sampleTieWords('b.example', [ir], new Set(['b.example', 'c.example']))).toBe(
+      'Tied: b.example shares one priority with c.example. Another member may get c.example first.',
+    );
+    expect(sampleTieWords('b.example', [ir], new Set(['b.example']))).toBeNull();
+  });
+
+  test('a port can hand out what it handed and what it lists as also eligible', () => {
+    expect(
+      [
+        ...usableOn({
+          handed: ['a.example'],
+          notHanded: [
+            { name: 'b.example', reason: 'outside_slots' },
+            { name: 'c.example', reason: 'blocked' },
+          ],
+        }),
+      ].sort(),
+    ).toEqual(['a.example', 'b.example']);
+  });
+
   test('falls back to Everywhere when the country does not rank it', () => {
     const all = order('*', [['x.example'], ['y.example']]);
-    expect(sampleTieWords('y.example', [ir, all])).toContain('first in the order');
+    expect(sampleTieWords('y.example', [ir, all], ALL)).toContain('first in the order');
   });
 });

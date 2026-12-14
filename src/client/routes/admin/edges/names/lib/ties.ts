@@ -10,7 +10,8 @@
  *   preferenceBand(place, spread)   the band of a place
  *   tieGroups(places, spread)       per row: the band it opens, or null
  *   tieWords(from, to)              the line over a band
- *   sampleTieWords(first, orders)   the sample's line when its first pick is tied
+ *   usableOn(port)                  the names one sampled port can hand out
+ *   sampleTieWords(first, orders, usable)   the sample's line when its first pick is tied
  */
 import type { SniPreferenceView } from '../../../../../../shared/contracts/sniPreferences';
 
@@ -62,22 +63,45 @@ const joined = (names: readonly string[], word: 'and' | 'or') =>
     : `${names.slice(0, -1).join(', ')} ${word} ${names[names.length - 1]}`;
 
 /**
- * The sample member's first SNI when it shares a band with other usable names
- * of the order that applies (the country's when it ranks the name, else
- * Everywhere's): which names rotate with it, and, when the order puts another
- * name first, that this is why. Null when the first pick has a band of its own
- * or is in no order.
+ * The names one sampled port can hand out (`GET sni/sample`): every name it
+ * handed, and those it lists as "also eligible" (`outside_slots`). Selection
+ * ranks only these, so a preferred name that is in use on another transport
+ * does not tie here. A port whose list of reasons was cut short may leave
+ * some eligible names out: the tie line then says less, never something wrong.
+ */
+export function usableOn(port: {
+  handed: readonly string[];
+  notHanded: readonly { name: string; reason: string }[];
+}): ReadonlySet<string> {
+  return new Set([
+    ...port.handed,
+    ...port.notHanded.filter((n) => n.reason === 'outside_slots').map((n) => n.name),
+  ]);
+}
+
+/**
+ * The sample member's first SNI when it shares a band with other names of the
+ * order that applies (the country's when it ranks the name, else
+ * Everywhere's) that this port can hand out (`usable`): which names rotate
+ * with it, and, when the order puts another of them first, that this is why.
+ * Null when the first pick has a band of its own here or is in no order.
  */
 export function sampleTieWords(
   first: string,
   orders: readonly (SniPreferenceView | null | undefined)[],
+  usable: ReadonlySet<string>,
 ): string | null {
   for (const o of orders) {
     const me = o?.names.find((n) => n.name === first);
     if (!o || !me) continue;
     const band = preferenceBand(me.rank, o.spread);
     const tied = o.names
-      .filter((n) => n.state === 'active' && preferenceBand(n.rank, o.spread) === band)
+      .filter(
+        (n) =>
+          n.state === 'active' &&
+          (n.name === first || usable.has(n.name)) &&
+          preferenceBand(n.rank, o.spread) === band,
+      )
       .sort((a, b) => a.rank - b.rank);
     const others = tied.filter((n) => n.name !== first).map((n) => n.name);
     if (others.length === 0) return null;

@@ -201,6 +201,8 @@ describe('what a member gets', () => {
         {
           ...port('busy', 3),
           endpoints: [endpoint(true, ['b.example', 'd.example']), endpoint(false, ['a.example'])],
+          handed: ['b.example', 'd.example', 'a.example'],
+          notHanded: [{ name: 'c.example', reason: 'outside_slots', code: null }],
         },
       ],
     });
