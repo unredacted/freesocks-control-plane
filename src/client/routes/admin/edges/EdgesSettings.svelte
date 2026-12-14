@@ -161,7 +161,11 @@
         !changedOnly ||
         (r.kind === 'sni'
           ? sni.data?.config.enabled
-          : 'path' in r && changedFromDefault(form.base, defaults, [r.path])),
+          : changedFromDefault(form.base, defaults, [
+              ...('path' in r ? [r.path] : []),
+              // A line that covers a topic knob (automation: `autoRotate`) is changed with it.
+              ...(r.covers ?? []),
+            ])),
     ),
   );
   const matches = $derived(view.total + onEveryday.length);

@@ -137,6 +137,25 @@ test('Backends, Mode pools, Logging privacy and Egress routes are tabs of one pa
   );
 });
 
+test('Egress routes stays mounted behind the other tabs, so its draft survives a switch', async () => {
+  rows = [];
+  await show('', 'egress');
+  const card = () =>
+    [...document.querySelectorAll('[hidden]')].find((el) =>
+      el.textContent?.includes('Egress routes'),
+    );
+  expect(card()).toBeUndefined();
+  const egress = [...document.querySelectorAll('[data-slot="card-head"]')].find((el) =>
+    el.textContent?.includes('Egress routes'),
+  );
+  document.querySelector<HTMLAnchorElement>('a[href$="tab=logging"]')!.click();
+  flushSync();
+  await tick();
+  expect(card()).toBeTruthy();
+  // The same element, not a new one: nothing was unmounted.
+  expect(egress?.isConnected).toBe(true);
+});
+
 test('a tab link drops the other tab query and a ready panel links to Nodes', async () => {
   ready = true;
   await show('sample', 'logging');

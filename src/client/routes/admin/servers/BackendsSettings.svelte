@@ -9,7 +9,9 @@
    *   Logging privacy  the node logging check, for every backend (components/LoggingPrivacyCard.svelte)
    *   Egress routes    sites sent out through WARP, for every backend (components/EgressRoutesCard.svelte)
    *
-   * A tab is `?tab=` on the same page, so switching keeps the page mounted. The
+   * A tab is `?tab=` on the same page, so switching keeps the page mounted, and
+   * Egress routes stays mounted (hidden) so an unsaved sites list survives a tab
+   * switch. The
    * old `/settings/mode-pools` and `?tools=global` addresses redirect here
    * (lib/legacyRoutes.ts).
    */
@@ -42,8 +44,8 @@
   <PoolsPage />
 {:else if tab === 'logging'}
   <LoggingPrivacyCard />
-{:else if tab === 'egress'}
-  <EgressRoutesCard />
-{:else}
+{:else if tab === 'backends'}
   <BackendsPage />
 {/if}
+<!-- Kept mounted: its sites list is a local draft with no leave guard, so another tab must not drop it. -->
+<div hidden={tab !== 'egress'}><EgressRoutesCard /></div>

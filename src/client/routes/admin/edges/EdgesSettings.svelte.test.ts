@@ -196,6 +196,14 @@ describe('Settings', () => {
     expect(document.querySelector('[aria-label^="Reset Retiring time"]')).toBeTruthy();
   });
 
+  test('changed only shows the Common line that covers a changed knob', async () => {
+    await mount('/admin/servers/settings?changed=1', configView({ autoRotate: true }));
+    expect(byField('automation')?.getAttribute('href')).toBe(
+      '/admin/servers/settings?field=automation',
+    );
+    expect(byField('autoRotate')).toBeNull();
+  });
+
   test('says so when nothing matches', async () => {
     const t = await mount('/admin/servers/settings?q=zzzzqqqq');
     expect(t).toContain('No setting here matches. Try another word.');
