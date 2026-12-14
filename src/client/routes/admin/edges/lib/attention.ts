@@ -12,7 +12,7 @@
  *
  * Exports: attentionTarget(item), ATTENTION_ACTION_PLAN, attentionCallable(item),
  *          attentionSubject(item), attentionWho(item), attentionFactsLine(item),
- *          attentionHeading(item),
+ *          attentionHeading(item), attentionOpensNodeOnly(item),
  *          attentionActionLabel(item), AttentionPlan, AttentionConfirmCopy.
  */
 import { transportName } from '../../../../lib/transportName';
@@ -227,6 +227,18 @@ export function attentionTarget(item: AttentionItem): string {
   }
 }
 
+/**
+ * The row's button only opens the node's own page, with nothing picked on it
+ * (no tab, address, run or test). On that node's page such a button is a link
+ * to where the operator already is, so the row shows none.
+ */
+export function attentionOpensNodeOnly(item: AttentionItem): boolean {
+  const slug = item.relaySlug;
+  if (!slug || ATTENTION_ACTION_PLAN[item.action].type !== 'navigate') return false;
+  const target = attentionTarget(item);
+  return target === edgesPaths.relay(slug) || target === edgesPaths.node(slug);
+}
+
 /** A string fact of the item, or null. */
 function factString(item: AttentionItem, key: string): string | null {
   const v = item.facts[key];
@@ -282,6 +294,12 @@ export function attentionFactsLine(item: AttentionItem, opts: { brief?: boolean 
   const num = (k: string): number | null => (typeof f[k] === 'number' ? (f[k] as number) : null);
   const str = (k: string): string | null =>
     typeof f[k] === 'string' && f[k] !== '' ? (f[k] as string) : null;
+  // A stuck address: which one, and whether members are given it.
+  const host = str('host');
+  if (host !== null) out.push(host);
+  if (f['served'] === false) out.push('Not given to members');
+  // Folded in (attentionFold.ts): the same address is still billed.
+  if (f['billed'] === true) out.push('Still billed at the provider');
   const name = str('name');
   const location = str('location');
   if (name !== null) out.push(location ? `Account ${name}, ${location}` : `Account ${name}`);
@@ -334,7 +352,7 @@ export function attentionFactsLine(item: AttentionItem, opts: { brief?: boolean 
   const failures = num('failures');
   if (failures !== null) out.push(`${failures} failed calls in a row`);
   const edges = num('edges');
-  if (edges !== null) out.push(`${edges} ${edges === 1 ? 'edge' : 'edges'}`);
+  if (edges !== null) out.push(`${edges} ${edges === 1 ? 'address' : 'addresses'}`);
   const minutes = num('minutes');
   if (minutes !== null) out.push(`running ${durationLabel(minutes * 60_000)}`);
   const suspected = num('suspected');
@@ -396,6 +414,12 @@ export function attentionFactsLine(item: AttentionItem, opts: { brief?: boolean 
   if (Array.isArray(countries) && countries.length > 0) {
     const codes = countries.filter((c): c is string => typeof c === 'string').slice(0, 6);
     if (codes.length > 0) out.push(`in ${codes.join(', ')}`);
+  }
+  // Folded in (attentionFold.ts): the countries an address check could not reach it from.
+  const unreachableIn = f['unreachableIn'];
+  if (Array.isArray(unreachableIn) && unreachableIn.length > 0) {
+    const codes = unreachableIn.filter((c): c is string => typeof c === 'string').slice(0, 6);
+    if (codes.length > 0) out.push(`unreachable from ${codes.join(', ')}`);
   }
   // A front: where only its name is blocked, and where its whole domain is.
   const codesOf = (k: string): string[] =>

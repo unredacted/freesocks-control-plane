@@ -399,6 +399,15 @@
     }
     return networksWords(worst);
   };
+  const originStatus = $derived(relaySlug ? statusOf(attention.data?.origins, relaySlug) : null);
+  const edgeItems = $derived(
+    relaySlug ? (attention.data?.items ?? []).filter((i) => i.relaySlug === relaySlug) : [],
+  );
+  // The last automatic replacement failed and its alert is up: what Checks says to do.
+  const lastFailure = $derived.by(() => {
+    const failed = edgeItems.find((i) => i.kind === 'rotation_failed');
+    return failed ? (failed.code ?? '') : null;
+  });
   const matrix = $derived<MatrixRow[]>(
     node
       ? checkMatrix({
@@ -411,6 +420,7 @@
           networks: networksOf,
           frontedOf: reachOfTag,
           auto: relay?.autoRotate ?? false,
+          failed: lastFailure,
         }).map((row) =>
           groups.some((g) => g.rows.some((r) => r.unassigned && r.transport.tag === row.tag))
             ? {
@@ -435,10 +445,7 @@
     else if (r.todo.action === 'groups') setSearchParams({ backend: slug, review: 'groups' });
     else if (r.todo.action === 'transport') pickTab('transports');
   }
-  const originStatus = $derived(relaySlug ? statusOf(attention.data?.origins, relaySlug) : null);
-  const edgeItems = $derived(
-    relaySlug ? (attention.data?.items ?? []).filter((i) => i.relaySlug === relaySlug) : [],
-  );
+
   // A reply parsed by an older client may lack the numbers: every line is then left out.
   const numbers = $derived(node?.numbers ?? NODE_NUMBERS_UNKNOWN);
   const ops = opsQuery(

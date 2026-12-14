@@ -6,6 +6,7 @@ import {
   attentionActionLabel,
   attentionFactsLine,
   attentionHeading,
+  attentionOpensNodeOnly,
   attentionSubject,
   attentionTarget,
   type AttentionItem,
@@ -328,6 +329,32 @@ describe('attention', () => {
     });
     // A rebalance unpublishes an edge members may be using: disruptive, so confirmed.
     expect(confirmed.sort()).toEqual(['provision', 'publish', 'rebalance', 'rotate', 'thaw']);
+  });
+  it('words a stuck address and the facts folded into a row', () => {
+    expect(
+      attentionFactsLine(
+        item({
+          kind: 'needs_operator',
+          facts: { host: 'a.example.net', served: false, billed: true },
+        }),
+      ),
+    ).toBe('a.example.net · Not given to members · Still billed at the provider');
+    expect(
+      attentionFactsLine(item({ kind: 'block_suspected', facts: { unreachableIn: ['CN', 'IR'] } })),
+    ).toBe('unreachable from CN, IR');
+    expect(attentionFactsLine(item({ kind: 'billable_idle', facts: { edges: 2 } }))).toBe(
+      '2 addresses',
+    );
+  });
+  it("knows a button that only opens the node's own page", () => {
+    // The node page itself: no button there.
+    expect(attentionOpensNodeOnly(item({ action: 'open_relay' }))).toBe(true);
+    expect(attentionOpensNodeOnly(item({ action: 'require_edges' }))).toBe(false); // a call
+    expect(attentionOpensNodeOnly(item({ action: 'open_setup' }))).toBe(true);
+    // A run, an address or a tab picked on it is somewhere else.
+    expect(attentionOpensNodeOnly(item({ action: 'open_relay', rotationId: 'rot1' }))).toBe(false);
+    expect(attentionOpensNodeOnly(item({ action: 'open_edge', edgeId: 'e1' }))).toBe(false);
+    expect(attentionOpensNodeOnly(item({ action: 'open_account', accountId: 'a1' }))).toBe(false);
   });
   it('renders only known facts', () => {
     expect(

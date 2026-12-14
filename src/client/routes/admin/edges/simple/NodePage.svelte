@@ -206,8 +206,10 @@
   });
   const matrix = $derived.by<MatrixRow[]>(() => {
     const now = Date.now();
+    const failed = edgeItems.find((i) => i.kind === 'rotation_failed');
     return addressMatrix({
       auto: relay?.autoRotate ?? false,
+      failed: failed ? (failed.code ?? '') : null,
       transports: (listenersQ.data?.listeners ?? [])
         .filter((l) => !l.retired)
         .map((l) => ({

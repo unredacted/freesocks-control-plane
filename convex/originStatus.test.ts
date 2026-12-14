@@ -206,7 +206,7 @@ describe('the attention response carries the one origin status', () => {
     expect(setup.delivery).toEqual({ kind: 'dark', code: 'relay_missing' });
   });
 
-  test('a stuck retiring address stays critical in the list, but the node it left is not red', async () => {
+  test('a stuck retiring address is a warning in the list and the node it left is not red', async () => {
     const t = convexTest(schema, modules);
     const f = await seedEdgeFixture(t);
     await t.run((ctx) => upsertSettingRow(ctx, 'edge.render.enabled', 'true'));
@@ -224,9 +224,12 @@ describe('the attention response carries the one origin status', () => {
       }),
     );
     let a = AttentionResponse.parse(await t.query(internal.edgeOperator.attention, {}));
+    // Members are not given it: the list and the node say the same (still alerted,
+    // lib/alertMessages.ts WARNING_KINDS).
     expect(a.items.find((i) => i.kind === 'needs_operator')).toMatchObject({
-      severity: 'critical',
+      severity: 'warning',
       edgeId: old.edgeId,
+      facts: { host: '198.51.100.9', served: false },
     });
     expect(a.origins[0].status).toMatchObject({
       kind: 'needs-you',
@@ -240,6 +243,7 @@ describe('the attention response carries the one origin status', () => {
     });
     a = AttentionResponse.parse(await t.query(internal.edgeOperator.attention, {}));
     expect(a.origins[0].status).toMatchObject({ dot: 'red', code: 'needs_operator' });
+    expect(a.items.find((i) => i.kind === 'needs_operator')?.severity).toBe('critical');
   });
 
   test('a finished run no longer counts, and an empty fleet says so', async () => {

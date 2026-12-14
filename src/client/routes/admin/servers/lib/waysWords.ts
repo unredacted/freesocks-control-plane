@@ -31,7 +31,7 @@
  *   checkTodo(input)                       the row's "What to do"
  *   WAYS_WORDS, CHECKS_WORDS, LEGEND
  */
-import type { Tone } from '@client/lib/edgeCodes';
+import { codeLabel, type Tone } from '@client/lib/edgeCodes';
 import { countryName } from '@client/lib/countries';
 import type { CheckMark } from '@shared/contracts/servers';
 import type { PillKind } from '../ui/parts';
@@ -392,8 +392,14 @@ export function checkTodo(input: {
   fronted: boolean | null;
   /** Automatic replacement is on for the node. */
   auto: boolean;
+  /**
+   * The node's last automatic replacement failed and the alert for it is still
+   * up: its reason code ('' when the server gave none). Absent: none failed.
+   */
+  failed?: string | null;
 }): CheckTodo {
   const { app, blockedIn, someIn, fronted, auto } = input;
+  const failed = input.failed ?? null;
   if (app && app.tone !== 'ok')
     return {
       title: 'Look at the transport',
@@ -412,9 +418,11 @@ export function checkTodo(input: {
     if (fronted)
       return {
         title: 'Replace the address',
-        body: auto
-          ? `${where} A fresh address usually works again for days. FCP replaces it on its own when the block holds.`
-          : `${where} A fresh address usually works again for days. Automatic replacement is off, so replace it here.`,
+        body: !auto
+          ? `${where} A fresh address usually works again for days. Automatic replacement is off, so replace it here.`
+          : failed !== null
+            ? `${where} FCP tried to replace it and the last try failed${failed ? `: ${codeLabel(failed)}` : ''}. Replace it here, or see the run under Activity.`
+            : `${where} A fresh address usually works again for days. FCP replaces it on its own when the block holds.`,
         action: 'replace',
         label: 'Open its addresses',
       };
@@ -524,8 +532,10 @@ export function checkMatrix(input: {
   /** Whether the transport reaches members through addresses (null: not known). */
   frontedOf: (tag: string) => boolean | null;
   auto: boolean;
+  /** As checkTodo's `failed`. */
+  failed?: string | null;
 }): MatrixRow[] {
-  const { node, rows, edgeLabel, networks, frontedOf, auto } = input;
+  const { node, rows, edgeLabel, networks, frontedOf, auto, failed } = input;
   const byTag = new Map((node.checks?.transports ?? []).map((t) => [t.tag, t]));
   return byRank(
     rows.map((r): MatrixRow => {
@@ -562,6 +572,7 @@ export function checkMatrix(input: {
           ...blockedWhere(countries),
           fronted: frontedOf(r.tag),
           auto,
+          failed,
         }),
       };
     }),
@@ -600,6 +611,8 @@ export function addressMatrix(input: {
     }>;
   }>;
   auto: boolean;
+  /** As checkTodo's `failed`. */
+  failed?: string | null;
 }): MatrixRow[] {
   return byRank(
     input.transports.map((t): MatrixRow => {
@@ -631,7 +644,13 @@ export function addressMatrix(input: {
             e.seen.map((s) => [s.country, { verdict: verdictOfTone(s.tone), bars: [] }]),
           ),
         })),
-        todo: checkTodo({ app: null, ...blockedWhere(countries), fronted: true, auto: input.auto }),
+        todo: checkTodo({
+          app: null,
+          ...blockedWhere(countries),
+          fronted: true,
+          auto: input.auto,
+          failed: input.failed,
+        }),
       };
     }),
   );

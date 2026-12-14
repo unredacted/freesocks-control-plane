@@ -39,7 +39,8 @@
    *   sharedCode?: string | null            'nested': the reason every item of the group shares
    *                                         (the group says it and its fix once)
    *   openFirst?: boolean                   the first row starts open (a node's Action needed)
-   *   onNode?: boolean                      avoid linking a node's own alert back to itself
+   *   onNode?: boolean                      avoid linking a node's own alert back to itself: a row
+   *                                         whose button only opens this node shows none
    *   class?: string
    */
   import ChevronRight from '@lucide/svelte/icons/chevron-right';
@@ -64,6 +65,7 @@
     attentionCallable,
     attentionFactsLine,
     attentionHeading,
+    attentionOpensNodeOnly,
     attentionSubject,
     attentionTarget,
     attentionWho,
@@ -224,7 +226,11 @@
       since={item.since}
       {nested}
       details={hasDetails ? details : undefined}
-      action={localReality ? (acknowledge && prefs().key ? acknowledgeRow : undefined) : button}
+      action={localReality || (onNode && attentionOpensNodeOnly(item))
+        ? acknowledge && prefs().key
+          ? acknowledgeRow
+          : undefined
+        : button}
       open={openFirst && hasDetails && shown[0]?.id === item.id}
     />
   {/snippet}

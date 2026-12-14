@@ -324,6 +324,21 @@ describe('the Checks matrix', () => {
     ).toBe('transport');
   });
 
+  test('what to do never promises a replacement that keeps failing', () => {
+    const blocked = { app: null, blockedIn: ['IR'], someIn: [], fronted: true, auto: true };
+    expect(checkTodo(blocked).body).toContain('FCP replaces it on its own');
+    const failed = checkTodo({ ...blocked, failed: 'front_unqualified' });
+    expect(failed.body).toContain('the last try failed: Front not proven');
+    expect(failed.body).not.toContain('on its own');
+    expect(failed.action).toBe('replace');
+    // No reason from the server: still said, without one.
+    expect(checkTodo({ ...blocked, failed: '' }).body).toContain('the last try failed.');
+    // Automatic replacement off: that is the reason, whatever failed before.
+    expect(checkTodo({ ...blocked, auto: false, failed: 'x' }).body).toContain(
+      'Automatic replacement is off',
+    );
+  });
+
   test('a node added by hand: its addresses newest checks, no bars, no app check', () => {
     expect(verdictOfTone('idle')).toBeNull();
     const rows = addressMatrix({
