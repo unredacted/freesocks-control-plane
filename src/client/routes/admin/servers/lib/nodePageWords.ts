@@ -87,19 +87,36 @@ export function sniFact(o: {
   return { tone: 'ok', text: `${plural(o.names, 'SNI')}, set by hand` };
 }
 
-/** The Encryption fact of a transport card (VLESS Encryption, docs/backends.md). */
+/**
+ * The Encryption fact of a transport card (VLESS Encryption, docs/backends.md).
+ * The fact is about the layer inside the stream, so a REALITY transport without
+ * it is never "Off": REALITY already runs from the app to the node, and a bare
+ * "Off" there reads as traffic in the clear.
+ */
 export function encryptionFact(o: {
   encrypted: boolean;
   /** This transport is its mode's encrypted twin. */
   twin: boolean;
   /** Its mode has an encrypted twin on this node. */
   hasTwin: boolean;
-}): { tone: 'ok' | 'warn' | 'muted'; text: string } {
+  /** The transport runs under REALITY. */
+  reality?: boolean;
+}): { tone: 'ok' | 'warn' | 'muted'; text: string; hint?: string } {
   if (o.twin)
     return o.encrypted
       ? { tone: 'ok', text: 'Encrypted twin' }
       : { tone: 'warn', text: 'Twin, not encrypted' };
   if (o.encrypted) return { tone: 'ok', text: 'On' };
   if (o.hasTwin) return { tone: 'ok', text: 'Twin on, old apps plain' };
-  return { tone: 'muted', text: 'Off' };
+  if (o.reality)
+    return {
+      tone: 'ok',
+      text: 'REALITY, end to end',
+      hint: 'REALITY encrypts from the app to this node, so a front in between only passes it on. VLESS Encryption, the extra layer inside the stream, is off.',
+    };
+  return {
+    tone: 'muted',
+    text: 'Off',
+    hint: 'No VLESS Encryption inside the stream. A front that ends the TLS, such as a CDN, can read what passes.',
+  };
 }

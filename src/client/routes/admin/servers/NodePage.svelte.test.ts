@@ -263,7 +263,7 @@ describe('the node page', () => {
     expect(document.querySelectorAll('[data-testid="transport-card"]')).toHaveLength(1);
     const facts = document.querySelector('[data-testid="transport-facts"]')!.textContent ?? '';
     expect(facts.replace(/\s+/g, ' ')).toMatch(
-      /Mode free-group.*Reached .*SNI list .*Encryption Off/,
+      /Mode free-group.*Reached .*SNI list .*Encryption REALITY, end to end/,
     );
   });
 });
