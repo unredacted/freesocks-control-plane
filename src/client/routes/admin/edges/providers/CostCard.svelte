@@ -25,7 +25,9 @@
   import { EDGE_PROVIDER_META } from '../../../../lib/edgeProviderMeta';
   import NumberField from '../components/NumberField.svelte';
   import { edgeErrorMessage } from '../lib/edgeErrors';
-  import { money, totalWords } from '../lib/planWords';
+  import { money } from '../lib/planWords';
+  import MonthlyCost from './MonthlyCost.svelte';
+  import { holdsAddresses } from './accountWords';
 
   interface Props {
     account: EdgeProviderAccountAdmin;
@@ -106,18 +108,13 @@
   }));
 
   const spend = $derived(account.cost?.spend ?? null);
-  const spendLine = $derived.by(() => {
-    if (!spend) return null;
-    if (spend.edges === 0) return 'No live address in this account now.';
-    const total = totalWords(spend);
-    return `${spend.edges} live address${spend.edges === 1 ? '' : 'es'}. ${total ?? 'No price known for them.'}`;
-  });
   const CHOICE =
     'has-[:checked]:border-primary has-[:checked]:bg-primary/5 flex cursor-pointer items-start gap-3 rounded-md border p-3';
 </script>
 
 <Card label="Cost and monthly limit" icon={Wallet}>
   <div class="border-border/70 space-y-4 border-t px-4 py-3.5 sm:px-[18px]">
+    {#if holdsAddresses(account)}<MonthlyCost {account} settings />{/if}
     <p class="text-muted-foreground m-0 text-[13px]">
       <MoreText
         text={cdn
@@ -196,12 +193,15 @@
           <div>
             <p class="text-sm font-medium">Monthly limit</p>
             <p class="text-muted-foreground text-xs">
-              <MoreText
-                text="Stops new addresses once this month's estimate would pass it. Addresses with no known price count as zero."
-              />
+              Blocks new addresses that would exceed the limit. Unpriced addresses and other
+              currencies do not count toward it.
             </p>
           </div>
-          <Switch checked={capOn} onCheckedChange={(v) => (capOn = v === true)} />
+          <Switch
+            aria-label="Monthly limit"
+            checked={capOn}
+            onCheckedChange={(v) => (capOn = v === true)}
+          />
         </div>
         {#if capOn}
           <NumberField
@@ -218,9 +218,6 @@
       </div>
     {/if}
 
-    {#if spendLine}
-      <p class="text-sm">{spendLine}</p>
-    {/if}
     {#if spend?.atCap && account.cost?.monthlyCap !== null && account.cost?.currency}
       <p class="text-sm text-amber-700 dark:text-amber-300" role="status">
         At the limit: about {money(spend.monthly, account.cost.currency)} of {money(

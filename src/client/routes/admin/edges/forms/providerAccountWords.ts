@@ -15,9 +15,24 @@
  *   providerCardHint(meta, unfit)      the one line under a provider's name
  *   regionCountry(provider, regionId)  the country a region id names, where the provider's ids say it
  */
-import type { EdgeProviderId } from '../../../../../shared/contracts/edges';
+import { DEFAULT_MODE_SETUP, type BackendSetupView } from '@shared/contracts/servers';
+import type { EdgeLayer, EdgeProviderId } from '../../../../../shared/contracts/edges';
 import { COUNTRY_CODES } from '@client/lib/countries';
 import type { StepDialogStep } from '../../servers/ui/parts';
+
+/** Before a node is planned, setup's modes are an ordering hint only. */
+export function setupLayers(
+  modes: string | null,
+  saved?: Pick<BackendSetupView, 'modes'>,
+): EdgeLayer[] {
+  const selected = new Set(modes?.split(','));
+  const shapes = saved?.modes.length
+    ? saved.modes
+    : DEFAULT_MODE_SETUP.filter((m) => selected.has(m.slug));
+  return (['l4', 'l7'] as const).filter((layer) =>
+    shapes.some((m) => m.shape.fronting === 'edge-' + layer),
+  );
+}
 
 export type AccountStep = 'provider' | 'connect' | 'location';
 
@@ -53,12 +68,12 @@ export const ACCOUNT_WORDS = {
   title: 'New provider account',
   railNote: 'Keys are stored write-only. FCP never shows them again.',
   provider: {
-    heading: 'Which provider?',
-    lead: 'Choose where to create addresses or manage DNS records.',
+    heading: 'What do you need to do?',
+    lead: 'Choose a provider to check its credentials. This creates no addresses.',
     groups: {
-      l4: 'Load balancers',
-      l7: 'CDNs',
-      dns: 'DNS providers',
+      l4: 'Forward connections by IP',
+      l7: 'Serve web traffic by name',
+      dns: 'Manage DNS records',
     },
     cantCarry: "Can't carry this node's transports",
     needsDns: 'Needs a DNS account',

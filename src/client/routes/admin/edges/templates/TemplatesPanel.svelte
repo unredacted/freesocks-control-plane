@@ -44,6 +44,7 @@
   import DeleteDialog from '../providers/DeleteDialog.svelte';
   import TemplateEditor from './TemplateEditor.svelte';
   import { availableTo } from './list';
+  import { templateImpact } from './impact';
   import { asParams, changedKeys, effectiveTemplate, qualificationState } from './params';
 
   interface Props {
@@ -87,21 +88,7 @@
 
   const populated = $derived(groups.filter((g) => g.templates.length || account || provider));
   const unused = $derived(groups.filter((g) => !g.templates.length && !account && !provider));
-  const defaults = $derived(
-    accounts.map((a) => ({ account: a, id: effectiveTemplate(all, a)?.id })),
-  );
-  const overrides = $derived(
-    accounts.flatMap((a) =>
-      (a.locations ?? [])
-        .filter((l) => l.defaultTemplateId)
-        .map((l) => ({
-          accountId: a.id,
-          name: a.name,
-          location: l.label,
-          id: l.defaultTemplateId,
-        })),
-    ),
-  );
+  const impactOf = (t: EdgeTemplateAdmin) => templateImpact(accounts, all, t);
 
   // --- the account's template in use ----------------------------------------------------------------
   const inUse = $derived(account ? effectiveTemplate(all, account) : null);
@@ -133,9 +120,6 @@
     else setSearchParams({ template: null, provider: creating ? null : providerParam.value });
   }
 
-  // --- usage of a template ------------------------------------------------------------------------
-  const namedBy = (t: EdgeTemplateAdmin) => accounts.filter((a) => a.defaultTemplateId === t.id);
-
   let deleting = $state<EdgeTemplateAdmin | null>(null);
   let deleteOpen = $state(false);
   function askDelete(t: EdgeTemplateAdmin) {
@@ -148,7 +132,7 @@
     if (deleting && templateParam.value === deleting.id) closeEditor();
     deleting = null;
   }
-  const deletingUsers = $derived(deleting ? namedBy(deleting) : []);
+  const deletion = $derived(deleting ? impactOf(deleting) : null);
 </script>
 
 {#if templates.isPending}
@@ -204,7 +188,7 @@
                 <Table.Row>
                   <Table.Head>Name</Table.Head>
                   <Table.Head>Available to</Table.Head>
-                  <Table.Head>{account ? 'Role here' : 'Default for'}</Table.Head>
+                  <Table.Head>Use and trust</Table.Head>
                   <Table.Head>Changed</Table.Head>
                   <Table.Head><span class="sr-only">Actions</span></Table.Head>
                 </Table.Row>
@@ -215,10 +199,7 @@
                   {@const diff = schema
                     ? changedKeys(asParams(t.params), schema.defaults, schema.fields).length
                     : 0}
-                  {@const users = defaults.filter((d) => d.id === t.id).map((d) => d.account.name)}
-                  {@const places = overrides.filter(
-                    (o) => o.id === t.id && (!account || o.accountId === account.id),
-                  )}
+                  {@const impact = impactOf(t)}
                   <Table.Row
                     class="border-t text-[13px] [overflow-wrap:anywhere] max-lg:grid max-lg:py-2"
                   >
@@ -245,31 +226,31 @@
                         Only {accountName(t.accountId)}
                       {/if}
                     </Table.Cell>
-                    <Table.Cell>
-                      {#if account}
-                        {#if inUse?.id === t.id}
+                    <Table.Cell class="max-w-sm whitespace-normal">
+                      {#if !providers.data || providers.isError}
+                        Account details unavailable
+                      {:else}
+                        {#if account && inUse?.id === t.id}
                           <Badge variant="success">In use</Badge>
                           {#if stale}<span class="text-warning">
                               Changed since trust was granted
                             </span>{/if}
-                        {:else if places.length === 0}
-                          <span class="text-muted-foreground">Available</span>
-                        {/if}
-                      {:else if !providers.data}
-                        Account details unavailable
-                      {:else}
-                        {#if users.length}
-                          <span class="text-muted-foreground me-1 lg:hidden">
-                            Default for
-                          </span>{users.join(', ')}
+                        {:else if account}<span class="text-muted-foreground">Available</span>{/if}
+                        <div>
+                          {impact.users.length
+                            ? 'Used by ' + impact.users.join(', ')
+                            : 'No accounts using this template'}
+                        </div>
+                        {#if impact.retest.length}
+                          <div class="text-warning text-xs">
+                            Parameter edits can clear trust · {impact.retest.join(', ')}
+                          </div>
                         {:else}
-                          <span class="lg:hidden">Not an account default</span>
-                          <span class="hidden lg:inline">No accounts</span>
+                          <div class="text-muted-foreground text-xs">
+                            No trusted location uses these settings
+                          </div>
                         {/if}
                       {/if}
-                      {#each places as place}
-                        <div>{account ? 'Location' : place.name} · {place.location}</div>
-                      {/each}
                     </Table.Cell>
                     <Table.Cell class="text-muted-foreground" title={t.updatedAt}>
                       <span class="me-1 lg:hidden">Changed</span>{relativeTime(t.updatedAt)}
@@ -358,9 +339,9 @@
             template={editing}
             provider={editorProvider}
             schema={editorSchema}
-            accounts={accounts
-              .filter((a) => a.provider === editorProvider)
-              .map((a) => ({ id: a.id, name: a.name }))}
+            accounts={accounts.filter((a) => a.provider === editorProvider)}
+            templates={all}
+            accountsKnown={!!providers.data && !providers.isError}
             onsaved={() => closeEditor()}
             ondelete={editing ? () => askDelete(editing) : undefined}
             oncancel={closeEditor}
@@ -383,12 +364,14 @@
   run={() => deleteTemplate(deleting!.id)}
   ondeleted={afterDelete}
 >
-  {#if deletingUsers.length > 0}
+  {#if !providers.data || providers.isError}
+    <p>Account usage is unavailable. A change of settings can clear location trust.</p>
+  {:else if deletion?.users.length}
     <p>
-      {deletingUsers.map((a) => a.name).join(', ')}
-      {deletingUsers.length === 1 ? 'names' : 'name'} this template. After the delete
-      {deletingUsers.length === 1 ? 'it falls' : 'they fall'} back to the provider default and must be
-      trusted again.
+      {deletion.users.join(', ')} will use fallback settings. If trust is cleared, test a new address
+      in each affected location{deletion.places.length
+        ? ' (' + deletion.places.join(', ') + ')'
+        : ''}.
     </p>
   {/if}
 </DeleteDialog>

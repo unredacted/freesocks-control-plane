@@ -75,7 +75,12 @@
   import OnlyForDialog from './OnlyForDialog.svelte';
   import PlanDialog from './PlanDialog.svelte';
   import QualifyDialog from './QualifyDialog.svelte';
-  import { locationTrustWords, networkSourceWords, sharedCertificateWords } from './accountWords';
+  import {
+    holdsAddresses,
+    locationTrustWords,
+    networkSourceWords,
+    sharedCertificateWords,
+  } from './accountWords';
   import { meantForLine, onlyForWords } from './meantForWords';
   import { CDN_PLACE_LINE, memberPlaceLine } from './memberPlaceWords';
   import { amount, locationFacts, locationPill, type Counts } from './providerWords';
@@ -171,8 +176,10 @@
   /** What one address here costs a month, short. */
   function eachCost(l: EdgeLocationAdmin): string | null {
     const c = l.pricing?.cost;
-    if (!c || c.monthly === null || !c.currency) return null;
-    return `${amount(c.monthly)} ${c.currency} a month each`;
+    if (!holdsAddresses(account)) return null;
+    if (c?.monthly === 0) return '0 per month' + (c.plusTraffic ? ' plus traffic' : '');
+    if (!c || c.monthly === null || !c.currency) return 'Price unknown';
+    return `${amount(c.monthly)} ${c.currency} per month${c.plusTraffic ? ' plus traffic' : ''}`;
   }
   // The provider's size field (`from: 'flavors'`): what a location's plan is chosen in.
   const providers = providersQuery();
@@ -299,8 +306,13 @@
                 {#if l.isDefault && account.locations.length > 1}<Chip label="Default" />{/if}
               </span>
               <span class="text-muted-foreground block text-xs tabular-nums">
-                {locationFacts(c, l.maxLiveEdges)}{#if cost}{' · '}{cost}{/if}
+                {locationFacts(c, l.maxLiveEdges)}
               </span>
+              {#if cost}
+                <span class="mt-1 block text-[13px]">
+                  Per new address · <strong>{cost}</strong>
+                </span>
+              {/if}
             </span>
             {#if grades.length > 0}
               <span class="hidden items-center gap-2 md:flex" aria-label="How countries see it">

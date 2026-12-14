@@ -14,7 +14,7 @@
  *   accountReadiness(account)     one state, explanation and next step for both pages
  *   kindLine(account)               "Load balancers · 4 locations", "CDN names · 1 zone"
  *   inUseWords(counts)              { value, unit } for "5 +2 spare"
- *   monthWords(cost)                { value, unit } for "41 of 80 EUR" (null: nothing known)
+ *   monthlyCost(cost)               managed spend, independently of the guard's currency
  *   capShare(cost)                  the bar under it: share of the monthly limit and its tone (null: no limit)
  *   amount(n)                       monthly amounts to the nearest cent
  *   headerLine(accounts)            "3 accounts · about 64 EUR this month"
@@ -139,7 +139,11 @@ export function accountReadiness(a: AccountLike): Readiness {
         : `Add a ${place} before making a test address.`,
       next: locations,
     };
-  if (a.hostnamePool && !a.hostnamePool.some((h) => h.state === 'free'))
+  if (
+    EDGE_PROVIDER_META[a.provider].hostnamePool &&
+    a.hostnamePool &&
+    !a.hostnamePool.some((h) => h.state === 'free')
+  )
     return {
       pill: { kind: 'warn', label: 'No free names' },
       line: 'Add a hostname under a zone on this account.',
@@ -160,9 +164,7 @@ export function accountReadiness(a: AccountLike): Readiness {
       line: 'The account has reached its address limit.',
       next: { action: 'settings', part: 'limits', button: 'Review limits' },
     };
-  const available = enabled.filter(
-    (l) => !l.checkError && (l.maxLiveEdges == null || (l.liveEdges ?? 0) < l.maxLiveEdges),
-  );
+  const available = enabled.filter(hasRoom);
   const trusted = available.filter((l) => l.qualified);
   const failed = enabled.find((l) => l.checkError);
   if (failed)
@@ -197,8 +199,8 @@ export function accountReadiness(a: AccountLike): Readiness {
     };
   return {
     pill: { kind: 'warn', label: 'Not trusted' },
-    line: `Test an address through a node to establish trust in its ${place}.`,
-    next: { action: 'address', button: 'Test address' },
+    line: `Test an address through a node to earn trust (charges may apply).`,
+    next: { action: 'address', button: 'Review test' },
   };
 }
 
@@ -229,7 +231,7 @@ export function kindLine(a: AccountLike): string {
 }
 
 export function inUseWords(c: Counts | null | undefined): { value: string; unit?: string } {
-  if (!c) return { value: '–' };
+  if (!c) return { value: 'Unknown' };
   return c.standby > 0
     ? { value: String(c.published), unit: `+${c.standby} spare` }
     : { value: String(c.published) };
@@ -239,19 +241,74 @@ export function amount(n: number): string {
   return String(Number(n.toFixed(2)));
 }
 
-export function monthWords(
-  cost: CostLike | null | undefined,
-): { value: string; unit?: string } | null {
-  if (!cost) return null;
-  const s = cost.spend;
-  if (cost.monthlyCap !== null && cost.currency)
-    return { value: amount(s.monthly), unit: `of ${amount(cost.monthlyCap)} ${cost.currency}` };
-  if (s.totals.length === 0) return null;
-  const [first, ...rest] = s.totals;
+/** A hard limit only considers its own currency. Never use that number for total spend. */
+export function monthlyCost(cost: CostLike | null | undefined) {
+  if (!cost)
+    return {
+      title: 'Monthly cost unknown',
+      value: 'Unknown',
+      detail: 'Estimate unavailable.',
+      limit: 'Monthly limit unknown',
+      warning: true,
+    };
+  const { spend, currency, monthlyCap } = cost;
+  const limit =
+    monthlyCap === null
+      ? 'No monthly limit'
+      : currency
+        ? `Monthly limit ${amount(monthlyCap)} ${currency}`
+        : 'Monthly limit unknown';
+  // A free address without a currency contributes no totals row.
+  const subtotal = spend.totals.map((t) => `${amount(t.monthly)} ${t.currency}`).join(' + ') || '0';
+  const traffic = spend.plusTraffic ? ' Traffic may cost extra.' : '';
+  if (spend.unpriced > 0) {
+    const partial = spend.edges > spend.unpriced;
+    const missing = `${plural(spend.unpriced, 'address', 'addresses')} ${spend.unpriced === 1 ? 'has' : 'have'} no price.`;
+    return {
+      title: partial ? 'Monthly cost · Partially priced' : 'Monthly cost unknown',
+      value: partial ? 'Partially priced' : 'Unknown',
+      detail: `${partial ? `Known cost ${subtotal}. ` : ''}${missing}${traffic}`,
+      limit,
+      warning: true,
+    };
+  }
   return {
-    value: amount(first!.monthly),
-    unit: rest.length > 0 ? `${first!.currency} and more` : first!.currency,
+    title: `Estimated monthly cost · ${subtotal}`,
+    value: subtotal,
+    detail:
+      spend.edges === 0
+        ? 'No managed addresses.'
+        : `${plural(spend.edges, 'managed address', 'managed addresses')}.${traffic}`,
+    limit,
+    warning: spend.atCap,
   };
+}
+
+export function credentialStatus(a: AccountLike) {
+  return a.lastTestError !== null ? 'Test failed' : a.lastTestOkAt ? 'Verified' : 'Not tested';
+}
+
+function hasRoom(l: LocationLike) {
+  return (
+    l.enabled && !l.checkError && (l.maxLiveEdges == null || (l.liveEdges ?? 0) < l.maxLiveEdges)
+  );
+}
+
+/** Local readiness stays visible when credentials, a cap or a pool block the account. */
+export function locationStatus(a: AccountLike) {
+  if (dnsOnly(a)) return 'DNS only';
+  const noun = EDGE_PROVIDER_META[a.provider].layer === 'l7' ? 'zone' : 'location';
+  const live = a.locations.filter(hasRoom);
+  if (!live.length) return `No eligible ${noun}`;
+  const trusted = live.filter((l) => l.qualified);
+  if (a.locations.length === 1) return locationPill(live[0]!).label;
+  return `${trusted.length} of ${plural(a.locations.length, noun)} trusted with room`;
+}
+
+export function dailyUsage(a: { allocationsToday: number; dailyAllocationBudget: number }) {
+  return a.dailyAllocationBudget > 0
+    ? `${a.allocationsToday} of ${a.dailyAllocationBudget}`
+    : `${a.allocationsToday} · No daily limit`;
 }
 
 export function capShare(
@@ -276,16 +333,14 @@ export function headerLine(accounts: readonly { cost?: CostLike | null }[]): str
     .sort(([x], [y]) => x.localeCompare(y))
     .map(([cur, n]) => `${amount(n)} ${cur}`);
   const count = plural(accounts.length, 'account');
-  return money.length > 0 ? `${count} · about ${money.join(' and ')} this month` : count;
-}
-
-export function monthNote(cost: CostLike | null | undefined) {
-  if (!cost) return 'No monthly limit';
-  const notes = [];
-  if (cost.monthlyCap === null) notes.push('No monthly limit');
-  if (cost.spend.unpriced) notes.push(`${cost.spend.unpriced} unpriced`);
-  if (cost.spend.plusTraffic) notes.push('plus traffic');
-  return notes.join(' · ');
+  const unpriced = accounts.reduce((n, a) => n + (a.cost?.spend.unpriced ?? 0), 0);
+  return [
+    count,
+    money.length ? `Known monthly cost · ${money.join(' and ')}` : null,
+    unpriced ? `${plural(unpriced, 'unpriced address', 'unpriced addresses')}` : null,
+  ]
+    .filter(Boolean)
+    .join(' · ');
 }
 
 export interface AccountProblem {

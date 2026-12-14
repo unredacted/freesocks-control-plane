@@ -67,7 +67,7 @@
     router.navigate(edgesPaths.provider(accountId));
   }
 
-  // Front a node, opened by "Test address" for one account.
+  // Front a node, opened by "Review test" for one account.
   const frontOpen = $derived(frontParam.value === '1' || runParam.value !== '');
   function closeFront() {
     setSearchParams({ front: null, account: null, run: null });
@@ -116,8 +116,8 @@
 {:else if accounts.length === 0}
   <EmptyState
     icon={Building}
-    title="No provider account yet"
-    body="Connect a provider to make addresses for your nodes or manage their DNS records."
+    title="Connect your first provider"
+    body="Forward connections by IP, serve them through a CDN or manage DNS records. Verifying credentials creates no addresses. You’ll review costs before creating one."
     action={{ label: 'Add an account', onclick: () => (add.value = '1') }}
   />
 {:else}
@@ -141,6 +141,7 @@
           account={a}
           counts={countsOf(a.id)}
           busy={busyId === a.id}
+          interrupted={acct.test.isError && acct.test.variables === a.id}
           onNext={(action) => onNext(a.id, action)}
         />
       </li>

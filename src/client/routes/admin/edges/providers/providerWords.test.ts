@@ -3,7 +3,10 @@ import {
   accountReadiness,
   taskHref,
   accountProblems,
-  monthNote,
+  monthlyCost,
+  credentialStatus,
+  locationStatus,
+  dailyUsage,
   addressOf,
   amount,
   capShare,
@@ -12,7 +15,6 @@ import {
   kindLine,
   locationFacts,
   locationPill,
-  monthWords,
   poolPill,
 } from './providerWords';
 
@@ -75,7 +77,7 @@ describe('next step', () => {
   test('distinguishes account checks from address checks', () => {
     expect(accountReadiness(acct({ qualified: false })).next).toEqual({
       action: 'address',
-      button: 'Test address',
+      button: 'Review test',
     });
     expect(accountReadiness(acct({ lastTestOkAt: null })).next?.action).toBe('credentials');
     expect(accountReadiness(acct({ lastTestError: 'edge.auth' })).next?.button).toBe('Test again');
@@ -92,13 +94,24 @@ describe('next step', () => {
     ]) {
       expect(accountReadiness(acct({ locations })).next?.action).toBe('locations');
     }
-    expect(accountReadiness(acct({ locations: [loc], hostnamePool: [] })).next).toMatchObject({
+    expect(
+      accountReadiness(acct({ provider: 'projectShield', locations: [loc], hostnamePool: [] }))
+        .next,
+    ).toMatchObject({
       part: 'pool',
     });
     expect(
-      accountReadiness(acct({ hostnamePool: [{ state: 'taken' }, { state: 'other_zone' }] })).next,
+      accountReadiness(
+        acct({
+          provider: 'projectShield',
+          hostnamePool: [{ state: 'taken' }, { state: 'other_zone' }],
+        }),
+      ).next,
     ).toMatchObject({ part: 'pool' });
-    expect(accountReadiness(acct({ hostnamePool: [{ state: 'free' }] })).next).toBeNull();
+    expect(
+      accountReadiness(acct({ provider: 'projectShield', hostnamePool: [{ state: 'free' }] })).next,
+    ).toBeNull();
+    expect(accountReadiness(acct({ hostnamePool: [] })).next).toBeNull();
   });
   test('keeps working locations visible alongside the exact failing one', () => {
     const loc = acct().locations[0]!;
@@ -126,7 +139,7 @@ describe('next step', () => {
       acct({ cost: cost({ cap: 10, monthly: 10, atCap: true }), qualified: false }),
     ).next!;
     expect(taskHref('a', next)).toBe('/admin/servers/providers/a?tab=settings&part=cost');
-    expect(monthNote(cost({}))).toBe('No monthly limit');
+    expect(monthlyCost(cost({})).limit).toBe('No monthly limit');
   });
 });
 
@@ -155,7 +168,7 @@ describe('numbers', () => {
       unit: '+2 spare',
     });
     expect(inUseWords({ published: 2, standby: 0, draining: 0 })).toEqual({ value: '2' });
-    expect(inUseWords(null)).toEqual({ value: '–' });
+    expect(inUseWords(null)).toEqual({ value: 'Unknown' });
   });
   test('monthly estimates and limits keep cents', () => {
     expect(amount(41.3)).toBe('41.3');
@@ -163,24 +176,46 @@ describe('numbers', () => {
     expect(amount(0.01)).toBe('0.01');
     expect(amount(8)).toBe('8');
   });
-  test('this month: against the limit, or the estimate alone', () => {
-    expect(monthWords(cost({ cap: 80, monthly: 41 }))).toEqual({ value: '41', unit: 'of 80 EUR' });
-    expect(monthWords(cost({ totals: [{ currency: 'EUR', monthly: 23 }] }))).toEqual({
-      value: '23',
-      unit: 'EUR',
+  test('a missing projection, unpriced addresses and explicit zero are distinct', () => {
+    expect(monthlyCost(null)).toMatchObject({ value: 'Unknown', limit: 'Monthly limit unknown' });
+    const c = cost({ cap: 80, monthly: 0 });
+    c.spend.unpriced = 2;
+    expect(monthlyCost(c)).toMatchObject({
+      value: 'Unknown',
+      limit: 'Monthly limit 80 EUR',
+      detail: '2 addresses have no price.',
     });
-    expect(
-      monthWords(
-        cost({
-          totals: [
-            { currency: 'EUR', monthly: 23 },
-            { currency: 'USD', monthly: 5 },
-          ],
-        }),
-      )?.unit,
-    ).toBe('EUR and more');
-    expect(monthWords(cost({}))).toBeNull();
-    expect(monthWords(null)).toBeNull();
+    c.spend.unpriced = 0;
+    expect(monthlyCost(c).value).toBe('0');
+    c.spend.edges = 0;
+    expect(monthlyCost(c).detail).toBe('No managed addresses.');
+  });
+  test('known amounts retain every currency and traffic warning with a partial estimate', () => {
+    const c = cost({
+      cap: 80,
+      monthly: 23,
+      totals: [
+        { currency: 'EUR', monthly: 23 },
+        { currency: 'USD', monthly: 5 },
+      ],
+    });
+    c.spend.edges = 3;
+    c.spend.unpriced = 1;
+    const priced = monthlyCost({ ...c, spend: { ...c.spend, plusTraffic: true } });
+    expect(priced.value).toBe('Partially priced');
+    expect(priced.detail).toBe(
+      'Known cost 23 EUR + 5 USD. 1 address has no price. Traffic may cost extra.',
+    );
+    expect(headerLine([{ cost: c }])).toContain('1 unpriced address');
+  });
+  test('a failed credential test does not erase trust, or the daily limit', () => {
+    const a = acct({ lastTestError: 'credentials_failed' });
+    expect(credentialStatus(a)).toBe('Test failed');
+    expect(locationStatus(a)).toBe('4 of 4 locations trusted with room');
+    expect(locationStatus(acct({ locations: [] }))).toBe('No eligible location');
+    expect(dailyUsage({ allocationsToday: 2, dailyAllocationBudget: 0 })).toBe(
+      '2 · No daily limit',
+    );
   });
   test('the bar is the share of the limit; near or at it changes its tone', () => {
     expect(capShare(cost({ cap: 80, monthly: 40 }))).toMatchObject({ share: 0.5, tone: 'ok' });
@@ -195,7 +230,7 @@ describe('numbers', () => {
         { cost: cost({ totals: [{ currency: 'EUR', monthly: 23 }] }) },
         { cost: null },
       ]),
-    ).toBe('3 accounts · about 64 EUR this month');
+    ).toBe('3 accounts · Known monthly cost · 64 EUR');
     expect(headerLine([{ cost: null }])).toBe('1 account');
   });
 });

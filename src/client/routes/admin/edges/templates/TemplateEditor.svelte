@@ -8,7 +8,8 @@
    *   template: EdgeTemplateAdmin | null       null = a new template
    *   provider: EdgeProviderId                 the provider (fixed; chosen before the editor opens)
    *   schema: { fields, defaults }             `schemas[provider]` of the templates response
-   *   accounts: { id, name }[]                 accounts of this provider (the scope select)
+   *   accounts: accounts of this provider for the scope selector and trust preview
+   *   templates: all templates for default and location resolution
    *   onsaved(id: string)                      after create / update
    *   ondelete?()                              ask the page to open its delete dialog
    *   oncancel()
@@ -27,6 +28,7 @@
   import InlineError from '@client/components/InlineError.svelte';
   import type {
     EdgeProviderId,
+    EdgeProviderAccountAdmin,
     EdgeTemplateAdmin,
     EdgeTemplateField,
   } from '../../../../../shared/contracts/edges';
@@ -37,6 +39,7 @@
     updateTemplate,
     type ValidateTemplateBody,
   } from '../../../../lib/edgesApi';
+  import { templateImpact } from './impact';
   import { edgeErrorMessage } from '../lib/edgeErrors';
   import { providerLabel } from '../lib/format';
   import OptionFields from './OptionFields.svelte';
@@ -54,12 +57,24 @@
     template: EdgeTemplateAdmin | null;
     provider: EdgeProviderId;
     schema: { fields: EdgeTemplateField[]; defaults: Record<string, unknown> };
-    accounts: Array<{ id: string; name: string }>;
+    accounts: EdgeProviderAccountAdmin[];
+    templates: EdgeTemplateAdmin[];
+    accountsKnown: boolean;
     onsaved: (id: string) => void;
     ondelete?: () => void;
     oncancel: () => void;
   }
-  let { template, provider, schema, accounts, onsaved, ondelete, oncancel }: Props = $props();
+  let {
+    template,
+    provider,
+    schema,
+    accounts,
+    templates,
+    accountsKnown,
+    onsaved,
+    ondelete,
+    oncancel,
+  }: Props = $props();
 
   const qc = useQueryClient();
   const ALL = '__all__';
@@ -128,19 +143,37 @@
   const nameOk = $derived(name.trim().length > 0);
   const canSave = $derived(nameOk && jsonError === null && valid && (template === null || dirty));
 
+  const impact = $derived(
+    templateImpact(
+      accounts,
+      templates,
+      template,
+      dirty || !template
+        ? {
+            provider,
+            accountId,
+            isDefault,
+            paramsChanged:
+              settled && validation.data?.ok
+                ? validation.data.paramsHash !== template?.paramsHash
+                : !deepEqual(params, initial.params),
+          }
+        : undefined,
+    ),
+  );
+
   const save = createMutation(() => ({
     mutationFn: async () => {
       const body = {
         name: name.trim(),
         params: $state.snapshot(params),
         isDefault,
-        accountId,
       };
       if (template) {
         await updateTemplate(template.id, body);
         return template.id;
       }
-      return (await createTemplate({ provider, ...body })).id;
+      return (await createTemplate({ provider, accountId, ...body })).id;
     },
     onSuccess: (id) => {
       invalidateProviders(qc);
@@ -152,31 +185,74 @@
   }));
 </script>
 
+{#snippet consequences(live: boolean)}
+  <div
+    class="rounded-lg border p-3 text-[13px] [overflow-wrap:anywhere]"
+    class:bg-warning-soft={!accountsKnown || impact.retest.length > 0}
+    aria-live={live ? 'polite' : 'off'}
+  >
+    {#if !accountsKnown}
+      Account usage unavailable. Changes to active settings can clear trust.
+    {:else}
+      {#if template}<strong>
+          {impact.users.length
+            ? 'Used by ' + impact.users.join(', ')
+            : 'No accounts using this template'}
+        </strong>{/if}
+      {#if impact.retest.length}
+        <p>
+          {dirty || !template
+            ? 'This change may clear trust in'
+            : 'Editing parameters can clear trust in'}
+          {impact.retest.join(', ')}. Test a new address in each affected location to restore trust.
+        </p>
+      {:else}
+        <p>
+          {dirty || !template
+            ? 'No change to existing trust expected.'
+            : 'No trusted locations use these settings.'}
+        </p>
+      {/if}
+      <p class="text-muted-foreground">Existing addresses keep their settings.</p>
+    {/if}
+  </div>
+{/snippet}
+
 <div class="space-y-5">
+  {@render consequences(true)}
   <div class="grid gap-3 sm:grid-cols-2">
     <div class="space-y-1.5">
       <Label for="tpl-name">Name</Label>
       <Input id="tpl-name" bind:value={name} placeholder="Standard" aria-invalid={!nameOk} />
     </div>
     <div class="space-y-1.5">
-      <Label for="tpl-scope">Available to</Label>
-      <Select.Root
-        type="single"
-        value={accountId ?? ALL}
-        onValueChange={(v) => (accountId = v === ALL ? null : v)}
-      >
-        <Select.Trigger id="tpl-scope" class="w-full">
+      {#if template}
+        <p class="text-sm font-medium">Available to</p>
+        <p id="tpl-scope" class="py-2 text-sm [overflow-wrap:anywhere]">
           {accountId === null
             ? `Every ${providerLabel(provider)} account`
-            : (accounts.find((a) => a.id === accountId)?.name ?? 'An account that was removed')}
-        </Select.Trigger>
-        <Select.Content>
-          <Select.Item value={ALL}>Every {providerLabel(provider)} account</Select.Item>
-          {#each accounts as a (a.id)}
-            <Select.Item value={a.id}>Only {a.name}</Select.Item>
-          {/each}
-        </Select.Content>
-      </Select.Root>
+            : (accounts.find((a) => a.id === accountId)?.name ?? 'Account unavailable')}
+        </p>
+      {:else}
+        <Label for="tpl-scope">Available to</Label>
+        <Select.Root
+          type="single"
+          value={accountId ?? ALL}
+          onValueChange={(v) => (accountId = v === ALL ? null : v)}
+        >
+          <Select.Trigger id="tpl-scope" class="w-full">
+            {accountId === null
+              ? `Every ${providerLabel(provider)} account`
+              : (accounts.find((a) => a.id === accountId)?.name ?? 'An account that was removed')}
+          </Select.Trigger>
+          <Select.Content>
+            <Select.Item value={ALL}>Every {providerLabel(provider)} account</Select.Item>
+            {#each accounts as a (a.id)}
+              <Select.Item value={a.id}>Only {a.name}</Select.Item>
+            {/each}
+          </Select.Content>
+        </Select.Root>
+      {/if}
     </div>
   </div>
 
@@ -264,10 +340,11 @@
         </ul>
       </div>
     {:else if valid}
-      <p class="text-emerald-700 dark:text-emerald-300">The provider accepts these parameters.</p>
+      <p class="text-emerald-700 dark:text-emerald-300">Parameters passed validation.</p>
     {/if}
   </div>
 
+  {#if dirty}{@render consequences(false)}{/if}
   <div class="flex flex-wrap items-center justify-between gap-2 border-t pt-4">
     <div>
       {#if template && ondelete}
