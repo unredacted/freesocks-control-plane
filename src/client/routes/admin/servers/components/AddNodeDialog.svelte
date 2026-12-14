@@ -9,6 +9,7 @@
     modes: ModeSetupView[];
     /** Names the backend's nodes already have (enrolled or not). */
     takenNames: string[];
+    adoptable?: boolean;
   }
 
   /**
@@ -47,7 +48,7 @@
    *                      name, shown once; "Use my existing token" skips it),
    *                      the vars, an inventory line and the exact deploy run.
    *                      "On the machine": the one-line installer, a single-use
-   *                      code good for 30 minutes (made as the tab opens; a
+   *                      code good for 30 minutes (created on request; a
    *                      WebSocket node asks for its certificate email first),
    *                      the curl command with Copy, its expiry and "Make a new
    *                      code". Shown only while a node role release is pinned
@@ -62,9 +63,9 @@
    * Every step lives in the URL (`?add=node&step=&server=&mode=&name=`), so a
    * reload or a closed dialog resumes it; the token and the public address do
    * not. Closing never stops anything: the node page shows the same stages.
-   * "Other ways" holds Add by hand and Adopt.
+   * Nodes opens on NodeStartDialog. The first-run frame owns its entry step.
    *
-   * Props: backends, onFront(slug, nodeUuid?), onByHand(slug), onAdopt(), onClose()
+   * Props: backends, onFront(slug, nodeUuid?), onByHand(slug), onAdopt(slug), onClose()
    *   stepKey?: string      the URL parameter of its step (default `step`; Set up
    *                         FCP holds its own `step`)
    *   frame?: AddNodeFrame  another flow's rail around it (Set up FCP)
@@ -87,6 +88,7 @@
   import { CreateTokenResponse } from '../../../../../shared/contracts/tokens';
   import { NODE_ROLE_RELEASE } from '../../../../../shared/nodeRoleRelease';
   import CopyButton from '../../edges/components/CopyButton.svelte';
+  import type { PausedEnrollment } from './NodeStartDialog.svelte';
   import StepDialog from '../ui/StepDialog.svelte';
   import type { StepDialogStep } from '../ui/parts';
   import {
@@ -122,18 +124,28 @@
     backends: AddNodeBackend[];
     onFront: (slug: string, nodeUuid: string | null) => void;
     onByHand: (slug: string) => void;
-    onAdopt: () => void;
+    onAdopt: (slug: string) => void;
+    onPause?: (value: PausedEnrollment | null) => void;
     onClose: () => void;
     stepKey?: string;
     frame?: AddNodeFrame;
   }
-  let { backends, onFront, onByHand, onAdopt, onClose, stepKey = 'step', frame }: Props = $props();
+  let {
+    backends,
+    onFront,
+    onByHand,
+    onAdopt,
+    onClose,
+    stepKey = 'step',
+    frame,
+    onPause,
+  }: Props = $props();
   const qc = useQueryClient();
   const uid = $props.id();
 
   // --- where the flow is (the URL)
   // svelte-ignore state_referenced_locally
-  const stepParam = searchParam(stepKey, 'serves');
+  const stepParam = searchParam(stepKey);
   const serverParam = searchParam('server');
   const modeParam = searchParam('mode');
   const nameParam = searchParam('name');
@@ -144,12 +156,8 @@
   );
 
   // --- step 1: what it serves
-  // Picked on step 1; the URL holds the pick once it is made.
-  let pickedServer = $state(serverParam.value);
-  let pickedMode = $state(modeParam.value);
   const serverSlug = $derived(
-    (step === 'serves' ? pickedServer : serverParam.value || pickedServer) ||
-      (backends.length === 1 ? backends[0]!.slug : ''),
+    serverParam.value || (backends.length === 1 ? backends[0]!.slug : ''),
   );
   const backend = $derived(backends.find((b) => b.slug === serverSlug) ?? null);
   // A mode the backend cannot place yet would never reach members.
@@ -157,15 +165,15 @@
 
   const available = $derived(backend?.modes.filter(servable) ?? []);
   const modeSlug = $derived(
-    step === 'serves'
-      ? available.length === 1
-        ? available[0]!.slug
-        : pickedMode
-      : modeParam.value || pickedMode,
+    step === 'serves' && available.length === 1 ? available[0]!.slug : modeParam.value,
   );
   const mode = $derived(backend?.modes.find((m) => m.slug === modeSlug) ?? null);
+  function choosePath() {
+    setSearchParams({ step: null, mode: null, name: null });
+  }
+
   // --- step 2: name
-  let name = $state(nameParam.value);
+  let name = $derived(nameParam.value);
   let publicAddress = $state('');
   let tried = $state(false);
   const nameProblem = $derived(nodeNameProblem(name, backend?.takenNames ?? []));
@@ -193,19 +201,6 @@
     frontServer: mode?.shape.transport === 'ws',
   });
 
-  // The token is bound to one backend and one node name: a change of either
-  // (Back, then a new name) makes it useless, so it is dropped, and a mint
-  // that answers after the change is thrown away.
-  const boundary = $derived(tokenInput ? `${tokenInput.backendId}|${tokenInput.nodeName}` : null);
-  let tokenFor = $state<string | null>(null);
-  $effect(() => {
-    if (token !== null && tokenFor !== boundary) {
-      token = null;
-      tokenFor = null;
-      mintError = null;
-    }
-  });
-
   // "On the machine": the install code, shown once and never in the URL. It is
   // tied to the backend, mode, name and public address (and a WebSocket node's
   // certificate email): a change of any drops it, and a late answer is ignored.
@@ -213,7 +208,6 @@
   let emailTried = $state(false);
   const emailProblem = $derived(acmeEmailProblem(acmeEmail));
   let enroll = $state<{ id: string; code: string; expiresAt: string } | null>(null);
-  let enrollFor = $state<string | null>(null);
   let enrolling = $state(false);
   let enrollError = $state<string | null>(null);
   let now = $state(Date.now());
@@ -228,20 +222,35 @@
         ].join('|')
       : null,
   );
+  // Invalidate even a pending response when leaving a selection and coming
+  // back to it. A matching string alone cannot distinguish those requests.
+  let selection = 0;
   $effect(() => {
-    if (enroll !== null && enrollFor !== enrollKey) {
-      enroll = null;
-      enrollFor = null;
-      enrollError = null;
-    }
+    void enrollKey;
+    selection++;
+    enroll = null;
+    token = null;
+    ownToken = false;
+    enrolling = false;
+    minting = false;
+    enrollError = null;
+    mintError = null;
   });
+  // Move focus before removing an action so the dialog does not move it
+  // to the first completed step on the desktop rail.
+  function focusInstaller() {
+    document.getElementById(uid + '-install')?.focus({ preventScroll: true });
+  }
+
   async function makeCode() {
-    if (!backend || !mode || !servable(mode) || enrolling) return;
+    if (!backend || !mode || !servable(mode) || enrolling || nameProblem || addressProblem || lost)
+      return;
     if (runInput.frontServer) {
       emailTried = true;
       if (emailProblem) return;
     }
-    const asked = enrollKey;
+    focusInstaller();
+    const asked = selection;
     enrolling = true;
     enrollError = null;
     try {
@@ -254,39 +263,22 @@
           publicAddress,
         }),
       );
-      if (asked !== enrollKey) return;
-      enrollFor = asked;
+      if (asked !== selection) return;
       enroll = res;
       now = Date.now();
     } catch (e) {
-      if (asked === enrollKey) {
+      if (asked === selection) {
         const code = codeOf(e);
         enrollError = code?.startsWith('servers.') ? serverErrorWords(code) : apiErrorMessage(e);
       }
     } finally {
-      enrolling = false;
+      if (asked === selection) enrolling = false;
     }
   }
-  // A direct node's code is made as the tab opens; a WebSocket node asks for its email first.
-  $effect(() => {
-    if (
-      installer &&
-      step === 'run' &&
-      way === 'machine' &&
-      mode &&
-      servable(mode) &&
-      !runInput.frontServer &&
-      enrollKey &&
-      !enroll &&
-      !enrolling &&
-      !enrollError
-    )
-      void makeCode();
-  });
   // The expiry line follows the clock while a code is shown.
   $effect(() => {
     if (!enroll) return;
-    const timer = setInterval(() => (now = Date.now()), 15_000);
+    const timer = setInterval(() => (now = Date.now()), 1_000);
     return () => clearInterval(timer);
   });
   const codeStatus = enrollCodeQuery(
@@ -307,7 +299,8 @@
 
   async function mint() {
     if (!tokenInput || minting) return;
-    const asked = boundary;
+    focusInstaller();
+    const asked = selection;
     minting = true;
     mintError = null;
     try {
@@ -317,14 +310,13 @@
         CreateTokenResponse,
       );
       void qc.invalidateQueries({ queryKey: queryKeys.adminTokens });
-      if (asked !== boundary) return;
-      tokenFor = asked;
+      if (asked !== selection) return;
       token = res.plaintext;
       ownToken = false;
     } catch (e) {
-      if (asked === boundary) mintError = apiErrorMessage(e);
+      if (asked === selection) mintError = apiErrorMessage(e);
     } finally {
-      minting = false;
+      if (asked === selection) minting = false;
     }
   }
 
@@ -341,11 +333,20 @@
   const fronted = $derived(!!activeMode && activeMode.shape.fronting !== 'direct');
   const stages = $derived(onlineStages(intent, { fronted }));
   const progress = $derived(stageProgress(stages));
-  const live = $derived(intent?.stage === 'live');
+  const lost = $derived(intents.isError || intents.isPaused);
+  const accessHeld = $derived(
+    intent?.stage === 'live' &&
+      (!intent.modeEnabled ||
+        intent.maintenance ||
+        intent.disposition !== 'live' ||
+        intent.state === 'blocked' ||
+        intent.protection?.state === 'needs_you'),
+  );
+  const live = $derived(!lost && intent?.stage === 'live' && !accessHeld);
   const stopped = $derived(intent?.state === 'blocked');
   // The node called in while the Run step was open: on to Online.
   $effect(() => {
-    if (step === 'run' && intent) go('online');
+    if (step === 'run' && intent && !lost) go('online');
   });
 
   // --- moving between steps
@@ -354,7 +355,7 @@
       enrollError = null;
       mintError = null;
     }
-    stepParam.value = to === 'serves' ? null : to;
+    stepParam.value = to === 'serves' && frame ? null : to;
   }
   function next() {
     if (step === 'serves') {
@@ -362,13 +363,15 @@
       setSearchParams({ server: backend.slug, mode: mode.slug, [stepKey]: 'name' });
     } else if (step === 'name') {
       tried = true;
-      if (nameProblem || addressProblem) return;
+      if (nameProblem || addressProblem) {
+        document.getElementById(uid + (nameProblem ? '-name' : '-addr'))?.focus();
+        return;
+      }
       setSearchParams({ name: name.trim(), [stepKey]: 'run' });
     } else if (step === 'run') {
       go('online');
     } else if (frame) {
       token = null;
-      tokenFor = null;
       frame.onFinish();
     } else close();
   }
@@ -378,14 +381,17 @@
       : step === 'run'
         ? () => go('name')
         : step === 'serves'
-          ? frame?.onBackOut
+          ? frame
+            ? frame.onBackOut
+            : choosePath
           : undefined,
   );
   function close() {
     token = null;
-    tokenFor = null;
     enroll = null;
-    enrollFor = null;
+    if ((step === 'run' || step === 'online') && nameParam.value) {
+      onPause?.(live ? null : { step, server: serverSlug, mode: modeSlug, name: nameParam.value });
+    }
     onClose();
   }
 
@@ -468,13 +474,16 @@
     if (step === 'name') return 'Name the node';
     if (step === 'run')
       return way === 'ansible' ? 'Install with Ansible' : 'Install on the machine';
-    if (intents.isError) return 'Activation status unavailable';
-    if (live) return 'Node activated';
+    if (lost) return 'Activation status unavailable';
+    if (live) return 'Ready for members';
+    if (accessHeld) return 'Member access on hold';
     if (stopped) return 'Activation stopped';
     if (!intent) return 'Waiting for the node';
     if (needsFront) return 'Set up fronting';
-    if (awaitingApproval) return 'Review before activation';
-    return 'Activation progress';
+    if (awaitingApproval || intent.protection?.need === 'node_not_approved')
+      return 'Approval needed';
+    if (intent.stage === 'activating') return 'Checking member access';
+    return 'Machine connected';
   });
   const description = $derived.by(() => {
     if (step === 'serves') {
@@ -488,8 +497,9 @@
     if (step === 'name') return `${backend?.name ?? serverSlug} · ${mode?.name ?? modeSlug}`;
     if (step === 'run')
       return `${nameParam.value} · ${backend?.name ?? serverSlug} · ${mode?.name ?? modeSlug}`;
-    if (live && !intents.isError) return `Members can now connect through ${nameParam.value}.`;
-    return `${nameParam.value} · ${backend?.name ?? serverSlug}`;
+    return [nameParam.value, backend?.name ?? serverSlug, activeMode?.name ?? modeSlug]
+      .filter(Boolean)
+      .join(' · ');
   });
   const continueLabel = $derived(step === 'online' ? (frame?.finishLabel ?? 'Done') : 'Continue');
   const continueDisabled = $derived(
@@ -499,7 +509,14 @@
         ? !backend ||
           !mode ||
           !servable(mode) ||
-          (way === 'machine' && (!enroll || codeNow === 'expired'))
+          !!nameProblem ||
+          !!addressProblem ||
+          (way === 'machine' &&
+            (lost ||
+              enrolling ||
+              codeNow === 'expired' ||
+              codeStatus.isError ||
+              codeStatus.isPaused))
         : false,
   );
   const railNote = $derived(
@@ -554,7 +571,7 @@
           </small>
         </span>
       </DropdownMenu.Item>
-      <DropdownMenu.Item onSelect={onAdopt}>
+      <DropdownMenu.Item onSelect={() => onAdopt(serverSlug)}>
         <span>
           Adopt an existing node<small class="text-muted-foreground block">
             Choose a node already on the backend
@@ -566,7 +583,7 @@
 {/snippet}
 
 {#snippet footerActions()}
-  {#if step === 'serves'}
+  {#if step === 'serves' && frame}
     {@render otherWays()}
   {:else if step === 'run'}
     {#if !continueDisabled}
@@ -588,12 +605,17 @@
 {/snippet}
 
 <StepDialog
+  onboarding
   open={true}
   page={frame?.page ?? false}
   title={frame?.title ?? 'New node'}
   steps={frame ? frame.steps(frameNote) : steps}
   current={frame?.current ?? step}
-  onStep={frame ? frame.onStep : (id) => go(id as AddNodeStep)}
+  onStep={frame
+    ? frame.onStep
+    : step === 'online' && intent
+      ? undefined
+      : (id) => go(id as AddNodeStep)}
   {heading}
   {description}
   {railNote}
@@ -631,8 +653,7 @@
             class="bg-background border-input min-h-11 w-full rounded-md border px-3 py-2 text-sm sm:min-h-9"
             value={serverSlug}
             onchange={(e) => {
-              pickedServer = e.currentTarget.value;
-              pickedMode = '';
+              setSearchParams({ server: e.currentTarget.value, mode: null });
             }}
           >
             <option value="">Pick a backend</option>
@@ -678,7 +699,7 @@
                   name={`${uid}-mode`}
                   checked={on}
                   disabled={!ok}
-                  onchange={() => (pickedMode = m.slug)}
+                  onchange={() => (modeParam.value = m.slug)}
                 />
                 <span class="min-w-0 [overflow-wrap:anywhere]">
                   <b class="block text-sm font-semibold">{m.name}</b>
@@ -755,7 +776,12 @@
       <button type="submit" class="hidden" tabindex="-1" aria-hidden="true"></button>
     </form>
   {:else if step === 'run'}
-    {#if !backend || !mode || !servable(mode)}
+    {#if nameProblem || addressProblem}
+      <div role="alert" class="space-y-3 text-sm">
+        <p>{nameProblem ?? addressProblem}</p>
+        <Button variant="outline" onclick={() => go('name')}>Review name and address</Button>
+      </div>
+    {:else if !backend || !mode || !servable(mode)}
       <div class="space-y-3 text-sm">
         <p role="alert">
           The backend or mode is unavailable. Check your selection before installing.
@@ -786,8 +812,37 @@
         </fieldset>
       {/if}
       {#if way === 'machine'}
-        <div class="space-y-3 max-sm:[&_button]:min-h-11" data-slot="installer">
-          {#if runInput.frontServer && !enroll}
+        <div
+          tabindex="-1"
+          id={uid + '-install'}
+          class="space-y-3 outline-none max-sm:[&_button]:min-h-11"
+          data-slot="installer"
+        >
+          {#if lost || (enroll && (codeStatus.isError || codeStatus.isPaused))}
+            <div class="space-y-2 rounded-lg border p-3 text-sm" role="alert">
+              <b>Connection lost</b>
+              <p>
+                The installer may still be running. Check its status before running another command.
+              </p>
+              <Button
+                variant="outline"
+                onclick={() => {
+                  if (enroll) void codeStatus.refetch();
+                  void intents.refetch();
+                }}
+              >
+                Check again
+              </Button>
+            </div>
+          {:else if !enroll && !enrolling}
+            <div class="bg-muted/50 space-y-1 rounded-xl border p-3 text-sm">
+              <h3 class="font-semibold">Before you install</h3>
+              <p>
+                Run the command once on {nameParam.value}. It installs the node and connects it to {backend.name}.
+                Members get access only after checks and approval.
+              </p>
+              {#if publicAddress.trim()}<p>Public IPv4 · {publicAddress.trim()}</p>{/if}
+            </div>
             <form
               class="space-y-3"
               novalidate
@@ -796,32 +851,42 @@
                 void makeCode();
               }}
             >
-              <div class="space-y-1.5">
-                <Label for={`${uid}-acme`}>Certificate email (optional)</Label>
-                <Input
-                  id={`${uid}-acme`}
-                  type="email"
-                  class="min-h-11 sm:min-h-9"
-                  bind:value={acmeEmail}
-                  autocomplete="email"
-                  spellcheck={false}
-                  placeholder="you@example.org"
-                  aria-invalid={emailTried && !!emailProblem}
-                  aria-describedby={`${uid}-acme-hint`}
-                />
-                <p
-                  id={`${uid}-acme-hint`}
-                  class={cn(
-                    'text-xs',
-                    emailTried && emailProblem ? 'text-destructive' : 'text-muted-foreground',
-                  )}
-                >
-                  {emailTried && emailProblem
-                    ? emailProblem
-                    : 'Use the contact for the front server’s certificate account. Members never see it.'}
+              {#if runInput.frontServer}
+                <div class="space-y-1.5">
+                  <Label for={`${uid}-acme`}>Certificate email (optional)</Label>
+                  <Input
+                    id={`${uid}-acme`}
+                    type="email"
+                    class="min-h-11 sm:min-h-9"
+                    bind:value={acmeEmail}
+                    autocomplete="email"
+                    spellcheck={false}
+                    placeholder="you@example.org"
+                    aria-invalid={emailTried && !!emailProblem}
+                    aria-describedby={`${uid}-acme-hint`}
+                  />
+                  <p
+                    id={`${uid}-acme-hint`}
+                    class={cn(
+                      'text-xs',
+                      emailTried && emailProblem ? 'text-destructive' : 'text-muted-foreground',
+                    )}
+                  >
+                    {emailTried && emailProblem
+                      ? emailProblem
+                      : 'Use the contact for the front server’s certificate account. Members never see it.'}
+                  </p>
+                </div>
+              {/if}
+              {#if !enrollError}
+                <p class="text-muted-foreground text-sm">
+                  The private code lasts 30 minutes. Creating it won’t start the installation.
                 </p>
-              </div>
-              <Button size="sm" type="submit" disabled={enrolling}>Create code</Button>
+                <Button type="submit">Create code</Button>
+                <p class="text-muted-foreground text-xs">
+                  Already started? Track activation to check progress without a new code.
+                </p>
+              {/if}
             </form>
           {:else if enroll && codeView}
             {#if codeNow === 'waiting'}
@@ -843,8 +908,8 @@
                   {codeHint(codeView, now)} · Keep this code private
                 </span>
               </div>
-              <p class="text-muted-foreground text-sm">
-                When the node connects, this page switches to activation.
+              <p class="text-muted-foreground text-sm" role="status">
+                Waiting for {nameParam.value} to connect. Activation opens automatically.
               </p>
               <button
                 type="button"
@@ -888,7 +953,11 @@
           {/if}
         </div>
       {:else}
-        <div class="space-y-5 [overflow-wrap:anywhere] max-sm:[&_button]:min-h-11">
+        <div
+          tabindex="-1"
+          id={uid + '-install'}
+          class="space-y-5 outline-none [overflow-wrap:anywhere] max-sm:[&_button]:min-h-11"
+        >
           <section class="space-y-2" aria-labelledby={`${uid}-tok`}>
             <h3 id={`${uid}-tok`} class="flex items-center gap-2 text-sm font-semibold">
               <KeyRound class="text-muted-foreground size-4" aria-hidden="true" />
@@ -927,7 +996,14 @@
                 <Button size="sm" disabled={minting || !tokenInput} onclick={mint}>
                   Create token
                 </Button>
-                <Button size="sm" variant="ghost" onclick={() => (ownToken = true)}>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onclick={() => {
+                    focusInstaller();
+                    ownToken = true;
+                  }}
+                >
                   Use my existing token
                 </Button>
               </div>
@@ -982,9 +1058,11 @@
     {/if}
   {:else}
     <div class="space-y-4 [overflow-wrap:anywhere] max-sm:[&_button]:min-h-11">
-      {#if intents.isError}
+      {#if lost}
         <div class="space-y-2 text-sm" role="alert">
-          <p>Check again before repeating the installation.</p>
+          <p>
+            Connection lost. The installation may still be running. Check again before repeating it.
+          </p>
           <Button
             variant="outline"
             disabled={intents.isFetching}
@@ -994,7 +1072,30 @@
           </Button>
         </div>
       {:else}
-        <OnlineStages {intent} {fronted} />
+        {#if live}
+          <p class="bg-primary/5 rounded-xl border p-3 text-sm" role="status">
+            Members can now use <b>{intent?.mode.name}</b> through <b>{nameParam.value}</b> on {backend?.name ??
+              serverSlug}.
+          </p>
+        {:else if accessHeld}
+          <p role="status" class="bg-muted rounded-xl p-3 text-sm">
+            {intent?.maintenance
+              ? 'Maintenance is still open.'
+              : !intent?.modeEnabled
+                ? 'This connection mode is off.'
+                : 'Member access has not been released.'}
+            Review the node before directing members here.
+          </p>
+        {:else if intent && !stopped}
+          <p class="text-body text-sm" role="status">
+            {intent.stage === 'activating'
+              ? 'Approval received. Members get access once the final checks pass.'
+              : awaitingApproval || intent.protection?.need === 'node_not_approved'
+                ? 'The machine is connected. Review the addresses before releasing it to members.'
+                : 'The machine has registered. Checks and approval still need to finish before members can connect.'}
+          </p>
+        {/if}
+        {#if !accessHeld}<OnlineStages {intent} {fronted} />{/if}
         {#if intent && intent.state === 'blocked'}
           <p class="text-destructive text-sm" role="alert">
             {serverErrorWords(intent.code)} Review the installation output before retrying.
