@@ -53,7 +53,7 @@ describe('foldAttention', () => {
       id: 'edge_unreachable:e1',
       kind: 'edge_unreachable',
       edgeId: 'e1',
-      facts: { countries: ['CN', 'IR'] },
+      facts: { countries: ['CN', 'IR'], domainBlockedIn: ['IR'] },
     });
     const elsewhere = item({
       id: 'edge_unreachable:e2',
@@ -64,6 +64,9 @@ describe('foldAttention', () => {
     const out = foldAttention([block, there, elsewhere]);
     expect(out.map((i) => i.id)).toEqual(['block_suspected:r1', 'edge_unreachable:e2']);
     expect(out[0]!.facts.unreachableIn).toEqual(['CN', 'IR']);
+    // Whether the whole domain is blocked stays on the row.
+    expect(out[0]!.facts.domainBlockedIn).toEqual(['IR']);
+    expect(out[0]!.facts.nameBlockedIn).toBeUndefined();
   });
 
   test('a suspicion naming no address folds only a lone unreachable one', () => {

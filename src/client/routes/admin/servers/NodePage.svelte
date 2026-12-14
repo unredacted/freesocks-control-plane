@@ -403,9 +403,12 @@
   const edgeItems = $derived(
     relaySlug ? (attention.data?.items ?? []).filter((i) => i.relaySlug === relaySlug) : [],
   );
-  // The last automatic replacement failed and its alert is up: what Checks says to do.
+  // The last replacement failed and its alert is up: what Checks says to do (a spare
+  // that could not be built was no replacement).
   const lastFailure = $derived.by(() => {
-    const failed = edgeItems.find((i) => i.kind === 'rotation_failed');
+    const failed = edgeItems.find(
+      (i) => i.kind === 'rotation_failed' && i.facts.kind === 'replace',
+    );
     return failed ? (failed.code ?? '') : null;
   });
   const matrix = $derived<MatrixRow[]>(

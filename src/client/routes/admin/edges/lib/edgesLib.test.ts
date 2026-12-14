@@ -347,10 +347,14 @@ describe('attention', () => {
     );
   });
   it("knows a button that only opens the node's own page", () => {
-    // The node page itself: no button there.
-    expect(attentionOpensNodeOnly(item({ action: 'open_relay' }))).toBe(true);
+    // The node's own Overview: no button there.
+    expect(
+      attentionOpensNodeOnly(item({ kind: 'reality_refuses_clients', action: 'open_relay' })),
+    ).toBe(true);
     expect(attentionOpensNodeOnly(item({ action: 'require_edges' }))).toBe(false); // a call
-    expect(attentionOpensNodeOnly(item({ action: 'open_setup' }))).toBe(true);
+    // The origin details address lands on the node's Advanced tab: a real link.
+    expect(attentionOpensNodeOnly(item({ action: 'open_relay' }))).toBe(false);
+    expect(attentionOpensNodeOnly(item({ action: 'open_setup' }))).toBe(false);
     // A run, an address or a tab picked on it is somewhere else.
     expect(attentionOpensNodeOnly(item({ action: 'open_relay', rotationId: 'rot1' }))).toBe(false);
     expect(attentionOpensNodeOnly(item({ action: 'open_edge', edgeId: 'e1' }))).toBe(false);

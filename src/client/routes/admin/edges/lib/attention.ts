@@ -228,15 +228,16 @@ export function attentionTarget(item: AttentionItem): string {
 }
 
 /**
- * The row's button only opens the node's own page, with nothing picked on it
- * (no tab, address, run or test). On that node's page such a button is a link
- * to where the operator already is, so the row shows none.
+ * The row's button only opens the node's own page as it first shows (its
+ * Overview: no tab, address, run or test). On that Overview such a button is
+ * a link to where the operator already is, so the row shows none. The origin
+ * details address (`edgesPaths.relay(slug)`) is NOT that: it lands on the
+ * node's Advanced tab.
  */
 export function attentionOpensNodeOnly(item: AttentionItem): boolean {
   const slug = item.relaySlug;
   if (!slug || ATTENTION_ACTION_PLAN[item.action].type !== 'navigate') return false;
-  const target = attentionTarget(item);
-  return target === edgesPaths.relay(slug) || target === edgesPaths.node(slug);
+  return attentionTarget(item) === edgesPaths.node(slug);
 }
 
 /** A string fact of the item, or null. */

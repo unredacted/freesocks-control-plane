@@ -8,7 +8,8 @@
  *       the stuck addresses ARE what is billed; each row gains `billed`.
  *   edge_unreachable -> the node's block_suspected row, when the suspicion
  *       names that address (or names none and only one is unreachable): the failing country checks are the
- *       evidence of the block; the row gains `unreachableIn`.
+ *       evidence of the block; the row gains `unreachableIn` (and the folded
+ *       rows' `nameBlockedIn` / `domainBlockedIn`).
  *
  * The folded items leave the list. Order is the server's, unchanged. Items
  * the rules do not touch come back as they were (same objects).
@@ -57,8 +58,24 @@ export function foldAttention<T extends AttentionItem>(items: readonly T[]): T[]
         ),
       ),
     ];
+    // Where only a front's name is blocked, and where its whole domain is: kept,
+    // they say whether another name under the same domain would fail too.
+    const codesOf = (k: 'nameBlockedIn' | 'domainBlockedIn') => [
+      ...new Set(
+        unreachable.flatMap((u) =>
+          Array.isArray(u.facts[k])
+            ? (u.facts[k] as unknown[]).filter((c): c is string => typeof c === 'string')
+            : [],
+        ),
+      ),
+    ];
+    const blocks: Record<string, unknown> = {};
+    for (const k of ['nameBlockedIn', 'domainBlockedIn'] as const) {
+      const codes = codesOf(k);
+      if (codes.length > 0) blocks[k] = codes;
+    }
     for (const u of unreachable) gone.add(u.id);
-    add(block.id, { unreachableIn: countries }, unreachable[0]!.id);
+    add(block.id, { unreachableIn: countries, ...blocks }, unreachable[0]!.id);
     for (const u of unreachable.slice(1)) add(block.id, {}, u.id);
   }
 
