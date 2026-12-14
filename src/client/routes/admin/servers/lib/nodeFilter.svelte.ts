@@ -66,7 +66,12 @@ export function nodeFilter() {
     }
   }
 
-  return { filter, open, restore: previous?.selection ? restore : undefined };
+  return {
+    filter,
+    open,
+    selectedKey: previous?.selection?.key,
+    restore: previous?.selection ? restore : undefined,
+  };
 }
 
 // Only a normal row navigation creates this association. A pasted URL, a

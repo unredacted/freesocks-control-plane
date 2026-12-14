@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { NodeIntentView, NodeView } from '../../../../../shared/contracts/servers';
+import { AttentionItem, type OriginStatus } from '../../../../../shared/contracts/edges';
 import { transportGroups } from './transportRows';
 import { checkAge } from './nodeOverview';
 import { serviceStatus } from './nodeService';
@@ -130,6 +131,49 @@ describe('member availability', () => {
     const status = serviceStatus({ ...evidence, groups, origin: origin as never }, node);
     expect(status).toMatchObject({ label: 'New configurations unavailable', repair: 'rendering' });
     expect(status.verdict).toContain('last configuration');
+  });
+  test('compatibility acknowledgment only applies to the matching warning, never an outage or missing data', () => {
+    const kind = 'reality_refuses_clients';
+    const item = AttentionItem.parse({
+      id: 'a',
+      relayId: 'r',
+      relaySlug: 'node',
+      severity: 'warning',
+      kind,
+      action: 'open_relay',
+      facts: { count: 1, refuses: ['singbox'] },
+      since: null,
+    });
+    const origin: OriginStatus = {
+      kind: 'needs-you',
+      dot: 'amber',
+      code: kind,
+      runId: null,
+      runKind: null,
+      step: null,
+      published: 2,
+      standbys: 0,
+      offline: 0,
+      worstHealth: 'online',
+      layers: ['l4'],
+      attention: true,
+      delivery: { kind: 'serving', code: null },
+      failedRunId: null,
+      fronted: true,
+    };
+    const current = { ...evidence, origin, edgeItems: [item], warnings: true };
+    expect(serviceStatus(current, node).alert).toBe(item);
+    expect(serviceStatus({ ...current, edgeItems: [] }, node).alert).toBeUndefined();
+    expect(serviceStatus({ ...current, incomplete: true }, node).label).toBe('Partial status');
+    expect(serviceStatus({ ...current, origin: { ...origin, offline: 1 } }, node)).toMatchObject({
+      kind: 'bad',
+      verdict: '1 address is offline.',
+      next: 'ways',
+    });
+    expect(
+      serviceStatus({ ...current, origin: { ...origin, code: 'rotation_failed' } }, node).next,
+    ).toBe('activity');
+    expect(serviceStatus(current, { ...node, online: false }).label).toBe('Unreachable');
   });
   test('a failed app check still counts when there is no transport history', () => {
     const live = NodeIntentView.parse({

@@ -10,7 +10,7 @@
    *                in the order
    *   Blocked      it will not work: marked blocked, blocked there, refused,
    *                off-network
-   *   Not in use   folded: being checked, list off, no transport, retired
+   *   Not in use   being checked, list off, no transport, retired
    *
    * A click on an SNI opens its sheet (NameSheet, `?sni=`) with the detail and
    * every action. "What a member gets" there is folded at the foot.
@@ -20,10 +20,10 @@
    */
   import { useQueryClient } from '@tanstack/svelte-query';
   import { toast } from 'svelte-sonner';
-  import Ban from '@lucide/svelte/icons/ban';
-  import CircleCheck from '@lucide/svelte/icons/circle-check';
+  import ListChecks from '@lucide/svelte/icons/list-checks';
   import Ellipsis from '@lucide/svelte/icons/ellipsis';
-  import Hourglass from '@lucide/svelte/icons/hourglass';
+  import Chip from '../../servers/ui/Chip.svelte';
+  import PagedRows from '../../servers/ui/PagedRows.svelte';
   import ListOrdered from '@lucide/svelte/icons/list-ordered';
   import { Button } from '@client/components/ui/button';
   import * as DropdownMenu from '@client/components/ui/dropdown-menu';
@@ -163,15 +163,24 @@
   const query = $derived(filter.value.trim().toLowerCase());
   const match = (r: SniRow) => r.name.includes(query);
   const preferred = $derived(view.rows.preferred.filter(match));
-  const PAGE = 50;
-  let showAll = $state(false);
   let usable = $derived(view.rows.usable.filter((r) => match(r) && r.page?.row.delivery.inUseOn));
   const waiting = $derived(
     view.rows.usable.filter((r) => match(r) && !r.page?.row.delivery.inUseOn),
   );
-  let usableShown = $derived(showAll ? usable : usable.slice(0, PAGE));
   let blocked = $derived(view.rows.blocked.filter(match));
   let idle = $derived(view.rows.idle.filter(match));
+  // Reordering needs the complete preferred list. Keep other states reachable
+  // even when hundreds of names are usable.
+  const groups = $derived(
+    [
+      { label: 'Usable', rows: usable, actions: true },
+      { label: 'Awaiting delivery', rows: waiting, actions: true },
+      { label: 'Blocked', rows: blocked, actions: false },
+      { label: 'Not in use', rows: idle, actions: false },
+    ].filter((g) => g.rows.length),
+  );
+  let selected = $state('');
+  const group = $derived(groups.find((g) => g.label === selected) ?? groups[0]);
   let lists = $derived(read.families.data?.families.length ?? 0);
 
   const emptyLists = $derived(
@@ -356,7 +365,10 @@
                 ? 'border-primary bg-primary/15 text-primary'
                 : 'text-muted-foreground hover:text-foreground border-border',
             )}
-            onclick={() => (countryParam.value = cc)}
+            onclick={() => {
+              selected = '';
+              countryParam.value = cc;
+            }}
           >
             {#if cc !== EVERYWHERE}<Flag code={cc} size="sm" decorative />{/if}
             {cc === EVERYWHERE ? countryTab(cc) : cc}
@@ -369,6 +381,7 @@
         aria-label="Filter SNIs"
         class="min-h-9 max-sm:min-h-11 w-full sm:w-56"
         bind:value={filter.value}
+        oninput={() => (selected = '')}
       />
     </div>
 
@@ -384,7 +397,10 @@
             variant="outline"
             size="sm"
             class="max-sm:min-h-11"
-            onclick={() => (filter.value = '')}
+            onclick={() => {
+              selected = '';
+              filter.value = '';
+            }}
           >
             Clear filter
           </Button>
@@ -413,8 +429,8 @@
           {:else if view.rows.preferred.length === 0}
             <p class="text-muted-foreground border-t px-4 py-4 text-sm">
               {country === EVERYWHERE
-                ? 'No fallback order. Choose a name below to prefer when no country preference applies.'
-                : `No order for ${placeName(country)}. Each connection falls back to Everywhere, then other usable names.`}
+                ? 'No fallback set. Choose Prefer from an SNI’s menu.'
+                : 'No preferences yet. Members use Everywhere, then other usable names.'}
             </p>
           {:else}
             <div class="border-t">
@@ -436,8 +452,8 @@
                   {/if}
                   <p>
                     {country === EVERYWHERE
-                      ? 'This order applies when the country is unknown or a connection has no usable country preference. Country blocks still apply.'
-                      : `Members in ${placeName(country)} get eligible names first on each connection. Unavailable names keep their place but are skipped.`}
+                      ? 'Fallback for unknown countries or unavailable choices. Country blocks still apply.'
+                      : 'Unavailable names keep their rank and are skipped.'}
                   </p>
                   <p class="text-muted-foreground text-xs">
                     Moves save immediately. {shownPrefs ? orderRule(shownPrefs.spread) : ''}
@@ -456,74 +472,42 @@
           {/if}
         </Card>
       {/if}
-      {#if !query || usable.length}
-        <Card label="Usable alternatives" icon={CircleCheck} count={usable.length}>
-          {#if usable.length === 0}
-            <p class="text-muted-foreground border-t px-4 py-4 text-sm">
-              No other SNI is usable {inPlace(country)}.
-            </p>
-          {:else}
-            <div class="border-t">
-              <SniTable
-                rows={usableShown}
-                {curated}
-                label="Usable"
-                onOpen={(n) => (sniParam.value = n)}
-                action={usableAction}
+      {#if group}
+        <Card label="Other SNIs" icon={ListChecks}>
+          <div
+            class="flex flex-wrap items-center gap-1.5 px-4 pb-3 max-sm:[&_button]:min-h-11"
+            role="group"
+            aria-label="SNI status"
+          >
+            {#each groups as g (g.label)}
+              <Chip
+                label={g.label}
+                count={g.rows.length}
+                tone={g.rows === blocked ? 'warn' : 'muted'}
+                pressed={group === g}
+                onclick={() => (selected = g.label)}
               />
-            </div>
-            {#if usable.length > usableShown.length}
-              <div class="border-t px-4 py-2">
-                <Button variant="ghost" size="sm" onclick={() => (showAll = true)}>
-                  Show all {usable.length}
-                </Button>
-              </div>
-            {/if}
+            {/each}
+          </div>
+          {#if group.rows === waiting}
+            <p class="text-muted-foreground px-4 pb-3 text-sm">No node offers these names yet.</p>
           {/if}
-        </Card>
-      {/if}
-      {#if waiting.length}
-        <Card label="Awaiting delivery" icon={Hourglass} count={waiting.length}>
-          <p class="text-muted-foreground border-t px-4 py-2 text-sm">
-            No node offers these names yet. A preference alone cannot deliver them.
-          </p>
-          <SniTable
-            rows={waiting}
-            {curated}
-            label="Awaiting delivery"
-            onOpen={(n) => (sniParam.value = n)}
-            action={usableAction}
-          />
-        </Card>
-      {/if}
-      {#if blocked.length}
-        <Card label="Blocks and failed checks" icon={Ban} count={blocked.length} countTone="warn">
           <div class="border-t">
-            <SniTable
-              rows={blocked}
-              {curated}
-              label="Blocked"
-              onOpen={(n) => (sniParam.value = n)}
-            />
+            {#key JSON.stringify([country, query, group.label])}
+              <PagedRows rows={group.rows} label="SNIs">
+                {#snippet children(page)}
+                  <SniTable
+                    rows={page}
+                    {curated}
+                    label={group.label}
+                    onOpen={(n) => (sniParam.value = n)}
+                    action={group.actions ? usableAction : undefined}
+                  />
+                {/snippet}
+              </PagedRows>
+            {/key}
           </div>
         </Card>
-      {/if}
-
-      {#if idle.length && query}
-        <Card label="Not in use" icon={Hourglass} count={idle.length}>
-          <SniTable rows={idle} {curated} label="Not in use" onOpen={(n) => (sniParam.value = n)} />
-        </Card>
-      {:else if idle.length}
-        <AdvancedFold label={`Not in use (${view.counts.idle})`} hint="checking or idle">
-          <Card icon={Hourglass}>
-            <SniTable
-              rows={idle}
-              {curated}
-              label="Not in use"
-              onOpen={(n) => (sniParam.value = n)}
-            />
-          </Card>
-        </AdvancedFold>
       {/if}
 
       {#if !query && read.problems.length}

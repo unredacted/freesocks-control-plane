@@ -418,7 +418,7 @@ export function namesOnListsLine(l: CountryViewListener): string | null {
   if (active.length === 0) return null;
   if (!l.addresses.some((a) => a.lists.length > 0) && !active.some((n) => n.lists)) return null;
   const held = active.filter((n) => n.lists?.allow).length;
-  return `${held} of ${active.length} ${active.length === 1 ? 'SNI is' : 'SNIs are'} on a list of what works here. Where only listed addresses and SNIs get through, only those work.`;
+  return `${held} of ${active.length} ${active.length === 1 ? 'SNI' : 'SNIs'} on an allowlist`;
 }
 
 const HANDED_REASON_WORDS: Record<CountryViewHandedReason, string> = {

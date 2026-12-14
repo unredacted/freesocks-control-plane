@@ -2,7 +2,9 @@ import { QueryClient } from '@tanstack/svelte-query';
 import { flushSync, tick, unmount, type Component } from 'svelte';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { router } from '@client/stores/router.svelte';
+import { realityClientRefusal } from '@shared/contracts/realityClients';
 import { mountWithQuery } from '../../../testing/mountWithQuery';
+import * as acknowledgments from './lib/acknowledgments.svelte';
 import NodePage from './NodePage.svelte';
 import RelayPage from '../edges/RelayPage.svelte';
 import OriginPage from '../edges/simple/NodePage.svelte';
@@ -362,6 +364,70 @@ describe('a fronted transport: what members get', () => {
     ANSWERS[TREE] = JSON.parse(saved.tree);
     ANSWERS[SUMMARY] = JSON.parse(saved.summary);
     delete ANSWERS[SNI];
+    delete ANSWERS['/api/v1/admin/edges/attention'];
+    delete ANSWERS['/api/v1/admin/edges/list?relayId=id-node-a'];
+  });
+
+  test('one REALITY alert can be acknowledged, restored and reviewed across node tabs', async () => {
+    const prefs = new acknowledgments.Acknowledgments('node-test');
+    vi.spyOn(acknowledgments, 'useAcknowledgments').mockReturnValue(() => prefs);
+    const kind = 'reality_refuses_clients';
+    const refusal = realityClientRefusal({ minClientVer: '1.8.1', maxClientVer: null }, '26.9.9')!;
+    ANSWERS['/api/v1/admin/edges/attention'] = {
+      origins: [
+        {
+          relaySlug: fronted.slug,
+          status: { kind: 'needs-you', code: kind, dot: 'amber', delivery: { kind: 'serving' } },
+        },
+      ],
+      items: [
+        {
+          id: 'reality-1',
+          kind,
+          severity: 'warning',
+          relaySlug: fronted.slug,
+          relayId: fronted.id,
+          action: 'open_relay',
+          since: NOW,
+          code: null,
+          facts: {
+            count: 1,
+            refuses: refusal.refuses,
+            transports: [{ tag: 'reality-in', refusal }],
+          },
+        },
+      ],
+    };
+    ANSWERS['/api/v1/admin/edges/list?relayId=id-node-a'] = [];
+    await page([address('node-a-relay', { fcpOwned: true })]);
+    const banner = () => document.querySelector('section[aria-label="Member availability"]');
+    const click = async (selector: string) => {
+      const button = document.querySelector<HTMLElement>(selector);
+      expect(button, selector).toBeTruthy();
+      button!.click();
+      await tick();
+    };
+    const acknowledge = 'button[aria-label^="Acknowledge: REALITY"]';
+    expect(banner()?.textContent).toContain('1 transport · sing-box');
+    await click('nav[aria-label="Node"] a:first-of-type');
+    expect(banner()).toBeNull();
+    expect(document.body.textContent?.match(/REALITY client compatibility/g)).toHaveLength(1);
+    expect(document.body.textContent).toContain('reality-in · Xray 26.9.9');
+    expect(document.body.textContent).toContain('Use another node for sing-box users');
+    expect(document.body.textContent).not.toMatch(/Open the node|Mihomo/);
+    await click(acknowledge);
+    expect(document.activeElement).toBe(document.querySelector('[data-ack-summary]'));
+    expect(document.body.textContent).not.toContain('REALITY client compatibility');
+    await click('nav[aria-label="Node"] a[href*="tab=transports"]');
+    expect(banner()).toBeNull();
+    await click('nav[aria-label="Node"] a:first-of-type');
+    await click('[data-ack-summary]');
+    await click('button[aria-label^="Restore REALITY"]');
+    expect(document.querySelector(acknowledge)).toBeTruthy();
+    await click('nav[aria-label="Node"] a[href*="tab=transports"]');
+    await click(acknowledge);
+    expect(banner()).toBeNull();
+    localStorage.removeItem(prefs.key!);
   });
 
   test("the Host FCP keeps is not an address to edit: one line says the node's addresses and its SNI list", async () => {

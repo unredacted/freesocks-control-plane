@@ -18,13 +18,17 @@
   import { invalidateProviders, providersQuery, providersUsageQuery } from '../../../lib/edgesApi';
   import { EDGE_PROVIDER_IDS, type EdgeProviderId } from '@shared/contracts/edges';
   import AdminListState from '../AdminListState.svelte';
+  import InventoryFilter from '../servers/components/InventoryFilter.svelte';
   import EmptyState from '../servers/ui/EmptyState.svelte';
+  import PagedRows from '../servers/ui/PagedRows.svelte';
   import PageHeader from '../servers/ui/PageHeader.svelte';
   import ProviderAccountDialog from './forms/ProviderAccountDialog.svelte';
   import { edgesPaths } from './lib/routes';
   import AccountCard from './providers/AccountCard.svelte';
   import { sortAccounts } from './providers/accountList';
-  import { headerLine, type NextAction } from './providers/providerWords';
+  import { holdsAddresses } from './providers/accountWords';
+  import { providerLabel } from './lib/format';
+  import { accountReadiness, headerLine, type NextAction } from './providers/providerWords';
   import { useAccountActions } from './providers/useAccountActions.svelte';
   import FrontNodeDialog from './simple/FrontNodeDialog.svelte';
 
@@ -131,22 +135,61 @@
       </button>
     </p>
   {/if}
-  <ul
-    class="bg-card m-0 grid list-none divide-y rounded-xl border p-0"
-    aria-label="Provider accounts"
+  <InventoryFilter
+    rows={accounts}
+    noun="accounts"
+    placeholder="Name, provider or location"
+    fields={(a) => [
+      a.name,
+      providerLabel(a.provider),
+      a.provider,
+      ...a.locations.map((l) => l.label),
+    ]}
+    filters={{
+      'Needs attention': (a) => a.enabled && accountReadiness(a).next !== null,
+      Ready: (a) => accountReadiness(a).next === null,
+      Off: (a) => !a.enabled,
+      'Incomplete pricing': (a) => holdsAddresses(a) && (!a.cost || a.cost.spend.unpriced > 0),
+    }}
   >
-    {#each accounts as a (a.id)}
-      <li>
-        <AccountCard
-          account={a}
-          counts={countsOf(a.id)}
-          busy={busyId === a.id}
-          interrupted={acct.test.isError && acct.test.variables === a.id}
-          onNext={(action) => onNext(a.id, action)}
-        />
-      </li>
-    {/each}
-  </ul>
+    {#snippet children(visible, filterKey)}
+      {#key filterKey}
+        <PagedRows
+          rows={visible}
+          label="accounts"
+          initialIndex={visible.findIndex((a) => a.id === accountParam.value)}
+        >
+          {#snippet children(page)}
+            <div
+              class="bg-card rounded-xl border [--account-cols:minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,.7fr)_minmax(0,1.15fr)_11rem]"
+            >
+              <div
+                class="text-muted-foreground hidden grid-cols-[var(--account-cols)] gap-3 border-b px-4 py-2 text-[11px] font-semibold uppercase md:grid"
+                aria-hidden="true"
+              >
+                <span>Account</span><span>Readiness</span><span>In use</span><span>
+                  Monthly cost
+                </span>
+              </div>
+              <ul class="m-0 grid list-none divide-y p-0" aria-label="Provider accounts">
+                {#each page as a (a.id)}
+                  <li>
+                    <AccountCard
+                      account={a}
+                      counts={countsOf(a.id)}
+                      busy={busyId === a.id}
+                      interrupted={acct.test.isError && acct.test.variables === a.id}
+                      onNext={(action) => onNext(a.id, action)}
+                    />
+                  </li>
+                {/each}
+              </ul>
+            </div>
+          {/snippet}
+        </PagedRows>
+      {/key}
+    {/snippet}
+  </InventoryFilter>
 {/if}
 
 <ProviderAccountDialog bind:open={addOpen} provider={preset ?? null} {onCreated} />

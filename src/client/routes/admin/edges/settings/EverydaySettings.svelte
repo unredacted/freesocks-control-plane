@@ -336,13 +336,12 @@
           : r.kind === 'sni'
             ? sni
             : null}
-  {#if !saving.has(r.id) && !errors[r.id] && !failures[r.id] && r.kind !== 'spend'}
-    <span class="text-muted-foreground me-2">
-      {#if r.kind === 'edge-number'}Auto-save · Enter or leave field
-      {:else if r.kind === 'automation'}Review before turning on
-      {:else if r.kind === 'pause'}Review before pausing
-      {:else}Saves automatically{/if}
-    </span>
+  {#if !saving.has(r.id) && !failures[r.id]}
+    {#if r.kind === 'automation' && !replaces}
+      <span class="text-muted-foreground">Review before turning on</span>
+    {:else if r.kind === 'pause' && !maintenance.data?.frozen}
+      <span class="text-muted-foreground">Review before pausing</span>
+    {/if}
   {/if}
   {#if source?.isError}
     <p class="text-destructive m-0" role="alert">
@@ -396,7 +395,7 @@
 <PageHeader title="Settings">
   {#snippet meta()}
     <span>
-      Each control saves separately. Numbers save on Enter or when you leave the field.
+      Switches save automatically. Numbers save on Enter or when you leave the field.
       <Link href={edgesPaths.advancedSettings()} class="text-primary underline underline-offset-4">
         Search settings
       </Link>

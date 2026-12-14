@@ -25,7 +25,11 @@
   import { sendPlanWords, sendReachWords, sentWords } from './lib/transportWords';
   import { sniErrorWords } from './lib/words';
 
-  let { open = $bindable(false), transport }: { open: boolean; transport: SniTransport } = $props();
+  let {
+    open = $bindable(false),
+    transport,
+    backendSlug,
+  }: { open: boolean; transport: SniTransport; backendSlug: string } = $props();
   const qc = useQueryClient();
   const codeOf = (e: unknown) => (e instanceof ApiCallError ? e.payload.error.code : null);
 
@@ -65,8 +69,8 @@
   <Dialog.Content class={`${DIALOG_FIT} sm:max-w-lg`}>
     <Dialog.Header>
       <Dialog.Title>Send to the node</Dialog.Title>
-      <Dialog.Description>
-        {transport.tag} on the profile {transport.profileName}
+      <Dialog.Description class="[overflow-wrap:anywhere]">
+        Backend {backendSlug} · {transport.tag} · {transport.profileName}
       </Dialog.Description>
     </Dialog.Header>
     <div class="space-y-3 text-sm" aria-live="polite">

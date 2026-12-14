@@ -71,6 +71,15 @@
   const pickCountry = (country: string) => setSearchParams({ country, target: null, source: null });
   let header = $state<HTMLTableSectionElement>();
   const groups = $derived(reachGroups(matrix.data?.targets ?? [], columns, country));
+  const missing = $derived(
+    groups.some((g) =>
+      g.targets.some((t) =>
+        [...page.visible, INTERNAL_COUNTRY].some(
+          (c) => !t.reachability.byCountry.some((x) => x.country === c),
+        ),
+      ),
+    ),
+  );
   const rowCount = $derived(groups.reduce((n, g) => n + g.targets.length, 0));
   /** One country's 24-hour bars per row (its page's tab only). */
   const barsOf = $derived.by(() => {
@@ -120,6 +129,11 @@
   }
 </script>
 
+{#snippet unchecked()}
+  <span class="text-muted-foreground" title="Not checked" aria-hidden="true">—</span>
+  <span class="sr-only">Not checked</span>
+{/snippet}
+
 <Card
   label={country ? 'Addresses from here' : 'Outside checks'}
   icon={Grid}
@@ -153,7 +167,8 @@
   {:else}
     <div class="text-muted-foreground space-y-2 px-4 pb-3 text-[13px]">
       <p>
-        Open a result for its history. Selected addresses are checked from all configured countries.
+        Select a result for history. Probe now checks all configured countries.
+        {#if missing}<span class="whitespace-nowrap">— Not checked</span>{/if}
       </p>
       {#if probeNow.isError}<p role="alert" class="text-destructive">
           {edgeErrorMessage(probeNow.error)}
@@ -259,13 +274,16 @@
                       <span class="text-muted-foreground block text-xs">No checks today</span>
                     {/if}
                   {/if}
-                  <span class="text-muted-foreground block text-xs tabular-nums">
-                    {t.reachability.updatedAt
-                      ? `Last check ${relativeTime(t.reachability.updatedAt)}`
-                      : 'Never checked'}
-                  </span>
+                  {#if t.reachability.updatedAt}
+                    <span class="text-muted-foreground block text-xs tabular-nums">
+                      Last check {relativeTime(t.reachability.updatedAt)}
+                    </span>
+                  {/if}
                   <span class="text-muted-foreground block text-xs @min-[768px]/results:hidden">
-                    {APP_CHECK} · {reachCell(t, INTERNAL_COUNTRY).label}
+                    {APP_CHECK} · {#if t.reachability.byCountry.some((x) => x.country === INTERNAL_COUNTRY)}{reachCell(
+                        t,
+                        INTERNAL_COUNTRY,
+                      ).label}{:else}{@render unchecked()}{/if}
                   </span>
                   {#if notes[t.key]}
                     <span class="text-warning block text-[12px]">Last request: {notes[t.key]}</span>
@@ -282,7 +300,10 @@
                     )}
                   >
                     {#if c === INTERNAL_COUNTRY}
-                      <StatusPill kind={ADDRESS_STATE[cell.state]} label={cell.label} />
+                      {#if result}<StatusPill
+                          kind={ADDRESS_STATE[cell.state]}
+                          label={cell.label}
+                        />{:else}{@render unchecked()}{/if}
                     {:else}
                       <button
                         type="button"
@@ -290,18 +311,20 @@
                         data-country={c}
                         aria-label={`${targetName(t)}, ${label}, ${cell.label}. Run history`}
                         aria-expanded={isOpen && c === (country ?? picked.value)}
-                        class="inline-flex min-h-11 max-w-full flex-col items-center justify-center rounded-md text-xs hover:underline focus-visible:ring-2"
+                        class="inline-flex min-h-11 min-w-11 max-w-full flex-col items-center justify-center rounded-md text-xs hover:underline focus-visible:ring-2"
                         onclick={() => open(t.key, c)}
                       >
                         <span class="font-semibold @min-[768px]/results:hidden">{c}</span>
-                        <StatusPill
-                          kind={ADDRESS_STATE[cell.state]}
-                          label={cell.label}
-                          class="@max-[768px]/results:text-[11px]"
-                        />
-                        {#if result}<span class="text-muted-foreground text-[11px]">
+                        {#if result}
+                          <StatusPill
+                            kind={ADDRESS_STATE[cell.state]}
+                            label={cell.label}
+                            class="@max-[768px]/results:text-[11px]"
+                          />
+                          <span class="text-muted-foreground text-[11px]">
                             {relativeTime(result.lastAt)}
-                          </span>{/if}
+                          </span>
+                        {:else}{@render unchecked()}{/if}
                       </button>
                     {/if}
                   </td>

@@ -471,6 +471,7 @@
             backend: slug ?? undefined,
             canWrite,
             origin: originStatus,
+            edgeItems,
             checks: matrix,
             incomplete: partial,
             warnings:

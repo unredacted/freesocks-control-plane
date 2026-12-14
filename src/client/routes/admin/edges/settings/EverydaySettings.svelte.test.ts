@@ -107,6 +107,9 @@ describe('Settings -> Everyday', () => {
     }
     expect(t).not.toMatch(/[–—]/);
     expect(t).not.toMatch(/Allowed/);
+    expect(t).toContain('Switches save automatically.');
+    expect(rows().some((r) => r.textContent?.match(/Auto-save|Saves automatically/))).toBe(false);
+    expect(t).toContain('Review before pausing');
   });
 
   test('a switch saves its one key at once', async () => {
@@ -153,7 +156,7 @@ describe('Settings -> Everyday', () => {
 
   test('turning automatic replacement on asks first', async () => {
     await mount();
-    rowOf('Replace blocked addresses on their own')
+    rowOf('Automatically replace blocked addresses')
       .querySelector<HTMLButtonElement>('[role="switch"]')!
       .click();
     flushSync();
@@ -161,7 +164,7 @@ describe('Settings -> Everyday', () => {
     expect(setEdgeAutomation).not.toHaveBeenCalled();
     // The switch stays off until the dialog is confirmed and the save is read back.
     expect(
-      rowOf('Replace blocked addresses on their own')
+      rowOf('Automatically replace blocked addresses')
         .querySelector('[role="switch"]')
         ?.getAttribute('aria-checked'),
     ).toBe('false');

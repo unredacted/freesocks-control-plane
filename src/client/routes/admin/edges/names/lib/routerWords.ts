@@ -60,19 +60,19 @@ export function routerLine(s: SniRouterStatus): { dot: Dot; text: string } {
     case 'off':
       return {
         dot: 'grey',
-        text: 'Router off. This port sends no SNI only its own site serves. Turn it on to use this list here.',
+        text: 'Router off. Turn it on to send each SNI to its own site.',
       };
     case 'converting':
       return {
         dot: 'amber',
-        text: `Router on port ${s.port}, being proven on every node${
+        text: `Router${s.port ? ` on port ${s.port}` : ''}, being proven on every node${
           s.deadline ? ` until ${clock(s.deadline)}` : ''
         }. Members keep their SNIs meanwhile. If a node fails, it turns itself off.`,
       };
     case 'active':
       return {
         dot: 'green',
-        text: `Router on, port ${s.port}. Each SNI goes to its own site, SNIs off the list to the default site.`,
+        text: `Router on${s.port ? `, port ${s.port}` : ''}. Unlisted SNIs use the default site.`,
       };
     case 'reverting':
       return {

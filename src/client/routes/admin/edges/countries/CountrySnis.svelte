@@ -1,134 +1,181 @@
 <script lang="ts">
-  /**
-   * The country page's "SNIs" section: for every enabled origin and each of
-   * its REALITY transports, the SNIs in use and what each counts as from
-   * here, why (a mark, the checks from inside, real-site checks, the lists,
-   * member reports) and how many members here are handed it. Read only:
-   * marks are made on the SNI list's page (the SNIs tab).
-   *
-   * First the country's own list (CountrySnisCard: each SNI once over every
-   * node, shared / only for it / not used) when it has any, then the per-node lists.
-   *
-   * Props:
-   *   view: CountryViewResponse
-   * All wording lives in ./words.ts (pure, unit-tested).
-   */
-  import { Card, CardContent, CardHeader, CardTitle } from '@client/components/ui/card';
-  import { Badge } from '@client/components/ui/badge';
+  /** One row per SNI. Its country scope and evidence on each node open together. */
+  import ChevronDown from '@lucide/svelte/icons/chevron-down';
+  import Globe from '@lucide/svelte/icons/globe';
+  import Search from '@lucide/svelte/icons/search';
   import Link from '@client/components/Link.svelte';
+  import { Button } from '@client/components/ui/button';
   import type { CountryViewResponse } from '@shared/contracts/edges';
-  import StatusDot from '../simple/StatusDot.svelte';
-  import CountrySnisCard from './CountrySnisCard.svelte';
+  import PagedRows from '../../servers/ui/PagedRows.svelte';
+  import Card from '../../servers/ui/Card.svelte';
+  import StatusPill from '../../servers/ui/StatusPill.svelte';
   import { edgesPaths } from '../lib/routes';
-  import { relativeTime } from '../lib/time';
-  import { protocolLine } from '../lib/format';
-  import {
-    HANDED_SCOPE,
-    STATE_WORDS,
-    checksLine,
-    listsLine,
-    nameWhy,
-    namePoolLines,
-    namesOnListsLine,
-    percent,
-    realHostLine,
-    reportsLine,
-  } from './words';
+  import CountrySniDetails from './CountrySniDetails.svelte';
+  import { countrySniRows, nodeTitle } from './countrySniRows';
+  import { sniCardTitle, sniScopeBadge } from './sniWords';
+  import { namePoolLines } from './words';
 
-  let { view: v }: { view: CountryViewResponse } = $props();
-  let now = $derived(v.generatedAt);
+  let { view }: { view: CountryViewResponse } = $props();
 
-  // Only the origins and transports that have an SNI here.
-  const withNames = $derived(
-    v.origins
-      .map((o) => ({ origin: o, listeners: o.listeners.filter((l) => l.names.length > 0) }))
-      .filter((x) => x.listeners.length > 0),
+  let selected = $state('');
+  let search = $state('');
+  let status = $state('');
+  let open = $state('');
+  const nodes = $derived(view.origins.filter((o) => o.listeners.some((l) => l.names.length)));
+  const node = $derived(nodes.find((o) => o.relayId === selected));
+  const rows = $derived(countrySniRows(view, node?.relayId));
+  const query = $derived(search.trim().toLowerCase());
+  const matches = $derived(
+    rows.filter((row) => {
+      if (status === 'review' ? !row.review : status && row.kind !== status) return false;
+      return (
+        !query ||
+        [row.name, row.source.family, row.source.familyLabel].some((value) =>
+          value?.toLowerCase().includes(query),
+        )
+      );
+    }),
   );
-  const poolLines = $derived(v.listed?.nameChecksRun ? namePoolLines(v.namePool) : []);
+  const pool = $derived(view.listed?.nameChecksRun ? namePoolLines(view.namePool) : []);
+  const CONTROL =
+    'border-input bg-background min-h-11 min-w-0 rounded-md border px-2 text-sm sm:min-h-9';
+
+  function resetPage() {
+    open = '';
+  }
 </script>
 
-<div class="space-y-6">
-  <p class="text-muted-foreground text-sm">{HANDED_SCOPE}</p>
-  <!-- The country's own list when it has SNIs; empty, it would contradict the per-node lists below. -->
-  {#if v.curated && v.snis.length > 0}<CountrySnisCard code={v.country} snis={v.snis} />{/if}
+<Card
+  label={sniCardTitle(view.country)}
+  icon={Globe}
+  count={matches.length}
+  class="text-sm [overflow-wrap:anywhere]"
+>
+  {#snippet right()}
+    <Link
+      href={edgesPaths.sniLists()}
+      class="text-primary inline-flex min-h-9 items-center font-medium hover:underline"
+    >
+      SNI lists →
+    </Link>
+  {/snippet}
 
-  {#if poolLines.length > 0}
-    <Card>
-      <CardContent class="text-muted-foreground space-y-1 py-4 text-sm">
-        {#each poolLines as line (line)}<p>{line}</p>{/each}
-      </CardContent>
-    </Card>
+  {#if rows.length}
+    <div class="flex flex-wrap items-center gap-2 border-t px-4 py-2.5 sm:px-[18px]">
+      <label class="relative min-w-0 grow basis-full sm:basis-52">
+        <Search
+          class="text-muted-foreground pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2"
+          aria-hidden="true"
+        />
+        <input
+          type="search"
+          aria-label="Search by SNI or list"
+          placeholder="Search by SNI or list"
+          class={`${CONTROL} w-full ps-9`}
+          bind:value={search}
+          oninput={resetPage}
+        />
+      </label>
+      {#if nodes.length}
+        <select
+          aria-label="Filter by node"
+          class={`${CONTROL} max-w-full flex-1 sm:max-w-72`}
+          value={node?.relayId ?? ''}
+          onchange={(e) => {
+            selected = e.currentTarget.value;
+            resetPage();
+          }}
+        >
+          <option value="">All nodes ({nodes.length})</option>
+          {#each nodes as option (option.relayId)}
+            <option value={option.relayId}>{nodeTitle(option)}</option>
+          {/each}
+        </select>
+      {/if}
+      <select
+        aria-label="Filter by SNI status"
+        class={CONTROL}
+        bind:value={status}
+        onchange={resetPage}
+      >
+        <option value="">All statuses</option>
+        <option value="bad">Blocked</option>
+        <option value="review">Needs review</option>
+        <option value="ok">Works</option>
+        <option value="muted">Not known</option>
+      </select>
+    </div>
+    {#if pool.length}
+      <details class="border-t px-4 py-2 text-[13px] sm:px-[18px]">
+        <summary class="text-warning cursor-pointer">Limited probe coverage</summary>
+        {#each pool as line (line)}<p class="mt-1">{line}</p>{/each}
+      </details>
+    {/if}
+
+    {#key JSON.stringify([query, node?.relayId, status])}
+      <PagedRows rows={matches} label="SNIs">
+        {#snippet children(page)}
+          <ul class="divide-border/70 divide-y" aria-label="SNIs">
+            {#each page as row (row.name)}
+              {@const expanded = open === row.name}
+              {@const scope = row.summary && sniScopeBadge(row.summary, view.country)}
+              <li class="first:border-t">
+                <button
+                  type="button"
+                  class="hover:bg-accent/30 focus-visible:ring-ring/50 grid min-h-11 w-full grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-x-3 gap-y-1 px-4 py-2 text-start outline-none focus-visible:ring-2 focus-visible:ring-inset sm:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)_9rem_auto] sm:px-[18px]"
+                  class:bg-accent={expanded}
+                  aria-expanded={expanded}
+                  onclick={() => (open = expanded ? '' : row.name)}
+                >
+                  <span class="min-w-0">
+                    <span class="font-mono text-[13px]">{row.name}</span>
+                    <span class="text-muted-foreground flex flex-wrap gap-x-2 text-xs">
+                      <span class="sm:hidden">
+                        {row.source.familyLabel ?? row.source.family ?? ''}
+                      </span>
+                      {#if row.coverFailed}<span class="text-warning">Cover check failed</span>{/if}
+                      {#if row.draining}Draining{/if}
+                      {#if scope}{scope}{/if}
+                      {#if row.summary?.preferred}
+                        <span class:text-warning={!!row.summary.preferDoubt}>
+                          {row.summary.preferDoubt ? 'Review preference' : 'Preferred'}
+                        </span>
+                      {/if}
+                    </span>
+                  </span>
+                  <span class="text-muted-foreground hidden text-[13px] sm:block">
+                    {row.source.familyLabel ?? row.source.family ?? 'No list'}
+                  </span>
+                  <StatusPill kind={row.kind} label={row.label} class="justify-self-end" />
+                  <ChevronDown
+                    class={`text-muted-foreground size-4 transition-transform ${expanded ? 'rotate-180' : ''}`}
+                    aria-hidden="true"
+                  />
+                </button>
+                {#if expanded}
+                  <CountrySniDetails {row} code={view.country} now={view.generatedAt} />
+                {/if}
+              </li>
+            {:else}
+              <li class="text-muted-foreground border-t px-4 py-5 text-center">
+                No matching SNIs.
+                <Button
+                  variant="link"
+                  size="sm"
+                  onclick={() => {
+                    selected = search = status = '';
+                    resetPage();
+                  }}
+                >
+                  Clear filters
+                </Button>
+              </li>
+            {/each}
+          </ul>
+        {/snippet}
+      </PagedRows>
+    {/key}
+  {:else}
+    <p class="text-muted-foreground border-t px-4 py-6 text-center">No node uses an SNI here.</p>
   {/if}
-
-  {#if withNames.length === 0}
-    <Card>
-      <CardContent class="text-muted-foreground py-8 text-center text-sm">
-        No node uses an SNI here.
-        <Link href={edgesPaths.sniLists()} class="underline underline-offset-2">SNI lists</Link>
-      </CardContent>
-    </Card>
-  {/if}
-
-  {#each withNames as { origin: o, listeners } (o.relayId)}
-    <Card>
-      <CardHeader>
-        <CardTitle class="text-base">{o.label ?? o.nodeName ?? o.slug}</CardTitle>
-      </CardHeader>
-      <CardContent class="space-y-6 text-sm">
-        {#each listeners as l (l.listenerId)}
-          <section aria-label={`SNIs of ${protocolLine(l)}`} class="space-y-2">
-            <p class="text-muted-foreground">{protocolLine(l)}</p>
-            {#if namesOnListsLine(l)}
-              <p class="text-muted-foreground">{namesOnListsLine(l)}</p>
-            {/if}
-            <ul class="divide-border divide-y rounded-md border" aria-label="SNIs">
-              {#each l.names as n (n.name)}
-                {@const words = STATE_WORDS[n.state]}
-                <li class="space-y-1 px-3 py-2">
-                  <div class="flex flex-wrap items-center gap-2">
-                    <StatusDot dot={words.dot} />
-                    <span class="font-medium">{words.label}</span>
-                    <span class="font-mono break-all">{n.name}</span>
-                    {#if n.family}
-                      <Link
-                        href={edgesPaths.family(n.family)}
-                        class="text-muted-foreground underline underline-offset-2"
-                      >
-                        {n.family}
-                      </Link>
-                    {/if}
-                    {#if n.status === 'retired'}
-                      <Badge variant="outline">Draining</Badge>
-                    {:else if !n.offered}
-                      <Badge variant="outline">Not offered here</Badge>
-                    {/if}
-                    {#if n.qualified === false}
-                      <Badge variant="outline">The cover site stopped serving it</Badge>
-                    {/if}
-                  </div>
-                  <p class="text-muted-foreground">
-                    {nameWhy(n)}
-                    {n.markAt ? ` Marked ${relativeTime(n.markAt, now)}.` : ''}
-                    {n.handed > 0 ? ` Handed to ${percent(n.handed)} of members here.` : ''}
-                  </p>
-                  {#if checksLine(n, now)}
-                    <p class="text-muted-foreground">{checksLine(n, now)}</p>
-                  {/if}
-                  {#if realHostLine(n, now)}
-                    <p class="text-muted-foreground">{realHostLine(n, now)}</p>
-                  {/if}
-                  {#if listsLine(n)}
-                    <p class="text-muted-foreground">{listsLine(n)}</p>
-                  {/if}
-                  {#if reportsLine(n)}
-                    <p class="text-muted-foreground">{reportsLine(n)}</p>
-                  {/if}
-                </li>
-              {/each}
-            </ul>
-          </section>
-        {/each}
-      </CardContent>
-    </Card>
-  {/each}
-</div>
+</Card>

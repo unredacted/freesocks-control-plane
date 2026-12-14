@@ -5,13 +5,10 @@
 import { describe, expect, test } from 'vitest';
 import type { CountryViewSni } from '@shared/contracts/edges';
 import {
-  SNI_CARD_EMPTY,
-  SNI_CARD_INTRO,
   countryShort,
   sniCardTitle,
   sniHandedLine,
   sniPreferLine,
-  SNI_PREFER_BADGE,
   sniScopeBadge,
   sniScopeLine,
   sniSummaryLine,
@@ -35,19 +32,17 @@ const sni = (over: Partial<CountryViewSni> = {}): CountryViewSni => ({
 
 describe('sniWords', () => {
   test('where else an SNI is used', () => {
-    expect(sniScopeLine(sni(), 'IR')).toBe(
-      'Shared: used in every listed country and outside them.',
-    );
+    expect(sniScopeLine(sni(), 'IR')).toBe('Shared across all countries.');
     expect(sniScopeLine(sni({ scope: 'some', blockedElsewhere: ['CN'] }), 'IR')).toBe(
-      'Shared, but not in China: blocked there.',
+      'Shared except in China.',
     );
     expect(sniScopeLine(sni({ scope: 'some', blockedElsewhere: ['CN', 'RU', 'TR'] }), 'IR')).toBe(
-      'Shared, but not in China, Russia or Türkiye: blocked there.',
+      'Shared except in China, Russia or Türkiye.',
     );
     expect(sniScopeLine(sni({ scope: 'only_here', blockedElsewhere: ['RU'] }), 'IR')).toBe(
-      'Only for Iran: blocked in every other listed country.',
+      'Only for Iran. Blocked in every other listed country.',
     );
-    expect(sniScopeLine(sni({ scope: 'not_here' }), 'IR')).toBe('Not used in Iran: blocked here.');
+    expect(sniScopeLine(sni({ scope: 'not_here' }), 'IR')).toBe('Excluded from delivery in Iran.');
   });
 
   test('badges only where the scope is not the usual one', () => {
@@ -63,7 +58,7 @@ describe('sniWords', () => {
     );
     expect(sniHandedLine(sni())).toBeNull();
     expect(sniHandedLine(sni({ handed: 0.4, transports: 2 }))).toBe(
-      'Handed to 40% of members here. On 2 transports.',
+      'Up to 40% of sampled keys. On 2 transports.',
     );
   });
 
@@ -82,8 +77,6 @@ describe('sniWords', () => {
 
   test('plain words: SNIs, never bare names; no dashes; no "meant for"', () => {
     const all = [
-      SNI_CARD_INTRO,
-      SNI_CARD_EMPTY,
       sniCardTitle('IR'),
       ...(['shared', 'some', 'only_here', 'not_here'] as const).map((scope) =>
         sniScopeLine(sni({ scope, blockedElsewhere: ['RU'] }), 'IR'),
@@ -103,15 +96,14 @@ describe('an SNI a list of what works puts first', () => {
   test('says what members here get, and what speaks against it', () => {
     expect(sniPreferLine(sni())).toBeNull();
     expect(sniPreferLine(sni({ preferred: true }))).toBe(
-      'On a list of what works here, so members here get it before SNIs nobody has judged.',
+      'An allowlist prioritizes this SNI over untested alternatives.',
     );
     expect(sniPreferLine(sni({ preferred: true, preferDoubt: 'checks' }))).toBe(
-      'On a list of what works here, but the checks from inside say blocked. Members here still get it first. Mark it Blocked here on its SNI list to stop that.',
+      'An allowlist still prioritizes this SNI despite failed checks. Mark it blocked on its SNI list to stop delivery.',
     );
     expect(sniPreferLine(sni({ preferred: true, preferDoubt: 'reports' }))).toBe(
-      'On a list of what works here, but members here report it more than other SNIs. Members here still get it first.',
+      'An allowlist still prioritizes this SNI despite unusually frequent member reports.',
     );
-    expect(SNI_PREFER_BADGE).toBe('On a list of what works');
   });
 
   test('the countries list counts them', () => {

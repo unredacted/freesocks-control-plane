@@ -39,6 +39,7 @@
    *   sharedCode?: string | null            'nested': the reason every item of the group shares
    *                                         (the group says it and its fix once)
    *   openFirst?: boolean                   the first row starts open (a node's Action needed)
+   *   onNode?: boolean                      avoid linking a node's own alert back to itself
    *   class?: string
    */
   import ChevronRight from '@lucide/svelte/icons/chevron-right';
@@ -77,6 +78,7 @@
     layout?: 'list' | 'bare' | 'nested';
     sharedCode?: string | null;
     openFirst?: boolean;
+    onNode?: boolean;
     acknowledge?: 'compact' | 'full';
     class?: string;
   }
@@ -88,6 +90,7 @@
     layout = 'list',
     sharedCode = null,
     openFirst = false,
+    onNode = false,
     acknowledge,
     class: className,
   }: Props = $props();
@@ -146,6 +149,11 @@
   </div>
 {:else}
   {#snippet row(item: AttentionItem)}
+    {@const localReality =
+      onNode &&
+      item.kind === 'reality_refuses_clients' &&
+      item.action === 'open_relay' &&
+      !item.rotationId}
     {@const subject = attentionSubject(item)}
     {@const actionLabel = attentionActionLabel(item)}
     {@const heading = attentionHeading(item)}
@@ -171,7 +179,7 @@
       !!answer ||
       (!!facts && facts !== brief)}
     {#snippet details()}
-      {#if showExplain}<p>{explain}</p>{/if}
+      {#if showExplain}<p class="wrap-anywhere whitespace-pre-line">{explain}</p>{/if}
       {#if showCode && item.code}
         <p>
           <span class="text-foreground font-medium">Reason:</span>
@@ -186,10 +194,13 @@
         <p><span class="text-foreground font-medium">What to do:</span> {fix}</p>
       {/if}
       {#if facts && facts !== brief}<p class="text-xs">{facts}</p>{/if}
-      {#if acknowledge}<Acknowledge
+      {#if acknowledge && !localReality}<Acknowledge
           items={[edgeAlert(item)]}
           compact={acknowledge === 'compact'}
         />{/if}
+    {/snippet}
+    {#snippet acknowledgeRow()}
+      <Acknowledge items={[edgeAlert(item)]} compact />
     {/snippet}
     {#snippet button()}
       <Button
@@ -208,12 +219,12 @@
     <IssueRow
       severity={item.severity}
       title={nested ? who || subject || brief || label : label}
-      subject={nested ? null : subject}
+      subject={nested || localReality ? null : subject}
       line={nested ? (who ? nestedLine : null) || null : brief || null}
       since={item.since}
       {nested}
       details={hasDetails ? details : undefined}
-      action={button}
+      action={localReality ? (acknowledge && prefs().key ? acknowledgeRow : undefined) : button}
       open={openFirst && hasDetails && shown[0]?.id === item.id}
     />
   {/snippet}

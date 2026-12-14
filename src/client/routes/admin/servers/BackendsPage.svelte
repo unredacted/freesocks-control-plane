@@ -36,10 +36,11 @@
   import EmptyState from './ui/EmptyState.svelte';
   import PageHeader from './ui/PageHeader.svelte';
   import AddBackendDialog from './components/AddBackendDialog.svelte';
+  import InventoryFilter from './components/InventoryFilter.svelte';
   import BackendSettingsCard from './components/BackendSettingsCard.svelte';
   import LoggingPrivacyCard from './components/LoggingPrivacyCard.svelte';
   import EgressRoutesCard from './components/EgressRoutesCard.svelte';
-  import { BACKENDS_PAGE } from './lib/backendSettingsWords';
+  import { backendHealth, BACKENDS_PAGE } from './lib/backendSettingsWords';
   import { backendTypeLabel } from './lib/nodesPageWords';
 
   type Server = z.infer<typeof BackendServerAdmin>;
@@ -73,6 +74,7 @@
   const summary = serverSummaryQuery();
   const panels = $derived(summary.data?.instances.filter(supportsSetup) ?? []);
   const applicable = $derived(!empty && panels.some((p) => p.setUp));
+  const incomplete = (s: Server) => panels.some((p) => p.slug === s.slug && !p.setUp);
   const tools = searchParam('tools');
   const missing = $derived(
     wanted.value && servers.data && !servers.data.some((s) => s.slug === wanted.value),
@@ -132,24 +134,42 @@
       action={{ label: 'Set up FCP', href: serversPaths.setup() }}
     />
   {:else}
-    <ul class="grid gap-2" aria-label="Backends">
-      {#each servers.data ?? [] as s (s.id)}
-        <li class="contents">
-          <BackendSettingsCard
-            server={s}
-            resume={panels.some((p) => p.slug === s.slug && !p.setUp)}
-            typeLabel={backendTypeLabel(s.backend)}
-            {now}
-            marked={wanted.value === s.slug}
-            onEdit={() => (editing = s)}
-            onRemove={() => {
-              remove.reset();
-              pendingDelete = s;
-            }}
-          />
-        </li>
-      {/each}
-    </ul>
+    {#key wanted.value}
+      <InventoryFilter
+        rows={servers.data ?? []}
+        noun="backends"
+        placeholder="Name, slug, type or location"
+        fields={(s) => [s.name, s.slug, backendTypeLabel(s.backend), s.location, s.locationLabel]}
+        filters={{
+          'Setup incomplete': incomplete,
+          'Check needed': (s) =>
+            s.isActive && backendHealth(s.lastHealthOkAt, true, now).tone !== 'ok',
+          'At capacity': (s) => s.maxKeys != null && s.keyCount >= s.maxKeys,
+          Off: (s) => !s.isActive,
+        }}
+      >
+        {#snippet children(visible)}
+          <ul class="bg-card divide-y rounded-xl border" aria-label="Backends">
+            {#each visible as s (s.id)}
+              <li>
+                <BackendSettingsCard
+                  server={s}
+                  resume={incomplete(s)}
+                  typeLabel={backendTypeLabel(s.backend)}
+                  {now}
+                  marked={wanted.value === s.slug}
+                  onEdit={() => (editing = s)}
+                  onRemove={() => {
+                    remove.reset();
+                    pendingDelete = s;
+                  }}
+                />
+              </li>
+            {/each}
+          </ul>
+        {/snippet}
+      </InventoryFilter>
+    {/key}
   {/if}
 
   {#if !applicable}

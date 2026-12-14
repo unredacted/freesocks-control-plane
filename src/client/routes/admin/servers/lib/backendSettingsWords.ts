@@ -61,7 +61,7 @@ export function backendFacts(s: BackendFactsInput): string {
 
 export const BACKENDS_PAGE = {
   title: 'Backends',
-  meta: 'Edit a backend for new keys, or open its nodes to change setup or adopt an existing node.',
+  meta: 'Use Edit to test a connection.',
   add: 'Add a backend',
   empty: {
     title: 'No backend yet',

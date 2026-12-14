@@ -1,13 +1,18 @@
 import { QueryClient } from '@tanstack/svelte-query';
 import { flushSync, unmount } from 'svelte';
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import type { CountryViewResponse } from '@shared/contracts/edges';
+import type {
+  CountryViewName,
+  CountryViewOrigin,
+  CountryViewResponse,
+} from '@shared/contracts/edges';
 import { apiClient } from '@client/lib/api';
 import { countryViewQuery } from '@client/lib/edgesApi';
 import { adminCensoredCountriesQuery, appSettingsQuery } from '@client/lib/queries';
 import { router } from '@client/stores/router.svelte';
 import { mountWithQuery } from '../../../../testing/mountWithQuery';
 import CountryPage from './CountryPage.svelte';
+import { addressRows } from './countryWords';
 
 const loaded = <T>(data: T) => ({
   isPending: false,
@@ -182,7 +187,7 @@ describe('CountryPage', () => {
     expect(document.querySelector('a[href$="countries?country=AA&all=1"]')).not.toBeNull();
   });
 
-  test('one count: the pill, header, tab badge and affected addresses agree', () => {
+  function withAddresses(working = 1) {
     const blocked = {
       edgeId: 'e1',
       kind: 'edge',
@@ -197,46 +202,54 @@ describe('CountryPage', () => {
       lists: [],
       path: null,
     };
-    const works = { ...blocked, edgeId: 'e2', address: 'calm.example', state: 'proven' };
-    open(
-      '/admin/servers/countries/AA',
-      view({
-        totals: {
-          addresses: { proven: 1, blocked: 1, unknown: 0 },
-          servedOverV6: 0,
-          names: ZERO,
-          originsAtRisk: 0,
-          lastEvidenceAt: null,
+    const works = { ...blocked, state: 'proven' };
+    return view({
+      totals: {
+        addresses: { proven: working, blocked: 1, unknown: 0 },
+        servedOverV6: 0,
+        names: ZERO,
+        originsAtRisk: 0,
+        lastEvidenceAt: null,
+      },
+      origins: [
+        {
+          relayId: 'r1',
+          slug: 'node-a',
+          label: null,
+          kind: 'panel-node',
+          nodeName: 'node-a',
+          enabled: true,
+          atRisk: false,
+          direct: null,
+          listeners: [
+            {
+              listenerId: 'l1',
+              key: 'k',
+              protocol: 'vless',
+              streamTransport: 'raw',
+              security: 'reality',
+              usable: true,
+              addresses: [
+                blocked,
+                ...Array.from({ length: working }, (_, i) => ({
+                  ...works,
+                  edgeId: 'e' + (i + 2),
+                  address: 'calm-' + i + '.example',
+                })),
+              ],
+              names: [],
+              members: {} as never,
+              openMembers: null,
+              targetAdds: null,
+            },
+          ],
         },
-        origins: [
-          {
-            relayId: 'r1',
-            slug: 'node-a',
-            label: null,
-            kind: 'panel-node',
-            nodeName: 'node-a',
-            enabled: true,
-            atRisk: false,
-            direct: null,
-            listeners: [
-              {
-                listenerId: 'l1',
-                key: 'k',
-                protocol: 'vless',
-                streamTransport: 'raw',
-                security: 'reality',
-                usable: true,
-                addresses: [blocked, works],
-                names: [],
-                members: {} as never,
-                openMembers: null,
-                targetAdds: null,
-              },
-            ],
-          },
-        ] as never,
-      }),
-    );
+      ] as never,
+    });
+  }
+
+  test('one count: the pill, header, tab badge and affected addresses agree', () => {
+    open('/admin/servers/countries/AA', withAddresses());
     expect(text()).toContain('1 blocked');
     expect(text()).toContain('1 of 2 ways in reachable');
     const badge = document.querySelector('nav[aria-label="Country"] a[href$="tab=addresses"]')!;
@@ -247,6 +260,36 @@ describe('CountryPage', () => {
     );
     expect(text()).toContain('Some published addresses are blocked here.');
     expect(text()).not.toContain('Delivery and evidence');
+  });
+
+  test('address links open the correct page and filtering searches the full list', () => {
+    const v = withAddresses(14);
+    const last = addressRows(v, Date.now()).at(-1)!;
+    open('/admin/servers/countries/AA?tab=addresses&address=' + encodeURIComponent(last.id), v);
+    expect(text()).toContain('13–15 of 15 addresses');
+    const current = document.querySelector(
+      'ul[aria-label="Addresses from AA"] button[aria-expanded="true"]',
+    );
+    expect(current?.textContent).toContain(last.address);
+    expect(document.querySelector('a[data-run-target]')?.getAttribute('data-run-target')).toBe(
+      last.target,
+    );
+    const search = document.querySelector<HTMLInputElement>('input[type="search"]')!;
+    search.value = 'QUIET';
+    search.dispatchEvent(new Event('input', { bubbles: true }));
+    flushSync();
+    expect(text()).toContain('quiet.example');
+    expect(text()).not.toContain(last.address);
+    const status = document.querySelector<HTMLSelectElement>(
+      'select[aria-label="Address status"]',
+    )!;
+    status.value = 'Works';
+    status.dispatchEvent(new Event('change', { bubbles: true }));
+    flushSync();
+    expect(text()).toContain('No matching addresses.');
+    document.querySelector<HTMLButtonElement>('ul[aria-label="Addresses from AA"] button')!.click();
+    flushSync();
+    expect(text()).toContain('13–15 of 15 addresses');
   });
 
   test('unknown routes cannot imply that members can connect or that nothing fails', () => {
@@ -302,7 +345,7 @@ describe('CountryPage', () => {
     expect(text()).not.toContain('No key is set to this country.');
   });
 
-  test("SNIs: the country's own list comes first", () => {
+  test("SNIs: the country's own list can be read even without per-node details", () => {
     const sni = {
       name: 'cover.example',
       family: 'fam-a',
@@ -311,7 +354,7 @@ describe('CountryPage', () => {
       basis: 'checks' as const,
       scope: 'only_here' as const,
       blockedElsewhere: [],
-      handed: 3,
+      handed: 0.3,
       transports: 1,
       preferred: false,
       preferDoubt: null,
@@ -319,8 +362,120 @@ describe('CountryPage', () => {
     open('/admin/servers/countries/AA?tab=snis', view({ curated: true, snis: [sni] }));
     expect(text()).toContain('SNIs in AA');
     expect(text()).toContain('cover.example');
-    // One sample member here, above the per-port lists.
     expect(text()).toContain('What a member gets');
+    const button = document.querySelector<HTMLButtonElement>('ul[aria-label="SNIs"] button')!;
+    expect(button.getAttribute('aria-expanded')).toBe('false');
+    button.click();
+    flushSync();
+    expect(text()).toContain('Checks suggest it works. No mark applied yet.');
+    expect(text()).toContain('30% of sampled keys');
+    expect(document.querySelector('a[href$="/snis/lists/fam-a"]')).not.toBeNull();
+  });
+
+  test('SNIs: one row per name, with search, node filters and expandable evidence at scale', () => {
+    const names: CountryViewName[] = Array.from({ length: 40 }, (_, i) => ({
+      name: `site-${i}.example`,
+      family: 'fam-a',
+      familyLabel: 'List A',
+      status: 'active',
+      drainUntil: null,
+      qualified: true,
+      state: i === 1 ? 'blocked' : 'proven',
+      basis: i === 1 ? 'checks' : 'mark',
+      markAt: null,
+      offered: true,
+      preferred: false,
+      blockedElsewhere: [],
+      checks: null,
+      reports: null,
+      realHost: null,
+      lists: null,
+      handed: 0.1,
+    }));
+    const makeNode = (id: string, entries: CountryViewName[]): CountryViewOrigin => ({
+      relayId: id,
+      slug: id,
+      label: id,
+      kind: 'panel-node',
+      nodeName: null,
+      enabled: true,
+      direct: null,
+      atRisk: false,
+      listeners: [
+        {
+          listenerId: id + '-l',
+          key: 'a',
+          protocol: 'vless',
+          streamTransport: 'raw',
+          security: 'reality',
+          usable: true,
+          names: entries,
+          addresses: [],
+          members: {} as never,
+          openMembers: null,
+          targetAdds: null,
+        },
+      ],
+    });
+    const origins = [
+      makeNode('alpha', names),
+      makeNode('beta', [
+        { ...names[0]!, handed: 0.5 },
+        { ...names[2]!, name: 'old.example', status: 'retired', offered: false, handed: 0 },
+      ]),
+    ];
+    open('/admin/servers/countries/AA?tab=snis', view({ origins }));
+    const rows = () =>
+      document.querySelectorAll<HTMLButtonElement>(
+        'ul[aria-label="SNIs"] > li > button[aria-expanded]',
+      );
+    expect(rows()).toHaveLength(12);
+    expect(text()).toContain('12 of 41 SNIs');
+    document.querySelector<HTMLButtonElement>('button[aria-label="Next SNIs"]')!.click();
+    flushSync();
+    expect(rows()).toHaveLength(12);
+    expect(text()).toContain('13–24 of 41 SNIs');
+    document.querySelector<HTMLButtonElement>('button[aria-label="Previous SNIs"]')!.click();
+    flushSync();
+    rows()[0]!.click();
+    flushSync();
+    expect(text()).toContain('10% of sample');
+    expect(text()).toContain('50% of sample');
+    expect(
+      document.querySelectorAll('ul[aria-label="Transports for site-0.example"] a'),
+    ).toHaveLength(2);
+    const search = document.querySelector<HTMLInputElement>('input[type="search"]')!;
+    search.value = 'SITE-39';
+    search.dispatchEvent(new Event('input', { bubbles: true }));
+    flushSync();
+    expect(rows()).toHaveLength(1);
+    expect(rows()[0]!.textContent).toContain('site-39.example');
+    const filter = document.querySelector<HTMLSelectElement>(
+      'select[aria-label="Filter by node"]',
+    )!;
+    filter.value = 'beta';
+    filter.dispatchEvent(new Event('change', { bubbles: true }));
+    flushSync();
+    expect(text()).toContain('No matching SNIs.');
+    search.value = 'list a';
+    search.dispatchEvent(new Event('input', { bubbles: true }));
+    flushSync();
+    expect(rows()).toHaveLength(2);
+    expect(text()).toContain('Draining');
+    rows()[0]!.click();
+    flushSync();
+    expect(text()).not.toContain('10% of sample');
+    expect(text()).toContain('50% of sample');
+    filter.value = '';
+    filter.dispatchEvent(new Event('change', { bubbles: true }));
+    const status = document.querySelector<HTMLSelectElement>(
+      'select[aria-label="Filter by SNI status"]',
+    )!;
+    status.value = 'review';
+    status.dispatchEvent(new Event('change', { bubbles: true }));
+    flushSync();
+    expect(rows()).toHaveLength(1);
+    expect(rows()[0]!.textContent).toContain('May be blocked');
   });
 
   test('Checks from here: a switch saves the whole list with only that switch changed', async () => {

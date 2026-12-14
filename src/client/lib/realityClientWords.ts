@@ -7,6 +7,7 @@
  * Exports:
  *   REALITY_FAMILY_WORDS          a refused family, with the apps built on it
  *   realityRefusalWords(r)        { title, why, fix } for one transport's verdict
+ *   realityAlertWords(r)          brief cause and next step for each affected family
  *   REALITY_TEST_ADVICE           the test card's line under every REALITY link
  */
 import {
@@ -16,6 +17,7 @@ import {
   XRAY_DEFAULT_MIN_LAST,
   XRAY_DEFAULT_MIN_SINCE,
   XRAY_KEY_SHARE_SINCE,
+  xrayVersionOf,
   type RealityClientFamily,
   type RealityClientRefusal,
 } from '../../shared/contracts/realityClients';
@@ -41,6 +43,30 @@ function whatTheySend(families: readonly RealityClientFamily[]): string {
 }
 
 const ADD_MIN = `Add "minClientVer": "${ADMITTING_MIN_CLIENT_VER}" to the transport's realitySettings in the backend (FCP's own template sets it).`;
+
+/** Keep possible failures separate from confirmed ones on the same transport. */
+export function realityAlertWords(r: RealityClientRefusal): string {
+  const core = xrayVersionOf(r.xrayVersion);
+  const xray = core ? `Xray ${core.join('.')}` : 'This Xray version';
+  const setMin = `Set minClientVer to ${ADMITTING_MIN_CLIENT_VER} in the backend’s realitySettings.`;
+  return r.reasons
+    .map(({ cause, families }) => {
+      const apps = list(families.map((f) => FAMILY_NAMES[f]));
+      switch (cause) {
+        case 'min_above':
+          return `The minimum version (${r.minClientVer}) blocks ${apps}. ${setMin}`;
+        case 'core_default':
+          return `${xray} blocks ${apps} by default. ${setMin}`;
+        case 'max_below':
+          return `The maximum version (${r.maxClientVer}) blocks ${apps}. In the backend’s realitySettings, remove maxClientVer or raise it to at least ${REALITY_CLIENT_VERSIONS.mihomo}.`;
+        case 'core_key_share':
+          return `${xray} requires a handshake that sing-box doesn’t support. Use another node for sing-box users.`;
+        case 'core_unknown':
+          return `${apps} may fail to connect. FCP couldn’t read the Xray version. Check it in the backend.`;
+      }
+    })
+    .join(' ');
+}
 
 /** One reason in words: why, and the change that lifts it. */
 function reasonWords(

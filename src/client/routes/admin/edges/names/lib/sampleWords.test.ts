@@ -49,7 +49,7 @@ describe('reasons', () => {
       ],
     });
     expect(g.map((x) => x.reason)).toEqual(['cover_refuses', 'blocked', 'outside_slots']);
-    expect(g[0]!.names[0]!.name).toBe('refused.example');
+    expect(g[0]!.causes[0]!.names[0]).toBe('refused.example');
   });
 
   test('plain words: no em-dash, no codes', () => {
@@ -93,25 +93,23 @@ describe('endpoints and the sample line', () => {
   };
 
   test('first or backup, from where, and set for the country', () => {
-    expect(endpointWords(e)).toBe('First: Place one (set for this country).');
+    expect(endpointWords(e)).toBe('Place one · Country preference');
     expect(endpointWords({ ...e, first: false, meantFor: false, location: null })).toBe(
-      'Backup: an address.',
+      'Unknown location',
     );
     expect(endpointWords({ ...e, front: 'front.example', meantFor: false })).toBe(
-      'First: Place one, through a front.',
+      'Place one · Fronted',
     );
   });
 
-  test('the line says what shaped the member’s SNIs', () => {
-    const mode = { slug: 'free', label: 'Free', family: 'freedom' };
-    expect(sampleLine({ country: null, namesByCountry: true, steered: false, mode })).toBe(
-      'A member of Free with no country.',
+  test('the line explains only exceptions to the country preference', () => {
+    expect(sampleLine({ country: null, namesByCountry: true, steered: false })).toBeNull();
+    expect(sampleLine({ country: 'AA', namesByCountry: true, steered: true })).toBeNull();
+    expect(sampleLine({ country: 'AA', namesByCountry: true, steered: false })).toBe(
+      'Only SNIs follow the country preference.',
     );
-    expect(sampleLine({ country: 'AA', namesByCountry: true, steered: true, mode })).toBe(
-      'A member of Free in AA. Addresses and SNIs are chosen for AA.',
-    );
-    expect(sampleLine({ country: 'AA', namesByCountry: false, steered: false, mode })).toBe(
-      'A member of Free in AA. This mode does not choose SNIs by country.',
+    expect(sampleLine({ country: 'AA', namesByCountry: false, steered: false })).toBe(
+      'This mode ignores the country.',
     );
   });
 
@@ -130,7 +128,7 @@ describe('the mode shown and who is on the node', () => {
       'Mode A',
     );
     expect(modeOption({ slug: 'b', label: null, family: 'freedom', ports: false })).toBe(
-      'b (hands out no SNIs)',
+      'b (no SNIs)',
     );
   });
 
@@ -142,16 +140,14 @@ describe('the mode shown and who is on the node', () => {
         ports: [],
         skippedDefault: { slug: 'a', label: 'Mode A' },
       }),
-    ).toEqual(['The default mode, Mode A, hands out no SNIs here, so this shows another mode.']);
+    ).toEqual(['Default mode skipped. Mode A has no SNIs here.']);
   });
 
   test('keys on the node: a count, a warning at none, nothing when unknown', () => {
     expect(portKeysWords(null)).toBeNull();
-    expect(portKeysWords(0)).toBe(
-      'No member has a key of this mode on this node now. This is what one would get.',
-    );
-    expect(portKeysWords(1)).toBe('1 key of this mode on this node.');
-    expect(portKeysWords(8037)).toBe('8,037 keys of this mode on this node.');
+    expect(portKeysWords(0)).toBe('Preview only · no keys in this mode');
+    expect(portKeysWords(1)).toBe('1 key in this mode');
+    expect(portKeysWords(8037)).toBe('8,037 keys in this mode');
   });
 });
 

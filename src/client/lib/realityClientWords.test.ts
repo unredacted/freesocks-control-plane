@@ -4,10 +4,28 @@ import {
   realityClientRefusal,
   type RealityClientRefusal,
 } from '../../shared/contracts/realityClients';
-import { REALITY_TEST_ADVICE, realityRefusalWords } from './realityClientWords';
+import { REALITY_TEST_ADVICE, realityAlertWords, realityRefusalWords } from './realityClientWords';
 
 const judged = (min: string | null, max: string | null, core: string | null) =>
   realityClientRefusal({ minClientVer: min, maxClientVer: max }, core)!;
+
+describe('REALITY alert summaries', () => {
+  it('names the relevant change for the observed Xray version', () => {
+    expect(realityAlertWords(judged(null, null, 'Xray 26.7.28'))).toBe(
+      'Xray 26.7.28 blocks sing-box and Mihomo by default. Set minClientVer to 1.8.1 in the backend’s realitySettings.',
+    );
+    const handshake = realityAlertWords(judged('1.8.1', null, '26.9.9'));
+    expect(handshake).toContain('Use another node for sing-box users');
+    expect(handshake).not.toMatch(/Mihomo|minClientVer/);
+  });
+
+  it('distinguishes a known version restriction from a possible failure on the same transport', () => {
+    const mixed = realityAlertWords(judged(null, '1.8.1', null));
+    expect(mixed).toContain('blocks Mihomo');
+    expect(mixed).toContain('sing-box may fail to connect');
+    expect(mixed).not.toContain('blocks sing-box');
+  });
+});
 
 describe('realityRefusalWords', () => {
   it('names the families, why, and the one setting that lets them in', () => {

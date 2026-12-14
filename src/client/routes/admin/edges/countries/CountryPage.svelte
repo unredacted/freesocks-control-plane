@@ -8,7 +8,7 @@
    *
    *   Overview        affected addresses, 24-hour bars and delivery settings
    *   Addresses       every address from here, one pill each, opening into why
-   *   SNIs            what a sample member here gets, then the SNIs of each transport
+   *   SNIs            preview one member, then search across nodes
    *   Reachability    the outside checks of its addresses from here, with each one's
    *                   24-hour bars, and a picked one's runs (`?target=`)
    *   More: Country lists | Checks from here | Exit
@@ -215,7 +215,7 @@
   {:else if tab === 'snis'}
     <div class="mb-4">
       {#if v.listed}
-        <MemberSample country={code} />
+        <MemberSample country={code} origins={v.origins} />
       {:else}
         <p class="text-muted-foreground text-sm">{SAMPLE_UNLISTED}</p>
       {/if}

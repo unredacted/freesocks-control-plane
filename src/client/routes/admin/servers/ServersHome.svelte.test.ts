@@ -600,3 +600,95 @@ test.each(['direct', 'by-hand'])(
     }
   },
 );
+
+test('adoption reveals the eligible node every time, even on a later page', async () => {
+  const summary = ANSWERS['/api/v1/admin/servers/summary'] as { config: Record<string, boolean> };
+  const panel = '/api/v1/admin/servers/panel-b';
+  const previous = { ...ANSWERS };
+  const managed = Array.from({ length: 15 }, (_, i) => node('m-' + i, 'managed-' + i, i));
+  try {
+    summary.config['manage.enabled'] = true;
+    ANSWERS[panel + '/setup'] = {
+      ...setup,
+      modes: [{ name: 'Direct', slug: 'direct', placement: 'bound' }],
+    };
+    ANSWERS[panel + '/tree'] = tree('b-2', 'panel-b', [...managed, node('new', 'unmanaged', 0)]);
+    ANSWERS[panel + '/nodes/intents'] = {
+      intents: managed.map(({ name, nodeUuid }) => ({
+        nodeUuid,
+        name,
+        state: 'ready',
+        stage: 'live',
+        disposition: 'live',
+        mode: { slug: 'direct', name: 'Direct', shape: { fronting: 'direct' } },
+        extraModes: [],
+      })),
+      holds: [],
+    };
+    await mount('/admin/servers/nodes?backend=panel-b&sort=name&show=direct');
+    expect(asked).toContain(panel + '/nodes/intents');
+    expect(document.querySelector('tbody')?.textContent).not.toContain('Adopt as');
+    for (let attempt = 0; attempt < 2; attempt++) {
+      expect(document.querySelector('tbody')?.textContent).not.toContain('unmanaged');
+      button('Add a node')!.click();
+      await settle();
+      const adopt = [...document.querySelectorAll<HTMLButtonElement>('[role=dialog] button')].find(
+        (b) => b.textContent?.includes('An existing backend node'),
+      )!;
+      adopt.click();
+      await settle();
+      expect(document.querySelector('tbody')?.textContent, 'Attempt ' + (attempt + 1)).toContain(
+        'unmanaged',
+      );
+      document.querySelector<HTMLButtonElement>('[aria-label="Previous nodes"]')!.click();
+      await settle();
+    }
+    expect(post).not.toHaveBeenCalled();
+  } finally {
+    Object.assign(ANSWERS, previous);
+    summary.config['manage.enabled'] = false;
+  }
+});
+
+test('a long inventory restores the selected page and still searches the entire fleet', async () => {
+  const path = '/api/v1/admin/servers/panel-a/tree';
+  const previous = ANSWERS[path];
+  const url = '/admin/servers/nodes?backend=panel-a&sort=name';
+  const scroll = vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
+  try {
+    ANSWERS[path] = tree(
+      'b-1',
+      'panel-a',
+      Array.from({ length: 22 }, (_, i) =>
+        node('busy-' + i, 'sample-' + String(i).padStart(2, '0'), i),
+      ),
+    );
+    router.navigate(url, { scroll: false });
+    await mount(url);
+    const original = history.state;
+    const last = () =>
+      [...document.querySelectorAll<HTMLAnchorElement>('.node-name a')].find((link) =>
+        link.textContent?.includes('sample-21'),
+      );
+    expect(last()).toBeUndefined();
+    document.querySelector<HTMLButtonElement>('[aria-label="Next nodes"]')!.click();
+    await settle();
+    last()!.click();
+    await unmount(app!);
+    app = null;
+    history.replaceState(original, '', url);
+    window.dispatchEvent(new PopStateEvent('popstate', { state: original }));
+    await mount(url);
+    expect(last()).toBeDefined();
+    expect(document.activeElement).toBe(last());
+    const input = document.querySelector<HTMLInputElement>('#node-filter')!;
+    input.value = 'sample-01';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    await settle();
+    expect(document.querySelector('.node-name a')?.textContent).toContain('sample-01');
+    expect(document.querySelector('[aria-label="Next nodes"]')).toBeNull();
+  } finally {
+    ANSWERS[path] = previous;
+    scroll.mockRestore();
+  }
+});

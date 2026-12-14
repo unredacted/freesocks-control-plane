@@ -644,9 +644,7 @@ describe('country view words', () => {
           ],
         }),
       ),
-    ).toBe(
-      '1 of 2 SNIs are on a list of what works here. Where only listed addresses and SNIs get through, only those work.',
-    );
+    ).toBe('1 of 2 SNIs on an allowlist');
     // A watched list for here says something about the addresses: the count shows, even at 0.
     expect(
       W.namesOnListsLine(
@@ -656,8 +654,8 @@ describe('country view words', () => {
           ],
           names: [name()],
         }),
-      )?.startsWith('0 of 1 SNI is on a list'),
-    ).toBe(true);
+      ),
+    ).toBe('0 of 1 SNI on an allowlist');
     for (const w of Object.values(W.LIST_MARK_WORDS)) expect(w).not.toMatch(/—/);
   });
 

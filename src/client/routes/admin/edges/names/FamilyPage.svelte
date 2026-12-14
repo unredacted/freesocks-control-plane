@@ -7,9 +7,8 @@
    *
    *   Action needed   the list itself (off; SNIs found for it), then the
    *                   problems of its own SNIs (lib/snisModel.ts listProblems)
-   *   Transports      each transport that uses it, with its status and ONE
-   *                   next step (FamilyPort, the node page's TransportNames
-   *                   for every node at once)
+   *   Transports      backend, transport, nodes and status. Expand for checks
+   *                   and actions, or attach a transport here.
    *   SNIs            its SNIs as Preferred (in any country) / Usable /
    *                   Blocked / Not in use, one pill each and a cell per
    *                   censored country; chips filter by group; a click opens
@@ -32,12 +31,11 @@
   import { Button } from '@client/components/ui/button';
   import { Checkbox } from '@client/components/ui/checkbox';
   import * as DropdownMenu from '@client/components/ui/dropdown-menu';
-  import { Label } from '@client/components/ui/label';
+  import { Input } from '@client/components/ui/input';
   import { Skeleton } from '@client/components/ui/skeleton';
   import { Switch } from '@client/components/ui/switch';
   import { ApiCallError } from '@client/lib/api';
   import { edgeConfigQuery } from '@client/lib/edgesApi';
-  import { fetchServerSummary, fetchServerTree } from '@client/lib/serversApi';
   import {
     actOnNames,
     applyVantage,
@@ -61,8 +59,10 @@
   import Card from '../../servers/ui/Card.svelte';
   import Chip from '../../servers/ui/Chip.svelte';
   import PageHeader from '../../servers/ui/PageHeader.svelte';
+  import PagedRows from '../../servers/ui/PagedRows.svelte';
   import AddSnisDialog from './AddSnisDialog.svelte';
   import AddSuggestionsDialog from './AddSuggestionsDialog.svelte';
+  import AttachTransport from './AttachTransport.svelte';
   import FamilyPort from './FamilyPort.svelte';
   import { SNI_PREFERENCE_EVERYWHERE as EVERYWHERE } from '../../../../../shared/contracts/sniPreferences';
   import NameSheet from './NameSheet.svelte';
@@ -79,7 +79,6 @@
     listProblems,
     listView,
     sniProblems,
-    usedByWords,
     type SniFix,
     type SniGroup,
     type SniProblem,
@@ -144,6 +143,10 @@
   let rows = $derived(
     view ? (activeGroup ? view.rows[activeGroup] : SNI_GROUPS.flatMap((g) => view!.rows[g])) : [],
   );
+  const filter = searchParam('q');
+  const query = $derived(filter.value.trim().toLowerCase());
+  const matches = $derived(query ? rows.filter((r) => r.name.includes(query)) : rows);
+
   const sni = searchParam('sni');
   const countryParam = searchParam('country', EVERYWHERE);
   const country = $derived(
@@ -252,49 +255,37 @@
     }
   }
 
-  // --- using it on a transport by hand (a node's "Add an SNI list" is the usual way) ----------
+  // --- attachments -------------------------------------------------------------------------
+  const PORT_PAGE = 5;
   let bindOpen = $state(false);
-  let backends = $state<{ slug: string; name: string }[]>([]);
-  let backendSlug = $state('');
-  let transports = $state<{ tag: string; uuid: string; target: string | null; names: string[] }[]>(
-    [],
+  let selectedBackend = $state('');
+  let allPorts = $state(false);
+  const bindings = $derived(
+    [...(family.data?.bindings ?? [])].sort(
+      (a, b) =>
+        a.backendSlug.localeCompare(b.backendSlug) || a.inboundTag.localeCompare(b.inboundTag),
+    ),
   );
-  let transportUuid = $state('');
-  let takeNames = $state(true);
-  let chosen = $derived(transports.find((t) => t.uuid === transportUuid) ?? null);
-  async function startBind() {
-    bindOpen = true;
-    const s = await run(fetchServerSummary);
-    backends = (s?.instances ?? [])
-      .filter((i) => i.observable)
-      .map(({ slug, name }) => ({ slug, name }));
-    backendSlug = backends[0]?.slug ?? '';
-    await loadInbounds();
-  }
-  async function loadInbounds() {
-    transports = [];
-    transportUuid = '';
-    if (!backendSlug) return;
-    const tree = await run(() => fetchServerTree(backendSlug));
-    transports = (tree?.profiles ?? [])
-      .flatMap((p) => p.transports)
-      .filter((i) => i.security === 'reality')
-      .map((i) => ({
-        tag: i.tag,
-        uuid: i.transportUuid,
-        target: i.realityTarget,
-        names: i.serverNames ?? [],
-      }));
-    transportUuid = transports[0]?.uuid ?? '';
-  }
-  async function bind() {
-    const t = chosen;
-    if (!t) return;
-    const done = await run(() =>
-      bindFamily(slug, backendSlug, t.tag, { transportUuid: t.uuid, takeNames }),
-    );
-    if (done === null) return;
+  const backendSlugs = $derived([...new Set(bindings.map((b) => b.backendSlug).filter(Boolean))]);
+  const backendFilter = $derived(
+    backendSlugs.length > 1 && backendSlugs.includes(selectedBackend) ? selectedBackend : '',
+  );
+  const filtered = $derived(
+    backendFilter ? bindings.filter((b) => b.backendSlug === backendFilter) : bindings,
+  );
+  const ports = $derived(allPorts ? filtered : filtered.slice(0, PORT_PAGE));
+  async function attach(
+    backendSlug: string,
+    tag: string,
+    transportUuid: string,
+    takeNames: boolean,
+  ) {
+    const done = await run(() => bindFamily(slug, backendSlug, tag, { transportUuid, takeNames }));
+    if (!done) return;
     bindOpen = false;
+    selectedBackend = backendSlug;
+    allPorts = true;
+    toast.success(`Attached ${transportName(tag)} on ${backendSlug}.`);
     if (done.imported) toast.message(addedWords(done.imported));
   }
   let changed = $derived(
@@ -307,6 +298,34 @@
       : 0,
   );
 </script>
+
+<!-- A name belongs to the whole list. A transport still waiting for tests
+     may already deliver it on one node. A missing breakdown means unknown. -->
+{#snippet backendUse(r: SniRow)}
+  {@const deliveries = r.page?.row.delivery.ports}
+  {@const active = [
+    ...new Set(deliveries?.filter((p) => p.inUseOn > 0).map((p) => p.backendSlug)),
+  ].sort()}
+  {#if !deliveries?.length || active.includes('')}
+    Unknown
+  {:else if !active.length}
+    None
+  {:else}
+    <button
+      type="button"
+      class="text-start hover:underline focus-visible:ring-ring/50 rounded-sm outline-none focus-visible:ring-2 max-sm:min-h-11"
+      aria-label={`Delivery of ${r.name} on ${active.join(', ')}`}
+      title={active.join(', ')}
+      onclick={() => openSni(r.name)}
+    >
+      {active.length <= 2
+        ? active.join(', ')
+        : active.length === backendSlugs.length
+          ? `All ${active.length}`
+          : `${active[0]} +${active.length - 1}`}
+    </button>
+  {/if}
+{/snippet}
 
 {#snippet rowAction(r: SniRow)}
   <DropdownMenu.Root>
@@ -370,10 +389,19 @@
     class="mb-4 max-sm:[&_button]:min-h-11"
   >
     {#snippet meta()}
-      <span class="font-mono break-all">Cover site · {f.target.address}:{f.target.port}</span>
+      <span class="break-all">
+        {f.target.kind === 'sni-router' ? 'Default site' : 'Cover site'} ·
+        <span class="font-mono">{f.target.address}:{f.target.port}</span>
+      </span>
       {#if f.requireH2}<span>HTTP/2 only</span>{/if}
       {#if f.network}<span>{f.network.label}</span>{/if}
-      <span>{usedByWords(d.bindings.length, null)}</span>
+      {#if backendSlugs.length}
+        <span>
+          {backendSlugs.length === 1
+            ? `Backend · ${backendSlugs[0]}`
+            : `${backendSlugs.length} backends`}
+        </span>
+      {/if}
     {/snippet}
     {#snippet primary()}
       {#if view.total}<Button
@@ -408,28 +436,96 @@
         onPaste={() => (addOpen = true)}
       />
     {/if}
-    <SniProblems {problems} {busy} {onFix} />
+    <SniProblems {problems} {busy} {onFix} first={2} />
 
     <div
       bind:this={transportsSection}
       tabindex="-1"
       class="focus-visible:ring-ring scroll-mt-4 rounded-xl focus-visible:ring-2"
     >
-      <Card label="Transports using this list" icon={Waypoints} count={d.bindings.length}>
-        <div class="divide-y border-t p-4 sm:px-[18px]">
-          {#each d.bindings as b (b.id)}
-            <FamilyPort binding={b} router={f.target.kind === 'sni-router'} />
-          {:else}
-            <p class="text-muted-foreground text-sm">
-              No members get these names yet. Pick a REALITY transport with this cover site under
-              Settings below or add the list from a node.
-            </p>
-          {/each}
-        </div>
+      <Card label="Connected transports" icon={Waypoints} count={filtered.length}>
+        {#snippet right()}
+          {#if backendSlugs.length > 1}
+            <select
+              class={SELECT}
+              aria-label="Filter transports by backend"
+              value={backendFilter}
+              onchange={(e) => {
+                selectedBackend = e.currentTarget.value;
+                allPorts = false;
+              }}
+            >
+              <option value="">All backends</option>
+              {#each backendSlugs as backend (backend)}
+                <option value={backend}>{backend}</option>
+              {/each}
+            </select>
+          {/if}
+          {#if !bindOpen}
+            <Button
+              variant="outline"
+              size="sm"
+              class="text-foreground min-h-9 max-sm:min-h-11"
+              disabled={busy}
+              onclick={() => (bindOpen = true)}
+            >
+              Attach transport
+            </Button>
+          {/if}
+        {/snippet}
+        {#if bindOpen}
+          <AttachTransport {busy} onAttach={attach} onCancel={() => (bindOpen = false)} />
+        {/if}
+        {#if ports.length}
+          <div
+            class="@container border-t"
+            style:--port-columns="1rem minmax(0,1.1fr) minmax(0,1fr) minmax(0,1fr) minmax(0,9rem)"
+          >
+            <div
+              class="text-muted-foreground hidden items-center gap-x-3 border-b px-4 py-2 text-[11px] font-semibold uppercase tracking-wide @min-[44rem]:grid @min-[44rem]:[grid-template-columns:var(--port-columns)]"
+              aria-hidden="true"
+            >
+              <span class="col-start-2">Backend</span>
+              <span>Transport · port</span>
+              <span>Nodes</span>
+              <span class="text-end">Status</span>
+            </div>
+            <ul class="divide-y" aria-label="Connected transports">
+              {#each ports as b (b.id)}
+                <FamilyPort binding={b} router={f.target.kind === 'sni-router'} />
+              {/each}
+            </ul>
+          </div>
+          {#if filtered.length > PORT_PAGE}
+            <div class="border-t px-4 py-2">
+              <Button
+                variant="ghost"
+                size="sm"
+                class="max-sm:min-h-11"
+                onclick={() => (allPorts = !allPorts)}
+              >
+                {allPorts ? 'Show fewer transports' : `Show all ${filtered.length} transports`}
+              </Button>
+            </div>
+          {/if}
+        {:else if !bindOpen}
+          <p class="text-muted-foreground border-t p-4 text-sm">
+            Attach a REALITY transport with the same cover site to use this list.
+          </p>
+        {/if}
       </Card>
     </div>
     {#if view.total}
       <Card label="SNIs" icon={ListChecks}>
+        {#snippet right()}
+          <Input
+            type="search"
+            class="w-full min-h-9 sm:w-52 max-sm:min-h-11"
+            aria-label="Filter SNIs"
+            placeholder="Filter SNIs"
+            bind:value={filter.value}
+          />
+        {/snippet}
         <div
           class="flex flex-wrap items-center gap-1.5 px-4 pb-3 max-sm:[&_button]:min-h-11"
           role="group"
@@ -454,20 +550,47 @@
             {/if}
           {/each}
         </div>
-        <p class="text-muted-foreground px-4 pb-3 text-xs">
-          Preferences can come from any country. Numbers under the flags show the saved ranks. Open
-          a name to check availability for one country.
-        </p>
-        <div class="border-t">
-          <SniTable
-            {rows}
-            curated={read.curated}
-            label={activeGroup ? GROUP_LABEL[activeGroup] : 'SNIs'}
-            showList={false}
-            onOpen={openSni}
-            action={rowAction}
-          />
-        </div>
+        {#if backendSlugs.length > 1 || read.curated.length}
+          <p class="text-muted-foreground px-4 pb-3 text-xs">
+            {#if backendSlugs.length > 1}Edits apply to all attached transports.{/if}
+            {#if read.curated.length}Numbers under flags are country ranks.{/if}
+          </p>
+        {/if}
+        {#if matches.length}
+          <div class="border-t">
+            {#key JSON.stringify([activeGroup, query])}
+              <PagedRows
+                rows={matches}
+                label="SNIs"
+                initialIndex={sni.value ? matches.findIndex((r) => r.name === sni.value) : 0}
+              >
+                {#snippet children(page)}
+                  <SniTable
+                    rows={page}
+                    curated={read.curated}
+                    label={activeGroup ? GROUP_LABEL[activeGroup] : 'SNIs'}
+                    showList={false}
+                    backends={backendSlugs.length > 1 ? backendUse : undefined}
+                    onOpen={openSni}
+                    action={rowAction}
+                  />
+                {/snippet}
+              </PagedRows>
+            {/key}
+          </div>
+        {:else}
+          <div class="flex items-center justify-between gap-3 border-t px-4 py-3 text-sm">
+            <span role="status">No matching SNIs</span>
+            <Button
+              variant="outline"
+              size="sm"
+              class="max-sm:min-h-11"
+              onclick={() => (filter.value = null)}
+            >
+              Clear filter
+            </Button>
+          </div>
+        {/if}
       </Card>
     {/if}
 
@@ -481,7 +604,11 @@
       />
     </AdvancedFold>
 
-    <AdvancedFold label="Settings" {changed} hint="network, checks and transports">
+    <AdvancedFold
+      label="Settings"
+      {changed}
+      hint={f.target.kind === 'sni-router' ? 'checks' : 'network and checks'}
+    >
       <div class="bg-card space-y-5 rounded-xl border p-4 text-sm sm:p-[18px]">
         <p class="text-muted-foreground">
           Changes save immediately for {f.label} and apply to all transports using it.
@@ -502,28 +629,30 @@
           </div>
         </div>
 
-        <div class="space-y-1">
-          <label class="flex flex-wrap items-center gap-2">
-            <span class="font-medium">Network</span>
-            <select
-              class={SELECT}
-              value={f.network?.slug ?? ''}
-              disabled={busy || f.bindings > 0}
-              aria-describedby={`${uid}-network-help`}
-              onchange={(e) => void setNetwork(e.currentTarget.value || null)}
-            >
-              <option value="">Anywhere</option>
-              {#each networks.data?.networks ?? [] as n (n.slug)}
-                <option value={n.slug}>{n.label}</option>
-              {/each}
-            </select>
-          </label>
-          <p id={`${uid}-network-help`} class="text-muted-foreground">
-            {f.bindings > 0
-              ? 'A transport uses this list. Stop managing its SNIs there to change the network.'
-              : 'On a network, the cover site and every SNI must resolve inside it, and a transport using the list gets addresses only from it. Changing it checks every SNI again.'}
-          </p>
-        </div>
+        {#if f.target.kind !== 'sni-router'}
+          <div class="space-y-1">
+            <label class="flex flex-wrap items-center gap-2">
+              <span class="font-medium">Network</span>
+              <select
+                class={SELECT}
+                value={f.network?.slug ?? ''}
+                disabled={busy || f.bindings > 0}
+                aria-describedby={`${uid}-network-help`}
+                onchange={(e) => void setNetwork(e.currentTarget.value || null)}
+              >
+                <option value="">Anywhere</option>
+                {#each networks.data?.networks ?? [] as n (n.slug)}
+                  <option value={n.slug}>{n.label}</option>
+                {/each}
+              </select>
+            </label>
+            <p id={`${uid}-network-help`} class="text-muted-foreground">
+              {f.bindings > 0
+                ? 'A transport uses this list. Stop managing its SNIs there to change the network.'
+                : 'On a network, the cover site and every SNI must resolve inside it, and a transport using the list gets addresses only from it. Changing it checks every SNI again.'}
+            </p>
+          </div>
+        {/if}
 
         <label class="flex items-start gap-2">
           <Checkbox
@@ -533,70 +662,10 @@
             onCheckedChange={(v) => void setRequireH2(v === true)}
           />
           <span>
-            Only use SNIs the cover site serves over HTTP/2
+            Only use SNIs whose sites support HTTP/2
             <span class="text-muted-foreground block">Changing it checks every SNI again.</span>
           </span>
         </label>
-
-        <div class="space-y-2">
-          <p class="font-medium">Use it on a transport</p>
-          {#if !bindOpen}
-            <p class="text-muted-foreground">
-              Usually done with Add an SNI list on a node's REALITY transport. Here you can pick any
-              REALITY transport with the same cover site.
-            </p>
-            <Button variant="outline" size="sm" disabled={busy} onclick={startBind}>
-              Pick a transport
-            </Button>
-          {:else}
-            <form
-              class="bg-muted/30 flex flex-wrap items-end gap-3 rounded-md border p-3"
-              onsubmit={(e) => {
-                e.preventDefault();
-                void bind();
-              }}
-            >
-              <label class="min-w-0 max-w-full">
-                <span class="text-muted-foreground mb-1 block">Backend</span>
-                <select bind:value={backendSlug} onchange={loadInbounds} class={SELECT}>
-                  {#each backends as b (b.slug)}
-                    <option value={b.slug}>{b.name}</option>
-                  {/each}
-                </select>
-              </label>
-              <label class="min-w-0 max-w-full">
-                <span class="text-muted-foreground mb-1 block">REALITY transport</span>
-                <select bind:value={transportUuid} class={SELECT}>
-                  {#each transports as i (i.uuid)}
-                    <option value={i.uuid}>{i.tag}{i.target ? ` (${i.target})` : ''}</option>
-                  {/each}
-                </select>
-              </label>
-              <Button type="submit" size="sm" disabled={busy || !chosen}>Use it there</Button>
-              <Button type="button" variant="ghost" size="sm" onclick={() => (bindOpen = false)}>
-                Cancel
-              </Button>
-              {#if backendSlug && !busy && transports.length === 0}
-                <p class="bg-warning-soft basis-full rounded-md px-3 py-2">
-                  No REALITY transport has been read from this backend yet. Refresh it under Nodes,
-                  then come back.
-                </p>
-              {/if}
-              {#if chosen && chosen.names.length > 0}
-                <div class="flex basis-full items-start gap-2">
-                  <Checkbox id={`${uid}-take`} bind:checked={takeNames} />
-                  <Label for={`${uid}-take`} class="leading-snug font-normal">
-                    Take the {chosen.names.length === 1 ? 'SNI' : `${chosen.names.length} SNIs`} it lists
-                    now into this list. They are checked against the cover site and stay on the transport.
-                  </Label>
-                </div>
-              {/if}
-              <p class="text-muted-foreground basis-full">
-                The transport's cover site has to be this list's. Nothing is sent to the node yet.
-              </p>
-            </form>
-          {/if}
-        </div>
       </div>
     </AdvancedFold>
   </div>
@@ -667,9 +736,10 @@
           <Dialog.Title class="break-all">{detail.family.label} is in use</Dialog.Title>
           <Dialog.Description>
             {detail.bindings.length}
-            {detail.bindings.length === 1 ? 'transport uses' : 'transports use'} this list. Choose
-            <strong>Stop managing</strong> on each one before removing it. Look under More if needed.
-            Existing names stay on the transports.
+            {detail.bindings.length === 1 ? 'transport uses' : 'transports use'} this list. Expand each
+            transport and choose
+            <strong>Stop managing</strong> before removing the list. Look under More if needed. Existing
+            names stay on the transports.
           </Dialog.Description>
         </Dialog.Header>
         <!-- svelte-ignore a11y_no_noninteractive_tabindex (Keyboard users must be able to scroll all affected transports.) -->
@@ -678,14 +748,18 @@
           tabindex="0"
           class="min-h-20 divide-y overflow-y-auto rounded-lg border text-sm focus-visible:ring-2 focus-visible:ring-ring"
         >
-          {#each detail.bindings as b (b.id)}
-            <li class="break-all p-3">{transportName(b.inboundTag)} · {b.backendSlug}</li>
+          {#each bindings as b (b.id)}
+            <li class="break-all p-3">
+              {b.backendSlug || 'Missing backend'} · {transportName(b.inboundTag)}
+            </li>
           {/each}
         </ul>
         <Dialog.Footer class={STICKY_FOOTER}>
           <Button variant="outline" onclick={() => (removeOpen = false)}>Cancel</Button>
           <Button
             onclick={() => {
+              selectedBackend = '';
+              allPorts = true;
               reviewTransports = true;
               removeOpen = false;
             }}

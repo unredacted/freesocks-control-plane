@@ -144,6 +144,7 @@
               items={edgeItems}
               onAction={onAttention}
               layout="bare"
+              onNode
               acknowledge="full"
               openFirst={edgeFirst}
             />
