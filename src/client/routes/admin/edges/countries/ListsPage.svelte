@@ -79,7 +79,10 @@
       <CardContent class="text-muted-foreground py-4 text-sm">
         Country lists are off. Nothing is fetched or read automatically, but you can still add lists
         and read them by hand.
-        <Link href={edgesPaths.settings({ section: 'lists' })} class="underline underline-offset-2">
+        <Link
+          href={edgesPaths.settings({ field: 'lists.enabled' })}
+          class="underline underline-offset-2"
+        >
           Turn them on in Settings.
         </Link>
       </CardContent>

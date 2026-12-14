@@ -58,9 +58,7 @@ test('the desktop sidebar exposes the whole section once, with a single active d
     edgesPaths.names(),
     edgesPaths.providers(),
     edgesPaths.settings(),
-    edgesPaths.advancedSettings(),
     serversPaths.backends(),
-    serversPaths.pools(),
   ]);
   expect(current()).toEqual(['Nodes']);
   expect(link('/admin/dashboard')).not.toBeNull();
@@ -79,11 +77,11 @@ test('the labelled drawer uses the same routes and lets the editor guard navigat
   trigger.click();
   await tick();
   expect(document.querySelector('[role="dialog"] nav[aria-label="Servers"]')).not.toBeNull();
-  expect(current()).toEqual(['Advanced']);
+  expect(current()).toEqual(['Settings']);
   const guard = vi.fn();
   const stop = router.beforeNavigate(guard);
   try {
-    link(edgesPaths.settings())!.click();
+    link(serversPaths.backends())!.click();
     await tick();
     expect(guard).toHaveBeenCalledOnce();
     expect(router.pathname + router.search).toBe(advanced);

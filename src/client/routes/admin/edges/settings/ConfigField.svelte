@@ -4,7 +4,9 @@
    * against the shared ConfigForm: a switch with its consequence, a NumberField
    * with the server bounds (in the input's min / max and its message, never in
    * the helper) and default, a select, or a short text. A value off
-   * its default says "Changed" beside the label and offers the reset.
+   * its default says "Changed" beside the label and offers the reset. A knob in
+   * minutes whose stored value is 120 or more is shown and edited in hours
+   * (./minutes.ts); the form still holds minutes.
    *
    * Props:
    *   field: Field
@@ -22,6 +24,7 @@
   import { sameValue } from './configDiff';
   import type { Field } from './fields';
   import type { ConfigForm } from './form.svelte';
+  import { fromHours, hoursBounds, inHours, minutesWords, toHours } from './minutes';
 
   interface Props {
     field: Field;
@@ -37,8 +40,24 @@
     if (field.kind === 'switch') return dflt === true ? 'on' : 'off';
     if (field.kind === 'select')
       return field.options.find((o) => o.value === dflt)?.label ?? String(dflt);
+    if (field.kind === 'number' && field.unit === 'min' && typeof dflt === 'number')
+      return minutesWords(dflt);
     return String(dflt);
   });
+
+  // Hours for a long stored minute value (decided on the stored value, so typing
+  // never flips the unit). `typed` keeps the hours as written while they round to
+  // the minutes stored, so 1.01 h is not rewritten as 1.0166… under the cursor.
+  const hours = $derived(
+    field.kind === 'number' && field.unit === 'min' && inHours(form.base[field.path] as number),
+  );
+  let typed = $state<number | null>(null);
+  const hoursValue = () => {
+    const m = form.num(field.path);
+    return typed !== null && fromHours(typed) === m ? typed : toHours(m);
+  };
+  const minuteBounds = $derived(form.bounds(field.path));
+  const minuteDefault = $derived(form.defaultNumber(field.path));
 </script>
 
 {#snippet changed()}
@@ -83,6 +102,26 @@
       <p id={`${uid}-help`} class="text-muted-foreground mt-1 text-xs">{field.helper}</p>
     </div>
   </div>
+{:else if field.kind === 'number' && hours}
+  <NumberField
+    label={field.label}
+    unit="h"
+    step={0.01}
+    helper={field.helper}
+    bounds={minuteBounds ? hoursBounds(minuteBounds) : undefined}
+    defaultValue={minuteDefault === undefined ? undefined : toHours(minuteDefault)}
+    {disabled}
+    bind:value={
+      hoursValue,
+      (v) => {
+        typed = v;
+        form.set(field.path, fromHours(v));
+      }
+    }
+    bind:invalid={() => form.invalid[field.path] ?? false, (v) => form.setInvalid(field.path, v)}
+    labelExtra={changed}
+    rangeInHelp={false}
+  />
 {:else if field.kind === 'number'}
   <NumberField
     label={field.label}

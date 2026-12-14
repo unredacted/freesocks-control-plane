@@ -3,7 +3,7 @@ import { flushSync, tick, unmount } from 'svelte';
 import { afterEach, expect, test, vi } from 'vitest';
 import { router } from '@client/stores/router.svelte';
 import { mountWithQuery } from '../../../testing/mountWithQuery';
-import BackendsPage from './BackendsPage.svelte';
+import BackendsSettings from './BackendsSettings.svelte';
 
 const backend = {
   id: 'one',
@@ -40,16 +40,16 @@ vi.mock('@client/lib/serversApi', async (importOriginal) => ({
 }));
 
 let app: ReturnType<typeof mountWithQuery> | undefined;
-async function show(slug: string) {
+async function show(slug: string, tab = '') {
   Element.prototype.scrollIntoView = vi.fn();
   window.matchMedia = vi
     .fn()
     .mockReturnValue({ matches: true, addEventListener() {}, removeEventListener() {} }) as never;
-  router.navigate('/admin/servers/settings/backends?backend=' + slug, {
+  router.navigate(`/admin/servers/settings/backends?${tab ? `tab=${tab}&` : ''}backend=${slug}`, {
     replace: true,
     scroll: false,
   });
-  app = mountWithQuery(new QueryClient(), BackendsPage, {});
+  app = mountWithQuery(new QueryClient(), BackendsSettings, {});
   flushSync();
   await tick();
 }
@@ -102,19 +102,49 @@ test('edit keeps stored credentials blank and validates the map pair before savi
   ).toBe(true);
 });
 
-test('empty and partial inventories defer global settings behind a link', async () => {
+const tabLinks = () =>
+  [...document.querySelectorAll<HTMLAnchorElement>('[data-testid="backends-tabs"] a')].map((a) => [
+    a.textContent?.trim(),
+    a.getAttribute('href'),
+  ]);
+const text = () => document.body.textContent ?? '';
+
+test('Backends, Mode pools, Logging privacy and Egress routes are tabs of one page', async () => {
   rows = [];
   await show('');
+  expect(tabLinks()).toEqual([
+    ['Backends', '/admin/servers/settings/backends'],
+    ['Mode pools', '/admin/servers/settings/backends?tab=pools'],
+    ['Logging privacy', '/admin/servers/settings/backends?tab=logging'],
+    ['Egress routes', '/admin/servers/settings/backends?tab=egress'],
+  ]);
   expect(document.querySelector('a[href="/admin/setup"]')?.textContent?.trim()).toBe('Set up FCP');
-  expect(document.getElementById('backends-every')).toBeNull();
-  document.querySelector<HTMLAnchorElement>('a[href*="tools=global"]')!.click();
+  // What holds for every backend is a tab of its own, never under the list.
+  expect(text()).not.toContain('Node logging privacy');
+  document.querySelector<HTMLAnchorElement>('a[href$="tab=logging"]')!.click();
+  flushSync();
   await tick();
-  expect(document.getElementById('backends-every')).toBeTruthy();
+  expect(router.search).toBe('?tab=logging');
+  expect(text()).toContain('Node logging privacy');
+  expect(document.querySelector('a[href="/admin/setup"]')).toBeNull();
+  document.querySelector<HTMLAnchorElement>('a[href$="tab=egress"]')!.click();
+  flushSync();
+  await tick();
+  expect(text()).toContain('Egress routes');
+  expect(text()).not.toContain('Node logging privacy');
+  expect(document.querySelector('[aria-current="page"]')?.textContent?.trim()).toBe(
+    'Egress routes',
+  );
 });
-test('a ready panel exposes fleet settings and links to Nodes', async () => {
+
+test('a tab link drops the other tab query and a ready panel links to Nodes', async () => {
   ready = true;
-  await show('sample');
-  expect(document.getElementById('backends-every')).toBeTruthy();
+  await show('sample', 'logging');
+  expect(text()).toContain('Node logging privacy');
+  document.querySelector<HTMLAnchorElement>('[data-testid="backends-tabs"] a')!.click();
+  flushSync();
+  await tick();
+  expect(router.search).toBe('');
   expect(document.querySelector('a[href*="/admin/setup"]')).toBeNull();
   expect(document.querySelector('a[href="/admin/servers/nodes?backend=sample"]')).toBeTruthy();
 });

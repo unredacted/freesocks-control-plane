@@ -37,6 +37,17 @@ import {
 
 export type AttentionItem = z.infer<typeof AttentionItemSchema>;
 
+/**
+ * Where an `open_settings` item lands: the knob it is about (Settings opens the
+ * group that holds it, or its Common line). The server sends `open_settings`
+ * for these kinds only (convex/edgeOperator.ts).
+ */
+const SETTINGS_FIELD_OF: Readonly<Partial<Record<AttentionItem['kind'], string>>> = {
+  client_check_unavailable: 'clientCheck.status',
+  fleet_brake: 'detect.fleetBreakerPct',
+  fleet_rotation_cap: 'detect.fleetRotationsPerDay',
+};
+
 export interface AttentionConfirmCopy {
   title: string;
   body: string;
@@ -189,8 +200,9 @@ export function attentionTarget(item: AttentionItem): string {
     case 'open_account':
     case 'test_credentials':
       return item.accountId ? edgesPaths.provider(item.accountId) : edgesPaths.providers();
+    // The switch or limit the item is about (the page itself for an item it does not know).
     case 'open_settings':
-      return edgesPaths.settings();
+      return edgesPaths.settings({ field: SETTINGS_FIELD_OF[item.kind] });
     case 'thaw':
       return edgesPaths.settings({ field: 'maintenance.pause' });
     case 'rebalance':

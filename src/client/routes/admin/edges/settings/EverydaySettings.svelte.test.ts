@@ -79,6 +79,9 @@ async function mount(url = '/admin/servers/settings') {
   flushSync();
   await tick();
 }
+const RETIRING = 'Retiring time of a replaced address';
+// The default retiring time (1440 min) reads and is typed in hours (./minutes.ts).
+const DEFAULT_HOURS = EDGE_DEFAULTS.drainMinutes / 60;
 const text = () => (document.body.textContent ?? '').replace(/\s+/g, ' ');
 const rows = () => [...document.querySelectorAll('[data-slot="setting-row"]')];
 const rowOf = (label: string) =>
@@ -95,7 +98,7 @@ afterEach(() => {
   document.body.innerHTML = '';
 });
 
-describe('Settings -> Everyday', () => {
+describe('Settings, the Common lines', () => {
   test('one line per pick, under its heading, each with one sentence', async () => {
     await mount();
     expect(rows()).toHaveLength(EVERYDAY.length);
@@ -107,7 +110,8 @@ describe('Settings -> Everyday', () => {
     }
     expect(t).not.toMatch(/[–—]/);
     expect(t).not.toMatch(/Allowed/);
-    expect(t).toContain('Switches save automatically.');
+    expect(t).toContain('Switches save at once.');
+    expect(t).toContain('Common');
     expect(rows().some((r) => r.textContent?.match(/Auto-save|Saves automatically/))).toBe(false);
     expect(t).toContain('Review before pausing');
   });
@@ -175,25 +179,26 @@ describe('Settings -> Everyday', () => {
 
   test('a number saves on Enter; one out of range says why and is not sent', async () => {
     await mount();
-    const input = rowOf('Retiring time').querySelector<HTMLInputElement>('input')!;
+    const input = rowOf(RETIRING).querySelector<HTMLInputElement>('input')!;
     expect(input.min).not.toBe('');
+    // 1440 minutes read as 24 hours; the bound is in hours too.
+    expect(input.value).toBe(String(DEFAULT_HOURS));
+    expect(rowOf(RETIRING).textContent).toContain('h');
+    expect(input.max).toBe(String((7 * 1440) / 60));
     input.value = '100000000';
     input.dispatchEvent(new Event('input', { bubbles: true }));
     flushSync();
     input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
     flushSync();
-    expect(rowOf('Retiring time').textContent).toMatch(/Must be at most \d+\./);
+    expect(rowOf(RETIRING).textContent).toMatch(/Must be at most \d+\./);
     expect(patchEdgeConfig).not.toHaveBeenCalled();
 
-    input.value = String(EDGE_DEFAULTS.drainMinutes + 1);
+    // Typed in hours, stored in minutes.
+    input.value = '1.5';
     input.dispatchEvent(new Event('input', { bubbles: true }));
     flushSync();
     input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
-    await vi.waitFor(() =>
-      expect(patchEdgeConfig).toHaveBeenCalledWith({
-        drainMinutes: EDGE_DEFAULTS.drainMinutes + 1,
-      }),
-    );
+    await vi.waitFor(() => expect(patchEdgeConfig).toHaveBeenCalledWith({ drainMinutes: 90 }));
   });
 
   test('the spending limit reads the accounts caps and links to Providers', async () => {
@@ -215,22 +220,20 @@ describe('Settings -> Everyday', () => {
 test('a failed number keeps the draft, exposes the saved value and retries that key alone', async () => {
   vi.mocked(patchEdgeConfig).mockRejectedValueOnce(new Error('failed'));
   await mount();
-  const row = rowOf('Retiring time');
+  const row = rowOf(RETIRING);
   const input = row.querySelector('input')!;
-  const next = EDGE_DEFAULTS.drainMinutes + 1;
+  const next = DEFAULT_HOURS + 1;
   input.value = String(next);
   input.dispatchEvent(new Event('input', { bubbles: true }));
   input.dispatchEvent(new Event('blur'));
   await vi.waitFor(() => expect(row.textContent).toContain('Retry'));
   expect(input.value).toBe(String(next));
-  expect(row.querySelector('[role=alert]')?.textContent).toContain(
-    String(EDGE_DEFAULTS.drainMinutes),
-  );
+  expect(row.querySelector('[role=alert]')?.textContent).toContain(`${DEFAULT_HOURS} h`);
   row.querySelector('button')!.click();
   await vi.waitFor(() => expect(row.textContent).not.toContain('Retry'));
   expect(vi.mocked(patchEdgeConfig).mock.calls.map(([patch]) => patch)).toEqual([
-    { drainMinutes: next },
-    { drainMinutes: next },
+    { drainMinutes: next * 60 },
+    { drainMinutes: next * 60 },
   ]);
 });
 
@@ -242,7 +245,7 @@ test('a switch failure remains on its own row', async () => {
   await vi.waitFor(() =>
     expect(row.querySelector('[role=alert]')?.textContent).toContain('Save failed'),
   );
-  expect(rowOf('Retiring time').querySelector('[role=alert]')).toBeNull();
+  expect(rowOf(RETIRING).querySelector('[role=alert]')).toBeNull();
   expect(row.querySelector('[role=switch]')?.getAttribute('aria-checked')).toBe(
     String(EDGE_DEFAULTS.probe.enabled),
   );

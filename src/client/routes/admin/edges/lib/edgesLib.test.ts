@@ -95,23 +95,22 @@ describe('resolveEdgesRoute / edgesPaths', () => {
       '/admin/servers/snis?find=1&network=net+a',
     );
     expect(edgesPaths.findNames({ list: 'fam-a' })).toBe('/admin/servers/snis?find=1&list=fam-a');
-    expect(edgesPaths.settings({ group: 'snis' })).toBe(
-      '/admin/servers/settings/advanced?group=snis',
-    );
-    // Settings: Everyday without params or for one of its lines, else Advanced.
+    expect(edgesPaths.settings({ group: 'snis' })).toBe('/admin/servers/settings?group=snis');
+    // Settings is one page: a Common line, a topic's field, a search and a group all land there.
     expect(edgesPaths.settings()).toBe('/admin/servers/settings');
     expect(edgesPaths.settings({ field: 'manage.observe' })).toBe(
       '/admin/servers/settings?field=manage.observe',
     );
     expect(edgesPaths.settings({ field: 'burnedDrainMinutes' })).toBe(
-      '/admin/servers/settings/advanced?field=burnedDrainMinutes',
+      '/admin/servers/settings?field=burnedDrainMinutes',
     );
-    expect(edgesPaths.settings({ q: 'drain' })).toBe('/admin/servers/settings/advanced?q=drain');
+    expect(edgesPaths.settings({ q: 'drain' })).toBe('/admin/servers/settings?q=drain');
     expect(edgesPaths.settings({ section: 'rotation' })).toBe(
-      '/admin/servers/settings/advanced?group=replacement',
+      '/admin/servers/settings?group=replacement',
     );
-    expect(resolveEdgesRoute(edgesPaths.advancedSettings())).toEqual({ page: 'settingsAdvanced' });
     expect(resolveEdgesRoute(edgesPaths.settings())).toEqual({ page: 'settings' });
+    // The old Advanced page is a page no more (legacyRoutes.ts redirects it).
+    expect(resolveEdgesRoute('/admin/servers/settings/advanced')).toEqual({ page: 'not-found' });
     // Their old addresses are pages no more (legacyRoutes.ts redirects them).
     for (const old of [
       '/admin/servers/snis/ports',
@@ -125,9 +124,9 @@ describe('resolveEdgesRoute / edgesPaths', () => {
     expect(edgesPaths.names({ country: 'IR', sni: 'a.example' })).toBe(
       '/admin/servers/snis?country=IR&sni=a.example',
     );
-    // The SNI settings are a group of Settings -> Advanced.
+    // The SNI settings are a group of Settings.
     expect(resolveEdgesRoute(edgesPaths.settings({ group: 'snis' }).split('?')[0]!)).toEqual({
-      page: 'settingsAdvanced',
+      page: 'settings',
     });
     // Lists live under /snis/lists/, so even a reserved word stays a list there.
     for (const slug of SNI_LIST_RESERVED_SLUGS)
@@ -184,9 +183,7 @@ describe('resolveEdgesRoute / edgesPaths', () => {
       '/admin/servers/nodes?columns=technical&add=origin',
     );
     expect(setupStepTarget('account', 'relay-a')).toBe('/admin/servers/providers');
-    expect(setupStepTarget('rendering', null)).toBe(
-      '/admin/servers/settings/advanced?group=subscriptions',
-    );
+    expect(setupStepTarget('rendering', null)).toBe('/admin/servers/settings?group=subscriptions');
   });
   it('lists each pattern once', () => {
     const patterns = EDGES_ROUTES.map(([p]) => p);
@@ -305,6 +302,17 @@ describe('attention', () => {
     expect(attentionTarget(item({ action: 'thaw', relaySlug: null }))).toBe(
       '/admin/servers/settings?field=maintenance.pause',
     );
+    // Open settings lands on the knob the item is about, not the top of the page.
+    const settings = (kind: AttentionItem['kind']) =>
+      attentionTarget(item({ action: 'open_settings', kind, relaySlug: null }));
+    expect(settings('client_check_unavailable')).toBe(
+      '/admin/servers/settings?field=clientCheck.status',
+    );
+    expect(settings('fleet_brake')).toBe('/admin/servers/settings?field=detect.fleetBreakerPct');
+    expect(settings('fleet_rotation_cap')).toBe(
+      '/admin/servers/settings?field=detect.fleetRotationsPerDay',
+    );
+    expect(settings('audience_idle')).toBe('/admin/servers/settings');
   });
   it('falls back to the home without a origin', () => {
     expect(attentionTarget(item({ action: 'open_relay', relaySlug: null }))).toBe('/admin/servers');

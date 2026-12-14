@@ -78,9 +78,7 @@ describe('Settings, Countries group', () => {
     const sniLink = [...document.querySelectorAll('a')].find(
       (a) => a.textContent?.trim() === 'SNIs',
     );
-    expect(sniLink?.getAttribute('href')).toBe(
-      '/admin/servers/settings/advanced?field=sni.vantage',
-    );
+    expect(sniLink?.getAttribute('href')).toBe('/admin/servers/settings?field=sni.vantage');
   });
 
   test('Delivery saves only its own settings', async () => {

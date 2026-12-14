@@ -54,7 +54,7 @@ test('member availability is separate from the Xray pool, and changing the defau
     expect(document.activeElement).toBe(second);
     expect(second.textContent).toMatch(/Enabled.*Available.*Outline.*Unassigned/s);
     expect(second.querySelector('a')?.getAttribute('href')).toBe(
-      '/admin/servers/settings/mode-pools?mode=second',
+      '/admin/servers/settings/backends?tab=pools&mode=second',
     );
     expect(document.querySelector('#mode-third')?.textContent).toMatch(
       /Disabled.*Unavailable.*3 groups/s,

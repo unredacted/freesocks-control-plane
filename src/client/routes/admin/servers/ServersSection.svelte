@@ -13,9 +13,8 @@
   import { router } from '@client/stores/router.svelte';
   import AdminLayout from '../AdminLayout.svelte';
   import EdgesPages from '../edges/EdgesPages.svelte';
-  import BackendsPage from './BackendsPage.svelte';
+  import BackendsSettings from './BackendsSettings.svelte';
   import NodePage from './NodePage.svelte';
-  import PoolsPage from './PoolsPage.svelte';
   import ServersHome from './ServersHome.svelte';
   import ServersNav from './components/ServersNav.svelte';
   import ServersTopbar from './components/ServersTopbar.svelte';
@@ -54,9 +53,7 @@
       {:else if section.route.page === 'node'}
         <NodePage uuid={section.route.uuid} />
       {:else if section.route.page === 'backends'}
-        <BackendsPage />
-      {:else if section.route.page === 'pools'}
-        <PoolsPage />
+        <BackendsSettings />
       {:else}
         <ServersHome />
       {/if}

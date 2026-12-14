@@ -32,7 +32,6 @@
   import { createMutation, createQueries, useQueryClient } from '@tanstack/svelte-query';
   import { toast } from 'svelte-sonner';
   import { RemnawavePlacementUpdateResponse } from '@shared/contracts/admin';
-  import PageHeader from './ui/PageHeader.svelte';
   import {
     POOLS_HOW_SET,
     poolEdit,
@@ -219,8 +218,7 @@
     search = '';
     manual = !!drafts.get(id);
     editing = id;
-    if (!drafts.size)
-      router.navigate(serversPaths.pools() + '?mode=' + encodeURIComponent(id), { scroll: false });
+    if (!drafts.size) router.navigate(serversPaths.pools(id), { scroll: false });
   }
   function toList() {
     const id = editing;
@@ -468,7 +466,7 @@
     {/if}
     {#if reviewing}
       <header id="pool-review" tabindex="-1" class="scroll-mt-6 outline-none">
-        <h1 class="font-display text-xl font-bold">{reviewLabel}</h1>
+        <h2 class="font-display text-xl font-bold">{reviewLabel}</h2>
         <p class="text-muted-foreground mt-1">
           Check the complete list for each Xray pool before saving.
         </p>
@@ -477,7 +475,7 @@
       {#each changes as c (c.mode.id)}
         <section class="space-y-2">
           <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
-            <h2 class="text-base font-semibold">{fullName(c.mode)}</h2>
+            <h3 class="text-base font-semibold">{fullName(c.mode)}</h3>
             {@render modeState(c.mode)}
           </div>
           {#if !c.mode.enabled}<p class="text-warning">Saving leaves this mode disabled.</p>{/if}
@@ -527,13 +525,13 @@
           <ChevronLeft class="size-4" aria-hidden="true" /> Mode pools
         </button>
         <div class="flex flex-wrap items-center justify-between gap-x-4">
-          <h1 class="font-display text-xl font-bold">
+          <h2 class="font-display text-xl font-bold">
             {current.bound ? 'Replace group pool' : 'Assign groups'}
-          </h1>
+          </h2>
           {@render lookup(modeHref(m.id), 'Connection modes')}
         </div>
         <div class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
-          <h2 class="font-semibold">{fullName(m)}</h2>
+          <h3 class="font-semibold">{fullName(m)}</h3>
           {@render modeState(m)}
         </div>
         {#if !m.enabled}<p class="text-warning mt-1">Saving leaves this mode disabled.</p>{/if}
@@ -599,15 +597,9 @@
         </AlertDialog.Content>
       </AlertDialog.Root>
     {:else}
+      <!-- The title and its line are Settings -> Backends' (BackendsSettings.svelte). -->
       <div id="pool-list" tabindex="-1" class="outline-none">
-        <PageHeader title="Mode pools" class="mb-0">
-          {#snippet meta()}
-            <span>
-              Choose which Xray groups receive new keys. Existing keys stay on their nodes.
-            </span>
-            {@render lookup('/admin/connection-modes', 'Connection modes')}
-          {/snippet}
-        </PageHeader>
+        {@render lookup('/admin/connection-modes', 'Connection modes')}
       </div>
       {#if editing}
         <p role="status">

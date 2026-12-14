@@ -2684,35 +2684,38 @@ are never shown bare: `src/shared/contracts/edgeCodes.ts` holds the vocabularies
 `src/client/lib/edgeCodes.ts` the words. Section paths are spelled only in
 `src/client/routes/admin/edges/lib/routes.ts`; API paths only in `src/client/lib/edgesApi.ts`.
 
-**Settings** has two views of the knobs (docs/servers.md "Settings"). **Everyday**
-(`/admin/servers/settings`, `settings/EverydaySettings.svelte`) is about fifteen lines picked in
-`settings/everyday.ts`, each saving on its own. **Advanced** (`/admin/servers/settings/advanced`,
-`EdgesSettings`) has a search box, "Show changed only", and a topic index (`settings/groups.ts`).
-The topics are Automatic work, Replacement timing, Trust and open
-addresses, Block detection, Reachability, Country checks, Countries (the censored-country list and
-Delivery), SNIs (the SNI switches, Checks from inside, Finding SNIs and the `edge.sni.*` numbers),
-Subscriptions, CDN fronts, Address hostnames, Country lists, Delivery (Freedom modes only through
-fronted addresses, places that get fronted addresses only) and App check. The old Maintenance
-group is gone: pausing new work and the two backend switches (`servers.manage.observe`,
-`servers.manage.enabled`) are Everyday lines. Every knob is a row of the catalog
-`settings/fields.ts` with its `group` and search `keywords`; the cards that are not one knob (and
-each numeric SNI knob) are rows of their own (`settingEntries`), and Advanced leaves out every row
-Everyday holds (`EVERYDAY_IDS`). The search (`settings/search.ts`, pure and unit-tested) matches
-every word typed against the label, helper text, key (`edge.drainMinutes`), path, keywords and
-group name. The index links to the matching editor on Everyday or Advanced. "Show changed only"
-lists differences from known defaults. The URL carries `?q=`, `?changed=1`, `?group=` or
-`?field=<path>`. Field links select the corresponding section (`settings/topics.ts`) and mark
-the field. Searching within a topic keeps the current draft mounted until a result is chosen.
-Group saves show a review and send only that section’s changes. SNI number defaults are staged
-for review. The country list and country delivery each retain their own full-set save. The
-opt-in `DirtyNavigationGuard` handles route changes and hard exits while edits are pending.
-The old `?section=` addresses are
-rewritten to the group that holds the card now (`servers/lib/legacyRoutes.ts`: basics →
-automatic, rotation → replacement, rendering → subscriptions, detector → detection, l7 →
-cdn-fronts, names → address-hostnames, lists → country-lists, freedom and delivery → delivery,
-maintenance → Everyday's pause line), and `edgesPaths.settings({ section })` builds the new
-address. `edgesPaths.settings()` is Everyday unless a group, a search or a field Everyday does not
-hold is asked for.
+**Settings** is one page (docs/servers.md "Settings"): `/admin/servers/settings`,
+`EdgesSettings`, with one search box, "Show changed only", the **Common** lines
+(`settings/EverydaySettings.svelte`, about fifteen lines picked in `settings/everyday.ts`, each
+saving on its own) and then a topic list (`settings/groups.ts`). The topics are Automatic work,
+Replacement timing, Trust and open addresses, Block detection, Reachability, Country checks,
+Countries (the censored-country list and Delivery), SNIs (the SNI switches, Checks from inside,
+Finding SNIs and the `edge.sni.*` numbers), Subscriptions, CDN fronts, Address hostnames, Country
+lists, Delivery (Freedom modes only through fronted addresses, places that get fronted addresses
+only) and App check. The old Maintenance group is gone: pausing new work and the two backend
+switches (`servers.manage.observe`, `servers.manage.enabled`) are Common lines. Every knob is a
+row of the catalog `settings/fields.ts` with its `group` and search `keywords`; the cards that are
+not one knob (and each numeric SNI knob) are rows of their own (`settingEntries`), and the topics
+leave out every row a Common line holds (`EVERYDAY_IDS`, with what a line `covers`: the
+automation line sets `edge.autoRotate`, so no topic shows it; "Block detector", `edge.enabled`,
+keeps its own line, as on alone it only watches). The search (`settings/search.ts`, pure and
+unit-tested) matches every word typed against the label, helper text, key (`edge.drainMinutes`),
+path, keywords and group name; its results list the Common lines first, then each topic. "Show
+changed only" lists differences from known defaults. The URL carries `?q=`, `?changed=1`,
+`?group=` or `?field=<path>`. A field link to a Common line scrolls to it and marks it; any other
+selects the corresponding section (`settings/topics.ts`) and marks the field. Searching within a
+topic keeps the current draft mounted until a result is chosen. Group saves show a review and
+send only that section's changes. SNI number defaults are staged for review. The country list and
+country delivery each retain their own full-set save. The opt-in `DirtyNavigationGuard` handles
+route changes and hard exits while edits are pending. A knob in minutes reads and is typed in
+hours once its stored value is 120 or more (`settings/minutes.ts`; stored unchanged). The old
+`?section=` addresses are rewritten to the group that holds the card now
+(`servers/lib/legacyRoutes.ts`: basics → automatic, rotation → replacement, rendering →
+subscriptions, detector → detection, l7 → cdn-fronts, names → address-hostnames, lists →
+country-lists, freedom and delivery → delivery, maintenance → the Common pause line), and
+`edgesPaths.settings({ section })` builds the new address. The old `/settings/advanced` (when
+Settings was two pages) lands on `/settings` with the same query. An Action needed item whose
+action is Open settings (`lib/attention.ts`) opens the knob it is about.
 
 A backend node is set up only with Autopilot (Front a node); the old step-by-step wizard
 is gone. Its addresses redirect (`servers/lib/legacyRoutes.ts`, pinned by a test):
@@ -5229,11 +5232,11 @@ Servers parts in `servers/ui/`: `PageHeader`, `Card`, `StatusPill`, `ProblemRow`
 `CheckBars`, `StepDialog`): **SNIs** (`/admin/servers/snis`) and **SNI lists**
 (`/admin/servers/snis/lists`). A list's page is `/admin/servers/snis/lists/{slug}`. Three things open
 over either view: **Find more SNIs** (`?find=1`, a guided dialog), the SNI settings
-(one quiet line under the views and the header's More menu lead to Settings -> Advanced's SNIs
+(one quiet line under the views and the header's More menu lead to Settings' SNIs
 group) and **Add SNIs**
 (pick a list, paste hostnames: `names/AddSnisDialog.svelte`). The old addresses redirect
 (`servers/lib/legacyRoutes.ts`): `/snis/ports` to SNI lists, `/snis/settings`, `/snis/checks` and `?settings=1` to
-Settings -> Advanced's SNIs group, `/snis/find[/{network}]` to `?find=1[&network=]`. `find`, `checks` and `settings`
+Settings' SNIs group, `/snis/find[/{network}]` to `?find=1[&network=]`. `find`, `checks` and `settings`
 are still refused as list slugs (`SNI_LIST_RESERVED_SLUGS` in `src/shared/contracts/sni.ts`; a list
 made from a transport's tag skips them).
 
@@ -5314,8 +5317,8 @@ sni/hunt/import`; looking is optional), **Pick** (`names/HuntTable.svelte`: the 
   "Make an SNI list here"). `?list=` or `?network=` picks where and opens on Look. Sources are public
   only, and nothing found is used until it is added to an SNI list. Wording is in
   `names/lib/huntWords.ts`.
-- SNI settings (Settings -> Advanced -> SNIs; the "SNI lists" switch, `edge.sni.enabled`, is an
-  Everyday line): "Test new SNIs with the app check" (`edge.sni.autoConfirm`; its line says
+- SNI settings (Settings -> SNIs; the "SNI lists" switch, `edge.sni.enabled`, is a
+  Common line): "Test new SNIs with the app check" (`edge.sni.autoConfirm`; its line says
   when the client-check service is not set up or not answering) and "Lists with a site per SNI"
   (`settings/SniSwitches.svelte`; both wait while SNI lists are off and say so); then these sections:
   - **Checks from inside** (`settings/CountryChecksCard.svelte`): the switch for

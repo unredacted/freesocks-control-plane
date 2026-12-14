@@ -9,6 +9,7 @@
  *   backendHealth(lastOkAt, isActive, now)   -> { tone, word }   the dot and its word
  *   backendFacts(s)                          -> the card's one line
  *   BACKENDS_PAGE                            the page's own words
+ *   BACKENDS_TABS_WORDS                      Settings -> Backends' tabs: label and the line under the title
  *   LOGGING_ABOUT, EGRESS_ABOUT, EGRESS_SITES_HELP, EGRESS_QUIC_HELP
  *                                            the "For every backend" cards' copy (one sentence
  *                                            shows, the rest is behind More)
@@ -72,7 +73,17 @@ export const BACKENDS_PAGE = {
   nodes: 'Nodes & setup',
   edit: 'Edit',
   remove: 'Remove',
-  everyBackend: 'Logging and egress',
+} as const;
+
+/** Settings -> Backends' tabs (lib/routes.ts BACKENDS_TABS): the tab's name and the line under the title. */
+export const BACKENDS_TABS_WORDS = {
+  backends: { label: 'Backends', meta: 'Keys are issued on these backends.' },
+  pools: {
+    label: 'Mode pools',
+    meta: 'Which Xray groups receive new keys. Existing keys stay on their nodes.',
+  },
+  logging: { label: 'Logging privacy', meta: 'Holds for every backend.' },
+  egress: { label: 'Egress routes', meta: 'Holds for every backend.' },
 } as const;
 
 export const LOGGING_ABOUT =

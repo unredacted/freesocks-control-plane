@@ -402,7 +402,7 @@ describe('the SNIs view', () => {
     const link = [...document.querySelectorAll('a')].find((a) =>
       a.textContent?.includes('SNI settings'),
     );
-    expect(link?.getAttribute('href')).toBe('/admin/servers/settings/advanced?group=snis');
+    expect(link?.getAttribute('href')).toBe('/admin/servers/settings?group=snis');
     // No sheet opens over the SNIs view any more.
     expect(document.querySelector('[role="dialog"]')).toBeNull();
   });

@@ -9,7 +9,9 @@
  *   /admin/servers?instance=X              -> /admin/servers/nodes?backend=X (the root is Overview now)
  *   /admin/servers/nodes/:uuid?instance=X  -> the same page, ?backend=X
  *   /admin/servers/backends, /admin/backend-servers -> /admin/servers/settings/backends
- *   /admin/servers/pools, /admin/remnawave          -> /admin/servers/settings/mode-pools
+ *   /admin/servers/settings/backends?tools=global   -> the same page, ?tab=logging (logging and egress are tabs now)
+ *   /admin/servers/pools, /admin/remnawave, /admin/servers/settings/mode-pools
+ *                                          -> /admin/servers/settings/backends?tab=pools (a tab of Backends now)
  *   /admin/telemetry/probes, /admin/servers/probes, /admin/edges/probes
  *                                          -> /admin/servers/countries/reachability (Probes is a
  *                                             sub-view of Countries now, called Reachability)
@@ -29,16 +31,15 @@
  *   /admin/{edges,servers}/providers?edit=new -> /admin/servers/providers?add=1 (the add-account flow)
  *   /admin/edges/templates                 -> /admin/servers/providers/templates (with ?provider=P
  *                                             that page lands on P's first account, Templates tab)
- *   /admin/edges/settings                  -> /admin/servers/settings (Everyday)
- *   .../settings?group= | ?q= | ?changed= | ?field=<not an Everyday row>
- *                                          -> /admin/servers/settings/advanced (same query)
- *   .../settings?section=S                 -> /admin/servers/settings/advanced?group=<S's group> (an unknown
+ *   /admin/edges/settings, /admin/servers/settings/advanced (Everyday and Advanced were two pages)
+ *                                          -> /admin/servers/settings (same query: one page holds both now)
+ *   .../settings?section=S                 -> /admin/servers/settings?group=<S's group> (an unknown
  *                                             S is dropped)
  *   .../settings?group=maintenance | ?section=maintenance
- *                                          -> /admin/servers/settings?field=maintenance.pause (Everyday)
+ *                                          -> /admin/servers/settings?field=maintenance.pause (a Common line)
  *   /admin/servers/snis/settings, /admin/servers/snis/checks, /admin/servers/snis?settings=1
- *                                          -> /admin/servers/settings/advanced?group=snis
- *   /admin/servers/countries?manage=1      -> /admin/servers/settings/advanced?group=countries
+ *                                          -> /admin/servers/settings?group=snis
+ *   /admin/servers/countries?manage=1      -> /admin/servers/settings?group=countries
  *   /admin/servers/snis/ports              -> /admin/servers/snis/lists (SNI lists, each with its transports)
  *   /admin/servers/snis/find[/:slug], /admin/edges/find-names[/:slug]
  *                                          -> /admin/servers/snis?find=1[&network=:slug] (Find more SNIs,
@@ -58,7 +59,6 @@ import { edgesPaths, originsToNodesSearch } from '../../edges/lib/routes';
 import { accountSearch } from '../../edges/providers/accountList';
 import { countrySearch } from '../../edges/countries/sections';
 import { groupOfSection } from '../../edges/settings/groups';
-import { isEverydayField } from '../../edges/settings/everyday';
 import { nodeSearch } from './nodeSections';
 import { serversPaths } from './routes';
 
@@ -121,9 +121,10 @@ function sectionToGroup(search: string): string {
 }
 
 /**
- * The old one-page Settings is Everyday and Advanced now: a search, a group,
- * "changed only" or a field that is no Everyday row lands on Advanced (an old
- * `section` made its group first). Null when the address already is Everyday's.
+ * Settings is one page (the Everyday and Advanced pages before it, the
+ * one-page Settings with its cards before those): an old `section` opens the
+ * group that holds it, the old Maintenance card is the pause line. Null when
+ * the address needs no change.
  */
 function settingsRedirect(search: string, always: boolean): string | null {
   let mapped = sectionToGroup(search);
@@ -137,19 +138,15 @@ function settingsRedirect(search: string, always: boolean): string | null {
     p.set('field', 'maintenance.pause');
     mapped = `?${p.toString()}`;
   }
-  const field = p.get('field');
-  const advanced =
-    p.has('group') || p.has('q') || p.has('changed') || (field !== null && !isEverydayField(field));
-  if (advanced) return `${edgesPaths.advancedSettings()}${mapped}`;
   return always || mapped !== search ? `${edgesPaths.settings()}${mapped}` : null;
 }
 
 /** `search` without `drop`, with `group` set (an old view that is a Settings group now). */
-function toAdvancedGroup(search: string, drop: string, group: string): string {
+function toSettingsGroup(search: string, drop: string, group: string): string {
   const params = new URLSearchParams(search);
   params.delete(drop);
   params.set('group', group);
-  return `${edgesPaths.advancedSettings()}?${params.toString()}`;
+  return `${edgesPaths.settings()}?${params.toString()}`;
 }
 
 /** One country's page (a two-letter code; `lists` and `reachability` are no country). */
@@ -223,8 +220,22 @@ function movedTo(pathname: string, search: string): string | null {
   }
   if (path === '/admin/servers/backends' || path === '/admin/backend-servers')
     return `${serversPaths.backends()}${search}`;
-  if (path === '/admin/servers/pools' || path === '/admin/remnawave')
-    return `${serversPaths.pools()}${search}`;
+  if (
+    path === '/admin/servers/pools' ||
+    path === '/admin/remnawave' ||
+    path === '/admin/servers/settings/mode-pools'
+  )
+    return `${serversPaths.backends()}${withParams(search, { tab: 'pools' })}`;
+  // Logging and egress were shown under the backend list on demand; they are tabs now.
+  if (
+    path === '/admin/servers/settings/backends' &&
+    new URLSearchParams(search).get('tools') === 'global'
+  ) {
+    const params = new URLSearchParams(search);
+    params.delete('tools');
+    if (!params.has('tab')) params.set('tab', 'logging');
+    return `${serversPaths.backends()}?${params.toString()}`;
+  }
   if (
     path === '/admin/telemetry/probes' ||
     path === '/admin/servers/probes' ||
@@ -240,16 +251,17 @@ function movedTo(pathname: string, search: string): string | null {
   if (path === '/admin/servers/origins')
     return `${serversPaths.nodes()}${originsToNodesSearch(search)}`;
   if (path === '/admin/servers/snis/checks' || path === '/admin/servers/snis/settings')
-    return toAdvancedGroup(search, 'settings', 'snis');
+    return toSettingsGroup(search, 'settings', 'snis');
   // The SNI settings sheet and the censored-country editor are Settings groups now.
   if (path === '/admin/servers/snis' && new URLSearchParams(search).get('settings') === '1')
-    return toAdvancedGroup(search, 'settings', 'snis');
+    return toSettingsGroup(search, 'settings', 'snis');
   if (path === '/admin/servers/countries' && new URLSearchParams(search).get('manage') === '1')
-    return toAdvancedGroup(search, 'manage', 'countries');
+    return toSettingsGroup(search, 'manage', 'countries');
   if (path === '/admin/servers/snis/ports') return `${edgesPaths.sniLists()}${search}`;
   if (path === '/admin/servers/snis/find' || path.startsWith('/admin/servers/snis/find/'))
     return findRedirect(path.slice('/admin/servers/snis/find'.length), search);
   if (path === '/admin/servers/settings') return settingsRedirect(search, false);
+  if (path === '/admin/servers/settings/advanced') return settingsRedirect(search, true);
 
   // The old Edges section, page by page.
   if (path !== '/admin/edges' && !path.startsWith('/admin/edges/')) return null;

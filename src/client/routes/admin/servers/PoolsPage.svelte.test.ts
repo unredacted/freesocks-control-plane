@@ -62,7 +62,7 @@ async function show(id = 'sample') {
   client.setQueryData(serverKeys.placements(instance.slug), { observedAt: null, modes: [] });
   const patch = vi.spyOn(apiClient, 'patch').mockResolvedValue({ bound: [id] });
   const invalidate = vi.spyOn(client, 'invalidateQueries').mockResolvedValue();
-  router.navigate(serversPaths.pools() + (id ? '?mode=' + id : ''), { scroll: false });
+  router.navigate(serversPaths.pools(id || undefined), { scroll: false });
   app = mountWithQuery(client, PoolsPage, {});
   flushSync();
   await tick();

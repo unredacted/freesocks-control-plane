@@ -1,22 +1,27 @@
 /**
- * Settings -> Everyday (`/admin/servers/settings`; pure, unit-tested in
- * everyday.test.ts): the switches and numbers an operator changes from week to
- * week, one line each, under small headings. Everything else is under
- * Advanced (./groups.ts, ./fields.ts), which leaves these rows out and points
- * back here when a search finds one of them.
+ * The Common lines of Settings (`/admin/servers/settings`, first on the page;
+ * pure, unit-tested in everyday.test.ts): the switches and numbers an operator
+ * changes from week to week, one line each, under small headings. Every other
+ * knob is in a topic group (./groups.ts, ./fields.ts), which leaves these out:
+ * each knob is shown once, and the page's one search finds both.
  *
  * Which rows are here is the owner's pick: change EVERYDAY and nothing else.
+ * (The names say Everyday: the lines were a page of that name before.)
  *
  * Exports:
+ *   COMMON_LABEL                          the group's name on the page and in search results
  *   EVERYDAY_HEADINGS / EverydayHeading   the small headings, in page order
  *   EVERYDAY / EverydayRow                the rows, in page order
- *   EVERYDAY_IDS                          the Advanced entry ids a row stands for
- *   isEverydayField(id)                   a `?field=` that opens on Everyday
- *   everydayMatches(query)                the rows a search over Advanced also finds
+ *   EVERYDAY_IDS                          the topic entry ids a row stands for (its own and `covers`)
+ *   commonRowOf(id)                       the row that stands for a `?field=` id, else null
+ *   isEverydayField(id)                   a `?field=` that opens a Common line
+ *   everydayMatches(query)                the rows a search finds
  *   spendLimitWords(caps)                 the spending limit row's value
  */
 import { entryMatches, normalizeQuery } from './search';
 import { ENTRY_IDS, settingEntries } from './fields';
+
+export const COMMON_LABEL = 'Common';
 
 export const EVERYDAY_HEADINGS = [
   { id: 'automation', label: 'Automation' },
@@ -44,12 +49,14 @@ export type EverydayControl =
   | { kind: 'sni'; key: 'enabled' };
 
 export type EverydayRow = {
-  /** The `?field=` id of the row (the Advanced entry id it stands for, when it has one). */
+  /** The `?field=` id of the row (the topic entry id it stands for, when it has one). */
   id: string;
   heading: EverydayHeading;
   label: string;
   /** One sentence: what it does. */
   hint: string;
+  /** Other topic entries this line sets, so no topic shows them a second time. */
+  covers?: readonly string[];
 } & EverydayControl;
 
 export const EVERYDAY: readonly EverydayRow[] = [
@@ -66,14 +73,17 @@ export const EVERYDAY: readonly EverydayRow[] = [
     kind: 'automation',
     label: 'Automatically replace blocked addresses',
     hint: 'Uses a spare before creating an address.',
+    // `POST edges/automation` sets `autoRotate` with the block detector (`enabled`),
+    // which keeps its own line under Automatic work: on alone, it only watches.
+    covers: ['autoRotate'],
   },
   {
     id: 'standbyPerRelay',
     heading: 'automation',
     kind: 'edge-number',
     path: 'standbyPerRelay',
-    unit: 'per node',
-    label: 'Spare addresses',
+    unit: 'addresses',
+    label: 'Spare addresses per node',
     hint: 'Spare addresses cost extra and take over in about a minute.',
   },
   {
@@ -106,7 +116,7 @@ export const EVERYDAY: readonly EverydayRow[] = [
     kind: 'edge-number',
     path: 'drainMinutes',
     unit: 'min',
-    label: 'Retiring time',
+    label: 'Retiring time of a replaced address',
     hint: 'How long a replaced address still works.',
   },
   {
@@ -175,21 +185,29 @@ export const EVERYDAY: readonly EverydayRow[] = [
   },
 ];
 
-/** The Advanced entries a row stands for: Advanced leaves them out. */
-export const EVERYDAY_IDS: ReadonlySet<string> = new Set(EVERYDAY.map((r) => r.id));
+/** The topic entries a row stands for: the topic groups leave them out. */
+export const EVERYDAY_IDS: ReadonlySet<string> = new Set(
+  EVERYDAY.flatMap((r) => [r.id, ...(r.covers ?? [])]),
+);
 
-/** A `?field=` id that opens on Everyday (else it opens on Advanced). */
-export const isEverydayField = (id: string | null | undefined): boolean =>
-  !!id && EVERYDAY_IDS.has(id.replace(/^edge\./, ''));
+/** The Common line that stands for a `?field=` id (`edge.` prefix allowed), else null. */
+export function commonRowOf(id: string | null | undefined): EverydayRow | null {
+  const bare = (id ?? '').replace(/^edge\./, '');
+  if (!bare) return null;
+  return EVERYDAY.find((r) => r.id === bare || r.covers?.includes(bare)) ?? null;
+}
 
-/** The Everyday rows whose words hold every word of `query` (none for an empty query). */
+/** A `?field=` id that opens a Common line (else the topic group that holds it). */
+export const isEverydayField = (id: string | null | undefined): boolean => commonRowOf(id) !== null;
+
+/** The Common rows whose words hold every word of `query` (none for an empty query). */
 export function everydayMatches(query: string): EverydayRow[] {
   const words = normalizeQuery(query).split(' ').filter(Boolean);
   if (words.length === 0) return [];
   const entries = settingEntries([]);
   return EVERYDAY.filter((r) => {
-    const entry = entries.find((e) => e.id === r.id);
-    if (entry && entryMatches(entry, query)) return true;
+    const own = [r.id, ...(r.covers ?? [])];
+    if (entries.some((e) => own.includes(e.id) && entryMatches(e, query))) return true;
     const hay = normalizeQuery(`${r.label} ${r.hint} ${r.id}`);
     return words.every((w) => hay.includes(w));
   });
