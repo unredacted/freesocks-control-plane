@@ -1,5 +1,14 @@
 <script lang="ts">
-  import { untrack } from 'svelte';
+  import { tick } from 'svelte';
+  import { SvelteMap } from 'svelte/reactivity';
+  import type { AdminConnectionMode } from '@shared/contracts/connectionModes';
+  import ExternalLink from '@lucide/svelte/icons/external-link';
+  import ChevronLeft from '@lucide/svelte/icons/chevron-left';
+  import ArrowRight from '@lucide/svelte/icons/arrow-right';
+  import PoolLocation from './components/PoolLocation.svelte';
+  import PoolPicker from './components/PoolPicker.svelte';
+  import DirtyNavigationGuard from '@client/lib/DirtyNavigationGuard.svelte';
+  import * as AlertDialog from '@client/components/ui/alert-dialog';
   import { router } from '@client/stores/router.svelte';
   import {
     adminFamilyName,
@@ -7,7 +16,6 @@
     adminModeName,
   } from '@client/lib/connectionModeCopy';
   import AdminListState from '../AdminListState.svelte';
-  import { joinSearch } from './lib/nodeSections';
   import Chip from './ui/Chip.svelte';
   import { Button } from '@client/components/ui/button';
   import Link from '@client/components/Link.svelte';
@@ -31,24 +39,15 @@
     indexModeGroups,
     poolSpread,
     type GroupRef,
+    poolSummary,
+    groupCount,
+    defaultLabel,
     type PoolCheck,
   } from './lib/modePools';
   import { serversPaths } from './lib/routes';
 
-  /**
-   * Settings -> Mode pools (`/admin/servers/settings/mode-pools`, formerly the
-   * Remnawave page; the namespaced /api/v1/admin/remnawave/* surface): each
-   * connection mode binds a POOL of Remnawave mode group UUIDs, and issuance
-   * homes a new key to the least-loaded node of that pool (per-node load from
-   * the backend, refreshed by the healthcheck cron). Mode group UUIDs are
-   * write-only, so a bound pool is described by what the client does know
-   * (lib/modePools.ts): each backend's pool check says where its groups are
-   * (and which grant no transport), a typed uuid is named from the mode groups
-   * every backend reports, and so is each row of the live node-load view.
-   * Every group name links to its backend's row on Settings -> Backends.
-   * An expert view: Set up a backend (convex/backendSetup.ts, its placements
-   * step) adds each mode's group to its mode's pool, and the note below the list says so (POOLS_HOW_SET). English-only (admin CMS convention).
-   */
+  // Saved memberships are write-only. Keep counts and backend checks separate
+  // from inventory, which can identify proposed groups but never the saved set.
   const nodeStats = adminNodeStatsQuery();
   const qc = useQueryClient();
 
@@ -71,19 +70,17 @@
     })),
   }));
   let groupIndex = $derived(indexModeGroups(trees.flatMap((q) => (q.data ? [q.data] : []))));
-  let allGroups = $derived(
-    [...groupIndex.values()]
-      .flat()
-      .sort((a, b) => a.backendName.localeCompare(b.backendName) || a.name.localeCompare(b.name)),
-  );
   let poolChecks = $derived(
     readable.flatMap((i, n): PoolCheck[] => {
       const d = checks[n]?.data;
-      return d?.observedAt ? [{ slug: i.slug, name: i.name, modes: d.modes }] : [];
+      return d?.observedAt && !checks[n]?.isError
+        ? [{ slug: i.slug, name: i.name, modes: d.modes }]
+        : [];
     }),
   );
   const backendHref = (slug: string) => serversPaths.backends({ backend: slug });
-  const groupsOf = (uuid: string): readonly GroupRef[] => groupIndex.get(uuid.toLowerCase()) ?? [];
+  const groupsOf = (uuid: string): readonly GroupRef[] =>
+    groupIndex.get(uuid.toLowerCase())?.filter((g) => g.uuid === uuid) ?? [];
 
   // Pools are bound per LEAF mode and grouped by family for legibility. Fully
   // data-driven off the admin catalog, so a new mode needs no edit here.
@@ -99,10 +96,9 @@
     ),
   );
   // Only modes that DECLARE the remnawave backend can be bound here; an orphan
-  // bucket keeps modes whose family row is gone manageable (the old grouping
-  // hid them entirely, so their pool could never be bound or cleared).
+  // bucket keeps modes whose family row is gone manageable.
   let adminModes = $derived(
-    (modeCatalog.data?.modes ?? []).filter((m) => (m.backends as string[]).includes('remnawave')),
+    (modeCatalog.data?.modes ?? []).filter((m) => m.backends.includes('remnawave')),
   );
   let adminFamilies = $derived(modeCatalog.data?.families ?? []);
   let modeGroups = $derived(
@@ -119,77 +115,135 @@
     })(),
   );
 
-  // Per-leaf textarea contents, keyed by mode id.
-  let draft = $state<Record<string, string>>({});
-  // Keep a failed batch and its error together until the next edit.
-  let draftError = $state<string | null>(null);
-
-  // Per-mode bound-pool SIZES (never the UUIDs): the catalog's per-backend
-  // placement summaries, with the node-stats counts as an older-server fallback.
-  let boundCounts = $derived(
-    Object.fromEntries(
-      (nodeStats.data?.placements ?? []).map((p) => [p.modeId, p.boundCount]),
-    ) as Record<string, number>,
+  const boundCounts = $derived(
+    Object.fromEntries((nodeStats.data?.placements ?? []).map((p) => [p.modeId, p.boundCount])),
   );
-  function remnawaveSummary(m: (typeof adminModes)[number]): { bound: boolean; count: number } {
-    const viaCatalog = m.placements.find((p) => p.backendId === 'remnawave');
-    if (viaCatalog) return { bound: viaCatalog.bound, count: viaCatalog.boundCount };
-    return { bound: m.bound || (boundCounts[m.id] ?? 0) > 0, count: boundCounts[m.id] ?? 0 };
-  }
-
+  const summary = (m: AdminConnectionMode) => poolSummary(m, boundCounts[m.id]);
+  const fullName = (m: AdminConnectionMode) => adminModeFullName(m, adminFamilies);
+  const modeHref = (id: string) => '/admin/connection-modes?mode=' + encodeURIComponent(id);
   const pending = $derived(
     backends.isPending || trees.some((t) => t.isPending) || checks.some((c) => c.isPending),
   );
-  const incomplete = $derived(
-    backends.isError ||
-      trees.some((t) => t.isError) ||
-      checks.some((c) => c.isError || !c.data?.observedAt),
+  const missingInventory = $derived(
+    readable
+      .filter((_, i) => {
+        const tree = trees[i];
+        return tree?.isError || !tree?.data?.state?.observedAt || tree.data.state.ok === false;
+      })
+      .map((b) => b.name),
   );
-  function retry() {
-    void backends.refetch();
-    for (const q of [...trees, ...checks]) void q.refetch();
+  const missingChecks = $derived(
+    readable
+      .filter((_, i) => checks[i]?.isError || !checks[i]?.data?.observedAt)
+      .map((b) => b.name),
+  );
+  const incomplete = $derived(
+    backends.isError || !!missingInventory.length || !!missingChecks.length || !readable.length,
+  );
+  const refreshing = $derived(
+    backends.isFetching || [...trees, ...checks].some((q) => q.isFetching),
+  );
+  async function retry() {
+    await Promise.all([backends.refetch(), ...[...trees, ...checks].map((q) => q.refetch())]);
+    // A successful retry removes its own button.
+    if (!incomplete && document.activeElement === document.body) {
+      focus(reviewing ? 'pool-review' : active ? 'pool-editor' : 'pool-list');
+    }
   }
 
+  // Local to this page, including batch edits. Looking up groups in another
+  // tab keeps the exact selection, search and manual input here.
+  const drafts = new SvelteMap<string, string>();
+  let guard: DirtyNavigationGuard;
+  let draftError = $state<string | null>(null);
+  let discard = $state(false);
+  let search = $state('');
+  let manual = $state(false);
   const selected = $derived(router.searchParams.get('mode'));
-  const target = $derived(adminModes.find((m) => m.id === selected)?.id);
-  let editing = $state<Record<string, boolean>>({});
-  $effect(() => {
-    const id = target;
-    if (id) {
-      // Opening a deep link is a navigation effect, not a subscription to draft resets.
-      untrack(() => {
-        editing[id] = true;
-      });
-      document.getElementById('pool-' + id)?.focus();
-    }
-  });
+  let editing = $derived(selected);
+  const active = $derived(adminModes.find((m) => m.id === editing));
+  const changes = $derived(
+    adminModes
+      .filter((m) => drafts.has(m.id))
+      .map((m) => ({
+        mode: m,
+        current: summary(m),
+        edit: poolEdit(drafts.get(m.id)!, groupIndex),
+      })),
+  );
+  const stale = $derived([...drafts.keys()].filter((id) => !adminModes.some((m) => m.id === id)));
+  const invalid = $derived(
+    !!stale.length || changes.some((c) => c.edit.invalid || !c.edit.uuids.length),
+  );
+  const single = $derived(changes.length === 1 ? changes[0] : null);
+  const reviewLabel = $derived(
+    single
+      ? single.current.bound
+        ? 'Review replacement'
+        : 'Review assignment'
+      : 'Review ' + changes.length + ' pools',
+  );
+  // A catalog refresh or inventory retry can change counts or the exact
+  // casing of a proposed ID. Never silently submit a different batch.
+  const scope = $derived(
+    JSON.stringify(changes.map((c) => [c.mode.id, c.mode.enabled, c.current, c.edit.uuids])),
+  );
+  let reviewed = $state<string | null>(null);
+  const reviewing = $derived(reviewed !== null);
+  const canReview = $derived(!invalid && changes.length > 0 && !modeCatalog.isError);
   function update(id: string, text: string) {
-    draft[id] = text;
+    if (text.trim()) drafts.set(id, text);
+    else drafts.delete(id);
     draftError = null;
   }
-  const changes = $derived(
-    modeGroups
-      .flatMap((section) => section.children)
-      .map((m) => ({ m, ...poolEdit(draft[m.id] ?? '', groupIndex) }))
-      .filter((change) => change.changed),
-  );
-  const invalid = $derived(changes.some((change) => change.invalid));
-  const modeHref = (id: string) => '/admin/connection-modes?mode=' + encodeURIComponent(id);
-
-  function nodesFor(group: GroupRef) {
-    const tree = trees.find((t) => t.data?.instance.slug === group.backendSlug)?.data;
-    return (
-      tree?.nodes.filter((n) =>
-        n.transports.some((t) => t.modeGroups.some((g) => g.groupUuid === group.uuid)),
-      ) ?? []
-    );
+  function clearDrafts() {
+    drafts.clear();
+    reviewed = null;
+    draftError = null;
   }
-
+  function focus(id: string) {
+    void tick().then(() => {
+      const el = document.getElementById(id);
+      el?.focus({ preventScroll: true });
+      el?.scrollIntoView?.({
+        block: id === 'pool-editor' || id === 'pool-review' ? 'start' : 'nearest',
+      });
+    });
+  }
+  const activeId = $derived(active?.id);
+  $effect(() => {
+    if (activeId) focus('pool-editor');
+  });
+  function openEditor(id: string) {
+    reviewed = null;
+    search = '';
+    manual = !!drafts.get(id);
+    editing = id;
+    if (!drafts.size)
+      router.navigate(serversPaths.pools() + '?mode=' + encodeURIComponent(id), { scroll: false });
+  }
+  function toList() {
+    const id = editing;
+    editing = null;
+    reviewed = null;
+    if (!drafts.size && selected)
+      router.navigate(serversPaths.pools(), { replace: true, scroll: false });
+    if (id) focus('pool-' + id);
+  }
+  function review() {
+    if (!canReview) return;
+    reviewed = scope;
+    focus('pool-review');
+  }
+  function backToEdit() {
+    reviewed = null;
+    focus(active ? 'pool-editor' : 'pool-list');
+  }
   const save = createMutation(() => ({
     mutationFn: async () => {
-      if (!changes.length || invalid) throw new Error('Check the group IDs before saving.');
+      if (!canReview || reviewed !== scope) throw new Error('Review the changes before saving.');
       const modes = Object.fromEntries(
-        changes.map(({ m, uuids }) => [m.id, { groupUuids: uuids }]),
+        changes.map(({ mode, edit }) => [mode.id, { groupUuids: edit.uuids }]),
       );
       return apiClient.patch(
         '/api/v1/admin/backends/remnawave/mode-placements',
@@ -198,14 +252,13 @@
       );
     },
     onSuccess: () => {
-      draft = {};
-      editing = {};
-      draftError = null;
+      clearDrafts();
       void qc.invalidateQueries({ queryKey: queryKeys.adminConnectionModes });
-      void qc.invalidateQueries({ queryKey: queryKeys.config }); // refresh `available`
-      void qc.invalidateQueries({ queryKey: queryKeys.adminNodeStats }); // refresh bound counts
-      invalidateServers(qc); // each backend's pool check
+      void qc.invalidateQueries({ queryKey: queryKeys.config });
+      void qc.invalidateQueries({ queryKey: queryKeys.adminNodeStats });
+      invalidateServers(qc);
       toast.success('Mode pools saved');
+      void tick().then(toList);
     },
     onError: (err) => {
       draftError = apiErrorMessage(err);
@@ -213,330 +266,461 @@
   }));
 </script>
 
-{#snippet groupLinks(group: GroupRef)}
-  <Link href={backendHref(group.backendSlug)} class="underline underline-offset-2">
-    {group.backendName}
-  </Link>
-  {#each nodesFor(group) as node (node.nodeUuid)}
-    <Link
-      class="text-primary underline underline-offset-2"
-      href={joinSearch(
-        serversPaths.node(node.nodeUuid, { backend: group.backendSlug }),
-        'tab=transports',
-      )}
+<DirtyNavigationGuard
+  bind:this={guard}
+  dirty={drafts.size > 0}
+  saving={save.isPending}
+  label="Mode pool"
+  onDiscard={clearDrafts}
+/>
+
+{#snippet lookup(href: string, label: string)}
+  {#if active || reviewing || drafts.size}
+    <a
+      {href}
+      target="_blank"
+      rel="noopener"
+      class="text-primary inline-flex min-w-0 items-center gap-1 font-semibold hover:underline"
     >
-      {node.name}
+      {label}<ExternalLink class="size-3 shrink-0" aria-hidden="true" />
+      <span class="sr-only"> (opens in a new tab)</span>
+    </a>
+  {:else}
+    <Link
+      {href}
+      class="text-primary inline-flex min-w-0 items-center font-semibold hover:underline"
+    >
+      {label}
     </Link>
+  {/if}
+{/snippet}
+
+{#snippet backendChecks()}
+  {#if pending}
+    <p role="status" class="text-muted-foreground">Checking backends…</p>
+  {:else if incomplete}
+    <div
+      role="status"
+      class="bg-warning-soft border-warning/25 flex flex-wrap items-center justify-between gap-x-4 gap-y-1 rounded-xl border px-4 py-3"
+    >
+      <div class="min-w-0 flex-1 basis-80 space-y-1">
+        <h2 class="font-semibold">
+          {!backends.isError && !readable.length
+            ? 'No readable backend'
+            : 'Some backend checks are missing'}
+        </h2>
+        {#if backends.isError}
+          <p>Could not verify the backend list. Group names and locations may be incomplete.</p>
+        {:else if !readable.length}
+          <p>
+            Names and locations are unknown. {@render lookup(
+              serversPaths.backends(),
+              'Check backend setup',
+            )}
+          </p>
+        {/if}
+        {#if missingInventory.length}<p>
+            Group names and node locations may be incomplete on {missingInventory.join(', ')}.
+          </p>{/if}
+        {#if missingChecks.length}<p>
+            Could not verify saved groups on {missingChecks.join(', ')}.
+          </p>{/if}
+      </div>
+      <Button size="sm" variant="outline" disabled={refreshing || save.isPending} onclick={retry}>
+        {refreshing ? 'Checking…' : 'Retry backend checks'}
+      </Button>
+    </div>
+  {/if}
+{/snippet}
+
+{#snippet spreadFor(m: AdminConnectionMode)}
+  {@const spread = poolSpread(m.id, poolChecks, groupIndex)}
+  {#if !pending}
+    <div class="flex flex-wrap items-center gap-x-3 text-[13px] empty:hidden">
+      {#each spread.found as f (f.slug)}
+        {@render lookup(backendHref(f.slug), f.count + ' on ' + f.name)}
+      {/each}
+      {#if !incomplete && spread.missing > 0}
+        <span class="text-warning">
+          {spread.missing} missing from checked backends. Verify the group IDs.
+        </span>
+      {:else if !incomplete && spread.missingUpTo > 0}
+        <span class="text-warning">
+          Up to {spread.missingUpTo} may be missing. Backends share group IDs.
+        </span>
+      {/if}
+    </div>
+  {/if}
+  {#each spread.withoutTransports as w, i (i)}
+    <p class="text-warning text-[13px]">
+      {w.group} on {w.name} has no transport. {@render lookup(
+        serversPaths.nodes({ backend: w.slug }),
+        'Check nodes',
+      )}
+    </p>
   {/each}
 {/snippet}
 
-<PageHeader title="Mode pools">
-  {#snippet meta()}
-    <span>Choose which groups receive new keys. Existing keys stay on their nodes.</span>
-    <Link
-      href="/admin/connection-modes"
-      class="text-primary inline-flex items-center font-semibold hover:underline max-sm:min-h-11"
-    >
-      Connection modes
-    </Link>
-  {/snippet}
-</PageHeader>
+{#snippet modeState(m: AdminConnectionMode)}
+  {@const label = defaultLabel(m)}
+  {#if label}<Chip {label} tone={label === 'Configured default' ? 'warn' : 'accent'} />{/if}
+  <span class="text-muted-foreground text-[13px]">
+    {m.enabled ? 'Enabled' : 'Disabled'} · {m.availableBackends.includes('remnawave')
+      ? 'Available'
+      : 'Unavailable'} on Xray
+  </span>
+{/snippet}
 
-<div
-  class="space-y-4 text-sm [overflow-wrap:anywhere] max-sm:[&_button]:min-h-11 max-sm:[&_a]:inline-flex max-sm:[&_a]:min-h-11 max-sm:[&_a]:items-center"
->
-  {#if modeCatalog.isError && !modeCatalog.data}
-    <AdminListState error={modeCatalog.error} onRetry={() => void modeCatalog.refetch()} />
-  {:else if modeCatalog.isPending}
-    <p role="status">Loading modes…</p>
-  {:else}
-    {#if modeCatalog.isError}
-      <AdminListState error={modeCatalog.error} onRetry={() => void modeCatalog.refetch()} />
-    {/if}
-    {#if selected && !target}
-      <p role="status">
-        This mode has no editable Xray pool. Check its backends in Connection modes.
-      </p>
-    {/if}
-    {#if !adminModes.length}
-      <p>
-        No modes use Xray. Select Xray in <Link href="/admin/connection-modes" class="underline">
-          Connection modes
-        </Link> to assign groups.
-      </p>
-    {:else if !pending && incomplete}
-      <div
-        role="status"
-        class="bg-warning-soft flex flex-wrap items-center justify-between gap-2 rounded-lg p-3"
-      >
-        <span>Some backend checks are missing. Group names and locations may be incomplete.</span>
-        <Button variant="outline" size="sm" onclick={retry}>Retry</Button>
+{#snippet comparison(m: AdminConnectionMode, edit: ReturnType<typeof poolEdit>)}
+  {@const current = summary(m)}
+  <div class="bg-card divide-y rounded-xl border sm:grid sm:grid-cols-2 sm:divide-x sm:divide-y-0">
+    <div class="min-w-0 space-y-1 px-4 py-3">
+      <div class="flex flex-wrap justify-between gap-2 font-semibold">
+        <h3>Current pool</h3>
+        <span>{current.label}</span>
       </div>
-    {:else if !pending && !readable.length}
-      <p class="text-warning">
-        No readable backend. <Link class="underline" href={serversPaths.backends()}>
-          Check backend setup
-        </Link> to see groups.
-      </p>
-    {/if}
-    {#each modeGroups as section (section.family?.id ?? '__orphans__')}
-      <section class="bg-card divide-y rounded-xl border">
-        <h2 class="px-4 py-3 font-semibold">
-          {section.family ? adminFamilyName(section.family) : 'No group'}
-        </h2>
-        {#each section.children as m (m.id)}
-          {@const summary = remnawaveSummary(m)}
-          {@const spread = poolSpread(m.id, poolChecks, groupIndex)}
-          {@const edit = poolEdit(draft[m.id] ?? '', groupIndex)}
-          {@const name = adminModeFullName(m, adminFamilies)}
-          <div
-            class="scroll-mt-6 px-4 py-3 focus:ring-2 focus:ring-ring"
-            data-mode={m.id}
-            id={'pool-' + m.id}
-            tabindex="-1"
-          >
-            <div class="flex flex-wrap items-center gap-x-4 gap-y-1">
-              <div class="min-w-0 flex-1 basis-48">
-                <div class="flex flex-wrap items-center gap-2">
-                  <Link
-                    class="font-semibold underline decoration-border underline-offset-4 hover:decoration-current"
-                    href={modeHref(m.id)}
-                  >
-                    {adminModeName(m)}
-                  </Link>
-                  {#if edit.changed}<Chip label="Unsaved" tone="info" />{/if}
-                  {#if !m.enabled}<Chip
-                      label={!section.family
-                        ? 'No group'
-                        : section.family.enabled
-                          ? 'Off'
-                          : 'Group off'}
-                    />{/if}
-                  {#if m.isDefault && m.availableBackends.length}<Chip
-                      label={m.configuredDefault === false ? 'Default for now' : 'Default'}
-                      tone="accent"
-                    />
-                  {:else if m.configuredDefault}<Chip label="Configured default" tone="warn" />{/if}
-                </div>
-                <div class="text-muted-foreground flex flex-wrap items-center gap-x-2 text-[13px]">
-                  {#if !summary.bound}
-                    <span class={m.enabled ? 'text-warning' : ''}>No groups assigned</span>
-                  {:else}
-                    <span>
-                      {summary.count
-                        ? summary.count + (summary.count === 1 ? ' group' : ' groups')
-                        : 'Pool assigned'}
-                    </span>
-                    {#if pending}
-                      · Checking backends…
-                    {:else}
-                      {#each spread.found as f (f.slug)}
-                        <Link class="underline underline-offset-2" href={backendHref(f.slug)}>
-                          {f.count} on {f.name}
-                        </Link>
-                      {/each}
-                      {#if !incomplete && spread.missing > 0}
-                        <span class="text-warning">
-                          {spread.missing} missing from checked backends. Verify the group IDs.
-                        </span>
-                      {:else if !incomplete && spread.missingUpTo > 0}
-                        <span class="text-warning">
-                          Up to {spread.missingUpTo} may be missing. Backends share group IDs.
-                        </span>
-                      {/if}
-                    {/if}
-                  {/if}
-                </div>
-                {#each spread.withoutTransports as w, i (i)}
-                  <p class="text-warning text-[13px]">
-                    {w.group} on {w.name} has no transport. <Link
-                      href={serversPaths.nodes({ backend: w.slug })}
-                      class="underline"
-                    >
-                      Check nodes
-                    </Link>
-                  </p>
-                {/each}
-              </div>
-              <Button
-                size="sm"
-                variant="outline"
-                aria-expanded={!!editing[m.id]}
-                disabled={save.isPending}
-                onclick={() => {
-                  editing[m.id] = !editing[m.id];
-                }}
-              >
-                {editing[m.id] ? 'Close editor' : !summary.bound ? 'Assign groups' : 'Edit pool'}
-              </Button>
-            </div>
-            {#if editing[m.id]}
-              <div class="bg-background mt-3 space-y-3 rounded-lg border p-3 text-[13px]">
-                <p>
-                  <strong>{summary.bound ? 'Replace the entire pool.' : 'Build this pool.'}</strong>
-                  Enter one group UUID per line. Saved IDs are hidden. Leave blank to keep the current
-                  pool.
-                </p>
-                {#if !m.enabled}<p class="text-warning">
-                    Saving a pool leaves this mode off. Enable it in <Link
-                      href={modeHref(m.id)}
-                      class="underline"
-                    >
-                      Connection modes
-                    </Link>.
-                  </p>{/if}
-                {#if allGroups.length}
-                  <details>
-                    <summary class="text-primary cursor-pointer py-2 font-semibold max-sm:min-h-11">
-                      Choose groups from backends ({allGroups.length})
-                    </summary>
-                    <ul class="max-h-64 divide-y overflow-y-auto">
-                      {#each allGroups as g (g.backendSlug + ':' + g.uuid)}
-                        <li class="flex flex-wrap items-center justify-between gap-2 py-2">
-                          <div class="min-w-0">
-                            <div class="flex flex-wrap items-center gap-x-2">
-                              <strong>{g.name}</strong>
-                              {@render groupLinks(g)}
-                            </div>
-                            <code class="text-muted-foreground text-xs">{g.uuid}</code>
-                          </div>
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            disabled={save.isPending || edit.uuids.includes(g.uuid)}
-                            onclick={() =>
-                              update(
-                                m.id,
-                                [(draft[m.id] ?? '').trim(), g.uuid].filter(Boolean).join('\n'),
-                              )}
-                          >
-                            {edit.uuids.includes(g.uuid) ? 'Included' : 'Use group'}
-                          </Button>
-                        </li>
-                      {/each}
-                    </ul>
-                  </details>
-                {/if}
-                <textarea
-                  rows="2"
-                  aria-label={'Mode group pool for ' + name}
-                  aria-invalid={edit.invalid}
-                  disabled={save.isPending}
-                  class="border-input focus-visible:ring-ring/50 block w-full min-w-0 rounded-lg border px-3 py-2 font-mono text-base outline-none focus-visible:ring-3 md:text-sm"
-                  placeholder="One group UUID per line"
-                  value={draft[m.id] ?? ''}
-                  oninput={(e) => update(m.id, e.currentTarget.value)}></textarea>
-                {#if edit.changed}
-                  <ul class="space-y-1" aria-live="polite">
-                    {#each edit.lines as line (line.text)}
-                      <li>
-                        {#if line.kind === 'invalid'}
-                          <span class="text-destructive">
-                            {line.text} is not a valid group UUID. Copy the full ID or choose a group
-                            above.
-                          </span>
-                        {:else if line.kind === 'unknown'}
-                          <span class="text-warning">
-                            {line.text} was not found on the backends checked. Verify it before saving.
-                          </span>
-                        {:else}
-                          {#each line.groups as g (g.backendSlug)}
-                            <div class="flex flex-wrap items-center gap-x-2">
-                              <strong>{g.name}</strong>
-                              {@render groupLinks(g)}
-                            </div>
-                          {/each}
-                          {#if line.saved !== line.text}Will save as {line.saved}.{/if}
-                        {/if}
-                      </li>
-                    {:else}
-                      <li class="text-destructive">
-                        Enter a group UUID or clear the field to keep this pool.
-                      </li>
-                    {/each}
-                  </ul>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    disabled={save.isPending}
-                    onclick={() => update(m.id, '')}
-                  >
-                    Discard change
-                  </Button>
-                {/if}
-              </div>
-            {/if}
-          </div>
-          {#if changes.at(-1)?.m.id === m.id}
-            <div class="space-y-2 bg-background px-4 py-3">
-              <h2 class="font-semibold">Changes for new keys</h2>
-              {#each changes as c (c.m.id)}
-                <p class={c.invalid ? 'text-destructive' : ''}>
-                  {adminModeFullName(c.m, adminFamilies)} · {c.invalid
-                    ? 'Check the group IDs'
-                    : (remnawaveSummary(c.m).bound ? 'Replace with ' : 'Assign ') +
-                      c.uuids.length +
-                      (c.uuids.length === 1 ? ' group' : ' groups')}
-                </p>
-              {/each}
-              {#if draftError}<p role="alert" class="text-destructive">{draftError}</p>{/if}
-              <Button
-                disabled={save.isPending || invalid || modeCatalog.isError}
-                onclick={() => save.mutate()}
-              >
-                {save.isPending
-                  ? 'Saving…'
-                  : changes.length === 1
-                    ? 'Save pool'
-                    : 'Save ' + changes.length + ' pools'}
-              </Button>
-            </div>
-          {/if}
-        {/each}
-      </section>
-    {/each}
-    {#each retained as m (m.id)}
-      <p>
-        <Link class="underline" href={modeHref(m.id)}>{adminModeFullName(m, adminFamilies)}</Link> keeps
-        {boundCounts[m.id]} Xray group assignments. Select Xray again to use or edit them.
-      </p>
-    {/each}
-    <p class="text-muted-foreground text-[13px]">{POOLS_HOW_SET}</p>
-  {/if}
-  <details class="bg-card rounded-xl border">
-    <summary class="cursor-pointer px-4 py-3 font-semibold">
-      Node load{nodeStats.isError ? ' · Read failed' : ''}
-    </summary>
-    <div class="space-y-3 border-t p-4">
-      <p class="text-muted-foreground">
-        New keys favor the least busy online node with fresh stats. Counts refresh about every 10
-        minutes. Open a node’s transports to check extra modes and encrypted twins.
-      </p>
-      {#if nodeStats.isError}<AdminListState
-          error={nodeStats.error}
-          onRetry={() => void nodeStats.refetch()}
-        />{/if}
-      {#if nodeStats.isPending}Loading node load…
-      {:else if nodeStats.data}
-        <ul class="divide-y">
-          {#each nodeStats.data.nodes as sq (sq.placement)}
-            {@const known = groupsOf(sq.placement)}
-            <li class="flex flex-wrap items-center justify-between gap-2 py-2">
-              <div class="min-w-0">
-                <div class="flex flex-wrap items-center gap-x-2">
-                  <strong>{sq.label ?? known[0]?.name ?? 'Unknown group'}</strong>
-                  {#each known as g (g.backendSlug)}{@render groupLinks(g)}{/each}
-                  {#if !sq.online}<span class="text-warning">Offline</span>{/if}
-                </div>
-                <code class="text-muted-foreground text-xs">{sq.placement}</code>
-              </div>
-              <span class="tabular-nums">{sq.usersOnline} online</span>
-            </li>
-          {:else}
-            <li>No stats yet. Check again after the first health check on an assigned pool.</li>
-          {/each}
-        </ul>
+      {#if current.bound}
+        {@render spreadFor(m)}
+        <p class="text-muted-foreground text-[13px]">Saved group IDs are private.</p>
+      {:else}
+        <p class="text-muted-foreground text-[13px]">No groups assigned.</p>
       {/if}
     </div>
-  </details>
+    <div class="relative min-w-0 space-y-1 px-4 py-3 sm:ps-6">
+      <ArrowRight
+        class="text-muted-foreground bg-card absolute top-3.5 -start-2.5 hidden size-5 sm:block"
+        aria-hidden="true"
+      />
+      <div class="flex flex-wrap justify-between gap-2 font-semibold">
+        <h3>{current.bound ? 'Replacement' : 'New pool'}</h3>
+        <span aria-live="polite">
+          {!edit.changed ? '' : edit.invalid ? 'Check IDs' : groupCount(edit.uuids.length)}
+        </span>
+      </div>
+      {#if !edit.changed}
+        <p class="text-muted-foreground text-[13px]">No groups selected yet.</p>
+      {:else}
+        <ul class="divide-y text-[13px]">
+          {#each edit.lines as line (line.text)}
+            <li class="space-y-1 py-1">
+              {#if line.kind === 'invalid'}
+                <p class="text-destructive">
+                  <code>{line.text}</code> is not a valid group UUID. Enter the full ID.
+                </p>
+              {:else if line.kind === 'unknown'}
+                <p class="text-warning font-medium">Unknown ID</p>
+                <code class="block">{line.text}</code>
+                <p>
+                  Verify this ID before saving. No matching group was found in the available
+                  inventory.
+                </p>
+              {:else}
+                {#if line.groups.length > 1}<p class="text-warning">
+                    These backends share one group ID.
+                  </p>{/if}
+                {#each line.groups as g (g.backendSlug)}
+                  <strong>{g.name}</strong>
+                  <PoolLocation group={g} />
+                {/each}
+                {#if line.saved !== line.text}<p>Will save as <code>{line.saved}</code>.</p>{/if}
+              {/if}
+            </li>
+          {:else}
+            <li class="text-destructive">
+              Enter a group UUID or clear the field to keep this pool.
+            </li>
+          {/each}
+        </ul>
+        {#if edit.duplicates}
+          <p class="text-muted-foreground text-[13px]">
+            {edit.duplicates} duplicate {edit.duplicates === 1 ? 'entry' : 'entries'} ignored.
+          </p>
+        {/if}
+      {/if}
+    </div>
+  </div>
+{/snippet}
+
+{#snippet impact(replace: boolean)}
+  <div class="bg-muted/60 space-y-1 rounded-xl border px-4 py-3">
+    <h2 class="font-semibold">New keys only</h2>
+    <p>
+      {replace
+        ? 'This replaces the whole pool.'
+        : 'New keys can use the assigned groups when the mode is available.'} Existing keys stay on their
+      nodes.
+    </p>
+  </div>
+{/snippet}
+
+<div class="space-y-4 text-sm [overflow-wrap:anywhere]">
+  {#if modeCatalog.isError}
+    <AdminListState error={modeCatalog.error} onRetry={() => void modeCatalog.refetch()} />
+  {/if}
+  {#if modeCatalog.isPending}
+    <p role="status">Loading modes…</p>
+  {:else if modeCatalog.data}
+    {#if stale.length}
+      <p role="alert" class="text-warning">
+        A draft no longer has an editable Xray pool. Check Connection modes before continuing.
+        <Button variant="outline" onclick={() => guard.request(toList)}>Discard drafts</Button>
+      </p>
+    {/if}
+    {#if reviewing}
+      <header id="pool-review" tabindex="-1" class="scroll-mt-6 outline-none">
+        <h1 class="font-display text-xl font-bold">{reviewLabel}</h1>
+        <p class="text-muted-foreground mt-1">
+          Check the complete list for each Xray pool before saving.
+        </p>
+      </header>
+      {@render backendChecks()}
+      {#each changes as c (c.mode.id)}
+        <section class="space-y-2">
+          <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <h2 class="text-base font-semibold">{fullName(c.mode)}</h2>
+            {@render modeState(c.mode)}
+          </div>
+          {#if !c.mode.enabled}<p class="text-warning">Saving leaves this mode disabled.</p>{/if}
+          {@render comparison(c.mode, c.edit)}
+        </section>
+      {/each}
+      {#if single}
+        {@render impact(single.current.bound)}
+      {:else}
+        <p class="bg-muted rounded-xl border px-4 py-3">
+          Each list replaces the entire pool for that mode. Existing keys stay on their nodes.
+        </p>
+      {/if}
+      {#if reviewed !== scope}
+        <p role="alert" class="text-warning">
+          The pool information changed. Go back and review the updated lists.
+        </p>
+      {/if}
+      {#if draftError}<p class="text-destructive" role="alert">{draftError}</p>{/if}
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <Button variant="outline" disabled={save.isPending} onclick={backToEdit}>
+          Back to editing
+        </Button>
+        <Button
+          disabled={!canReview || save.isPending || reviewed !== scope}
+          onclick={() => save.mutate()}
+        >
+          {save.isPending
+            ? 'Saving…'
+            : single
+              ? single.current.bound
+                ? 'Replace pool'
+                : 'Assign groups'
+              : 'Save ' + changes.length + ' pools'}
+        </Button>
+      </div>
+    {:else if active}
+      {@const m = active}
+      {@const current = summary(m)}
+      {@const text = drafts.get(m.id) ?? ''}
+      {@const edit = poolEdit(text, groupIndex)}
+      <header id="pool-editor" tabindex="-1" class="scroll-mt-5 outline-none" data-mode={m.id}>
+        <button
+          class="text-primary mb-2 flex items-center gap-1 text-[13px] font-semibold hover:underline"
+          onclick={toList}
+        >
+          <ChevronLeft class="size-4" aria-hidden="true" /> Mode pools
+        </button>
+        <div class="flex flex-wrap items-center justify-between gap-x-4">
+          <h1 class="font-display text-xl font-bold">
+            {current.bound ? 'Replace group pool' : 'Assign groups'}
+          </h1>
+          {@render lookup(modeHref(m.id), 'Connection modes')}
+        </div>
+        <div class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
+          <h2 class="font-semibold">{fullName(m)}</h2>
+          {@render modeState(m)}
+        </div>
+        {#if !m.enabled}<p class="text-warning mt-1">Saving leaves this mode disabled.</p>{/if}
+      </header>
+      {@render backendChecks()}
+      {@render comparison(m, edit)}
+      <PoolPicker
+        name={fullName(m)}
+        index={groupIndex}
+        {text}
+        {edit}
+        {pending}
+        bind:search
+        bind:manual
+        update={(value) => update(m.id, value)}
+      />
+      {@render impact(current.bound)}
+      {#if invalid}
+        <p role="alert" class="text-destructive">
+          {edit.invalid
+            ? 'Check the group IDs in the manual list.'
+            : 'Resolve the other drafts in Mode pools before reviewing.'}
+        </p>
+      {/if}
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        {#if edit.changed}
+          <div class="flex flex-wrap items-center gap-2 max-sm:w-full max-sm:justify-between">
+            <Button variant="outline" onclick={toList}>Keep draft</Button>
+            <Button variant="ghost" class="text-destructive" onclick={() => (discard = true)}>
+              Discard draft
+            </Button>
+          </div>
+          <Button class="max-sm:w-full" disabled={!canReview} onclick={review}>
+            {reviewLabel}
+          </Button>
+        {:else}
+          <Button variant="ghost" onclick={toList}>Cancel</Button>
+          <Chip label="No changes" />
+        {/if}
+      </div>
+      <AlertDialog.Root bind:open={discard}>
+        <AlertDialog.Content
+          class="w-[calc(100%-2rem)] [overflow-wrap:anywhere] max-sm:[&_button]:min-h-11"
+        >
+          <AlertDialog.Header>
+            <AlertDialog.Title>Discard this draft?</AlertDialog.Title>
+            <AlertDialog.Description>
+              The saved pool for {fullName(m)} will stay unchanged. You will lose this selection.
+            </AlertDialog.Description>
+          </AlertDialog.Header>
+          <AlertDialog.Footer>
+            <AlertDialog.Cancel>Cancel</AlertDialog.Cancel>
+            <AlertDialog.Action
+              onclick={() => {
+                update(m.id, '');
+                discard = false;
+                void tick().then(toList);
+              }}
+            >
+              Discard
+            </AlertDialog.Action>
+          </AlertDialog.Footer>
+        </AlertDialog.Content>
+      </AlertDialog.Root>
+    {:else}
+      <div id="pool-list" tabindex="-1" class="outline-none">
+        <PageHeader title="Mode pools" class="mb-0">
+          {#snippet meta()}
+            <span>
+              Choose which Xray groups receive new keys. Existing keys stay on their nodes.
+            </span>
+            {@render lookup('/admin/connection-modes', 'Connection modes')}
+          {/snippet}
+        </PageHeader>
+      </div>
+      {#if editing}
+        <p role="status">
+          This mode has no editable Xray pool. Check its backends in Connection modes.
+        </p>
+      {/if}
+      {#if !adminModes.length}
+        <p>
+          No modes use Xray. Select Xray in {@render lookup(
+            '/admin/connection-modes',
+            'Connection modes',
+          )} to assign groups.
+        </p>
+      {:else}
+        {@render backendChecks()}
+      {/if}
+      {#if changes.length}
+        <div class="bg-info-soft flex flex-wrap items-center gap-2 rounded-xl p-3">
+          <p class="min-w-0 flex-1 basis-48 font-semibold">
+            {changes.length} unsaved {changes.length === 1 ? 'pool' : 'pools'}{invalid
+              ? ' · Check group IDs'
+              : ''}
+          </p>
+          <Button variant="ghost" onclick={() => guard.request(toList)}>Discard drafts</Button>
+          <Button class="max-sm:w-full" disabled={!canReview} onclick={review}>
+            {reviewLabel}
+          </Button>
+        </div>
+      {/if}
+      {#each modeGroups as section (section.family?.id ?? '__orphans__')}
+        <section class="bg-card divide-y rounded-xl border">
+          <h2 class="px-4 py-3 font-semibold">
+            {section.family ? adminFamilyName(section.family) : 'No group'}
+          </h2>
+          {#each section.children as m (m.id)}
+            {@const current = summary(m)}
+            {@const text = drafts.get(m.id)}
+            <div
+              data-mode={m.id}
+              id={'pool-' + m.id}
+              tabindex="-1"
+              class="focus-visible:ring-ring flex scroll-mt-6 flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3 focus-visible:ring-2"
+            >
+              <div class="min-w-0 flex-1 basis-32">
+                <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
+                  {@render lookup(modeHref(m.id), adminModeName(m))}
+                  {@render modeState(m)}
+                </div>
+                <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
+                  <span class="font-medium">{current.label}</span>
+                  {#if text}
+                    {@const change = poolEdit(text, groupIndex)}
+                    <Chip
+                      label={change.invalid
+                        ? 'Check IDs'
+                        : 'Draft · ' + groupCount(change.uuids.length)}
+                      tone={change.invalid ? 'warn' : 'info'}
+                    />
+                  {/if}
+                  {#if current.bound}{@render spreadFor(m)}{/if}
+                </div>
+              </div>
+              <Button size="sm" variant="outline" class="ms-auto" onclick={() => openEditor(m.id)}>
+                {text ? 'Resume draft' : current.bound ? 'Replace pool' : 'Assign groups'}
+              </Button>
+            </div>
+          {/each}
+        </section>
+      {/each}
+      {#each retained as m (m.id)}
+        <p>
+          {@render lookup(modeHref(m.id), fullName(m))} keeps {boundCounts[m.id]} Xray group assignments.
+          Select Xray again to use or edit them.
+        </p>
+      {/each}
+      <p class="text-muted-foreground text-[13px]">{POOLS_HOW_SET}</p>
+      <details class="bg-card rounded-xl border">
+        <summary class="cursor-pointer px-4 py-3 font-semibold">
+          Node load{nodeStats.isError ? ' · Read failed' : ''}
+        </summary>
+        <div class="space-y-3 border-t p-4">
+          <p class="text-muted-foreground">
+            New keys favor the least busy online node with fresh stats. Counts refresh about every
+            10 minutes. Open a node’s transports to check extra modes and encrypted twins.
+          </p>
+          {#if nodeStats.isError}<AdminListState
+              error={nodeStats.error}
+              onRetry={() => void nodeStats.refetch()}
+            />{/if}
+          {#if nodeStats.isPending}Loading node load…
+          {:else if nodeStats.data}
+            <ul class="divide-y">
+              {#each nodeStats.data.nodes as sq (sq.placement)}
+                {@const known = groupsOf(sq.placement)}
+                <li class="flex flex-wrap items-center justify-between gap-2 py-2">
+                  <div class="min-w-0">
+                    <strong>
+                      {(sq.label === sq.placement ? null : sq.label) ??
+                        known[0]?.name ??
+                        'Unknown group'}
+                    </strong>
+                    {#if !sq.online}<span class="text-warning">Offline</span>{/if}
+                    {#each known as group (group.backendSlug)}<PoolLocation {group} />{/each}
+                  </div>
+                  <span class="tabular-nums">{sq.usersOnline} online</span>
+                </li>
+              {:else}
+                <li>No stats yet. Check again after the first health check on an assigned pool.</li>
+              {/each}
+            </ul>
+          {/if}
+        </div>
+      </details>
+    {/if}
+  {/if}
 </div>

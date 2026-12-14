@@ -32,6 +32,7 @@
   import Chip from './servers/ui/Chip.svelte';
   import PageHeader from './servers/ui/PageHeader.svelte';
   import StatusPill from './servers/ui/StatusPill.svelte';
+  import { defaultLabel, groupCount } from './servers/lib/modePools';
   import { modeLine, modesVerdict, servedPill } from './servers/lib/connectionModesWords';
 
   const catalog = adminConnectionModesQuery();
@@ -77,7 +78,19 @@
   );
 
   let expanded = $state<string | null>(null);
-  const temporary = $derived(modes.some((m) => m.configuredDefault && !m.isDefault));
+  const configured = $derived(modes.find((m) => m.configuredDefault ?? m.isDefault));
+  let pendingDefault = $state<string | null>(null);
+  const choice = $derived(modes.find((m) => m.id === pendingDefault));
+  let defaultError = $state<string | null>(null);
+  function closeDefault(saved = false) {
+    const id = pendingDefault;
+    pendingDefault = null;
+    defaultError = null;
+    void tick().then(() => {
+      const el = saved ? document.getElementById('mode-' + id) : trigger;
+      el?.focus({ preventScroll: true });
+    });
+  }
   const selected = $derived(router.searchParams.get('mode'));
   const target = $derived(modes.find((m) => m.id === selected)?.id);
   $effect(() => {
@@ -137,10 +150,11 @@
     },
     onSuccess: () => {
       invalidate();
+      closeDefault(true);
       toast.success('Default mode updated');
     },
     onError: (err) => {
-      toast.error('Could not set the default', { description: apiErrorMessage(err) });
+      defaultError = apiErrorMessage(err);
     },
   }));
 </script>
@@ -151,6 +165,15 @@
     title="Connection modes"
     verdict={verdict?.line ?? null}
   >
+    {#snippet meta()}
+      <span>Members can choose an enabled mode when it’s available on their backend.</span>
+      <Link
+        href={serversPaths.pools()}
+        class="text-primary inline-flex items-center font-semibold hover:underline max-sm:min-h-11"
+      >
+        Mode pools
+      </Link>
+    {/snippet}
     {#snippet primary()}
       {#if families.length}
         <Button
@@ -217,7 +240,7 @@
             <Icon class="text-primary size-4 shrink-0" aria-hidden="true" />
             <h2 class="font-semibold">{f ? adminFamilyName(f) : 'No group'}</h2>
             {#if f}
-              {#if !f.enabled}<StatusPill kind="muted" label="Group off" />{/if}
+              {#if !f.enabled}<StatusPill kind="muted" label="Group disabled" />{/if}
               <div class="ms-auto flex flex-wrap gap-1">
                 <Button
                   variant="ghost"
@@ -253,6 +276,7 @@
           {/if}
           {#each section.children as m (m.id)}
             {@const pill = servedPill(facts(m))}
+            {@const label = defaultLabel(m)}
             {@const pool = m.placements.find((p) => p.backendId === 'remnawave')}
             {@const open = expanded === m.id}
             <div
@@ -263,51 +287,77 @@
               data-mode={m.id}
             >
               <div
-                class="flex flex-wrap items-center gap-x-3 gap-y-1 lg:grid lg:grid-cols-[minmax(0,1fr)_14rem_12rem]"
+                class="grid min-w-0 items-center gap-x-4 gap-y-2 sm:grid-cols-[minmax(0,1fr)_minmax(13rem,0.85fr)] xl:grid-cols-[minmax(0,1fr)_16rem_13rem]"
               >
-                <div class="min-w-0 flex-1 basis-52">
+                <div class="min-w-0">
                   <div class="flex flex-wrap items-center gap-2">
                     <h3 class="font-semibold">{adminModeName(m)}</h3>
-                    {#if m.isDefault && m.enabled && m.availableBackends.length}
-                      <Chip label={temporary ? 'Default for now' : 'Default'} tone="accent" />
-                    {:else if m.configuredDefault ?? m.isDefault}
-                      <Chip label="Configured default" tone="warn" />
-                    {/if}
+                    {#if label}<Chip
+                        {label}
+                        tone={label === 'Configured default' ? 'warn' : 'accent'}
+                      />{/if}
+                    <span class="text-muted-foreground text-[13px]">
+                      {m.enabled ? 'Enabled' : 'Disabled'}
+                    </span>
                   </div>
                   {#if modeLine(m)}<p class="text-muted-foreground mt-1 text-[13px]">
                       {modeLine(m)}
                     </p>{/if}
                 </div>
-                <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
-                  <StatusPill kind={pill.kind} label={pill.label} />
+                <div class="min-w-0">
+                  <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
+                    <StatusPill
+                      kind={pill.kind}
+                      label={m.availableBackends.length ? 'Available' : 'Unavailable'}
+                    />
+                    <span class="text-muted-foreground text-[13px]">
+                      {#if m.availableBackends.length}
+                        {m.backends.length > 1 || !m.availableBackends.includes('remnawave')
+                          ? m.availableBackends
+                              .map(
+                                (b) =>
+                                  ADMIN_BACKEND_LABELS[b as keyof typeof ADMIN_BACKEND_LABELS] ?? b,
+                              )
+                              .join(', ')
+                          : pill.label}
+                      {:else if !m.enabled}
+                        {m.orphaned ? 'No group' : !f?.enabled ? 'Group disabled' : ''}
+                      {:else if pill.label !== 'Unavailable'}
+                        {pill.label}
+                      {/if}
+                    </span>
+                  </div>
                   {#if m.backends.includes('remnawave')}
                     <Link
                       href={serversPaths.pools() + '?mode=' + encodeURIComponent(m.id)}
-                      class="text-primary inline-flex min-h-7 items-center text-[13px] font-semibold hover:underline max-sm:min-h-11"
+                      class="text-primary inline-flex min-h-7 flex-wrap items-center gap-x-1 text-[13px] font-semibold hover:underline max-sm:min-h-11"
                     >
-                      {pool && !pool.bound
-                        ? 'Assign groups'
-                        : pool?.boundCount
-                          ? pool.boundCount + ' ' + (pool.boundCount === 1 ? 'group' : 'groups')
-                          : 'View pool'}
+                      Xray pool · {pool
+                        ? pool.bound
+                          ? groupCount(pool.boundCount)
+                          : 'Unassigned'
+                        : 'Status unknown'}
+                      <span aria-hidden="true">→</span>
+                      <span class="sr-only">
+                        {pool ? (pool.bound ? 'Replace pool' : 'Assign groups') : 'View pool'} for {adminModeFullName(
+                          m,
+                          families,
+                        )}
+                      </span>
                     </Link>
                   {/if}
-                  {#if m.backends.length > 1}
-                    <p class="text-muted-foreground w-full text-xs">
-                      Available on {m.availableBackends
-                        .map(
-                          (b) => ADMIN_BACKEND_LABELS[b as keyof typeof ADMIN_BACKEND_LABELS] ?? b,
-                        )
-                        .join(', ') || 'no backend'}
-                    </p>
-                  {/if}
                 </div>
-                <div class="ms-auto flex flex-wrap items-center justify-end gap-1">
+                <div
+                  class="ms-auto flex flex-wrap items-center justify-end gap-1 sm:col-span-2 xl:col-span-1"
+                >
                   {#if !(m.configuredDefault ?? m.isDefault) && m.enabled}
                     <Button
                       size="sm"
                       variant="ghost"
-                      onclick={() => makeDefault.mutate(m.id)}
+                      onclick={(e) => {
+                        trigger = e.currentTarget;
+                        pendingDefault = m.id;
+                      }}
                       disabled={makeDefault.isPending}
                     >
                       Make default
@@ -391,6 +441,59 @@
       </AdvancedFold>
     </div>
   {/if}
+
+  <AlertDialog.Root
+    open={!!pendingDefault}
+    onOpenChange={(open) => {
+      if (!open && !makeDefault.isPending) closeDefault();
+    }}
+  >
+    <AlertDialog.Content
+      class="w-[calc(100%-2rem)] max-h-[90dvh] overflow-y-auto [overflow-wrap:anywhere] max-sm:[&_button]:min-h-11"
+    >
+      <AlertDialog.Header>
+        <AlertDialog.Title>Change the default mode?</AlertDialog.Title>
+        <AlertDialog.Description>
+          New members start with the default where it’s available. Existing keys stay on their
+          nodes.
+        </AlertDialog.Description>
+      </AlertDialog.Header>
+      <div class="space-y-2 text-sm">
+        <p>
+          <span class="text-muted-foreground block">Configured default</span>{configured
+            ? adminModeFullName(configured, families)
+            : 'None'}
+        </p>
+        <p>
+          <span class="text-muted-foreground block">New default</span><strong>
+            {choice ? adminModeFullName(choice, families) : 'Mode unavailable'}
+          </strong>
+        </p>
+        {#if !choice?.enabled}
+          <p class="text-warning">Only enabled modes can be the default.</p>
+        {:else if !choice.availableBackends.length}
+          <p class="text-warning">
+            This mode is unavailable. Members will use another available mode until it’s ready.
+          </p>
+        {/if}
+        {#if defaultError}<p class="text-destructive" role="alert">{defaultError}</p>{/if}
+      </div>
+      <AlertDialog.Footer>
+        <AlertDialog.Cancel disabled={makeDefault.isPending}>Cancel</AlertDialog.Cancel>
+        <Button
+          disabled={!choice?.enabled || makeDefault.isPending || catalog.isError}
+          onclick={() => {
+            if (choice?.enabled) {
+              defaultError = null;
+              makeDefault.mutate(choice.id);
+            }
+          }}
+        >
+          {makeDefault.isPending ? 'Saving…' : 'Make default'}
+        </Button>
+      </AlertDialog.Footer>
+    </AlertDialog.Content>
+  </AlertDialog.Root>
 
   {#if creatingFamily || editingFamily}
     <ConnectionModeFamilyEditor
