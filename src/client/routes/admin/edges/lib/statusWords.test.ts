@@ -57,6 +57,19 @@ const status = (over: Partial<OriginStatus> = {}): OriginStatus => ({
   ...over,
 });
 
+test('a rendering outage with published inventory does not ask for a new address', () => {
+  const words = originSentence(
+    status({
+      kind: 'needs-you',
+      code: 'members_dark',
+      published: 2,
+      delivery: { kind: 'dark', code: 'render_disabled' },
+    }),
+    { onNode: true },
+  );
+  expect(words).toBe('2 addresses published. Review subscription rendering.');
+});
+
 describe('originSentence: a failed run', () => {
   test('any run that failed, not only a replacement', () => {
     expect(originSentence(status({ kind: 'needs-you', code: 'rotation_failed' }))).toBe(
@@ -131,7 +144,7 @@ describe('originSentence', () => {
       '1 address is offline.',
     );
     expect(originSentence(status({ kind: 'needs-you', code: 'members_dark' }))).toBe(
-      'Members get nothing. Put an address in use and turn rendering on.',
+      'Members can’t download new configurations. Review delivery under Ways in.',
     );
     expect(originSentence(status({ kind: 'off' }))).toBe('Fronting is switched off for this node.');
     expect(originSentence(status({ kind: 'not-live', published: 1 }))).toBe(
@@ -151,7 +164,7 @@ describe('originSentence', () => {
       'Setup stopped. Open the run and try again, or remove fronting to start over.',
     );
     expect(originSentence(status({ kind: 'unprotected', published: 0 }))).toBe(
-      'No address in use. Members get nothing.',
+      'No address is published for this node.',
     );
     expect(originSentence(status({ published: 2, standbys: 1 }))).toBe(
       'Fronted. 2 addresses in use, 1 spare.',
@@ -241,7 +254,7 @@ describe('fleetSentence', () => {
 
 describe('deliveryWords', () => {
   test('one headline per kind; a reason and a fix only when something is wrong', () => {
-    expect(deliveryWords({ kind: 'manual', code: null }).headline).toBe('Nothing to deliver');
+    expect(deliveryWords({ kind: 'manual', code: null }).headline).toBe('Manual distribution');
     expect(deliveryWords({ kind: 'direct', code: null }).headline).toBe(
       'Members use the direct address',
     );

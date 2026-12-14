@@ -48,7 +48,6 @@
   import { searchParam } from '@client/lib/urlState.svelte';
   import { countryName } from '@client/lib/countries';
   import {
-    ATTENTION_ACTION_LABELS,
     codeExplain,
     codeLabel,
     restorePhaseWords,
@@ -91,7 +90,9 @@
   import ReplaceDialog from '../../edges/relay/ReplaceDialog.svelte';
   import NodeLocationsCard from '../../edges/relay/NodeLocationsCard.svelte';
   import ImportFrontDialog from '../../edges/relay/ImportFrontDialog.svelte';
-  import { ATTENTION_ACTION_PLAN } from '../../edges/lib/attention';
+  import { ENTRY_IDS } from '../../edges/settings/fields';
+  import { patchSearch, tabPatch, type AdvancedPart } from '../lib/nodeSections';
+  import { waysDelivery } from '../lib/waysDelivery';
   import { runAttentionCall } from '../../edges/lib/attentionCalls';
   import { attentionCallDeps } from '../../edges/lib/attentionCallDeps';
   import { edgeCountryLines } from '../../edges/lib/countryChecks';
@@ -99,12 +100,7 @@
   import { assertEdgeOk, edgeErrorMessage } from '../../edges/lib/edgeErrors';
   import { providerLabel, transportName } from '../../edges/lib/format';
   import { edgesPaths } from '../../edges/lib/routes';
-  import {
-    countryLine,
-    deliveryWords,
-    oneAddressNote,
-    statusOf,
-  } from '../../edges/lib/statusWords';
+  import { countryLine, statusOf } from '../../edges/lib/statusWords';
   import { CONFIRM_FIT, DIALOG_FIT } from '../../edges/lib/dialogLayout';
   import EndpointTestCard from '../../edges/simple/EndpointTestCard.svelte';
   import NodeProvidersCard from '../../edges/simple/NodeProvidersCard.svelte';
@@ -112,6 +108,7 @@
   import PausedCard from '../../edges/simple/PausedCard.svelte';
   import SpareDialog from '../../edges/simple/SpareDialog.svelte';
   import MoreText from '../../edges/components/MoreText.svelte';
+  import ConfirmDialog from '../../edges/components/ConfirmDialog.svelte';
   import { accountText, addressText, testedWord } from '../../edges/simple/addressWords';
   import { clientCheckLine, clientCheckToast } from '../../edges/simple/clientCheckWords';
   import { endNowWords, retiringWords } from '../../edges/simple/drainWords';
@@ -196,7 +193,14 @@
   const providersQ = providersQuery();
   const countriesQ = edgeCountriesQuery({ busy: (d) => anyCountryCheckPending(d) });
   const clientCheckStatus = clientCheckStatusQuery();
+  const actionParam = searchParam('wayAction');
   const testParam = searchParam('test');
+  const renderingHref = edgesPaths.settings({ field: 'render.enabled' });
+  const advancedHref = (part: AdvancedPart) =>
+    patchSearch(router.pathname, router.search, { ...tabPatch('advanced'), part });
+  const transportHref = $derived(
+    patchSearch(router.pathname, router.search, tabPatch('transports')),
+  );
   const addressParam = searchParam('address');
   const seenParam = searchParam('seen');
 
@@ -291,7 +295,7 @@
   const selectedId = $derived.by(() => {
     const want = addressParam.value;
     if (want && (want === directEntry?.id || shownEdges.some((e) => e.id === want))) return want;
-    return (diagramEntries.find((x) => x.kind === 'address') ?? diagramEntries[0])?.id ?? null;
+    return !slug && directEntry ? 'direct' : null;
   });
   let panel: HTMLDivElement | undefined = $state();
   function select(id: string) {
@@ -339,40 +343,29 @@
 
   // --- the node's one status, what runs on it
   const status = $derived(slug ? statusOf(attention.data?.origins, slug) : null);
-  const delivery = $derived(status?.delivery ? deliveryWords(status.delivery) : null);
-  const memberRoute = $derived.by(() => {
-    if (!slug) {
-      if (!direct?.serves.length) return 'No transport uses the direct address yet.';
-      if (enrolled && enrolled.stage !== 'live')
-        return 'The direct address is set up but the node is not live yet.';
-      return 'Members connect directly to this node.';
-    }
-    if (relay?.origin.kind === 'manual' || status?.delivery?.kind === 'manual')
-      return 'You manage client connections by hand.';
-    if (relay?.bindingDeferred || status?.delivery?.kind === 'direct')
-      return 'Members still use the direct address.';
+  const inventoryError = $derived(!!slug && (listenersQ.isError || edgesQ.isError));
+  const manual = $derived(relay?.origin.kind === 'manual');
+  const delivery = $derived(
+    waysDelivery({
+      fronting: !!slug,
+      manual,
+      status: attention.isError ? null : status,
+      direct: !!direct?.serves.length,
+      staged: !!enrolled && enrolled.stage !== 'live',
+      published: inventoryError ? null : published.length,
+      rendering: config.isError ? undefined : config.data?.config.render.enabled,
+    }),
+  );
+  const deliveryNote = $derived.by(() => {
+    if (delivery.action === 'plan') return 'Send updated settings to clients by hand.';
+    if (delivery.action === 'retry') return 'Member delivery could not be confirmed.';
+    if (delivery.reviewRenderingNext || delivery.action === 'render')
+      return 'Members cannot download new configurations until rendering is on.';
+    if (status?.delivery?.kind === 'direct')
+      return 'Subscriptions will not include it until go-live.';
     if (status?.delivery?.kind === 'serving')
-      return direct?.serves.length
-        ? 'This node has both direct and fronted transports.'
-        : 'Members use fronted addresses.';
-    if (status?.delivery?.kind === 'dark') return 'Members can’t download a new configuration.';
-    return delivery?.headline ?? 'Member delivery is unknown.';
-  });
-  const routeHint = $derived.by(() => {
-    if (!slug && !direct?.serves.length)
-      return 'Check the node’s transports before choosing a provider address.';
-    if (!slug)
-      return onFront
-        ? 'Fronting lets you replace a blocked provider address without changing the node.'
-        : null;
-    if (relay?.origin.kind === 'manual' || status?.delivery?.kind === 'manual')
-      return 'FCP doesn’t send subscription updates for this node.';
-    if (relay?.bindingDeferred || status?.delivery?.kind === 'direct')
-      return 'Going live switches subscriptions to the provider addresses after testing.';
-    if (status?.delivery?.kind === 'serving')
-      return 'When you replace an address, members using it switch on their next refresh.';
-    if (!delivery) return 'The address list alone can’t confirm what members receive.';
-    return [delivery.detail, delivery.reason, delivery.fix].filter(Boolean).join(' ');
+      return 'Members can receive the change on their next successful refresh.';
+    return 'Members can receive the change once delivery is available.';
   });
   const runId = $derived(status?.runId ?? null);
   const failedRunId = $derived(status?.failedRunId ?? null);
@@ -443,12 +436,60 @@
       : null,
   );
   const putInUseHeld = $derived(
-    !!putInUse &&
+    !attention.isError &&
+      !!putInUse &&
       (putInUse.code === 'pool_reserved' || slotOf(putInUse.edgeId!)?.takesSlot === false),
   );
-  const PUBLISH = ATTENTION_ACTION_PLAN.publish.confirm;
+  const poolSpare = $derived(
+    shownEdges.find(
+      (e) => e.id === putInUse?.edgeId && e.publication === 'unpublished' && e.status === 'active',
+    ),
+  );
+  const testSpare = $derived(
+    shownEdges.find(
+      (e) =>
+        e.publication === 'unpublished' &&
+        e.status === 'active' &&
+        slotOf(e.id)?.takesSlot !== false &&
+        testedWord(e, false)?.needsTest,
+    ),
+  );
+  const canPublish = $derived(
+    !attention.isError &&
+      !!poolSpare &&
+      putInUse?.action === 'publish' &&
+      !putInUseHeld &&
+      !testedWord(poolSpare, false)?.needsTest,
+  );
+  const canEdit = $derived(
+    !!relay && !busy && !relay.restore && !relay.deleting && !relay.quarantine && !inventoryError,
+  );
+  let testRunId = $state<string | null>(null);
+  const canGoLive = $derived(
+    canEdit &&
+      !failedRunId &&
+      !attention.isError &&
+      status?.delivery?.kind === 'direct' &&
+      relay?.bindingDeferred &&
+      relay.enabled &&
+      published.length > 0 &&
+      !testRunId,
+  );
+  const poolNeeded = $derived(
+    delivery.action === 'pool' || (status?.delivery?.kind === 'direct' && !published.length),
+  );
+
+  let testTrigger: HTMLElement | null = null;
+  function startTest(id: string) {
+    testTrigger = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    testParam.value = id;
+    showTest();
+  }
   const publishDeps = attentionCallDeps(qc);
-  let putInUseOpen = $state(false);
+  let reviewSpare = $state<string | null>(null);
+  function closeSpareReview() {
+    reviewSpare = null;
+  }
 
   // --- dialogs
   type Replacing = { kind: 'rotate' | 'burn'; edge: EdgeAdmin; spareEdgeId?: string };
@@ -469,13 +510,13 @@
     danger?: boolean;
     run: () => Promise<void>;
   } | null>(null);
-  let spareOpen = $state(false);
+
   let renewing = $state<{ edgeId: string; listenerId: string; listenerKey: string } | null>(null);
   let removeOpen = $state(false);
   let skipDirectOpen = $state(false);
   let againOpen = $state(false);
   let locationsOpen = $state(false);
-  let importOpen = $state(false);
+
   let lanesOpen = $state(false);
   let spreadOpen = $state(false);
   let spreadView = $state<EdgePickView | null>(null);
@@ -493,12 +534,12 @@
   );
 
   // --- the test card
+  let deliveryHeading = $state<HTMLHeadingElement>();
   let testPanel = $state<HTMLDivElement>();
   let pendingTests = $state<string[]>([]);
   const testEdgeIds = $derived(
     pendingTests.length ? pendingTests : testParam.value ? [testParam.value] : [],
   );
-  let testRunId = $state<string | null>(null);
   function showTest() {
     void tick().then(() => {
       testPanel?.focus({ preventScroll: true });
@@ -506,9 +547,19 @@
     });
   }
   function closeTest() {
+    testTrigger = null;
     pendingTests = [];
     testParam.value = null;
     testRunId = null;
+  }
+  function dismissTest() {
+    const trigger = testTrigger;
+    closeTest();
+    void tick().then(() => {
+      const target =
+        trigger?.isConnected && trigger !== document.body ? trigger : (panel ?? deliveryHeading);
+      target?.focus();
+    });
   }
   /** "Doesn't work" outside a run: replace the address in use, or renew the spare. */
   function doesNotWork(edgeId: string) {
@@ -540,7 +591,8 @@
   let goLiveError = $state<string | null>(null);
   let stoppedRun = $state<string | null>(null);
   async function goLive() {
-    if (!relay) return;
+    if (!relay || !canGoLive || goLiveBusy) return;
+    actionParam.value = null;
     goLiveBusy = true;
     goLiveError = null;
     stoppedRun = null;
@@ -596,7 +648,6 @@
       return {
         kind: 'direct',
         address: direct.address,
-        given: direct.serves.length > 0 && (!enrolled || enrolled.stage === 'live'),
         serves: direct.serves,
         seen: fillSeen(direct.seen, countries),
       };
@@ -617,16 +668,18 @@
               x.status === 'active',
           )
         : [];
-    const readySpare = spares.find((x) => testedWord(x, false)?.needsTest !== true);
+    const readySpare = spares.find(
+      (x) => x.verification.current && !testedWord(x, false)?.needsTest,
+    );
+    const awaitingTest = spares.find((x) => testedWord(x, false)?.needsTest);
     const spareLine = readySpare
       ? WAYS_WORDS.spareReady(addressText(readySpare))
-      : spares[0]
-        ? WAYS_WORDS.spareUntested(addressText(spares[0]))
+      : awaitingTest
+        ? WAYS_WORDS.spareUntested(addressText(awaitingTest))
         : null;
     return {
       kind: 'address',
       edge: e,
-      title: entry.title,
       state,
       stateLine: stateLine(state, e, now),
       provider: place?.account ?? (e.provider ? providerLabel(e.provider) : null),
@@ -635,7 +688,7 @@
       appCheck: retiring ? null : clientCheckLine(e.clientCheck),
       only:
         e.audience.length > 0
-          ? `Only to members in ${e.audience.map((c) => countryName(c, 'en')).join(', ')}`
+          ? `Limited to ${e.audience.map((c) => countryName(c, 'en')).join(', ')}`
           : null,
       lane:
         relay?.lanes && state !== 'spare' && !retiring
@@ -673,19 +726,21 @@
         retire: () =>
           (confirm = {
             title: `Retire ${a}?`,
-            body: 'New members stop getting it at once. Members who have it keep working until their app refreshes, then FCP deletes it. If it is the last address in use, members on this node lose service until another is put in use.',
+            body: manual
+              ? `Update clients by hand before retiring this address on ${name}. FCP deletes it after the retirement period. Clients still using it will lose service.`
+              : `It leaves new configurations for ${name} immediately. FCP deletes it after the retirement period. Clients still using it then lose service. ${published.length === 1 ? 'This is the last published address. Members may lose service until you publish another.' : deliveryNote}`,
             label: 'Retire',
             danger: true,
             run: async () => {
               assertEdgeOk(await unpublishEdge(e.id, false));
-              toast.success(`Retiring ${a}. FCP deletes it once members have moved.`);
+              toast.success(`Retiring ${a}. FCP deletes it after the retirement period.`);
               invalidateRelay(qc, relay.slug);
             },
           }),
         takeOut: () =>
           (confirm = {
             title: `Take ${a} out of use?`,
-            body: 'New members stop getting it at once and it waits as a spare. Members who have it keep working until their app refreshes.',
+            body: `It leaves the published addresses for ${name} and stays billable as a spare. ${deliveryNote}`,
             label: 'Take out of use',
             run: async () => {
               assertEdgeOk(await unpublishEdge(e.id, true));
@@ -698,19 +753,21 @@
       const t = testedWord(e, false);
       return {
         ...base,
-        putInUse: putInUse?.edgeId === e.id && !busy ? () => (putInUseOpen = true) : undefined,
-        test: t?.needsTest
-          ? () => {
-              testParam.value = e.id;
-              showTest();
-            }
-          : undefined,
+        putInUse:
+          putInUse?.edgeId === e.id &&
+          canEdit &&
+          (canPublish || (putInUseHeld && published.some((x) => x.listenerId === e.listenerId)))
+            ? () => (reviewSpare = e.id)
+            : undefined,
+        test: t?.needsTest ? () => startTest(e.id) : undefined,
         deleteNow: {
           label: 'Delete',
           run: () =>
             (confirm = {
               title: `Delete ${a}?`,
-              body: 'FCP deletes it at your provider. Members are not given a spare, so nobody loses anything.',
+              body: manual
+                ? 'Check that no client still uses this address before deleting it at the provider.'
+                : 'FCP deletes it at your provider. New configurations do not include this spare.',
               label: 'Delete',
               danger: true,
               run: async () => {
@@ -773,11 +830,12 @@
     relay?.edgePick === 'hrw1'
       ? relay.lanes
         ? `On: ${relay.lanes.open} open, ${relay.lanes.trusted} trusted per transport.`
-        : 'Off. Every address in use is open.'
+        : 'Off. All published addresses are open.'
       : 'Members who share an address move together when it is replaced.',
   );
+  // Subscribe to each pending flag before the dependent reads start.
   const loading = $derived(
-    !!slug && (relayQ.isPending || listenersQ.isPending || edgesQ.isPending),
+    !!slug && [relayQ.isPending, listenersQ.isPending, edgesQ.isPending].some(Boolean),
   );
 </script>
 
@@ -787,23 +845,111 @@
   {:else if loading}
     <Skeleton class="h-[360px] w-full rounded-xl" />
   {:else}
-    {#if relay && (runId || failedRunId || relay.restore || wholeHolds.length > 0 || freshLines.length > 0 || refusedLines.length > 0)}
-      <Card label="Action needed" level={3}>
-        {#if runId}
-          <ProblemRow
-            severity="info"
-            title="Open the current run"
-            fact="Check progress or finish a pending step."
-            href={runLink(runId)}
-          />
-        {:else if failedRunId}
-          <ProblemRow
-            severity="warning"
-            title="The last run stopped"
-            fact="Open it to see why and try again."
-            href={runLink(failedRunId)}
-          />
+    <section
+      aria-labelledby={uid + '-delivery'}
+      class={cn(
+        'space-y-2 rounded-xl border p-3.5 text-sm sm:p-4 [overflow-wrap:anywhere]',
+        delivery.tone === 'danger'
+          ? 'border-red-300/80 bg-red-50 dark:border-red-400/40 dark:bg-red-950/30'
+          : delivery.tone === 'warning'
+            ? 'border-warning/40 bg-warning-soft'
+            : 'bg-well',
+      )}
+    >
+      <h2
+        bind:this={deliveryHeading}
+        tabindex="-1"
+        id={uid + '-delivery'}
+        class={cn(
+          'text-[17px] font-bold leading-snug',
+          delivery.tone === 'danger' && 'text-red-800 dark:text-red-300',
+        )}
+      >
+        {delivery.headline}
+      </h2>
+      <p>{delivery.detail}</p>
+      {#if runId}
+        <Button size="sm" href={runLink(runId)}>Open the current run</Button>
+      {:else if failedRunId}
+        <p>The last run stopped. Check the failed step before trying again.</p>
+        <Button size="sm" href={runLink(failedRunId)}>Review failed run</Button>
+      {:else if delivery.action === 'retry'}
+        <Button
+          size="sm"
+          variant="outline"
+          disabled={attention.isFetching}
+          onclick={() => {
+            void attention.refetch();
+            void edgesQ.refetch();
+          }}
+        >
+          Check delivery again
+        </Button>
+      {:else if delivery.action === 'transports'}
+        <Button size="sm" href={transportHref}>Open Transports</Button>
+      {:else if !slug}
+        {#if onFront}<Button size="sm" variant="outline" onclick={onFront}>
+            {WAYS_WORDS.frontThis}
+          </Button>{/if}
+      {:else if delivery.action === 'plan'}
+        <Button size="sm" variant="outline" href={advancedHref('apps')}>
+          View connection plan
+        </Button>
+      {:else if delivery.action === 'enable'}
+        <Button size="sm" href={advancedHref('identity')}>Review node settings</Button>
+      {:else if delivery.action === 'bindings'}
+        <Button size="sm" href={edgesPaths.settings({ field: ENTRY_IDS.deliveryPlaces })}>
+          Review delivery requirements
+        </Button>
+      {:else if delivery.action === 'render'}
+        <Button size="sm" href={renderingHref}>Review rendering</Button>
+      {:else if delivery.action === 'apps'}
+        <Button size="sm" href={advancedHref('apps')}>Review what apps receive</Button>
+      {:else if canEdit}
+        {#if delivery.reviewRenderingNext}
+          <ol class="list-decimal space-y-1 ps-5">
+            <li>Publish a tested address.</li>
+            <li>
+              Turn on subscription rendering. <a
+                class="text-primary font-semibold hover:underline"
+                href={renderingHref}
+              >
+                Review rendering
+              </a>
+            </li>
+          </ol>
         {/if}
+        {#if frontAgainFirst}
+          <Button size="sm" onclick={() => (againOpen = true)}>Front again</Button>
+        {:else if continueSetup}
+          <Button size="sm" href={continueSetup}>Continue setup</Button>
+        {:else if poolNeeded}
+          {#if !listeners.length}
+            <Button size="sm" href={advancedHref('transports')}>Review transports</Button>
+          {:else if canPublish && poolSpare}
+            <p>
+              {poolSpare.verification.current ? 'Tested spare' : 'Eligible spare'}
+              <b>{addressText(poolSpare)}</b> can fill this slot.
+            </p>
+            <Button size="sm" onclick={() => (reviewSpare = poolSpare!.id)}>Review spare</Button>
+          {:else if testSpare}
+            <p>Test {addressText(testSpare)} before publishing it.</p>
+            <Button size="sm" onclick={() => startTest(testSpare!.id)}>Test spare</Button>
+          {:else}
+            <p>
+              {putInUseHeld ? 'The open slot is reserved for another location. ' : ''}Review the
+              provider cost before adding an address.
+            </p>
+            <Button size="sm" onclick={() => (actionParam.value = 'add')}>Review cost</Button>
+          {/if}
+        {:else if canGoLive}
+          <Button size="sm" onclick={() => (actionParam.value = 'live')}>Review go-live</Button>
+        {/if}
+      {/if}
+    </section>
+
+    {#if relay && (relay.restore || wholeHolds.length > 0 || freshLines.length > 0 || refusedLines.length > 0)}
+      <Card label="Action needed" level={3}>
         {#if relay.restore}
           <ProblemRow
             severity={skipDirectOffered(relay.restore) ? 'warning' : 'info'}
@@ -869,7 +1015,7 @@
               const l = listeners.find((x) => x.listenerKey === key);
               return l ? transportName(l) : null;
             }}
-            onClose={closeTest}
+            onClose={dismissTest}
             onRetried={(id) => {
               closeTest();
               router.navigate(runLink(id));
@@ -901,109 +1047,44 @@
         onRetry={() => void (listenersQ.isError ? listenersQ.refetch() : edgesQ.refetch())}
       />
     {:else}
-      <div class="flex flex-wrap items-center justify-between gap-3">
-        <div class="min-w-0 flex-1 basis-[13rem]">
-          <h2 class="text-base font-semibold">{memberRoute}</h2>
-          {#if routeHint}<p class="text-muted-foreground mt-0.5 text-[13px]">{routeHint}</p>{/if}
-        </div>
-        <div class="ms-auto flex flex-wrap items-center gap-2">
-          {#if !slug}
-            {#if onFront}
-              <Button size="sm" class="h-9" onclick={onFront}>{WAYS_WORDS.frontThis}</Button>
-            {/if}
-          {:else if relay}
-            {#if frontAgainFirst}
-              <Button size="sm" class="h-9" onclick={() => (againOpen = true)}>Front again</Button>
-            {:else if relay.bindingDeferred && !runId && published.length > 0}
-              <Button size="sm" class="h-9" disabled={goLiveBusy || !!testRunId} onclick={goLive}>
-                Go live
-              </Button>
-            {:else if continueSetup}
-              <Button size="sm" class="h-9" href={continueSetup}>Continue setup</Button>
-            {/if}
-            <DropdownMenu.Root>
-              <DropdownMenu.Trigger>
-                {#snippet child({ props })}
-                  <Button
-                    {...props}
-                    size="icon"
-                    variant="ghost"
-                    class="size-9"
-                    aria-label="More for the ways in"
-                  >
-                    <Ellipsis aria-hidden="true" />
-                  </Button>
-                {/snippet}
-              </DropdownMenu.Trigger>
-              <DropdownMenu.Content align="end" class="w-60">
-                <DropdownMenu.Item disabled={relay.deleting} onSelect={() => (importOpen = true)}>
-                  {WAYS_WORDS.importExisting}
-                </DropdownMenu.Item>
-                {#if relay.origin.kind === 'panel-node'}
-                  <DropdownMenu.Item onSelect={() => (locationsOpen = true)}>
-                    Add or remove a location
-                  </DropdownMenu.Item>
-                {/if}
-                {#if canFrontAgain && !frontAgainFirst}
-                  <DropdownMenu.Item onSelect={() => (againOpen = true)}>
-                    Front again
-                  </DropdownMenu.Item>
-                {/if}
-                <DropdownMenu.Separator />
-                <DropdownMenu.Item
-                  variant="destructive"
-                  disabled={relay.deleting || !!relay.restore}
-                  onSelect={() => (removeOpen = true)}
-                >
-                  Remove fronting
-                </DropdownMenu.Item>
-              </DropdownMenu.Content>
-            </DropdownMenu.Root>
-          {/if}
-        </div>
-      </div>
-
-      <div
-        class={cn(
-          'grid items-start gap-4',
-          relay && panelWay && 'xl:grid-cols-[minmax(0,1fr)_360px]',
-        )}
-      >
-        {#if relay}
-          <div class="min-w-0 space-y-3">
-            <AddressTable
-              rows={tableRows}
-              {countries}
-              selected={selectedId}
-              onSelect={select}
-              right={addRight}
-            >
-              {#if config.data?.config.clientCheck.enabled && published.length === 1}
-                <p
-                  class="text-muted-foreground border-border/70 m-0 border-t px-4 py-2.5 text-xs sm:px-[18px]"
-                >
-                  <MoreText text={oneAddressNote(relay.wantedPublished)} />
-                </p>
-              {/if}
-            </AddressTable>
-            {@render routes()}
-          </div>
-        {/if}
-        {#if panelWay}
-          <div
-            bind:this={panel}
-            tabindex="-1"
-            class="min-w-0 scroll-mt-4 rounded-xl focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            <AddressPanel way={panelWay} actions={panelActions} {busy} />
-          </div>
-        {/if}
-      </div>
-      {#if !relay}
-        {@render routes()}
-      {/if}
       {#if relay}
-        <Card label="Address settings">
+        <AddressTable
+          rows={tableRows}
+          selected={selectedId}
+          inventory={delivery.inventory}
+          onSelect={(id) => {
+            if (id === selectedId) addressParam.value = null;
+            else select(id);
+          }}
+          panel={details}
+        >
+          {#if config.data?.config.clientCheck.enabled && published.length === 1}
+            <p class="text-muted-foreground m-0 px-4 py-2.5 text-xs">
+              Only one address is published. If it is blocked, members may have to wait for a
+              replacement.
+            </p>
+          {/if}
+        </AddressTable>
+      {/if}
+      {#if panelWay?.kind === 'direct'}{@render details()}{/if}
+      {#if relay}
+        <details class="bg-well group overflow-hidden rounded-xl border">
+          <summary
+            class="hover:bg-accent/40 flex cursor-pointer list-none items-center justify-between gap-2 px-4 py-3 text-sm focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring [&::-webkit-details-marker]:hidden"
+          >
+            <span>
+              <b class="block font-semibold">Address settings</b>
+              <span class="text-muted-foreground text-[13px]">
+                {relay.origin.kind === 'panel-node'
+                  ? 'Locations and automatic replacements'
+                  : 'Automatic replacements and trusted addresses'}
+              </span>
+            </span>
+            <ChevronDown
+              class="size-4 shrink-0 -rotate-90 group-open:rotate-0"
+              aria-hidden="true"
+            />
+          </summary>
           <KvRow
             label={WAYS_WORDS.auto}
             hint={autoWords ? [autoWords.line, autoWords.spares].filter(Boolean).join(' ') : null}
@@ -1022,7 +1103,7 @@
             <KvRow label={WAYS_WORDS.locations} keyWidth="25%">
               <span class="text-muted-foreground">
                 {pickNames.length > 0 ? pickNames.join(', ') : 'Any trusted location'}
-                {#if relay.poolFollowsLocations}· keeps {relay.wantedPublished} in use{/if}
+                {#if relay.poolFollowsLocations}· targets {relay.wantedPublished} published{/if}
               </span>
               {#snippet right()}
                 <Button
@@ -1057,23 +1138,78 @@
               {/if}
             {/snippet}
           </KvRow>
-        </Card>
+        </details>
+      {/if}
+      {@render routes()}
+      {#if relay}
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <Button
+            variant="link"
+            class="px-0"
+            disabled={busy}
+            onclick={() => (actionParam.value = 'add')}
+          >
+            {WAYS_WORDS.add}
+          </Button>
+          <DropdownMenu.Root>
+            <DropdownMenu.Trigger>
+              {#snippet child({ props })}
+                <Button
+                  {...props}
+                  size="sm"
+                  variant="ghost"
+                  class="min-h-11"
+                  aria-label="More for the ways in"
+                >
+                  More <Ellipsis aria-hidden="true" />
+                </Button>
+              {/snippet}
+            </DropdownMenu.Trigger>
+            <DropdownMenu.Content align="end" class="w-60">
+              <DropdownMenu.Item
+                disabled={relay.deleting}
+                onSelect={() => (actionParam.value = 'import')}
+              >
+                {WAYS_WORDS.importExisting}
+              </DropdownMenu.Item>
+              {#if relay.origin.kind === 'panel-node'}
+                <DropdownMenu.Item onSelect={() => (locationsOpen = true)}>
+                  Add or remove a location
+                </DropdownMenu.Item>
+              {/if}
+              {#if canFrontAgain}
+                <DropdownMenu.Item onSelect={() => (againOpen = true)}>
+                  Front again
+                </DropdownMenu.Item>
+              {/if}
+              <DropdownMenu.Separator />
+              <DropdownMenu.Item
+                variant="destructive"
+                disabled={relay.deleting || !!relay.restore}
+                onSelect={() => (removeOpen = true)}
+              >
+                Remove fronting
+              </DropdownMenu.Item>
+            </DropdownMenu.Content>
+          </DropdownMenu.Root>
+        </div>
       {/if}
     {/if}
   {/if}
 </div>
 
-{#snippet addRight()}
-  <Button
-    size="sm"
-    variant="outline"
-    class="h-8"
-    disabled={busy}
-    onclick={() => (spareOpen = true)}
-  >
-    {WAYS_WORDS.add}
-  </Button>
+{#snippet details()}
+  {#if panelWay}
+    <div
+      bind:this={panel}
+      tabindex="-1"
+      class="min-w-0 scroll-mt-4 rounded-xl focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+    >
+      <AddressPanel way={panelWay} actions={panelActions} {busy} />
+    </div>
+  {/if}
 {/snippet}
+
 {#snippet skipBody()}
   {#if relay?.restore}
     <p class="m-0"><MoreText text={skipDirectHeldWords(relay.restore.lastError)} /></p>
@@ -1117,6 +1253,7 @@
     <ReplaceDialog
       open={true}
       brief
+      {deliveryNote}
       kind={replacingDlg.kind}
       spareEdgeId={replacingDlg.spareEdgeId ?? null}
       {relay}
@@ -1178,14 +1315,44 @@
     />
   {/if}
   <SpareDialog
-    bind:open={spareOpen}
+    bind:open={
+      () => actionParam.value === 'add' && !busy && !inventoryError && !loading,
+      (open) => (actionParam.value = open ? 'add' : null)
+    }
     {relay}
     listeners={listeners.map((l) => ({ id: l.id, listenerKey: l.listenerKey }))}
   />
-  {#if putInUse && putInUseHeld}
+  {#if canGoLive}
+    <ConfirmDialog
+      bind:open={
+        () => actionParam.value === 'live', (open) => (actionParam.value = open ? 'live' : null)
+      }
+      title={`Go live on ${name}?`}
+      body="After the required tests and checks pass, subscriptions will use provider addresses. Existing clients switch when they refresh."
+      confirmLabel="Go live"
+      confirmDisabled={goLiveBusy || !canGoLive}
+      onConfirm={goLive}
+    >
+      <div class="space-y-2 [overflow-wrap:anywhere]">
+        {#each published as e (e.id)}
+          <p><b>{addressText(e)}</b> · {testedWord(e, false)?.word ?? 'No app test required'}</p>
+        {/each}
+        <p>Uses existing addresses. No new provider allocation.</p>
+        {#if !config.data?.config.render.enabled || config.isError}
+          <p class="bg-warning-soft rounded-lg p-3">
+            {config.isError || !config.data
+              ? 'Rendering status unknown.'
+              : 'Subscription rendering is off.'} Going live turns it on for all enabled nodes.
+          </p>
+        {/if}
+      </div>
+    </ConfirmDialog>
+  {/if}
+  {#if reviewSpare && putInUse?.edgeId === reviewSpare && canEdit && putInUseHeld}
     {@const spare = edges.find((x) => x.id === putInUse.edgeId)}
     <ActionConfirm
-      bind:open={putInUseOpen}
+      open={true}
+      onClose={closeSpareReview}
       title={`${spare ? addressText(spare) : 'This address'} stays a spare`}
       body={heldSpareWords(slotOf(putInUse.edgeId!) ?? { missing: [] })}
       confirmLabel="Replace address"
@@ -1194,15 +1361,22 @@
         if (spare) replaceFor(spare);
       }}
     />
-  {:else if putInUse}
+  {:else if reviewSpare && putInUse?.edgeId === reviewSpare && canEdit && poolSpare && canPublish}
     {@const item = putInUse}
     <ActionConfirm
-      bind:open={putInUseOpen}
-      title={PUBLISH.title}
-      body={PUBLISH.body}
-      confirmLabel={ATTENTION_ACTION_LABELS.publish}
+      open={true}
+      onClose={closeSpareReview}
+      title={`Publish ${addressText(poolSpare)} on ${name}?`}
+      body={deliveryNote}
+      disabled={busy}
+      confirmLabel="Publish address"
       run={() => runAttentionCall(item, publishDeps)}
-    />
+    >
+      <p>
+        Existing spare · {testedWord(poolSpare, false)?.word ?? 'No app test required'}. No new
+        provider charge or allocation.
+      </p>
+    </ActionConfirm>
   {/if}
   {#if renewing}
     <SpareDialog open={true} {relay} renew={renewing} onClose={() => (renewing = null)} />
@@ -1261,7 +1435,11 @@
     }}
   />
   <ImportFrontDialog
-    bind:open={importOpen}
+    bind:open={
+      () => actionParam.value === 'import' && !relay.deleting && !inventoryError && !loading,
+      (open) => (actionParam.value = open ? 'import' : null)
+    }
+    {deliveryNote}
     {relay}
     {listeners}
     accounts={providersQ.data?.accounts ?? []}
@@ -1326,8 +1504,13 @@
 
 {#snippet routes()}
   {#if diagramEntries.length > 0}
-    <details bind:open={routesOpen} class="bg-card rounded-xl border">
-      <summary class="cursor-pointer px-4 py-3 text-sm font-medium">Routes by country</summary>
+    <details bind:open={routesOpen} class="bg-well group rounded-xl border">
+      <summary
+        class="hover:bg-accent/40 flex cursor-pointer list-none items-center justify-between rounded-xl px-4 py-3 text-sm font-semibold [&::-webkit-details-marker]:hidden"
+      >
+        Routes by country
+        <ChevronDown class="size-4 shrink-0 -rotate-90 group-open:rotate-0" aria-hidden="true" />
+      </summary>
       <div class="flex flex-wrap items-center justify-between gap-2 border-t px-4 py-1.5 text-xs">
         <span class="text-muted-foreground">Select a route to see its address and checks.</span>
         {#if countries.length > 1}

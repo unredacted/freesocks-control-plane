@@ -2297,7 +2297,7 @@ transport's tag, a uuid, a code) show only on a node's Advanced tab, in mono.
 | An inbound or listener                | **Transport**                                                                                                                  | listener, inbound, tag, port (as its name) |
 | A provider load balancer or CDN front | **Address**                                                                                                                    | edge                                       |
 | A node behind provider addresses      | **Fronted**; the actions **Front a node** and **Stop fronting**                                                                | protected, protect                         |
-| published / standby / draining        | **In use** / **Spare** / **Retiring**                                                                                          |                                            |
+| published / standby / draining        | **Published** (Ways in) / **Spare** / **Retiring**                                                                             |                                            |
 | A rotation or burn                    | **Replace**; for a blocked one "Replace now, it's blocked"                                                                     | rotate, burn                               |
 | Qualified, or a trust override        | **Trusted**; "Trust this account"                                                                                              | qualification                              |
 | Quarantine                            | **Paused for safety**                                                                                                          | quarantine                                 |
@@ -2510,26 +2510,21 @@ The tabs:
   events, "All activity"; the time column is `shortWhen`: "09:40" today, "Tue" within the week,
   "3 Dec" before, never a cut word, the day in full on hover). A line whose number the server did not send ("Node numbers") is left
   out, never shown as 0.
-- **Ways in** (`servers/node/WaysTab.svelte`, words and models in `servers/lib/waysWords.ts`):
-  how members reach the node, drawn (`WaysDiagram`): the checked countries on top, every way in
-  under them (the node's own address when members are given it, then the addresses in use, the
-  spares only while none is in use), the node at the bottom. The tab's number and the card's
-  count the same ways in (`waysInCount`); every way in lists every checked country, an unchecked
-  one as "Not checked yet" (`fillSeen`). A country's line to a way in is
-  coloured by what that country sees of it (reachable, some networks, blocked, not checked yet);
-  "Seen from" in the card head picks one country (`?seen=`). Beside it the open way in
-  (`?address=`, `AddressPanel`): its facts (Tested says when, `testedLine`), how each country sees it with the networks of the
-  newest round ("Blocked on 3 of 5 networks"), and Replace / Check now / Retire (More: Replace
-  now, it is blocked; Check with FCP's app; Take out of use), Put in use or Test it on a spare,
-  Keep as a spare or Delete now on a retiring one, "All details" for the address's full sheet
-  (`?edge=`); the rarer actions share one ⋯ menu beside the buttons. Under them **Every address** (`AddressTable`, Add an address in its head): one row
-  and ONE state each (In use, Spare, Replacing while a replacement of it runs, Retiring), a dot
-  per country, how long (`sinceWords`; a retiring one says what is true now: "ends in 3 h",
-  "stuck 5 h" when its deletion gave up, "deleting 4 min", "ended 2 h ago"); then the settings as rows: Replace automatically, Locations (Change
-  opens adding, options and removing in one dialog), Trusted addresses. What holds automatic
-  replacement, a run on the node, removing fronting and Paused for safety show above, only while
-  there is something to say; the test card is `?test=<edgeId>`. The node's status sentence is the
-  header's, never repeated here. A node nothing fronts draws its one direct path with "Front this
+- **Ways in** (`servers/node/WaysTab.svelte`) leads with what members can receive.
+  `servers/lib/waysDelivery.ts` uses the delivery result from attention separately from the
+  published count and the node's health. When the pool is empty, the server's publish offer
+  identifies an eligible spare. Otherwise the tab offers a test or a cost review. If rendering
+  is also off, the second step links to the rendering switch. A missing delivery result leaves
+  delivery unknown. Administrators distribute settings themselves on manual nodes.
+  **Published addresses** opens one address inline (`?address=`). Spare and retiring addresses
+  expand separately. Each address keeps its test results, country checks and **All details**
+  sheet (`?edge=`). **Address actions** holds replacement, retirement and removal. **Address
+  settings** contains automatic replacement, locations and trusted addresses.
+  **Routes by country** (`?seen=`) shows the direct path when applicable and published addresses,
+  or spares when none are published. The tab count follows that diagram (`waysInCount`).
+  **Add an address**, import and go-live reviews use `?tab=ways&wayAction=add`, `import` and
+  `live` respectively. `?test=<edgeId>` opens a test. Current and failed runs link to progress
+  under Overview. A direct node without a usable transport leads to Transports before "Front this
   node" (`?front=1`) in the card head. Front a node (docs/edges.md "Admin section": Node, Where,
   Review, Run) opens on this page with the node picked; a run it starts stays in the dialog as its
   Run step (`?front=1&run=<id>`), and closing the dialog leaves `?run=` so the Overview tab shows

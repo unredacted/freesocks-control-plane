@@ -47,6 +47,7 @@
     listeners: RelayListenerAdmin[];
     accounts: EdgeProviderAccountAdmin[];
     listenerKey?: string | null;
+    deliveryNote?: string;
     onImported: (edgeId: string) => void;
   }
   let {
@@ -55,6 +56,7 @@
     listeners,
     accounts,
     listenerKey = null,
+    deliveryNote,
     onImported,
   }: Props = $props();
 
@@ -417,14 +419,15 @@
       <div class="flex items-start gap-2">
         <Checkbox id="import-publish" bind:checked={publish} class="mt-0.5" />
         <div>
-          <Label for="import-publish">Put in use after import</Label>
+          <Label for="import-publish">Publish after import</Label>
           <p class="text-xs text-muted-foreground">
             {#if publish}
-              {relay.origin.kind === 'manual'
-                ? 'Update clients by hand once it’s in use.'
-                : relay.bindingDeferred
-                  ? 'Members stay on the direct address until go-live.'
-                  : 'Members can receive this address on their next refresh.'}
+              {deliveryNote ??
+                (relay.origin.kind === 'manual'
+                  ? 'Update clients by hand once it’s in use.'
+                  : relay.bindingDeferred
+                    ? 'Members stay on the direct address until go-live.'
+                    : 'Members can receive this address on their next refresh.')}
               A CDN address must pass the end-to-end check first.
             {:else}
               Import as a spare. Members keep their current addresses.
