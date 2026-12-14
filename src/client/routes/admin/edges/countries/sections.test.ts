@@ -166,7 +166,9 @@ describe('Summary lines', () => {
   });
 
   it('preferences', () => {
-    expect(preferencesDigest([], [], false)).toBe('Exit: least loaded. Address locations: none set.');
+    expect(preferencesDigest([], [], false)).toBe(
+      'Exit: least loaded. Address locations: none set.',
+    );
     expect(preferencesDigest(['Alpha', 'Beta'], ['Istanbul'], true)).toBe(
       'Exit: Alpha, then Beta. Address locations: Istanbul.',
     );
