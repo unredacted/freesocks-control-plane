@@ -22,7 +22,7 @@ describe('country preferences', () => {
     expect(preferenceRows(undefined, null)).toEqual([]);
   });
 
-  test('the patch splits the rows back into the two settings, dropping empty lists', () => {
+  test('the patch holds the modes only, dropping empty lists; exits are never written', () => {
     expect(
       preferencePatch([
         { country: 'CN', modes: ['reality', 'reality'], locations: [] },
@@ -30,7 +30,6 @@ describe('country preferences', () => {
       ]),
     ).toEqual({
       'delivery.country.modes': [{ country: 'CN', modes: ['reality'] }],
-      'delivery.country.exits': [{ country: 'RU', locations: ['a', 'b', 'c'] }],
     });
   });
 
@@ -58,6 +57,6 @@ describe('country preferences', () => {
     }));
     const patch = preferencePatch(rows);
     expect(patch['delivery.country.modes']).toHaveLength(64);
-    expect(patch['delivery.country.exits']).toHaveLength(64);
+    expect(patch).not.toHaveProperty('delivery.country.exits');
   });
 });

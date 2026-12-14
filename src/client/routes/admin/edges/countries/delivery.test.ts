@@ -5,13 +5,13 @@
 import { describe, expect, it } from 'vitest';
 import {
   DELIVERY_KEYS,
+  DELIVERY_SAVED_KEYS,
   clampWhole,
   deliveryChanged,
   deliveryDraft,
   deliveryPatch,
   parseExitRanges,
   STICKY_DAYS,
-  withExitRow,
   withoutDeliveryKeys,
 } from './delivery';
 
@@ -38,7 +38,6 @@ describe('the working copy', () => {
       stickyDays: 14,
       refreshHours: 3,
       ownExitRanges: ['192.0.2.0/24'],
-      exits: [{ country: 'AA', locations: ['loc-a'] }],
     });
   });
 
@@ -47,7 +46,6 @@ describe('the working copy', () => {
     expect(d.stickyDays).toBe(30);
     expect(d.refreshHours).toBe(6);
     expect(d.ownExitRanges).toEqual([]);
-    expect(d.exits).toEqual([]);
     expect(d.ask).toBe(false);
   });
 
@@ -59,10 +57,11 @@ describe('the working copy', () => {
 });
 
 describe('the PATCH body', () => {
-  it('holds exactly the card keys', () => {
+  it('holds exactly the card keys, never the exits (each country Preferences tab owns them)', () => {
     expect(Object.keys(deliveryPatch(deliveryDraft(STORED))).sort()).toEqual(
-      [...DELIVERY_KEYS].sort(),
+      [...DELIVERY_SAVED_KEYS].sort(),
     );
+    expect(DELIVERY_SAVED_KEYS).not.toContain('delivery.country.exits');
   });
 
   it('keeps numbers inside the server bounds', () => {
@@ -86,28 +85,6 @@ describe('exit ranges', () => {
     ]);
     const many = Array.from({ length: 70 }, (_, i) => `10.0.${i}.0/24`).join('\n');
     expect(parseExitRanges(many)).toHaveLength(64);
-  });
-});
-
-describe("one country's exit row", () => {
-  const ROWS = [
-    { country: 'AA', locations: ['a'] },
-    { country: 'BB', locations: ['b', 'c'] },
-  ];
-
-  it('replaces the row in place', () => {
-    expect(withExitRow(ROWS, 'AA', ['x', '', 'x', 'y'])).toEqual([
-      { country: 'AA', locations: ['x', 'y'] },
-      ROWS[1],
-    ]);
-  });
-
-  it('adds a new country at the end and drops one left with none', () => {
-    expect(withExitRow(ROWS, 'CC', ['z', '', ''])).toEqual([
-      ...ROWS,
-      { country: 'CC', locations: ['z'] },
-    ]);
-    expect(withExitRow(ROWS, 'BB', ['', '', ''])).toEqual([ROWS[0]]);
   });
 });
 

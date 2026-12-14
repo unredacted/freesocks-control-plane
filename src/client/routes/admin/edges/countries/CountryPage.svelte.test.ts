@@ -26,6 +26,46 @@ vi.mock('@client/lib/edgesApi', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@client/lib/edgesApi')>()),
   edgeConfigQuery: () => loaded({ config: { render: { enabled: true } } }),
   countryViewQuery: vi.fn(),
+  countryPreferencesQuery: () =>
+    loaded({
+      country: 'AA',
+      listed: true,
+      steering: true,
+      exits: [],
+      exitChoices: [{ code: 'loc-a', label: 'Alpha', online: true }],
+      maxExits: 3,
+      maxMeantFor: 8,
+      edgeLocations: [
+        {
+          locationId: 'l1',
+          accountId: 'acc',
+          accountName: 'Gcore',
+          provider: 'gcore',
+          label: 'Gcore A',
+          place: null,
+          enabled: true,
+          inUse: 2,
+          meantFor: false,
+          others: ['BB'],
+          only: false,
+          locked: null,
+        },
+        {
+          locationId: 'l2',
+          accountId: 'acc',
+          accountName: 'Gcore',
+          provider: 'gcore',
+          label: 'Gcore B',
+          place: null,
+          enabled: true,
+          inUse: 0,
+          meantFor: true,
+          others: [],
+          only: true,
+          locked: 'only_last',
+        },
+      ],
+    }),
   edgeCountriesQuery: () => ({
     isPending: false,
     isError: false,
@@ -167,12 +207,18 @@ describe('CountryPage', () => {
   test('keeps desktop tabs and country facts without repeating every destination', () => {
     open('/admin/servers/countries/AA', view());
     const links = sectionLinks();
-    expect(links.map((l) => l.label)).toEqual(['Overview', 'Addresses', 'SNIs', 'Reachability']);
+    expect(links.map((l) => l.label)).toEqual([
+      'Overview',
+      'Addresses',
+      'SNIs',
+      'Reachability',
+      'Preferences',
+    ]);
     expect(links[0]).toMatchObject({ current: true, href: '/admin/servers/countries/AA' });
     expect(links[3]!.href).toBe('/admin/servers/countries/AA?tab=reachability');
     expect(document.querySelector('nav[aria-label="Country"]')!.textContent).toContain('More');
     expect(text()).toContain('Addresses are checked from here. SNIs are not checked from inside.');
-    expect(text()).toContain('Least-loaded location.');
+    expect(text()).toContain('Exit: least loaded. Address locations: none set.');
     expect(text()).toContain('Mark an address for this country');
   });
 
@@ -183,6 +229,7 @@ describe('CountryPage', () => {
       '/admin/servers/countries/AA?tab=addresses&all=1',
       '/admin/servers/countries/AA?tab=snis&all=1',
       '/admin/servers/countries/AA?tab=reachability&all=1',
+      '/admin/servers/countries/AA?tab=preferences&all=1',
     ]);
     expect(document.querySelector('a[href$="countries?country=AA&all=1"]')).not.toBeNull();
   });
@@ -518,22 +565,43 @@ describe('CountryPage', () => {
     });
   });
 
-  test('Exit: saves only this country row, keeping the others', async () => {
-    const patch = vi.spyOn(apiClient, 'patch').mockResolvedValue({ settings: {} } as never);
+  test('Preferences (the old Exit tab too): one save sends exits and edge locations', async () => {
+    const post = vi.spyOn(apiClient, 'post').mockImplementation((async (url: string) =>
+      url.endsWith('/estimate')
+        ? {
+            steering: true,
+            listed: true,
+            changed: 1,
+            nodes: [{ relaySlug: 'n1', label: 'Node one', sampled: 100, moved: 40 }],
+          }
+        : { ok: true, exitsChanged: true, locationsChanged: 1, nodes: 1 }) as never);
     open('/admin/servers/countries/AA?tab=exit', view());
-    const first = document.querySelector<HTMLSelectElement>('select[aria-label$="location 1"]')!;
+    expect(sectionLinks().find((l) => l.current)?.label).toBe('Preferences');
+    expect(text()).toContain('Exit locations');
+    expect(text()).toContain('Gcore A');
+    expect(text()).toContain('2 in use · Also for Barbados');
+    // Locked: only for its countries, and AA is the last one.
+    const boxes = [...document.querySelectorAll<HTMLButtonElement>('button[role="checkbox"]')];
+    expect(boxes).toHaveLength(2);
+    expect(boxes[1]!.disabled).toBe(true);
+    expect(text()).toContain('Turn that off on the location first.');
+    const first = document.querySelector<HTMLSelectElement>('select')!;
     first.value = 'loc-a';
     first.dispatchEvent(new Event('change', { bubbles: true }));
+    boxes[0]!.click();
     flushSync();
+    await vi.waitFor(() => expect(text()).toContain('About 40% of members in'));
     [...document.querySelectorAll('button')]
-      .find((b) => b.textContent?.trim() === 'Save exit')!
+      .find((b) => b.textContent?.trim() === 'Save preferences')!
       .click();
-    await vi.waitFor(() => expect(patch).toHaveBeenCalled());
-    expect(patch.mock.calls[0]![1]).toEqual({
-      'delivery.country.exits': [
-        { country: 'BB', locations: ['loc-a'] },
-        { country: 'AA', locations: ['loc-a'] },
-      ],
-    });
+    await vi.waitFor(() =>
+      expect(
+        post.mock.calls.some(([url]) => String(url).endsWith('/countries/AA/preferences')),
+      ).toBe(true),
+    );
+    const saved = post.mock.calls.find(([url]) =>
+      String(url).endsWith('/countries/AA/preferences'),
+    )!;
+    expect(saved[1]).toEqual({ exits: ['loc-a'], edgeLocationIds: ['l2', 'l1'] });
   });
 });

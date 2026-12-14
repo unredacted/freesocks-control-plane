@@ -359,6 +359,91 @@ export const EdgeLocationCountriesEstimate = z.object({
 });
 export type EdgeLocationCountriesEstimate = z.infer<typeof EdgeLocationCountriesEstimate>;
 
+/**
+ * Country preferences (docs/edges.md "Country preferences"): one country's
+ * exit locations (`delivery.country.exits`) and every edge location with
+ * whether it is meant for the country.
+ */
+export const CountryPreferenceLocation = z.object({
+  locationId: z.string(),
+  accountId: z.string(),
+  accountName: z.string(),
+  provider: z.string(),
+  label: z.string(),
+  /** The country the operator says the place is in (a flag), else null. */
+  place: z.string().nullable(),
+  enabled: z.boolean(),
+  /** Addresses in use there now. */
+  inUse: z.number(),
+  meantFor: z.boolean(),
+  /** The other countries it is meant for. */
+  others: z.array(z.string()),
+  /** Its addresses are only for its countries. */
+  only: z.boolean(),
+  /** Why the box cannot change for this country (null: it can). */
+  locked: z.enum(['only_last', 'full', 'unlisted']).nullable(),
+});
+export type CountryPreferenceLocation = z.infer<typeof CountryPreferenceLocation>;
+
+export const CountryPreferencesView = z.object({
+  country: z.string(),
+  listed: z.boolean(),
+  steering: z.boolean(),
+  /** Exit location codes, in order ([] = least loaded). */
+  exits: z.array(z.string()),
+  /** The member catalog's locations, to pick exits from. */
+  exitChoices: z.array(z.object({ code: z.string(), label: z.string(), online: z.boolean() })),
+  maxExits: z.number(),
+  maxMeantFor: z.number(),
+  edgeLocations: z.array(CountryPreferenceLocation),
+});
+export type CountryPreferencesView = z.infer<typeof CountryPreferencesView>;
+
+export const CountryPreferencesSummary = z.object({
+  steering: z.boolean(),
+  countries: z.array(
+    z.object({
+      country: z.string(),
+      listed: z.boolean(),
+      exits: z.array(z.object({ code: z.string(), label: z.string() })),
+      edgeLocations: z.array(
+        z.object({
+          locationId: z.string(),
+          accountId: z.string(),
+          accountName: z.string(),
+          label: z.string(),
+        }),
+      ),
+    }),
+  ),
+});
+export type CountryPreferencesSummary = z.infer<typeof CountryPreferencesSummary>;
+
+export const CountryPreferencesSaveResponse = z.object({
+  ok: z.literal(true),
+  exitsChanged: z.boolean(),
+  locationsChanged: z.number(),
+  /** Nodes whose members' addresses may reorder at their next refresh. */
+  nodes: z.number(),
+});
+export type CountryPreferencesSaveResponse = z.infer<typeof CountryPreferencesSaveResponse>;
+
+export const CountryPreferencesEstimate = z.object({
+  steering: z.boolean(),
+  listed: z.boolean(),
+  /** Locations whose countries would change. */
+  changed: z.number(),
+  nodes: z.array(
+    z.object({
+      relaySlug: z.string(),
+      label: z.string().nullable(),
+      sampled: z.number(),
+      moved: z.number(),
+    }),
+  ),
+});
+export type CountryPreferencesEstimate = z.infer<typeof CountryPreferencesEstimate>;
+
 export const EdgeProviderAccountAdmin = z.object({
   id: z.string(),
   provider: EdgeProviderId,

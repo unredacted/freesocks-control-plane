@@ -6348,8 +6348,8 @@ Where a member's key is placed, by the country they chose (`convex/lib/countryEx
 FCP only places keys: it never moves one by itself, since moving a key across backends
 re-issues it.
 
-- **The setting.** `delivery.country.exits` (Servers -> Countries, the Delivery card's "Exit
-  location for each country", or one country's Exit section): per listed country, up to three location codes of the
+- **The setting.** `delivery.country.exits` (Servers -> Countries -> a country ->
+  Preferences, § "Country preferences"): per listed country, up to three location codes of the
   member catalog, in order. Empty by default, which changes nothing.
 - **Who it applies to.** A NEW key (regenerate, a mode or backend switch, the re-issue leg of
   a server switch) of a FREEDOM-family mode, for a member on Automatic (no location pick of
@@ -6364,9 +6364,11 @@ re-issues it.
   only, never stored). The sign-up location picker marks that country's exit locations
   "Recommended for you" (the sealed `connection-region?mode=` view carries a `suggestions`
   map per answer, next to the mode it suggests).
-- **Where it is edited.** Admin -> Settings (the per-country slots) and Admin -> Connection
-  modes -> Country preferences (one row per country with its suggested modes,
-  `delivery.country.modes`, see docs/backends.md); both write the same setting.
+- **Where it is edited.** Only on a country's Preferences tab (§ "Country preferences"). The
+  Delivery card (Settings -> Advanced -> Countries) and Admin -> Connection modes -> Suggested
+  modes by country show each country's exits read only, with a link there; neither writes the
+  setting any more (the Delivery card's PATCH leaves `delivery.country.exits` out, as Admin ->
+  Settings' save always has).
 - **The narrowing.** Soft, like a member's location pick (`resolvePlacementTarget`
   `exitLocations`): the first code with an eligible backend (active, under its key cap) and
   one of the mode's groups there wins; none of them leaves today's least-loaded choice. A
@@ -6384,6 +6386,47 @@ re-issues it.
   connects from").
 - **Rollback.** Before deploying a build without it: `countryExits:clearForRollback` (deletes
   the setting). Keys already placed stay where they are; new keys go least-loaded again.
+
+### Country preferences
+
+One place to say "members in this country should prefer these locations", for both kinds of
+location (`convex/countryPreferences.ts`, pure rules in `convex/lib/countryPreferences.ts`; the
+reusable editor `src/client/routes/admin/edges/countries/CountryPreferences.svelte`). Nothing new
+is stored: it reads and writes the two settings that already existed, for one country.
+
+- **Exit locations**: where a new key goes, so where traffic leaves (§ "Exit location by
+  country", `delivery.country.exits`). Only for members who chose the country themselves.
+- **Address locations** (edge locations; the admin copy says "address"): the provider locations
+  whose addresses members there are handed first (§ "Locations meant for a country", each
+  location's `forCountries`). Guessed countries count.
+  Ticking a location adds the country to its list, unticking removes it; its other countries
+  stay. A box is locked when the location would refuse: only for its countries with this one
+  its last (`only_last`), already at 8 countries (`full`), or the country is not on the
+  censored-country list (`unlisted`). Locations of a DNS-only account are left out unless they
+  already hold the country (so it can be cleared); disabled ones likewise.
+- **Where.** A top-level Preferences tab on each country page (`?tab=preferences`; the old
+  `?tab=exit` and `?section=exit` open it), a "Country preferences" card on Servers -> Countries
+  listing every listed country (and any other with a preference) with a link to its tab, and a
+  link per country from each location's "Meant for" line under Providers. Another page can embed
+  `<CountryPreferences code=... />` (it loads itself) or link to
+  `edgesPaths.country(code, { tab: 'preferences' })`.
+- **Saving** is one transaction: the exits row (audited `admin.settings.change` by key, as the
+  settings PATCH) and each changed location (its own `edge.location.countries` row, the same
+  rules as the location dialog); the nodes with an address in use at a changed location move
+  their epoch once and the mirrors refresh once. A token needs `admin:servers:manage`, plus
+  `admin:settings:write` when the body changes the exits. An unknown location id or a refused
+  location fails the whole save.
+- **Before saving**, the edge half is estimated like the location dialog: per node with an
+  address in use at a changed location, how many of 600 synthetic seats steered by the country
+  get a different first address, with all changed locations applied at once. Nothing moves
+  while steering is off or for an unlisted country, and the editor says so.
+- **Admin API:** `GET countries/preferences` (every country, short);
+  `GET countries/{CC}/preferences` (one country: `exits`, `exitChoices` from the member
+  catalog, every edge location with `meantFor`, `others`, `inUse`, `locked`);
+  `POST countries/{CC}/preferences {exits?, edgeLocationIds?}` (each part optional; `exits: []`
+  = least loaded, `edgeLocationIds` is the whole wanted set);
+  `POST countries/{CC}/preferences/estimate {edgeLocationIds}` (read only).
+- **Rollback.** Nothing to undo: the settings and fields are the ones the previous build reads.
 
 ### The country view
 
@@ -6557,11 +6600,12 @@ Overview and Probes to Reachability):
   individual transport results. A node filter uses only that node's records.
 - **Reachability**: the Reachability matrix with only this country's column and each row's
   24-hour bars from here; Probe now and the run history work as on Reachability.
-- Under **More**: **Country lists** (the lists FCP follows for it), **Checks from here** (its two
+- **Preferences**: its exit locations and the edge locations whose addresses members there get
+  first, saved together (§ "Country preferences"). The old Exit tab opens it.
+- Under **More**: **Country lists** (the lists FCP follows for it) and **Checks from here** (its two
   switches on the censored-country list, each saved at once, the whole list with only that switch
   changed, with the risk of checks from inside beside it; a country off the list can be added
-  here) and **Exit** (where new keys of members who chose it go, and its row of
-  `delivery.country.exits`; Save sends the whole setting with only this row changed).
+  here).
 
 **Check now** (the header) asks one probe round of the country's ways in.
 "Mark an address for this country" (the header) picks one of the page's edge addresses and opens

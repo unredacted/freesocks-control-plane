@@ -20,7 +20,7 @@ import { internal } from './_generated/api';
 import type { Id, TableNames } from './_generated/dataModel';
 import { sealed } from './lib/hpke';
 import { makeFail, notFound, throttle, unauth } from './lib/adminHttp';
-import { errorJson, json, readJson, resolveAdmin, type AdminAuth } from './lib/http';
+import { errorJson, hasScope, json, readJson, resolveAdmin, type AdminAuth } from './lib/http';
 import type { RateLimitPolicyKey } from './lib/rateLimitPolicy';
 import type { InspectResult, Inventory } from './lib/edges/providers/types';
 import { EDGE_DDOS_CHANGE_STATES } from './lib/edges/providers/types';
@@ -171,6 +171,15 @@ function isReadOnlyPost(parts: string[]): boolean {
     parts[2] === 'locations' &&
     parts[4] === 'only' &&
     parts[5] === 'preview'
+  )
+    return true;
+  // What a country's preferred edge locations would move: synthetic seats, nothing written.
+  if (
+    parts.length === 4 &&
+    parts[0] === 'countries' &&
+    /^[A-Za-z]{2}$/.test(parts[1] ?? '') &&
+    parts[2] === 'preferences' &&
+    parts[3] === 'estimate'
   )
     return true;
   // What saving a location's countries would move: synthetic seats, nothing written.
@@ -787,6 +796,12 @@ const getHandler: Handler = async (ctx, _req, parts, _admin, _body, query) => {
   // A country's default picks (edgeCountryDefaults.ts), with their locations named.
   if (a === 'countries' && b === 'defaults' && !c)
     return json(await ctx.runQuery(internal.edgeCountryDefaults.listCountryDefaults, {}));
+  // Country preferences (countryPreferences.ts): every country's exits and the
+  // edge locations meant for it (short), or one country's, to edit.
+  if (a === 'countries' && b === 'preferences' && !c)
+    return json(await ctx.runQuery(internal.countryPreferences.summary, {}));
+  if (a === 'countries' && b && /^[A-Za-z]{2}$/.test(b) && c === 'preferences' && !d)
+    return json(await ctx.runQuery(internal.countryPreferences.view, { country: b }));
   if (a === 'countries' && b === 'summary' && !c) {
     // The frame, then each listed country in a query of its own, at most
     // COUNTRY_SUMMARY_PARALLEL at once: one query for every country ran past a
@@ -2271,6 +2286,47 @@ const postHandler: Handler = async (ctx, _req, parts, admin, body) => {
           ...act,
         }),
       );
+    }
+    // Country preferences (countryPreferences.ts): save one country's exits
+    // and the edge locations meant for it, or first see what the edge
+    // locations would move (read only). Exits are a setting: a token also
+    // needs the settings scope to change them.
+    if (b && /^[A-Za-z]{2}$/.test(b) && c === 'preferences') {
+      const ids = body.edgeLocationIds;
+      if (ids !== undefined && (!Array.isArray(ids) || ids.some((x) => typeof x !== 'string')))
+        return errorJson('validation', 'edgeLocationIds must be a list of location ids', 400);
+      if (d === 'estimate' && !parts[4]) {
+        if (ids === undefined)
+          return errorJson('validation', 'edgeLocationIds must be a list of location ids', 400);
+        return json(
+          await ctx.runQuery(internal.countryPreferences.estimate, {
+            country: b,
+            edgeLocationIds: (ids as string[]).slice(0, 256),
+          }),
+        );
+      }
+      if (!d) {
+        const exits = body.exits;
+        if (
+          exits !== undefined &&
+          (!Array.isArray(exits) || exits.some((x) => typeof x !== 'string'))
+        )
+          return errorJson('validation', 'exits must be a list of location codes', 400);
+        if (
+          exits !== undefined &&
+          admin.tokenScopes &&
+          !hasScope(admin.tokenScopes, 'admin:settings:write')
+        )
+          return errorJson('forbidden', 'Changing exit locations needs admin:settings:write', 403);
+        return json(
+          await ctx.runMutation(internal.countryPreferences.save, {
+            country: b,
+            ...(exits !== undefined ? { exits: exits as string[] } : {}),
+            ...(ids !== undefined ? { edgeLocationIds: (ids as string[]).slice(0, 256) } : {}),
+            ...act,
+          }),
+        );
+      }
     }
     // A country on its own addresses on every node where it may be now (or
     // stopped on every node): one result per node that keeps addresses for it.

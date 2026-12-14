@@ -39,7 +39,7 @@ const RULES: ReadonlyArray<readonly [string, string, string]> = [
   ['/admin/servers/countries/IR', '?section=snis', '/admin/servers/countries/IR?tab=snis'],
   ['/admin/servers/countries/IR', '?section=lists', '/admin/servers/countries/IR?tab=lists'],
   ['/admin/servers/countries/IR', '?section=checks', '/admin/servers/countries/IR?tab=checks'],
-  ['/admin/servers/countries/IR', '?section=exit', '/admin/servers/countries/IR?tab=exit'],
+  ['/admin/servers/countries/IR', '?section=exit', '/admin/servers/countries/IR?tab=preferences'],
   ['/admin/servers/countries/IR', '?section=summary', '/admin/servers/countries/IR'],
   ['/admin/servers/origins', '', '/admin/servers/nodes?columns=technical'],
   [

@@ -662,7 +662,8 @@ pick stays while it is served, and with no served mode nothing changes. A change
 the configured choice when they differ. A member's own backend can narrow the choices further.
 Edit a group at its heading or a mode in its row. The row shows availability, the pool link
 and the default action. Expand it for backend details, delivery, order, backup and removal.
-Country preferences are below the groups. The group default selects a mode within that
+Suggested modes by country are below the groups (each country's exit locations show there read
+only, linked to its Preferences tab under Servers -> Countries). The group default selects a mode within that
 group only. Disabling a group hides its modes without changing their individual switches.
 
 ## Setting up a backend

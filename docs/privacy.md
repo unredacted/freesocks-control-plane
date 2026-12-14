@@ -165,7 +165,7 @@ accidentally regress it).
     `private, no-store`, is not part of the render snapshot, and never orders the member's
     addresses. The mode suggestion uses it the
     same way. A country the operator gave suggested modes (`delivery.country.modes`, Admin ->
-    Connection modes -> Country preferences) gets the first of them its backend serves;
+    Connection modes -> Suggested modes by country) gets the first of them its backend serves;
     otherwise, in a country on the censored-country list the status page's availability matrix
     picks the suggestion. Only the suggested mode id leaves the server (at sign-up, the sealed
     region view carries the suggestion for each answer the question offers).

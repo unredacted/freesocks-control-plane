@@ -20,6 +20,7 @@ import {
   countrySearch,
   countryTabOf,
   exitDigest,
+  preferencesDigest,
   markableAddresses,
   snisDigest,
 } from './sections';
@@ -64,14 +65,21 @@ describe('?tab=', () => {
     expect(countryTabOf('probes')).toBe('overview');
   });
 
-  it('has four tabs and three more under More, in the order the design gives', () => {
+  it('has five tabs and two more under More, in the order the design gives', () => {
     expect(COUNTRY_TABS.map((s) => s.label)).toEqual([
       'Overview',
       'Addresses',
       'SNIs',
       'Reachability',
+      'Preferences',
     ]);
-    expect(COUNTRY_MORE.map((s) => s.label)).toEqual(['Country lists', 'Checks from here', 'Exit']);
+    expect(COUNTRY_MORE.map((s) => s.label)).toEqual(['Country lists', 'Checks from here']);
+  });
+
+  it('opens Preferences for the old Exit tab and section', () => {
+    expect(countryTabOf('exit')).toBe('preferences');
+    expect(countryTabOf('preferences')).toBe('preferences');
+    expect(countrySearch('?section=exit')).toBe('?tab=preferences');
   });
 
   it('is a search param on the country page, which still resolves to the country', () => {
@@ -157,6 +165,14 @@ describe('Summary lines', () => {
     );
   });
 
+  it('preferences', () => {
+    expect(preferencesDigest([], [], false)).toBe('Exit: least loaded. Address locations: none set.');
+    expect(preferencesDigest(['Alpha', 'Beta'], ['Istanbul'], true)).toBe(
+      'Exit: Alpha, then Beta. Address locations: Istanbul.',
+    );
+    expect(preferencesDigest(['Alpha'], [], false)).toContain('delivery by country is off');
+  });
+
   it('exit', () => {
     expect(exitDigest([], true)).toBe('Least-loaded location.');
     expect(exitDigest(['Alpha', 'Beta'], true)).toBe('Alpha, then Beta.');
@@ -169,6 +185,7 @@ describe('Summary lines', () => {
       snisDigest(totals()),
       checksDigest(null),
       exitDigest(['A'], false),
+      preferencesDigest(['A'], ['B'], false),
       ...COUNTRY_TABS.map((s) => s.label),
       ...COUNTRY_MORE.map((s) => s.label),
     ];

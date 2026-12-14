@@ -1,17 +1,17 @@
 /**
- * Country preferences, admin side (Admin → Connection modes): per country, the
- * modes the picker suggests (`delivery.country.modes`, convex/lib/countryModes.ts)
- * and the locations Automatic tries first (`delivery.country.exits`,
- * convex/lib/countryExits.ts). Both settings are edited here as one row per
- * country and saved together; the server reads both fail-safe.
+ * Suggested modes by country, admin side (Admin → Connection modes): per
+ * country, the modes the picker suggests (`delivery.country.modes`,
+ * convex/lib/countryModes.ts). The card also shows each country's exit
+ * locations (`delivery.country.exits`) read only: those are edited on the
+ * country's Preferences tab under Servers → Countries (docs/edges.md
+ * "Country preferences"), so the card's save never writes them.
  */
-import { exitRows, EXIT_SLOTS } from './countryExits';
+import { exitRows } from './countryExits';
 
 /** The server's MAX_MODES_PER_COUNTRY. */
 export const MODE_SLOTS = 6;
 /** The server's MAX_COUNTRY_MODE_COUNTRIES and MAX_EXIT_COUNTRIES: rows past it are never read. */
 export const MAX_PREFERENCE_COUNTRIES = 64;
-export const LOCATION_SLOTS = EXIT_SLOTS;
 
 export interface CountryPreferenceRow {
   country: string;
@@ -56,22 +56,17 @@ function clean(list: readonly string[], cap: number): string[] {
   return out;
 }
 
-/** The two settings a set of rows saves as (empty lists drop out). */
+/** The setting a set of rows saves as: modes only (empty lists drop out; exits are never written). */
 export function preferencePatch(rows: readonly CountryPreferenceRow[]): {
   'delivery.country.modes': Array<{ country: string; modes: string[] }>;
-  'delivery.country.exits': Array<{ country: string; locations: string[] }>;
 } {
   const modes: Array<{ country: string; modes: string[] }> = [];
-  const exits: Array<{ country: string; locations: string[] }> = [];
   for (const r of rows) {
     const m = clean(r.modes, MODE_SLOTS);
-    const l = clean(r.locations, LOCATION_SLOTS);
     if (m.length > 0 && modes.length < MAX_PREFERENCE_COUNTRIES)
       modes.push({ country: r.country, modes: m });
-    if (l.length > 0 && exits.length < MAX_PREFERENCE_COUNTRIES)
-      exits.push({ country: r.country, locations: l });
   }
-  return { 'delivery.country.modes': modes, 'delivery.country.exits': exits };
+  return { 'delivery.country.modes': modes };
 }
 
 /** The rows with one country's row put in place (added at the end when new), or removed (null). */

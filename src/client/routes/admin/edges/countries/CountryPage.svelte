@@ -11,7 +11,9 @@
    *   SNIs            preview one member, then search across nodes
    *   Reachability    the outside checks of its addresses from here, with each one's
    *                   24-hour bars, and a picked one's runs (`?target=`)
-   *   More: Country lists | Checks from here | Exit
+   *   Preferences     exit locations and edge locations for this country
+   *                   (CountryPreferences, also embeddable elsewhere)
+   *   More: Country lists | Checks from here
    *
    * The old `?section=` addresses are mapped by servers/lib/legacyRoutes.ts.
    *
@@ -41,10 +43,10 @@
   import { SAMPLE_UNLISTED } from '../names/lib/sampleWords';
   import CountryAddressesTab from './CountryAddressesTab.svelte';
   import CountryChecks from './CountryChecks.svelte';
-  import CountryExit from './CountryExit.svelte';
   import CountryListsCard from './CountryListsCard.svelte';
   import CountryMarkAddress from './CountryMarkAddress.svelte';
   import CountryOverview from './CountryOverview.svelte';
+  import CountryPreferences from './CountryPreferences.svelte';
   import CountrySnis from './CountrySnis.svelte';
   import CountryTabs from './CountryTabs.svelte';
   import DeliveryNotice from './DeliveryNotice.svelte';
@@ -234,7 +236,7 @@
     <CountryListsCard {code} />
   {:else if tab === 'checks'}
     <CountryChecks {code} view={v} />
-  {:else if tab === 'exit'}
-    <CountryExit {code} view={v} />
+  {:else if tab === 'preferences'}
+    <CountryPreferences {code} />
   {/if}
 {/if}

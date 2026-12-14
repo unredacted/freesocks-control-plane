@@ -571,7 +571,7 @@ How a placement is chosen for Remnawave (all Remnawave-local, under
   on a bound pool without one.
 - **The suggestion by country** (`convex/lib/modeSuggestion.ts`): the picker's
   "Suggested" mark. A country with a row in `delivery.country.modes` (Admin,
-  Connection modes, Country preferences: per country, mode slugs in order) gets
+  Connection modes, Suggested modes by country: per country, mode slugs in order) gets
   the first of them available on the member's backend, censored-country list or
   not; otherwise a listed country is ranked by the status page's availability
   matrix, then the censorship-recommended mode; anywhere else, the effective
