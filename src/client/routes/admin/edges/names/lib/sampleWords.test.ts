@@ -130,7 +130,7 @@ describe('the mode shown and who is on the node', () => {
       'Mode A',
     );
     expect(modeOption({ slug: 'b', label: null, family: 'freedom', ports: false })).toBe(
-      'b (no SNIs here)',
+      'b (hands out no SNIs)',
     );
   });
 
@@ -142,7 +142,7 @@ describe('the mode shown and who is on the node', () => {
         ports: [],
         skippedDefault: { slug: 'a', label: 'Mode A' },
       }),
-    ).toEqual(['The default mode, Mode A, has no SNIs here, so this shows another mode.']);
+    ).toEqual(['The default mode, Mode A, hands out no SNIs here, so this shows another mode.']);
   });
 
   test('keys on the node: a count, a warning at none, nothing when unknown', () => {

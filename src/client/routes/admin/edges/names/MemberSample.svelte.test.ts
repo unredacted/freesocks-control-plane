@@ -67,10 +67,10 @@ describe('what a member gets', () => {
     )!;
     expect(select.value).toBe('second');
     expect([...select.options].map((o) => o.textContent?.trim())).toEqual([
-      'First (no SNIs here)',
+      'First (hands out no SNIs)',
       'Second',
     ]);
-    expect(text()).toContain('The default mode, First, has no SNIs here');
+    expect(text()).toContain('The default mode, First, hands out no SNIs here');
   });
 
   test('a port says how many keys sit on its node, and when nobody is there', () => {

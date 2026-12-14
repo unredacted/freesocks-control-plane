@@ -388,7 +388,7 @@ export const SniSample = z.object({
   client: z.string(),
   clients: z.array(z.string()),
   mode: z.object({ slug: z.string(), label: z.string().nullable(), family: z.string() }).nullable(),
-  /** No mode was asked for and the default has no port to show: the default that was passed over. */
+  /** No mode was asked for and no port of the default hands out SNIs: the default that was passed over. */
   skippedDefault: z
     .object({ slug: z.string(), label: z.string().nullable() })
     .nullable()
@@ -398,7 +398,7 @@ export const SniSample = z.object({
       slug: z.string(),
       label: z.string().nullable(),
       family: z.string(),
-      /** A port of the sample (the list's, or one presenting SNIs) is in the mode's groups. */
+      /** A port in the mode's groups hands out SNIs here: on an SNI list, REALITY, or published through an L4 address. */
       ports: z.boolean().default(true),
     }),
   ),

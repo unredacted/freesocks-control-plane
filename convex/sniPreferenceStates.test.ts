@@ -331,6 +331,53 @@ describe('the sample render with no port shown', () => {
     expect(asked.ports).toEqual([]);
   });
 
+  test('a default whose only port presents a hostname of its own gives way too', async () => {
+    const { t, serverId, listenerId } = await seed();
+    await twoModes(t, serverId);
+    // The default mode's group holds a WebSocket port: shown, with no SNI to hand out.
+    await t.run(async (ctx) => {
+      const { _id, _creationTime, realityTarget, ...reality } = (await ctx.db.get(listenerId))!;
+      void _id;
+      void _creationTime;
+      void realityTarget;
+      await ctx.db.insert('relayListeners', {
+        ...reality,
+        listenerKey: 'w',
+        streamTransport: 'ws',
+        security: 'tls',
+        panelBinding: {
+          ...reality.panelBinding!,
+          inboundTag: 'WS_IN',
+          configProfileInboundUuid: '55555555-5555-4555-8555-555555555555',
+        },
+      });
+    });
+    const s = await t.query(internal.sniPreview.sample, {});
+    expect(s.mode?.slug).toBe('privacy-reality');
+    expect(s.skippedDefault?.slug).toBe('freedom-ws');
+    expect(s.modes.map((m) => [m.slug, m.ports])).toEqual([
+      ['freedom-ws', false],
+      ['privacy-reality', true],
+    ]);
+    // Asked for, the WebSocket port is still shown.
+    const asked = await t.query(internal.sniPreview.sample, { mode: 'freedom-ws' });
+    expect(asked.ports.map((p) => p.transportTag)).toEqual(['WS_IN']);
+    // Published through an L4 address, the port hands out its own names: the default stays.
+    await t.run(async (ctx) => {
+      const ws = (await ctx.db.query('relayListeners').collect()).find(
+        (l) => l.listenerKey === 'w',
+      )!;
+      const { _id, _creationTime, ...edge } = (await ctx.db.query('edges').first())!;
+      void _id;
+      void _creationTime;
+      await ctx.db.insert('edges', { ...edge, listenerId: ws._id, name: `${edge.name}-w` });
+    });
+    const l4 = await t.query(internal.sniPreview.sample, {});
+    expect(l4.mode?.slug).toBe('freedom-ws');
+    expect(l4.skippedDefault).toBeNull();
+    expect(l4.modes.map((m) => m.ports)).toEqual([true, true]);
+  });
+
   test("each port says how many keys of the mode sit on its node (a count, never a member's)", async () => {
     const { t, serverId } = await seed();
     // Not counted yet: unknown, never zero.
