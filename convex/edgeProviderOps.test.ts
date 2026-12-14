@@ -1887,6 +1887,51 @@ describe('a refused create step carries the provider reason, never a secret, add
     expect(dataOf(err).detail).toBeUndefined();
   });
 
+  test('a refused delete comes back scrubbed of the names its ledger metadata holds', async () => {
+    const t = newT();
+    const { id: accountId } = await t.mutation(internal.edgeProviderAccounts.create, {
+      provider: 'gcore',
+      name: 'acct-g',
+      settings: { projectId: 11, regionId: 22 },
+      credentials: { apiKey: 'SECRET_GCORE_KEY' },
+    });
+    // An adopted resource: its name is recorded only in the ledger's metadata
+    // (JSON text), not as a step name, an intent or a setting.
+    const ADOPTED = 'hand-made-balancer-7';
+    const resource = {
+      stepId: 'lb',
+      kind: 'lb',
+      resourceId: 'lb-1',
+      ownership: 'adopted' as const,
+      deleteState: 'present' as const,
+      meta: JSON.stringify({ name: ADOPTED, hostname: HOST }),
+    };
+    mockFetch((c) =>
+      c.method === 'GET'
+        ? jsonRes({ id: 'lb-1', provisioning_status: 'ACTIVE' })
+        : jsonRes(
+            { message: `${ADOPTED} (${HOST}) is in use, key SECRET_GCORE_KEY, 198.51.100.7` },
+            409,
+          ),
+    );
+    let err: unknown;
+    try {
+      await t.action(internal.edgeProviderOps.runDestroy, {
+        accountId,
+        resource,
+        ledger: { steps: [], resources: [resource] },
+      });
+    } catch (e) {
+      err = e;
+    }
+    const data = dataOf(err);
+    expect(data.status).toBe(409);
+    expect(data.detail).toContain('[name] ([name]) is in use, key [redacted], [address]');
+    const blob = JSON.stringify(data);
+    expect(blob).not.toContain(ADOPTED);
+    expectScrubbed(blob, 'SECRET_GCORE_KEY');
+  });
+
   test("a create refused with 401 or 403 still counts against the account's API health", async () => {
     const t = newT();
     const { id: accountId } = await t.mutation(internal.edgeProviderAccounts.create, {
