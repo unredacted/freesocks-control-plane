@@ -15,6 +15,10 @@
   import CircleAlert from '@lucide/svelte/icons/circle-alert';
   import { Button } from '@client/components/ui/button';
   import Card from '../../servers/ui/Card.svelte';
+  import { sniAlert as identify } from './lib/snisReader.svelte';
+  import { partitionAlerts, useAcknowledgments } from '../../servers/lib/acknowledgments.svelte';
+  import Acknowledge from '../../servers/ui/Acknowledge.svelte';
+  import Acknowledged from '../../servers/ui/Acknowledged.svelte';
   import ProblemRow from '../../servers/ui/ProblemRow.svelte';
   import { fixLabel, type SniFix, type SniProblem } from './lib/snisModel';
 
@@ -24,8 +28,11 @@
     onFix: (p: SniProblem, fix: SniFix) => void;
     first?: number;
   }
-  let { problems, busy = false, onFix, first = 5 }: Props = $props();
+  let { problems: raw, busy = false, onFix, first = 5 }: Props = $props();
 
+  const prefs = useAcknowledgments();
+  const queue = $derived(partitionAlerts(raw, identify, prefs()));
+  const problems = $derived(queue.pending);
   let all = $state(false);
   let shown = $derived(all ? problems : problems.slice(0, first));
   let critical = $derived(problems.some((p) => p.severity === 'critical'));
@@ -37,11 +44,11 @@
   </Button>
 {/snippet}
 
-{#if problems.length > 0}
+{#if raw.length > 0}
   <Card
-    label="Action needed"
+    label={problems.length ? 'Action needed' : 'Alerts'}
     icon={CircleAlert}
-    count={problems.length}
+    count={problems.length || null}
     countTone={critical ? 'bad' : 'warn'}
     foot={problems.length > first ? more : undefined}
   >
@@ -67,8 +74,10 @@
               </Button>
             {/each}
           </div>
+          <Acknowledge items={[identify(p)]} />
         {/snippet}
       </ProblemRow>
     {/each}
+    <Acknowledged items={queue.acknowledged} />
   </Card>
 {/if}

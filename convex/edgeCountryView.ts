@@ -20,6 +20,7 @@
  */
 import { nameBlockReader, type NameBlockView } from './probeDomains';
 import { v } from 'convex/values';
+import { sha256Hex } from './lib/crypto';
 import { lanesOn } from './lib/edges/lanes';
 import { internalQuery, type QueryCtx } from './_generated/server';
 import type { Doc, Id } from './_generated/dataModel';
@@ -859,8 +860,17 @@ export const summaryRow = internalQuery({
       o.listeners.filter((l) => l.members.computed).map((l) => l.members.onBlockedAddress),
     );
     const locations = meantForIn(await meantForLoad(ctx.db, code), loaded, code, now);
+    // An unchanged total can hide a different affected node or location.
+    // Give personal acknowledgments a revision without expanding the summary into a list.
+    const affected = [
+      ...origins.filter((o) => o.atRisk).map((o) => o.relayId),
+      ...locations.filter((l) => l.blocked).map((l) => l.locationId),
+    ];
     return {
       country: code,
+      ...(affected.length
+        ? { affectedDigest: await sha256Hex(JSON.stringify(affected.sort())) }
+        : {}),
       listed,
       probes: coverageFor(st, pre, code, listed, now),
       totals,

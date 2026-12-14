@@ -5,7 +5,7 @@ import {
   evidenceLink,
   groupScope,
   oldestRead,
-  unadoptedCount,
+  unadoptedNodes,
   groupRows,
   groupSubjects,
   mergeAttention,
@@ -49,7 +49,7 @@ const backend = (over: Partial<BackendInput> = {}): BackendInput => ({
   names: [],
   portChanges: [],
   ops: [],
-  unadopted: 0,
+  unadopted: [],
   readFailed: false,
   ...over,
 });
@@ -306,7 +306,7 @@ describe('mergeAttention', () => {
   });
 
   test('a backend chip shows only with more than one backend', () => {
-    const one = merge({ backends: [backend({ unadopted: 2 })] });
+    const one = merge({ backends: [backend({ unadopted: ['n1', 'n2'] })] });
     expect(one[0]).toMatchObject({
       chip: null,
       action: { href: '/admin/servers/nodes?backend=main' },
@@ -317,7 +317,7 @@ describe('mergeAttention', () => {
       detail: 'Adopt them so FCP can look after them.',
     });
     const two = merge({
-      backends: [backend({ unadopted: 1 }), backend({ slug: 'second', name: 'Second' })],
+      backends: [backend({ unadopted: ['n1'] }), backend({ slug: 'second', name: 'Second' })],
     });
     expect(two[0]).toMatchObject({
       chip: { kind: 'backend', label: 'Main panel' },
@@ -501,7 +501,7 @@ describe('groupRows', () => {
         edgeItem('b', 'node-b'),
         edgeItem('c', 'node-a', 'address_unreachable'),
       ] as never,
-      backends: [backend({ unadopted: 2 })],
+      backends: [backend({ unadopted: ['n1', 'n2'] })],
     });
     const groups = groupRows(rows);
     expect(groups.map((g) => [g.title, g.rows.length])).toEqual([
@@ -552,11 +552,11 @@ describe('per-source helpers', () => {
       { nodeUuid: 'n4', name: 'd', isDisabled: false },
     ];
     expect(
-      unadoptedCount(nodes, [
+      unadoptedNodes(nodes, [
         { nodeUuid: 'n1', name: 'x' },
         { nodeUuid: null, name: 'b' },
       ]),
-    ).toBe(1);
+    ).toEqual(['n4']);
   });
 
   test('a fronted node with a warning is still fronted', () => {

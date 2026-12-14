@@ -3879,8 +3879,15 @@ http.route({
   path: '/api/v1/admin/status',
   method: 'GET',
   handler: httpAction(async (ctx, req) => {
-    if (!(await resolveAdmin(ctx, req, 'admin:status:read'))) return ADMIN_UNAUTH();
-    return json(await ctx.runQuery(internal.adminApi.statusSummary, {}));
+    const admin = await resolveAdmin(ctx, req, 'admin:status:read');
+    if (!admin) return ADMIN_UNAUTH();
+    const status = await ctx.runQuery(internal.adminApi.statusSummary, {});
+    if (!admin.adminUserId) return json(status);
+    // A stable browser preference namespace, independent of the session and its credentials.
+    return json({
+      ...status,
+      preferenceScope: await sha256Hex(`servers-preferences:${admin.adminUserId}`),
+    });
   }),
 });
 

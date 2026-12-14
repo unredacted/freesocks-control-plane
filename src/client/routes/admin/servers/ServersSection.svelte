@@ -20,7 +20,10 @@
   import ServersNav from './components/ServersNav.svelte';
   import ServersTopbar from './components/ServersTopbar.svelte';
   import { backendOf, resolveSectionRoute, tabOf } from './lib/routes';
+  import { provideAcknowledgments } from './lib/acknowledgments.svelte';
 
+  let { preferenceScope }: { preferenceScope?: string } = $props();
+  provideAcknowledgments(() => preferenceScope);
   const section = $derived(resolveSectionRoute(router.pathname));
   const current = $derived(tabOf(section));
   const summary = serverSummaryQuery();

@@ -15,7 +15,7 @@
  *                             outcome, nodes not enrolled), SNI lists that need
  *                             you, countries where a node has no working address,
  *                             and provider accounts at their cost cap.
- *   unadoptedCount(nodes, intents), frontedCount(origins),
+ *   unadoptedNodes(nodes, intents), frontedCount(origins),
  *   oldestRead(times)         the per-source figures the page and BackendFeed feed in.
  *
  * The verdict, headline, stats, node rows, country cards and Getting started
@@ -74,6 +74,8 @@ export type OverviewRow =
   | { key: string; source: 'edge'; severity: Severity; item: AttentionItem }
   | {
       key: string;
+      /** Evidence for a specific occurrence, independent of display age and grouping. */
+      condition?: unknown;
       source: 'servers' | 'snis' | 'country' | 'provider';
       severity: Severity;
       /** The kind of row in two to five words: the group's title (`groupRows`). */
@@ -103,6 +105,8 @@ export interface BackendInput {
   setUp: boolean;
   /** `setupWords(setup)`: the setup row, or null when there is nothing to do. */
   setupRow: string | null;
+  setupGeneration?: number;
+  readFailure?: readonly (string | null | undefined)[];
   holds: readonly { id: string; heldNodeNames: readonly string[]; since: string }[];
   /** `needsYou(tree)`. */
   needs: readonly AttentionRow[];
@@ -111,13 +115,14 @@ export interface BackendInput {
   portChanges: readonly PortChangeInput[];
   ops: readonly (OpLike & { id: string })[];
   /** Nodes that serve members but are not enrolled, while the backend is set up to adopt them. */
-  unadopted: number;
+  unadopted: readonly string[];
   /** Its last panel read failed (or its tree could not be fetched): node status may be stale. */
   readFailed: boolean;
 }
 
 /** A country on the censored-country list (`countries/summary`, the fields read here). */
 export interface CountryInput {
+  affectedDigest?: string;
   country: string;
   totals: { originsAtRisk: number; addresses: { blocked: number }; names: { blocked: number } };
   meantFor: { locations: number; blocked: number };
@@ -181,6 +186,7 @@ export function backendRows(b: BackendInput, multi: boolean, now: number): Overv
     title: string,
     words: string,
     action: RowAction | null,
+    condition?: unknown,
     source: 'servers' | 'snis' = 'servers',
     rowChip: Chip | null = chip,
     later = false,
@@ -188,6 +194,7 @@ export function backendRows(b: BackendInput, multi: boolean, now: number): Overv
     const { lead, rest } = splitLead(words);
     out.push({
       key: `${b.slug}:${key}`,
+      condition,
       source,
       severity,
       title,
@@ -206,6 +213,7 @@ export function backendRows(b: BackendInput, multi: boolean, now: number): Overv
       'Panel not read',
       'The panel could not be read, so its node status may be out of date.',
       { ...open },
+      b.readFailure,
     );
   for (const h of b.holds)
     row(
@@ -214,13 +222,21 @@ export function backendRows(b: BackendInput, multi: boolean, now: number): Overv
       h.heldNodeNames.length === 1 ? 'Node held closed' : 'Nodes held closed',
       `${h.heldNodeNames.join(', ')} ${h.heldNodeNames.length === 1 ? 'is' : 'are'} held closed since a profile change ${ago(now - Date.parse(h.since))}. Check ${h.heldNodeNames.length === 1 ? 'it' : 'them'} yourself, then release the hold.`,
       b.canWrite ? { kind: 'release', label: 'Release', slug: b.slug, holdId: h.id } : { ...open },
+      [h.since, [...h.heldNodeNames].sort()],
     );
   if (b.manageOn && b.setupRow)
-    row('setup', 'warning', 'Backend not set up', b.setupRow, {
-      ...open,
-      label: 'Set up',
-      setup: true,
-    });
+    row(
+      'setup',
+      'warning',
+      'Backend not set up',
+      b.setupRow,
+      {
+        ...open,
+        label: 'Set up',
+        setup: true,
+      },
+      [b.setupRow, b.setupGeneration],
+    );
   else if (b.manageOn && !b.setUp)
     row(
       'not-set-up',
@@ -239,6 +255,7 @@ export function backendRows(b: BackendInput, multi: boolean, now: number): Overv
         b.canWrite
           ? { kind: 'seen', label: 'Seen it', slug: b.slug, profileUuid: n.key.slice(5) }
           : { ...open },
+        n.condition,
       );
     else
       row(
@@ -253,6 +270,7 @@ export function backendRows(b: BackendInput, multi: boolean, now: number): Overv
               href: serversPaths.node(n.nodeUuid, { backend: b.slug }),
             }
           : { ...open },
+        n.condition,
       );
   }
   for (const op of b.ops)
@@ -266,6 +284,7 @@ export function backendRows(b: BackendInput, multi: boolean, now: number): Overv
           ...open,
           label: 'Settle it',
         },
+        [op.kind, op.verb, op.label, op.errorCode],
       );
   for (const c of b.portChanges) {
     const forYou = c.nodes.filter((n) => n.state === 'waiting' && n.confirmedBy === 'operator');
@@ -276,6 +295,7 @@ export function backendRows(b: BackendInput, multi: boolean, now: number): Overv
         'Port to open',
         `${portChangeTitle(c)}: open the port on ${plural(forYou.length, 'node')} no role reports for, then confirm it.`,
         { ...open },
+        [c.updatedAt, forYou.map((n) => n.name).sort()],
       );
     else if (
       (c.state === 'recovered' || c.state === 'refused') &&
@@ -287,15 +307,17 @@ export function backendRows(b: BackendInput, multi: boolean, now: number): Overv
         c.state === 'recovered' ? 'Port change undone' : 'Port change refused',
         `${portChangeTitle(c)}. ${portChangeWords(c).sentence}`,
         { ...open },
+        [c.updatedAt, c.state, c.code],
       );
   }
-  if (b.unadopted > 0)
+  if (b.unadopted.length > 0)
     row(
       'unadopted',
       'info',
       'Nodes not enrolled',
-      `${plural(b.unadopted, 'node serves', 'nodes serve')} members without being enrolled. Adopt ${b.unadopted === 1 ? 'it' : 'them'} so FCP can look after ${b.unadopted === 1 ? 'it' : 'them'}.`,
+      `${plural(b.unadopted.length, 'node serves', 'nodes serve')} members without being enrolled. Adopt ${b.unadopted.length === 1 ? 'it' : 'them'} so FCP can look after ${b.unadopted.length === 1 ? 'it' : 'them'}.`,
       { ...open },
+      b.unadopted,
     );
   for (const n of b.names) {
     const action: RowAction | null = n.nodeUuid
@@ -314,6 +336,7 @@ export function backendRows(b: BackendInput, multi: boolean, now: number): Overv
       SNI_TITLES[n.key.slice(0, n.key.indexOf(':'))] ?? 'SNIs',
       n.text.startsWith(prefix) ? capitalize(n.text.slice(prefix.length)) : n.text,
       action,
+      n,
       'snis',
       {
         kind: 'sni',
@@ -341,10 +364,12 @@ function countryRows(countries: readonly CountryInput[]): OverviewRow[] {
       href: edgesPaths.country(c.country),
     };
     const atRisk = c.totals.originsAtRisk;
+    const condition = [c.affectedDigest, atRisk, c.meantFor.blocked, c.totals.addresses.blocked];
     if (atRisk > 0)
       out.push({
         key: `country:${c.country}:at-risk`,
         source: 'country',
+        condition,
         severity: 'critical',
         title: 'No working address in a country',
         chip,
@@ -358,6 +383,7 @@ function countryRows(countries: readonly CountryInput[]): OverviewRow[] {
       out.push({
         key: `country:${c.country}:location`,
         source: 'country',
+        condition,
         severity: 'warning',
         title: 'Location blocked in a country',
         chip,
@@ -387,6 +413,7 @@ function providerRows(providers: readonly ProviderInput[]): OverviewRow[] {
       out.push({
         key: `provider:${p.id}:cap`,
         source: 'provider',
+        condition: [c.currency, c.monthlyCap, c.spend.monthly],
         severity: 'warning',
         title: 'Provider at its cost cap',
         chip,
@@ -398,6 +425,7 @@ function providerRows(providers: readonly ProviderInput[]): OverviewRow[] {
       out.push({
         key: `provider:${p.id}:near-cap`,
         source: 'provider',
+        condition: [c.currency, c.monthlyCap, c.spend.monthly],
         severity: 'info',
         title: 'Provider near its cost cap',
         chip,
@@ -577,13 +605,16 @@ export function nextCheck(kind: string): string | null {
 // --- per-source helpers (BackendFeed and the page) -------------------------------------------------
 
 /** Nodes switched on that serve members without being enrolled (no intent by uuid or name). */
-export function unadoptedCount(
+export function unadoptedNodes(
   nodes: readonly { nodeUuid: string; name: string; isDisabled: boolean }[],
   intents: readonly { nodeUuid: string | null; name: string }[],
-): number {
-  return nodes.filter(
-    (n) => !n.isDisabled && !intents.some((i) => i.nodeUuid === n.nodeUuid || i.name === n.name),
-  ).length;
+): string[] {
+  return nodes
+    .filter(
+      (n) => !n.isDisabled && !intents.some((i) => i.nodeUuid === n.nodeUuid || i.name === n.name),
+    )
+    .map((n) => n.nodeUuid)
+    .sort();
 }
 
 /**

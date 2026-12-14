@@ -135,7 +135,7 @@
     <div class="max-w-md mx-auto py-12 text-muted-foreground text-center">Loading Servers…</div>
   {:then mod}
     {@const Servers = mod.default}
-    <Servers />
+    <Servers preferenceScope={popProbe.isError ? undefined : popProbe.data?.preferenceScope} />
   {:catch}
     <div class="text-center py-16 space-y-3">
       <h1 class="text-xl font-display font-bold">The Servers section did not load</h1>

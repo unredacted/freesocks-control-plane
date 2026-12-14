@@ -40,6 +40,12 @@
   import FakeBadge from './components/FakeBadge.svelte';
   import { OPTIONAL_CREDENTIALS } from './forms/providerFields';
   import { providerLabel } from './lib/format';
+  import {
+    alertFor,
+    observeAlerts,
+    partitionAlerts,
+    useAcknowledgments,
+  } from '../servers/lib/acknowledgments.svelte';
   import { edgesPaths } from './lib/routes';
   import AccountLocations from './providers/AccountLocations.svelte';
   import AccountOverview from './providers/AccountOverview.svelte';
@@ -109,7 +115,33 @@
       : next?.action === 'settings' && tab === 'settings' && partParam.value === next.part,
   );
   // Keep additional issues visible without repeating the main action.
-  const problems = $derived(
+  const prefs = useAcknowledgments();
+  const source = $derived('account:' + id);
+  const identify = (p: AccountProblem) => {
+    const cost = a?.cost;
+    if (p.key === 'limit' && cost)
+      return alertFor(
+        'provider',
+        [`provider:${id}:cap`, 'warning', [cost.currency, cost.monthlyCap, cost.spend.monthly]],
+        p.title,
+        p.fact,
+      );
+    const location = a?.locations.find((l) => l.id === p.locationId);
+    return alertFor(
+      source,
+      [
+        p,
+        location ? [location.checkError, location.observedAt] : [a?.lastTestError, a?.lastTestOkAt],
+      ],
+      p.title,
+      p.fact,
+    );
+  };
+  observeAlerts(
+    () => source,
+    () => (a && !account.isError ? accountProblems(a).map(identify) : null),
+  );
+  const secondary = $derived(
     a
       ? accountProblems(a).filter((p) => {
           if (next?.action === 'locations' && next.locationId)
@@ -119,6 +151,8 @@
         })
       : [],
   );
+  const queue = $derived(partitionAlerts(secondary, identify, prefs()));
+  const problems = $derived(queue.pending);
   const tabs = $derived(
     ACCOUNT_TABS.map((t) => ({
       id: t,
@@ -266,7 +300,14 @@
   {/if}
   <div data-testid="account-tab-body">
     {#if tab === 'overview'}
-      <AccountOverview account={a} counts={u} {problems} {onProblem} />
+      <AccountOverview
+        account={a}
+        counts={u}
+        {problems}
+        {identify}
+        acknowledged={queue.acknowledged}
+        {onProblem}
+      />
     {:else if tab === 'locations'}
       <AccountLocations
         account={a}

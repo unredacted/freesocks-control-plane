@@ -122,6 +122,10 @@
   } from '../../edges/simple/runWords';
   import Card from '../ui/Card.svelte';
   import KvRow from '../ui/KvRow.svelte';
+  import { alertFor, observeAlerts, useAcknowledgments } from '../lib/acknowledgments.svelte';
+  import { edgeAlert } from '../lib/alerts';
+  import Acknowledge from '../ui/Acknowledge.svelte';
+  import Acknowledged from '../ui/Acknowledged.svelte';
   import ProblemRow from '../ui/ProblemRow.svelte';
   import WaysDiagram from './WaysDiagram.svelte';
   import AddressPanel, { type PanelActions, type PanelWay } from './AddressPanel.svelte';
@@ -326,6 +330,71 @@
       .filter((h) => h.code === 'cdn_refused')
       .map((h) => `${nameOfListener(h.listenerId)}: refused in ${(h.countries ?? []).join(', ')}.`),
   );
+  // Keep the full scope of Resume visible, even for a partly acknowledged group.
+  // Where the feeds agree, share the exact occurrence with Overview.
+  const prefs = useAcknowledgments();
+  const source = $derived('ways:' + relay?.id);
+  const alerts = $derived.by(() => {
+    const items = attention.data?.items ?? [];
+    const restore = relay?.restore;
+    const restoring = items.find(
+      (i) =>
+        i.kind === 'restore_in_progress' &&
+        i.relayId === relay?.id &&
+        i.since === restore?.startedAt &&
+        i.code === restore?.lastError &&
+        i.facts.purpose === restore?.purpose &&
+        i.facts.phase === restore?.phase &&
+        i.facts.attempt === restore?.attempt,
+    );
+    const groups = {
+      restore: restore
+        ? [
+            restoring
+              ? edgeAlert(restoring)
+              : alertFor(source, restore, 'Removing fronting', restorePhaseWords(restore.phase)),
+          ]
+        : [],
+      held: [] as ReturnType<typeof edgeAlert>[],
+      fresh: [] as ReturnType<typeof edgeAlert>[],
+      refused: [] as ReturnType<typeof edgeAlert>[],
+    };
+    // Two providers may refuse the same listener simultaneously. The relay
+    // read omits the provider, so pair each occurrence at most once.
+    const used = new Set<string>();
+    for (const h of holds) {
+      const group = h.code === 'cdn_refused' ? 'refused' : h.countries === null ? 'held' : 'fresh';
+      const kind =
+        group === 'refused'
+          ? 'cdn_refused'
+          : group === 'held'
+            ? 'auto_replace_held'
+            : 'fresh_name_blocked';
+      const id = `${kind}:${relay?.id}:${h.listenerId}`;
+      const item = items.find(
+        (i) =>
+          (i.id === id || i.id.startsWith(id + ':')) &&
+          !used.has(i.id) &&
+          i.since === h.at &&
+          i.code === h.code &&
+          JSON.stringify(i.facts.countries ?? []) === JSON.stringify(h.countries ?? []),
+      );
+      if (item) used.add(item.id);
+      const alert = item
+        ? edgeAlert(item)
+        : alertFor(source, h, codeLabel(kind), nameOfListener(h.listenerId));
+      if (!groups[group].some((a) => a.id === alert.id)) groups[group].push(alert);
+    }
+    return groups;
+  });
+  const allAlerts = $derived(Object.values(alerts).flat());
+  observeAlerts(
+    () => source,
+    () => (relay && !relayQ.isError ? allAlerts : null),
+  );
+  const pending = (group: keyof typeof alerts) =>
+    alerts[group].filter((item) => !prefs().has(item));
+  const acknowledged = $derived(allAlerts.filter((item) => prefs().has(item)));
   let resumeBusy = $state(false);
   async function resume(scope?: 'fresh') {
     if (!relay) return;
@@ -949,17 +1018,17 @@
     </section>
 
     {#if relay && (relay.restore || wholeHolds.length > 0 || freshLines.length > 0 || refusedLines.length > 0)}
-      <Card label="Action needed" level={3}>
-        {#if relay.restore}
+      <Card label={acknowledged.length === allAlerts.length ? 'Alerts' : 'Action needed'} level={3}>
+        {#if relay.restore && pending('restore').length}
           <ProblemRow
             severity={skipDirectOffered(relay.restore) ? 'warning' : 'info'}
             title="Removing fronting"
             fact={`${restorePhaseWords(relay.restore.phase)}.`}
             open={skipDirectOffered(relay.restore)}
-            body={skipDirectOffered(relay.restore) ? skipBody : undefined}
+            body={skipDirectOffered(relay.restore) || prefs().key ? skipBody : undefined}
           />
         {/if}
-        {#if wholeHolds.length > 0}
+        {#if pending('held').length}
           <ProblemRow
             severity="critical"
             title="Automatic replacement is held"
@@ -967,7 +1036,7 @@
             body={heldBody}
           />
         {/if}
-        {#if freshLines.length > 0}
+        {#if pending('fresh').length}
           <ProblemRow
             severity="warning"
             title={codeLabel('fresh_name_blocked')}
@@ -976,7 +1045,7 @@
             body={freshBody}
           />
         {/if}
-        {#if refusedLines.length > 0}
+        {#if pending('refused').length}
           <ProblemRow
             severity="info"
             title={codeLabel('cdn_refused')}
@@ -985,6 +1054,7 @@
             body={refusedBody}
           />
         {/if}
+        <Acknowledged items={acknowledged} />
       </Card>
     {/if}
 
@@ -1211,7 +1281,7 @@
 {/snippet}
 
 {#snippet skipBody()}
-  {#if relay?.restore}
+  {#if relay?.restore && skipDirectOffered(relay.restore)}
     <p class="m-0"><MoreText text={skipDirectHeldWords(relay.restore.lastError)} /></p>
     <div class="mt-2">
       <Button size="sm" variant="outline" onclick={() => (skipDirectOpen = true)}>
@@ -1219,12 +1289,14 @@
       </Button>
     </div>
   {/if}
+  <Acknowledge items={pending('restore')} />
 {/snippet}
 {#snippet heldBody()}
   <p class="m-0">{codeExplain('auto_replace_held')}</p>
   <div class="mt-2">
     <Button size="sm" disabled={resumeBusy} onclick={() => void resume()}>Resume</Button>
   </div>
+  <Acknowledge items={pending('held')} />
 {/snippet}
 {#snippet freshBody()}
   <p class="m-0">{codeExplain('fresh_name_blocked')}</p>
@@ -1238,14 +1310,16 @@
       Resume now
     </Button>
   </div>
+  <Acknowledge items={pending('fresh')} />
 {/snippet}
 {#snippet refusedBody()}
   <p class="m-0">{codeExplain('cdn_refused')}</p>
   {#if refusedLines.length > 1}
     <ul class="list-disc ps-5">
-      {#each refusedLines as line (line)}<li>{line}</li>{/each}
+      {#each refusedLines as line}<li>{line}</li>{/each}
     </ul>
   {/if}
+  <Acknowledge items={pending('refused')} />
 {/snippet}
 
 {#if relay}

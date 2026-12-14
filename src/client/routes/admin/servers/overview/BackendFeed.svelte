@@ -42,7 +42,7 @@
   import { needsYou, setupWords } from '../lib/words';
   import { ApiCallError } from '@client/lib/api';
   import { observation } from './dataAge';
-  import { oldestRead, unadoptedCount } from './overviewModel';
+  import { oldestRead, unadoptedNodes } from './overviewModel';
 
   interface Props {
     slug: string;
@@ -67,6 +67,10 @@
   const report = $derived.by((): BackendReport => {
     const canWrite = manageOn && writable && setUp;
     const t = tree.data;
+    const unadopted =
+      t && intents.data && canWrite && setup.data?.state === 'ready'
+        ? unadoptedNodes(t.nodes, intents.data.intents)
+        : [];
     const checks = [
       ['Enrollment', intents],
       ['Setup', setup],
@@ -91,10 +95,9 @@
         names: transports.data ? namesNeedsYou(transports.data) : [],
         portChanges: portChanges.data?.changes ?? [],
         ops: ops.data?.ops ?? [],
-        unadopted:
-          t && intents.data && canWrite && setup.data?.state === 'ready'
-            ? unadoptedCount(t.nodes, intents.data.intents)
-            : 0,
+        unadopted,
+        setupGeneration: setup.data?.generation,
+        readFailure: [tree.isError ? 'reload' : t?.state.errorCode, t?.state.observedAt],
         // As the Nodes page: "The panel could not be read" (cached nodes are not current).
         readFailed: tree.isError || t?.state.ok === false,
       },

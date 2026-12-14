@@ -45,16 +45,18 @@
   import AttentionList from '../../edges/components/AttentionList.svelte';
   import IssueRow from '../../edges/components/IssueRow.svelte';
   import type { AttentionItem } from '../../edges/lib/attention';
+  import Acknowledge from '../ui/Acknowledge.svelte';
+  import Acknowledged from '../ui/Acknowledged.svelte';
+  import { actionQueue, edgeAlert, overviewAlert } from '../lib/alerts';
+  import { useAcknowledgments } from '../lib/acknowledgments.svelte';
   import { codeOf } from '../lib/run';
   import { serverErrorWords } from '../lib/words';
   import { LATER_WORDS } from '../../edges/names/lib/transportWords';
   import {
     evidenceLink,
-    groupRows,
     groupScope,
     nextCheck,
     groupSubjects,
-    splitLater,
     type OverviewGroup,
     type OverviewRow,
     type RowAction,
@@ -88,8 +90,9 @@
 
   const uid = $props.id();
   const qc = useQueryClient();
-  const split = $derived(splitLater(rows));
-  const groups = $derived(groupRows(split.now));
+  const prefs = useAcknowledgments();
+  const queue = $derived(actionQueue(rows, prefs()));
+  const groups = $derived(queue.groups);
   let reviewing = $state<string | null>(null);
   let showAll = $state(false);
   const issues = $derived(panel ? groups.filter((g) => g.severity !== 'info') : groups);
@@ -178,7 +181,10 @@
   row: Extract<OverviewRow, { source: 'servers' | 'snis' | 'country' | 'provider' }>,
   nested: boolean,
 )}
-  {#snippet details()}<p>{row.detail}</p>{/snippet}
+  {#snippet details()}
+    {#if row.detail}<p>{row.detail}</p>{/if}
+    {#if !row.later}<Acknowledge items={[overviewAlert(row)]} compact={nested} />{/if}
+  {/snippet}
   {#snippet action()}{@render rowButton(row, nested)}{/snippet}
   <IssueRow
     severity={row.severity}
@@ -186,7 +192,7 @@
     subject={nested ? null : (row.chip?.label ?? null)}
     line={nested && !row.chip ? null : row.text}
     {nested}
-    details={row.detail ? details : undefined}
+    details={row.detail || (prefs().key && !row.later) ? details : undefined}
     action={row.action ? action : undefined}
   />
 {/snippet}
@@ -219,7 +225,7 @@
       {#if g.rows.length === 1 && (!panel || g.rows[0]?.source !== 'edge')}
         {@const row = g.rows[0]!}
         {#if row.source === 'edge'}
-          <AttentionList items={[row.item]} {onAction} layout="bare" />
+          <AttentionList items={[row.item]} {onAction} layout="bare" acknowledge="full" />
         {:else}
           {@render otherRow(row, false)}
         {/if}
@@ -249,11 +255,11 @@
             {#if links.length}
               <ul aria-label="Affected nodes" class="bg-background mt-2 divide-y rounded-lg border">
                 {#each links as { item, link } (item.id)}
-                  <li>
+                  <li class="flex flex-wrap items-center">
                     {#if link.href}
                       <Link
                         href={link.href}
-                        class="hover:bg-accent/50 focus-visible:ring-ring flex flex-wrap items-center justify-between gap-2 p-3 focus-visible:ring-2 focus-visible:ring-inset"
+                        class="hover:bg-accent/50 focus-visible:ring-ring flex min-w-0 flex-1 basis-56 flex-wrap items-center justify-between gap-2 p-3 focus-visible:ring-2 focus-visible:ring-inset"
                       >
                         <span class="min-w-[min(100%,9rem)] flex-1 wrap-anywhere">
                           <b class="text-foreground">
@@ -277,6 +283,9 @@
                         <p>{link.label}</p>
                       </div>
                     {/if}
+                    {#if items.length > 1}<div class="px-3">
+                        <Acknowledge items={[edgeAlert(item)]} compact />
+                      </div>{/if}
                   </li>
                 {/each}
               </ul>
@@ -286,6 +295,7 @@
                 items={others}
                 {onAction}
                 layout="nested"
+                acknowledge={items.length > 1 ? 'compact' : undefined}
                 sharedCode={kind.shared}
                 class="bg-background mt-2"
               />
@@ -299,6 +309,7 @@
               {/each}
             </ul>
           {/if}
+          <Acknowledge items={g.rows.map(overviewAlert)} />
         {/snippet}
         {#if panel}
           {@const open = reviewing === g.key}
@@ -345,9 +356,9 @@
         {/if}
       {/if}
     {/snippet}
-    {#if split.now.length === 0 && (edgeError || partial)}
+    {#if groups.length === 0 && (edgeError || partial || queue.acknowledged.length)}
       <!-- Nothing else to list; never "No action needed" while a source is unread. -->
-    {:else if split.now.length === 0}
+    {:else if groups.length === 0}
       <p
         class={cn(
           'text-muted-foreground text-sm',
@@ -398,10 +409,11 @@
         </ul>
       {/if}
     {/if}
-    {#if split.later.length > 0}
+    <Acknowledged items={queue.acknowledged.map(overviewAlert)} />
+    {#if queue.later.length > 0}
       {#snippet laterDetails()}
         <ul class="bg-background mt-1 divide-y rounded-md border">
-          {#each split.later as row (row.key)}
+          {#each queue.later as row (row.key)}
             {#if row.source !== 'edge'}
               <li>{@render otherRow(row, true)}</li>
             {/if}
@@ -419,8 +431,8 @@
           <IssueRow
             severity={null}
             title="For later"
-            count={split.later.length}
-            subject={groupSubjects({ rows: split.later })}
+            count={queue.later.length}
+            subject={groupSubjects({ rows: queue.later })}
             line={LATER_WORDS}
             details={laterDetails}
           />

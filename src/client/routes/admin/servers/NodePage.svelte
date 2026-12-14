@@ -770,6 +770,8 @@
       <OverviewTab
         {cells}
         problems={issues}
+        backend={slug ?? undefined}
+        nodeUuid={uuid}
         transportsHref={tabHref('transports')}
         waysHref={tabHref('ways')}
         edgeItems={service?.repair === 'rendering'

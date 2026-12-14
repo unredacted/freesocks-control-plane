@@ -507,6 +507,8 @@ export const offerable = (rows: readonly SniCandidateRow[]) => rows.filter(usabl
 // --- Servers home "Needs you" ---------------------------------------------------------------------
 
 export interface NamesAttention {
+  binding?: string;
+  generation?: number;
   key: string;
   text: string;
   /** The transport's name, the prefix of `text` ("<transport>: ..."). */
@@ -533,6 +535,7 @@ export function namesNeedsYou(view: SniTransportsView): NamesAttention[] {
   if (!view.switches.names) return out;
   for (const t of view.transports) {
     if (!t.list || !t.list.enabled) continue;
+    const identity = { binding: t.list.bindingId, generation: t.send?.generation };
     const c = t.list.counts;
     const first = t.nodes[0]?.nodeUuid ?? t.profileNodes[0]?.nodeUuid ?? undefined;
     // A step that would put SNIs on a port handing them to nobody says so, and waits for later.
@@ -542,6 +545,7 @@ export function namesNeedsYou(view: SniTransportsView): NamesAttention[] {
     // A send is refused until the router is on, whatever the switches say.
     if (c.toSend > 0 && t.list.needsRouter)
       out.push({
+        ...identity,
         transport: transportName(t.tag),
         key: `names-router:${t.transportUuid}`,
         text: `${transportName(t.tag)}: ${plural(c.toSend, 'checked SNI')} ${c.toSend === 1 ? 'waits' : 'wait'} for its router. Turn the router on from the SNI list.${nobody}`,
@@ -550,6 +554,7 @@ export function namesNeedsYou(view: SniTransportsView): NamesAttention[] {
       });
     else if (c.toSend > 0 && (!view.switches.backendChanges || !view.switches.backendSetUp))
       out.push({
+        ...identity,
         transport: transportName(t.tag),
         key: `names-blocked:${t.transportUuid}`,
         text: `${transportName(t.tag)}: ${plural(c.toSend, 'checked SNI')} cannot reach the nodes: ${
@@ -562,6 +567,7 @@ export function namesNeedsYou(view: SniTransportsView): NamesAttention[] {
       });
     else if (c.toSend > 0 && t.send?.phase !== 'writing')
       out.push({
+        ...identity,
         transport: transportName(t.tag),
         key: `names-send:${t.transportUuid}`,
         text: `${transportName(t.tag)}: ${plural(c.toSend, 'checked SNI')} to send to the node.${nobody}`,
@@ -573,6 +579,7 @@ export function namesNeedsYou(view: SniTransportsView): NamesAttention[] {
         if (n.waitingTest > 0)
           out.push({
             transport: transportName(t.tag),
+            ...identity,
             key: `names-test:${t.transportUuid}:${n.relaySlug}`,
             text: `${transportName(t.tag)} on ${n.nodeName}: ${plural(n.waitingTest, 'SNI')} ${n.waitingTest === 1 ? 'waits' : 'wait'} for a test.${n.autoTest?.state === 'testing' ? ' FCP is testing one now.' : ''}${n.serving ? '' : ' This node is not in service, so no member would get them.'}`,
             ...(n.nodeUuid ? { nodeUuid: n.nodeUuid } : {}),
@@ -581,6 +588,7 @@ export function namesNeedsYou(view: SniTransportsView): NamesAttention[] {
           });
     if (t.list.suggestions > 0)
       out.push({
+        ...identity,
         transport: transportName(t.tag),
         key: `names-suggest:${t.transportUuid}`,
         text: `${transportName(t.tag)}: ${plural(t.list.suggestions, 'suggested SNI')} to add.${nobody}`,
@@ -590,6 +598,7 @@ export function namesNeedsYou(view: SniTransportsView): NamesAttention[] {
     // Never quiet: the cover site stopped serving SNIs members may hold now.
     if (c.failing > 0)
       out.push({
+        ...identity,
         transport: transportName(t.tag),
         key: `names-failing:${t.transportUuid}`,
         text: `${transportName(t.tag)}: ${plural(c.failing, 'SNI')} no longer served by the cover site.`,

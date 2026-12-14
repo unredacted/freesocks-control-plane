@@ -1239,6 +1239,32 @@ describe('billing order poll route', () => {
   });
 });
 
+test('status gives each administrator a stable browser scope, never an automation token', async () => {
+  const t = convexTest(schema, modules);
+  const scope = async (headers: Record<string, string>) => {
+    const response = await t.fetch('/api/v1/admin/status', { headers });
+    expect(response.status).toBe(200);
+    return ((await response.json()) as { preferenceScope?: string }).preferenceScope;
+  };
+  const cookie = await adminCookie(t);
+  const first = await scope({ cookie });
+  expect(first).toMatch(/^[a-f0-9]{64}$/);
+  const user = await t.run((ctx) => ctx.db.query('adminUsers').first());
+  const sid = 'other-session';
+  await t.mutation(internal.sessions.create, {
+    sid,
+    kind: 'admin',
+    adminUserId: user!._id,
+    ttlMs: 3_600_000,
+  });
+  expect(await scope({ cookie: `fs_admin_session=${await signValue(sid, ADMIN_SIGN_KEY)}` })).toBe(
+    first,
+  );
+  expect(await scope({ cookie: await adminCookie(t) })).not.toBe(first);
+  const token = await insertToken(t, { subjectType: 'service', scopes: ['admin:status:read'] });
+  expect(await scope({ authorization: 'Bearer ' + token })).toBeUndefined();
+});
+
 describe('GET /api/admin/auth/status — cookie-only signed-in detection', () => {
   test('a PoP-bound admin session reports signedIn WITHOUT a PoP signature', async () => {
     const t = convexTest(schema, modules);

@@ -277,6 +277,31 @@ describe('buildNodeRows', () => {
     expect(rowMatches(row!, 'direct')).toBe(false);
   });
 
+  test('personal acknowledgment leaves the warning dot and independent node work intact', () => {
+    const slug = 'node-one';
+    const code = 'reality_refuses_clients';
+    const input = {
+      backends: [backend()],
+      origins: [origin(slug, panelNode('n-1'))],
+      statuses: new Map([
+        [slug, status({ kind: 'needs-you', dot: 'amber', code, attention: true })],
+      ]),
+      acknowledged: new Map([[slug, new Set([code])]]),
+    };
+    const [row] = buildNodeRows(input);
+    expect(row).toMatchObject({ dot: 'amber', attention: false });
+    expect(rowMatches(row!, 'attention')).toBe(false);
+    expect(
+      buildNodeRows({ ...input, backends: [backend({ nodes: [node({ online: false })] })] })[0],
+    ).toMatchObject({ dot: 'red', attention: true });
+    expect(buildNodeRows({ ...input, acknowledged: new Map() })[0]?.attention).toBe(true);
+    input.statuses.set(
+      slug,
+      status({ kind: 'needs-you', dot: 'red', code: 'offline', offline: 1 }),
+    );
+    expect(buildNodeRows(input)[0]?.attention).toBe(true);
+  });
+
   test('an origin made before node uuids were recorded joins by name', () => {
     const rows = buildNodeRows({
       backends: [backend()],
