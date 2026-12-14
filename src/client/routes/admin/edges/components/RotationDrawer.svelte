@@ -22,7 +22,8 @@
    *   relaySlug: string                     for invalidateRelay(qc, slug) on terminal / cancel
    *   relayId: string                       cancel is an origin-level call
    *   onClose: () => void
-   *   onOpenEdge?: (edgeId: string) => void makes the rotation's edge a button (e.g. swap to the edge drawer)
+   *   onOpenEdge?: (edgeId: string) => void makes the rotation's edge a button (e.g. swap to the edge drawer),
+   *                                         and a failed replace offers its target address the same way
    */
   import { createMutation, useQueryClient } from '@tanstack/svelte-query';
   import { toast } from 'svelte-sonner';
@@ -206,6 +207,18 @@
             issue={{ code: r.reason ?? r.outcome ?? r.phase }}
             tone={r.phase === 'failed' || r.phase === 'quarantined' ? 'blocker' : 'warning'}
           />
+          {#if r.kind === 'replace' && r.targetEdgeId && onOpenEdge && (r.phase === 'failed' || r.phase === 'rolled_back')}
+            {@const target = r.targetEdgeId}
+            <!-- The next step: the address it was meant to replace, where Replace is. -->
+            <div class="flex flex-wrap items-center gap-2 text-sm">
+              <span class="text-muted-foreground">
+                The address it was meant to replace is unchanged.
+              </span>
+              <Button size="sm" variant="outline" onclick={() => onOpenEdge(target)}>
+                Try again from the address
+              </Button>
+            </div>
+          {/if}
         {:else if r.terminal && r.standbyReason}
           <!-- Done, but the edge is still a standby: the pool kept it out. -->
           <CodeNote issue={{ code: r.standbyReason }} tone="warning" />

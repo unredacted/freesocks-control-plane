@@ -109,6 +109,7 @@
     {name}
     countries={data.countries}
     {marks}
+    relaySlug={data.edges.find((e) => e.edgeId === edgeId)?.relaySlug ?? null}
   />
 {:else if actions}
   <div class="flex flex-wrap items-center gap-x-4">{@render actions()}</div>

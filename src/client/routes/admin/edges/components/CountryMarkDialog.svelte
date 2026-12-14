@@ -14,6 +14,7 @@
    *   countries: string[]          the checked countries
    *   marks: CountryMarkRow[]      the marks on this address or location (any country)
    *   country?: string | null      preselect a country
+   *   relaySlug?: string | null    an address's node: marking it blocked offers "Replace it"
    */
   import { useQueryClient } from '@tanstack/svelte-query';
   import { toast } from 'svelte-sonner';
@@ -21,6 +22,8 @@
   import { Label } from '@client/components/ui/label';
   import { countryName } from '@client/lib/countries';
   import { invalidateCountries, setCountryMark } from '@client/lib/edgesApi';
+  import { router } from '@client/stores/router.svelte';
+  import { edgesPaths } from '../lib/routes';
   import type { CountryMarkRow } from '@shared/contracts/edges';
   import ActionConfirm from '../relay/ActionConfirm.svelte';
   import { MARK_WORDS } from '../lib/statusWords';
@@ -34,6 +37,7 @@
     countries: string[];
     marks: CountryMarkRow[];
     country?: string | null;
+    relaySlug?: string | null;
   }
   let {
     open = $bindable(false),
@@ -43,6 +47,7 @@
     countries,
     marks,
     country = null,
+    relaySlug = null,
   }: Props = $props();
   const uid = $props.id();
   const qc = useQueryClient();
@@ -88,10 +93,18 @@
     await setCountryMark({ scope, ref, country: picked, state });
     invalidateCountries(qc);
     const where = countryName(picked, 'en');
+    // Blocked there: the next step is a fresh address, one click away.
+    const replaceHref =
+      state === 'blocked' && scope === 'edge' && relaySlug
+        ? edgesPaths.relay(relaySlug, { tab: 'edges', edge: ref })
+        : null;
     toast.success(
       state === null
         ? `The checks decide for ${where} again.`
         : `Marked: ${MARK_WORDS[state].toLowerCase().replace('there', `in ${where}`)}.`,
+      replaceHref
+        ? { action: { label: 'Replace it', onClick: () => router.navigate(replaceHref) } }
+        : undefined,
     );
   }
 </script>

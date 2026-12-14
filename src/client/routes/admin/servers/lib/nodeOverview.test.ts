@@ -508,6 +508,8 @@ describe('the node’s own Action needed rows', () => {
       ['info', 'Transport setup incomplete'],
     ]);
     expect(warningCount(rows.map((r) => r.severity))).toBe(2);
+    // Each row links to where it is fixed: the machine, or its transports.
+    expect(rows.map((r) => r.tab)).toEqual(['advanced', 'transports', 'transports']);
     expect(
       nodeProblems({
         status: { dot: 'amber', sentence: 'No profile.' },

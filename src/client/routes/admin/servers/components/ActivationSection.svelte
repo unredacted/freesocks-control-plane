@@ -366,16 +366,19 @@
         />
       </div>
     {:else if canProtect && origin}
-      <p class="bg-card mt-3 rounded-md border p-3 text-sm">
-        <MoreText
-          text="Front again makes new addresses: test each one, then approve go-live. Without that, it goes live again through its edges below."
-        />
-      </p>
+      <div class="bg-card mt-3 space-y-3 rounded-md border p-3 text-sm">
+        <p>
+          <MoreText
+            text="Front again makes new addresses: test each one, then approve go-live. Without that, it goes live again through the addresses it has."
+          />
+        </p>
+        <Button size="sm" variant="outline" onclick={protect}>Front again</Button>
+      </div>
     {:else if canProtect}
       <div class="bg-card mt-3 space-y-3 rounded-md border p-3 text-sm">
         <p>
           <MoreText
-            text="Members reach this node through edge addresses. Front it from Edges, test each new address, then approve go-live there."
+            text="Members reach this node through provider addresses. Front it, test each new address, then approve go-live."
           />
         </p>
         <Button size="sm" onclick={protect}>Front this node</Button>

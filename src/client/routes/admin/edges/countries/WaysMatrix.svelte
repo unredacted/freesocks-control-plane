@@ -21,6 +21,7 @@
   import { ADDRESS_STATE } from './countryWords';
   import {
     cellCounts,
+    MATRIX_EMPTY,
     MATRIX_ROWS,
     matrixMore,
     networksChecked,
@@ -277,9 +278,7 @@
         </tbody>
       </table>
       {#if !failed && rows.length === 0}
-        <p class="text-muted-foreground p-4 text-sm">
-          No published addresses in this selection. Open a country to review its settings.
-        </p>
+        <p class="text-muted-foreground p-4 text-sm">{MATRIX_EMPTY}</p>
       {/if}
     </div>
     {#if more}
