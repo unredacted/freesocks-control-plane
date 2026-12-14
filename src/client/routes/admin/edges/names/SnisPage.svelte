@@ -1,11 +1,8 @@
 <script lang="ts">
   /**
    * Admin -> Servers -> SNIs (`/admin/servers/snis`; docs/edges.md "The
-   * page"): every SNI of every list, seen from one country. First what needs
-   * an operator (SniProblems: each row opens into its fix), then a row of
-   * flags picks the country (Everywhere, then the censored countries;
-   * `?country=`), then the SNIs in groups, each a card of rows with ONE pill
-   * and a cell per censored country (SniTable):
+   * page"): every SNI of every list, seen from one country. First what
+   * an operator can prioritize, then alternatives and exceptions.
    *
    *   Preferred    that country's order: numbered, drag or Up / Down to change
    *                it (saved at once, `PUT sni/preferences`)
@@ -67,6 +64,7 @@
     type SniProblem,
     type SniRow,
   } from './lib/snisModel';
+  import { orderRule, orderSaved, scopeName } from './lib/nameOutcome';
   import { snisReader } from './lib/snisReader.svelte';
   import {
     countryTab,
@@ -117,8 +115,10 @@
   // focus by being disabled). `before` is each country's order when its
   // first unsaved move was made.
   let saving = $state(false);
+  let savedFor = $state<string | null>(null);
   const before: Record<string, string[]> = {};
   async function saveOrder(cc: string, next: string[]) {
+    savedFor = null;
     if (!queued[cc]) before[cc] = orderOf(cc);
     queued = { ...queued, [cc]: next };
     if (saving) return;
@@ -129,7 +129,7 @@
         try {
           qc.setQueryData(sniPreferenceKeys.country(at), await putSniPreferences(at, list));
         } catch (e) {
-          toast.error(sniErrorWords(codeOf(e)));
+          toast.error(`Could not save the order for ${scopeName(at)}. ${sniErrorWords(codeOf(e))}`);
           queued = Object.fromEntries(Object.entries(queued).filter(([c]) => c !== at));
           delete before[at];
           continue;
@@ -138,7 +138,9 @@
         const was = before[at] ?? [];
         queued = Object.fromEntries(Object.entries(queued).filter(([c]) => c !== at));
         delete before[at];
+        savedFor = at;
         if (was.length !== list.length) toast.success(preferenceSavedWords(at, was, list));
+        else if (country !== at) toast.success(orderSaved(at));
       }
     } finally {
       saving = false;
@@ -149,13 +151,24 @@
 
   // --- the groups ------------------------------------------------------------------------------
   let view = $derived(snisView(names, shownPrefs, country, curated, read.ranks));
-  let filter = $state('');
-  const query = $derived(filter.trim().toLowerCase());
+  // Keep skipped ranks in the editable order. Omitting one on save would drop it.
+  const offered = $derived(
+    view.rows.preferred.filter(
+      (r) =>
+        r.page?.row.delivery.inUseOn &&
+        shownPrefs?.names.find((n) => n.name === r.name)?.state === 'active',
+    ),
+  );
+  const filter = searchParam('filter');
+  const query = $derived(filter.value.trim().toLowerCase());
   const match = (r: SniRow) => r.name.includes(query);
   const preferred = $derived(view.rows.preferred.filter(match));
   const PAGE = 50;
   let showAll = $state(false);
-  let usable = $derived(view.rows.usable.filter(match));
+  let usable = $derived(view.rows.usable.filter((r) => match(r) && r.page?.row.delivery.inUseOn));
+  const waiting = $derived(
+    view.rows.usable.filter((r) => match(r) && !r.page?.row.delivery.inUseOn),
+  );
   let usableShown = $derived(showAll ? usable : usable.slice(0, PAGE));
   let blocked = $derived(view.rows.blocked.filter(match));
   let idle = $derived(view.rows.idle.filter(match));
@@ -168,18 +181,12 @@
       !read.details.pending &&
       !read.details.error,
   );
-  const matched = $derived(preferred.length + usable.length + blocked.length + idle.length);
+  const matched = $derived(
+    preferred.length + usable.length + waiting.length + blocked.length + idle.length,
+  );
 
   // --- the sheet -------------------------------------------------------------------------------
   let open = $derived(sniParam.value || null);
-  let openPage = $derived(names.find((n) => n.row.name === open) ?? null);
-  let openPref = $derived(view.rows.preferred.find((p) => p.name === open) ?? null);
-  let openDetail = $derived(
-    read.details.details.find((d) => d.family.slug === openPage?.list.slug) ?? null,
-  );
-  let openPorts = $derived(openDetail?.bindings ?? []);
-  let openChecksFrom = $derived(openDetail?.vantage.enabled ? openDetail.vantage.countries : []);
-  let openState = $derived(shownPrefs?.names.find((n) => n.name === open)?.state ?? null);
 
   // --- fixes -----------------------------------------------------------------------------------
   let busy = $state(false);
@@ -239,6 +246,7 @@
       case 'add_suggestions':
       case 'turn_on':
       case 'details':
+        if (p.country && tabs.includes(p.country)) countryParam.value = p.country;
         sniParam.value = name;
         return;
     }
@@ -285,20 +293,26 @@
       {/snippet}
     </DropdownMenu.Trigger>
     <DropdownMenu.Content align="end">
-      <DropdownMenu.Item onSelect={() => (sniParam.value = r.name)}>Open</DropdownMenu.Item>
-      {#if prefs.data}
-        <DropdownMenu.Item
-          disabled={order.length >= MAX_SNI_PREFERENCES}
-          onSelect={() => void saveOrder(country, withPreferred(order, r.name))}
-        >
-          Prefer {inPlace(country)}
+      {#if !r.page?.row.delivery.inUseOn}
+        <DropdownMenu.Item onSelect={() => (sniParam.value = r.name)}>
+          Review before preferring
         </DropdownMenu.Item>
+      {:else}
+        <DropdownMenu.Item onSelect={() => (sniParam.value = r.name)}>Open</DropdownMenu.Item>
+        {#if prefs.data}
+          <DropdownMenu.Item
+            disabled={order.length >= MAX_SNI_PREFERENCES}
+            onSelect={() => void saveOrder(country, withPreferred(order, r.name))}
+          >
+            Prefer {inPlace(country)}
+          </DropdownMenu.Item>
+        {/if}
       {/if}
     </DropdownMenu.Content>
   </DropdownMenu.Root>
 {/snippet}
 
-<SnisHeader current="snis" />
+<SnisHeader current="snis" firstNames={emptyLists && lists > 0} />
 
 {#if read.config.isError}
   <p class="text-destructive text-sm">
@@ -314,7 +328,7 @@
 {:else if read.families.isError}
   <p class="text-destructive text-sm">{sniErrorWords(codeOf(read.families.error))}</p>
   <Button variant="outline" onclick={() => read.families.refetch()}>Retry</Button>
-{:else if lists > 0}
+{:else if lists > 0 || read.orders.some((o) => o.names.length)}
   {#if read.details.error}
     <div
       role="alert"
@@ -324,18 +338,7 @@
       <Button variant="outline" onclick={read.retryDetails}>Retry</Button>
     </div>
   {/if}
-  {#if read.problems.length}
-    <div class="mb-4"><SniProblems problems={read.problems} {busy} {onFix} /></div>
-  {/if}
-  {#if emptyLists}
-    <div class="bg-card rounded-xl border p-5 text-sm">
-      <h2 class="font-display text-base font-bold">Add the first names to your list</h2>
-      <p class="text-muted-foreground mt-1">
-        Use Add SNIs to paste hostnames, or Find more SNIs to search the cover site. Each name is
-        checked before members can use it.
-      </p>
-    </div>
-  {:else}
+  {#if !emptyLists}
     <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
       <div
         role="group"
@@ -365,7 +368,7 @@
         placeholder="Filter SNIs"
         aria-label="Filter SNIs"
         class="min-h-9 max-sm:min-h-11 w-full sm:w-56"
-        bind:value={filter}
+        bind:value={filter.value}
       />
     </div>
 
@@ -377,7 +380,12 @@
               ? `${matched} ${matched === 1 ? 'match' : 'matches'} ${inPlace(country)}`
               : 'No matching SNIs'}
           </span>
-          <Button variant="outline" size="sm" class="max-sm:min-h-11" onclick={() => (filter = '')}>
+          <Button
+            variant="outline"
+            size="sm"
+            class="max-sm:min-h-11"
+            onclick={() => (filter.value = '')}
+          >
             Clear filter
           </Button>
         </div>
@@ -385,11 +393,16 @@
       {#if !query || preferred.length || prefs.isError || prefs.isPending}
         <Card
           label={country === EVERYWHERE
-            ? 'Preferred everywhere'
-            : `Preferred in ${placeName(country)}`}
+            ? 'Everywhere fallback'
+            : `First choices in ${placeName(country)}`}
           icon={ListOrdered}
           count={preferred.length}
         >
+          {#snippet right()}
+            <span role="status" class="text-primary text-xs font-medium">
+              {queued[country] ? 'Saving…' : savedFor === country ? orderSaved(country) : ''}
+            </span>
+          {/snippet}
           {#if prefs.isPending}
             <div class="p-4"><Skeleton class="h-16 w-full" /></div>
           {:else if prefs.isError}
@@ -399,22 +412,38 @@
             </div>
           {:else if view.rows.preferred.length === 0}
             <p class="text-muted-foreground border-t px-4 py-4 text-sm">
-              No names preferred yet. Open a usable name and choose Prefer.
+              {country === EVERYWHERE
+                ? 'No fallback order. Choose a name below to prefer when no country preference applies.'
+                : `No order for ${placeName(country)}. Each connection falls back to Everywhere, then other usable names.`}
             </p>
           {:else}
             <div class="border-t">
-              <p class="text-muted-foreground px-4 pt-2 text-xs">
+              <div class="space-y-1 px-4 py-2 text-sm">
                 {#if query}
-                  Clear the filter to change the order.
+                  <p>Clear the filter to change the order.</p>
                 {:else}
-                  {country === EVERYWHERE
-                    ? 'This order fills gaps in country preferences and applies when the country is unknown.'
-                    : `Members in ${placeName(country)} get usable names in this order.`}
-                  {#if shownPrefs && preferred.length > 1}
-                    Order can vary within groups of {shownPrefs.spread}. Moves save immediately.
+                  {#if offered.length !== preferred.length}
+                    <p class="font-medium [overflow-wrap:anywhere]">
+                      {offered.length
+                        ? `In use · ${offered
+                            .slice(0, 3)
+                            .map((r) => r.name)
+                            .join(
+                              ', ',
+                            )}${offered.length > 3 ? ' and ' + (offered.length - 3) + ' more' : ''}`
+                        : 'No preferred name is available here.'}
+                    </p>
                   {/if}
+                  <p>
+                    {country === EVERYWHERE
+                      ? 'This order applies when the country is unknown or a connection has no usable country preference. Country blocks still apply.'
+                      : `Members in ${placeName(country)} get eligible names first on each connection. Unavailable names keep their place but are skipped.`}
+                  </p>
+                  <p class="text-muted-foreground text-xs">
+                    Moves save immediately. {shownPrefs ? orderRule(shownPrefs.spread) : ''}
+                  </p>
                 {/if}
-              </p>
+              </div>
               <SniTable
                 rows={preferred}
                 {curated}
@@ -428,7 +457,7 @@
         </Card>
       {/if}
       {#if !query || usable.length}
-        <Card label="Usable" icon={CircleCheck} count={usable.length}>
+        <Card label="Usable alternatives" icon={CircleCheck} count={usable.length}>
           {#if usable.length === 0}
             <p class="text-muted-foreground border-t px-4 py-4 text-sm">
               No other SNI is usable {inPlace(country)}.
@@ -453,8 +482,22 @@
           {/if}
         </Card>
       {/if}
+      {#if waiting.length}
+        <Card label="Awaiting delivery" icon={Hourglass} count={waiting.length}>
+          <p class="text-muted-foreground border-t px-4 py-2 text-sm">
+            No node offers these names yet. A preference alone cannot deliver them.
+          </p>
+          <SniTable
+            rows={waiting}
+            {curated}
+            label="Awaiting delivery"
+            onOpen={(n) => (sniParam.value = n)}
+            action={usableAction}
+          />
+        </Card>
+      {/if}
       {#if blocked.length}
-        <Card label="Blocked" icon={Ban} count={blocked.length} countTone="warn">
+        <Card label="Blocks and failed checks" icon={Ban} count={blocked.length} countTone="warn">
           <div class="border-t">
             <SniTable
               rows={blocked}
@@ -483,6 +526,9 @@
         </AdvancedFold>
       {/if}
 
+      {#if !query && read.problems.length}
+        <SniProblems problems={read.problems} {busy} {onFix} />
+      {/if}
       <AdvancedFold
         label="What a member gets"
         hint={country === EVERYWHERE ? 'sample' : placeName(country)}
@@ -501,17 +547,7 @@
   {/if}
 {/if}
 
-<NameSheet
-  name={open}
-  page={openPage}
-  {country}
-  {curated}
-  rank={openPref?.rank ?? null}
-  preferState={openPref ? openState : null}
-  ports={openPorts}
-  checksFrom={openChecksFrom}
-  onClose={() => (sniParam.value = null)}
-/>
+<NameSheet name={open} {read} {country} {saving} onClose={() => (sniParam.value = null)} />
 {#if fixing}
   <MoveNameDialog bind:open={moveOpen} slug={fixing.slug} names={[fixing.name]} />
 {/if}

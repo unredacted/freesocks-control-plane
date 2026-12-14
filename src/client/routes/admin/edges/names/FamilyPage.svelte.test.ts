@@ -152,6 +152,12 @@ describe("an SNI list's page follows the list's slug", () => {
     expect(dialog.textContent).toContain('Stop managing');
     expect(button('Remove')).toBeUndefined();
     expect(button('Review transports')).toBeTruthy();
+    expect(dialog.querySelector('[aria-label="Affected transports"] li')?.textContent).toContain(
+      'backend-a',
+    );
+    button('Review transports').click();
+    await settle();
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
   });
 
   test('the address it has now is left alone', async () => {
@@ -291,7 +297,7 @@ describe('its SNIs, and its pill', () => {
     ...over,
   });
 
-  test('the pill and the Blocked chip count the same SNIs', async () => {
+  test('the pill and the Unavailable chip count the same SNIs', async () => {
     answers[`${BASE}/families/fam-a`] = {
       ...detail('fam-a', 'Family A'),
       names: [
@@ -303,8 +309,8 @@ describe('its SNIs, and its pill', () => {
     };
     await mount('/admin/servers/snis/lists/fam-a', 'fam-a');
     const text = document.body.textContent?.replace(/\s+/g, ' ') ?? '';
-    expect(text).toContain('2 blocked');
-    const chip = button('Blocked2') ?? button('Blocked 2');
+    expect(text).toContain('2 unavailable');
+    const chip = button('Unavailable2') ?? button('Unavailable 2');
     expect(chip).toBeTruthy();
     chip.click();
     await settle(3);
@@ -312,6 +318,14 @@ describe('its SNIs, and its pill', () => {
       ...document.querySelectorAll('[role="table"] [role="rowgroup"] > [role="row"]'),
     ].map((r) => r.querySelector('button')?.textContent?.trim());
     expect(shown).toEqual(['gone.example', 'off.example']);
+    button('off.example').click();
+    await settle();
+    expect(router.pathname).toBe('/admin/servers/snis/lists/fam-a');
+    expect(router.searchParams.get('sni')).toBe('off.example');
+    document.querySelector<HTMLButtonElement>('[data-slot="sheet-close"]')!.click();
+    await settle();
+    expect(router.searchParams.has('sni')).toBe(false);
+    expect(document.querySelectorAll('[role="rowgroup"] > [role="row"]')).toHaveLength(2);
   });
 });
 

@@ -268,7 +268,16 @@ export function ctWords(r: SniHuntCtRow): string {
 
 /** What an import did. */
 export function huntImportWords(r: SniHuntImported): string {
-  const parts = [`${plural(r.added, 'SNI')} added`];
+  return tallyWords(r, `${plural(r.added, 'SNI')} added`);
+}
+
+/** Discovery creates candidates only. A known candidate and an existing list member differ. */
+export function discoveryWords(r: Omit<SniHuntImported, 'proposals'>): string {
+  return tallyWords(r, r.added ? plural(r.added, 'new candidate') : 'No new candidates');
+}
+
+function tallyWords(r: Omit<SniHuntImported, 'proposals'>, first: string): string {
+  const parts = [first];
   if (r.known) parts.push(`${r.known} already here`);
   if (r.inFamily) parts.push(`${r.inFamily} already in an SNI list`);
   if (r.ignored) parts.push(`${r.ignored} ignored before`);

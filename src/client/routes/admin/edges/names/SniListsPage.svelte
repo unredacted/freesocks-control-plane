@@ -1,7 +1,7 @@
 <script lang="ts">
   /**
    * SNIs -> SNI lists (`/admin/servers/snis/lists`): each SNI list as a card.
-   * Its head is the list's name and ONE pill (off, how many SNIs are blocked,
+   * Its head is the list's name and ONE pill (off, how many SNIs are unavailable,
    * not used yet, or how many work); under it which transports use it, on how
    * many nodes, and how many of its SNIs work in each censored country (amber
    * where some are blocked there). Then each transport that uses it: its name,
@@ -9,7 +9,7 @@
    * have them, and one pill. The whole card opens the list's page.
    *
    * Counts come from lib/snisModel.ts `listCard`, the same groups the list's
-   * page draws, so a card's "2 blocked" is the page's Blocked 2.
+   * page draws, so a card's "2 unavailable" is the page's Unavailable 2.
    */
   import { createQueries } from '@tanstack/svelte-query';
   import ChevronRight from '@lucide/svelte/icons/chevron-right';
@@ -83,7 +83,7 @@
 <SnisHeader current="lists" />
 
 {#if read.families.isPending}
-  <div class="grid gap-4 md:grid-cols-2">
+  <div class="grid gap-4 lg:grid-cols-2">
     <Skeleton class="h-48 w-full" /><Skeleton class="h-48 w-full" />
   </div>
 {:else if read.families.isError}
@@ -109,7 +109,7 @@
       </Button>
     </div>
   {/if}
-  <ul class="grid gap-4 md:grid-cols-2" aria-label="SNI lists">
+  <ul class="grid gap-4 lg:grid-cols-2" aria-label="SNI lists">
     {#each read.families.data?.families ?? [] as f (f.id)}
       {@const entry = cards.find((c) => c.card.slug === f.slug)}
       <li
@@ -151,7 +151,7 @@
             class="mt-3 flex flex-wrap gap-x-4 gap-y-1.5 px-4 text-sm sm:px-[18px]"
             aria-label="Usable by country"
           >
-            <li class="text-muted-foreground text-xs self-center">Usable</li>
+            <li class="text-muted-foreground text-xs self-center">Eligible by country</li>
             {#each entry.card.countries as c (c.cc)}
               <li class="inline-flex items-center gap-1.5" title={c.label}>
                 <Flag code={c.cc} size="sm" />
@@ -196,8 +196,10 @@
                   class="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1.5 px-4 py-2.5 text-sm sm:px-[18px]"
                 >
                   <span class="min-w-0">
-                    <span class="block truncate font-medium">{transportName(t.tag)}</span>
-                    <span class="text-muted-foreground block truncate text-xs">
+                    <span class="block [overflow-wrap:anywhere] font-medium">
+                      {transportName(t.tag)}
+                    </span>
+                    <span class="text-muted-foreground block [overflow-wrap:anywhere] text-xs">
                       {transportFacts(t, backend)}
                     </span>
                   </span>

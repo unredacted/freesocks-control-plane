@@ -1,28 +1,11 @@
 <script lang="ts">
-  /**
-   * One SNI in a right-hand sheet, opened from its line on the SNIs page:
-   * where it stands, its checks against the cover site, what is known about it
-   * in each censored country (who said so, and the checks' evidence), the
-   * ports and nodes that carry it, its history, then the actions: Prefer in,
-   * Block in, Allow off-network, Move to another list (MoveNameDialog, which
-   * also finds a list whose cover site serves it), Retire and Burn. A name
-   * marked as working that no member gets says so (strandedWords).
-   *
-   * Wording: ./lib/sniPageWords.ts (pure, unit-tested).
-   *
-   * Props:
-   *   name        the open SNI; null = closed
-   *   page        its row and list (null: no list holds it, e.g. a preferred name now gone)
-   *   country     the country bar's choice (`*` for Everywhere)
-   *   curated     the censored countries
-   *   rank        its place in the current country's order (null: not preferred here)
-   *   preferState the order's state for it here, when preferred
-   *   ports       its list's ports
-   *   checksFrom  countries its list's checks from inside run from
-   *   onClose
-   */
-  import { placeName } from './lib/snisModel';
-  import { createQueries, useQueryClient } from '@tanstack/svelte-query';
+  // Scope changes here affect both actions and leave the underlying list intact.
+  import { inPlace, placeName } from './lib/snisModel';
+  import { nameOutcome, scopeName } from './lib/nameOutcome';
+  import type { SnisReader } from './lib/snisReader.svelte';
+  import { cn } from '@client/lib/utils';
+  import ChevronRight from '@lucide/svelte/icons/chevron-right';
+  import { useQueryClient } from '@tanstack/svelte-query';
   import { toast } from 'svelte-sonner';
   import * as Sheet from '@client/components/ui/sheet';
   import { Button } from '@client/components/ui/button';
@@ -45,41 +28,35 @@
     invalidateSniPreferences,
     putSniPreferences,
     sniPreferenceKeys,
+    sniPreferencesQuery,
   } from '@client/lib/sniPreferencesApi';
   import {
     MAX_SNI_PREFERENCES,
     SNI_PREFERENCE_EVERYWHERE as EVERYWHERE,
-    type SniPreferenceState as PreferenceState,
   } from '../../../../../shared/contracts/sniPreferences';
   import { transportName } from '@client/lib/transportName';
-  import type { SniBinding } from '../../../../../shared/contracts/sni';
+  import type { SniFamilyDetail } from '../../../../../shared/contracts/sni';
   import ConfirmDialog from '../components/ConfirmDialog.svelte';
   import { edgesPaths } from '../lib/routes';
   import { drainLength } from '../simple/drainWords';
-  import StatusDot from '../simple/StatusDot.svelte';
   import MoveNameDialog from './MoveNameDialog.svelte';
   import { preferLines } from './lib/huntWords';
   import { MOVE_WORDS, nameActionWords, strandedWords } from './lib/listWords';
   import {
-    PREFERENCE_STATE_WORDS,
     checkSentence,
+    pageNames,
     countryTab,
     countryStates,
-    deliverySentence,
-    deliveryStatus,
     historyLines,
-    notUsableReason,
-    notUsableSentence,
     offNetworkChip,
     preferenceSavedWords,
     retireBody,
     siteSentence,
-    whereWords,
     withPreferred,
     withoutPreferred,
-    type PageName,
   } from './lib/sniPageWords';
   import {
+    ago,
     OFF_NETWORK_WORDS,
     offersUseAnyway,
     sniErrorWords,
@@ -91,74 +68,74 @@
 
   interface Props {
     name: string | null;
-    page: PageName | null;
+    read: SnisReader;
     country: string;
-    curated: readonly string[];
-    rank?: number | null;
-    preferState?: PreferenceState | null;
-    ports?: readonly SniBinding[];
-    /** Countries the checks from inside run from for its list (empty: off). */
-    checksFrom?: readonly string[];
+    listDetail?: SniFamilyDetail;
+    saving?: boolean;
     onClose: () => void;
   }
-  let {
-    name,
-    page,
-    country,
-    curated,
-    rank = null,
-    preferState = null,
-    ports = [],
-    checksFrom = [],
-    onClose,
-  }: Props = $props();
+  let { name, read, country, listDetail, saving = false, onClose }: Props = $props();
 
+  const curated = $derived(read.curated);
+  const detail = $derived(
+    listDetail ?? read.details.details.find((d) => d.names.some((n) => n.name === name)),
+  );
+  const page = $derived(
+    name && detail ? (pageNames([detail]).find((n) => n.row.name === name) ?? null) : null,
+  );
+  const ports = $derived(detail?.bindings ?? []);
+  const checksFrom = $derived(detail?.vantage.enabled ? detail.vantage.countries : []);
+  const loading = $derived(read.loading || (!page && read.details.pending));
+  const unavailable = $derived(!page && (read.families.isError || read.details.error));
   const qc = useQueryClient();
   const uid = $props.id();
   const codeOf = (e: unknown) => (e instanceof ApiCallError ? e.payload.error.code : null);
-  const SELECT = 'border-border bg-background min-h-9 rounded-md border px-2 py-1.5 text-sm';
   const edgeConfig = edgeConfigQuery();
   let drain = $derived(
     edgeConfig.data ? drainLength(edgeConfig.data.config.sniDrainMinutes) : 'the SNI drain time',
   );
 
   let row = $derived(page?.row ?? null);
-  let reason = $derived(page ? notUsableReason(page, country) : null);
-  let status = $derived(row ? deliveryStatus(row) : null);
-  // Every country's order (and Everywhere's), for its rank in each and the cap.
-  let orderCountries = $derived(name ? [EVERYWHERE, ...curated] : []);
-  const orders = createQueries(() => ({
-    queries: orderCountries.map((cc) => ({
-      queryKey: sniPreferenceKeys.country(cc),
-      queryFn: () => fetchSniPreferences(cc),
-      staleTime: 30_000,
-    })),
-    combine: (results) =>
-      Object.fromEntries(
-        results.flatMap((r) =>
-          r.data
-            ? [
-                [
-                  r.data.country,
-                  [...r.data.names].sort((a, b) => a.rank - b.rank).map((x) => x.name),
-                ],
-              ]
-            : [],
-        ),
-      ) as Record<string, string[]>,
-  }));
-  const rankIn = (cc: string): number | null => {
-    const at = name ? (orders[cc]?.indexOf(name) ?? -1) : -1;
-    return at >= 0 ? at + 1 : null;
-  };
-  let states = $derived(
+  let where = $state<string>(EVERYWHERE);
+  let returnName: string | null = null;
+  let content = $state<HTMLDivElement>();
+  $effect.pre(() => {
+    if (name) {
+      returnName = name;
+      where = country;
+    }
+  });
+
+  const prefs = sniPreferencesQuery(() => where);
+  const preference = $derived(prefs.data?.names.find((n) => n.name === name));
+  const preferFull = $derived(
+    !preference && (prefs.data?.names.length ?? 0) >= MAX_SNI_PREFERENCES,
+  );
+  const outcome = $derived(nameOutcome(page, where, preference?.state));
+  const blocked = $derived(
+    where !== EVERYWHERE &&
+      (row?.blockedIn.includes(where) || preference?.state === 'blocked_there'),
+  );
+  const states = $derived(
     row
       ? countryStates(
           row,
           curated,
-          new Map(curated.flatMap((cc) => (rankIn(cc) !== null ? [[cc, rankIn(cc)!]] : []))),
+          new Map(
+            read.orders.flatMap((order) =>
+              order.names
+                .filter((n) => n.name === name)
+                .map((n) => [order.country, n.rank] as const),
+            ),
+          ),
         )
       : [],
+  );
+  const selected = $derived(states.find((s) => s.cc === where));
+  const otherOrders = $derived(
+    read.orders.filter(
+      (order) => order.country !== where && order.names.some((n) => n.name === name),
+    ),
   );
   let history = $derived(row ? historyLines(row) : []);
   let offChip = $derived(row ? offNetworkChip(row) : null);
@@ -180,24 +157,9 @@
     }
   }
 
-  // --- the country choices: the bar's country first --------------------------------------------
-  let where = $state('');
-  let preferWhere = $state<string>(EVERYWHERE);
-  $effect.pre(() => {
-    // A new name or a new country tab starts from the bar's country again.
-    void name;
-    preferWhere = country;
-    where = country === EVERYWHERE ? (curated[0] ?? EVERYWHERE) : country;
-  });
-
-  // The chosen country's order is full and this name is not in it.
-  let preferFull = $derived(
-    (orders[preferWhere]?.length ?? 0) >= MAX_SNI_PREFERENCES && rankIn(preferWhere) === null,
-  );
-
   async function prefer(cc: string, on: boolean) {
     const n = name;
-    if (!n) return;
+    if (!n || busy || saving) return;
     const r = await run(async () => {
       const now = await fetchSniPreferences(cc);
       const before = [...now.names].sort((a, b) => a.rank - b.rank).map((x) => x.name);
@@ -205,7 +167,7 @@
       if (on && !before.includes(n) && before.length >= MAX_SNI_PREFERENCES)
         return { full: true as const };
       const after = on ? withPreferred(before, n) : withoutPreferred(before, n);
-      await putSniPreferences(cc, after);
+      qc.setQueryData(sniPreferenceKeys.country(cc), await putSniPreferences(cc, after));
       return { words: preferenceSavedWords(cc, before, after) };
     });
     if (r && 'full' in r) toast.error(fullWords(cc));
@@ -230,9 +192,12 @@
   async function judge(cc: string, state: 'blocked' | 'unknown') {
     const n = name;
     if (!n || !page) return;
+    if (busy || saving) return;
     const r = await run(() => judgeNames(page.list.slug, [n], cc, state));
     if (r !== null)
-      toast.success(state === 'blocked' ? `Blocked in ${cc}: ${n}.` : `No longer marked in ${cc}.`);
+      toast.success(
+        state === 'blocked' ? `Blocked ${inPlace(cc)}.` : `Block removed ${inPlace(cc)}.`,
+      );
   }
 
   let retireOpen = $state(false);
@@ -264,346 +229,480 @@
   // --- moving it -----------------------------------------------------------------------------
   let moveOpen = $state(false);
   let stranded = $derived(row ? strandedWords(row) : null);
+  const SUMMARY =
+    'flex min-h-12 cursor-pointer list-none items-center justify-between gap-2 p-3 font-semibold [&::-webkit-details-marker]:hidden';
+  const ARROW = 'text-muted-foreground size-4 shrink-0 group-open:rotate-90';
 </script>
 
 {#snippet section(title: string)}
-  <h3 class="text-sm font-semibold">{title}</h3>
+  <h3 class="font-display text-base font-bold">{title}</h3>
 {/snippet}
 
 <Sheet.Root
   open={name !== null}
-  onOpenChange={(o) => {
-    if (!o) onClose();
+  onOpenChange={(open) => {
+    if (!open) onClose();
   }}
 >
   <Sheet.Content
     side="right"
-    class="gap-0 sm:max-w-xl [overflow-wrap:anywhere] max-sm:[&_button]:min-h-11 max-sm:[&_select]:min-h-11 max-sm:[&_button]:whitespace-normal max-sm:[&_button]:h-auto [&_select]:max-w-full [&_button]:max-w-full"
+    class="gap-0 sm:max-w-[40rem] [overflow-wrap:anywhere] max-sm:[&_button]:min-h-11 max-sm:[&_button]:whitespace-normal max-sm:[&_button]:h-auto [&_button]:max-w-full"
+    onCloseAutoFocus={(event) => {
+      // A block or preference can move the row to a different table.
+      const target = Array.from(
+        document.querySelectorAll<HTMLButtonElement>('[data-sni-name]'),
+      ).find((el) => el.dataset.sniName === returnName);
+      if (target) {
+        event.preventDefault();
+        target.focus({ preventScroll: true });
+        target.scrollIntoView({ block: 'nearest' });
+      }
+    }}
   >
-    <Sheet.Header class="border-b pe-12">
-      <Sheet.Title class="font-mono break-all">{name ?? 'SNI'}</Sheet.Title>
-      <Sheet.Description>
-        {#if page?.list.router}
-          On the list {page.list.label}: each SNI is covered by its own site, and SNIs off the list
-          by {page.list.cover}.
-        {:else if page}
-          On the list {page.list.label}, cover site {page.list.cover}{page.list.network
-            ? `, on ${page.list.network}`
-            : ''}.
-        {:else}
-          No SNI list holds this name now.
-        {/if}
-      </Sheet.Description>
+    <Sheet.Header class="shrink-0 gap-1 border-b px-4 py-3 sm:px-5">
+      <Sheet.Title class="font-display pe-10 text-xl font-bold leading-tight">
+        {name ?? 'SNI'}
+      </Sheet.Title>
+      {#if page}
+        <Sheet.Description class="text-xs">
+          {page.list.label} · {page.list.router ? 'Default site' : 'Cover site'}
+          {page.list.cover}
+          {page.list.network ? ` · ${page.list.network}` : ''}
+        </Sheet.Description>
+      {:else}
+        <Sheet.Description class="sr-only">Name delivery and preferences</Sheet.Description>
+      {/if}
+      <div class="mt-1 flex items-center gap-3 text-sm">
+        <Label for={`${uid}-country`}>Country</Label>
+        <select
+          id={`${uid}-country`}
+          class="border-input bg-background min-h-11 min-w-0 max-w-full rounded-md border px-2 font-medium sm:min-h-9"
+          bind:value={where}
+          disabled={busy || loading || read.config.isError}
+          onchange={() => content?.scrollTo?.(0, 0)}
+        >
+          {#each read.tabs as cc (cc)}<option value={cc}>{scopeName(cc)}</option>{/each}
+        </select>
+      </div>
     </Sheet.Header>
-
-    <div class="flex-1 space-y-4 overflow-y-auto p-4 text-sm">
-      <section class="space-y-1" aria-label="Where it stands">
-        {#if rank !== null && preferState}
-          <p class="font-medium">Preferred {whereWords(country)}, number {rank}.</p>
-          {#if preferState !== 'active'}<p>{PREFERENCE_STATE_WORDS[preferState]}</p>{/if}
-        {/if}
-        {#if page && reason}
-          <p class="flex items-start gap-2">
-            <StatusDot dot="red" class="mt-1.5" />
-            <span>
-              {notUsableSentence(reason, page, country)}
-            </span>
-          </p>
-        {:else if row && status && (!preferState || preferState === 'active')}
-          <p class="flex items-start gap-2">
-            <StatusDot dot={status.dot} class="mt-1.5" />
-            <span>{deliverySentence(row)}</span>
-          </p>
-        {/if}
-        {#if stranded}
-          <p class="text-amber-700 dark:text-amber-400">{stranded}</p>
-        {/if}
-      </section>
-
-      {#if row && page}
-        <section class="space-y-1.5">
-          {@render section('Transports using this list')}
-          {#if ports.length === 0}
-            <p class="text-muted-foreground">No transport uses this list yet.</p>
-          {:else}
-            <ul class="space-y-1">
-              {#each ports as b (b.id)}
-                <li>
-                  {transportName(b.inboundTag)}
-                  <span class="text-muted-foreground">on {b.backendSlug}</span>
-                </li>
-              {/each}
-            </ul>
-            <p class="text-muted-foreground">
-              {row.delivery.nodes === 0
-                ? 'No node on these transports is fronted yet.'
-                : `Across all countries, members get this name on ${row.delivery.inUseOn} of ${row.delivery.nodes} ${row.delivery.nodes === 1 ? 'node' : 'nodes'}.`}
-            </p>
-          {/if}
-          <Link
-            href={edgesPaths.family(page.list.slug)}
-            class="text-primary inline-flex items-center max-sm:min-h-11 text-sm underline underline-offset-4"
-          >
-            Open {page.list.label}
-          </Link>
-        </section>
-      {/if}
-      <section class="space-y-3 bg-card rounded-lg border p-3" aria-label="Country preferences">
-        {@render section('Country preferences')}
-        <p class="text-muted-foreground text-xs">
-          Changes save immediately. A block takes priority over any preference in that country.
-        </p>
-        {#if curated.length > 0 || country === EVERYWHERE}
-          <div class="flex flex-wrap items-center gap-2">
-            <label class="sr-only" for={`${uid}-prefer`}>Country to prefer it in</label>
-            <select id={`${uid}-prefer`} bind:value={preferWhere} class={SELECT}>
-              <option value={EVERYWHERE}>Everywhere</option>
-              {#each curated as cc (cc)}<option value={cc}>{placeName(cc)}</option>{/each}
-            </select>
-            {#if rankIn(preferWhere) !== null}
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={busy}
-                onclick={() => prefer(preferWhere, false)}
-              >
-                Stop preferring
-              </Button>
-            {:else}
-              <Button
-                variant="default"
-                size="sm"
-                disabled={busy || !name || preferFull}
-                onclick={() => prefer(preferWhere, true)}
-              >
-                Prefer {whereWords(preferWhere)}
-              </Button>
-            {/if}
-            {#if preferFull}
-              <p class="text-muted-foreground basis-full text-xs">{fullWords(preferWhere)}</p>
-            {/if}
+    <div bind:this={content} class="min-h-0 flex-1 space-y-4 overflow-y-auto p-4 text-sm sm:p-5">
+      {#if loading}
+        <p role="status">Checking availability…</p>
+      {:else if unavailable || read.config.isError}
+        <p role="alert">Could not verify the country or list. Retry before changing preferences.</p>
+        <Button
+          variant="outline"
+          onclick={() => {
+            read.retryDetails();
+            if (read.families.isError) void read.families.refetch();
+            if (read.config.isError) void read.config.refetch();
+          }}
+        >
+          Retry
+        </Button>
+      {:else}
+        <section
+          aria-label="Availability"
+          class={cn(
+            'rounded-xl border p-3.5',
+            outcome.tone === 'unavailable'
+              ? 'border-destructive/30 bg-destructive/5'
+              : outcome.tone === 'waiting'
+                ? 'border-warning/30 bg-warning-soft'
+                : 'border-primary/25 bg-primary/5',
+          )}
+        >
+          <div aria-live="polite">
+            <h3
+              class={cn(
+                'font-display text-base font-bold',
+                outcome.tone === 'unavailable'
+                  ? 'text-destructive'
+                  : outcome.tone === 'available' && 'text-primary',
+              )}
+            >
+              {outcome.title}
+            </h3>
+            <p class="mt-1">{outcome.reason}</p>
           </div>
-        {/if}
-
-        {#if row && page}
-          {#if curated.length > 0}
-            <div class="flex flex-wrap items-center gap-2">
-              <label class="sr-only" for={`${uid}-block`}>Country to block it in</label>
-              <select id={`${uid}-block`} bind:value={where} class={SELECT}>
-                {#each curated as cc (cc)}<option value={cc}>{placeName(cc)}</option>{/each}
-              </select>
-              {#if row.blockedIn.includes(where)}
-                <Button
-                  variant="outline"
-                  size="sm"
-                  disabled={busy}
-                  onclick={() => judge(where, 'unknown')}
-                >
-                  Unblock in {where}
-                </Button>
-              {:else}
-                <Button
-                  variant="outline"
-                  size="sm"
-                  disabled={busy}
-                  onclick={() => judge(where, 'blocked')}
-                >
-                  Block in {where}
-                </Button>
-              {/if}
-            </div>
-          {/if}
-        {/if}
-      </section>
-      {#if row && page}
-        <section class="space-y-1.5">
-          {@render section('Checks')}
-          <p>{checkSentence(row)}</p>
-          {#if site}
-            <!-- A router list's SNI: off-network is per front, by its own site's network. -->
-            <p class={offChip ? 'text-amber-700 dark:text-amber-400' : ''}>{site}</p>
-            {#if row.useAnyway}
-              <p class="text-amber-700 dark:text-amber-400">
-                Allowed off-network by {row.useAnyway.by ?? 'an admin'}{row.useAnyway.reason
-                  ? `, "${row.useAnyway.reason}"`
-                  : ''}. Its own checks still apply.
-              </p>
-            {/if}
-            {#if row.useAnyway || offersUseAnyway(row)}
-              <div>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  disabled={busy}
-                  onclick={() => {
-                    offOn = !row.useAnyway;
-                    offReason = '';
-                    offOpen = true;
-                  }}
-                >
-                  {row.useAnyway ? OFF_NETWORK_WORDS.stop : OFF_NETWORK_WORDS.allow}
-                </Button>
-              </div>
-            {/if}
-          {:else if offChip && row.useAnyway}
-            <!-- Not allowed: the check's own sentence above says it already. -->
-            <p class="text-amber-700 dark:text-amber-400">
-              {offChip}: allowed by {row.useAnyway.by ?? 'an admin'}{row.useAnyway.reason
-                ? `, "${row.useAnyway.reason}"`
-                : ''}. The other checks still apply.
-            </p>
-          {/if}
-        </section>
-
-        <section class="space-y-1.5">
-          {@render section('By country')}
-          {#if states.length === 0}
-            <p class="text-muted-foreground">No censored country is on the list yet.</p>
-          {:else}
-            <ul class="divide-y rounded-md border">
-              {#each states as s (s.cc)}
-                {@const v = row.vantage.find((x) => x.country === s.cc)}
-                {@const said = v ? vantageSuggestionWords(v) : null}
-                <li class={s.cc === country ? 'bg-primary/5 px-2.5 py-1.5' : 'px-2.5 py-1.5'}>
-                  <p class="flex flex-wrap items-baseline gap-x-2">
-                    <span class="w-7 font-medium">{s.cc}</span>
-                    <span
-                      class={s.tone === 'blocked'
-                        ? 'text-destructive'
-                        : s.tone === 'works'
-                          ? 'text-emerald-700 dark:text-emerald-400'
-                          : s.tone === 'suspect'
-                            ? 'text-amber-700 dark:text-amber-400'
-                            : 'text-muted-foreground'}
-                    >
-                      {s.word}
-                    </span>
-                    {#if s.by}<span class="text-muted-foreground text-xs">
-                        by {s.by.toLowerCase()}
-                      </span>{/if}
-                    {#if s.rank !== null}
-                      <span class="text-muted-foreground text-xs">
-                        · preferred, number {s.rank}
-                      </span>
-                    {/if}
-                  </p>
-                  {#each s.evidence as line (line)}
-                    <p class="text-muted-foreground text-xs">{line}</p>
-                  {/each}
-                  {#if said}<p class="text-muted-foreground text-xs">{said}</p>{/if}
-                  {#if (v && (v.decision === 'suggest' || v.decision === 'conflict')) || checksFrom.includes(s.cc)}
-                    <p class="flex flex-wrap gap-x-3">
-                      {#if v && (v.decision === 'suggest' || v.decision === 'conflict')}
-                        <Button
-                          variant="link"
-                          size="sm"
-                          class="h-auto p-0 text-xs"
-                          disabled={busy}
-                          onclick={() => applyChecks(s.cc)}
-                        >
-                          {v.decision === 'conflict'
-                            ? v.provenance === 'list'
-                              ? 'Use the list instead'
-                              : 'Use the checks instead'
-                            : 'Apply what the checks suggest'}
-                        </Button>
-                      {/if}
-                      {#if checksFrom.includes(s.cc)}
-                        <Button
-                          variant="link"
-                          size="sm"
-                          class="h-auto p-0 text-xs"
-                          disabled={busy}
-                          onclick={() => checkFrom(s.cc)}
-                        >
-                          Check from there now
-                        </Button>
-                      {/if}
-                    </p>
-                  {/if}
-                </li>
-              {/each}
-            </ul>
-          {/if}
-          {#each preferLines(row) as line (line.text)}
-            <p class={line.doubt ? 'text-amber-700 dark:text-amber-400' : 'text-muted-foreground'}>
-              {line.text}
-            </p>
-          {/each}
-        </section>
-
-        {#if history.length > 0}
-          <section class="space-y-1.5">
-            {@render section('History')}
-            <ul class="text-muted-foreground space-y-0.5">
-              {#each history as line (line)}<li>{line}</li>{/each}
-            </ul>
-          </section>
-        {/if}
-      {/if}
-
-      {#if row && page}
-        <section class="space-y-3 border-t pt-4" aria-label="List actions">
-          {@render section('List actions')}
-          <p class="text-muted-foreground text-xs">
-            These changes apply across countries on {page.list.label}.
-          </p>
-          <!-- A router list's SNI has it under its checks, beside where its own site lives. -->
-          {#if !row.site && (row.useAnyway || offersUseAnyway(row))}
-            <div>
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={busy}
-                onclick={() => {
-                  offOn = !row.useAnyway;
-                  offReason = '';
-                  offOpen = true;
-                }}
-              >
-                {row.useAnyway ? OFF_NETWORK_WORDS.stop : OFF_NETWORK_WORDS.allow}
-              </Button>
-            </div>
-          {/if}
-
-          {#if row.status !== 'burned'}
-            <div>
-              <Button variant="outline" size="sm" disabled={busy} onclick={() => (moveOpen = true)}>
-                {stranded ? MOVE_WORDS.find : 'Move to another list'}
-              </Button>
-            </div>
-          {/if}
-
-          <div class="flex flex-wrap gap-2">
-            {#if row.status === 'retired'}
-              <Button variant="outline" size="sm" disabled={busy} onclick={() => act('reactivate')}>
-                Bring back
-              </Button>
-            {:else if row.status !== 'burned'}
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={busy}
-                onclick={() => (retireOpen = true)}
-              >
-                Retire
-              </Button>
-            {/if}
-            {#if row.status !== 'burned'}
-              <Button variant="outline" size="sm" disabled={busy} onclick={() => (burnOpen = true)}>
-                Block everywhere permanently
-              </Button>
-            {/if}
-            <Button variant="ghost" size="sm" disabled={busy} onclick={() => act('recheck')}>
+          {#if page && outcome.next === 'move'}
+            <Button class="mt-2" size="sm" disabled={busy} onclick={() => (moveOpen = true)}>
+              {MOVE_WORDS.find}
+            </Button>
+          {:else if page && outcome.next === 'check'}
+            <Button class="mt-2" size="sm" disabled={busy} onclick={() => act('recheck')}>
               Check again
             </Button>
+          {:else if page && outcome.next === 'list' && listDetail}
+            <Button class="mt-2" size="sm" onclick={onClose}>Return to list</Button>
+          {:else if page && outcome.next === 'list' && !listDetail}
+            <Button
+              class="mt-2 whitespace-normal max-sm:min-h-11"
+              size="sm"
+              href={edgesPaths.family(page.list.slug)}
+            >
+              Review list
+            </Button>
+          {:else if !page}
+            <Button class="mt-2 max-sm:min-h-11" size="sm" href={edgesPaths.sniLists()}>
+              Review SNI lists
+            </Button>
+          {/if}
+        </section>
+
+        {#if row && page}
+          <section class="space-y-2">
+            {@render section('Delivery')}
+            <div class="bg-card divide-y rounded-xl border">
+              <div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 p-3">
+                <div class="min-w-0">
+                  <p class="font-semibold">
+                    {ports.length === 1
+                      ? transportName(ports[0]!.inboundTag)
+                      : ports.length
+                        ? `${ports.length} transports`
+                        : 'No transports'}
+                  </p>
+                  <p class="text-muted-foreground text-xs">
+                    {row.delivery.inUseOn} of {row.delivery.nodes}
+                    {row.delivery.nodes === 1 ? 'node' : 'nodes'} delivering · all countries
+                  </p>
+                </div>
+                {#if !listDetail && outcome.next !== 'list'}
+                  <Link
+                    href={edgesPaths.family(page.list.slug)}
+                    class="text-primary inline-flex min-h-9 items-center text-xs font-semibold hover:underline max-sm:min-h-11"
+                  >
+                    Open {page.list.label}
+                  </Link>
+                {/if}
+              </div>
+              <details class="group">
+                <summary class={SUMMARY}>
+                  <span>
+                    Certificate check
+                    <span class="text-muted-foreground block text-xs font-normal">
+                      {row.checkedAt ? `Checked ${ago(row.checkedAt)}` : 'No check recorded'}
+                    </span>
+                  </span><ChevronRight class={ARROW} />
+                </summary>
+                <div class="space-y-2 px-3 pb-3">
+                  <p>{checkSentence(row)}</p>
+                  {#if site}
+                    <!-- A router list's SNI: off-network is per front, by its own site's network. -->
+                    <p class={offChip ? 'text-amber-700 dark:text-amber-400' : ''}>{site}</p>
+                    {#if row.useAnyway}
+                      <p class="text-amber-700 dark:text-amber-400">
+                        Allowed off-network by {row.useAnyway.by ?? 'an admin'}{row.useAnyway.reason
+                          ? `, "${row.useAnyway.reason}"`
+                          : ''}. Its own checks still apply.
+                      </p>
+                    {/if}
+                    {#if row.useAnyway || offersUseAnyway(row)}
+                      <div>
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          disabled={busy}
+                          onclick={() => {
+                            offOn = !row.useAnyway;
+                            offReason = '';
+                            offOpen = true;
+                          }}
+                        >
+                          {row.useAnyway ? OFF_NETWORK_WORDS.stop : OFF_NETWORK_WORDS.allow}
+                        </Button>
+                      </div>
+                    {/if}
+                  {:else if offChip && row.useAnyway}
+                    <!-- Not allowed: the check's own sentence above says it already. -->
+                    <p class="text-amber-700 dark:text-amber-400">
+                      {offChip}: allowed by {row.useAnyway.by ?? 'an admin'}{row.useAnyway.reason
+                        ? `, "${row.useAnyway.reason}"`
+                        : ''}. The other checks still apply.
+                    </p>
+                  {/if}
+
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={busy}
+                    onclick={() => act('recheck')}
+                  >
+                    Check again
+                  </Button>
+                </div>
+              </details>
+            </div>
+          </section>
+        {/if}
+
+        <section class="space-y-2" aria-label="Country preferences">
+          {@render section('Preferences')}
+          <div class="bg-card divide-y rounded-xl border">
+            <div class="space-y-2 p-3">
+              <p class="font-semibold">
+                {scopeName(where)}
+                {#if preference}<span class="text-muted-foreground ms-1 text-xs font-medium">
+                    Preferred · #{preference.rank}
+                  </span>{/if}
+              </p>
+              {#if selected}
+                <p class="text-muted-foreground text-xs">
+                  {#if row?.operatorProvenIn.includes(where) && !blocked}
+                    Marked working by you
+                  {:else if selected.tone === 'none'}
+                    No country mark
+                  {:else}
+                    {selected.word}{selected.by ? ` by ${selected.by.toLowerCase()}` : ''}
+                  {/if}
+                </p>
+              {:else if where === EVERYWHERE && row}
+                <p class="text-muted-foreground text-xs">
+                  Fallback order only. Choose a country to block this name.
+                </p>
+              {/if}
+              {#if prefs.isError}
+                <p role="alert">
+                  Could not read this order. <Button
+                    size="sm"
+                    variant="outline"
+                    onclick={() => prefs.refetch()}
+                  >
+                    Retry
+                  </Button>
+                </p>
+              {:else if prefs.isPending}
+                <p role="status">Reading this order…</p>
+              {:else if preferFull}
+                <p class="text-muted-foreground text-xs">{fullWords(where)}</p>
+              {:else if outcome.tone !== 'available' && (preference || page) && !outcome.retained}
+                <p class="text-sm font-medium">
+                  {preference
+                    ? 'Rank saved · currently ineffective'
+                    : 'Prefer saves a rank for later. It cannot override this restriction.'}
+                </p>
+              {/if}
+              <div class="flex flex-wrap gap-2">
+                {#if preference || page}
+                  <Button
+                    variant={preference || outcome.tone !== 'available' ? 'outline' : 'default'}
+                    size="sm"
+                    aria-disabled={busy}
+                    disabled={saving || !prefs.isSuccess || preferFull}
+                    onclick={() => prefer(where, !preference)}
+                  >
+                    {preference ? 'Stop preferring' : `Prefer ${inPlace(where)}`}
+                  </Button>
+                {/if}
+                {#if row && where !== EVERYWHERE}
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    aria-disabled={busy}
+                    disabled={saving}
+                    onclick={() => judge(where, blocked ? 'unknown' : 'blocked')}
+                  >
+                    {`${blocked ? 'Unblock' : 'Block'} ${inPlace(where)}`}
+                  </Button>
+                {/if}
+              </div>
+              <p class="text-muted-foreground text-xs">
+                Changes save immediately for {scopeName(where)}.
+              </p>
+            </div>
+            {#if row && states.length}
+              <details class="group">
+                <summary class={SUMMARY}>
+                  <span>
+                    Other countries and checks
+                    <span class="text-muted-foreground block text-xs font-normal">
+                      {otherOrders.length
+                        ? `Also preferred in ${otherOrders.map((v) => scopeName(v.country)).join(', ')}`
+                        : 'Compare marks and preferences'}
+                    </span>
+                  </span><ChevronRight class={ARROW} />
+                </summary>
+                <div class="space-y-2 px-3 pb-3">
+                  {#if where !== EVERYWHERE}
+                    {@const fallback = read.orders
+                      .find((o) => o.country === EVERYWHERE)
+                      ?.names.find((n) => n.name === name)}
+                    {#if fallback}<p>Everywhere · preferred, number {fallback.rank}</p>{/if}
+                  {/if}
+                  <ul class="divide-y rounded-md border">
+                    {#each states as s (s.cc)}
+                      {@const v = row.vantage.find((x) => x.country === s.cc)}
+                      {@const said = v ? vantageSuggestionWords(v) : null}
+                      <li class={s.cc === where ? 'bg-primary/5 px-2.5 py-1.5' : 'px-2.5 py-1.5'}>
+                        <p class="flex flex-wrap items-baseline gap-x-2">
+                          <span class="font-medium">{placeName(s.cc)}</span>
+                          <span
+                            class={s.tone === 'blocked'
+                              ? 'text-destructive'
+                              : s.tone === 'works'
+                                ? 'text-emerald-700 dark:text-emerald-400'
+                                : s.tone === 'suspect'
+                                  ? 'text-amber-700 dark:text-amber-400'
+                                  : 'text-muted-foreground'}
+                          >
+                            {s.word}
+                          </span>
+                          {#if s.by}<span class="text-muted-foreground text-xs">
+                              by {s.by.toLowerCase()}
+                            </span>{/if}
+                          {#if s.rank !== null}
+                            <span class="text-muted-foreground text-xs">
+                              · preferred, number {s.rank}
+                            </span>
+                          {/if}
+                        </p>
+                        {#each s.evidence as line (line)}
+                          <p class="text-muted-foreground text-xs">{line}</p>
+                        {/each}
+                        {#if said}<p class="text-muted-foreground text-xs">{said}</p>{/if}
+                        {#if (v && (v.decision === 'suggest' || v.decision === 'conflict')) || checksFrom.includes(s.cc)}
+                          <p class="flex flex-wrap gap-x-3">
+                            {#if v && (v.decision === 'suggest' || v.decision === 'conflict')}
+                              <Button
+                                variant="link"
+                                size="sm"
+                                class="h-auto p-0 text-xs"
+                                disabled={busy}
+                                onclick={() => applyChecks(s.cc)}
+                              >
+                                {v.decision === 'conflict'
+                                  ? v.provenance === 'list'
+                                    ? 'Use the list instead'
+                                    : 'Use the checks instead'
+                                  : 'Apply what the checks suggest'}
+                              </Button>
+                            {/if}
+                            {#if checksFrom.includes(s.cc)}
+                              <Button
+                                variant="link"
+                                size="sm"
+                                class="h-auto p-0 text-xs"
+                                disabled={busy}
+                                onclick={() => checkFrom(s.cc)}
+                              >
+                                Check from there now
+                              </Button>
+                            {/if}
+                          </p>
+                        {/if}
+                      </li>
+                    {/each}
+                  </ul>
+                  {#each preferLines(row) as line (line.text)}
+                    <p
+                      class={line.doubt
+                        ? 'text-amber-700 dark:text-amber-400'
+                        : 'text-muted-foreground'}
+                    >
+                      {line.text}
+                    </p>
+                  {/each}
+                </div>
+              </details>
+            {/if}
           </div>
         </section>
+        {#if row && page}
+          <details class="bg-card group rounded-xl border">
+            <summary class={SUMMARY}>
+              History and list actions <ChevronRight class={ARROW} />
+            </summary>
+            <div class="space-y-3 px-3 pb-3">
+              {#if history.length}
+                <ul class="text-muted-foreground space-y-1">
+                  {#each history as line (line)}<li>{line}</li>{/each}
+                </ul>
+              {/if}
+              {#if ports.length}
+                <p class="font-medium">Transports using {page.list.label}</p>
+                <ul class="text-muted-foreground space-y-1">
+                  {#each ports as b (b.id)}<li>
+                      {transportName(b.inboundTag)} · {b.backendSlug}
+                    </li>{/each}
+                </ul>
+              {/if}
+              <section class="space-y-3 border-t pt-4" aria-label="List actions">
+                {@render section('List actions')}
+                <p class="text-muted-foreground text-xs">
+                  These changes apply across countries on {page.list.label}.
+                </p>
+                <!-- A router list's SNI has it under its checks, beside where its own site lives. -->
+                {#if !row.site && (row.useAnyway || offersUseAnyway(row))}
+                  <div>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      disabled={busy}
+                      onclick={() => {
+                        offOn = !row.useAnyway;
+                        offReason = '';
+                        offOpen = true;
+                      }}
+                    >
+                      {row.useAnyway ? OFF_NETWORK_WORDS.stop : OFF_NETWORK_WORDS.allow}
+                    </Button>
+                  </div>
+                {/if}
+
+                {#if row.status !== 'burned'}
+                  <div>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      disabled={busy}
+                      onclick={() => (moveOpen = true)}
+                    >
+                      {stranded ? MOVE_WORDS.find : 'Move to another list'}
+                    </Button>
+                  </div>
+                {/if}
+
+                <div class="flex flex-wrap gap-2">
+                  {#if row.status === 'retired'}
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      disabled={busy}
+                      onclick={() => act('reactivate')}
+                    >
+                      Bring back
+                    </Button>
+                  {:else if row.status !== 'burned'}
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      disabled={busy}
+                      onclick={() => (retireOpen = true)}
+                    >
+                      Retire
+                    </Button>
+                  {/if}
+                  {#if row.status !== 'burned'}
+                    <Button
+                      variant="outline"
+                      class="text-destructive"
+                      size="sm"
+                      disabled={busy}
+                      onclick={() => (burnOpen = true)}
+                    >
+                      Block everywhere permanently
+                    </Button>
+                  {/if}
+                </div>
+              </section>
+            </div>
+          </details>
+        {/if}
       {/if}
     </div>
   </Sheet.Content>
 </Sheet.Root>
-
 <ConfirmDialog
   bind:open={retireOpen}
   title={`Retire ${name ?? 'this SNI'}?`}

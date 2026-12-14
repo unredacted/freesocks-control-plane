@@ -151,10 +151,10 @@
   </span>
 {/snippet}
 
-<div class="overflow-x-auto text-sm" role="table" aria-label={label}>
+<div class="@container overflow-x-auto text-sm" role="table" aria-label={label}>
   <div
     role="row"
-    class="text-muted-foreground hidden items-center gap-x-3 border-b px-4 py-2 text-[11px] font-semibold tracking-wide uppercase sm:grid"
+    class="text-muted-foreground hidden items-center gap-x-3 border-b px-4 py-2 text-[11px] font-semibold tracking-wide uppercase @min-[43rem]:grid"
     style:grid-template-columns={cols}
   >
     {#if ordered}<span role="columnheader">Order</span>{/if}
@@ -173,7 +173,7 @@
         role="row"
         animate:flip={{ duration: flipMs }}
         class={cn(
-          'bg-card grid grid-cols-12 items-center gap-y-1 px-4 py-2 sm:gap-x-3 sm:py-2.5 sm:[grid-template-columns:var(--cols)]',
+          'bg-card grid grid-cols-12 items-center gap-y-1 px-4 py-2 @min-[43rem]:gap-x-3 @min-[43rem]:py-2.5 @min-[43rem]:[grid-template-columns:var(--cols)]',
           dragOver === i && dragFrom !== i && 'ring-primary ring-2 ring-inset',
           dragFrom === i && 'opacity-50',
         )}
@@ -190,13 +190,13 @@
         }}
       >
         {#if ordered}
-          <span role="cell" class="hidden items-center gap-1 sm:flex">
+          <span role="cell" class="hidden items-center gap-1 @min-[43rem]:flex">
             <span
               role="button"
               tabindex={0}
               draggable={true}
               aria-label={`Move ${r.name}: drag, or use the arrow keys`}
-              class="text-muted-foreground hover:text-foreground focus-visible:ring-ring/50 hidden size-7 shrink-0 cursor-grab items-center justify-center rounded-sm outline-none focus-visible:ring-3 sm:flex"
+              class="text-muted-foreground hover:text-foreground focus-visible:ring-ring/50 hidden size-7 shrink-0 cursor-grab items-center justify-center rounded-sm outline-none focus-visible:ring-3 @min-[43rem]:flex"
               ondragstart={(e) => {
                 dragFrom = i;
                 e.dataTransfer?.setData('text/plain', r.name);
@@ -217,12 +217,12 @@
             </span>
           </span>
         {/if}
-        <span role="cell" class="min-w-0 max-sm:col-span-7">
+        <span role="cell" class="min-w-0 @max-[43rem]:col-span-7">
           {#if r.rank}
             <span
               class={cn(
                 'bg-primary/15 text-primary me-1.5 inline-flex h-5 min-w-5 items-center justify-center rounded-full px-1 align-middle font-mono text-[11px] font-semibold tabular-nums',
-                ordered && 'sm:hidden',
+                ordered && '@min-[43rem]:hidden',
               )}
               aria-hidden="true"
             >
@@ -232,10 +232,11 @@
           <button
             type="button"
             class={cn(
-              'focus-visible:ring-ring/50 max-w-full max-sm:min-h-11 break-all rounded-sm text-start text-primary font-medium align-middle font-mono text-[13px] outline-none hover:underline focus-visible:ring-3',
+              'focus-visible:ring-ring/50 max-w-full @max-[43rem]:min-h-11 break-all rounded-sm text-start text-primary font-medium align-middle font-mono text-[13px] outline-none hover:underline focus-visible:ring-3',
               r.rank ? 'inline-block max-w-[calc(100%-2rem)]' : 'block',
-              ordered && 'sm:block sm:max-w-full',
+              ordered && '@min-[43rem]:block @min-[43rem]:max-w-full',
             )}
+            data-sni-name={r.name}
             onclick={() => onOpen(r.name)}
           >
             {r.name}
@@ -244,36 +245,38 @@
             <span class="text-muted-foreground block truncate text-xs">{r.page.list.label}</span>
           {/if}
         </span>
-        <span role="cell" class="min-w-0 max-sm:col-span-5 max-sm:justify-self-end">
+        <span role="cell" class="min-w-0 @max-[43rem]:col-span-5 @max-[43rem]:justify-self-end">
           <StatusPill
-            class="max-sm:h-auto max-sm:min-h-6 max-sm:whitespace-normal max-sm:[&>span:last-child]:text-clip max-sm:[&>span:last-child]:whitespace-normal"
+            class="@max-[43rem]:h-auto @max-[43rem]:min-h-6 @max-[43rem]:whitespace-normal @max-[43rem]:[&>span:last-child]:text-clip @max-[43rem]:[&>span:last-child]:whitespace-normal"
             kind={r.pill.kind}
             label={r.pill.label}
           />
         </span>
         {#each r.cells as c (c.cc)}
-          <span role="cell" class="hidden justify-center sm:flex">{@render cell(c, false)}</span>
+          <span role="cell" class="hidden justify-center @min-[43rem]:flex">
+            {@render cell(c, false)}
+          </span>
         {/each}
         {#if r.cells.length < curated.length}
           {#each curated.slice(r.cells.length) as cc (cc)}
-            <span role="cell" class="hidden sm:block"></span>
+            <span role="cell" class="hidden @min-[43rem]:block"></span>
           {/each}
         {/if}
         {#if action || ordered}
           <span
             role="cell"
             class={cn(
-              'flex items-center justify-end gap-0.5 max-sm:col-end-13 max-sm:row-start-2 max-sm:-me-2',
-              ordered ? 'max-sm:col-start-7' : 'max-sm:col-start-11',
+              'flex items-center justify-end gap-0.5 @max-[43rem]:col-end-13 @max-[43rem]:row-start-2 @max-[43rem]:-me-2',
+              ordered ? '@max-[43rem]:col-start-7' : '@max-[43rem]:col-start-11',
             )}
           >
             {#if ordered}
               <Button
                 variant="ghost"
                 size="icon-sm"
-                class="max-sm:size-11"
+                class="@max-[43rem]:size-11 aria-disabled:opacity-50"
                 aria-label={`Move ${r.name} up`}
-                disabled={i === 0}
+                aria-disabled={i === 0}
                 onclick={() => move(i, -1)}
               >
                 <ChevronUp class="size-4" />
@@ -281,9 +284,9 @@
               <Button
                 variant="ghost"
                 size="icon-sm"
-                class="max-sm:size-11"
+                class="@max-[43rem]:size-11 aria-disabled:opacity-50"
                 aria-label={`Move ${r.name} down`}
-                disabled={i === rows.length - 1}
+                aria-disabled={i === rows.length - 1}
                 onclick={() => move(i, 1)}
               >
                 <ChevronDown class="size-4" />
@@ -296,7 +299,7 @@
           <span
             role="cell"
             class={cn(
-              'row-start-2 flex flex-wrap gap-x-1.5 gap-y-1 sm:hidden',
+              'row-start-2 flex flex-wrap gap-x-1.5 gap-y-1 @min-[43rem]:hidden',
               ordered
                 ? 'col-span-6 max-[370px]:grid max-[370px]:grid-cols-2'
                 : action

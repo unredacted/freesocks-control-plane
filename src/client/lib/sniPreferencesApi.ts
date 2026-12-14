@@ -23,10 +23,15 @@ export const sniPreferenceKeys = {
 };
 
 export const sniPreferencesQuery = (country: () => string) =>
-  createQuery(() => ({
-    queryKey: sniPreferenceKeys.country(country()),
-    queryFn: () => fetchSniPreferences(country()),
-  }));
+  createQuery(() => {
+    // A previous country's order can refetch after the sheet changes scope.
+    // Always fetch the country that owns this cache entry.
+    const cc = country();
+    return {
+      queryKey: sniPreferenceKeys.country(cc),
+      queryFn: () => fetchSniPreferences(cc),
+    };
+  });
 
 /** After a write: the order itself, and every country (a name's state can move with it). */
 export function invalidateSniPreferences(qc: QueryClient): void {

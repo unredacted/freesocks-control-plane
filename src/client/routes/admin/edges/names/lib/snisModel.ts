@@ -120,7 +120,7 @@ export const SNI_GROUPS: readonly SniGroup[] = ['preferred', 'usable', 'blocked'
 export const GROUP_LABEL: Record<SniGroup, string> = {
   preferred: 'Preferred',
   usable: 'Usable',
-  blocked: 'Blocked',
+  blocked: 'Unavailable',
   idle: 'Not in use',
 };
 
@@ -220,16 +220,21 @@ export function snisView(
   });
   const cells = (p: PageName | null) => (p ? countryCells(p.row, curated, ranks) : []);
   const rows: Record<SniGroup, SniRow[]> = { preferred: [], usable: [], blocked: [], idle: [] };
-  for (const p of g.preferred)
+  for (const p of g.preferred) {
+    const reason = p.page && notUsableReason(p.page, cc);
     rows.preferred.push({
       ...empty(),
       name: p.name,
       page: p.page,
       group: 'preferred',
-      pill: preferredPill(p.state, p.page),
+      pill:
+        p.state === 'unusable' && reason
+          ? notUsablePill(reason, cc)
+          : preferredPill(p.state, p.page),
       rank: p.rank,
       cells: cells(p.page),
     });
+  }
   for (const u of g.usable)
     rows.usable.push({
       ...empty(),
@@ -464,7 +469,7 @@ export function listView(
         name: p.row.name,
         page: p,
         group: 'preferred',
-        pill: { kind: 'ok', label: 'Preferred' },
+        pill: usablePill(p.row),
         rank: null,
         cells,
       });
@@ -534,10 +539,10 @@ export function usedByWords(bindings: number, read: { transports: number; nodes:
 /** The list's one pill: off, then blocked SNIs, then not used, else how many work. */
 export function listPill(enabled: boolean, bindings: number, view: SnisView): Pill {
   if (!enabled) return { kind: 'muted', label: 'Off' };
-  if (view.counts.blocked > 0) return { kind: 'warn', label: `${view.counts.blocked} blocked` };
+  if (view.counts.blocked > 0) return { kind: 'warn', label: `${view.counts.blocked} unavailable` };
   if (bindings === 0) return { kind: 'muted', label: 'Not used yet' };
   const works = view.counts.preferred + view.counts.usable;
-  return { kind: works > 0 ? 'ok' : 'warn', label: `${works} work` };
+  return { kind: works > 0 ? 'ok' : 'warn', label: `${works} eligible` };
 }
 
 export function listCard(

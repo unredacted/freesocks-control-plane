@@ -6,7 +6,7 @@ import { mountWithQuery } from '../../../../testing/mountWithQuery';
 import SnisPage from './SnisPage.svelte';
 
 /**
- * The SNIs view: Action needed, a country bar, then Preferred (that
+ * The SNIs view: a country bar, then Preferred (that
  * country's order, saved whole on every move), Usable (Prefer in each row's menu) and
  * Blocked, one pill each. A server without the order still shows the names.
  * The problem count is one number wherever it shows.
@@ -65,6 +65,11 @@ const family = {
 
 const reads: string[] = [];
 const answers: Record<string, unknown> = {};
+const post = vi.hoisted(() =>
+  vi
+    .fn<(path: string, body: unknown) => Promise<unknown>>()
+    .mockRejectedValue(new Error('no writes')),
+);
 const puts: Array<{ path: string; body: unknown }> = [];
 let hold: Promise<void> | null = null;
 
@@ -87,7 +92,7 @@ vi.mock('@client/lib/api', async (importOriginal) => {
               ),
             );
       },
-      post: () => Promise.reject(new Error('no writes')),
+      post,
       patch: () => Promise.reject(new Error('no writes')),
       put: (path: string, body: { country: string; names: string[] }) => {
         puts.push({ path, body });
@@ -176,6 +181,7 @@ afterEach(() => {
   app = null;
   document.body.innerHTML = '';
   for (const k of Object.keys(answers)) delete answers[k];
+  post.mockReset().mockRejectedValue(new Error('no writes'));
   puts.length = 0;
   reads.length = 0;
   hold = null;
@@ -253,6 +259,8 @@ describe('the SNIs view', () => {
       },
     ]);
     expect(rows('Preferred in Iran, in order')).toEqual(['three.example', 'two.example']);
+    expect(document.body.textContent).toContain('Order saved for Iran only.');
+    expect(document.body.textContent).toContain('Moves save immediately.');
   });
 
   test("Prefer, in a usable row's menu, puts the name last in the order", async () => {
@@ -284,9 +292,12 @@ describe('the SNIs view', () => {
     await settle();
     expect(router.search).toBe('?country=IR&sni=one.example');
     const sheet = document.querySelector('[role="dialog"]')!;
-    expect(sheet.textContent).toContain('On the list List A, cover site cover.example:443.');
+    expect(sheet.textContent?.replace(/\s+/g, ' ')).toContain(
+      'List A · Cover site cover.example:443',
+    );
+    expect(sheet.textContent).toContain('Members in Iran can receive this name');
     expect(sheet.textContent).toContain('Works');
-    expect(sheet.textContent).toContain('Block in IR');
+    expect(sheet.textContent).toContain('Block in Iran');
   });
 
   test('a name marked as working that no member gets is under Action needed, with its fix', async () => {
@@ -319,7 +330,12 @@ describe('the SNIs view', () => {
       a.textContent?.includes('SNIs'),
     )!;
     expect(link.textContent?.replace(/\s+/g, ' ').trim()).toBe('SNIs 5');
-    const card = document.querySelector('section[aria-labelledby]')!;
+    const cards = [...document.querySelectorAll('section[aria-labelledby]')];
+    const card = cards.find((c) => c.textContent?.includes('Action needed'))!;
+    expect(cards[0]?.textContent).toContain('Everywhere fallback');
+    expect(cards.indexOf(card)).toBeGreaterThan(
+      cards.findIndex((c) => c.textContent?.includes('Usable alternatives')),
+    );
     expect(card.textContent?.replace(/\s+/g, ' ')).toContain('Action needed 2');
     expect(card.querySelectorAll('[data-slot="problem-row"]').length).toBe(2);
   });
@@ -431,6 +447,152 @@ describe('the SNIs view', () => {
     buttons('Close')[0]!.click();
     await settle();
     expect(router.search).toBe('?country=IR');
+  });
+
+  test('a single scope controls Prefer and Block, leaving the filtered table intact', async () => {
+    serve([], { CN: [], '*': [] });
+    post.mockResolvedValue({});
+    await mount('/admin/servers/snis?country=IR&filter=one');
+    buttons('one.example')[0]!.click();
+    await settle();
+    const selects = document.querySelectorAll<HTMLSelectElement>('[role="dialog"] select');
+    expect(selects).toHaveLength(1);
+    const select = selects[0]!;
+    expect(select.value).toBe('IR');
+    select.value = 'CN';
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+    await settle();
+    buttons('Prefer in China')[0]!.click();
+    await settle();
+    expect(puts.map((p) => p.body)).toEqual([{ country: 'CN', names: ['one.example'] }]);
+    buttons('Block in China')[0]!.click();
+    await settle();
+    expect(post.mock.calls.map(([path, body]) => ({ path, body }))).toEqual([
+      {
+        path: `${BASE}/families/list-a/names/country`,
+        body: {
+          snis: ['one.example'],
+          country: 'CN',
+          state: 'blocked',
+        },
+      },
+    ]);
+    select.value = '*';
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+    await settle();
+    expect(buttons('Block in China')).toHaveLength(0);
+    expect(buttons('Prefer everywhere')).toHaveLength(1);
+    document.querySelector<HTMLButtonElement>('[data-slot="sheet-close"]')!.click();
+    await settle();
+    expect(router.search).toBe('?country=IR&filter=one');
+    expect(rows('Usable')).toEqual(['one.example']);
+  });
+
+  test('an ineligible preference keeps its rank, including on reorder', async () => {
+    serve([]);
+    answers[`${BASE}/preferences?country=IR`] = {
+      country: 'IR',
+      spread: 3,
+      names: [
+        { name: 'stranded.example', rank: 1, state: 'unusable' },
+        { name: 'one.example', rank: 2, state: 'active' },
+      ],
+    };
+    await mount('/admin/servers/snis?country=IR&sni=stranded.example');
+    const sheet = document.querySelector('[role="dialog"]')!;
+    expect(sheet.querySelector('[aria-label="Availability"]')?.textContent).toContain(
+      'Unavailable in Iran',
+    );
+    expect(sheet.textContent).toContain('Marked working by you');
+    expect(sheet.textContent).toContain('currently ineffective');
+    expect(sheet.textContent).toContain('Preferred · #1');
+    expect(buttons('Stop preferring')).toHaveLength(1);
+    document.querySelector<HTMLButtonElement>('[data-slot="sheet-close"]')!.click();
+    await settle();
+    buttons('Move one.example up')[0]!.click();
+    await settle();
+    expect(puts[0]?.body).toEqual({ country: 'IR', names: ['one.example', 'stranded.example'] });
+  });
+
+  test('country use and a global failure are explained before saving a rank', async () => {
+    serve([]);
+    await mount('/admin/servers/snis?country=IR&sni=stranded.example');
+    const sheet = document.querySelector('[role="dialog"]')!;
+    const note = sheet.querySelector('[aria-label="Country preferences"]')!.textContent!;
+    expect(note).toContain('cannot override');
+    expect(note.indexOf('cannot override')).toBeLessThan(note.indexOf('Prefer in Iran'));
+    expect(sheet.querySelectorAll('details:not([open])')).toHaveLength(3);
+    expect(puts).toEqual([]);
+  });
+
+  test('a missing discovery list cannot be searched or used for a review', async () => {
+    serve([]);
+    answers[`${BASE}/hunt`] = { config: { enabled: true }, families: [], networks: [] };
+    await mount('/admin/servers/snis?country=IR&find=1&list=gone');
+    expect(buttons('Search now')).toHaveLength(0);
+    expect(buttons('Review results')[0]?.disabled).toBe(true);
+    buttons('Choose another list')[0]!.click();
+    await settle();
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain('Step 1 of 3');
+    expect(post).not.toHaveBeenCalled();
+  });
+
+  test('discovery retry distinguishes duplicates from additions and waits for review', async () => {
+    serve([]);
+    answers[`${BASE}/hunt`] = {
+      config: { enabled: true },
+      families: [{ slug: 'list-a', label: 'List A', candidates: { total: 1, ready: 1 } }],
+      networks: [],
+    };
+    post
+      .mockResolvedValueOnce({ ok: false, code: 'q_cert' })
+      .mockResolvedValueOnce({
+        ok: true,
+        listed: 2,
+        added: 0,
+        known: 1,
+        inFamily: 1,
+        ignored: 0,
+        capped: 0,
+        invalid: 0,
+      })
+      .mockResolvedValueOnce({ queued: 1, cached: 0 });
+    await mount('/admin/servers/snis?country=IR&find=1&list=list-a');
+    buttons('Search now')[0]!.click();
+    await settle();
+    buttons('Try again')[0]!.click();
+    await settle();
+    const dialog = document.querySelector('[role="dialog"]')!;
+    expect(dialog.textContent).toContain(
+      'No new candidates, 1 already here, 1 already in an SNI list.',
+    );
+    expect(dialog.textContent).toContain('Step 2 of 3');
+    expect(post.mock.calls.map(([path]) => path)).toEqual([
+      `${BASE}/hunt/families/list-a/cert`,
+      `${BASE}/hunt/families/list-a/cert`,
+      `${BASE}/hunt/ct`,
+    ]);
+  });
+
+  test('an empty list offers paste or discovery with the same site selected', async () => {
+    serve([], { CN: [], '*': [] });
+    const empty = { ...family, counts: { ...family.counts, total: 0 } };
+    answers[`${BASE}/families`] = { families: [empty] };
+    answers[`${BASE}/families/list-a`] = {
+      family: empty,
+      names: [],
+      bindings: [],
+      vantage: { enabled: false, countries: [] },
+    };
+    await mount('/admin/servers/snis?country=IR');
+    expect(buttons('Paste SNIs')).toHaveLength(1);
+    expect(buttons('Add SNIs')).toHaveLength(0);
+    buttons('Find SNIs')[0]!.click();
+    await settle();
+    expect(router.searchParams.get('list')).toBe('list-a');
+    expect(router.searchParams.get('country')).toBe('IR');
+    expect(router.searchParams.get('find')).toBe('1');
+    expect(post).not.toHaveBeenCalled();
   });
 
   test('without the SNI settings, no country view is drawn', async () => {
