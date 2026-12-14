@@ -1,7 +1,8 @@
 import { QueryClient } from '@tanstack/svelte-query';
-import { flushSync, unmount } from 'svelte';
+import { flushSync, tick, unmount } from 'svelte';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import type { SniConfigView } from '../../../../../shared/contracts/sni';
+import { apiClient } from '@client/lib/api';
 import { patchSniConfig, sniKeys } from '@client/lib/sniApi';
 import { mountWithQuery } from '../../../../testing/mountWithQuery';
 import SniSettings from './SniSettings.svelte';
@@ -46,6 +47,7 @@ afterEach(() => {
   if (app) unmount(app);
   app = null;
   client.clear();
+  vi.restoreAllMocks();
   vi.mocked(patchSniConfig).mockReset();
 });
 
@@ -60,33 +62,72 @@ const type = (label: string, value: string) => {
   el.dispatchEvent(new Event('input', { bubbles: true }));
   flushSync();
 };
-const saveOf = (title: string) => {
-  const card = [...document.querySelectorAll('[data-slot="card"]')].find((c) =>
-    c.querySelector('h2')?.textContent?.includes(title),
-  )!;
-  return [...card.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Save')!;
+
+const button = (label: string) =>
+  [...document.querySelectorAll('button')].find((b) => b.textContent?.trim() === label)!;
+const review = async () => {
+  button('Review & save').click();
+  await tick();
+  expect(document.querySelector('[role=alertdialog]')).not.toBeNull();
 };
 
-describe('More settings', () => {
-  test('every knob is a field with its value now; a changed one says so', () => {
-    app = mountWithQuery(client, SniSettings, {});
+describe('SNI numbers', () => {
+  test('one block at a time, with individual defaults and explicit reset preview', async () => {
+    app = mountWithQuery(client, SniSettings, { group: 'lists' });
     flushSync();
-    for (const k of KNOBS) expect(field(k.label)).toBeTruthy();
     expect(field('SNIs checked each run').value).toBe('60');
     expect(text()).toContain('1 changed from default');
-    expect(saveOf('Checking SNIs on lists').disabled).toBe(true);
+    expect(text()).not.toContain('Checks an hour');
+    button('Other list checks').click();
+    flushSync();
+    for (const k of KNOBS.filter((k) => k.group === 'lists')) expect(field(k.label)).toBeTruthy();
+    button('Use the defaults').click();
+    flushSync();
+    expect(field('SNIs checked each run').value).toBe('40');
+    await review();
+    expect(document.querySelector('[role=alertdialog]')?.textContent).toMatch(/60.*40/);
+    expect(patchSniConfig).not.toHaveBeenCalled();
+    button('Keep editing').click();
+    await tick();
+    button('Discard edit').click();
+    flushSync();
+    expect(field('SNIs checked each run').value).toBe('60');
   });
-
-  test('a card saves only what changed in it, in its block; a bad value saves nothing', async () => {
-    app = mountWithQuery(client, SniSettings, {});
+  test('blocks invalid input and sends only the displayed block after review', async () => {
+    vi.spyOn(apiClient, 'get').mockResolvedValue(config as never);
+    app = mountWithQuery(client, SniSettings, { group: 'checks' });
     flushSync();
     type('Checks an hour', '500');
     expect(text()).toContain('A whole number from 0 to 120.');
-    expect(saveOf('Checks from inside countries').disabled).toBe(true);
+    expect(button('Review & save').disabled).toBe(true);
     type('Checks an hour', '24');
-    saveOf('Checks from inside countries').click();
+    await review();
+    expect(patchSniConfig).not.toHaveBeenCalled();
+    button('Save').click();
     await vi.waitFor(() =>
       expect(patchSniConfig).toHaveBeenCalledWith({ vantage: { hourlyBudget: 24 } }),
     );
+  });
+  test('keeps a failed edit and locks the controls during a slow write', async () => {
+    let fail!: (reason: Error) => void;
+    vi.mocked(patchSniConfig).mockImplementationOnce(
+      () =>
+        new Promise((_, reject) => {
+          fail = reject;
+        }),
+    );
+    app = mountWithQuery(client, SniSettings, { group: 'lists' });
+    flushSync();
+    type('SNIs checked each run', '41');
+    await review();
+    button('Save').click();
+    await tick();
+    expect(field('SNIs checked each run').matches(':disabled')).toBe(true);
+    expect(button('Discard edit').disabled).toBe(true);
+    fail(new Error('synthetic failure'));
+    await vi.waitFor(() => expect(text()).toContain('Save failed'));
+    expect(field('SNIs checked each run').value).toBe('41');
+    expect(button('Review & save').disabled).toBe(false);
+    expect(patchSniConfig).toHaveBeenCalledWith({ qualifyPerTick: 41 });
   });
 });

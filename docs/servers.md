@@ -2235,12 +2235,15 @@ The Settings tab has four sub-views, a row of chips under the tab bar
   spending limit" reads the provider accounts' caps (`spendSummary`) and links to Providers, as
   each account sets its own. `?field=<id>` scrolls to a line and marks it: the Overview, Nodes, the
   Egress card and alerts (`adminPaths.settings({ field })`) link there.
-- **Advanced** (`/admin/servers/settings/advanced`, `edges/EdgesSettings.svelte`): every other
-  knob, in groups that start folded (a head with the group, how many settings it holds and how many
-  are changed, one sentence), with a search and "Show changed only". A search opens every group
-  with a match and shows only what matches; an Everyday line that matches is named with a link
-  ("On Everyday: Retiring time"). `?group=` opens one group; `?field=` opens its group and scrolls
-  to it. Two groups came from other tabs: **Countries** (the censored-country list and Delivery,
+- **Advanced** (`/admin/servers/settings/advanced`, `edges/EdgesSettings.svelte`) indexes the
+  settings by topic. Search and "Show changed only" link to individual settings, including
+  their Everyday controls. `?group=` opens one topic and `?field=` opens its section, scrolls
+  to the field and marks it. Only the selected editor mounts. For grouped edits the pending
+  bar shows the scope and a preview. Review & save (Ctrl or Command + Enter) lists all changes
+  before submission. A failed save leaves the draft in the editor. Leaving a dirty editor via a
+  tab, link, Back or Forward offers Stay or Discard. Reload and close use the browser’s native
+  warning. Drafts stay in memory and the review never displays write-only values.
+  Two groups came from other tabs: **Countries** (the censored-country list and Delivery,
   `settings/CensoredCountriesCard.svelte`, `settings/CountryDeliveryCard.svelte`) and **SNIs**
   (testing new SNIs with FCP's client check, lists with a site per SNI, Checks from inside, Finding
   SNIs and the numeric `edge.sni.*` knobs: `settings/SniSwitches.svelte`,

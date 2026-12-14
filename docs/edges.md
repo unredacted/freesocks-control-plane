@@ -2687,8 +2687,8 @@ are never shown bare: `src/shared/contracts/edgeCodes.ts` holds the vocabularies
 **Settings** has two views of the knobs (docs/servers.md "Settings"). **Everyday**
 (`/admin/servers/settings`, `settings/EverydaySettings.svelte`) is about fifteen lines picked in
 `settings/everyday.ts`, each saving on its own. **Advanced** (`/admin/servers/settings/advanced`,
-`EdgesSettings`) is every other knob: a search box, "Show changed only", and the groups, each
-folded, in order (`settings/groups.ts`): Automatic work, Replacement timing, Trust and open
+`EdgesSettings`) has a search box, "Show changed only", and a topic index (`settings/groups.ts`).
+The topics are Automatic work, Replacement timing, Trust and open
 addresses, Block detection, Reachability, Country checks, Countries (the censored-country list and
 Delivery), SNIs (the SNI switches, Checks from inside, Finding SNIs and the `edge.sni.*` numbers),
 Subscriptions, CDN fronts, Address hostnames, Country lists, Delivery (Freedom modes only through
@@ -2699,12 +2699,14 @@ group is gone: pausing new work and the two backend switches (`servers.manage.ob
 each numeric SNI knob) are rows of their own (`settingEntries`), and Advanced leaves out every row
 Everyday holds (`EVERYDAY_IDS`). The search (`settings/search.ts`, pure and unit-tested) matches
 every word typed against the label, helper text, key (`edge.drainMinutes`), path, keywords and
-group name, in every group, opens each group with a match, and names the Everyday lines it also
-matches. A value off its server default says "Changed" beside its label; "Show changed only" keeps
-those. A number's range is its input's min / max and its message, never in the helper. An unsaved
-edit never hides under the search, and a group holding one stays open. Each group saves only its
-own keys, as before. URL state: `?group=` (opens it), `?q=`, `?changed=1`, and `?field=<path>`,
-which opens the field's group, scrolls to it and marks it. The old `?section=` addresses are
+group name. The index links to the matching editor on Everyday or Advanced. "Show changed only"
+lists differences from known defaults. The URL carries `?q=`, `?changed=1`, `?group=` or
+`?field=<path>`. Field links select the corresponding section (`settings/topics.ts`) and mark
+the field. Searching within a topic keeps the current draft mounted until a result is chosen.
+Group saves show a review and send only that section’s changes. SNI number defaults are staged
+for review. The country list and country delivery each retain their own full-set save. The
+opt-in `DirtyNavigationGuard` handles route changes and hard exits while edits are pending.
+The old `?section=` addresses are
 rewritten to the group that holds the card now (`servers/lib/legacyRoutes.ts`: basics →
 automatic, rotation → replacement, rendering → subscriptions, detector → detection, l7 →
 cdn-fronts, names → address-hostnames, lists → country-lists, freedom and delivery → delivery,

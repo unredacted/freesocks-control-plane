@@ -1,24 +1,12 @@
 <script lang="ts">
-  /**
-   * Settings -> Advanced (`/admin/servers/settings/advanced`): every knob that
-   * is not on Everyday (settings/everyday.ts), in groups (settings/groups.ts),
-   * each folded, with a search. Countries (the censored-country list and
-   * Delivery) and SNIs (switches, checks from inside, finding SNIs and the
-   * numbers) are groups here too.
-   * URL state:
-   *   ?group=<id>      open one group; the old `?section=` addresses are
-   *                    rewritten to it (servers/lib/legacyRoutes.ts)
-   *   ?q=<words>       search over label, helper, key and keywords: every group
-   *                    with a match opens, showing only what matches, and an
-   *                    Everyday line that matches is named with a link
-   *   ?changed=1       only what differs from its default (groups open)
-   *   ?field=<path>    open its group, scroll to one setting and mark it
-   * What shows is decided by settings/search.ts (pure); the knobs, their copy and
-   * their group live in settings/fields.ts, bounds and defaults come from the
-   * server view. Each group saves only its own changed keys (flat patch). A
-   * value with an unsaved edit never hides under the search, and the group
-   * column marks the groups holding unsaved edits.
-   */
+  // The index links into a single mounted editor. Searching inside a topic
+  // leaves the editor mounted until the operator follows a result.
+  import ChevronRight from '@lucide/svelte/icons/chevron-right';
+  import Search from '@lucide/svelte/icons/search';
+  import { router } from '@client/stores/router.svelte';
+  import { sniConfigQuery } from '@client/lib/sniApi';
+  import { KNOBS, knobValue } from './names/lib/sniKnobs';
+  import { topicsFor } from './settings/topics';
   import { tick, untrack } from 'svelte';
   import { Skeleton } from '@client/components/ui/skeleton';
   import { Input } from '@client/components/ui/input';
@@ -47,12 +35,12 @@
   import NamesAdvanced from './settings/NamesAdvanced.svelte';
   import SniSettings from './settings/SniSettings.svelte';
   import SniSwitches from './settings/SniSwitches.svelte';
-  import { EVERYDAY_IDS, everydayMatches } from './settings/everyday';
+  import { EVERYDAY, EVERYDAY_IDS, everydayMatches, isEverydayField } from './settings/everyday';
   import { CENSORED_LIST_USES } from './countries/censored';
   import CountryBudgets from './settings/CountryBudgets.svelte';
   import TrustCounts from './settings/TrustCounts.svelte';
   import { ConfigForm } from './settings/form.svelte';
-  import { pathCovers } from './settings/configDiff';
+
   import {
     ALL_GROUPS,
     SETTINGS_GROUPS,
@@ -76,7 +64,6 @@
     RENDER_GLOBAL_FIELDS,
     REPLACEMENT_FIELDS,
     TRUST_FIELDS,
-    groupPaths,
     settingEntries,
     sniKnobEntryId,
     type Field,
@@ -88,137 +75,117 @@
   const form = new ConfigForm(() => config.data);
   // The switch outside the edge config, for "Changed" (it defaults to off).
   const freedom = freedomDeliveryQuery();
+  const sni = sniConfigQuery();
 
   const families = $derived(config.data?.families ?? []);
   // Everyday's lines are not here (a search names them, with a link).
   const entries = $derived(settingEntries(families).filter((e) => !EVERYDAY_IDS.has(e.id)));
-  const entryById = $derived(new Map(entries.map((e) => [e.id, e])));
-
   // A country's own replacement budget: one number per listed country, blank = the fleet's.
   const censoredCountries = $derived(config.data?.censoredCountries ?? []);
 
-  // --- URL state ----------------------------------------------------------------
   const groupParam = searchParam('group', ALL_GROUPS);
-  const group = $derived(parseGroup(groupParam.value));
-  const changedParam = searchParam('changed', '');
+  const changedParam = searchParam('changed');
+  const fieldParam = searchParam('field');
+  const qParam = searchParam('q');
   const changedOnly = $derived(changedParam.value === '1');
-  const fieldParam = searchParam('field', '');
-  const qParam = searchParam('q', '');
-  // The box keeps its own text (so typing never waits on the URL) and follows
-  // the URL when it changes elsewhere (back, forward, a link).
-  let query = $state(untrack(() => qParam.value));
+  const field = $derived(
+    entries.find(
+      (e) => e.id === fieldParam.value.replace(/^edge\./, '') || e.key === fieldParam.value,
+    ),
+  );
+  const group = $derived(
+    field?.group ?? (qParam.value || changedOnly ? ALL_GROUPS : parseGroup(groupParam.value)),
+  );
+  const topics = $derived(group === ALL_GROUPS ? [] : topicsFor(group, entries));
+  const selected = $derived(topics.find((t) => field && t.ids.includes(field.id)) ?? topics[0]);
+  const show = (id: string) => selected?.ids.includes(id) ?? false;
+  const anyShown = (fields: readonly Field[]) => fields.some((f) => show(f.path));
+  const activePaths = $derived(entries.filter((e) => show(e.id)).flatMap((e) => e.paths));
+  const knob = $derived(KNOBS.find((k) => show(sniKnobEntryId(k.id))));
+  let localSearch = $state('');
+  // Editing a setting or refreshing data should leave the search alone.
   $effect(() => {
-    const fromUrl = qParam.value;
-    untrack(() => {
-      if (fromUrl !== query) query = fromUrl;
-    });
+    void router.search;
+    localSearch = '';
   });
-  function setQuery(v: string) {
-    query = v;
-    setSearchParams({ q: v, field: null });
+  const query = $derived(group === ALL_GROUPS ? qParam.value : localSearch);
+  const searching = $derived(query.trim() !== '');
+  function setQuery(q: string) {
+    if (group !== ALL_GROUPS) localSearch = q;
+    else setSearchParams({ q, group: null, field: null });
   }
   function clearFilters() {
-    query = '';
-    setSearchParams({ q: null, changed: null, field: null });
+    if (group !== ALL_GROUPS) localSearch = '';
+    else setSearchParams({ q: null, changed: null, field: null, group: null });
   }
-  const searching = $derived(query.trim() !== '');
-  // Groups opened by hand; `?group=`, a search and "changed only" open groups too.
-  let opened = $state<Set<SettingsGroupId>>(new Set());
-  const isOpen = (g: SettingsGroupId) =>
-    searching || changedOnly || group === g || opened.has(g) || unsaved.has(g);
-  function toggle(g: SettingsGroupId, open: boolean) {
-    const next = new Set(opened);
-    if (open) next.add(g);
-    else next.delete(g);
-    opened = next;
-    if (!open && group === g) setSearchParams({ group: null, field: null });
-  }
-  function openGroup(g: SettingsGroupId) {
-    clearFilters();
-    toggle(g, true);
-    void tick().then(() =>
-      document.getElementById(`settings-${g}`)?.scrollIntoView({ block: 'start' }),
-    );
-  }
-  const onEveryday = $derived(
-    searching
-      ? everydayMatches(query).filter(
-          (r) => !changedOnly || ('path' in r && changedFromDefault(form.base, defaults, [r.path])),
-        )
-      : [],
-  );
-
-  // --- what shows ---------------------------------------------------------------
-  const current = $derived({ ...form.base, ...form.edits });
   const defaults = $derived(config.data?.defaults ?? {});
   function isChanged(e: SettingEntry): boolean {
     if (e.id === E.freedom) return freedom.data?.on === true;
-    // The stored value or the one typed: neither drops out while it is edited.
-    return (
-      changedFromDefault(current, defaults, e.paths) ||
-      changedFromDefault(form.base, defaults, e.paths)
-    );
+    if (e.group === 'snis' && sni.data) {
+      if (e.id === E.sniAutoTest) return sni.data.config.autoConfirm;
+      if (e.id === E.sniRouter) return !!sni.data.config.routerEnabled;
+      if (e.id === E.sniChecksInside) return sni.data.vantage.enabled;
+      if (e.id === E.sniFinding) return !!sni.data.hunt?.enabled;
+      const k = KNOBS.find((k) => sniKnobEntryId(k.id) === e.id);
+      return !!k && knobValue(sni.data, k) !== k.default;
+    }
+    return changedFromDefault(form.base, defaults, e.paths);
   }
-
-  // Write-only probe credentials: the stored value is never shown, only whether one exists.
-  let globalpingToken = $state('');
-  let ripeAtlasKey = $state('');
-
-  const editedPath = (p: string) =>
-    p in form.edits || Object.keys(form.invalid).some((k) => pathCovers(p, k));
-  const pinned = $derived(
-    new Set([
-      ...entries.filter((e) => e.paths.some(editedPath)).map((e) => e.id),
-      ...(globalpingToken.trim() ? [E.globalpingToken] : []),
-      ...(ripeAtlasKey.trim() ? [E.ripeAtlasKey] : []),
-    ]),
-  );
-  // Every group is listed (folded); `?group=` only opens one.
   const view = $derived(
-    settingsView(entries, { group: ALL_GROUPS, query, changedOnly, isChanged, pinned }),
+    settingsView(entries, { group: ALL_GROUPS, query, changedOnly, isChanged }),
   );
-  const show = (id: string) => view.shown.has(id);
-  const anyShown = (fields: readonly Field[]) => fields.some((f) => show(f.path));
-
-  // Groups holding an unsaved edit or a value that cannot be saved.
-  const unsaved = $derived(
-    new Set(
-      SETTINGS_GROUPS.map((g) => g.id).filter((g) => {
-        const paths = groupPaths(g, families);
-        if (g === 'probes' && (globalpingToken.trim() || ripeAtlasKey.trim())) return true;
-        return form.changes(paths).length > 0 || form.hasInvalid(paths);
-      }),
+  const onEveryday = $derived(
+    (searching ? everydayMatches(query) : changedOnly ? EVERYDAY : []).filter(
+      (r) =>
+        !changedOnly ||
+        (r.kind === 'sni'
+          ? sni.data?.config.enabled
+          : 'path' in r && changedFromDefault(form.base, defaults, [r.path])),
     ),
   );
+  const matches = $derived(view.total + onEveryday.length);
 
-  // --- a deep link to one setting (`?field=`) ----------------------------------
+  let globalpingToken = $state('');
+  let ripeAtlasKey = $state('');
   let flash = $state<string | null>(null);
-  let handledField: string | null = null;
   $effect(() => {
     const raw = fieldParam.value;
-    if (!raw) {
-      handledField = null;
+    const current = groupParam.value;
+    if (!raw || !config.data) return;
+    if (isEverydayField(raw)) {
+      untrack(() => router.navigate(edgesPaths.settings({ field: raw }), { replace: true }));
       return;
     }
-    if (!config.data || handledField === raw) return;
-    handledField = raw;
-    const entry = untrack(() => entryById.get(raw.replace(/^edge\./, '')));
-    if (!entry) return;
-    // Make sure nothing hides it: its group open, no other search, not "changed only".
-    untrack(() => {
-      query = '';
-      setSearchParams({ group: entry.group, q: null, changed: null });
-    });
-    const smooth = !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (!field) return;
+    if (current !== field.group || qParam.value || changedOnly) {
+      untrack(() => setSearchParams({ group: field?.group, q: null, changed: null }));
+    }
+  });
+  // Read only the resolved ID so a background refetch cannot steal focus.
+  const targetId = $derived(
+    config.data && !(field?.group === 'snis' && sni.isPending) ? field?.id : undefined,
+  );
+  $effect(() => {
+    const id = targetId;
+    if (!id) return;
+    let cancelled = false;
     void tick().then(() => {
-      document
-        .getElementById(fieldDomId(entry.id))
-        ?.scrollIntoView({ block: 'center', behavior: smooth ? 'smooth' : 'auto' });
-      flash = entry.id;
-      setTimeout(() => {
-        if (flash === entry.id) flash = null;
-      }, 2500);
+      if (cancelled) return;
+      const el = document.getElementById(fieldDomId(id));
+      el?.scrollIntoView({ block: el.offsetHeight > window.innerHeight ? 'start' : 'center' });
+      el?.querySelector<HTMLElement>('input, button, select, textarea')?.focus({
+        preventScroll: true,
+      });
+      flash = id;
     });
+    const timer = setTimeout(() => {
+      flash = null;
+    }, 2500);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+      flash = null;
+    };
   });
   const rowClass = (id: string) =>
     cn(
@@ -280,29 +247,15 @@
 
   const descriptionOf = (g: SettingsGroupId) =>
     SETTINGS_GROUPS.find((x) => x.id === g)?.description ?? '';
-  /** "12 settings", "3 match", "2 changed": the folded group's one line. */
-  function groupMeta(g: SettingsGroupId): string {
-    const n = view.counts[g];
-    if (searching) return `${n} ${n === 1 ? 'match' : 'matches'}`;
-    const changed = entries.filter((e) => e.group === g && isChanged(e)).length;
-    const base = `${n} ${n === 1 ? 'setting' : 'settings'}`;
-    return changed > 0 ? `${base} · ${changed} changed` : base;
-  }
+  const totalFor = (g: SettingsGroupId) => entries.filter((e) => e.group === g).length;
+  const changedFor = (g: SettingsGroupId) =>
+    entries.filter((e) => e.group === g && isChanged(e)).length;
 </script>
 
 {#snippet row(field: Field)}
   {#if show(field.path)}
     <div id={fieldDomId(field.path)} class={rowClass(field.path)}>
       <ConfigField {field} {form} />
-      {#if searching || changedOnly}
-        <Link
-          href={edgesPaths.settings({ field: field.path })}
-          class="text-primary inline-flex min-h-11 items-center text-xs underline underline-offset-4 sm:mt-1 sm:min-h-6"
-          aria-label={`Open ${field.label} in its group`}
-        >
-          Open in group
-        </Link>
-      {/if}
     </div>
   {/if}
 {/snippet}
@@ -332,15 +285,13 @@
 )}
   <SettingsSectionCard
     id={g}
-    title={groupLabel(g)}
-    description={descriptionOf(g)}
-    meta={groupMeta(g)}
-    collapsible
-    open={isOpen(g)}
-    onToggle={(o) => toggle(g, o)}
-    filtered={searching || changedOnly}
+    title={selected?.label ?? groupLabel(g)}
+    scope={topics.length > 1 ? groupLabel(g) : undefined}
+    description={topics.length > 1
+      ? `${groupLabel(g)} · Review and save this section separately.`
+      : 'Review changes before saving this group.'}
     {form}
-    paths={groupPaths(g, families)}
+    paths={activePaths}
     note={extra?.note}
     extra={extra?.extra}
     onSaved={extra?.onSaved}
@@ -471,7 +422,6 @@
   {/if}
 
   {#if coverage}
-    {@render subhead('Coverage and budget', !anyShown(PROBE_SOURCE_FIELDS) && !credentials)}
     {#if show(E.probeCountries)}
       <div
         id={fieldDomId(E.probeCountries)}
@@ -486,7 +436,7 @@
           <button
             type="button"
             class="underline underline-offset-2"
-            onclick={() => openGroup('countries')}
+            onclick={() => router.navigate(edgesPaths.settings({ group: 'countries' }))}
           >
             Change them under Countries.
           </button>
@@ -517,7 +467,6 @@
   {@render grid(RENDER_GLOBAL_FIELDS)}
   {#if show(E.clientRules)}
     <div id={fieldDomId(E.clientRules)} class={rowClass(E.clientRules)}>
-      {@render subhead('Apps', !anyShown(RENDER_GLOBAL_FIELDS))}
       <RenderRules {form} families={config.data?.families ?? []} />
     </div>
   {/if}
@@ -576,8 +525,8 @@
 
 {#snippet countriesGroup()}
   <div class="space-y-5">
-    <p class="text-muted-foreground m-0 text-sm">{CENSORED_LIST_USES}</p>
     {#if show(E.censored)}
+      <p class="text-muted-foreground mb-3 text-sm">{CENSORED_LIST_USES}</p>
       <div id={fieldDomId(E.censored)} class={rowClass(E.censored)}>
         <CensoredCountriesCard id="censored-countries" />
       </div>
@@ -590,9 +539,18 @@
   </div>
 {/snippet}
 
+{#snippet related()}
+  {#if topics.length > 1}
+    <nav aria-label="Other sections" class="bg-card divide-y overflow-hidden rounded-xl border">
+      {#each topics.filter((t) => t !== selected) as topic (topic.label)}
+        {@render result(topic.ids[0]!, topic.label)}
+      {/each}
+    </nav>
+  {/if}
+{/snippet}
+
 {#snippet snisGroup()}
-  {@const knobShown = (id: string) => show(sniKnobEntryId(id))}
-  <div class="space-y-8">
+  <div class="space-y-3">
     {#if show(E.sniAutoTest) || show(E.sniRouter)}
       <SniSwitches
         showAuto={show(E.sniAutoTest)}
@@ -612,8 +570,8 @@
         <NamesAdvanced />
       </div>
     {/if}
-    {#if entries.some((e) => e.id.startsWith('sni.knob.') && show(e.id))}
-      <SniSettings level={2} visible={knobShown} />
+    {#if knob}
+      <SniSettings group={knob.group} field={field?.id} {flash} {related} />
     {/if}
   </div>
 {/snippet}
@@ -659,109 +617,168 @@
   {:else if g === 'country-lists'}
     {@render card(g, countryLists)}
   {:else if g === 'countries'}
-    {@render card(g, countriesGroup)}
+    {@render countriesGroup()}
   {:else if g === 'snis'}
-    {@render card(g, snisGroup)}
+    {@render snisGroup()}
   {:else if g === 'delivery'}
-    {@render card(g, deliveryGroup)}
+    {@render deliveryGroup()}
   {:else if g === 'client-check'}
-    {@render card(g, clientCheckGroup)}
+    {@render clientCheckGroup()}
   {/if}
 {/snippet}
 
-<PageHeader title="Advanced settings">
-  {#snippet meta()}
-    <span>Find a setting by name or key. Each group saves separately.</span>
-  {/snippet}
-</PageHeader>
+{#snippet result(id: string, label: string, detail?: string)}
+  <Link
+    href={edgesPaths.settings({ field: id })}
+    class="hover:bg-muted/50 focus-visible:ring-ring flex min-h-11 items-center justify-between gap-2 px-4 py-2 text-sm focus-visible:ring-2 focus-visible:ring-inset"
+  >
+    <span class="min-w-0 [overflow-wrap:anywhere]">
+      <span class="font-medium">{label}</span>
+      {#if detail}<span class="text-muted-foreground mt-0.5 block text-xs">{detail}</span>{/if}
+    </span>
+    <ChevronRight class="text-muted-foreground size-4 shrink-0 rtl:rotate-180" aria-hidden="true" />
+  </Link>
+{/snippet}
+
+{#if group !== ALL_GROUPS}
+  <PageHeader
+    title={group === 'snis' ? 'SNI settings' : groupLabel(group)}
+    back={{ href: edgesPaths.advancedSettings(), label: 'Advanced settings' }}
+    class="mb-3"
+  >
+    {#snippet meta()}
+      <span>
+        {totalFor(group)}
+        {totalFor(group) === 1 ? 'setting' : 'settings'} · {group === 'snis'
+          ? 'Changes apply across lists'
+          : descriptionOf(group)}
+      </span>
+    {/snippet}
+  </PageHeader>
+{:else}
+  <PageHeader title="Advanced settings" class="mb-3">
+    {#snippet meta()}<span>
+        Choose a topic or search all settings, including Everyday.
+      </span>{/snippet}
+  </PageHeader>
+{/if}
 
 {#if config.isPending}
   <div class="space-y-4">
-    <Skeleton class="h-10 max-w-md" />
-    <Skeleton class="h-16" />
-    <Skeleton class="h-16" />
-    <Skeleton class="h-16" />
+    <Skeleton class="h-10 max-w-md" /><Skeleton class="h-16" /><Skeleton class="h-16" />
   </div>
-{:else if config.isError}
+{:else if config.isError && !config.data}
   <AdminListState error={config.error} onRetry={() => config.refetch()} />
 {:else if config.data}
   <div class="min-w-0 space-y-3">
-    <div class="flex flex-wrap items-center gap-x-6 gap-y-3">
-      <div class="w-full max-w-md">
+    <div class="flex flex-wrap items-center gap-x-5 gap-y-1">
+      <div class="relative min-w-0 flex-1 basis-64">
+        <Search
+          class="text-muted-foreground pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2"
+          aria-hidden="true"
+        />
         <Label for="settings-search" class="sr-only">Search settings</Label>
         <Input
           id="settings-search"
           type="search"
           autocomplete="off"
-          placeholder="Search settings by name or key"
-          class="max-sm:h-11"
+          class="bg-background h-11 ps-9 text-sm"
+          placeholder="Find a setting by name or key"
           value={query}
           oninput={(e) => setQuery(e.currentTarget.value)}
         />
       </div>
-      <div class="flex items-center gap-2">
-        <Checkbox
-          id="settings-changed"
-          checked={changedOnly}
-          onCheckedChange={(v) =>
-            setSearchParams({ changed: v === true ? '1' : null, field: null })}
-        />
-        <Label for="settings-changed" class="min-h-11 font-normal">Show changed only</Label>
-      </div>
+      {#if group === ALL_GROUPS}
+        <div class="flex items-center gap-2">
+          <Checkbox
+            id="settings-changed"
+            checked={changedOnly}
+            onCheckedChange={(v) =>
+              setSearchParams({ changed: v ? '1' : null, group: null, field: null })}
+          />
+          <Label for="settings-changed" class="min-h-11 font-normal">Show changed only</Label>
+        </div>
+      {/if}
     </div>
 
-    {#if unsaved.size}
-      <p class="text-warning m-0 text-sm" role="status">
-        Unsaved edits stay visible while you filter. Save or discard each group before leaving.
-      </p>
-    {/if}
     {#if searching || changedOnly}
-      <p class="text-muted-foreground text-sm" role="status">
-        {#if view.total > 0 || onEveryday.length > 0 || pinned.size}
-          {#if changedOnly}
-            {view.total} {view.total === 1 ? 'setting differs' : 'settings differ'} from default.
-          {:else}
-            {view.total} {view.total === 1 ? 'setting matches' : 'settings match'}.
-          {/if}
-          <button
-            class="text-primary me-2 min-h-11 underline underline-offset-4 sm:min-h-6"
-            type="button"
-            onclick={clearFilters}
-          >
-            Clear filters
-          </button>
-        {/if}
-        {#if onEveryday.length > 0}
-          <span class="max-sm:block">
-            Everyday ·
-            {#each onEveryday as r, i (r.id)}{i > 0 ? ', ' : ''}<Link
-                href={edgesPaths.settings({ field: r.id })}
-                class="text-primary underline underline-offset-4"
-              >
-                {r.label}
-              </Link>{/each}
-          </span>
-        {/if}
-      </p>
-    {/if}
-
-    {#if view.groups.length}
-      <div class="bg-card divide-y overflow-hidden rounded-xl border">
-        {#each view.groups as g (g)}
-          {@render group_(g)}
-        {/each}
-      </div>
-    {:else if !onEveryday.length}
-      <div class="text-muted-foreground rounded-xl border border-dashed p-6 text-center text-sm">
-        <p>
-          {changedOnly && !searching
-            ? 'No differences found for settings with a known default.'
-            : 'No setting here matches. Try another word.'}
-        </p>
-        <Button variant="outline" size="sm" class="mt-3" onclick={clearFilters}>
-          Show every setting
+      <div class="flex flex-wrap items-center justify-between gap-2 text-sm" role="status">
+        <span>
+          {matches}
+          {matches === 1 ? 'setting' : 'settings'}
+          {changedOnly ? 'changed from default' : matches === 1 ? 'matches' : 'match'}
+        </span>
+        <Button variant="ghost" size="sm" class="text-primary max-sm:h-11" onclick={clearFilters}>
+          Clear filters
         </Button>
       </div>
+      {#if matches}
+        <div
+          class={cn(
+            'bg-card divide-y overflow-hidden rounded-xl border',
+            group !== ALL_GROUPS && 'max-h-64 overflow-y-auto',
+          )}
+        >
+          {#if onEveryday.length}
+            <h2 class="bg-muted/40 m-0 px-4 py-2 text-[13px] font-semibold">Everyday</h2>
+            {#each onEveryday as r (r.id)}
+              {@render result(r.id, r.label, r.hint)}
+            {/each}
+          {/if}
+          {#each view.groups as g (g)}
+            <h2 class="bg-muted/40 m-0 px-4 py-2 text-[13px] font-semibold">{groupLabel(g)}</h2>
+            {#each entries.filter((e) => e.group === g && view.shown.has(e.id)) as e (e.id)}
+              {@render result(e.id, e.label, e.key ?? e.helper)}
+            {/each}
+          {/each}
+        </div>
+      {:else}
+        <div class="text-muted-foreground rounded-xl border border-dashed p-6 text-center text-sm">
+          <p>
+            {changedOnly && !searching
+              ? 'No differences found for settings with a known default.'
+              : 'No setting here matches. Try another word.'}
+          </p>
+          <Button variant="outline" size="sm" class="mt-3" onclick={clearFilters}>
+            {group === ALL_GROUPS ? 'Show every setting' : 'Return to editor'}
+          </Button>
+        </div>
+      {/if}
+    {:else if group === ALL_GROUPS}
+      <nav aria-label="Settings topics" class="bg-card divide-y overflow-hidden rounded-xl border">
+        {#each view.groups as g (g)}
+          {@const n = view.counts[g]}
+          {@const changed = changedFor(g)}
+          <Link
+            href={edgesPaths.settings({ group: g })}
+            class="hover:bg-muted/40 focus-visible:ring-ring flex items-center gap-3 px-4 py-3 outline-none focus-visible:ring-2 focus-visible:ring-inset"
+          >
+            <span class="min-w-0 flex-1 lg:grid lg:grid-cols-[38%_1fr] lg:items-center lg:gap-4">
+              <span class="flex flex-wrap items-center gap-x-2 gap-y-1">
+                <span class="text-[15px] font-semibold">{groupLabel(g)}</span>
+                <span class="text-muted-foreground text-[12.5px]">
+                  {n}
+                  {n === 1 ? 'setting' : 'settings'}
+                </span>
+                {#if changed}<Badge variant="info">{changed} changed</Badge>{/if}
+              </span>
+              <span class="text-muted-foreground mt-0.5 block text-[13px] lg:mt-0">
+                {descriptionOf(g)}
+              </span>
+            </span>
+            <ChevronRight
+              class="text-muted-foreground size-4 shrink-0 rtl:rotate-180"
+              aria-hidden="true"
+            />
+          </Link>
+        {/each}
+      </nav>
+    {/if}
+    {#if group !== ALL_GROUPS && selected}
+      {#key selected.label}
+        {@render group_(group)}
+      {/key}
+      {#if !knob}{@render related()}{/if}
     {/if}
   </div>
 {/if}

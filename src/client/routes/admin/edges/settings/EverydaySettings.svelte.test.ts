@@ -126,6 +126,31 @@ describe('Settings -> Everyday', () => {
     );
   });
 
+  test('a pause reason survives a canceled close until Discard', async () => {
+    await mount();
+    const button = (label: string) =>
+      [...document.querySelectorAll('button')].find((el) => el.textContent?.trim() === label);
+    const open = () => document.getElementById('setting-maintenance-pause-c')!.click();
+    const input = () => document.querySelector<HTMLInputElement>('#everyday-pause-reason');
+    open();
+    await tick();
+    input()!.value = 'Planned work';
+    input()!.dispatchEvent(new Event('input', { bubbles: true }));
+    await tick();
+    button('Cancel')!.click();
+    await vi.waitFor(() => expect(button('Stay')).toBeTruthy());
+    button('Stay')!.click();
+    await tick();
+    expect(input()?.value).toBe('Planned work');
+    button('Cancel')!.click();
+    await tick();
+    button('Discard')!.click();
+    await vi.waitFor(() => expect(input()).toBeNull());
+    open();
+    await tick();
+    expect(input()?.value).toBe('');
+  });
+
   test('turning automatic replacement on asks first', async () => {
     await mount();
     rowOf('Replace blocked addresses on their own')

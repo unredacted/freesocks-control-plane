@@ -8,6 +8,8 @@
    * themselves", real-site checks, and the budget in one line (its numbers
    * are further down the same sheet).
    */
+  import AutoSaveStatus from './AutoSaveStatus.svelte';
+  import DirtyNavigationGuard from '@client/lib/DirtyNavigationGuard.svelte';
   import { useQueryClient } from '@tanstack/svelte-query';
   import { toast } from 'svelte-sonner';
   import { Card, CardContent } from '@client/components/ui/card';
@@ -30,23 +32,35 @@
   const codeOf = (e: unknown) => (e instanceof ApiCallError ? e.payload.error.code : null);
 
   let on = $derived(config.data?.config.enabled ?? false);
-  let saving = $state(false);
+  let writing = $state('');
+  const saving = $derived(!!writing);
+  let failures = $state<Record<string, string>>({});
   let vantage = $derived(config.data?.vantage);
   let curated = $derived(config.data?.config.curatedCountries ?? []);
   let checkedIn = $derived((vantage?.countries ?? []).filter((c) => curated.includes(c)));
-  async function patchVantage(patch: NonNullable<SniConfigPatch['vantage']>, done?: string) {
-    saving = true;
+  async function patchVantage(
+    key: string,
+    patch: NonNullable<SniConfigPatch['vantage']>,
+    done?: string,
+  ) {
+    writing = key;
+    delete failures[key];
     try {
       await patchSniConfig({ vantage: patch });
       if (done) toast.success(done);
     } catch (e) {
-      toast.error(sniErrorWords(codeOf(e)));
+      failures[key] = sniErrorWords(codeOf(e));
     } finally {
-      saving = false;
+      writing = '';
       invalidateSni(qc);
     }
   }
 </script>
+
+<DirtyNavigationGuard label="SNI settings" dirty={false} {saving} onDiscard={() => {}} />
+{#snippet status(key: string)}
+  <AutoSaveStatus saving={writing === key} error={failures[key]} />
+{/snippet}
 
 <SectionHeader
   {level}
@@ -71,16 +85,19 @@
         <Switch
           id={`${uid}-vantage`}
           class="mt-0.5"
-          checked={vantage.enabled}
           disabled={saving}
-          onCheckedChange={(v) =>
-            void patchVantage({ enabled: v }, v ? 'Checks are on.' : 'Checks are off.')}
+          bind:checked={
+            () => vantage.enabled,
+            (v) =>
+              void patchVantage('enabled', { enabled: v }, v ? 'Checks are on.' : 'Checks are off.')
+          }
         />
         <div>
           <Label for={`${uid}-vantage`}>Run checks</Label>
           <p class="text-muted-foreground">
             {vantageState(on, vantage.enabled, checkedIn)}
           </p>
+          {@render status('enabled')}
         </div>
       </div>
       <div class="space-y-1">
@@ -98,23 +115,29 @@
       </div>
       <fieldset class="space-y-2">
         <legend class="font-medium">Services</legend>
-        <div class="flex items-center gap-2">
+        <div class="flex flex-wrap items-center gap-2">
           <Checkbox
             id={`${uid}-gp`}
-            checked={vantage.sources.globalping}
             disabled={saving}
-            onCheckedChange={(v) => void patchVantage({ sources: { globalping: v === true } })}
+            bind:checked={
+              () => vantage.sources.globalping,
+              (v) => void patchVantage('globalping', { sources: { globalping: v === true } })
+            }
           />
           <Label for={`${uid}-gp`} class="font-normal">Globalping</Label>
+          {@render status('globalping')}
         </div>
-        <div class="flex items-center gap-2">
+        <div class="flex flex-wrap items-center gap-2">
           <Checkbox
             id={`${uid}-ra`}
-            checked={vantage.sources.ripeatlas}
             disabled={saving}
-            onCheckedChange={(v) => void patchVantage({ sources: { ripeatlas: v === true } })}
+            bind:checked={
+              () => vantage.sources.ripeatlas,
+              (v) => void patchVantage('ripeatlas', { sources: { ripeatlas: v === true } })
+            }
           />
           <Label for={`${uid}-ra`} class="font-normal">RIPE Atlas</Label>
+          {@render status('ripeatlas')}
           {#if vantage.sources.ripeatlas && !config.data?.vantageSources.ripeatlas}
             <span class="text-muted-foreground">
               Needs its key under
@@ -132,9 +155,10 @@
         <Switch
           id={`${uid}-auto`}
           class="mt-0.5"
-          checked={vantage.autoApply}
           disabled={saving}
-          onCheckedChange={(v) => void patchVantage({ autoApply: v })}
+          bind:checked={
+            () => vantage.autoApply, (v) => void patchVantage('autoApply', { autoApply: v })
+          }
         />
         <div>
           <Label for={`${uid}-auto`}>Apply suggestions by themselves</Label>
@@ -142,19 +166,23 @@
             Only where nobody has judged the SNI in that country. Never over an operator's mark, and
             never a block that would leave a node with no usable SNI there.
           </p>
+          {@render status('autoApply')}
         </div>
       </div>
       <div class="flex items-start gap-3">
         <Switch
           id={`${uid}-real`}
           class="mt-0.5"
-          checked={vantage.realHost}
           disabled={saving}
-          onCheckedChange={(v) =>
-            void patchVantage(
-              { realHost: v },
-              v ? 'Real-site checks are on.' : 'Real-site checks are off.',
-            )}
+          bind:checked={
+            () => vantage.realHost,
+            (v) =>
+              void patchVantage(
+                'realHost',
+                { realHost: v },
+                v ? 'Real-site checks are on.' : 'Real-site checks are off.',
+              )
+          }
         />
         <div>
           <Label for={`${uid}-real`}>Also check each SNI against its real site</Label>
@@ -163,12 +191,16 @@
             blocked address. It is an ordinary visit to that site, but it doubles the checks each
             batch spends. Results show on Countries and are never applied.
           </p>
+          {@render status('realHost')}
         </div>
       </div>
       <p class="text-muted-foreground">
         At most {vantage.hourlyBudget} checks an hour, each SNI again after
         {vantage.intervalHours} hours, from up to {vantage.perCountryLimit} vantages.
-        <Link href={edgesPaths.settings({ group: 'snis' })} class="underline underline-offset-2">
+        <Link
+          href={edgesPaths.settings({ field: 'sni.knob.checks.hourlyBudget' })}
+          class="underline underline-offset-2"
+        >
           Change these numbers.
         </Link>
       </p>
