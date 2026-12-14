@@ -6,9 +6,9 @@
    * drawn full, the others faint. With one country picked ("Seen from") only its
    * lines are drawn and each box is edged in its colour.
    *
-   * The boxes are real buttons laid over an SVG of the lines (the SVG stretches
-   * to the width, its strokes do not), so a way in opens with a click or a key.
-   * Under 640 px the diagram becomes a list of the same ways in, one row each.
+   * The two SVGs sit between grid rows so a long label can grow vertically.
+   * If either row would be crowded, the same buttons wrap into a country
+   * picker and a list of routes, keeping focus and selection across resizes.
    *
    * Props:
    *   entries: WayEntry[]          in the order shown (orderEntries)
@@ -23,6 +23,7 @@
   import { countryName } from '@client/lib/countries';
   import ChevronRight from '@lucide/svelte/icons/chevron-right';
   import Flag from '../ui/Flag.svelte';
+  import { flagSvg } from '../ui/flags';
   import {
     curve,
     entryTone,
@@ -62,19 +63,38 @@
     bad: 'border-destructive',
     idle: 'border-border',
   };
-  const WORD: Record<WayTone, string> = {
-    ok: 'reachable',
-    warn: 'some networks',
-    bad: 'blocked',
-    idle: 'not checked yet',
-  };
 
-  // Rows of the diagram, in px of its 330 px height.
-  const Y = { country: 50, entryTop: 158, entryBottom: 200, node: 282 } as const;
+  // A single worst result can be misleading when countries disagree. In
+  // the list, show the split until the operator picks a country.
+  function results(entry: WayEntry, tone: WayTone) {
+    if (diagram || seen || entry.seen.every((s) => s.tone === tone)) {
+      return LEGEND.filter((l) => l.tone === tone);
+    }
+    return LEGEND.flatMap(({ tone, label }) => {
+      const count = entry.seen.filter((s) => s.tone === tone).length;
+      return count ? [{ tone, label: `${label} (${count})` }] : [];
+    });
+  }
+
+  // Measure the space inside the disclosure, which also changes with the sidebar.
+  // Allow a flag and code per country, and room for a two-line address card.
+  const MIN_WIDTH = 600;
+  let width = $state(MIN_WIDTH);
+  function watchWidth(element: HTMLDivElement) {
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(([entry]) => {
+      if (entry) width = entry.contentRect.width;
+    });
+    observer.observe(element);
+    return { destroy: () => observer.disconnect() };
+  }
+  const diagram = $derived(
+    width >= Math.max(MIN_WIDTH, countries.length * 88, entries.length * 176),
+  );
+  const compact = $derived(countries.length > 6 || (diagram && width < countries.length * 144));
   const cx = $derived(spread(countries.length));
   const ex = $derived(spread(entries.length));
-  // Many countries: the pills keep their flag and code only.
-  const compact = $derived(countries.length > 6);
+  const columns = (n: number) => `repeat(${n}, minmax(0, 1fr))`;
 
   interface Line {
     key: string;
@@ -90,7 +110,7 @@
         const s = e.seen.find((x) => x.country === c);
         out.push({
           key: `${c}:${e.id}`,
-          d: curve(cx[i]!, Y.country, ex[j]!, Y.entryTop),
+          d: curve(cx[i]!, 0, ex[j]!, 108),
           tone: s?.tone ?? 'idle',
           strong: e.id === selected || !!seen,
         });
@@ -101,132 +121,176 @@
   });
 </script>
 
-<!-- The diagram (640 px and up) -->
-<div
-  class="relative hidden h-[330px] sm:block"
-  role="group"
-  aria-label={WAYS_WORDS.diagramLabel}
-  data-testid="ways-diagram"
->
-  <svg
-    class="absolute inset-0 h-full w-full"
-    viewBox="0 0 1000 330"
-    preserveAspectRatio="none"
-    aria-hidden="true"
-  >
-    <g fill="none" stroke-linecap="round">
-      {#each lines as l (l.key)}
-        <path
-          d={l.d}
-          class={STROKE[l.tone]}
-          stroke-width={l.strong ? 4 : 3}
-          opacity={l.strong ? 1 : 0.35}
-          vector-effect="non-scaling-stroke"
-        />
+<div role="group" aria-label={WAYS_WORDS.diagramLabel} data-testid="ways-diagram">
+  <!-- A fixed-height measuring element keeps changing row heights from retriggering the observer. -->
+  <div use:watchWidth class="h-0" aria-hidden="true"></div>
+  {#if countries.length > 0}
+    <div
+      class={cn('grid', diagram ? 'items-end justify-items-center pt-4' : 'gap-2 px-4 py-3')}
+      style:grid-template-columns={diagram
+        ? columns(countries.length)
+        : compact
+          ? 'repeat(auto-fill, minmax(min(100%, 72px), 1fr))'
+          : 'repeat(auto-fill, minmax(min(100%, 128px), 1fr))'}
+    >
+      {#each countries as c (c)}
+        {@const on = seen === c}
+        {@const name = countryName(c, 'en')}
+        <button
+          type="button"
+          class={cn(
+            'bg-popover hover:bg-accent focus-visible:ring-ring flex items-center justify-center gap-2 rounded-full border text-[13px] focus-visible:ring-2',
+            diagram
+              ? 'min-h-[34px] min-w-11 max-w-[calc(100%-12px)] px-3 pointer-coarse:min-h-11'
+              : 'min-h-11 px-2',
+            on && 'border-primary ring-primary/30 ring-2',
+          )}
+          aria-pressed={on}
+          aria-label={name}
+          title={name}
+          onclick={() => onSeen(on ? null : c)}
+        >
+          {#if !compact || flagSvg(c)}<Flag code={c} decorative />{/if}
+          <span class="min-w-0 wrap-anywhere">{compact ? c : name}</span>
+        </button>
       {/each}
-    </g>
-    <g
-      fill="none"
-      class="stroke-muted-foreground"
-      stroke-width="3"
-      stroke-linecap="round"
-      opacity="0.5"
-    >
-      {#each entries as e, j (e.id)}
-        <path d={curve(ex[j]!, Y.entryBottom, 500, Y.node)} vector-effect="non-scaling-stroke" />
-      {/each}
-    </g>
-  </svg>
+    </div>
 
-  {#each countries as c, i (c)}
-    {@const on = seen === c}
-    <button
-      type="button"
-      class={cn(
-        'bg-popover absolute top-4 flex h-[34px] -translate-x-1/2 items-center gap-2 rounded-full border px-3 text-[13px] whitespace-nowrap',
-        on && 'border-primary ring-primary/30 ring-2',
-      )}
-      style:left={`${cx[i]! / 10}%`}
-      aria-pressed={on}
-      title={countryName(c, 'en')}
-      onclick={() => onSeen(on ? null : c)}
-    >
-      <Flag code={c} decorative />
-      <span>{compact ? c : countryName(c, 'en')}</span>
-    </button>
-  {/each}
-
-  {#each entries as e, j (e.id)}
-    {@const open = e.id === selected}
-    {@const tone = entryTone(e, seen)}
-    <button
-      type="button"
-      class={cn(
-        'bg-card absolute flex h-[42px] -translate-x-1/2 flex-col items-center justify-center rounded-[10px] border px-2 text-center leading-tight',
-        open ? 'bg-popover border-primary z-10 border-2 shadow-md' : 'opacity-85 hover:opacity-100',
-        !open && seen && EDGE[tone],
-        e.kind === 'direct' && !open && 'border-dashed',
-      )}
-      style:left={`${ex[j]! / 10}%`}
-      style:top={`${Y.entryTop}px`}
-      style:width={`min(180px, calc(${100 / entries.length}% - 12px))`}
-      aria-pressed={open}
-      aria-label={`${e.title}, ${e.address}: ${WORD[tone]}`}
-      onclick={() => onSelect(e.id)}
-    >
-      <span class="w-full truncate text-[12.5px] font-bold">{e.title}</span>
-      <span class="text-muted-foreground w-full truncate font-mono text-[11px]">{e.address}</span>
-    </button>
-  {/each}
-
-  <div
-    class="bg-primary text-primary-foreground absolute left-1/2 flex h-[38px] -translate-x-1/2 items-center gap-2 rounded-full px-5 font-mono text-[13.5px] font-semibold"
-    style:top={`${Y.node}px`}
-  >
-    {#if node.country}<Flag code={node.country} decorative />{/if}
-    <span class="max-w-[220px] truncate">{node.name}</span>
-  </div>
-</div>
-
-<!-- The same ways in as a list (under 640 px) -->
-<ul class="m-0 list-none divide-y p-0 sm:hidden" aria-label={WAYS_WORDS.head}>
-  {#each entries as e (e.id)}
-    {@const tone = entryTone(e, seen)}
-    <li>
-      <button
-        type="button"
-        class={cn(
-          'grid min-h-11 w-full grid-cols-[10px_minmax(0,1fr)_auto] items-center gap-3 px-4 py-2.5 text-start',
-          e.id === selected && 'bg-accent/60',
-        )}
-        aria-pressed={e.id === selected}
-        onclick={() => onSelect(e.id)}
+    {#if diagram}
+      <svg
+        class="block h-[108px] w-full"
+        viewBox="0 0 1000 108"
+        preserveAspectRatio="none"
+        aria-hidden="true"
       >
-        <span class={cn('size-2 rounded-full', DOT[tone])} aria-hidden="true"></span>
-        <span class="min-w-0">
-          <span class="block truncate text-sm font-semibold">{e.title}</span>
-          <span class="text-muted-foreground block truncate font-mono text-xs">
-            {e.address}<span class="sr-only">: {WORD[tone]}</span>
-          </span>
-        </span>
-        <ChevronRight class="text-muted-foreground size-4" aria-hidden="true" />
-      </button>
-    </li>
-  {/each}
-</ul>
+        <g fill="none" stroke-linecap="round">
+          {#each lines as l (l.key)}
+            <path
+              d={l.d}
+              class={STROKE[l.tone]}
+              stroke-width={l.strong ? 4 : 3}
+              opacity={l.strong ? 1 : 0.35}
+              vector-effect="non-scaling-stroke"
+            />
+          {/each}
+        </g>
+      </svg>
+    {/if}
+  {/if}
 
-{#if countries.length > 0}
   <ul
-    class="text-muted-foreground m-0 hidden list-none flex-wrap gap-x-4 gap-y-1 px-4 pb-3 text-xs sm:flex sm:px-[18px]"
-    aria-label="What the colours mean"
+    class={cn('m-0 list-none p-0', diagram ? 'grid' : 'divide-y border-t')}
+    style:grid-template-columns={diagram ? columns(entries.length) : undefined}
+    aria-label={WAYS_WORDS.head}
   >
-    {#each LEGEND as l (l.tone)}
-      <li class="flex items-center gap-1.5">
-        <span class={cn('h-[3px] w-4 rounded-full', DOT[l.tone])} aria-hidden="true"></span>
-        {l.label}
+    {#each entries as e (e.id)}
+      {@const open = e.id === selected}
+      {@const tone = entryTone(e, seen)}
+      {@const status = results(e, tone)}
+      <li class={diagram ? 'flex justify-center px-1.5' : undefined}>
+        <button
+          type="button"
+          class={cn(
+            'focus-visible:ring-ring min-w-0 w-full items-center focus-visible:ring-2',
+            diagram
+              ? [
+                  'bg-card flex min-h-[42px] max-w-[180px] justify-center rounded-[10px] border px-2 py-1 text-center leading-tight pointer-coarse:min-h-11',
+                  open
+                    ? 'bg-popover border-primary border-2 shadow-md'
+                    : 'opacity-85 hover:opacity-100',
+                  !open && seen && EDGE[tone],
+                  e.kind === 'direct' && !open && 'border-dashed',
+                ]
+              : [
+                  'hover:bg-accent/40 grid min-h-11 grid-cols-[minmax(0,1fr)_auto] gap-3 px-4 py-2.5 text-start focus-visible:ring-inset',
+                  open && 'bg-primary/5',
+                ],
+          )}
+          aria-pressed={open}
+          aria-label={`${e.title}, ${e.address}: ${status.map((s) => s.label.toLowerCase()).join(', ')}`}
+          onclick={() => onSelect(e.id)}
+        >
+          <span
+            class={cn(
+              'min-w-0',
+              !diagram && 'flex flex-wrap items-center justify-between gap-x-3 gap-y-1',
+            )}
+          >
+            <span class="min-w-0 wrap-anywhere">
+              <span
+                class={cn('block', diagram ? 'text-[12.5px] font-bold' : 'text-sm font-semibold')}
+              >
+                {e.title}
+              </span>
+              <span
+                class={cn(
+                  'text-muted-foreground block font-mono',
+                  diagram ? 'text-[11px]' : 'text-xs',
+                )}
+              >
+                {e.address}
+              </span>
+            </span>
+            {#if !diagram}
+              <span class="text-muted-foreground flex flex-wrap gap-x-3 gap-y-1 text-xs">
+                {#each status as s (s.tone)}
+                  <span class="flex items-center gap-1.5">
+                    <span class={cn('size-2 shrink-0 rounded-full', DOT[s.tone])} aria-hidden="true"
+                    ></span>
+                    {s.label}
+                  </span>
+                {/each}
+              </span>
+            {/if}
+          </span>
+          {#if !diagram}
+            <ChevronRight class="text-muted-foreground size-4" aria-hidden="true" />
+          {/if}
+        </button>
       </li>
     {/each}
   </ul>
-{:else}
-  <p class="text-muted-foreground m-0 px-4 pb-3 text-xs sm:px-[18px]">{WAYS_WORDS.noCountries}</p>
-{/if}
+
+  {#if diagram}
+    <svg
+      class="block h-[82px] w-full"
+      viewBox="0 0 1000 82"
+      preserveAspectRatio="none"
+      aria-hidden="true"
+    >
+      <g
+        fill="none"
+        class="stroke-muted-foreground"
+        stroke-width="3"
+        stroke-linecap="round"
+        opacity="0.5"
+      >
+        {#each entries as e, j (e.id)}
+          <path d={curve(ex[j]!, 0, 500, 82)} vector-effect="non-scaling-stroke" />
+        {/each}
+      </g>
+    </svg>
+    <div
+      class="bg-primary text-primary-foreground mx-auto mb-2.5 flex min-h-[38px] w-fit max-w-full items-center gap-2 rounded-full px-5 font-mono text-[13.5px] font-semibold"
+    >
+      {#if node.country}<Flag code={node.country} decorative />{/if}
+      <span class="min-w-0 wrap-anywhere">{node.name}</span>
+    </div>
+  {/if}
+
+  {#if countries.length === 0}
+    <p class="text-muted-foreground m-0 px-4 py-3 text-xs sm:px-[18px]">{WAYS_WORDS.noCountries}</p>
+  {:else if diagram}
+    <ul
+      class="text-muted-foreground m-0 flex list-none flex-wrap gap-x-4 gap-y-1 px-4 pb-3 text-xs sm:px-[18px]"
+      aria-label="What the colours mean"
+    >
+      {#each LEGEND as l (l.tone)}
+        <li class="flex items-center gap-1.5">
+          <span class={cn('h-[3px] w-4 rounded-full', DOT[l.tone])} aria-hidden="true"></span>
+          {l.label}
+        </li>
+      {/each}
+    </ul>
+  {/if}
+</div>
