@@ -27,6 +27,53 @@ const keys = JSON.parse(process.env.FCP_CAP_TEST_KEYS!) as Record<
   { siteKey: string; secretKey: string }
 >;
 
+// Cap 4.1.0+: the script the server gives a solving browser carries a table
+// of browser signals and posts back what they return. docker/cap/patch.mjs
+// keeps the ones that tell a browser from an automated one and drops these,
+// the device traits the server would join into a device fingerprint. None may
+// be posted.
+const DEVICE_TRAITS = [
+  'cssTrigonometry',
+  'deviceMemory',
+  'fontList',
+  'hardwareConcurrency',
+  'instanceOverrides',
+  'intlLocale',
+  'languages',
+  'mathResults',
+  'monochromeDepth',
+  'nanSignByte',
+  'oscpu',
+  'pdfViewerEnabled',
+  'platform',
+  'radioFontFamily',
+  'timezone',
+  'touchSupport',
+  'vendor',
+  'vendorGlobals',
+  'webgl2Limits',
+  'webglRenderer',
+];
+// The signal results (`sg`) in a redeem body. The script's output travels as a
+// JSON string inside the JSON body.
+function postedSignals(value: unknown): Record<string, unknown> | null {
+  if (typeof value === 'string' && value.startsWith('{')) {
+    try {
+      return postedSignals(JSON.parse(value));
+    } catch {
+      return null;
+    }
+  }
+  if (!value || typeof value !== 'object') return null;
+  for (const [name, inner] of Object.entries(value)) {
+    if (name === 'sg' && inner && typeof inner === 'object')
+      return inner as Record<string, unknown>;
+    const found = postedSignals(inner);
+    if (found) return found;
+  }
+  return null;
+}
+
 for (const protocol of ['hashwx', 'sha256-pow']) {
   test(`${protocol}: real solve, single-use verification and retry under production CSP`, async ({
     page,
@@ -48,6 +95,11 @@ for (const protocol of ['hashwx', 'sha256-pow']) {
     page.on('console', (message) => {
       if (/violates.*Content Security Policy|Refused to/i.test(message.text()))
         cspErrors.push(message.text());
+    });
+    const redeems: string[] = [];
+    page.on('request', (request) => {
+      if (request.method() === 'POST' && new URL(request.url()).pathname.endsWith('/redeem'))
+        redeems.push(request.postData() ?? '');
     });
     const response = await page.goto(`/?siteKey=${key.siteKey}`);
     expect(response!.headers()['content-security-policy']).toContain("'nonce-");
@@ -79,6 +131,14 @@ for (const protocol of ['hashwx', 'sha256-pow']) {
     expect(await verifyCaptcha((await token.textContent())!)).toMatchObject({ success: true });
     expect(external).toEqual([]);
     expect(cspErrors).toEqual([]);
+    if (process.env.FCP_CAP_TEST_V4 === '1') {
+      expect(redeems.length).toBeGreaterThan(0);
+      for (const body of redeems) {
+        const signals = postedSignals(JSON.parse(body));
+        expect(Object.keys(signals ?? {})).toContain('automationMarkers');
+        expect(Object.keys(signals!).filter((name) => DEVICE_TRAITS.includes(name))).toEqual([]);
+      }
+    }
     expect(await page.evaluate(() => window.CAP_ISOLATE)).toBe(true);
     expect(await page.evaluate(() => window.CAP_DISABLE_WIDGET_REF)).toBe(true);
   });

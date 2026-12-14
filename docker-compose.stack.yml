@@ -391,7 +391,8 @@ services:
   # (CAP_API_ENDPOINT=http://cap:3000).
   cap:
     # Cap v4 + FCP's privacy overlay: no per-request events, visitor fingerprints,
-    # geo/header lookups or detailed request/error logging. See docker/cap/.
+    # geo/header lookups, account protection or detailed request/error logging.
+    # See docker/cap/.
     build:
       context: docker/cap
     pids_limit: 256
@@ -435,7 +436,7 @@ services:
     # docker buildx imagetools inspect valkey/valkey:<version>-alpine).
     # Cap uses it purely as a Redis-compatible store (challenges/tokens), so the
     # 8→9 bump is transparent; the --save/--appendonly flags below are unchanged.
-    image: valkey/valkey:9.2.1-alpine@sha256:89a978dab433c98ba6dfcd06cb94a8adb57ccc465306d35e4e03bd3ce5083b66
+    image: valkey/valkey:9.2.2-alpine@sha256:ae04a5023e8dcdcf6aee74542ca38e1e55769bad888e7b2fb99c232b6a63b21a
     pids_limit: 128
     restart: unless-stopped
     logging: *log
