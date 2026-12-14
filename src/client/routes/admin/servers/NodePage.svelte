@@ -408,6 +408,12 @@
     const failed = edgeItems.find((i) => i.kind === 'rotation_failed');
     return failed ? (failed.code ?? '') : null;
   });
+  /** FCP's decided state of an address in a country (a mark first): what Ways in says. */
+  const decidedState = (edgeId: string, country: string): 'blocked' | 'proven' | null => {
+    const line = edgeCountryLines(countriesQ.data, edgeId).find((l) => l.country === country);
+    if (!line) return null;
+    return (line.edgeMark ?? line.groupMark)?.state ?? line.row?.effective?.state ?? null;
+  };
   const matrix = $derived<MatrixRow[]>(
     node
       ? checkMatrix({
@@ -421,6 +427,7 @@
           frontedOf: reachOfTag,
           auto: relay?.autoRotate ?? false,
           failed: lastFailure,
+          decided: decidedState,
         }).map((row) =>
           groups.some((g) => g.rows.some((r) => r.unassigned && r.transport.tag === row.tag))
             ? {
