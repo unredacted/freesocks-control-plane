@@ -32,7 +32,7 @@ import {
   ruleForDelivery,
 } from './lib/edges/render';
 import { fnv1a32, type AssignableSni } from './lib/edges/assignment';
-import { formatSupported, protocolUsesSni } from './lib/edges/protocols';
+import { formatSupported, protocolNeedsTarget, protocolUsesSni } from './lib/edges/protocols';
 import { planAllowlist } from './lib/edges/sni/family';
 import { sniFamilyBySlug } from './lib/edges/sni/slug';
 import { NODE_KEY_COUNTER, nodeKeysOfServer, type NodeKeys } from './lib/nodeKeyCounts';
@@ -285,18 +285,35 @@ export const sample = internalQuery({
           (inbounds.get(relay.backendServerId)?.has(inbound) ?? false))
       );
     };
-    // Each mode's groups, and whether any port here is in them.
+    /**
+     * A shown port that hands out SNIs someone chose: it is on an SNI list, or
+     * it is REALITY (its names set by hand). A port that only presents its
+     * front's own hostname (WebSocket through a CDN) is shown, with no SNI to
+     * hand out.
+     */
+    const handsSnis = (relay: Doc<'relays'>, l: Doc<'relayListeners'>, inbounds: Inbounds) => {
+      if (!shown(relay, l, inbounds)) return false;
+      const inbound = l.panelBinding?.configProfileInboundUuid;
+      return (
+        protocolNeedsTarget(l) ||
+        (!!relay.backendServerId &&
+          !!inbound &&
+          transports.has(`${relay.backendServerId}|${inbound}`))
+      );
+    };
+    // Each mode's groups, and whether any port here in them hands out SNIs.
     const squads = await db.query('panelSquads').collect();
     const modeFacts = new Map<string, { own: string[]; inbounds: Inbounds; ports: boolean }>();
     for (const m of modes) {
       const { own, inbounds } = await inboundsOfMode(db, squads, m.id, m.fallbackModeSlug);
       const ports = relays.some((relay) =>
-        (listenersByRelay.get(relay._id) ?? []).some((l) => shown(relay, l, inbounds)),
+        (listenersByRelay.get(relay._id) ?? []).some((l) => handsSnis(relay, l, inbounds)),
       );
       modeFacts.set(m.id, { own, inbounds, ports });
     }
-    // The mode: the one asked for; else the default, unless it has no port to
-    // show while another mode does (a default with no SNI opens an empty sample).
+    // The mode: the one asked for; else the default, unless no port of it hands
+    // out SNIs while another mode's does (a default on WebSocket fronts opens a
+    // sample with no SNI in it).
     const defaultMode = modes.find((m) => m.isDefault) ?? modes[0] ?? null;
     const withPorts = (m: (typeof modes)[number]) => modeFacts.get(m.id)?.ports === true;
     const mode = a.mode

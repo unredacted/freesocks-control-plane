@@ -117,7 +117,7 @@ export function sampleLine(
 /** A mode in the picker: one with no SNI to show here says so. */
 export function modeOption(m: SniSample['modes'][number]): string {
   const name = m.label ?? m.slug;
-  return m.ports ? name : `${name} (no SNIs here)`;
+  return m.ports ? name : `${name} (hands out no SNIs)`;
 }
 
 /**
@@ -138,7 +138,7 @@ export function sampleFootnote(
   const out: string[] = [];
   if (s.skippedDefault)
     out.push(
-      `The default mode, ${s.skippedDefault.label ?? s.skippedDefault.slug}, has no SNIs here, so this shows another mode.`,
+      `The default mode, ${s.skippedDefault.label ?? s.skippedDefault.slug}, hands out no SNIs here, so this shows another mode.`,
     );
   if (!s.byMode)
     out.push('This mode is not tied to any transport FCP has read, so every transport is shown.');
