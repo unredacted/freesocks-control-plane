@@ -41,7 +41,6 @@
   import { OPTIONAL_CREDENTIALS } from './forms/providerFields';
   import { providerLabel } from './lib/format';
   import { edgesPaths } from './lib/routes';
-  import { relativeTime } from './lib/time';
   import AccountLocations from './providers/AccountLocations.svelte';
   import AccountOverview from './providers/AccountOverview.svelte';
   import AccountSettings from './providers/AccountSettings.svelte';
@@ -202,9 +201,9 @@
   <PageHeader
     title={a.name}
     status={readiness?.pill}
-    verdict={readiness?.line}
+    verdict={readiness?.next ? readiness.line : null}
     class="[overflow-wrap:anywhere]"
-    back={{ href: edgesPaths.providers(), label: 'Providers' }}
+    back={{ href: edgesPaths.providers(), label: 'Provider accounts' }}
   >
     {#snippet chips()}
       <Chip label={providerLabel(a.provider)} />
@@ -212,7 +211,6 @@
     {/snippet}
     {#snippet meta()}
       <span>{kindLine(a)}</span>
-      {#if a.lastTestOkAt}<span>Keys last verified {relativeTime(a.lastTestOkAt)}</span>{/if}
     {/snippet}
     {#snippet primary()}
       {#if destination && next}
@@ -249,6 +247,12 @@
   </PageHeader>
 
   <TabBar {tabs} current={tab} {hrefOf} onPick={pick} label="Account" testid="account-tabs" />
+
+  {#if acct.test.isError && acct.test.variables === id}
+    <p role="alert" class="bg-warning-soft mb-4 rounded-xl border border-warning/40 p-3 text-sm">
+      Credential check interrupted. The saved result is from an earlier check. Retry in Settings.
+    </p>
+  {/if}
 
   {#if usage.isError && tab !== 'settings'}
     <p class="mb-3 text-sm" role="status">

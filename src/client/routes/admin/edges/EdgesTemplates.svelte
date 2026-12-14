@@ -72,7 +72,8 @@
 <PageHeader title="All templates" back={{ href: edgesPaths.providers(), label: 'Providers' }}>
   {#snippet meta()}
     <span>
-      Templates set the plan, timeouts and checks for new addresses. Changes can clear trust.
+      Templates set the plan, timeouts and checks for new addresses. If a change clears trust, test
+      a new address at each affected location.
     </span>
   {/snippet}
   {#snippet primary()}

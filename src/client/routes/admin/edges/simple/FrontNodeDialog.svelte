@@ -125,6 +125,8 @@
   import type { Params } from '../templates/params';
   import { costWords, totalWords } from '../lib/planWords';
   import PickOptions from './PickOptions.svelte';
+  import AddressTestReview from '../providers/AddressTestReview.svelte';
+  import { testTargets } from '../providers/addressTest';
   import ProtectProgress from './ProtectProgress.svelte';
   import { accountNames, planWords, setWords } from './runWords';
 
@@ -162,7 +164,14 @@
   const servers = adminBackendServersQuery();
   const panels = $derived((servers.data ?? []).filter((s) => s.config.type === 'remnawave'));
   // The node a link names, read once (the URL keeps it while the dialog is open).
-  const preset = untrack(() => ({ server: server ?? '', node: node ?? '' }));
+  const preset = untrack(() => {
+    // Setup keeps its selected node in the reach step's URL across nested dialogs.
+    const setupNode =
+      router.pathname === serversPaths.setup() && router.searchParams.get('backend') === server
+        ? router.searchParams.get('node')
+        : null;
+    return { server: server ?? '', node: node ?? setupNode ?? '' };
+  });
   let serverId = $state('');
   $effect(() => {
     if (serverId !== '') return;
@@ -431,6 +440,11 @@
     ),
   );
   const usable = $derived(rows.filter((r) => r.fit !== 'no'));
+  const testing = $derived(providersQ.data?.accounts.find((a) => a.id === presetAccount));
+  const testName = $derived(
+    testing?.name ?? accounts.find((a) => a.id === presetAccount)?.name ?? 'the selected account',
+  );
+  const testLocations = $derived(usable.filter((r) => r.accountId === presetAccount));
   const unusable = $derived(rows.filter((r) => r.fit === 'no'));
   /** Accounts the plan judged with no location to offer: they show with their reason. */
   const bareAccounts = $derived(accounts.filter((a) => a.locations.length === 0));
@@ -466,7 +480,7 @@
       untrack(() => setPicks([mine[0]!.locationId]));
       return;
     }
-    if (offered.length === 1) {
+    if (!presetAccount && offered.length === 1) {
       autoPicked = true;
       untrack(() => setPicks([offered[0]!]));
     }
@@ -536,8 +550,13 @@
       : null,
   );
   const setW = $derived(set ? setWords(set, nameOf, accountNameOf) : null);
+  const targetsAccount = $derived(!presetAccount || (!!set && testTargets(set, presetAccount) > 0));
   const setReady = $derived(
-    !!set && set.uncovered.length === 0 && !set.tooLarge && set.problems.length === 0,
+    !!set &&
+      targetsAccount &&
+      set.uncovered.length === 0 &&
+      !set.tooLarge &&
+      set.problems.length === 0,
   );
   // What the picks cost a month, before anything is made (per pick, and the total).
   const costLines = $derived(
@@ -551,7 +570,16 @@
         return { id: c.locationId, text: `${label}: ${what}, ${costWords(c.cost)}${asOf}.` };
       }),
   );
-  const costTotal = $derived(set?.cost ? totalWords(set.cost.total) : null);
+  const costTotal = $derived(
+    set?.cost
+      ? (totalWords(set.cost.total) ??
+          (presetAccount &&
+          set.cost.lines.some((l) => l.count > 0) &&
+          set.cost.lines.every((l) => !l.count || l.cost.monthly === 0)
+            ? '0 per month'
+            : null))
+      : null,
+  );
   const pickedRows = $derived(
     picks.map((id) => rows.find((r) => r.locationId === id)).filter((r): r is Candidate => !!r),
   );
@@ -650,6 +678,7 @@
       if (run?.state === 'failed' || run?.state === 'cancelled') return W.run.headingStopped(name);
       return W.run.heading(name);
     }
+    if (presetAccount && current === 'review') return 'Review the address test';
     if (current === 'node') return W.node.heading;
     if (current === 'where') return accounts.length ? W.where.heading : 'Connect a provider';
     return W.review.heading;
@@ -657,6 +686,13 @@
   const paused = $derived(run?.state === 'needs_you');
   const lead = $derived.by(() => {
     if (current === 'run') return runLive && !paused ? W.run.lead : null;
+    if (presetAccount) {
+      if (current === 'node')
+        return `Choose a node to test ${testName}. You’ll review costs before creating a real provider address.`;
+      if (current === 'where')
+        return `Choose a location for ${testName}. Each additional address may cost extra.`;
+      return 'Confirming starts a real fronting run. Billing can begin as soon as the provider creates an address, even if the test fails.';
+    }
     if (current === 'node') return W.node.lead;
     if (current === 'where') return usable.length ? W.where.lead : null;
     return 'FCP creates the addresses now and checks them before go-live. Your provider may start billing immediately.';
@@ -667,6 +703,14 @@
     if (plan?.emptyNode) return 'The new addresses become available at go-live.';
     return 'Members keep the direct address until go-live. Their next refresh then picks up the new addresses.';
   });
+
+  // A pending replan can disable the focused footer button on entry.
+  function focusTestStep(el: HTMLElement) {
+    if (!presetAccount) return;
+    const body = el.closest('[data-step-body]');
+    body?.scrollTo?.(0, 0);
+    body?.querySelector<HTMLElement>('[tabindex="-1"]')?.focus({ preventScroll: true });
+  }
 
   const DOT: Record<string, string> = {
     ok: 'bg-success',
@@ -1184,7 +1228,17 @@
       {/if}
     </div>
   {:else if current === 'where'}
-    <div class="space-y-4">
+    <div class="space-y-4" use:focusTestStep>
+      {#if presetAccount && !testLocations.length}
+        <p class="bg-warning-soft rounded-lg p-3 text-sm" role="status">
+          No eligible location for {testName}. Review the account’s locations or go back and choose
+          another node.
+        </p>
+      {:else if presetAccount && set && !targetsAccount}
+        <p role="status" class="bg-warning-soft rounded-lg p-3 text-sm">
+          This plan creates no address for {testName}. Change the selection to test this account.
+        </p>
+      {/if}
       {#if accounts.length === 0}
         <EmptyState
           icon={Building}
@@ -1195,7 +1249,7 @@
       {:else}
         {#if usable.length > 0}
           <ul class="space-y-2" aria-label="Places">
-            {#each usable as c (c.locationId)}
+            {#each presetAccount ? [...testLocations, ...usable.filter((r) => r.accountId !== presetAccount)] : usable as c (c.locationId)}
               {@render candidateCard(c)}
             {/each}
           </ul>
@@ -1356,7 +1410,7 @@
       {/if}
     </div>
   {:else if words && plan}
-    <div class="space-y-3">
+    <div class="space-y-3" use:focusTestStep>
       {#if create.isError}
         <div class="bg-warning-soft rounded-lg p-3 text-sm" role="alert">
           <p class="font-medium">Couldn’t confirm that fronting started.</p>
@@ -1372,6 +1426,9 @@
             Check the plan again
           </Button>
         </div>
+      {/if}
+      {#if presetAccount && set}
+        <AddressTestReview {set} accounts={providersQ.data?.accounts ?? []} />
       {/if}
       <div
         class="bg-card rounded-xl border px-3 py-1 text-sm [overflow-wrap:anywhere]"
@@ -1476,6 +1533,7 @@
 <ProviderAccountDialog
   bind:open={addingAccount}
   layers={neededLayers}
+  nodeName={pickedNode?.name ?? null}
   nodeCountry={pickedNode?.countryCode ?? null}
   onCreated={(id) => void onAccountCreated(id)}
 />

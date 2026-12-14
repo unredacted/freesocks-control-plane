@@ -35,6 +35,10 @@
    *   nodeCountry?: string | null               the node's country code, for the region hint
    */
   import { createMutation, useQueryClient } from '@tanstack/svelte-query';
+  import { router } from '@client/stores/router.svelte';
+  import { serverKeys } from '@client/lib/serversApi';
+  import type { BackendSetupView } from '@shared/contracts/servers';
+  import { serversPaths } from '../../servers/lib/routes';
   import { toast } from 'svelte-sonner';
   import CircleCheck from '@lucide/svelte/icons/circle-check';
   import * as Select from '@client/components/ui/select';
@@ -98,6 +102,7 @@
   import {
     ACCOUNT_WORDS as W,
     accountSteps,
+    setupLayers,
     providerCardHint,
     regionCountry,
     type AccountStep,
@@ -111,6 +116,7 @@
     provider?: EdgeProviderId | null;
     layers?: EdgeLayer[];
     nodeCountry?: string | null;
+    nodeName?: string | null;
   }
   let {
     open = $bindable(false),
@@ -118,6 +124,7 @@
     provider: presetProvider = null,
     layers,
     nodeCountry = null,
+    nodeName = null,
   }: Props = $props();
 
   const uid = $props.id();
@@ -126,14 +133,37 @@
   // A query result notifies only on the fields read so far, and the first step reads
   // none of these: read them now, or a later step keeps the first (pending) answer.
   void [providers.data, providers.isPending];
-  const groups = providerGroups(EDGE_PROVIDER_IDS).filter((g) => g.providers.length > 0);
-  const dnsProviders = groups.find((g) => g.id === 'dns')?.providers ?? [];
+  const catalog = providerGroups(EDGE_PROVIDER_IDS).filter((g) => g.providers.length > 0);
+  const dnsProviders = catalog.find((g) => g.id === 'dns')?.providers ?? [];
 
   /** A provider whose layer cannot carry the caller's transports (offered disabled). */
   const unfit = (p: EdgeProviderId): boolean =>
     layers !== undefined &&
     EDGE_PROVIDER_META[p].role === 'edge' &&
     !layers.includes(EDGE_PROVIDER_META[p].layer);
+
+  // Read Setup's existing selection once on open. A real plan takes precedence.
+  let suggested = $state<EdgeLayer[]>([]);
+  function fromSetup() {
+    if (layers || router.pathname !== serversPaths.setup()) return [];
+    const backend = router.searchParams.get('backend');
+    return setupLayers(
+      router.searchParams.get('modes'),
+      backend ? qc.getQueryData<BackendSetupView>(serverKeys.setup(backend)) : undefined,
+    );
+  }
+
+  // Keep DNS available as a prerequisite, after the layers that can carry this node.
+  const groups = $derived(
+    [...catalog].sort((a, b) => {
+      const rank = (g: typeof a) => {
+        if (g.providers.every(unfit)) return 3;
+        if (g.id === 'dns') return 2;
+        return suggested.some((l) => l === g.id) ? 0 : 1;
+      };
+      return rank(a) - rank(b);
+    }),
+  );
 
   let step = $state<AccountStep>('provider');
   let provider = $state<EdgeProviderId>(defaultProviderFor(EDGE_PROVIDER_IDS, undefined));
@@ -163,7 +193,14 @@
   $effect(() => {
     if (open && !wasOpen) {
       session += 1;
-      const first = presetProvider ?? defaultProviderFor(EDGE_PROVIDER_IDS, layers);
+      suggested = fromSetup();
+      const first =
+        presetProvider && !unfit(presetProvider)
+          ? presetProvider
+          : defaultProviderFor(
+              EDGE_PROVIDER_IDS,
+              layers ?? (suggested.length ? suggested : undefined),
+            );
       provider = first;
       name = '';
       credentials = {};
@@ -458,7 +495,9 @@
     failedTest
       ? W.location.savedNotTested
       : step === 'provider'
-        ? W.provider.lead
+        ? nodeName
+          ? `For ${nodeName}. Compatible providers appear first. Connecting creates no addresses.`
+          : W.provider.lead
         : step === 'connect'
           ? W.connect.lead
           : W.location.lead(placeWord),
@@ -623,13 +662,22 @@
         <section class="space-y-2" aria-labelledby={`${uid}-g-${g.id}`}>
           <h3
             id={`${uid}-g-${g.id}`}
-            class="text-muted-foreground text-[11px] font-semibold tracking-wider uppercase"
+            class="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm font-bold"
           >
             {GROUP_TITLE[g.id as keyof typeof GROUP_TITLE] ?? g.title}
+            <Chip
+              label={g.id === 'l4'
+                ? 'Load balancers · L4'
+                : g.id === 'l7'
+                  ? 'CDNs · L7'
+                  : 'DNS providers'}
+            />
           </h3>
-          <p class="text-muted-foreground text-[13px]">
-            {providerCardHint(EDGE_PROVIDER_META[g.providers[0]!], g.providers.every(unfit))}
-          </p>
+          {#if g.providers.every(unfit) || g.id !== 'l4'}
+            <p class="text-muted-foreground text-[13px]">
+              {providerCardHint(EDGE_PROVIDER_META[g.providers[0]!], g.providers.every(unfit))}
+            </p>
+          {/if}
           <div class="grid gap-2 sm:grid-cols-2">
             {#each g.providers as p (p)}
               {@const m = EDGE_PROVIDER_META[p]}

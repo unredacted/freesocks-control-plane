@@ -53,9 +53,11 @@ describe('AccountCard', () => {
     const text = card.textContent!.replace(/\s+/g, ' ');
     expect(text).toContain('LB account A');
     expect(text).toContain('Trusted');
-    expect(text).toContain('Ready to make addresses in Sample');
+    expect(text).toContain('Credentials Verified');
+    expect(text).toContain('Sample Trusted');
     expect(text).toContain('In use 5 +2 spare');
-    expect(text).toContain('This month 41 of 80 EUR');
+    expect(text).toContain('Monthly cost 41 EUR');
+    expect(text).toContain('Monthly limit 80 EUR');
     expect(card.querySelector('[role="img"]')?.getAttribute('aria-label')).toBe(
       '41 of 80 EUR this month',
     );
@@ -64,11 +66,18 @@ describe('AccountCard', () => {
   });
 
   test('shows usage and the limit even when blocked and links to the fix', () => {
-    const card = show({ account: account({ hostnamePool: [] }) });
+    const card = show({ account: account({ provider: 'projectShield', hostnamePool: [] }) });
     expect(card.textContent).toContain('No free names');
-    expect(card.textContent).toContain('41 of 80 EUR');
+    expect(card.textContent).toContain('Monthly limit 80 EUR');
     expect(card.querySelector('a[href*="part=pool"]')).not.toBeNull();
     expect(card.querySelector('button')).toBeNull();
+  });
+
+  test('an interrupted credential test remains visible alongside the saved result', () => {
+    const card = show({ account: account(), interrupted: true });
+    expect(card.querySelector('[role=alert]')?.textContent).toContain(
+      'Credential check interrupted',
+    );
   });
 
   test('a card that is not trusted says one line and has one button', () => {
@@ -77,7 +86,7 @@ describe('AccountCard', () => {
     const text = card.textContent!.replace(/\s+/g, ' ');
     expect(text).toContain('Not trusted');
     expect(text).toContain('Test an address through a node');
-    expect(text).toContain('No monthly limit');
+    expect(text).toContain('Monthly limit unknown');
     const buttons = card.querySelectorAll('button');
     expect(buttons).toHaveLength(1);
     buttons[0]!.click();

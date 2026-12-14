@@ -2,9 +2,16 @@ import { describe, expect, test } from 'vitest';
 import {
   ACCOUNT_WORDS,
   accountSteps,
+  setupLayers,
   providerCardHint,
   regionCountry,
 } from './providerAccountWords';
+
+test('setup suggests layers from chosen modes without treating a direct mode as an edge', () => {
+  expect(setupLayers('privacy-reality')).toEqual([]);
+  expect(setupLayers('freedom-ws')).toEqual(['l7']);
+  expect(setupLayers('freedom-reality,freedom-ws')).toEqual(['l4', 'l7']);
+});
 
 describe('the rail', () => {
   test('Provider, Connect, First location; Connect says connected only once it is', () => {
