@@ -27,6 +27,7 @@
  *   missingRequired(provider, values, step?, opts?), applyDiscovery(provider, values, ctx, opts?)
  *   locationStarted(provider, values)
  *   locationFields, hasLocations, placementBody, regionLabelOf, regionPlacement
+ *   locationFieldChange(provider, values, field, value, ctx)
  */
 import type {
   EdgeDiscoverResponse,
@@ -66,6 +67,8 @@ export interface ProviderField {
   location?: boolean;
   /** What an optional select says for "nothing chosen" (default "None"). */
   noneLabel?: string;
+  /** What the location form says when the provider answered with an empty list. */
+  emptyHelp?: string;
 }
 
 export const PROVIDER_FIELDS: Record<EdgeProviderId, ProviderField[]> = {
@@ -273,6 +276,8 @@ export const PROVIDER_FIELDS: Record<EdgeProviderId, ProviderField[]> = {
       from: 'zones',
       required: true,
       help: 'A Pro or Business zone the token reaches. It takes one application, so each edge needs its own zone.',
+      emptyHelp:
+        'The token reaches no zone on Pro or Business, and a Spectrum front needs one: a Free zone takes no Worker application. Move a zone of that Cloudflare account to Pro or Business, or give this account the token of the Cloudflare account that holds one.',
     },
     {
       key: 'zoneName',
@@ -706,6 +711,34 @@ export function optionsFor(
     default:
       return [];
   }
+}
+
+/**
+ * The location form's values after one field changes (pure): a zone names the
+ * location from the very list the field offered (a load balancer's live
+ * listing, a CDN's catalog, a front's DNS account), another DNS account clears
+ * the zone it held, another network the subnet.
+ */
+export function locationFieldChange(
+  provider: EdgeProviderId,
+  values: Record<string, string>,
+  f: ProviderField,
+  value: string,
+  ctx: OptionsContext,
+): Record<string, string> {
+  const meta = EDGE_PROVIDER_META[provider];
+  const next = { ...values, [f.key]: value };
+  if (f.from === 'networks') next['subnetId'] = '';
+  // The location's zone names it (a DNS account's zone only where that is the front's zone).
+  if (f.from === 'zones' || (f.from === 'dnsZones' && meta.needsDnsAccount))
+    next['zoneName'] = optionsFor(f, ctx).find((o) => o.id === value)?.label ?? '';
+  if (f.from === 'dnsAccounts') {
+    if (meta.needsDnsAccount) {
+      next['zoneId'] = '';
+      next['zoneName'] = '';
+    } else next['dnsZoneId'] = '';
+  }
+  return next;
 }
 
 /**

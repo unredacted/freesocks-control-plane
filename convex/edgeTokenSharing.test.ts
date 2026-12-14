@@ -24,8 +24,6 @@ async function lenderAndBorrower() {
     provider: 'cloudflareSpectrum',
     name: 'cf-tcp',
     settings: { tokenAccountId: cdnId },
-    // Ignored: the account uses the CDN account's token.
-    credentials: { apiToken: 'typed-anyway' },
   });
   const token = async (id: Id<'edgeProviderAccounts'>) =>
     (
@@ -54,6 +52,27 @@ describe('a Cloudflare Spectrum account using a Cloudflare CDN token', () => {
         expect.objectContaining({ id, provider: 'cloudflareSpectrum' }),
       ]),
     );
+  });
+
+  test('refuses a token of its own next to the one it borrows, instead of dropping it', async () => {
+    // Keeping the lender's token would put the account's first location in a
+    // zone only the dropped token reaches.
+    const { t, cdnId } = await lenderAndBorrower();
+    await expect(
+      t.mutation(internal.edgeProviderAccounts.create, {
+        provider: 'cloudflareSpectrum',
+        name: 'cf-tcp-typed',
+        settings: { tokenAccountId: cdnId },
+        credentials: { apiToken: 'typed-anyway' },
+      }),
+    ).rejects.toThrow(/own token or another account's/);
+    // A blank field is no token.
+    await t.mutation(internal.edgeProviderAccounts.create, {
+      provider: 'cloudflareSpectrum',
+      name: 'cf-tcp-blank',
+      settings: { tokenAccountId: cdnId },
+      credentials: { apiToken: '  ' },
+    });
   });
 
   test('only an account of the lending provider can lend', async () => {

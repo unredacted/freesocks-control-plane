@@ -3,7 +3,8 @@
  * given, the application body, the DNS-derived addresses and when an edge
  * counts as active. The wire shapes are pinned by wireContract.test.ts.
  */
-import { afterEach, describe, expect, test } from 'vitest';
+import { afterEach, describe, expect, test, vi } from 'vitest';
+import { jsonRes, mockFetch } from '../testing/mockFetch';
 import {
   SPECTRUM_RELAY_WORKER,
   SPECTRUM_WORKER_COMPATIBILITY_DATE,
@@ -26,7 +27,10 @@ const cfg: SpectrumConfig = {
   zoneName: 'Example.NET.',
 };
 
-afterEach(() => __setSpectrumResolver(null));
+afterEach(() => {
+  __setSpectrumResolver(null);
+  vi.unstubAllGlobals();
+});
 
 describe('the relay Worker', () => {
   test('pipes both ways with half-close and never reads the member address', () => {
@@ -173,5 +177,58 @@ describe('places', () => {
     // Other providers keep the location's own cap.
     expect(locationEdgeCapOf('gcore', null)).toBeNull();
     expect(locationEdgeCapOf('gcore', 3)).toBe(3);
+  });
+});
+
+describe('zones to choose from', () => {
+  /** One listing page, as Cloudflare answers it (ids are made up, names reserved). */
+  const listing = (zones: Array<{ id: string; name: string; plan?: string }>) =>
+    jsonRes({
+      success: true,
+      errors: [],
+      messages: [],
+      result: zones.map((z) => ({
+        id: z.id,
+        name: z.name,
+        status: 'active',
+        paused: false,
+        account: { id: 'a'.repeat(32), name: 'acct' },
+        ...(z.plan ? { plan: { legacy_id: z.plan } } : {}),
+      })),
+      result_info: { page: 1, per_page: 50, count: zones.length, total_count: zones.length },
+    });
+
+  test('a Free zone is not offered: it takes no Worker application', async () => {
+    const stub = mockFetch(() =>
+      listing([
+        { id: '1'.repeat(32), name: 'free.example', plan: 'free' },
+        { id: '2'.repeat(32), name: 'pro.example', plan: 'pro' },
+        { id: '3'.repeat(32), name: 'business.example', plan: 'business' },
+        { id: '4'.repeat(32), name: 'unnamed-plan.example' },
+      ]),
+    );
+    const out = await spectrumProvider.discoverOptions!({
+      type: 'cloudflareSpectrum',
+      apiToken: 'SECRET_CF_TOKEN',
+    } as never);
+    expect(out.zones?.map((z) => z.label)).toEqual([
+      'pro.example',
+      'business.example',
+      'unnamed-plan.example',
+    ]);
+    expect(out.zones?.[0]?.facts).toMatchObject({ status: 'active', plan: 'pro' });
+    expect(out.errors).toBeUndefined();
+    // Listed with the account's own token.
+    expect(stub.calls[0]?.headers['authorization']).toBe('Bearer SECRET_CF_TOKEN');
+  });
+
+  test('a token that reaches only Free zones lists none (the form says why)', async () => {
+    mockFetch(() => listing([{ id: '1'.repeat(32), name: 'free.example', plan: 'free' }]));
+    const out = await spectrumProvider.discoverOptions!({
+      type: 'cloudflareSpectrum',
+      apiToken: 'SECRET_CF_TOKEN',
+    } as never);
+    expect(out.zones).toEqual([]);
+    expect(out.errors).toBeUndefined();
   });
 });

@@ -693,6 +693,8 @@ export interface ListedZone {
   paused: boolean;
   /** The Cloudflare account the zone belongs to (an account-owned token's verify needs it). */
   accountId?: string;
+  /** The zone's plan (`free`, `pro`, `business`, `enterprise`) when the listing names it. */
+  plan?: string;
 }
 
 /** Zones per listing page, and the most pages one listing reads (1,000 zones). */
@@ -704,6 +706,12 @@ const ZONE_PAGES_MAX = 20;
  * more exist). Each page is one request against the rate limit shared with the
  * dashboard, so a credential test reads one page and the catalog all of them.
  */
+/** A listed zone's plan id (`legacy_id`: free, pro, business, enterprise), if it names one. */
+function planOf(z: { plan?: unknown }): string | undefined {
+  const id = (z.plan as { legacy_id?: unknown } | undefined)?.legacy_id;
+  return typeof id === 'string' && id !== '' ? id : undefined;
+}
+
 export async function listZones(
   apiToken: string,
   step: string,
@@ -722,6 +730,7 @@ export async function listZones(
         status: typeof z.status === 'string' ? z.status : 'unknown',
         paused: z.paused === true,
         ...(z.account?.id ? { accountId: z.account.id } : {}),
+        ...(planOf(z) ? { plan: planOf(z) } : {}),
       });
     }
     if (res.result.length < ZONE_PAGE) return { zones, truncated: false };

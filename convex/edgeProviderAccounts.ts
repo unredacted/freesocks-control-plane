@@ -856,13 +856,19 @@ export const create = internalMutation({
       if (!p.ok) throw new ConvexError({ code: 'validation', message: p.issues.join('; ') });
       await assertDnsAccountOfPlacement(ctx.db, a.provider, initialPlacement);
     }
-    // An account using another account's token takes that token, whatever
-    // the payload says.
+    // An account using another account's token takes that token. A token of
+    // its own in the same payload is refused rather than dropped: the operator
+    // meant one of the two, and the zones each reaches differ.
     const lent = await lentCredentials(
       ctx.db,
       a.provider,
       settings.settings as Record<string, unknown>,
     );
+    if (lent && carriesSecret(a.provider, a.credentials))
+      throw new ConvexError({
+        code: 'validation',
+        message: "choose this account's own token or another account's (tokenAccountId), not both",
+      });
     const creds = buildCredentials(
       a.provider,
       lent ?? (a.credentials as Record<string, unknown> | undefined),

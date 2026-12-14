@@ -93,6 +93,7 @@
     credentialLabel,
     OPTIONAL_CREDENTIALS,
     fieldsFor,
+    locationFields,
     missingRequired,
     optionsFor,
     regionLabelOf,
@@ -297,9 +298,11 @@
     step = 'connect';
   }
 
+  // A token typed before another account's token was chosen is not sent:
+  // the server refuses both at once.
   const cleanCredentials = () =>
     Object.fromEntries(
-      Object.entries(credentials)
+      Object.entries(borrowsToken ? {} : credentials)
         .map(([k, v]) => [k, v.trim()] as const)
         .filter(([, v]) => v !== ''),
     );
@@ -376,6 +379,13 @@
       } else next['dnsZoneId'] = '';
     }
     if (f.from === 'networks') next['subnetId'] = '';
+    // Another token reaches other zones: what the last one listed, and a
+    // first location picked from it, no longer hold (Connect lists again).
+    if (f.from === 'tokenAccounts') {
+      for (const l of locationFields(provider)) delete next[l.key];
+      discovered = null;
+      discover.reset();
+    }
     values = next;
     // Lists below a project or a region depend on it.
     if (f.from === 'projects' || f.from === 'regions') discover.mutate({ s: snapshot(), session });

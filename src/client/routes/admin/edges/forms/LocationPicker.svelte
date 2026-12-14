@@ -60,6 +60,7 @@
   import ProviderAnswer from '../components/ProviderAnswer.svelte';
   import { edgeErrorIssue, edgeErrorMessage } from '../lib/edgeErrors';
   import {
+    locationFieldChange,
     locationFields,
     missingRequired,
     optionsFor,
@@ -112,6 +113,14 @@
   const fields = $derived(locationFields(provider).filter((f) => !f.readOnly));
   const accounts = $derived(providers.data?.accounts ?? []);
   const account = $derived(accounts.find((a) => a.id === accountId) ?? null);
+  /**
+   * The account whose token this one uses (a Cloudflare Spectrum account on a
+   * Cloudflare CDN account's token): its zones are the ones that token reaches.
+   */
+  const lender = $derived.by(() => {
+    const id = (account?.settings as Record<string, unknown> | undefined)?.['tokenAccountId'];
+    return typeof id === 'string' && id ? (accounts.find((a) => a.id === id) ?? null) : null;
+  });
   const catalog = providerCatalogQuery(() => (cdn ? accountId : null));
   const dnsAccountId = $derived(
     meta.needsDnsAccount || meta.optionalDnsAccount ? (values['dnsAccountId'] ?? '') : '',
@@ -248,19 +257,9 @@
   });
 
   function onFieldChange(f: ProviderField, value: string) {
-    const next = { ...values, [f.key]: value };
-    if (f.from === 'networks') next['subnetId'] = '';
-    // The location's zone names it (a DNS account's zone only where that is the front's zone).
-    if (f.from === 'zones' || (f.from === 'dnsZones' && meta.needsDnsAccount))
-      next['zoneName'] =
-        (f.from === 'zones' ? ownZones : dnsZoneList).find((z) => z.id === value)?.name ?? '';
-    if (f.from === 'dnsAccounts') {
-      if (meta.needsDnsAccount) {
-        next['zoneId'] = '';
-        next['zoneName'] = '';
-      } else next['dnsZoneId'] = '';
-    }
-    values = next;
+    // The zone's name comes from the list the field offered: a load balancer's
+    // zones are a live listing, never the (CDN-only) catalog.
+    values = locationFieldChange(provider, values, f, value, ctx);
     // The networks, subnets and flavors of a region depend on the project and the region.
     if (f.from === 'projects' || f.from === 'regions')
       load.mutate({ placement: placementBody(provider, values) });
@@ -353,6 +352,8 @@
       />
       {#if f.from === 'dnsZones' && !dnsAccountId}
         <p class="text-muted-foreground text-xs">Choose the DNS account first.</p>
+      {:else if f.from === 'zones' && f.emptyHelp && !cdn && discovered?.zones && !discovered.errors?.['zones']}
+        <p class="text-warning text-xs" role="status">{f.emptyHelp}</p>
       {:else if f.kind === 'select' && f.from !== 'subnets' && !load.isPending}
         <p class="text-muted-foreground text-xs">
           {cdn
@@ -410,6 +411,13 @@
       {#if e}<CodeNote issue={e} />{:else}<InlineError
           message={edgeErrorMessage(load.error)}
         />{/if}
+    {/if}
+    {#if !cdn && lender && fields.some((f) => f.from === 'zones')}
+      <p class="bg-info-soft rounded-lg px-3 py-2 text-[13px]">
+        This account uses the token of {lender.name}, so these are the zones that token reaches. For
+        the zones of another Cloudflare account, give this account that account's own token with
+        Replace credentials on its Settings tab.
+      </p>
     {/if}
     {#each Object.entries(discovered?.errors ?? {}) as [list, code] (list)}
       <CodeNote
