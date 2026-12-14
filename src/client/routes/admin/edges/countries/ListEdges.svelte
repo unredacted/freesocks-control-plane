@@ -33,7 +33,7 @@
     busy = true;
     try {
       await updateCountryList(list.id, { watchEdges: on });
-      toast.success(on ? 'Edge addresses are checked against it now.' : 'No longer checked.');
+      toast.success(on ? 'Addresses are checked against it now.' : 'No longer checked.');
     } catch (e) {
       toast.error(listErrorWords(e instanceof ApiCallError ? e.payload.error.code : null));
     } finally {
@@ -50,7 +50,7 @@
     <div class="flex flex-wrap items-start justify-between gap-3">
       <div class="min-w-0 flex-1">
         <h2 class="text-base font-medium">
-          <label for={`${uid}-watch`}>Check edge addresses against it</label>
+          <label for={`${uid}-watch`}>Check addresses against this list</label>
         </h2>
         <p class="text-muted-foreground">{watchLine(list.watchEdges)}</p>
       </div>

@@ -4,6 +4,7 @@
  * fetch said, and what a list holds.
  */
 import type {
+  CountryListDetail,
   CountryListFeed,
   CountryListHoldReason,
   CountryListRegime,
@@ -46,10 +47,10 @@ export function holdReasonWords(code: string): string {
 /** What the last fetch or paste came to. */
 export const OUTCOME_WORDS: Record<string, string> = {
   published: 'A new version is in use.',
-  held: 'A new version waits for you.',
+  held: 'A new version needs review.',
   unchanged: 'Nothing changed.',
   not_modified: 'Nothing changed.',
-  held_same: 'The same as the version waiting for you.',
+  held_same: 'The pending version has not changed.',
   busy: 'Another read was running. It is tried again later.',
   stale_base: 'The list changed while this was read. It is tried again later.',
   bad_url: 'The address is not one FCP fetches.',
@@ -151,19 +152,42 @@ export type ListBadge = { label: string; tone: 'success' | 'warning' | 'muted' |
 
 /** One badge for a list's state. */
 export function listBadge(l: CountryListView): ListBadge {
-  if (l.held) return { label: 'Waiting for you', tone: 'warning' };
+  if (l.held) return { label: 'Pending review', tone: 'warning' };
   if (!l.enabled) return { label: 'Off', tone: 'muted' };
   if (!l.active) return { label: 'Not read yet', tone: 'muted' };
   if (!l.fresh) return { label: 'Stale', tone: 'danger' };
   return { label: 'In use', tone: 'success' };
 }
 
+// Describe effects of approval without assuming the pending version is already active.
+export function versionImpact({ list, enabled, prefer, preferSwitch }: CountryListDetail) {
+  const version = list.active
+    ? 'Approval replaces the active version. Rejection keeps the current version.'
+    : 'Approval activates this first version. Rejection leaves the list without an active version.';
+  if (!enabled || !list.enabled)
+    return {
+      version,
+      effect: enabled
+        ? 'This list is off. Its evidence and preferences stay inactive.'
+        : 'Country lists are off. Evidence and preferences stay inactive.',
+    };
+  const effect =
+    list.regime === 'blocklist'
+      ? 'A matching blocklist entry can cancel an allowlist preference.'
+      : !list.preferNames
+        ? 'This list does not give any SNI priority.'
+        : !preferSwitch || prefer?.curated === false
+          ? 'SNI preference is configured but inactive for this country.'
+          : `Matching SNIs may move up for members in ${countryShort(list.country)} at the next refresh.`;
+  return { version, effect };
+}
+
 export const STATUS_WORDS: Record<CountryListVersion['status'], string> = {
   staging: 'Being stored',
-  held: 'Waiting for you',
+  held: 'Pending review',
   active: 'In use',
   superseded: 'Replaced',
-  rejected: 'Thrown away',
+  rejected: 'Rejected',
   failed: 'Failed',
 };
 

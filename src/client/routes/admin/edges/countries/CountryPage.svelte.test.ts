@@ -19,6 +19,7 @@ const loaded = <T>(data: T) => ({
 
 vi.mock('@client/lib/edgesApi', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@client/lib/edgesApi')>()),
+  edgeConfigQuery: () => loaded({ config: { render: { enabled: true } } }),
   countryViewQuery: vi.fn(),
   edgeCountriesQuery: () => ({
     isPending: false,
@@ -158,7 +159,7 @@ const sectionLinks = () =>
   }));
 
 describe('CountryPage', () => {
-  test('opens on Overview, with four tabs, More, and one line per other tab', () => {
+  test('keeps desktop tabs and country facts without repeating every destination', () => {
     open('/admin/servers/countries/AA', view());
     const links = sectionLinks();
     expect(links.map((l) => l.label)).toEqual(['Overview', 'Addresses', 'SNIs', 'Reachability']);
@@ -168,6 +169,17 @@ describe('CountryPage', () => {
     expect(text()).toContain('Addresses are checked from here. SNIs are not checked from inside.');
     expect(text()).toContain('Least-loaded location.');
     expect(text()).toContain('Mark an address for this country');
+  });
+
+  test('the expanded address matrix survives country tabs and the return link', () => {
+    open('/admin/servers/countries/AA?all=1&tab=addresses', view());
+    expect(sectionLinks().map((l) => l.href)).toEqual([
+      '/admin/servers/countries/AA?all=1',
+      '/admin/servers/countries/AA?tab=addresses&all=1',
+      '/admin/servers/countries/AA?tab=snis&all=1',
+      '/admin/servers/countries/AA?tab=reachability&all=1',
+    ]);
+    expect(document.querySelector('a[href$="countries?country=AA&all=1"]')).not.toBeNull();
   });
 
   test('one count: the pill, header, tab badge and affected addresses agree', () => {
@@ -233,7 +245,8 @@ describe('CountryPage', () => {
     expect(document.querySelector('a[href$="target=edge%3Ae1"]')?.getAttribute('href')).toBe(
       '/admin/servers/countries/AA?tab=reachability&target=edge%3Ae1',
     );
-    expect(text()).toContain('Some ways in are blocked. Check which addresses members receive.');
+    expect(text()).toContain('Some published addresses are blocked here.');
+    expect(text()).not.toContain('Delivery and evidence');
   });
 
   test('unknown routes cannot imply that members can connect or that nothing fails', () => {

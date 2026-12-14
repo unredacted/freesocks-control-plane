@@ -10,7 +10,7 @@
   import Link from '@client/components/Link.svelte';
   import { countryListsQuery } from '@client/lib/countryListsApi';
   import { filteredLists } from './countryLinks';
-  import { countsLine, listBadge, PREFER_BADGE, REGIME_WORDS } from './listWords';
+  import { countsLine, diffLine, listBadge, PREFER_BADGE, REGIME_WORDS } from './listWords';
 
   let { code }: { code: string } = $props();
   const lists = countryListsQuery(() => code);
@@ -40,7 +40,11 @@
             <Badge variant={badge.tone}>{badge.label}</Badge>
             {#if l.preferNames}<Badge variant="secondary">{PREFER_BADGE}</Badge>{/if}
             <span class="text-muted-foreground">
-              {REGIME_WORDS[l.regime].label}. {l.active ? countsLine(l.active.counts) : ''}
+              {REGIME_WORDS[l.regime].label}.
+              {#if l.held}
+                {l.active ? 'Pending update' : 'First version'} · {countsLine(l.held.counts)}
+                {diffLine(l.held.diff) ?? ''}
+              {:else if l.active}{countsLine(l.active.counts)}{/if}
             </span>
           </li>
         {/each}

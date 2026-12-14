@@ -73,7 +73,7 @@ describe('a row', () => {
   it('is named by its address, else the label; its second line names the node and its use', () => {
     expect(targetName(target('edge:a', 'edge'))).toBe('a.example');
     expect(targetName(target('edge:a', 'edge', {}, { address: null }))).toBe('edge:a label');
-    expect(targetWhere(target('edge:a', 'edge'))).toBe('node-a · In use');
+    expect(targetWhere(target('edge:a', 'edge'))).toBe('node-a · Published');
     expect(targetWhere(target('relay:r', 'relay'))).toBe('node-a · Checked every round');
     expect(targetWhere(target('domain:d', 'domain'))).toBe('3 names under it');
     expect(targetWhere(target('custom:c', 'custom', {}, { enabled: false }))).toBe(
@@ -92,7 +92,7 @@ describe('a row', () => {
 describe('groups', () => {
   it('use the glossary words, in order, empty ones left out, worst row first', () => {
     expect(REACH_GROUPS.map((g) => g.label)).toEqual([
-      'Ways in',
+      'Fronted addresses',
       "Nodes' own addresses",
       'Base domains',
       'Custom targets',

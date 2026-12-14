@@ -26,7 +26,7 @@ export type ReachKind = ProbeMatrixTarget['kind'];
 /** The row groups, in order, with the glossary's words. */
 export const REACH_GROUPS: ReadonlyArray<{ kind: ReachKind; label: string; note: string | null }> =
   [
-    { kind: 'edge', label: 'Ways in', note: 'A block here can start a replacement.' },
+    { kind: 'edge', label: 'Fronted addresses', note: 'A block here can start a replacement.' },
     {
       kind: 'relay',
       label: "Nodes' own addresses",
@@ -65,7 +65,8 @@ export function targetWhere(t: ProbeMatrixTarget): string {
   if (t.node) parts.push(t.node);
   if (t.kind === 'edge') {
     const publication = t.detail.split(' · ')[0];
-    if (publication) parts.push(publicationLabel(publication));
+    if (publication)
+      parts.push(publication === 'published' ? 'Published' : publicationLabel(publication));
   } else if (t.kind === 'relay')
     parts.push(t.enabled ? 'Checked every round' : 'Checked on demand');
   else if (t.kind === 'domain') {

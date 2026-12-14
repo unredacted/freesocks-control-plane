@@ -14,6 +14,7 @@
    *   onClose?: () => void       close it (the matrix row stays)
    */
   import { createMutation, useQueryClient } from '@tanstack/svelte-query';
+  import { searchParam } from '@client/lib/urlState.svelte';
   import { tick } from 'svelte';
   import History from '@lucide/svelte/icons/history';
   import X from '@lucide/svelte/icons/x';
@@ -48,14 +49,16 @@
     networkMix,
     probeRequestSummary,
   } from './matrix';
-  import { comparedWith, reachCountry, targetName } from './reachWords';
+  import { comparedWith, reachCell, reachCountry, targetName } from './reachWords';
 
   interface Props {
     targetKey: string | null;
+    addressHint?: string;
+    evidence?: string;
     country?: string | null;
     onClose?: () => void;
   }
-  let { targetKey, country = null, onClose }: Props = $props();
+  let { targetKey, country = null, addressHint, evidence, onClose }: Props = $props();
 
   const qc = useQueryClient();
   const matrix = probeMatrixQuery();
@@ -64,7 +67,27 @@
   const edgeId = $derived(targetKey?.startsWith('edge:') ? targetKey.slice(5) : null);
   const countries = edgeCountriesQuery({ enabled: () => edgeId !== null });
   const target = $derived(matrix.data?.targets.find((t) => t.key === targetKey) ?? null);
-  const rounds = $derived(groupRounds(runs.data?.runs ?? []));
+  const picked = searchParam('source');
+  const source = $derived(Object.hasOwn(PROBE_SOURCE_LABELS, picked.value) ? picked.value : '');
+  const options = $derived([
+    ...new Set([
+      ...(matrix.data?.sources.map((s) => s.source) ?? []),
+      ...(runs.data?.runs.map((r) => r.source) ?? []),
+      ...(source ? [source] : []),
+    ]),
+  ]);
+  const result = $derived(target?.reachability.byCountry.find((c) => c.country === country));
+  // Keep the state of the full round even if the selected source finished first.
+  const rounds = $derived(
+    groupRounds(runs.data?.runs ?? [])
+      .map((round) => ({
+        ...round,
+        runs: round.runs.filter((run) => !source || source === run.source),
+      }))
+      .filter((round) => round.runs.length),
+  );
+  const address = $derived(target ? targetName(target) : (addressHint ?? targetKey));
+  const sourceDown = $derived(matrix.data?.sources.some((s) => s.source === source && s.failing));
   const bars = $derived.by(() => {
     const h = history.data?.targets.find((t) => `${t.targetKind}:${t.targetRef}` === targetKey);
     const all = h?.countries ?? [];
@@ -98,11 +121,17 @@
 
   async function close() {
     const key = targetKey;
+    const code = country;
     onClose?.();
     await tick();
-    Array.from(document.querySelectorAll<HTMLButtonElement>('[data-run-target]'))
-      .find((button) => button.dataset.runTarget === key)
-      ?.focus();
+    const cells = Array.from(document.querySelectorAll<HTMLElement>('[data-run-target]')).filter(
+      (el) => el.dataset.runTarget === key,
+    );
+    const cell =
+      cells.find((el) => el.dataset.runOpener === 'address') ??
+      cells.find((el) => el.dataset.country === (code ?? '')) ??
+      cells.find((el) => !el.dataset.country);
+    cell?.focus();
   }
 
   const probeNow = createMutation(() => ({
@@ -112,7 +141,7 @@
 </script>
 
 {#if targetKey}
-  <div id="run-history" tabindex="-1" class="scroll-mt-4 rounded-xl max-xl:order-first">
+  <div id="run-history" tabindex="-1" class="scroll-mt-4 rounded-xl [overflow-wrap:anywhere]">
     <Card
       label="Run history"
       icon={History}
@@ -141,9 +170,58 @@
         {/if}
       {/snippet}
       <div class="border-border/70 border-t px-4 py-3 sm:px-[18px]">
-        <p class="m-0 font-mono text-[14px] font-medium break-all">
-          {target ? targetName(target) : targetKey}
-        </p>
+        <div class="flex flex-wrap items-start justify-between gap-3">
+          <div class="min-w-0">
+            <h3 class="font-semibold">
+              {country ? countryName(country, 'en') || country : 'All countries'} · {address}
+            </h3>
+            {#if evidence}<p class="mt-1 text-sm">Country evidence · {evidence}</p>{/if}
+            {#if country && target}
+              {@const verdict = reachCell(target, country)}
+              <p class="mt-1 text-sm">
+                Outside check · <strong>{verdict.label}</strong>
+                {#if result}
+                  · {result.okVantages} reached, {result.failVantages} failed · {relativeTime(
+                    result.lastAt,
+                  )}
+                {/if}
+              </p>
+              {#if verdict.state === 'bad'}
+                <p class="mt-1 text-[13px]">
+                  The outside check failed. Compare the app check before concluding the address is
+                  blocked.
+                </p>
+              {:else if verdict.state === 'none'}
+                <p class="mt-1 text-[13px]">Insufficient evidence for an outside verdict.</p>
+              {/if}
+            {:else if matrix.data && !target}
+              <p class="text-muted-foreground text-sm">
+                This address is outside the current set of check targets.
+              </p>
+            {/if}
+          </div>
+          {#if options.length}
+            <label class="flex max-w-full flex-wrap items-center gap-2 text-[13px]">
+              Run source
+              <select
+                value={source}
+                class="bg-background border-input min-h-11 max-w-full rounded-md border px-2 sm:min-h-9"
+                onchange={(event) => (picked.value = event.currentTarget.value)}
+              >
+                <option value="">All sources</option>
+                {#each options as id (id)}
+                  <option value={id}>{PROBE_SOURCE_LABELS[id] ?? id}</option>
+                {/each}
+              </select>
+            </label>
+          {/if}
+        </div>
+        {#if sourceDown}<p class="text-warning mt-2 text-sm">
+            This source is currently unavailable. Earlier runs are still shown.
+          </p>{/if}
+        {#if source}<p class="text-muted-foreground mt-1 text-xs">
+            The source filter applies to runs only. Verdicts and bars include all sources.
+          </p>{/if}
         {#if probeNow.variables === targetKey}
           {#if probeNow.isError}
             <p role="alert" class="text-destructive mt-2 text-sm">
@@ -186,7 +264,17 @@
         </div>
       {:else if rounds.length === 0}
         <p class="text-muted-foreground border-border/70 border-t px-4 py-3 text-sm sm:px-[18px]">
-          No runs yet. Use Probe now to request a check.
+          {#if source}
+            No recent runs from {PROBE_SOURCE_LABELS[source]}.
+            <button
+              class="text-primary min-h-11 font-medium underline"
+              onclick={() => (picked.value = '')}
+            >
+              Show all sources
+            </button>
+          {:else}
+            No runs yet. Use Probe now to request a check.
+          {/if}
         </p>
       {:else}
         <ol class="border-border/70 border-t" aria-label="Rounds, newest first">
@@ -233,6 +321,11 @@
                     />
                     {#if r.error && probeFailureWords(r.error).label !== PROBE_RUN_STATUS_LABELS[r.status]}
                       <span class="text-muted-foreground">{probeFailureWords(r.error).label}</span>
+                    {/if}
+                    {#if country && !tally.length && r.status === 'finished'}
+                      <span class="text-muted-foreground">
+                        No answer from {countryName(country, 'en') || country}
+                      </span>
                     {/if}
                     <span class="flex flex-wrap gap-x-3">
                       {#each tally as n (`${n.control ? 'c' : 'v'}:${n.country}`)}

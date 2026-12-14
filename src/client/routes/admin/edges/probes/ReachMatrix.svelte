@@ -1,8 +1,7 @@
 <script lang="ts">
   /**
    * Reachability's matrix: every address FCP watches (rows, grouped and worst
-   * first, reachWords.ts) against every country the outside checks ask (a dot
-   * each), FCP's own connect check last, and when it was last checked. Pick a
+   * first, reachWords.ts) against each checked country, FCP's own connect check last, and when it was last checked. Pick a
    * row (its address) to open its runs (`openTarget`); tick rows and Probe
    * now asks for a fresh round. With `country`, only that country's column,
    * and each row gains its 24-hour bars from there.
@@ -10,9 +9,11 @@
    * Props:
    *   country?: string | null                one country (its page's Reachability tab)
    *   openTarget?: string | null             the row whose runs are open (`edge:<id>` ...)
-   *   onOpenTarget?: (key: string | null) => void
+   *   onOpenTarget?: (key: string, code: string | null) => void
    */
   import { tick } from 'svelte';
+  import { searchParam, setSearchParams } from '@client/lib/urlState.svelte';
+  import CountryPicker from '../countries/CountryPicker.svelte';
   import { createMutation, useQueryClient } from '@tanstack/svelte-query';
 
   import Grid from '@lucide/svelte/icons/grid-3x3';
@@ -33,7 +34,8 @@
   import Flag from '../../servers/ui/Flag.svelte';
   import { edgeErrorMessage } from '../lib/edgeErrors';
   import { relativeTime } from '../lib/time';
-  import CellDot from './CellDot.svelte';
+  import StatusPill from '../../servers/ui/StatusPill.svelte';
+  import { ADDRESS_STATE } from '../countries/countryWords';
   import { INTERNAL_COUNTRY, matrixColumns, probeRequestSummary, skipNotes } from './matrix';
   import {
     APP_CHECK,
@@ -49,14 +51,20 @@
   interface Props {
     country?: string | null;
     openTarget?: string | null;
-    onOpenTarget?: (key: string | null) => void;
+    onOpenTarget?: (key: string, code: string | null) => void;
   }
   let { country = null, openTarget = null, onOpenTarget }: Props = $props();
 
   const qc = useQueryClient();
   const matrix = probeMatrixQuery();
   const history = probeHistoryQuery();
-  const columns = $derived(matrixColumns(matrix.data?.countries ?? [], country));
+  const columns = $derived(
+    matrixColumns(matrix.data?.countries ?? [], country).filter((c) => c !== INTERNAL_COUNTRY),
+  );
+  const picked = searchParam('country');
+  const selectedCode = $derived(
+    country ?? (columns.includes(picked.value) ? picked.value : columns[0]),
+  );
   const groups = $derived(reachGroups(matrix.data?.targets ?? [], columns, country));
   const rowCount = $derived(groups.reduce((n, g) => n + g.targets.length, 0));
   /** One country's 24-hour bars per row (its page's tab only). */
@@ -90,20 +98,27 @@
     },
   }));
 
+  let addressOpener = $state<string | null>(null);
+  function openAddress(key: string) {
+    // On narrow screens the address belongs to the visible country. On desktop
+    // the shared row label opens every country, as it did before cell links.
+    const single = window.matchMedia('(width < 64rem)').matches;
+    return open(key, country ?? (single ? (selectedCode ?? null) : null), true);
+  }
+
   /** Open a row’s runs and move keyboard focus into the history. */
-  async function open(key: string) {
-    const next = openTarget === key ? null : key;
-    onOpenTarget?.(next);
-    if (!next) return;
+  async function open(key: string, code: string | null, fromAddress = false) {
+    addressOpener = fromAddress ? key : null;
+    onOpenTarget?.(key, code);
     await tick();
     document.getElementById('run-history')?.focus();
   }
 </script>
 
 <Card
-  label={country ? 'Addresses from here' : 'Countries and addresses'}
+  label={country ? 'Addresses from here' : 'Outside checks'}
   icon={Grid}
-  class="max-sm:[&_[data-slot=card-head]]:flex-wrap max-sm:[&_[data-slot=card-head]>div]:min-w-fit"
+  class="[&_[data-slot=card-head]]:flex-wrap [&_[data-slot=card-head]>div]:min-w-fit"
   count={rowCount || null}
 >
   {#snippet right()}
@@ -133,8 +148,7 @@
   {:else}
     <div class="text-muted-foreground space-y-2 px-4 pb-3 text-[13px]">
       <p>
-        Open an address for run history or select addresses to check again from all configured
-        countries.
+        Open a result for its history. Selected addresses are checked from all configured countries.
       </p>
       {#if probeNow.isError}<p role="alert" class="text-destructive">
           {edgeErrorMessage(probeNow.error)}
@@ -143,14 +157,25 @@
           {probeRequestSummary(probeNow.data)}
         </p>{/if}
     </div>
-    <div class="border-border/70 relative overflow-x-auto border-t">
-      <table class="w-full border-collapse text-[13px]">
-        <thead>
+    {#if !country && selectedCode}
+      <div class="px-3 pb-3 lg:hidden">
+        <CountryPicker
+          codes={columns}
+          selected={selectedCode}
+          onPick={(code) => setSearchParams({ country: code, target: null })}
+        />
+      </div>
+    {/if}
+    <div
+      class="border-border/70 relative overflow-auto border-t lg:max-h-[65vh] lg:scroll-ps-[18rem] lg:scroll-pt-12"
+    >
+      <table class="w-full border-separate border-spacing-0 text-[13px] max-lg:block">
+        <thead class="bg-card sticky top-0 z-20 max-lg:hidden">
           <tr class="text-muted-foreground text-[11.5px] font-semibold tracking-[0.05em] uppercase">
-            <th class="w-10 px-3 py-2"><span class="sr-only">Pick</span></th>
-            <th class="px-2 py-2 text-start font-semibold">Address</th>
+            <th class="bg-card sticky start-0 w-11 px-3 py-2"><span class="sr-only">Pick</span></th>
+            <th class="bg-card sticky start-11 px-2 py-2 text-start font-semibold">Address</th>
             {#each columns as c (c)}
-              <th class="px-2 py-2 text-center">
+              <th class="min-w-28 px-2 py-2 text-center">
                 <Flag code={c} class="align-middle" decorative />
                 {c}
               </th>
@@ -161,12 +186,12 @@
           </tr>
         </thead>
         {#each groups as g (g.kind)}
-          <tbody>
-            <tr>
+          <tbody class="max-lg:block">
+            <tr class="max-lg:block">
               <th
                 colspan={columns.length + 3}
                 scope="colgroup"
-                class="bg-muted/40 text-muted-foreground border-border/70 border-t px-3 py-1.5 text-start text-[11.5px] font-semibold"
+                class="max-lg:block bg-muted text-muted-foreground border-border/70 border-t px-3 py-1.5 text-start text-[11.5px] font-semibold"
               >
                 {g.label}
                 {#if g.note}<span class="font-normal"> · {g.note}</span>{/if}
@@ -176,12 +201,14 @@
               {@const isOpen = openTarget === t.key}
               <tr
                 class={cn(
-                  'border-border/70 border-t',
+                  'max-lg:grid max-lg:grid-cols-[2.5rem_minmax(0,1fr)_7.25rem] max-lg:items-center max-lg:py-1 max-lg:border-t lg:[&>td]:border-t',
                   isOpen && 'bg-accent/40',
                   !t.enabled && 'opacity-80',
                 )}
               >
-                <td class="min-w-11 text-center align-middle">
+                <td
+                  class="bg-card text-center align-middle max-lg:flex max-lg:justify-center lg:sticky lg:start-0 lg:z-10 lg:min-w-11"
+                >
                   <Checkbox
                     aria-label={`Pick ${targetName(t)}`}
                     class="relative after:absolute after:-inset-3.5"
@@ -190,21 +217,24 @@
                     onCheckedChange={(v) => toggle(t.key, v === true)}
                   />
                 </td>
-                <td class="max-w-[19rem] min-w-[9rem] px-2 py-2 align-middle">
+                <td
+                  class="bg-card min-w-0 px-1 py-2 align-middle [overflow-wrap:anywhere] lg:sticky lg:start-11 lg:z-10 lg:max-w-[15rem] lg:min-w-40 lg:px-2"
+                >
                   {#if onOpenTarget}
                     <button
                       type="button"
                       class="focus-visible:ring-ring/50 block min-h-11 max-w-full rounded-sm text-primary sm:min-h-6 text-start outline-none hover:underline focus-visible:ring-3"
                       data-run-target={t.key}
+                      data-run-opener={addressOpener === t.key ? 'address' : undefined}
                       aria-expanded={isOpen}
-                      onclick={() => open(t.key)}
+                      onclick={() => openAddress(t.key)}
                     >
                       <span class="block font-mono text-[12.5px] break-all">{targetName(t)}</span>
                     </button>
                   {:else}
                     <span class="block font-mono text-[12.5px] break-all">{targetName(t)}</span>
                   {/if}
-                  <span class="text-muted-foreground block truncate text-[12px]">
+                  <span class="text-muted-foreground block text-[12px]">
                     {targetWhere(t)}
                   </span>
                   {#if country}
@@ -213,7 +243,7 @@
                         states={barsOf.get(t.key)!}
                         height={16}
                         label="Last 24 hours"
-                        class="mt-1 w-32 [&>div]:gap-px [&_i]:min-w-px"
+                        class="mt-1 max-w-32 [&>div]:gap-px [&_i]:min-w-px"
                       />
                     {:else}
                       <span class="text-muted-foreground block text-xs">No checks today</span>
@@ -224,21 +254,46 @@
                       ? `Last check ${relativeTime(t.reachability.updatedAt)}`
                       : 'Never checked'}
                   </span>
+                  <span class="text-muted-foreground block text-xs lg:hidden">
+                    {APP_CHECK} · {reachCell(t, INTERNAL_COUNTRY).label}
+                  </span>
                   {#if notes[t.key]}
                     <span class="text-warning block text-[12px]">Last request: {notes[t.key]}</span>
                   {/if}
                 </td>
                 {#each [...columns, INTERNAL_COUNTRY] as c (c)}
                   {@const cell = reachCell(t, c)}
-                  <td class="px-2 py-2 text-center align-middle">
-                    <span class="inline-flex flex-col items-center gap-1 text-xs whitespace-nowrap">
-                      <CellDot
-                        state={cell.state}
-                        label={cell.label}
-                        title={c === INTERNAL_COUNTRY ? APP_CHECK : countryName(c, 'en')}
-                      />
-                      <span aria-hidden="true">{cell.label}</span>
-                    </span>
+                  {@const result = t.reachability.byCountry.find((x) => x.country === c)}
+                  {@const label = c === INTERNAL_COUNTRY ? APP_CHECK : countryName(c, 'en') || c}
+                  <td
+                    class={cn(
+                      'px-1 text-center align-middle',
+                      c !== selectedCode && 'max-lg:hidden',
+                    )}
+                  >
+                    {#if c === INTERNAL_COUNTRY}
+                      <StatusPill kind={ADDRESS_STATE[cell.state]} label={cell.label} />
+                    {:else}
+                      <button
+                        type="button"
+                        data-run-target={t.key}
+                        data-country={c}
+                        aria-label={`${targetName(t)}, ${label}, ${cell.label}. Run history`}
+                        aria-expanded={isOpen && c === (country ?? picked.value)}
+                        class="inline-flex min-h-11 max-w-full flex-col items-center justify-center rounded-md text-xs hover:underline focus-visible:ring-2"
+                        onclick={() => open(t.key, c)}
+                      >
+                        <span class="font-semibold lg:hidden">{c}</span>
+                        <StatusPill
+                          kind={ADDRESS_STATE[cell.state]}
+                          label={cell.label}
+                          class="max-lg:text-[11px]"
+                        />
+                        {#if result}<span class="text-muted-foreground text-[11px]">
+                            {relativeTime(result.lastAt)}
+                          </span>{/if}
+                      </button>
+                    {/if}
                   </td>
                 {/each}
               </tr>

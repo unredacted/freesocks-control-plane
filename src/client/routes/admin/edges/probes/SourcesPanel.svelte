@@ -64,7 +64,7 @@
   {:else}
     <div class="border-border/70 grid border-t md:grid-cols-[240px_minmax(0,1fr)]">
       <ul
-        class="border-border/70 flex gap-1 overflow-x-auto p-2 max-md:border-b md:flex-col md:border-e"
+        class="border-border/70 flex flex-wrap gap-1 p-2 max-md:border-b md:flex-col md:border-e"
         aria-label="Sources"
       >
         {#each rows as r (r.h.source)}

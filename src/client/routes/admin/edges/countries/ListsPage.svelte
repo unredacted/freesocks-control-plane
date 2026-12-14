@@ -24,6 +24,7 @@
   import { countryLabel } from './words';
   import {
     countsLine,
+    diffLine,
     freshnessLine,
     listBadge,
     PREFER_BADGE,
@@ -53,7 +54,7 @@
 
 <SectionHeader
   title="Country lists"
-  description="Use community reports to check addresses and names. Only lists set to prefer SNIs can change which names members receive."
+  description="Review community reports about addresses and names. SNI preferences are configured separately."
 >
   {#snippet actions()}
     <Button
@@ -132,12 +133,24 @@
                 <Badge variant={badge.tone}>{badge.label}</Badge>
                 {#if l.preferNames}<Badge variant="secondary">{PREFER_BADGE}</Badge>{/if}
               </span>
-              <span class="text-muted-foreground block text-sm">
+              {#if l.held}
+                <span class="mt-1 block text-sm font-medium">
+                  {l.active ? 'Pending update' : 'First version'} · {countsLine(l.held.counts)}
+                  {diffLine(l.held.diff) ?? ''}
+                </span>
+                <span class="text-muted-foreground block text-[13px]">
+                  {l.active
+                    ? 'Approval replaces the active version.'
+                    : 'Approval activates the list’s first version.'}
+                  {l.preferNames ? 'Review member preferences.' : ''}
+                </span>
+              {/if}
+              <span class="text-muted-foreground mt-1 block text-sm">
                 {countryLabel(l.country)}, {REGIME_WORDS[l.regime].label.toLowerCase()}.
                 {sourceLine(l)}
               </span>
               <span class="text-muted-foreground block text-sm">
-                {l.active ? countsLine(l.active.counts) : ''}
+                {l.active ? 'Active · ' + countsLine(l.active.counts) : ''}
                 {freshnessLine(l, lists.data.staleDays, now)}
               </span>
             </span>
