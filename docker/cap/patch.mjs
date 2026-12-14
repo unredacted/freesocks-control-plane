@@ -8,7 +8,13 @@ import { posix } from 'node:path';
 // failed CI and waited for a hand re-pin. The checks below name what the
 // overlay actually needs instead; tests/cap/migration.mjs (CI's
 // `test:integration:cap`) then proves the result against real traffic: no
-// event row in DuckDB, no listener fired, no visitor data in Valkey.
+// event row in DuckDB, no listener fired, no visitor data in Valkey, no device
+// trait in the signals a solving browser posts.
+//
+// What the overlay does, in order: (1-3) no request event is ever recorded,
+// (4) the request context carries no visitor data, (5) account protection
+// stays off whatever the dashboard says, (6) the browser signal script loses
+// every device trait.
 //
 // Every check reads code only: codeOnly() blanks comments and the contents of
 // string, template and regex literals (same length, so indexes line up with
@@ -108,7 +114,7 @@ function codeOnly(src) {
 }
 
 // Index of the bracket closing the one at `open`, in code from codeOnly().
-function closing(code, open) {
+function closing(code, open, file = 'src/events/index.js') {
   const pairs = { '(': ')', '[': ']', '{': '}' };
   const stack = [];
   for (let i = open; i < code.length; i++) {
@@ -119,19 +125,19 @@ function closing(code, open) {
       if (stack.length === 0) return i;
     }
   }
-  return fail('unbalanced brackets in src/events/index.js');
+  return fail(`unbalanced brackets in ${file}`);
 }
 
 // The one top-level `export [async] function <name>(...) {...}`.
-function exportedFunction(code, name) {
+function exportedFunction(code, name, file = 'src/events/index.js') {
   const heads = [
     ...code.matchAll(new RegExp(`^export\\s+(async\\s+)?function\\s+${name}\\s*\\(`, 'gm')),
   ];
-  if (heads.length !== 1) fail(`${name} not found exactly once in src/events/index.js`);
-  const params = closing(code, heads[0].index + heads[0][0].length - 1);
+  if (heads.length !== 1) fail(`${name} not found exactly once in ${file}`);
+  const params = closing(code, heads[0].index + heads[0][0].length - 1, file);
   const body = params + 1 + code.slice(params + 1).search(/\S/);
-  if (code[body] !== '{') fail(`${name} in src/events/index.js has no function body`);
-  return { start: heads[0].index, body, end: closing(code, body) + 1, async: !!heads[0][1] };
+  if (code[body] !== '{') fail(`${name} in ${file} has no function body`);
+  return { start: heads[0].index, body, end: closing(code, body, file) + 1, async: !!heads[0][1] };
 }
 
 const sources = readdirSync('src', { recursive: true })
@@ -141,51 +147,62 @@ const sources = readdirSync('src', { recursive: true })
     return { path: `src/${p}`, text, code: codeOnly(text) };
   });
 
-// 1. The event recorder: the one function every request event passes through.
-// Replaced exactly (its own braces), keeping async if upstream made it async.
-// No events reach DuckDB, live-event listeners or webhook delivery. Merely
-// setting ipMode=none would still store UA, language, fingerprint and timing.
+// 1. The event recorder and the writer behind it. recordEvent is the one
+// function every request event passes through; flush is the one function that
+// writes buffered events to the store. Both are replaced exactly (their own
+// braces), keeping async if upstream made them async. No events reach DuckDB,
+// live-event listeners or webhook delivery. Merely setting ipMode=none would
+// still store UA, language, fingerprint and timing. flush used to be kept and
+// held to the shape of its drain; Cap 4.1.0 gave it a row-by-row salvage path,
+// and an empty function needs no shape.
 const path = 'src/events/index.js';
 const events = readFileSync(path, 'utf8');
-const recorder = exportedFunction(codeOnly(events), 'recordEvent');
-const patched =
-  events.slice(0, recorder.start) +
-  `export ${recorder.async ? 'async ' : ''}function recordEvent() { return null; }` +
-  events.slice(recorder.end);
+const eventsCode = codeOnly(events);
+const inert = { recordEvent: '{ return null; }', flush: '{}' };
+let patched = events;
+for (const fn of Object.keys(inert)
+  .map((name) => ({ name, ...exportedFunction(eventsCode, name) }))
+  .sort((a, b) => b.start - a.start)) {
+  patched =
+    patched.slice(0, fn.start) +
+    `export ${fn.async ? 'async ' : ''}function ${fn.name}() ${inert[fn.name]}` +
+    patched.slice(fn.end);
+}
 
-// 2. With the recorder gone, nothing in the module may feed the event buffer,
-// the store, or the per-event listeners (webhooks subscribe there). flush() is
-// held to the drain it does today: take the buffer as `batch`, insert `batch`
-// (or a `part` of it when salvaging), put a failed batch back.
+// 2. With both gone, nothing left in the module may write an event row, fill
+// the event buffer or reach the per-event listeners (webhooks subscribe
+// there). The buffer may only be declared empty and measured. The module may
+// call the store only in the ways reviewed for 4.1.0: none of them adds a row
+// of visitor data (insertRollups imports Cap 3's hourly counts; replaceIps
+// rewrites the address of rows already stored, and the table holds none).
 const code = codeOnly(patched);
-const flush = exportedFunction(code, 'flush');
-const inFlush = (i) => i > flush.body && i < flush.end;
-if (!/\bconst\s+batch\s*=\s*buffer\s*;/.test(code.slice(flush.body, flush.end))) {
-  fail('flush() no longer drains the buffer');
-}
-for (const m of code.matchAll(/\.\s*insert\s*\(/g)) {
-  const open = m.index + m[0].length - 1;
-  const arg = code.slice(open + 1, closing(code, open)).trim();
-  if (!inFlush(m.index) || !/^(batch|part)$/.test(arg)) {
-    fail(`src/events/index.js writes the store with ${arg || 'nothing'} outside flush's drain`);
-  }
-}
+if (/\.\s*insert\s*\(/.test(code)) fail(`${path} still writes event rows to the store`);
 for (const m of code.matchAll(/\bbuffer\b/g)) {
-  const before = code.slice(0, m.index);
   const after = code.slice(m.index + m[0].length);
-  const value = /^\s*=(?!=)\s*([^;\n]*)/.exec(after)?.[1].trim();
-  const ok =
-    /^\s*\.\s*length\b/.test(after) ||
-    /\bconst\s+batch\s*=\s*$/.test(before) ||
-    value === '[]' ||
-    (inFlush(m.index) && value === 'batch.concat(buffer)') ||
-    (inFlush(m.index) && /\bbuffer\s*=\s*batch\s*\.\s*concat\s*\(\s*$/.test(before));
-  if (!ok) fail('src/events/index.js uses the event buffer other than to drain it');
+  const declared = /\blet\s+$/.test(code.slice(0, m.index)) && /^\s*=\s*\[\s*\]\s*;/.test(after);
+  if (!declared && !/^\s*\.\s*length\b/.test(after)) {
+    fail(`${path} uses the event buffer other than to measure it`);
+  }
 }
 for (const m of code.matchAll(/\blisteners\b/g)) {
   const declared = /\bconst\s+$/.test(code.slice(0, m.index));
   const managed = /^\s*\.\s*(add|delete)\s*\(\s*fn\s*\)/.test(code.slice(m.index + m[0].length));
-  if (!declared && !managed) fail('src/events/index.js reaches the per-event listeners');
+  if (!declared && !managed) fail(`${path} reaches the per-event listeners`);
+}
+const STORE_USES = new Set([
+  'close',
+  'dialect',
+  'info',
+  'insertRollups',
+  'kind',
+  'prune',
+  'queries',
+  'query',
+  'replaceIps',
+  'setRetention',
+]);
+for (const m of code.matchAll(/\b(?:store|target)\s*\??\.\s*([\w$]+)/g)) {
+  if (!STORE_USES.has(m[1])) fail(`${path} uses the store's ${m[1]}, which has not been reviewed`);
 }
 
 // 3. No other module writes to a store directly: every event goes through
@@ -221,5 +238,129 @@ for (const { path: p, text, code: c } of sources) {
   }
 }
 
+// 5. Account protection (Cap 4.1.0, off by default, a per-project dashboard
+// toggle). Turned on, a solve stores the visitor's user agent, browser details
+// and a device hash with the token, and the site's backend can then file
+// logins per account, address and device. Every reader of the toggle goes
+// through accountConfig(), so that one function is wrapped: whatever is
+// saved, it answers "off".
+const policyPath = 'src/account/policy.js';
+const policy = readFileSync(policyPath, 'utf8');
+const accountConfig = exportedFunction(codeOnly(policy), 'accountConfig', policyPath);
+if (accountConfig.async) fail(`accountConfig in ${policyPath} became async`);
+const policyPatched =
+  policy.slice(0, accountConfig.start) +
+  policy
+    .slice(accountConfig.start, accountConfig.body)
+    .replace(/^export\s+function\s+accountConfig\b/, 'function upstreamAccountConfig') +
+  policy.slice(accountConfig.body) +
+  '\nexport function accountConfig(keyConfig) {\n' +
+  '  return { ...upstreamAccountConfig(keyConfig), enabled: false };\n}\n';
+if (!/^function upstreamAccountConfig\b/m.test(codeOnly(policyPatched))) {
+  fail(`accountConfig in ${policyPath} could not be wrapped`);
+}
+
+// 6. Browser signals (capjs-core 0.1.24). The instrumentation script the
+// server hands to every solving browser now carries a second script, a table
+// of named collectors, and posts back what they return. Some tell a real
+// browser from an automated one; the rest are device traits (installed fonts,
+// graphics limits, math results, languages, time zone, memory, CPU count) that
+// the server joins into a device fingerprint. The table is cut down to the
+// first kind, so those traits are neither collected nor posted and the server
+// has nothing to build its fingerprint from. Every name must be sorted into
+// one list or the other: a signal upstream adds needs a review. The server
+// fails a solve that lacks a signal it requires, so each of those must be one
+// that is kept. (The automated-browser probe that predates the table is not
+// touched: what it posts is read in memory and never stored.)
+const SIGNALS_KEPT = [
+  'attackGlobals',
+  'automationMarkers',
+  'createElementOverride',
+  'eventIsTrusted',
+  'frameWebdriver',
+  'getterToStringTrap',
+  'languagesWritable',
+  'mathRandom',
+  'mimeTypePrototypes',
+  'navigatorMethodNames',
+  'nodeProcess',
+  'pluginPrototypes',
+  'strippedBrowser',
+  'userAgent',
+];
+const SIGNALS_DROPPED = [
+  'cssTrigonometry',
+  'deviceMemory',
+  'fontList',
+  'hardwareConcurrency',
+  'instanceOverrides',
+  'intlLocale',
+  'languages',
+  'mathResults',
+  'monochromeDepth',
+  'nanSignByte',
+  'oscpu',
+  'pdfViewerEnabled',
+  'platform',
+  'radioFontFamily',
+  'timezone',
+  'touchSupport',
+  'vendor',
+  'vendorGlobals',
+  'webgl2Limits',
+  'webglRenderer',
+];
+const core = 'node_modules/capjs-core/src';
+const signalsPath = `${core}/signals.js`;
+const literal = /^export const SIGNALS =\s*(".*");?\s*$/s.exec(readFileSync(signalsPath, 'utf8'));
+let script;
+try {
+  script = JSON.parse(literal[1]);
+} catch {
+  fail(`${signalsPath} is no longer one string holding the browser signal script`);
+}
+// The collector table: the one object literal of `name: function` pairs that
+// lists mathRandom, and the script's only Object.entries() walks it.
+const collectorTables = (source) =>
+  [...source.matchAll(/([\w$]+)=\{((?:[\w$]+:[\w$]+,?)+)\}/g)].filter((m) =>
+    /(^|,)mathRandom:/.test(m[2]),
+  );
+const tables = collectorTables(script);
+if (tables.length !== 1) fail(`${signalsPath} no longer has one table of signal collectors`);
+const [table] = tables;
+const walks = [...script.matchAll(/Object\.entries\(([\w$]+)\)/g)];
+if (walks.length !== 1 || walks[0][1] !== table[1]) {
+  fail(`${signalsPath} runs signal collectors other than through its table`);
+}
+const collectors = table[2].split(',').map((pair) => pair.split(':'));
+for (const [name] of collectors) {
+  if (!SIGNALS_KEPT.includes(name) && !SIGNALS_DROPPED.includes(name)) {
+    fail(`${signalsPath} collects a browser signal that has not been reviewed: ${name}`);
+  }
+}
+const required = /\bconst\s+SIGNAL_REQUIRED\s*=\s*\[([^\]]*)\]/.exec(
+  readFileSync(`${core}/detect.js`, 'utf8'),
+);
+if (!required) fail(`${core}/detect.js no longer lists the signals a solve requires`);
+for (const [, name] of required[1].matchAll(/["']([\w$]+)["']/g)) {
+  if (!SIGNALS_KEPT.includes(name) || !collectors.some(([kept]) => kept === name)) {
+    fail(`${core}/detect.js requires the browser signal ${name}, which the overlay does not keep`);
+  }
+}
+const kept = collectors.filter(([name]) => SIGNALS_KEPT.includes(name));
+const trimmed =
+  script.slice(0, table.index) +
+  `${table[1]}={${kept.map((pair) => pair.join(':')).join(',')}}` +
+  script.slice(table.index + table[0].length);
+const left = collectorTables(trimmed);
+if (
+  left.length !== 1 ||
+  left[0][2].split(',').some((pair) => !SIGNALS_KEPT.includes(pair.split(':')[0]))
+) {
+  fail(`${signalsPath} still collects a dropped browser signal`);
+}
+
 writeFileSync(path, patched);
 writeFileSync('src/events/context.js', context);
+writeFileSync(policyPath, policyPatched);
+writeFileSync(signalsPath, `export const SIGNALS = ${JSON.stringify(trimmed)};\n`);

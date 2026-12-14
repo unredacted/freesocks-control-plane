@@ -242,20 +242,38 @@ Client-IP _resolution_ (for those hash buckets) is fail-closed and topology-awar
 
 - Cap runs through `docker/cap/`, a privacy overlay on the digest-pinned
   upstream image. Its build (`docker/cap/patch.mjs`) fails closed when upstream
-  changes what the overlay relies on: the single `recordEvent` it replaces, any
-  other path in the event module into the buffer, the store or the per-event
-  listeners, any module outside `src/events/` writing to a store, or a name
-  imported from `events/context.js` that the replacement does not export.
-  Unrelated upstream edits build; `bun run test:integration:cap` then checks
-  the result against real traffic (no event row, no listener call, no visitor
-  data in Valkey). A build failure there means reviewing the new upstream code
-  and adjusting the overlay, never loosening the check to pass.
+  changes what the overlay relies on: the `recordEvent` and `flush` it
+  replaces, any other path in the event module that writes an event row, fills
+  the buffer or reaches the per-event listeners, a store call there that has
+  not been reviewed, any module outside `src/events/` writing to a store, a
+  name imported from `events/context.js` that the replacement does not export,
+  the `accountConfig` it wraps, or a browser signal that has not been sorted
+  into kept or dropped. Unrelated upstream edits build;
+  `bun run test:integration:cap` then checks the result against real traffic
+  (no event row, no listener call, no visitor data in Valkey, no device trait
+  among the signals a solving browser posts). A build failure there means reviewing the new
+  upstream code and adjusting the overlay, never loosening the check to pass.
 - The overlay disables per-request event recording entirely, including live
   listeners/webhook delivery. Upstream's `ipMode=none` alone is insufficient:
   it still stores UA, language, visitor fingerprints, timings and outcomes.
   Event history and request-driven webhook features therefore stay empty.
   Legacy aggregate counts can migrate; the named `cap_data` volume preserves
   that store across recreations. It does not contain new request events.
+- Account protection (Cap 4.1.0, a per-project dashboard toggle, off by
+  default) stays off whatever is saved. Turned on, a solve would store the
+  visitor's user agent, browser details and a device hash with its token, and
+  a site's backend could then file logins per account, address and device.
+  Saving the toggle changes nothing here, and the dashboard's account pages
+  stay empty.
+- The script Cap hands a solving browser carries a table of browser signals
+  (Cap 4.1.0). The overlay keeps the ones that tell a browser from an automated
+  one and removes the device traits (installed fonts, graphics limits, math
+  results, languages, time zone, memory, CPU count and the like), which the
+  server would join into a device fingerprint. They are neither collected nor
+  posted, so the server derives no fingerprint. The older automated-browser
+  probe is unchanged: it still posts browser properties (among them the
+  graphics renderer and the time zone), which are compared in memory for that
+  check; only the resulting flags stay with the token.
 - Request context uses only the **compose peer** (Caddy) for shared rate limits.
   It ignores IP/geo headers and performs no geo lookup or visitor fingerprint
   derivation, regardless of dashboard settings. UA and request headers are

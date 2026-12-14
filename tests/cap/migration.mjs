@@ -106,6 +106,18 @@ export async function testMigration({
   }
   const newBot = await api('/server/settings/apikeys', { name: 'v4 fixture' }, auth);
   await api('/server/keys', undefined, `Bot ${newBot.apiKey}`);
+  // Cap 4.1.0 account protection is a dashboard toggle: on, a solve stores
+  // the visitor's user agent and a device hash with its token. Save it "on"
+  // before the browser solves; the overlay must still answer "off".
+  const headers = { 'content-type': 'application/json', authorization: auth };
+  for (const key of Object.values(keys)) {
+    const saved = await request(`/server/keys/${key.siteKey}/config`, {
+      method: 'PUT',
+      headers,
+      body: JSON.stringify({ account: { enabled: true, mode: 'enforce' } }),
+    });
+    assert.equal(saved.status, 200);
+  }
   env.FCP_CAP_TEST_KEYS = JSON.stringify(keys);
   env.FCP_CAP_TEST_V4 = '1';
   console.log('[cap integration] v4 rotated secrets: real browser solves');
@@ -113,7 +125,6 @@ export async function testMigration({
 
   // A dashboard setting must not re-enable forwarded IP collection. Send
   // identifiable sentinels through the real public proxy and inspect state.
-  const headers = { 'content-type': 'application/json', authorization: auth };
   const settings = await request('/server/settings/headers', {
     method: 'PUT',
     headers,
@@ -138,6 +149,19 @@ export async function testMigration({
     headers: { ...visitorHeaders, 'content-type': 'application/json' },
     body: JSON.stringify({ admin_key: 'invalid-fixture-password' }),
   });
+  // The account API a site's backend would report logins to files nothing.
+  const report = await request(`/${keys.hashwx.siteKey}/report`, {
+    method: 'POST',
+    headers: { ...visitorHeaders, 'content-type': 'application/json' },
+    body: JSON.stringify({
+      secret: keys.hashwx.secretKey,
+      status: 'failed',
+      reason: 'bad_password',
+      account: { event: 'login', email: 'fcp-private-account-217@example.test' },
+    }),
+  });
+  assert.deepEqual(await report.json(), { success: true, disabled: true });
+  markers.push('fcp-private-account-217');
   // Check the actual installed modules, including in-memory event listeners
   // (which otherwise feed webhooks) and the fingerprint before persistence.
   compose(
@@ -147,24 +171,45 @@ export async function testMigration({
     'bun',
     '-e',
     `
-    const { requestContext } = await import('./src/events/context.js');
+    const { requestContext, ipContext } = await import('./src/events/context.js');
     const ctx = await requestContext(new Request('https://test.invalid/', {headers: ${JSON.stringify(visitorHeaders)}}),
       {requestIP: () => ({address: '172.19.0.2'})});
     if(ctx.ip !== '172.19.0.2' || ctx.fp || ctx.country || ctx.asn || ctx.lang || ctx.origin)
       throw new Error('Request context retained visitor data');
+    const reported = await ipContext(${JSON.stringify(markers[0])}, ${JSON.stringify(markers[2])}, 'fa-IR');
+    if(Object.values(reported).some(Boolean)) throw new Error('A reported visitor kept its data');
     const { onEvent, recordEvent, flush } = await import('./src/events/index.js');
     let emitted = false; onEvent(() => { emitted = true; });
     recordEvent({...ctx, type:'challenge', outcome:'pass', site_key:'fixture'}); await flush();
     if(emitted) throw new Error('Event escaped to a listener');
     const db = new Bun.RedisClient(process.env.REDIS_URL);
+    const { accountConfig } = await import('./src/account/policy.js');
+    for (const siteKey of ${JSON.stringify(Object.values(keys).map((key) => key.siteKey))}) {
+      const saved = JSON.parse(await db.send('HGET', ['key:' + siteKey, 'config']));
+      if(saved.account?.enabled !== true) throw new Error('The account protection toggle was not saved');
+      if(accountConfig(saved).enabled !== false) throw new Error('Account protection can be turned on');
+    }
+    let tokens = 0;
     for (const key of await db.send('KEYS', ['*'])) {
       const type = await db.send('TYPE', [key]);
       const command = {string:'GET', hash:'HGETALL', set:'SMEMBERS', list:'LRANGE', zset:'ZRANGE'}[type];
       if(!command) throw new Error('Uninspected Valkey type: ' + type);
       const args = ['list','zset'].includes(type) ? [key, '0', '-1'] : [key];
-      const text = key + JSON.stringify(await db.send(command, args));
+      const value = await db.send(command, args);
+      const text = key + JSON.stringify(value);
       if(${JSON.stringify(markers)}.some(marker => text.includes(marker))) throw new Error('Visitor data persisted in Valkey');
+      // The browser solves above ran with the toggle saved "on". (A dashboard
+      // session lists the signed-in admin's own browser; that is not a visitor.)
+      if(!key.startsWith('session:') && text.includes('Mozilla/5.0 ('))
+        throw new Error('A user agent persisted in Valkey: ' + key.split(':')[0]);
+      // A token the v3 image issued before the upgrade is a bare expiry time.
+      if(!key.startsWith('token:') || value[0] !== '{') continue;
+      tokens++;
+      const record = JSON.parse(value);
+      const visitor = ['fp', 'ua', 'browser', 'os', 'platform', 'lang', 'ik'].filter(name => name in (record.c ?? {}));
+      if('fr' in record || visitor.length) throw new Error('A token record holds device data');
     }
+    if(!tokens) throw new Error('No token record left to inspect');
     db.close();
     process.stdout.write('Request context and Valkey privacy verified\\n');
   `,
