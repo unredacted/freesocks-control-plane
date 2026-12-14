@@ -82,6 +82,7 @@
 
   let filter = $state<HuntFilter>('usable');
   let picked = $state<string[]>([]);
+  let addedResult = $state('');
   // One state's pages at a time, best first; "Show more" reads the next page.
   const list = huntCandidatesQuery(
     () => kind,
@@ -135,13 +136,15 @@
     }
   }
   async function add() {
-    if (!family) return;
+    if (!family || busy) return;
+    const destination = family;
+    const label = families.find((f) => f.slug === destination)?.label ?? destination;
     const names = pickedRows.map((c) => c.name);
     const r = await run(async () => {
       const lines = [];
       let added = 0;
       for (const part of chunks(names, 500)) {
-        const one = await addCandidates(family, part);
+        const one = await addCandidates(destination, part);
         added += one.added;
         lines.push(...one.lines);
       }
@@ -150,7 +153,7 @@
     if (r) {
       picked = [];
       // A network's lists may be used by no port yet: no send is promised.
-      toast.success(addedWords(r, false));
+      addedResult = `${label} · ${addedWords(r, false)}`;
     }
   }
   async function lookUp() {
@@ -194,13 +197,21 @@
     {/each}
   </div>
 
+  {#if addedResult}
+    <p role="status" class="bg-muted rounded-lg p-3 [overflow-wrap:anywhere]">{addedResult}</p>
+  {/if}
   {#if picked.length > 0}
     <div class="bg-muted/30 flex flex-wrap items-center gap-2 rounded-md border p-2">
       <span class="px-1">{picked.length} picked</span>
       {#if families.length > 0}
-        <label class="flex items-center gap-2">
+        <label class="flex min-w-0 max-w-full items-center gap-2">
           <span class="text-muted-foreground">Add to</span>
-          <select bind:value={family} class={SELECT} aria-label="SNI list">
+          <select
+            bind:value={family}
+            disabled={busy}
+            class={`${SELECT} min-w-0 max-sm:min-h-11`}
+            aria-label="SNI list"
+          >
             <option value="" disabled>SNI list</option>
             {#each families as f (f.slug)}
               <option value={f.slug}>{f.label}</option>
@@ -237,7 +248,7 @@
   {:else if list.isPending}
     <p class="text-muted-foreground">Loading…</p>
   {:else if shown.length === 0 && !list.hasNextPage}
-    <p class="text-muted-foreground">Nothing here.</p>
+    <p class="text-muted-foreground">No more names match this filter.</p>
   {:else}
     <div class="flex items-center gap-2 px-1">
       <Checkbox

@@ -9,7 +9,7 @@
   import { searchParam, setSearchParams } from '@client/lib/urlState.svelte';
   import { familiesQuery, huntQuery } from '@client/lib/sniApi';
   import { cn } from '@client/lib/utils';
-  import EmptyState from '../../servers/ui/EmptyState.svelte';
+  import FirstNames from './FirstNames.svelte';
   import CountBadge from '../../servers/ui/CountBadge.svelte';
   import PageHeader from '../../servers/ui/PageHeader.svelte';
   import { edgesPaths } from '../lib/routes';
@@ -17,7 +17,8 @@
   import AddSnisDialog from './AddSnisDialog.svelte';
   import FindMoreDialog from './FindMoreDialog.svelte';
 
-  let { current }: { current: 'snis' | 'lists' } = $props();
+  let { current, firstNames = false }: { current: 'snis' | 'lists'; firstNames?: boolean } =
+    $props();
 
   const families = familiesQuery();
   const hunt = huntQuery();
@@ -34,6 +35,7 @@
   );
 
   const find = searchParam('find');
+  let preset = $state<string | null>(null);
   let addOpen = $state(false);
   let listOpen = $state(false);
 
@@ -45,13 +47,13 @@
 </script>
 
 <PageHeader
-  title={TITLE[current]}
+  title={empty ? 'SNIs' : TITLE[current]}
   class="mb-3 max-sm:[&_button]:min-h-11"
-  primary={lists.length ? actions : undefined}
+  primary={lists.length && !firstNames ? actions : undefined}
   menu={lists.length && current === 'lists' ? more : undefined}
 >
   {#snippet meta()}
-    {#if !empty}
+    {#if !empty && !firstNames}
       <span>
         {current === 'lists'
           ? 'Each list groups names by cover site. Changes apply to every transport using the list.'
@@ -67,7 +69,14 @@
       <Plus aria-hidden="true" /> New SNI list
     </Button>
   {:else}
-    <Button size="sm" class="max-sm:min-h-11" onclick={() => (addOpen = true)}>
+    <Button
+      size="sm"
+      class="max-sm:min-h-11"
+      onclick={() => {
+        preset = null;
+        addOpen = true;
+      }}
+    >
       <Plus aria-hidden="true" /> Add SNIs
     </Button>
     <Button variant="outline" size="sm" class="max-sm:min-h-11" onclick={() => (find.value = '1')}>
@@ -81,27 +90,27 @@
 {/snippet}
 
 <div class="mb-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-  <nav aria-label="SNIs" class="bg-muted/60 inline-flex rounded-lg p-1">
-    {#each VIEWS as v (v.id)}
-      <Link
-        href={v.href}
-        aria-current={current === v.id ? 'page' : undefined}
-        class={cn(
-          'focus-visible:ring-ring/50 inline-flex min-h-8 max-sm:min-h-11 items-center gap-1.5 rounded-md px-2.5 text-sm outline-none focus-visible:ring-3',
-          current === v.id
-            ? 'bg-background text-foreground font-medium shadow-sm'
-            : 'text-muted-foreground hover:text-foreground',
-        )}
-      >
-        {v.label}
-        {#if v.id === 'snis' && count > 0}
-          <CountBadge {count} label={`${count} SNIs`} />
-        {:else if v.id === 'lists' && lists.length > 0}
-          <CountBadge count={lists.length} label={`${lists.length} SNI lists`} />
-        {/if}
-      </Link>
-    {/each}
-  </nav>
+  {#if !empty}<nav aria-label="SNIs" class="bg-muted/60 inline-flex rounded-lg p-1">
+      {#each VIEWS as v (v.id)}
+        <Link
+          href={v.href}
+          aria-current={current === v.id ? 'page' : undefined}
+          class={cn(
+            'focus-visible:ring-ring/50 inline-flex min-h-8 max-sm:min-h-11 items-center gap-1.5 rounded-md px-2.5 text-sm outline-none focus-visible:ring-3',
+            current === v.id
+              ? 'bg-background text-foreground font-medium shadow-sm'
+              : 'text-muted-foreground hover:text-foreground',
+          )}
+        >
+          {v.label}
+          {#if v.id === 'snis' && count > 0}
+            <CountBadge {count} label={`${count} SNIs`} />
+          {:else if v.id === 'lists' && lists.length > 0}
+            <CountBadge count={lists.length} label={`${lists.length} SNI lists`} />
+          {/if}
+        </Link>
+      {/each}
+    </nav>{/if}
   <Link
     href={edgesPaths.settings({ group: 'snis' })}
     class="text-muted-foreground hover:text-foreground focus-visible:ring-ring/50 inline-flex max-sm:min-h-11 items-center gap-1.5 rounded-sm text-xs outline-none focus-visible:ring-3"
@@ -112,23 +121,31 @@
 </div>
 
 {#if empty}
-  <div class="bg-card rounded-xl border">
-    <EmptyState
-      class="border-0 pb-6 max-sm:[&_button]:min-h-11"
-      title="Create your first SNI list"
-      body="A REALITY transport uses a list of server names (SNIs) that share a cover site. Start with that site, then paste names you know or search for names it serves."
-      action={{ label: 'New SNI list', onclick: () => (listOpen = true) }}
-    />
-    {#if hunt.data?.networks.length}
-      <div class="flex justify-center pb-6">
-        <Button variant="link" class="max-sm:min-h-11" onclick={() => (find.value = '1')}>
+  <section class="bg-card space-y-3 rounded-xl border p-5 text-sm max-sm:[&_button]:min-h-11">
+    <h2 class="font-display text-lg font-bold">Start with a cover site</h2>
+    <p class="max-w-prose">
+      Create one list for the site your REALITY transport uses. You can’t change this site later.
+      Next, paste hostnames or find names the site serves.
+    </p>
+    <div class="flex flex-wrap gap-2">
+      <Button onclick={() => (listOpen = true)}><Plus /> New SNI list</Button>
+      {#if hunt.data?.networks.length}
+        <Button variant="outline" onclick={() => (find.value = '1')}>
           Find a cover site on a network
         </Button>
-      </div>
-    {/if}
-  </div>
+      {/if}
+    </div>
+  </section>
+{:else if firstNames}
+  <FirstNames
+    {lists}
+    onPaste={(slug) => {
+      preset = slug;
+      addOpen = true;
+    }}
+  />
 {/if}
-<AddSnisDialog bind:open={addOpen} {lists} listsHref={edgesPaths.sniLists()} />
+<AddSnisDialog bind:open={addOpen} {lists} {preset} listsHref={edgesPaths.sniLists()} />
 <AddSniListDialog bind:open={listOpen} />
 <FindMoreDialog
   open={find.value === '1'}

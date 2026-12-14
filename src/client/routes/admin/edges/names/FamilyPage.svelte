@@ -13,7 +13,7 @@
    *   SNIs            its SNIs as Preferred (in any country) / Usable /
    *                   Blocked / Not in use, one pill each and a cell per
    *                   censored country; chips filter by group; a click opens
-   *                   the SNI on the SNIs view, where every action is
+   *                   the name in place so list filters and scroll position survive
    *   What a member gets, Settings   folded
    *
    * "Rename" changes the list's name (components/NameDialog) and its slug with
@@ -64,6 +64,9 @@
   import AddSnisDialog from './AddSnisDialog.svelte';
   import AddSuggestionsDialog from './AddSuggestionsDialog.svelte';
   import FamilyPort from './FamilyPort.svelte';
+  import { SNI_PREFERENCE_EVERYWHERE as EVERYWHERE } from '../../../../../shared/contracts/sniPreferences';
+  import NameSheet from './NameSheet.svelte';
+  import FirstNames from './FirstNames.svelte';
   import FindMoreDialog from './FindMoreDialog.svelte';
   import MemberSample from './MemberSample.svelte';
   import MoveNameDialog from './MoveNameDialog.svelte';
@@ -141,7 +144,12 @@
   let rows = $derived(
     view ? (activeGroup ? view.rows[activeGroup] : SNI_GROUPS.flatMap((g) => view!.rows[g])) : [],
   );
-  const openSni = (name: string) => router.navigate(edgesPaths.names({ sni: name }));
+  const sni = searchParam('sni');
+  const countryParam = searchParam('country', EVERYWHERE);
+  const country = $derived(
+    read.tabs.includes(countryParam.value) ? countryParam.value : EVERYWHERE,
+  );
+  const openSni = (name: string) => (sni.value = name);
 
   // --- what opens over the page -------------------------------------------------------------
   const find = searchParam('find');
@@ -204,6 +212,7 @@
         if (name && p.country) void unprefer(p.country, name);
         return;
       case 'details':
+        if (p.country && read.tabs.includes(p.country)) countryParam.value = p.country;
         if (name) openSni(name);
         return;
     }
@@ -367,9 +376,14 @@
       <span>{usedByWords(d.bindings.length, null)}</span>
     {/snippet}
     {#snippet primary()}
-      <Button size="sm" class="max-sm:min-h-11" disabled={busy} onclick={() => (addOpen = true)}>
-        Add SNIs
-      </Button>
+      {#if view.total}<Button
+          size="sm"
+          class="max-sm:min-h-11"
+          disabled={busy}
+          onclick={() => (addOpen = true)}
+        >
+          Add SNIs
+        </Button>{/if}
     {/snippet}
     {#snippet menu()}
       <DropdownMenu.Item onSelect={() => setSearchParams({ find: '1', list: f.slug })}>
@@ -388,6 +402,12 @@
   </PageHeader>
 
   <div class="space-y-4">
+    {#if !view.total}
+      <FirstNames
+        lists={[{ slug: f.slug, label: f.label, cover: `${f.target.address}:${f.target.port}` }]}
+        onPaste={() => (addOpen = true)}
+      />
+    {/if}
     <SniProblems {problems} {busy} {onFix} />
 
     <div
@@ -408,8 +428,8 @@
         </div>
       </Card>
     </div>
-    <Card label="SNIs" icon={ListChecks}>
-      {#if view.total}
+    {#if view.total}
+      <Card label="SNIs" icon={ListChecks}>
         <div
           class="flex flex-wrap items-center gap-1.5 px-4 pb-3 max-sm:[&_button]:min-h-11"
           role="group"
@@ -435,22 +455,9 @@
           {/each}
         </div>
         <p class="text-muted-foreground px-4 pb-3 text-xs">
-          Preferred includes any country. Open a name to see where it works or change its
-          preferences.
+          Preferences can come from any country. Numbers under the flags show the saved ranks. Open
+          a name to check availability for one country.
         </p>
-      {/if}
-      {#if rows.length === 0}
-        <p class="text-muted-foreground border-t px-4 py-4 text-sm">
-          Paste names with Add SNIs or
-          <Button
-            variant="link"
-            class="h-auto p-0 max-sm:min-h-11"
-            onclick={() => setSearchParams({ find: '1', list: f.slug })}
-          >
-            search the cover site
-          </Button>.
-        </p>
-      {:else}
         <div class="border-t">
           <SniTable
             {rows}
@@ -461,8 +468,8 @@
             action={rowAction}
           />
         </div>
-      {/if}
-    </Card>
+      </Card>
+    {/if}
 
     <AdvancedFold label="What a member gets" hint="sample on this list">
       <MemberSample
@@ -594,6 +601,13 @@
     </AdvancedFold>
   </div>
 
+  <NameSheet
+    name={sni.value || null}
+    {read}
+    {country}
+    listDetail={d}
+    onClose={() => (sni.value = null)}
+  />
   <AddSnisDialog bind:open={addOpen} {lists} listsHref={edgesPaths.sniLists()} preset={f.slug} />
   <AddSuggestionsDialog
     bind:open={suggestOpen}
@@ -639,7 +653,7 @@
   {#if detail.bindings.length}
     <Dialog.Root bind:open={removeOpen}>
       <Dialog.Content
-        class={`${DIALOG_FIT} sm:max-w-md max-sm:[&_button]:min-h-11`}
+        class={`${DIALOG_FIT} flex flex-col sm:max-w-md max-sm:[&_button]:min-h-11`}
         onCloseAutoFocus={(event) => {
           if (reviewTransports) {
             reviewTransports = false;
@@ -652,11 +666,18 @@
         <Dialog.Header>
           <Dialog.Title class="break-all">{detail.family.label} is in use</Dialog.Title>
           <Dialog.Description>
-            Choose Stop managing on each transport before removing this list. Look under More if
-            needed. Names already on the transport stay there.
+            {detail.bindings.length}
+            {detail.bindings.length === 1 ? 'transport uses' : 'transports use'} this list. Choose
+            <strong>Stop managing</strong> on each one before removing it. Look under More if needed.
+            Existing names stay on the transports.
           </Dialog.Description>
         </Dialog.Header>
-        <ul class="divide-y rounded-lg border text-sm">
+        <!-- svelte-ignore a11y_no_noninteractive_tabindex (Keyboard users must be able to scroll all affected transports.) -->
+        <ul
+          aria-label="Affected transports"
+          tabindex="0"
+          class="min-h-20 divide-y overflow-y-auto rounded-lg border text-sm focus-visible:ring-2 focus-visible:ring-ring"
+        >
           {#each detail.bindings as b (b.id)}
             <li class="break-all p-3">{transportName(b.inboundTag)} · {b.backendSlug}</li>
           {/each}

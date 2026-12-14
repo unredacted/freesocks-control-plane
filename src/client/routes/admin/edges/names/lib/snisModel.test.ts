@@ -23,6 +23,7 @@ import {
   usablePill,
   usedByWords,
 } from './snisModel';
+import { nameOutcome, orderRule, orderSaved } from './nameOutcome';
 import { pageNames } from './sniPageWords';
 
 const row = (name: string, over: Partial<SniNameRow> = {}): SniNameRow => ({
@@ -283,10 +284,10 @@ describe('a list', () => {
     row('new.example', { qualification: 'pending' }),
   ]);
 
-  test("its card's pill is the page's Blocked count, and its countries count what works there", () => {
+  test("its card's pill is the page's Unavailable count, and its countries count what works there", () => {
     const card = listCard(d, CURATED, new Map(), null);
     const view = listView(d, CURATED, new Map());
-    expect(card.pill).toEqual({ kind: 'warn', label: `${view.counts.blocked} blocked` });
+    expect(card.pill).toEqual({ kind: 'warn', label: `${view.counts.blocked} unavailable` });
     expect(view.counts.blocked).toBe(2);
     expect(card.countries).toEqual([
       { cc: 'IR', works: 2, blocked: 0, label: 'Iran: 2 work' },
@@ -304,7 +305,7 @@ describe('a list', () => {
     const clean = listView(detail('c', [row('a.example')]), CURATED, new Map());
     expect(listPill(false, 1, clean)).toEqual({ kind: 'muted', label: 'Off' });
     expect(listPill(true, 0, clean)).toEqual({ kind: 'muted', label: 'Not used yet' });
-    expect(listPill(true, 1, clean)).toEqual({ kind: 'ok', label: '1 work' });
+    expect(listPill(true, 1, clean)).toEqual({ kind: 'ok', label: '1 eligible' });
   });
 
   test('which transports use it, on how many nodes', () => {
@@ -383,5 +384,39 @@ describe('a transport', () => {
     expect(mergeWorst([['ok', 'ok', 'ok'], ['bad']])).toEqual(['ok', 'ok', 'bad']);
     expect(mergeWorst([['none', 'none']])).toBeNull();
     expect(mergeWorst([null, []])).toBeNull();
+  });
+});
+
+describe('effective use and saved preference', () => {
+  const page = (patch: Partial<SniNameRow> = {}) =>
+    pageNames([detail('list', [row('a.example', patch)])])[0]!;
+  test('a country block wins locally even with positive global use', () => {
+    const p = page({ blockedIn: ['IR'] });
+    expect(nameOutcome(p, 'IR', 'active').title).toBe('Blocked in Iran');
+    expect(nameOutcome(p, 'CN').tone).toBe('available');
+    expect(nameOutcome(p, '*').reason).toContain('Country blocks still apply');
+  });
+  test('a failed check can coexist with retained use, or no delivery at all', () => {
+    const p = page({ qualification: 'failed', code: 'q_cert', operatorProvenIn: ['IR'] });
+    expect(nameOutcome(p, 'IR', 'active').title).toContain('Still in use');
+    p.row.delivery.inUseOn = 0;
+    expect(nameOutcome(p, 'IR', 'unusable')).toMatchObject({ tone: 'unavailable', next: 'move' });
+    p.list.router = true;
+    expect(nameOutcome(p, 'IR').reason).toContain('Its own site');
+    expect(nameOutcome(p, 'IR').next).toBe('check');
+  });
+  test('a partial rollout can deliver on some nodes, a check alone cannot', () => {
+    const p = page({ delivery: { state: 'waiting_test', inUseOn: 1, nodes: 2, onNode: true } });
+    expect(nameOutcome(p, 'IR').tone).toBe('available');
+    p.row.delivery.inUseOn = 0;
+    expect(nameOutcome(p, 'IR').tone).toBe('waiting');
+    expect(nameOutcome(p, 'IR', 'waiting_room').reason).toContain('free slot');
+    expect(nameOutcome(null, 'IR', 'unusable').tone).toBe('unavailable');
+  });
+  test('ties reflect the configured band size, and saves name the scope', () => {
+    expect(orderRule(1)).toContain('own priority');
+    expect(orderRule(4)).toContain('4 positions');
+    expect(orderSaved('*')).toBe('Everywhere fallback saved.');
+    expect(orderSaved('IR')).toBe('Order saved for Iran only.');
   });
 });
