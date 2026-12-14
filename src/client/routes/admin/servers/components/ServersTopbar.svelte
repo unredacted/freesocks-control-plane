@@ -70,8 +70,8 @@
   />
 {/each}
 
-<span class="text-muted-foreground hidden text-sm font-semibold sm:inline">/ Servers</span>
-<div class="ms-auto flex items-center sm:gap-3">
+<span class="text-muted-foreground text-sm font-semibold lg:hidden">Servers</span>
+<div class="ms-auto flex items-center sm:gap-3 lg:flex-1 lg:justify-between">
   <button
     type="button"
     aria-label="Search nodes, countries, addresses"

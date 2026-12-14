@@ -1,7 +1,7 @@
 <script lang="ts">
   /**
    * The pages that came from the old Edges section, picked by their route
-   * (../servers/ServersSection.svelte resolves it and draws the tab bar).
+   * (../servers/ServersSection.svelte resolves it and draws the sidebar).
    * App.svelte keys the route on the pathname, so a path change remounts the
    * page and a search-only change (`?tab=`, `?edge=`) does not: pages keep
    * their view state in the query string through `searchParam`
@@ -10,7 +10,6 @@
   import Link from '../../../components/Link.svelte';
   import * as Card from '@client/components/ui/card';
   import { edgesPaths, type EdgesRoute } from './lib/routes';
-  import SettingsNav from '../servers/components/SettingsNav.svelte';
   import EdgesHome from './simple/EdgesHome.svelte';
   import NodePage from './simple/NodePage.svelte';
   import RelayPage from './RelayPage.svelte';
@@ -49,10 +48,8 @@
 {:else if route.page === 'reachability'}
   <ReachabilityPage />
 {:else if route.page === 'settings'}
-  <SettingsNav current="everyday" />
   <EverydaySettings />
 {:else if route.page === 'settingsAdvanced'}
-  <SettingsNav current="advanced" />
   <EdgesSettings />
 {:else if route.page === 'names'}
   <SnisPage />

@@ -1,82 +1,68 @@
 <script lang="ts">
-  import ChevronDown from '@lucide/svelte/icons/chevron-down';
-  import Check from '@lucide/svelte/icons/check';
-  import * as DropdownMenu from '@client/components/ui/dropdown-menu';
-  import { resultsBack } from '../lib/nodeFilter.svelte';
-  import Link from '@client/components/Link.svelte';
-  import { cn } from '@client/lib/utils';
+  import LayoutGrid from '@lucide/svelte/icons/layout-grid';
+  import Server from '@lucide/svelte/icons/server';
+  import Globe from '@lucide/svelte/icons/globe';
+  import GlobeLock from '@lucide/svelte/icons/globe-lock';
+  import Cloud from '@lucide/svelte/icons/cloud';
+  import Settings from '@lucide/svelte/icons/settings';
+  import SlidersHorizontal from '@lucide/svelte/icons/sliders-horizontal';
+  import Database from '@lucide/svelte/icons/database';
+  import Network from '@lucide/svelte/icons/network';
+  import AdminNavLink from '../../AdminNavLink.svelte';
   import { edgesPaths } from '../../edges/lib/routes';
+  import { resultsBack } from '../lib/nodeFilter.svelte';
   import { serversPaths, type ServersTab } from '../lib/routes';
 
   interface Props {
-    current: ServersTab;
-    compact?: boolean;
+    current: ServersTab | undefined;
     backend?: string;
+    onNavigate: (event: MouseEvent) => void;
   }
-  let { current, backend, compact = false }: Props = $props();
+  let { current, backend, onNavigate }: Props = $props();
 
-  // The Nodes destination also returns to a local list when a row opened this page.
+  // Only a visit from this tab's inventory has an associated history entry.
   const back = resultsBack();
-  const links = $derived<Array<{ id: ServersTab; label: string; href: string }>>([
-    { id: 'overview', label: 'Overview', href: serversPaths.overview() },
-    { id: 'nodes', label: 'Nodes', href: back?.href ?? serversPaths.nodes({ backend }) },
-    { id: 'countries', label: 'Countries', href: edgesPaths.countries() },
-    { id: 'snis', label: 'SNIs', href: edgesPaths.names() },
-    { id: 'providers', label: 'Providers', href: edgesPaths.providers() },
-    { id: 'settings', label: 'Settings', href: edgesPaths.settings() },
-  ]);
-  const label = $derived(links.find((l) => l.id === current)?.label);
+  const links = $derived([
+    { id: 'overview', label: 'Overview', icon: LayoutGrid, href: serversPaths.overview() },
+    {
+      id: 'nodes',
+      label: 'Nodes',
+      icon: Server,
+      href: back?.href ?? serversPaths.nodes({ backend }),
+    },
+    { id: 'countries', label: 'Countries', icon: Globe, href: edgesPaths.countries() },
+    { id: 'snis', label: 'SNIs', icon: GlobeLock, href: edgesPaths.names() },
+    { id: 'providers', label: 'Providers', icon: Cloud, href: edgesPaths.providers() },
+  ] as const);
+  const settings = [
+    { id: 'settings', label: 'Everyday', icon: Settings, href: edgesPaths.settings() },
+    {
+      id: 'advanced',
+      label: 'Advanced',
+      icon: SlidersHorizontal,
+      href: edgesPaths.advancedSettings(),
+    },
+    { id: 'backends', label: 'Backends', icon: Database, href: serversPaths.backends() },
+    { id: 'pools', label: 'Mode pools', icon: Network, href: serversPaths.pools() },
+  ] as const;
 </script>
 
-{#if compact}
-  <DropdownMenu.Root>
-    <DropdownMenu.Trigger
-      class="border-border bg-popover hover:bg-accent focus-visible:ring-ring inline-flex min-h-11 items-center gap-1 rounded-md border px-2 max-[360px]:px-1 text-[13px] font-medium focus-visible:ring-2 sm:hidden"
-      aria-label={`Servers section, ${label}`}
-    >
-      {label}
-      <ChevronDown class="size-3.5" aria-hidden="true" />
-    </DropdownMenu.Trigger>
-    <DropdownMenu.Content align="end" class="w-52 max-h-[75dvh] overflow-y-auto">
-      {#each links as l (l.id)}
-        <DropdownMenu.Item class="min-h-11">
-          {#snippet child({ props })}
-            <Link
-              {...props}
-              href={l.href}
-              aria-current={current === l.id ? 'page' : undefined}
-              onclick={(event) => {
-                if (typeof props.onclick === 'function') props.onclick(event);
-                if (l.id === 'nodes') back?.onclick(event);
-              }}
-            >
-              {l.label}
-              {#if current === l.id}<Check class="ms-auto size-4" aria-hidden="true" />{/if}
-            </Link>
-          {/snippet}
-        </DropdownMenu.Item>
-      {/each}
-    </DropdownMenu.Content>
-  </DropdownMenu.Root>
-{:else}
-  <nav
-    aria-label="Servers"
-    class="border-border mb-4 hidden flex-wrap items-center gap-x-6 border-b sm:flex"
-  >
-    {#each links as l (l.id)}
-      <Link
-        href={l.href}
-        onclick={l.id === 'nodes' ? back?.onclick : undefined}
-        aria-current={current === l.id ? 'page' : undefined}
-        class={cn(
-          'focus-visible:ring-ring/50 -mb-px inline-flex min-h-11 items-center border-b-2 text-sm outline-none focus-visible:ring-3',
-          current === l.id
-            ? 'border-primary text-primary font-semibold'
-            : 'text-muted-foreground hover:text-foreground border-transparent',
-        )}
-      >
-        {l.label}
-      </Link>
+{#each [{ title: 'Servers', items: links }, { title: 'Server settings', items: settings }] as group (group.title)}
+  <nav aria-label={group.title} class="mb-4 space-y-0.5">
+    <h2 class="text-muted-foreground px-2 pb-1 text-xs font-semibold uppercase tracking-wider">
+      {group.title}
+    </h2>
+    {#each group.items as link (link.id)}
+      <AdminNavLink
+        href={link.href}
+        label={link.label}
+        icon={link.icon}
+        active={current === link.id}
+        onclick={(event) => {
+          onNavigate(event);
+          if (link.id === 'nodes') back?.onclick(event);
+        }}
+      />
     {/each}
   </nav>
-{/if}
+{/each}

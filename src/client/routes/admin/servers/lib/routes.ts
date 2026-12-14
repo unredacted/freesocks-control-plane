@@ -1,8 +1,9 @@
 /**
  * Admin -> Servers paths (pure; unit-tested). Every Servers page lives under
- * `/admin/servers`, with one tab bar (components/ServersNav.svelte):
+ * `/admin/servers`, with shared navigation (components/ServersNav.svelte):
  *
- *   Overview | Nodes | Countries | SNIs | Providers | Settings
+ *   Overview | Nodes | Countries | SNIs | Providers
+ *   Server settings: Everyday | Advanced | Backends | Mode pools
  *
  * This file spells the section's own pages; the pages that came from the old
  * Edges section are spelled in ../../edges/lib/routes.ts (same root).
@@ -71,7 +72,7 @@ export const serversPaths = {
   },
 };
 
-/** The tabs of the Servers tab bar, in order. */
+/** The Servers sidebar destinations, in order. */
 export const SERVERS_TABS = [
   'overview',
   'nodes',
@@ -79,6 +80,9 @@ export const SERVERS_TABS = [
   'snis',
   'providers',
   'settings',
+  'advanced',
+  'backends',
+  'pools',
 ] as const;
 export type ServersTab = (typeof SERVERS_TABS)[number];
 
@@ -109,13 +113,12 @@ export function resolveSectionRoute(pathname: string): SectionRoute {
   return { from: 'edges', route: resolveEdgesRoute(pathname) };
 }
 
-/** The tab a page lights up. */
-export function tabOf(r: SectionRoute): ServersTab {
-  if (r.from === 'servers') {
-    if (r.route.page === 'backends' || r.route.page === 'pools') return 'settings';
-    return 'nodes';
-  }
+/** The active destination, including detail pages and the shared Edges routes. */
+export function tabOf(r: SectionRoute): ServersTab | undefined {
   switch (r.route.page) {
+    case 'home':
+      return 'overview';
+    case 'nodes':
     case 'node':
     case 'relay':
       return 'nodes';
@@ -134,10 +137,13 @@ export function tabOf(r: SectionRoute): ServersTab {
     case 'templates':
       return 'providers';
     case 'settings':
+    case 'backends':
+    case 'pools':
+      return r.route.page;
     case 'settingsAdvanced':
-      return 'settings';
-    default:
-      return 'overview';
+      return 'advanced';
+    case 'not-found':
+      return undefined;
   }
 }
 

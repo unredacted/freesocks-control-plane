@@ -134,7 +134,7 @@
         class={isHome
           ? 'flex-1 outline-none'
           : onAdminRoute
-            ? 'flex-1 container mx-auto px-4 py-8 outline-none'
+            ? 'flex-1 container mx-auto px-4 py-8 outline-none has-[.servers-shell]:max-w-[82rem]'
             : 'flex-1 site-wrap py-10 outline-none md:py-12'}
       >
         <!--

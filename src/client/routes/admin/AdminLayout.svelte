@@ -11,6 +11,10 @@
 
 <script lang="ts">
   import { z } from 'zod';
+  import type { Snippet } from 'svelte';
+  import { MediaQuery } from 'svelte/reactivity';
+  import * as Sheet from '@client/components/ui/sheet';
+  import AdminNavLink from './AdminNavLink.svelte';
   import Link from '../../components/Link.svelte';
   import HpkeBadge from '../../components/HpkeBadge.svelte';
   import { router } from '../../stores/router.svelte';
@@ -45,11 +49,11 @@
   import { useSetupAutoOpen } from './servers/setup/setupAutoOpen.svelte';
 
   interface Props {
-    /** Sections with their own navigation can use the full content width. */
-    toolbar?: import('svelte').Snippet;
-    children?: import('svelte').Snippet;
+    toolbar?: Snippet;
+    servers?: Snippet<[(event: MouseEvent) => void]>;
+    children?: Snippet;
   }
-  let { children, toolbar }: Props = $props();
+  let { children, toolbar, servers }: Props = $props();
 
   // Test tools this deployment accepts (never production): said on every page
   // while on. The status query is already running for the router's PoP probe.
@@ -75,231 +79,238 @@
     }
   }
 
-  // Nav items are either a leaf link ({ to, label, icon }) or a collapsible group
-  // ({ group, icon, children: [...] }). Everything that configures the fleet
-  // lives under one "Servers" group of four leaves: Servers (its own tab bar:
-  // Nodes, Edges, Countries, Backends, Mode pools, Edge providers, Advanced),
-  // Connection modes, Storage mirrors and the status page; the router is
-  // unaffected (children keep their flat paths). A leaf is active on its own
-  // path, on any sub-path, and on the sub-paths of `also` (`/admin/edges/providers/<id>`
-  // keeps Servers lit); `exact` opts out for a leaf whose path is a prefix of a sibling.
-  type NavLeaf = {
-    to: string;
-    label: string;
-    icon: LucideIcon;
-    exact?: boolean;
-    also?: string[];
-  };
+  type NavLeaf = { to: string; label: string; icon: LucideIcon };
   type NavGroup = { group: string; icon: LucideIcon; children: NavLeaf[] };
-  const NAV: (NavLeaf | NavGroup)[] = [
-    { to: '/admin/dashboard', label: 'Dashboard', icon: LayoutDashboard },
-    { to: '/admin/tiers', label: 'Tiers', icon: Layers },
-    { to: '/admin/users', label: 'Users', icon: UsersIcon },
-    { to: '/admin/admins', label: 'Admins', icon: ShieldCheck },
-    { to: '/admin/tokens', label: 'API tokens', icon: KeyIcon },
+  const groups: NavGroup[] = [
     {
-      group: 'Servers',
+      group: 'Services',
       icon: Server,
       children: [
-        // One leaf for every Servers page (one tab bar, ServersNav): any
-        // `/admin/servers/*` path keeps this leaf lit.
-        { to: '/admin/servers', label: 'Servers', icon: ListTree },
         { to: '/admin/connection-modes', label: 'Connection modes', icon: GitBranch },
         { to: '/admin/storage', label: 'Storage mirrors', icon: Cloud },
         { to: '/admin/status', label: 'Status page', icon: HeartPulse },
+        { to: '/admin/clients', label: 'Client apps', icon: Smartphone },
       ],
     },
-    { to: '/admin/clients', label: 'Client apps', icon: Smartphone },
-    { to: '/admin/membership-codes', label: 'Membership codes', icon: Ticket },
-    { to: '/admin/billing', label: 'Billing', icon: CreditCard },
-    { to: '/admin/rate-limits', label: 'Rate limits', icon: Gauge },
-    { to: '/admin/telemetry', label: 'User reports', icon: Radar },
-    { to: '/admin/audit', label: 'Audit log', icon: History },
-    { to: '/admin/settings', label: 'Settings', icon: Settings },
-    { to: '/admin/theme', label: 'Theme', icon: Palette },
+    {
+      group: 'Membership',
+      icon: UsersIcon,
+      children: [
+        { to: '/admin/users', label: 'Users', icon: UsersIcon },
+        { to: '/admin/tiers', label: 'Tiers', icon: Layers },
+        { to: '/admin/membership-codes', label: 'Membership codes', icon: Ticket },
+        { to: '/admin/billing', label: 'Billing', icon: CreditCard },
+      ],
+    },
+    {
+      group: 'System',
+      icon: Settings,
+      children: [
+        { to: '/admin/admins', label: 'Admins', icon: ShieldCheck },
+        { to: '/admin/tokens', label: 'API tokens', icon: KeyIcon },
+        { to: '/admin/rate-limits', label: 'Rate limits', icon: Gauge },
+        { to: '/admin/telemetry', label: 'User reports', icon: Radar },
+        { to: '/admin/audit', label: 'Audit log', icon: History },
+        { to: '/admin/settings', label: 'Admin settings', icon: Settings },
+        { to: '/admin/theme', label: 'Theme', icon: Palette },
+      ],
+    },
   ];
 
+  const desktop = new MediaQuery('min-width: 64rem');
   let mobileOpen = $state(false);
-  let menuTrigger: HTMLButtonElement;
-  const menuId = $props.id();
-
-  /** Is the active route one of this group's children? Derived from the group's OWN
-   *  children — a second hand-maintained path list drifted once already (it omitted
-   *  /admin/connection-modes, so that page rendered the group collapsed). */
-  const under = (path: string) =>
+  let content: HTMLElement;
+  const active = (path: string) =>
     router.pathname === path || router.pathname.startsWith(`${path}/`);
-  const leafActive = (leaf: NavLeaf) =>
-    router.pathname === leaf.to ||
-    (!leaf.exact && router.pathname.startsWith(`${leaf.to}/`)) ||
-    (leaf.also ?? []).some(under);
-  const isActive = (leaf: NavLeaf) => leafActive(leaf);
-  const holdsActiveRoute = (item: NavGroup) => item.children.some(isActive);
+  const holdsActiveRoute = (item: NavGroup) => item.children.some((leaf) => active(leaf.to));
+  const isOpen = (item: NavGroup) =>
+    groupOpen[item.group] ?? (holdsActiveRoute(item) || (desktop.current && !servers));
 
-  /** Open when the admin has toggled it, else whenever the active route lives in it
-   *  (initial deep-link + navigating in). */
-  const isOpen = (item: NavGroup) => groupOpen[item.group] ?? holdsActiveRoute(item);
-
-  // Entering a group's page opens it, so the active item is never hidden inside a
-  // collapsed section. Closing it by hand sticks until the next navigation into
-  // one of its pages (the module-scoped store survives the route remount).
+  // Path changes remount the layout. Reopen the group containing the new page.
   $effect(() => {
-    for (const item of NAV) {
-      if ('children' in item && holdsActiveRoute(item)) groupOpen[item.group] = true;
+    for (const item of groups) {
+      if (holdsActiveRoute(item)) groupOpen[item.group] = true;
     }
   });
+  $effect(() => {
+    if (desktop.current) mobileOpen = false;
+  });
+
+  function closeMenu(event: MouseEvent) {
+    if (!event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey && event.button === 0)
+      mobileOpen = false;
+  }
+
+  // On short screens reveal the current link inside the navigation scroller.
+  // Scrolling the document here would interfere with Back and row restoration.
+  function revealCurrent(menu: HTMLElement) {
+    const frame = requestAnimationFrame(() => {
+      const link = menu.querySelector('a[aria-current="page"]');
+      if (!link) return;
+      const below = link.getBoundingClientRect().bottom - menu.getBoundingClientRect().bottom;
+      if (below > 0) menu.scrollTop += below + 8;
+    });
+    return { destroy: () => cancelAnimationFrame(frame) };
+  }
 </script>
 
-<svelte:window
-  onkeydown={(event) => {
-    if (toolbar && mobileOpen && event.key === 'Escape' && !event.defaultPrevented) {
-      mobileOpen = false;
-      menuTrigger.focus();
-    }
-  }}
-/>
-
-<div class={cn('min-h-[80vh]', !toolbar && 'md:grid md:grid-cols-[220px_1fr] md:gap-10')}>
-  <div
-    class={toolbar
-      ? '-mt-5 mb-2 flex flex-wrap items-center gap-1 max-[360px]:gap-0 max-[360px]:-me-2 sm:-mt-3 sm:gap-3 sm:mb-3'
-      : 'md:hidden flex items-center justify-between border-b border-border pb-3 mb-4'}
+{#snippet brand()}
+  <Link
+    href="/"
+    onclick={closeMenu}
+    class="inline-flex items-center gap-2 font-display text-xl font-bold tracking-tight"
   >
-    <div class="flex items-center gap-2">
-      <Link
-        href="/"
-        class={cn(
-          'font-display text-xl font-bold tracking-tight',
-          toolbar && 'max-sm:text-base max-[360px]:text-sm',
-        )}
-      >
-        FreeSocks
-      </Link>
-      {#if !toolbar}<HpkeBadge context="admin" />{/if}
-    </div>
-    {#if toolbar}{@render toolbar()}{/if}
-    <button
-      bind:this={menuTrigger}
-      aria-controls={menuId}
-      type="button"
-      aria-label={mobileOpen ? 'Close menu' : 'Open menu'}
-      aria-expanded={mobileOpen}
-      class={cn(
-        'inline-flex items-center justify-center rounded-md text-muted-foreground hover:bg-accent transition-colors',
-        toolbar ? 'size-11' : 'size-9 border border-border',
-      )}
-      onclick={() => (mobileOpen = !mobileOpen)}
+    FreeSocks
+    <span
+      class="rounded bg-secondary px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground"
     >
-      {#if mobileOpen}
-        <X class="size-4" />
-      {:else}
-        <Menu class="size-4" />
-      {/if}
+      Admin
+    </span>
+  </Link>
+{/snippet}
+
+{#snippet navigation()}
+  {#if servers}{@render servers(closeMenu)}{/if}
+  <nav aria-label="Admin" class={cn('space-y-0.5', servers && 'border-t border-border pt-3')}>
+    {#if servers}
+      <h2 class="text-muted-foreground px-2 pb-1 text-xs font-semibold uppercase tracking-wider">
+        Admin
+      </h2>
+    {/if}
+    <AdminNavLink
+      href="/admin/dashboard"
+      label="Dashboard"
+      icon={LayoutDashboard}
+      active={active('/admin/dashboard')}
+      onclick={closeMenu}
+    />
+    {#if !servers}
+      <AdminNavLink href="/admin/servers" label="Servers" icon={ListTree} onclick={closeMenu} />
+    {/if}
+    {#each groups as item (item.group)}
+      <Collapsible.Root bind:open={() => isOpen(item), (open) => (groupOpen[item.group] = open)}>
+        <Collapsible.Trigger
+          class={cn(
+            'group flex min-h-11 w-full items-center gap-2 rounded-md px-2 py-1.5 text-sm transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring lg:min-h-9',
+            holdsActiveRoute(item) ? 'text-foreground font-medium' : 'text-muted-foreground',
+          )}
+        >
+          <item.icon class="size-4 shrink-0" aria-hidden="true" />
+          {item.group}
+          <ChevronDown
+            class="size-4 ms-auto shrink-0 transition-transform group-data-[state=open]:rotate-180"
+            aria-hidden="true"
+          />
+        </Collapsible.Trigger>
+        <Collapsible.Content class="ms-2 space-y-0.5 border-s border-border ps-1 lg:[&_a]:min-h-8">
+          {#each item.children as child (child.to)}
+            <AdminNavLink
+              href={child.to}
+              label={child.label}
+              icon={child.icon}
+              active={active(child.to)}
+              onclick={closeMenu}
+            />
+          {/each}
+        </Collapsible.Content>
+      </Collapsible.Root>
+    {/each}
+  </nav>
+  <div class="mt-3 border-t border-border pt-2">
+    <button
+      type="button"
+      onclick={signOut}
+      disabled={signingOut}
+      class="flex min-h-11 w-full items-center gap-2 rounded-md px-2 py-1.5 text-sm text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:opacity-60 lg:min-h-9"
+    >
+      <LogOut class="size-4 shrink-0" aria-hidden="true" />
+      {signingOut ? 'Signing out…' : 'Sign out'}
     </button>
   </div>
+{/snippet}
 
-  <aside
-    id={menuId}
-    class={cn(
-      !toolbar && 'md:block md:border-r md:border-border md:pr-6',
-      mobileOpen ? 'block mb-6 pb-3 border-b border-border' : 'hidden',
-    )}
-  >
-    {#if toolbar}
-      <div class="mb-2"><HpkeBadge context="admin" /></div>
-    {:else}
-      <Link
-        href="/"
-        class="hidden md:flex md:items-center md:gap-2 font-display text-xl font-bold tracking-tight mb-4"
-      >
-        FreeSocks
-        <span
-          class="text-[10px] uppercase tracking-wider text-muted-foreground font-semibold rounded bg-secondary px-1.5 py-0.5"
-        >
-          Admin
-        </span>
-      </Link>
-      <div class="mb-8 hidden md:block">
-        <HpkeBadge context="admin" />
-      </div>
-    {/if}
-    <nav
-      class={toolbar
-        ? 'grid grid-cols-1 items-start gap-1 sm:grid-cols-3 lg:grid-cols-4 max-sm:[&_a]:min-h-11 max-sm:[&_button]:min-h-11'
-        : 'space-y-0.5'}
-    >
-      {#each NAV as item, i (i)}
-        {#if 'children' in item}
-          <Collapsible.Root
-            bind:open={() => isOpen(item), (open) => (groupOpen[item.group] = open)}
-          >
-            <Collapsible.Trigger
-              class={cn(
-                'group flex w-full items-center gap-2.5 px-3 py-2 rounded-md text-sm transition-colors',
-                holdsActiveRoute(item)
-                  ? 'text-foreground font-medium'
-                  : 'text-muted-foreground hover:bg-accent/50 hover:text-foreground',
-              )}
-            >
-              <item.icon class="size-4 shrink-0" />
-              {item.group}
-              <ChevronDown
-                class="size-4 ms-auto shrink-0 transition-transform group-data-[state=open]:rotate-180"
-              />
-            </Collapsible.Trigger>
-            <Collapsible.Content class="mt-0.5 ms-3 space-y-0.5 border-s border-border ps-2">
-              {#each item.children as child (child.to)}
-                {@const active = isActive(child)}
-                <Link
-                  href={child.to}
-                  onclick={() => (mobileOpen = false)}
-                  aria-current={active ? 'page' : undefined}
-                  class={cn(
-                    'flex items-center gap-2.5 px-3 py-2 rounded-md text-sm transition-colors',
-                    active
-                      ? 'bg-accent text-accent-foreground font-medium'
-                      : 'text-muted-foreground hover:bg-accent/50 hover:text-foreground',
-                  )}
-                >
-                  <child.icon class="size-4 shrink-0" />
-                  {child.label}
-                </Link>
-              {/each}
-            </Collapsible.Content>
-          </Collapsible.Root>
-        {:else}
-          {@const active = isActive(item)}
-          <Link
-            href={item.to}
-            onclick={() => (mobileOpen = false)}
-            aria-current={active ? 'page' : undefined}
-            class={cn(
-              'flex items-center gap-2.5 px-3 py-2 rounded-md text-sm transition-colors',
-              active
-                ? 'bg-accent text-accent-foreground font-medium'
-                : 'text-muted-foreground hover:bg-accent/50 hover:text-foreground',
-            )}
-          >
-            <item.icon class="size-4 shrink-0" />
-            {item.label}
-          </Link>
-        {/if}
-      {/each}
-    </nav>
-    <div class="mt-2 border-t border-border pt-2">
+<!-- Keep the inventory responsive to the available column. The desktop Servers
+     sidebar and gap use 13rem of the 82rem shell (including 2rem page padding). -->
+<div
+  class={cn(
+    'min-h-[80vh] lg:grid',
+    servers
+      ? 'lg:grid-cols-[12rem_minmax(0,1fr)] lg:gap-4'
+      : 'lg:grid-cols-[220px_minmax(0,1fr)] lg:gap-10',
+  )}
+>
+  {#if desktop.current}
+    <aside class="min-w-0 border-e border-border">
       <button
         type="button"
-        onclick={signOut}
-        disabled={signingOut}
-        class="flex w-full items-center gap-2.5 rounded-md px-3 py-2 text-sm text-muted-foreground transition-colors hover:bg-accent/50 hover:text-foreground disabled:opacity-60"
+        class="sr-only focus:not-sr-only focus:fixed focus:start-4 focus:top-4 focus:z-50 focus:rounded-md focus:bg-background focus:px-4 focus:py-2 focus:ring-2 focus:ring-ring"
+        onclick={() => content.focus()}
       >
-        <LogOut class="size-4 shrink-0" />
-        {signingOut ? 'Signing out…' : 'Sign out'}
+        Skip navigation
       </button>
-    </div>
-  </aside>
-  <!-- min-w-0: a grid item defaults to min-width:auto, so one long unbreakable
-       value (a test link, an address) would widen the whole content column. -->
-  <section class="min-w-0">
+      <div
+        use:revealCurrent
+        class="sticky top-4 max-h-[calc(100dvh-3rem)] overflow-y-auto overscroll-contain pe-3"
+      >
+        <div class="mb-4 space-y-2 px-2">
+          {@render brand()}
+          <div><HpkeBadge context="admin" /></div>
+        </div>
+        {@render navigation()}
+      </div>
+    </aside>
+  {/if}
+
+  <section class="min-w-0 outline-none" tabindex="-1" bind:this={content}>
+    {#if toolbar || !desktop.current}
+      <div
+        class={cn(
+          'mb-3 flex items-center gap-3',
+          toolbar
+            ? '-mt-6 sm:-mt-4 lg:-mt-3 max-lg:sticky max-lg:top-0 max-lg:z-30 max-lg:-mx-4 max-lg:bg-background max-lg:px-4 max-lg:py-1'
+            : 'justify-between border-b border-border pb-3',
+        )}
+      >
+        {#if !desktop.current}
+          <Sheet.Root bind:open={mobileOpen}>
+            <Sheet.Trigger
+              class="inline-flex min-h-11 shrink-0 items-center gap-2 rounded-md border border-border bg-popover px-3 text-sm font-medium hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
+              aria-label={servers ? 'Menu for Servers and admin' : 'Menu for admin'}
+            >
+              <Menu class="size-4" aria-hidden="true" /> Menu
+            </Sheet.Trigger>
+            <Sheet.Content side="left" showCloseButton={false} class="w-[min(20rem,92vw)] gap-0">
+              <div class="flex items-center justify-between border-b border-border py-2 ps-5 pe-2">
+                <Sheet.Title>{servers ? 'Servers and admin' : 'Admin menu'}</Sheet.Title>
+                <Sheet.Close
+                  class="inline-flex size-11 items-center justify-center rounded-md hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
+                  aria-label="Close menu"
+                >
+                  <X class="size-5" aria-hidden="true" />
+                </Sheet.Close>
+              </div>
+              <div use:revealCurrent class="min-h-0 overflow-y-auto overscroll-contain p-3">
+                {@render navigation()}
+                {#if servers}
+                  <div class="mt-4 flex flex-wrap items-center justify-between gap-2 px-2">
+                    {@render brand()}
+                    <HpkeBadge context="admin" />
+                  </div>
+                {/if}
+              </div>
+            </Sheet.Content>
+          </Sheet.Root>
+        {/if}
+        {#if toolbar}
+          {@render toolbar()}
+        {:else}
+          <div class="flex flex-wrap items-center justify-end gap-2">
+            {@render brand()}
+            <HpkeBadge context="admin" />
+          </div>
+        {/if}
+      </div>
+    {/if}
     {#if blockSimulatorOn}
       <p
         class={cn(
