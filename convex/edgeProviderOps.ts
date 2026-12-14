@@ -33,7 +33,7 @@ import type { ActionCtx } from './_generated/server';
 import { edgeProviderFor, edgeProviderConfigFrom } from './lib/edges/providers/registry';
 import { dnsClientForProvider, isDnsProviderId } from './lib/edges/providers/dns/clients';
 import type { DnsZoneConfig } from './lib/edges/providers/types';
-import { EDGE_DDOS_CHANGE_STATES } from './lib/edges/providers/types';
+import { EDGE_DDOS_CHANGE_STATES, metaOf } from './lib/edges/providers/types';
 import { dnsMarkStoreFor } from './lib/edges/dnsMarks';
 import { EdgeProviderError, refusalOf, scrubNames } from './lib/edges/providers/http';
 import {
@@ -210,8 +210,12 @@ function refusalNames(
     for (const n of spec.originTransport?.certNames ?? []) add(n);
   }
   for (const st of ledger?.steps ?? []) add(st.resourceName);
-  for (const r of ledger?.resources ?? [])
-    for (const k of NAME_META_KEYS) add((r.meta as Record<string, unknown> | undefined)?.[k]);
+  // `meta` is JSON text on the ledger: decoded, or its names are never found
+  // (an adopted service's own name lives nowhere else).
+  for (const r of ledger?.resources ?? []) {
+    const meta = metaOf(r);
+    for (const k of NAME_META_KEYS) add(meta[k]);
+  }
   if (intent) {
     add(intent.hostname);
     add(intent.zoneName);
@@ -2469,11 +2473,21 @@ export const runDestroy = internalAction({
     ledger,
     edgeId: v.optional(v.id('edges')),
   },
-  handler: (ctx, a): Promise<DestroyOutcome> =>
-    tracked(ctx, a.accountId, async (seen) => {
-      const { provider, cfg } = await loadAdapter(ctx, a.accountId, a.edgeId, seen);
-      return provider.runDestroy(cfg, a.resource, a.ledger as Ledger);
-    }),
+  handler: (ctx, a): Promise<DestroyOutcome> => {
+    // A delete the provider refuses comes back with its reason, scrubbed of these.
+    const names: string[] = [];
+    refusalNames(names, { ledger: a.ledger as Ledger });
+    return tracked(
+      ctx,
+      a.accountId,
+      async (seen) => {
+        const { provider, cfg, intent } = await loadAdapter(ctx, a.accountId, a.edgeId, seen);
+        refusalNames(names, { intent, cfg });
+        return provider.runDestroy(cfg, a.resource, a.ledger as Ledger);
+      },
+      names,
+    );
+  },
 });
 
 export const confirmDestroyed = internalAction({

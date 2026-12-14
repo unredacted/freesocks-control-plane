@@ -57,6 +57,7 @@ import {
 import { hasPublishableAddress } from './lib/edges/ip';
 import { heldCandidate } from './lib/edges/drainHold';
 import { parseIntent } from './lib/edges/intent';
+import type { EdgeFailure } from './lib/edges/rotation';
 import { sharedTeardownLockKey, stepLockKey } from './edgeRotations';
 import { setupRunsPass } from './edgeSetupRuns';
 import { EDGE_PROVIDER_CAPABILITIES } from './lib/edges/providers/capabilities';
@@ -130,6 +131,25 @@ function errText(err: unknown): string {
     return (d.code ?? (d.timedOut ? 'timeout' : d.message) ?? 'error').slice(0, 120);
   }
   return (err instanceof Error ? err.message : String(err)).slice(0, 120);
+}
+
+/**
+ * A failed destroy call as the edge records it: the code, and with it the
+ * provider's HTTP status and its own (already scrubbed) words when the call
+ * was refused. They outlive the walk: `destroyExhausted` keeps them on the
+ * parked edge, where they are the reason the operator needs to read.
+ */
+export function destroyFailure(err: unknown): EdgeFailure {
+  const d =
+    err instanceof ConvexError && typeof err.data === 'object' && err.data !== null
+      ? (err.data as { status?: unknown; detail?: unknown })
+      : {};
+  return {
+    step: 'destroy',
+    code: errText(err),
+    ...(typeof d.status === 'number' ? { status: d.status } : {}),
+    ...(typeof d.detail === 'string' && d.detail ? { detail: d.detail } : {}),
+  };
 }
 
 /**
@@ -1213,7 +1233,7 @@ async function destroyResource(
       edgeId: edge._id,
       opId: cl.opId,
       resourceDeleteState: [{ resourceId: target.resourceId, deleteState: 'delete_requested' }],
-      failure: { step: 'destroy', code: errText(err) },
+      failure: destroyFailure(err),
     });
     await ctx.runMutation(internal.edges.patchEdge, {
       edgeId: edge._id,

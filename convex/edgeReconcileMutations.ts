@@ -59,10 +59,20 @@ export const destroyExhausted = internalMutation({
     const edge = await ctx.db.get(edgeId);
     if (!edge || edge.status !== 'destroying') return null;
     const now = Date.now();
+    // What the provider last answered stays on the parked edge: the walk ran
+    // out of attempts BECAUSE of it, and it is what the operator has to read
+    // (status and words, admin display only). The code it failed with goes to
+    // the audit row; the words never do.
+    const last = edge.failure?.step === 'destroy' ? edge.failure : undefined;
     await ctx.db.patch(edgeId, {
       status: 'needs_operator',
       statusChangedAt: now,
-      failure: { step: 'destroy', code: 'destroy_attempts_exhausted' },
+      failure: {
+        step: 'destroy',
+        code: 'destroy_attempts_exhausted',
+        ...(last?.status !== undefined ? { status: last.status } : {}),
+        ...(last?.detail ? { detail: last.detail } : {}),
+      },
       updatedAt: now,
     });
     const origin = await ctx.db.get(edge.relayId);
@@ -76,6 +86,8 @@ export const destroyExhausted = internalMutation({
         provider: edge.provider ?? null,
         edgeId,
         attempts: edge.destroyAttempts,
+        lastCode: last?.code ?? null,
+        status: last?.status ?? null,
       },
     });
     return null;

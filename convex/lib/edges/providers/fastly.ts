@@ -2736,15 +2736,22 @@ export const fastlyProvider: EdgeProvider<FastlyConfig, FastlyTemplateParams> = 
         }
         case 'active_version': {
           if (shared || serviceGone) return { status: 'confirmed_gone' };
-          const meta = metaOf(r);
-          const version = typeof meta.version === 'number' ? meta.version : Number(r.resourceId);
-          const detail = await api.getServiceDetail(svc.resourceId);
-          if (activeVersionNumber(detail) !== version) return { status: 'confirmed_gone' };
-          await api.deactivateServiceVersion(svc.resourceId, version);
+          // Whichever version is live, not only the one this edge activated: a
+          // version built since (in the provider's own console) keeps the
+          // service active, and an active service is never deleted.
+          const active = activeVersionNumber(await api.getServiceDetail(svc.resourceId));
+          if (active === undefined) return { status: 'confirmed_gone' };
+          await api.deactivateServiceVersion(svc.resourceId, active);
           return { status: 'delete_requested' };
         }
         case 'service': {
           if (shared) return { status: 'confirmed_gone' };
+          // The provider refuses to delete a service with a live version. The
+          // step before this one deactivates it, but a ledger whose version
+          // row was settled while another version was live has no such step
+          // left: read the service and take the live version down first.
+          const active = activeVersionNumber(await api.getServiceDetail(r.resourceId));
+          if (active !== undefined) await api.deactivateServiceVersion(r.resourceId, active);
           await api.deleteService(r.resourceId);
           return { status: 'delete_requested' };
         }
@@ -2833,13 +2840,13 @@ export const fastlyProvider: EdgeProvider<FastlyConfig, FastlyTemplateParams> = 
           }
         }
         case 'active_version': {
-          if (!svc) return { status: 'confirmed_gone' };
-          const meta = metaOf(r);
-          const version = typeof meta.version === 'number' ? meta.version : Number(r.resourceId);
+          // Never deactivated on a shared service (`runDestroy`), so never waited for.
+          if (!svc || metaOf(svc).shared === true) return { status: 'confirmed_gone' };
+          // Gone once NO version is live, whichever one that was.
           const detail = await api.getServiceDetail(svc.resourceId);
-          return activeVersionNumber(detail) === version
-            ? { status: 'still_present' }
-            : { status: 'confirmed_gone' };
+          return activeVersionNumber(detail) === undefined
+            ? { status: 'confirmed_gone' }
+            : { status: 'still_present' };
         }
         case 'ws_product': {
           await api.getWebsockets(r.resourceId);

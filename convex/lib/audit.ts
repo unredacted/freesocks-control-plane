@@ -648,7 +648,8 @@ export const AUDIT_PAYLOAD_ALLOWLIST: Readonly<Record<string, readonly string[]>
   // A publish the pool refused (reserved allocation or a full pool): the edge stays a standby.
   'edge.publish_held': ['relaySlug', 'edgeId', 'code', 'rotationId'],
   'edge.destroyed': ['relaySlug', 'provider', 'edgeId'],
-  'edge.destroy_failed': ['relaySlug', 'provider', 'edgeId', 'attempts'],
+  // `lastCode` / `status`: what the provider last answered (codes only, never its words).
+  'edge.destroy_failed': ['relaySlug', 'provider', 'edgeId', 'attempts', 'lastCode', 'status'],
   'edge.delete': ['relaySlug', 'edgeId', 'force', 'drainEndedEarly'],
   // Operator resolutions of a parked (`needs_operator`) edge.
   'edge.destroy': ['relaySlug', 'edgeId', 'provider'],
