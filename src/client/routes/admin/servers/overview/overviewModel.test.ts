@@ -2,7 +2,8 @@ import { describe, expect, test } from 'vitest';
 import type { AttentionItem } from '@shared/contracts/edges';
 import {
   frontedCount,
-  backendNodeCounts,
+  evidenceLink,
+  groupScope,
   oldestRead,
   unadoptedCount,
   groupRows,
@@ -105,14 +106,55 @@ describe('mergeAttention', () => {
       providers: [provider({}, 85)],
     });
     expect(plain(rows)).toEqual([
+      'country:XB:at-risk',
       'edge:e2',
       'main:key:n1:tag',
-      'country:XB:at-risk',
       'edge:e1',
       'edge:e3',
       'main:unattached-addresses',
       'provider:acc1:near-cap',
     ]);
+  });
+
+  test('delivery loss precedes maintenance, distinct fixes stay separate and scope counts nodes', () => {
+    const held = { ...edge('held', 'critical'), kind: 'auto_replace_held' as const };
+    const rows = merge({
+      edge: [
+        held,
+        { ...held, id: 'second', listenerKey: 'ws' },
+        { ...held, id: 'third', relaySlug: 'node b', action: 'open_node' },
+        { ...held, id: 'brake', kind: 'fleet_brake', action: 'open_settings' },
+        { ...edge('loss', 'critical'), kind: 'members_dark', action: 'open_setup' },
+        { ...edge('warn', 'warning'), kind: 'members_dark' },
+      ],
+    });
+    const groups = groupRows(rows);
+    expect(groups.map((g) => g.rows.map((r) => r.key))).toEqual([
+      ['edge:loss'],
+      ['edge:held', 'edge:second', 'edge:third'],
+      ['edge:brake'],
+      ['edge:warn'],
+    ]);
+    expect(groupScope(groups[1]!)).toBe('2 affected nodes');
+    expect(groups[1]!.rows.map((r) => r.source === 'edge' && evidenceLink(r.item)?.href)).toEqual([
+      '/admin/servers/origins/node-a?tab=ways',
+      '/admin/servers/origins/node-a?tab=ways',
+      '/admin/servers/origins/node%20b?tab=ways',
+    ]);
+    expect(evidenceLink({ ...held, action: 'rotate' })).toBeNull();
+    expect(
+      evidenceLink({
+        ...held,
+        action: 'protect_node',
+        kind: 'node_ready_to_protect',
+        relaySlug: null,
+        facts: { node: 'name only' },
+      })?.href,
+    ).toBeNull();
+    expect(evidenceLink({ ...held, action: 'open_node', kind: 'block_suspected' })).toEqual({
+      href: '/admin/servers/origins/node-a?tab=checks',
+      label: 'View checks',
+    });
   });
 
   test('a hold can be released only when changes are allowed', () => {
@@ -129,7 +171,9 @@ describe('mergeAttention', () => {
       detail: 'Check it yourself, then release the hold.',
     });
     const [readOnly] = merge({ backends: [backend({ holds: [hold], canWrite: false })] });
-    expect(readOnly).toMatchObject({ action: { kind: 'link', href: '/admin/servers/nodes' } });
+    expect(readOnly).toMatchObject({
+      action: { kind: 'link', href: '/admin/servers/nodes?backend=main' },
+    });
   });
 
   test('an edit made on the backend offers Seen it', () => {
@@ -263,7 +307,10 @@ describe('mergeAttention', () => {
 
   test('a backend chip shows only with more than one backend', () => {
     const one = merge({ backends: [backend({ unadopted: 2 })] });
-    expect(one[0]).toMatchObject({ chip: null, action: { href: '/admin/servers/nodes' } });
+    expect(one[0]).toMatchObject({
+      chip: null,
+      action: { href: '/admin/servers/nodes?backend=main' },
+    });
     expect(one[0]).toMatchObject({
       title: 'Nodes not enrolled',
       text: '2 nodes serve members without being enrolled.',
@@ -487,27 +534,13 @@ describe('groupRows', () => {
 });
 
 describe('per-source helpers', () => {
-  const node = (over: Partial<{ online: boolean; isDisabled: boolean }> = {}) => ({
-    online: true,
-    isDisabled: false,
-    ...over,
-  });
-
-  test('node counts leave out disabled nodes, and are not counted after a failed panel read', () => {
-    const nodes = [node(), node({ online: false }), node({ isDisabled: true, online: false })];
-    expect(backendNodeCounts({ state: { ok: true }, nodes })).toEqual({ online: 1, total: 2 });
-    expect(backendNodeCounts({ state: { ok: null }, nodes })).toEqual({ online: 1, total: 2 });
-    expect(backendNodeCounts({ state: { ok: false }, nodes })).toBeNull();
-    expect(backendNodeCounts(null)).toBeNull();
-  });
-
   test('a failed panel read is critical in Action needed', () => {
     const [row] = merge({ backends: [backend({ readFailed: true })] });
     expect(row).toMatchObject({
       key: 'main:read-failed',
       severity: 'critical',
       text: 'The panel could not be read, so its node status may be out of date.',
-      action: { href: '/admin/servers/nodes' },
+      action: { href: '/admin/servers/nodes?backend=main' },
     });
   });
 

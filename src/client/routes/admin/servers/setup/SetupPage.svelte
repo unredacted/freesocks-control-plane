@@ -21,7 +21,7 @@
    */
   import { untrack } from 'svelte';
   import { Button } from '@client/components/ui/button';
-  import { attentionQuery } from '@client/lib/edgesApi';
+  import { attentionQuery, edgeSummaryQuery } from '@client/lib/edgesApi';
   import { adminConnectionModesQuery } from '@client/lib/queries';
   import {
     intentsQuery,
@@ -51,6 +51,8 @@
     resumeStep,
     setupModesFor,
     setupRail,
+    setupReady,
+    supportsSetup,
     type SetupStep,
   } from './setupModel';
   import { markSetupSeen } from './setupAutoOpen.svelte';
@@ -76,13 +78,14 @@
   const backend = $derived(
     backendParam.value
       ? (instances.find((i) => i.slug === backendParam.value) ?? null)
-      : (instances.find((i) => i.slug === SETUP_BACKEND_SLUG) ??
+      : (instances.find((i) => i.slug === SETUP_BACKEND_SLUG && supportsSetup(i)) ??
+          instances.find(supportsSetup) ??
           instances.find((i) => i.backend === 'remnawave') ??
           instances[0] ??
           null),
   );
   const remnawave = $derived(backend?.backend === 'remnawave');
-  const panelSlug = $derived(backend && remnawave ? backend.slug : null);
+  const panelSlug = $derived(backend && supportsSetup(backend) ? backend.slug : null);
   const setup = setupQuery(() => panelSlug);
   const tree = serverTreeQuery(() => panelSlug);
   const intents = intentsQuery(() => panelSlug);
@@ -91,9 +94,10 @@
   const nodeCount = $derived(
     tree.data || intents.data ? Math.max(tree.data?.nodes.length ?? 0, liveIntents.length) : null,
   );
-  const setUp = $derived(
-    !!setup.data?.exists && !setup.data.running && setup.data.state === 'ready',
-  );
+  const setUp = $derived(setupReady(setup.data));
+  const blocked = $derived(backend && remnawave && !supportsSetup(backend));
+  let choosingOutline = $state(false);
+  const outline = $derived(backend?.backend === 'outline');
   const manageOn = $derived(summary.data?.config['manage.enabled'] ?? false);
 
   // --- where the flow is
@@ -101,10 +105,12 @@
     !!summary.data && (!panelSlug || (!!setup.data && (!!tree.data || tree.isError))),
   );
   const step = $derived.by((): SetupStep | null => {
+    if (blocked) return 'connect';
     if (summary.data && stepParam.value === 'connect') return 'connect';
     if (!loaded) return null;
+    if (outline) return stepParam.value === 'done' ? 'done' : 'connect';
+    if (!backend) return 'connect';
     if (isSetupStep(stepParam.value)) return stepParam.value;
-    if (backend && !remnawave) return 'connect';
     return resumeStep({
       backend: backend ? { slug: backend.slug } : null,
       setup: setup.data ?? null,
@@ -175,7 +181,7 @@
 
   // --- step 4: Add a node, in this rail
   const nodeBackends = $derived<AddNodeBackend[]>(
-    backend && setup.data && setUp && manageOn
+    backend && !blocked && setup.data && setUp && manageOn
       ? [
           {
             id: backend.id,
@@ -193,21 +199,32 @@
   const firstNode = $derived(liveIntents[0]?.name ?? tree.data?.nodes[0]?.name ?? null);
 
   // --- the rail
-  const fronted = $derived(attention.data ? frontedCount(attention.data.origins ?? []) : 0);
+  // A provider address on a different backend cannot complete step five.
+  const edges = edgeSummaryQuery();
+  const reached = $derived.by(() => {
+    const ids = new Set(
+      (edges.data?.relays ?? []).flatMap(({ relay }) =>
+        relay.origin.kind !== 'manual' && relay.origin.backendServerId === backend?.id
+          ? [relay.id]
+          : [],
+      ),
+    );
+    return frontedCount((attention.data?.origins ?? []).filter((row) => ids.has(row.relayId))) > 0;
+  });
   const rail = $derived(
     setupRail(step ?? 'connect', {
       backendName: backend?.name ?? null,
       modeTitles,
       setUp,
       nodeName: firstNode,
-      reached: fronted > 0,
+      reached,
     }),
   );
   const railFor = (note: string) => rail.map((s) => (s.id === 'node' ? { ...s, note } : s));
   const back = (to: SetupStep) => () => go(to);
   // A done step on the rail opens again (each shows what it did).
   const onStep = (id: string) => {
-    if (isSetupStep(id)) go(id);
+    if (isSetupStep(id)) go(id, id === 'members' ? { part: 'choose' } : {});
   };
 
   // --- the current step's footer and heading (each step fills them)
@@ -237,6 +254,17 @@
     return null;
   });
   $effect(() => {
+    if (blocked) {
+      head = { heading: 'Backend unavailable for setup', description: backend?.name ?? '' };
+      footer = {
+        ...EMPTY_FOOTER,
+        primary: {
+          label: 'Review backend settings',
+          run: () => router.navigate(serversPaths.backends({ backend: backend?.slug })),
+        },
+      };
+      return;
+    }
     if (!missing) return;
     const to = missing;
     head = { heading: STEP_TITLES[step!], description: '' };
@@ -247,7 +275,7 @@
   });
   const leftButton = $derived(
     footer.back ??
-      (step && !missing ? backOf[step] && { label: 'Back', run: backOf[step]! } : null),
+      (step && !blocked && !missing ? backOf[step] && { label: 'Back', run: backOf[step]! } : null),
   );
 </script>
 
@@ -303,14 +331,14 @@
     page
     onboarding
     title={W.title}
-    steps={rail}
+    steps={outline || (step === 'connect' && choosingOutline) ? rail.slice(0, 1) : rail}
     current={step}
     done={step === 'done' ? [...SETUP_RAIL] : []}
-    onStep={step === 'connect' ? undefined : onStep}
+    onStep={step === 'connect' || blocked || footer.primary?.busy ? undefined : onStep}
     heading={head.heading || STEP_TITLES[step]}
     description={head.description || null}
-    railNote={step === 'connect' ? W.railNote : null}
-    onBack={leftButton?.run}
+    railNote={step === 'connect' && !backend && !choosingOutline ? W.railNote : null}
+    onBack={footer.primary?.busy ? undefined : leftButton?.run}
     backLabel={leftButton?.label}
     onContinue={footer.primary?.run}
     continueLabel={footer.primary?.label}
@@ -323,8 +351,15 @@
     }}
   >
     {#key step}
-      {#if step === 'connect'}
+      {#if blocked}
+        <p>
+          {backend?.isActive
+            ? 'This backend is read only. FCP cannot set up its modes or add a node.'
+            : 'This backend is switched off. Enable it in Settings to continue.'}
+        </p>
+      {:else if step === 'connect'}
         <ConnectStep
+          bind:choosingOutline
           existing={backend
             ? { slug: backend.slug, name: backend.name, backend: backend.backend }
             : null}
@@ -364,9 +399,15 @@
           bind:head
         />
       {:else if step === 'reach'}
-        <ReachStep backendSlug={panelSlug} onNext={() => go('done')} bind:footer bind:head />
+        <ReachStep
+          {reached}
+          backendSlug={panelSlug}
+          onNext={() => go('done')}
+          bind:footer
+          bind:head
+        />
       {:else if step === 'done'}
-        <DoneStep onOverview={close} bind:footer bind:head />
+        <DoneStep {outline} onOverview={close} bind:footer bind:head />
       {:else if missing}
         <!-- A step that needs what an earlier one makes: say so, and go back to it. -->
         <div class="space-y-3">

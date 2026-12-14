@@ -9,9 +9,10 @@
  *   groups    one per line of the list, "For later" left out (`groupRows`)
  *   summary   the count by severity (fleetModel.ts `actionSummary`)
  *   ready     every source answered at least once (the chip waits for it)
- *   incomplete  edge attention could not be read
+ *   incomplete  a contributing source is unavailable or out of date
  */
 import { attentionQuery, countryViewSummaryQuery, providersQuery } from '@client/lib/edgesApi';
+import { observationSummary, type Observation } from '../overview/dataAge';
 import { actionSummary, type ActionSummary } from '../overview/fleetModel';
 import {
   groupRows,
@@ -35,8 +36,12 @@ export interface ActionNeeded {
  * report (until all have, the list is not `ready`).
  */
 export function actionNeededReader(
-  // A BackendFeed report (its `input` is all this reads; tsc cannot import types from a .svelte module).
-  reports: () => readonly { input: BackendInput }[],
+  reports: () => readonly {
+    input: BackendInput;
+    observation: Observation;
+    pending: boolean;
+    missing: string[];
+  }[],
   expected: () => number,
 ): ActionNeeded {
   const attention = attentionQuery();
@@ -72,11 +77,23 @@ export function actionNeededReader(
         !attention.isPending &&
         !countries.isPending &&
         !providers.isPending &&
-        reports().length >= expected()
+        reports().length >= expected() &&
+        !reports().some((r) => r.pending)
       );
     },
     get incomplete() {
-      return attention.isError;
+      const age = observationSummary(
+        reports().map((r) => r.observation),
+        Date.now(),
+      );
+      return (
+        attention.isError ||
+        providers.isError ||
+        countries.isError ||
+        reports().some((r) => r.missing.length) ||
+        age.partial ||
+        age.stale
+      );
     },
   };
 }

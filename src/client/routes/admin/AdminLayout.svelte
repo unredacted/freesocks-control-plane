@@ -45,9 +45,11 @@
   import { useSetupAutoOpen } from './servers/setup/setupAutoOpen.svelte';
 
   interface Props {
+    /** Sections with their own navigation can use the full content width. */
+    toolbar?: import('svelte').Snippet;
     children?: import('svelte').Snippet;
   }
-  let { children }: Props = $props();
+  let { children, toolbar }: Props = $props();
 
   // Test tools this deployment accepts (never production): said on every page
   // while on. The status query is already running for the router's PoP probe.
@@ -118,6 +120,8 @@
   ];
 
   let mobileOpen = $state(false);
+  let menuTrigger: HTMLButtonElement;
+  const menuId = $props.id();
 
   /** Is the active route one of this group's children? Derived from the group's OWN
    *  children — a second hand-maintained path list drifted once already (it omitted
@@ -145,18 +149,44 @@
   });
 </script>
 
-<div class="md:grid md:grid-cols-[220px_1fr] md:gap-10 min-h-[80vh]">
-  <!-- Mobile top bar with hamburger -->
-  <div class="md:hidden flex items-center justify-between border-b border-border pb-3 mb-4">
+<svelte:window
+  onkeydown={(event) => {
+    if (toolbar && mobileOpen && event.key === 'Escape' && !event.defaultPrevented) {
+      mobileOpen = false;
+      menuTrigger.focus();
+    }
+  }}
+/>
+
+<div class={cn('min-h-[80vh]', !toolbar && 'md:grid md:grid-cols-[220px_1fr] md:gap-10')}>
+  <div
+    class={toolbar
+      ? '-mt-5 mb-2 flex flex-wrap items-center gap-1 max-[360px]:gap-0 max-[360px]:-me-2 sm:-mt-3 sm:gap-3 sm:mb-3'
+      : 'md:hidden flex items-center justify-between border-b border-border pb-3 mb-4'}
+  >
     <div class="flex items-center gap-2">
-      <Link href="/" class="font-display text-xl font-bold tracking-tight">FreeSocks</Link>
-      <HpkeBadge context="admin" />
+      <Link
+        href="/"
+        class={cn(
+          'font-display text-xl font-bold tracking-tight',
+          toolbar && 'max-sm:text-base max-[360px]:text-sm',
+        )}
+      >
+        FreeSocks
+      </Link>
+      {#if !toolbar}<HpkeBadge context="admin" />{/if}
     </div>
+    {#if toolbar}{@render toolbar()}{/if}
     <button
+      bind:this={menuTrigger}
+      aria-controls={menuId}
       type="button"
       aria-label={mobileOpen ? 'Close menu' : 'Open menu'}
       aria-expanded={mobileOpen}
-      class="inline-flex items-center justify-center size-9 rounded-md border border-border text-muted-foreground hover:bg-accent transition-colors"
+      class={cn(
+        'inline-flex items-center justify-center rounded-md text-muted-foreground hover:bg-accent transition-colors',
+        toolbar ? 'size-11' : 'size-9 border border-border',
+      )}
       onclick={() => (mobileOpen = !mobileOpen)}
     >
       {#if mobileOpen}
@@ -167,28 +197,36 @@
     </button>
   </div>
 
-  <!-- Sidebar: drawer on mobile, fixed column on md+ -->
   <aside
+    id={menuId}
     class={cn(
-      'md:block md:border-r md:border-border md:pr-6',
+      !toolbar && 'md:block md:border-r md:border-border md:pr-6',
       mobileOpen ? 'block mb-6 pb-3 border-b border-border' : 'hidden',
     )}
   >
-    <Link
-      href="/"
-      class="hidden md:flex md:items-center md:gap-2 font-display text-xl font-bold tracking-tight mb-4"
-    >
-      FreeSocks
-      <span
-        class="text-[10px] uppercase tracking-wider text-muted-foreground font-semibold rounded bg-secondary px-1.5 py-0.5"
+    {#if toolbar}
+      <div class="mb-2"><HpkeBadge context="admin" /></div>
+    {:else}
+      <Link
+        href="/"
+        class="hidden md:flex md:items-center md:gap-2 font-display text-xl font-bold tracking-tight mb-4"
       >
-        Admin
-      </span>
-    </Link>
-    <div class="mb-8 hidden md:block">
-      <HpkeBadge context="admin" />
-    </div>
-    <nav class="space-y-0.5">
+        FreeSocks
+        <span
+          class="text-[10px] uppercase tracking-wider text-muted-foreground font-semibold rounded bg-secondary px-1.5 py-0.5"
+        >
+          Admin
+        </span>
+      </Link>
+      <div class="mb-8 hidden md:block">
+        <HpkeBadge context="admin" />
+      </div>
+    {/if}
+    <nav
+      class={toolbar
+        ? 'grid grid-cols-1 items-start gap-1 sm:grid-cols-3 lg:grid-cols-4 max-sm:[&_a]:min-h-11 max-sm:[&_button]:min-h-11'
+        : 'space-y-0.5'}
+    >
       {#each NAV as item, i (i)}
         {#if 'children' in item}
           <Collapsible.Root
@@ -264,7 +302,10 @@
   <section class="min-w-0">
     {#if blockSimulatorOn}
       <p
-        class="mb-4 rounded-md border border-amber-500/50 bg-amber-500/10 px-3 py-2 text-sm"
+        class={cn(
+          'rounded-md border border-amber-500/50 bg-amber-500/10 px-3',
+          toolbar ? 'mb-3 py-1.5 text-[13px]' : 'mb-4 py-2 text-sm',
+        )}
         role="status"
       >
         Block simulator is on. This deployment accepts test block evidence.

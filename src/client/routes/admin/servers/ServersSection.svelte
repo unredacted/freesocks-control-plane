@@ -31,25 +31,35 @@
   const gallery = import.meta.env.DEV ? () => import('./ui/Gallery.svelte') : null;
 </script>
 
-<AdminLayout>
-  <ServersTopbar overview={tabOf(section) === 'overview'} />
-  <ServersNav current={tabOf(section)} {backend} />
-  <!-- Every control 44px tall on a phone (globals.css `.touch-44`). -->
-  <div class="touch-44">
-    {#if gallery && router.pathname === '/admin/servers/ui'}
-      {#await gallery() then mod}<mod.default />{/await}
-    {:else if section.from === 'edges'}
-      <EdgesPages route={section.route} />
-    {:else if section.route.page === 'node'}
-      <NodePage uuid={section.route.uuid} />
-    {:else if section.route.page === 'backends'}
-      <SettingsNav current="backends" />
-      <BackendsPage />
-    {:else if section.route.page === 'pools'}
-      <SettingsNav current="pools" />
-      <PoolsPage />
-    {:else}
-      <ServersHome />
-    {/if}
-  </div>
-</AdminLayout>
+<div class="mx-auto max-w-[67rem]">
+  <AdminLayout>
+    {#snippet toolbar()}
+      <ServersTopbar overview={tabOf(section) === 'overview'} />
+      <ServersNav current={tabOf(section)} {backend} compact />
+    {/snippet}
+    <ServersNav current={tabOf(section)} {backend} />
+    {#if tabOf(section) === 'overview'}<h1
+        class="font-display text-3xl font-bold tracking-tight mb-4"
+      >
+        Servers
+      </h1>{/if}
+    <!-- Every control 44px tall on a phone (globals.css `.touch-44`). -->
+    <div class="touch-44">
+      {#if gallery && router.pathname === '/admin/servers/ui'}
+        {#await gallery() then mod}<mod.default />{/await}
+      {:else if section.from === 'edges'}
+        <EdgesPages route={section.route} />
+      {:else if section.route.page === 'node'}
+        <NodePage uuid={section.route.uuid} />
+      {:else if section.route.page === 'backends'}
+        <SettingsNav current="backends" />
+        <BackendsPage />
+      {:else if section.route.page === 'pools'}
+        <SettingsNav current="pools" />
+        <PoolsPage />
+      {:else}
+        <ServersHome />
+      {/if}
+    </div>
+  </AdminLayout>
+</div>

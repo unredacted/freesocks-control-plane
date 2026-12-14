@@ -63,9 +63,11 @@
       Delivery
       {#if delivery}<Badge variant={delivery.tone}>{delivery.headline}</Badge>{/if}
     </Card.Title>
-    <Card.Description>
-      Edge-required. Members on this origin get edge addresses or nothing, never the origin address.
-    </Card.Description>
+    {#if relay.origin.kind !== 'manual' && kind !== 'direct'}
+      <Card.Description>
+        Subscriptions require provider addresses. The node’s own address is never a fallback.
+      </Card.Description>
+    {/if}
   </Card.Header>
   <Card.Content class="space-y-3 text-sm">
     {#if delivery}<p>{delivery.detail}</p>{/if}

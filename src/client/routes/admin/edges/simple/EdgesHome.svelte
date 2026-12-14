@@ -14,11 +14,12 @@
    * Nothing here is asked of the server for this page alone: it reads what the
    * other tabs read (edge attention and summary, each backend's tree, intents,
    * setup, SNI transports, port changes and changes, the countries summary,
-   * the provider accounts, the setup status) and two pure modules merge it:
+   * the provider accounts, the setup status). The model helpers are
    * ../../servers/overview/overviewModel.ts (Action needed) and fleetModel.ts
-   * (verdict, headline, stats, node rows, country cards, Getting started). Each
-   * backend's queries run in a component that draws nothing (BackendFeed) and
-   * hands its data up. A number not known is left out, never shown as 0.
+   * (verdict, headline, stats, node rows, country cards, Getting started).
+   * BackendFeed hands up each active backend’s data. dataAge.ts dates the
+   * snapshot independently of cache reads. Only an explicit Refresh backend
+   * requests an observation. Missing figures are unknown or omitted.
    *
    * The switches that run the fleet live in Settings -> Everyday; the hero
    * only says where automatic replacement and paused work stand, each with a
@@ -45,6 +46,9 @@
     retrySetupRun,
     setupStatusQuery,
   } from '@client/lib/edgesApi';
+  import { sniKeys } from '@client/lib/sniApi';
+  import { observationSummary, providerChecks } from '../../servers/overview/dataAge';
+  import FleetPreview from '../../servers/overview/FleetPreview.svelte';
   import { serverKeys, serverSummaryQuery } from '@client/lib/serversApi';
   import { actionNeededReader } from '../../servers/lib/actionNeeded.svelte';
   import ActionNeeded from '../../servers/overview/ActionNeeded.svelte';
@@ -113,7 +117,9 @@
   const sheetOpen = $derived(protectParam.value === '1' || runParam.value !== '');
 
   // Each observable backend's own queries (BackendFeed) hand their data up here, keyed by slug.
-  const feedBackends = $derived((servers.data?.instances ?? []).filter((i) => i.observable));
+  const feedBackends = $derived(
+    (servers.data?.instances ?? []).filter((i) => i.observable && i.isActive),
+  );
   const reports = $state<Record<string, BackendReport>>({});
   function onBackendReport(slug: string, report: BackendReport | null) {
     if (report) reports[slug] = report;
@@ -129,6 +135,45 @@
     () => feedBackends.length,
   );
   const actionRows = $derived(action.rows);
+  let now = $state(Date.now());
+  $effect(() => {
+    // Only advance displayed ages. The existing queries own all polling.
+    const timer = setInterval(() => (now = Date.now()), 15_000);
+    return () => clearInterval(timer);
+  });
+  const observations = $derived(backendReports.map((r) => r.observation));
+  const age = $derived(observationSummary(observations, now));
+  const hiddenBackendIds = $derived(
+    new Set(servers.data?.instances.filter((i) => !i.isActive).map((i) => i.id)),
+  );
+  const failures = $derived.by(() => {
+    const sources = [
+      ['Backend list', servers],
+      ['Origins', summary],
+      ['Country checks', countries],
+      ['Provider accounts', providers],
+      ['Automation settings', config],
+      ['Maintenance', maintenance],
+      ['Setup status', setup],
+    ] as const;
+    return [
+      ...sources.flatMap(([label, q]) =>
+        q.isError
+          ? [
+              q.dataUpdatedAt
+                ? label + ' (last loaded ' + new Date(q.dataUpdatedAt).toLocaleString() + ')'
+                : label,
+            ]
+          : [],
+      ),
+      ...backendReports.flatMap((r) => {
+        const missing = [...r.missing];
+        if (r.observation.problem === 'reload') missing.unshift('Node data');
+        return missing.length ? [r.input.name + ' · ' + missing.join(', ')] : [];
+      }),
+    ];
+  });
+  const incomplete = $derived(attention.isError || failures.length > 0);
   const groups = $derived(action.groups);
 
   // --- the fleet: the Nodes table's rows, worst first
@@ -162,27 +207,35 @@
     buildNodeRows({
       backends: nodeInputs,
       origins: summary.data?.relays ?? [],
+      hiddenBackendIds,
       statuses: statusIndex(attention.data?.origins),
     }),
   );
   const lines = $derived(nodeLines(rows, nodeIndex));
-  // The hero, the verdict and the Nodes card count the same rows. A node of a
-  // panel that could not be read (cached rows) is listed but not counted online.
+  // Include last-known nodes only when the snapshot has its own timestamp.
   const readIndex = $derived(
     new Map(
       nodeInputs
-        .filter((b) => reports[b.instance.slug]?.nodes)
+        .filter((b) => reports[b.instance.slug]?.observation.observedAt)
         .flatMap((b) => b.nodes.map((n) => [nodeKey(b.instance.slug, n.nodeUuid), n] as const)),
     ),
   );
   const nodeCounts = $derived(fleetNodeCounts(rows, readIndex));
-  const nodesUnread = $derived(backendReports.some((r) => r.input.readFailed));
-  const allNodes = $derived(backendReports.flatMap((r) => (r.nodes ? (r.view?.nodes ?? []) : [])));
-  // A loaded empty fleet is "0 fronted", not "not known".
-  const fronted = $derived(
-    !attention.isError && attention.data ? frontedCount(attention.data.origins ?? []) : null,
+  const nodesUnread = $derived(
+    age.partial || summary.isError || servers.isError || attention.isError,
   );
-
+  const allNodes = $derived([...readIndex.values()]);
+  const fronted = $derived.by(() => {
+    if (!attention.data) return null;
+    const excluded = new Set(
+      (summary.data?.relays ?? []).flatMap(({ relay }) =>
+        relay.origin.kind === 'panel-node' && hiddenBackendIds.has(relay.origin.backendServerId)
+          ? [relay.id]
+          : [],
+      ),
+    );
+    return frontedCount((attention.data.origins ?? []).filter((o) => !excluded.has(o.relayId)));
+  });
   const treesPending = $derived(
     backendReports.length < feedBackends.length ||
       backendReports.some((r) => !r.view && !r.input.readFailed),
@@ -193,25 +246,47 @@
       countries: countries.data?.countries,
       nodes: nodeCounts,
       severities: groups.map((g) => g.severity),
-      incomplete: attention.isError || countries.isError || providers.isError,
+      incomplete,
+      stale: age.stale,
       nodesUnread,
       anyBackend: (servers.data?.instances.length ?? 0) > 0,
     }),
   );
   const headline = $derived(
-    overviewHeadline({ nodes: nodeCounts, people: peopleOnline(allNodes), nodesUnread }),
+    overviewHeadline({
+      nodes: nodeCounts,
+      people: peopleOnline(allNodes),
+      nodesUnread,
+      partial: nodesUnread,
+      lastKnown: age.stale,
+    }),
   );
+  const bytes = $derived(trafficToday(allNodes));
   const stats = $derived(
     heroStats({
       nodes: nodeCounts,
       fronted,
-      trafficToday: trafficToday(allNodes),
+      trafficToday: bytes,
+      frontedFailed: attention.isError || servers.isError || summary.isError,
+      countriesFailed: countries.isError,
+      trafficQualifier:
+        age.partial ||
+        servers.isError ||
+        (bytes !== null && allNodes.some((n) => !n.numbers.trafficToday))
+          ? 'Partial'
+          : age.stale && bytes !== null
+            ? 'Last known'
+            : undefined,
       countries: countries.data?.countries ?? null,
     }),
   );
 
   const cards = $derived(countryCards(countries.data?.countries ?? [], allNodes));
   let historyOpen = $state(false);
+  const compact = $derived(
+    action.summary.critical > 0 && !historyOpen && lines.length > 0 && !treesPending,
+  );
+  const traffic = $derived(stats.find((stat) => stat.label === 'Traffic today'));
   const previewSize = 5;
   const hasHistory = $derived(
     [...lines.slice(0, previewSize), ...cards].some((row) =>
@@ -221,7 +296,7 @@
   const start = $derived(
     gettingStarted({
       backends: servers.data?.instances.length ?? null,
-      nodes: nodesUnread || treesPending ? null : lines.length,
+      nodes: nodesUnread || treesPending || incomplete ? null : lines.length,
       countries: countries.isError ? null : (countries.data?.countries.length ?? null),
       providerAccounts: providers.isError ? null : (providers.data?.accounts.length ?? null),
       fronted,
@@ -229,24 +304,34 @@
   );
   const firstRun = $derived(start !== null && !start.optional);
 
-  // The oldest read of everything shown, so the line never claims fresher data.
-  const updatedAt = $derived(
+  const loadedAt = $derived(
     oldestRead([
+      servers.dataUpdatedAt,
       summary.dataUpdatedAt,
       attention.dataUpdatedAt,
       countries.dataUpdatedAt,
       providers.dataUpdatedAt,
+      config.dataUpdatedAt,
+      setup.dataUpdatedAt,
+      maintenance.dataUpdatedAt,
       ...backendReports.map((r) => r.updatedAt),
     ]),
   );
-  const refreshNow = () =>
-    Promise.all([
-      qc.refetchQueries({ queryKey: edgeKeys.summary, type: 'active' }),
-      qc.refetchQueries({ queryKey: edgeKeys.attention, type: 'active' }),
-      qc.refetchQueries({ queryKey: serverKeys.all, type: 'active' }),
-      qc.refetchQueries({ queryKey: edgeKeys.countryViewSummary, type: 'active' }),
-      qc.refetchQueries({ queryKey: edgeKeys.providersList, type: 'active' }),
-    ]);
+  async function reload() {
+    const keys = [
+      edgeKeys.summary,
+      edgeKeys.attention,
+      serverKeys.all,
+      edgeKeys.countryViewSummary,
+      edgeKeys.providersList,
+      edgeKeys.config,
+      edgeKeys.maintenance,
+      edgeKeys.setupStatus(null),
+      ...feedBackends.map((i) => sniKeys.transports(i.slug)),
+    ];
+    await Promise.all(keys.map((queryKey) => qc.refetchQueries({ queryKey, type: 'active' })));
+    now = Date.now();
+  }
 
   // --- automation
   const autoState = $derived(config.data ? automationState(config.data.config) : null);
@@ -323,9 +408,9 @@
 {/each}
 
 <div class="space-y-4">
-  {#if summary.isError}
+  {#if summary.isError && !summary.data}
     <AdminListState error={summary.error} onRetry={() => void summary.refetch()} />
-  {:else if servers.isError}
+  {:else if servers.isError && !servers.data}
     <AdminListState error={servers.error} onRetry={() => void servers.refetch()} />
   {:else if summary.isPending || servers.isPending || attention.isPending}
     <Skeleton class="h-48 w-full rounded-xl" />
@@ -383,6 +468,7 @@
       <!-- A failed edge attention read shows inline; the other sources' rows still list. -->
       <ActionNeeded
         variant="panel"
+        partial={incomplete}
         max={Math.max(1, action.summary.critical)}
         rows={actionRows}
         {onAction}
@@ -411,27 +497,52 @@
         </p>
       {/if}
     {/snippet}
+    {#if failures.length}
+      <div
+        class="border-destructive/40 bg-destructive/5 flex flex-wrap items-center justify-between gap-2 rounded-xl border px-4 py-3 text-sm"
+      >
+        <div role="alert" class="min-w-0 flex-1 basis-48 wrap-anywhere">
+          <b>Some checks are unavailable</b>
+          {#each failures as message}<p>{message}</p>{/each}
+        </div>
+        <button class={LINKISH + ' min-h-11 px-2'} onclick={reload}>Retry</button>
+      </div>
+    {/if}
     {#if treesPending}
       <Skeleton class="h-16 w-full rounded-xl" />
     {/if}
-    {#if !firstRun && !treesPending}
+    {#if !firstRun && !treesPending && servers.data}
       <OverviewHero
         verdict={!action.ready && !action.summary.critical
           ? { tone: 'muted', label: 'Checking…' }
           : verdict}
-        stats={[...headline, ...stats]}
-        {updatedAt}
-        onRefresh={refreshNow}
+        stats={[...headline, ...stats.filter((s) => !compact || s !== traffic)]}
+        {now}
+        {age}
+        {observations}
+        servers={servers.data}
+        providerCheck={providerChecks(providers.data?.accounts ?? [])}
+        {loadedAt}
+        onReload={reload}
         {hasHistory}
         bind:historyOpen
       />
     {/if}
-    {#if actionRows.length > 0 || attention.isError}
-      <div class="bg-popover min-w-0 overflow-hidden rounded-2xl border">
-        {@render panel()}
+    {#if compact}
+      <div class="grid items-start gap-4 lg:grid-cols-2">
+        <div class="min-w-0">{@render panel()}</div>
+        <FleetPreview
+          {lines}
+          {cards}
+          {traffic}
+          partial={nodesUnread}
+          onFront={fronted !== null && fronted > 0 ? openProtect : undefined}
+        />
       </div>
+    {:else if actionRows.length > 0 || attention.isError}
+      {@render panel()}
     {/if}
-    {#if !treesPending && !firstRun}
+    {#if !treesPending && !firstRun && !compact}
       <div
         class="grid items-start gap-4 {lines.length && cards.length
           ? 'lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]'

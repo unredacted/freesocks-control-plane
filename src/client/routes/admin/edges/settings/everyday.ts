@@ -15,8 +15,8 @@
  *   everydayMatches(query)                the rows a search over Advanced also finds
  *   spendLimitWords(caps)                 the spending limit row's value
  */
-import { normalizeQuery } from './search';
-import { ENTRY_IDS } from './fields';
+import { entryMatches, normalizeQuery } from './search';
+import { ENTRY_IDS, settingEntries } from './fields';
 
 export const EVERYDAY_HEADINGS = [
   { id: 'automation', label: 'Automation' },
@@ -186,7 +186,10 @@ export const isEverydayField = (id: string | null | undefined): boolean =>
 export function everydayMatches(query: string): EverydayRow[] {
   const words = normalizeQuery(query).split(' ').filter(Boolean);
   if (words.length === 0) return [];
+  const entries = settingEntries([]);
   return EVERYDAY.filter((r) => {
+    const entry = entries.find((e) => e.id === r.id);
+    if (entry && entryMatches(entry, query)) return true;
     const hay = normalizeQuery(`${r.label} ${r.hint} ${r.id}`);
     return words.every((w) => hay.includes(w));
   });

@@ -79,7 +79,7 @@ vi.mock('@client/lib/edgesApi', async (importOriginal) => ({
 }));
 
 const tree = {
-  state: { ok: true },
+  state: { ok: true, observedAt: new Date().toISOString() },
   nodes: [node('ams-front-2', true), node('hel-direct-1', false)],
   profiles: [],
   unattached: { addresses: [] },
@@ -91,7 +91,15 @@ vi.mock('@client/lib/serversApi', async (importOriginal) => ({
     q({
       config: {},
       instances: [
-        { id: 'b1', slug: 'main', name: 'Main', observable: true, writable: true, setUp: true },
+        {
+          id: 'b1',
+          slug: 'main',
+          name: 'Main',
+          isActive: true,
+          observable: true,
+          writable: true,
+          setUp: true,
+        },
       ],
     }),
   serverTreesQuery: () => [q(tree)],
@@ -129,9 +137,8 @@ describe('Servers top bar', () => {
   test("the fleet chip says the Overview's Action needed count and opens the Overview", async () => {
     await mount();
     const chip = document.querySelector('[data-slot="fleet-chip"]');
-    // Three items in two lines (two of one kind), as Action needed lists them: one per
-    // line, never one per item, and not the red dot of the node that is offline.
-    expect(chip?.textContent).toMatch(/2 to look at/);
+    // Two warnings share an issue. The note stays out of the urgent count.
+    expect(chip?.textContent).toMatch(/1 issue/);
     expect(chip?.getAttribute('href')).toBe('/admin/servers');
   });
 

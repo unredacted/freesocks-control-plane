@@ -37,6 +37,7 @@
     zoneId: string;
     zones?: ZoneChoice[];
     required?: boolean;
+    autoRefresh?: boolean;
   }
   let {
     accounts,
@@ -46,6 +47,7 @@
     zoneId = $bindable(''),
     zones = $bindable([]),
     required = false,
+    autoRefresh = true,
   }: Props = $props();
   const qc = useQueryClient();
   const uid = $props.id();
@@ -113,7 +115,8 @@
   $effect(() => {
     const id = accountId;
     const data = zoneCatalog.data;
-    if (!active || !id || !data || refreshedOnce.has(id) || !catalogStale(data)) return;
+    if (!autoRefresh || !active || !id || !data || refreshedOnce.has(id) || !catalogStale(data))
+      return;
     refreshedOnce.add(id);
     void refreshZones(id, true);
   });

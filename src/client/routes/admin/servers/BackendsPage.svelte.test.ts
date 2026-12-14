@@ -16,9 +16,11 @@ const backend = {
   isActive: true,
   lastHealthOkAt: null,
 };
+let rows = [backend];
+let ready = false;
 vi.mock('@client/lib/queries', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@client/lib/queries')>()),
-  adminBackendServersQuery: () => ({ data: [backend] }),
+  adminBackendServersQuery: () => ({ data: rows }),
   adminTiersQuery: () => ({ data: [] }),
   adminLoggingLastCheckQuery: () => ({ data: { lastCheck: null } }),
 }));
@@ -28,6 +30,11 @@ vi.mock('@client/lib/edgesApi', async (importOriginal) => ({
 }));
 vi.mock('@client/lib/serversApi', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@client/lib/serversApi')>()),
+  serverSummaryQuery: () => ({
+    data: {
+      instances: rows.map((b) => ({ ...b, setUp: ready, observable: true, writable: true })),
+    },
+  }),
   egressQuery: () => ({ isPending: true }),
   setupQuery: () => ({ isPending: true }),
 }));
@@ -50,6 +57,8 @@ afterEach(() => {
   if (app) unmount(app);
   app = undefined;
   document.body.innerHTML = '';
+  rows = [backend];
+  ready = false;
 });
 
 test('backend links select the correct inventory row and preserve scope on the trip to Nodes', async () => {
@@ -57,7 +66,10 @@ test('backend links select the correct inventory row and preserve scope on the t
   const card = document.getElementById('backend-sample')!;
   expect(card.className).toContain('ring-2');
   expect(card.scrollIntoView).toHaveBeenCalled();
-  expect(card.querySelector('a')?.getAttribute('href')).toBe('/admin/servers/nodes?backend=sample');
+  expect(card.querySelector('a[href="/admin/setup?backend=sample"]')?.textContent?.trim()).toBe(
+    'Continue setup',
+  );
+  expect(card.querySelector('a[href="/admin/servers/nodes?backend=sample"]')).toBeTruthy();
   expect(card.textContent).toContain('12 keys');
 });
 
@@ -88,4 +100,21 @@ test('edit keeps stored credentials blank and validates the map pair before savi
     [...document.querySelectorAll('button')].find((b) => b.textContent?.includes('Save changes'))
       ?.disabled,
   ).toBe(true);
+});
+
+test('empty and partial inventories defer global settings behind a link', async () => {
+  rows = [];
+  await show('');
+  expect(document.querySelector('a[href="/admin/setup"]')?.textContent?.trim()).toBe('Set up FCP');
+  expect(document.getElementById('backends-every')).toBeNull();
+  document.querySelector<HTMLAnchorElement>('a[href*="tools=global"]')!.click();
+  await tick();
+  expect(document.getElementById('backends-every')).toBeTruthy();
+});
+test('a ready panel exposes fleet settings and links to Nodes', async () => {
+  ready = true;
+  await show('sample');
+  expect(document.getElementById('backends-every')).toBeTruthy();
+  expect(document.querySelector('a[href*="/admin/setup"]')).toBeNull();
+  expect(document.querySelector('a[href="/admin/servers/nodes?backend=sample"]')).toBeTruthy();
 });

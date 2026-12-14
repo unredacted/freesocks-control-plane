@@ -14,23 +14,24 @@
   import { useQueryClient } from '@tanstack/svelte-query';
   import { Button } from '@client/components/ui/button';
   import Check from '@lucide/svelte/icons/check';
-  import { attentionQuery, invalidateOverview, providersQuery } from '@client/lib/edgesApi';
+  import { invalidateOverview, providersQuery } from '@client/lib/edgesApi';
   import { searchParam, setSearchParams } from '@client/lib/urlState.svelte';
   import { cn } from '@client/lib/utils';
   import ProviderAccountDialog from '../../edges/forms/ProviderAccountDialog.svelte';
   import FrontNodeDialog from '../../edges/simple/FrontNodeDialog.svelte';
-  import { frontedCount } from '../overview/overviewModel';
   import { EMPTY_FOOTER, type StepFooter } from './stepFooter';
   import { SETUP_WORDS } from './setupWords';
 
   interface Props {
     backendSlug: string | null;
+    reached: boolean;
     onNext: () => void;
     footer?: StepFooter;
     head?: { heading: string; description: string };
   }
   let {
     backendSlug,
+    reached,
     onNext,
     footer = $bindable(EMPTY_FOOTER),
     head = $bindable({ heading: '', description: '' }),
@@ -38,9 +39,7 @@
   const W = SETUP_WORDS.reach;
   const qc = useQueryClient();
   const providers = providersQuery();
-  const attention = attentionQuery();
   const accounts = $derived(providers.data?.accounts.length ?? 0);
-  const fronted = $derived(attention.data ? frontedCount(attention.data.origins ?? []) : 0);
 
   let accountOpen = $state(false);
   // Front a node and its run live in the URL, like on Nodes (`?front=1`, `?run=`).
@@ -60,7 +59,7 @@
     { id: string; title: string; line: string; action: string; done: boolean; run: () => void }[]
   >([
     { id: 'account', ...W.account, done: accounts > 0, run: openAccount },
-    { id: 'front', ...W.front, done: fronted > 0, run: openFront },
+    { id: 'front', ...W.front, done: reached, run: openFront },
   ]);
   const next = $derived(rows.find((r) => !r.done) ?? null);
 

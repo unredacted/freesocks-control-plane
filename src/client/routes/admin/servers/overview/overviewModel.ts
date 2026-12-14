@@ -9,13 +9,13 @@
  *                             no member until a node behind their port is fronted. Only
  *                             the first are counted anywhere.
  *   mergeAttention(input)     ONE ranked Action needed list from edge attention
- *                             (the server's ranking kept), each backend's own
+ *                             (member impact first within severity), each backend's own
  *                             rows (holds, setup, key mismatches, edits made on
  *                             the backend, port changes, changes of unknown
  *                             outcome, nodes not enrolled), SNI lists that need
  *                             you, countries where a node has no working address,
  *                             and provider accounts at their cost cap.
- *   backendNodeCounts(tree), unadoptedCount(nodes, intents), frontedCount(origins),
+ *   unadoptedCount(nodes, intents), frontedCount(origins),
  *   oldestRead(times)         the per-source figures the page and BackendFeed feed in.
  *
  * The verdict, headline, stats, node rows, country cards and Getting started
@@ -25,12 +25,18 @@
  * never "names" for SNIs, no dashes.
  */
 import type { AttentionItem } from '@shared/contracts/edges';
-import { attentionHeading, attentionSubject, attentionWho } from '../../edges/lib/attention';
+import {
+  attentionHeading,
+  attentionSubject,
+  attentionWho,
+  attentionTarget,
+} from '../../edges/lib/attention';
 import { splitLead } from '@client/lib/splitLead';
 import { edgesPaths } from '../../edges/lib/routes';
 import { countryLabel } from '../../edges/countries/words';
 import { money } from '../../edges/lib/planWords';
 import type { NamesAttention } from '../../edges/names/lib/transportWords';
+import { joinSearch } from '../lib/nodeSections';
 import { serversPaths } from '../lib/routes';
 import {
   ago,
@@ -166,7 +172,7 @@ const capitalize = (s: string) => (s ? s[0]!.toUpperCase() + s.slice(1) : s);
  */
 export function backendRows(b: BackendInput, multi: boolean, now: number): OverviewRow[] {
   const chip: Chip | null = multi ? { kind: 'backend', label: b.name } : null;
-  const nodesHref = serversPaths.nodes(multi ? { backend: b.slug } : {});
+  const nodesHref = serversPaths.nodes({ backend: b.slug });
   const open = { kind: 'link', label: 'Open', href: nodesHref } as const;
   const out: OverviewRow[] = [];
   const row = (
@@ -402,11 +408,34 @@ function providerRows(providers: readonly ProviderInput[]): OverviewRow[] {
   return out;
 }
 
-/**
- * Every source in one list, most urgent first. The server's ranking of edge
- * attention is kept: rows of one severity stay in source order (edge
- * attention, backends, countries, providers), so a sort never reorders them.
- */
+/** Delivery loss outranks degradation, investigation and preventive work.
+ * Preserve server order for ties. Never promote a note across a severity. */
+function impact(row: OverviewRow): number {
+  if (row.source === 'country') return row.severity === 'critical' ? 0 : 1;
+  if (row.source !== 'edge') return 2;
+  switch (row.item.kind) {
+    case 'members_dark':
+    case 'open_lane_empty':
+    case 'audience_only_left':
+    case 'freedom_node_withheld':
+      return 0;
+    case 'client_refused':
+    case 'reality_refuses_clients':
+    case 'edge_unreachable':
+    case 'audience_pool_down':
+    case 'block_suspected':
+      return 1;
+    case 'auto_replace_held':
+    case 'fleet_brake':
+    case 'maintenance_frozen':
+    case 'node_ready_to_protect':
+    case 'go_live_pending':
+      return 3;
+    default:
+      return 2;
+  }
+}
+
 export function mergeAttention(input: AttentionInput): OverviewRow[] {
   const multi = input.backends.length > 1;
   const all: OverviewRow[] = [
@@ -420,10 +449,7 @@ export function mergeAttention(input: AttentionInput): OverviewRow[] {
     ...countryRows(input.countries),
     ...providerRows(input.providers),
   ];
-  return all
-    .map((row, i) => ({ row, i }))
-    .sort((a, b) => RANK[a.row.severity] - RANK[b.row.severity] || a.i - b.i)
-    .map(({ row }) => row);
+  return all.sort((a, b) => RANK[a.severity] - RANK[b.severity] || impact(a) - impact(b));
 }
 
 /**
@@ -452,19 +478,20 @@ export interface OverviewGroup {
 /** A row's title: an attention item's heading (its kind's label, or its own), else the row's. */
 export function rowTitle(row: OverviewRow): string {
   if (row.source !== 'edge') return row.title;
+  if (row.item.kind === 'members_dark') return 'Delivery stopped';
   return attentionHeading(row.item).label;
 }
 
 /**
  * Rows of the same kind and severity as one group, in the order their first
- * row comes (the ranking is kept: groups of one severity keep source order).
+ * row comes (keep the impact ranking).
  * Three nodes with the same held replacement read as one line, not three.
  */
 export function groupRows(rows: readonly OverviewRow[]): OverviewGroup[] {
   const groups = new Map<string, OverviewGroup>();
   for (const row of rows) {
     const title = rowTitle(row);
-    const key = `${row.source === 'edge' ? 'edge' : 'other'}:${row.severity}:${title}`;
+    const key = `${row.source === 'edge' ? row.item.kind : row.source}:${row.severity}:${title}`;
     const g = groups.get(key);
     if (g) g.rows.push(row);
     else groups.set(key, { key, title, severity: row.severity, rows: [row] });
@@ -489,25 +516,65 @@ export function groupSubjects(group: Pick<OverviewGroup, 'rows'>, max = 3): stri
   return `${names.slice(0, max).join(', ')} and ${names.length - max} more`;
 }
 
-// --- status sentence --------------------------------------------------------------------------------
+/** Count distinct nodes within this issue, not addresses or transports. */
+export function groupScope(group: OverviewGroup): string {
+  const nodes = new Set<string>();
+  for (const row of group.rows) {
+    if (row.source !== 'edge') return groupSubjects(group);
+    const { relaySlug, facts } = row.item;
+    if (relaySlug) nodes.add(relaySlug);
+    else if (typeof facts.node === 'string')
+      nodes.add(JSON.stringify([facts.serverSlug, facts.nodeUuid ?? facts.node]));
+    else return groupSubjects(group);
+  }
+  return nodes.size > 1 ? plural(nodes.size, 'affected node') : groupSubjects(group);
+}
+
+/** The actionable evidence for a hold or lost delivery lives under Ways in.
+ * Preserve all server calls, confirmation prompts and scoped run actions. */
+export function evidenceLink(item: AttentionItem) {
+  if (item.action === 'protect_node' && !item.relaySlug) {
+    // Never open an unscoped setup dialog for a particular node.
+    if (!item.facts.nodeUuid || !item.facts.serverSlug)
+      return { href: null, label: 'Node reference missing. Reload overview before fronting.' };
+    return { href: attentionTarget(item), label: 'Front node' };
+  }
+  if (!item.relaySlug) return null;
+  if (item.kind === 'edge_unreachable' && item.action === 'open_edge' && item.edgeId)
+    return { href: attentionTarget(item), label: 'View address' };
+  const path = edgesPaths.node(item.relaySlug);
+  if (item.action === 'open_node' || item.action === 'open_relay' || item.action === 'open_setup') {
+    if (item.kind === 'auto_replace_held' || item.kind === 'members_dark')
+      return {
+        href: joinSearch(path, 'tab=ways'),
+        label: item.kind === 'members_dark' ? 'Check delivery' : 'View hold',
+      };
+    if (item.action === 'open_node' && !item.facts.nodeUuid)
+      return item.kind === 'block_suspected'
+        ? { href: joinSearch(path, 'tab=checks'), label: 'View checks' }
+        : { href: path, label: 'Open node' };
+  }
+  return null;
+}
+
+export function nextCheck(kind: string): string | null {
+  switch (kind) {
+    case 'members_dark':
+      return 'New configurations unavailable. Check addresses and rendering.';
+    case 'auto_replace_held':
+      return 'Check for a provider block before resuming.';
+    case 'edge_unreachable':
+      return 'Compare address checks by country.';
+    case 'block_suspected':
+      return 'Check where connections fail.';
+    case 'node_ready_to_protect':
+      return 'Choose where to front each node.';
+    default:
+      return null;
+  }
+}
 
 // --- per-source helpers (BackendFeed and the page) -------------------------------------------------
-
-/**
- * Nodes switched on, and how many are online, from one backend's tree. Null
- * when the tree is not read yet or its last panel read failed: cached
- * `online` flags are not current then, so they are never counted.
- */
-export function backendNodeCounts(
-  tree: {
-    state: { ok: boolean | null };
-    nodes: readonly { online: boolean; isDisabled: boolean }[];
-  } | null,
-): { online: number; total: number } | null {
-  if (!tree || tree.state.ok === false) return null;
-  const on = tree.nodes.filter((n) => !n.isDisabled);
-  return { online: on.filter((n) => n.online).length, total: on.length };
-}
 
 /** Nodes switched on that serve members without being enrolled (no intent by uuid or name). */
 export function unadoptedCount(
@@ -537,10 +604,9 @@ export function frontedCount(
 }
 
 /**
- * When the oldest data shown was read (ms), from every source that has data;
- * 0 while none has. "Updated N s ago" uses it, so it never claims fresher data.
+ * Oldest valid timestamp in one time domain. Zero means no time is known.
  */
 export function oldestRead(times: readonly number[]): number {
-  const read = times.filter((t) => t > 0);
+  const read = times.filter((t) => Number.isFinite(t) && t > 0);
   return read.length > 0 ? Math.min(...read) : 0;
 }

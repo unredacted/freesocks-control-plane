@@ -11,7 +11,7 @@
  *   backendTypeLabel(backend) -> "Remnawave" | "Outline"
  *   readAgo(ms) -> "read 2 min ago"
  *   backendCardWords(card, ctx) -> { tone, type, line, stale }
- *   CHANGES_OFF, READING_OFF, CONSENT_WORDS, EMPTY_WORDS
+ *   CONSENT_WORDS, EMPTY_WORDS
  */
 import type { UiTone } from '../ui/parts';
 
@@ -74,24 +74,12 @@ export function backendCardWords(
   const age = ctx.now - Date.parse(b.observedAt);
   const stale = ctx.observeOn && age > STALE_READ_MS;
   const parts = [readAgo(age)];
-  // Both switches are said once for the page when off (CHANGES_OFF, READING_OFF), not per card.
+  // Off switches are shown once above the list.
   if (!b.writable) parts.push('read only');
   else if (ctx.manageOn) parts.push('changes enabled');
   const tone: UiTone = stale && ctx.worst !== 'bad' ? 'warn' : (ctx.worst ?? 'ok');
   return { tone, type, line: parts.join(' · '), stale };
 }
-
-/** The one line Nodes shows while changes from here are off. */
-export const CHANGES_OFF = {
-  line: 'Changes from here are off.',
-  link: 'Turn them on in Settings',
-} as const;
-
-/** The one line Nodes shows while regular reading is off. */
-export const READING_OFF = {
-  line: 'Status may be stale between manual reads.',
-  link: 'Enable regular reads',
-} as const;
 
 /** Turning changes on where an action needs them (ChangesConsent). */
 export const CONSENT_WORDS = {
@@ -104,8 +92,8 @@ export const CONSENT_WORDS = {
 export const EMPTY_WORDS = {
   noBackend: {
     title: 'No backend yet',
-    body: 'Connect a backend to see its nodes and choose how members connect.',
-    action: 'Add a backend',
+    body: 'Connect a Remnawave panel or an Outline server to issue keys.',
+    action: 'Set up FCP',
   },
   noNodes: {
     title: 'No nodes yet',

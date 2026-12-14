@@ -20,7 +20,8 @@
     CardDescription,
     CardContent,
   } from '@client/components/ui/card';
-  import { Button } from '@client/components/ui/button';
+  import PendingChanges, { type ChangeLine } from './PendingChanges.svelte';
+  import { formatConfigValue, sameValue } from './configDiff';
   import { Checkbox } from '@client/components/ui/checkbox';
   import { Input } from '@client/components/ui/input';
   import { Skeleton } from '@client/components/ui/skeleton';
@@ -42,7 +43,6 @@
     REFRESH_HOURS,
     STICKY_DAYS,
     clampWhole,
-    deliveryChanged,
     deliveryDraft,
     deliveryPatch,
     parseExitRanges,
@@ -68,7 +68,40 @@
     draft = deliveryDraft(settings.data);
     rangesText = draft.ownExitRanges.join('\n');
   }
-  const dirty = $derived(!!draft && deliveryChanged(draft, settings.data));
+  const changes = $derived.by(() => {
+    const before = deliveryDraft(settings.data);
+    const lines: ChangeLine[] = [];
+    if (!draft) return lines;
+    const labels = {
+      detect: 'Detect country',
+      ask: 'Ask members',
+      steer: 'Order by country',
+      latency: 'Order by distance',
+      stickyDays: 'Remember country (days)',
+      refreshHours: 'Refresh (hours)',
+      ownExitRanges: 'Exit ranges',
+    };
+    for (const key of Object.keys(labels) as (keyof typeof labels)[]) {
+      if (!sameValue(before[key], draft[key]))
+        lines.push({
+          label: labels[key],
+          from: formatConfigValue(before[key]),
+          to: formatConfigValue(draft[key]),
+        });
+    }
+    const codes = new Set([...before.exits, ...draft.exits].map((row) => row.country));
+    for (const code of codes) {
+      const exits = (d: DeliveryDraft) =>
+        slotsOf(d.exits, code).filter(Boolean).join(', ') || 'Least loaded';
+      if (exits(before) !== exits(draft))
+        lines.push({
+          label: `${countryName(code, 'en')} exits`,
+          from: exits(before),
+          to: exits(draft),
+        });
+    }
+    return lines;
+  });
 
   // Listed countries, then any that left the list but keep a mapping (to clear it).
   const exitCountries = $derived(
@@ -294,14 +327,18 @@
           </div>
         {/if}
       </div>
-      <div class="flex justify-end gap-2">
-        {#if dirty}
-          <Button variant="ghost" onclick={reset} disabled={save.isPending}>Undo changes</Button>
-        {/if}
-        <Button onclick={() => draft && save.mutate(draft)} disabled={!dirty || save.isPending}>
-          {save.isPending ? 'Saving…' : 'Save delivery'}
-        </Button>
-      </div>
     {/if}
   </CardContent>
 </Card>
+<PendingChanges
+  label="Delivery by country"
+  {changes}
+  note="This saves the delivery settings and exit assignments for all countries."
+  saving={save.isPending}
+  error={save.isError ? apiErrorMessage(save.error) : null}
+  onDiscard={() => {
+    reset();
+    save.reset();
+  }}
+  onSave={() => draft && save.mutate(draft)}
+/>

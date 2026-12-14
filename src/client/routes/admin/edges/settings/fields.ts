@@ -1082,7 +1082,7 @@ export function settingEntries(families: readonly string[] = []): SettingEntry[]
       label: 'Lists with a site per SNI',
       helper: 'A new list can send each SNI to its own site, through a router on the node.',
       keywords: ['router', 'cover site', 'per sni'],
-      key: 'edge.sni.routerEnabled',
+      key: 'edge.sni.router.enabled',
       paths: [],
     },
     {
@@ -1105,6 +1105,7 @@ export function settingEntries(families: readonly string[] = []): SettingEntry[]
     ...KNOBS.map((k): SettingEntry => ({
       id: sniKnobEntryId(k.id),
       group: 'snis',
+      key: `edge.sni.${k.group === 'find' ? 'hunt.' : k.group === 'checks' ? 'vantage.' : ''}${k.key === 'autoTestRetryAfterHours' ? 'autoTest.retryAfterHours' : k.key}`,
       label: k.label,
       helper: k.help,
       keywords: [KNOB_GROUPS.find((g) => g.id === k.group)?.title ?? '', k.unit],

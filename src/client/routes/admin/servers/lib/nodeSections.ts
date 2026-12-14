@@ -139,7 +139,12 @@ function oldPlace(params: URLSearchParams): Place | null {
   if (isRelayTab(tab) && tab !== 'overview') return RELAY_TAB_HOME[tab];
   if (isNodeTab(tab)) return null;
   // No tab (or one nobody knows): a drawer or card the old page opened says where.
-  if (params.get('edge') || params.get('test') || params.get('front') === '1')
+  if (
+    params.get('edge') ||
+    params.get('test') ||
+    params.get('wayAction') ||
+    params.get('front') === '1'
+  )
     return { tab: 'ways' };
   if (params.get('rotation')) return { tab: 'advanced', part: 'replacements' };
   if (params.get('listener')) return { tab: 'advanced', part: 'transports' };
@@ -222,6 +227,7 @@ export function tabPatch(to: NodeTab): Record<string, string | null> {
     part: null,
     listener: null,
     test: null,
+    wayAction: null,
     address: null,
     seen: null,
   };

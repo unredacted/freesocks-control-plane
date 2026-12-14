@@ -94,6 +94,20 @@ export function originSentence(s: OriginStatus, opts: { onNode?: boolean } = {})
     case 'paused':
       return RUN_NEED_STEP.quarantined;
     case 'needs-you': {
+      if (s.code === 'members_dark') {
+        switch (s.delivery?.code) {
+          case 'render_disabled':
+            return `${plural(s.published, 'address', 'addresses')} published. Review subscription rendering.`;
+          case 'empty_pool':
+            return 'No address is published. Check the pool under Ways in.';
+          case 'relay_disabled':
+            return 'Fronting is disabled. Review the node settings.';
+          case 'relay_missing':
+            return 'Delivery points to a missing node. Review the delivery requirements.';
+          default:
+            return 'Members can’t download new configurations. Review delivery under Ways in.';
+        }
+      }
       if (s.code === 'offline')
         return `${plural(s.offline, 'address is', 'addresses are')} offline.`;
       // Any run (a spare, a new address, a replacement), not only a replacement.
@@ -117,10 +131,12 @@ export function originSentence(s: OriginStatus, opts: { onNode?: boolean } = {})
         ? 'Address ready, not live yet. Members still use the direct address.'
         : 'Not fronted yet. Members use the direct address.';
     case 'unprotected':
-      return 'No address in use. Members get nothing.';
+      return 'No address is published for this node.';
     case 'setting-up':
       return runSentence(s);
     case 'protected': {
+      if (onNode && s.delivery?.kind === 'manual')
+        return `${plural(s.published, 'address', 'addresses')} published. You update clients by hand.`;
       const spare = s.standbys > 0 ? `, ${plural(s.standbys, 'spare', 'spares')}` : '';
       return `Fronted. ${plural(s.published, 'address', 'addresses')} in use${spare}.`;
     }
@@ -174,9 +190,9 @@ export function deliveryWords(d: OriginDelivery): DeliveryWords {
     case 'manual':
       return {
         tone: 'muted',
-        headline: 'Nothing to deliver',
+        headline: 'Manual distribution',
         detail:
-          'FCP serves no subscriptions for a node set up by hand. Wire clients from the connection plan on this page.',
+          'Use the connection plan to distribute client settings by hand. FCP does not send subscription updates.',
         reason: null,
         fix: null,
       };
@@ -209,7 +225,7 @@ export function deliveryWords(d: OriginDelivery): DeliveryWords {
     case 'dark':
       return {
         tone: 'danger',
-        headline: 'Members get nothing',
+        headline: 'New configurations unavailable',
         detail:
           'Subscriptions get "temporarily unavailable" instead of the direct address. Clients keep their last configuration until something can be served.',
         reason: why(d.code),

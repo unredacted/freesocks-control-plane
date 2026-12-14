@@ -111,7 +111,7 @@
       {disabled}
       bind:value={() => form.str(field.path), (v) => form.set(field.path, v)}
     >
-      <Select.Trigger id={`${uid}-sel`} class="w-full sm:w-80">
+      <Select.Trigger id={`${uid}-sel`} class="w-full max-w-80">
         {field.options.find((o) => o.value === form.str(field.path))?.label ?? 'Choose'}
       </Select.Trigger>
       <Select.Content>
@@ -133,7 +133,7 @@
     </div>
     <Input
       id={`${uid}-txt`}
-      class="w-full sm:w-80"
+      class="w-full max-w-80"
       maxlength={field.maxLength}
       {disabled}
       value={form.str(field.path)}
