@@ -20,6 +20,8 @@ import {
   snisView,
   transportBars,
   transportPill,
+  portLines,
+  portTally,
   usablePill,
   usedByWords,
 } from './snisModel';
@@ -104,6 +106,67 @@ describe('pills: one per SNI', () => {
     expect(at('idle')).toBe('Ready');
     expect(at('idle', true)).toBe('On node');
     expect(at('failing')).toBe('Failing');
+  });
+
+  // Each transport of the list answers for itself; the combined state names one missing step.
+  const port = (
+    state: SniNameRow['delivery']['state'],
+    over: Partial<NonNullable<SniNameRow['delivery']['ports']>[number]> = {},
+  ) => ({
+    bindingId: `b-${state}-${over.tag ?? 'x'}`,
+    backendSlug: 'kc',
+    tag: 'VLESS_REALITY',
+    state,
+    inUseOn: state === 'in_use' ? 1 : 0,
+    nodes: 1,
+    needsRouter: false,
+    ...over,
+  });
+  const across = (
+    state: SniNameRow['delivery']['state'],
+    ports: NonNullable<SniNameRow['delivery']['ports']>,
+  ) => row('a', { delivery: { state, inUseOn: 1, nodes: ports.length, onNode: true, ports } });
+
+  test('in use on one transport while another lacks it: it says in use, and on how many', () => {
+    const mixed = across('to_send', [port('in_use'), port('to_send'), port('to_send')]);
+    expect(usablePill(mixed)).toEqual({ kind: 'ok', label: 'In use on 1 of 3 transports' });
+    expect(usablePill(across('waiting_test', [port('in_use'), port('waiting_test')])).label).toBe(
+      'In use on 1 of 2 transports',
+    );
+    // On none yet: the missing step, as before.
+    expect(usablePill(across('to_send', [port('to_send')])).label).toBe('Not sent to nodes yet');
+    expect(usablePill(across('in_use', [port('in_use'), port('in_use')])).label).toBe('In use');
+  });
+
+  test('every transport still to send to waits for its router: it says a router is needed', () => {
+    const waits = across('to_send', [port('to_send', { needsRouter: true })]);
+    expect(usablePill(waits)).toEqual({ kind: 'warn', label: 'Needs a router' });
+    expect(portTally(waits.delivery)).toEqual({ ports: 1, inUse: 0, routerOnly: true });
+    // One transport can take a send: a send is the next step.
+    const some = across('to_send', [port('to_send', { needsRouter: true }), port('to_send')]);
+    expect(usablePill(some).label).toBe('Not sent to nodes yet');
+  });
+
+  test('the sheet lists each transport with what it does with the SNI', () => {
+    const lines = portLines(
+      across('to_send', [
+        port('in_use', { inUseOn: 2, nodes: 2 }),
+        port('to_send', { needsRouter: true, tag: 'XHTTP' }),
+        port('to_send', { tag: 'OTHER' }),
+        port('idle', { nodes: 0, tag: 'BARE' }),
+        port('waiting_test', { tag: 'TEST' }),
+      ]),
+    );
+    expect(lines.map((l) => [l.tone, l.text])).toEqual([
+      ['ok', 'Members get it here (2 of 2 nodes).'],
+      ['wait', 'Not on the node. Turn this transport’s router on first.'],
+      ['wait', 'Not on the node yet. The next send adds it.'],
+      ['muted', 'No node here is fronted, so no member gets it.'],
+      ['wait', 'On the node. Members get it after a test passes.'],
+    ]);
+    expect(lines[1]).toMatchObject({ tag: 'XHTTP', backendSlug: 'kc' });
+    // A row read before the server sent transports: no lines, the old pill.
+    expect(portLines(row('a'))).toEqual([]);
   });
 
   test("a preferred SNI's own state comes first", () => {

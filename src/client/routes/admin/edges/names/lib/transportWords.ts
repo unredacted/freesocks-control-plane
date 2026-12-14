@@ -37,6 +37,8 @@ export type NamesStep =
   | { kind: 'sending' }
   /** Checked SNIs are not on the node yet. */
   | { kind: 'send' }
+  /** Checked SNIs wait for this transport's router: a send is refused until it is on. */
+  | { kind: 'needs_router' }
   /** The last send did not go through, and SNIs still wait for one. */
   | { kind: 'send_again' }
   /** SNIs wait for a send that a switch holds back. */
@@ -76,6 +78,8 @@ export function namesStep(
   if (!t.list.enabled) return { kind: 'list_off' };
   if (t.send?.phase === 'writing') return { kind: 'sending' };
   const c = t.list.counts;
+  // A list with a site per SNI sends nothing to a transport whose router is off.
+  if (c.toSend > 0 && t.list.needsRouter) return { kind: 'needs_router' };
   if (c.toSend > 0) {
     if (!switches.backendChanges) return { kind: 'send_blocked', why: 'backend_changes_off' };
     if (!switches.backendSetUp) return { kind: 'send_blocked', why: 'not_set_up' };
@@ -141,7 +145,8 @@ export function namesStatus(t: SniTransport, nodeUuid: string | null): { dot: Do
     unprotected ? `${plural(t.listed, 'SNI')} on this transport` : `${plural(inUse, 'SNI')} in use`,
   ];
   if (waiting) parts.push(`${waiting} waiting for a test`);
-  if (c.toSend) parts.push(`${c.toSend} to send`);
+  if (c.toSend)
+    parts.push(t.list.needsRouter ? `${c.toSend} waiting for the router` : `${c.toSend} to send`);
   if (c.checking) parts.push(`${c.checking} being checked`);
   if (c.failing) parts.push(`${c.failing} failing`);
   if (t.list.suggestions) parts.push(plural(t.list.suggestions, 'suggestion'));
@@ -198,6 +203,10 @@ export function stepWords(step: NamesStep, t: SniTransport): string {
       return 'Sending the SNIs to the backend. The node restarts Xray once to take them.';
     case 'send':
       return `${plural(t.list?.counts.toSend ?? 0, 'checked SNI')} ${(t.list?.counts.toSend ?? 0) === 1 ? 'is' : 'are'} not on the node yet.${shared}${reachesNobody(t) ? ` ${nobodyWords(t)} A send only restarts Xray.` : ''}`;
+    case 'needs_router': {
+      const n = t.list?.counts.toSend ?? 0;
+      return `${plural(n, 'checked SNI')} ${n === 1 ? 'waits' : 'wait'} for this transport’s router. This list sends each SNI to its own site, so nothing more is sent here until the router is on. Members keep the SNIs they have.`;
+    }
     case 'send_again':
       return `The last send did not go through. See Servers, Recent changes, then send again.${reachesNobody(t) ? ` ${nobodyWords(t)}` : ''}`;
     case 'send_blocked':
@@ -530,7 +539,16 @@ export function namesNeedsYou(view: SniTransportsView): NamesAttention[] {
     const quiet = reachesNobody(t);
     const nobody = quiet ? ` ${nobodyWords(t)}` : '';
     const later = quiet ? ({ later: true } as const) : {};
-    if (c.toSend > 0 && (!view.switches.backendChanges || !view.switches.backendSetUp))
+    // A send is refused until the router is on, whatever the switches say.
+    if (c.toSend > 0 && t.list.needsRouter)
+      out.push({
+        transport: transportName(t.tag),
+        key: `names-router:${t.transportUuid}`,
+        text: `${transportName(t.tag)}: ${plural(c.toSend, 'checked SNI')} ${c.toSend === 1 ? 'waits' : 'wait'} for its router. Turn the router on from the SNI list.${nobody}`,
+        family: t.list.slug,
+        ...later,
+      });
+    else if (c.toSend > 0 && (!view.switches.backendChanges || !view.switches.backendSetUp))
       out.push({
         transport: transportName(t.tag),
         key: `names-blocked:${t.transportUuid}`,

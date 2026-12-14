@@ -212,7 +212,12 @@ function summarize(
  * backend list, newest confirmed rollout and nodes), then the answers combine.
  * Also the newest rollout of each binding, which the family page follows.
  */
-async function deliveryFactsOf(ctx: { db: QueryCtx['db'] }, bindings: Doc<'sniInboundBindings'>[]) {
+async function deliveryFactsOf(
+  ctx: { db: QueryCtx['db'] },
+  bindings: Doc<'sniInboundBindings'>[],
+  /** The family sends each name to its own site: a transport needs its router first. */
+  routerList = false,
+) {
   const latest = new Map<string, string>();
   const perBinding: DeliveryFacts[] = [];
   for (const b of bindings) {
@@ -250,10 +255,20 @@ async function deliveryFactsOf(ctx: { db: QueryCtx['db'] }, bindings: Doc<'sniIn
   };
   const deliveryOf = (n: Doc<'sniNames'>) => {
     const dn = { name: n.name, status: n.status, qualification: n.qualification.state };
-    return combineDeliveries(
-      perBinding.map((facts) => nameDelivery(dn, facts)),
-      nameDelivery(dn, unbound),
-    );
+    const views = perBinding.map((facts) => nameDelivery(dn, facts));
+    return {
+      ...combineDeliveries(views, nameDelivery(dn, unbound)),
+      // Each transport's own answer (the combined one names only the step still missing somewhere).
+      ports: views.map((view, k) => ({
+        bindingId: bindings[k]!._id as string,
+        tag: bindings[k]!.inboundTag,
+        state: view.state,
+        inUseOn: view.inUseOn,
+        nodes: view.nodes,
+        // A send here is refused until the transport's router is on (sniRollouts.plan).
+        needsRouter: routerList && !bindings[k]!.router?.written,
+      })),
+    };
   };
   return { latest, deliveryOf };
 }
@@ -368,7 +383,11 @@ export const detail = internalQuery({
     }
     // The newest rollout of each binding: what the page follows. And where each
     // name stands on its way to members (lib/edges/sni/delivery.ts).
-    const { latest, deliveryOf } = await deliveryFactsOf(ctx, bindings);
+    const { latest, deliveryOf } = await deliveryFactsOf(
+      ctx,
+      bindings,
+      f.target.kind === 'sni-router',
+    );
     // Where member reports single a name out (a hint; lib/edges/sni/health.ts).
     const sniCfg = await resolveSniConfig(ctx.db);
     const since = dayOf(Date.now() - sniCfg.reportWindowDays * 86_400_000);
@@ -512,7 +531,13 @@ export const detail = internalQuery({
               reason: n.networkOverride.reason ?? null,
             }
           : null,
-        delivery: deliveryOf(n),
+        delivery: ((d) => ({
+          ...d,
+          ports: d.ports.map((port, k) => ({
+            ...port,
+            backendSlug: servers.get(bindings[k]!.backendServerId as string) ?? '',
+          })),
+        }))(deliveryOf(n)),
         site: siteOf(n),
       })),
       suggestions: await familyUsable(ctx.db, f._id),

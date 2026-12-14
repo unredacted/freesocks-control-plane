@@ -13,6 +13,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import schema from './schema';
 import { internal } from './_generated/api';
 import type { Id } from './_generated/dataModel';
+import { inboundsOfMode, keysOnNode } from './sniPreview';
 import {
   FIXTURE_CONFIG_PROFILE as PROFILE,
   FIXTURE_INBOUND as INBOUND,
@@ -282,5 +283,109 @@ describe('the sample render with no port shown', () => {
         await ctx.db.delete(b._id);
     });
     expect((await sample()).unfrontedPorts).toBe(0);
+  });
+
+  /** Two enabled modes: the default bound to a group without the port, the other to one with it. */
+  async function twoModes(t: T, serverId: Id<'backendServers'>) {
+    const WS = '33333333-3333-4333-8333-333333333333';
+    const REALITY = '44444444-4444-4444-8444-444444444444';
+    await t.run(async (ctx) => {
+      const squad = (squadUuid: string, inboundUuids: string[]) =>
+        ctx.db.insert('panelSquads', {
+          backendServerId: serverId,
+          squadUuid,
+          name: squadUuid,
+          inboundUuids,
+          observedAt: Date.now(),
+        });
+      await squad(WS, ['55555555-5555-4555-8555-555555555555']);
+      await squad(REALITY, [INBOUND]);
+      const bind = (modeSlug: string, squadUuid: string) =>
+        ctx.db.insert('modePlacements', {
+          modeSlug,
+          backend: 'remnawave',
+          config: JSON.stringify({ squadUuids: [squadUuid] }),
+          updatedAt: Date.now(),
+        });
+      await bind('freedom-ws', WS);
+      await bind('privacy-reality', REALITY);
+    });
+    return { WS, REALITY };
+  }
+
+  test('no mode asked: a default with no port to show gives way to a mode that has one', async () => {
+    const { t, serverId } = await seed();
+    await twoModes(t, serverId);
+    const s = await t.query(internal.sniPreview.sample, {});
+    expect(s.mode?.slug).toBe('privacy-reality');
+    expect(s.skippedDefault?.slug).toBe('freedom-ws');
+    expect(s.modes.map((m) => [m.slug, m.ports])).toEqual([
+      ['freedom-ws', false],
+      ['privacy-reality', true],
+    ]);
+    expect(s.ports).toHaveLength(1);
+    // A mode asked for is the mode shown, with or without a port.
+    const asked = await t.query(internal.sniPreview.sample, { mode: 'freedom-ws' });
+    expect(asked.mode?.slug).toBe('freedom-ws');
+    expect(asked.skippedDefault).toBeNull();
+    expect(asked.ports).toEqual([]);
+  });
+
+  test("each port says how many keys of the mode sit on its node (a count, never a member's)", async () => {
+    const { t, serverId } = await seed();
+    // Not counted yet: unknown, never zero.
+    expect((await t.query(internal.sniPreview.sample, {})).ports[0]!.keys).toBeNull();
+    const { WS, REALITY } = await twoModes(t, serverId);
+    const counter = (counts: Record<string, number>) =>
+      t.run(async (ctx) => {
+        const value = JSON.stringify({ ...counts, initialized: true, runSeq: 1 });
+        const row = await ctx.db
+          .query('appState')
+          .withIndex('by_key', (q) => q.eq('key', 'stats:nodeKeys'))
+          .unique();
+        if (row) await ctx.db.patch(row._id, { value });
+        else await ctx.db.insert('appState', { key: 'stats:nodeKeys', value, updatedAt: 0 });
+      });
+    // Counted, and nobody has a key of this mode on the node: the sample is hypothetical.
+    await counter({ [`${serverId}|${WS}|node-one`]: 4 });
+    expect((await t.query(internal.sniPreview.sample, {})).ports[0]!.keys).toBe(0);
+    // Only the mode's own groups count.
+    await counter({ [`${serverId}|${WS}|node-one`]: 4, [`${serverId}|${REALITY}|node-one`]: 7 });
+    expect((await t.query(internal.sniPreview.sample, {})).ports[0]!.keys).toBe(7);
+  });
+
+  test("a backup mode's groups choose the ports, and its keys are never counted as the mode's", async () => {
+    const { t, serverId } = await seed();
+    const { WS, REALITY } = await twoModes(t, serverId);
+    // A Map does not cross t.run: read what is needed inside it.
+    const facts = await t.run(async (ctx) => {
+      const f = await inboundsOfMode(
+        ctx.db,
+        await ctx.db.query('panelSquads').collect(),
+        'freedom-ws',
+        'privacy-reality',
+      );
+      return { own: f.own, port: f.inbounds?.get(serverId)?.has(INBOUND) ?? false };
+    });
+    // The port of the backup mode's group is shown.
+    expect(facts.port).toBe(true);
+    // The keys counted are the mode's own groups' only.
+    expect(facts.own).toEqual([WS]);
+    const byNode = new Map([
+      [
+        'node-one',
+        {
+          total: 9,
+          byGroup: [
+            { groupUuid: REALITY, keys: 7 },
+            { groupUuid: WS, keys: 2 },
+          ],
+        },
+      ],
+    ]);
+    expect(keysOnNode(byNode, 'node-one', facts.own)).toBe(2);
+    expect(keysOnNode(byNode, 'node-one', [])).toBe(9);
+    expect(keysOnNode(byNode, 'node-two', facts.own)).toBe(0);
+    expect(keysOnNode(null, 'node-one', facts.own)).toBeNull();
   });
 });

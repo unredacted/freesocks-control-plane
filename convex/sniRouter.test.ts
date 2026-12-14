@@ -229,6 +229,43 @@ describe('dormant', () => {
   });
 });
 
+describe('a send that waits for the router', () => {
+  const freshOf = async (t: T) =>
+    (await t.query(internal.sniFamilies.detail, { slug: 'fam' })).names.find(
+      (n) => n.name === 'fresh-1.example',
+    )!;
+  const listOf = async (t: T) =>
+    (await t.query(internal.sniTransports.status, { backendSlug: 'panel-a' })).transports[0]!.list!;
+
+  test('each name says so per transport, and so does the transport, until the router is written', async () => {
+    const { t, bindingId } = await seed();
+    expect((await freshOf(t)).delivery.ports).toEqual([
+      {
+        bindingId,
+        backendSlug: 'panel-a',
+        tag: TAG,
+        state: 'to_send',
+        inUseOn: 0,
+        nodes: 1,
+        needsRouter: true,
+      },
+    ]);
+    expect((await listOf(t)).needsRouter).toBe(true);
+    await t.action(internal.sniRouter.convert, { bindingId, acknowledgeUnverified: true });
+    expect((await freshOf(t)).delivery.ports![0]!.needsRouter).toBe(false);
+    expect((await listOf(t)).needsRouter).toBe(false);
+  });
+
+  test('a list with one cover site never waits for one', async () => {
+    const { t } = await seed({ router: false });
+    expect((await freshOf(t)).delivery.ports![0]).toMatchObject({
+      state: 'to_send',
+      needsRouter: false,
+    });
+    expect((await listOf(t)).needsRouter).toBe(false);
+  });
+});
+
 describe('convert', () => {
   test('held names on another network than a front need an off-network allow first', async () => {
     const { t, bindingId, edgeId } = await seed();

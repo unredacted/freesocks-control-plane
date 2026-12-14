@@ -35,6 +35,8 @@ import { fnv1a32, type AssignableSni } from './lib/edges/assignment';
 import { formatSupported, protocolUsesSni } from './lib/edges/protocols';
 import { planAllowlist } from './lib/edges/sni/family';
 import { sniFamilyBySlug } from './lib/edges/sni/slug';
+import { NODE_KEY_COUNTER, nodeKeysOfServer, type NodeKeys } from './lib/nodeKeyCounts';
+import { readCounter } from './lib/statusCounters';
 import {
   boundExplanations,
   samplePort,
@@ -70,21 +72,44 @@ const refuse = (message: string): never => {
  * backend: a group's membership is its own backend's, so two backends that
  * reuse an inbound UUID never borrow each other's. Null = not known.
  */
-async function inboundsOfMode(db: Db, slug: string, fallback: string | null) {
-  const pool = [
-    ...(await resolveModeSquadPool(db, slug)),
-    ...(fallback ? await resolveModeSquadPool(db, fallback) : []),
-  ];
-  if (pool.length === 0) return null;
+export async function inboundsOfMode(
+  db: Db,
+  squads: readonly Doc<'panelSquads'>[],
+  slug: string,
+  fallback: string | null,
+) {
+  // The mode's own groups: a key is counted under its own mode's group, never its backup's.
+  const own = await resolveModeSquadPool(db, slug);
+  const pool = [...own, ...(fallback ? await resolveModeSquadPool(db, fallback) : [])];
+  if (pool.length === 0) return { own, inbounds: null };
   const wanted = new Set(pool);
-  const out = new Map<Id<'backendServers'>, Set<string>>();
-  for (const sq of await db.query('panelSquads').collect()) {
+  const inbounds = new Map<Id<'backendServers'>, Set<string>>();
+  for (const sq of squads) {
     if (!wanted.has(sq.squadUuid)) continue;
-    const set = out.get(sq.backendServerId) ?? new Set<string>();
+    const set = inbounds.get(sq.backendServerId) ?? new Set<string>();
     for (const i of sq.inboundUuids) set.add(i);
-    out.set(sq.backendServerId, set);
+    inbounds.set(sq.backendServerId, set);
   }
-  return out;
+  return { own, inbounds };
+}
+
+/**
+ * How many active keys of a mode's OWN groups are pinned to one node (the
+ * maintained counter, lib/nodeKeyCounts.ts; counts only). A backup mode's
+ * groups are left out: their keys are that mode's members. No pool: every key
+ * on the node. Null: not counted yet, or the port is on no backend node.
+ */
+export function keysOnNode(
+  byNode: ReadonlyMap<string, NodeKeys> | null,
+  nodeName: string | null,
+  pool: readonly string[],
+): number | null {
+  if (!byNode || !nodeName) return null;
+  const keys = byNode.get(nodeName);
+  if (!keys) return 0;
+  if (pool.length === 0) return keys.total;
+  const wanted = new Set(pool);
+  return keys.byGroup.reduce((n, g) => (wanted.has(g.groupUuid) ? n + g.keys : n), 0);
 }
 
 /**
@@ -217,13 +242,6 @@ export const sample = internalQuery({
     const client = a.client ?? 'other';
     if (!isRenderClientFamily(client)) return refuse('Unknown client');
     const modes = catalog.modes.filter((m) => m.enabled);
-    const mode = a.mode
-      ? (modes.find((m) => m.id === a.mode) ?? refuse('Unknown connection mode'))
-      : (modes.find((m) => m.isDefault) ?? modes[0] ?? null);
-    // Names and addresses follow a member's country only in the freedom family.
-    const namesByCountry = mode?.family === 'freedom';
-    const steer = namesByCountry && member.steer && !!country;
-    const inbounds = mode ? await inboundsOfMode(db, mode.id, mode.fallbackModeSlug) : null;
     const seed = (a.seed ?? '0').slice(0, 64);
     const key = sampleKeyOf(seed);
 
@@ -242,6 +260,83 @@ export const sample = internalQuery({
         .withIndex('by_enabled', (q) => q.eq('enabled', true))
         .collect()
     ).sort((x, y) => x.slug.localeCompare(y.slug));
+    const listenersByRelay = new Map<string, Doc<'relayListeners'>[]>();
+    for (const relay of relays)
+      listenersByRelay.set(
+        relay._id,
+        (await listenersOf({ db }, relay._id)).filter((l) => !l.retired),
+      );
+    type Inbounds = Map<Id<'backendServers'>, Set<string>> | null;
+    /** A port the sample shows for a mode: the list's (or one presenting names), in the mode's groups. */
+    const shown = (relay: Doc<'relays'>, l: Doc<'relayListeners'>, inbounds: Inbounds) => {
+      const inbound = l.panelBinding?.configProfileInboundUuid;
+      const bound =
+        relay.backendServerId && inbound
+          ? (transports.get(`${relay.backendServerId}|${inbound}`) ?? null)
+          : null;
+      if (family) {
+        if (bound !== family._id) return false;
+      } else if (!protocolUsesSni(l)) return false;
+      // The mode's keys sit only in its groups' transports, on that backend.
+      return (
+        inbounds === null ||
+        (!!inbound &&
+          !!relay.backendServerId &&
+          (inbounds.get(relay.backendServerId)?.has(inbound) ?? false))
+      );
+    };
+    // Each mode's groups, and whether any port here is in them.
+    const squads = await db.query('panelSquads').collect();
+    const modeFacts = new Map<string, { own: string[]; inbounds: Inbounds; ports: boolean }>();
+    for (const m of modes) {
+      const { own, inbounds } = await inboundsOfMode(db, squads, m.id, m.fallbackModeSlug);
+      const ports = relays.some((relay) =>
+        (listenersByRelay.get(relay._id) ?? []).some((l) => shown(relay, l, inbounds)),
+      );
+      modeFacts.set(m.id, { own, inbounds, ports });
+    }
+    // The mode: the one asked for; else the default, unless it has no port to
+    // show while another mode does (a default with no SNI opens an empty sample).
+    const defaultMode = modes.find((m) => m.isDefault) ?? modes[0] ?? null;
+    const withPorts = (m: (typeof modes)[number]) => modeFacts.get(m.id)?.ports === true;
+    const mode = a.mode
+      ? (modes.find((m) => m.id === a.mode) ?? refuse('Unknown connection mode'))
+      : defaultMode && !withPorts(defaultMode)
+        ? (modes.find(withPorts) ?? defaultMode)
+        : defaultMode;
+    // Names and addresses follow a member's country only in the freedom family.
+    const namesByCountry = mode?.family === 'freedom';
+    const steer = namesByCountry && member.steer && !!country;
+    const inbounds = mode ? (modeFacts.get(mode.id)?.inbounds ?? null) : null;
+    const ownPool = mode ? (modeFacts.get(mode.id)?.own ?? []) : [];
+    // Keys per node (counts only): a sample on a node nobody has a key on says so.
+    const keyCounter = await readCounter(db, NODE_KEY_COUNTER);
+    const keysByServer = new Map<string, ReturnType<typeof nodeKeysOfServer>>();
+    const nodeNames = new Map<string, Map<string, string>>();
+    const keysOf = async (relay: Doc<'relays'>) => {
+      const server = relay.backendServerId;
+      if (!server || relay.origin.kind !== 'panel-node') return null;
+      if (!keysByServer.has(server)) {
+        keysByServer.set(
+          server,
+          nodeKeysOfServer(keyCounter.counts, keyCounter.initialized, server),
+        );
+        const names = new Map<string, string>();
+        for (const n of await db
+          .query('panelNodes')
+          .withIndex('by_server', (q) => q.eq('backendServerId', server))
+          .collect())
+          names.set(n.nodeUuid, n.name);
+        nodeNames.set(server, names);
+      }
+      const origin = relay.origin;
+      // A key is pinned to a node NAME: the backend's own, where the node is known by id.
+      const name =
+        (origin.nodeUuid ? nodeNames.get(server)?.get(origin.nodeUuid) : undefined) ??
+        origin.nodeName ??
+        null;
+      return keysOnNode(keysByServer.get(server) ?? null, name, ownPool);
+    };
     const lists = new Map<string, Awaited<ReturnType<typeof listFacts>>>();
     const listOf = async (id: Id<'sniFamilies'>) => {
       if (!lists.has(id)) lists.set(id, await listFacts(db, id, country));
@@ -260,29 +355,26 @@ export const sample = internalQuery({
         relayLabel: string | null;
         transportTag: string | null;
         list: { slug: string; label: string } | null;
+        keys: number | null;
       }
     > = [];
     let truncated = false;
+    // The nodes with a port to show, where the members are first: the cap
+    // below then leaves out empty nodes, never the ones members use (a stable
+    // sort: ties keep the node order).
+    const candidates: Array<{
+      relay: Doc<'relays'>;
+      listeners: Doc<'relayListeners'>[];
+      keys: number | null;
+    }> = [];
     for (const relay of relays) {
-      const listeners = (await listenersOf({ db }, relay._id)).filter((l) => {
-        if (l.retired) return false;
-        const inbound = l.panelBinding?.configProfileInboundUuid;
-        const bound =
-          relay.backendServerId && inbound
-            ? (transports.get(`${relay.backendServerId}|${inbound}`) ?? null)
-            : null;
-        if (family) {
-          if (bound !== family._id) return false;
-        } else if (!protocolUsesSni(l)) return false;
-        // The mode's keys sit only in its groups' transports, on that backend.
-        return (
-          inbounds === null ||
-          (!!inbound &&
-            !!relay.backendServerId &&
-            (inbounds.get(relay.backendServerId)?.has(inbound) ?? false))
-        );
-      });
-      if (listeners.length === 0) continue;
+      const listeners = (listenersByRelay.get(relay._id) ?? []).filter((l) =>
+        shown(relay, l, inbounds),
+      );
+      if (listeners.length > 0) candidates.push({ relay, listeners, keys: await keysOf(relay) });
+    }
+    candidates.sort((x, y) => (y.keys ?? -1) - (x.keys ?? -1));
+    for (const { relay, listeners, keys } of candidates) {
       const { published } = await publishedEdgesOf(
         { db },
         relay,
@@ -369,6 +461,7 @@ export const sample = internalQuery({
           relayLabel: relay.label ?? null,
           transportTag: l.panelBinding?.inboundTag ?? null,
           list: listDoc ? { slug: listDoc.slug, label: listDoc.label } : null,
+          keys,
         });
       }
       if (truncated) break;
@@ -379,7 +472,17 @@ export const sample = internalQuery({
       client,
       clients: [...RENDER_CLIENT_FAMILIES],
       mode: mode ? { slug: mode.id, label: mode.label, family: mode.family } : null,
-      modes: modes.map((m) => ({ slug: m.id, label: m.label, family: m.family })),
+      // The default mode, when the sample shows another because the default has no port here.
+      skippedDefault:
+        !a.mode && mode && defaultMode && mode.id !== defaultMode.id
+          ? { slug: defaultMode.id, label: defaultMode.label }
+          : null,
+      modes: modes.map((m) => ({
+        slug: m.id,
+        label: m.label,
+        family: m.family,
+        ports: modeFacts.get(m.id)?.ports ?? false,
+      })),
       // Whether the mode narrowed the ports (it is bound to groups FCP has read).
       byMode: inbounds !== null,
       namesByCountry,

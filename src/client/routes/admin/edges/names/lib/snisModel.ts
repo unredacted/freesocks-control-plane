@@ -52,16 +52,43 @@ export interface Pill {
   label: string;
 }
 
+/**
+ * A name's transports, counted: where members get it, and where the step still
+ * missing is a router (a send there is refused until that transport's router is on).
+ */
+export function portTally(d: SniNameRow['delivery']) {
+  const ports = d.ports ?? [];
+  const toSend = ports.filter((p) => p.state === 'to_send');
+  return {
+    ports: ports.length,
+    inUse: ports.filter((p) => p.state === 'in_use').length,
+    /** Every transport still to send to waits for its router. */
+    routerOnly: toSend.length > 0 && toSend.every((p) => p.needsRouter),
+  };
+}
+
 /** A usable SNI: where it stands on its way to members. */
 export function usablePill(r: SniNameRow): Pill {
   const d = r.delivery;
+  const t = portTally(d);
+  // Members get it on some transports while another still lacks it: say so,
+  // never only the missing step.
+  const partly: Pill | null =
+    t.inUse > 0 && t.inUse < t.ports
+      ? { kind: 'ok', label: `In use on ${t.inUse} of ${t.ports} transports` }
+      : null;
   switch (d.state) {
     case 'in_use':
       return { kind: 'ok', label: 'In use' };
     case 'waiting_test':
-      return { kind: 'info', label: 'Testing' };
+      return partly ?? { kind: 'info', label: 'Testing' };
     case 'to_send':
-      return { kind: 'info', label: 'Not sent to nodes yet' };
+      return (
+        partly ??
+        (t.routerOnly
+          ? { kind: 'warn', label: 'Needs a router' }
+          : { kind: 'info', label: 'Not sent to nodes yet' })
+      );
     case 'idle':
       return { kind: 'muted', label: d.onNode ? 'On node' : 'Ready' };
     case 'checking':
@@ -71,6 +98,63 @@ export function usablePill(r: SniNameRow): Pill {
     case 'off':
       return { kind: 'muted', label: 'Off' };
   }
+}
+
+export interface PortLine {
+  key: string;
+  /** The transport's tag and its backend. */
+  tag: string;
+  backendSlug: string;
+  text: string;
+  tone: 'ok' | 'wait' | 'muted';
+}
+
+/** One line per transport of the SNI's list: what that transport does with it. */
+export function portLines(r: SniNameRow): PortLine[] {
+  return (r.delivery.ports ?? []).map((p) => {
+    const on = `${p.inUseOn} of ${plural(p.nodes, 'node')}`;
+    const say = (tone: PortLine['tone'], text: string): PortLine => ({
+      key: p.bindingId,
+      tag: p.tag,
+      backendSlug: p.backendSlug,
+      text,
+      tone,
+    });
+    switch (p.state) {
+      case 'in_use':
+        return say('ok', `Members get it here (${on}).`);
+      case 'waiting_test':
+        return say(
+          'wait',
+          p.inUseOn > 0
+            ? `Members get it on ${on}. The rest wait for a test.`
+            : 'On the node. Members get it after a test passes.',
+        );
+      case 'to_send':
+        return say(
+          'wait',
+          p.needsRouter
+            ? 'Not on the node. Turn this transport’s router on first.'
+            : 'Not on the node yet. The next send adds it.',
+        );
+      case 'idle':
+        return say(
+          'muted',
+          p.nodes === 0
+            ? 'No node here is fronted, so no member gets it.'
+            : 'Not handed out here yet. The next send covers it.',
+        );
+      case 'checking':
+        return say('wait', 'Being checked.');
+      case 'failing':
+        return say(
+          'muted',
+          p.inUseOn > 0 ? `Failing its check. Still on ${on}.` : 'Failing its check.',
+        );
+      case 'off':
+        return say('muted', 'Off.');
+    }
+  });
 }
 
 /** A preferred SNI: the order's own state first, then the way to members. */
@@ -632,6 +716,10 @@ export function transportPill(step: NamesStep, t: SniTransport): Pill {
       return { kind: 'busy', label: 'Sending' };
     case 'send':
       return { kind: 'info', label: 'Not sent to nodes yet' };
+    case 'needs_router':
+      return (t.list?.counts.inUse ?? 0) > 0
+        ? { kind: 'ok', label: 'In use' }
+        : { kind: 'warn', label: 'Needs its router' };
     case 'send_again':
       return { kind: 'warn', label: 'Send failed' };
     case 'send_blocked':

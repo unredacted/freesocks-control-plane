@@ -25,8 +25,10 @@
   import {
     endpointWords,
     groupNotHanded,
+    modeOption,
     moreWords,
     noPortsWords,
+    portKeysWords,
     portTitle,
     sampleFootnote,
     sampleLine,
@@ -78,10 +80,16 @@
       {/if}
       <label class="flex items-center gap-2" for={`${uid}-mode`}>
         <span class="text-muted-foreground">Mode</span>
-        <select id={`${uid}-mode`} bind:value={mode} class={SELECT}>
-          <option value="">Default</option>
+        <!-- Shows the mode the sample really used (the default is passed over when it has no SNI here). -->
+        <select
+          id={`${uid}-mode`}
+          value={mode || (s?.mode?.slug ?? '')}
+          onchange={(e) => (mode = e.currentTarget.value)}
+          class={SELECT}
+        >
+          {#if !s?.mode}<option value="">Default</option>{/if}
           {#each s?.modes ?? [] as m (m.slug)}
-            <option value={m.slug}>{m.label ?? m.slug}</option>
+            <option value={m.slug}>{modeOption(m)}</option>
           {/each}
         </select>
       </label>
@@ -106,6 +114,13 @@
         {@const groups = groupNotHanded(p)}
         <section class="space-y-2 rounded-md border p-3" aria-label={portTitle(p)}>
           <p class="font-medium">{portTitle(p)}</p>
+          {#if portKeysWords(p.keys)}
+            <p
+              class={p.keys === 0 ? 'text-amber-700 dark:text-amber-400' : 'text-muted-foreground'}
+            >
+              {portKeysWords(p.keys)}
+            </p>
+          {/if}
           {#if skipWords(p.skip)}
             <p class="text-muted-foreground">{skipWords(p.skip)}</p>
           {/if}

@@ -114,9 +114,32 @@ export function sampleLine(
     : `A member of ${mode} in ${s.country}. SNIs are chosen for ${s.country}. Addresses are not ordered by country.`;
 }
 
+/** A mode in the picker: one with no SNI to show here says so. */
+export function modeOption(m: SniSample['modes'][number]): string {
+  const name = m.label ?? m.slug;
+  return m.ports ? name : `${name} (no SNIs here)`;
+}
+
+/**
+ * Under a port's title: how many keys of this mode sit on the node. With none
+ * the sample is what a member WOULD get: nobody gets it now.
+ */
+export function portKeysWords(keys: number | null): string | null {
+  if (keys === null) return null;
+  if (keys === 0)
+    return 'No member has a key of this mode on this node now. This is what one would get.';
+  return `${keys.toLocaleString('en')} ${keys === 1 ? 'key' : 'keys'} of this mode on this node.`;
+}
+
 /** Under the ports: what is not shown. */
-export function sampleFootnote(s: Pick<SniSample, 'byMode' | 'truncated' | 'ports'>): string[] {
+export function sampleFootnote(
+  s: Pick<SniSample, 'byMode' | 'truncated' | 'ports'> & Partial<Pick<SniSample, 'skippedDefault'>>,
+): string[] {
   const out: string[] = [];
+  if (s.skippedDefault)
+    out.push(
+      `The default mode, ${s.skippedDefault.label ?? s.skippedDefault.slug}, has no SNIs here, so this shows another mode.`,
+    );
   if (!s.byMode)
     out.push('This mode is not tied to any transport FCP has read, so every transport is shown.');
   if (s.truncated) out.push(`Only the first ${plural(s.ports.length, 'transport')} are shown.`);

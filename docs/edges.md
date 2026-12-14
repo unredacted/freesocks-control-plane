@@ -3892,7 +3892,13 @@ with no protected node was sent already, and no member gets it. A node is a prot
 the transport: names reach members only through an origin's addresses (§ Rollout and acceptance). A
 family bound to several transports is judged per transport (its own backend, rollout and nodes),
 and a name shows the step still needed somewhere (a test, then a send), else in use, with the
-nodes of every transport counted together.
+nodes of every transport counted together. That one state hides where members already get the
+name, so a name also carries each transport's own answer (`delivery.ports`: the transport, its
+state and nodes, and `needsRouter` when its list sends each name to its own site and that
+transport's router is off). The pages read it: a name in use on some transports and missing on
+others reads "In use on 1 of 3 transports", one whose every pending transport waits for a router
+reads "Needs a router", and its sheet lists every transport with what it does with the name
+(`snisModel.ts` `usablePill`, `portLines`).
 
 **`GET sni/transports?backend=<slug>`**: every REALITY transport of the backend as Servers last
 read it (with FCP's own test of the newest send per node, § "FCP's own test of a send"): its tag, port, target (`coverSite`, `host:port`, an IPv6 host in brackets), how many names
@@ -4221,7 +4227,9 @@ node, or the member simply got other names. "What a member gets" (`names/MemberS
 an SNI list's page and in a country page's SNIs section) answers it for **one sample member**:
 
 - **Inputs:** a country (fixed on a country page; any censored-country code, or none, on a list
-  page), a connection mode (the default when not picked), the app (a client family, which decides
+  page), a connection mode (when none is picked: the default, unless it has no port to show while
+  another mode has one, in which case that mode is shown and the answer names the default it
+  passed over, `skippedDefault`; the picker marks each mode with no port here), the app (a client family, which decides
   the format and so how many names an endpoint carries), and a stable sample member. The member is
   a key derived from a seed the page holds (`sniPreview.sampleKeyOf`): the same seed is the same
   member, and "Try another member" takes the next seed. No member row is read.
@@ -4229,7 +4237,12 @@ an SNI list's page and in a country page's SNIs section) answers it for **one sa
   presents names. A mode narrows them to the transports its groups hold (and its backup mode's),
   as Servers last read the groups, each group on its own backend (two backends that reuse an
   inbound UUID never borrow each other's groups); a mode tied to no group shows every port and
-  says so.
+  says so. Each port says how many active keys of the mode's own groups are pinned to its node (the
+  maintained counter of docs/servers.md "Node numbers": a count, no key or member is read; unknown
+  until the first recount; a backup mode's groups are not counted, their keys are that mode's
+  members). With none, the port says nobody gets this now and the sample is what a member would
+  get. Nodes with keys come first, before the cap on how many ports one sample reads, so the cap
+  leaves out empty nodes.
 - **Per port** (`lib/edges/sni/preview.ts` `samplePort`, pure): the node's published addresses with
   every other port's out of the pool (a body carrying only this port, as the country view's
   "handed" does), run through the real `assignEndpoints` with the client's rule, the member's
@@ -5249,7 +5262,7 @@ follows the name on a rename (§ Renaming a list).
   SNI's place in that country's order when it is preferred there):
   **Preferred** in that country (`GET/PUT sni/preferences`, § Names for the member's country),
   numbered, with a drag handle and Up / Down (arrow keys on the handle), saved whole on every move;
-  **Usable**, what a transport can hand out there (pill: In use, Testing, Not sent to nodes yet, Ready, On node),
+  **Usable**, what a transport can hand out there (pill: In use, In use on N of M transports, Testing, Not sent to nodes yet, Needs a router, Ready, On node),
   each with a ⋯ menu (Open, Prefer: last in the order); **Blocked**, what will not work (Marked blocked, Blocked in
   XX, Refused, Off-network); and, folded, **Not in use** (Checking, List off, No transport,
   Retired). "What a member gets" there is folded at the foot (`names/MemberSample.svelte` with the
@@ -5266,8 +5279,9 @@ follows the name on a rename (§ Renaming a list).
   yet; N work), then "Used by N transports on M nodes" (from every backend's
   `GET sni/transports`), its cover site, and per censored country how many of its SNIs work there
   (amber where some are blocked there). Under it each transport that uses it: its name, backend,
-  port and node count, one pill from its next step (`transportPill`: In use, Not sent to nodes yet, Testing,
-  Sending, Send failed, Off), and its 24 h check bars where the node checks have them
+  port and node count, one pill from its next step (`transportPill`: In use, Not sent to nodes yet, Needs its router, Testing,
+  Sending, Send failed, Off; a transport whose list sends each name to its own site while its
+  router is off has the step `needs_router` and no "Send to the node", since that send is refused), and its 24 h check bars where the node checks have them
   (`transportBars`: the worst of the app check and every country's checks of that transport on
   each node behind it, from the node checks in the server tree, docs/servers.md "Node checks").
 - An SNI list's page (`names/FamilyPage.svelte`, cut down): a header with the way back to SNI lists,

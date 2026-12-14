@@ -259,6 +259,8 @@ export const status = internalQuery({
                 counts: countDeliveries(names.map((n) => nameDelivery(n, facts).state)),
                 // The overview's number (every scope of the family, exact counts).
                 suggestions: await familyUsable(ctx.db, family._id),
+                // A send is refused until this transport's router is on (sniRollouts.plan).
+                needsRouter: family.target.kind === 'sni-router' && !binding!.router?.written,
               }
             : null,
           send: rollout

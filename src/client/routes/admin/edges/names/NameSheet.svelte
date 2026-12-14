@@ -1,6 +1,6 @@
 <script lang="ts">
   // Scope changes here affect both actions and leave the underlying list intact.
-  import { inPlace, placeName } from './lib/snisModel';
+  import { inPlace, placeName, portLines } from './lib/snisModel';
   import { nameOutcome, scopeName } from './lib/nameOutcome';
   import type { SnisReader } from './lib/snisReader.svelte';
   import { cn } from '@client/lib/utils';
@@ -112,6 +112,8 @@
     !preference && (prefs.data?.names.length ?? 0) >= MAX_SNI_PREFERENCES,
   );
   const outcome = $derived(nameOutcome(page, where, preference?.state));
+  // Each transport of the list by itself: the pill names one step, these say where.
+  const lines = $derived(page ? portLines(page.row) : []);
   const blocked = $derived(
     where !== EVERYWHERE &&
       (row?.blockedIn.includes(where) || preference?.state === 'blocked_there'),
@@ -377,6 +379,28 @@
                   </Link>
                 {/if}
               </div>
+              {#if lines.length > 1 || lines.some((l) => l.tone !== 'ok')}
+                <ul class="divide-y" aria-label="Transports">
+                  {#each lines as l (l.key)}
+                    <li class="px-3 py-2">
+                      <span class="block font-medium">
+                        {transportName(l.tag)}
+                        <span class="text-muted-foreground font-normal">on {l.backendSlug}</span>
+                      </span>
+                      <span
+                        class={cn(
+                          'block text-xs',
+                          l.tone === 'wait'
+                            ? 'text-amber-700 dark:text-amber-400'
+                            : 'text-muted-foreground',
+                        )}
+                      >
+                        {l.text}
+                      </span>
+                    </li>
+                  {/each}
+                </ul>
+              {/if}
               <details class="group">
                 <summary class={SUMMARY}>
                   <span>

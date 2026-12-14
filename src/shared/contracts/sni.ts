@@ -207,6 +207,25 @@ export const SniNameDelivery = z.object({
   nodes: z.number(),
   /** A transport lists it on the backend now: it is on the node, whoever gets it. */
   onNode: z.boolean().default(false),
+  /**
+   * Each transport of its list by itself: `state` above names only the step
+   * still missing somewhere, so a name members get on one transport can read
+   * "to send" because another lacks it.
+   */
+  ports: z
+    .array(
+      z.object({
+        bindingId: z.string(),
+        backendSlug: z.string(),
+        tag: z.string(),
+        state: z.enum(SNI_DELIVERY),
+        inUseOn: z.number(),
+        nodes: z.number(),
+        /** The list sends each name to its own site and this transport's router is off: no send until it is on. */
+        needsRouter: z.boolean().default(false),
+      }),
+    )
+    .optional(),
 });
 export type SniNameDelivery = z.infer<typeof SniNameDelivery>;
 
@@ -342,6 +361,11 @@ export const SniSamplePort = z.object({
   transportTag: z.string().nullable(),
   /** The SNI list on the port (null: its names were set by hand). */
   list: z.object({ slug: z.string(), label: z.string() }).nullable(),
+  /**
+   * Active keys of the sampled mode pinned to this node (a count only). 0: no
+   * member gets this now, the sample is what one would get. Null: not known.
+   */
+  keys: z.number().nullable().default(null),
   skip: z.enum(['not_usable', 'no_names', 'no_address', 'render_off']).nullable(),
   endpoints: z.array(SniSampleEndpoint),
   handed: z.array(z.string()),
@@ -364,7 +388,20 @@ export const SniSample = z.object({
   client: z.string(),
   clients: z.array(z.string()),
   mode: z.object({ slug: z.string(), label: z.string().nullable(), family: z.string() }).nullable(),
-  modes: z.array(z.object({ slug: z.string(), label: z.string().nullable(), family: z.string() })),
+  /** No mode was asked for and the default has no port to show: the default that was passed over. */
+  skippedDefault: z
+    .object({ slug: z.string(), label: z.string().nullable() })
+    .nullable()
+    .default(null),
+  modes: z.array(
+    z.object({
+      slug: z.string(),
+      label: z.string().nullable(),
+      family: z.string(),
+      /** A port of the sample (the list's, or one presenting SNIs) is in the mode's groups. */
+      ports: z.boolean().default(true),
+    }),
+  ),
   /** The mode narrowed the ports (false: it is bound to no group FCP has read). */
   byMode: z.boolean(),
   /** Names follow the member's country (a freedom-family mode). */
@@ -867,6 +904,11 @@ export const SniTransport = z.object({
       counts: SniDeliveryCounts,
       /** Found names it may add: checked against its target, not added or ignored. */
       suggestions: z.number(),
+      /**
+       * The list sends each name to its own site and this transport's router
+       * is off: a send is refused (`edge.sni.router_needed`) until it is on.
+       */
+      needsRouter: z.boolean().optional(),
     })
     .nullable(),
   /** The newest rollout to the backend. */
