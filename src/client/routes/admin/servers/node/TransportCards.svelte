@@ -289,6 +289,7 @@
           encrypted: t.encrypted,
           twin: t.twin,
           hasTwin: twinGroups.has(g.key),
+          reality: t.security === 'reality',
         })}
         {@const bars = barsOf(t.tag)}
         {@const names = sniTransports?.transports.find((x) => x.transportUuid === t.transportUuid)}
@@ -474,7 +475,10 @@
                 class="border-border/70 min-w-0 border-s border-t px-4 py-2.5 sm:px-[18px] md:border-t-0"
               >
                 <dt class="text-muted-foreground text-[11.5px]">Encryption</dt>
-                <dd class="m-0 flex items-center gap-1.5 text-[13px] font-semibold">
+                <dd
+                  class="m-0 flex items-center gap-1.5 text-[13px] font-semibold"
+                  title={enc.hint}
+                >
                   <span
                     class={cn(
                       'size-2 shrink-0 rounded-full',

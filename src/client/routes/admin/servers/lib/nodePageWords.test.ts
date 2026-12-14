@@ -46,4 +46,24 @@ describe('transport card facts', async () => {
     });
     expect(encryptionFact({ encrypted: true, twin: false, hasTwin: false }).text).toBe('On');
   });
+  test('encryption on a REALITY transport is never a bare Off', () => {
+    const plain = encryptionFact({ encrypted: false, twin: false, hasTwin: false, reality: true });
+    expect(plain.tone).toBe('ok');
+    expect(plain.text).toBe('REALITY, end to end');
+    expect(plain.hint).toContain('VLESS Encryption');
+    // The layer itself, and a twin, still say what they are.
+    expect(
+      encryptionFact({ encrypted: true, twin: false, hasTwin: false, reality: true }).text,
+    ).toBe('On');
+    expect(
+      encryptionFact({ encrypted: false, twin: true, hasTwin: true, reality: true }).text,
+    ).toBe('Twin, not encrypted');
+    expect(
+      encryptionFact({ encrypted: false, twin: false, hasTwin: true, reality: true }).text,
+    ).toBe('Twin on, old apps plain');
+    // Without REALITY the stream is open to whatever ends the TLS.
+    expect(
+      encryptionFact({ encrypted: false, twin: false, hasTwin: false, reality: false }),
+    ).toMatchObject({ tone: 'muted', text: 'Off' });
+  });
 });
