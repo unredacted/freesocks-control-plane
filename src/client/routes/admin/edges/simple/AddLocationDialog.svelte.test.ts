@@ -76,11 +76,23 @@ function view(websocketNode = false) {
   };
 }
 
+const zoneAvailable = {
+  locationId: 'z1',
+  accountId: 'cdn',
+  accountName: 'Edge CDN',
+  provider: 'fastly',
+  label: 'zone.example',
+  qualified: true,
+  carries: ['xhttp'],
+};
+
 let app: ReturnType<typeof mountWithQuery> | null = null;
 
-function mount(props: Record<string, unknown> = {}, websocketNode = false) {
+function mount(props: Record<string, unknown> = {}, websocketNode = false, extra: unknown[] = []) {
+  const v = view(websocketNode);
+  v.available.push(...(extra as typeof v.available));
   vi.mocked(relayProvidersQuery).mockReturnValue({
-    data: view(websocketNode),
+    data: v,
     isPending: false,
     isError: false,
   } as never);
@@ -161,6 +173,29 @@ describe('AddLocationDialog', () => {
     await vi.waitFor(() => expect(text()).toContain('Which countries should use it first?'));
     expect(text()).toContain('Meant for no country in particular.');
     expect(button('Choose countries')).toBeDefined();
+  });
+
+  test('another account drops the location picked in the one before', async () => {
+    mount({}, false, [zoneAvailable]);
+    document.querySelector<HTMLInputElement>('input[value="lb"]')!.click();
+    flushSync();
+    button('Continue')!.click();
+    flushSync();
+    await tick();
+    expect(text()).toContain('Place one');
+    button('Back')!.click();
+    flushSync();
+    await tick();
+    document.querySelector<HTMLInputElement>('input[value="cdn"]')!.click();
+    flushSync();
+    button('Continue')!.click();
+    flushSync();
+    await tick();
+    const t = text();
+    expect(t).toContain('zone.example');
+    expect(t).not.toContain('Place one');
+    const place = [...document.querySelectorAll<HTMLInputElement>('input[type="radio"]')][0]!;
+    expect(place.checked).toBe(true);
   });
 
   test('a busy node cannot add', async () => {

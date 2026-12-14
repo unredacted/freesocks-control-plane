@@ -367,13 +367,13 @@
       router.navigate(edgesPaths.providers(), { replace: true });
     }}
   />
+  <UseOnNodeDialog
+    bind:open={useOpen}
+    account={{ id: a.id, name: a.name }}
+    location={useLocation}
+    onFrontNew={() => setSearchParams({ front: '1', run: null })}
+  />
   {#if frontOpen}
-    <UseOnNodeDialog
-      bind:open={useOpen}
-      account={{ id: a.id, name: a.name }}
-      location={useLocation}
-      onFrontNew={() => setSearchParams({ front: '1', run: null })}
-    />
     <FrontNodeDialog
       open={frontOpen}
       runId={runParam.value || null}

@@ -200,15 +200,15 @@
 
 <ProviderAccountDialog bind:open={addOpen} provider={preset ?? null} {onCreated} />
 
+{#if useFor}
+  {@const target = useFor}
+  <UseOnNodeDialog
+    bind:open={useOpen}
+    account={target}
+    onFrontNew={() => setSearchParams({ front: '1', account: target.id, run: null })}
+  />
+{/if}
 {#if frontOpen}
-  {#if useFor}
-    {@const target = useFor}
-    <UseOnNodeDialog
-      bind:open={useOpen}
-      account={target}
-      onFrontNew={() => setSearchParams({ front: '1', account: target.id, run: null })}
-    />
-  {/if}
   <FrontNodeDialog
     open={frontOpen}
     runId={runParam.value || null}

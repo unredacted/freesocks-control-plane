@@ -203,6 +203,8 @@ export const ADD_LOCATION_WORDS = {
     lead: 'The node gets addresses there too. An account at another provider gives members a backup.',
     none: 'No provider account can front traffic yet. Add one first.',
     addAccount: 'Add a provider account',
+    cannotUse: 'The new account cannot be used here yet.',
+    notFronting: 'It makes DNS records only, so it fronts no node.',
   },
   place: {
     heading: 'Where in it?',

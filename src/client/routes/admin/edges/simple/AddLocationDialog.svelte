@@ -151,6 +151,8 @@
       chosen = null;
       making = false;
       runId = null;
+      created = null;
+      createdRefused = null;
       change.reset();
     });
   });
@@ -181,14 +183,21 @@
     if (pickable.length === 1) untrack(() => (accountId = pickable[0]!.id));
   });
 
-  function pickAccount(id: string) {
+  /** The account radio: another account drops the location picked in the one before. */
+  function selectAccount(id: string) {
     if (accountId !== id) {
       chosen = null;
       making = false;
     }
     accountId = id;
+  }
+  function pickAccount(id: string) {
+    selectAccount(id);
     if (view) {
       const p = placeChoices(view, id);
+      // A location is only ever one of this account's own (never one left from another account).
+      const own = accounts.find((a) => a.id === id)?.locations ?? [];
+      if (chosen && !own.some((l) => l.id === chosen)) chosen = null;
       chosen ??= onlyPlace(p);
       // Nothing to pick: the form is the step.
       making = p.locations.length === 0 && p.regions.length === 0;
@@ -202,11 +211,28 @@
     chosen = id;
     step = 'review';
   }
+  /**
+   * An account made from step 1: picked once the refreshed list has it, and only when it can
+   * front this node (the Account step's own checks); otherwise step 1 says why.
+   */
+  let created = $state<string | null>(null);
+  let createdRefused = $state<string | null>(null);
   function onAccountCreated(id: string) {
     invalidateProviders(qc);
     invalidateRelay(qc, relay.slug);
-    pickAccount(id);
+    createdRefused = null;
+    created = id;
   }
+  $effect(() => {
+    if (!created || !view || !accounts.some((a) => a.id === created)) return;
+    const id = created;
+    untrack(() => {
+      created = null;
+      const c = choices.find((x) => x.id === id);
+      if (c?.pickable) pickAccount(id);
+      else createdRefused = c ? c.line : W.account.notFronting;
+    });
+  });
 
   function close() {
     open = false;
@@ -288,6 +314,9 @@
     <AdminListState error={setQ.error} onRetry={() => void setQ.refetch()} />
   {:else if step === 'account'}
     <div class="space-y-3">
+      {#if createdRefused}
+        <p class="text-sm" role="status">{W.account.cannotUse} {createdRefused}</p>
+      {/if}
       {#if choices.length === 0}
         <p class="text-muted-foreground text-sm">{W.account.none}</p>
       {:else}
@@ -312,7 +341,7 @@
                     value={c.id}
                     checked={accountId === c.id}
                     disabled={!c.pickable}
-                    onchange={() => (accountId = c.id)}
+                    onchange={() => selectAccount(c.id)}
                   />
                   <span class="min-w-0">
                     <b class="block truncate text-sm font-semibold">{c.name}</b>
