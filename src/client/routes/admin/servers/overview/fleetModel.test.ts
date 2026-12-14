@@ -115,7 +115,8 @@ describe('overviewHeadline', () => {
       { label: 'No nodes yet', value: null },
     ]);
     expect(overviewHeadline({ nodes: null, people: null, nodesUnread: true })).toEqual([
-      { label: 'Node status could not be read', value: null },
+      { label: 'Nodes online', value: null },
+      { label: 'People connected', value: null },
     ]);
   });
 });
@@ -520,12 +521,20 @@ describe('one problem count', () => {
 
     expect(rows.length).toBe(5);
     expect(n).toBe(4);
-    expect(a).toEqual({ total: n, critical: 1, warnings: 2, notes: 1, tone: 'bad' });
+    expect(a).toEqual({ total: 3, critical: 1, warnings: 2, notes: 1, tone: 'bad' });
 
     const v = verdict({ severities: lines.map((g) => g.severity) });
     const chip = fleetChipWords(a, ['ok', 'ok', 'bad'], false);
     expect(v.label).toBe('1 critical issue');
-    expect(chip).toEqual({ label: `${n} to look at`, tone: 'bad' });
+    expect(chip).toEqual({ label: '3 issues', tone: 'bad' });
+  });
+
+  test('notes alone never count as issues or hide incomplete data', () => {
+    const notes = actionSummary(['info', 'info']);
+    expect(notes.total).toBe(0);
+    expect(fleetChipWords(notes, ['ok'], false).label).toBe('2 notes');
+    expect(fleetChipWords(notes, ['ok'], true).label).toBe('Not all read');
+    expect(verdict({ stale: true }).label).not.toBe('All working');
   });
 
   test('nothing listed: the chip says what the dots say, never a count', () => {

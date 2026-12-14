@@ -7,9 +7,8 @@
     | {
         kind: 'address';
         edge: EdgeAdmin;
-        title: string;
         state: WayState;
-        /** "In use for 6 d", "Deleted in 3 h". */
+        /** "Published for 6 d", "Deleted in 3 h". */
         stateLine: string;
         provider: string | null;
         serves: string | null;
@@ -27,8 +26,6 @@
     | {
         kind: 'direct';
         address: string | null;
-        /** Members are given the node's own address (it is not fronted). */
-        given: boolean;
         serves: string[];
         seen: SeenRow[];
       };
@@ -47,7 +44,6 @@
     checking?: boolean;
     /** One session through it with FCP's own app (an L4 address, when the check is set up). */
     appCheck?: () => void;
-    front?: () => void;
     detailsHref?: string;
   }
 </script>
@@ -59,7 +55,7 @@
    *
    * Props: way (PanelWay), actions (PanelActions), busy (a run holds the node)
    */
-  import Ellipsis from '@lucide/svelte/icons/ellipsis';
+  import ChevronDown from '@lucide/svelte/icons/chevron-down';
   import Link from '@client/components/Link.svelte';
   import { Button } from '@client/components/ui/button';
   import * as DropdownMenu from '@client/components/ui/dropdown-menu';
@@ -70,8 +66,7 @@
   import Card from '../ui/Card.svelte';
   import KvRow from '../ui/KvRow.svelte';
   import Flag from '../ui/Flag.svelte';
-  import StatusPill from '../ui/StatusPill.svelte';
-  import { WAY_STATES, WAYS_WORDS, type WayTone } from '../lib/waysWords';
+  import { WAYS_WORDS, type WayTone } from '../lib/waysWords';
 
   interface Props {
     way: PanelWay;
@@ -93,15 +88,13 @@
 {#snippet spareFoot()}{way.kind === 'address' ? way.spareReady : ''}{/snippet}
 
 <Card
-  label={way.kind === 'address' ? way.title : WAYS_WORDS.direct}
+  label={way.kind === 'direct' ? WAYS_WORDS.direct : undefined}
   level={3}
-  class="min-w-0 [overflow-wrap:anywhere]"
+  class={cn('min-w-0 [overflow-wrap:anywhere]', way.kind === 'address' && 'rounded-none border-0')}
   foot={way.kind === 'address' && way.spareReady ? spareFoot : undefined}
 >
   {#snippet right()}
-    {#if way.kind === 'address'}
-      <StatusPill kind={WAY_STATES[way.state].kind} label={WAY_STATES[way.state].label} />
-    {:else if actions.check}
+    {#if actions.check}
       <Button size="sm" variant="outline" disabled={actions.checking} onclick={actions.check}>
         {actions.checking ? 'Checking…' : 'Check now'}
       </Button>
@@ -109,12 +102,6 @@
   {/snippet}
 
   {#if way.kind === 'address' && forms}
-    <KvRow label="Address" keyWidth={KEY}>
-      <span class="flex min-w-0 items-center gap-1">
-        <span class="break-all font-mono text-[13px]" title={forms.main}>{forms.main}</span>
-        <CopyButton value={forms.main} label="Copy address" />
-      </span>
-    </KvRow>
     {@render buttons()}
     {#each forms.others as other (other)}
       <KvRow label="Also" keyWidth={KEY}>
@@ -124,9 +111,14 @@
     {#if way.provider}<KvRow label="Provider" keyWidth={KEY}>{way.provider}</KvRow>{/if}
     {#if way.state === 'retiring'}
       <KvRow label="Ends" keyWidth={KEY}>{way.stateLine}</KvRow>
+      <KvRow label="Delivery" keyWidth={KEY}>
+        Excluded from new configurations. Existing clients may still use it.
+      </KvRow>
+    {:else if way.state === 'spare'}
+      <KvRow label="Delivery" keyWidth={KEY}>Excluded from new configurations.</KvRow>
     {/if}
     {#if way.serves}<KvRow label="Serves" keyWidth={KEY}>{way.serves}</KvRow>{/if}
-    {#if way.only}<KvRow label="Given" keyWidth={KEY}>{way.only}</KvRow>{/if}
+    {#if way.only}<KvRow label="Audience" keyWidth={KEY}>{way.only}</KvRow>{/if}
     {#if way.lane}<KvRow label="Lane" keyWidth={KEY}>{way.lane}</KvRow>{/if}
     {#if way.tested}
       <KvRow label="Tested" keyWidth={KEY}>
@@ -139,7 +131,7 @@
       {#if way.address}
         <span class="flex min-w-0 items-center gap-1">
           <span class="break-all font-mono text-[13px]">{way.address}</span>
-          <CopyButton value={way.address} label="Copy address" />
+          <CopyButton value={way.address} label="Copy address" class="size-11 sm:size-8" />
         </span>
       {:else}
         <span class="text-muted-foreground">Not known</span>
@@ -154,10 +146,7 @@
     <div class="border-border/70 border-t px-4 py-3 sm:px-[18px]">
       <h4 class="text-muted-foreground m-0 mb-2 text-xs font-medium">{WAYS_WORDS.seenFrom}</h4>
       <ul
-        class={cn(
-          'm-0 grid list-none gap-x-4 gap-y-1.5 p-0 md:grid-cols-2',
-          way.kind === 'address' ? 'xl:grid-cols-1' : 'xl:grid-cols-4',
-        )}
+        class="m-0 grid list-none gap-x-4 gap-y-1.5 p-0 md:grid-cols-2 xl:grid-cols-4"
         data-testid="address-seen"
       >
         {#each way.seen as s (s.country)}
@@ -184,52 +173,38 @@
 
 {#snippet buttons()}
   <div class="border-border/70 flex flex-wrap items-center gap-2 border-t px-4 py-3 sm:px-[18px]">
-    {#if actions.replace}
-      <Button size="sm" disabled={busy} onclick={actions.replace}>Replace</Button>
-    {/if}
+    {#if forms}<CopyButton value={forms.main} label="Copy address" class="size-11 sm:size-8" />{/if}
     {#if actions.putInUse}
-      <Button size="sm" disabled={busy} onclick={actions.putInUse}>Put in use</Button>
-    {/if}
-    {#if actions.test}
-      <Button size="sm" variant={actions.putInUse ? 'outline' : 'default'} onclick={actions.test}>
-        Test it
+      <Button size="sm" variant="outline" disabled={busy} onclick={actions.putInUse}>
+        Review spare
       </Button>
     {/if}
-    {#if actions.keep}
-      <Button size="sm" onclick={actions.keep}>Keep as a spare</Button>
+    {#if actions.test}
+      <Button size="sm" variant="outline" onclick={actions.test}>Test it</Button>
     {/if}
-    {#if actions.front}
-      <Button size="sm" onclick={actions.front}>{WAYS_WORDS.frontThis}</Button>
+    {#if actions.keep}
+      <Button size="sm" variant="outline" onclick={actions.keep}>Keep as a spare</Button>
     {/if}
     {#if actions.check}
       <Button size="sm" variant="outline" disabled={actions.checking} onclick={actions.check}>
         {actions.checking ? 'Checking…' : 'Check now'}
       </Button>
     {/if}
-    {#if actions.retire}
-      <Button size="sm" variant="ghost" disabled={busy} onclick={actions.retire}>Retire</Button>
-    {/if}
-    {#if actions.deleteNow}
-      <Button size="sm" variant="ghost" class="text-destructive" onclick={actions.deleteNow.run}>
-        {actions.deleteNow.label}
-      </Button>
-    {/if}
-    {#if actions.replaceNow || actions.takeOut || actions.appCheck}
+    {#if actions.replace || actions.replaceNow || actions.retire || actions.deleteNow || actions.takeOut || actions.appCheck}
       <DropdownMenu.Root>
         <DropdownMenu.Trigger>
           {#snippet child({ props })}
-            <Button
-              {...props}
-              size="icon"
-              variant="ghost"
-              class="size-8"
-              aria-label="More for this address"
-            >
-              <Ellipsis aria-hidden="true" />
+            <Button {...props} size="sm" variant="outline">
+              Address actions <ChevronDown aria-hidden="true" />
             </Button>
           {/snippet}
         </DropdownMenu.Trigger>
         <DropdownMenu.Content align="end" class="w-60">
+          {#if actions.replace}
+            <DropdownMenu.Item disabled={busy} onSelect={actions.replace}>
+              Replace
+            </DropdownMenu.Item>
+          {/if}
           {#if actions.replaceNow}
             <DropdownMenu.Item disabled={busy} onSelect={actions.replaceNow}>
               Replace now, it is blocked
@@ -241,6 +216,16 @@
           {#if actions.takeOut}
             <DropdownMenu.Item disabled={busy} onSelect={actions.takeOut}>
               Take out of use, keep as a spare
+            </DropdownMenu.Item>
+          {/if}
+          {#if actions.retire}
+            <DropdownMenu.Item variant="destructive" disabled={busy} onSelect={actions.retire}>
+              Retire
+            </DropdownMenu.Item>
+          {/if}
+          {#if actions.deleteNow}
+            <DropdownMenu.Item variant="destructive" onSelect={actions.deleteNow.run}>
+              {actions.deleteNow.label}
             </DropdownMenu.Item>
           {/if}
         </DropdownMenu.Content>

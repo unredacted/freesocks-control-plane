@@ -72,7 +72,7 @@ export type WayState = 'in_use' | 'spare' | 'replacing' | 'retiring';
 
 /** One state per address, as a pill. */
 export const WAY_STATES: Record<WayState, { label: string; kind: PillKind }> = {
-  in_use: { label: 'In use', kind: 'ok' },
+  in_use: { label: 'Published', kind: 'muted' },
   spare: { label: 'Spare', kind: 'info' },
   replacing: { label: 'Replacing', kind: 'warn' },
   retiring: { label: 'Retiring', kind: 'muted' },
@@ -226,7 +226,7 @@ export function sinceWords(state: WayState, e: SinceEdge, now: number): string {
   return shortAge(now - Date.parse(from));
 }
 
-/** "In use for 6 d", "Retiring, deleted in 3 h", for the address panel. */
+/** "Published for 6 d", "Retiring, deleted in 3 h", for the address panel. */
 export function stateLine(state: WayState, e: SinceEdge, now: number): string {
   if (state === 'retiring') return retiringWords(e, now).line;
   return `${WAY_STATES[state].label} for ${sinceWords(state, e, now)}`;
@@ -661,10 +661,8 @@ export const WAYS_WORDS = {
   allCountries: 'All countries',
   diagramLabel: 'How members reach this node, from each checked country',
   direct: 'Direct',
-  every: 'Every address',
   add: 'Add an address',
   frontThis: 'Front this node',
-  noAddress: 'No address yet. Add one, or wait for setup to make the first.',
   noTransport: 'This node has no transport FCP can front yet.',
   noCountries: 'No country checks yet. Lines turn green, amber or red once a country is checked.',
   pickOne: 'Pick a way in to see it here.',
@@ -673,7 +671,7 @@ export const WAYS_WORDS = {
   change: 'Change',
   trusted: 'Trusted addresses',
   spread: 'Spread members over the addresses',
-  spareReady: (address: string) => `Spare ready: ${address} takes over in about a minute.`,
+  spareReady: (address: string) => `Tested spare available: ${address}.`,
   spareUntested: (address: string) => `Spare ${address} waits for a test before it can take over.`,
   importExisting: 'Bring in an address you already run',
   directNotGiven:

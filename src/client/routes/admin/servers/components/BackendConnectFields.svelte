@@ -45,6 +45,9 @@
   const tierPicks = new Map<string, string[]>();
   function switchType(type: BackendFormValues['backend']) {
     tierPicks.set(v.backend, v.allowedTierIds);
+    if (nameIn === 'advanced' && v.slug === v.backend + '-primary' && v.name === v.slug) {
+      v.name = v.slug = type + '-primary';
+    }
     v.backend = type;
     v.allowedTierIds = tierPicks.get(type) ?? [];
   }

@@ -27,6 +27,29 @@ function createRouter() {
   let entryId = 'init';
   const scrollPositions = new Map<string, number>();
 
+  // Keep positions in memory. Entry IDs are unique, but their sequence numbers
+  // are not distances after going back and pushing a new branch of history.
+  const positions = new Map<string, number>();
+  let position = 0;
+  type Guard = (proceed: () => void) => void;
+  const guards = new Set<Guard>();
+  function beforeNavigate(guard: Guard) {
+    guards.add(guard);
+    return () => {
+      guards.delete(guard);
+    };
+  }
+  function request(proceed: () => void) {
+    // A nested editor (e.g. a dialog) gets first refusal.
+    const pending = [...guards];
+    function next() {
+      const guard = pending.pop();
+      if (guard) guard(next);
+      else proceed();
+    }
+    next();
+  }
+
   if (typeof window !== 'undefined') {
     history.scrollRestoration = 'manual';
     const initialState = history.state as { fsEntry?: string } | null;
@@ -36,9 +59,34 @@ function createRouter() {
       history.replaceState({ fsEntry: entryId }, '', window.location.href);
     }
 
+    positions.set(entryId, position);
+    let returning: { delta: number; id: string } | null = null;
+    let approved: string | null = null;
     window.addEventListener('popstate', (e) => {
+      const target = (e.state as { fsEntry?: string } | null)?.fsEntry ?? 'init';
+      const destination = positions.get(target);
+      // popstate cannot be canceled. Return to the editor's real entry before
+      // asking, then replay exactly this traversal on Discard. Stay preserves
+      // both the URL and the forward stack without pushing a dummy entry.
+      if (returning !== null && target === entryId) {
+        const { delta, id } = returning;
+        returning = null;
+        request(() => {
+          approved = id;
+          history.go(delta);
+        });
+        return;
+      }
+      const replay = target === approved;
+      approved = null;
+      if (!replay && guards.size && destination !== undefined && destination !== position) {
+        returning = { delta: destination - position, id: target };
+        history.go(-returning.delta);
+        return;
+      }
       scrollPositions.set(entryId, window.scrollY);
-      entryId = (e.state as { fsEntry?: string } | null)?.fsEntry ?? 'init';
+      entryId = target;
+      position = destination ?? 0;
       pathname = window.location.pathname;
       search = window.location.search;
       const y = scrollPositions.get(entryId) ?? 0;
@@ -54,11 +102,20 @@ function createRouter() {
    * (a drawer opening via `?edge=`), which App.svelte does not remount.
    */
   function navigate(to: string, opts: { replace?: boolean; scroll?: boolean } = {}) {
+    if (guards.size && new URL(to, window.location.origin).href !== window.location.href) {
+      request(() => applyNavigation(to, opts));
+      return;
+    }
+    applyNavigation(to, opts);
+  }
+
+  function applyNavigation(to: string, opts: { replace?: boolean; scroll?: boolean }) {
     if (opts.replace) {
       history.replaceState({ fsEntry: entryId }, '', to);
     } else {
       scrollPositions.set(entryId, window.scrollY);
       entryId = `${loadNonce}-${++entrySeq}`;
+      positions.set(entryId, ++position);
       history.pushState({ fsEntry: entryId }, '', to);
     }
     const url = new URL(to, window.location.origin);
@@ -79,6 +136,7 @@ function createRouter() {
       return new URLSearchParams(search);
     },
     navigate,
+    beforeNavigate,
   };
 }
 

@@ -11,6 +11,7 @@
    *
    * Props: id?: string   the card's element id (the page's "Add a country" scrolls to it)
    */
+  import PendingChanges, { type ChangeLine } from './PendingChanges.svelte';
   import ArrowDown from '@lucide/svelte/icons/arrow-down';
   import ArrowUp from '@lucide/svelte/icons/arrow-up';
   import X from '@lucide/svelte/icons/x';
@@ -31,6 +32,7 @@
   import type { CensoredCountry } from '@shared/contracts/admin';
   import CountryPicker from '../components/CountryPicker.svelte';
   import { edgesPaths } from '../lib/routes';
+  import { ENTRY_IDS } from './fields';
   import {
     CHECK_SWITCHES,
     movedCountry,
@@ -49,7 +51,26 @@
   let picked = $state<string[]>([]);
   const rows = $derived(draft ?? list.data?.countries ?? []);
   const max = $derived(list.data?.max ?? 40);
-  const dirty = $derived(draft !== null);
+  const changes = $derived.by(() => {
+    const before = list.data?.countries ?? [];
+    const lines: ChangeLine[] = [];
+    if (!draft) return lines;
+    const order = (items: CensoredCountry[]) => items.map((r) => r.code).join(', ') || 'None';
+    if (order(rows) !== order(before))
+      lines.push({ label: 'Countries in order', from: order(before), to: order(rows) });
+    for (const row of rows) {
+      const old = before.find((r) => r.code === row.code);
+      for (const sw of CHECK_SWITCHES) {
+        if (row[sw.key] !== old?.[sw.key])
+          lines.push({
+            label: `${countryName(row.code, 'en')} · ${sw.label}`,
+            from: !old ? 'Not listed' : old[sw.key] ? 'On' : 'Off',
+            to: row[sw.key] ? 'On' : 'Off',
+          });
+      }
+    }
+    return lines;
+  });
   // The old settings can together hold more than the list's cap: the seed then
   // leaves them in place, and the operator trims the list here before saving.
   const overCap = $derived(rows.length > max);
@@ -83,7 +104,7 @@
   <CardContent class="space-y-4 text-sm">
     {#if list.isPending}
       <Skeleton class="h-24 w-full" />
-    {:else if list.isError}
+    {:else if list.isError && !list.data}
       <p class="text-destructive">Could not load the list: {apiErrorMessage(list.error)}</p>
     {:else}
       {#if list.data && !list.data.stored}
@@ -109,7 +130,10 @@
         "Check SNIs from inside" runs checks on other people's machines in that country, often home
         connections. Whoever runs one sees the address and the SNI. Turn it on only where that is
         acceptable. The checks are described under
-        <Link href={edgesPaths.settings({ group: 'snis' })} class="underline underline-offset-2">
+        <Link
+          href={edgesPaths.settings({ field: ENTRY_IDS.sniChecksInside })}
+          class="underline underline-offset-2"
+        >
           SNIs
         </Link>.
       </p>
@@ -183,16 +207,19 @@
         bind:value={picked}
         onchange={(next) => add(next[0])}
       />
-      <div class="flex justify-end gap-2">
-        {#if dirty}
-          <Button variant="ghost" onclick={() => (draft = null)} disabled={save.isPending}>
-            Undo changes
-          </Button>
-        {/if}
-        <Button onclick={() => save.mutate(rows)} disabled={!dirty || overCap || save.isPending}>
-          {save.isPending ? 'Saving…' : 'Save countries'}
-        </Button>
-      </div>
     {/if}
   </CardContent>
 </Card>
+<PendingChanges
+  label="Censored countries"
+  {changes}
+  invalid={!!changes.length && overCap}
+  note="Saving updates the full list, including the checks enabled for each country."
+  saving={save.isPending}
+  error={save.isError ? apiErrorMessage(save.error) : null}
+  onDiscard={() => {
+    draft = null;
+    save.reset();
+  }}
+  onSave={() => save.mutate(rows)}
+/>

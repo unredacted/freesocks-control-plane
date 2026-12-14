@@ -75,6 +75,7 @@
   import AdvancedTab from '../../servers/node/AdvancedTab.svelte';
   import Card from '../../servers/ui/Card.svelte';
   import Chip from '../../servers/ui/Chip.svelte';
+  import { resultsBack } from '../../servers/lib/nodeFilter.svelte';
   import PageHeader from '../../servers/ui/PageHeader.svelte';
   import RunProgress from '../../servers/components/RunProgress.svelte';
   import { runAttentionCall } from '../lib/attentionCalls';
@@ -121,7 +122,7 @@
       { replace: true },
     );
   });
-  const back = { href: serversPaths.nodes({ show: 'by-hand' }), label: 'Nodes' };
+  const back = resultsBack() ?? { href: serversPaths.nodes({ show: 'by-hand' }), label: 'Nodes' };
 
   const edgesQ = relayEdgesQuery({
     slug: () => slug,

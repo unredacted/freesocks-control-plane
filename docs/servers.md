@@ -597,19 +597,22 @@ The role repository implements this; FCP only describes it.
 
 `/admin/setup` (`src/client/routes/admin/servers/setup/`): the first-run flow, a step dialog that
 is the whole page (no admin header or menu behind it, `StepDialog` `page`) with five steps on its
-rail and one primary button each. It opens on its own after sign-in
-while no backend exists (once per tab, `setupAutoOpen.svelte.ts`). The Overview links here
-without a step so the wizard can resume an unfinished setup. A closed tab keeps
-its place: the step and step 2's picks are in the URL (`?step=&backend=&modes=&list=&dns=&zone=&adopt=`; the
-embedded Add a node keeps its own under `?nodeStep=&server=&mode=&name=`), and with no step the
+progress menu. It opens on its own after sign-in while no backend exists (once per tab,
+`setupAutoOpen.svelte.ts`). Overview, empty Nodes and empty Backends link here. With an
+existing backend, Add a backend keeps the shorter connection dialog. **Continue setup** on
+Nodes and Backends opens `/admin/setup?backend=<slug>` for an unfinished backend. Backends
+keeps global logging and egress settings under **Show logging and egress settings for all
+backends** until an active Remnawave backend is set up. A closed tab keeps its place. The
+step and step 2's picks are in the URL (`?step=&backend=&part=&modes=&list=&dns=&zone=&adopt=`).
+Add a node uses `?nodeStep=&server=&mode=&name=`. With no step the
 flow opens on the first one not done (`setupModel.ts` `resumeStep`: no backend -> 1, not set up ->
 2, set-up running or stopped -> 3, no node -> 4, else 5).
 
 1. **Connect your backend.** Choose Remnawave or Outline and test the connection. The test
    saves nothing. Review the host, name and access for new keys, then choose **Add backend**.
    Back keeps the inputs and requires another test. Advanced includes the name and slug
-   (both default to `remnawave-primary`), place, map, priority, key cap and tiers. Outline
-   goes straight to Done. The shared connection step (`setup/ConnectStep.svelte`) offers
+   (both default to `remnawave-primary` or `outline-primary`), place, map, priority, key cap and tiers. Outline
+   goes straight to Done without changing the default mode. The shared connection step (`setup/ConnectStep.svelte`) offers
    **Let FCP manage backends** only on first run with Remnawave. It starts checked.
    Saving with consent calls `POST {slug}/manage-consent`, which turns on
    `servers.manage.observe` and `servers.manage.enabled` across supported backends,
@@ -618,20 +621,21 @@ flow opens on the first one not done (`setupModel.ts` `resumeStep`: no backend -
    both settings. A failed read or consent request leaves the backend saved.
    Adoption is separate. Confirm the slug before continuing with an existing fleet.
    If the backend requires adoption at setup time, a typed confirmation is also available there.
-2. **How members connect.** The seeded modes as cards (`MEMBER_CARDS`): `privacy-reality`
-   (recommended), `freedom-ws` (needs a provider account) and `freedom-reality` (needs a load
-   balancer account); `freedom-xhttp` under **More modes**. Each card carries the mode catalogue's own
-   name (`setupNames.ts`, the name Connection modes shows, renames included). A WebSocket pick
-   also asks for the DNS account and zone its nodes get their hostnames in
-   (`components/OriginDnsFields.svelte`, the setup form's own fields; "Add a DNS account" when
-   there is none), kept in the URL as `?dns=&zone=` and sent as the run's `originDns`: without it
-   a WebSocket node's setup stops at `servers.origin_hostname_missing`. A REALITY pick asks for its SNI list inline: one the deployment has, or a cover
-   site and SNIs typed here. There is no default cover site or SNI anywhere. Making it turns on
-   `edge.sni.enabled` (`PATCH edges/sni/config`) and calls `POST edges/sni/start-list`, which
-   makes the list and its SNIs in one write (no SNI usable: refused, no empty list left) and
-   starts their check at once (`cronGates.sniQualifyNow`, the `sni-qualify` lease; a run already
-   going is looked at again every 20 s, ten times). The step goes on once one SNI has passed: the
-   set-up run needs a usable one (`servers.family_empty`).
+2. **How members connect.** Choose one or more routes. Direct uses `privacy-reality`, a CDN
+   uses `freedom-ws` and a load balancer uses `freedom-reality` or `freedom-xhttp` under **More
+   modes**. Each route shows its current catalog name. Choosing routes makes no writes.
+   Requirements stay inside step 2, with names before DNS when both are needed.
+   - **Server names** (`part=names`). For REALITY, choose an enabled SNI list or enter a cover
+     site. There is no default site or name. Selecting a list shows its checks. If checks are
+     off, **Enable checks** turns on `edge.sni.enabled` for all lists. New lists show a review
+     before saving, including any switch changes (`PATCH edges/sni/config`). Pasted names and
+     the list are saved together (`POST edges/sni/start-list`), then checked immediately.
+     **Find names** offers to enable discovery if needed, save a list and read its site's
+     certificate. A failed search leaves the saved list available. Review selected candidates
+     before adding them. At least one active name must pass before continuing.
+   - **DNS zone** (`part=dns`). WebSocket nodes need a DNS account and zone for their
+     hostnames. Add an account if needed. **Refresh zones** requests an updated catalog.
+     The selected account and zone stay in `?dns=&zone=` and become the run's `originDns`.
 3. **Review and set up.** Review the backend, profile, modes, SNI lists and any DNS zone.
    **Allow changes** turns on management writes if needed. **Set up** sends
    `POST {slug}/setup`. The current step, progress and any reason for stopping appear
@@ -643,7 +647,8 @@ flow opens on the first one not done (`setupModel.ts` `resumeStep`: no backend -
 5. **Provider addresses** (optional). Choose **Skip for now** to finish, or add a provider
    account and front a node through the same dialogs as Overview and Nodes.
 
-**Done.** `POST /api/v1/admin/connection-modes/served-default` (`setupFlow.finish`, settings
+**Done.** For Remnawave, review the default mode and choose **Apply default** or **Skip**.
+Only **Apply default** calls `POST /api/v1/admin/connection-modes/served-default` (`setupFlow.finish`, settings
 scope): the default becomes the first mode, in catalog order, that members can get and that a
 read says a node serves (`lib/setupFlow.ts` `pickServedDefault` over
 `lib/remnawavePlacement.ts` `servedNodeCounts`). An unread pool never counts (availability lets
@@ -1925,16 +1930,15 @@ script to that file. A POSIX `sh` script, `set -eu`, which:
 
 ### Operator steps
 
-1. Servers -> Nodes -> Add -> **Add a node**: pick the mode, then name the node (and give its
-   public IPv4 if the server is behind NAT).
-2. On **Run**, keep **On the machine**. For a WebSocket node give the email for its certificate
-   and press **Make the code**; for any other node the code is made as the tab opens.
-3. On a fresh Debian 12 or 13 server with a public address, paste the line within 30 minutes.
-   Logged in as root (a fresh server often has no `sudo`)? Leave out `sudo`. A code works once: if it expired or was already used, press **Make
-   a new code** and run the new line.
-4. Press **I ran it**. The rail says "code used HH:MM" once the installer traded the code; the
-   Online step follows the node until members can get it, as with Ansible. The dialog can be
-   closed; the node page shows the same stages.
+1. In Servers → Nodes, choose **Add a node** and **A new machine**. Select the backend
+   and mode, then name the node. Give its public IPv4 if the server is behind NAT.
+2. On **Install**, choose **On the machine**. A WebSocket node can supply a certificate email.
+   Review the target and press **Create code**. Opening the step never creates a code.
+3. On a fresh Debian 12 or 13 server with a public address, paste the command within 30 minutes.
+   Leave out `sudo` if logged in as root. If the code expired unused, choose **Make a new code**
+   and copy the new command. If the installer used it, wait for the machine to connect.
+4. Choose **Track activation** or wait for the node to register. The activation step distinguishes
+   registration, approval and member access. The node page shows progress after registration.
 5. The token the code became is on **API tokens** as "Node role: <name> on <backend>
    (installer)". Revoking it cuts the node role off on that machine.
 
@@ -2131,7 +2135,7 @@ section, docs/edges.md "Admin section"):
 | Tab       | Path                                                                                                                                                                                                 | What                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Overview  | `/admin/servers`                                                                                                                                                                                     | Below ("The Overview"): verdict, figures, ONE Action needed list, nodes, countries, Getting started (`?protect=1`: Front a node, `?run=<id>`: its Run step, `?account=new`: Add a provider account).                                                                                                                                                                                                                                                                                                                                    |
-| Nodes     | `/admin/servers/nodes[?backend=<slug>][&show=][&sort=][&columns=technical][&add=backend]`                                                                                                            | Below. Every node of every backend in one table, worst first, above the backend list. **Technical details** (Columns menu) is the old All origins. An origin's details are at `/admin/servers/origins/<slug>/details`.                                                                                                                                                                                                                                                                                                                  |
+| Nodes     | `/admin/servers/nodes[?backend=<slug>][&show=][&sort=][&columns=technical][&add=backend]`                                                                                                            | Below. Every node of every backend in one table, worst first, above the backend list. **Technical details** (View menu) is the old All origins. An origin's details are at `/admin/servers/origins/<slug>/details`.                                                                                                                                                                                                                                                                                                                     |
 | Countries | `/admin/servers/countries[/<CC>][?tab=]`, `/admin/servers/countries/reachability`, `/admin/servers/countries/lists`                                                                                  | Sub-views Countries, Reachability and Country lists (below, "Countries and Reachability").                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | SNIs      | `/admin/servers/snis[?country=][&sni=]`, `/admin/servers/snis/lists[/<slug>]`                                                                                                                        | **SNIs**: Action needed, then every SNI seen from one country as Preferred / Usable / Blocked, one pill each, a cell per censored country (`?sni=` opens one in a sheet). **SNI lists**: each list as a card with the transports using it, and one list's page. Over both: Find more SNIs (`?find=1[&list=\|&network=]`, a step dialog) (the SNI settings are a group of Settings -> Advanced). The old `/snis/ports`, `/snis/find[/<network>]`, `/snis/settings`, `/snis/checks` and `?settings=1` redirect. docs/edges.md "The page". |
 | Providers | `/admin/servers/providers[/<id>]`, `/admin/servers/providers/templates`                                                                                                                              | Account cards (pill, In use with spares, this month against its limit; `?add=1` adds one, `?front=1&account=` makes a test address), one account (`?tab=overview                                                                                                                                                                                                                                                                                                                                                                        | locations | settings`, docs/edges.md), and all templates (under More). |
@@ -2142,22 +2146,30 @@ section, docs/edges.md "Admin section"):
 `/admin/servers` (`edges/simple/EdgesHome.svelte`) answers "is anything wrong, and what do I do?"
 from what the other tabs already read. The pure parts are `servers/overview/fleetModel.ts` (the
 hero, the Nodes card, the country cards, Getting started, the top bar) and
-`servers/overview/overviewModel.ts` (the Action needed rows), both unit-tested. A figure not known
-is left out, never shown as 0. Top to bottom:
+`servers/overview/overviewModel.ts` (the Action needed rows), both unit-tested. `servers/overview/dataAge.ts`
+dates the contributing snapshots. Missing figures are marked unknown or left out.
 
 - **First visit.** An empty fleet has one prompt to connect a backend or continue setup.
   Both lead to `/admin/setup` so a partially configured backend resumes at the right step.
   A failed backend read never triggers first-run guidance.
-- **Fleet summary.** The headline gives nodes online and people connected. The status line
-  leads with the most urgent condition. Refresh uses the oldest read behind the figures.
-  Fronted nodes, traffic today (from 00:00 UTC) and countries with a block appear when
-  applicable. The country figure counts only countries with evidence. A known block
-  takes priority over a healthy summary. Planned restarts use the same rules as Nodes
-  and stay out of the outage count.
-- **Action needed.** The Overview shows all critical groups or the top remaining issue.
-  Review opens the fix and affected items for a group. “Show all” expands the rest of
-  the queue. Empty queues disappear. A failed read keeps its retry action.
-- **Nodes and country checks.** Two linked lists sit side by side on wide screens. The
+- **Fleet summary.** The headline gives nodes online and people connected. The oldest
+  backend reading comes from the returned trees’ successful observations and any older
+  contributing people or traffic samples. After an hour the summary shows last known
+  figures with their timestamp. **Data sources** names each backend and distinguishes
+  observations, failed attempts, provider account tests and cache reads. Inactive backends
+  are excluded. **Reload overview** reads saved data. **Refresh backend** makes the
+  rate-limited read of one active, observable backend with `admin:servers:read`.
+  Incomplete reads mark affected figures partial or unknown and keep retries available.
+  The country figure counts only countries with evidence. Planned restarts stay out of
+  the outage count.
+- **Needs attention.** Within each severity, delivery loss comes before maintenance.
+  The Overview shows all critical groups or the first warning. Review opens the affected
+  items and their next checks. A held replacement links to the node’s **Ways in** tab,
+  where **Automatic replacement is held** contains **Resume**. Notes expand separately.
+  Critical issues have a compact Fleet panel with links to Nodes and Countries, a common
+  diagnosis when one applies and traffic today when available.
+- **Nodes and country checks.** On a quiet fleet or with **24 h history** open, the
+  two linked lists sit side by side on wide screens. The
   first five nodes show the most urgent cause and a short next step in place of routine
   metadata. Where every node needs a config profile or every node needs a transport,
   the fix appears once above the rows and each row identifies its backend. Healthy rows
@@ -2188,24 +2200,26 @@ a node is fronted. It offers the next task (choose countries, connect an account
 a node), with the readiness checklist under “View requirements”.
 
 **One problem count.** The Overview and the fleet chip on the other tabs count
-the same groups, including notes and excluding “For later”. The verdict highlights the
+the same critical and warning groups. Notes and “For later” are separate. The verdict highlights the
 highest priority condition using the same `fleetModel.ts` `actionSummary`. Both the Overview and the
 top bar build that list with `servers/lib/actionNeeded.svelte.ts` from the same cached queries
-(each renders one `BackendFeed` per backend), never a second way of counting; the chip's dots
+(each renders one `BackendFeed` per active observable backend), never a second way of counting; the chip's dots
 are still one per node. With an empty queue, red or amber nodes still give
 “Check nodes” and a matching severity on the Overview. An incomplete check reads “Not all read”. `fleetModel.test.ts` "one problem count" pins it.
 
 **One node count.** The headline and offline verdict use `fleetModel.ts` `fleetNodeCounts`
-over the Nodes card’s own rows (`buildNodeRows`). Every listed row counts, an origin
+over the Nodes card’s own rows (`buildNodeRows`). Every listed Overview row counts, an origin
 added by hand included. A panel node is online when its panel says so (a switched-off node is
 listed, never offline); an origin added by hand by its checks (green or amber online, red
-offline); a node or origin of a panel that could not be read is listed but neither, and with
-nothing known the hero says "Node status could not be read". `nodesTable.test.ts` "one node
+offline); a failed read retains the dated snapshot if one exists, marked partial. Without a
+snapshot its status is unknown. `nodesTable.test.ts` "one node
 count" and the Overview test pin it.
 
 **The top bar** (`components/ServersTopbar.svelte`, above the tab bar on every Servers page):
-the search (⌘K or Ctrl+K: nodes, censored countries, addresses, `fleetModel.ts` `searchFleet`)
-appears beside the page title on Overview. On other tabs it sits beside a fleet chip, which opens
+Servers puts the main admin navigation in a menu to leave room for the inventory. On phones
+the six section links share a selector named for the current section. Search (⌘K or Ctrl+K)
+finds nodes, censored countries and addresses (`fleetModel.ts` `searchFleet`).
+Outside Overview it sits beside a fleet chip, which opens
 the Overview when something is listed, else Nodes. Its fleet is
 `servers/lib/fleet.svelte.ts` (the Nodes table's rows).
 
@@ -2225,12 +2239,15 @@ The Settings tab has four sub-views, a row of chips under the tab bar
   spending limit" reads the provider accounts' caps (`spendSummary`) and links to Providers, as
   each account sets its own. `?field=<id>` scrolls to a line and marks it: the Overview, Nodes, the
   Egress card and alerts (`adminPaths.settings({ field })`) link there.
-- **Advanced** (`/admin/servers/settings/advanced`, `edges/EdgesSettings.svelte`): every other
-  knob, in groups that start folded (a head with the group, how many settings it holds and how many
-  are changed, one sentence), with a search and "Show changed only". A search opens every group
-  with a match and shows only what matches; an Everyday line that matches is named with a link
-  ("On Everyday: Retiring time"). `?group=` opens one group; `?field=` opens its group and scrolls
-  to it. Two groups came from other tabs: **Countries** (the censored-country list and Delivery,
+- **Advanced** (`/admin/servers/settings/advanced`, `edges/EdgesSettings.svelte`) indexes the
+  settings by topic. Search and "Show changed only" link to individual settings, including
+  their Everyday controls. `?group=` opens one topic and `?field=` opens its section, scrolls
+  to the field and marks it. Only the selected editor mounts. For grouped edits the pending
+  bar shows the scope and a preview. Review & save (Ctrl or Command + Enter) lists all changes
+  before submission. A failed save leaves the draft in the editor. Leaving a dirty editor via a
+  tab, link, Back or Forward offers Stay or Discard. Reload and close use the browser’s native
+  warning. Drafts stay in memory and the review never displays write-only values.
+  Two groups came from other tabs: **Countries** (the censored-country list and Delivery,
   `settings/CensoredCountriesCard.svelte`, `settings/CountryDeliveryCard.svelte`) and **SNIs**
   (testing new SNIs with FCP's client check, lists with a site per SNI, Checks from inside, Finding
   SNIs and the numeric `edge.sni.*` knobs: `settings/SniSwitches.svelte`,
@@ -2254,33 +2271,43 @@ The Settings tab has four sub-views, a row of chips under the tab bar
 
 #### Add a node
 
-Nodes -> Add -> **Add a node** (`components/AddNodeDialog.svelte`, pure logic in
-`servers/lib/addNodeFlow.ts` and `servers/lib/handToRole.ts`) is a step dialog; every step is in
-the URL (`?add=node&step=&server=&mode=&name=`), so a reload or a closed dialog resumes it.
+**Add a node** opens a choice of a new machine, an existing backend node or a manual address
+(`components/NodeStartDialog.svelte`). Backend setup and permission links open in another tab.
+Return and choose **Check again**. A manual origin works without a backend.
 
-1. **What it serves**: the mode (and the backend when there are several). A mode the backend has
-   not placed yet cannot be picked.
-2. **Name**: the node role's rule (3 to 30 lowercase letters and digits, single hyphens) and,
-   behind NAT, the machine's public IPv4 (`node_public_address`).
-3. **Run**. "With Ansible" mints a token for this node only (`admin:edges:register` with the
-   registration boundary of this backend and this name, no expiry, shown once; "Use my existing
-   token" skips it and links the same token on the Tokens page), then prints the playbook vars
+**A new machine** opens `components/AddNodeDialog.svelte` (logic in `servers/lib/addNodeFlow.ts`
+and `servers/lib/handToRole.ts`). Its URL (`?add=node&step=&server=&mode=&name=`) resumes the step.
+Closing during installation or activation also offers **Resume** on the same Nodes page.
+Only these URL fields are kept. Enter any public address or certificate email again before
+requesting another command. Changing backend or mode drops the displayed command and ignores
+pending replies. Previously copied codes retain their original scope and expiry.
+
+1. In **Connection mode**, choose a mode that the backend has placed in a pool.
+2. In **Name**, use 3 to 30 lowercase letters and digits with single hyphens. Behind NAT,
+   supply the machine's public IPv4 (`node_public_address`).
+3. In **Install**, choose **With Ansible** or **On the machine**. For Ansible, create a token
+   scoped to this backend and node name (`admin:edges:register`, no expiry, shown once) or
+   select **Use my existing token**. The dialog shows the playbook variables
    (`fcp_api_url`, `fcp_api_token` from `vault_fcp_api_token`, `fcp_remnawave_panel_slug`, and
    `remnawave_caddy_email` for a WebSocket node), one inventory line and the exact
-   `ansible-playbook ... -e operation_mode=deploy -e node_mode=... -e node_name=...` run. "On the
-   machine" is the one-line installer (§ Installing a node with one line), shown only while a node
-   role release is pinned (`src/shared/nodeRoleRelease.ts`), and then first: a single-use code
-   for this backend, mode and name (with the public address, and for a WebSocket node the
-   certificate email it asks for first), the `curl ... | sudo sh -s -- FSE-...` line with Copy
-   and the hint to leave out `sudo` as root, "Expires at HH:MM" and **Make a new code**. The code is never in the URL; once the installer
-   trades it, the line and the rail say "code used HH:MM".
-4. **Online**: five stages in plain words (the node called in, fetched its setup, checked the
-   machine, FCP's app check, members can get it), the same list the node page shows while the
-   node is on its way. A direct node ends on its approval; a fronted one on "Front this node".
+   `ansible-playbook ... -e operation_mode=deploy -e node_mode=... -e node_name=...` run.
+   **On the machine** is the default when a node role release is pinned
+   (`src/shared/nodeRoleRelease.ts`). Choose **Create code** to get a single-use command
+   for this backend, mode and name with any public address and WebSocket certificate email
+   supplied. The code stays out of the URL. The command disappears when used or expired.
+4. **Activation** follows registration, configuration download, the machine check, the app
+   check and member access. For a direct node, review and approve the addresses. For a
+   fronted node, continue with **Front this node**. The node page tracks the same stages.
 
-"Other ways" holds **Add by hand** (one node row on the backend, for a machine the role does not
-run) and **Adopt**. The latter returns to the Nodes list, where each eligible node has an
-**Adopt** action. It keeps the backend and sort, clearing filters only if they hide all eligible nodes.
+**An existing backend node** returns to the Nodes list for the chosen backend. Sorting stays
+in place. Search and filters clear only if they hide all eligible nodes. **Adopt** reviews the
+mode, address selection and any fixed origin hostname before confirmation. The node becomes
+live in FCP immediately. The admin still maintains the machine.
+
+**An address I manage myself** opens the same form as `?add=origin`. A manual origin requires
+the operator to distribute client settings. The review shows the permanent slug, target and
+optional listeners. Creating it publishes nothing. **Add a backend record** is separate, for a
+machine already configured but missing from the backend.
 
 #### Words
 
@@ -2295,7 +2322,7 @@ transport's tag, a uuid, a code) show only on a node's Advanced tab, in mono.
 | An inbound or listener                | **Transport**                                                                                                                  | listener, inbound, tag, port (as its name) |
 | A provider load balancer or CDN front | **Address**                                                                                                                    | edge                                       |
 | A node behind provider addresses      | **Fronted**; the actions **Front a node** and **Stop fronting**                                                                | protected, protect                         |
-| published / standby / draining        | **In use** / **Spare** / **Retiring**                                                                                          |                                            |
+| published / standby / draining        | **Published** (Ways in) / **Spare** / **Retiring**                                                                             |                                            |
 | A rotation or burn                    | **Replace**; for a blocked one "Replace now, it's blocked"                                                                     | rotate, burn                               |
 | Qualified, or a trust override        | **Trusted**; "Trust this account"                                                                                              | qualification                              |
 | Quarantine                            | **Paused for safety**                                                                                                          | quarantine                                 |
@@ -2385,8 +2412,9 @@ node, one per enrolled node whose panel row is gone while it retires, and one pe
 not a backend node row (**Added by hand**: a manual address or a whole server; also a backend node
 no panel lists any more).
 
-The header shows online nodes and people connected (`fleetLine`). **Add a node** opens the
-existing step dialog when a backend can accept a node. Otherwise the page offers the next
+The header shows the number listed and, on wider screens, online nodes and people
+connected (`fleetLine`). **Add a node** opens the
+choice of starting points when a backend can accept a node. Otherwise the page offers the next
 available step, such as **Set up backend**. **More** includes **Add a backend** when it is
 not already on the page, **Front a node** (`?front=1[&backend=&node=]` and `?run=<id>` for
 progress), **Add an origin by hand** (`?add=origin`) and **Read the backends now**. When
@@ -2396,12 +2424,14 @@ backend query fails, retry it above the list while continuing to work with the a
 **All** and **Action needed** show counts for the current backend, layer and search.
 **Filters** selects a backend (`?backend=`) and the other views (`?show=` for Fronted, Direct,
 Retiring or Added by hand). Manual origins remain visible with a backend selected. Press
-`/` to search by node name, machine name, origin slug or label and Escape to clear. Browser
-Back restores the last local search in memory without sending it in a URL. **Columns**
-can hide Checks, Online, Load, Modes or Ways in (kept in this browser only) or reveal
-**Technical details** (`?columns=technical`).
+`/` to search by node name, machine name, origin slug or label and Escape to clear.
+After opening a row, **Back to results**, the Nodes section link and browser Back return
+to the original filters, sort, selected row and scroll position. The search stays in memory
+for that history entry. Direct links and reloads have a plain **Nodes** link.
+**View** can hide Checks, Online, Load, Modes or Ways in (kept in this browser only) or
+reveal **Technical details** (`?columns=technical`).
 
-The backend count jumps to **Backends** below the table. Each row shows the backend's name,
+The backend count expands **Backends** below the table and focuses its heading. Each row shows the backend's name,
 type, node count, last read and number of nodes needing action when available. **Details**
 opens the backend sheet (`BackendSheet.svelte`) with links to connection settings and affected
 nodes, an option to filter the table, backend issues and any port changes. Expand **Setup
@@ -2410,7 +2440,9 @@ and activity** for setup, encrypted twins, mode groups and recent changes.
 The default order puts the most urgent rows first, followed by work in progress, rows with
 no alerts and healthy nodes. Within each group, rows needing action come first and retiring
 nodes come last. The **Node**, **Status** and **Online** headers sort by name, urgency and
-people connected respectively (`?sort=name|online`).
+people connected respectively (`?sort=name|online`). As the table narrows it drops Checks,
+Modes, Load and Ways in, in that order. When only a stacked list fits, the sort menu beside
+the quick filters offers the same three orders.
 
 Each row identifies the node, country, machine name and, when needed, its backend. **Status**
 shows the most urgent issue from the node, its activation stage or the associated addresses.
@@ -2421,9 +2453,9 @@ run offers **Show progress**. Eligible nodes offer **Adopt**.
 
 Technical details add the old All origins columns (origin slug and kind, layers, pool, provider
 check, qualification, delivery, detector, and a row menu with Technical details, Provision an edge
-and Probe now), its filters (Members dark, Quarantined, Nothing published; `?layer=` l4 / l7), the
-"New edge work is paused" banner, the fleet tiles and the Reachability chart. Needs attention and
-Readiness are not repeated there: the Overview lists the same rows and checklist.
+and Probe now) and its filters (Members dark, Quarantined, Nothing published and `?layer=` l4 / l7).
+A pause still shows the warning and the confirmation to resume work. **View** links to the
+fleet Overview and Countries → Reachability for summaries and charts.
 `/admin/servers/origins` (and the older `/admin/edges/advanced/origins`) redirect here with the
 technical details on (`?filter=` becomes `?show=`, `?new=1` becomes `?add=origin`), and
 `/admin/edges` lands on the fronted nodes.
@@ -2454,11 +2486,9 @@ Closing never undoes anything: a backend once added stays, and a setup run keeps
 Backends opens this same dialog for Add a backend; its Edit is the editor with every field on one
 form.
 
-**Add a node** (with changes allowed and the backend set up) writes one node row by hand: name,
-where the backend reaches it, country, the profile it runs and the transports it serves. The
-dialog says first that the node role is the normal way a node arrives (it enrolls the machine;
-FCP writes the row, the addresses and the approval) and that this is for a machine the role does
-not run. Before anything is sent it shows the placement check: the mode groups that list each
+**Add a backend record** (with changes allowed and the backend set up) writes one node row
+for a machine the operator already configured. Review its name, address, port, country, profile
+and transports before confirming. The placement check shows the mode groups that list each
 chosen transport, and what `placements/validate` says about every mode's pool (an empty pool, a
 mode group this backend does not have, a mode group with no transport). The create is the
 ledger's node create (`POST {slug}/nodes`, sent once).
@@ -2482,26 +2512,21 @@ shares with an origin added by hand (`servers/node/NodeShell.svelte`):
   spare and retiring counts describe inventory. The header reports whether subscriptions can
   deliver new configurations. Traffic, modes, recent events and a link to Checks follow.
   Machine and exit details are under Advanced, Identity.
-- **Ways in** (`servers/node/WaysTab.svelte`, words and models in `servers/lib/waysWords.ts`):
-  how members reach the node, drawn (`WaysDiagram`): the checked countries on top, every way in
-  under them (the node's own address when members are given it, then the addresses in use, the
-  spares only while none is in use), the node at the bottom. The tab's number and the card's
-  count the same ways in (`waysInCount`); every way in lists every checked country, an unchecked
-  one as "Not checked yet" (`fillSeen`). A country's line to a way in is
-  coloured by what that country sees of it (reachable, some networks, blocked, not checked yet);
-  "Seen from" in the card head picks one country (`?seen=`). Beside it the open way in
-  (`?address=`, `AddressPanel`): its facts (Tested says when, `testedLine`), how each country sees it with the networks of the
-  newest round ("Blocked on 3 of 5 networks"), and Replace / Check now / Retire (More: Replace
-  now, it is blocked; Check with FCP's app; Take out of use), Put in use or Test it on a spare,
-  Keep as a spare or Delete now on a retiring one, "All details" for the address's full sheet
-  (`?edge=`); the rarer actions share one ⋯ menu beside the buttons. Under them **Every address** (`AddressTable`, Add an address in its head): one row
-  and ONE state each (In use, Spare, Replacing while a replacement of it runs, Retiring), a dot
-  per country, how long (`sinceWords`; a retiring one says what is true now: "ends in 3 h",
-  "stuck 5 h" when its deletion gave up, "deleting 4 min", "ended 2 h ago"); then the settings as rows: Replace automatically, Locations (Change
-  opens adding, options and removing in one dialog), Trusted addresses. What holds automatic
-  replacement, a run on the node, removing fronting and Paused for safety show above, only while
-  there is something to say; the test card is `?test=<edgeId>`. The node's status sentence is the
-  header's, never repeated here. A node nothing fronts draws its one direct path with "Front this
+- **Ways in** (`servers/node/WaysTab.svelte`) leads with what members can receive.
+  `servers/lib/waysDelivery.ts` uses the delivery result from attention separately from the
+  published count and the node's health. When the pool is empty, the server's publish offer
+  identifies an eligible spare. Otherwise the tab offers a test or a cost review. If rendering
+  is also off, the second step links to the rendering switch. A missing delivery result leaves
+  delivery unknown. Administrators distribute settings themselves on manual nodes.
+  **Published addresses** opens one address inline (`?address=`). Spare and retiring addresses
+  expand separately. Each address keeps its test results, country checks and **All details**
+  sheet (`?edge=`). **Address actions** holds replacement, retirement and removal. **Address
+  settings** contains automatic replacement, locations and trusted addresses.
+  **Routes by country** (`?seen=`) shows the direct path when applicable and published addresses,
+  or spares when none are published. The tab count follows that diagram (`waysInCount`).
+  **Add an address**, import and go-live reviews use `?tab=ways&wayAction=add`, `import` and
+  `live` respectively. `?test=<edgeId>` opens a test. Current and failed runs link to progress
+  under Overview. A direct node without a usable transport leads to Transports before "Front this
   node" (`?front=1`) in the card head. Front a node (docs/edges.md "Admin section": Node, Where,
   Review, Run) opens on this page with the node picked; a run it starts stays in the dialog as its
   Run step (`?front=1&run=<id>`), and closing the dialog leaves `?run=` so the Overview tab shows

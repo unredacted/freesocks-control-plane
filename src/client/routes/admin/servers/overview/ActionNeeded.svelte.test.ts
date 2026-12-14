@@ -5,7 +5,7 @@ import type { AttentionItem } from '@shared/contracts/edges';
 import { acknowledgeForeignEdit, releaseHold } from '@client/lib/serversApi';
 import { mountWithQuery } from '../../../../testing/mountWithQuery';
 import ActionNeeded from './ActionNeeded.svelte';
-import type { OverviewRow } from './overviewModel';
+import { mergeAttention, type OverviewRow } from './overviewModel';
 
 vi.mock('@client/lib/serversApi', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@client/lib/serversApi')>()),
@@ -98,6 +98,83 @@ describe('The merged Action needed list', () => {
     expect(items[2]?.textContent).toMatch(/Main panel/);
     expect(items[3]?.textContent).toMatch(/Country A/);
     expect(button('Open country')).toBeDefined();
+  });
+
+  test('the panel preserves each warning destination, even when two addresses share a node', () => {
+    const warnings = ['a', 'b'].flatMap((id): AttentionItem[] => [
+      {
+        ...item,
+        id: 'check-' + id,
+        action: 'open_node',
+        relaySlug: 'node-' + id,
+        severity: 'warning',
+      },
+      {
+        ...item,
+        id: 'address-' + id,
+        kind: 'edge_unreachable',
+        edgeId: id,
+        action: 'open_edge',
+        severity: 'warning',
+      },
+      {
+        ...item,
+        id: 'front-' + id,
+        kind: 'node_ready_to_protect',
+        relaySlug: null,
+        relayId: null,
+        action: 'protect_node',
+        severity: 'warning',
+        facts: { node: 'same name', serverSlug: 'b-' + id, nodeUuid: 'node-' + id },
+      },
+    ]);
+    client = new QueryClient();
+    app = mountWithQuery(client, ActionNeeded, {
+      variant: 'panel' as const,
+      rows: mergeAttention({
+        edge: [...warnings, { ...item, id: 'note', severity: 'info', kind: 'single_address' }],
+        backends: [],
+        countries: [],
+        providers: [],
+        now: Date.now(),
+      }),
+    });
+    flushSync();
+    const reviews = document.querySelectorAll<HTMLButtonElement>('button[aria-label^="Review:"]');
+    expect(reviews).toHaveLength(3);
+    const paths = [
+      ['/admin/servers/origins/node-a?tab=checks', '/admin/servers/origins/node-b?tab=checks'],
+      [
+        '/admin/servers/origins/node-a/details?tab=edges&edge=a',
+        '/admin/servers/origins/node-a/details?tab=edges&edge=b',
+      ],
+      [
+        '/admin/servers?protect=1&server=b-a&node=node-a',
+        '/admin/servers?protect=1&server=b-b&node=node-b',
+      ],
+    ];
+    reviews.forEach((review, i) => {
+      const id = review.getAttribute('aria-describedby')!;
+      expect(id).not.toMatch(/\s/);
+      expect(document.getElementById(id)?.textContent).toContain(
+        i === 1 ? 'node-a' : '2 affected nodes',
+      );
+      review.focus();
+      review.click();
+      flushSync();
+      expect(document.activeElement).toBe(review);
+      expect([...document.querySelectorAll('a')].map((a) => a.getAttribute('href'))).toEqual(
+        paths[i],
+      );
+    });
+    expect(document.querySelector('[aria-label="Notes"]')).toBeNull();
+    const notes = [...document.querySelectorAll('button')].find((b) =>
+      /^1\s+note$/.test(b.textContent?.trim() ?? ''),
+    );
+    notes!.click();
+    flushSync();
+    expect(document.querySelectorAll('[aria-label="Notes"] > li')).toHaveLength(1);
+    expect(document.querySelectorAll('ul[aria-label="Action needed"] > li')).toHaveLength(3);
   });
 
   test('Release and Seen it call the backend', async () => {

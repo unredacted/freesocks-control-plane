@@ -15,6 +15,7 @@
    *   onEdit, onRemove: () => void
    */
   import ChevronDown from '@lucide/svelte/icons/chevron-down';
+  import ChevronRight from '@lucide/svelte/icons/chevron-right';
   import Ellipsis from '@lucide/svelte/icons/ellipsis';
   import { Button } from '@client/components/ui/button';
   import * as DropdownMenu from '@client/components/ui/dropdown-menu';
@@ -42,10 +43,19 @@
     typeLabel: string;
     now: number;
     marked?: boolean;
+    resume?: boolean;
     onEdit: () => void;
     onRemove: () => void;
   }
-  let { server, typeLabel, now, marked = false, onEdit, onRemove }: Props = $props();
+  let {
+    server,
+    typeLabel,
+    now,
+    marked = false,
+    resume = false,
+    onEdit,
+    onRemove,
+  }: Props = $props();
 
   const uid = $props.id();
   const health = $derived(backendHealth(server.lastHealthOkAt, server.isActive, now));
@@ -63,7 +73,7 @@
   data-slot="backend-settings-card"
 >
   <div class="min-w-0 space-y-1">
-    <div class="flex min-w-0 flex-wrap items-center gap-2">
+    <div class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0">
       <h3
         id={`${uid}-name`}
         class="m-0 min-w-0 [overflow-wrap:anywhere] text-[14px] font-semibold"
@@ -74,6 +84,14 @@
       <span class="shrink-0">
         <StatusPill kind={health.tone} label={health.word} />
       </span>
+      {#if resume}
+        <Link
+          href={serversPaths.resumeSetup(server.slug)}
+          class="text-primary ms-auto inline-flex min-h-11 lg:ms-1 items-center text-[13px] font-semibold hover:underline sm:min-h-8"
+        >
+          Continue setup <ChevronRight aria-hidden="true" class="ms-1 size-3.5" />
+        </Link>
+      {/if}
     </div>
     <p class="text-muted-foreground m-0 text-[12.5px]">{typeLabel} · {backendFacts(server)}</p>
     {#if server.isActive && health.tone !== 'ok'}
@@ -105,7 +123,7 @@
         href={serversPaths.nodes({ backend: server.slug })}
         class="text-primary inline-flex h-11 sm:h-8 items-center px-2 text-xs underline underline-offset-4"
       >
-        {BACKENDS_PAGE.nodes}
+        {resume ? 'Nodes' : BACKENDS_PAGE.nodes}
       </Link>
     {/if}
     <DropdownMenu.Root>

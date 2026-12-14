@@ -1,3 +1,5 @@
+import { ApiCallError } from '@client/lib/api';
+import { refreshServer } from '@client/lib/serversApi';
 import { QueryClient } from '@tanstack/svelte-query';
 import { flushSync, tick, unmount } from 'svelte';
 import { afterEach, describe, expect, test, vi } from 'vitest';
@@ -12,6 +14,8 @@ const flags = vi.hoisted(() => ({
   quiet: false,
   attentionFails: false,
   panelOk: true,
+  age: 0,
+  disabled: false,
   manualOrigin: false,
 }));
 
@@ -142,16 +146,32 @@ vi.mock('@client/lib/edgesApi', async (importOriginal) => ({
 
 vi.mock('@client/lib/serversApi', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@client/lib/serversApi')>()),
+  refreshServer: vi.fn(),
   serverSummaryQuery: () =>
     q({
       config: { 'manage.enabled': true, 'manage.observe': true },
       instances: flags.empty
         ? []
-        : [{ slug: 'main', name: 'Main', observable: true, writable: true, setUp: true }],
+        : [
+            {
+              slug: 'main',
+              name: 'Main',
+              isActive: !flags.disabled,
+              observable: true,
+              writable: true,
+              setUp: true,
+            },
+            ...(flags.disabled
+              ? [{ name: 'Active', slug: 'other', isActive: true, observable: true }]
+              : []),
+          ],
     }),
   serverTreeQuery: () =>
     q({
-      state: { ok: flags.panelOk },
+      state: {
+        ok: flags.panelOk,
+        observedAt: new Date(Date.now() - flags.age * 3600000).toISOString(),
+      },
       nodes: [
         {
           nodeUuid: 'n1',
@@ -232,6 +252,9 @@ afterEach(() => {
   flags.quiet = false;
   flags.attentionFails = false;
   flags.panelOk = true;
+  flags.age = 0;
+  flags.disabled = false;
+  vi.mocked(refreshServer).mockReset();
   flags.manualOrigin = false;
 });
 
@@ -249,16 +272,17 @@ describe('Overview', () => {
 
     const status = document.querySelector('[role="status"]:not([aria-label])');
     expect(status?.textContent).toMatch(/2 warnings/);
-    expect(document.querySelector('button[aria-label^="Check again now"]')?.textContent).toMatch(
-      /Checked just now/,
+    expect(document.querySelector('header')?.textContent).toContain('Reload overview');
+    expect(document.querySelector('header')?.textContent).toContain(
+      'Oldest backend data · just now',
     );
-    const stats = [...document.querySelectorAll('header dl dt')].map((d) => d.textContent);
+    const stats = [...document.querySelectorAll('header dl dt')].map((d) => d.textContent?.trim());
     expect(stats).toEqual(['Nodes online', 'People connected', 'Countries with a block']);
     expect(document.querySelector('header dl')?.textContent).toContain('1,284');
     const list = document.querySelector('ul[aria-label="Action needed"]')!;
     expect(list.children).toHaveLength(1);
     const show = [...document.querySelectorAll('button')].find((b) =>
-      b.textContent?.includes('Show all 2'),
+      /Show\s+1\s+warning/.test(b.textContent ?? ''),
     )!;
     show.click();
     await tick();
@@ -297,6 +321,52 @@ describe('Overview', () => {
     review.click();
     await tick();
     expect(review.getAttribute('aria-expanded')).toBe('false');
+  });
+
+  test('reloading twice cannot refresh an old observation or call a backend', async () => {
+    flags.age = 38;
+    flags.quiet = true;
+    await mountHome();
+    const refetch = vi.spyOn(client, 'refetchQueries');
+    const reload = [...document.querySelectorAll('button')].find((b) =>
+      b.textContent?.includes('Reload overview'),
+    )!;
+    for (let i = 0; i < 2; i++) {
+      reload.click();
+      await tick();
+      await vi.waitFor(() => expect(reload.getAttribute('aria-disabled')).toBe('false'));
+      await tick();
+      expect(document.querySelector('header')?.textContent).toContain('38 hours ago');
+      expect(document.body.textContent).not.toContain('All working');
+    }
+    expect(refreshServer).not.toHaveBeenCalled();
+    expect(refetch).toHaveBeenCalledWith({ queryKey: ['admin', 'servers'], type: 'active' });
+    const sources = document.querySelector<HTMLButtonElement>('header button[aria-controls]')!;
+    sources.click();
+    await tick();
+    expect(document.querySelector('header')?.textContent).toContain('Main');
+    expect(document.querySelector('button[aria-label="Refresh backend Main"]')).not.toBeNull();
+  });
+
+  test('disabled backends are excluded, and only an explicit refresh calls the selected backend', async () => {
+    flags.disabled = true;
+    await mountHome();
+    document.querySelector<HTMLButtonElement>('header button[aria-controls]')!.click();
+    await tick();
+    expect(document.querySelector('header')?.textContent).toContain('Switched off');
+    expect(document.querySelector('button[aria-label="Refresh backend Main"]')).toBeNull();
+    expect(refreshServer).not.toHaveBeenCalled();
+    vi.mocked(refreshServer).mockRejectedValueOnce(new ApiCallError(403, {}));
+    const button = document.querySelector<HTMLButtonElement>(
+      'button[aria-label="Refresh backend Active"]',
+    )!;
+    button.click();
+    button.click();
+    await vi.waitFor(() =>
+      expect(document.body.textContent).toContain('Server read access is required.'),
+    );
+    expect(refreshServer).toHaveBeenCalledExactlyOnceWith('other');
+    expect(button.isConnected).toBe(false);
   });
 
   test('the history toggle shows and hides both sets of checks', async () => {
@@ -374,12 +444,11 @@ describe('Overview', () => {
     ).toBe(true);
   });
 
-  test('a failed panel read is not counted as online and is listed as Action needed', async () => {
+  test('a failed panel read retains last known figures, marks them partial and lists the issue', async () => {
     flags.panelOk = false;
     await mountHome();
-    expect(document.querySelector('header dl')?.textContent).toMatch(
-      /Node status could not be read/,
-    );
+    expect(document.querySelector('header dl')?.textContent).toContain('1,284');
+    expect(document.querySelector('header dl')?.textContent).toContain('Partial');
     expect(document.body.textContent).toMatch(/The panel could not be read/);
     expect(document.querySelector('a[href="/admin/setup"]')).toBeNull();
   });

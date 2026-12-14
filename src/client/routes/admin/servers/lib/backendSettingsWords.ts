@@ -65,14 +65,14 @@ export const BACKENDS_PAGE = {
   add: 'Add a backend',
   empty: {
     title: 'No backend yet',
-    body: 'Add your Remnawave panel and FCP gives out keys from its nodes.',
+    body: 'Connect a Remnawave panel or an Outline server to issue keys.',
   },
   modeGroups: 'Mode groups',
   hideModeGroups: 'Hide mode groups',
   nodes: 'Nodes & setup',
   edit: 'Edit',
   remove: 'Remove',
-  everyBackend: 'Running nodes',
+  everyBackend: 'Logging and egress',
 } as const;
 
 export const LOGGING_ABOUT =

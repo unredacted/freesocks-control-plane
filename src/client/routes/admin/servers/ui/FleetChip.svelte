@@ -19,10 +19,11 @@
   interface Props {
     tones: readonly UiTone[];
     words?: { label: string; tone: UiTone };
+    compactCount?: number;
     href?: string;
     class?: string;
   }
-  let { tones, words: given, href, class: className }: Props = $props();
+  let { tones, words: given, compactCount, href, class: className }: Props = $props();
 
   const MAX = 12;
   const RANK: Record<UiTone, number> = { muted: 0, info: 1, ok: 2, warn: 3, bad: 4 };
@@ -66,11 +67,24 @@
 
 {#snippet inner()}
   {#if shown.length > 0}
-    <span class="flex gap-[3px]" aria-hidden="true">
+    <span
+      class={cn('flex gap-[3px]', compactCount !== undefined && 'max-sm:hidden')}
+      aria-hidden="true"
+    >
       {#each shown as t, i (i)}<i class={cn('size-1.5 rounded-full', DOT[t])}></i>{/each}
     </span>
   {/if}
-  <span>{words.label}</span>
+  {#if compactCount !== undefined}
+    <span class="flex items-center gap-1 sm:hidden" title={words.label}>
+      <i class="size-2 rounded-full bg-current"></i>
+      {#if compactCount > 0}{compactCount}{:else}<span
+          class="max-w-14 text-center whitespace-normal text-xs"
+        >
+          {words.label}
+        </span>{/if}
+    </span>
+  {/if}
+  <span class={compactCount !== undefined ? 'hidden sm:inline' : undefined}>{words.label}</span>
 {/snippet}
 
 {#if href}

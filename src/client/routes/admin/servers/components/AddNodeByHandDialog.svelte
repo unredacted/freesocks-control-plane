@@ -1,6 +1,6 @@
 <script lang="ts">
   /**
-   * "Add by hand" (Add a node -> Other ways): one node row on the backend (name,
+   * "Add a backend record" (Add a node): one node row on the backend (name,
    * where the backend reaches it, the profile it runs and the transports it
    * serves), sent once through the operations ledger. The node role is the
    * normal way a node arrives (it enrolls the machine, and FCP writes the row,
@@ -14,6 +14,9 @@
    *
    * Props: open (bindable), slug, tree
    */
+  import { serversPaths } from '../lib/routes';
+  import ConfirmDialog from '../../edges/components/ConfirmDialog.svelte';
+  import { DIALOG_FIT, STICKY_FOOTER } from '../../edges/lib/dialogLayout';
   import { tick } from 'svelte';
   import { useQueryClient } from '@tanstack/svelte-query';
   import CircleCheck from '@lucide/svelte/icons/circle-check';
@@ -44,6 +47,7 @@
   let countryCode = $state('');
   let profileUuid = $state('');
   let transportUuids = $state<string[]>([]);
+  let review = $state(false);
   let tried = $state(false);
   let busy = $state(false);
 
@@ -74,6 +78,7 @@
       profileUuid = preset?.profileUuid ?? '';
       pickedFor = profileUuid;
       transportUuids = preset ? preset.transports.map((t) => t.transportUuid) : [];
+      review = false;
       tried = false;
     }
     wasOpen = open;
@@ -99,7 +104,7 @@
       : transportUuids.filter((u) => u !== uuid);
   }
 
-  async function submit() {
+  async function reviewRecord() {
     tried = true;
     if (busy) return;
     if (Object.keys(problems).length) {
@@ -110,6 +115,13 @@
         ?.focus();
       return;
     }
+    review = true;
+  }
+  const ready = $derived(
+    !Object.keys(problems).length && !!profile && chosen.length === transportUuids.length,
+  );
+  async function submit() {
+    if (!open || !review || busy || !ready) return;
     busy = true;
     try {
       const op = await runWrite(qc, () =>
@@ -124,6 +136,7 @@
       );
       if (op) open = false;
     } finally {
+      review = false;
       busy = false;
     }
   }
@@ -140,12 +153,12 @@
 {/snippet}
 
 <Dialog.Root bind:open>
-  <Dialog.Content class="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-lg">
+  <Dialog.Content class={`${DIALOG_FIT} grid-cols-1 wrap-anywhere sm:max-w-lg`}>
     <Dialog.Header>
-      <Dialog.Title>Add a node by hand</Dialog.Title>
+      <Dialog.Title class="font-display pe-7 text-xl font-bold">Add a backend record</Dialog.Title>
       <Dialog.Description>
         Add a record on {tree.instance.name} for a machine you already configured. This won’t install
-        software or test the connection.
+        software, test the connection or adopt the node.
       </Dialog.Description>
     </Dialog.Header>
     <form
@@ -154,7 +167,7 @@
       novalidate
       onsubmit={(e) => {
         e.preventDefault();
-        void submit();
+        void reviewRecord();
       }}
     >
       <div class="space-y-1.5">
@@ -313,12 +326,47 @@
         {/if}
       {/if}
 
-      <Dialog.Footer>
+      {#if !tree.profiles.length}
+        <p role="status">
+          This backend has no configuration profile.
+          <a
+            class="text-primary underline"
+            href={serversPaths.setup() + '?backend=' + encodeURIComponent(slug)}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            Review setup in a new tab
+          </a>, then return here.
+        </p>
+      {/if}
+      <Dialog.Footer class={STICKY_FOOTER}>
         <Button type="button" variant="outline" class={FIELD} onclick={() => (open = false)}>
           Cancel
         </Button>
-        <Button type="submit" class={FIELD} disabled={busy}>Add the node</Button>
+        <Button type="submit" class={FIELD} disabled={busy || !tree.profiles.length}>
+          Review record
+        </Button>
       </Dialog.Footer>
     </form>
+    <ConfirmDialog
+      bind:open={review}
+      title={`Add ${name.trim()} to ${tree.instance.name}?`}
+      body="This creates a backend record for a machine you manage. It does not install software or verify member access."
+      confirmLabel="Add record"
+      cancelLabel="Back"
+      confirmDisabled={!ready}
+      {busy}
+      onConfirm={submit}
+    >
+      <div class="space-y-2 wrap-anywhere">
+        <p>
+          {address.trim()}
+          {port.trim() ? '· Port ' + port.trim() : '· Default port'}
+          {countryCode.trim().toUpperCase()}
+        </p>
+        <p>{profile?.name} · {chosen.map((t) => t.tag).join(', ')}</p>
+        {#each lines as line (line.text)}<p>{line.text}</p>{/each}
+      </div>
+    </ConfirmDialog>
   </Dialog.Content>
 </Dialog.Root>

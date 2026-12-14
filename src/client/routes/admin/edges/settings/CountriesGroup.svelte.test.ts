@@ -73,12 +73,14 @@ describe('Settings, Countries group', () => {
     expect(text).toContain('Check SNIs from inside');
     expect(text).toContain('Delivery: where members connect from');
     expect(text).toContain('Exit location for each country');
-    expect(button('Save delivery')?.disabled).toBe(true);
-    // Its link to the checks from inside points at the SNIs group, on the same page.
+    expect(button('Review & save')).toBeUndefined();
+    // Go directly to the relevant SNI controls.
     const sniLink = [...document.querySelectorAll('a')].find(
       (a) => a.textContent?.trim() === 'SNIs',
     );
-    expect(sniLink?.getAttribute('href')).toBe('/admin/servers/settings/advanced?group=snis');
+    expect(sniLink?.getAttribute('href')).toBe(
+      '/admin/servers/settings/advanced?field=sni.vantage',
+    );
   });
 
   test('Delivery saves only its own settings', async () => {
@@ -89,7 +91,10 @@ describe('Settings, Countries group', () => {
     );
     ask!.querySelector<HTMLButtonElement>('button[role="checkbox"]')!.click();
     flushSync();
-    button('Save delivery')!.click();
+    button('Review & save')!.click();
+    flushSync();
+    expect(patch).not.toHaveBeenCalled();
+    button('Save')!.click();
     await vi.waitFor(() => expect(patch).toHaveBeenCalled());
     const body = patch.mock.calls[0]![1] as Record<string, unknown>;
     expect(Object.keys(body).sort()).toEqual([...DELIVERY_KEYS].sort());

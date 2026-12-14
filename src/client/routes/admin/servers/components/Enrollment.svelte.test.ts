@@ -1,0 +1,255 @@
+import { QueryClient } from '@tanstack/svelte-query';
+import { flushSync, tick, unmount } from 'svelte';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { router } from '@client/stores/router.svelte';
+import { mountWithQuery } from '@client/testing/mountWithQuery';
+import { ModeSetupView } from '@shared/contracts/servers';
+import AddNodeDialog from './AddNodeDialog.svelte';
+import AdoptNodeDialog from './AdoptNodeDialog.svelte';
+import type { OriginKind } from '../../edges/forms/origin';
+import NewRelayDialog from '../../edges/forms/NewRelayDialog.svelte';
+
+vi.hoisted(() => {
+  window.matchMedia ??= ((media: string) => ({
+    matches: false,
+    media,
+    addEventListener() {},
+    removeEventListener() {},
+    addListener() {},
+    removeListener() {},
+  })) as never;
+});
+
+const post = vi.fn<(path: string, body: unknown) => Promise<unknown>>();
+let intents: unknown[] = [];
+let lost = false;
+vi.mock('@client/lib/api', async (original) => ({
+  ...(await original<typeof import('@client/lib/api')>()),
+  apiClient: {
+    post: (path: string, body: unknown) => post(path, body),
+    get: async (path: string) => {
+      if (path.endsWith('/nodes/intents')) {
+        if (lost) throw new Error('offline');
+        return { intents };
+      }
+      if (path.includes('/enroll-codes/')) return { state: 'waiting' };
+      if (path.endsWith('/backend-servers')) return { servers: [] };
+      throw new Error('Unexpected read');
+    },
+  },
+}));
+
+const mode = ModeSetupView.parse({
+  name: 'Direct',
+  slug: 'direct',
+  shape: { transport: 'reality', fronting: 'direct' },
+  familySlug: null,
+  acceptProxyProtocol: false,
+  ws: null,
+  tag: 'example',
+  group: { uuid: null, renamedFrom: null },
+  placement: 'bound',
+  transport: null,
+  family: 'none',
+});
+const modes = [mode, { ...mode, slug: 'other', name: 'Other' }];
+const backends = ['east', 'west'].map((slug) => ({
+  slug,
+  id: slug,
+  name: slug,
+  modes,
+  takenNames: ['cedar-01'],
+}));
+const route = '/admin/servers/nodes?add=node&server=east&mode=direct&name=cedar-02&step=';
+const code = { id: 'sample', code: 'DEMO-ONLY', expiresAt: '2099-01-01T00:00:00Z' };
+let app: ReturnType<typeof mountWithQuery>;
+let client: QueryClient;
+const pause = vi.fn();
+beforeEach(() => {
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  intents = [];
+  lost = false;
+});
+afterEach(() => {
+  if (app) unmount(app);
+  client.clear();
+  document.body.innerHTML = '';
+  post.mockReset();
+  pause.mockReset();
+});
+async function settle() {
+  for (let i = 0; i < 5; i++) {
+    await new Promise((r) => setTimeout(r, 0));
+    await tick();
+  }
+  flushSync();
+}
+async function fresh(step = 'run') {
+  router.navigate(route + step, { replace: true });
+  app = mountWithQuery(client, AddNodeDialog, {
+    backends,
+    onClose: vi.fn(),
+    onPause: pause,
+    onByHand: vi.fn(),
+    onFront: vi.fn(),
+    onAdopt: vi.fn(),
+  });
+  await settle();
+}
+const text = () => document.body.textContent?.replace(/\s+/g, ' ');
+async function click(label: string) {
+  const b = [...document.querySelectorAll('button')].find((el) => el.textContent?.trim() === label);
+  expect(b, label).toBeDefined();
+  b!.click();
+  await settle();
+}
+function fill(suffix: string, value: string) {
+  const field = document.querySelector<HTMLInputElement>(`input[id$="-${suffix}"]`)!;
+  field.value = value;
+  field.dispatchEvent(new Event('input', { bubbles: true }));
+  flushSync();
+}
+
+test('a duplicate stays editable and installation requires an explicit code request', async () => {
+  await fresh('name');
+  fill('name', 'cedar-01');
+  await click('Continue');
+  expect(text()).toContain('This name is taken');
+  expect(document.activeElement?.id).toMatch(/-name$/);
+  fill('name', 'cedar-03');
+  await click('Continue');
+  expect(post).not.toHaveBeenCalled();
+  post.mockResolvedValue(code);
+  await click('Create code');
+  expect(post).toHaveBeenCalledWith('/api/v1/admin/servers/east/nodes/enroll-codes', {
+    name: 'cedar-03',
+    mode: 'direct',
+  });
+  expect(text()).toContain(code.code);
+  expect(router.search).not.toContain(code.code);
+  await click('Track activation');
+  await click('Close');
+  expect(pause).toHaveBeenCalledWith({
+    step: 'online',
+    server: 'east',
+    name: 'cedar-03',
+    mode: 'direct',
+  });
+});
+
+test.each([
+  ['server=east', 'server=west'],
+  ['mode=direct', 'mode=other'],
+])('changing %s and back discards codes and late replies', async (from, to) => {
+  await fresh();
+  post.mockResolvedValueOnce(code);
+  await click('Create code');
+  expect(text()).toContain(code.code);
+  let reply!: (v: unknown) => void;
+  post.mockImplementationOnce(
+    () =>
+      new Promise((r) => {
+        reply = r;
+      }),
+  );
+  await click('Make a new code');
+  router.navigate(route.replace(from, to) + 'run', { replace: true });
+  await settle();
+  expect(text()).not.toContain(code.code);
+  router.navigate(route + 'run', { replace: true });
+  await settle();
+  reply(code);
+  await settle();
+  expect(text()).not.toContain(code.code);
+  expect(post).toHaveBeenCalledTimes(2);
+});
+
+test('an expired command is hidden and replacement is explicit', async () => {
+  post
+    .mockResolvedValueOnce({ ...code, expiresAt: '2000-01-01T00:00:00Z' })
+    .mockResolvedValueOnce(code);
+  await fresh();
+  await click('Create code');
+  expect(text()).toContain('Expired at');
+  expect(text()).not.toContain(code.code);
+  await click('Make a new code');
+  expect(text()).toContain(code.code);
+});
+
+const active = {
+  stage: 'live',
+  state: 'ready',
+  name: 'cedar-02',
+  mode,
+  modeEnabled: true,
+  disposition: 'live',
+  registeredAt: code.expiresAt,
+};
+test.each([{ maintenance: true }, { modeEnabled: false }, { disposition: 'unavailable' }])(
+  'a live stage alone cannot promise member access with %j',
+  async (hold) => {
+    intents = [{ ...active, ...hold }];
+    await fresh('online');
+    expect(text()).toContain('Member access on hold');
+    expect(text()).not.toContain('Members can now use');
+  },
+);
+test('retry after a lost connection reads status and names the usable mode', async () => {
+  lost = true;
+  await fresh('online');
+  expect(text()).toContain('Connection lost');
+  lost = false;
+  intents = [active];
+  await click('Try again');
+  expect(text()).toContain('Members can now use Direct through cedar-02 on east');
+  expect(post).not.toHaveBeenCalled();
+});
+
+test('review and back never adopt until the operator confirms', async () => {
+  app = mountWithQuery(client, AdoptNodeDialog, {
+    open: true,
+    slug: 'east',
+    node: { nodeUuid: 'n', name: 'cedar-02' },
+    modes,
+    tree: null,
+  });
+  await settle();
+  const select = document.querySelector('select')!;
+  select.value = 'direct';
+  select.dispatchEvent(new Event('change', { bubbles: true }));
+  await settle();
+  await click('Review adoption');
+  expect(text()).toContain('live immediately');
+  await click('Back');
+  await click('Review adoption');
+  expect(post).not.toHaveBeenCalled();
+  post.mockResolvedValue({ addresses: 1, carried: 0 });
+  await click('Confirm adoption');
+  expect(post).toHaveBeenCalledWith('/api/v1/admin/servers/east/nodes/adopt', {
+    mode: 'direct',
+    nodeUuid: 'n',
+    externallyFronted: false,
+  });
+});
+
+test('a manual address can be reviewed and created without optional listeners', async () => {
+  app = mountWithQuery(client, NewRelayDialog, {
+    open: true,
+    kinds: ['manual', 'backend-server'] satisfies OriginKind[],
+    onCreated: vi.fn(),
+  });
+  await settle();
+  expect(text()).toContain('You distribute');
+  expect(document.querySelector('details')?.open).toBe(false);
+  fill('address', 'cedar.example');
+  fill('slug', 'cedar');
+  await click('Review origin');
+  expect(post).not.toHaveBeenCalled();
+  post.mockResolvedValue({ id: 'origin' });
+  await click('Create origin');
+  expect(post).toHaveBeenCalledWith('/api/v1/admin/edges/relays', {
+    slug: 'cedar',
+    origin: { kind: 'manual' },
+    originAddress: 'cedar.example',
+  });
+});

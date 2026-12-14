@@ -63,6 +63,7 @@ describe('node page tabs', () => {
       part: null,
       listener: null,
       test: null,
+      wayAction: null,
       address: null,
       seen: null,
     });
@@ -121,6 +122,7 @@ describe('old node page addresses land on a tab (nodeSearch)', () => {
   });
 
   test('a bare drawer, test card or front sheet opens on its tab', () => {
+    expect(nodeSearch('?wayAction=import')).toBe('?wayAction=import&tab=ways');
     expect(nodeSearch('?edge=e1')).toBe('?edge=e1&tab=ways');
     expect(nodeSearch('?backend=kc&test=e2')).toBe('?backend=kc&test=e2&tab=ways');
     expect(nodeSearch('?backend=kc&front=1')).toBe('?backend=kc&front=1&tab=ways');

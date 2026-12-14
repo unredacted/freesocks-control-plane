@@ -3,7 +3,6 @@
   import { useQueryClient } from '@tanstack/svelte-query';
   import { toast } from 'svelte-sonner';
   import ChevronDown from '@lucide/svelte/icons/chevron-down';
-  import Info from '@lucide/svelte/icons/info';
   import Plus from '@lucide/svelte/icons/plus';
   import Server from '@lucide/svelte/icons/server';
   import { Button } from '@client/components/ui/button';
@@ -40,6 +39,7 @@
   import AddBackendDialog from './components/AddBackendDialog.svelte';
   import AddNodeByHandDialog from './components/AddNodeByHandDialog.svelte';
   import AddNodeDialog, { type AddNodeBackend } from './components/AddNodeDialog.svelte';
+  import NodeStartDialog, { type PausedEnrollment } from './components/NodeStartDialog.svelte';
   import AdoptNodeDialog from './components/AdoptNodeDialog.svelte';
   import BackendCard from './components/BackendCard.svelte';
   import BackendSheet from './components/BackendSheet.svelte';
@@ -67,8 +67,9 @@
     type NodeRow,
     type NodeSort,
   } from './lib/nodesTable';
-  import { CHANGES_OFF, EMPTY_WORDS, READING_OFF, backendCardWords } from './lib/nodesPageWords';
+  import { EMPTY_WORDS, backendCardWords } from './lib/nodesPageWords';
   import { backendOf, serversPaths } from './lib/routes';
+  import { setupReady, supportsSetup } from './setup/setupModel';
   import { originAccountsOf } from './lib/setupChange';
   import {
     needsYou,
@@ -98,7 +99,7 @@
   const show = $derived(parseShow(showParam.value, technical));
   const layer = $derived(parseLayer(layerParam.value, technical));
   const sort = $derived(parseSort(sortParam.value));
-  const query = nodeFilter();
+  const { filter: query, open: openNode, restore } = nodeFilter();
 
   function clearFilters() {
     query.value = '';
@@ -187,6 +188,8 @@
   const matches = $derived(filterNodeRows(backendRows, { show: 'all', layer, query: query.value }));
   const counts = $derived(filterCounts(matches));
   const rows = $derived(sortNodeRows(filterNodeRows(matches, { show }), sort));
+  const manualReads = $derived(shownBackends.length > 0 && !observeOn);
+  const changesOff = $derived(!manageOn && anyWritable);
   const headerLine = $derived(fleetLine(backendRows));
   // The origin statuses are part of every fronted row: a failed read is an
   // error with Retry, never an empty status. A shown backend's tree that fails
@@ -199,6 +202,13 @@
       ...trees.map((t) => ['tree', { isPending: t.isPending, isError: false }] as const),
     ]),
   );
+  let restored = false;
+  $effect(() => {
+    if (restore && !restored && table.kind === 'ready') {
+      restored = true;
+      void tick().then(restore);
+    }
+  });
   const failures = $derived(
     shownBackends.flatMap((instance, idx) => {
       const failed = [trees[idx], setups[idx], intentLists[idx], opsLists[idx]].filter(
@@ -224,6 +234,7 @@
   );
 
   // --- dialogs and sheets
+  let paused = $state<PausedEnrollment | null>(null);
   let addFor = $state<string | null>(null);
   let addOpen = $state(false);
   let adopt = $state<{ slug: string; node: { nodeUuid: string; name: string } } | null>(null);
@@ -234,10 +245,18 @@
   let backendOpen = $state(false);
   $effect(() => {
     if (addParam.value === 'origin') originOpen = true;
-    if (addParam.value === 'backend') backendOpen = true;
+    if (addParam.value === 'backend' && summary.data) {
+      if (instances.length) backendOpen = true;
+      else router.navigate(serversPaths.setup(), { replace: true });
+    }
   });
   $effect(() => {
-    if (!originOpen && !backendOpen && addParam.value && addParam.value !== 'node')
+    if (
+      !originOpen &&
+      !backendOpen &&
+      (addParam.value === 'origin' ||
+        (addParam.value === 'backend' && summary.data && instances.length))
+    )
       addParam.value = null;
   });
   // Add a node: its step dialog keeps every step in the URL (`?add=node&step=...`).
@@ -270,10 +289,18 @@
     invalidateOverview(qc);
   }
   function openSetup(slug: string) {
+    // Keep the full editor for changing an established setup. Resume new
+    // backends in the same flow as Overview and Settings, including retries.
+    const instance = instanceOf(slug);
+    if (instance && supportsSetup(instance) && !setupReady(setupOf(slug))) {
+      router.navigate(serversPaths.resumeSetup(slug));
+      return;
+    }
     setupFor = slug;
     setupOpen = true;
   }
   function openAdd(slug: string) {
+    closeAddNode();
     addFor = slug;
     addOpen = true;
   }
@@ -289,12 +316,11 @@
   // A backend that can be written to but is not set up yet: its card offers
   // Set up, whatever the changes switch says (the form turns it on).
   const needsSetup = (i: (typeof instances)[number]) =>
-    i.isActive && i.writable && i.observable && setupOf(i.slug)?.exists === false;
+    supportsSetup(i) && setupOf(i.slug)?.exists === false;
   const setupTargets = $derived(shownBackends.filter(needsSetup));
   const pendingSetup = $derived(
     shownBackends.filter(
-      (i) =>
-        i.isActive && i.writable && setupOf(i.slug)?.exists && setupOf(i.slug)?.state !== 'ready',
+      (i) => supportsSetup(i) && setupOf(i.slug)?.exists && !setupReady(setupOf(i.slug)),
     ),
   );
 
@@ -312,7 +338,7 @@
   const addNodeBackends = $derived<AddNodeBackend[]>(
     addTargets.flatMap((i) => {
       const setup = setupOf(i.slug);
-      if (setup?.state !== 'ready') return [];
+      if (!setup || !setupReady(setup) || !supportsSetup(i)) return [];
       const idx = at(i.slug);
       return [
         {
@@ -320,6 +346,9 @@
           slug: i.slug,
           name: i.name,
           modes: setup.modes,
+          adoptable: backendRows.some(
+            (row) => row.backend?.slug === i.slug && row.adoptable && canAdopt(row),
+          ),
           takenNames: [
             ...(treeOf(i.slug)?.nodes.map((n) => n.name) ?? []),
             ...(intentLists[idx]?.data?.intents.map((n) => n.name) ?? []),
@@ -329,10 +358,46 @@
     }),
   );
 
+  const requestedServer = searchParam('server');
+  const chooseEntry = $derived.by(() => {
+    const params = router.searchParams;
+    if (!params.get('step') && !params.get('mode') && !params.get('name')) return true;
+    // Allow a bookmarked activation to report progress even during a failed read.
+    if (params.get('step') === 'online') return false;
+    const target = addNodeBackends.find((b) => b.slug === requestedServer.value);
+    if (requestedServer.value) return !target?.modes.some((m) => m.placement === 'bound');
+    return !addNodeBackends.some((b) => b.modes.some((m) => m.placement === 'bound'));
+  });
+  function showAdoptable(slug: string) {
+    // Added by hand lists standalone origins. Keep the current search and
+    // filters unless they hide every node the operator could adopt.
+    const eligible = (row: NodeRow) => row.backend?.slug === slug && row.adoptable && canAdopt(row);
+    const target = { ...ADD_NODE_PARAMS, ...(multi ? { backend: slug } : {}) };
+    if (!backendRows.some(eligible)) {
+      closeAddNode();
+      toast.info('There are no nodes to adopt on the selected backends.');
+      return;
+    }
+    if (rows.some(eligible)) void showResults(target);
+    else {
+      query.value = '';
+      void showResults({ ...target, show: null, layer: null });
+    }
+    toast.info('Choose Adopt on the row of an existing backend node.');
+  }
   const readyToAdd = $derived(addNodeBackends.length > 0);
   const waitingForSetup = $derived(!readyToAdd && setupTargets.length > 0);
 
   // --- the backend cards
+  let backendsOpen = $state(false);
+  async function revealBackends() {
+    backendsOpen = true;
+    await tick();
+    const trigger = document.querySelector<HTMLElement>('#backend-list summary');
+    trigger?.focus();
+    trigger?.scrollIntoView({ block: 'start' });
+  }
+
   const now = $derived(summary.dataUpdatedAt || Date.now());
   const cardOf = (i: (typeof instances)[number]) => {
     const mine = allRows.filter((r) => r.backend?.slug === i.slug);
@@ -404,14 +469,21 @@
   const setSort = (s: NodeSort) => (sortParam.value = s === 'worst' ? null : s);
 </script>
 
-<PageHeader title="Nodes">
+<PageHeader title="Nodes" compact class="mb-3">
   {#snippet meta()}
-    {#if headerLine}<span>{headerLine}{incomplete ? ' · partial data' : ''}</span>{/if}
+    {#if table.kind === 'ready' && backendRows.length}
+      <span class="max-[360px]:sr-only">
+        {backendRows.length} listed{incomplete ? ' · partial data' : ''}
+      </span>
+    {/if}
+    {#if headerLine}<span class="max-sm:hidden">{headerLine}</span>{/if}
     {#if instances.length}
       <button
         type="button"
         class="text-primary hover:underline underline-offset-4 font-medium max-sm:-my-3"
-        onclick={() => document.getElementById('backend-list')?.focus()}
+        onclick={revealBackends}
+        aria-controls="backend-list"
+        aria-expanded={backendsOpen}
       >
         {instances.length}
         {multi ? 'backends' : 'backend'}
@@ -423,12 +495,12 @@
       <Button onclick={openAddNode}><Plus aria-hidden="true" /> Add a node</Button>
     {:else if waitingForSetup}
       {#if setupTargets.length === 1}
-        <Button onclick={() => openSetup(setupTargets[0]!.slug)}>Set up backend</Button>
+        <Button onclick={() => openSetup(setupTargets[0]!.slug)}>Continue setup</Button>
       {:else}
         <DropdownMenu.Root>
           <DropdownMenu.Trigger>
             {#snippet child({ props })}
-              <Button {...props}>Set up backend <ChevronDown aria-hidden="true" /></Button>
+              <Button {...props}>Continue setup <ChevronDown aria-hidden="true" /></Button>
             {/snippet}
           </DropdownMenu.Trigger>
           <DropdownMenu.Content align="end" class="max-w-60 max-h-[65dvh] overflow-y-auto">
@@ -468,7 +540,7 @@
   {/snippet}
 </PageHeader>
 
-<div class="space-y-4">
+<div class="space-y-3">
   {#if summary.isError}
     <AdminListState error={summary.error} onRetry={() => void summary.refetch()} />
   {:else if summary.isPending}
@@ -478,25 +550,38 @@
       icon={Server}
       title={EMPTY_WORDS.noBackend.title}
       body={EMPTY_WORDS.noBackend.body}
-      action={{ label: EMPTY_WORDS.noBackend.action, onclick: () => (backendOpen = true) }}
+      action={{ label: EMPTY_WORDS.noBackend.action, href: serversPaths.setup() }}
     />
   {/if}
-  {#if summary.data && shownBackends.length && (!observeOn || (!manageOn && anyWritable))}
-    <div class="text-muted-foreground flex items-start gap-2 text-[13px]" role="status">
-      <Info class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-      <div class="flex flex-wrap gap-x-4 gap-y-1">
-        {#each [...(!observeOn ? [{ ...READING_OFF, field: 'manage.observe' }] : []), ...(!manageOn && anyWritable ? [{ ...CHANGES_OFF, field: 'manage.enabled' }] : [])] as n (n.field)}
-          <span>
-            {n.line}
-            <Link
-              href={edgesPaths.settings({ field: n.field })}
-              class="text-primary underline underline-offset-4"
-            >
-              {n.link}
-            </Link>
-          </span>
-        {/each}
+  {#if summary.data && (manualReads || changesOff || (waitingForSetup && allRows.length))}
+    <div
+      class="flex flex-wrap items-center justify-between gap-x-4 rounded-xl border bg-muted/50 px-3 py-2 text-[13px] sm:px-4 sm:py-3"
+      role="status"
+    >
+      <div class="min-w-0 space-y-1 [overflow-wrap:anywhere]">
+        {#if manualReads || changesOff}
+          <p class="font-semibold text-sm">
+            {[manualReads && 'Manual reads', changesOff && 'Changes off']
+              .filter(Boolean)
+              .join(' · ')}
+          </p>
+        {/if}
+        {#if waitingForSetup && allRows.length}
+          <p class="text-muted-foreground">
+            Set up {setupTargets.length === 1 ? setupTargets[0]!.name : 'a backend'} to add a node.
+          </p>
+        {:else if manualReads}
+          <p class="text-muted-foreground">Status may be stale between reads.</p>
+        {/if}
       </div>
+      {#if manualReads || changesOff}
+        <Link
+          href={edgesPaths.settings({ field: manualReads ? 'manage.observe' : 'manage.enabled' })}
+          class="text-primary inline-flex items-center font-semibold hover:underline underline-offset-4"
+        >
+          Review settings
+        </Link>
+      {/if}
     </div>
   {/if}
 
@@ -534,15 +619,11 @@
         {i.name} · {setupWords(setup)}
       </span>
       <Button size="sm" variant="outline" onclick={() => openSetup(i.slug)}>
-        {setup.running ? 'View progress' : 'Review setup'}
+        {setup.running ? 'View progress' : 'Continue setup'}
       </Button>
     </div>
   {/each}
-  {#if waitingForSetup && allRows.length}
-    <p class="text-muted-foreground text-sm [overflow-wrap:anywhere]">
-      Set up {setupTargets.length === 1 ? setupTargets[0]!.name : 'a backend'} before adding a node.
-    </p>
-  {:else if instances.length && !anyWritable}
+  {#if instances.length && !anyWritable}
     <p class="text-muted-foreground text-sm">
       {backend || !multi
         ? 'This backend cannot accept new nodes here.'
@@ -557,7 +638,7 @@
   {/if}
 
   {#if technical}
-    <OriginsTechnical part="top" activeFilter={show} onFilter={(f) => (showParam.value = f)} />
+    <OriginsTechnical />
   {/if}
 
   {#if table.kind === 'error' && table.failed !== 'summary'}
@@ -570,7 +651,7 @@
   {:else if showInventory && !summary.isError}
     <section
       aria-label="Nodes"
-      class="space-y-3 scroll-mt-4 outline-none"
+      class="@container/nodes space-y-3 scroll-mt-4 outline-none"
       id="node-results"
       tabindex="-1"
     >
@@ -585,6 +666,8 @@
           {technical}
           {hidden}
           {toggleColumn}
+          {sort}
+          onSort={setSort}
         />
         <span class="sr-only" role="status">{rows.length} results</span>
       {/if}
@@ -619,6 +702,7 @@
             showBackend={multi}
             {sort}
             onSort={setSort}
+            onOpenNode={openNode}
             {canAdopt}
             onAdopt={startAdopt}
             onOpenRun={openRun}
@@ -632,13 +716,22 @@
   {/if}
 
   {#if instances.length}
-    <section
-      aria-label="Backends"
+    <details
+      bind:open={backendsOpen}
       id="backend-list"
-      tabindex="-1"
-      class="bg-popover dark:bg-card scroll-mt-4 rounded-xl border overflow-hidden focus-visible:ring-ring focus-visible:ring-2 outline-none"
+      class="group bg-popover dark:bg-card rounded-xl border"
     >
-      <h2 class="px-4 py-2.5 text-sm font-semibold">Backends</h2>
+      <summary
+        class="flex cursor-pointer items-center justify-between gap-3 rounded-xl px-3 py-3 text-sm hover:bg-muted/40 focus-visible:ring-2 focus-visible:ring-ring sm:px-4 scroll-mt-4"
+      >
+        <span>
+          <strong>{instances.length} {multi ? 'backends' : 'backend'}</strong>
+          <span class="text-muted-foreground mt-0.5 block text-[13px]">
+            Setup, recent reads and permissions
+          </span>
+        </span>
+        <ChevronDown class="size-4 shrink-0 -rotate-90 group-open:rotate-0" aria-hidden="true" />
+      </summary>
       {#each instances as i (i.slug)}
         {@const card = cardOf(i)}
         <BackendCard
@@ -654,10 +747,7 @@
           onSetUp={needsSetup(i) && !waitingForSetup ? () => openSetup(i.slug) : null}
         />
       {/each}
-    </section>
-  {/if}
-  {#if technical}
-    <OriginsTechnical part="bottom" activeFilter={show} onFilter={(f) => (showParam.value = f)} />
+    </details>
   {/if}
 </div>
 
@@ -695,9 +785,28 @@
   onDone={() => invalidateServers(qc)}
 />
 
-{#if addNodeOpen}
+{#if addNodeOpen && chooseEntry}
+  <NodeStartDialog
+    backends={addNodeBackends}
+    selected={requestedServer.value}
+    entry={{
+      instances: instances.filter((i) => !backend || i.slug === backend),
+      loading: summary.isPending || (manageOn && table.kind === 'loading'),
+      failed: summary.isError || failures.length > 0,
+      manageOn,
+      observeOn,
+      onOrigin: () => setSearchParams({ ...ADD_NODE_PARAMS, add: 'origin' }),
+      onRetry: () => invalidateServers(qc),
+      resume: paused,
+    }}
+    onAdopt={showAdoptable}
+    onByHand={openAdd}
+    onClose={closeAddNode}
+  />
+{:else if addNodeOpen}
   <AddNodeDialog
     backends={addNodeBackends}
+    onPause={(value) => (paused = value)}
     onClose={closeAddNode}
     onFront={(slug, nodeUuid) =>
       setSearchParams({
@@ -707,32 +816,14 @@
         backend: slug,
         node: nodeUuid,
       })}
-    onByHand={(slug) => {
-      closeAddNode();
-      openAdd(slug);
-    }}
-    onAdopt={() => {
-      // Added by hand lists standalone origins. Keep the current search and
-      // filters unless they hide every node the operator could adopt.
-      const eligible = (row: NodeRow) => row.adoptable && canAdopt(row);
-      if (!backendRows.some(eligible)) {
-        closeAddNode();
-        toast.info('There are no nodes to adopt on the selected backends.');
-        return;
-      }
-      if (rows.some(eligible)) void showResults(ADD_NODE_PARAMS);
-      else {
-        query.value = '';
-        void showResults({ ...ADD_NODE_PARAMS, show: null, layer: null });
-      }
-      toast.info('Choose Adopt on the row of an existing backend node.');
-    }}
+    onByHand={openAdd}
+    onAdopt={showAdoptable}
   />
 {/if}
 {#if addFor && treeOf(addFor) && canWriteOn(addFor)}
   <AddNodeByHandDialog bind:open={addOpen} slug={addFor} tree={treeOf(addFor)!} />
 {/if}
-{#if adopt && treeOf(adopt.slug)}
+{#if adopt && treeOf(adopt.slug) && canWriteOn(adopt.slug) && setupOf(adopt.slug)?.state === 'ready'}
   <AdoptNodeDialog
     bind:open={adoptOpen}
     slug={adopt.slug}

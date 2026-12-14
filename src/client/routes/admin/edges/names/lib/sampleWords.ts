@@ -21,6 +21,7 @@ export const NOT_HANDED_LABEL: Record<SniNotHandedReason, string> = {
   blocked: 'Blocked there',
   over_cap: 'Over the transport’s limit',
   not_on_node: 'Not on the node yet',
+  off_network: 'Off-network for these addresses',
   blocked_elsewhere: 'Blocked in another country',
   outside_slots: 'Usable, not in this member’s slots',
 };
@@ -31,6 +32,7 @@ export const NOT_HANDED_ORDER: readonly SniNotHandedReason[] = [
   'blocked',
   'over_cap',
   'not_on_node',
+  'off_network',
   'checking',
   'blocked_elsewhere',
   'retired',
@@ -52,6 +54,8 @@ export function reasonWords(reason: SniNotHandedReason, code: string | null = nu
       return 'Checked, but the transport’s list of SNIs is full.';
     case 'not_on_node':
       return 'Checked. It is still being sent to the node, or waits for a test there.';
+    case 'off_network':
+      return 'On the node, but its own site is on another network than these addresses. Allow it off-network to hand it out through them.';
     case 'blocked_elsewhere':
       return 'Blocked in a country SNIs are judged in, so it is used only when nothing else is left.';
     case 'outside_slots':

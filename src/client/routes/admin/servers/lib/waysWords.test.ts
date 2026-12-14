@@ -134,7 +134,7 @@ describe('ages', () => {
     };
     expect(sinceWords('in_use', e, NOW)).toBe('6 d');
     expect(sinceWords('spare', e, NOW)).toBe('7 h');
-    expect(stateLine('in_use', e, NOW)).toBe('In use for 6 d');
+    expect(stateLine('in_use', e, NOW)).toBe('Published for 6 d');
   });
 
   test('a retiring address says what is true of it now, never "soon"', () => {

@@ -1,10 +1,4 @@
-/**
- * The node page's Ways in tab: the diagram and the table hold ONE state per
- * address in the glossary's words, the open address's panel offers Replace /
- * Check now / Retire, a held spare starts the replace dialog on that spare, the
- * node's status sentence is never repeated, and a node nobody fronts draws its
- * one direct path with Front this node.
- */
+/** Delivery evidence, address inventory, deep links and review gates on Ways in. */
 import { QueryClient } from '@tanstack/svelte-query';
 import { flushSync, tick, unmount } from 'svelte';
 import { afterEach, describe, expect, test, vi } from 'vitest';
@@ -17,7 +11,16 @@ import WaysTab from './WaysTab.svelte';
 const data = vi.hoisted(() => ({
   edges: [] as unknown[],
   delivery: null as string | null,
+  code: null as string | null,
+  missing: false,
+  runId: null as string | null,
+  failedRunId: null as string | null,
+  rendering: undefined as boolean | undefined,
   previewError: false,
+  require: vi.fn(),
+  rotate: vi.fn(),
+  provision: vi.fn(),
+  publish: vi.fn(),
   items: [] as unknown[],
   spares: [] as unknown[],
   rotations: [] as unknown[],
@@ -42,9 +45,13 @@ vi.mock('@client/lib/edgesApi', async (importOriginal) => ({
       slug: 'node-a',
       label: 'Node A',
       origin: { kind: data.delivery ? 'panel-node' : 'manual' },
+      enabled: true,
+      rotationsToday: 1,
+      maxRotationsPerDay: 3,
       bindingDeferred: data.delivery === 'direct',
       autoRotate: true,
       autoReplaceHolds: [],
+      publishedEdgeIds: [],
       desiredPublished: 2,
       wantedPublished: 2,
       drainMinutes: 1440,
@@ -55,18 +62,19 @@ vi.mock('@client/lib/edgesApi', async (importOriginal) => ({
   attentionQuery: () =>
     q({
       items: data.items,
-      origins: data.delivery
-        ? [
-            {
-              relaySlug: 'node-a',
-              status: {
-                delivery: { kind: data.delivery, code: null },
-                runId: null,
-                failedRunId: null,
+      origins:
+        data.delivery && !data.missing
+          ? [
+              {
+                relaySlug: 'node-a',
+                status: {
+                  delivery: { kind: data.delivery, code: data.code },
+                  runId: data.runId,
+                  failedRunId: data.failedRunId,
+                },
               },
-            },
-          ]
-        : [],
+            ]
+          : [],
       fleet: null,
       generatedAt: new Date().toISOString(),
     }),
@@ -95,7 +103,23 @@ vi.mock('@client/lib/edgesApi', async (importOriginal) => ({
       pool: null,
       websocketNode: false,
     }),
-  edgeConfigQuery: () => q(undefined),
+  edgeConfigQuery: () =>
+    q(
+      data.rendering === undefined
+        ? undefined
+        : {
+            config: {
+              enabled: false,
+              render: { enabled: data.rendering },
+              clientCheck: { enabled: false },
+              trust: { promoteAfterDays: 14 },
+            },
+          },
+    ),
+  requireRelayEdges: data.require,
+  provisionRelay: data.provision,
+  publishRelayEdge: data.publish,
+  rotateRelayEdge: data.rotate,
   edgeCountriesQuery: () => q(data.countries),
   clientCheckStatusQuery: () => q({ configured: false }),
   relaySimulationsQuery: () => q(undefined),
@@ -219,6 +243,10 @@ afterEach(() => {
   document.body.innerHTML = '';
   data.edges = [];
   data.delivery = null;
+  data.missing = false;
+  data.rendering = undefined;
+  data.runId = data.failedRunId = data.code = null;
+  vi.clearAllMocks();
   data.previewError = false;
   data.items = [];
   data.spares = [];
@@ -245,12 +273,26 @@ async function click(el: HTMLElement | undefined): Promise<void> {
 }
 const table = () => document.querySelector('[data-testid="every-address"]')!;
 const tableRow = (address: string) =>
-  [...table().querySelectorAll<HTMLElement>('tbody tr')].find((r) =>
+  [...table().querySelectorAll<HTMLElement>('[data-address]')].find((r) =>
     (r.textContent ?? '').includes(address),
   );
+async function openActions() {
+  const menu = button('Address actions')!;
+  menu.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+  await settle();
+}
+const spareItem = {
+  kind: 'pool_below_desired',
+  action: 'publish',
+  relaySlug: 'node-a',
+  relayId: 'r1',
+  edgeId: 's1',
+  code: 'pool_below_desired',
+  facts: {},
+};
 
 describe('Ways in', () => {
-  test('one state per address, in the glossary words; the status sentence is not repeated', async () => {
+  test('inventory is grouped and no published row is selected by default', async () => {
     data.edges = [
       edge('e1', '192.0.2.1'),
       edge('s1', '192.0.2.9', { publication: 'unpublished' }),
@@ -260,29 +302,118 @@ describe('Ways in', () => {
       }),
     ];
     const text = await mount();
-    const states = [...table().querySelectorAll('tbody tr')].map((r) =>
-      r.querySelectorAll('td')[2]!.textContent?.trim(),
-    );
-    expect(states).toEqual(['In use', 'Spare', 'Retiring']);
-    // Each row carries exactly one pill.
-    for (const r of table().querySelectorAll('tbody tr'))
-      expect(
-        r.querySelectorAll('td')[2]!.querySelectorAll('span.rounded-full').length,
-      ).toBeLessThanOrEqual(2);
-    expect(text).toContain('Load balancer · Frankfurt');
-    for (const old of [
-      /published/i,
-      /standby/i,
-      /Provision/,
-      /\bLayer\b/,
-      /\bListener\b/,
-      /\bedges?\b/i,
-    ])
-      expect(text).not.toMatch(old);
-    // The page header says what members get; this tab does not say it again.
-    expect(text).not.toMatch(/Members get nothing/);
-    // A replacement running on an address in use reads Replacing.
+    expect(text).toContain('Published addresses');
+    expect(text).toContain('1 spare · 1 retiring');
+    expect(text).toContain('You distribute the client settings');
+    expect(text).not.toContain('In use');
+    expect(table().querySelector('details')?.open).toBe(false);
+    expect(tableRow('192.0.2.9')?.textContent).toContain('Spare');
+    expect(tableRow('192.0.2.5')?.textContent).toContain('Retiring');
+    expect(button('Replace')).toBeUndefined();
+    expect(button('Address actions')).toBeUndefined();
+    await click(tableRow('192.0.2.1')?.querySelector('button')!);
+    expect(table().textContent?.match(/192\.0\.2\.1/g)).toHaveLength(1);
+    expect(button('Address actions')).toBeTruthy();
+    await click(tableRow('192.0.2.1')?.querySelector('button')!);
+    expect(router.searchParams.has('address')).toBe(false);
   });
+
+  test('published inventory with rendering off points directly to the setting', async () => {
+    data.delivery = 'dark';
+    data.code = 'render_disabled';
+    data.edges = [edge('e1', '192.0.2.1')];
+    const text = await mount();
+    expect(text).toContain('New configurations unavailable');
+    expect(text).toContain('Existing clients keep their last configuration.');
+    expect(
+      document.querySelector('a[href="/admin/servers/settings?field=render.enabled"]')?.textContent,
+    ).toContain('Review rendering');
+    expect(text).not.toContain('Put an address');
+    expect(button('Review cost')).toBeUndefined();
+  });
+
+  test('an empty pool precedes the rendering step and cost review never buys an address', async () => {
+    data.delivery = 'dark';
+    data.code = 'empty_pool';
+    data.rendering = false;
+    const text = await mount();
+    expect(text).toMatch(/Publish a tested address.*Turn on subscription rendering/);
+    await click(button('Review cost'));
+    expect(router.searchParams.get('wayAction')).toBe('add');
+    expect(dialogTitles()).toEqual(['Add a spare address?']);
+    expect(data.provision).not.toHaveBeenCalled();
+    await click(button('Cancel', dialog()));
+    expect(router.searchParams.has('wayAction')).toBe(false);
+  });
+
+  test('only an eligible spare is offered, and the review accounts for rendering', async () => {
+    data.delivery = 'dark';
+    data.code = 'empty_pool';
+    data.rendering = false;
+    data.edges = [edge('s1', '192.0.2.9', { publication: 'unpublished' })];
+    data.items = [spareItem];
+    await mount();
+    await click(button('Review spare'));
+    expect(dialogTitles()[0]).toContain('192.0.2.9');
+    expect(dialog().textContent).toContain('until rendering is on');
+    expect(dialog().textContent).not.toContain('on their next subscription refresh');
+    expect(data.publish).not.toHaveBeenCalled();
+    data.publish.mockResolvedValueOnce({ rotationId: 'r2' });
+    await click(button('Publish address', dialog()));
+    expect(data.publish).toHaveBeenCalledWith('r1', { edgeId: 's1' });
+    expect(router.searchParams.get('rotation')).toBe('r2');
+  });
+
+  test('a reserved spare cannot be presented as a fix', async () => {
+    data.delivery = 'dark';
+    data.code = 'empty_pool';
+    data.edges = [edge('s1', '192.0.2.9', { publication: 'unpublished' })];
+    data.items = [{ ...spareItem, action: 'open_relay', code: 'pool_reserved' }];
+    expect(await mount()).toContain('reserved for another location');
+    expect(button('Review spare')).toBeUndefined();
+    expect(button('Review cost')).toBeTruthy();
+  });
+
+  test('test an unverified spare first and preserve its link', async () => {
+    data.delivery = 'dark';
+    data.code = 'empty_pool';
+    data.edges = [
+      edge('s1', '192.0.2.9', {
+        publication: 'unpublished',
+        verification: { required: true, current: false, record: null },
+      }),
+    ];
+    await mount();
+    await click(button('Test spare'));
+    expect(router.searchParams.get('test')).toBe('s1');
+    expect(data.provision).not.toHaveBeenCalled();
+  });
+
+  test('missing delivery keeps known inventory without guessing what members get', async () => {
+    data.delivery = 'direct';
+    data.missing = true;
+    data.edges = [edge('e1', '192.0.2.1')];
+    const text = await mount();
+    expect(text).toContain('Member delivery unknown');
+    expect(text).toContain('1 published');
+    expect(text).not.toContain('Members still use the direct address');
+    expect(button('Review go-live')).toBeUndefined();
+  });
+
+  test.each(['runId', 'failedRunId'] as const)(
+    'the %s link opens recovery before go-live',
+    async (kind) => {
+      data.delivery = 'direct';
+      data.edges = [edge('e1', '192.0.2.1')];
+      data[kind] = 'run-1';
+      router.navigate('/n?tab=ways&wayAction=live', { replace: true });
+      await mount({ runHref: (id: string) => '/n?run=' + id });
+      expect(document.querySelector('a[href="/n?run=run-1"]')).toBeTruthy();
+      expect(button('Review go-live')).toBeUndefined();
+      expect(dialogTitles()).toEqual([]);
+      expect(data.require).not.toHaveBeenCalled();
+    },
+  );
 
   test('delivery, not the presence of an address, determines what members get', async () => {
     data.edges = [edge('e1', '192.0.2.1')];
@@ -290,20 +421,69 @@ describe('Ways in', () => {
     const text = await mount();
     expect(text).toContain('Members still use the direct address');
     expect(text).not.toContain('Members use fronted addresses');
-    expect(button('Go live')).toBeTruthy();
+    await click(button('Review go-live'));
+    expect(router.searchParams.get('wayAction')).toBe('live');
+    expect(dialog().textContent).toContain('all enabled nodes');
+    expect(data.require).not.toHaveBeenCalled();
+    await click(button('Cancel', dialog()));
     unmount(app!);
     data.delivery = 'dark';
-    expect(await mount()).toContain('Members can’t download a new configuration');
+    expect(await mount()).toContain('New configurations unavailable');
     expect(button('Go live')).toBeUndefined();
   });
 
+  test('a linked go-live review includes test results and cancel preserves the prior selection', async () => {
+    router.navigate('/n?tab=ways&address=e1&wayAction=live', { replace: true });
+    data.delivery = 'direct';
+    data.rendering = true;
+    data.edges = [
+      edge('e1', '192.0.2.1', {
+        verification: { required: true, current: false, stale: true, record: null },
+      }),
+    ];
+    await mount();
+    expect(dialog().textContent).toContain('retest needed');
+    expect(dialog().textContent).not.toContain('all enabled nodes');
+    await click(button('Cancel', dialog()));
+    expect(router.searchParams.get('address')).toBe('e1');
+    expect(router.searchParams.has('wayAction')).toBe(false);
+    expect(data.require).not.toHaveBeenCalled();
+  });
+
+  test.each([
+    ['relay_disabled', 'Review node settings', 'part=identity'],
+    ['relay_missing', 'Review delivery requirements', 'field=delivery.places'],
+  ])('a %s outage opens the relevant settings', async (code, label, target) => {
+    data.delivery = 'dark';
+    data.code = code;
+    data.edges = [edge('e1', '192.0.2.1')];
+    await mount();
+    const link = [...document.querySelectorAll('a')].find((a) => a.textContent?.includes(label));
+    expect(link?.href).toContain(target);
+    expect(button('Review cost')).toBeUndefined();
+  });
+
+  test('inconsistent reads never suggest buying an address', async () => {
+    data.delivery = 'dark';
+    data.code = 'empty_pool';
+    data.edges = [edge('e1', '192.0.2.1')];
+    expect(await mount()).toContain('Member delivery unknown');
+    expect(button('Review cost')).toBeUndefined();
+  });
+
   test('a direct node without a transport does not claim members use its address', async () => {
+    router.navigate('/n?backend=demo&tab=ways', { replace: true });
     const text = await mount({
       slug: null,
+      onFront: vi.fn(),
       direct: { address: '192.0.2.1', serves: [], seen: [] },
     });
     expect(text).toContain('No transport uses the direct address');
     expect(text).not.toContain('Given to members');
+    expect(
+      document.querySelector('a[href="/n?backend=demo&tab=transports"]')?.textContent,
+    ).toContain('Open Transports');
+    expect(button('Front this node')).toBeUndefined();
   });
 
   test('a spare test keeps the selected address and country in its link and on close', async () => {
@@ -317,20 +497,27 @@ describe('Ways in', () => {
     ];
     await mount();
     expect(document.querySelector('details[open]')).toBeTruthy();
+    button('Test it')!.focus();
     await click(button('Test it'));
     expect(router.searchParams.get('test')).toBe('s1');
     await click(button('Close', document.querySelector('[data-slot=endpoint-test]')!));
     expect(router.searchParams.get('test')).toBeNull();
+    expect(document.activeElement).toBe(button('Test it'));
     expect(router.searchParams.get('address')).toBe('s1');
     expect(router.searchParams.get('seen')).toBe('IR');
   });
 
   test('a failed replacement preview cannot be confirmed', async () => {
     data.edges = [edge('e1', '192.0.2.1')];
+    router.navigate('/n?address=e1', { replace: true });
     data.previewError = true;
     await mount();
+    await openActions();
     await click(button('Replace'));
     expect(button('Replace address', dialog())?.hasAttribute('disabled')).toBe(true);
+    expect(dialog().textContent).toContain('1 of 3 today');
+    expect(dialog().textContent).toContain('Provider quota unknown');
+    expect(data.rotate).not.toHaveBeenCalled();
   });
 
   test('a replacement running on an address makes it Replacing', async () => {
@@ -370,12 +557,12 @@ describe('Ways in', () => {
     data.edges = [edge('e1', '192.0.2.1'), edge('e2', '192.0.2.2')];
     router.navigate('/n?address=e2', { replace: true });
     await mount({ edgeHref: (id: string) => `/n?edge=${id}` });
+    await openActions();
     await click(button('Replace'));
     expect(dialogTitles()).toEqual(['Replace 192.0.2.2?']);
+    expect(data.rotate).not.toHaveBeenCalled();
     await click(button('Cancel', dialog()));
-    const more = document.querySelector<HTMLElement>('[aria-label="More for this address"]')!;
-    more.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
-    await settle();
+    await openActions();
     expect(document.querySelector('a[href="/n?edge=e2"]')?.textContent).toContain('All details');
     await click(button(/Replace now, it is blocked/));
     expect(dialogTitles()).toEqual(['Replace 192.0.2.2 now?']);
@@ -389,13 +576,14 @@ describe('Ways in', () => {
         verification: { required: true, current: false, stale: false, record: null },
       }),
     ];
+    router.navigate('/n?address=e1', { replace: true });
     let text = await mount();
     expect(text).toContain('Spare 192.0.2.9 waits for a test before it can take over.');
     expect(text).not.toContain('Spare ready');
     unmount(app!);
     data.edges = [edge('e1', '192.0.2.1'), edge('s2', '192.0.2.8', { publication: 'unpublished' })];
     text = await mount();
-    expect(text).toContain('Spare ready: 192.0.2.8 takes over in about a minute.');
+    expect(text).toContain('Tested spare available: 192.0.2.8.');
   });
 
   test('the ⋯ menu brings in an address the operator already runs', async () => {
@@ -410,11 +598,13 @@ describe('Ways in', () => {
   test('Retire asks first', async () => {
     data.edges = [edge('e1', '192.0.2.1')];
     await mount();
+    await click(tableRow('192.0.2.1')!.querySelector('button')!);
+    await openActions();
     await click(button('Retire'));
     expect(dialogTitles()).toEqual(['Retire 192.0.2.1?']);
   });
 
-  test('a held spare: Put in use says it stays a spare, then asks which address it replaces', async () => {
+  test('a held spare stays a spare until an address is chosen for replacement', async () => {
     data.edges = [
       edge('e1', '192.0.2.1'),
       edge('e2', '192.0.2.2'),
@@ -440,12 +630,13 @@ describe('Ways in', () => {
     ];
     router.navigate('/n?address=s1', { replace: true });
     await mount();
-    await click(button('Put in use'));
+    await click(button('Review spare'));
     expect(dialogTitles()).toEqual(['192.0.2.9 stays a spare']);
     await click(button('Replace address', dialog()));
     expect(dialogTitles()).toEqual(['Which address?']);
     await click(button('192.0.2.2', dialog()));
     expect(dialogTitles()).toEqual(['Replace 192.0.2.2?']);
+    expect(data.rotate).not.toHaveBeenCalled();
     expect(document.body.textContent).toContain('The spare 192.0.2.9');
   });
 

@@ -14,6 +14,7 @@
    * `PATCH sni/config {enabled}`. The spending limit is read here and set on
    * each provider account.
    */
+  import DirtyNavigationGuard from '@client/lib/DirtyNavigationGuard.svelte';
   import { tick } from 'svelte';
   import { SvelteSet } from 'svelte/reactivity';
   import { useQueryClient } from '@tanstack/svelte-query';
@@ -86,6 +87,8 @@
 
   // The line being saved (its control is disabled meanwhile), and each number's message.
   const saving = new SvelteSet<string>();
+  let drafts = $state<Record<string, boolean>>({});
+  let epoch = $state(0);
   let failures = $state<Record<string, string | null>>({});
   let errors = $state<Record<string, string | null>>({});
 
@@ -144,14 +147,20 @@
 
   // --- pause new work (pausing asks first, with an optional reason)
   let pauseOpen = $state(false);
+  let pauseGuard: DirtyNavigationGuard;
   let reason = $state('');
   async function pause(): Promise<void> {
-    const view = await freezeMaintenance(reason.trim() || undefined);
-    qc.setQueryData(edgeKeys.maintenance, view);
-    reason = '';
-    invalidateConfig(qc);
-    invalidateOverview(qc);
-    toast.success('New address work is paused. Running work finishes.');
+    saving.add('maintenance.pause');
+    try {
+      const view = await freezeMaintenance(reason.trim() || undefined);
+      qc.setQueryData(edgeKeys.maintenance, view);
+      reason = '';
+      invalidateConfig(qc);
+      invalidateOverview(qc);
+      toast.success('New address work is paused. Running work finishes.');
+    } finally {
+      saving.delete('maintenance.pause');
+    }
   }
   async function resume(): Promise<void> {
     await run(
@@ -260,16 +269,19 @@
       }
     />
   {:else if r.kind === 'edge-number'}
-    <SettingNumber
-      id={`${domId}-c`}
-      describedBy={hint}
-      value={form.num(r.path)}
-      bounds={form.bounds(r.path)}
-      unit={r.unit}
-      disabled={busy}
-      bind:error={() => errors[r.id] ?? null, (v) => (errors[r.id] = v)}
-      onSave={(n) => saveEdge(r.path, n, r.label)}
-    />
+    {#key epoch}
+      <SettingNumber
+        id={`${domId}-c`}
+        describedBy={hint}
+        value={form.num(r.path)}
+        bounds={form.bounds(r.path)}
+        unit={r.unit}
+        disabled={busy}
+        bind:dirty={() => drafts[r.id] ?? false, (v) => (drafts[r.id] = v)}
+        bind:error={() => errors[r.id] ?? null, (v) => (errors[r.id] = v)}
+        onSave={(n) => saveEdge(r.path, n, r.label)}
+      />
+    {/key}
   {:else if r.kind === 'spend'}
     <span class="max-w-28 text-sm font-medium tabular-nums [overflow-wrap:anywhere]">
       {providers.data ? spendLimitWords(spend.caps, money) : '…'}
@@ -324,6 +336,14 @@
           : r.kind === 'sni'
             ? sni
             : null}
+  {#if !saving.has(r.id) && !errors[r.id] && !failures[r.id] && r.kind !== 'spend'}
+    <span class="text-muted-foreground me-2">
+      {#if r.kind === 'edge-number'}Auto-save · Enter or leave field
+      {:else if r.kind === 'automation'}Review before turning on
+      {:else if r.kind === 'pause'}Review before pausing
+      {:else}Saves automatically{/if}
+    </span>
+  {/if}
   {#if source?.isError}
     <p class="text-destructive m-0" role="alert">
       Could not refresh this setting.
@@ -376,7 +396,7 @@
 <PageHeader title="Settings">
   {#snippet meta()}
     <span>
-      Switches save individually. Numbers save on Enter or when you leave the field.
+      Each control saves separately. Numbers save on Enter or when you leave the field.
       <Link href={edgesPaths.advancedSettings()} class="text-primary underline underline-offset-4">
         Search settings
       </Link>
@@ -389,7 +409,7 @@
     <Skeleton class="h-64 rounded-xl" />
     <Skeleton class="h-32 rounded-xl" />
   </div>
-{:else if config.isError}
+{:else if config.isError && !config.data}
   <AdminListState error={config.error} onRetry={() => config.refetch()} />
 {:else if config.data}
   <div class="grid items-start gap-4 xl:grid-cols-2">
@@ -447,6 +467,12 @@
 
 <ConfirmDialog
   bind:open={pauseOpen}
+  onCancel={() => {
+    if (reason.trim()) {
+      pauseOpen = true;
+      pauseGuard.request(() => (pauseOpen = false));
+    }
+  }}
   title="Pause new address work?"
   body="Running jobs finish. Until you resume, FCP cannot create addresses, activate spares or replace blocked addresses, even by hand."
   confirmLabel="Pause new work"
@@ -463,3 +489,24 @@
     />
   </div>
 </ConfirmDialog>
+
+<DirtyNavigationGuard
+  label="Everyday settings"
+  dirty={Object.values(drafts).some(Boolean)}
+  saving={saving.size > 0}
+  onDiscard={() => {
+    epoch++;
+    drafts = {};
+    errors = {};
+  }}
+/>
+<DirtyNavigationGuard
+  bind:this={pauseGuard}
+  label="Pause new address work"
+  dirty={pauseOpen && !!reason.trim()}
+  saving={pauseOpen && saving.has('maintenance.pause')}
+  onDiscard={() => {
+    reason = '';
+    pauseOpen = false;
+  }}
+/>

@@ -51,6 +51,7 @@
     serverTreeQuery,
     setupQuery,
   } from '@client/lib/serversApi';
+  import { resultsBack } from './lib/nodeFilter.svelte';
   import { backendAuditHref } from './lib/serverAudit';
   import { router } from '@client/stores/router.svelte';
   import { searchParam, setSearchParams } from '@client/lib/urlState.svelte';
@@ -210,7 +211,7 @@
   });
   const attention = attentionQuery();
   const sniTransports = transportsQuery(() => slug);
-  let back = $derived({ href: serversPaths.nodes(), label: 'Nodes' });
+  const back = resultsBack() ?? { href: serversPaths.nodes(), label: 'Nodes' };
 
   // --- tabs, the inline run, the front sheet
   const tab = $derived(parseTab(router.searchParams.get('tab')));
