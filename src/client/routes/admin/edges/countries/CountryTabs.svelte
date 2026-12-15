@@ -1,7 +1,7 @@
 <script lang="ts">
   /**
-   * The country page's tab bar: Overview | Addresses | SNIs | Reachability,
-   * and "More" with Country lists, Checks from here and Exit (./sections.ts).
+   * The country page's tab bar: Overview | Addresses | SNIs | Reachability |
+   * Preferences, and "More" with Country lists and Checks from here (./sections.ts).
    * Each is a link to `?tab=` on the same page (a search-only change: the page
    * is not remounted). A tab under More shows as the bar's last item while it
    * is open. On phones one menu lists all sections.

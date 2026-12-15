@@ -23,8 +23,9 @@
   } from '../../../shared/contracts/connectionModes';
   import { COUNTRY_CODES, countryName } from '../../lib/countries';
   import { adminModeFullName } from '../../lib/connectionModeCopy';
+  import Link from '../../components/Link.svelte';
+  import { edgesPaths } from './edges/lib/routes';
   import {
-    LOCATION_SLOTS,
     MAX_PREFERENCE_COUNTRIES,
     MODE_SLOTS,
     moved,
@@ -35,12 +36,13 @@
   } from '../../lib/countryPreferences';
 
   /**
-   * Country preferences: per country, the modes the member picker suggests (in
-   * order; the first the member's backend serves wins) and the locations
-   * Automatic tries first. Stored as two settings (`delivery.country.modes`,
-   * `delivery.country.exits`, the latter shared with Settings → exit location
-   * by country) and saved together in one PATCH. The country is the member's
-   * sign-up answer, else the one their request comes from.
+   * Suggested modes by country: per country, the modes the member picker
+   * suggests (in order; the first the member's backend serves wins), saved as
+   * `delivery.country.modes` in one PATCH. Each country's exit locations
+   * (`delivery.country.exits`) are shown read only with a link to its
+   * Preferences tab under Servers → Countries, where they are edited with its
+   * edge locations (docs/edges.md "Country preferences"). The country is the
+   * member's sign-up answer, else the one their request comes from.
    *
    * One extra row, "Everywhere else" (stored under the opt-out code `ZZ`):
    * modes for a member who answered "Somewhere else". Never a detected
@@ -82,7 +84,6 @@
   // The row being edited (a copy), and whether it is new.
   let editing = $state<(CountryPreferenceRow & { isNew: boolean }) | null>(null);
   let addMode = $state('');
-  let addLocation = $state('');
 
   function startNew() {
     const first = COUNTRY_CODES.find((c) => !rows.some((r) => r.country === c)) ?? 'IR';
@@ -110,23 +111,17 @@
   function commit() {
     if (!editing) return;
     const { isNew: _n, ...row } = editing;
-    if (row.country === EVERYWHERE_ELSE) row.locations = [];
-    if (row.modes.length === 0 && row.locations.length === 0) {
-      save.mutate(withRow(rows, row.country, null));
-      return;
-    }
-    save.mutate(withRow(rows, row.country, row));
+    save.mutate(withRow(rows, row.country, row.modes.length === 0 ? null : row));
   }
 
   let countryTaken = $derived(!!editing?.isNew && rows.some((r) => r.country === editing!.country));
   let modeChoices = $derived(modes.filter((m) => !editing?.modes.includes(m.id)));
-  let locationChoices = $derived(locations.filter((l) => !editing?.locations.includes(l.code)));
 </script>
 
 <Card>
   <CardHeader>
     <CardTitle class="text-lg flex flex-wrap items-center justify-between gap-2">
-      <span>Country preferences</span>
+      <span>Suggested modes by country</span>
       {#if !editing}
         <Button
           size="sm"
@@ -142,19 +137,17 @@
     <p class="text-muted-foreground leading-snug">
       When a member's country is known (their answer at sign-up, else the country their request
       comes from), the mode picker puts these modes first, in order, and selects the first one their
-      backend serves; a new key on Automatic tries these locations first. "Everywhere else" is for
-      members who answer "Somewhere else" only, never a detected country: people in censored
-      countries often sign up through a VPN abroad. Countries without a row, and members with no
-      answer, keep the status page's availability matrix, then the default mode.
+      backend serves. "Everywhere else" is for members who answer "Somewhere else" only, never a
+      detected country: people in censored countries often sign up through a VPN abroad. Countries
+      without a row, and members with no answer, keep the status page's availability matrix, then
+      the default mode.
     </p>
-    {#if !steer}
-      <p
-        class="rounded-md border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-400"
-      >
-        Ordering by country is off (Settings), so locations are not used yet. Mode suggestions work
-        either way.
-      </p>
-    {/if}
+    <p class="text-muted-foreground leading-snug">
+      Exit and address locations for a country are set on its Preferences, under
+      <Link href={edgesPaths.countries()} class="text-primary font-medium hover:underline">
+        Servers, Countries
+      </Link>.
+    </p>
 
     {#if settings.isPending}
       <Skeleton class="h-16 w-full" />
@@ -167,7 +160,7 @@
             <tr class="border-b border-border">
               <th class="py-2 pe-3 font-normal">Country</th>
               <th class="py-2 pe-3 font-normal">Suggested modes, in order</th>
-              <th class="py-2 pe-3 font-normal">Preferred locations, in order</th>
+              <th class="py-2 pe-3 font-normal">Exit locations</th>
               <th class="py-2"></th>
             </tr>
           </thead>
@@ -195,17 +188,29 @@
                 <td class="py-2.5 pe-3">
                   {#if r.country === EVERYWHERE_ELSE}
                     <span class="text-muted-foreground">Not used</span>
-                  {:else if r.locations.length === 0}
-                    <span class="text-muted-foreground">Least loaded</span>
                   {:else}
-                    <ol class="list-inside list-decimal">
-                      {#each r.locations as l (l)}<li>{locationLabel(l)}</li>{/each}
-                    </ol>
-                    {#if !listed.includes(r.country)}
+                    {#if r.locations.length === 0}
+                      <span class="text-muted-foreground">Least loaded</span>
+                    {:else}
+                      <ol class="list-inside list-decimal">
+                        {#each r.locations as l (l)}<li>{locationLabel(l)}</li>{/each}
+                      </ol>
+                    {/if}
+                    {#if r.locations.length > 0 && !steer}
                       <p class="text-xs text-muted-foreground">
-                        Not on the censored-country list: locations apply once it is.
+                        Not used: delivery by country is off.
+                      </p>
+                    {:else if r.locations.length > 0 && !listed.includes(r.country)}
+                      <p class="text-xs text-muted-foreground">
+                        Not on the censored-country list: used once it is.
                       </p>
                     {/if}
+                    <Link
+                      href={edgesPaths.country(r.country, { tab: 'preferences' })}
+                      class="text-primary text-xs font-medium hover:underline"
+                    >
+                      Change on Preferences
+                    </Link>
                   {/if}
                 </td>
                 <td class="py-2.5 text-end">
@@ -310,66 +315,18 @@
 
           {#if editing.country !== EVERYWHERE_ELSE}
             <div class="space-y-2">
-              <p class="font-medium">Preferred locations (up to {LOCATION_SLOTS})</p>
-              <ol class="space-y-1.5">
-                {#each editing.locations as l, i (l)}
-                  <li class="flex items-center gap-2 rounded-md border border-border px-2 py-1">
-                    <span class="w-4 text-xs text-muted-foreground tabular-nums">{i + 1}</span>
-                    <span class="flex-1">{locationLabel(l)}</span>
-                    <Button
-                      variant="ghost"
-                      size="icon-sm"
-                      aria-label="Move {locationLabel(l)} up"
-                      disabled={i === 0}
-                      onclick={() =>
-                        editing && (editing.locations = moved(editing.locations, i, -1))}
-                    >
-                      <ChevronUp class="size-4" />
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      size="icon-sm"
-                      aria-label="Move {locationLabel(l)} down"
-                      disabled={i === editing.locations.length - 1}
-                      onclick={() =>
-                        editing && (editing.locations = moved(editing.locations, i, 1))}
-                    >
-                      <ChevronDown class="size-4" />
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      size="icon-sm"
-                      aria-label="Remove {locationLabel(l)}"
-                      onclick={() =>
-                        editing && (editing.locations = editing.locations.filter((x) => x !== l))}
-                    >
-                      <X class="size-4" />
-                    </Button>
-                  </li>
-                {/each}
-              </ol>
-              {#if editing.locations.length < LOCATION_SLOTS && locationChoices.length > 0}
-                <select
-                  aria-label="Add a location"
-                  bind:value={addLocation}
-                  onchange={() => {
-                    if (editing && addLocation)
-                      editing.locations = [...editing.locations, addLocation];
-                    addLocation = '';
-                  }}
-                  class="h-9 w-full rounded-md border border-dashed border-input bg-background px-2 text-sm"
-                >
-                  <option value="">Add a location…</option>
-                  {#each locationChoices as l (l.code)}<option value={l.code}>
-                      {l.label}
-                    </option>{/each}
-                </select>
-              {/if}
-              <p class="text-xs text-muted-foreground">
-                The same list as Settings → exit location by country. Applies to Beat censorship
-                keys of members on Automatic, for countries on the censored-country list; the
-                sign-up location picker marks these as recommended.
+              <p class="font-medium">Exit locations</p>
+              <p class="text-muted-foreground">
+                {editing.locations.length === 0
+                  ? 'Least loaded'
+                  : editing.locations.map(locationLabel).join(', then ')}
               </p>
+              <Link
+                href={edgesPaths.country(editing.country, { tab: 'preferences' })}
+                class="text-primary text-xs font-medium hover:underline"
+              >
+                Change on {name(editing.country)}'s Preferences
+              </Link>
             </div>
           {/if}
         </div>
@@ -383,7 +340,7 @@
                 disabled={save.isPending}
                 onclick={() => editing && save.mutate(withRow(rows, editing.country, null))}
               >
-                {editing.country === EVERYWHERE_ELSE ? 'Remove row' : 'Remove country'}
+                {editing.country === EVERYWHERE_ELSE ? 'Remove row' : 'Clear modes'}
               </Button>
             {/if}
           </div>

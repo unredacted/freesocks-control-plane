@@ -122,6 +122,20 @@ vi.mock('@client/lib/edgesApi', async (importOriginal) => ({
         })),
       })),
     }),
+  countryPreferencesSummaryQuery: () =>
+    loaded({
+      steering: true,
+      countries: [
+        {
+          country: 'IR',
+          listed: true,
+          exits: [{ code: 'a', label: 'Alpha' }],
+          edgeLocations: [
+            { locationId: 'l1', accountId: 'acc', accountName: 'Gcore', label: 'Istanbul' },
+          ],
+        },
+      ],
+    }),
   probeHistoryQuery: () =>
     loaded({
       from: '',
@@ -155,6 +169,20 @@ const keysCard = () =>
   )!;
 
 describe('CountriesPage', () => {
+  test('Country preferences lists each country with a link to its Preferences tab', () => {
+    summary.countries = [
+      country('IR', { answered: 0, guessed: 0 }, { proven: 1, blocked: 0, unknown: 0 }),
+    ];
+    views.list = [viewOf('IR', [['e1', 'quiet.example', 'proven']])];
+    router.navigate('/admin/servers/countries', { replace: true, scroll: false });
+    app = mountWithQuery(new QueryClient(), CountriesPage, {});
+    flushSync();
+    const link = document.querySelector<HTMLAnchorElement>(
+      'a[href="/admin/servers/countries/IR?tab=preferences"]',
+    );
+    expect(link?.textContent).toContain('Exit: Alpha · Address locations: Istanbul (Gcore)');
+  });
+
   test('32 countries keep all summary choices but request only visible details, including on resize', () => {
     const codes =
       'IR RU CN TR NZ JP AU BR CA GB DE FR AR BE FI CH MX ZA GR KR PT US AE NL PL UY IE ES NO DK KE EG'.split(

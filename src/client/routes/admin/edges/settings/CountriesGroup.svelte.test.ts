@@ -10,7 +10,7 @@ import { apiClient } from '@client/lib/api';
 import { mountWithQuery } from '../../../../testing/mountWithQuery';
 import CensoredCountriesCard from './CensoredCountriesCard.svelte';
 import CountryDeliveryCard from './CountryDeliveryCard.svelte';
-import { DELIVERY_KEYS } from '../countries/delivery';
+import { DELIVERY_SAVED_KEYS } from '../countries/delivery';
 
 const loaded = <T>(data: T) => ({
   isPending: false,
@@ -97,7 +97,7 @@ describe('Settings, Countries group', () => {
     button('Save')!.click();
     await vi.waitFor(() => expect(patch).toHaveBeenCalled());
     const body = patch.mock.calls[0]![1] as Record<string, unknown>;
-    expect(Object.keys(body).sort()).toEqual([...DELIVERY_KEYS].sort());
+    expect(Object.keys(body).sort()).toEqual([...DELIVERY_SAVED_KEYS].sort());
     expect(body['delivery.country.ask']).toBe(true);
   });
 });

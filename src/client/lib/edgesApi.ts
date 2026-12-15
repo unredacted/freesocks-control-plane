@@ -47,6 +47,10 @@ import {
   AdoptHostResponse,
   AttentionResponse,
   CountryMarkResponse,
+  CountryPreferencesEstimate,
+  CountryPreferencesSaveResponse,
+  CountryPreferencesSummary,
+  CountryPreferencesView,
   type CountryMarkRequest,
   CountryViewResponse,
   CountryViewSummaryResponse,
@@ -927,6 +931,30 @@ export const fetchCountryViewSummary = () =>
 export const fetchCountryView = (country: string) =>
   apiClient.get(`${BASE}/countries/${encodeURIComponent(country)}`, CountryViewResponse);
 
+/** Every country's preferences, short: exits and the edge locations meant for it. */
+export const fetchCountryPreferencesSummary = () =>
+  apiClient.get(`${BASE}/countries/preferences`, CountryPreferencesSummary);
+/** One country's preferences, to edit (docs/edges.md "Country preferences"). */
+export const fetchCountryPreferences = (country: string) =>
+  apiClient.get(`${BASE}/countries/${enc(country)}/preferences`, CountryPreferencesView);
+/** Save one country's exits and/or the edge locations meant for it (each part optional). */
+export const saveCountryPreferences = (
+  country: string,
+  body: { exits?: string[]; edgeLocationIds?: string[] },
+) =>
+  apiClient.post(
+    `${BASE}/countries/${enc(country)}/preferences`,
+    body,
+    CountryPreferencesSaveResponse,
+  );
+/** What making these the country's edge locations would move first (nothing is written). */
+export const estimateCountryPreferences = (country: string, edgeLocationIds: string[]) =>
+  apiClient.post(
+    `${BASE}/countries/${enc(country)}/preferences/estimate`,
+    { edgeLocationIds },
+    CountryPreferencesEstimate,
+  );
+
 // --- render / delivery bindings --------------------------------------------------------------------
 
 export const previewRender = (body: RenderPreviewBody) =>
@@ -995,6 +1023,9 @@ export const edgeKeys = {
   // Under `countries`: a mark or a check invalidates the view too.
   countryViewSummary: [...ROOT, 'countries', 'view-summary'] as const,
   countryView: (country: string) => [...ROOT, 'countries', 'view', country] as const,
+  // Under `countries`: a save there refreshes the country view too.
+  countryPreferences: (country: string) => [...ROOT, 'countries', 'preferences', country] as const,
+  countryPreferencesSummary: [...ROOT, 'countries', 'preferences-summary'] as const,
   deliveryBindings: [...ROOT, 'delivery-bindings'] as const,
 };
 
@@ -1480,6 +1511,20 @@ export const countryViewsQuery = (countries: () => readonly string[]) =>
 
 export const countryViewQuery = (country: () => string) =>
   createQuery(() => countryViewOptions(country()));
+
+export const countryPreferencesQuery = (country: () => string) =>
+  createQuery(() => ({
+    queryKey: edgeKeys.countryPreferences(country()),
+    queryFn: () => fetchCountryPreferences(country()),
+    staleTime: 30_000,
+  }));
+
+export const countryPreferencesSummaryQuery = () =>
+  createQuery(() => ({
+    queryKey: edgeKeys.countryPreferencesSummary,
+    queryFn: fetchCountryPreferencesSummary,
+    staleTime: 30_000,
+  }));
 
 export const probeSummaryQuery = (range: () => ProbeRange) =>
   createQuery(() => {

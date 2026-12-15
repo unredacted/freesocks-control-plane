@@ -18,7 +18,7 @@ import { comparedWith } from '../probes/reachWords';
 import { relativeTime } from '../lib/time';
 import { countryPill, networksChecked, wayCell, waysLine } from './countriesWords';
 import { KEYS_NOT_COUNTED, KEYS_UNLISTED, keysLine } from './keyWords';
-import { checksDigest, exitDigest, type CountryTab } from './sections';
+import { checksDigest, preferencesDigest, type CountryTab } from './sections';
 import {
   addressListsLine,
   addressWhy,
@@ -158,13 +158,14 @@ export function countryOverview(
     },
     { id: 'checks', label: 'Checks from here', line: checksDigest(v.listed), tab: 'checks' },
     {
-      id: 'exit',
-      label: 'Exit',
-      line: exitDigest(
+      id: 'preferences',
+      label: 'Preferred locations',
+      line: preferencesDigest(
         v.exits.map((e) => e.label),
+        v.meantFor.map((l) => l.label),
         v.switches.steering,
       ),
-      tab: 'exit',
+      tab: 'preferences',
     },
   ];
   if (v.controls.length > 0)

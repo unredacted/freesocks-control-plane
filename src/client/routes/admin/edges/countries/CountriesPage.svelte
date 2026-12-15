@@ -18,6 +18,7 @@
   import EmptyState from '../../servers/ui/EmptyState.svelte';
   import { edgesPaths } from '../lib/routes';
   import DeliveryNotice from './DeliveryNotice.svelte';
+  import PreferencesSummaryCard from './PreferencesSummaryCard.svelte';
   import WaysMatrix from './WaysMatrix.svelte';
   import {
     COUNTRY_MANAGE_LINE,
@@ -115,6 +116,7 @@
       history={history.data}
       loading={compact === undefined || views.pending}
     />
+    <PreferencesSummaryCard />
   {/if}
 
   <nav

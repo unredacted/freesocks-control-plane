@@ -84,3 +84,18 @@ export function exitLocationsFor(args: {
   if (!args.choice || args.choice === ELSEWHERE) return [];
   return args.exits.find((e) => e.country === args.choice)?.locations ?? [];
 }
+
+/**
+ * The setting with one country's row replaced (codes in order; none removes
+ * the row), every other row as stored. Read back through `parseCountryExits`,
+ * so codes are trimmed, de-duplicated and capped as they would be when read.
+ */
+export function withCountryExit(
+  exits: readonly CountryExit[],
+  country: string,
+  locations: readonly string[],
+): CountryExit[] {
+  const rest = exits.filter((e) => e.country !== country);
+  const row = parseCountryExits([{ country, locations }]);
+  return parseCountryExits([...rest, ...row]);
+}

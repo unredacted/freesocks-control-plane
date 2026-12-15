@@ -1,8 +1,9 @@
 /**
  * The country page's tabs and the Overview's one-line digests (pure;
  * unit-tested). The page shows one tab at a time, picked by `?tab=`
- * (Overview when it is missing or unknown): four tabs, and three more under
- * "More". Old addresses spelled `?section=`; `countrySearch` maps them
+ * (Overview when it is missing or unknown): five tabs, and two more under
+ * "More". The old Exit tab (`?tab=exit`) opens Preferences, which holds the
+ * exit locations now. Old addresses spelled `?section=`; `countrySearch` maps them
  * (../../servers/lib/legacyRoutes.ts applies it).
  *
  * Exports:
@@ -10,7 +11,7 @@
  *   countryTabOf(raw)                      `?tab=` -> a tab (Overview by default)
  *   countrySearch(search)                  an old `?section=` query as `?tab=`
  *   markableAddresses(origins, marks, cc)  the addresses that can be marked for this country
- *   addressesDigest / snisDigest / checksDigest / exitDigest
+ *   addressesDigest / snisDigest / checksDigest / exitDigest / preferencesDigest
  *                                          one line per tab for the Overview
  */
 import type {
@@ -26,18 +27,19 @@ export const COUNTRY_TABS = [
   { id: 'addresses', label: 'Addresses' },
   { id: 'snis', label: 'SNIs' },
   { id: 'reachability', label: 'Reachability' },
+  { id: 'preferences', label: 'Preferences' },
 ] as const;
 /** Under the tab bar's "More". */
 export const COUNTRY_MORE = [
   { id: 'lists', label: 'Country lists' },
   { id: 'checks', label: 'Checks from here' },
-  { id: 'exit', label: 'Exit' },
 ] as const;
 export type CountryTab = (typeof COUNTRY_TABS)[number]['id'] | (typeof COUNTRY_MORE)[number]['id'];
 
 const ALL_TABS: readonly { id: CountryTab; label: string }[] = [...COUNTRY_TABS, ...COUNTRY_MORE];
 
 export function countryTabOf(raw: string | null | undefined): CountryTab {
+  if (raw === 'exit') return 'preferences';
   return ALL_TABS.find((t) => t.id === raw)?.id ?? 'overview';
 }
 
@@ -52,7 +54,7 @@ const SECTION_TO_TAB: Record<string, CountryTab | null> = {
   lists: 'lists',
   probes: 'reachability',
   checks: 'checks',
-  exit: 'exit',
+  exit: 'preferences',
 };
 
 /**
@@ -168,4 +170,21 @@ export function exitDigest(labels: readonly string[], steering: boolean): string
   if (labels.length === 0) return 'Least-loaded location.';
   const list = labels.join(', then ');
   return steering ? `${list}.` : `${list} (not used: ordering by country is off).`;
+}
+
+/**
+ * The Overview's line for Preferences: where new keys go and which edge
+ * locations members here get first.
+ */
+export function preferencesDigest(
+  exitLabels: readonly string[],
+  edgeLabels: readonly string[],
+  steering: boolean,
+): string {
+  const exit = exitLabels.length === 0 ? 'least loaded' : exitLabels.join(', then ');
+  const edges = edgeLabels.length === 0 ? 'none set' : edgeLabels.join(', ');
+  const line = `Exit: ${exit}. Address locations: ${edges}.`;
+  return steering || (exitLabels.length === 0 && edgeLabels.length === 0)
+    ? line
+    : `${line} Not used: delivery by country is off.`;
 }

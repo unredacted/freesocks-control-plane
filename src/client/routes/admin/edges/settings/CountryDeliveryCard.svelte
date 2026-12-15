@@ -3,10 +3,10 @@
    * Countries -> Delivery: "Where members connect from" (lib/memberCountry.ts,
    * docs/privacy.md). Guess the country, ask at sign-up, order addresses by
    * country (and by distance), how long a guess lasts, the service's own exit
-   * ranges, and the exit location for each listed country. It moved here from
-   * Admin -> Settings and keeps its own working copy: Save sends only these
-   * settings (./delivery.ts) in one `PATCH /api/v1/admin/settings`.
-   * Each country page edits its own exit row too (its Exit section).
+   * ranges. It moved here from Admin -> Settings and keeps its own working
+   * copy: Save sends only these settings (./delivery.ts) in one `PATCH
+   * /api/v1/admin/settings`. Exit locations are shown here read only: each
+   * country's Preferences tab edits them (CountryPreferences).
    *
    * Props: id?: string   the card's element id
    */
@@ -36,7 +36,7 @@
     queryKeys,
   } from '@client/lib/queries';
   import { edgeKeys } from '@client/lib/edgesApi';
-  import { EXIT_SLOTS, editorCountries, slotsOf, withSlot } from '@client/lib/countryExits';
+  import { editorCountries, exitRows } from '@client/lib/countryExits';
   import { AppSettingsRecord } from '@shared/contracts/admin';
   import { edgesPaths } from '../lib/routes';
   import {
@@ -89,27 +89,24 @@
           to: formatConfigValue(draft[key]),
         });
     }
-    const codes = new Set([...before.exits, ...draft.exits].map((row) => row.country));
-    for (const code of codes) {
-      const exits = (d: DeliveryDraft) =>
-        slotsOf(d.exits, code).filter(Boolean).join(', ') || 'Least loaded';
-      if (exits(before) !== exits(draft))
-        lines.push({
-          label: `${countryName(code, 'en')} exits`,
-          from: exits(before),
-          to: exits(draft),
-        });
-    }
     return lines;
   });
 
   // Listed countries, then any that left the list but keep a mapping (to clear it).
+  const storedExits = $derived(exitRows(settings.data?.['delivery.country.exits']));
   const exitCountries = $derived(
     editorCountries(
       (censored.data?.countries ?? []).map((c) => c.code),
-      draft?.exits ?? [],
+      storedExits,
     ),
   );
+  const exitLine = (code: string) => {
+    const codes = storedExits.find((r) => r.country === code)?.locations ?? [];
+    if (codes.length === 0) return 'Least loaded';
+    return codes
+      .map((c) => cfg.data?.locations.find((l) => l.code === c)?.label ?? c)
+      .join(', then ');
+  };
 
   const save = createMutation(() => ({
     mutationFn: (d: DeliveryDraft) =>
@@ -279,52 +276,26 @@
       <div class="space-y-2">
         <p class="font-medium">Exit location for each country</p>
         <p class="text-xs text-muted-foreground">
-          A new key of a member on Automatic who chose one of these countries themselves goes to the
-          first of its locations that can take it, with ordering by country on. Never for a guessed
-          country, and keys already issued never move by themselves: the member's account page
-          offers them a one-time move instead. The location a key is on then hints at the country
-          its member chose, as a location they picked would.
+          Set on each country's Preferences, together with its address locations.
         </p>
         {#if exitCountries.length === 0}
           <p class="text-xs text-muted-foreground">No country is on the censored-country list.</p>
         {:else}
-          <div class="space-y-2">
+          <ul class="space-y-1 text-xs">
             {#each exitCountries as c (c.code)}
-              {@const slots = slotsOf(draft.exits, c.code)}
-              <div class="flex flex-wrap items-center gap-2">
-                <span class="w-32 text-xs">
-                  <Link
-                    href={edgesPaths.country(c.code, { tab: 'exit' })}
-                    class="underline-offset-2 hover:underline"
-                  >
-                    {countryName(c.code, 'en')}
-                  </Link>
-                  {#if !c.listed}
-                    <span class="text-muted-foreground block">
-                      Not on the list: unused, but it applies again if the country is listed. Clear
-                      it here.
-                    </span>
-                  {/if}
+              <li>
+                <Link
+                  href={edgesPaths.country(c.code, { tab: 'preferences' })}
+                  class="text-primary font-medium underline-offset-2 hover:underline"
+                >
+                  {countryName(c.code, 'en')}
+                </Link>
+                <span class="text-muted-foreground">
+                  · {exitLine(c.code)}{#if !c.listed}. Not on the list, so unused{/if}
                 </span>
-                {#each Array.from({ length: EXIT_SLOTS }, (_, i) => i) as i (i)}
-                  <select
-                    aria-label={`${countryName(c.code, 'en')}: location ${i + 1}`}
-                    class="border-input bg-background h-9 rounded-md border px-2 text-xs"
-                    value={slots[i]}
-                    disabled={save.isPending || (i > 0 && !slots[i - 1])}
-                    onchange={(e) =>
-                      draft &&
-                      (draft.exits = withSlot(draft.exits, c.code, i, e.currentTarget.value))}
-                  >
-                    <option value="">{i === 0 ? 'Least loaded' : 'None'}</option>
-                    {#each cfg.data?.locations ?? [] as l (l.code)}
-                      <option value={l.code}>{l.label}</option>
-                    {/each}
-                  </select>
-                {/each}
-              </div>
+              </li>
             {/each}
-          </div>
+          </ul>
         {/if}
       </div>
     {/if}
@@ -333,7 +304,7 @@
 <PendingChanges
   label="Delivery by country"
   {changes}
-  note="This saves the delivery settings and exit assignments for all countries."
+  note="This saves the delivery settings."
   saving={save.isPending}
   error={save.isError ? apiErrorMessage(save.error) : null}
   onDiscard={() => {

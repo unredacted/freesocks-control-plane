@@ -1041,7 +1041,10 @@ export async function memberPoolsAt(
 }
 
 /** Move each origin's publication epoch (cached bodies stop matching) and refresh the mirrors once. */
-async function bumpOrigins(ctx: MutationCtx, origins: readonly Doc<'relays'>[]): Promise<void> {
+export async function bumpOrigins(
+  ctx: MutationCtx,
+  origins: readonly Doc<'relays'>[],
+): Promise<void> {
   const now = Date.now();
   for (const o of origins)
     await ctx.db.patch(o._id, { publicationEpoch: o.publicationEpoch + 1, updatedAt: now });
@@ -1066,55 +1069,72 @@ export const setForCountries = internalMutation({
     const row = await ctx.db.get(a.id);
     if (!row) throw new ConvexError({ code: 'not_found', message: 'Location not found' });
     const listed = (await resolveCensoredCountries(ctx.db)).codes;
-    // A code that left the list may stay or be removed; only an added one must be listed.
-    const clean = cleanMeantFor(a.codes, listed, row.forCountries?.codes ?? []);
-    if (!clean.ok)
-      throw new ConvexError({
-        code: 'validation',
-        message:
-          clean.code === 'meant_for_unlisted'
-            ? `${clean.country} is not on the censored-country list`
-            : `A location is meant for at most ${MAX_MEANT_FOR} countries`,
-      });
-    const before = row.forCountries?.codes ?? [];
-    if (changedCountries(before, clean.codes).length === 0 && before.length === clean.codes.length)
-      return { ok: true as const, changed: false, codes: before, nodes: 0 };
-    // An only location keeps its switch (docs/edges.md "Addresses only for some
-    // countries"); it cannot be left with no country while it is on.
-    if (row.forCountries?.only && clean.codes.length === 0)
-      throw new ConvexError({
-        code: 'edge.audience_only_on',
-        message: 'This location is only for its countries: switch that off first',
-      });
-    const now = Date.now();
-    await ctx.db.patch(row._id, {
-      forCountries:
-        clean.codes.length > 0
-          ? {
-              codes: clean.codes,
-              updatedAt: now,
-              ...(row.forCountries?.only ? { only: row.forCountries.only } : {}),
-            }
-          : undefined,
-      updatedAt: now,
-    });
-    const { origins } = await originsPublishedAt(ctx.db, [row._id]);
-    await bumpOrigins(ctx, origins);
-    await writeAuditLog(ctx, {
-      actorType: 'admin',
-      actorId: a.actorAdminId ?? undefined,
-      action: 'edge.location.countries',
-      targetType: 'edge_location',
-      targetId: row._id,
-      payload: {
-        placeKey: row.placeKey,
-        countries: clean.codes.length > 0 ? clean.codes.join(' ') : 'none',
-        nodes: origins.length,
-      },
-    });
-    return { ok: true as const, changed: true, codes: clean.codes, nodes: origins.length };
+    const r = await applyLocationCountries(ctx, row, a.codes, listed, a.actorAdminId);
+    await bumpOrigins(ctx, r.origins);
+    return { ok: true as const, changed: r.changed, codes: r.codes, nodes: r.origins.length };
   },
 });
+
+/**
+ * Save one location's countries (the rules of `setForCountries`, shared with
+ * the per-country editor in countryPreferences.ts): validated, written and
+ * audited. The caller moves the returned origins' epochs once (`bumpOrigins`),
+ * so a save touching several locations refreshes the mirrors once.
+ */
+export async function applyLocationCountries(
+  ctx: MutationCtx,
+  row: Doc<'edgeLocations'>,
+  codes: readonly string[],
+  listed: readonly string[],
+  actorAdminId: Id<'adminUsers'> | undefined,
+): Promise<{ changed: boolean; codes: string[]; origins: Doc<'relays'>[] }> {
+  // A code that left the list may stay or be removed; only an added one must be listed.
+  const clean = cleanMeantFor([...codes], [...listed], row.forCountries?.codes ?? []);
+  if (!clean.ok)
+    throw new ConvexError({
+      code: 'validation',
+      message:
+        clean.code === 'meant_for_unlisted'
+          ? `${clean.country} is not on the censored-country list`
+          : `A location is meant for at most ${MAX_MEANT_FOR} countries`,
+    });
+  const before = row.forCountries?.codes ?? [];
+  if (changedCountries(before, clean.codes).length === 0 && before.length === clean.codes.length)
+    return { changed: false, codes: before, origins: [] };
+  // An only location keeps its switch (docs/edges.md "Addresses only for some
+  // countries"); it cannot be left with no country while it is on.
+  if (row.forCountries?.only && clean.codes.length === 0)
+    throw new ConvexError({
+      code: 'edge.audience_only_on',
+      message: 'This location is only for its countries: switch that off first',
+    });
+  const now = Date.now();
+  await ctx.db.patch(row._id, {
+    forCountries:
+      clean.codes.length > 0
+        ? {
+            codes: clean.codes,
+            updatedAt: now,
+            ...(row.forCountries?.only ? { only: row.forCountries.only } : {}),
+          }
+        : undefined,
+    updatedAt: now,
+  });
+  const { origins } = await originsPublishedAt(ctx.db, [row._id]);
+  await writeAuditLog(ctx, {
+    actorType: 'admin',
+    actorId: actorAdminId ?? undefined,
+    action: 'edge.location.countries',
+    targetType: 'edge_location',
+    targetId: row._id,
+    payload: {
+      placeKey: row.placeKey,
+      countries: clean.codes.length > 0 ? clean.codes.join(' ') : 'none',
+      nodes: origins.length,
+    },
+  });
+  return { changed: true, codes: clean.codes, origins };
+}
 
 /**
  * What an edit of a location's countries would do, before it is saved: per
@@ -1138,56 +1158,83 @@ export const forCountriesEstimate = internalQuery({
     const countries = changedCountries(stored, clean.codes).filter((c) => listed.includes(c));
     if (!steering || countries.length === 0)
       return { valid: true as const, code: null, steering, countries: [] };
-    const cfg = await resolveEdgeConfig(ctx.db);
-    const curated = (await resolveSniConfig(ctx.db)).curatedCountries;
-    const rule = effectiveRule(cfg.render, cfg.render.clients.other);
-    // The address a body hands out first is the backup where the rule puts it first.
-    const backupFirst = rule.includeBackup && rule.order === 'backup-first';
-    const now = Date.now();
-    const perNode: Array<{
-      o: Doc<'relays'>;
-      published: PublishedEdge[];
-      after: PublishedEdge[];
-      latency: LatencyInputs | null;
-    }> = [];
+    const perNode: PoolEdit[] = [];
     for (const { origin, published, here } of await memberPoolsAt(ctx, row._id)) {
       const ids = new Set(here.map((e) => e.edgeId));
-      const after = published.map((e) => {
-        if (!ids.has(e.edgeId)) return e;
-        const { meantFor: _was, ...rest } = e;
-        return clean.codes.length > 0 ? { ...rest, meantFor: clean.codes } : rest;
-      });
-      // Latency ordering on: members there are ranked by band too, as delivery does.
-      const latency = await latencyInputsFor(ctx.db, origin, published);
-      perNode.push({ o: origin, published, after, latency });
+      const after = published.map((e) => (ids.has(e.edgeId) ? withMeantFor(e, clean.codes) : e));
+      perNode.push({ origin, published, after });
     }
     return {
       valid: true as const,
       code: null,
       steering,
-      countries: countries.map((country) => ({
-        country,
-        nodes: perNode.map(({ o, published, after, latency }) => ({
-          relaySlug: o.slug,
-          label: o.label ?? null,
-          ...firstAddressMoves(published, after, country, {
-            ...(latency ? { pathMs: pathMsOf(published, country, latency) } : {}),
-            now,
-            preferDistinctProviders: cfg.render.preferDistinctProviders,
-            includeBackup: rule.includeBackup,
-            canEmitV6: ruleCanEmitV6(rule, false),
-            backupFirst,
-            ...(o.edgePick ? { edgePick: o.edgePick } : {}),
-            ...(lanesOn(o) ? { memberLane: 'trusted' as const } : {}),
-            ...(ownCodesOf(o).includes(country) ? { ownPool: true } : {}),
-            minProvenForExclusive: cfg.country.minProvenForExclusive,
-            curated,
-          }),
-        })),
-      })),
+      countries: await firstMovesByCountry(ctx, perNode, countries),
     };
   },
 });
+
+/** One node's member pool before and after an edit of some locations' countries. */
+export interface PoolEdit {
+  origin: Doc<'relays'>;
+  published: PublishedEdge[];
+  after: PublishedEdge[];
+}
+
+/** A published edge with its location's countries replaced (none: the field goes). */
+export function withMeantFor(e: PublishedEdge, codes: readonly string[]): PublishedEdge {
+  const { meantFor: _was, ...rest } = e;
+  return codes.length > 0 ? { ...rest, meantFor: [...codes] } : rest;
+}
+
+/**
+ * Per country, per node: how many synthetic seats steered by that country get
+ * a different first address when its pool goes from `published` to `after`
+ * (the edit dialog's sampling, as delivery orders them: latency bands, lanes,
+ * the country's own addresses). Nothing here writes.
+ */
+export async function firstMovesByCountry(
+  ctx: QueryCtx,
+  perNode: readonly PoolEdit[],
+  countries: readonly string[],
+): Promise<
+  Array<{
+    country: string;
+    nodes: Array<{ relaySlug: string; label: string | null; sampled: number; moved: number }>;
+  }>
+> {
+  if (perNode.length === 0 || countries.length === 0)
+    return countries.map((country) => ({ country, nodes: [] }));
+  const cfg = await resolveEdgeConfig(ctx.db);
+  const curated = (await resolveSniConfig(ctx.db)).curatedCountries;
+  const rule = effectiveRule(cfg.render, cfg.render.clients.other);
+  // The address a body hands out first is the backup where the rule puts it first.
+  const backupFirst = rule.includeBackup && rule.order === 'backup-first';
+  const now = Date.now();
+  const nodes: Array<PoolEdit & { latency: LatencyInputs | null }> = [];
+  for (const n of perNode)
+    // Latency ordering on: members there are ranked by band too, as delivery does.
+    nodes.push({ ...n, latency: await latencyInputsFor(ctx.db, n.origin, n.published) });
+  return countries.map((country) => ({
+    country,
+    nodes: nodes.map(({ origin: o, published, after, latency }) => ({
+      relaySlug: o.slug,
+      label: o.label ?? null,
+      ...firstAddressMoves(published, after, country, {
+        ...(latency ? { pathMs: pathMsOf(published, country, latency) } : {}),
+        now,
+        preferDistinctProviders: cfg.render.preferDistinctProviders,
+        includeBackup: rule.includeBackup,
+        canEmitV6: ruleCanEmitV6(rule, false),
+        backupFirst,
+        ...(o.edgePick ? { edgePick: o.edgePick } : {}),
+        ...(lanesOn(o) ? { memberLane: 'trusted' as const } : {}),
+        ...(ownCodesOf(o).includes(country) ? { ownPool: true } : {}),
+        minProvenForExclusive: cfg.country.minProvenForExclusive,
+        curated,
+      }),
+    })),
+  }));
+}
 
 /**
  * Rollback (docs/edges.md "Locations meant for a country"): before deploying

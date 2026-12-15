@@ -62,6 +62,8 @@
   import { toneOfBadge } from '../../servers/ui/parts';
   import ConfirmDialog from '../components/ConfirmDialog.svelte';
   import MoreText from '../components/MoreText.svelte';
+  import Link from '@client/components/Link.svelte';
+  import { edgesPaths } from '../lib/routes';
   import CountryMarkDialog from '../components/CountryMarkDialog.svelte';
   import NameDialog from '../components/NameDialog.svelte';
   import LocationPicker from '../forms/LocationPicker.svelte';
@@ -498,6 +500,17 @@
                 meantFor = l;
                 meantOpen = true;
               })}
+              {#if l.meantFor.length > 0}
+                <span class="text-muted-foreground block text-xs">
+                  Country preferences:
+                  {#each l.meantFor as code, i (code)}{i > 0 ? ', ' : ' '}<Link
+                      href={edgesPaths.country(code, { tab: 'preferences' })}
+                      class="text-primary font-medium hover:underline"
+                    >
+                      {nameOf(code)}
+                    </Link>{/each}
+                </span>
+              {/if}
               {#if !zones && l.meantFor.length > 0}
                 <span class="block">
                   <MoreText text={onlyForWords(l.meantFor, nameOf).line(l.onlyForMeant)} />
