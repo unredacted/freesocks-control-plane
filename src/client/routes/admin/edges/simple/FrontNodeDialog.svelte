@@ -41,8 +41,8 @@
    *
    * Inside Add a node (`frame`, ../../servers/lib/frontNodeWords.ts FrontFrame)
    * the rail is that flow's, with this flow's place as the note on its Fronts
-   * step. The node it names is read and, when it can be fronted, Where opens
-   * at once; Back from there returns to Add a node, and a run that ended well
+   * step. The node it names is read (the only one listed, on its backend
+   * only) and, when it can be fronted, Where opens at once; Back from there returns to Add a node, and a run that ended well
    * continues to its Done.
    *
    * Props:
@@ -200,6 +200,9 @@
   let nodeUuid = $state('');
   let plan = $state<SetupPlanResponse | null>(null);
   const pickedNode = $derived(nodes.find((n) => n.nodeUuid === nodeUuid) ?? null);
+  // Inside Add a node the node is the one it enrolled: no other backend or node can be
+  // picked, or the run (and its Done page) would be for a node that flow is not about.
+  const listed = $derived(frame ? nodes.filter((n) => n.nodeUuid === preset.node) : nodes);
 
   // The list is a cache: Read again asks the backend (throttled server-side).
   const refresh = createMutation(() => ({
@@ -973,7 +976,7 @@
           action={{ label: W.node.noBackend.action, href: serversPaths.nodes({ add: 'backend' }) }}
         />
       {:else}
-        {#if panels.length > 1}
+        {#if panels.length > 1 && !frame}
           <div class="space-y-1.5 sm:max-w-sm">
             <Label>{W.node.backend}</Label>
             <Select.Root
@@ -1063,7 +1066,7 @@
                 </Button>
               </div>
               <ul class="grid gap-2 sm:grid-cols-2">
-                {#each nodes as n (n.nodeUuid)}
+                {#each listed as n (n.nodeUuid)}
                   {@const taken = n.relaySlug !== null && !n.leftover}
                   {@const on = nodeUuid === n.nodeUuid}
                   <li>

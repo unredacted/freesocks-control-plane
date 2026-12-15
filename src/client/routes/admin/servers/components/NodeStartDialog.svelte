@@ -5,6 +5,8 @@
   export interface PausedEnrollment {
     step: 'run' | 'online' | 'front';
     server: string;
+    /** How members reach it ('' when not chosen): "Both" keeps its second node on Done. */
+    reach: string;
     mode: string;
     name: string;
   }

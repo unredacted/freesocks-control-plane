@@ -395,8 +395,11 @@
   $effect(() => {
     if (step === 'front' && activeMode && !fronted) go('online');
   });
-  // The fronting run: the URL's (made here), else the node's open one.
-  const runId = $derived(runParam.value || intent?.protection?.runId || null);
+  // The fronting run: the URL's (made here), else the node's open one, else the one that
+  // stopped (its card has Try again and keeps the picks).
+  const runId = $derived(
+    runParam.value || intent?.protection?.runId || intent?.stoppedRun?.runId || null,
+  );
   // A resumed Fronts whose run is over and whose node reaches members: on to Done.
   $effect(() => {
     if (step === 'front' && !runId && live) go('done');
@@ -467,7 +470,11 @@
     token = null;
     enroll = null;
     if ((step === 'run' || step === 'online' || step === 'front') && nameParam.value) {
-      onPause?.(live ? null : { step, server: serverSlug, mode: modeSlug, name: nameParam.value });
+      onPause?.(
+        live
+          ? null
+          : { step, server: serverSlug, reach: reach ?? '', mode: modeSlug, name: nameParam.value },
+      );
     }
     onClose();
   }

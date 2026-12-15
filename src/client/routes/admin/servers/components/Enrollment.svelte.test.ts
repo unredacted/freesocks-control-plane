@@ -133,6 +133,7 @@ test('a duplicate stays editable and installation requires an explicit code requ
   expect(pause).toHaveBeenCalledWith({
     step: 'online',
     server: 'east',
+    reach: 'direct',
     name: 'cedar-03',
     mode: 'direct',
   });
@@ -330,6 +331,35 @@ test('Both ends the direct node with the node behind fronts as the next step', a
   expect(router.searchParams.get('reach')).toBe('fronted');
   expect(router.searchParams.has('name')).toBe(false);
   expect(router.searchParams.has('mode')).toBe(false);
+});
+
+test('closing a Both flow keeps Both for Resume, so Done still offers the second node', async () => {
+  intents = [
+    {
+      ...active,
+      stage: 'machine_ready',
+      state: 'pending',
+      mode: { ...mode, slug: 'privacy-reality' },
+    },
+  ];
+  await flow('step=online&reach=both&mode=privacy-reality&name=cedar-02');
+  await click('Close');
+  expect(pause).toHaveBeenCalledWith({
+    step: 'online',
+    server: 'east',
+    reach: 'both',
+    mode: 'privacy-reality',
+    name: 'cedar-02',
+  });
+});
+
+test('a resumed Fronts step opens the run that stopped, not a new plan', async () => {
+  intents = [{ ...ready, stoppedRun: { runId: 'run-stopped', stage: 'publish', need: null } }];
+  await flow('step=front&reach=fronted&mode=freedom-ws&name=cedar-02');
+  // The Run step (ProtectProgress) reads that run; nothing plans again.
+  expect(text()).not.toContain('Choose a node');
+  expect(text()).toContain('Run, 3 of 3');
+  expect(post).not.toHaveBeenCalled();
 });
 
 test('review and back never adopt until the operator confirms', async () => {
