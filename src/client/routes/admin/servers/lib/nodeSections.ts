@@ -5,7 +5,7 @@
  * (`/admin/servers/origins/:slug`) share one shell (servers/node/NodeShell.svelte):
  * a header, then the tabs
  *
- *   Overview | Ways in | Transports | Checks | Activity | Advanced
+ *   Overview | Addresses (id `ways`) | Transports | Checks | Activity | Advanced
  *
  * An origin added by hand has no Transports (it serves no transport of its own).
  *
@@ -50,7 +50,7 @@ export type NodeTab = (typeof NODE_TABS)[number];
 
 export const TAB_LABELS: Record<NodeTab, string> = {
   overview: 'Overview',
-  ways: 'Ways in',
+  ways: 'Addresses',
   transports: 'Transports',
   checks: 'Checks',
   activity: 'Activity',

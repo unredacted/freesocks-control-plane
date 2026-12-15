@@ -2506,7 +2506,7 @@ The section has the simple screens and the technical pages.
   `servers/lib/frontNodeWords.ts`): a step dialog (`servers/ui/StepDialog`) with the steps
   **Node, Where, Review, Run**; a done step keeps a one-line summary in the rail (the node and
   its transports, the places picked, the monthly cost). It opens from the Nodes page (More,
-  `?front=1[&backend=&node=]`), a node page (header More "Front this node…" and its Ways in tab,
+  `?front=1[&backend=&node=]`), a node page (header More "Front this node…" and its Addresses tab,
   `?front=1`), the Overview's Nodes card and Getting started (`?protect=1[&server=&node=]`); a
   link that names the node picks it. **Node**: a backend's nodes as cards (flag, name, people
   online, and one pill where it cannot be picked as is: Fronted, Half set up, Offline); the plan
@@ -2558,7 +2558,7 @@ The section has the simple screens and the technical pages.
   Connect), the Overview's Getting started (`?account=new`) and Front a node's Where step. A
   region shows its country's flag only where the provider's ids name one (`regionCountry`), here
   and in `LocationPicker` / `RegionPicks`; a zone the provider lists as not active has a pill.
-- **A node's edges** are its node page's **Ways in** tab (`servers/node/WaysTab.svelte`,
+- **A node's edges** are its node page's **Addresses** tab (`servers/node/WaysTab.svelte`,
   docs/servers.md "The page"): a backend node's Servers node page, and for an origin that is not
   a backend node (manual, a whole Outline server) the same shell at
   `/admin/servers/origins/<slug>` (a backend node's origin address redirects to its node page,
@@ -2625,7 +2625,7 @@ The section has the simple screens and the technical pages.
     wrong: credentials that failed, the monthly limit reached, a location whose check failed; one
     button each), Use and cost (In use, This month, Made today against the daily budget), the
     addresses in use (address, node, location, ONE pill: In use / Offline / Blocked in IR; each
-    opens its node's Ways in at that address; the fleet summary's pool entries carry `accountId` /
+    opens its node's Addresses at that address; the fleet summary's pool entries carry `accountId` /
     `locationId`), the locations in short and Recent activity (the audit rows of the account and
     its locations: `GET /api/v1/admin/audit?targetType=&targetId=`, the `by_target` index).
   - **Locations** (`providers/AccountLocations.svelte`): one compact row per location (zone for a

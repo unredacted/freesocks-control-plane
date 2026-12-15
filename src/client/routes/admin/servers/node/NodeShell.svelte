@@ -30,6 +30,12 @@
     diagnosis?: { kind: PillKind; label: string; alert?: AttentionItem } | null;
     next?: { href: string; label: string } | null;
     verdict?: string | null;
+    /**
+     * The Overview's Action needed card lists at least one row: on Overview a
+     * warning banner would only repeat it. Without rows the banner stays, as
+     * it is then the only place the diagnosis is said.
+     */
+    overviewListsIssues?: boolean;
     back: { href: string; label: string; onclick?: (event: MouseEvent) => void };
     chips?: Snippet;
     meta?: Snippet;
@@ -45,6 +51,7 @@
     flag = null,
     status = null,
     verdict = null,
+    overviewListsIssues = false,
     diagnosis,
     next,
     back,
@@ -127,7 +134,8 @@
   </div>
 </div>
 
-{#if verdict && diagnosis && (!alert || (current !== 'overview' && !prefs().has(alert)))}
+<!-- On Overview a warning its Action needed card already lists is never said twice. -->
+{#if verdict && diagnosis && (current === 'overview' ? !alert && !(overviewListsIssues && (diagnosis.kind === 'warn' || diagnosis.kind === 'bad')) : !alert || !prefs().has(alert))}
   <section
     class={cn(
       'mb-4 flex flex-wrap items-center justify-between gap-x-5 gap-y-2 rounded-xl border px-4 py-3 text-sm [overflow-wrap:anywhere]',

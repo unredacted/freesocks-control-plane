@@ -642,7 +642,7 @@ describe('providerPickWords: who adds a missing address', () => {
           { label: 'Why', text: 'Nothing adds it on its own.' },
           {
             label: 'To fix',
-            text: 'Add a spare there, or remove the location under Ways in, Address settings.',
+            text: 'Add a spare there, or remove the location under Addresses, Address settings.',
           },
         ],
       },
@@ -692,7 +692,7 @@ describe('providerPickWords: who adds a missing address', () => {
           { label: 'Why', text: 'Nothing adds them on its own.' },
           {
             label: 'To fix',
-            text: 'Add a spare there, or remove those locations under Ways in, Address settings.',
+            text: 'Add a spare there, or remove those locations under Addresses, Address settings.',
           },
         ],
       },
@@ -761,7 +761,7 @@ describe('spareInUseWords', () => {
     // The beta case: 4 wanted, 3 in use, the free slot held for a location with nothing in use.
     const four = { ...node, wantedPublished: 4, publishedEdgeIds: ['e1', 'e2', 'e3'] };
     const words =
-      'It stays a spare. The free slot is held for an address in Region A (Acct A), which this node still lacks. To use it, choose Replace under Address actions on a published address, or remove that location from the node under Ways in, Address settings.';
+      'It stays a spare. The free slot is held for an address in Region A (Acct A), which this node still lacks. To use it, choose Replace under Address actions on a published address, or remove that location from the node under Addresses, Address settings.';
     expect(spareInUseWords(on, four, held)).toBe(words);
     // Never "may go in use right away" for it, whatever the switches.
     expect(spareInUseWords({ ...on, autoPublishStandby: false }, four, held)).toBe(words);
@@ -786,7 +786,7 @@ describe('spareInUseWords', () => {
         held: 2,
       }),
     ).toBe(
-      'It stays a spare. The free slots are held for an address in Region A (Acct A) or Region B, which this node still lacks. To use it, choose Replace under Address actions on a published address, or remove those locations from the node under Ways in, Address settings.',
+      'It stays a spare. The free slots are held for an address in Region A (Acct A) or Region B, which this node still lacks. To use it, choose Replace under Address actions on a published address, or remove those locations from the node under Addresses, Address settings.',
     );
     expect(
       heldSpareWords({ missing: [{ locationId: null, label: null, accountName: null }] }),

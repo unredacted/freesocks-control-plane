@@ -99,13 +99,13 @@ export function originSentence(s: OriginStatus, opts: { onNode?: boolean } = {})
           case 'render_disabled':
             return `${plural(s.published, 'address', 'addresses')} published. Review subscription rendering.`;
           case 'empty_pool':
-            return 'No address is published. Check the pool under Ways in.';
+            return 'No address is published. Check the pool under Addresses.';
           case 'relay_disabled':
             return 'Fronting is disabled. Review the node settings.';
           case 'relay_missing':
             return 'Delivery points to a missing node. Review the delivery requirements.';
           default:
-            return 'Members can’t download new configurations. Review delivery under Ways in.';
+            return 'Members can’t download new configurations. Review delivery under Addresses.';
         }
       }
       if (s.code === 'offline')

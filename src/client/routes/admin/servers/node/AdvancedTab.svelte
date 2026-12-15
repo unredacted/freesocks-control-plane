@@ -112,7 +112,7 @@
 
 {#snippet needsOrigin()}
   <p class="text-muted-foreground rounded-xl border p-4 text-sm">
-    No fronting information is available for this node. Check Ways in to see how members reach it.
+    No fronting information is available for this node. Check Addresses to see how members reach it.
   </p>
 {/snippet}
 
@@ -331,7 +331,7 @@
             </ul>
             <p class="text-muted-foreground m-0 border-t px-4 py-3 text-[13px]">
               {#if hosts.some(({ h }) => h.fcpOwned)}
-                FCP updates managed templates automatically. See Ways in for the addresses members
+                FCP updates managed templates automatically. See Addresses for the addresses members
                 receive.
               {:else}
                 An address here is a Host on the backend. Editing it does not move the transport to

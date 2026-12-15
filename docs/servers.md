@@ -2003,7 +2003,7 @@ From an empty machine to a member connecting through an edge, for an L4 mode
    reports `applied` with the ports it opened. The node reaches `machine_ready` once its applied
    revision is current and the evidence in § Node lifecycle holds; its page (Servers → Nodes)
    words each step and what it waits for.
-6. **Front it**: "Front this node" on the node's page (its header's More menu and its Ways in
+6. **Front it**: "Front this node" on the node's page (its header's More menu and its Addresses
    tab; also on the Overview and as attention `node_ready_to_protect`). Front a node (Node, Where,
    Review, Run; docs/edges.md "Admin section") preselects the node and a sole usable place;
    Front this node. The Autopilot run (`docs/edges.md` "Guided setup runs") creates
@@ -2165,7 +2165,7 @@ dates the contributing snapshots. Missing figures are marked unknown or left out
   the outage count.
 - **Needs attention.** Within each severity, delivery loss comes before maintenance.
   The Overview shows all critical groups or the first warning. Review opens the affected
-  items and their next checks. A held replacement links to the node’s **Ways in** tab,
+  items and their next checks. A held replacement links to the node’s **Addresses** tab,
   where **Automatic replacement is held** contains **Resume**. Notes expand separately.
   Critical issues have a compact Fleet panel with links to Nodes and Countries, a common
   diagnosis when one applies and traffic today when available.
@@ -2341,7 +2341,7 @@ transport's tag, a uuid, a code) show only on a node's Advanced tab, in mono.
 | An inbound or listener                | **Transport**                                                                                                                  | listener, inbound, tag, port (as its name) |
 | A provider load balancer or CDN front | **Address**                                                                                                                    | edge                                       |
 | A node behind provider addresses      | **Fronted**; the actions **Front a node** and **Stop fronting**                                                                | protected, protect                         |
-| published / standby / draining        | **Published** (Ways in) / **Spare** / **Retiring**                                                                             |                                            |
+| published / standby / draining        | **Published** (Addresses) / **Spare** / **Retiring**                                                                           |                                            |
 | A rotation or burn                    | **Replace**; for a blocked one "Replace now, it's blocked"                                                                     | rotate, burn                               |
 | Qualified, or a trust override        | **Trusted**; "Trust this account"                                                                                              | qualification                              |
 | Quarantine                            | **Paused for safety**                                                                                                          | quarantine                                 |
@@ -2527,14 +2527,17 @@ shares with an origin added by hand (`servers/node/NodeShell.svelte`):
   availability and links to the next step. A planned restart, maintenance, approval and retirement
   take priority over transport advice. **Check now** requests country checks on a fronted node and
   refreshes the backend. **More** keeps the existing node controls.
-- **Tabs**. Overview, Ways in, Transports, Checks, Activity and Advanced use the same links
+- **Tabs**. Overview, Addresses (`?tab=ways`, the old Ways in), Transports, Checks, Activity and Advanced use the same links
   under **Other sections** when space is limited. A missing `tab` opens Overview.
+  On Overview a warning banner is never shown above the Action needed card that already lists it.
+  Activity leads with this node's own events; the backend's changes (every node on it) and its
+  audit link fold below under "Changes on the backend"
 - **Overview** (`servers/node/OverviewTab.svelte`). Pending approvals, maintenance, retirement,
   active runs, replacements and other required work precede the address inventory. Published,
   spare and retiring counts describe inventory. The header reports whether subscriptions can
   deliver new configurations. Traffic, modes, recent events and a link to Checks follow.
   Machine and exit details are under Advanced, Identity.
-- **Ways in** (`servers/node/WaysTab.svelte`) leads with what members can receive.
+- **Addresses** (`servers/node/WaysTab.svelte`) leads with what members can receive.
   `servers/lib/waysDelivery.ts` uses the delivery result from attention separately from the
   published count and the node's health. When the pool is empty, the server's publish offer
   identifies an eligible spare. Otherwise the tab offers a test or a cost review. If rendering
@@ -2573,7 +2576,7 @@ shares with an origin added by hand (`servers/node/NodeShell.svelte`):
   cell shows the newest verdict over its 24 h bars (an hour a bar, from "Node numbers"). The worst row
   opens by itself when it has a problem: the app check's bars, each country that is not
   reachable with the networks that failed, **What to do** with one button (open the blocked
-  address under Ways in, Front this node, or Transports) and each address's bars (`checks.addresses`).
+  address under Addresses, Front this node, or Transports) and each address's bars (`checks.addresses`).
   The backend reading and direct app check show their own ages. The history shows an estimated
   age from the most recent nonempty half-hour bucket. Each transport becomes a block of results
   when the available content width falls below 760 px.
@@ -2597,16 +2600,16 @@ An address's drawer (`?edge=<id>`) and a replacement's (`?rotation=<id>`) open o
 so a drawer left open is never read as an old address.
 
 **Old addresses** land on their tab before anything draws (`legacyRoutes.ts` applies
-`nodeSearch`): `?section=summary` Overview, `addresses` Ways in, `transports|snis|modes`
-Transports, `activity` Activity, `details` Advanced; the origin details tabs `edges` Ways in,
+`nodeSearch`): `?section=summary` Overview, `addresses` Addresses, `transports|snis|modes`
+Transports, `activity` Activity, `details` Advanced; the origin details tabs `edges` Addresses,
 `listeners` Advanced › Transports raw, `rotations` Advanced › Replacements, `probes` Checks; a
-bare `?edge=`, `?test=` or `?front=1` Ways in (a tab change drops Ways in's `?address=` and `?seen=`), `?rotation=` Replacements, `?listener=`
+bare `?edge=`, `?test=` or `?front=1` Addresses (a tab change drops the Addresses tab's `?address=` and `?seen=`), `?rotation=` Replacements, `?listener=`
 Transports raw. Links built from old code (`edgesPaths.relay(slug, { tab })`, the alert links in
 `convex/lib/alertMessages.ts`) keep working through these rules.
 
 An origin added by hand (a manual address or a whole server) gets the same shell at
 `/admin/servers/origins/<slug>` without Transports (`ORIGIN_TABS`); that address redirects to the
-node page for a backend node. Its Ways in is the same tab without the node's own address; its
+node page for a backend node. Its Addresses is the same tab without the node's own address; its
 Checks matrix comes from its addresses' newest country checks (`addressMatrix`): FCP keeps no
 history for it, so there are no bars and no app check column. The old origin details address
 (`/admin/servers/origins/<slug>/details`, and before it `/admin/edges/relays/<slug>`) redirects

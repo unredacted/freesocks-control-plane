@@ -330,8 +330,8 @@
     {/if}
     {#if run.state === 'done_unbound'}
       <p class="bg-info-soft rounded-lg p-3 text-sm" role="status">
-        Members still use the direct address. Open Ways in and choose Go live to switch them to the
-        new addresses.
+        Members still use the direct address. Open Addresses and choose Go live to switch them to
+        the new addresses.
       </p>
     {:else if need}
       <p class="text-muted-foreground text-sm" role="status">
@@ -721,7 +721,7 @@
           size="sm"
           href={edgesPaths.node(run.relaySlug) + (run.state === 'done_unbound' ? '?tab=ways' : '')}
         >
-          {run.state === 'done_unbound' ? 'Open Ways in' : 'Open the node'}
+          {run.state === 'done_unbound' ? 'Open Addresses' : 'Open the node'}
         </Button>
         <Button variant="ghost" size="sm" onclick={onClose}>Close</Button>
       {/if}
