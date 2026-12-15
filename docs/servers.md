@@ -2381,8 +2381,11 @@ under the backend list) lands on `?tab=logging`.
 The Countries tab has three sub-views, a row of chips under the tab bar
 (`edges/countries/CountriesNav.svelte`): **Countries | Reachability | Country lists**.
 
-- **Countries** (`edges/countries/CountriesPage.svelte`) orders all listed countries by
-  risk from the summary. Address evidence compares up to four at a time, or one in a narrow
+- **Countries** (`edges/countries/CountriesPage.svelte`) opens on one list of the censored
+  countries, worst first: each row's pill and ways-in line open the country page, and a
+  second line (exit and address locations) opens its Preferences tab. A country page opens
+  on Members get (the member sample, then the address evidence). Under the list, the
+  comparison orders all listed countries by risk from the summary. Address evidence compares up to four at a time, or one in a narrow
   panel. Use the arrows or jump to a country. The URL keeps the selected country when
   opening history or returning from detail. The comparison sorts published addresses by
   the worst results in the visible countries. It shows eight rows initially and `?all=1`

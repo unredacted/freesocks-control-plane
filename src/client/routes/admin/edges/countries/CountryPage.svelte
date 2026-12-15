@@ -6,9 +6,12 @@
    * Check now probes its ways in; Mark an address), then one tab at a time
    * (CountryTabs, ./sections.ts):
    *
-   *   Overview        affected addresses, 24-hour bars and delivery settings
+   *   Members get     (Overview, no `?tab=`) what one member here gets (MemberSample,
+   *                   "Try another member"), then affected addresses, 24-hour bars
+   *                   and delivery settings
    *   Addresses       every address from here, one pill each, opening into why
-   *   SNIs            preview one member, then search across nodes
+   *   SNIs            the SNIs here, searchable across nodes (the member sample is on
+   *                   Members get)
    *   Reachability    the outside checks of its addresses from here, with each one's
    *                   24-hour bars, and a picked one's runs (`?target=`)
    *   Preferences     exit locations and edge locations for this country
@@ -179,7 +182,18 @@
       listed={!!v.listed}
       switches={v.switches}
       published={wayKeys.length > 0 || wayCount(v.totals) > 0}
+      country={code}
     />
+  {/if}
+  {#if tab === 'overview'}
+    <!-- The question this page answers first: what a member here gets. -->
+    <section aria-label="What a member here gets" class="mb-5">
+      {#if v.listed}
+        <MemberSample country={code} origins={v.origins} />
+      {:else}
+        <p class="text-muted-foreground text-sm">{SAMPLE_UNLISTED}</p>
+      {/if}
+    </section>
   {/if}
   {#if tab === 'overview' || tab === 'addresses' || tab === 'reachability'}
     {@const coverage = checkCoverage(v.probes, v.sources, v.switches.probes, now)}
@@ -215,13 +229,17 @@
   {:else if tab === 'addresses'}
     <CountryAddressesTab {code} view={v} {now} />
   {:else if tab === 'snis'}
-    <div class="mb-4">
-      {#if v.listed}
-        <MemberSample country={code} origins={v.origins} />
-      {:else}
-        <p class="text-muted-foreground text-sm">{SAMPLE_UNLISTED}</p>
-      {/if}
-    </div>
+    {#if v.listed}
+      <p class="text-muted-foreground mb-3 text-[13px]">
+        Which SNI one member gets, and why:
+        <Link
+          href={countrySection(code, 'overview', all.value === '1')}
+          class="text-primary font-medium hover:underline"
+        >
+          Members get
+        </Link>
+      </p>
+    {/if}
     <CountrySnis view={v} />
   {:else if tab === 'reachability'}
     <div class="space-y-4">

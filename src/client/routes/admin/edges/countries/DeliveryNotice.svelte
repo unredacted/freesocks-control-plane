@@ -3,12 +3,20 @@
   import { edgeConfigQuery } from '@client/lib/edgesApi';
   import type { CountryViewSwitches } from '@shared/contracts/edges';
   import { edgesPaths } from '../lib/routes';
+  import { countrySection } from './countryLinks';
 
   let {
     switches,
     published,
     listed = true,
-  }: { switches: CountryViewSwitches; published: boolean; listed?: boolean } = $props();
+    country = null,
+  }: {
+    switches: CountryViewSwitches;
+    published: boolean;
+    listed?: boolean;
+    /** On one country's page: delivery that is on links to where its members are sent. */
+    country?: string | null;
+  } = $props();
   // The country sample folds the default app rule into the global switch.
   const config = edgeConfigQuery();
   const message = $derived.by(() => {
@@ -52,12 +60,21 @@
           ? edgesPaths.settings({ group: 'countries' })
           : edgesPaths.settings({ field: 'country.enabled' }),
       };
-    return {
-      title: 'Delivery by country is on',
-      body: 'The app and key determine which published addresses a member receives.',
-      href: edgesPaths.settings({ group: 'countries' }),
-      active: true,
-    };
+    return country
+      ? {
+          title: 'Delivery by country is on',
+          body: 'The app and key determine which published addresses a member receives.',
+          href: countrySection(country, 'preferences', false),
+          action: 'Where members here go',
+          active: true,
+        }
+      : {
+          title: 'Delivery by country is on',
+          body: 'The app and key determine which published addresses a member receives.',
+          href: edgesPaths.settings({ group: 'countries' }),
+          action: 'Delivery settings',
+          active: true,
+        };
   });
 </script>
 

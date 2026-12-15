@@ -67,7 +67,7 @@ describe('?tab=', () => {
 
   it('has five tabs and two more under More, in the order the design gives', () => {
     expect(COUNTRY_TABS.map((s) => s.label)).toEqual([
-      'Overview',
+      'Members get',
       'Addresses',
       'SNIs',
       'Reachability',

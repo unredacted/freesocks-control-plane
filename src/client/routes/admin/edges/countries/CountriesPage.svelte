@@ -4,6 +4,7 @@
   import { useQueryClient } from '@tanstack/svelte-query';
   import {
     edgeKeys,
+    countryPreferencesSummaryQuery,
     countryViewSummaryQuery,
     countryViewsQuery,
     probeHistoryQuery,
@@ -18,11 +19,15 @@
   import EmptyState from '../../servers/ui/EmptyState.svelte';
   import { edgesPaths } from '../lib/routes';
   import DeliveryNotice from './DeliveryNotice.svelte';
-  import PreferencesSummaryCard from './PreferencesSummaryCard.svelte';
+  import { edgeSummary, exitSummary } from './preferencesWords';
   import WaysMatrix from './WaysMatrix.svelte';
+  import Flag from '../../servers/ui/Flag.svelte';
+  import StatusPill from '../../servers/ui/StatusPill.svelte';
+  import { countryName } from '@client/lib/countries';
   import {
     COUNTRY_MANAGE_LINE,
     COUNTRY_MANAGE_LINK,
+    countryCard,
     countryPriority,
     waysMatrix,
     wayCount,
@@ -31,6 +36,7 @@
 
   const qc = useQueryClient();
   const summary = countryViewSummaryQuery();
+  const prefs = countryPreferencesSummaryQuery();
   const history = probeHistoryQuery();
   const ordered = $derived(
     [...(summary.data?.countries ?? [])].sort(
@@ -67,6 +73,7 @@
       qc.refetchQueries({ queryKey: edgeKeys.countries, type: 'active' }, { cancelRefetch: false }),
       qc.invalidateQueries({ queryKey: edgeKeys.config }),
       history.refetch(),
+      prefs.refetch(),
     ]);
   const views = countryViewsQuery(() => visible);
   const matrix = $derived(waysMatrix(views.views));
@@ -99,6 +106,65 @@
       switches={s.switches}
       published={matrix.rows.length > 0 || ordered.some((c) => wayCount(c.totals) > 0)}
     />
+    <!-- Every censored country first, worst first: how it is doing, then where its
+         members go (exit and address locations, its Preferences tab). -->
+    <ul class="bg-card mb-5 divide-y rounded-xl border text-sm" aria-label="Censored countries">
+      {#if prefs.isError}
+        <!-- A failed read never looks like a country with no preferences. -->
+        <li role="alert" class="text-destructive px-4 py-2 text-[13px]">
+          Where members go could not be read.
+          <button class="min-h-11 underline" onclick={() => prefs.refetch()}>Try again</button>
+        </li>
+      {:else if prefs.data && !prefs.data.steering}
+        <li class="text-warning px-4 py-2 text-[13px]">
+          Delivery by country is off, so the preferences below do nothing yet.
+        </li>
+      {/if}
+      {#each ordered as c (c.country)}
+        {@const card = countryCard(c.totals)}
+        {@const pref = prefs.data?.countries.find((p) => p.country === c.country)}
+        <li class="px-4 py-2">
+          <Link
+            href={edgesPaths.country(c.country)}
+            class="flex min-h-11 flex-wrap items-center gap-x-3 gap-y-1 hover:underline"
+          >
+            <Flag code={c.country} decorative />
+            <span class="min-w-0 flex-1 basis-32 font-semibold">
+              {countryName(c.country, 'en')}
+            </span>
+            <StatusPill kind={card.pill.kind} label={card.pill.label} />
+            {#if card.ways}<span class="text-muted-foreground text-[13px]">{card.ways}</span>{/if}
+            <span aria-hidden="true">›</span>
+          </Link>
+          {#if pref}
+            <Link
+              href={edgesPaths.country(c.country, { tab: 'preferences' })}
+              class="text-muted-foreground inline-flex min-h-9 items-center text-[13px] hover:underline"
+            >
+              Exit: {exitSummary(pref)} · Address locations: {edgeSummary(pref)}
+            </Link>
+          {/if}
+        </li>
+      {/each}
+      <!-- A preference for a country no longer on the list still shows, to be changed. -->
+      {#each (prefs.data?.countries ?? []).filter((p) => !codes.includes(p.country)) as pref (pref.country)}
+        <li class="px-4 py-2">
+          <Link
+            href={edgesPaths.country(pref.country, { tab: 'preferences' })}
+            class="flex min-h-11 flex-wrap items-center gap-x-3 gap-y-1 hover:underline"
+          >
+            <Flag code={pref.country} decorative />
+            <span class="min-w-0 flex-1 basis-32 font-semibold">
+              {countryName(pref.country, 'en')}
+              <span class="text-muted-foreground font-normal">(not on the list)</span>
+            </span>
+            <span class="text-muted-foreground text-[13px]">
+              Exit: {exitSummary(pref)} · Address locations: {edgeSummary(pref)}
+            </span>
+          </Link>
+        </li>
+      {/each}
+    </ul>
     {#if views.error}
       <p role="alert" class="text-destructive mb-2 text-sm">
         Some country details are unavailable. Results may be incomplete.
@@ -116,7 +182,6 @@
       history={history.data}
       loading={compact === undefined || views.pending}
     />
-    <PreferencesSummaryCard />
   {/if}
 
   <nav

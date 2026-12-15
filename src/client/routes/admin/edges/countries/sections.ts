@@ -23,7 +23,8 @@ import type {
 import { protocolLine } from '../lib/format';
 
 export const COUNTRY_TABS = [
-  { id: 'overview', label: 'Overview' },
+  // `overview` (no `?tab=`): what a member here gets, then the evidence.
+  { id: 'overview', label: 'Members get' },
   { id: 'addresses', label: 'Addresses' },
   { id: 'snis', label: 'SNIs' },
   { id: 'reachability', label: 'Reachability' },
