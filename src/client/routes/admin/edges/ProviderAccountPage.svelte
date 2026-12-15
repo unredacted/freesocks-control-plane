@@ -71,6 +71,7 @@
   } from './providers/providerWords';
   import { useAccountActions } from './providers/useAccountActions.svelte';
   import FrontNodeDialog from './simple/FrontNodeDialog.svelte';
+  import UseOnNodeDialog from './providers/UseOnNodeDialog.svelte';
 
   interface Props {
     /** The provider account id from the route (`/admin/servers/providers/:id`). */
@@ -180,6 +181,10 @@
   let rotateOpen = $state(false);
   let renameOpen = $state(false);
   let deleteOpen = $state(false);
+  /** "Use on a node": the nodes this account's place can be added to. */
+  let useOpen = $state(false);
+  /** ...for one of its locations (a row's menu); null: the account. */
+  let useLocation = $state<{ id: string; label: string } | null>(null);
 
   function test() {
     if (a) acct.test.mutate(a.id);
@@ -189,8 +194,10 @@
   }
   function runNext() {
     if (!a || !next) return;
-    if (next.action === 'address') setSearchParams({ front: '1', run: null });
-    else if (next.action === 'credentials') test();
+    if (next.action === 'address') {
+      useLocation = null;
+      useOpen = true;
+    } else if (next.action === 'credentials') test();
     else if (next.action === 'enable') toggle();
   }
   function onProblem(p: AccountProblem) {
@@ -198,7 +205,10 @@
     else if (p.action === 'limit') setSearchParams({ tab: 'settings', part: 'cost' });
     else if (p.action === 'location')
       setSearchParams({ tab: 'locations', location: p.locationId ?? null });
-    else setSearchParams({ front: '1', run: null });
+    else {
+      useLocation = null;
+      useOpen = true;
+    }
   }
   const frontOpen = $derived(frontParam.value === '1' || runParam.value !== '');
   function closeFront() {
@@ -314,6 +324,10 @@
         counts={u?.locations ?? []}
         {accountNames}
         openId={locationParam.value || null}
+        onUse={(l) => {
+          useLocation = l;
+          useOpen = true;
+        }}
       />
     {:else}
       <AccountSettings
@@ -352,6 +366,12 @@
       toast.success('Account deleted');
       router.navigate(edgesPaths.providers(), { replace: true });
     }}
+  />
+  <UseOnNodeDialog
+    bind:open={useOpen}
+    account={{ id: a.id, name: a.name }}
+    location={useLocation}
+    onFrontNew={() => setSearchParams({ front: '1', run: null })}
   />
   {#if frontOpen}
     <FrontNodeDialog

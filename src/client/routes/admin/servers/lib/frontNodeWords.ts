@@ -77,7 +77,8 @@ export const FRONT_WORDS = {
       action: 'Open Nodes',
     },
     taken: (name: string) =>
-      `${name} is fronted already. To give it new addresses, use Replace on its page.`,
+      `${name} is fronted already. To give it addresses at another provider or place, add a location on its page.`,
+    addLocation: 'Add a location to it',
     missing:
       'That node is not in the list yet. Refresh nodes once it is online, or pick another one.',
     deleting:

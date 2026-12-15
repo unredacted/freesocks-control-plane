@@ -21,6 +21,27 @@ vi.mock('@client/lib/edgesApi', async (original) => ({
   ...(await original<typeof import('@client/lib/edgesApi')>()),
   providersQuery: () => ({ data: { accounts } }),
   providersUsageQuery: () => ({ data: { accounts: [] } }),
+  edgeSummaryQuery: () => ({
+    isPending: false,
+    isError: false,
+    data: {
+      relays: [
+        {
+          relay: {
+            slug: 'origin-a',
+            label: null,
+            deleting: false,
+            origin: {
+              kind: 'panel-node',
+              backendServerId: 'b1',
+              nodeName: 'node-a',
+              nodeUuid: null,
+            },
+          },
+        },
+      ],
+    },
+  }),
 }));
 
 let app: ReturnType<typeof mountWithQuery> | undefined;
@@ -68,4 +89,27 @@ test('account filters combine location and readiness while the fleet totals stay
   );
   expect(filter.value).toBe('');
   expect(search.value).toBe('');
+});
+
+test('"Use on a node" opens the node chooser without fronting anything', async () => {
+  window.matchMedia = vi
+    .fn()
+    .mockReturnValue({ matches: false, addEventListener() {}, removeEventListener() {} }) as never;
+  router.navigate('/admin/servers/providers', { replace: true, scroll: false });
+  app = mountWithQuery(new QueryClient(), EdgesProviders, {});
+  flushSync();
+  const use = Array.from(document.querySelectorAll('button')).find(
+    (b) => b.textContent?.trim() === 'Use on a node',
+  )!;
+  use.click();
+  flushSync();
+  await tick();
+  const text = document.body.textContent ?? '';
+  expect(text).toMatch(/Use Demo \d+ on a node/);
+  expect(text).toContain('node-a');
+  const link = Array.from(document.querySelectorAll('a')).find((a) =>
+    a.textContent?.includes('node-a'),
+  )!;
+  expect(link.getAttribute('href')).toContain('wayAction=location');
+  expect(router.search).not.toContain('front=1');
 });

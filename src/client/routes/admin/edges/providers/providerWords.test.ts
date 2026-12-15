@@ -77,7 +77,7 @@ describe('next step', () => {
   test('distinguishes account checks from address checks', () => {
     expect(accountReadiness(acct({ qualified: false })).next).toEqual({
       action: 'address',
-      button: 'Review test',
+      button: 'Use on a node',
     });
     expect(accountReadiness(acct({ lastTestOkAt: null })).next?.action).toBe('credentials');
     expect(accountReadiness(acct({ lastTestError: 'edge.auth' })).next?.button).toBe('Test again');

@@ -2524,8 +2524,9 @@ shares with an origin added by hand (`servers/node/NodeShell.svelte`):
   settings** contains automatic replacement, locations and trusted addresses.
   **Routes by country** (`?seen=`) shows the direct path when applicable and published addresses,
   or spares when none are published. The tab count follows that diagram (`waysInCount`).
-  **Add an address**, import and go-live reviews use `?tab=ways&wayAction=add`, `import` and
-  `live` respectively. `?test=<edgeId>` opens a test. Current and failed runs link to progress
+  **Add a location** (the guided flow, docs/edges.md "Adding a location, guided"), **Add a spare
+  address**, import and go-live reviews use `?tab=ways&wayAction=location` (with `wayAccount`,
+  `wayLocation`), `add`, `import` and `live` respectively. `?test=<edgeId>` opens a test. Current and failed runs link to progress
   under Overview. A direct node without a usable transport leads to Transports before "Front this
   node" (`?front=1`) in the card head. Front a node (docs/edges.md "Admin section": Node, Where,
   Review, Run) opens on this page with the node picked; a run it starts stays in the dialog as its

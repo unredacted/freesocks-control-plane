@@ -17,14 +17,9 @@
    * of a re-protect that failed: the set changes only when a run goes live)
    * is listed after the set's locations ("Not in its locations"), saying why.
    *
-   * Change: "Add a location" lists the locations that carry at least one of
-   * the node's transports, the regions a load balancer account reaches that
-   * are no location yet (`RegionPicks`: picking one makes the location), and
-   * makes a new one from any account (another region, or any DNS zone a CDN
-   * account reaches: `LocationPicker`); on a live enrolled node adding one
-   * starts a run (new addresses, tested, reviewed when they are a new place)
-   * whose progress opens. A WebSocket node is offered CDN accounts only: a
-   * load balancer cannot front it (one it had from before reads "Not used").
+   * Change: "Add a location" (`onAdd`) opens the guided flow
+   * (AddLocationDialog.svelte: account, location, review, progress). A load
+   * balancer location a WebSocket node had from before reads "Not used".
    * Removing a location, like retiring or deleting one address, is in the
    * node's Technical details (Edges tab: relay/NodeLocationsCard.svelte and
    * each edge's menu); "Retire or remove" here (`onRetireRemove`) goes there.
@@ -38,6 +33,7 @@
    *   nameOf?: (listenerKey) => string    a transport in words
    *   upkeepAdds?: boolean     automatic upkeep provisions what the node lacks (upkeepAddsMissing)
    *   onRetireRemove?: () => void  opens Technical details at the Edges tab (absent: no button)
+   *   onAdd?: () => void       "Add a location": the guided flow (absent: no button)
    */
   import { DIALOG_FIT, STICKY_FOOTER } from '../lib/dialogLayout';
   import { tick, type Snippet } from 'svelte';
@@ -47,10 +43,7 @@
   import { Button } from '@client/components/ui/button';
   import * as Dialog from '@client/components/ui/dialog';
   import { Skeleton } from '@client/components/ui/skeleton';
-  import * as Select from '@client/components/ui/select';
-  import { Label } from '@client/components/ui/label';
   import {
-    changeProviderSet,
     invalidateRelay,
     providersQuery,
     relayProvidersQuery,
@@ -62,17 +55,12 @@
   import { optionProblems, optionSummary, overrides, pickBase, problemLine } from '../lib/options';
   import { focusFirstInvalid } from '../lib/focusInvalid';
   import InlineError from '@client/components/InlineError.svelte';
-  import { EDGE_PROVIDER_META, accountFronts, frontsNode } from '@client/lib/edgeProviderMeta';
+  import { frontsNode } from '@client/lib/edgeProviderMeta';
   import { codeExplain } from '@client/lib/edgeCodes';
-  import LocationPicker from '../forms/LocationPicker.svelte';
-  import RegionPicks from '../forms/RegionPicks.svelte';
   import type { ProviderSetView } from '@shared/contracts/edges';
   import AdminListState from '../../AdminListState.svelte';
-  import CodeNote from '../components/CodeNote.svelte';
-  import EdgeCostLine from '../components/EdgeCostLine.svelte';
   import ConfirmDialog from '../components/ConfirmDialog.svelte';
-  import { edgeErrorIssue, edgeErrorMessage } from '../lib/edgeErrors';
-  import { providerLabel } from '../lib/format';
+  import { edgeErrorMessage } from '../lib/edgeErrors';
   import { accountText, keepsWords } from './addressWords';
   import { providerPickWords } from './runWords';
   import StatusLine from './StatusLine.svelte';
@@ -100,6 +88,8 @@
     upkeepAdds?: boolean;
     /** "Retire or remove": Technical details at the Edges tab, where those actions live. */
     onRetireRemove?: () => void;
+    /** "Add a location": the guided flow (AddLocationDialog). */
+    onAdd?: () => void;
   }
   let {
     relay,
@@ -109,6 +99,7 @@
     nameOf,
     upkeepAdds = false,
     onRetireRemove,
+    onAdd,
   }: Props = $props();
 
   const uid = $props.id();
@@ -124,59 +115,8 @@
   /** The pick whose address count is being changed (the count dialog). */
   let wantFor = $state<ProviderSetView['picks'][number] | null>(null);
   let wantOpen = $state(false);
-  let adding = $state(false);
-  let chosen = $state<string[]>([]);
-  /** The account a new location is being made in (the dialog's "New location"). */
-  let newIn = $state<string | null>(null);
   const providers = providersQuery();
   const websocketNode = $derived(view?.websocketNode ?? false);
-  const accounts = $derived(
-    (providers.data?.accounts ?? []).filter(
-      (a) => a.enabled && accountFronts(a) && frontsNode(a.provider, websocketNode),
-    ),
-  );
-  const newAccount = $derived(accounts.find((a) => a.id === newIn) ?? null);
-  /** The regions offered, by account (each account's own list). */
-  const regionGroups = $derived.by(() => {
-    const out: Array<{
-      accountId: string;
-      accountName: string;
-      provider: ProviderSetView['regions'][number]['provider'];
-      regions: Array<{ id: string; label: string; project?: string }>;
-    }> = [];
-    for (const r of view?.regions ?? []) {
-      let g = out.find((x) => x.accountId === r.accountId);
-      if (!g) {
-        g = {
-          accountId: r.accountId,
-          accountName: r.accountName,
-          provider: r.provider,
-          regions: [],
-        };
-        out.push(g);
-      }
-      g.regions.push({ id: r.regionId, label: r.label, project: r.project });
-    }
-    return out;
-  });
-  function onNewLocation(id: string) {
-    newIn = null;
-    invalidateRelay(qc, relay.slug);
-    chosen = [...chosen.filter((x) => x !== id), id];
-  }
-  const change = createMutation(() => ({
-    mutationFn: (body: { add?: string[]; remove?: string[] }) => changeProviderSet(relay.id, body),
-    onSuccess: (r) => {
-      invalidateRelay(qc, relay.slug);
-      adding = false;
-      chosen = [];
-      if (r.runId) {
-        toast.success('Adding the location. New addresses are tested before members get them.');
-        onRunStarted(r.runId);
-      } else toast.success('Saved.');
-    },
-  }));
-  const issue = $derived(change.error ? edgeErrorIssue(change.error) : null);
 
   // --- options of one pick (changing them protects the node again) --------------------------------
   const templatesQ = templatesQuery();
@@ -244,14 +184,8 @@
       {#if onRetireRemove}
         <RetireRemoveButton onclick={onRetireRemove} />
       {/if}
-      {#if view}
-        <Button
-          size="sm"
-          variant="outline"
-          class="h-11 sm:h-8"
-          disabled={busy || change.isPending}
-          onclick={() => (adding = true)}
-        >
+      {#if view && onAdd}
+        <Button size="sm" variant="outline" class="h-11 sm:h-8" disabled={busy} onclick={onAdd}>
           Add a location
         </Button>
       {/if}
@@ -362,128 +296,15 @@
         <div class="px-3 empty:hidden">{@render rest(null, known)}</div>
       {/if}
     </div>
-    {#if words.notes.length > 0 || issue || change.error}
+    {#if words.notes.length > 0}
       <div class="mt-2 space-y-1">
         {#each words.notes as note (note.headline)}
           <StatusLine status={note} headlineClass="text-muted-foreground text-sm" />
         {/each}
-        {#if issue}<CodeNote {issue} />{:else if change.error}<p class="text-destructive text-sm">
-            {edgeErrorMessage(change.error)}
-          </p>{/if}
       </div>
     {/if}
   {/if}
 </section>
-
-<Dialog.Root bind:open={adding}>
-  <Dialog.Content class={`${DIALOG_FIT} ${newIn ? 'sm:max-w-2xl' : 'sm:max-w-lg'}`}>
-    <Dialog.Header>
-      <Dialog.Title>Add a location</Dialog.Title>
-      <Dialog.Description>
-        The node gets addresses there too, tested before members get them. A location at another
-        provider gives members a backup.
-        {#if websocketNode}
-          A WebSocket node takes CDN locations only.
-        {/if}
-      </Dialog.Description>
-    </Dialog.Header>
-    <fieldset class="space-y-1.5">
-      <legend class="sr-only">Locations</legend>
-      {#each view?.available ?? [] as a (a.locationId)}
-        <label
-          class="has-[:checked]:border-primary has-[:checked]:bg-primary/5 flex cursor-pointer items-start gap-2 rounded-md border px-2 py-1.5"
-        >
-          <input
-            type="checkbox"
-            class="accent-primary mt-1"
-            checked={chosen.includes(a.locationId)}
-            onchange={(e) =>
-              (chosen = e.currentTarget.checked
-                ? [...chosen, a.locationId]
-                : chosen.filter((x) => x !== a.locationId))}
-          />
-          <span class="min-w-0">
-            <span class="block text-sm">{a.label}</span>
-            <span class="text-muted-foreground block text-xs">
-              {a.accountName}, {providerLabel(a.provider)}{a.qualified
-                ? ''
-                : '. Not trusted until its first address is tested.'}
-            </span>
-            <EdgeCostLine accountId={a.accountId} locationId={a.locationId} each />
-          </span>
-        </label>
-      {/each}
-      {#if (view?.available ?? []).length === 0 && regionGroups.length === 0}
-        <p class="text-muted-foreground text-sm">
-          No other location carries a transport of this node yet. Make one below.
-        </p>
-      {/if}
-    </fieldset>
-    {#each regionGroups as g (g.accountId)}
-      <div class="space-y-1">
-        <p class="text-sm font-medium">
-          {g.accountName}
-          <span class="text-muted-foreground font-normal">{providerLabel(g.provider)}</span>
-        </p>
-        <RegionPicks
-          accountId={g.accountId}
-          provider={g.provider}
-          regions={g.regions}
-          disabled={change.isPending}
-          onPicked={onNewLocation}
-          onRefreshed={() => invalidateRelay(qc, relay.slug)}
-        />
-      </div>
-    {/each}
-    <div class="space-y-2 border-t pt-3">
-      <div class="space-y-1.5">
-        <Label for={`${uid}-new-in`}>New location in</Label>
-        <Select.Root
-          type="single"
-          value={newIn ?? ''}
-          onValueChange={(v: string) => (newIn = v || null)}
-          disabled={change.isPending}
-        >
-          <Select.Trigger id={`${uid}-new-in`} class="w-full">
-            {newAccount ? newAccount.name : 'Choose an account'}
-          </Select.Trigger>
-          <Select.Content>
-            {#each accounts as a (a.id)}
-              <Select.Item value={a.id} label={a.name}>
-                {a.name}
-                <span class="text-muted-foreground text-xs">
-                  {providerLabel(a.provider)}{EDGE_PROVIDER_META[a.provider].layer === 'l7'
-                    ? ', any zone it reaches'
-                    : ', another region'}
-                </span>
-              </Select.Item>
-            {/each}
-          </Select.Content>
-        </Select.Root>
-      </div>
-      {#if newAccount}
-        {#key newAccount.id}
-          <LocationPicker
-            accountId={newAccount.id}
-            provider={newAccount.provider}
-            onCreated={onNewLocation}
-            onCancel={() => (newIn = null)}
-          />
-        {/key}
-      {/if}
-    </div>
-    <Dialog.Footer class={STICKY_FOOTER}>
-      <Button
-        class="h-11 sm:h-8"
-        disabled={chosen.length === 0 || change.isPending}
-        onclick={() => change.mutate({ add: chosen })}
-      >
-        {change.isPending ? 'Adding' : 'Add'}
-      </Button>
-      <Button variant="outline" class="h-11 sm:h-8" onclick={() => (adding = false)}>Cancel</Button>
-    </Dialog.Footer>
-  </Dialog.Content>
-</Dialog.Root>
 
 <Dialog.Root
   open={optionsFor !== null}
