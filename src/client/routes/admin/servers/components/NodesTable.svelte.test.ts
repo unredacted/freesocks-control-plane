@@ -170,7 +170,7 @@ describe('NodesTable', () => {
     expect(details?.querySelectorAll('dt')).toHaveLength(8);
     expect(details?.querySelector('[aria-label="Actions for origin manual-a"]')).not.toBeNull();
     expect(text).toContain('manual-a');
-    expect(text).toContain('No origin: members connect directly.');
+    expect(text).toContain('Not fronted: members connect directly.');
     const progress = [...document.querySelectorAll('button')].find((b) =>
       b.textContent?.includes('Show progress'),
     )!;

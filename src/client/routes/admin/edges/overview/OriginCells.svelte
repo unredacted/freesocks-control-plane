@@ -2,7 +2,7 @@
   /**
    * The details below one Nodes row with "Technical details" on: the origin
    * (its slug opens its technical details, its kind, Disabled / Being deleted
-   * / Quarantined / a running rotation), layers, pool, provider check,
+   * / Paused for safety / a running rotation), layers, pool, provider check,
    * qualification, delivery, detector and the row menu. Layers, health and
    * delivery are the server's status of the origin, worded in ./derive.ts.
    * A row with no origin (a direct node) explains the direct connection.
@@ -51,14 +51,14 @@
 </script>
 
 {#if !row}
-  <p class="text-muted-foreground text-sm">No origin: members connect directly.</p>
+  <p class="text-muted-foreground text-sm">Not fronted: members connect directly.</p>
 {:else}
   {@const relay = row.relay}
   <dl
     class="grid grid-cols-[repeat(auto-fit,minmax(min(100%,8rem),1fr))] gap-3 text-sm [&_dt]:mb-1 [&_dt]:text-xs [&_dt]:font-medium [&_dt]:text-muted-foreground [&_[data-slot=badge]]:max-w-full [&_[data-slot=badge]]:whitespace-normal"
   >
     <div class="min-w-0">
-      <dt>Origin</dt>
+      <dt>Fronted by</dt>
       <dd>
         <Link
           href={edgesPaths.relay(relay.slug)}
@@ -70,7 +70,7 @@
         <div class="mt-1 flex flex-wrap gap-1">
           {#if !relay.enabled}<Badge variant="muted">Disabled</Badge>{/if}
           {#if relay.deleting}<Badge variant="warning">Being deleted</Badge>{/if}
-          {#if relay.quarantine}<Badge variant="danger">Quarantined</Badge>{/if}
+          {#if relay.quarantine}<Badge variant="danger">Paused for safety</Badge>{/if}
           {#if row.rotation}
             <Badge variant="info">
               {phaseLabel(row.rotation.phase)}, {Math.round(row.rotation.percent)}%
@@ -112,12 +112,12 @@
         {#if health}
           <StatusBadge kind="health" value={health} />
         {:else}
-          <span class="text-muted-foreground text-sm">No edge yet</span>
+          <span class="text-muted-foreground text-sm">No address yet</span>
         {/if}
       </dd>
     </div>
     <div class="min-w-0">
-      <dt>Qualification</dt>
+      <dt>Front test</dt>
       <dd>
         {#if relay.qualificationCredential}
           <Badge variant="success">Credential ready</Badge>
@@ -181,7 +181,7 @@
               disabled={relay.deleting || relay.quarantine !== null}
               onSelect={() => onProvision(row)}
             >
-              Provision an edge
+              Create an address
             </DropdownMenu.Item>
             <DropdownMenu.Item onSelect={() => onProbe(row)}>Probe now</DropdownMenu.Item>
             <DropdownMenu.Separator />

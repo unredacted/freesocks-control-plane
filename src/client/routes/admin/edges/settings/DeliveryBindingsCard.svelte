@@ -64,14 +64,14 @@
       <AdminListState error={bindings.error} onRetry={() => bindings.refetch()} />
     {:else if (bindings.data?.bindings ?? []).length === 0}
       <p class="text-muted-foreground text-sm">
-        No place is edge-required yet. Registering an origin makes its node one.
+        No place gets fronted addresses only yet. Fronting a node adds it.
       </p>
     {:else}
       <ResponsiveTable>
         <Table.Header>
           <Table.Row>
             <Table.Head>Place</Table.Head>
-            <Table.Head>Origin</Table.Head>
+            <Table.Head>Node</Table.Head>
             <Table.Head>State</Table.Head>
             <Table.Head>Changed</Table.Head>
             <Table.Head class="text-right">Action</Table.Head>
@@ -83,7 +83,7 @@
               <Table.Cell data-label="Place">
                 {b.nodeName ? `Node ${b.nodeName}` : 'Whole backend server'}
               </Table.Cell>
-              <Table.Cell data-label="Origin">
+              <Table.Cell data-label="Node">
                 {#if b.relayPresent}
                   <Link href={edgesPaths.relay(b.relaySlug)} class="text-primary hover:underline">
                     {b.relaySlug}

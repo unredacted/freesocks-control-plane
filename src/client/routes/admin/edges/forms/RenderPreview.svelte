@@ -71,7 +71,7 @@
 
 <div class={cn('space-y-3', className)}>
   <Tabs.Root value={family} onValueChange={(v: string) => (family = v as RenderClientFamily)}>
-    <Tabs.List class="h-auto flex-wrap justify-start" aria-label="Client family">
+    <Tabs.List class="h-auto flex-wrap justify-start" aria-label="App">
       {#each RENDER_CLIENT_FAMILY_IDS as f (f)}
         <Tabs.Trigger value={f}>{FAMILY_LABELS[f]}</Tabs.Trigger>
       {/each}
@@ -117,11 +117,11 @@
           />
           <span class="font-medium">Rewritten.</span>
           {data.emitted}
-          {data.emitted === 1 ? 'entry points' : 'entries point'} at an edge ({FORMAT_LABELS[
+          {data.emitted === 1 ? 'entry points' : 'entries point'} at an address ({FORMAT_LABELS[
             data.format
           ]}).
         {:else}
-          <span class="font-medium">Not rewritten for this family.</span>
+          <span class="font-medium">Not rewritten for this app.</span>
           Members on it would not get a usable body.
         {/if}
       </p>
