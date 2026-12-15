@@ -8248,10 +8248,14 @@ the copy in the same mutation: an edit untrusts the Spectrum account's locations
 its own, and a rotation first runs the Spectrum account's credential test with the new token
 (`borrower_refused` when it fails, nothing changed). The CDN account cannot be removed while a
 Spectrum account uses its token. Rotating the Spectrum account's own credentials gives it a token
-of its own and ends the sharing.
+of its own and ends the sharing. An account is created with one or the other: a payload naming a
+lender and carrying a token of its own is refused, never quietly put on the lender's token (whose
+zones may be another Cloudflare account's). The location form says when an account is on another
+account's token, since the zones it lists are then the ones that token reaches.
 
 Each **location is
-one zone** (picked from the zones the token reaches), and its place key is `anycast`: Cloudflare
+one zone** (picked from the zones the token reaches that are not on the Free plan: discovery leaves
+those out, and a token that reaches no other gets a form that says what it needs), and its place key is `anycast`: Cloudflare
 serves the application from every data center outside China. A zone takes **one** Worker-origin
 application (Cloudflare refuses a second, error 11034), so the capability
 `edgesPerLocation: 1` caps every Spectrum location at one live edge whatever its own cap says

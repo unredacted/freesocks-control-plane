@@ -423,21 +423,28 @@ export const spectrumProvider: EdgeProvider<SpectrumConfig, SpectrumTemplatePara
     }
   },
 
-  /** A location is a zone: the token alone lists them. */
+  /**
+   * A location is a zone: the token alone lists them. A Free zone takes no
+   * Worker application (`zone_plan_free`), so it is not offered: a token that
+   * reaches only Free zones lists none, and the form says why.
+   */
   async discoverOptions(partial): Promise<DiscoverResult> {
     const apiToken = typeof partial.apiToken === 'string' ? partial.apiToken : '';
     if (!apiToken) return {};
     try {
       const { zones, truncated } = await listZones(apiToken, 'zones');
       return {
-        zones: zones.map((z) => ({
-          id: z.id,
-          label: z.name,
-          facts: {
-            status: z.paused ? 'paused' : z.status,
-            ...(z.accountId ? { account: z.accountId } : {}),
-          },
-        })),
+        zones: zones
+          .filter((z) => z.plan !== 'free')
+          .map((z) => ({
+            id: z.id,
+            label: z.name,
+            facts: {
+              status: z.paused ? 'paused' : z.status,
+              ...(z.accountId ? { account: z.accountId } : {}),
+              ...(z.plan ? { plan: z.plan } : {}),
+            },
+          })),
         ...(truncated ? { truncated: ['zones'] } : {}),
       };
     } catch (e) {

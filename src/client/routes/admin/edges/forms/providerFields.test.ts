@@ -4,6 +4,7 @@ import {
   PROVIDER_FIELDS,
   applyDiscovery,
   hasLocations,
+  locationFieldChange,
   locationFields,
   missingRequired,
   optionsFor,
@@ -184,5 +185,66 @@ describe('a Cloudflare Spectrum account can use a Cloudflare CDN token', () => {
     expect(settingsBody('cloudflareSpectrum', { tokenAccountId: 'cdn' })).toEqual({
       tokenAccountId: 'cdn',
     });
+  });
+});
+
+describe("a location's zone choice names the location", () => {
+  const zoneField = PROVIDER_FIELDS.cloudflareSpectrum.find((f) => f.key === 'zoneId')!;
+
+  test('a Spectrum zone picked from the live listing fills the zone name', () => {
+    // A load balancer's zones come from the provider's live answer (no stored
+    // catalog): the name must come from that same list, or the location is
+    // refused for a missing zone name.
+    const next = locationFieldChange('cloudflareSpectrum', {}, zoneField, 'z-2', {
+      discovered: {
+        zones: [
+          { id: 'z-1', label: 'example.net' },
+          { id: 'z-2', label: 'example.org' },
+        ],
+      },
+      accounts: [],
+      values: {},
+    });
+    expect(next).toEqual({ zoneId: 'z-2', zoneName: 'example.org' });
+    expect(placementBody('cloudflareSpectrum', next)).toEqual({
+      zoneId: 'z-2',
+      zoneName: 'example.org',
+    });
+  });
+
+  test("a front's DNS zone names the location from the DNS account's zones", () => {
+    const dnsZone = PROVIDER_FIELDS.fastly.find((f) => f.from === 'dnsZones')!;
+    const next = locationFieldChange('fastly', { dnsAccountId: 'd1' }, dnsZone, 'z-9', {
+      discovered: null,
+      accounts: [],
+      values: {},
+      dnsZones: [{ id: 'z-9', label: 'example.com' }],
+    });
+    expect(next).toMatchObject({ dnsAccountId: 'd1', zoneId: 'z-9', zoneName: 'example.com' });
+  });
+
+  test('another DNS account clears the zone it held; another network clears the subnet', () => {
+    const dnsAccount = PROVIDER_FIELDS.fastly.find((f) => f.from === 'dnsAccounts')!;
+    expect(
+      locationFieldChange(
+        'fastly',
+        { dnsAccountId: 'd1', zoneId: 'z-9', zoneName: 'example.com' },
+        dnsAccount,
+        'd2',
+        { discovered: null, accounts: [], values: {} },
+      ),
+    ).toMatchObject({ dnsAccountId: 'd2', zoneId: '', zoneName: '' });
+    const network = PROVIDER_FIELDS.gcore.find((f) => f.from === 'networks')!;
+    expect(
+      locationFieldChange('gcore', { networkId: 'n1', subnetId: 's1' }, network, 'n2', {
+        discovered: null,
+        accounts: [],
+        values: {},
+      }),
+    ).toMatchObject({ networkId: 'n2', subnetId: '' });
+  });
+
+  test('the Spectrum zone choice says what to do when no zone can take a front', () => {
+    expect(zoneField.emptyHelp).toMatch(/Pro or Business/);
   });
 });
