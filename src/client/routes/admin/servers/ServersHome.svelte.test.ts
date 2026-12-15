@@ -266,10 +266,10 @@ describe('Nodes', () => {
   test('Technical details bring the All origins columns, without a second Action needed', async () => {
     const text = await mount('/admin/servers/nodes?columns=technical');
     expect(text).toContain('Provider check');
-    expect(text).toContain('Qualification');
+    expect(text).toContain('Front test');
     expect(document.querySelector('[aria-label="Fleet figures"]')).toBeNull();
     expect(text).not.toContain('Reachability');
-    expect(text).toContain('No origin: members connect directly.');
+    expect(text).toContain('Not fronted: members connect directly.');
     expect(text).not.toContain('Needs attention');
     expect(text).not.toContain('Readiness');
   });

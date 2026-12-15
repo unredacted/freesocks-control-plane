@@ -110,7 +110,7 @@
     return [
       {
         label: 'Kind',
-        value: ROTATION_KIND_LABELS[r.kind] + (r.burn ? ', burning the old edge' : ''),
+        value: ROTATION_KIND_LABELS[r.kind] + (r.burn ? ', the old address retired at once' : ''),
       },
       { label: 'Listener', value: r.listenerKey },
       { label: 'Started by', value: ROTATION_TRIGGER_LABELS[r.trigger] },
@@ -134,7 +134,7 @@
       { label: 'Hosts in the plan', value: r.hostPlanSize > 0 ? r.hostPlanSize : '' },
       { label: 'Switch attempts', value: r.flipAttempts > 0 ? r.flipAttempts : '' },
       { label: 'Rollback attempts', value: r.rollbackAttempts > 0 ? r.rollbackAttempts : '' },
-      { label: 'Rotation id', value: r.id, mono: true, copy: true },
+      { label: 'Run id', value: r.id, mono: true, copy: true },
     ];
   });
 
@@ -184,7 +184,7 @@
     <div class="flex-1 space-y-6 overflow-y-auto p-4">
       {#if rotation.isPending}
         <div class="space-y-3" role="status">
-          <span class="sr-only">Loading the rotation</span>
+          <span class="sr-only">Loading the run</span>
           <Skeleton class="h-5 w-1/2" />
           <Skeleton class="h-3 w-full" />
           <Skeleton class="h-24 w-full" />
@@ -239,7 +239,7 @@
               <StatusBadge kind="health" value={e.health} />
               {#if onOpenEdge}
                 <Button size="xs" variant="outline" onclick={() => onOpenEdge(e.id)}>
-                  Open edge
+                  Open the address
                 </Button>
               {/if}
             </div>
@@ -272,7 +272,7 @@
               No events yet. They appear as the run advances.
             </p>
           {:else}
-            <ol class="space-y-1.5 text-sm" aria-label="Rotation events, newest first">
+            <ol class="space-y-1.5 text-sm" aria-label="Run events, newest first">
               {#each events as ev, i (`${ev.at}:${ev.code}:${i}`)}
                 <li class="flex gap-2">
                   <Badge variant={LEVEL_TONE[ev.level]} class="mt-0.5">
@@ -302,8 +302,8 @@
           <Timeline
             entries={r.audit}
             max={15}
-            label="Rotation audit trail"
-            emptyText="No audit entries for this rotation yet."
+            label="Run audit trail"
+            emptyText="No audit entries for this run yet."
           />
         </section>
       {/if}
@@ -321,7 +321,7 @@
           disabled={!cancellable || r.cancelRequested || cancel.isPending}
           onclick={() => (confirmCancel = true)}
         >
-          {r.cancelRequested ? 'Cancel requested' : 'Cancel rotation'}
+          {r.cancelRequested ? 'Cancel requested' : 'Cancel the run'}
         </Button>
       </Sheet.Footer>
     {/if}
@@ -330,9 +330,9 @@
 
 <ConfirmDialog
   bind:open={confirmCancel}
-  title="Cancel this rotation?"
-  body="The run stops at the next safe point. A new edge is kept as a standby or destroyed. A Host switch that already happened is rolled back."
-  confirmLabel="Cancel rotation"
+  title="Cancel this run?"
+  body="The run stops at the next safe point. A new address is kept as a spare or deleted. A Host switch that already happened is rolled back."
+  confirmLabel="Cancel the run"
   cancelLabel="Keep running"
   danger
   onConfirm={() => cancel.mutateAsync()}

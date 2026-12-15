@@ -556,7 +556,7 @@
             {#if edge.frontQualification}
               {@const fq = edge.frontQualification}
               <section class="space-y-2">
-                <h3 class="text-sm font-semibold">Front qualification</h3>
+                <h3 class="text-sm font-semibold">Front test</h3>
                 <div class="flex flex-wrap items-center gap-1.5">
                   <Badge variant={fq.ok && fq.current ? 'success' : fq.ok ? 'warning' : 'danger'}>
                     {fq.ok
@@ -690,7 +690,7 @@
                 {/if}
                 {#if live.summary.listeners.length > 0}
                   <div>
-                    <h4 class="text-muted-foreground mb-1 text-xs">Listeners</h4>
+                    <h4 class="text-muted-foreground mb-1 text-xs">Transports</h4>
                     <p class="font-mono text-xs">
                       {live.summary.listeners
                         .map((l) => `${l.port}${l.protocol ? ` ${l.protocol}` : ''}`)

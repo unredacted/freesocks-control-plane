@@ -10,7 +10,9 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 import ts from 'typescript';
+import { parse } from 'svelte/compiler';
 import { describe, expect, test } from 'vitest';
+import BASELINE from './adminCopyBaseline.json';
 
 const CLIENT = resolve(__dirname, '..');
 const ADMIN = join(CLIENT, 'routes/admin');
@@ -206,5 +208,95 @@ describe('admin copy speaks the glossary', () => {
       'Replace now, it is blocked.',
     ])
       expect(hit(ok), ok).toBe(false);
+  });
+});
+
+/**
+ * The Svelte pages' own words: text in the markup and the static values of
+ * the attributes that are read (title, label, aria-label, placeholder, body,
+ * text, description, confirmLabel, emptyText, alt). Words built in a script
+ * block are the words modules' job (above).
+ */
+const SVELTE_ATTRS = new Set([
+  'title',
+  'label',
+  'aria-label',
+  'placeholder',
+  'body',
+  'text',
+  'description',
+  'confirmLabel',
+  'emptyText',
+  'alt',
+]);
+
+function markupOf(path: string): string[] {
+  const ast = parse(readFileSync(path, 'utf8'), { modern: true });
+  const out: string[] = [];
+  const visit = (n: unknown): void => {
+    if (!n || typeof n !== 'object') return;
+    if (Array.isArray(n)) return n.forEach(visit);
+    const node = n as { type?: string; data?: string; name?: string; value?: unknown };
+    if (node.type === 'Text' && node.data?.trim()) out.push(node.data);
+    // An attribute (or a directive) is read only for the attributes above, and
+    // never walked into: a class, an id or a binding is not copy.
+    if (node.type === 'Attribute' || node.type?.endsWith('Directive')) {
+      if (
+        node.type === 'Attribute' &&
+        node.name &&
+        SVELTE_ATTRS.has(node.name) &&
+        Array.isArray(node.value)
+      )
+        for (const v of node.value as { type: string; data?: string }[])
+          if (v.type === 'Text' && v.data) out.push(v.data);
+      return;
+    }
+    for (const [k, v] of Object.entries(node))
+      if (k !== 'parent' && k !== 'instance' && k !== 'module' && k !== 'css') visit(v);
+  };
+  visit((ast as unknown as { fragment: unknown }).fragment);
+  return out;
+}
+
+const SVELTE_FILES = [join(ADMIN, 'servers'), join(ADMIN, 'edges')]
+  .flatMap(walk)
+  .filter((p) => p.endsWith('.svelte'))
+  .sort();
+
+/** How many "never" words a page's markup shows. */
+const neverCount = (path: string): number =>
+  markupOf(path).reduce((n, t) => n + NEVER.filter(([, re]) => re.test(t)).length, 0);
+
+describe('the Servers pages speak the glossary too', () => {
+  /**
+   * A ceiling per page (adminCopyBaseline.json, path -> count): the words some
+   * older pages still show. A page never shows more than its ceiling, a new
+   * page shows none, and a page that loses some lowers its ceiling in the same
+   * change, so the count only goes down.
+   */
+  const ceilings = BASELINE as Record<string, number>;
+
+  test('the scan reads the pages', () => {
+    expect(SVELTE_FILES.length).toBeGreaterThan(200);
+    expect(markupOf(join(ADMIN, 'servers/NodePage.svelte')).length).toBeGreaterThan(20);
+  });
+
+  test('no page shows more glossary words than its ceiling, and a fixed page lowers it', () => {
+    const over: string[] = [];
+    const stale: string[] = [];
+    for (const path of SVELTE_FILES) {
+      const file = relative(ADMIN, path);
+      const n = neverCount(path);
+      const max = ceilings[file] ?? 0;
+      if (n > max) over.push(`${file}: ${n} > ${max}`);
+      else if (n < max) stale.push(`${file}: ${n} < ${max} (lower its ceiling)`);
+    }
+    expect(over).toEqual([]);
+    expect(stale).toEqual([]);
+  });
+
+  test('every ceiling names a page that exists', () => {
+    const files = new Set(SVELTE_FILES.map((p) => relative(ADMIN, p)));
+    expect(Object.keys(ceilings).filter((f) => !files.has(f))).toEqual([]);
   });
 });

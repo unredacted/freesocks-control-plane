@@ -18,7 +18,7 @@
   let thawOpen = $state(false);
   async function thaw(): Promise<void> {
     await thawMaintenance();
-    toast.success('New edge work is allowed again.');
+    toast.success('New address work is allowed again.');
     invalidateConfig(qc);
     invalidateOverview(qc);
   }
@@ -30,9 +30,9 @@
     role="status"
   >
     <div class="min-w-0 flex-1 basis-64">
-      <p class="font-medium">New edge work is paused</p>
+      <p class="font-medium">New address work is paused</p>
       <p class="text-muted-foreground">
-        Running rotations finish, nothing new starts.
+        Running replacements finish, nothing new starts.
         {#if maintenance.data.reason}Reason: {maintenance.data.reason}.{/if}
         {#if maintenance.data.since}Paused {relativeTime(maintenance.data.since)}.{/if}
       </p>
@@ -43,8 +43,8 @@
 
 <ConfirmDialog
   bind:open={thawOpen}
-  title="Resume new edge work?"
-  body="Provisioning, publishing and automatic rotation are allowed again for the whole fleet."
+  title="Resume new address work?"
+  body="Creating, putting in use and automatic replacement are allowed again for the whole fleet."
   confirmLabel="Resume new work"
   onConfirm={thaw}
 />

@@ -42,7 +42,8 @@
 
   function summary(p: FreedomPreview): string {
     const { withheldNodes, affectedMembers, cutOffMembers } = p.totals;
-    if (withheldNodes === 0) return 'Every node of a freedom mode is behind a live edge.';
+    if (withheldNodes === 0)
+      return 'Every node of a freedom mode is behind a live fronted address.';
     const nodes = `${plural(withheldNodes, 'node')} ${p.on ? (withheldNodes === 1 ? 'is' : 'are') : 'would be'} held back from freedom members.`;
     if (affectedMembers === 0) return `${nodes} No member is on them now.`;
     const moved = affectedMembers - cutOffMembers;
@@ -51,7 +52,9 @@
         ? [`${plural(moved, 'member')} move to a covered node at their next refresh`]
         : []),
       ...(cutOffMembers > 0
-        ? [`${plural(cutOffMembers, 'member')} get nothing until an edge covers their node`]
+        ? [
+            `${plural(cutOffMembers, 'member')} get nothing until a fronted address covers their node`,
+          ]
         : []),
     ];
     return `${nodes} ${parts.join(', and ')}.${p.approximate ? ' At least, as the count stopped early.' : ''}`;
@@ -71,7 +74,7 @@
     void qc.invalidateQueries({ queryKey: edgeKeys.freedom });
     void qc.invalidateQueries({ queryKey: edgeKeys.freedomPreview });
     invalidateOverview(qc);
-    toast.success('Freedom members are now handed edges only.');
+    toast.success('Freedom members now get fronted addresses only.');
   }
 
   async function turnOff(): Promise<void> {
@@ -227,7 +230,7 @@
 
 <ConfirmDialog
   bind:open={onOpen}
-  title="Hand freedom members edges only?"
+  title="Give freedom members fronted addresses only?"
   body={confirmBody}
   confirmLabel={(preview.data?.totals.affectedMembers ?? 0) > 0
     ? 'Turn on and hold them back'

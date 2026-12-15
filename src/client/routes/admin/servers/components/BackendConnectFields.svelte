@@ -84,11 +84,11 @@
 {#if nameIn === 'basics'}{@render nameField()}{/if}
 {#if v.backend === 'remnawave'}
   <div class="space-y-1.5">
-    <Label for={`${uid}-url`}>Panel address</Label>
+    <Label for={`${uid}-url`}>Backend address</Label>
     <Input
       id={`${uid}-url`}
       bind:value={v.baseUrl}
-      placeholder="https://panel.example.org"
+      placeholder="https://backend.example.org"
       autocomplete="off"
       class="font-mono"
     />

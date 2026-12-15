@@ -273,9 +273,9 @@
 </script>
 
 {#if notFound}
-  <PageHeader title="Origin not found" {back} />
+  <PageHeader title="Node not found" {back} />
   <p class="text-muted-foreground text-sm">
-    This origin may have been removed. Check the list of origins added by hand under Nodes.
+    This node may have been removed. Check the nodes added by hand under Nodes.
   </p>
 {:else if !relay || resolving}
   <PageHeader title={slug} mono {back} />
@@ -404,7 +404,7 @@
               class="border-border/70 flex flex-wrap items-center gap-3 border-t px-4 py-3 text-[13.5px] sm:px-[18px]"
             >
               <span class="min-w-0 flex-1 basis-60">
-                <b class="font-semibold">Remove this origin</b>
+                <b class="font-semibold">Remove this node</b>
                 <span class="text-muted-foreground block">
                   Review which addresses will be deleted and what members will receive afterwards.
                 </span>

@@ -92,10 +92,10 @@
 </script>
 
 {#if notFound}
-  <SectionHeader title="Origin not found" {back} />
+  <SectionHeader title="Node not found" {back} />
   <Card.Root>
     <Card.Header>
-      <Card.Title>There is no origin called "{slug}"</Card.Title>
+      <Card.Title>There is no node called "{slug}"</Card.Title>
       <Card.Description>It may have been deleted, or the address is mistyped.</Card.Description>
     </Card.Header>
     <Card.Content class="flex flex-wrap gap-4 text-sm">
@@ -106,7 +106,7 @@
         href={edgesPaths.overview({ new: '1' })}
         class="text-primary font-medium hover:underline"
       >
-        Add an origin by hand
+        Add a node by hand
       </Link>
     </Card.Content>
   </Card.Root>

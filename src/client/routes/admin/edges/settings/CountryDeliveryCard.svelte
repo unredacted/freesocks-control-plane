@@ -269,7 +269,7 @@
           }}></textarea>
         <p class="text-xs text-muted-foreground mt-1">
           A request from one of the service's own exits (a member's app refreshing through the
-          tunnel) never sets a guess. Node, origin and edge addresses are known already; add ranges
+          tunnel) never sets a guess. Node and provider addresses are known already; add ranges
           traffic leaves from otherwise (NAT, a separate egress).
         </p>
       </div>

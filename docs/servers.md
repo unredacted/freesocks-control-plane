@@ -2356,6 +2356,12 @@ say it directly, and an unknown code is humanised in the same words (`humanizeCo
 "Address x"). `src/client/lib/adminCopy.test.ts` fails on a "never" word or an em-dash in any of
 them, and on a `title` / `line` of more than one sentence. A provider's own product keeps its name
 ("DDoS protection", "EdgeOne").
+The same test reads every Servers page (`.svelte` under `servers/` and `edges/`): the text in its
+markup and the read attributes (`title`, `label`, `aria-label`, `placeholder`, `body`, `text`,
+`description`, `confirmLabel`, `emptyText`, `alt`). Older pages still show some "never" words,
+mostly in a node's technical details; `src/client/lib/adminCopyBaseline.json` holds each page's
+ceiling. A page never shows more than its ceiling, a new page shows none, and a change that
+removes some lowers the ceiling in the same commit, so the count only goes down.
 
 Old addresses redirect through ONE table, `servers/lib/legacyRoutes.ts`, with a test for every
 rule: the whole old `/admin/edges/...` tree, `/admin/backend-servers`, `/admin/remnawave`,

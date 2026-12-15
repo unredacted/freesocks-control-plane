@@ -65,10 +65,10 @@
 <Dialog.Root bind:open>
   <Dialog.Content class={`${DIALOG_FIT} sm:max-w-xl`}>
     <Dialog.Header>
-      <Dialog.Title>Publish edge {shortId(edgeId)}</Dialog.Title>
+      <Dialog.Title>Put address {shortId(edgeId)} in use</Dialog.Title>
       <Dialog.Description>
-        Adds the edge to the pool of relay {relaySlug}. Members start using it at their next
-        subscription refresh.
+        Adds the address to node {relaySlug}. Members start using it at their next subscription
+        refresh.
       </Dialog.Description>
     </Dialog.Header>
     <PreflightPanel
