@@ -12,6 +12,7 @@
  *
  * Exports:
  *   FrontStep, frontSteps(summaries)        the rail with the done steps' summaries
+ *   frontNote(step)                         "Where, 1 of 3": its place inside Add a node's rail
  *   FRONT_WORDS                             the headings, leads and notes
  *   Candidate, candidateRows(...)           the Where step's cards, sorted
  *   fitChip(candidate)                      "Fits best" / "Fits" / "Not trusted yet" / "Can't use"
@@ -26,26 +27,58 @@ import { loadLevel, toneOfBadge } from '../ui/parts';
 
 export type FrontStep = 'node' | 'where' | 'review' | 'run';
 
+/**
+ * Another flow's rail around Front a node (Add a node's Fronts step): its
+ * title and steps, this flow's place as the note on the step that holds it.
+ */
+export interface FrontFrame {
+  title: string;
+  /** The outer flow's steps, given the note for the step that holds this one. */
+  steps: (note: string) => StepDialogStep[];
+  /** The outer step that holds this flow. */
+  current: string;
+  /** A done outer step picked on the rail. */
+  onStep?: (id: string) => void;
+  /** Back from this flow's first step. */
+  onBackOut: () => void;
+  /** Once the run has ended well: on to the outer flow's next step. */
+  onFinish: () => void;
+  /** Its label ("Continue"). */
+  finishLabel: string;
+}
+
 export const FRONT_STEPS: readonly FrontStep[] = ['node', 'where', 'review', 'run'];
 
 const plural = (n: number, one: string, many: string) =>
   `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`;
 
+const FRONT_TITLES: Record<FrontStep, string> = {
+  node: 'Node',
+  where: 'Where',
+  review: 'Review',
+  run: 'Run',
+};
+
 /** The rail: each step's title, and what was chosen once it is done. */
 export function frontSteps(
   summaries: Partial<Record<FrontStep, string | null | undefined>>,
 ): StepDialogStep[] {
-  const title: Record<FrontStep, string> = {
-    node: 'Node',
-    where: 'Where',
-    review: 'Review',
-    run: 'Run',
-  };
   return FRONT_STEPS.map((id) => ({
     id,
-    title: title[id],
+    title: FRONT_TITLES[id],
     ...(summaries[id] ? { summary: summaries[id]! } : {}),
   }));
+}
+
+/**
+ * Its place as the note on Add a node's Fronts step ("Where, 1 of 3"). The
+ * node is picked for it there, so Node is not counted: while it is read, the
+ * note says so.
+ */
+export function frontNote(step: FrontStep): string {
+  const inner: readonly FrontStep[] = FRONT_STEPS.filter((s) => s !== 'node');
+  const at = inner.indexOf(step);
+  return at < 0 ? 'Reading the node' : `${FRONT_TITLES[step]}, ${at + 1} of ${inner.length}`;
 }
 
 export const FRONT_WORDS = {

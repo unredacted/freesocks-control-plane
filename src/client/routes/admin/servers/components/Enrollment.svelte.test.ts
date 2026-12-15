@@ -34,6 +34,7 @@ vi.mock('@client/lib/api', async (original) => ({
       }
       if (path.includes('/enroll-codes/')) return { state: 'waiting' };
       if (path.endsWith('/backend-servers')) return { servers: [] };
+      if (path.endsWith('/connection-modes')) return { modes: [], families: [] };
       throw new Error('Unexpected read');
     },
   },
@@ -203,6 +204,132 @@ test('retry after a lost connection reads status and names the usable mode', asy
   await click('Try again');
   expect(text()).toContain('Members can now use Direct through cedar-02 on east');
   expect(post).not.toHaveBeenCalled();
+});
+
+// --- one flow: how members reach it, Fronts, Done ---------------------------------------------
+const fronted = (slug: string, transport: 'reality' | 'ws', name: string) =>
+  ModeSetupView.parse({
+    ...mode,
+    slug,
+    name,
+    shape: { transport, fronting: transport === 'ws' ? 'edge-l7' : 'edge-l4' },
+  });
+const reachBackend = {
+  slug: 'east',
+  id: 'east',
+  name: 'east',
+  modes: [
+    { ...mode, slug: 'privacy-reality', name: 'Privacy-Reality' },
+    fronted('freedom-reality', 'reality', 'Freedom-Reality'),
+    fronted('freedom-ws', 'ws', 'Freedom-WebSocket'),
+  ],
+  takenNames: [],
+};
+async function flow(query: string) {
+  router.navigate('/admin/servers/nodes?add=node&server=east&' + query, { replace: true });
+  app = mountWithQuery(client, AddNodeDialog, {
+    backends: [reachBackend],
+    onClose: vi.fn(),
+    onPause: pause,
+    onByHand: vi.fn(),
+    onFront: vi.fn(),
+    onAdopt: vi.fn(),
+  });
+  await settle();
+}
+function choose(label: string) {
+  const input = [...document.querySelectorAll<HTMLLabelElement>('label')]
+    .find((l) => l.querySelector('b')?.textContent?.trim() === label)
+    ?.querySelector('input');
+  expect(input, label).toBeDefined();
+  input!.click();
+  flushSync();
+}
+
+test('Add a node starts with how members reach it and names modes as members see them', async () => {
+  await flow('step=serves');
+  expect(text()).toContain('How will members reach it?');
+  for (const card of ['Direct', 'Behind fronts', 'Both']) expect(text()).toContain(card);
+  choose('Behind fronts');
+  await settle();
+  expect(router.searchParams.get('reach')).toBe('fronted');
+  // Two fronted modes: the choice is asked, in Connection modes' names.
+  expect(text()).toContain('Which mode?');
+  expect(text()).toContain('Freedom Mode · WebSocket');
+  expect(text()).not.toContain('Freedom-WebSocket');
+  expect(text()).not.toContain('Privacy Mode · REALITY');
+  choose('Freedom Mode · WebSocket');
+  await click('Continue');
+  expect(router.searchParams.get('step')).toBe('name');
+  expect(router.searchParams.get('mode')).toBe('freedom-ws');
+  expect(router.searchParams.get('reach')).toBe('fronted');
+  // Direct has one mode: it is shown, not asked.
+  router.navigate('/admin/servers/nodes?add=node&server=east&step=serves&reach=direct', {
+    replace: true,
+  });
+  await settle();
+  expect(text()).not.toContain('Which mode?');
+  expect(text()).toContain('Privacy Mode · REALITY');
+});
+
+const ready = {
+  ...active,
+  name: 'cedar-02',
+  stage: 'machine_ready',
+  state: 'pending',
+  nodeUuid: 'n-9',
+  mode: fronted('freedom-ws', 'ws', 'Freedom-WebSocket'),
+  protection: null,
+};
+test('a node behind fronts goes on from activation into Fronts with the node picked', async () => {
+  intents = [ready];
+  await flow('step=online&reach=fronted&mode=freedom-ws&name=cedar-02');
+  expect(text()).toContain('Set up fronting');
+  await click('Choose provider addresses');
+  expect(router.searchParams.get('step')).toBe('front');
+  // Front a node, inside this flow's rail: its place is the note on Fronts.
+  expect(text()).toContain('New node');
+  expect(text()).toContain('How members reach it');
+  expect(text()).toContain('Fronts');
+  expect(text()).toContain('Reading the node');
+  expect(text()).toContain('Choose a node');
+  await click('Back');
+  expect(router.searchParams.get('step')).toBe('online');
+  expect(post).not.toHaveBeenCalled();
+});
+
+test('the done page lists the next steps for a node behind fronts', async () => {
+  intents = [{ ...ready, stage: 'live', state: 'ready' }];
+  await flow('step=done&reach=fronted&mode=freedom-ws&name=cedar-02');
+  expect(text()).toContain('cedar-02 is ready');
+  expect(text()).toContain('Members can now use Freedom Mode · WebSocket through cedar-02 on east');
+  const links = [...document.querySelectorAll<HTMLAnchorElement>('[data-slot=done] a')].map((a) => [
+    a.textContent?.replace(/\s+/g, ' ').trim(),
+    a.getAttribute('href'),
+  ]);
+  expect(links.map(([t]) => t?.split(' ').slice(0, 3).join(' '))).toEqual([
+    'See its addresses',
+    'Add a location',
+    'Set country preferences',
+  ]);
+  expect(links[1]![1]).toContain('wayAction=location');
+  await click('Done');
+  expect(pause).toHaveBeenCalledTimes(0);
+});
+
+test('Both ends the direct node with the node behind fronts as the next step', async () => {
+  intents = [{ ...active, mode: { ...mode, slug: 'privacy-reality' }, nodeUuid: 'n-1' }];
+  await flow('step=done&reach=both&mode=privacy-reality&name=cedar-02');
+  const second = [...document.querySelectorAll('[data-slot=done] button')].find((b) =>
+    b.textContent?.includes('Add the node behind fronts'),
+  ) as HTMLButtonElement;
+  expect(second).toBeDefined();
+  second.click();
+  await settle();
+  expect(router.searchParams.get('step')).toBe('serves');
+  expect(router.searchParams.get('reach')).toBe('fronted');
+  expect(router.searchParams.has('name')).toBe(false);
+  expect(router.searchParams.has('mode')).toBe(false);
 });
 
 test('review and back never adopt until the operator confirms', async () => {

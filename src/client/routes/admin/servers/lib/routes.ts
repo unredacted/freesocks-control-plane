@@ -73,11 +73,20 @@ export const serversPaths = {
   setup: (step?: 'connect' | 'members' | 'setup' | 'node' | 'reach' | 'done') =>
     `/admin/setup${step ? `?step=${step}` : ''}`,
   resumeSetup: (slug: string) => withBackend('/admin/setup', slug),
-  /** One node of a backend (`test` opens the edges panel's test card for that address). */
-  node: (uuid: string, opts: { backend?: string; test?: string } = {}) => {
+  /**
+   * One node of a backend (`test` opens the edges panel's test card for that
+   * address; `tab` one of its tabs; `wayAction: 'location'` its Add a location).
+   */
+  node: (
+    uuid: string,
+    opts: { backend?: string; test?: string; tab?: string; wayAction?: 'location' } = {},
+  ) => {
     const path = withBackend(`${SERVERS_ROOT}/nodes/${encodeURIComponent(uuid)}`, opts.backend);
-    if (!opts.test) return path;
-    return `${path}${path.includes('?') ? '&' : '?'}test=${encodeURIComponent(opts.test)}`;
+    const extra = (['test', 'tab', 'wayAction'] as const)
+      .filter((k) => opts[k])
+      .map((k) => `${k}=${encodeURIComponent(opts[k]!)}`);
+    if (!extra.length) return path;
+    return `${path}${path.includes('?') ? '&' : '?'}${extra.join('&')}`;
   },
 };
 

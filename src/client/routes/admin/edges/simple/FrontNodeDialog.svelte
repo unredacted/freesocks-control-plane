@@ -39,11 +39,18 @@
    * `account` picks that account's place on Where; when the list does not
    * have it yet the list is read again once.
    *
+   * Inside Add a node (`frame`, ../../servers/lib/frontNodeWords.ts FrontFrame)
+   * the rail is that flow's, with this flow's place as the note on its Fronts
+   * step. The node it names is read and, when it can be fronted, Where opens
+   * at once; Back from there returns to Add a node, and a run that ended well
+   * continues to its Done.
+   *
    * Props:
    *   open: boolean
    *   runId: string | null              show that run (the Run step) instead of the questions
    *   server?: string | null            preselect this backend (slug or id; read once)
    *   node?: string | null              preselect this node uuid on it (read once)
+   *   frame?: FrontFrame                another flow's rail around it (Add a node)
    *   onRunCreated: (runId: string) => void
    *   onClose: () => void
    */
@@ -93,6 +100,7 @@
     costSummary,
     countryHint,
     fitChip,
+    frontNote,
     frontSteps,
     loadHint,
     nodeSummary,
@@ -100,6 +108,7 @@
     whereSummary,
     type Candidate,
     type CountryGrade,
+    type FrontFrame,
     type FrontStep,
     type PlanAccountLike,
   } from '../../servers/lib/frontNodeWords';
@@ -137,6 +146,7 @@
     node?: string | null;
     /** A provider account whose place the Where step picks for you (Providers' "Test it"). */
     account?: string | null;
+    frame?: FrontFrame;
     onRunCreated: (runId: string) => void;
     onClose: () => void;
   }
@@ -146,6 +156,7 @@
     server = null,
     node = null,
     account = null,
+    frame,
     onRunCreated,
     onClose,
   }: Props = $props();
@@ -628,6 +639,17 @@
         ? setReady && !planM.isPending && !planM.isError
         : false,
   );
+  // Inside Add a node the node is already known: once its plan says it can be
+  // fronted, Where opens. Anything the plan finds wrong stays on Node.
+  let framedAdvance = $state(untrack(() => !!frame && preset.node !== ''));
+  $effect(() => {
+    if (!framedAdvance || step !== 'node') return;
+    if (presetTaken || presetMissing) framedAdvance = false;
+    else if (plan && canContinue) {
+      framedAdvance = false;
+      step = 'where';
+    } else if (plan && !planM.isPending) framedAdvance = false;
+  });
   function next() {
     if (step === 'node') step = 'where';
     else if (step === 'where') step = 'review';
@@ -636,8 +658,10 @@
     addingLocationFor = null;
     create.reset();
     if (step === 'review') step = 'where';
+    else if (frame) frame.onBackOut();
     else if (step === 'where') step = 'node';
   }
+  const finished = $derived(run?.state === 'done' || run?.state === 'done_unbound');
   function close() {
     shown = false;
     onClose();
@@ -854,22 +878,28 @@
 
 <StepDialog
   bind:open={shown}
-  title={nodeName && (current !== 'node' || preset.node !== '') ? W.titleFor(nodeName) : W.title}
-  {steps}
-  {current}
-  onStep={current === 'run' || create.isPending
-    ? undefined
-    : (id) => {
-        if (id === 'node' || id === 'where') {
-          create.reset();
-          addingLocationFor = null;
-          step = id;
-        }
-      }}
+  title={frame?.title ??
+    (nodeName && (current !== 'node' || preset.node !== '') ? W.titleFor(nodeName) : W.title)}
+  steps={frame ? frame.steps(frontNote(current)) : steps}
+  current={frame?.current ?? current}
+  onStep={frame
+    ? current === 'run' || create.isPending
+      ? undefined
+      : frame.onStep
+    : current === 'run' || create.isPending
+      ? undefined
+      : (id) => {
+          if (id === 'node' || id === 'where') {
+            create.reset();
+            addingLocationFor = null;
+            step = id;
+          }
+        }}
   {heading}
   description={lead}
   railNote={current === 'node' || current === 'where' ? W.railNote : null}
-  onBack={!create.isPending && (current === 'where' || current === 'review')
+  onBack={!create.isPending &&
+  (current === 'where' || current === 'review' || (frame && current === 'node'))
     ? back
     : current === 'run' && runLive
       ? () => progress?.cancel()
@@ -889,7 +919,9 @@
           : undefined
         : run?.state === 'failed'
           ? () => progress?.tryAgain()
-          : close}
+          : frame && finished
+            ? frame.onFinish
+            : close}
   continueLabel={current === 'where'
     ? 'Review costs'
     : current === 'review'
@@ -899,9 +931,11 @@
       : current === 'run'
         ? run?.state === 'failed'
           ? W.run.tryAgain
-          : runLive && !paused
-            ? W.run.close
-            : W.run.closeDone
+          : frame && finished
+            ? frame.finishLabel
+            : runLive && !paused
+              ? W.run.close
+              : W.run.closeDone
         : 'Choose locations'}
   continueDisabled={current === 'node' || current === 'where'
     ? !canContinue

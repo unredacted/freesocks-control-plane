@@ -322,7 +322,7 @@
     }}
     onFront={(slug, node) => setSearchParams({ step: 'reach', front: '1', backend: slug, node })}
     onByHand={() => router.navigate(serversPaths.nodes({ backend: backend?.slug }))}
-    onAdopt={() => router.navigate(serversPaths.nodes({ backend: backend?.slug }))}
+    onAdopt={() => router.navigate(serversPaths.nodes({ backend: backend?.slug, add: 'node' }))}
     onClose={close}
   />
 {:else if step}
