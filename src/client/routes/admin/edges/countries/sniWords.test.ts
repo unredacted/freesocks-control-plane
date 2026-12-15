@@ -72,7 +72,8 @@ describe('sniWords', () => {
 
   test('the card and the country name', () => {
     expect(sniCardTitle('IR')).toBe('SNIs in Iran');
-    expect(countryShort('XX')).toBe('XX');
+    // FCP's own check (the internal probe) is named, never printed as a code.
+    expect(countryShort('XX')).toBe("FCP's own check");
   });
 
   test('plain words: SNIs, never bare names; no dashes; no "meant for"', () => {

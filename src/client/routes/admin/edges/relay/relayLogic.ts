@@ -147,6 +147,24 @@ const DELETE_STATE_WORDS: Record<EdgeAdmin['resources'][number]['deleteState'], 
 };
 
 /** "What FCP saw" before it parked an edge for the operator. */
+/**
+ * The one fix an address's state calls for, shown as the drawer's button
+ * (EdgeActionsMenu): a parked one is destroyed at the provider (or, with
+ * nothing left there, forgotten); one in use is replaced; a ready spare is
+ * put in use; a failed delete is retried. Null: nothing to fix.
+ */
+export type EdgeFix = 'destroy' | 'forget' | 'replace' | 'publish' | 'retry_destroy';
+export function edgePrimaryFix(
+  edge: Pick<EdgeAdmin, 'status' | 'publication' | 'resources'>,
+): EdgeFix | null {
+  if (edge.status === 'needs_operator')
+    return edge.resources.every((r) => r.deleteState === 'confirmed_gone') ? 'forget' : 'destroy';
+  if (edge.publication === 'published') return 'replace';
+  if (edge.publication === 'unpublished' && edge.status === 'active') return 'publish';
+  if (['destroying', 'failed', 'cancelled'].includes(edge.status)) return 'retry_destroy';
+  return null;
+}
+
 export function operatorFactsRows(edge: EdgeAdmin): KeyValueRow[] {
   const rows: KeyValueRow[] = [];
   if (edge.failure) {

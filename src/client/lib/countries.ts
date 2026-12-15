@@ -11,6 +11,8 @@ export const COUNTRY_CODES: string[] =
 
 /** Localized country name for a code, falling back to the code itself. */
 export function countryName(code: string, locale: string): string {
+  // `XX`: FCP's own check from its server (the internal probe), not a region.
+  if (code.toUpperCase() === 'XX') return "FCP's own check";
   try {
     return new Intl.DisplayNames([locale], { type: 'region' }).of(code) ?? code;
   } catch {

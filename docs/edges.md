@@ -2669,8 +2669,13 @@ and Reachability. Nodes → More → **Add an origin by hand**
 (`?add=origin`) opens `NewRelayDialog` for a manual address or a whole Outline server. **Technical details**, the fold at the foot of a node's page (`relay/TechnicalDetails.svelte`; the old `/admin/servers/origins/<slug>/details` and `/admin/edges/relays/<slug>` redirect there, docs/servers.md "The page"):
 overview, edges (a backend node's Locations with Remove first, then the table; an edge being
 destroyed, or gone, shows no publication badge: it is neither in use nor a standby,
-`showsPublication`; the edge drawer likewise; each edge's menu holds Unpublish, Retire and
-Delete), listeners, rotations, probes;
+`showsPublication`; the edge drawer likewise; each edge's menu holds Take out of use, Retire and
+Delete, and the drawer's footer leads with the one fix the address's state calls for,
+`relayLogic.ts` `edgePrimaryFix`: Destroy at the provider (Forget it when nothing is left there)
+for a parked address, Replace for one in use, Put in use for a ready spare, Retry destroy for a
+failed delete; the rest sits under More. The drawer shows its state, failure, hostname, outside
+checks and checks from each country first, and folds identity, times, readiness, provider
+resources, probes and the live snapshot under Details), listeners, rotations, probes;
 the quarantine resolver (shown in the node page's Summary, `relay/OriginNotices.svelte`); an origin that is not a
 backend node and has no edge yet shows the first-edge card: provision one, where a named, tested
 account is allowed before it is trusted and the edge waits unpublished, or import a front), the
@@ -5633,7 +5638,7 @@ check each front's **base domain** beside its name (`convex/probeDomains.ts`, ru
   | ok                  | the name is `reachable` there                                                           |
   | unknown             | anything else: no fresh evidence, a mixed answer, a base domain nobody reaches (broken) |
 
-- **Where it shows.** The edge drawer's "Reachability by country" (a country badge adds "name
+- **Where it shows.** The edge drawer's "Outside checks" (a country badge adds "name
   only" or "whole domain", with a line per kind and the base domain), the node page's detector
   card (probe evidence lists "Name blocked in ..." and "Whole domain blocked in ...", kept on the
   suspicion as `edgeEvidence[].nameBlocked` / `domainBlocked`), the attention row and the

@@ -1,6 +1,9 @@
 <script lang="ts">
   /**
-   * One edge in a side sheet: identity (its location and, for a CDN front, the
+   * One edge in a side sheet. First what an operator acts on: its state, why it
+   * failed, its hostname, the outside checks and the checks from each country;
+   * the footer holds the one fix its state calls for (EdgeActionsMenu). Then,
+   * folded under Details: identity (its location and, for a CDN front, the
    * zone, DNS account, TLS configuration and certificate authority it froze),
    * addresses, publication, readiness,
    * qualification, provider resources, reachability, the checks from each
@@ -412,7 +415,6 @@
           <ProviderAnswer detail={edge.failure.detail} names />
         {/if}
 
-        <KeyValue title="Identity" rows={identityRows} hideEmpty />
         {#if addressName}
           <section class="space-y-2">
             <KeyValue title="Hostname" rows={nameRows} hideEmpty />
@@ -476,94 +478,8 @@
             {/if}
           </section>
         {/if}
-        <KeyValue title="Times" rows={timeRows} hideEmpty />
-
-        {#if edge.readiness}
-          <section class="space-y-2">
-            <h3 class="text-sm font-semibold">Front readiness</h3>
-            <div class="flex flex-wrap gap-1.5 text-sm">
-              {#each [['DNS', edge.readiness.dns], ['Certificate', edge.readiness.certificate], ['Front', edge.readiness.front]] as [name, state] (name)}
-                <Badge variant={readinessTone(state ?? 'unknown')}>
-                  {name}: {READINESS_LABELS[state ?? 'unknown'] ?? humanizeCode(state ?? 'unknown')}
-                </Badge>
-              {/each}
-            </div>
-            <p class="text-muted-foreground text-xs">
-              Checked {relativeTime(edge.readiness.checkedAt)}.
-            </p>
-          </section>
-        {/if}
-
-        {#if edge.frontQualification}
-          {@const fq = edge.frontQualification}
-          <section class="space-y-2">
-            <h3 class="text-sm font-semibold">Front qualification</h3>
-            <div class="flex flex-wrap items-center gap-1.5">
-              <Badge variant={fq.ok && fq.current ? 'success' : fq.ok ? 'warning' : 'danger'}>
-                {fq.ok
-                  ? fq.current
-                    ? 'Proven end to end'
-                    : 'Proof is out of date'
-                  : 'Proof failed'}
-              </Badge>
-              <span class="text-muted-foreground text-xs">
-                checked {relativeTime(fq.checkedAt)}, expires {relativeTime(fq.expiresAt)}
-              </span>
-            </div>
-            {#if !fq.ok && fq.code}
-              <CodeNote issue={{ code: fq.code }} tone="warning" compact />
-            {/if}
-          </section>
-        {/if}
-
-        {#if edge.listeners.length > 0}
-          <section class="space-y-2">
-            <h3 class="text-sm font-semibold">Forwarding</h3>
-            <ul class="space-y-1 text-sm">
-              {#each edge.listeners as l (`${l.edgePort}:${l.originPort}`)}
-                <li class="font-mono text-xs">
-                  port {l.edgePort} <span aria-hidden="true">→</span><span class="sr-only">to</span>
-                  {l.originAddress}:{l.originPort}
-                </li>
-              {/each}
-            </ul>
-          </section>
-        {/if}
-
-        {#if edge.resources.length > 0}
-          <section class="space-y-2">
-            <h3 class="text-sm font-semibold">Provider resources</h3>
-            <ul class="divide-border divide-y rounded-md border text-sm">
-              {#each edge.resources as r (`${r.stepId}:${r.resourceId}`)}
-                <li class="flex flex-wrap items-center justify-between gap-2 px-2.5 py-1.5">
-                  <span>
-                    {humanizeCode(r.kind)}
-                    <span class="text-muted-foreground font-mono text-xs">
-                      {shortId(r.resourceId, 10)}
-                    </span>
-                  </span>
-                  <span class="flex gap-1">
-                    <Badge variant="outline">
-                      {r.ownership === 'created' ? 'Created by FCP' : 'Imported'}
-                    </Badge>
-                    <Badge
-                      variant={r.deleteState === 'present'
-                        ? 'neutral'
-                        : r.deleteState === 'confirmed_gone'
-                          ? 'muted'
-                          : 'warning'}
-                    >
-                      {DELETE_STATE_WORDS[r.deleteState]}
-                    </Badge>
-                  </span>
-                </li>
-              {/each}
-            </ul>
-          </section>
-        {/if}
-
         <section class="space-y-2">
-          <h3 class="text-sm font-semibold">Reachability by country</h3>
+          <h3 class="text-sm font-semibold">Outside checks</h3>
           {#if edge.reachability && edge.reachability.byCountry.length > 0}
             <ul class="flex flex-wrap gap-1.5">
               {#each edge.reachability.byCountry as c (c.country)}
@@ -573,9 +489,9 @@
                     variant={block ? NAME_BLOCK_TONE[block] : VERDICT_TONE[c.verdict]}
                     title={`${countryName(c.country, 'en')}: ${c.okVantages} ok, ${c.failVantages} failing, ${relativeTime(c.lastAt)}${block ? `. ${codeExplain(block)}` : ''}`}
                   >
-                    {c.country}: {humanizeCode(c.verdict).toLowerCase()}{block
-                      ? `, ${NAME_BLOCK_SHORT[block]}`
-                      : ''}
+                    {c.country === 'XX' ? 'FCP' : c.country}: {humanizeCode(
+                      c.verdict,
+                    ).toLowerCase()}{block ? `, ${NAME_BLOCK_SHORT[block]}` : ''}
                   </Badge>
                 </li>
               {/each}
@@ -593,14 +509,14 @@
             </p>
           {:else}
             <p class="text-muted-foreground text-sm">
-              Not probed yet. Run a probe from the origin page.
+              No outside check has reached this address yet.
             </p>
           {/if}
         </section>
 
         {#if countries.data && countries.data.countries.length > 0 && (countries.data.enabled || edgeHasCountryData(countries.data, edge.id))}
           <section class="space-y-2">
-            <h3 class="text-sm font-semibold">From each country</h3>
+            <h3 class="text-sm font-semibold">Checks from each country</h3>
             <EdgeCountryActions
               edgeId={edge.id}
               name={edge.addresses.hostname ?? edge.addresses.v4 ?? edge.addresses.v6 ?? edge.name}
@@ -610,103 +526,203 @@
         {/if}
 
         <EdgeListMarks edgeId={edge.id} />
-
-        {#if detail.data && detail.data.probes.length > 0}
-          <section class="space-y-2">
-            <h3 class="text-sm font-semibold">Recent probes</h3>
-            <ul class="space-y-1 text-sm">
-              {#each detail.data.probes as p (p.id)}
-                <li class="flex flex-wrap justify-between gap-2">
-                  <span>{humanizeCode(p.source)}, {humanizeCode(p.status).toLowerCase()}</span>
-                  <span class="text-muted-foreground text-xs">
-                    {p.okVantages} ok, {p.failVantages} failing · {relativeTime(p.requestedAt)}
-                  </span>
-                </li>
-              {/each}
-            </ul>
-          </section>
-        {/if}
-
-        {#if edge.provider && EDGE_PROVIDER_META[edge.provider].ddosProtection}
-          <EdgeDdosCard
-            edgeId={edge.id}
-            canChange={edge.managed && DDOS_CHANGE_STATES.has(edge.status)}
-          />
-        {/if}
-
-        <section class="space-y-3">
-          <KeyValue
-            title="Live at the provider"
-            description={live
-              ? `Snapshot taken ${relativeTime(live.liveAt)}.`
-              : 'No snapshot yet. Refresh to ask the provider.'}
-            rows={liveRows}
-            hideEmpty
+        <details class="group rounded-md border">
+          <summary
+            class="cursor-pointer px-3 py-2 text-sm font-semibold min-h-11 flex items-center"
           >
-            {#snippet actions()}
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={refresh.isPending || !edgeId}
-                onclick={() => edgeId && refresh.mutate(edgeId)}
-              >
-                <RefreshCw class={refresh.isPending ? 'animate-spin' : ''} aria-hidden="true" />
-                {refresh.isPending ? 'Refreshing…' : 'Refresh live'}
-              </Button>
-            {/snippet}
-          </KeyValue>
-          {#if refreshError}
-            <InlineError message={refreshError} />
-          {/if}
-          {#if live}
-            {#if live.summary.members.length > 0}
-              <div>
-                <h4 class="text-muted-foreground mb-1 text-xs">Members</h4>
-                <ul class="space-y-0.5 font-mono text-xs">
-                  {#each live.summary.members as m (`${m.address}:${m.port}`)}
-                    <li>
-                      {m.address}:{m.port}
-                      {#if m.health}
-                        <span class="text-muted-foreground font-sans">{codeLabel(m.health)}</span>
-                      {/if}
+            Details
+          </summary>
+          <div class="space-y-6 border-t p-3">
+            <KeyValue title="Identity" rows={identityRows} hideEmpty />
+            <KeyValue title="Times" rows={timeRows} hideEmpty />
+
+            {#if edge.readiness}
+              <section class="space-y-2">
+                <h3 class="text-sm font-semibold">Front readiness</h3>
+                <div class="flex flex-wrap gap-1.5 text-sm">
+                  {#each [['DNS', edge.readiness.dns], ['Certificate', edge.readiness.certificate], ['Front', edge.readiness.front]] as [name, state] (name)}
+                    <Badge variant={readinessTone(state ?? 'unknown')}>
+                      {name}: {READINESS_LABELS[state ?? 'unknown'] ??
+                        humanizeCode(state ?? 'unknown')}
+                    </Badge>
+                  {/each}
+                </div>
+                <p class="text-muted-foreground text-xs">
+                  Checked {relativeTime(edge.readiness.checkedAt)}.
+                </p>
+              </section>
+            {/if}
+
+            {#if edge.frontQualification}
+              {@const fq = edge.frontQualification}
+              <section class="space-y-2">
+                <h3 class="text-sm font-semibold">Front qualification</h3>
+                <div class="flex flex-wrap items-center gap-1.5">
+                  <Badge variant={fq.ok && fq.current ? 'success' : fq.ok ? 'warning' : 'danger'}>
+                    {fq.ok
+                      ? fq.current
+                        ? 'Proven end to end'
+                        : 'Proof is out of date'
+                      : 'Proof failed'}
+                  </Badge>
+                  <span class="text-muted-foreground text-xs">
+                    checked {relativeTime(fq.checkedAt)}, expires {relativeTime(fq.expiresAt)}
+                  </span>
+                </div>
+                {#if !fq.ok && fq.code}
+                  <CodeNote issue={{ code: fq.code }} tone="warning" compact />
+                {/if}
+              </section>
+            {/if}
+
+            {#if edge.listeners.length > 0}
+              <section class="space-y-2">
+                <h3 class="text-sm font-semibold">Forwarding</h3>
+                <ul class="space-y-1 text-sm">
+                  {#each edge.listeners as l (`${l.edgePort}:${l.originPort}`)}
+                    <li class="font-mono text-xs">
+                      port {l.edgePort} <span aria-hidden="true">→</span><span class="sr-only">
+                        to
+                      </span>
+                      {l.originAddress}:{l.originPort}
                     </li>
                   {/each}
                 </ul>
-              </div>
+              </section>
             {/if}
-            {#if live.summary.listeners.length > 0}
-              <div>
-                <h4 class="text-muted-foreground mb-1 text-xs">Listeners</h4>
-                <p class="font-mono text-xs">
-                  {live.summary.listeners
-                    .map((l) => `${l.port}${l.protocol ? ` ${l.protocol}` : ''}`)
-                    .join(', ')}
-                </p>
-              </div>
+
+            {#if edge.resources.length > 0}
+              <section class="space-y-2">
+                <h3 class="text-sm font-semibold">Provider resources</h3>
+                <ul class="divide-border divide-y rounded-md border text-sm">
+                  {#each edge.resources as r (`${r.stepId}:${r.resourceId}`)}
+                    <li class="flex flex-wrap items-center justify-between gap-2 px-2.5 py-1.5">
+                      <span>
+                        {humanizeCode(r.kind)}
+                        <span class="text-muted-foreground font-mono text-xs">
+                          {shortId(r.resourceId, 10)}
+                        </span>
+                      </span>
+                      <span class="flex gap-1">
+                        <Badge variant="outline">
+                          {r.ownership === 'created' ? 'Created by FCP' : 'Imported'}
+                        </Badge>
+                        <Badge
+                          variant={r.deleteState === 'present'
+                            ? 'neutral'
+                            : r.deleteState === 'confirmed_gone'
+                              ? 'muted'
+                              : 'warning'}
+                        >
+                          {DELETE_STATE_WORDS[r.deleteState]}
+                        </Badge>
+                      </span>
+                    </li>
+                  {/each}
+                </ul>
+              </section>
             {/if}
-            <div>
-              <Button
-                size="sm"
-                variant="ghost"
-                aria-expanded={showRaw}
-                aria-controls="edge-live-raw"
-                onclick={() => (showRaw = !showRaw)}
+
+            {#if detail.data && detail.data.probes.length > 0}
+              <section class="space-y-2">
+                <h3 class="text-sm font-semibold">Recent probes</h3>
+                <ul class="space-y-1 text-sm">
+                  {#each detail.data.probes as p (p.id)}
+                    <li class="flex flex-wrap justify-between gap-2">
+                      <span>{humanizeCode(p.source)}, {humanizeCode(p.status).toLowerCase()}</span>
+                      <span class="text-muted-foreground text-xs">
+                        {p.okVantages} ok, {p.failVantages} failing · {relativeTime(p.requestedAt)}
+                      </span>
+                    </li>
+                  {/each}
+                </ul>
+              </section>
+            {/if}
+
+            {#if edge.provider && EDGE_PROVIDER_META[edge.provider].ddosProtection}
+              <EdgeDdosCard
+                edgeId={edge.id}
+                canChange={edge.managed && DDOS_CHANGE_STATES.has(edge.status)}
+              />
+            {/if}
+
+            <section class="space-y-3">
+              <KeyValue
+                title="Live at the provider"
+                description={live
+                  ? `Snapshot taken ${relativeTime(live.liveAt)}.`
+                  : 'No snapshot yet. Refresh to ask the provider.'}
+                rows={liveRows}
+                hideEmpty
               >
-                {showRaw ? 'Hide raw' : 'Show raw'}
-              </Button>
-              {#if showRaw}
-                <p class="text-muted-foreground mt-1 text-xs">
-                  The provider's raw view of the resource. It may contain internal identifiers, so
-                  do not post it publicly.
-                </p>
-                <pre
-                  id="edge-live-raw"
-                  class="bg-muted mt-2 max-h-80 overflow-auto rounded-md p-2 text-xs"
-                  tabindex="0">{rawText}</pre>
+                {#snippet actions()}
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={refresh.isPending || !edgeId}
+                    onclick={() => edgeId && refresh.mutate(edgeId)}
+                  >
+                    <RefreshCw class={refresh.isPending ? 'animate-spin' : ''} aria-hidden="true" />
+                    {refresh.isPending ? 'Refreshing…' : 'Refresh live'}
+                  </Button>
+                {/snippet}
+              </KeyValue>
+              {#if refreshError}
+                <InlineError message={refreshError} />
               {/if}
-            </div>
-          {/if}
-        </section>
+              {#if live}
+                {#if live.summary.members.length > 0}
+                  <div>
+                    <h4 class="text-muted-foreground mb-1 text-xs">Members</h4>
+                    <ul class="space-y-0.5 font-mono text-xs">
+                      {#each live.summary.members as m (`${m.address}:${m.port}`)}
+                        <li>
+                          {m.address}:{m.port}
+                          {#if m.health}
+                            <span class="text-muted-foreground font-sans">
+                              {codeLabel(m.health)}
+                            </span>
+                          {/if}
+                        </li>
+                      {/each}
+                    </ul>
+                  </div>
+                {/if}
+                {#if live.summary.listeners.length > 0}
+                  <div>
+                    <h4 class="text-muted-foreground mb-1 text-xs">Listeners</h4>
+                    <p class="font-mono text-xs">
+                      {live.summary.listeners
+                        .map((l) => `${l.port}${l.protocol ? ` ${l.protocol}` : ''}`)
+                        .join(', ')}
+                    </p>
+                  </div>
+                {/if}
+                <div>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    aria-expanded={showRaw}
+                    aria-controls="edge-live-raw"
+                    onclick={() => (showRaw = !showRaw)}
+                  >
+                    {showRaw ? 'Hide raw' : 'Show raw'}
+                  </Button>
+                  {#if showRaw}
+                    <p class="text-muted-foreground mt-1 text-xs">
+                      The provider's raw view of the resource. It may contain internal identifiers,
+                      so do not post it publicly.
+                    </p>
+                    <pre
+                      id="edge-live-raw"
+                      class="bg-muted mt-2 max-h-80 overflow-auto rounded-md p-2 text-xs"
+                      tabindex="0">{rawText}</pre>
+                  {/if}
+                </div>
+              {/if}
+            </section>
+          </div>
+        </details>
       {/if}
     </div>
 
