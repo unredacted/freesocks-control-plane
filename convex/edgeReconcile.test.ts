@@ -497,6 +497,18 @@ describe('edgeReconcile', () => {
     expect(audit.find((a) => a.action === 'edge.destroy_failed')?.payload).toMatchObject({
       attempts: 48,
     });
+    // Members are not given it: a warning (still alerted), and its billing row
+    // counts as an item about an idle address.
+    const attention = await s.t.query(internal.edgeOperator.attention, {});
+    expect(attention.items.find((i) => i.kind === 'needs_operator')).toMatchObject({
+      severity: 'warning',
+      facts: { served: false },
+    });
+    expect(attention.items.find((i) => i.kind === 'billable_idle')?.facts.allIdle).toBe(true);
+    // (This test node publishes nothing, so its status is the empty pool, never the stuck address.)
+    expect(attention.origins.find((o) => o.relayId === s.relayId)?.status).toMatchObject({
+      kind: 'unprotected',
+    });
     // `reactivate` on a row that came off the drain path clears the drain
     // metadata and puts it back among the selectable standbys.
     await s.t.run((ctx) =>

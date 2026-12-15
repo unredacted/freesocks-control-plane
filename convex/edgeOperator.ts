@@ -1310,14 +1310,23 @@ export const attention = internalQuery({
           });
         }
         if (e.status === 'needs_operator') {
+          // Critical only while members are given the address: a stuck spare or
+          // retiring address costs money but leaves every member served.
+          const served = e.publication === 'published';
           items.push({
             ...base(relay),
             id: `needs_operator:${e._id}`,
             kind: 'needs_operator',
-            severity: 'critical',
+            severity: served ? 'critical' : 'warning',
             edgeId: e._id as string,
             code: e.failure?.code ?? e.failure?.step ?? null,
-            facts: { provider: e.provider ?? null, layer: e.layer ?? 'l4' },
+            facts: {
+              provider: e.provider ?? null,
+              layer: e.layer ?? 'l4',
+              // Which address, so two stuck addresses of one node read apart.
+              host: e.addresses.hostname ?? e.addresses.v4 ?? e.addresses.v6 ?? null,
+              served,
+            },
             action: 'resolve_operator',
             since: iso(e.statusChangedAt),
           });
@@ -1687,7 +1696,12 @@ export const attention = internalQuery({
           edgeId: held.length === 1 ? (held[0]._id as string) : null,
           rotationId: relay.quarantine ? (relay.quarantine.rotationId as string) : null,
           code: relay.quarantine ? 'quarantine' : 'needs_operator',
-          facts: { edges: held.length },
+          facts: {
+            edges: held.length,
+            // None of them is given to members: the node status treats the
+            // item like any other about an idle address (originStatusOf).
+            allIdle: held.every((e) => !relay.publishedEdgeIds.includes(e._id)),
+          },
           action: relay.quarantine ? 'resolve_quarantine' : 'resolve_operator',
           since: relay.quarantine
             ? iso(relay.quarantine.since)
@@ -1695,10 +1709,27 @@ export const attention = internalQuery({
         });
       }
       const [last] = await lastRotations(ctx.db, relay._id);
+      // A failed replacement stays on the list for a day, and for as long as
+      // the address it was meant to replace is still given to members while it
+      // looks blocked (suspected, unreachable from a country, or blocked by a
+      // country check): until then nothing has replaced it.
+      const target = last?.targetEdgeId
+        ? (edges.find((e) => e._id === last.targetEdgeId) ?? null)
+        : null;
+      const targetStillBlocked =
+        !!target &&
+        target.publication === 'published' &&
+        (relay.suspicion?.state === 'suspected' ||
+          (target.reachability?.byCountry ?? []).some(
+            (c) => c.verdict === 'unreachable' && c.country !== 'XX',
+          ) ||
+          (target.countryState?.byCountry ?? []).some(
+            (c) => c.state === 'blocked' && (c.until === undefined || c.until > now),
+          ));
       if (
         last &&
         (last.phase === 'failed' || last.phase === 'rolled_back') &&
-        (last.finishedAt ?? last.updatedAt) > now - RECENT_FAILURE_MS
+        ((last.finishedAt ?? last.updatedAt) > now - RECENT_FAILURE_MS || targetStillBlocked)
       ) {
         // What the run was (a spare that failed to build is no replacement) and
         // the provider's own words on it; the action opens the run itself.
@@ -2819,7 +2850,7 @@ export const attention = internalQuery({
           kind: i.kind,
           severity: i.severity,
           code: i.code,
-          idleAddress: !!i.edgeId && !inUse.has(i.edgeId),
+          idleAddress: (!!i.edgeId && !inUse.has(i.edgeId)) || i.facts.allIdle === true,
         })),
       });
       origins.push({ relayId: relay._id as string, relaySlug: relay.slug, status });

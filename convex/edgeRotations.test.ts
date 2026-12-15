@@ -2421,6 +2421,57 @@ describe('edgeRotations: a provision step that keeps failing', () => {
     );
   });
 
+  test('a failed replacement stays on the list while the address it targeted is still blocked', async () => {
+    const { t, relayId, listenerId, oldEdgeId } = await seed();
+    const now = Date.now();
+    const old = now - 2 * 24 * 60 * 60_000;
+    const rotationId = await t.run((ctx) =>
+      ctx.db.insert('edgeRotations', {
+        relayId,
+        kind: 'replace',
+        trigger: 'detector',
+        burn: true,
+        force: false,
+        targetEdgeId: oldEdgeId,
+        viaStandby: false,
+        listenerId,
+        publishOnDone: true,
+        phase: 'failed',
+        outcome: 'front_unqualified',
+        stepVersion: 1,
+        cancelRequested: false,
+        hostPlan: [],
+        hostPlanCaptured: false,
+        flipAttempts: 0,
+        rollbackAttempts: 0,
+        pollAttempts: 0,
+        events: [],
+        startedAt: old,
+        updatedAt: old,
+        finishedAt: old,
+      } as never),
+    );
+    const failedItem = async () =>
+      (await t.query(internal.edgeOperator.attention, {})).items.find(
+        (i) => i.kind === 'rotation_failed',
+      );
+    // Two days old and nothing says the address is still blocked: off the list.
+    expect(await failedItem()).toBeUndefined();
+    // A country check still finds the published address blocked: nothing replaced it.
+    await t.run((ctx) =>
+      ctx.db.patch(oldEdgeId, {
+        countryState: {
+          byCountry: [{ country: 'IR', state: 'blocked', from: 'edge' }],
+          updatedAt: now,
+        },
+      }),
+    );
+    expect(await failedItem()).toMatchObject({ rotationId, code: 'front_unqualified' });
+    // Once the address is no longer given to members, the old failure is history.
+    await t.run((ctx) => ctx.db.patch(oldEdgeId, { publication: 'draining' }));
+    expect(await failedItem()).toBeUndefined();
+  });
+
   test("a spare that could not be built is named as one, with the provider's words, in attention and activity", async () => {
     vi.useFakeTimers();
     fakeWorld();

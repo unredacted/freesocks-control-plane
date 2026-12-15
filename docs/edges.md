@@ -3254,6 +3254,18 @@ health was not refreshed for an hour (or 30 polls) shows as `health_stale` on it
 `account_budget_unlimited`.
 `billable_idle` lists edges that cost money while serving nobody: a quarantined origin's managed
 edges, or an edge parked at `needs_operator` whose resources are still present.
+`needs_operator` is critical while members are given the address and a warning for a spare or
+a retiring one (it still alerts, `WARNING_KINDS`); its facts name the address (`host`) and
+whether members get it (`served`). `billable_idle` sets `allIdle` when none of its edges is in
+use, so the node status reads it like any other item about an idle address. The admin folds
+the pairs that always share a cause into one row (`src/client/lib/attentionFold.ts`): a
+`billable_idle` of parked edges into the node's `needs_operator` rows (`billed`), and an
+`edge_unreachable` into the `block_suspected` that names that address (`unreachableIn`).
+Alerts keep every signal.
+`rotation_failed` stays listed for 24 h after the run, and for as long as the address the run
+was meant to replace is still published and still looks blocked (suspected, unreachable from a
+country, or blocked by a country check): until then nothing has replaced it, and the node's
+Checks advice says the last try failed instead of promising a replacement.
 
 **Account limits.** An account caps its live (not yet destroyed) edges at `maxLiveEdges`
 (1..1000, default 100; `account_capacity_reached`) and its new billable edges per UTC day at

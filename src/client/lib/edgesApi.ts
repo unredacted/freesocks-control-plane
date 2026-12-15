@@ -39,6 +39,7 @@ import {
 } from '@tanstack/svelte-query';
 import { z } from 'zod';
 import { ApiCallError, apiClient } from './api';
+import { foldAttention } from './attentionFold';
 import { noteOrigins } from './edgesLive';
 import { edgeInFlight, liveInterval, originBusy, originStamp, originStatusStamp } from './livePoll';
 import {
@@ -1059,7 +1060,7 @@ export const edgeSummaryQuery = () =>
     refetchInterval: (q) => ((q.state.data?.counts.rotating ?? 0) > 0 ? 3_000 : 30_000),
   }));
 
-/** Ranked attention items: 15 s. Notes every origin's status stamp. */
+/** Ranked attention items, pairs that share a cause folded (attentionFold.ts): 15 s. Notes every origin's status stamp. */
 export const attentionQuery = () =>
   createQuery(() => ({
     queryKey: edgeKeys.attention,
@@ -1070,7 +1071,8 @@ export const attentionQuery = () =>
         'attention',
         attention.origins.map((o) => [o.relaySlug, originStatusStamp(o.status)] as const),
       );
-      return attention;
+      // One row per cause on every page (attentionFold.ts); alerts keep every signal.
+      return { ...attention, items: foldAttention(attention.items) };
     },
     staleTime: 10_000,
     refetchInterval: 15_000,

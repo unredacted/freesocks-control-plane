@@ -64,6 +64,9 @@ export const PROMPT_KINDS: ReadonlySet<string> = new Set([
  * operator acts (a cap), or members lose an address and nothing replaced it.
  */
 export const WARNING_KINDS: ReadonlySet<string> = new Set([
+  // A stuck spare or retiring address (critical when members are given it):
+  // FCP stops trying, and it may still be billed.
+  'needs_operator',
   'account_spend_cap',
   'fleet_rotation_cap',
   'edge_unreachable',
