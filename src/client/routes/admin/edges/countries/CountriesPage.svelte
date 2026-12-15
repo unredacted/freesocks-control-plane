@@ -73,6 +73,7 @@
       qc.refetchQueries({ queryKey: edgeKeys.countries, type: 'active' }, { cancelRefetch: false }),
       qc.invalidateQueries({ queryKey: edgeKeys.config }),
       history.refetch(),
+      prefs.refetch(),
     ]);
   const views = countryViewsQuery(() => visible);
   const matrix = $derived(waysMatrix(views.views));
@@ -108,7 +109,13 @@
     <!-- Every censored country first, worst first: how it is doing, then where its
          members go (exit and address locations, its Preferences tab). -->
     <ul class="bg-card mb-5 divide-y rounded-xl border text-sm" aria-label="Censored countries">
-      {#if prefs.data && !prefs.data.steering}
+      {#if prefs.isError}
+        <!-- A failed read never looks like a country with no preferences. -->
+        <li role="alert" class="text-destructive px-4 py-2 text-[13px]">
+          Where members go could not be read.
+          <button class="min-h-11 underline" onclick={() => prefs.refetch()}>Try again</button>
+        </li>
+      {:else if prefs.data && !prefs.data.steering}
         <li class="text-warning px-4 py-2 text-[13px]">
           Delivery by country is off, so the preferences below do nothing yet.
         </li>
