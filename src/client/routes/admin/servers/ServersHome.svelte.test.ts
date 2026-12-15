@@ -100,6 +100,12 @@ const status = (published: number) => ({
   fronted: true,
 });
 
+const DIRECT_MODE = {
+  name: 'Direct',
+  slug: 'direct',
+  placement: 'bound',
+  shape: { transport: 'reality', fronting: 'direct' },
+};
 const setup = { exists: true, established: true, state: 'ready', running: false, modes: [] };
 const ANSWERS: Record<string, unknown> = {
   '/api/v1/admin/servers/summary': {
@@ -568,31 +574,36 @@ test('an unready enrollment link still offers a manual origin and a way to check
 });
 
 test.each(['direct', 'by-hand'])(
-  'adoption only clears a %s filter if it hides the eligible node',
+  'adoption is the first choice and opens its review, keeping a %s filter',
   async (show) => {
     const summary = ANSWERS['/api/v1/admin/servers/summary'] as { config: Record<string, boolean> };
     const path = '/api/v1/admin/servers/panel-b/setup';
     try {
       summary.config['manage.enabled'] = true;
-      ANSWERS[path] = { ...setup, modes: [{ name: 'Direct', slug: 'direct', placement: 'bound' }] };
+      ANSWERS[path] = { ...setup, modes: [DIRECT_MODE] };
       await mount('/admin/servers/nodes?add=node&server=panel-b&sort=name&show=' + show);
       const dialog = document.querySelector('[role=dialog]')!;
       expect(dialog.querySelector('select')?.value).toBe('panel-b');
-      for (const path of [
+      const choices = [...dialog.querySelectorAll('button b')].map((b) => b.textContent);
+      expect(choices.slice(0, 3)).toEqual([
+        'A node the backend already has',
         'A new machine',
-        'An existing backend node',
         'An address I manage myself',
-      ])
-        expect(dialog.textContent).toContain(path);
+      ]);
+      expect(dialog.textContent).toContain('node-b runs without FCP');
+      expect(dialog.textContent).not.toContain('No existing nodes are available');
       const adopt = [...dialog.querySelectorAll('button')].find((b) =>
-        b.textContent?.includes('An existing backend node'),
+        b.textContent?.includes('A node the backend already has'),
       )!;
       adopt.click();
       await settle();
-      expect(router.searchParams.get('backend')).toBe('panel-b');
-      expect(router.searchParams.get('show')).toBe(show === 'direct' ? 'direct' : null);
-      expect(router.searchParams.get('sort')).toBe('name');
+      // The review opens on that node at once: no table to search, no toast to follow.
       expect(router.searchParams.has('add')).toBe(false);
+      expect(router.searchParams.get('show')).toBe(show);
+      expect(router.searchParams.get('sort')).toBe('name');
+      const review = document.querySelector('[role=dialog]')!;
+      expect(review.textContent).toContain('node-b');
+      expect(button('Review adoption')).toBeDefined();
       expect(post).not.toHaveBeenCalled();
     } finally {
       summary.config['manage.enabled'] = false;
@@ -601,7 +612,7 @@ test.each(['direct', 'by-hand'])(
   },
 );
 
-test('adoption reveals the eligible node every time, even on a later page', async () => {
+test('with several nodes to adopt, Add a node lists them and opens the one picked', async () => {
   const summary = ANSWERS['/api/v1/admin/servers/summary'] as { config: Record<string, boolean> };
   const panel = '/api/v1/admin/servers/panel-b';
   const previous = { ...ANSWERS };
@@ -610,9 +621,13 @@ test('adoption reveals the eligible node every time, even on a later page', asyn
     summary.config['manage.enabled'] = true;
     ANSWERS[panel + '/setup'] = {
       ...setup,
-      modes: [{ name: 'Direct', slug: 'direct', placement: 'bound' }],
+      modes: [DIRECT_MODE],
     };
-    ANSWERS[panel + '/tree'] = tree('b-2', 'panel-b', [...managed, node('new', 'unmanaged', 0)]);
+    ANSWERS[panel + '/tree'] = tree('b-2', 'panel-b', [
+      ...managed,
+      node('new', 'unmanaged', 0),
+      node('new-2', 'second', 0),
+    ]);
     ANSWERS[panel + '/nodes/intents'] = {
       intents: managed.map(({ name, nodeUuid }) => ({
         nodeUuid,
@@ -627,22 +642,23 @@ test('adoption reveals the eligible node every time, even on a later page', asyn
     };
     await mount('/admin/servers/nodes?backend=panel-b&sort=name&show=direct');
     expect(asked).toContain(panel + '/nodes/intents');
-    expect(document.querySelector('tbody')?.textContent).not.toContain('Adopt as');
-    for (let attempt = 0; attempt < 2; attempt++) {
-      expect(document.querySelector('tbody')?.textContent).not.toContain('unmanaged');
-      button('Add a node')!.click();
-      await settle();
-      const adopt = [...document.querySelectorAll<HTMLButtonElement>('[role=dialog] button')].find(
-        (b) => b.textContent?.includes('An existing backend node'),
+    button('Add a node')!.click();
+    await settle();
+    const pick = (label: string) =>
+      [...document.querySelectorAll<HTMLButtonElement>('[role=dialog] button')].find((b) =>
+        b.textContent?.includes(label),
       )!;
-      adopt.click();
-      await settle();
-      expect(document.querySelector('tbody')?.textContent, 'Attempt ' + (attempt + 1)).toContain(
-        'unmanaged',
-      );
-      document.querySelector<HTMLButtonElement>('[aria-label="Previous nodes"]')!.click();
-      await settle();
-    }
+    expect(document.querySelector('[role=dialog]')?.textContent).toContain(
+      '2 nodes run without FCP',
+    );
+    pick('A node the backend already has').click();
+    await settle();
+    expect(document.querySelector('[role=dialog]')?.textContent).toContain('Which node?');
+    pick('second').click();
+    await settle();
+    expect(router.searchParams.has('add')).toBe(false);
+    expect(document.querySelector('[role=dialog]')?.textContent).toContain('second');
+    expect(button('Review adoption')).toBeDefined();
     expect(post).not.toHaveBeenCalled();
   } finally {
     Object.assign(ANSWERS, previous);

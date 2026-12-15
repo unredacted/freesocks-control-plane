@@ -28,6 +28,8 @@
   import { Label } from '@client/components/ui/label';
   import { Switch } from '@client/components/ui/switch';
   import { adoptNode, invalidateServers } from '@client/lib/serversApi';
+  import { adminConnectionModesQuery } from '@client/lib/queries';
+  import { setupModeName } from '../setup/setupNames';
   import type { ModeSetupView, ServerTree } from '../../../../../shared/contracts/servers';
   import { codeOf } from '../lib/run';
   import { adoptRefusalWords, shapeWords } from '../lib/words';
@@ -43,6 +45,9 @@
   let { open = $bindable(false), slug, node, modes, tree }: Props = $props();
   const qc = useQueryClient();
   const uid = $props.id();
+  // Modes are named as Connection modes names them (setupNames.ts), as Add a node does.
+  const catalog = adminConnectionModesQuery();
+  const modeName = (slug: string) => setupModeName(slug, catalog.data);
   let mode = $state('');
   let externallyFronted = $state(false);
   let originHostname = $state('');
@@ -124,8 +129,8 @@
           : '';
       toast.success(
         (r.addresses > 0
-          ? `${node.name} is now managed in ${picked.name} with ${r.addresses} address${r.addresses === 1 ? '' : 'es'}.`
-          : `${node.name} is now managed in ${picked.name}.`) + kept,
+          ? `${node.name} is now managed in ${modeName(picked.slug)} with ${r.addresses} address${r.addresses === 1 ? '' : 'es'}.`
+          : `${node.name} is now managed in ${modeName(picked.slug)}.`) + kept,
         {
           action: {
             label: 'Open the node',
@@ -191,7 +196,7 @@
         >
           <option value="">Pick a mode</option>
           {#each modes as m (m.slug)}
-            <option value={m.slug}>{m.name} ({shapeWords(m.shape)})</option>
+            <option value={m.slug}>{modeName(m.slug)} ({shapeWords(m.shape)})</option>
           {/each}
         </select>
       </div>
@@ -296,8 +301,8 @@
         </p>
       {:else if picked}
         <p class="bg-muted rounded-lg p-3 text-sm">
-          You’ll review {picked.name} before confirming. Adoption marks the node live immediately on its
-          current addresses.
+          You’ll review {modeName(picked.slug)} before confirming. Adoption marks the node live immediately
+          on its current addresses.
         </p>
       {/if}
       <Dialog.Footer class={`${STICKY_FOOTER} sm:flex-wrap max-sm:[&_button]:min-h-11`}>
@@ -316,7 +321,7 @@
       onConfirm={submit}
     >
       <div class="space-y-2 wrap-anywhere">
-        <b>{tree?.instance.name ?? slug} · {picked?.name}</b>
+        <b>{tree?.instance.name ?? slug} · {picked ? modeName(picked.slug) : ''}</b>
         {#if changed || !picked}
           <p role="alert">The selection changed. Go back and check the mode and addresses.</p>
         {:else if fronted}

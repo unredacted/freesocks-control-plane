@@ -2003,8 +2003,10 @@ From an empty machine to a member connecting through an edge, for an L4 mode
    reports `applied` with the ports it opened. The node reaches `machine_ready` once its applied
    revision is current and the evidence in § Node lifecycle holds; its page (Servers → Nodes)
    words each step and what it waits for.
-6. **Front it**: "Front this node" on the node's page (its header's More menu and its Addresses
-   tab; also on the Overview and as attention `node_ready_to_protect`). Front a node (Node, Where,
+6. **Front it**: when the node was added with Add a node and **Behind fronts**, its Fronts step
+   does this in the same flow (§ Add a node). Otherwise "Front this node" on the node's page (its
+   header's More menu and its Addresses tab; also on the Overview and as attention
+   `node_ready_to_protect`). Front a node (Node, Where,
    Review, Run; docs/edges.md "Admin section") preselects the node and a sole usable place;
    Front this node. The Autopilot run (`docs/edges.md` "Guided setup runs") creates
    the origin and provisions one edge per transport (at most 8: a node with more asks which).
@@ -2290,18 +2292,33 @@ edges/automation`) and asks first when turned on; "Pause new address work" asks 
 
 #### Add a node
 
-**Add a node** opens a choice of a new machine, an existing backend node or a manual address
-(`components/NodeStartDialog.svelte`). Backend setup and permission links open in another tab.
-Return and choose **Check again**. A manual origin works without a backend.
+**Add a node** is one flow from nothing to members. It opens on a choice
+(`components/NodeStartDialog.svelte`): **A node the backend already has** first whenever the
+backend runs nodes FCP could adopt, then **A new machine**, then **An address I manage myself**.
+Backend setup and permission links open in another tab. Return and choose **Check again**. A
+manual origin works without a backend.
 
-**A new machine** opens `components/AddNodeDialog.svelte` (logic in `servers/lib/addNodeFlow.ts`
-and `servers/lib/handToRole.ts`). Its URL (`?add=node&step=&server=&mode=&name=`) resumes the step.
-Closing during installation or activation also offers **Resume** on the same Nodes page.
-Only these URL fields are kept. Enter any public address or certificate email again before
+**A node the backend already has** names how many there are. With one, its **Adopt** review opens
+at once (`components/AdoptNodeDialog.svelte`); with several, the dialog lists them and the one
+picked opens. The review shows the mode, address selection and any fixed origin hostname before
+confirmation. The node becomes live in FCP immediately. The admin still maintains the machine.
+
+**A new machine** opens `components/AddNodeDialog.svelte`. Its order and words are pure and
+tested in `servers/lib/addNodeWords.ts`; the checks, token, installer and stages in
+`servers/lib/addNodeFlow.ts` and `servers/lib/handToRole.ts`. Its URL
+(`?add=node&step=&server=&reach=&mode=&name=`, and `run=` on Fronts) resumes the step. Closing
+during installation, activation or fronting also offers **Resume** on the same Nodes page. Only
+these URL fields are kept. Enter any public address or certificate email again before
 requesting another command. Changing backend or mode drops the displayed command and ignores
 pending replies. Previously copied codes retain their original scope and expiry.
 
-1. In **Connection mode**, choose a mode that the backend has placed in a pool.
+1. **How members reach it**: **Direct** (the node's own address), **Behind fronts** (provider
+   addresses forward to the node, which stays hidden) or **Both**. A node serves one mode, and a
+   direct mode's approval never covers fronted addresses (`edge.node_mode_direct`), so **Both** is
+   two nodes: this flow sets up the direct one, and its done page starts the one behind fronts. An
+   answer no placed mode backs is greyed with why. When the answer leaves more than one mode, the
+   mode is asked; otherwise it is shown. Modes are named as Connection modes names them
+   (`setup/setupNames.ts` `setupModeName`), never by the backend's own name.
 2. In **Name**, use 3 to 30 lowercase letters and digits with single hyphens. Behind NAT,
    supply the machine's public IPv4 (`node_public_address`).
 3. In **Install**, choose **With Ansible** or **On the machine**. For Ansible, create a token
@@ -2315,13 +2332,22 @@ pending replies. Previously copied codes retain their original scope and expiry.
    for this backend, mode and name with any public address and WebSocket certificate email
    supplied. The code stays out of the URL. The command disappears when used or expired.
 4. **Activation** follows registration, configuration download, the machine check, the app
-   check and member access. For a direct node, review and approve the addresses. For a
-   fronted node, continue with **Front this node**. The node page tracks the same stages.
+   check and member access. For a direct node, review and approve the addresses. A node behind
+   fronts goes on with **Choose provider addresses** once its machine is ready.
+5. **Fronts** (behind fronts only) is Front a node's Where, Review and Run
+   (`edges/simple/FrontNodeDialog.svelte` with a `frame`) inside this flow's rail: the node is
+   already picked, and when its plan says it can be fronted, Where opens at once. Anything the
+   plan finds wrong stays on Node with its fix. **Back** returns to Activation; the run's id is
+   kept in `run=`, and a run that ended well continues to Done.
+6. **Done** says what members get, then the next steps: for a node behind fronts its Addresses
+   tab, **Add a location** (the node's guided Add a location, `?tab=ways&wayAction=location`)
+   and country preferences; for a direct node its page. After the direct node of **Both**, the
+   first step is **Add the node behind fronts**, which starts this flow again on the same
+   backend with **Behind fronts** chosen.
 
-**An existing backend node** returns to the Nodes list for the chosen backend. Sorting stays
-in place. Search and filters clear only if they hide all eligible nodes. **Adopt** reviews the
-mode, address selection and any fixed origin hostname before confirmation. The node becomes
-live in FCP immediately. The admin still maintains the machine.
+**Front a node** stays the way to front a node that already exists (Nodes, a node's page, the
+alerts, Set up FCP): the same dialog, opening on its Node step. Set up FCP embeds Add a node for
+its first node and stops it at Activation: its own **Provider addresses** step fronts the node.
 
 **An address I manage myself** opens the same form as `?add=origin`. A manual origin requires
 the operator to distribute client settings. The review shows the permanent slug, target and

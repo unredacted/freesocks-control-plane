@@ -3,8 +3,10 @@
 
   /** Only URL-safe step data. Never retain a command, address or token on close. */
   export interface PausedEnrollment {
-    step: 'run' | 'online';
+    step: 'run' | 'online' | 'front';
     server: string;
+    /** How members reach it ('' when not chosen): "Both" keeps its second node on Done. */
+    reach: string;
     mode: string;
     name: string;
   }
@@ -26,9 +28,11 @@
   import ExternalLink from '@lucide/svelte/icons/external-link';
   import * as Dialog from '@client/components/ui/dialog';
   import { Button } from '@client/components/ui/button';
+  import { adminConnectionModesQuery } from '@client/lib/queries';
   import { setSearchParams } from '@client/lib/urlState.svelte';
   import { edgesPaths } from '../../edges/lib/routes';
   import { serversPaths } from '../lib/routes';
+  import { setupModeName } from '../setup/setupNames';
   import type { AddNodeBackend } from './AddNodeDialog.svelte';
 
   let {
@@ -42,10 +46,12 @@
     entry: NodeEntry;
     backends: AddNodeBackend[];
     selected: string;
-    onAdopt: (slug: string) => void;
+    /** Adopt this node of the backend (AdoptNodeDialog). */
+    onAdopt: (slug: string, node: { nodeUuid: string; name: string }) => void;
     onByHand: (slug: string) => void;
     onClose: () => void;
   } = $props();
+  const catalog = adminConnectionModesQuery();
 
   const loading = $derived(!backends.length && entry.loading);
   let title = $state<HTMLElement | null>(null);
@@ -56,7 +62,13 @@
   const instance = $derived(entry.instances.find((i) => i.slug === slug));
   const backend = $derived(backends.find((b) => b.slug === slug));
   const fresh = $derived(backend && hasMode(backend));
-  const adopt = $derived(backend?.adoptable && backend.modes.length);
+  // Nodes the backend runs that FCP does not manage yet: the first choice when there are any.
+  const adoptable = $derived(backend?.modes.length ? (backend.adoptable ?? []) : []);
+  let pickingAdopt = $state(false);
+  function chooseAdopt() {
+    if (adoptable.length === 1) onAdopt(slug, adoptable[0]!);
+    else pickingAdopt = true;
+  }
   const paused = $derived(entry.resume?.server === slug ? entry.resume : null);
   const recovery = $derived.by(() => {
     if (fresh) return null;
@@ -183,30 +195,51 @@
         onclick={() => setSearchParams({ ...paused })}
       >
         <b class="block">Resume {paused.name}</b>
-        {paused.step === 'run' ? 'Installation' : 'Activation'} · {backend.name} · {backend.modes.find(
-          (m) => m.slug === paused.mode,
-        )?.name ?? paused.mode}
+        {paused.step === 'run' ? 'Installation' : paused.step === 'front' ? 'Fronts' : 'Activation'}
+        · {backend.name} · {setupModeName(paused.mode, catalog.data)}
       </button>
     {/if}
-    <div class="bg-popover divide-y overflow-hidden rounded-xl border">
-      {#if !loading && fresh}
-        {@render option('A new machine', 'Install a node on a fresh Debian server.', () =>
-          setSearchParams({ step: 'serves', server: slug, mode: null, name: null }),
-        )}
-      {/if}
-      {#if !loading && adopt}
+    {#if !loading && pickingAdopt && adoptable.length}
+      <div class="space-y-2" data-slot="adoptable">
+        <p class="text-sm font-semibold">Which node?</p>
+        <div class="bg-popover divide-y overflow-hidden rounded-xl border">
+          {#each adoptable as n (n.nodeUuid)}
+            {@render option(n.name, 'Review its mode and addresses before FCP manages it.', () =>
+              onAdopt(slug, n),
+            )}
+          {/each}
+        </div>
+        <Button
+          variant="link"
+          class="min-h-11 px-0 sm:min-h-8"
+          onclick={() => (pickingAdopt = false)}
+        >
+          Back
+        </Button>
+      </div>
+    {:else}
+      <div class="bg-popover divide-y overflow-hidden rounded-xl border">
+        {#if !loading && adoptable.length}
+          {@render option(
+            'A node the backend already has',
+            adoptable.length === 1
+              ? `${adoptable[0]!.name} runs without FCP. Manage it without installing anything.`
+              : `${adoptable.length} nodes run without FCP. Manage one without installing anything.`,
+            chooseAdopt,
+          )}
+        {/if}
+        {#if !loading && fresh}
+          {@render option('A new machine', 'Install a node on a fresh Debian server.', () =>
+            setSearchParams({ step: 'serves', server: slug, mode: null, name: null }),
+          )}
+        {/if}
         {@render option(
-          'An existing backend node',
-          'Manage a running node without installing software.',
-          () => onAdopt(slug),
+          'An address I manage myself',
+          'Create a manual origin. You distribute the client settings.',
+          entry.onOrigin,
         )}
-      {/if}
-      {@render option(
-        'An address I manage myself',
-        'Create a manual origin. You distribute the client settings.',
-        entry.onOrigin,
-      )}
-    </div>
+      </div>
+    {/if}
     {#if !loading}
       {#if recovery}
         <div role="status" class="bg-muted/50 space-y-1 rounded-xl border p-3">
@@ -232,20 +265,18 @@
             </Button>
           </div>
         </div>
-      {:else}
+      {:else if !pickingAdopt}
         <div class="bg-muted/50 rounded-xl border p-3">
           <h3 class="font-display text-base font-bold">New machine requirements</h3>
           <p class="mt-1">
-            Use Debian 12 or 13 with a public address. You’ll choose a connection mode and review
+            Use Debian 12 or 13 with a public address. You’ll choose how members reach it and review
             the installation before anything runs.
           </p>
         </div>
       {/if}
       {#if backend}
         <p class="text-muted-foreground text-[13px]">
-          {adopt
-            ? 'Already configured but missing from the backend?'
-            : 'No existing nodes are available to adopt here.'}
+          Already configured but missing from the backend?
           <button
             class="text-primary min-h-11 font-semibold hover:underline sm:min-h-8"
             onclick={() => onByHand(slug)}

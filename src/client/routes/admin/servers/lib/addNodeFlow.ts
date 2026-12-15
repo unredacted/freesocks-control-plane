@@ -5,7 +5,8 @@
  * the five stages a new node goes through until members can get it.
  *
  * Exports:
- *   ADD_NODE_STEPS / AddNodeStep         the four steps, in order
+ *   ADD_NODE_STEPS / AddNodeStep         every step there is, in order (addNodeWords.ts
+ *                                        `addNodeSteps` says which ones a node gets)
  *   nodeNameProblem(name, taken)         why a name cannot be used, or null (the role's DNS-label rule)
  *   publicAddressProblem(addr)           why an address cannot be used, or null (optional)
  *   nodeTokenRequest(input)              the token create body: admin:edges:register, this backend and name
@@ -22,8 +23,15 @@ import { newTokenHref } from '../../tokenPrefill';
 import type { NodeEnrollCodeRequest } from '../../../../../shared/contracts/servers';
 import { nodeRoleReleasePinned } from '../../../../../shared/nodeRoleRelease';
 
-export type AddNodeStep = 'serves' | 'name' | 'run' | 'online';
-export const ADD_NODE_STEPS: readonly AddNodeStep[] = ['serves', 'name', 'run', 'online'];
+export type AddNodeStep = 'serves' | 'name' | 'run' | 'online' | 'front' | 'done';
+export const ADD_NODE_STEPS: readonly AddNodeStep[] = [
+  'serves',
+  'name',
+  'run',
+  'online',
+  'front',
+  'done',
+];
 
 /**
  * The node role's rule for a node name (ansible-role-freesocks `node_name`):

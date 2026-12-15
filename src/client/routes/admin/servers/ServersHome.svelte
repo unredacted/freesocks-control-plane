@@ -273,7 +273,16 @@
   });
   // Add a node: its step dialog keeps every step in the URL (`?add=node&step=...`).
   const addNodeOpen = $derived(addParam.value === 'node');
-  const ADD_NODE_PARAMS = { add: null, step: null, server: null, mode: null, name: null };
+  // `run`: its fronting run once the node is fronted from inside it (the Fronts step).
+  const ADD_NODE_PARAMS = {
+    add: null,
+    step: null,
+    server: null,
+    reach: null,
+    mode: null,
+    name: null,
+    run: null,
+  };
   function openAddNode() {
     setSearchParams({ ...ADD_NODE_PARAMS, add: 'node' });
   }
@@ -289,7 +298,8 @@
     sheetFor = slug;
     backendSheetOpen = true;
   }
-  const sheetOpen = $derived(frontParam.value === '1' || runParam.value !== '');
+  // Add a node keeps its own fronting run in `run` (its Fronts step), so the sheet waits.
+  const sheetOpen = $derived(!addNodeOpen && (frontParam.value === '1' || runParam.value !== ''));
   function openFront() {
     setSearchParams({ front: '1', run: null, node: null });
   }
@@ -361,8 +371,10 @@
           slug: i.slug,
           name: i.name,
           modes: setup.modes,
-          adoptable: backendRows.some(
-            (row) => row.backend?.slug === i.slug && row.adoptable && canAdopt(row),
+          adoptable: backendRows.flatMap((row) =>
+            row.backend?.slug === i.slug && row.adoptable && canAdopt(row) && row.nodeUuid
+              ? [{ nodeUuid: row.nodeUuid, name: row.name }]
+              : [],
           ),
           takenNames: [
             ...(treeOf(i.slug)?.nodes.map((n) => n.name) ?? []),
@@ -377,30 +389,17 @@
   const chooseEntry = $derived.by(() => {
     const params = router.searchParams;
     if (!params.get('step') && !params.get('mode') && !params.get('name')) return true;
-    // Allow a bookmarked activation to report progress even during a failed read.
-    if (params.get('step') === 'online') return false;
+    // Allow a bookmarked activation (or its Fronts and Done) to report progress even during a failed read.
+    if (['online', 'front', 'done'].includes(params.get('step') ?? '')) return false;
     const target = addNodeBackends.find((b) => b.slug === requestedServer.value);
     if (requestedServer.value) return !target?.modes.some((m) => m.placement === 'bound');
     return !addNodeBackends.some((b) => b.modes.some((m) => m.placement === 'bound'));
   });
-  let pager = $state<{ reveal(index: number): void }>();
-  async function showAdoptable(slug: string) {
-    // Added by hand lists standalone origins. Keep the current search and
-    // filters unless they hide every node the operator could adopt.
-    const eligible = (row: NodeRow) => row.backend?.slug === slug && row.adoptable && canAdopt(row);
-    const target = { ...ADD_NODE_PARAMS, ...(multi ? { backend: slug } : {}) };
-    if (!backendRows.some(eligible)) {
-      closeAddNode();
-      toast.info('There are no nodes to adopt on the selected backends.');
-      return;
-    }
-    if (rows.some(eligible)) await showResults(target);
-    else {
-      query.value = '';
-      await showResults({ ...target, show: null, layer: null });
-    }
-    pager?.reveal(rows.findIndex(eligible));
-    toast.info('Choose Adopt on the row of an existing backend node.');
+  // Adopt, from Add a node: the node is picked there, so its review opens at once.
+  function adoptFromAdd(slug: string, node: { nodeUuid: string; name: string }) {
+    closeAddNode();
+    adopt = { slug, node };
+    adoptOpen = true;
   }
   const readyToAdd = $derived(addNodeBackends.length > 0);
   const waitingForSetup = $derived(!readyToAdd && setupTargets.length > 0);
@@ -716,7 +715,6 @@
         <div class="bg-popover dark:bg-card overflow-hidden rounded-xl border">
           {#key JSON.stringify([query.value, show, layer, backend, sort, technical])}
             <PagedRows
-              bind:this={pager}
               {rows}
               label="nodes"
               size={15}
@@ -830,7 +828,7 @@
       onRetry: () => invalidateServers(qc),
       resume: paused,
     }}
-    onAdopt={showAdoptable}
+    onAdopt={adoptFromAdd}
     onByHand={openAdd}
     onClose={closeAddNode}
   />
@@ -848,7 +846,7 @@
         node: nodeUuid,
       })}
     onByHand={openAdd}
-    onAdopt={showAdoptable}
+    onAdopt={(slug) => setSearchParams({ ...ADD_NODE_PARAMS, add: 'node', server: slug })}
   />
 {/if}
 {#if addFor && treeOf(addFor) && canWriteOn(addFor)}
