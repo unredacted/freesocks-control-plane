@@ -267,7 +267,7 @@
       </Sheet.Title>
       {#if page}
         <Sheet.Description class="text-xs">
-          {page.list.label} · {page.list.router ? 'Default site' : 'Cover site'}
+          List: {page.list.label} · {page.list.router ? 'Default site' : 'Cover site'}
           {page.list.cover}
           {page.list.network ? ` · ${page.list.network}` : ''}
         </Sheet.Description>

@@ -19,7 +19,13 @@
   import StatusPill from '../../servers/ui/StatusPill.svelte';
   import { edgesPaths } from '../lib/routes';
   import SnisHeader from './SnisHeader.svelte';
-  import { listCard, transportBars, transportFacts, transportPill } from './lib/snisModel';
+  import {
+    listCard,
+    transportBars,
+    transportFacts,
+    transportPill,
+    usedFirst,
+  } from './lib/snisModel';
   import { snisReader } from './lib/snisReader.svelte';
   import { namesStep } from './lib/transportWords';
   import { sniErrorWords } from './lib/words';
@@ -80,8 +86,9 @@
     const matches = (s: string) => s.toLowerCase().includes(query);
     return [...slugs.filter(matches), ...slugs.filter((s) => !matches(s))];
   }
+  // Lists no transport uses sink to the bottom and say "Not used".
   const rows = $derived(
-    (read.families.data?.families ?? [])
+    usedFirst(read.families.data?.families ?? [], (f) => f.bindings)
       .map((f) => ({
         f,
         entry: cards.find((c) => c.card.slug === f.slug),
@@ -172,7 +179,12 @@
                     class="group grid min-w-0 flex-1 items-center gap-x-4 gap-y-1 px-4 py-3 outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/50 sm:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)_auto]"
                   >
                     <div class="min-w-0">
-                      <h2 class="font-semibold group-hover:underline">{f.label}</h2>
+                      <h2
+                        class="font-semibold group-hover:underline"
+                        class:text-muted-foreground={f.bindings === 0}
+                      >
+                        {f.label}
+                      </h2>
                       <p class="text-muted-foreground mt-0.5 font-mono text-xs">
                         {f.target.address}:{f.target.port}{f.network ? ' · ' + f.network.label : ''}
                       </p>

@@ -20,6 +20,7 @@ import {
   type SniPreferenceView,
 } from '../../../../../../shared/contracts/sniPreferences';
 import { CHECK_WORDS, ago, vantageLine, type Dot } from './words';
+import { SNI_STATUS_WORDS, factsOfNameRow, sniStatus, sniStatusBy } from '../../lib/sniStatus';
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
@@ -219,14 +220,20 @@ export interface Chip {
   label: string;
 }
 
-/** The countries with something to say about a name, in the country bar's order. */
+/** ChipTone of a status tone (the sheet's colours); `none` stays none. */
+const CHIP_TONE = { ok: 'works', bad: 'blocked', warn: 'suspect', none: null } as const;
+
+/**
+ * The countries with something to say about a name, in the country bar's
+ * order: the same word as its country cells and a country's SNIs tab
+ * (../../lib/sniStatus.ts).
+ */
 export function countryChips(r: SniNameRow, curated: readonly string[]): Chip[] {
   const out: Chip[] = [];
   for (const cc of curated) {
-    if (r.blockedIn.includes(cc)) out.push({ cc, tone: 'blocked', label: `Blocked in ${cc}` });
-    else if (r.provenIn.includes(cc)) out.push({ cc, tone: 'works', label: `Works in ${cc}` });
-    else if (r.suspectIn.includes(cc))
-      out.push({ cc, tone: 'suspect', label: `Reported in ${cc}` });
+    const { label, tone } = SNI_STATUS_WORDS[sniStatus(factsOfNameRow(r, cc))];
+    const chip = CHIP_TONE[tone];
+    if (chip) out.push({ cc, tone: chip, label: `${label} in ${cc}` });
   }
   return out;
 }
@@ -379,6 +386,15 @@ export const movedWords = (name: string, rank: number, of: number) =>
 export const coverKindWords = (kind: string) =>
   kind === 'sni-router' ? 'Each SNI’s own site' : 'One cover site';
 
+/**
+ * Under an SNI: the list that holds it, marked as a list, and for a list whose
+ * SNIs each go to their own site, that style in its own words. A list may be
+ * named after its style ("Site per SNI"): the prefix keeps the name from
+ * reading as a label of the SNI.
+ */
+export const listLine = (list: Pick<NameList, 'label' | 'router'>) =>
+  `List: ${list.label}${list.router ? ' · each SNI’s own site' : ''}`;
+
 // --- the sheet --------------------------------------------------------------------------------
 
 /** What the last check against the cover site found. */
@@ -457,10 +473,10 @@ export function deliverySentence(r: SniNameRow): string {
 
 export interface CountryState {
   cc: string;
-  /** Works / Blocked / Reported / Not known. */
+  /** Works / Blocked / May work / May be blocked / Reported / Not known. */
   word: string;
   tone: ChipTone | 'none';
-  /** Who said so: you, the checks, or a country list. */
+  /** Who says so: you, the checks, a country list, or member reports. */
   by: string | null;
   /** The checks' evidence, a line each. */
   evidence: string[];
@@ -468,7 +484,10 @@ export interface CountryState {
   rank: number | null;
 }
 
-/** Per censored country: what is known about the name there, and from where. */
+/**
+ * Per censored country: what is known about the name there (one word, the
+ * same the country cells and a country's SNIs tab show), and from where.
+ */
 export function countryStates(
   r: SniNameRow,
   curated: readonly string[],
@@ -482,14 +501,16 @@ export function countryStates(
       ...(v && v.latest !== 'none' ? [vantageLine(v, now)] : []),
       ...listed.map((l) => `On ${l.label} (${l.regime === 'allowlist' ? 'allowed' : 'blocked'}).`),
     ];
-    const by = r.probeMarkedIn.includes(cc) ? 'The checks' : 'You';
-    const rank = ranks.get(cc) ?? null;
-    if (r.blockedIn.includes(cc))
-      return { cc, word: 'Blocked', tone: 'blocked', by, evidence, rank };
-    if (r.provenIn.includes(cc)) return { cc, word: 'Works', tone: 'works', by, evidence, rank };
-    if (r.suspectIn.includes(cc))
-      return { cc, word: 'Reported', tone: 'suspect', by: 'Member reports', evidence, rank };
-    return { cc, word: 'Not known', tone: 'none', by: null, evidence, rank };
+    const facts = factsOfNameRow(r, cc);
+    const { label, tone } = SNI_STATUS_WORDS[sniStatus(facts)];
+    return {
+      cc,
+      word: label,
+      tone: CHIP_TONE[tone] ?? 'none',
+      by: sniStatusBy(facts),
+      evidence,
+      rank: ranks.get(cc) ?? null,
+    };
   });
 }
 

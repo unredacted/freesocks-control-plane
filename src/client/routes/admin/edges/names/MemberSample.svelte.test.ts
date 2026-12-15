@@ -2,6 +2,7 @@ import { QueryClient } from '@tanstack/svelte-query';
 import { flushSync, unmount } from 'svelte';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { sniKeys } from '@client/lib/sniApi';
+import { sniPreferenceKeys } from '@client/lib/sniPreferencesApi';
 import { SniSample } from '../../../../../shared/contracts/sni';
 import { mountWithQuery } from '../../../../testing/mountWithQuery';
 import MemberSample from './MemberSample.svelte';
@@ -172,5 +173,74 @@ describe('what a member gets', () => {
     document.querySelector<HTMLButtonElement>('[data-slot="card-head"] button')!.click();
     await vi.waitFor(() => expect(text()).toContain('16 keys in this mode'));
     expect(document.querySelector<HTMLSelectElement>('select[id$="-port"]')!.selectedIndex).toBe(0);
+  });
+
+  test('a first SNI tied with others in the order says why it is first', () => {
+    client.setQueryData(sniPreferenceKeys.country('*'), { country: '*', spread: 3, names: [] });
+    client.setQueryData(sniPreferenceKeys.country('IR'), {
+      country: 'IR',
+      spread: 3,
+      names: ['a.example', 'b.example', 'c.example', 'd.example'].map((name, i) => ({
+        name,
+        rank: i + 1,
+        state: 'active',
+      })),
+    });
+    const endpoint = (first: boolean, names: string[]) => ({
+      role: first ? 'primary' : 'backup',
+      first,
+      edgeId: first ? 'e1' : 'e2',
+      location: null,
+      meantFor: false,
+      names,
+      front: null,
+    });
+    show({
+      country: 'IR',
+      ports: [
+        {
+          ...port('busy', 3),
+          endpoints: [endpoint(true, ['b.example', 'd.example']), endpoint(false, ['a.example'])],
+          handed: ['b.example', 'd.example', 'a.example'],
+          notHanded: [{ name: 'c.example', reason: 'outside_slots', code: null }],
+        },
+      ],
+    });
+    expect(text()).toContain(
+      'Tied: b.example shares one priority with a.example and c.example. That is why it comes before a.example, first in the order.',
+    );
+  });
+
+  test('no tie line when the mode ignores the country', () => {
+    client.setQueryData(sniPreferenceKeys.country('IR'), {
+      country: 'IR',
+      spread: 3,
+      names: [
+        { name: 'a.example', rank: 1, state: 'active' },
+        { name: 'b.example', rank: 2, state: 'active' },
+      ],
+    });
+    show({
+      country: 'IR',
+      namesByCountry: false,
+      ports: [
+        {
+          ...port('busy', 3),
+          endpoints: [
+            {
+              role: 'primary',
+              first: true,
+              edgeId: 'e1',
+              location: null,
+              meantFor: false,
+              names: ['b.example'],
+              front: null,
+            },
+          ],
+        },
+      ],
+    });
+    expect(text()).toContain('b.example');
+    expect(text()).not.toContain('Tied:');
   });
 });

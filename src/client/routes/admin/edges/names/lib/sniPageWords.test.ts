@@ -14,6 +14,7 @@ import {
   deliveryStatus,
   groupNames,
   historyLines,
+  listLine,
   movedTo,
   notUsableReason,
   notUsableSentence,
@@ -265,6 +266,38 @@ describe('chips', () => {
       { cc: 'IR', tone: 'blocked', label: 'Blocked in IR' },
     ]);
   });
+  test('what the checks suggest shows as May work / May be blocked, not nothing', () => {
+    const v = (
+      country: string,
+      suggestion: 'proven' | 'blocked',
+      provenance: 'probe' | 'list',
+    ) => ({
+      country,
+      latest: 'ok' as const,
+      suggestion,
+      reason: null,
+      provenance,
+      decision: 'suggest' as const,
+      okVantages: 3,
+      okNetworks: 2,
+      failVantages: 0,
+      failNetworks: 0,
+      pathFailures: 0,
+      reportsAgree: false,
+      lastAt: null,
+      lastOkAt: null,
+      lastRequestedAt: null,
+    });
+    const r = row('a', { vantage: [v('IR', 'proven', 'probe'), v('CN', 'blocked', 'list')] });
+    expect(countryChips(r, ['IR', 'CN'])).toEqual([
+      { cc: 'IR', tone: 'suspect', label: 'May work in IR' },
+      { cc: 'CN', tone: 'suspect', label: 'May be blocked in CN' },
+    ]);
+    expect(countryStates(r, ['IR', 'CN'], new Map(), NOW).map((x) => [x.word, x.by])).toEqual([
+      ['May work', 'The checks'],
+      ['May be blocked', 'A country list'],
+    ]);
+  });
   test('off-network: alone, with fronts, and allowed', () => {
     expect(offNetworkChip(row('a'))).toBeNull();
     expect(offNetworkChip(row('a', { offNetwork: true }))).toBe('Off-network');
@@ -398,6 +431,13 @@ describe('the sheet', () => {
       'Checked against the cover site 2 days ago.',
     ]);
   });
+});
+
+test('the list under an SNI is marked as a list, its style in other words', () => {
+  expect(listLine({ label: 'Site per SNI', router: true })).toBe(
+    'List: Site per SNI · each SNI’s own site',
+  );
+  expect(listLine({ label: 'Example', router: false })).toBe('List: Example');
 });
 
 test('no em-dash in any of the page words', () => {

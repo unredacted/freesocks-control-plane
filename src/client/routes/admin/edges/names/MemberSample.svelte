@@ -4,6 +4,10 @@
    * transport is local to the preview, so changing it keeps the same member.
    * A list page supplies a list and offers a country picker. Country pages
    * pass a fixed country (null for no country preference).
+   *
+   * When the member's first SNI shares one priority with others in the order
+   * that applies (lib/ties.ts), a line under it says so: the order an operator
+   * sets is not the order every member gets.
    */
   import ChevronRight from '@lucide/svelte/icons/chevron-right';
   import Shuffle from '@lucide/svelte/icons/shuffle';
@@ -12,6 +16,9 @@
   import { Skeleton } from '@client/components/ui/skeleton';
   import { ApiCallError } from '@client/lib/api';
   import { sampleQuery } from '@client/lib/sniApi';
+  import { createQuery } from '@tanstack/svelte-query';
+  import { fetchSniPreferences, sniPreferenceKeys } from '@client/lib/sniPreferencesApi';
+  import { SNI_PREFERENCE_EVERYWHERE as EVERYWHERE } from '@shared/contracts/sniPreferences';
   import type { SniSamplePort } from '@shared/contracts/sni';
   import type { CountryViewOrigin } from '@shared/contracts/edges';
   import Card from '../../servers/ui/Card.svelte';
@@ -27,6 +34,7 @@
     sampleLine,
     skipWords,
   } from './lib/sampleWords';
+  import { sampleTieWords, usableOn } from './lib/ties';
   import { sniErrorWords } from './lib/words';
 
   let {
@@ -61,6 +69,20 @@
   const s = $derived(sample.data);
   const portId = (port: SniSamplePort) => JSON.stringify([port.relaySlug, port.listenerKey]);
   const port = $derived(s?.ports.find((p) => portId(p) === selected) ?? s?.ports[0]);
+  // The orders that shape a member's first SNI: the country's, else Everywhere's.
+  // Read only when there is a first SNI to explain.
+  const firstName = $derived(port?.endpoints.find((e) => e.first)?.names[0] ?? null);
+  const ordered = $derived(!!s?.country && s.namesByCountry && !!firstName);
+  const orderQuery = (cc: () => string) =>
+    createQuery(() => ({
+      queryKey: sniPreferenceKeys.country(cc()),
+      queryFn: () => fetchSniPreferences(cc()),
+      enabled: ordered,
+    }));
+  const countryOrder = orderQuery(() => s?.country ?? EVERYWHERE);
+  const everywhereOrder = orderQuery(() => EVERYWHERE);
+  const tieOf = (first: string, on: SniSamplePort) =>
+    ordered ? sampleTieWords(first, [countryOrder.data, everywhereOrder.data], usableOn(on)) : null;
 </script>
 
 <Card label="What a member gets" icon={UserRound} class="text-sm [overflow-wrap:anywhere]">
@@ -186,6 +208,8 @@
                   {endpointWords(e)}
                 </p>
                 {#if e.names.length}
+                  {@const tie = e.first ? tieOf(e.names[0]!, p) : null}
+                  <!-- One priority shared: why this member's first SNI is not the order's first. -->
                   <ol
                     class="font-mono text-[13px]"
                     class:list-decimal={e.names.length > 1}
@@ -193,6 +217,7 @@
                   >
                     {#each e.names as n (n)}<li>{n}</li>{/each}
                   </ol>
+                  {#if tie}<p class="text-muted-foreground text-[12.5px]">{tie}</p>{/if}
                 {:else if e.front}
                   <p class="font-mono text-[13px]">{e.front}</p>
                 {:else}

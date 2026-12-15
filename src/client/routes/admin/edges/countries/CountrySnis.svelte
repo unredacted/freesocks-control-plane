@@ -1,5 +1,11 @@
 <script lang="ts">
-  /** One row per SNI. Its country scope and evidence on each node open together. */
+  /**
+   * One row per SNI, read only. Its country scope and evidence on each node
+   * open together; every row links to the SNI on the SNIs page
+   * (`/admin/servers/snis?country=CC&sni=…`), where its marks, its place in the
+   * order and every other action are. The word per row is the SNIs page's
+   * (../lib/sniStatus.ts).
+   */
   import ChevronDown from '@lucide/svelte/icons/chevron-down';
   import Globe from '@lucide/svelte/icons/globe';
   import Search from '@lucide/svelte/icons/search';
@@ -53,10 +59,10 @@
 >
   {#snippet right()}
     <Link
-      href={edgesPaths.sniLists()}
+      href={edgesPaths.names({ country: view.country })}
       class="text-primary inline-flex min-h-9 items-center font-medium hover:underline"
     >
-      SNI lists →
+      Edit order →
     </Link>
   {/snippet}
 
@@ -105,6 +111,9 @@
         <option value="muted">Not known</option>
       </select>
     </div>
+    <p class="text-muted-foreground border-t px-4 py-2 text-[13px] sm:px-[18px]">
+      Read only. Open an SNI to change its marks or its place in the order.
+    </p>
     {#if pool.length}
       <details class="border-t px-4 py-2 text-[13px] sm:px-[18px]">
         <summary class="text-warning cursor-pointer">Limited probe coverage</summary>
@@ -119,10 +128,10 @@
             {#each page as row (row.name)}
               {@const expanded = open === row.name}
               {@const scope = row.summary && sniScopeBadge(row.summary, view.country)}
-              <li class="first:border-t">
+              <li class="flex flex-wrap items-stretch first:border-t">
                 <button
                   type="button"
-                  class="hover:bg-accent/30 focus-visible:ring-ring/50 grid min-h-11 w-full grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-x-3 gap-y-1 px-4 py-2 text-start outline-none focus-visible:ring-2 focus-visible:ring-inset sm:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)_9rem_auto] sm:px-[18px]"
+                  class="hover:bg-accent/30 focus-visible:ring-ring/50 grid min-h-11 min-w-0 flex-1 grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-x-3 gap-y-1 py-2 ps-4 pe-2 text-start outline-none focus-visible:ring-2 focus-visible:ring-inset sm:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)_9rem_auto] sm:ps-[18px]"
                   class:bg-accent={expanded}
                   aria-expanded={expanded}
                   onclick={() => (open = expanded ? '' : row.name)}
@@ -133,9 +142,12 @@
                       <span class="sm:hidden">
                         {row.source.familyLabel ?? row.source.family ?? ''}
                       </span>
-                      {#if row.coverFailed}<span class="text-warning">Cover check failed</span>{/if}
+                      {#if row.coverFailed}<span class="text-warning">
+                          Cover check failed
+                        </span>{/if}
                       {#if row.draining}Draining{/if}
                       {#if scope}{scope}{/if}
+                      {#if row.mixed}<span class="text-warning">Differs by transport</span>{/if}
                       {#if row.summary?.preferred}
                         <span class:text-warning={!!row.summary.preferDoubt}>
                           {row.summary.preferDoubt ? 'Review preference' : 'Preferred'}
@@ -152,8 +164,17 @@
                     aria-hidden="true"
                   />
                 </button>
+                <Link
+                  href={edgesPaths.names({ country: view.country, sni: row.name })}
+                  aria-label={`${row.review ? 'Review' : 'Open'} ${row.name} on SNIs`}
+                  class={`hover:bg-accent/30 focus-visible:ring-ring/50 inline-flex min-h-11 w-16 shrink-0 items-center justify-center text-[13px] font-medium outline-none hover:underline focus-visible:ring-2 focus-visible:ring-inset ${row.review ? 'text-warning' : 'text-primary'}`}
+                >
+                  {row.review ? 'Review' : 'Open'}
+                </Link>
                 {#if expanded}
-                  <CountrySniDetails {row} code={view.country} now={view.generatedAt} />
+                  <div class="basis-full">
+                    <CountrySniDetails {row} code={view.country} now={view.generatedAt} />
+                  </div>
                 {/if}
               </li>
             {:else}
