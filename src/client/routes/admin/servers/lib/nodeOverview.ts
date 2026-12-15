@@ -114,8 +114,8 @@ function layerCell(key: 'l4' | 'l7', title: string, input: WaysInput): WayCell {
     mono: false,
     sub,
   });
-  if (input.fronted === null)
-    return { ...idle('Not known yet', 'Reading the addresses'), state: 'Not known yet' };
+  // Still reading the addresses: say it is loading, never a state it is not in.
+  if (input.fronted === null) return { ...idle('Loading…', ''), state: 'Loading' };
   const edges = input.edges.filter((e) => e.layer === key && live(e));
   const inUse = edges.filter((e) => e.publication === 'published');
   const spares = edges.filter((e) => e.publication === 'unpublished');

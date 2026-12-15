@@ -302,6 +302,41 @@ describe('the Checks matrix', () => {
     expect(rows[1]!.todo.title).toBe('Nothing to do');
   });
 
+  test("an address cell says FCP's decided state, as Ways in does", () => {
+    const matrix = (decided?: (e: string, cc: string) => 'blocked' | 'proven' | null) =>
+      checkMatrix({
+        node: {
+          checks: {
+            transports: [
+              { tag: 'ws', app: null, countries: [{ country: 'RU', bars: bars('warn') }] },
+            ],
+            addresses: [
+              {
+                targetKind: 'edge',
+                targetRef: 'e1',
+                port: null,
+                tag: 'ws',
+                app: null,
+                countries: [{ country: 'RU', bars: bars('ok', 'warn') }],
+              },
+            ],
+          },
+        },
+        rows: [{ tag: 'ws', name: 'WebSocket', where: '', bars: [], app: null, countries: {} }],
+        edgeLabel: () => 'a.example.net',
+        networks: () => null,
+        frontedOf: () => true,
+        auto: true,
+        decided,
+      })[0]!.addresses[0]!.countries.RU!;
+    // The newest round alone: some networks.
+    expect(matrix().verdict).toEqual({ tone: 'warn', word: 'some networks' });
+    // FCP decided it is blocked there: the cell says so; the bars keep the rounds.
+    const cell = matrix((e, cc) => (e === 'e1' && cc === 'RU' ? 'blocked' : null));
+    expect(cell.verdict).toEqual({ tone: 'bad', word: 'blocked' });
+    expect(cell.bars).toEqual(['ok', 'warn']);
+  });
+
   test('what to do: replace a fronted address, front a direct node, look at a failing transport', () => {
     expect(
       checkTodo({ app: null, blockedIn: ['IR'], someIn: [], fronted: true, auto: false }).body,

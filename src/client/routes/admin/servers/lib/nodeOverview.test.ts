@@ -183,7 +183,11 @@ describe('the ways-in strip', () => {
       value: 'None',
       sub: 'This node has no address of this kind',
     });
-    expect(waysStrip(ways({ fronted: null }))[1]).toMatchObject({ value: 'Not known yet' });
+    // Still reading the addresses: loading, never a state.
+    expect(waysStrip(ways({ fronted: null }))[1]).toMatchObject({
+      value: 'Loading…',
+      state: 'Loading',
+    });
   });
 
   test('exit: direct, WARP ready, WARP getting ready, WARP not confirmed', () => {

@@ -352,6 +352,12 @@ export interface CheckCell {
   bars: CheckMark[];
 }
 
+/** A decided state in the matrix's words (as a check round's verdict reads). */
+const DECIDED_VERDICT: Record<'blocked' | 'proven', Verdict> = {
+  blocked: { tone: 'bad', word: 'blocked' },
+  proven: { tone: 'ok', word: 'OK' },
+};
+
 export function cellOf(bars: readonly CheckMark[] | null | undefined): CheckCell {
   return { verdict: lastVerdict(bars), bars: bars ? [...bars] : [] };
 }
@@ -534,8 +540,15 @@ export function checkMatrix(input: {
   auto: boolean;
   /** As checkTodo's `failed`. */
   failed?: string | null;
+  /**
+   * FCP's decided state of an address in a country (its country check or a
+   * mark: what delivery uses and Ways in says), or null when none is decided.
+   * A decided state is the address cell's word; the newest round stays in its
+   * bars and the networks line, so both tabs say the same of one address.
+   */
+  decided?: (edgeId: string, country: string) => 'blocked' | 'proven' | null;
 }): MatrixRow[] {
-  const { node, rows, edgeLabel, networks, frontedOf, auto, failed } = input;
+  const { node, rows, edgeLabel, networks, frontedOf, auto, failed, decided } = input;
   const byTag = new Map((node.checks?.transports ?? []).map((t) => [t.tag, t]));
   return byRank(
     rows.map((r): MatrixRow => {
@@ -556,7 +569,13 @@ export function checkMatrix(input: {
           label,
           edgeId: a.targetKind === 'edge' ? a.targetRef : null,
           app: cellOf(a.app),
-          countries: Object.fromEntries(a.countries.map((c) => [c.country, cellOf(c.bars)])),
+          countries: Object.fromEntries(
+            a.countries.map((c) => {
+              const cell = cellOf(c.bars);
+              const state = a.targetKind === 'edge' ? decided?.(a.targetRef, c.country) : null;
+              return [c.country, state ? { ...cell, verdict: DECIDED_VERDICT[state] } : cell];
+            }),
+          ),
         });
       }
       return {
