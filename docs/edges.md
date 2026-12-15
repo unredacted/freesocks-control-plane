@@ -4247,7 +4247,8 @@ shows the list a saved setup names by whichever slug it was saved with.
 A list's names can look fine on its page and still never reach a member: the cover site refuses
 one, a mark keeps one out of a country, a port's allowlist is full, a send has not reached the
 node, or the member simply got other names. "What a member gets" (`names/MemberSample.svelte`, on
-an SNI list's page and in a country page's SNIs section) answers it for **one sample member**:
+an SNI list's page and first on a country page, its Members get tab, the page's default; the
+country's SNIs tab links there) answers it for **one sample member**:
 
 - **Inputs:** a country (fixed on a country page; any censored-country code, or none, on a list
   page), a connection mode (when none is picked: the default, unless no port of it hands out SNIs while
@@ -6459,8 +6460,8 @@ is stored: it reads and writes the two settings that already existed, for one co
   censored-country list (`unlisted`). Locations of a DNS-only account are left out unless they
   already hold the country (so it can be cleared); disabled ones likewise.
 - **Where.** A top-level Preferences tab on each country page (`?tab=preferences`; the old
-  `?tab=exit` and `?section=exit` open it), a "Country preferences" card on Servers -> Countries
-  listing every listed country (and any other with a preference) with a link to its tab, and a
+  `?tab=exit` and `?section=exit` open it), a second line under each country in Servers -> Countries'
+  country list (and a row for any other country with a preference) linking to its tab, and a
   link per country from each location's "Meant for" line under Providers. Another page can embed
   `<CountryPreferences code=... />` (it loads itself) or link to
   `edgesPaths.country(code, { tab: 'preferences' })`.

@@ -208,7 +208,7 @@ describe('CountryPage', () => {
     open('/admin/servers/countries/AA', view());
     const links = sectionLinks();
     expect(links.map((l) => l.label)).toEqual([
-      'Overview',
+      'Members get',
       'Addresses',
       'SNIs',
       'Reachability',
@@ -220,6 +220,19 @@ describe('CountryPage', () => {
     expect(text()).toContain('Addresses are checked from here. SNIs are not checked from inside.');
     expect(text()).toContain('Exit: least loaded. Address locations: none set.');
     expect(text()).toContain('Mark an address for this country');
+  });
+
+  test('the first tab answers what a member here gets', () => {
+    open('/admin/servers/countries/AA', view());
+    const tabs = document.querySelector('nav')?.textContent ?? '';
+    expect(tabs).toContain('Members get');
+    const sample = document.querySelector('section[aria-label="What a member here gets"]');
+    expect(sample).not.toBeNull();
+    // It comes before the address evidence.
+    const evidence = document.querySelector('section[aria-label="Address evidence"]');
+    expect(
+      evidence ? sample!.compareDocumentPosition(evidence) & Node.DOCUMENT_POSITION_FOLLOWING : 1,
+    ).toBeTruthy();
   });
 
   test('the expanded address matrix survives country tabs and the return link', () => {
@@ -409,7 +422,9 @@ describe('CountryPage', () => {
     open('/admin/servers/countries/AA?tab=snis', view({ curated: true, snis: [sni] }));
     expect(text()).toContain('SNIs in AA');
     expect(text()).toContain('cover.example');
-    expect(text()).toContain('What a member gets');
+    // The member sample lives on Members get; the SNIs tab links to it.
+    expect(text()).not.toContain('What a member gets');
+    expect(text()).toContain('Which SNI one member gets, and why: Members get');
     const button = document.querySelector<HTMLButtonElement>('ul[aria-label="SNIs"] button')!;
     expect(button.getAttribute('aria-expanded')).toBe('false');
     button.click();
