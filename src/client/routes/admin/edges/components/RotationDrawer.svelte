@@ -153,9 +153,7 @@
   <Sheet.Content side="right" class="gap-0 sm:max-w-xl">
     <Sheet.Header class="border-b">
       <Sheet.Title>
-        {r
-          ? `${ROTATION_KIND_LABELS[r.kind]} on origin ${relaySlug}`
-          : `Rotation on origin ${relaySlug}`}
+        {r ? `${ROTATION_KIND_LABELS[r.kind]} on ${relaySlug}` : `Replacement on ${relaySlug}`}
       </Sheet.Title>
       <Sheet.Description>
         {#if r && !r.terminal}
@@ -229,9 +227,9 @@
         {#if r.edge}
           {@const e = r.edge}
           <section class="space-y-2">
-            <h3 class="text-sm font-semibold">Edge</h3>
+            <h3 class="text-sm font-semibold">Address</h3>
             <div class="flex flex-wrap items-center gap-1.5 text-sm">
-              <span>{providerLabel(e.provider)} edge</span>
+              <span>{providerLabel(e.provider)} address</span>
               <span class="font-mono text-xs">
                 {e.addresses.hostname ?? e.addresses.v4 ?? e.addresses.v6 ?? shortId(e.id)}
               </span>

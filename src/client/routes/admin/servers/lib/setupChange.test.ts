@@ -100,7 +100,7 @@ describe('what a change does, said before it runs', () => {
       zones,
     );
     expect(w.changed).toBe(true);
-    expect(w.lines).toEqual(['WebSocket nodes get their origin hostnames under example.org.']);
+    expect(w.lines).toEqual(['WebSocket nodes get their node hostnames under example.org.']);
     expect(w.effect).toBe(
       "Recorded at once as generation 2. Nothing changes on the backend, or on nodes that already have a hostname or serve members. A WebSocket node still waiting for a hostname gets one under example.org in a new machine revision, applied on the role's next run.",
     );
@@ -111,16 +111,16 @@ describe('what a change does, said before it runs', () => {
     const to = (accountId: string, zoneId: string) =>
       setupChangeWords(current, { modes, origin: { accountId, zoneId } }, zones);
     expect(to('acct-2', 'zone-org').lines).toEqual([
-      'Origin hostnames stay under example.org, through another account.',
+      'Node hostnames stay under example.org, through another account.',
     ]);
     expect(to('acct-3', 'zone-net').lines).toEqual([
-      'Origin hostnames move from example.org to example.net.',
+      'Node hostnames move from example.org to example.net.',
     ]);
     expect(to('acct-3', 'zone-net').effect).toBe(
       "Recorded at once as generation 2. Nothing changes on the backend, or on nodes that serve members or are fronted. A WebSocket node that has served nobody, or is still waiting for a hostname, gets one under example.net in a new machine revision, applied on the role's next run. FCP removes its record under example.org.",
     );
     const none = setupChangeWords(current, { modes, origin: null }, zones);
-    expect(none.lines[0]).toMatch(/^No zone for origin hostnames any more/);
+    expect(none.lines[0]).toMatch(/^No zone for node hostnames any more/);
     expect(none.effect).toBe(
       'Recorded at once as generation 2. Nothing changes on the backend, or on nodes that serve members or are fronted. A WebSocket node that has served nobody loses its hostname under example.org and waits for one again.',
     );
@@ -134,16 +134,16 @@ describe('what a change does, said before it runs', () => {
       zones,
     );
     expect(w.changed).toBe(true);
-    expect(w.lines).toEqual(['Origin hostnames move from example.org to example.net.']);
+    expect(w.lines).toEqual(['Node hostnames move from example.org to example.net.']);
     expect(w.effect).toContain('gets one under example.net');
     // A zone the lists do not show is named from the view, else not named at all.
     const unlisted = (accountId: string, zoneId: string) =>
       setupChangeWords(current, { modes, origin: { accountId, zoneId } }, []).lines;
     expect(unlisted('acct-2', 'zone-org')).toEqual([
-      'Origin hostnames stay under example.org, through another account.',
+      'Node hostnames stay under example.org, through another account.',
     ]);
     expect(unlisted('acct-1', 'zone-net')).toEqual([
-      'Origin hostnames move from example.org to another zone.',
+      'Node hostnames move from example.org to another zone.',
     ]);
   });
 
@@ -238,7 +238,7 @@ describe('what a change does, said before it runs', () => {
 describe('the setup line on the Servers home', () => {
   test('says the zone, or that WebSocket nodes need a hostname of their own', () => {
     expect(setupSummary(view())).toBe(
-      'Set up for 4 modes (generation 1). No zone for origin hostnames, so each WebSocket node needs one set by hand.',
+      'Set up for 4 modes (generation 1). No zone for node hostnames, so each WebSocket node needs one set by hand.',
     );
     expect(
       setupSummary(
@@ -248,6 +248,6 @@ describe('the setup line on the Servers home', () => {
           originDns: inOrg,
         }),
       ),
-    ).toBe('Adopted and set up for 4 modes (generation 2). Origin hostnames under example.org.');
+    ).toBe('Adopted and set up for 4 modes (generation 2). Node hostnames under example.org.');
   });
 });

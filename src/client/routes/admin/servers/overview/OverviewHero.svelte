@@ -223,7 +223,9 @@
         {/each}
         {#each excluded as i (i.slug)}
           <p class="text-muted-foreground py-2 text-[13px] wrap-anywhere">
-            {i.name} · {i.isActive ? 'No panel observations' : 'Switched off, excluded from totals'}
+            {i.name} · {i.isActive
+              ? 'No backend observations'
+              : 'Switched off, excluded from totals'}
           </p>
         {/each}
         <div class="text-muted-foreground space-y-1 py-3 text-[13px]">

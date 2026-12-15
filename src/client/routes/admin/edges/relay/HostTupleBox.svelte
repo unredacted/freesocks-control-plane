@@ -67,7 +67,7 @@
           class="text-xs text-primary hover:underline"
           onclick={() => onOpenEdge?.(edgeId)}
         >
-          Open edge {shortId(edgeId)}
+          Open address {shortId(edgeId)}
         </button>
       {/if}
     </dl>

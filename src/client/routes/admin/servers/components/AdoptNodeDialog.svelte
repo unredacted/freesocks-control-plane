@@ -125,7 +125,7 @@
       const nodeHref = serversPaths.node(node.nodeUuid, { backend: slug });
       const kept =
         r.carried > 0
-          ? ` Its ${r.carried} tested edge address${r.carried === 1 ? '' : 'es'} keep${r.carried === 1 ? 's' : ''} serving members.`
+          ? ` Its ${r.carried} tested fronted address${r.carried === 1 ? '' : 'es'} keep${r.carried === 1 ? 's' : ''} serving members.`
           : '';
       toast.success(
         (r.addresses > 0
@@ -252,7 +252,7 @@
       {/if}
       {#if websocket}
         <div class="space-y-1.5">
-          <Label for={`${uid}-origin`}>Origin hostname</Label>
+          <Label for={`${uid}-origin`}>Node hostname</Label>
           <Input
             id={`${uid}-origin`}
             class="min-h-11 sm:min-h-9"
@@ -263,7 +263,7 @@
             spellcheck="false"
           />
           <p class="text-muted-foreground text-sm">
-            Use the name on the origin certificate that the CDN connects to. You cannot change it
+            Use the name on the node certificate that the CDN connects to. You cannot change it
             after adoption.
           </p>
         </div>
@@ -272,7 +272,7 @@
         <div class="flex items-center gap-3">
           <Switch id={`${uid}-ext`} bind:checked={externallyFronted} />
           <Label for={`${uid}-ext`} class="min-h-11 font-normal sm:min-h-8">
-            An external service manages the edge for now
+            An external service manages the front for now
           </Label>
         </div>
       {/if}
@@ -331,7 +331,7 @@
               : 'FCP keeps the existing tested provider addresses.'}
           </p>
           {#if websocket}
-            <p>Origin hostname · <b>{originHostname.trim()}</b></p>
+            <p>Node hostname · <b>{originHostname.trim()}</b></p>
             <p>You cannot edit this hostname after adoption.</p>
           {/if}
         {:else if named.length}

@@ -124,7 +124,7 @@
       {:else if transport}
         <span class="text-muted-foreground">No nodes</span>
       {:else}
-        <span aria-hidden="true" class="text-muted-foreground @max-[44rem]:hidden">—</span>
+        <span aria-hidden="true" class="text-muted-foreground @max-[44rem]:hidden">·</span>
       {/if}
     </span>
     <span

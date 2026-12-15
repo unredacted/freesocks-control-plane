@@ -564,7 +564,7 @@ describe('timeline', () => {
   });
   it('a publish the pool held back is toasted with why and the ways on', () => {
     expect(standbyResultWords('pool_reserved')).toMatch(
-      /^The edge stayed a standby\. The free slot is held .* Replace a published edge with it, or remove that location/,
+      /^The address stayed a spare\. The free slot is held .* Replace a published address with it, or remove that location/,
     );
     expect(standbyResultWords('pool_full')).toMatch(/every pool slot is taken/);
     for (const code of ['pool_reserved', 'pool_full'] as const)

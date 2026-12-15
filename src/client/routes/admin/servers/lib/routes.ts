@@ -11,7 +11,7 @@
  *   /admin/servers/nodes[?backend=<slug>][&show=][&sort=][&columns=technical][&add=backend|origin][&front=1][&node=][&run=]
  *                                                   Nodes: every node of every backend in one table (lib/nodesTable.ts);
  *                                                   `backend` keeps one backend, `show` a filter, `columns=technical`
- *                                                   the old All origins columns, `add=origin` opens "Add an origin by hand",
+ *                                                   the old All origins columns, `add=origin` opens "Front a node by hand",
  *                                                   `front=1` the protect sheet (`backend`, `node` preset it), `run` a run's progress
  *   /admin/servers/nodes/:uuid[?backend=<slug>][&test=<edgeId>]
  *                                                   one node: its machine, activation and edges
@@ -37,7 +37,7 @@ export interface NodesParams {
   show?: string;
   sort?: 'name' | 'online';
   columns?: 'technical';
-  /** `backend`: Add a backend; `origin`: Add an origin by hand; `node`: the Add a node dialog. */
+  /** `backend`: Add a backend; `origin`: Front a node by hand; `node`: the Add a node dialog. */
   add?: 'backend' | 'origin' | 'node';
   front?: '1';
   node?: string;

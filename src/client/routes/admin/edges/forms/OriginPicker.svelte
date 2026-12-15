@@ -57,8 +57,8 @@
     },
     {
       id: 'backend-server',
-      label: 'Backend server',
-      hint: 'A whole backend server, such as an Outline instance. Its single-key delivery is rewritten.',
+      label: 'Whole backend',
+      hint: 'A whole backend, such as Outline. Its single-key delivery is rewritten.',
     },
     {
       id: 'manual',
@@ -132,9 +132,9 @@
 <div class="space-y-4">
   <fieldset class="space-y-1.5" disabled={disabled || lockKind}>
     <legend class="text-sm font-medium">
-      {registration ? 'What will the provider connect to?' : 'Origin kind'}
+      {registration ? 'What will the provider connect to?' : 'Node kind'}
     </legend>
-    <div class="bg-muted inline-flex rounded-lg p-0.5" role="radiogroup" aria-label="Origin kind">
+    <div class="bg-muted inline-flex rounded-lg p-0.5" role="radiogroup" aria-label="Node kind">
       {#each KINDS as k (k.id)}
         <button
           type="button"
@@ -157,16 +157,14 @@
 
   {#if value.kind !== 'manual'}
     <div class="space-y-1.5">
-      <Label for={`${uid}-server`}>
-        {value.kind === 'panel-node' ? 'Panel' : 'Backend server'}
-      </Label>
+      <Label for={`${uid}-server`}>Backend</Label>
       {#if servers.isError}
         <AdminListState error={servers.error} onRetry={() => void servers.refetch()} />
       {:else if !servers.isPending && serverOptions.length === 0}
         <AdminListState
           emptyText={value.kind === 'panel-node'
-            ? 'No panel is registered yet. Add one under Backend servers, then come back.'
-            : 'No whole-server backend is registered yet. Add one under Backend servers, then come back.'}
+            ? 'No Remnawave backend is added yet. Add one under Backends, then come back.'
+            : 'No whole-server backend is added yet. Add one under Backends, then come back.'}
         />
       {:else}
         <Select.Root
@@ -238,7 +236,7 @@
                 <span class="min-w-0 flex-1 truncate">{n.name}</span>
                 <span class="text-muted-foreground text-xs">
                   {#if n.relaySlug}
-                    already relay {n.relaySlug}
+                    already fronted as {n.relaySlug}
                   {:else}
                     {realCountry(n.countryCode) ? `${realCountry(n.countryCode)} ` : ''}{n.online
                       ? 'online'
@@ -249,14 +247,14 @@
             {:else}
               <p class="text-muted-foreground px-2 py-1.5 text-sm">
                 {nodes.length === 0
-                  ? 'The panel lists no node yet. Refresh after the node has joined.'
+                  ? 'The backend lists no node yet. Refresh after the node has joined.'
                   : 'No node matches.'}
               </p>
             {/each}
           </Combobox.Content>
         </Combobox.Root>
         <p class="text-muted-foreground text-xs">
-          One relay per node. Nodes that already have one cannot be chosen.
+          A node is fronted once. Nodes already fronted cannot be chosen.
           {#if candidates.data?.fetchedAt}
             List fetched {relativeTime(candidates.data.fetchedAt)}.
           {/if}
@@ -266,11 +264,11 @@
   {/if}
 
   <div class="space-y-1.5">
-    <Label for={`${uid}-address`}>Origin address</Label>
+    <Label for={`${uid}-address`}>Node address</Label>
     <Input
       id={`${uid}-address`}
       class="font-mono"
-      placeholder={registration ? 'cedar.example' : '198.51.100.10 or origin.example'}
+      placeholder={registration ? 'cedar.example' : '198.51.100.10 or node.example'}
       value={value.address}
       {disabled}
       aria-invalid={addressProblem !== null}
@@ -285,7 +283,7 @@
       {addressProblem ??
         (registration
           ? 'Use a public IP address or hostname. Members won’t see it.'
-          : 'What edges connect to. A public IP address or hostname. Members never see it.')}
+          : 'What fronts connect to. A public IP address or hostname. Members never see it.')}
     </p>
   </div>
 </div>

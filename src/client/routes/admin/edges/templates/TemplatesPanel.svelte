@@ -348,9 +348,7 @@
           />
         {/key}
       {:else}
-        <AdminListState
-          emptyText="This template no longer exists. Close this panel and pick another."
-        />
+        <AdminListState emptyText="This template no longer exists. Close it and pick another." />
       {/if}
     </div>
   </Sheet.Content>

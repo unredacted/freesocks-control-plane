@@ -59,7 +59,7 @@
       if (origin.kind === 'backend-server') {
         return relay.suspicion?.veto === 'node_offline'
           ? { value: 'Offline', tone: 'danger', hint: 'The backend server fails its health check.' }
-          : { value: 'See the backend server page', hint: 'FCP health-checks the whole server.' };
+          : { value: 'See the backend page', hint: 'FCP health-checks the whole server.' };
       }
       if (!node) {
         return {
@@ -82,13 +82,13 @@
 
   const rows = $derived.by((): KeyValueRow[] => {
     const out: KeyValueRow[] = [
-      { label: 'Origin', value: ORIGIN_KIND_WORDS[origin.kind] },
+      { label: 'Kind', value: ORIGIN_KIND_WORDS[origin.kind] },
       {
-        label: 'Origin address',
+        label: 'Node address',
         value: relay.originAddress,
         mono: true,
         copy: true,
-        hint: 'What edges dial. Never handed to members.',
+        hint: 'What fronts dial. Never handed to members.',
       },
     ];
     if (origin.kind === 'panel-node') {
@@ -105,7 +105,7 @@
     out.push({ label: 'Location', value: relay.locationCode ?? '' });
     if (origin.kind === 'panel-node')
       out.push({
-        label: 'Front qualification mode',
+        label: 'Front test mode',
         value: relay.qualificationModeSlug ?? 'Backend default',
         hint: "The test user is created on this mode's placement. Change it under Edit.",
       });
@@ -124,8 +124,8 @@
 
 <Card.Root>
   <Card.Header>
-    <Card.Title>Origin</Card.Title>
-    <Card.Description>The server behind the edges. It never changes.</Card.Description>
+    <Card.Title>Node</Card.Title>
+    <Card.Description>The server behind the addresses. It never changes.</Card.Description>
     {#if backendServerId}
       <Card.Action>
         <Link
@@ -144,18 +144,18 @@
       <div class="space-y-2">
         <h3 class="text-sm font-medium">Connection plan</h3>
         <p class="text-xs text-muted-foreground">
-          FCP serves no subscription for a manual origin. Point your clients at these values. They
-          change on every rotation.
+          FCP serves no subscription for a node added by hand. Point your clients at these values.
+          They change on every replacement.
         </p>
         {#if connectionPlan.length === 0}
           <p class="rounded-md border border-dashed p-3 text-sm text-muted-foreground">
-            Nothing yet. Publish an edge to see it here.
+            Nothing yet. Publish an address to see it here.
           </p>
         {:else}
           <ResponsiveTable>
             <Table.Header>
               <Table.Row>
-                <Table.Head>Listener</Table.Head>
+                <Table.Head>Transport</Table.Head>
                 <Table.Head>Dial</Table.Head>
                 <Table.Head>SNI</Table.Head>
                 <Table.Head>Host header</Table.Head>
@@ -188,13 +188,13 @@
     {#if hasL7 || relay.qualificationCredential}
       <div class="flex flex-wrap items-start justify-between gap-3 rounded-md border p-3">
         <div class="min-w-0 flex-1">
-          <h3 class="text-sm font-medium">L7 qualification credential</h3>
+          <h3 class="text-sm font-medium">L7 front test credential</h3>
           <p class="text-xs text-muted-foreground">
             {#if relay.qualificationCredential}
               Minted. FCP signs in through each L7 front with this test account before publishing it
               and again before the proof expires.
             {:else}
-              Not minted. L7 fronts of this origin cannot be proven or published without it.
+              Not minted. L7 fronts of this node cannot be proven or published without it.
             {/if}
           </p>
         </div>
@@ -207,7 +207,7 @@
             onclick={() =>
               act.mutate({
                 run: () => mintQualificationCredential(relay.id),
-                success: 'Qualification credential minted.',
+                success: 'Front test credential minted.',
               })}
           >
             Mint credential
@@ -220,14 +220,14 @@
 
 <ActionConfirm
   bind:open={removeOpen}
-  title="Remove the qualification credential?"
-  body="FCP deletes the test account from the panel. Published L7 fronts keep working until their proof expires, then drop out until you mint a new credential."
+  title="Remove the front test credential?"
+  body="FCP deletes the test account from the backend. Published L7 fronts keep working until their proof expires, then drop out until you mint a new credential."
   confirmLabel="Remove credential"
   danger
   run={() =>
     act.mutateAsync({
       run: () => removeQualificationCredential(relay.id),
-      success: 'Qualification credential removed.',
+      success: 'Front test credential removed.',
       quiet: true,
     })}
 />

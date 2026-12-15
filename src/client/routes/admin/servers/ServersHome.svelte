@@ -543,7 +543,7 @@
     {/if}
     <DropdownMenu.Item class="max-sm:min-h-11" onSelect={openFront}>Front a node</DropdownMenu.Item>
     <DropdownMenu.Item class="max-sm:min-h-11" onSelect={() => (originOpen = true)}>
-      Add an origin by hand
+      Front a node by hand
     </DropdownMenu.Item>
     <DropdownMenu.Separator />
     <DropdownMenu.Item

@@ -39,17 +39,17 @@
 
 <Card.Root>
   <Card.Header>
-    <Card.Title>Give it its first edge</Card.Title>
+    <Card.Title>Give it its first address</Card.Title>
     <Card.Description>
-      Members of this origin only get edge addresses. Provision one with any tested account, or
-      import a front that already forwards here. A new edge waits unpublished so you can test it,
-      then publish it from the Edges tab.
+      Members of this node only get fronted addresses. Provision one with any tested account, or
+      import a front that already forwards here. A new address waits unpublished so you can test it,
+      then publish it from the Addresses tab.
     </Card.Description>
   </Card.Header>
   <Card.Content class="space-y-3">
     {#if usable.length === 0}
       <p class="text-muted-foreground text-sm">
-        No deployed, enabled listener yet. Add one on the Listeners tab first.
+        No deployed, enabled transport yet. Add one under Advanced, Profile and groups first.
       </p>
     {/if}
     {#if tested.length === 0}
@@ -66,7 +66,7 @@
         disabled={relay.deleting || usable.length === 0}
         onclick={() => (provisionOpen = true)}
       >
-        Provision the first edge
+        Provision the first address
       </Button>
       <Button
         variant="outline"

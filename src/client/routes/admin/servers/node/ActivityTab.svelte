@@ -125,7 +125,7 @@
   <div class="space-y-3" data-testid="node-activity">
     <div class="flex flex-wrap items-center justify-between gap-x-4 text-sm">
       <p class="text-muted-foreground m-0">
-        Recent changes to this origin and its addresses. Open an event for details.
+        Recent changes to this node and its addresses. Open an event for details.
       </p>
       <Link
         href="/admin/audit"

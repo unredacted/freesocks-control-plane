@@ -182,7 +182,7 @@ export const KNOBS: readonly Knob[] = [
   knob('find', {
     key: 'shortlist',
     label: 'Finds measured per network or list',
-    help: 'The best finds get timing and country evidence. The last 3 places rotate.',
+    help: 'The best finds get timing and country evidence. The last 3 places take turns.',
     unit: 'SNIs',
     min: 4,
     max: 30,

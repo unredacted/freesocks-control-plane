@@ -137,7 +137,7 @@
         {#if row.needsOperator > 0}
           <div class="text-muted-foreground mt-1 text-xs">
             {row.needsOperator}
-            {row.needsOperator === 1 ? 'edge needs' : 'edges need'} a decision
+            {row.needsOperator === 1 ? 'address needs' : 'addresses need'} a decision
           </div>
         {/if}
       </dd>

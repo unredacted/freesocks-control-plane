@@ -77,7 +77,7 @@
     onSuccess: (r) => {
       invalidateRelay(qc, relaySlug);
       toast.success(
-        r.created ? 'Listener added' : r.changed ? 'Listener updated' : 'Nothing changed',
+        r.created ? 'Transport added' : r.changed ? 'Transport updated' : 'Nothing changed',
       );
       open = false;
       onSaved();
@@ -97,16 +97,16 @@
   <Dialog.Content class={`${DIALOG_FIT} sm:max-w-2xl`}>
     <Dialog.Header>
       <Dialog.Title>
-        {existing ? `Edit listener ${existing.listenerKey}` : 'Add a listener'}
+        {existing ? `Edit transport ${existing.listenerKey}` : 'Add a transport'}
       </Dialog.Title>
       <Dialog.Description>
-        One transport on the origin. Each listener gets its own edges.
+        One transport on the node. Each transport gets its own addresses.
       </Dialog.Description>
     </Dialog.Header>
     <form class="space-y-4" onsubmit={submit}>
       {#if existing?.source === 'role'}
         <p class="rounded-md border border-sky-500/40 bg-sky-500/10 px-3 py-2 text-sm">
-          Registered by the node role. The role no longer changes listeners, so your edits stay.
+          Registered by the node role. The role no longer changes transports, so your edits stay.
         </p>
       {/if}
       <ListenerFields
@@ -118,7 +118,8 @@
       />
       {#if hasEdge}
         <p class="text-muted-foreground text-xs">
-          The protocol is fixed while an edge fronts it. Add a new listener for another combination.
+          The protocol is fixed while an address fronts it. Add a new transport for another
+          combination.
         </p>
       {/if}
       {#if submitted && issues.length > 0}

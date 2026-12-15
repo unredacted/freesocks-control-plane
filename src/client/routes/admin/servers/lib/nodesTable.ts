@@ -72,7 +72,7 @@ export const FILTER_LABELS: Record<NodeFilter, string> = {
   retiring: 'Retiring',
   'by-hand': 'Added by hand',
   dark: 'Members dark',
-  quarantined: 'Quarantined',
+  quarantined: 'Paused for safety',
   unpublished: 'Nothing published',
 };
 export const LAYER_LABELS: Record<LayerFilter, string> = {

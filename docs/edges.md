@@ -876,7 +876,7 @@ the client afterwards. There is no timed reset: the account is reset only when F
 use it, so a profile left in a client gets the cap back no more often than FCP tests or renews a
 proof through the node. Resets that keep appearing in the Timeline mean such a profile is still
 connected somewhere; removing the origin's qualification credential and minting it again
-(Origin details, "L7 qualification credential": Remove, then Mint credential; a test link mints
+(the node's Advanced tab, What apps receive, "L7 front test credential": Remove, then Mint credential; a test link mints
 one by itself) replaces the account and cuts that profile off.
 
 **Account trust is a separate record.** The first confirmed endpoint of an untrusted L4
@@ -2665,7 +2665,7 @@ The section has the simple screens and the technical pages.
 `/admin/servers/origins` and `/admin/edges/advanced/origins` redirect there.
 The origin columns (`overview/OriginCells.svelte`) keep their actions and the
 maintenance warning (`overview/OriginsTechnical.svelte`). View links to Overview
-and Reachability. Nodes → More → **Add an origin by hand**
+and Reachability. Nodes → More → **Front a node by hand**
 (`?add=origin`) opens `NewRelayDialog` for a manual address or a whole Outline server. **Technical details**, the fold at the foot of a node's page (`relay/TechnicalDetails.svelte`; the old `/admin/servers/origins/<slug>/details` and `/admin/edges/relays/<slug>` redirect there, docs/servers.md "The page"):
 overview, edges (a backend node's Locations with Remove first, then the table; an edge being
 destroyed, or gone, shows no publication badge: it is neither in use nor a standby,
@@ -6959,7 +6959,7 @@ deployment").
 **Protect a backend node.** Autopilot only: the runbook "Deploy a fronted node" in
 `docs/servers.md`, from the role run to a member connection.
 
-**Bootstrap a manual or whole-Outline origin.** Nodes → Add → Add an origin by hand (`?add=origin`: a manual
+**Bootstrap a manual or whole-Outline origin.** Nodes → Add → Front a node by hand (`?add=origin`: a manual
 address or a whole Outline server only), then the first-edge card in its page's Technical details:
 provision an edge or import an existing front, publish it, enable rendering, preview each client
 family. Until the first publish with rendering on, members on that origin receive 503.
@@ -7491,7 +7491,7 @@ for the node. Without one a pick asks, as before, for at least one address of an
   a transport it still lacks there, beyond what is published and what the cover already puts
   there (`Target.count`); a cooling pick asks for none while it cools. A set without counts gets
   exactly the targets it got before. Admission, sizing, rebalance (`removableUnder`) and the
-  floor of "Published edges wanted" (`edge.pool_below_coverage`) read the deficit, so they follow.
+  floor of "Addresses in use wanted" (`edge.pool_below_coverage`) read the deficit, so they follow.
 - **Sizing.** `ensurePoolCapacity` holds the deficit as before. With lanes on, the lanes'
   size is their own need plus what the counts still ask for (`countDeficit`), so the two never
   fight over a count.

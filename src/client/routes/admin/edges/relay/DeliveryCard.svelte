@@ -116,8 +116,8 @@
       <div class="border-t pt-3">
         <p class="text-muted-foreground">
           {relay.quarantine
-            ? 'Resolve the quarantine first to serve this node directly again.'
-            : 'To stop using edges for this node, serve members its own address again.'}
+            ? 'Resolve the pause for safety first to serve this node directly again.'
+            : 'To stop fronting this node, serve members its own address again.'}
         </p>
         <Button
           class="mt-2"
@@ -136,7 +136,7 @@
 <ConfirmDialog
   bind:open={directOpen}
   title="Serve this node directly again?"
-  body="Members get this node's own address instead of edge addresses. FCP checks every member is served, lifts edge-required delivery, then re-enables the direct addresses it hid. The edges stay, so the node can be fronted again later."
+  body="Members get this node's own address instead of fronted addresses. FCP checks every member is served, lifts fronted-only delivery, then re-enables the direct addresses it hid. The fronted addresses stay, so the node can be fronted again later."
   confirmLabel="Serve directly"
   danger
   onConfirm={serveDirect}

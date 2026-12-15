@@ -7,7 +7,7 @@
  *
  *   /admin/servers                                  Overview (today: the fronted nodes and the action needed)
  *   /admin/servers/nodes?columns=technical          All origins: the Nodes table with its technical columns
- *                                                   (`edgesPaths.overview`; `?add=origin` opens "Add an origin by hand").
+ *                                                   (`edgesPaths.overview`; `?add=origin` opens "Front a node by hand").
  *                                                   The old `/admin/servers/origins` redirects there.
  *   /admin/servers/origins/:slug                    an origin: a backend node redirects to its node page,
  *                                                   any other origin shows its edges panel here
@@ -155,7 +155,7 @@ export const edgesPaths = {
     }),
   /**
    * All origins: the Nodes table with its technical columns (`filter` and
-   * `layer` as All origins spelled them; `new: '1'` opens "Add an origin by hand").
+   * `layer` as All origins spelled them; `new: '1'` opens "Front a node by hand").
    */
   overview: (params?: { filter?: string; layer?: string; new?: string | null }) =>
     `${R}/nodes${originsToNodesSearch(withSearch('', params))}`,

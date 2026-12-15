@@ -129,14 +129,14 @@ export function setupChangeWords(
   const toName = to ? zoneOf(view, to.zoneId, zones) : null;
   const lines: string[] = [];
   if (originMoved) {
-    if (!from) lines.push(`WebSocket nodes get their origin hostnames under ${toName}.`);
+    if (!from) lines.push(`WebSocket nodes get their node hostnames under ${toName}.`);
     else if (!to)
       lines.push(
-        `No zone for origin hostnames any more. Each WebSocket node enrolled from now on needs a hostname set by hand.`,
+        `No zone for node hostnames any more. Each WebSocket node enrolled from now on needs a hostname set by hand.`,
       );
     else if (from.zoneId === to.zoneId)
-      lines.push(`Origin hostnames stay under ${from.zoneName}, through another account.`);
-    else lines.push(`Origin hostnames move from ${from.zoneName} to ${toName}.`);
+      lines.push(`Node hostnames stay under ${from.zoneName}, through another account.`);
+    else lines.push(`Node hostnames move from ${from.zoneName} to ${toName}.`);
   }
   for (const m of added)
     lines.push(`Adds the mode ${m.name || m.slug || 'without a name'} (${shapeWords(m.shape)}).`);
@@ -182,7 +182,7 @@ export function setupChangeWords(
           ? `nodes that serve members or are fronted.`
           : `nodes that already have a hostname or serve members.`) +
         nodes,
-      done: 'Origin hostnames changed. Nothing on the backend moved.',
+      done: 'Node hostnames changed. Nothing on the backend moved.',
     };
   }
   return { changed: false, lines, effect: 'Nothing is changed yet.', done: '' };
@@ -194,8 +194,8 @@ export function setupSummary(view: BackendSetupView): string {
   const head = `${view.adopted ? 'Adopted and set up' : 'Set up'} for ${n} mode${
     n === 1 ? '' : 's'
   } (generation ${view.generation}).`;
-  if (view.originDns) return `${head} Origin hostnames under ${view.originDns.zoneName}.`;
+  if (view.originDns) return `${head} Node hostnames under ${view.originDns.zoneName}.`;
   return view.modes.some((m) => m.shape.transport === 'ws')
-    ? `${head} No zone for origin hostnames, so each WebSocket node needs one set by hand.`
-    : `${head} No zone for origin hostnames.`;
+    ? `${head} No zone for node hostnames, so each WebSocket node needs one set by hand.`
+    : `${head} No zone for node hostnames.`;
 }

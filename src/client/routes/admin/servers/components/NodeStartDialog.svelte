@@ -172,7 +172,7 @@
             ? 'Choose a backend for installation or adoption.'
             : instance
               ? 'Backend ' + instance.name
-              : 'Manual origins work without a backend.'}
+              : 'A server you manage yourself works without a backend.'}
       </Dialog.Description>
     </div>
     {#if !loading && (entry.instances.length > 1 || (slug && !instance && entry.instances.length))}
@@ -235,7 +235,7 @@
         {/if}
         {@render option(
           'An address I manage myself',
-          'Create a manual origin. You distribute the client settings.',
+          'Front a server outside any backend. You distribute the client settings.',
           entry.onOrigin,
         )}
       </div>

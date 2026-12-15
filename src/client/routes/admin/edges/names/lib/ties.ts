@@ -54,7 +54,7 @@ export function bandsOf(places: readonly (number | null)[], spread: number): (nu
 
 export function tieWords(g: Pick<TieGroup, 'from' | 'to' | 'size'>): string {
   const places = g.size === 2 ? `${g.from} and ${g.to}` : `${g.from} to ${g.to}`;
-  return `Places ${places} rotate. Each member gets them in their own order.`;
+  return `Places ${places} take turns. Each member gets them in their own order.`;
 }
 
 const joined = (names: readonly string[], word: 'and' | 'or') =>

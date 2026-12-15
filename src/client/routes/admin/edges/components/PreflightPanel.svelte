@@ -58,7 +58,7 @@
     if (pick.standbyEdgeId) {
       rows.push({
         label: 'Edge',
-        value: `Standby edge ${shortId(pick.standbyEdgeId)}`,
+        value: `Spare address ${shortId(pick.standbyEdgeId)}`,
         hint: 'An existing standby is published, nothing new is created.',
       });
     }

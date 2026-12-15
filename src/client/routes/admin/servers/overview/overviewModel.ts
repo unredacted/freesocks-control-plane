@@ -210,8 +210,8 @@ export function backendRows(b: BackendInput, multi: boolean, now: number): Overv
     row(
       'read-failed',
       'critical',
-      'Panel not read',
-      'The panel could not be read, so its node status may be out of date.',
+      'Backend not read',
+      'The backend could not be read, so its node status may be out of date.',
       { ...open },
       b.readFailure,
     );
@@ -250,7 +250,7 @@ export function backendRows(b: BackendInput, multi: boolean, now: number): Overv
       row(
         n.key,
         'warning',
-        'Profile edited on the panel',
+        'Profile edited on the backend',
         n.text,
         b.canWrite
           ? { kind: 'seen', label: 'Seen it', slug: b.slug, profileUuid: n.key.slice(5) }

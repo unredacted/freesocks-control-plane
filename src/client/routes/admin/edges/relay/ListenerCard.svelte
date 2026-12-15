@@ -65,14 +65,14 @@
   );
 
   const OWNERSHIP_WORDS = {
-    fcp: 'Created by FCP. FCP deletes it when the listener retires.',
+    fcp: 'Created by FCP. FCP deletes it when the transport retires.',
     adopted: 'Created by you, taken over by FCP. FCP rewrites it but never deletes it.',
   } as const;
 
   const detailRows = $derived.by((): KeyValueRow[] => {
     const rows: KeyValueRow[] = [
-      { label: 'Origin port', value: `${l.originPort} (${l.transport.toUpperCase()})`, mono: true },
-      { label: 'Origin transport', value: originTransportWords(l.originTransport) },
+      { label: 'Node port', value: `${l.originPort} (${l.transport.toUpperCase()})`, mono: true },
+      { label: 'How fronts reach it', value: originTransportWords(l.originTransport) },
       { label: 'How its entry is found', value: matchRuleWords(l.matchRule, l.templateHostRemark) },
     ];
     if (l.realityTarget)
@@ -105,7 +105,7 @@
   const inboundRows = $derived.by((): KeyValueRow[] =>
     l.panelBinding
       ? [
-          { label: 'Transport tag', value: l.panelBinding.inboundTag, mono: true },
+          { label: 'Transport name', value: l.panelBinding.inboundTag, mono: true },
           {
             label: 'Config profile',
             value: l.panelBinding.configProfileUuid,
@@ -113,7 +113,7 @@
             copy: true,
           },
           {
-            label: 'Inbound',
+            label: 'Transport id',
             value: l.panelBinding.configProfileInboundUuid,
             mono: true,
             copy: true,
@@ -155,7 +155,7 @@
           disabled={locked || !l.enabled || !l.deployed}
           onclick={() => onProvision(l.listenerKey)}
         >
-          Provision an edge
+          Provision an address
         </Button>
         <Button variant="outline" size="sm" disabled={locked} onclick={() => onEdit(l)}>
           Edit
@@ -168,13 +168,13 @@
       <div class="space-y-2">
         {#if l.layers.length === 0}
           <p class="rounded-md border border-destructive/40 bg-destructive/10 p-2">
-            No layer can front this listener, so it cannot get an edge.
+            No layer can front this transport, so it cannot get an address.
           </p>
         {/if}
         {#each excluded as ex (ex.layer)}
           <div class="rounded-md border bg-muted/40 p-2">
             <p class="font-medium">
-              Cannot use {ex.layer === 'l7' ? 'an L7 front' : 'an L4 edge'}:
+              Cannot use {ex.layer === 'l7' ? 'an L7 front' : 'an L4 address'}:
               {codeLabel(ex.code)}
             </p>
             <p class="text-xs text-muted-foreground">
@@ -194,10 +194,10 @@
       {#if l.tlsNames.length === 0}
         <p class="text-muted-foreground">
           {l.security === 'none'
-            ? 'This listener presents no SNI.'
+            ? 'This transport presents no SNI.'
             : l.source === 'role'
               ? 'None yet. Use Edit to add SNIs.'
-              : 'None yet. Use Edit to add SNIs. An L4 edge needs at least one.'}
+              : 'None yet. Use Edit to add SNIs. An L4 address needs at least one.'}
         </p>
       {:else}
         <ul class="divide-y rounded-md border">
@@ -232,7 +232,7 @@
                     disabled={locked}
                     onclick={() => (retireEverywhere = n.name)}
                   >
-                    Retire on every listener
+                    Retire on every transport
                   </Button>
                 {:else}
                   <Button
@@ -280,19 +280,19 @@
           {/if}
           {#if l.host.state === 'ambiguous'}
             <p class="rounded-md border border-destructive/40 bg-destructive/10 p-2">
-              Several backend Hosts match this listener. Delete the duplicates in the backend and
+              Several backend Hosts match this transport. Delete the duplicates in the backend and
               FCP checks again within a few minutes.
             </p>
           {:else if l.host.state === 'unresolved'}
             <p class="rounded-md border border-amber-500/40 bg-amber-500/10 p-2">
-              FCP cannot tell if its last backend call worked. It writes nothing for this listener
+              FCP cannot tell if its last backend call worked. It writes nothing for this transport
               until it knows.
             </p>
           {/if}
         {:else}
           <p class="text-muted-foreground">
             {relay.hostMode === 'fcp'
-              ? 'None yet. FCP creates it when the first edge of this listener is published.'
+              ? 'None yet. FCP creates it when the first address of this transport is published.'
               : 'FCP tracks none. You create it from the Hosts plan below.'}
           </p>
         {/if}
@@ -313,8 +313,8 @@
               Adopt a Host
             </Button>
             <p class="mt-1 text-xs text-muted-foreground">
-              Tell FCP which backend Host belongs to this listener. FCP needs this before it can
-              write this origin's Hosts.
+              Tell FCP which backend Host belongs to this transport. FCP needs this before it can
+              write this node's Hosts.
             </p>
           </div>
         {/if}
@@ -324,9 +324,9 @@
     <!-- inbound -->
     {#if inboundRows.length > 0}
       <KeyValue
-        title="Panel inbound"
+        title="Backend transport"
         description={l.source === 'role'
-          ? 'Set by the node role when it registered this listener.'
+          ? 'Set by the node role when it registered this transport.'
           : undefined}
         rows={inboundRows}
         columns={1}
@@ -350,7 +350,7 @@
             size="sm"
             disabled={locked || act.isPending}
             onclick={() =>
-              act.mutate({ run: () => enableListener(l.id), success: 'Listener enabled.' })}
+              act.mutate({ run: () => enableListener(l.id), success: 'Transport enabled.' })}
           >
             Enable
           </Button>
@@ -361,12 +361,12 @@
           disabled={locked}
           onclick={() => (deleteOpen = true)}
         >
-          Retire listener
+          Retire transport
         </Button>
         <span class="text-xs text-muted-foreground">
           {edgeCount === 0
-            ? 'No edge uses this listener.'
-            : `${edgeCount} edge(s) use this listener.`}
+            ? 'No address uses this transport.'
+            : `${edgeCount} address(es) use this transport.`}
           Revision {l.revision}, updated {relativeTime(l.updatedAt)}.
         </span>
       </div>
@@ -378,8 +378,8 @@
   {@const name = retireName}
   <ActionConfirm
     open={true}
-    title={`Retire ${name} on this listener?`}
-    body={`New subscriptions stop using this SNI at once.${activeNames.length === 1 ? ' It is the last active SNI here, so L4 edges cannot publish until you add another.' : ''} The node keeps accepting it during the drain time, so members who already have it stay connected. It is not used again unless you reactivate it.`}
+    title={`Retire ${name} on this transport?`}
+    body={`New subscriptions stop using this SNI at once.${activeNames.length === 1 ? ' It is the last active SNI here, so L4 addresses cannot publish until you add another.' : ''} The node keeps accepting it during the drain time, so members who already have it stay connected. It is not used again unless you reactivate it.`}
     confirmLabel="Retire SNI"
     danger
     onClose={() => (retireName = null)}
@@ -396,8 +396,8 @@
   {@const name = retireEverywhere}
   <ActionConfirm
     open={true}
-    title={`Retire ${name} on every listener?`}
-    body="Retires this SNI on every listener of every relay, not only here. Use it when the SNI itself is blocked. All subscriptions stop using it at once and mirrors refresh. A listener left with no active SNI cannot publish L4 edges until it gets another."
+    title={`Retire ${name} on every transport?`}
+    body="Retires this SNI on every transport of every node, not only here. Use it when the SNI itself is blocked. All subscriptions stop using it at once and mirrors refresh. A transport left with no active SNI cannot publish L4 addresses until it gets another."
     typed={name}
     confirmLabel="Retire everywhere"
     danger
@@ -405,7 +405,7 @@
     run={() =>
       act.mutateAsync({
         run: () => retireListenerNameEverywhere(name),
-        success: `${name} retired on every listener.`,
+        success: `${name} retired on every transport.`,
         quiet: true,
       })}
   />
@@ -413,29 +413,29 @@
 
 <ActionConfirm
   bind:open={disableOpen}
-  title={`Disable listener ${l.listenerKey}?`}
-  body="Its edges drop out of subscriptions and nothing new is published for it. Members who only use this listener lose service until you enable it again. Its edges stay provisioned."
-  confirmLabel="Disable listener"
+  title={`Disable transport ${l.listenerKey}?`}
+  body="Its addresses drop out of subscriptions and nothing new is published for it. Members who only use this transport lose service until you enable it again. Its addresses stay provisioned."
+  confirmLabel="Disable transport"
   danger
   run={() =>
     act.mutateAsync({
       run: () => disableListener(l.id),
-      success: 'Listener disabled.',
+      success: 'Transport disabled.',
       quiet: true,
     })}
 />
 
 <ActionConfirm
   bind:open={deleteOpen}
-  title={`Retire listener ${l.listenerKey}?`}
-  body={`FCP stops using this listener and deletes the address it created for it on the backend. ${edgeCount > 0 ? `${edgeCount} edge(s) still use it. Destroy or delete them on the Edges tab first.` : 'No edge uses it.'}${l.source === 'role' ? ' The node role will not add it back.' : ''}`}
+  title={`Retire transport ${l.listenerKey}?`}
+  body={`FCP stops using this transport and deletes the address it created for it on the backend. ${edgeCount > 0 ? `${edgeCount} address(es) still use it. Destroy or delete them on the Addresses tab first.` : 'No address uses it.'}${l.source === 'role' ? ' The node role will not add it back.' : ''}`}
   typed={l.listenerKey}
-  confirmLabel="Retire listener"
+  confirmLabel="Retire transport"
   danger
   run={() =>
     act.mutateAsync({
       run: () => deleteRelayListener(relay.id, l.listenerKey),
-      success: `Listener ${l.listenerKey} retired.`,
+      success: `Transport ${l.listenerKey} retired.`,
       quiet: true,
     })}
 />
@@ -443,7 +443,7 @@
 <ActionConfirm
   bind:open={adoptOpen}
   title={`Adopt a Host for ${l.listenerKey}`}
-  body="FCP checks that the Host exists, uses this listener's inbound and points at one of its published edges. FCP then tracks it as yours. It rewrites it on rotations once it writes the Hosts, but never deletes it."
+  body="FCP checks that the Host exists, uses this transport and points at one of its published addresses. FCP then tracks it as yours. It rewrites it on each replacement once it writes the Hosts, but never deletes it."
   confirmLabel="Adopt Host"
   disabled={!uuidOk}
   run={() =>

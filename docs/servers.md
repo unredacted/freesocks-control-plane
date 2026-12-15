@@ -2384,10 +2384,11 @@ them, and on a `title` / `line` of more than one sentence. A provider's own prod
 ("DDoS protection", "EdgeOne").
 The same test reads every Servers page (`.svelte` under `servers/` and `edges/`): the text in its
 markup and the read attributes (`title`, `label`, `aria-label`, `placeholder`, `body`, `text`,
-`description`, `confirmLabel`, `emptyText`, `alt`). Older pages still show some "never" words,
-mostly in a node's technical details; `src/client/lib/adminCopyBaseline.json` holds each page's
-ceiling. A page never shows more than its ceiling, a new page shows none, and a change that
-removes some lowers the ceiling in the same commit, so the count only goes down.
+`description`, `confirmLabel`, `emptyText`, `alt`). No page shows a "never" word now, so
+`src/client/lib/adminCopyBaseline.json` (a per-page ceiling) is empty: a page that needs one back
+gets a ceiling there with a reason in its PR, and a change that removes it lowers the ceiling in
+the same commit, so the count only goes down. A raw identifier a page must name (a compose
+service, an env var) goes in `<code>` from a script constant, not in the copy.
 
 Old addresses redirect through ONE table, `servers/lib/legacyRoutes.ts`, with a test for every
 rule: the whole old `/admin/edges/...` tree, `/admin/backend-servers`, `/admin/remnawave`,

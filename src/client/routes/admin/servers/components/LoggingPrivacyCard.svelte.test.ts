@@ -71,10 +71,10 @@ describe('LoggingPrivacyCard last check line', () => {
     unmount(app!);
     expect(
       mount(check({ source: 'manual', dryRun: true, profilesLogging: 2, panelsUnreadable: 1 })),
-    ).toContain('(by an admin): 2 profiles are logging, 1 panel could not be read.');
+    ).toContain('(by an admin): 2 profiles are logging, 1 backend could not be read.');
     unmount(app!);
     expect(mount(check({ panelsBusy: 1, profilesLogging: 1 }))).toContain(
-      '1 profile is logging, 1 panel was only read while a server change runs there.',
+      '1 profile is logging, 1 backend was only read while a server change runs there.',
     );
     unmount(app!);
     app = null;

@@ -141,8 +141,7 @@ export function listenerFormIssues(form: ListenerForm, originKind: OriginKind): 
   const combo = formCombo(form);
   if (!KEY_RE.test(form.listenerKey))
     out.push('The key is 1 to 16 lowercase letters or digits, for example "reality" or "ws1".');
-  if (portOf(form.originPort) === null)
-    out.push('The origin port is a number between 1 and 65535.');
+  if (portOf(form.originPort) === null) out.push('The node port is a number between 1 and 65535.');
   const l7Only = form.frontable && combo.isHttpTransport && form.scheme === 'http';
   if (combo.usesSni && form.tlsNames.length === 0 && !l7Only)
     out.push(`${combo.label} needs at least one SNI.`);
@@ -153,7 +152,7 @@ export function listenerFormIssues(form: ListenerForm, originKind: OriginKind): 
   }
   if (form.frontable && combo.isHttpTransport) {
     if (form.scheme === 'https' && form.certPublic && form.certNames.length === 0)
-      out.push('A publicly trusted origin certificate must list the hostnames it covers.');
+      out.push('A publicly trusted node certificate must list the hostnames it covers.');
   }
   const bind = form.bindPanel && originKind === 'panel-node';
   if (bind) {

@@ -745,9 +745,9 @@ describe('one status per SNI and country, ties shown as ties', () => {
     );
     expect(tied).toEqual(['0', '0', '0', null]);
     expect(table.textContent).toContain(
-      'Places 1 to 3 rotate. Each member gets them in their own order.',
+      'Places 1 to 3 take turns. Each member gets them in their own order.',
     );
-    expect(table.textContent?.match(/rotate/g)).toHaveLength(1);
+    expect(table.textContent?.match(/take turns/g)).toHaveLength(1);
   });
 
   test('the list under an SNI is marked as a list', async () => {

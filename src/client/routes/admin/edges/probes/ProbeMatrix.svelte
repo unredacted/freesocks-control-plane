@@ -54,7 +54,7 @@
     compact = false,
     openTarget,
     onOpenTarget,
-    emptyText = 'Nothing to probe yet. Publish an edge, opt an origin node in, or add a custom target.',
+    emptyText = 'Nothing to probe yet. Publish an address, opt a node in, or add a custom target.',
     country = null,
   }: Props = $props();
 

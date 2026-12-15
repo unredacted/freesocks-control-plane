@@ -449,7 +449,7 @@ describe('Overview', () => {
     await mountHome();
     expect(document.querySelector('header dl')?.textContent).toContain('1,284');
     expect(document.querySelector('header dl')?.textContent).toContain('Partial');
-    expect(document.body.textContent).toMatch(/The panel could not be read/);
+    expect(document.body.textContent).toMatch(/The backend could not be read/);
     expect(document.querySelector('a[href="/admin/setup"]')).toBeNull();
   });
 

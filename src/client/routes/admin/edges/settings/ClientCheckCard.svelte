@@ -36,6 +36,9 @@
     code && code in CLIENT_CHECK_COPY
       ? CLIENT_CHECK_COPY[code as keyof typeof CLIENT_CHECK_COPY].label
       : (code ?? '');
+  // The compose service and its shared secret, named as the deployment guide names them.
+  const CHECK_SERVICE = 'edge-client-check';
+  const CHECK_SECRET = 'EDGE_CLIENT_CHECK_SECRET';
 </script>
 
 <section
@@ -59,8 +62,8 @@
       {@const s = status.data}
       {#if !s.configured}
         <p class="text-muted-foreground text-sm">
-          Not set up. Start the edge-client-check service and give it and the deployment the same
-          EDGE_CLIENT_CHECK_SECRET. The deployment guide has the steps.
+          Not set up. Start the <code>{CHECK_SERVICE}</code> service and give it and the deployment
+          the same <code>{CHECK_SECRET}</code>. The deployment guide has the steps.
         </p>
       {:else}
         <KeyValue

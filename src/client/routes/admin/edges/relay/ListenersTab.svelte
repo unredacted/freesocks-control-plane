@@ -75,7 +75,7 @@
 <div class="space-y-4">
   <div class="flex flex-wrap items-center justify-between gap-3">
     <p class="text-sm text-muted-foreground">
-      A listener is one port the origin answers on. Each edge fronts exactly one listener.
+      A transport is one port the node answers on. Each address fronts exactly one transport.
     </p>
     <div class="flex flex-wrap items-center gap-3">
       {#if retiredCount > 0}
@@ -86,7 +86,7 @@
           </Label>
         </div>
       {/if}
-      <Button disabled={relay.deleting} onclick={() => openDialog(null)}>Add listener</Button>
+      <Button disabled={relay.deleting} onclick={() => openDialog(null)}>Add transport</Button>
     </div>
   </div>
 
@@ -97,8 +97,8 @@
   {:else if shown.length === 0}
     <AdminListState
       emptyText={relay.origin.kind === 'panel-node'
-        ? 'No listener yet. Front the node from Edges, or use Add listener to add one by hand.'
-        : 'No listener yet. Use Add listener to add one.'}
+        ? 'No transport yet. Front the node from its Addresses tab, or use Add transport to add one by hand.'
+        : 'No transport yet. Use Add transport to add one.'}
     />
   {:else}
     {#each shown as l (l.id)}
@@ -121,19 +121,21 @@
       <Card.Header>
         <Card.Title>Hosts plan</Card.Title>
         <Card.Description>
-          You write this origin's backend Hosts. After every publish or rotation, make them match
-          this exactly, or members keep using the old edge.
+          You write this node's backend Hosts. After every publish or replacement, make them match
+          this exactly, or members keep using the old address.
         </Card.Description>
       </Card.Header>
       <Card.Content>
         {#if hostsPlan.hosts.length === 0}
-          <AdminListState emptyText="Nothing to write yet. Publish an edge to see its Host here." />
+          <AdminListState
+            emptyText="Nothing to write yet. Publish an address to see its Host here."
+          />
         {:else}
           <div class="min-w-0">
             <ResponsiveTable>
               <Table.Header>
                 <Table.Row>
-                  <Table.Head>Listener</Table.Head>
+                  <Table.Head>Transport</Table.Head>
                   <Table.Head>Remark</Table.Head>
                   <Table.Head>Address</Table.Head>
                   <Table.Head>SNI</Table.Head>
@@ -144,7 +146,7 @@
               <Table.Body>
                 {#each hostsPlan.hosts as h (h.listenerKey)}
                   <Table.Row>
-                    <Table.Cell data-label="Listener" class="font-mono text-xs">
+                    <Table.Cell data-label="Transport" class="font-mono text-xs">
                       {h.listenerKey}
                     </Table.Cell>
                     <Table.Cell data-label="Remark" class="font-mono text-xs">

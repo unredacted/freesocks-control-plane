@@ -45,7 +45,7 @@ const rows: OverviewRow[] = [
     key: 'main:edit:p1',
     source: 'servers',
     severity: 'warning',
-    title: 'Profile edited on the panel',
+    title: 'Profile edited on the backend',
     chip: { kind: 'backend', label: 'Main panel' },
     text: 'Profile was edited on the backend.',
     detail: 'Check it, then press Seen it.',
@@ -215,7 +215,7 @@ describe('The merged Action needed list', () => {
     mount();
     expect(document.body.textContent).not.toMatch(/Check it, then press Seen it/);
     const toggle = [...document.querySelectorAll<HTMLButtonElement>('button[aria-expanded]')].find(
-      (b) => b.getAttribute('aria-label')?.includes('Profile edited on the panel'),
+      (b) => b.getAttribute('aria-label')?.includes('Profile edited on the backend'),
     )!;
     expect(toggle.getAttribute('aria-expanded')).toBe('false');
     toggle.click();

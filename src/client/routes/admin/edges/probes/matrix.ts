@@ -26,15 +26,15 @@ export type Verdict = ProbeMatrixTarget['reachability']['byCountry'][number]['ve
 
 export const KIND_ORDER: readonly ProbeKind[] = ['edge', 'domain', 'relay', 'custom'];
 export const KIND_LABELS: Record<ProbeKind, string> = {
-  edge: 'Edges',
+  edge: 'Addresses',
   domain: 'Base domains of fronts',
-  relay: 'Origin nodes',
+  relay: 'Nodes',
   custom: 'Custom targets',
 };
 export const KIND_SINGULAR: Record<ProbeKind, string> = {
-  edge: 'Edge',
+  edge: 'Address',
   domain: 'Base domain',
-  relay: 'Origin node',
+  relay: 'Node',
   custom: 'Custom',
 };
 /** What a group's heading adds: how the block detector and the replacement read it. */

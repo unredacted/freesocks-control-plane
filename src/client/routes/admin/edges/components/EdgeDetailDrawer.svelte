@@ -271,7 +271,7 @@
       { label: 'IPv4', value: edge.addresses.v4, mono: true, copy: true },
       { label: 'IPv6', value: edge.addresses.v6, mono: true, copy: true },
       { label: 'Hostname', value: edge.addresses.hostname, mono: true, copy: true },
-      { label: 'Edge id', value: edge.id, mono: true, copy: true },
+      { label: 'Address id', value: edge.id, mono: true, copy: true },
       {
         label: 'Built with',
         value: builtWith,

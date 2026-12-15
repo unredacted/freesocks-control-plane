@@ -125,7 +125,7 @@
       },
       { label: 'Host entries to re-point', value: r.hostsPlanned || null },
       // What the run was asked to do; a run that failed early burned nothing.
-      { label: 'Asked to burn the old address', value: r.burn ? 'Yes' : null },
+      { label: 'Old address was blocked', value: r.burn ? 'Yes' : null },
     ];
   });
 

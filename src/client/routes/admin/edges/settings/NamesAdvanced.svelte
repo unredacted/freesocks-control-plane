@@ -289,7 +289,7 @@
                 {/if}
                 <p class="text-muted-foreground">
                   Found SNIs are timed from probes there. A cover site near the node is harder to
-                  spot, because the node relays every check to it.
+                  spot, because the node passes every check on to it.
                 </p>
               {/if}
             </li>

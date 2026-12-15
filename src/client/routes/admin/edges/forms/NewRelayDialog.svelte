@@ -146,7 +146,7 @@
       const created = slug.trim();
       invalidateRelay(qc, created);
       toast.success(
-        `Origin ${created} is ready for ${listeners.length ? 'listener deployment' : 'a listener'}. No addresses published.`,
+        `${created} is ready for ${listeners.length ? 'its transports to be deployed' : 'a transport'}. No addresses published.`,
       );
       open = false;
       onCreated(created);
@@ -182,14 +182,14 @@
     class={`${DIALOG_FIT} grid-cols-1 wrap-anywhere sm:max-w-xl max-sm:[&_[data-slot=dialog-close]]:size-11`}
   >
     <Dialog.Header class="pe-8">
-      <Dialog.Title class="font-display text-xl font-bold">Add an origin by hand</Dialog.Title>
+      <Dialog.Title class="font-display text-xl font-bold">Front a node by hand</Dialog.Title>
       <Dialog.Description>
         {#if origin.kind === 'manual'}
           You distribute the connection plan to clients yourself. FCP won’t update their
-          subscriptions or publish an address when you create this origin.
+          subscriptions or publish an address when you create it.
         {:else}
-          FCP can update the backend’s client settings once you publish an address. Creating this
-          origin leaves member access unchanged.
+          FCP can update the backend’s client settings once you publish an address. Creating it
+          leaves member access unchanged.
         {/if}
       </Dialog.Description>
     </Dialog.Header>
@@ -212,7 +212,7 @@
       </section>
 
       <div class="space-y-1.5">
-        <Label for={`${uid}-slug`}>Origin slug</Label>
+        <Label for={`${uid}-slug`}>Node slug</Label>
         <Input
           id={`${uid}-slug`}
           class="font-mono"
@@ -235,7 +235,7 @@
         class="bg-muted/30 rounded-xl border px-3 py-1 open:space-y-4 open:pb-3"
       >
         <summary class="cursor-pointer py-3 text-sm font-semibold">
-          Label, location and listeners{listeners.length
+          Label, location and transports{listeners.length
             ? ' (' + listeners.length + ')'
             : ' (optional)'}
         </summary>
@@ -260,20 +260,20 @@
         <section class="space-y-3">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h3 class="text-sm font-semibold">Listeners (optional)</h3>
+              <h3 class="text-sm font-semibold">Transports (optional)</h3>
               <p class="text-muted-foreground text-xs">
-                You can add these later. Deploy a listener before publishing an address.
+                You can add these later. Deploy a transport before publishing an address.
               </p>
             </div>
             <Button type="button" size="sm" variant="outline" onclick={addListener}>
-              <Plus class="size-4" aria-hidden="true" /> Add listener
+              <Plus class="size-4" aria-hidden="true" /> Add transport
             </Button>
           </div>
           {#each listeners as _, i (i)}
             <div class="space-y-3 rounded-lg border p-3">
               <div class="flex flex-wrap items-center justify-between gap-2">
                 <p class="text-sm font-medium">
-                  {listeners[i]!.listenerKey || 'New listener'}
+                  {listeners[i]!.listenerKey || 'New transport'}
                   <span class="text-muted-foreground font-normal">
                     {formCombo(listeners[i]!).label}
                   </span>
@@ -282,7 +282,7 @@
                   type="button"
                   size="sm"
                   variant="ghost"
-                  aria-label={`Remove listener ${listeners[i]!.listenerKey}`}
+                  aria-label={`Remove transport ${listeners[i]!.listenerKey}`}
                   onclick={() => removeListener(i)}
                 >
                   <Trash2 class="size-4" aria-hidden="true" />
@@ -302,7 +302,7 @@
           {/each}
           {#if submitted && duplicateKey}
             <p class="text-destructive text-sm" role="alert">
-              Two listeners share the key "{duplicateKey}". Give each its own key.
+              Two transports share the key "{duplicateKey}". Give each its own key.
             </p>
           {/if}
         </section>
@@ -320,17 +320,17 @@
       <Dialog.Footer class={STICKY_FOOTER}>
         <Button type="button" variant="outline" onclick={() => (open = false)}>Cancel</Button>
         <Button type="submit" disabled={create.isPending}>
-          {create.isPending ? 'Creating' : 'Review origin'}
+          {create.isPending ? 'Creating' : 'Review'}
         </Button>
       </Dialog.Footer>
     </form>
     <ConfirmDialog
       bind:open={review}
-      title={`Create origin ${slug.trim()}?`}
+      title={`Create ${slug.trim()}?`}
       body={origin.kind === 'manual'
         ? 'You will distribute the client settings. This records the address without publishing it.'
         : 'This records the backend address. Members keep their current settings until you publish.'}
-      confirmLabel="Create origin"
+      confirmLabel="Create"
       cancelLabel="Back"
       confirmDisabled={!valid}
       busy={create.isPending}
@@ -350,9 +350,9 @@
         {#each listeners as listener (listener.listenerKey)}
           <p>{listener.listenerKey} · {formCombo(listener).label} · Port {listener.originPort}</p>
         {:else}
-          <p>Add and deploy a listener later, before publishing an address.</p>
+          <p>Add and deploy a transport later, before publishing an address.</p>
         {/each}
-        <p>The origin slug is permanent.</p>
+        <p>The slug is permanent.</p>
       </div>
     </ConfirmDialog>
   </Dialog.Content>

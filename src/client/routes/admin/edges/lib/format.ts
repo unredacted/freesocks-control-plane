@@ -66,7 +66,7 @@ export function protocolLine(p: ProtoLike): string {
 export type LayerChip = 'l4' | 'l7' | 'dns';
 export const LAYER_LABELS: Record<LayerChip, string> = { l4: 'L4', l7: 'L7', dns: 'DNS' };
 export const LAYER_HINTS: Record<LayerChip, string> = {
-  l4: 'Layer 4: a load balancer that forwards connections to the origin by address.',
+  l4: 'Layer 4: a load balancer that forwards connections to the node by address.',
   l7: 'Layer 7: a CDN front reached by hostname that carries HTTP transports only.',
   dns: 'DNS account: it holds the records FCP writes for L7 fronts and carries no member traffic.',
 };

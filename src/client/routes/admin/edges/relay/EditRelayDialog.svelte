@@ -61,7 +61,7 @@
     value === current ? undefined : value === fleetValue ? null : value;
   const knobHelper = (field: keyof typeof fleet, text: string): string =>
     own(field)
-      ? `${text} Set for this origin. The fleet setting is ${fleet[field] ?? 'not loaded'}.`
+      ? `${text} Set for this node. The fleet setting is ${fleet[field] ?? 'not loaded'}.`
       : `${text} Follows the fleet setting.`;
 
   let label = $state('');
@@ -157,7 +157,7 @@
   const save = createMutation(() => ({
     mutationFn: async (p: RelayPatch) => assertEdgeOk(await updateRelay(relay.id, p)),
     onSuccess: (res) => {
-      toast.success('Origin saved.');
+      toast.success('Saved.');
       for (const w of res.warnings ?? []) {
         const code = w.replace(/^edge\./, '');
         toast.warning(codeLabel(code), {
@@ -173,10 +173,10 @@
 <Dialog.Root bind:open>
   <Dialog.Content class={`${DIALOG_FIT} sm:max-w-xl`}>
     <Dialog.Header>
-      <Dialog.Title>Edit origin {relay.slug}</Dialog.Title>
+      <Dialog.Title>Edit {relay.slug}</Dialog.Title>
       <Dialog.Description>
-        These apply to this origin only and override the fleet settings. Set a value back to the
-        fleet value to follow the fleet again. The slug and origin address are fixed once edges use
+        These apply to this node only and override the fleet settings. Set a value back to the fleet
+        value to follow the fleet again. The slug and node address are fixed once addresses use
         them.
       </Dialog.Description>
     </Dialog.Header>
@@ -205,14 +205,14 @@
             placeholder="ABC"
           />
           <p class="text-xs text-muted-foreground">
-            The location members see for this origin. Leave empty for none.
+            The location members see for this node. Leave empty for none.
           </p>
         </div>
       </div>
       <div class="grid gap-4 sm:grid-cols-2">
         {#if relay.poolFollowsLocations}
           <div class="space-y-1">
-            <p class="text-sm font-medium">Published edges wanted</p>
+            <p class="text-sm font-medium">Addresses in use wanted</p>
             <p class="text-sm tabular-nums">{relay.wantedPublished}, set by its locations</p>
             <p class="text-xs text-muted-foreground">
               At least one address in each location for each transport it carries, more where a
@@ -224,19 +224,19 @@
           <NumberField
             bind:value={desiredPublished}
             bind:invalid={invalid.desired}
-            label="Published edges wanted"
-            unit="edges"
+            label="Addresses in use wanted"
+            unit="addresses"
             bounds={{ min: 1, max: MAX_DESIRED_PUBLISHED }}
             min={1}
             max={MAX_DESIRED_PUBLISHED}
             defaultValue={num(defaults['desiredPublishedDefault'])}
-            helper="Members are spread over this many edges. More cost more but survive a block better."
+            helper="Members are spread over this many addresses. More cost more but survive a block better."
           />
         {/if}
         <NumberField
           bind:value={standbyPerRelay}
           bind:invalid={invalid.standby}
-          label="Standbys to keep"
+          label="Spares to keep"
           unit="edges"
           bounds={bounds['standbyPerRelay']}
           min={0}
@@ -244,37 +244,40 @@
           defaultValue={fleet.standbyPerRelay}
           helper={knobHelper(
             'standbyPerRelay',
-            'Unpublished edges kept ready. A rotation that uses one skips provisioning.',
+            'Unpublished addresses kept ready. A replacement that uses one skips provisioning.',
           )}
         />
         <NumberField
           bind:value={cooldownMinutes}
           bind:invalid={invalid.cooldown}
-          label="Cooldown between rotations"
+          label="Cooldown between replacements"
           unit="min"
           bounds={bounds['cooldownMinutes']}
           min={10}
           max={1440}
           defaultValue={fleet.cooldownMinutes}
-          helper={knobHelper('cooldownMinutes', 'After a rotation, automatic ones wait this long.')}
+          helper={knobHelper(
+            'cooldownMinutes',
+            'After a replacement, automatic ones wait this long.',
+          )}
         />
         <NumberField
           bind:value={maxRotationsPerDay}
           bind:invalid={invalid.cap}
-          label="Rotations per day, at most"
+          label="Replacements per day, at most"
           bounds={bounds['maxRotationsPerRelayPerDay']}
           min={1}
           max={12}
           defaultValue={fleet.maxRotationsPerDay}
           helper={knobHelper(
             'maxRotationsPerDay',
-            'Stops a misfiring detector from burning through budget.',
+            'Stops a misfiring detector from using up the budget.',
           )}
         />
         <NumberField
           bind:value={drainMinutes}
           bind:invalid={invalid.drain}
-          label="Drain time of a replaced edge"
+          label="Retiring time of a replaced address"
           unit="min"
           bounds={bounds['drainMinutes']}
           min={1}
@@ -282,7 +285,7 @@
           defaultValue={fleet.drainMinutes}
           helper={knobHelper(
             'drainMinutes',
-            'How long a replaced edge keeps forwarding before it is destroyed. Members who have not refreshed stay connected.',
+            'How long a replaced address keeps forwarding before it is destroyed. Members who have not refreshed stay connected.',
           )}
         />
         {#if drainShort}
@@ -291,7 +294,7 @@
       </div>
       {#if hasPanel}
         <div class="space-y-1.5">
-          <Label for="relay-qualification-mode">Connection mode for front qualification</Label>
+          <Label for="relay-qualification-mode">Connection mode for the front test</Label>
           <Select.Root
             type="single"
             value={qualificationMode === '' ? DEFAULT_MODE : qualificationMode}
@@ -311,9 +314,8 @@
           </Select.Root>
           <p class="text-xs text-muted-foreground">
             The test user that proves CDN fronts is created on this mode's placement. It must
-            include this origin's node, or the proof fails even when the front works. Backend
-            default is fine with one placement. Applies the next time the qualification credential
-            is created.
+            include this node, or the proof fails even when the front works. Backend default is fine
+            with one placement. Applies the next time the front test credential is created.
           </p>
           {#if modes.isError}
             <p class="text-xs text-destructive">
@@ -325,10 +327,10 @@
       {#if relay.origin.kind !== 'manual' || relay.probeNode}
         <div class="flex items-start justify-between gap-4 rounded-md border p-3">
           <div>
-            <Label for="relay-probe-node">Probe the origin itself</Label>
+            <Label for="relay-probe-node">Probe the node itself</Label>
             <p class="text-xs text-muted-foreground">
-              Also probes the origin address from outside, for your information only. It costs probe
-              budget and reveals the origin address to probe networks. The detector ignores it.
+              Also probes the node address from outside, for your information only. It costs probe
+              budget and reveals the node address to probe networks. The detector ignores it.
             </p>
           </div>
           <Switch id="relay-probe-node" bind:checked={probeNode} />

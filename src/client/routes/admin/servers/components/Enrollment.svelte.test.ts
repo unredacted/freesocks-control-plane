@@ -389,7 +389,7 @@ test('review and back never adopt until the operator confirms', async () => {
   });
 });
 
-test('a manual address can be reviewed and created without optional listeners', async () => {
+test('a manual address can be reviewed and created without optional transports', async () => {
   app = mountWithQuery(client, NewRelayDialog, {
     open: true,
     kinds: ['manual', 'backend-server'] satisfies OriginKind[],
@@ -400,10 +400,10 @@ test('a manual address can be reviewed and created without optional listeners', 
   expect(document.querySelector('details')?.open).toBe(false);
   fill('address', 'cedar.example');
   fill('slug', 'cedar');
-  await click('Review origin');
+  await click('Review');
   expect(post).not.toHaveBeenCalled();
   post.mockResolvedValue({ id: 'origin' });
-  await click('Create origin');
+  await click('Create');
   expect(post).toHaveBeenCalledWith('/api/v1/admin/edges/relays', {
     slug: 'cedar',
     origin: { kind: 'manual' },

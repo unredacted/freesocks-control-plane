@@ -42,8 +42,8 @@
 <ActionConfirm
   bind:open
   title={target === 'fcp'
-    ? 'Let FCP write the panel Hosts?'
-    : 'Take over the panel Hosts yourself?'}
+    ? 'Let FCP write the backend Hosts?'
+    : 'Take over the backend Hosts yourself?'}
   body={HOST_MODE_WORDS[target].explain}
   confirmLabel={target === 'fcp' ? 'Hand the Hosts to FCP' : 'I will write the Hosts'}
   danger={target === 'operator'}
@@ -53,26 +53,27 @@
     <ul class="list-disc space-y-1 ps-5 text-muted-foreground">
       <li>Existing Hosts stay in the backend as adopted. FCP never deletes them.</li>
       <li>
-        After each publish or rotation, apply the Hosts plan on the Listeners tab yourself, or
-        members keep using the old edge.
+        After each publish or replacement, apply the Hosts plan under Advanced, Profile and groups
+        yourself, or members keep using the old address.
       </li>
       <li>
-        The block detector can no longer rotate a listener's first edge unless an admin forces it.
+        The block detector can no longer replace a transport's first address unless an admin forces
+        it.
       </li>
     </ul>
   {:else}
     <ul class="list-disc space-y-1 ps-5 text-muted-foreground">
       <li>
-        FCP must first adopt the Host of every listener so it knows which backend rows it may
+        FCP must first adopt the Host of every transport so it knows which backend rows it may
         rewrite. It never guesses.
       </li>
-      <li>Adopted Hosts are rewritten on rotations but never deleted by FCP.</li>
+      <li>Adopted Hosts are rewritten on each replacement but never deleted by FCP.</li>
     </ul>
     {#if unadopted.length > 0}
       <p
         class="mt-3 rounded-md border border-amber-500/40 bg-amber-500/10 p-2 text-amber-800 dark:text-amber-200"
       >
-        {unadopted.length === 1 ? 'One listener has' : `${unadopted.length} listeners have`} no adopted
+        {unadopted.length === 1 ? 'One transport has' : `${unadopted.length} transports have`} no adopted
         Host yet ({unadopted.map((l) => l.listenerKey).join(', ')}). The switch is refused until you
         use "Adopt a Host" on
         <Link
@@ -80,7 +81,7 @@
           class="font-medium underline"
           onclick={() => (open = false)}
         >
-          the Listeners tab
+          Advanced, Profile and groups
         </Link>.
       </p>
     {/if}

@@ -31,10 +31,10 @@
   <Card.Header>
     <Card.Title>Reachability</Card.Title>
     <Card.Description>
-      Whether networks in each country can reach this origin's edges. Only published edges are
+      Whether networks in each country can reach this node's addresses. Only published addresses are
       probed on a schedule and feed the block detector.
       {#if !relay.probeNode}
-        The origin itself is not probed. Turn that on under Actions, Edit.
+        The node itself is not probed. Turn that on under Actions, Edit.
       {/if}
     </Card.Description>
     <Card.Action class="flex flex-wrap items-center gap-3">
@@ -66,7 +66,7 @@
       compact
       {openTarget}
       onOpenTarget={(key) => (openTarget = key)}
-      emptyText="Nothing probed yet. Publish an edge, or turn on origin probing under Actions, Edit."
+      emptyText="Nothing probed yet. Publish an address, or turn on node probing under Actions, Edit."
     />
   </Card.Content>
 </Card.Root>

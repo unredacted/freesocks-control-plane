@@ -103,7 +103,7 @@
 
   {#if showResume && status.scope === 'fleet' && resumable.length > 0}
     <div>
-      <h3 class="mb-1.5 text-sm font-semibold">Origins not ready yet</h3>
+      <h3 class="mb-1.5 text-sm font-semibold">Nodes not ready yet</h3>
       <ul class="space-y-1">
         {#each resumable as r (r.relayId)}
           <li class="flex flex-wrap items-center justify-between gap-2 text-sm">
@@ -118,7 +118,7 @@
             <Link
               href={setupStepTarget(r.currentStep ?? 'origin', r.relaySlug)}
               class={LINK}
-              aria-label={`Open origin ${r.relaySlug}`}
+              aria-label={`Open ${r.relaySlug}`}
             >
               Open
             </Link>

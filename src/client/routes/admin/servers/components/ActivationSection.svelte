@@ -151,7 +151,7 @@
           sentence:
             atOnce === 'kept'
               ? 'Closed. Approve it to reopen it on the addresses it already has.'
-              : 'Closed. Approve it to reopen it through the edge it already has.',
+              : 'Closed. Approve it to reopen it through the front it already has.',
         }
       : stageWords(intent),
   );
@@ -294,7 +294,7 @@
     {/if}
     {#if intent.origin.hostname}
       <p class="text-muted-foreground mt-1 text-sm">
-        Origin hostname {intent.origin.hostname}{intent.origin.dns === 'resolves'
+        Node hostname {intent.origin.hostname}{intent.origin.dns === 'resolves'
           ? ', resolving'
           : intent.origin.dns === 'conflict'
             ? ', but another record holds it'
@@ -443,7 +443,7 @@
 <ConfirmDialog
   bind:open={retireOpen}
   title={`Retire ${intent.name}?`}
-  body={'The node role asked to retire it. Members on it get the unavailable answer until they are moved. Its addresses, edges and records are removed. ' +
+  body={'The node role asked to retire it. Members on it get the unavailable answer until they are moved. Its addresses, fronts and records are removed. ' +
     (intent.adopted
       ? 'Clean up the machine yourself, then confirm here.'
       : 'The role then wipes the machine.')}

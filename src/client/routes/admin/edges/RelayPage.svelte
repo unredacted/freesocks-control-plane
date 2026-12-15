@@ -111,10 +111,10 @@
     </Card.Content>
   </Card.Root>
 {:else if relayQ.error && !relay}
-  <SectionHeader title={`Origin ${slug}`} {back} />
+  <SectionHeader title={slug} {back} />
   <TechnicalDetails {slug} part="identity" />
 {:else if resolving || !relay}
-  <SectionHeader title={`Origin ${slug}`} {back} />
+  <SectionHeader title={slug} {back} />
   <div class="space-y-3">
     <Skeleton class="h-9 w-full max-w-80" />
     <Skeleton class="h-40 w-full" />
