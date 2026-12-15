@@ -1,6 +1,16 @@
 <script lang="ts">
-  // The index links into a single mounted editor. Searching inside a topic
-  // leaves the editor mounted until the operator follows a result.
+  /**
+   * Settings (`/admin/servers/settings`): ONE page for every knob. Without a
+   * group it shows one search, the Common lines (settings/EverydaySettings.svelte,
+   * each saving on its own) and then the topic groups (settings/groups.ts) as a
+   * list; `?group=` opens one topic's editor, which saves a section at a time.
+   * The search (`?q=`, `?changed=1`) covers the Common lines and every group.
+   * `?field=` opens what holds a knob: a Common line (scrolled to and marked) or
+   * its group's section. The old `/settings/advanced` redirects here.
+   *
+   * The index links into a single mounted editor. Searching inside a topic
+   * leaves the editor mounted until the operator follows a result.
+   */
   import ChevronRight from '@lucide/svelte/icons/chevron-right';
   import Search from '@lucide/svelte/icons/search';
   import { router } from '@client/stores/router.svelte';
@@ -35,7 +45,14 @@
   import NamesAdvanced from './settings/NamesAdvanced.svelte';
   import SniSettings from './settings/SniSettings.svelte';
   import SniSwitches from './settings/SniSwitches.svelte';
-  import { EVERYDAY, EVERYDAY_IDS, everydayMatches, isEverydayField } from './settings/everyday';
+  import EverydaySettings from './settings/EverydaySettings.svelte';
+  import {
+    COMMON_LABEL,
+    EVERYDAY,
+    EVERYDAY_IDS,
+    everydayMatches,
+    isEverydayField,
+  } from './settings/everyday';
   import { CENSORED_LIST_USES } from './countries/censored';
   import CountryBudgets from './settings/CountryBudgets.svelte';
   import TrustCounts from './settings/TrustCounts.svelte';
@@ -78,7 +95,7 @@
   const sni = sniConfigQuery();
 
   const families = $derived(config.data?.families ?? []);
-  // Everyday's lines are not here (a search names them, with a link).
+  // The Common lines are drawn by EverydaySettings (a search names them, with a link).
   const entries = $derived(settingEntries(families).filter((e) => !EVERYDAY_IDS.has(e.id)));
   // A country's own replacement budget: one number per listed country, blank = the fleet's.
   const censoredCountries = $derived(config.data?.censoredCountries ?? []);
@@ -87,14 +104,18 @@
   const changedParam = searchParam('changed');
   const fieldParam = searchParam('field');
   const qParam = searchParam('q');
-  const changedOnly = $derived(changedParam.value === '1');
+  // A `?field=` that is a Common line opens the page itself, with no filter over it.
+  const commonField = $derived(isEverydayField(fieldParam.value));
+  const changedOnly = $derived(!commonField && changedParam.value === '1');
   const field = $derived(
     entries.find(
       (e) => e.id === fieldParam.value.replace(/^edge\./, '') || e.key === fieldParam.value,
     ),
   );
   const group = $derived(
-    field?.group ?? (qParam.value || changedOnly ? ALL_GROUPS : parseGroup(groupParam.value)),
+    commonField
+      ? ALL_GROUPS
+      : (field?.group ?? (qParam.value || changedOnly ? ALL_GROUPS : parseGroup(groupParam.value))),
   );
   const topics = $derived(group === ALL_GROUPS ? [] : topicsFor(group, entries));
   const selected = $derived(topics.find((t) => field && t.ids.includes(field.id)) ?? topics[0]);
@@ -108,7 +129,7 @@
     void router.search;
     localSearch = '';
   });
-  const query = $derived(group === ALL_GROUPS ? qParam.value : localSearch);
+  const query = $derived(group === ALL_GROUPS ? (commonField ? '' : qParam.value) : localSearch);
   const searching = $derived(query.trim() !== '');
   function setQuery(q: string) {
     if (group !== ALL_GROUPS) localSearch = q;
@@ -140,7 +161,11 @@
         !changedOnly ||
         (r.kind === 'sni'
           ? sni.data?.config.enabled
-          : 'path' in r && changedFromDefault(form.base, defaults, [r.path])),
+          : changedFromDefault(form.base, defaults, [
+              ...('path' in r ? [r.path] : []),
+              // A line that covers a topic knob (automation: `autoRotate`) is changed with it.
+              ...(r.covers ?? []),
+            ])),
     ),
   );
   const matches = $derived(view.total + onEveryday.length);
@@ -153,7 +178,8 @@
     const current = groupParam.value;
     if (!raw || !config.data) return;
     if (isEverydayField(raw)) {
-      untrack(() => router.navigate(edgesPaths.settings({ field: raw }), { replace: true }));
+      if (current || qParam.value || changedParam.value)
+        untrack(() => setSearchParams({ group: null, q: null, changed: null }));
       return;
     }
     if (!field) return;
@@ -362,7 +388,7 @@
         class="text-primary underline underline-offset-4"
       >
         Turn on reachability checks
-      </Link> on Everyday to use these settings.
+      </Link> under Common to use these settings.
     </p>
   {/if}
   {#if anyShown(PROBE_SOURCE_FIELDS)}
@@ -643,7 +669,7 @@
 {#if group !== ALL_GROUPS}
   <PageHeader
     title={group === 'snis' ? 'SNI settings' : groupLabel(group)}
-    back={{ href: edgesPaths.advancedSettings(), label: 'Advanced settings' }}
+    back={{ href: edgesPaths.settings(), label: 'Settings' }}
     class="mb-3"
   >
     {#snippet meta()}
@@ -656,9 +682,9 @@
     {/snippet}
   </PageHeader>
 {:else}
-  <PageHeader title="Advanced settings" class="mb-3">
+  <PageHeader title="Settings" class="mb-3">
     {#snippet meta()}<span>
-        Choose a topic or search all settings, including Everyday.
+        Search every setting. The common ones come first, then each topic.
       </span>{/snippet}
   </PageHeader>
 {/if}
@@ -720,7 +746,7 @@
           )}
         >
           {#if onEveryday.length}
-            <h2 class="bg-muted/40 m-0 px-4 py-2 text-[13px] font-semibold">Everyday</h2>
+            <h2 class="bg-muted/40 m-0 px-4 py-2 text-[13px] font-semibold">{COMMON_LABEL}</h2>
             {#each onEveryday as r (r.id)}
               {@render result(r.id, r.label, r.hint)}
             {/each}
@@ -745,6 +771,8 @@
         </div>
       {/if}
     {:else if group === ALL_GROUPS}
+      <div class="pt-2"><EverydaySettings /></div>
+      <h2 class="m-0 pt-4 text-base font-semibold">Topics</h2>
       <nav aria-label="Settings topics" class="bg-card divide-y overflow-hidden rounded-xl border">
         {#each view.groups as g (g)}
           {@const n = view.counts[g]}

@@ -94,7 +94,7 @@
         {waits}
         {#if !preferSwitch}
           <Link
-            href={edgesPaths.settings({ section: 'lists' })}
+            href={edgesPaths.settings({ field: listsOn ? 'lists.preferNames' : 'lists.enabled' })}
             class="underline underline-offset-2"
           >
             Open Settings.

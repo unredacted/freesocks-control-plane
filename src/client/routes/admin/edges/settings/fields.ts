@@ -34,10 +34,10 @@ export const BASIC_SWITCHES: Field[] = inGroup('automatic', [
   {
     kind: 'switch',
     path: 'enabled',
-    keywords: ['automation', 'master switch', 'detector'],
-    label: 'Address automation',
+    keywords: ['automation', 'master switch', 'detector', 'address automation'],
+    label: 'Block detector',
     helper:
-      'On: the block detector runs and automatic actions may happen. Off: only what you start by hand.',
+      'On: suspected blocks show under Action needed. Off: only what you start by hand. Automatically replace blocked addresses, under Common, turns this on and off with it. On alone, FCP only watches.',
   },
   {
     kind: 'switch',
@@ -94,18 +94,18 @@ export const BASIC_NUMBERS: Field[] = inGroup('automatic', [
     kind: 'number',
     path: 'standbyPerRelay',
     keywords: ['spare', 'standby', 'reserve'],
-    label: 'Spares per node',
+    label: 'Spare addresses per node',
     unit: 'addresses',
     helper: 'Ready addresses kept spare so a replacement is instant. Each one is billed.',
   },
   {
     kind: 'number',
     path: 'standbyPerListener',
-    keywords: ['spare', 'standby', 'transport'],
-    label: 'Spares per transport',
+    keywords: ['spare', 'standby', 'transport', 'spares per transport'],
+    label: 'Extra spares per transport',
     unit: 'addresses',
     helper:
-      'Ready addresses per deployed transport, on top of the spares per node. Automatic replacement sets this to 1. Each one is billed.',
+      'Ready addresses per deployed transport, on top of Spare addresses per node under Common. Turning on automatic replacement sets this to 1 unless the app check is ready. Each one is billed.',
   },
   {
     kind: 'number',
@@ -127,7 +127,7 @@ export const BASIC_NUMBERS: Field[] = inGroup('automatic', [
     kind: 'number',
     path: 'drainMinutes',
     keywords: ['retiring', 'destroy', 'replaced address'],
-    label: 'Retiring time',
+    label: 'Retiring time of a replaced address',
     unit: 'min',
     helper:
       'How long a replaced address keeps serving members before it is destroyed. Billed while it is retiring.',
@@ -173,11 +173,11 @@ export const REPLACEMENT_FIELDS: Field[] = inGroup('replacement', [
   {
     kind: 'number',
     path: 'burnedDrainMinutes',
-    keywords: ['blocked', 'drain'],
+    keywords: ['blocked', 'drain', 'retiring'],
     label: 'Retiring time of a blocked address',
     unit: 'min',
     helper:
-      'A blocked address stays this long for members outside the blocking country who have not refreshed. 0 destroys it at once.',
+      'A blocked address stays this long for members outside the blocking country who have not refreshed. 0 destroys it at once. A replaced address that is not blocked uses the retiring time under Common.',
   },
   {
     kind: 'number',

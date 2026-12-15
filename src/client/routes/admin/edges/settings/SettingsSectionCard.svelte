@@ -28,6 +28,7 @@
     type FlatConfig,
   } from './configDiff';
   import { ALL_FIELDS } from './fields';
+  import { minutesWords } from './minutes';
   import type { ConfigForm } from './form.svelte';
 
   interface Props {
@@ -128,11 +129,15 @@
   <PendingChanges
     label={scope && scope !== title ? `${scope} / ${title}` : title}
     changes={[
-      ...changes.map((c) => ({
-        label: ALL_FIELDS.find((f) => f.path === c.display)?.label ?? c.display,
-        from: formatConfigValue(c.from),
-        to: formatConfigValue(c.to),
-      })),
+      ...changes.map((c) => {
+        const f = ALL_FIELDS.find((x) => x.path === c.display);
+        // A knob in minutes reads as hours from 120 on, as in its field.
+        const words = (v: unknown) =>
+          f?.kind === 'number' && f.unit === 'min' && typeof v === 'number'
+            ? minutesWords(v)
+            : formatConfigValue(v);
+        return { label: f?.label ?? c.display, from: words(c.from), to: words(c.to) };
+      }),
       ...(extraChanges?.lines ?? []).map((label) => ({ label })),
     ]}
     {invalid}

@@ -31,11 +31,12 @@
  *   `?settings=1` redirect)
  *   /admin/servers/providers[/:id]                  Providers (`?add=1`), one account (`?tab=`)
  *   /admin/servers/providers/templates              Providers -> All templates
- *   /admin/servers/settings                         Settings -> Everyday: about fifteen switches, one line
- *                                                   each (`?field=` marks one)
- *   /admin/servers/settings/advanced                Settings -> Advanced: every other knob, in folded
- *                                                   groups (`?group=`, `?q=`, `?changed=1`, `?field=`),
+ *   /admin/servers/settings                         Settings: one search over every knob, the Common lines
+ *                                                   first (about fifteen switches, one line each), then the
+ *                                                   topic groups (`?group=` opens one, `?q=`, `?changed=1`,
+ *                                                   `?field=` opens the line or group that holds a knob),
  *                                                   with Countries and SNIs among them
+ *   (the old `/settings/advanced` redirects here with its query)
  *
  * The old `/admin/edges/...` addresses redirect (../../servers/lib/legacyRoutes.ts).
  *
@@ -53,7 +54,6 @@ import {
   type LegacySettingsSection,
   type SettingsGroupId,
 } from '../settings/groups';
-import { isEverydayField } from '../settings/everyday';
 
 export const RELAY_TABS = ['overview', 'edges', 'listeners', 'rotations', 'probes'] as const;
 export type RelayTab = (typeof RELAY_TABS)[number];
@@ -67,7 +67,6 @@ export type EdgesRoute =
   | { page: 'templates' }
   | { page: 'reachability' }
   | { page: 'settings' }
-  | { page: 'settingsAdvanced' }
   | { page: 'names' }
   | { page: 'family'; slug: string }
   | { page: 'sniLists' }
@@ -88,7 +87,6 @@ export const EDGES_ROUTES = [
   [`${R}/providers/templates`, 'templates'],
   [`${R}/providers/:id`, 'provider'],
   [`${R}/settings`, 'settings'],
-  [`${R}/settings/advanced`, 'settingsAdvanced'],
   [`${R}/snis`, 'names'],
   [`${R}/snis/lists`, 'sniLists'],
   [`${R}/snis/lists/:slug`, 'family'],
@@ -189,25 +187,21 @@ export const edgesPaths = {
   reachability: (params?: { source?: string; target?: string; range?: string }) =>
     withSearch(`${R}/countries/reachability`, params),
   /**
-   * Settings. Everyday (`/settings`) without params or with a `field` that is one of
-   * its rows (settings/everyday.ts); otherwise Advanced (`/settings/advanced`): one
-   * `group` open, a `field` to scroll to, or a search `q`. An old card name
-   * (`section`) opens the group that holds it now.
+   * Settings: the Common lines and the topic index without params; one `group`
+   * open, a `field` to scroll to (a Common line, or the group that holds it), or
+   * a search `q`. An old card name (`section`) opens the group that holds it now.
    */
   settings: (params?: {
     group?: SettingsGroupId;
     field?: string;
     q?: string;
     section?: LegacySettingsSection;
-  }) => {
-    const group = params?.group ?? groupOfSection(params?.section);
-    const field = params?.field;
-    if (!group && !params?.q && (!field || isEverydayField(field)))
-      return withSearch(`${R}/settings`, { field });
-    return withSearch(`${R}/settings/advanced`, { group, field, q: params?.q });
-  },
-  /** Settings -> Advanced, every group folded. */
-  advancedSettings: () => `${R}/settings/advanced`,
+  }) =>
+    withSearch(`${R}/settings`, {
+      group: params?.group ?? groupOfSection(params?.section),
+      field: params?.field,
+      q: params?.q,
+    }),
   /** The SNIs tab: every SNI from one country (`country`), one open in its sheet (`sni`). */
   names: (params?: { country?: string | null; sni?: string | null }) =>
     withSearch(`${R}/snis`, params),
@@ -225,7 +219,7 @@ export const edgesPaths = {
    * The Countries tab: a card per censored country and every address against
    * every country (`all: '1'` shows every row), and one country in full (`tab`
    * picks one of its tabs, ../countries/sections.ts; Overview when left out). The
-   * censored-country list and Delivery are under Settings -> Advanced -> Countries.
+   * censored-country list and Delivery are the Countries group of Settings.
    */
   countries: (params?: { all?: string | null }) => withSearch(`${R}/countries`, params),
   country: (code: string, params?: { tab?: string | null }) =>

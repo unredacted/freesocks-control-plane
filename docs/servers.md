@@ -37,9 +37,9 @@ Outline has nothing to observe and answers `servers.unsupported_backend`.
 | `servers.manage.observe` | FCP makes no additional backend call.                       | Each capable backend is read at the tail of the backend healthcheck (10 min). |
 | `servers.manage.enabled` | Every management write refuses (`servers.manage_disabled`). | Writes are accepted, subject to the gates under § Writes.                     |
 
-Turning either off never hands ownership of anything back to another writer. Both are the
-Backends lines of Settings -> Everyday ("Refresh every ten minutes", "Allow changes
-from here"); Nodes and the Egress routes card say when one is off, with a link there.
+Turning either off never hands ownership of anything back to another writer. Both are
+Backends lines of Settings' Common lines ("Refresh every ten minutes", "Allow changes
+from here"); Nodes and the Egress routes tab say when one is off, with a link there.
 
 ## Observation
 
@@ -1198,7 +1198,7 @@ this schema refuses those rows.
 Some sites refuse datacenter addresses (Google among them: Gemini fails from a node's own
 address). Egress routes send an admin-chosen list of sites from **Freedom** transports out
 through a local **Cloudflare WARP** proxy on each node instead (`convex/egress.ts`,
-`lib/backend/egressRoute.ts`, `lib/egressConfig.ts`; card: Settings -> Backends ->
+`lib/backend/egressRoute.ts`, `lib/egressConfig.ts`; tab: Settings -> Backends ->
 **Egress routes**). Everything ships dormant. Privacy modes never use it: only modes whose
 catalog family is `freedom` are ever routed or provisioned, as an invariant of the code.
 
@@ -2133,14 +2133,14 @@ The paths are spelled only in `src/client/routes/admin/servers/lib/routes.ts` (t
 pages) and `src/client/routes/admin/edges/lib/routes.ts` (the pages that came from the old Edges
 section, docs/edges.md "Admin section"):
 
-| Tab       | Path                                                                                                                                                                                                 | What                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Overview  | `/admin/servers`                                                                                                                                                                                     | Below ("The Overview"): verdict, figures, ONE Action needed list, nodes, countries, Getting started (`?protect=1`: Front a node, `?run=<id>`: its Run step, `?account=new`: Add a provider account).                                                                                                                                                                                                                                                                                                                                    |
-| Nodes     | `/admin/servers/nodes[?backend=<slug>][&show=][&sort=][&columns=technical][&add=backend]`                                                                                                            | Below. Every node of every backend in one table, worst first, above the backend list. **Technical details** (View menu) is the old All origins. An origin's details are at `/admin/servers/origins/<slug>/details`.                                                                                                                                                                                                                                                                                                                     |
-| Countries | `/admin/servers/countries[/<CC>][?tab=]`, `/admin/servers/countries/reachability`, `/admin/servers/countries/lists`                                                                                  | Sub-views Countries, Reachability and Country lists (below, "Countries and Reachability").                                                                                                                                                                                                                                                                                                                                                                                                                                              |
-| SNIs      | `/admin/servers/snis[?country=][&sni=]`, `/admin/servers/snis/lists[/<slug>]`                                                                                                                        | **SNIs**: Action needed, then every SNI seen from one country as Preferred / Usable / Blocked, one pill each, a cell per censored country (`?sni=` opens one in a sheet). **SNI lists**: each list as a card with the transports using it, and one list's page. Over both: Find more SNIs (`?find=1[&list=\|&network=]`, a step dialog) (the SNI settings are a group of Settings -> Advanced). The old `/snis/ports`, `/snis/find[/<network>]`, `/snis/settings`, `/snis/checks` and `?settings=1` redirect. docs/edges.md "The page". |
-| Providers | `/admin/servers/providers[/<id>]`, `/admin/servers/providers/templates`                                                                                                                              | Account cards (pill, In use with spares, this month against its limit; `?add=1` adds one, `?front=1&account=` makes a test address), one account (`?tab=overview                                                                                                                                                                                                                                                                                                                                                                        | locations | settings`, docs/edges.md), and all templates (under More). |
-| Settings  | `/admin/servers/settings[?field=]`, `/admin/servers/settings/advanced[?group=][&q=][&changed=1][&field=]`, `/admin/servers/settings/backends[?backend=<slug>]`, `/admin/servers/settings/mode-pools` | Sub-views Everyday, Advanced, Backends and Mode pools (below, "Settings").                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| Tab       | Path                                                                                                                                                       | What                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Overview  | `/admin/servers`                                                                                                                                           | Below ("The Overview"): verdict, figures, ONE Action needed list, nodes, countries, Getting started (`?protect=1`: Front a node, `?run=<id>`: its Run step, `?account=new`: Add a provider account).                                                                                                                                                                                                                                                                                                                        |
+| Nodes     | `/admin/servers/nodes[?backend=<slug>][&show=][&sort=][&columns=technical][&add=backend]`                                                                  | Below. Every node of every backend in one table, worst first, above the backend list. **Technical details** (View menu) is the old All origins. An origin's details are at `/admin/servers/origins/<slug>/details`.                                                                                                                                                                                                                                                                                                         |
+| Countries | `/admin/servers/countries[/<CC>][?tab=]`, `/admin/servers/countries/reachability`, `/admin/servers/countries/lists`                                        | Sub-views Countries, Reachability and Country lists (below, "Countries and Reachability").                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| SNIs      | `/admin/servers/snis[?country=][&sni=]`, `/admin/servers/snis/lists[/<slug>]`                                                                              | **SNIs**: Action needed, then every SNI seen from one country as Preferred / Usable / Blocked, one pill each, a cell per censored country (`?sni=` opens one in a sheet). **SNI lists**: each list as a card with the transports using it, and one list's page. Over both: Find more SNIs (`?find=1[&list=\|&network=]`, a step dialog) (the SNI settings are a group of Settings). The old `/snis/ports`, `/snis/find[/<network>]`, `/snis/settings`, `/snis/checks` and `?settings=1` redirect. docs/edges.md "The page". |
+| Providers | `/admin/servers/providers[/<id>]`, `/admin/servers/providers/templates`                                                                                    | Account cards (pill, In use with spares, this month against its limit; `?add=1` adds one, `?front=1&account=` makes a test address), one account (`?tab=overview                                                                                                                                                                                                                                                                                                                                                            | locations | settings`, docs/edges.md), and all templates (under More). |
+| Settings  | `/admin/servers/settings[?group=][&q=][&changed=1][&field=]`, `/admin/servers/settings/backends[?tab=pools\|logging\|egress][&backend=<slug>][&mode=<id>]` | Two sidebar entries: Settings (the Common lines, then the topics, one search) and Backends (four tabs) (below, "Settings").                                                                                                                                                                                                                                                                                                                                                                                                 |
 
 #### The Overview
 
@@ -2226,49 +2226,67 @@ the Overview when something is listed, else Nodes. Its fleet is
 
 #### Settings
 
-The Settings tab has four sub-views, a row of chips under the tab bar
-(`servers/components/SettingsNav.svelte`): **Everyday | Advanced | Backends | Mode pools**.
+The sidebar's Server settings group has two entries, **Settings** and **Backends**.
 
-- **Everyday** (`/admin/servers/settings`, `edges/settings/EverydaySettings.svelte`): about fifteen
-  switches and numbers, one line each (`SettingRow`: the name, one sentence, the control at the
-  right; a number's range is its input's min / max and its message, never words) under small
-  headings: Automation, Checks, What members get, Backends. Which lines are here is ONE list,
-  `edges/settings/everyday.ts` `EVERYDAY` (the owner's pick; change it and nothing else). Each line
-  saves on its own: a switch when flipped, a number on Enter or when the field is left. "Automatically
-  replace blocked addresses" is the one automation switch (`POST edges/automation`) and asks
-  first when turned on; "Pause new address work" asks first (with an optional reason); "Monthly
-  spending limit" reads the provider accounts' caps (`spendSummary`) and links to Providers, as
-  each account sets its own. `?field=<id>` scrolls to a line and marks it: the Overview, Nodes, the
-  Egress card and alerts (`adminPaths.settings({ field })`) link there.
-- **Advanced** (`/admin/servers/settings/advanced`, `edges/EdgesSettings.svelte`) indexes the
-  settings by topic. Search and "Show changed only" link to individual settings, including
-  their Everyday controls. `?group=` opens one topic and `?field=` opens its section, scrolls
-  to the field and marks it. Only the selected editor mounts. For grouped edits the pending
-  bar shows the scope and a preview. Review & save (Ctrl or Command + Enter) lists all changes
-  before submission. A failed save leaves the draft in the editor. Leaving a dirty editor via a
-  tab, link, Back or Forward offers Stay or Discard. Reload and close use the browser’s native
-  warning. Drafts stay in memory and the review never displays write-only values.
-  Two groups came from other tabs: **Countries** (the censored-country list and Delivery,
-  `settings/CensoredCountriesCard.svelte`, `settings/CountryDeliveryCard.svelte`) and **SNIs**
-  (testing new SNIs with FCP's client check, lists with a site per SNI, Checks from inside, Finding
-  SNIs and the numeric `edge.sni.*` knobs: `settings/SniSwitches.svelte`,
-  `settings/CountryChecksCard.svelte`, `settings/NamesAdvanced.svelte`, `settings/SniSettings.svelte`;
-  the SNI lists switch itself is on Everyday). docs/edges.md "Admin section".
-- **Backends** (`/admin/servers/settings/backends`, `servers/BackendsPage.svelte`): one compact card
-  per backend keys are issued on (`servers/components/BackendSettingsCard.svelte`, the shape of
-  its card on Nodes; words `servers/lib/backendSettingsWords.ts`): its name with the health check's
-  pill (Reached, Check is late, Not reached, Not checked yet, Switched off), one line (type, place,
-  keys, priority, round trip), Edit, Its nodes and, for a Remnawave backend, its **Mode groups**
-  opening under the card (the same card as on Nodes); Remove is under More. **Add a backend** is the
-  step dialog Nodes opens. Under the cards, "For every backend": the node logging privacy check and
-  the egress routes. `?backend=<slug>` marks one card and brings it into view.
-- **Mode pools** (`/admin/servers/settings/mode-pools`, `servers/PoolsPage.svelte`) shows group
-  counts by backend. Both pages accept `?mode=<slug>` to focus a mode. Backend setup normally
-  adds the groups. To replace a pool for future keys, choose groups from the backend inventory
-  or paste UUIDs. Review all changed pools together. Blank fields keep existing assignments.
-  Pool contents are write-only. The inventory and node load identify groups and link to
-  backend settings and node transports, but cannot reveal the saved list for a mode.
-  Removing Xray from a mode keeps the pool for reuse if Xray is selected again.
+- **Settings** (`/admin/servers/settings`, `edges/EdgesSettings.svelte`) is ONE page for every
+  knob: one search, then the **Common** lines, then the **Topics** list.
+  - **Common** (`edges/settings/EverydaySettings.svelte`, drawn on the page): about fifteen
+    switches and numbers, one line each (`SettingRow`: the name, one sentence, the control at the
+    right; a number's range is its input's min / max and its message, never words) under small
+    headings: Automation, Checks, What members get, Backends. Which lines are here is ONE list,
+    `edges/settings/everyday.ts` `EVERYDAY` (the owner's pick; change it and nothing else). Each
+    line saves on its own: a switch when flipped, a number on Enter or when the field is left.
+    "Automatically replace blocked addresses" is the one automation switch (`POST
+edges/automation`) and asks first when turned on; "Pause new address work" asks first (with an
+    optional reason); "Monthly spending limit" reads the provider accounts' caps (`spendSummary`)
+    and links to Providers, as each account sets its own.
+  - **Topics** (`edges/settings/groups.ts`): each opens its editor at `?group=`. Only the selected
+    editor mounts. For grouped edits the pending bar shows the scope and a preview. Review & save
+    (Ctrl or Command + Enter) lists all changes before submission. A failed save leaves the draft
+    in the editor. Leaving a dirty editor via a tab, link, Back or Forward offers Stay or Discard.
+    Reload and close use the browser's native warning. Drafts stay in memory and the review never
+    displays write-only values. Two groups came from other tabs: **Countries** (the
+    censored-country list and Delivery, `settings/CensoredCountriesCard.svelte`,
+    `settings/CountryDeliveryCard.svelte`) and **SNIs** (testing new SNIs with FCP's client check,
+    lists with a site per SNI, Checks from inside, Finding SNIs and the numeric `edge.sni.*` knobs:
+    `settings/SniSwitches.svelte`, `settings/CountryChecksCard.svelte`,
+    `settings/NamesAdvanced.svelte`, `settings/SniSettings.svelte`; the SNI lists switch itself is a
+    Common line). docs/edges.md "Admin section".
+  - **Search** (`?q=`) and "Show changed only" (`?changed=1`) list matches from the Common lines
+    first, then by topic, each linking to its control. `?field=<id>` opens what holds a knob: a
+    Common line is scrolled to and marked (the Overview, Nodes, the Egress tab and alerts,
+    `adminPaths.settings({ field })`, link there), any other knob opens its group's section,
+    scrolled to and marked.
+  - **Each knob shows once.** A Common line's knob is in no topic (`EVERYDAY_IDS`, including what a
+    line `covers`: the automation line covers `edge.autoRotate`). Where two knobs look alike, the
+    names say which is which: "Spare addresses per node" (Common, `standbyPerRelay`) and "Extra
+    spares per transport" (Automatic work, `standbyPerListener`); "Retiring time of a replaced
+    address" (Common, `drainMinutes`) and "Retiring time of a blocked address" (Replacement timing,
+    `burnedDrainMinutes`). "Block detector" (Automatic work, `edge.enabled`) is set together with
+    automatic replacement by the Common switch; on alone it only watches.
+  - **Long minutes read as hours.** A knob stored in minutes whose stored value is 120 or more is
+    shown and typed in hours (`edges/settings/minutes.ts`: 1440 min reads 24 h, up to two
+    decimals); what is stored is unchanged, and the unit follows the stored value, never the text
+    being typed. The pending changes and the "Changed, Default" notes speak the same way.
+- **Backends** (`/admin/servers/settings/backends`, `servers/BackendsSettings.svelte`): four tabs,
+  `?tab=` on the same page (`BACKENDS_TABS` in `servers/lib/routes.ts`):
+  - **Backends** (`servers/BackendsPage.svelte`): one compact card per backend keys are issued on
+    (`servers/components/BackendSettingsCard.svelte`, the shape of its card on Nodes; words
+    `servers/lib/backendSettingsWords.ts`): its name with the health check's pill (Reached, Check
+    is late, Not reached, Not checked yet, Switched off), one line (type, place, keys, priority,
+    round trip), Edit, Its nodes and, for a Remnawave backend, its **Mode groups** opening under
+    the card (the same card as on Nodes); Remove is under More. **Add a backend** is the step
+    dialog Nodes opens. `?backend=<slug>` marks one card and brings it into view.
+  - **Mode pools** (`?tab=pools`, `servers/PoolsPage.svelte`) shows group counts by backend.
+    `?mode=<slug>` focuses a mode (Connection modes links there). Backend setup normally adds the
+    groups. To replace a pool for future keys, choose groups from the backend inventory or paste
+    UUIDs. Review all changed pools together. Blank fields keep existing assignments. Pool
+    contents are write-only. The inventory and node load identify groups and link to backend
+    settings and node transports, but cannot reveal the saved list for a mode. Removing Xray
+    from a mode keeps the pool for reuse if Xray is selected again.
+  - **Logging privacy** (`?tab=logging`, `servers/components/LoggingPrivacyCard.svelte`) and
+    **Egress routes** (`?tab=egress`, `servers/components/EgressRoutesCard.svelte`): what holds for
+    every backend.
 
 #### Add a node
 
@@ -2345,15 +2363,18 @@ rule: the whole old `/admin/edges/...` tree, `/admin/backend-servers`, `/admin/r
 `/admin/servers/pools`, a country's old `?section=` (now `?tab=`), and the old `?instance=` (now
 `?backend=`). `/admin/servers?instance=X` (the root used to be Nodes) lands on
 `/admin/servers/nodes?backend=X`. The SNIs tab's old views: `/admin/servers/snis/ports` lands on
-SNI lists, `/admin/servers/snis/settings`, `/snis/checks` and `/snis?settings=1` on Settings ->
-Advanced's SNIs group, `/admin/servers/countries?manage=1` on its Countries group,
+SNI lists, `/admin/servers/snis/settings`, `/snis/checks` and `/snis?settings=1` on Settings'
+SNIs group, `/admin/servers/countries?manage=1` on its Countries group,
 `/admin/servers/snis/find[/<network>]` (and the older
 `/admin/edges/find-names[/<network>]`) on Find more SNIs (`?find=1[&network=]`). The alerts' own
 link to Find more (`convex/lib/alertMessages.ts` `adminPaths.findNames`) spells the new address.
-The old one-page Settings: `?group=`, `?q=`, `?changed=1`, a `?field=` that is no Everyday line and
-an old `?section=` land on Advanced (same query); `?group=maintenance` and `?section=maintenance`
-(the old Maintenance card, and the alerts' Resume link sent before the move) land on Everyday's
-pause line.
+Settings was two pages for a while (Everyday and Advanced): `/admin/servers/settings/advanced`
+lands on `/admin/servers/settings` with the same query. An old `?section=` (the one-page Settings
+before that) opens the group that holds it; `?group=maintenance` and `?section=maintenance` (the
+old Maintenance card, and the alerts' Resume link sent before the move) land on the Common pause
+line. `/admin/servers/settings/mode-pools` (and the older `/admin/servers/pools`,
+`/admin/remnawave`) land on Backends `?tab=pools`; `?tools=global` (logging and egress once shown
+under the backend list) lands on `?tab=logging`.
 
 #### Countries and Reachability
 
@@ -2375,8 +2396,8 @@ The Countries tab has three sub-views, a row of chips under the tab bar
   is the most networks one check round reached over the published addresses. History bars
   come from `GET probes/history`. Counts are covered by
   `convex/edgeCountryView.test.ts` ("one count") and `edges/countries/countriesWords.test.ts`.
-- **The censored-country list and Delivery** are the Countries group of Settings -> Advanced
-  (`/admin/servers/settings/advanced?group=countries`): one line under the cards ("Which countries
+- **The censored-country list and Delivery** are the Countries group of Settings
+  (`/admin/servers/settings?group=countries`): one line under the cards ("Which countries
   are censored, and how members there get keys. Settings") and the header's More menu lead there,
   as does every "edit the list" link elsewhere. The old `?manage=1` redirects.
 - **One country** (`edges/countries/CountryPage.svelte`, `?tab=`): a header (flag, name, pill, one

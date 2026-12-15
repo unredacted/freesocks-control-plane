@@ -13,7 +13,7 @@
    *     resolve_quarantine  -> origin page ?tab=rotations&rotation=<id>
    *     look_at_host        -> origin page ?tab=listeners&listener=<key>
    *     open_account        -> /admin/servers/providers/<id>
-   *     open_settings       -> /admin/servers/settings
+   *     open_settings       -> /admin/servers/settings?field=<the knob the item is about>
    *   server calls, handed to `onAction` (after a ConfirmDialog for the billable /
    *   disruptive ones: publish, provision, rotate, thaw, rebalance; none for
    *   qualify_front, test_credentials, verify_endpoint, require_edges):

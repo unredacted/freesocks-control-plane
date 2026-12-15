@@ -3,6 +3,7 @@ import {
   EVERYDAY,
   EVERYDAY_HEADINGS,
   EVERYDAY_IDS,
+  commonRowOf,
   everydayMatches,
   isEverydayField,
   spendLimitWords,
@@ -56,14 +57,32 @@ describe('the Everyday list', () => {
   });
 });
 
-describe('Advanced leaves Everyday out', () => {
-  test('a knob on Everyday is in no Advanced group, the rest stay', () => {
-    const advanced = settingEntries().filter((e) => !EVERYDAY_IDS.has(e.id));
-    for (const e of advanced) expect(EVERYDAY_IDS.has(e.id)).toBe(false);
-    expect(advanced.some((e) => e.id === 'drainMinutes')).toBe(false);
-    expect(advanced.some((e) => e.id === 'burnedDrainMinutes')).toBe(true);
-    // The finer automation switches stay under Advanced.
-    expect(advanced.some((e) => e.id === 'autoRotate')).toBe(true);
+describe('the topic groups leave the Common lines out', () => {
+  test('a knob on a Common line is in no topic group, the rest stay', () => {
+    const topics = settingEntries().filter((e) => !EVERYDAY_IDS.has(e.id));
+    expect(topics.some((e) => e.id === 'drainMinutes')).toBe(false);
+    expect(topics.some((e) => e.id === 'burnedDrainMinutes')).toBe(true);
+    // The automation line sets automatic replacement: no topic shows it again.
+    expect(topics.some((e) => e.id === 'autoRotate')).toBe(false);
+    // The block detector keeps its own line (on alone, FCP only watches).
+    expect(topics.find((e) => e.id === 'enabled')?.label).toBe('Block detector');
+    expect(topics.some((e) => e.id === 'standbyPerListener')).toBe(true);
+  });
+
+  test('every knob reads once: no topic entry has the name of a Common line', () => {
+    const common = new Set(EVERYDAY.map((r) => r.label.toLowerCase()));
+    const topics = settingEntries().filter((e) => !EVERYDAY_IDS.has(e.id));
+    for (const e of topics) expect(common.has(e.label.toLowerCase()), e.id).toBe(false);
+    // The two of a kind say which is which.
+    const label = (id: string) => settingEntries().find((e) => e.id === id)?.label;
+    expect(EVERYDAY.find((r) => r.id === 'drainMinutes')?.label).toBe(
+      'Retiring time of a replaced address',
+    );
+    expect(label('burnedDrainMinutes')).toBe('Retiring time of a blocked address');
+    expect(EVERYDAY.find((r) => r.id === 'standbyPerRelay')?.label).toBe(
+      'Spare addresses per node',
+    );
+    expect(label('standbyPerListener')).toBe('Extra spares per transport');
   });
 
   test('isEverydayField routes a deep link', () => {
@@ -72,11 +91,16 @@ describe('Advanced leaves Everyday out', () => {
     expect(isEverydayField('burnedDrainMinutes')).toBe(false);
     expect(isEverydayField('')).toBe(false);
     expect(isEverydayField(null)).toBe(false);
+    // A knob a line covers opens that line.
+    expect(isEverydayField('autoRotate')).toBe(true);
+    expect(commonRowOf('edge.autoRotate')?.id).toBe('automation');
+    expect(commonRowOf('enabled')).toBeNull();
   });
 
   test('a search over Advanced names the Everyday lines it also matches', () => {
     expect(everydayMatches('retiring').map((r) => r.id)).toEqual(['drainMinutes']);
     expect(everydayMatches('changes from here').map((r) => r.id)).toEqual([ENTRY_IDS.panelChanges]);
+    expect(everydayMatches('autoRotate').map((r) => r.id)).toEqual(['automation']);
     expect(everydayMatches('')).toEqual([]);
     expect(everydayMatches('nothing matches this')).toEqual([]);
   });

@@ -3,7 +3,7 @@
  * `/admin/servers`, with shared navigation (components/ServersNav.svelte):
  *
  *   Overview | Nodes | Countries | SNIs | Providers
- *   Server settings: Everyday | Advanced | Backends | Mode pools
+ *   Server settings: Settings | Backends
  *
  * This file spells the section's own pages; the pages that came from the old
  * Edges section are spelled in ../../edges/lib/routes.ts (same root).
@@ -15,9 +15,11 @@
  *                                                   `front=1` the protect sheet (`backend`, `node` preset it), `run` a run's progress
  *   /admin/servers/nodes/:uuid[?backend=<slug>][&test=<edgeId>]
  *                                                   one node: its machine, activation and edges
- *   /admin/servers/settings/backends[?backend=<slug>]
- *                                                   Settings -> Backends: the backend servers FCP issues keys on
- *   /admin/servers/settings/mode-pools              Settings -> Mode pools: which mode groups each connection mode issues into
+ *   /admin/servers/settings/backends[?tab=pools|logging|egress][&backend=<slug>][&mode=<id>]
+ *                                                   Settings -> Backends, in tabs: Backends (the backend servers FCP
+ *                                                   issues keys on; `backend` marks one), Mode pools (which mode
+ *                                                   groups each connection mode issues into; `mode` opens one),
+ *                                                   Logging privacy and Egress routes (what holds for every backend)
  *
  * Old addresses keep working: legacyRoutes.ts maps them here.
  */
@@ -53,13 +55,20 @@ export const serversPaths = {
       .join('&');
     return `${SERVERS_ROOT}/nodes${qs ? `?${qs}` : ''}`;
   },
-  /** Settings -> Backends; `backend` brings one backend server's row into view. */
-  backends: (opts: { backend?: string; globalTools?: boolean } = {}) => {
-    const base = withBackend(`${SERVERS_ROOT}/settings/backends`, opts.backend);
-    return opts.globalTools ? base + (opts.backend ? '&' : '?') + 'tools=global' : base;
+  /**
+   * Settings -> Backends: `tab` one of its tabs (Backends when left out),
+   * `backend` brings one backend server's row into view.
+   */
+  backends: (opts: { backend?: string; tab?: BackendsTab } = {}) => {
+    const qs = [
+      opts.tab && opts.tab !== 'backends' ? `tab=${opts.tab}` : '',
+      opts.backend ? `backend=${encodeURIComponent(opts.backend)}` : '',
+    ].filter(Boolean);
+    return `${SERVERS_ROOT}/settings/backends${qs.length ? `?${qs.join('&')}` : ''}`;
   },
-  /** Settings -> Mode pools. */
-  pools: () => `${SERVERS_ROOT}/settings/mode-pools`,
+  /** Settings -> Backends -> Mode pools; `mode` opens one connection mode's pool. */
+  pools: (mode?: string) =>
+    `${SERVERS_ROOT}/settings/backends?tab=pools${mode ? `&mode=${encodeURIComponent(mode)}` : ''}`,
   /** Set up FCP (`/admin/setup`); `step` opens it at a step, else it resumes where it stopped. */
   setup: (step?: 'connect' | 'members' | 'setup' | 'node' | 'reach' | 'done') =>
     `/admin/setup${step ? `?step=${step}` : ''}`,
@@ -72,6 +81,12 @@ export const serversPaths = {
   },
 };
 
+/** The tabs of Settings -> Backends (`?tab=`), in order. */
+export const BACKENDS_TABS = ['backends', 'pools', 'logging', 'egress'] as const;
+export type BackendsTab = (typeof BACKENDS_TABS)[number];
+export const parseBackendsTab = (raw: string | null | undefined): BackendsTab =>
+  (BACKENDS_TABS as readonly string[]).includes(raw ?? '') ? (raw as BackendsTab) : 'backends';
+
 /** The Servers sidebar destinations, in order. */
 export const SERVERS_TABS = [
   'overview',
@@ -80,24 +95,17 @@ export const SERVERS_TABS = [
   'snis',
   'providers',
   'settings',
-  'advanced',
   'backends',
-  'pools',
 ] as const;
 export type ServersTab = (typeof SERVERS_TABS)[number];
 
 /** The section's own pages (everything else under the root is an Edges page). */
 export type ServersRoute =
-  | { page: 'nodes' }
-  | { page: 'backends' }
-  | { page: 'pools' }
-  | { page: 'node'; uuid: string }
-  | { page: 'not-found' };
+  { page: 'nodes' } | { page: 'backends' } | { page: 'node'; uuid: string } | { page: 'not-found' };
 
 export function resolveServersRoute(pathname: string): ServersRoute {
   if (matchRoute(`${SERVERS_ROOT}/nodes`, pathname)) return { page: 'nodes' };
   if (matchRoute(`${SERVERS_ROOT}/settings/backends`, pathname)) return { page: 'backends' };
-  if (matchRoute(`${SERVERS_ROOT}/settings/mode-pools`, pathname)) return { page: 'pools' };
   const m = matchRoute(`${SERVERS_ROOT}/nodes/:uuid`, pathname);
   if (m) return { page: 'node', uuid: m.params.uuid ?? '' };
   return { page: 'not-found' };
@@ -138,10 +146,7 @@ export function tabOf(r: SectionRoute): ServersTab | undefined {
       return 'providers';
     case 'settings':
     case 'backends':
-    case 'pools':
       return r.route.page;
-    case 'settingsAdvanced':
-      return 'advanced';
     case 'not-found':
       return undefined;
   }

@@ -1,9 +1,11 @@
 <script lang="ts">
   /**
-   * A short number for one Settings -> Everyday line: the input (its range in
+   * A short number for one Common line of Settings: the input (its range in
    * min / max, never in words beside it) and its unit. Saved on Enter or when
    * the field is left, once the text is an in-range number that differs from
    * the stored value; a bad text says why under the line (`error`, bindable).
+   * A value in minutes (`unit` min) of 120 or more is shown and typed in hours
+   * (./minutes.ts); `value`, `bounds` and `onSave` stay in minutes.
    *
    * Props:
    *   id: string                     the input's id (the line's label points at it)
@@ -18,6 +20,7 @@
   import { edgeErrorMessage } from '../lib/edgeErrors';
   import { Input } from '@client/components/ui/input';
   import { parseBounded } from '../lib/number';
+  import { fromHours, hoursBounds, inHours, minutesWords, toHours } from './minutes';
 
   interface Props {
     id: string;
@@ -42,7 +45,14 @@
     onSave,
   }: Props = $props();
 
-  const show = (v: number) => (Number.isFinite(v) ? String(v) : '');
+  // Hours for a long stored minute value; the unit follows what is stored, not the draft.
+  const hours = $derived(unit === 'min' && inHours(value));
+  const shownUnit = $derived(hours ? 'h' : unit);
+  const shownBounds = $derived(hours && bounds ? hoursBounds(bounds) : bounds);
+  const toShown = (v: number) => (hours ? toHours(v) : v);
+  const toStored = (v: number) => (hours ? fromHours(v) : v);
+  const show = (v: number) => (Number.isFinite(v) ? String(toShown(v)) : '');
+  const words = (v: number) => (unit === 'min' ? minutesWords(v) : `${show(v)} ${unit}`);
   // Keep a failed edit independent of refetches until it is retried or discarded.
   let draft = $state<string | null>(null);
   let failure = $state<string | null>(null);
@@ -54,22 +64,25 @@
     failure = null;
   }
 
-  const parsed = $derived(parseBounded(text, { min: bounds?.min, max: bounds?.max }));
+  const parsed = $derived(
+    parseBounded(text, { min: shownBounds?.min, max: shownBounds?.max, integer: !hours }),
+  );
   $effect(() => {
-    dirty = draft !== null && (!parsed.ok || parsed.value !== value || failure !== null);
+    dirty = draft !== null && (!parsed.ok || toStored(parsed.value) !== value || failure !== null);
     error = parsed.ok
       ? failure
-        ? `Save failed. ${failure} Last read value · ${show(value)} ${unit}.`
+        ? `Save failed. ${failure} Last read value · ${words(value)}.`
         : null
       : parsed.message;
   });
 
   async function commit() {
     if (!parsed.ok || saving || disabled) return;
-    if (parsed.value === value) return discard();
+    const next = toStored(parsed.value);
+    if (next === value) return discard();
     saving = true;
     try {
-      await onSave(parsed.value);
+      await onSave(next);
       discard();
     } catch (err) {
       failure = edgeErrorMessage(err);
@@ -82,11 +95,11 @@
 <Input
   {id}
   type="number"
-  inputmode="numeric"
+  inputmode={hours ? 'decimal' : 'numeric'}
   class="h-11 sm:h-8 w-20 text-end tabular-nums"
-  min={bounds?.min}
-  max={bounds?.max}
-  step="1"
+  min={shownBounds?.min}
+  max={shownBounds?.max}
+  step={hours ? '0.01' : '1'}
   value={text}
   disabled={disabled || saving}
   aria-invalid={parsed.ok ? undefined : 'true'}
@@ -106,7 +119,7 @@
     if (e.key === 'Escape') discard();
   }}
 />
-<span class="text-muted-foreground shrink-0 text-[12.5px] whitespace-nowrap">{unit}</span>
+<span class="text-muted-foreground shrink-0 text-[12.5px] whitespace-nowrap">{shownUnit}</span>
 
 {#if failure}
   <div class="flex gap-2 text-xs max-sm:gap-0 max-sm:flex-col">

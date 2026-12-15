@@ -10,6 +10,8 @@ import { edgeConfigQuery, patchEdgeConfig } from '@client/lib/edgesApi';
 import { router } from '@client/stores/router.svelte';
 import { mountWithQuery } from '../../../testing/mountWithQuery';
 import EdgesSettings from './EdgesSettings.svelte';
+import { EVERYDAY } from './settings/everyday';
+import { fieldDomId } from './settings/search';
 
 const loaded = <T>(data: T) => ({
   isPending: false,
@@ -31,6 +33,8 @@ vi.mock('@client/lib/edgesApi', async (importOriginal) => ({
   }),
   freedomPreviewQuery: () => pending(),
   clientCheckStatusQuery: () => pending(),
+  maintenanceQuery: () => pending(),
+  providersQuery: () => pending(),
   deliveryBindingsQuery: () => pending(),
   trustSummaryQuery: () => pending(),
 }));
@@ -80,8 +84,15 @@ async function mount(url: string, view = configView()): Promise<string> {
   return text();
 }
 const text = () => (document.body.textContent ?? '').replace(/\s+/g, ' ');
+// The Common lines are on the page itself; a topic's rows only once it is open.
+const COMMON = new Set(EVERYDAY.map((r) => fieldDomId(r.id)));
+const commonIds = () =>
+  [...document.querySelectorAll('[id^="setting-"]')].filter((el) => COMMON.has(el.id));
+const inCommon = (id: string) => [...COMMON].some((c) => id === c || id.startsWith(`${c}-`));
 const rowIds = () =>
-  [...document.querySelectorAll('[id^="setting-"]')].map((el) => el.id.replace(/^setting-/, ''));
+  [...document.querySelectorAll('[id^="setting-"]')]
+    .filter((el) => !inCommon(el.id))
+    .map((el) => el.id.replace(/^setting-/, ''));
 const topicLinks = () => [
   ...document.querySelectorAll<HTMLAnchorElement>('nav[aria-label="Settings topics"] a'),
 ];
@@ -107,9 +118,12 @@ afterEach(() => {
   document.body.innerHTML = '';
 });
 
-describe('Settings -> Advanced index', () => {
-  test('only the index mounts until a topic is chosen', async () => {
-    const t = await mount('/admin/servers/settings/advanced');
+describe('Settings', () => {
+  test('one page: the Common lines first, then the topics; no topic editor until one is chosen', async () => {
+    const t = await mount('/admin/servers/settings');
+    expect(commonIds()).toHaveLength(EVERYDAY.length);
+    expect(t.indexOf('Common')).toBeLessThan(t.indexOf('Topics'));
+    expect(document.querySelector('#settings-search')).not.toBeNull();
     expect(topicLinks()).toHaveLength(14);
     for (const group of ['automatic', 'countries', 'snis', 'delivery', 'client-check']) {
       expect(
@@ -122,23 +136,33 @@ describe('Settings -> Advanced index', () => {
   });
 
   test('choosing a topic mounts its fields, never unrelated settings', async () => {
-    await mount('/admin/servers/settings/advanced');
+    await mount('/admin/servers/settings');
     topicLinks()[0]!.click();
     flushSync();
-    expect(rowIds()).toContain('autoRotate');
+    expect(commonIds()).toHaveLength(0);
+    // Automatic replacement is a Common line only; the block detector keeps its own line.
+    expect(rowIds()).toContain('enabled');
+    expect(rowIds()).not.toContain('autoRotate');
+    expect(text()).toContain('Block detector');
+    expect(text()).not.toContain('Address automation');
     expect(rowIds()).not.toContain('drainMinutes');
     expect(rowIds()).not.toContain('burnedDrainMinutes');
     expect(rowIds()).not.toContain('detect-windowMinutes');
-    document.querySelector<HTMLAnchorElement>('header a')!.click();
+    const back = document.querySelector<HTMLAnchorElement>('header a')!;
+    expect(back.textContent).toContain('Settings');
+    back.click();
     flushSync();
     expect(rowIds()).toEqual([]);
+    expect(commonIds()).toHaveLength(EVERYDAY.length);
   });
 
-  test('search links to Everyday and Advanced without opening editors', async () => {
-    const t = await mount('/admin/servers/settings/advanced?q=retiring');
+  test('one search finds the Common lines and the topics without opening editors', async () => {
+    const t = await mount('/admin/servers/settings?q=retiring');
     expect(rowIds()).toEqual([]);
+    expect(commonIds()).toHaveLength(0);
+    expect(t).toContain('Common');
     expect(byField('burnedDrainMinutes')?.getAttribute('href')).toBe(
-      '/admin/servers/settings/advanced?field=burnedDrainMinutes',
+      '/admin/servers/settings?field=burnedDrainMinutes',
     );
     expect(byField('drainMinutes')?.getAttribute('href')).toBe(
       '/admin/servers/settings?field=drainMinutes',
@@ -150,7 +174,7 @@ describe('Settings -> Advanced index', () => {
   });
 
   test('the country list and delivery editors have separate entry points', async () => {
-    const t = await mount('/admin/servers/settings/advanced?group=countries');
+    const t = await mount('/admin/servers/settings?group=countries');
     expect(t).toContain('This list also drives the sign-up');
     expect(rowIds()).toEqual(['countries-censored']);
     byField('countries.delivery')!.click();
@@ -160,7 +184,7 @@ describe('Settings -> Advanced index', () => {
 
   test('changed only links to a marked field with a reset and its default', async () => {
     await mount(
-      '/admin/servers/settings/advanced?changed=1',
+      '/admin/servers/settings?changed=1',
       configView({ burnedDrainMinutes: EDGE_DEFAULTS.burnedDrainMinutes + 5 }),
     );
     expect(byField('detect.windowMinutes')).toBeNull();
@@ -172,16 +196,22 @@ describe('Settings -> Advanced index', () => {
     expect(document.querySelector('[aria-label^="Reset Retiring time"]')).toBeTruthy();
   });
 
+  test('changed only shows the Common line that covers a changed knob', async () => {
+    await mount('/admin/servers/settings?changed=1', configView({ autoRotate: true }));
+    expect(byField('automation')?.getAttribute('href')).toBe(
+      '/admin/servers/settings?field=automation',
+    );
+    expect(byField('autoRotate')).toBeNull();
+  });
+
   test('says so when nothing matches', async () => {
-    const t = await mount('/admin/servers/settings/advanced?q=zzzzqqqq');
+    const t = await mount('/admin/servers/settings?q=zzzzqqqq');
     expect(t).toContain('No setting here matches. Try another word.');
     expect(t).toContain('Show every setting');
   });
 
   test('a deep link to a field opens its group and scrolls to it', async () => {
-    await mount(
-      '/admin/servers/settings/advanced?group=probes&q=nothing&field=detect.windowMinutes',
-    );
+    await mount('/admin/servers/settings?group=probes&q=nothing&field=detect.windowMinutes');
     await tick();
     flushSync();
     expect(router.search).toContain('group=detection');
@@ -191,8 +221,34 @@ describe('Settings -> Advanced index', () => {
     await vi.waitFor(() => expect(Element.prototype.scrollIntoView).toHaveBeenCalled());
   });
 
+  test('a deep link to a Common line opens the page with no filter over it', async () => {
+    await mount('/admin/servers/settings?group=probes&q=drain&field=autoRotate');
+    await tick();
+    flushSync();
+    expect(router.search).toBe('?field=autoRotate');
+    expect(commonIds()).toHaveLength(EVERYDAY.length);
+    expect(rowIds()).toEqual([]);
+    await vi.waitFor(() =>
+      expect(document.getElementById('setting-automation')?.className).toContain('ring-2'),
+    );
+  });
+
+  test('minutes of 120 or more read and edit as hours, and are saved as minutes', async () => {
+    await mount('/admin/servers/settings?group=replacement');
+    const row = document.getElementById('setting-burnedDrainMinutes')!;
+    const field = row.querySelector<HTMLInputElement>('input[type="number"]')!;
+    expect(field.value).toBe(String(EDGE_DEFAULTS.burnedDrainMinutes / 60));
+    expect(row.textContent).toMatch(/\bh\b/);
+    input('#setting-burnedDrainMinutes input', '3');
+    // The pending line speaks in hours too (the form holds 180 minutes).
+    expect(document.querySelector('[data-slot="pending-changes"]')?.textContent).toMatch(
+      /2 h\s*→\s*becomes\s*3 h/,
+    );
+    expect(field.value).toBe('3');
+  });
+
   test('a number says its range only in the input and its message', async () => {
-    await mount('/admin/servers/settings/advanced?group=detection');
+    await mount('/admin/servers/settings?group=detection');
     const input = document.querySelector<HTMLInputElement>(
       '#setting-detect-windowMinutes input[type="number"]',
     )!;
@@ -205,7 +261,7 @@ describe('Settings -> Advanced index', () => {
 });
 
 test('filtering and canceled navigation preserve an edit. Discard follows only the chosen result', async () => {
-  await mount('/admin/servers/settings/advanced?group=detection');
+  await mount('/admin/servers/settings?group=detection');
   const field = input('#setting-detect-windowMinutes input', '31');
   input('#settings-search', 'retiring');
   expect(field.value).toBe('31');
@@ -228,7 +284,7 @@ test('filtering and canceled navigation preserve an edit. Discard follows only t
 });
 
 test('an invalid text blocks save and leaving, even without a numeric patch', async () => {
-  await mount('/admin/servers/settings/advanced?group=detection');
+  await mount('/admin/servers/settings?group=detection');
   input('#setting-detect-windowMinutes input', '');
   expect(button('Review & save').disabled).toBe(true);
   router.navigate('/admin/servers/nodes');
@@ -238,7 +294,7 @@ test('an invalid text blocks save and leaving, even without a numeric patch', as
 });
 
 test('write-only credential never appears in the URL, pending copy or review', async () => {
-  await mount('/admin/servers/settings/advanced?group=probes');
+  await mount('/admin/servers/settings?group=probes');
   const draft = 'synthetic-private-input';
   input('#edge-secret-globalping', draft);
   button('Review & save').click();

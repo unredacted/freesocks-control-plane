@@ -5,9 +5,7 @@
   import GlobeLock from '@lucide/svelte/icons/globe-lock';
   import Cloud from '@lucide/svelte/icons/cloud';
   import Settings from '@lucide/svelte/icons/settings';
-  import SlidersHorizontal from '@lucide/svelte/icons/sliders-horizontal';
   import Database from '@lucide/svelte/icons/database';
-  import Network from '@lucide/svelte/icons/network';
   import AdminNavLink from '../../AdminNavLink.svelte';
   import { edgesPaths } from '../../edges/lib/routes';
   import { resultsBack } from '../lib/nodeFilter.svelte';
@@ -34,16 +32,11 @@
     { id: 'snis', label: 'SNIs', icon: GlobeLock, href: edgesPaths.names() },
     { id: 'providers', label: 'Providers', icon: Cloud, href: edgesPaths.providers() },
   ] as const);
+  // One Settings page (Common lines, then topics); Backends holds Mode pools,
+  // Logging privacy and Egress routes as tabs.
   const settings = [
-    { id: 'settings', label: 'Everyday', icon: Settings, href: edgesPaths.settings() },
-    {
-      id: 'advanced',
-      label: 'Advanced',
-      icon: SlidersHorizontal,
-      href: edgesPaths.advancedSettings(),
-    },
+    { id: 'settings', label: 'Settings', icon: Settings, href: edgesPaths.settings() },
     { id: 'backends', label: 'Backends', icon: Database, href: serversPaths.backends() },
-    { id: 'pools', label: 'Mode pools', icon: Network, href: serversPaths.pools() },
   ] as const;
 </script>
 

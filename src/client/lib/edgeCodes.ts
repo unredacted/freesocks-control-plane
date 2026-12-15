@@ -519,9 +519,9 @@ const COPY = {
     fix: 'Turn it on for a country under Servers, Countries: open the country, then Checks from here.',
   },
   edge_layer_disabled: {
-    label: 'Address automation off',
-    explain: 'Address automation is off, so the detector and the upkeep job do nothing.',
-    fix: 'Turn on Address automation under Settings.',
+    label: 'Block detector off',
+    explain: 'The block detector is off, so the detector and the upkeep job do nothing.',
+    fix: 'Turn on Automatically replace blocked addresses under Settings, Common.',
   },
   auto_rotate_off: {
     label: 'Automatic replacement off',
@@ -959,8 +959,8 @@ const COPY = {
   },
   // --- preflight warnings ---------------------------------------------------------------
   edge_disabled: {
-    label: 'Address automation off',
-    explain: 'Address automation is off, so this runs but nothing automatic follows.',
+    label: 'Block detector off',
+    explain: 'The block detector is off, so this runs but nothing automatic follows.',
   },
   probe_disabled: {
     label: 'Reachability checks off',

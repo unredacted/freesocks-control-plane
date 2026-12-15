@@ -411,7 +411,7 @@ describe('CountriesPage', () => {
     const link = [...document.querySelectorAll('a')].find(
       (a) => a.textContent?.trim() === 'Settings',
     );
-    expect(link?.getAttribute('href')).toBe('/admin/servers/settings/advanced?group=countries');
+    expect(link?.getAttribute('href')).toBe('/admin/servers/settings?group=countries');
     // The old view is gone from this page (legacyRoutes.ts sends ?manage=1 to Settings).
     expect(document.body.textContent).not.toContain('Save delivery');
   });

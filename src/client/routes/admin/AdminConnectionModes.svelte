@@ -329,7 +329,7 @@
                   </div>
                   {#if m.backends.includes('remnawave')}
                     <Link
-                      href={serversPaths.pools() + '?mode=' + encodeURIComponent(m.id)}
+                      href={serversPaths.pools(m.id)}
                       class="text-primary inline-flex min-h-7 flex-wrap items-center gap-x-1 text-[13px] font-semibold hover:underline max-sm:min-h-11"
                     >
                       Xray pool · {pool

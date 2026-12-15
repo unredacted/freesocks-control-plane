@@ -1,13 +1,14 @@
 <script lang="ts">
   /**
-   * Settings -> Everyday (`/admin/servers/settings`): about fifteen switches and
+   * The Common lines of Settings (`/admin/servers/settings`, drawn by
+   * ../EdgesSettings.svelte above the topic list): about fifteen switches and
    * numbers, one line each under small headings (./everyday.ts; which ones is
    * the owner's pick). Each saves on its own: a switch when it is flipped, a
    * number on Enter or when its field is left. Turning automatic replacement on
-   * and pausing new work ask first. Everything else is under Advanced.
+   * and pausing new work ask first. Every other knob is in a topic group.
    *
    * URL state: `?field=<id>` scrolls to one line and marks it (a deep link from
-   * Overview, Nodes or an alert).
+   * Overview, Nodes or an alert; an id a line covers opens that line).
    *
    * Writes: `POST edges/automation`, `PATCH edges/config` (one key),
    * `POST edges/maintenance/freeze|thaw`, `PATCH servers/config`,
@@ -48,7 +49,6 @@
   import { ApiCallError } from '@client/lib/api';
   import AdminListState from '../../AdminListState.svelte';
   import Card from '../../servers/ui/Card.svelte';
-  import PageHeader from '../../servers/ui/PageHeader.svelte';
   import { codeOf } from '../../servers/lib/run';
   import { serverErrorWords } from '../../servers/lib/words';
   import ConfirmDialog from '../components/ConfirmDialog.svelte';
@@ -61,7 +61,15 @@
   import { automationState } from '../simple/runWords';
   import { ConfigForm } from './form.svelte';
   import { fieldDomId } from './search';
-  import { EVERYDAY, EVERYDAY_HEADINGS, spendLimitWords, type EverydayRow } from './everyday';
+  import {
+    COMMON_LABEL,
+    EVERYDAY,
+    EVERYDAY_HEADINGS,
+    commonRowOf,
+    spendLimitWords,
+    type EverydayRow,
+  } from './everyday';
+  import { minutesWords } from './minutes';
   import SettingNumber from './SettingNumber.svelte';
   import SettingRow from './SettingRow.svelte';
 
@@ -221,10 +229,9 @@
   let handled: string | null = null;
   const ready = $derived(!!config.data);
   $effect(() => {
-    const raw = fieldParam.value.replace(/^edge\./, '');
+    const raw = commonRowOf(fieldParam.value)?.id;
     if (!ready || !raw || handled === raw) return;
     handled = raw;
-    if (!EVERYDAY.some((r) => r.id === raw)) return;
     const smooth = !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     void tick().then(() => {
       document
@@ -367,7 +374,9 @@
     {#if original !== undefined && form.base[r.path] !== original}
       <span class="text-primary">
         Changed · Default {r.kind === 'edge-number'
-          ? `${original} ${r.unit}`
+          ? r.unit === 'min' && typeof original === 'number'
+            ? minutesWords(original)
+            : `${original} ${r.unit}`
           : original
             ? 'on'
             : 'off'}
@@ -392,50 +401,48 @@
   {/if}
 {/snippet}
 
-<PageHeader title="Settings">
-  {#snippet meta()}
-    <span>
-      Switches save automatically. Numbers save on Enter or when you leave the field.
-      <Link href={edgesPaths.advancedSettings()} class="text-primary underline underline-offset-4">
-        Search settings
-      </Link>
+<section aria-labelledby="settings-common" class="space-y-3">
+  <h2 id="settings-common" class="m-0 text-base font-semibold">
+    {COMMON_LABEL}
+    <span class="text-muted-foreground ms-2 text-[13px] font-normal">
+      Switches save at once. Numbers save on Enter or when you leave the field.
     </span>
-  {/snippet}
-</PageHeader>
+  </h2>
 
-{#if config.isPending}
-  <div class="space-y-4">
-    <Skeleton class="h-64 rounded-xl" />
-    <Skeleton class="h-32 rounded-xl" />
-  </div>
-{:else if config.isError && !config.data}
-  <AdminListState error={config.error} onRetry={() => config.refetch()} />
-{:else if config.data}
-  <div class="grid items-start gap-4 xl:grid-cols-2">
-    {#each EVERYDAY_HEADINGS as h (h.id)}
-      <Card
-        class={h.id === 'automation' ? 'xl:row-span-3' : undefined}
-        label={h.label}
-        icon={ICONS[h.id]}
-      >
-        {#each rowsOf(h.id) as r (r.id)}
-          {@const domId = fieldDomId(r.id)}
-          <SettingRow
-            id={domId}
-            label={r.label}
-            hint={r.hint}
-            labelFor={r.kind === 'spend' ? undefined : `${domId}-c`}
-            flash={flash === r.id}
-            stack={r.kind === 'edge-number' || r.kind === 'spend'}
-          >
-            {#snippet control()}{@render controlOf(r, domId)}{/snippet}
-            {#snippet message()}{@render note(r)}{/snippet}
-          </SettingRow>
-        {/each}
-      </Card>
-    {/each}
-  </div>
-{/if}
+  {#if config.isPending}
+    <div class="space-y-4">
+      <Skeleton class="h-64 rounded-xl" />
+      <Skeleton class="h-32 rounded-xl" />
+    </div>
+  {:else if config.isError && !config.data}
+    <AdminListState error={config.error} onRetry={() => config.refetch()} />
+  {:else if config.data}
+    <div class="grid items-start gap-4 xl:grid-cols-2">
+      {#each EVERYDAY_HEADINGS as h (h.id)}
+        <Card
+          class={h.id === 'automation' ? 'xl:row-span-3' : undefined}
+          label={h.label}
+          icon={ICONS[h.id]}
+        >
+          {#each rowsOf(h.id) as r (r.id)}
+            {@const domId = fieldDomId(r.id)}
+            <SettingRow
+              id={domId}
+              label={r.label}
+              hint={r.hint}
+              labelFor={r.kind === 'spend' ? undefined : `${domId}-c`}
+              flash={flash === r.id}
+              stack={r.kind === 'edge-number' || r.kind === 'spend'}
+            >
+              {#snippet control()}{@render controlOf(r, domId)}{/snippet}
+              {#snippet message()}{@render note(r)}{/snippet}
+            </SettingRow>
+          {/each}
+        </Card>
+      {/each}
+    </div>
+  {/if}
+</section>
 
 <ConfirmDialog
   bind:open={automationOpen}
@@ -490,7 +497,7 @@
 </ConfirmDialog>
 
 <DirtyNavigationGuard
-  label="Everyday settings"
+  label="Common settings"
   dirty={Object.values(drafts).some(Boolean)}
   saving={saving.size > 0}
   onDiscard={() => {

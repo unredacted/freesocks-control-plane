@@ -2,6 +2,7 @@ import { describe, expect, test } from 'vitest';
 import {
   instanceSlugOf,
   nodeHomeOf,
+  parseBackendsTab,
   pickInstance,
   resolveSectionRoute,
   resolveServersRoute,
@@ -16,12 +17,16 @@ describe('the Servers section', () => {
     expect(resolveServersRoute('/admin/servers/nodes')).toEqual({ page: 'nodes' });
     expect(resolveServersRoute('/admin/servers/nodes/')).toEqual({ page: 'nodes' });
     expect(resolveServersRoute('/admin/servers/settings/backends')).toEqual({ page: 'backends' });
-    expect(resolveServersRoute('/admin/servers/settings/mode-pools')).toEqual({ page: 'pools' });
     expect(resolveServersRoute('/admin/servers/nodes/uuid-1')).toEqual({
       page: 'node',
       uuid: 'uuid-1',
     });
-    for (const p of ['/admin/servers', '/admin/servers/backends', '/admin/servers/pools'])
+    for (const p of [
+      '/admin/servers',
+      '/admin/servers/backends',
+      '/admin/servers/pools',
+      '/admin/servers/settings/mode-pools',
+    ])
       expect(resolveServersRoute(p)).toEqual({ page: 'not-found' });
   });
 
@@ -37,10 +42,22 @@ describe('the Servers section', () => {
       '/admin/servers/nodes?show=attention&sort=online',
     );
     expect(resolveServersRoute(serversPaths.backends()).page).toBe('backends');
-    expect(resolveServersRoute(serversPaths.pools()).page).toBe('pools');
+    // Mode pools, Logging privacy and Egress routes are tabs of Backends.
+    expect(resolveServersRoute(serversPaths.pools().split('?')[0]!).page).toBe('backends');
     expect(serversPaths.backends({ backend: 'panel a' })).toBe(
       '/admin/servers/settings/backends?backend=panel%20a',
     );
+    expect(serversPaths.backends({ tab: 'backends' })).toBe('/admin/servers/settings/backends');
+    expect(serversPaths.backends({ tab: 'logging', backend: 'p' })).toBe(
+      '/admin/servers/settings/backends?tab=logging&backend=p',
+    );
+    expect(serversPaths.pools()).toBe('/admin/servers/settings/backends?tab=pools');
+    expect(serversPaths.pools('mode a')).toBe(
+      '/admin/servers/settings/backends?tab=pools&mode=mode%20a',
+    );
+    expect(parseBackendsTab('egress')).toBe('egress');
+    expect(parseBackendsTab('nope')).toBe('backends');
+    expect(parseBackendsTab(null)).toBe('backends');
     const node = serversPaths.node('u/1', { backend: 'p' });
     expect(node).toBe('/admin/servers/nodes/u%2F1?backend=p');
     expect(resolveServersRoute(node.split('?')[0]!)).toEqual({ page: 'node', uuid: 'u/1' });
@@ -58,9 +75,7 @@ describe('the Servers section', () => {
       'snis',
       'providers',
       'settings',
-      'advanced',
       'backends',
-      'pools',
     ]);
     const tab = (path: string) => tabOf(resolveSectionRoute(path));
     expect(tab(serversPaths.overview())).toBe('overview');
@@ -77,8 +92,7 @@ describe('the Servers section', () => {
     expect(tab(edgesPaths.family('f1'))).toBe('snis');
     expect(tab(edgesPaths.sniLists())).toBe('snis');
     expect(tab(edgesPaths.findNames().split('?')[0]!)).toBe('snis');
-    expect(tab(edgesPaths.settings({ group: 'snis' }).split('?')[0]!)).toBe('advanced');
-    expect(tab(edgesPaths.advancedSettings())).toBe('advanced');
+    expect(tab(edgesPaths.settings({ group: 'snis' }).split('?')[0]!)).toBe('settings');
     expect(tab(edgesPaths.settings())).toBe('settings');
     // Reachability (the old Probes tab) is a sub-view of Countries.
     expect(tab(edgesPaths.reachability())).toBe('countries');
@@ -86,7 +100,7 @@ describe('the Servers section', () => {
     expect(tab(edgesPaths.provider('a1'))).toBe('providers');
     expect(tab(edgesPaths.templates())).toBe('providers');
     expect(tab(serversPaths.backends())).toBe('backends');
-    expect(tab(serversPaths.pools())).toBe('pools');
+    expect(tab(serversPaths.pools().split('?')[0]!)).toBe('backends');
     expect(tab('/admin/servers/nope')).toBeUndefined();
   });
 
