@@ -705,6 +705,11 @@
               : readyToAdd
                 ? 'Add your first node to give members a way to connect.'
                 : EMPTY_WORDS.noNodes.body}
+            action={readyToAdd
+              ? { label: 'Add a node', onclick: openAddNode }
+              : waitingForSetup && setupTargets.length === 1
+                ? { label: 'Continue setup', onclick: () => openSetup(setupTargets[0]!.slug) }
+                : null}
           />
         {/if}
       {:else}
@@ -875,13 +880,13 @@
 
 <ConfirmDialog
   bind:open={originActions.provisionOpen}
-  title="Provision a new edge?"
-  body="Creates a billable resource at the provider and counts against today's account budget. The run opens in the origin's technical details."
+  title="Create a new address?"
+  body="Creates a billable resource at the provider and counts against today's account budget. You can follow the run on the node's page."
   confirmLabel="Provision"
   onConfirm={() => originActions.confirmProvision()}
 >
   {#if originActions.provisionRow}
-    <p class="text-muted-foreground">Origin {originActions.provisionRow.relay.slug}</p>
+    <p class="text-muted-foreground">Node {originActions.provisionRow.relay.slug}</p>
   {/if}
 </ConfirmDialog>
 

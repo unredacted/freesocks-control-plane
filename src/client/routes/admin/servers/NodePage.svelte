@@ -749,7 +749,7 @@
         {:else}
           This backend is read-only.
         {/if}
-        <Link href={serversPaths.nodes({ backend: slug })} class="underline underline-offset-4">
+        <Link href={serversPaths.backends({ backend: slug })} class="underline underline-offset-4">
           Backend settings
         </Link>
       </p>
@@ -784,6 +784,7 @@
         backend={slug ?? undefined}
         nodeUuid={uuid}
         transportsHref={tabHref('transports')}
+        advancedHref={tabHref('advanced')}
         waysHref={tabHref('ways')}
         edgeItems={service?.repair === 'rendering'
           ? edgeItems.filter((i) => i.kind !== 'members_dark')
@@ -909,6 +910,8 @@
         countries={countriesOf(countriesQ.data?.countries ?? [], checkCountries(rows))}
         {onTodo}
         onAddress={openAddress}
+        onCheck={relay ? checkNow : undefined}
+        {checking}
         note={relay ? CHECK_NOTE : CHECK_NOTE + ' Refresh backend only updates the node status.'}
         empty={NODE_PAGE_EMPTY.noChecks}
       />

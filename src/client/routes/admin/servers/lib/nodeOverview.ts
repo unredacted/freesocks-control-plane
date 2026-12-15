@@ -614,6 +614,8 @@ export interface NodeProblem {
   severity: 'critical' | 'warning' | 'info';
   title: string;
   fact: string;
+  /** The node tab where it is fixed: its machine (address, port) or its transports. */
+  tab: 'advanced' | 'transports';
 }
 
 export interface ProblemsInput {
@@ -636,6 +638,7 @@ export function nodeProblems(input: ProblemsInput): NodeProblem[] {
       severity: 'critical',
       title: 'Node is down',
       fact: input.status.sentence,
+      tab: 'advanced',
     });
   else if (input.status?.dot === 'amber')
     out.push({
@@ -643,6 +646,7 @@ export function nodeProblems(input: ProblemsInput): NodeProblem[] {
       severity: 'warning',
       title: 'Node needs a look',
       fact: input.status.sentence,
+      tab: 'advanced',
     });
   for (const n of input.needs)
     out.push({
@@ -651,6 +655,7 @@ export function nodeProblems(input: ProblemsInput): NodeProblem[] {
       severity: n.key.startsWith('key:') ? 'critical' : 'warning',
       title: n.key.startsWith('key:') ? 'Key does not match' : 'Address with no node',
       fact: n.text,
+      tab: 'transports',
     });
   input.notes.forEach((text, i) =>
     out.push({
@@ -658,6 +663,7 @@ export function nodeProblems(input: ProblemsInput): NodeProblem[] {
       severity: 'info',
       title: 'Transport setup incomplete',
       fact: text,
+      tab: 'transports',
     }),
   );
   return out

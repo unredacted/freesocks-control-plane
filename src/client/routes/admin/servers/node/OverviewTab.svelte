@@ -54,6 +54,8 @@
     onAttention?: (item: AttentionItem) => void | Promise<unknown>;
     waysHref: string;
     transportsHref?: string;
+    /** Where a problem with the machine itself is fixed (its address and port). */
+    advancedHref?: string;
     /** null: no Checks card (an origin added by hand: its checks are on the Checks tab). */
     checkRows: readonly CheckRow[] | null;
     checksHref: string;
@@ -77,6 +79,7 @@
     onAttention,
     waysHref,
     transportsHref,
+    advancedHref,
     checkRows,
     checksHref,
     stats,
@@ -159,7 +162,7 @@
                 title={p.title}
                 fact={p.fact}
                 flush
-                href={transportsHref}
+                href={p.tab === 'advanced' ? (advancedHref ?? transportsHref) : transportsHref}
               />
             </div>
             <div class="px-4 max-sm:ps-[58px]"><Acknowledge items={[identify(p)]} compact /></div>

@@ -20,6 +20,7 @@
   import Link from '@client/components/Link.svelte';
   import { serversPaths } from '../lib/routes';
   import { toast } from 'svelte-sonner';
+  import { router } from '@client/stores/router.svelte';
   import { Button } from '@client/components/ui/button';
   import * as Dialog from '@client/components/ui/dialog';
   import { Checkbox } from '@client/components/ui/checkbox';
@@ -116,6 +117,7 @@
           ? { originHostname: originHostname.trim() }
           : {}),
       });
+      const nodeHref = serversPaths.node(node.nodeUuid, { backend: slug });
       const kept =
         r.carried > 0
           ? ` Its ${r.carried} tested edge address${r.carried === 1 ? '' : 'es'} keep${r.carried === 1 ? 's' : ''} serving members.`
@@ -124,6 +126,12 @@
         (r.addresses > 0
           ? `${node.name} is now managed in ${picked.name} with ${r.addresses} address${r.addresses === 1 ? '' : 'es'}.`
           : `${node.name} is now managed in ${picked.name}.`) + kept,
+        {
+          action: {
+            label: 'Open the node',
+            onClick: () => router.navigate(nodeHref),
+          },
+        },
       );
       open = false;
     } catch (e) {
