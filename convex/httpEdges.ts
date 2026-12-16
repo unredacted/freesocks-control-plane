@@ -2116,6 +2116,20 @@ const postHandler: Handler = async (ctx, _req, parts, admin, body) => {
     }
     if (c === 'ddos' && (!d || d === 'refresh') && !parts[4])
       return edgeDdos(ctx, edgeId, d === 'refresh', body, act);
+    // The command to run on the node of an edge served by an agent there
+    // (capability `nodeAgent`). It carries the node's token, so it is a POST
+    // (sealed both ways, the manage scope), masked unless `reveal` is true; a
+    // reveal is audited, the token never. Reads FCP's own store only.
+    if (c === 'agent-command' && !d) {
+      if (body.reveal !== undefined && typeof body.reveal !== 'boolean')
+        return errorJson('validation', 'reveal must be true or false', 400);
+      const view = await ctx.runMutation(internal.edgeAgentTokens.agentCommand, {
+        edgeId,
+        reveal: body.reveal === true,
+        ...act,
+      });
+      return view ? json(view) : notFound();
+    }
     const edge = await ctx.runQuery(internal.edges.get, { id: edgeId });
     if (!edge) return notFound();
     switch (c) {

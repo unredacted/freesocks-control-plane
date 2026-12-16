@@ -5,8 +5,9 @@ can be a node on a backend FCP knows (a Remnawave node), a whole backend server 
 instance), or an address the operator described by hand. An **edge** is what fronts it: any
 frontable proxy. Today an edge is one of two **layers**:
 
-- **L4**: a provider-managed cloud load balancer that forwards a TCP port to the origin. The
-  origin terminates its own protocol (REALITY, TLS, plain); the edge is an address.
+- **L4**: a provider-managed cloud load balancer that forwards a TCP port to the origin (or a
+  tunnel whose agent runs on the node, § "LocalToNet tunnels"). The origin terminates its own
+  protocol (REALITY, TLS, plain); the edge is an address.
 - **L7**: a CDN front that terminates TLS and HTTP and forwards an HTTP-carried transport
   (WebSocket, HTTP Upgrade, gRPC, XHTTP) to the origin. The edge is a **hostname** under an
   operator-owned zone; the CDN's own certificate and anycast addresses serve it.
@@ -137,13 +138,14 @@ approval (otherwise rehearsal refuses the leak).
 
 What the L4 adapters' providers offer (2026-10-16):
 
-| Adapter  | UDP listener in the provider's API                                      | FCP adapter |
-| -------- | ----------------------------------------------------------------------- | ----------- |
-| UpCloud  | no: frontends are `tcp` or `http` mode                                  | TCP only    |
-| Scaleway | no: its load balancer does not support UDP                              | TCP only    |
-| Gcore    | yes: listener protocol `UDP` (with a UDP health monitor, Octavia-style) | TCP only    |
-| OVHcloud | yes: Octavia-based, `UDP` listener protocol with a `UDP` pool           | TCP only    |
-| Spectrum | no: a Worker origin takes TCP only (2026-11-21)                         | TCP only    |
+| Adapter    | UDP listener in the provider's API                                      | FCP adapter |
+| ---------- | ----------------------------------------------------------------------- | ----------- |
+| UpCloud    | no: frontends are `tcp` or `http` mode                                  | TCP only    |
+| Scaleway   | no: its load balancer does not support UDP                              | TCP only    |
+| Gcore      | yes: listener protocol `UDP` (with a UDP health monitor, Octavia-style) | TCP only    |
+| OVHcloud   | yes: Octavia-based, `UDP` listener protocol with a `UDP` pool           | TCP only    |
+| Spectrum   | no: a Worker origin takes TCP only (2026-11-21)                         | TCP only    |
+| LocalToNet | yes: UDP and TCP+UDP tunnels (`protocolType` 2 and 4, 2026-12-16)       | TCP only    |
 
 Gcore and OVHcloud are where UDP fronting would start: a UDP listener and pool plus a UDP
 health check in the adapter, then the proof above.
@@ -8457,6 +8459,103 @@ this.
 IPs or BYOIP); PROXY protocol to the node (a Worker origin refuses it, and FCP never hands
 members' addresses to nodes).
 
+## LocalToNet tunnels
+
+A **LocalToNet** account (`localtonet`, an L4 provider) fronts a node with a LocalToNet **TCP
+tunnel**: LocalToNet gives a public `host:port` on one of its servers, and connections there
+are forwarded to an **agent running on the node**, which dials the listener's port locally. It
+carries any TCP listener an L4 edge carries (REALITY, TLS, plain): nothing is terminated. The
+adapter is `providers/localtonet.ts`, a small client on `providers/http.ts` (LocalToNet
+publishes no SDK), against API v2 (`https://localtonet.com/api/v2`, a bearer API key).
+
+**Two halves.** A load balancer dials the node; a tunnel works the other way: the agent on the
+node dials LocalToNet. FCP makes the tunnel through the API. It cannot start the agent (FCP has
+no shell on a node), so the admin shows the command to run there (capability `nodeAgent`).
+
+**The account and its locations.** The API key from the dashboard's API Key card, on an account
+with a balance (the free plan stops a TCP tunnel after 30 minutes and never keeps its port).
+Each **location is one LocalToNet server** (`serverCode`, as `GET /servers` lists it); its place
+key is the server code.
+
+**One edge is three steps.**
+
+1. `create_agent_token`: the origin's **agent token** on the account, named `fcp-agent-<origin>`
+   (`agentTokenName`). One per account and origin, made with the origin's first tunnel and
+   shared by every later one, so the agent started once on the node serves every replacement
+   without a hand. LocalToNet shows a token's value only in the answer that makes it: the ops
+   layer (`edgeProviderOps.keptAgentToken`) stores it in `edgeAgentTokens` before the outcome
+   leaves the action, and the value never reaches the ledger, a log or an audit row. A token FCP
+   holds is looked for by name; one gone at LocalToNet is made again (the node's agent then
+   needs the new one). A lost create answer is made again too: its value is gone with it, and an
+   unused token costs nothing.
+2. `create_lb`: the TCP tunnel (`POST /tunnels/tcp-udp`, `protocolType` 3) on the location's
+   server, to the listener's port at the template's `localIp` (`127.0.0.1` by default: an inbound
+   that listens on every address; set it for one bound to one address). The create takes no name,
+   so the ledger keeps the tunnel's id, with its local target in the resource's meta.
+   Discovery of a lost answer: the account's tunnels on the origin's token, to the same local
+   port, untitled or titled for this edge, made after the step started; one is found, more are
+   the operator's (`ambiguous`), none is absent past the settle floor.
+3. `start_tunnel`: titled after the edge, started, and its public port kept
+   (`port-reserved?isReserve=true`; a refusal is not fatal, `describe` reads the result).
+
+**Waiting for the agent.** Until the agent is connected, `describe` answers `pending` with
+`agent_not_connected` (then `port_not_assigned`, `port_not_reserved` while LocalToNet has not
+given or kept the public port; `AGENT_WAIT_CODES`). The rotation keeps it on the edge as its
+`waiting` (step `agent`), like a certificate's wait: the run log says it once, attention raises
+**`agent_waiting`** (warning), and the address's details show **Run this on the node**. The edge
+is never published while it waits: only an `active` describe ends provisioning, and an L4 edge
+then still needs its endpoint confirmed (FCP's own client check, § "FCP's own client check")
+before any member gets it. The capability's typical build time (40 minutes) makes the provision
+timeout two hours, the rotation's own wall clock; a run that times out ends on
+`agent_not_connected`, and the failed edge is destroyed by the reconcile like any other: the
+tunnel goes, the origin's token stays.
+
+**The command** (`lib/edges/agentCommand.ts`, `localtonetAgentCommand`): a pure function of the
+origin's token and the tunnel's local target. It writes the token to a root-only file
+(`/etc/localtonet/auth-token`) and runs the agent's image, pinned by digest, as the container
+`fcp-localtonet` with host networking and `--restart unless-stopped`, reading the token from that
+file (`LOCALTONET_AUTH_TOKEN_FILE`), so it is in no process's arguments and not in the
+container's environment. Running it again replaces the container. A last line checks that the
+listener answers where the agent sends traffic. `POST edges/{id}/agent-command {reveal?}`
+(sealed, `admin:servers:manage`) answers it from FCP's own store, with no provider call: masked
+by default, the token only with `reveal: true`, which is audited
+(`admin.edge.agent_command_revealed`, the token's name only). The token is a secret: anyone with
+it can serve the node's tunnels.
+
+**Addresses and the port.** Members get the tunnel's server IPv4 (`serverIp`; LocalToNet says
+server addresses can change and advises the host name, which an L4 edge cannot give a member, so
+every describe reads it again, recorded like any learned address) and the public port LocalToNet
+picked (`serverPort`, 501 to 65535): `describe` returns it as `edgePort`, and an active describe
+of a one-listener edge records it as the edge's port (`edges.recordDescribe`), which members dial
+and an endpoint confirmation covers. A kept port survives agent and tunnel restarts; an unkept
+one does not, so the edge waits (`port_not_reserved`).
+
+**PROXY protocol.** Off on a new tunnel, and FCP never turns it on (LocalToNet's agent would
+prepend a v1 header; FCP never hands members' addresses to nodes). The node's inbound must not
+expect one.
+
+**Limits.** One port a tunnel, TCP only (`udp: false`; LocalToNet has UDP and TCP+UDP tunnels,
+not built), no member health on the wire (`memberHealth: false`: the agent's connection is not
+the node's health; a disconnected agent reads `offline`). No platform throughput or connection
+cap is documented; a tunnel's own speed and data limits are off unless set at LocalToNet. A
+stopped tunnel (LocalToNet stops them when the balance runs out) is an `error` edge
+(`tunnel_stopped`).
+
+**Cost.** $2 a tunnel a month, billed by the hour ($0.0028) while the tunnel is started, whether
+or not its agent is connected; traffic "not billed and not capped" with a balance; a kept port is
+included (https://localtonet.com/pricing, read 2026-12-16). `plans` answers that one size, a
+dated catalog price (`LOCALTONET_PLAN`).
+
+**Terms of service.** LocalToNet's terms (https://localtonet.com/terms, read 2026-12-16) name no
+rule on proxy, VPN or relay traffic; they forbid reselling or exploiting the service without
+permission and abuse such as phishing, malware, attacks and spam, and LocalToNet samples tunnel
+traffic for abuse detection. FCP neither checks nor enforces any of it.
+
+**Not built.** The agent from the node role (a proposal: the role could take the same
+`localtonetAgentCommand` values from FCP's bootstrap answer and run the agent as a sidecar, the
+way it runs WARP; an adopted node keeps the manual path either way); UDP tunnels; deleting an
+origin's token when the origin goes (delete it in the LocalToNet dashboard and remove the agent from the node; until then the token stays valid); a server move of a live tunnel.
+
 ## Provider options
 
 Every settable field of every resource FCP creates at a provider is an OPTION, declared once
@@ -8873,6 +8972,7 @@ live resource; FCP never applies one (a new edge is built instead).
 | cloudflareSpectrum | Relay Worker      | Worker CPU limit                      | `worker.limits.cpu_ms`                                  | provider's own               | template, per node             | rebuild                     |
 | projectShield      | Origin            | Host sent to the node                 | `site.Send Domain in Host Header`                       | The front name (switch on)   | template, per node             | in place                    |
 | projectShield      | DNS records       | Record TTL                            | `dns_record.ttl`                                        | 1 s                          | template, per node             | in place                    |
+| localtonet         | Tunnel            | Address on the node                   | `tunnel.ip`                                             | 127.0.0.1                    | template, per node             | rebuild                     |
 
 ## Gcore Advanced DDoS protection
 
@@ -9255,6 +9355,16 @@ lifecycle runs in that test and its rows appear here.
 | projectShield      | GET    | `^/api/sites/[^/]+/ip-allowlists$`                                                  | read the site's allowlists: credential test, location check (the key is the site's)                                                                                         | https://support.google.com/project-shield/answer/17049346 (IP allowlists API, the X-Api-Key header), https://support.google.com/project-shield/answer/17026475 (reCAPTCHA API) and https://support.google.com/project-shield/answer/17043952 (Metrics API), 2026-12-10; the site API makes no site, hostname, origin or certificate, so these reads are all FCP calls; a front's A and AAAA records are a DNS account's calls, listed under `cloudflare` or `gandi`                                                                                                                                                                                      |
 | projectShield      | GET    | `^/api/sites/[^/]+/recaptcha$`                                                      | whether the site's reCAPTCHA is on: credential test, location check, a front's inspection                                                                                   | https://support.google.com/project-shield/answer/17049346 (IP allowlists API, the X-Api-Key header), https://support.google.com/project-shield/answer/17026475 (reCAPTCHA API) and https://support.google.com/project-shield/answer/17043952 (Metrics API), 2026-12-10; the site API makes no site, hostname, origin or certificate, so these reads are all FCP calls; a front's A and AAAA records are a DNS account's calls, listed under `cloudflare` or `gandi`                                                                                                                                                                                      |
 | projectShield      | GET    | `^/api/metrics/site/[^/]+$ ?api_key&timespan`                                       | the site's last hour of traffic: a front's inspection only (30 reads a day)                                                                                                 | https://support.google.com/project-shield/answer/17049346 (IP allowlists API, the X-Api-Key header), https://support.google.com/project-shield/answer/17026475 (reCAPTCHA API) and https://support.google.com/project-shield/answer/17043952 (Metrics API), 2026-12-10; the site API makes no site, hostname, origin or certificate, so these reads are all FCP calls; a front's A and AAAA records are a DNS account's calls, listed under `cloudflare` or `gandi`                                                                                                                                                                                      |
+| localtonet         | GET    | `^/api/v2/auth-tokens$`                                                             | the account's agent tokens: credential test, whether the origin's token is still there                                                                                      | https://localtonet.com/swagger/v2/swagger.json (API v2, OpenAPI 3.0.1) and https://localtonet.com/documents/api-ui, 2026-12-16                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| localtonet         | POST   | `^/api/v2/auth-tokens$`                                                             | make the origin's agent token (its value comes only in this answer)                                                                                                         | https://localtonet.com/swagger/v2/swagger.json (API v2, OpenAPI 3.0.1) and https://localtonet.com/documents/api-ui, 2026-12-16                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| localtonet         | GET    | `^/api/v2/servers$`                                                                 | the servers a tunnel can be on: the account form and the location inventory                                                                                                 | https://localtonet.com/swagger/v2/swagger.json (API v2, OpenAPI 3.0.1) and https://localtonet.com/documents/api-ui, 2026-12-16                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| localtonet         | POST   | `^/api/v2/tunnels/tcp-udp$`                                                         | make the TCP tunnel to the listener's port on the node, on the origin's token                                                                                               | https://localtonet.com/swagger/v2/swagger.json (API v2, OpenAPI 3.0.1) and https://localtonet.com/documents/api-ui, 2026-12-16                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| localtonet         | GET    | `^/api/v2/tunnels$`                                                                 | the account's tunnels: discovery of a tunnel whose create answer was lost, inventory                                                                                        | https://localtonet.com/swagger/v2/swagger.json (API v2, OpenAPI 3.0.1) and https://localtonet.com/documents/api-ui, 2026-12-16                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| localtonet         | GET    | `^/api/v2/tunnels/[^/]+$`                                                           | describe and inspect: started, agent connected, public address and port, kept port                                                                                          | https://localtonet.com/swagger/v2/swagger.json (API v2, OpenAPI 3.0.1) and https://localtonet.com/documents/api-ui, 2026-12-16                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| localtonet         | PATCH  | `^/api/v2/tunnels/[^/]+/title$`                                                     | name the tunnel after the edge (the create takes no name)                                                                                                                   | https://localtonet.com/swagger/v2/swagger.json (API v2, OpenAPI 3.0.1) and https://localtonet.com/documents/api-ui, 2026-12-16                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| localtonet         | POST   | `^/api/v2/tunnels/[^/]+/actions/start$`                                             | start the tunnel (billed by the hour while started)                                                                                                                         | https://localtonet.com/swagger/v2/swagger.json (API v2, OpenAPI 3.0.1) and https://localtonet.com/documents/api-ui, 2026-12-16                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| localtonet         | PATCH  | `^/api/v2/tunnels/[^/]+/port-reserved$ ?isReserve`                                  | keep the public port across agent restarts                                                                                                                                  | https://localtonet.com/swagger/v2/swagger.json (API v2, OpenAPI 3.0.1) and https://localtonet.com/documents/api-ui, 2026-12-16                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| localtonet         | DELETE | `^/api/v2/tunnels/[^/]+$`                                                           | delete the tunnel (the origin's agent token stays)                                                                                                                          | https://localtonet.com/swagger/v2/swagger.json (API v2, OpenAPI 3.0.1) and https://localtonet.com/documents/api-ui, 2026-12-16                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 
 ## Deploy notes
 

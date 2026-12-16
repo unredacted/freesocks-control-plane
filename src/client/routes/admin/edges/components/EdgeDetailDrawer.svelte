@@ -65,6 +65,7 @@
   import ProviderAnswer from './ProviderAnswer.svelte';
   import EdgeCountryActions from './EdgeCountryActions.svelte';
   import EdgeDdosCard from './EdgeDdosCard.svelte';
+  import EdgeAgentCard from './EdgeAgentCard.svelte';
   import EdgeListMarks from '../countries/EdgeListMarks.svelte';
   import { anyCountryCheckPending } from '../lib/countryCheckRequests';
   import { edgeHasCountryData } from '../lib/countryChecks';
@@ -413,6 +414,15 @@
             tone="blocker"
           />
           <ProviderAnswer detail={edge.failure.detail} names />
+        {/if}
+        {#if edge.waiting && edge.status === 'provisioning'}
+          <CodeNote issue={{ code: edge.waiting.code }} tone="warning" />
+        {/if}
+        {#if edge.provider && EDGE_PROVIDER_META[edge.provider].nodeAgent && edge.managed && edge.status !== 'destroyed'}
+          <EdgeAgentCard
+            edgeId={edge.id}
+            waiting={edge.status === 'provisioning' && edge.waiting?.code === 'agent_not_connected'}
+          />
         {/if}
 
         {#if addressName}

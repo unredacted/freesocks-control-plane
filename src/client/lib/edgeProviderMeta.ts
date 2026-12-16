@@ -60,6 +60,11 @@ export interface EdgeProviderMeta {
    * (`hostnameSource: 'pool'`): the provider has no API to add one.
    */
   hostnamePool?: true;
+  /**
+   * The provider's edges are served by an agent on the node
+   * (`nodeAgent`): an address's details show the command to run there.
+   */
+  nodeAgent?: true;
 }
 
 const L4 = {
@@ -83,6 +88,7 @@ export const EDGE_PROVIDER_META: Record<EdgeProviderId, EdgeProviderMeta> = {
     tokenFrom: 'cloudflare',
     checkedLocations: true,
   },
+  localtonet: { ...L4, label: 'LocalToNet', nodeAgent: true },
   cloudflare: {
     label: 'Cloudflare CDN',
     layer: 'l7',

@@ -154,6 +154,9 @@ export const EDGE_SETTINGS_SCHEMAS = lazyRecord({
         )
         .optional(),
     }),
+  // L4: LocalToNet TCP tunnels. The API key alone; the server a tunnel's
+  // public address is on is a location.
+  localtonet: () => z.object({ type: z.literal('localtonet') }),
 });
 
 /** A DNS zone id as the zone's provider issues it (Cloudflare: 32 hex characters). */
@@ -282,6 +285,13 @@ export const EDGE_PLACEMENT_SCHEMAS = lazyRecord({
         .refine((a) => addressFamily(a) === 'v6' && isPublicIpLiteral(a), 'a public IPv6 address')
         .optional(),
     }),
+  // The LocalToNet server a tunnel's public host and port are on (its
+  // `serverCode`, as `GET /servers` lists it).
+  localtonet: () =>
+    z.object({
+      type: z.literal('localtonet'),
+      serverCode: z.string().regex(/^[A-Za-z0-9_-]{1,32}$/, 'a server code from the list'),
+    }),
 });
 
 export type EdgePlacementFor<P extends EdgeProviderId> = z.infer<
@@ -305,6 +315,7 @@ export const EDGE_CREDENTIAL_FIELDS: Record<EdgeProviderId, readonly string[]> =
   edgeone: ['secretKey'],
   cloudflareSpectrum: ['apiToken'],
   projectShield: ['apiKey'],
+  localtonet: ['apiKey'],
 };
 
 /**
@@ -351,6 +362,7 @@ export const EDGE_PLACEMENT_SETTINGS: Record<EdgeProviderId, readonly string[]> 
   edgeone: ['zoneId', 'zoneName', 'dnsAccountId', 'dnsZoneId'],
   cloudflareSpectrum: ['zoneId', 'zoneName'],
   projectShield: ['dnsAccountId', 'zoneId', 'zoneName', 'ipv4', 'ipv6'],
+  localtonet: ['serverCode'],
 };
 
 /** Account settings that still LOCATE every edge of the account: locked while any non-destroyed edge references it. */
@@ -369,6 +381,7 @@ export const EDGE_LOCATING_SETTINGS: Record<EdgeProviderId, readonly string[]> =
   cloudflareSpectrum: [],
   // Another site id is another site: other addresses, another origin.
   projectShield: ['siteId'],
+  localtonet: [],
 };
 
 /** Defaults frozen into each new edge's provisionIntent (L7); a change never moves an existing edge. */
@@ -386,6 +399,7 @@ export const EDGE_INTENT_DEFAULT_SETTINGS: Record<EdgeProviderId, readonly strin
   // The pool: the name a new front takes from it is frozen in its intent, so
   // an edit only changes which names later fronts can take.
   projectShield: ['hostnames'],
+  localtonet: [],
 };
 
 /**
@@ -409,6 +423,7 @@ export const EDGE_RETEST_SETTINGS: Record<EdgeProviderId, readonly string[]> = {
   edgeone: [],
   cloudflareSpectrum: [],
   projectShield: [],
+  localtonet: [],
 };
 
 /**
@@ -438,6 +453,7 @@ export const EDGE_LEGACY_OPTION_SETTINGS: Record<EdgeProviderId, readonly string
   edgeone: [],
   cloudflareSpectrum: [],
   projectShield: [],
+  localtonet: [],
 };
 
 /** The option defaults a settings payload (or a stored row) still carries the old way. */
@@ -461,6 +477,7 @@ export const EDGE_CREDENTIAL_IDENTIFIER_FIELDS: Record<EdgeProviderId, readonly 
   edgeone: ['secretId'],
   cloudflareSpectrum: ['accountId', 'tokenAccountId'],
   projectShield: [],
+  localtonet: [],
 };
 
 /**
@@ -482,6 +499,7 @@ export const EDGE_LEGACY_SETTINGS: Record<EdgeProviderId, readonly string[]> = {
   edgeone: [],
   cloudflareSpectrum: [],
   projectShield: [],
+  localtonet: [],
 };
 
 /** The legacy keys a stored settings object still carries (usually none). */

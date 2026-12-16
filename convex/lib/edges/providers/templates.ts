@@ -1843,6 +1843,45 @@ export const SPECTRUM_TEMPLATE_FIELDS: TemplateFieldDescriptor[] = [
   },
 ];
 
+// --- LocalToNet (L4) -----------------------------------------------------------------
+
+/**
+ * A LocalToNet TCP tunnel: its public host and port on the location's server
+ * forward to the agent on the node, which dials `localIp` and the listener's
+ * port there. Nothing else of the tunnel is FCP's to choose: the protocol is
+ * TCP, the server is the location, the port is the listener's and the agent
+ * token is the origin's.
+ */
+export const LocaltonetTemplate = lazy(() =>
+  z.object({
+    /**
+     * The address the agent dials on the node. The loopback reaches an inbound
+     * that listens on every address; an inbound bound to one address needs it.
+     */
+    localIp: z
+      .string()
+      .regex(
+        /^(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)$/,
+        'an IPv4 address',
+      )
+      .default('127.0.0.1'),
+  }),
+);
+export type LocaltonetTemplateParams = z.infer<ReturnType<typeof LocaltonetTemplate>>;
+
+export const LOCALTONET_TEMPLATE_FIELDS: TemplateFieldDescriptor[] = [
+  {
+    key: 'localIp',
+    label: 'Address on the node',
+    type: 'string',
+    group: 'Tunnel',
+    advanced: true,
+    help: 'Where the agent on the node sends the traffic. Keep 127.0.0.1 unless the node only listens on one address.',
+    wire: { resource: 'tunnel', field: 'ip' },
+    live: 'rebuild',
+  },
+];
+
 // --- certificate options (CDN fronts) -------------------------------------------------
 
 /**
@@ -1964,6 +2003,7 @@ export const EDGE_TEMPLATES: Record<EdgeProviderId, TemplateDefinition> = lazyRe
   edgeone: () => template(EdgeOneTemplate(), EDGEONE_TEMPLATE_FIELDS),
   cloudflareSpectrum: () => template(SpectrumTemplate(), SPECTRUM_TEMPLATE_FIELDS),
   projectShield: () => template(ProjectShieldTemplate(), PROJECT_SHIELD_TEMPLATE_FIELDS),
+  localtonet: () => template(LocaltonetTemplate(), LOCALTONET_TEMPLATE_FIELDS),
 });
 
 export interface CertificateDefinition {
@@ -1994,6 +2034,8 @@ export const EDGE_CERTIFICATE_OPTIONS: Record<EdgeProviderId, CertificateDefinit
   // Shield's own certificate for each hostname, or one the operator uploaded
   // there: nothing FCP chooses.
   projectShield: () => certificate(NO_CERTIFICATE(), []),
+  // An L4 tunnel: TLS passes through untouched.
+  localtonet: () => certificate(NO_CERTIFICATE(), []),
 });
 
 /** Every option of a provider, tuning then certificate: what the forms render. */

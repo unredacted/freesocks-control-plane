@@ -577,6 +577,13 @@ async function loadAdapter(
         ? chosen
         : fact.planned;
   }
+  // An edge served by an agent on the node: the origin's agent token on this
+  // account, when FCP holds one (a secret: it stays in the config, which never
+  // leaves the action).
+  if (EDGE_PROVIDER_CAPABILITIES[acct.provider].nodeAgent && edgeId) {
+    const token = await ctx.runQuery(internal.edgeAgentTokens.forEdge, { edgeId, accountId });
+    if (token) (cfg as { agentToken?: unknown }).agentToken = token;
+  }
   if (EDGE_PROVIDER_CAPABILITIES[acct.provider].needsDnsAccount) {
     // The DNS account and zone: the intent's for an existing edge, else the
     // location's (merged above), else the account's legacy settings (an
@@ -2096,12 +2103,37 @@ export const runStep = internalAction({
           a.ledger as Ledger,
         );
         await noteRefusedCredential(ctx, a.accountId, seen, out);
-        return scrubbedOutcome(out, names);
+        return scrubbedOutcome(await keptAgentToken(ctx, a.accountId, a.edgeId, out), names);
       },
       names,
     );
   },
 });
+
+/**
+ * A step that made the origin's agent token (capability `nodeAgent`): the
+ * provider showed its value once, so it is stored now, before the outcome
+ * leaves the action, and the outcome goes on without it. An outcome with no
+ * edge to store it for is refused: a token nobody keeps is a node nobody can
+ * start.
+ */
+async function keptAgentToken(
+  ctx: ActionCtx,
+  accountId: Id<'edgeProviderAccounts'>,
+  edgeId: Id<'edges'> | undefined,
+  out: StepOutcome,
+): Promise<StepOutcome> {
+  if (out.status !== 'done' || !out.agentToken) return out;
+  const { agentToken, ...rest } = out;
+  if (!edgeId) refuse('agent_token_unkept', 'an agent token was made for no edge', 'localtonet');
+  await ctx.runMutation(internal.edgeAgentTokens.store, {
+    edgeId,
+    accountId,
+    name: agentToken.name,
+    token: agentToken.token,
+  });
+  return rest;
+}
 
 export const pollStep = internalAction({
   args: {

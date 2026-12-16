@@ -116,6 +116,15 @@ export interface EdgeProviderCapabilities {
    * (`hostname_pool_empty`). Absent = FCP makes the name up (lib/edges/hostname.ts).
    */
   hostnameSource?: 'pool';
+  /**
+   * The edge forwards only once an agent runs ON the node and dials the
+   * provider (LocalToNet): FCP makes the tunnel and the node's agent token, and
+   * an operator starts the agent from the command FCP shows
+   * (lib/edges/agentCommand.ts). Until it connects the edge waits in
+   * provisioning (`agent_not_connected`), never published. One token serves
+   * every tunnel of the origin on the account, so only the first needs a hand.
+   */
+  nodeAgent?: true;
   /** Typical wall clock from create to active (informational; bounds `discoverySettleMs`). */
   typicalProvisionMs: number;
   /**
@@ -342,6 +351,26 @@ export const EDGE_PROVIDER_CAPABILITIES: Record<EdgeProviderId, EdgeProviderCapa
     typicalProvisionMs: 1 * MIN,
     discoverySettleMs: 1 * MIN,
   },
+  // A TCP tunnel whose public host and port forward to an agent on the node.
+  // The API makes the tunnel at once; the edge serves when the node's agent is
+  // connected. The typical build time covers the operator starting the agent
+  // by hand on a node's first tunnel: three of it is the rotation's own wall
+  // clock (`provisionTimeoutMsOf`). No member health on the wire; LocalToNet
+  // offers no address family choice (an IPv4 server address).
+  localtonet: {
+    ...L4,
+    asyncOps: false,
+    asyncDelete: false,
+    needsPrivateNetwork: false,
+    ipv6: false,
+    udp: false,
+    idleTimeoutConfigurable: false,
+    memberHealth: false,
+    nodeAgent: true,
+    typicalProvisionMs: 40 * MIN,
+    // A create that outlived its timeout can still land: give it a minute.
+    discoverySettleMs: 1 * MIN,
+  },
   // A Project Shield site: Google's reverse proxy in front of ONE origin, made
   // by hand in its dashboard. Shield has no API for a site, its hostnames, its
   // origin or its certificates (the site API reads and sets only reCAPTCHA,
@@ -496,6 +525,15 @@ export function dnsZoneOfPlace(
   if (caps.needsDnsAccount) return { zoneId: place.zoneId, zoneName: place.zoneName };
   if (caps.optionalDnsAccount) return { zoneId: place.dnsZoneId, zoneName: place.zoneName };
   return {};
+}
+
+/** Whether the provider's edges are served by an agent on the node (`nodeAgent`). */
+export function servedByNodeAgent(id: EdgeProviderId | string | null | undefined): boolean {
+  return (
+    !!id &&
+    id in EDGE_PROVIDER_CAPABILITIES &&
+    EDGE_PROVIDER_CAPABILITIES[id as EdgeProviderId].nodeAgent === true
+  );
 }
 
 /** Whether a new front of the provider takes its hostname from the account's pool. */

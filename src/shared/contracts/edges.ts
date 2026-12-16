@@ -1386,6 +1386,12 @@ export const EdgeAdmin = z.object({
       detail: z.string().optional(),
     })
     .nullable(),
+  /**
+   * What a new edge waits on while it is made, when the provider says (a
+   * certificate's record, the agent on the node: `agent_not_connected`).
+   * Absent from an older server: nothing.
+   */
+  waiting: z.object({ step: z.string(), code: z.string(), since: iso }).nullable().default(null),
   burnedAt: isoN,
   drainUntil: isoN,
   /** A drained L7 front kept up for apps that have not refreshed (absent from an older server: none). */
@@ -1524,6 +1530,29 @@ export const EdgeDdosChangeResponse = z.object({
   view: EdgeDdosView.nullable(),
 });
 export type EdgeDdosChangeResponse = z.infer<typeof EdgeDdosChangeResponse>;
+
+/**
+ * `POST .../edges/<id>/agent-command {reveal?}`: what to run on the node of an
+ * edge served by an agent there (LocalToNet). The lines carry the node's token
+ * only when `revealed`. `not_agent`: the provider needs no agent; `no_tunnel`:
+ * nothing made yet says what to dial; `no_token`: FCP holds no token for the
+ * node on that account.
+ */
+export const EdgeAgentCommand = z.discriminatedUnion('state', [
+  z.object({ state: z.enum(['not_agent', 'no_tunnel', 'no_token']) }),
+  z.object({
+    state: z.literal('ready'),
+    tokenName: z.string(),
+    revealed: z.boolean(),
+    lines: z.array(z.string()),
+    check: z.string(),
+    image: z.string(),
+    localIp: z.string(),
+    localPort: z.number(),
+    waiting: z.boolean(),
+  }),
+]);
+export type EdgeAgentCommand = z.infer<typeof EdgeAgentCommand>;
 
 export const EdgeRotationAdmin = z.object({
   id: z.string(),

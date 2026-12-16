@@ -139,6 +139,12 @@ const CONFIGS: Record<(typeof EDGE_PROVIDER_IDS)[number], EdgeProviderConfig> = 
     zoneName: 'example.org',
     ipv4: '203.0.113.10',
   },
+  localtonet: {
+    type: 'localtonet',
+    apiKey: 'SECRET_LOCALTONET',
+    serverCode: 'DE',
+    agentToken: { name: 'fcp-agent-node', token: 'SECRETAGENTTOKEN0123456789abcdefg' },
+  },
 };
 
 /** L4 providers only (the balancer-shaped tests below); L7 fronts have their own checks. */
@@ -188,6 +194,7 @@ const SETTINGS_WITH_NETWORK: Record<(typeof EDGE_PROVIDER_IDS)[number], Record<s
     zoneName: 'example.org',
     ipv4: '203.0.113.10',
   },
+  localtonet: { serverCode: 'DE' },
 };
 
 const lbLedger: Ledger = {
@@ -218,6 +225,17 @@ const HEALTHY_SPECTRUM_APP = {
   errors: [],
   messages: [],
   result: { id: 'lb-1', dns: { type: 'CNAME', name: 'abc.example.org' }, protocol: 'tcp/443' },
+};
+
+/** A started LocalToNet tunnel whose agent is connected, on a kept public port. */
+const HEALTHY_TUNNEL = {
+  id: 1,
+  title: spec.name,
+  status: 1,
+  connectionStatus: true,
+  serverIp: '203.0.113.5',
+  serverPort: 30443,
+  isReserved: true,
 };
 
 /** The application's name resolves (Spectrum reads its addresses over DNS). */
@@ -469,7 +487,9 @@ describe('origin capability record ⇔ adapters', () => {
           ? jsonRes(1_700_000_000)
           : c.path.includes('/spectrum/apps/')
             ? jsonRes(HEALTHY_SPECTRUM_APP)
-            : jsonRes(HEALTHY_LB),
+            : c.path.startsWith('/api/v2/tunnels/')
+              ? jsonRes(HEALTHY_TUNNEL)
+              : jsonRes(HEALTHY_LB),
       );
       healthyScalewayApi();
       healthySpectrumDns();

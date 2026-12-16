@@ -74,6 +74,7 @@ import {
   EdgeLiveResponse,
   EdgeDdosChangeResponse,
   EdgeDdosView,
+  EdgeAgentCommand,
   type EdgeDdosAction,
   EdgeAccountCostRequest,
   EdgeCatalogRefreshResponse,
@@ -830,6 +831,12 @@ export const refreshEdgeLive = (edgeId: string) =>
 /** An edge's DDoS protection at its provider, read now (a provider call; nothing stored). */
 export const fetchEdgeDdos = (edgeId: string) =>
   apiClient.post(`${BASE}/${enc(edgeId)}/ddos/refresh`, {}, EdgeDdosView);
+/**
+ * The command to run on the node of an edge served by an agent there
+ * (LocalToNet). Masked unless `reveal`; a reveal is audited.
+ */
+export const fetchEdgeAgentCommand = (edgeId: string, reveal = false) =>
+  apiClient.post(`${BASE}/${enc(edgeId)}/agent-command`, { reveal }, EdgeAgentCommand);
 /** Turn an edge's DDoS protection on (optionally with a profile), off, or remove it. */
 export const changeEdgeDdos = (
   edgeId: string,

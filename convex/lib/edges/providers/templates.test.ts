@@ -48,6 +48,8 @@ const EMPTY_TEMPLATE_HASHES: Record<string, string> = {
   projectShield: '08f44b07b5901a25',
   // Its first schema (every option optional): pinned from the start.
   cloudflareSpectrum: '08f44b07b5901a25',
+  // Its first schema (`localIp: 127.0.0.1`): pinned from the start.
+  localtonet: 'b41724239a5fd4e4',
 };
 
 type Node = {

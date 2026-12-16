@@ -1228,6 +1228,71 @@ export const WIRE_CONTRACTS: Record<EdgeProviderId, WireContract> = {
       },
     ],
   },
+
+  // --- L4: LocalToNet TCP tunnels -------------------------------------------------------
+  localtonet: {
+    source:
+      'https://localtonet.com/swagger/v2/swagger.json (API v2, OpenAPI 3.0.1) and https://localtonet.com/documents/api-ui, 2026-12-16',
+    calls: [
+      {
+        method: 'GET',
+        path: '^/api/v2/auth-tokens$',
+        purpose:
+          "the account's agent tokens: credential test, whether the origin's token is still there",
+      },
+      {
+        method: 'POST',
+        path: '^/api/v2/auth-tokens$',
+        purpose: "make the origin's agent token (its value comes only in this answer)",
+        body: ['customName'],
+      },
+      {
+        method: 'GET',
+        path: '^/api/v2/servers$',
+        purpose: 'the servers a tunnel can be on: the account form and the location inventory',
+      },
+      {
+        method: 'POST',
+        path: '^/api/v2/tunnels/tcp-udp$',
+        purpose: "make the TCP tunnel to the listener's port on the node, on the origin's token",
+        body: ['authToken', 'serverCode', 'protocolType', 'ip', 'port'],
+      },
+      {
+        method: 'GET',
+        path: '^/api/v2/tunnels$',
+        purpose:
+          "the account's tunnels: discovery of a tunnel whose create answer was lost, inventory",
+      },
+      {
+        method: 'GET',
+        path: '^/api/v2/tunnels/[^/]+$',
+        purpose:
+          'describe and inspect: started, agent connected, public address and port, kept port',
+      },
+      {
+        method: 'PATCH',
+        path: '^/api/v2/tunnels/[^/]+/title$',
+        purpose: 'name the tunnel after the edge (the create takes no name)',
+        body: ['title'],
+      },
+      {
+        method: 'POST',
+        path: '^/api/v2/tunnels/[^/]+/actions/start$',
+        purpose: 'start the tunnel (billed by the hour while started)',
+      },
+      {
+        method: 'PATCH',
+        path: '^/api/v2/tunnels/[^/]+/port-reserved$',
+        purpose: 'keep the public port across agent restarts',
+        query: ['isReserve'],
+      },
+      {
+        method: 'DELETE',
+        path: '^/api/v2/tunnels/[^/]+$',
+        purpose: "delete the tunnel (the origin's agent token stays)",
+      },
+    ],
+  },
 };
 
 // --- matching --------------------------------------------------------------------------

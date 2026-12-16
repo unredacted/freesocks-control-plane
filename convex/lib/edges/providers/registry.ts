@@ -20,6 +20,7 @@ import { gandiProvider } from './gandi';
 import { edgeOneProvider } from './edgeone';
 import { spectrumProvider } from './cloudflareSpectrum';
 import { projectShieldProvider } from './projectShield';
+import { localtonetProvider } from './localtonet';
 import { FAKE_L4_SHADOW, FAKE_L7_SHADOW, fakeEdgeProvider, fakeEdgeProviderEnabled } from './fake';
 
 export const EDGE_PROVIDERS: Record<EdgeProviderId, EdgeProvider> = {
@@ -34,6 +35,7 @@ export const EDGE_PROVIDERS: Record<EdgeProviderId, EdgeProvider> = {
   edgeone: edgeOneProvider as unknown as EdgeProvider,
   cloudflareSpectrum: spectrumProvider as unknown as EdgeProvider,
   projectShield: projectShieldProvider as unknown as EdgeProvider,
+  localtonet: localtonetProvider as unknown as EdgeProvider,
 };
 
 /**

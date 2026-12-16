@@ -80,6 +80,7 @@ import {
   type SetupStep,
 } from './lib/edges/setupStatus';
 import type { SetupStepId } from '../src/shared/contracts/edgeCodes';
+import { isAgentWaitCode } from '../src/shared/contracts/edgeCodes';
 import {
   checkPublishable,
   deliveryBindingFor,
@@ -1294,12 +1295,14 @@ export const attention = internalQuery({
         });
       }
       for (const e of edges) {
-        // A new front whose certificate waits on something FCP cannot fix.
+        // A new front whose certificate waits on something FCP cannot fix, or
+        // a new tunnel waiting for the agent on its node.
         if (e.waiting && e.status === 'provisioning') {
+          const kind = isAgentWaitCode(e.waiting.code) ? 'agent_waiting' : 'certificate_waiting';
           items.push({
             ...base(relay),
-            id: `certificate_waiting:${e._id}`,
-            kind: 'certificate_waiting',
+            id: `${kind}:${e._id}`,
+            kind,
             severity: 'warning',
             edgeId: e._id as string,
             rotationId: (relay.activeRotationId as string | undefined) ?? null,

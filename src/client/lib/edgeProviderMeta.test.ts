@@ -81,6 +81,7 @@ describe('edge provider meta', () => {
       'scaleway',
       'ovh',
       'cloudflareSpectrum',
+      'localtonet',
     ]);
     expect(groups.find((g) => g.id === 'l7')!.providers).toEqual([
       'fastly',
