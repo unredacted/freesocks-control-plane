@@ -280,7 +280,7 @@
         return act.mutate(async () => {
           const fam = family;
           const rule = fam ? config.data?.config.render.clients[fam] : undefined;
-          if (!fam || !rule) throw new Error('Which client family is off is not known yet.');
+          if (!fam || !rule) throw new Error('Which app is off is not known yet.');
           await patchEdgeConfig({ [`render.clients.${fam}`]: { ...rule, enabled: true } });
           invalidateConfig(qc);
           await continueSetupRun(runId, {});

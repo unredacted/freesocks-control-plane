@@ -98,7 +98,7 @@ export function originIssue(o: OriginDraft): string | null {
     if (!o.backendServerId) return 'Choose the backend the node belongs to.';
     if (!o.nodeName) return 'Choose the node.';
   } else if (o.kind === 'backend-server') {
-    if (!o.backendServerId) return 'Choose the backend server.';
+    if (!o.backendServerId) return 'Choose the backend.';
   }
   return addressIssue(o.address);
 }

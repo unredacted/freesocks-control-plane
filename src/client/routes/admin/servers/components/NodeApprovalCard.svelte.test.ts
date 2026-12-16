@@ -114,9 +114,9 @@ describe('What you approve', () => {
     expect(approveNode).toHaveBeenCalledExactlyOnceWith('panel', 'i1', 'h1', false);
   });
 
-  test('an external edge reopens at once and still requires the node name', async () => {
+  test('an external front reopens at once and still requires the node name', async () => {
     mount([], 'external');
-    expect(document.body.textContent).toContain('existing external edge');
+    expect(document.body.textContent).toContain('existing external front');
     button('Approve go-live')!.click();
     flushSync();
     await tick();

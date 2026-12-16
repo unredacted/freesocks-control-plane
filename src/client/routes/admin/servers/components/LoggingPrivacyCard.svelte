@@ -49,10 +49,10 @@
     if (stillLogging > 0)
       notes.push(`${count(stillLogging, 'profile is', 'profiles are')} logging`);
     if (c.panelsUnreadable > 0)
-      notes.push(`${count(c.panelsUnreadable, 'panel', 'panels')} could not be read`);
+      notes.push(`${count(c.panelsUnreadable, 'backend', 'backends')} could not be read`);
     if (c.panelsBusy > 0)
       notes.push(
-        `${count(c.panelsBusy, 'panel was', 'panels were')} only read while a server change runs there`,
+        `${count(c.panelsBusy, 'backend was', 'backends were')} only read while a server change runs there`,
       );
     if (c.profilesSkipped > 0)
       notes.push(`${count(c.profilesSkipped, 'profile', 'profiles')} could not be checked`);
@@ -171,7 +171,7 @@
       <div class="border-border/70 space-y-1 border-t px-4 py-2.5 text-[13px] sm:px-[18px]">
         <div class="font-medium">{inst.name}</div>
         {#if !inst.ok}
-          <p class="text-destructive m-0 text-xs">Couldn't reach this panel: {inst.error}</p>
+          <p class="text-destructive m-0 text-xs">Couldn't reach this backend: {inst.error}</p>
         {:else if inst.profiles.length === 0}
           <p class="text-muted-foreground m-0 text-xs">No config profiles.</p>
         {:else}

@@ -73,7 +73,7 @@
     return e.managed ? 'An account that was deleted' : 'Not managed by FCP';
   };
   const listenerKey = (e: EdgeAdmin): string =>
-    listeners.find((l) => l.id === e.listenerId)?.listenerKey ?? 'A retired listener';
+    listeners.find((l) => l.id === e.listenerId)?.listenerKey ?? 'A retired transport';
 
   const PUBLICATION_ORDER = { published: 0, draining: 1, unpublished: 2 } as const;
   const goneCount = $derived(edges.filter((e) => e.status === 'destroyed').length);
@@ -109,7 +109,7 @@
       return {
         label: 'Stale',
         tone: 'warning',
-        title: 'The listener or front changed, or the proof expired. Qualify again.',
+        title: 'The transport or front changed, or the proof expired. Test it again.',
       };
     return {
       label: 'Proven',
@@ -127,7 +127,7 @@
   {/if}
   <div class="flex flex-wrap items-center justify-between gap-3">
     <p class="text-sm text-muted-foreground">
-      Members get published edges. Unpublished ones are standbys for the next rotation.
+      Members get published addresses. Unpublished ones are spares for the next replacement.
     </p>
     <div class="flex flex-wrap items-center gap-2">
       {#if goneCount > 0}
@@ -152,8 +152,8 @@
   {:else if rows.length === 0}
     <AdminListState
       emptyText={edges.length === 0
-        ? 'No edges yet. Provision one, or import a front you already run.'
-        : 'Every edge is destroyed. Provision a new one.'}
+        ? 'No addresses yet. Provision one, or import a front you already run.'
+        : 'Every address is destroyed. Provision a new one.'}
     />
   {:else}
     <div class="rounded-lg border">
@@ -163,7 +163,7 @@
             <Table.Head>Layer</Table.Head>
             <Table.Head>Address</Table.Head>
             <Table.Head>Account</Table.Head>
-            <Table.Head>Listener</Table.Head>
+            <Table.Head>Transport</Table.Head>
             <Table.Head>State</Table.Head>
             <Table.Head>Position</Table.Head>
             <Table.Head>Front check</Table.Head>

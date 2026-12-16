@@ -52,7 +52,7 @@
             active && 'ring-primary ring-2',
           )}
           aria-pressed={active}
-          aria-label={`${tile.label}: ${tile.value}. ${active ? 'Clear the filter' : 'Filter the origin table'}`}
+          aria-label={`${tile.label}: ${tile.value}. ${active ? 'Clear the filter' : 'Filter the node table'}`}
           onclick={() => onFilter(active ? 'all' : filter)}
         >
           {@render body(tile)}

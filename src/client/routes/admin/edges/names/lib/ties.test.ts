@@ -34,10 +34,10 @@ describe('tieGroups', () => {
 
 test('tieWords', () => {
   expect(tieWords({ from: 1, to: 3, size: 3 })).toBe(
-    'Places 1 to 3 rotate. Each member gets them in their own order.',
+    'Places 1 to 3 take turns. Each member gets them in their own order.',
   );
   expect(tieWords({ from: 4, to: 5, size: 2 })).toBe(
-    'Places 4 and 5 rotate. Each member gets them in their own order.',
+    'Places 4 and 5 take turns. Each member gets them in their own order.',
   );
 });
 

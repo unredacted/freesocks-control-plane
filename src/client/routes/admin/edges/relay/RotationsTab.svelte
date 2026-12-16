@@ -64,7 +64,7 @@
                 {#if !r.terminal}
                   <span class="text-xs">{r.progress.percent}%</span>
                 {/if}
-                {#if r.burn}<Badge variant="warning">Burn</Badge>{/if}
+                {#if r.burn}<Badge variant="warning">Blocked</Badge>{/if}
                 {#if r.force}<Badge variant="outline">Forced</Badge>{/if}
               </span>
               <span class="block">{rotationOutcomeWords(r)}</span>
@@ -103,9 +103,9 @@
   {@const id = cancelId}
   <ActionConfirm
     open={true}
-    title="Cancel the running rotation?"
-    body="The run stops at its next safe point. A published edge or switched panel Host is rolled back, so members end up where they were. A half-built edge is destroyed."
-    confirmLabel="Cancel rotation"
+    title="Cancel the running replacement?"
+    body="The run stops at its next safe point. A published address or switched backend Host is rolled back, so members end up where they were. A half-built address is destroyed."
+    confirmLabel="Cancel replacement"
     danger
     onClose={() => (cancelId = null)}
     run={() =>

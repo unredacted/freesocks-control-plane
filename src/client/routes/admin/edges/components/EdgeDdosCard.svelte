@@ -169,8 +169,8 @@
       </li>
       {#if view.price?.per30d != null}
         <li class="text-muted-foreground text-xs">
-          The provider lists {money(view.price.per30d, view.price.currency)} per 30 days for each protected
-          address{view.price.feature ? ` (${view.price.feature})` : ''}.
+          The provider lists {money(view.price.per30d, view.price.currency)} per 30 days of DDoS protection
+          for each address{view.price.feature ? ` (${view.price.feature})` : ''}.
         </li>
       {/if}
       {#if view.unread.length > 0}
@@ -181,7 +181,7 @@
     </ul>
 
     {#if view.profiles.length === 0}
-      <p class="text-sm">Not protected.</p>
+      <p class="text-sm">No DDoS protection.</p>
     {:else}
       <ul class="space-y-2 text-sm">
         {#each view.profiles as p (p.id)}
@@ -207,7 +207,7 @@
       <div class="space-y-2">
         {#if view.templates.length > 0}
           <div class="flex flex-col gap-1">
-            <Label for="edge-ddos-profile" class="text-xs">Protection profile</Label>
+            <Label for="edge-ddos-profile" class="text-xs">DDoS protection profile</Label>
             <select
               id="edge-ddos-profile"
               class={SELECT}
@@ -277,7 +277,7 @@
       </div>
     {:else}
       <p class="text-muted-foreground text-xs">
-        Protection can change only on an address FCP manages that is up.
+        DDoS protection can change only on an address FCP manages that is up.
       </p>
     {/if}
 
@@ -290,7 +290,7 @@
 <ConfirmDialog
   bind:open={confirmRemove}
   title="Remove DDoS protection?"
-  body="The provider stops protecting this address and its profile is deleted. Turning it on again makes a new one."
+  body="The provider turns off DDoS protection for this address and deletes its profile. Turning it on again makes a new one."
   confirmLabel="Remove"
   danger
   onConfirm={() => change.mutateAsync({ id: edgeId, action: 'remove' })}

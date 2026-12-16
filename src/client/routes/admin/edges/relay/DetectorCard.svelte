@@ -74,7 +74,7 @@
       },
       { label: 'Quiet evaluations', value: s.quietEvals > 0 ? s.quietEvals : '' },
       {
-        label: 'Last automatic rotation refused',
+        label: 'Last automatic replacement refused',
         value: s.lastRotateError ? codeLabel(s.lastRotateError.replace(/^edge\./, '')) : '',
       },
     ];
@@ -94,33 +94,33 @@
       {/if}
     </Card.Title>
     <Card.Description>
-      Watches member reports, user load and outside probes for blocked edge addresses.
+      Watches member reports, user load and outside probes for blocked addresses.
     </Card.Description>
   </Card.Header>
   <Card.Content class="space-y-4 text-sm">
     {#if !s}
       <p class="text-muted-foreground">
-        Not evaluated yet. It checks origins with a published edge every few minutes once the edge
-        layer is on in Settings.
+        Not evaluated yet. It checks fronted nodes with a published address every few minutes once
+        the block detector is on in Settings.
       </p>
     {:else}
       {#if s.veto}
         <div class="rounded-md border border-amber-500/40 bg-amber-500/10 p-3">
           <p class="font-medium">Held back: {codeLabel(s.veto)}</p>
           <p class="mt-1 text-muted-foreground">
-            {codeExplain(s.veto)} The detector does not rotate while this holds.
+            {codeExplain(s.veto)} The detector replaces nothing while this holds.
           </p>
         </div>
       {/if}
       {#if s.state === 'suspected' && !s.veto && !relay.autoRotate}
         <p class="rounded-md border border-amber-500/40 bg-amber-500/10 p-3">
-          Auto rotate is off for this origin. Rotate or burn the edge yourself.
+          Automatic replacement is off for this node. Replace the address yourself.
         </p>
       {/if}
       <KeyValue {rows} hideEmpty />
       {#if s.edgeEvidence.length > 0}
         <div>
-          <h3 class="mb-1 font-medium">Edges the evidence points at</h3>
+          <h3 class="mb-1 font-medium">Addresses the evidence points at</h3>
           <ul class="space-y-1">
             {#each s.edgeEvidence as ev (`${ev.edgeId}:${ev.source}`)}
               {@const e = edges.find((x) => x.id === ev.edgeId)}
@@ -130,7 +130,7 @@
                   class="font-mono text-xs text-primary hover:underline"
                   onclick={() => onOpenEdge(ev.edgeId)}
                 >
-                  {e ? edgeAddress(e) || e.name : 'An edge that is gone'}
+                  {e ? edgeAddress(e) || e.name : 'An address that is gone'}
                 </button>
                 <span class="text-muted-foreground">
                   from {ev.source === 'reports' ? 'member reports' : 'probes'}{ev.countries.length >
@@ -156,17 +156,17 @@
     {/if}
 
     <div class="space-y-2 border-t pt-4">
-      <h3 class="font-medium">Replace an edge by hand</h3>
+      <h3 class="font-medium">Replace an address by hand</h3>
       {#if published.length === 0}
         <p class="text-muted-foreground">
-          Nothing is published. Provision and publish an edge from the Actions menu.
+          Nothing is published. Provision and publish an address from the Actions menu.
         </p>
       {:else}
         <div class="space-y-1.5">
-          <Label>Edge to replace</Label>
+          <Label>Address to replace</Label>
           <Select.Root type="single" value={target?.id ?? ''} onValueChange={(v) => (pickedId = v)}>
             <Select.Trigger class="w-full">
-              {target ? edgeName(target) : 'Choose an edge'}
+              {target ? edgeName(target) : 'Choose an address'}
             </Select.Trigger>
             <Select.Content>
               {#each published as e (e.id)}
@@ -181,23 +181,23 @@
             disabled={!target || !!relay.activeRotationId || !!relay.quarantine}
             onclick={() => (replaceKind = 'rotate')}
           >
-            Rotate
+            Replace
           </Button>
           <Button
             variant="destructive"
             disabled={!target || !!relay.activeRotationId || !!relay.quarantine}
             onclick={() => (replaceKind = 'burn')}
           >
-            Burn
+            Replace now, it is blocked
           </Button>
         </div>
         <p class="text-xs text-muted-foreground">
-          Rotate swaps the edge and lets the old one drain normally. Burn is for a blocked address.
-          The old edge drains only briefly.
+          Replace swaps the address and lets the old one retire normally. Replace now is for a
+          blocked address. The old one retires only briefly.
           {#if relay.activeRotationId}
-            A rotation is already running.
+            A replacement is already running.
           {:else if relay.quarantine}
-            Resolve the quarantine first.
+            Resolve the pause for safety first.
           {/if}
         </p>
       {/if}

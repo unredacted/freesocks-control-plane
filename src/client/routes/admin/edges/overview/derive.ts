@@ -33,10 +33,10 @@ export const OVERVIEW_LAYERS = ['all', 'l4', 'l7'] as const;
 export type OverviewLayer = (typeof OVERVIEW_LAYERS)[number];
 
 export const FILTER_LABELS: Record<OverviewFilter, string> = {
-  all: 'All origins',
+  all: 'All nodes',
   attention: 'Needs attention',
   dark: 'Members dark',
-  quarantined: 'Quarantined',
+  quarantined: 'Paused for safety',
   unpublished: 'Nothing published',
 };
 export const LAYER_FILTER_LABELS: Record<OverviewLayer, string> = {
@@ -59,8 +59,8 @@ export function statusIndex(
 
 export const ORIGIN_KIND_LABELS: Record<OriginRow['relay']['origin']['kind'], string> = {
   'panel-node': 'Backend node',
-  'backend-server': 'Backend server',
-  manual: 'Manual origin',
+  'backend-server': 'Whole backend',
+  manual: 'Added by hand',
 };
 
 export const DELIVERY_LABELS: Record<OriginDelivery['kind'], string> = {
@@ -213,9 +213,9 @@ export function fleetTiles(
   return [
     {
       id: 'relays',
-      label: 'Origins',
+      label: 'Nodes',
       value: String(c.relays),
-      hint: 'Every origin the control plane puts edges in front of.',
+      hint: 'Every node the control plane puts fronts in front of.',
       tone: 'neutral',
       filter: null,
     },
@@ -223,7 +223,7 @@ export function fleetTiles(
       id: 'published-l4',
       label: 'Published L4',
       value: String(l4),
-      hint: 'Load balancer edges members connect to right now.',
+      hint: 'Load balancer addresses members connect to right now.',
       tone: 'neutral',
       filter: null,
     },
@@ -237,15 +237,15 @@ export function fleetTiles(
     },
     {
       id: 'standbys',
-      label: 'Standbys',
+      label: 'Spares',
       value: String(standbys),
-      hint: 'Ready edges kept in reserve, not handed to members.',
+      hint: 'Ready addresses kept in reserve, not handed to members.',
       tone: 'neutral',
       filter: null,
     },
     {
       id: 'rotating',
-      label: 'Rotations running',
+      label: 'Replacements running',
       value: String(c.rotating),
       hint: 'Provision, publish or replace runs in progress.',
       tone: c.rotating > 0 ? 'info' : 'neutral',
@@ -253,9 +253,9 @@ export function fleetTiles(
     },
     {
       id: 'quarantined',
-      label: 'Quarantined',
+      label: 'Paused for safety',
       value: String(c.quarantined),
-      hint: 'Origins frozen after a run could not roll back cleanly.',
+      hint: 'Nodes frozen after a run could not roll back cleanly.',
       tone: problem(c.quarantined, 'danger'),
       filter: c.quarantined > 0 ? 'quarantined' : null,
     },
@@ -263,7 +263,7 @@ export function fleetTiles(
       id: 'needs-operator',
       label: 'Needs operator',
       value: String(c.needsOperator),
-      hint: 'Edges the automation gave up on and left for you to decide.',
+      hint: 'Addresses the automation gave up on and left for you to decide.',
       tone: problem(c.needsOperator, 'warning'),
       filter: c.needsOperator > 0 ? 'attention' : null,
     },
@@ -271,7 +271,7 @@ export function fleetTiles(
       id: 'dark',
       label: 'Members dark',
       value: String(dark),
-      hint: 'Origins whose members currently get no subscription.',
+      hint: 'Nodes whose members currently get no subscription.',
       tone: problem(dark, 'danger'),
       filter: dark > 0 ? 'dark' : null,
     },

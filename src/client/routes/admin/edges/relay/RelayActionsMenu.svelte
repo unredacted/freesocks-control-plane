@@ -49,7 +49,7 @@
   function enable(): void {
     act.mutate({
       run: () => updateRelay(relay.id, { enabled: true }),
-      success: 'Origin enabled. Subscriptions on this origin are rendered again.',
+      success: 'Node turned on. Its subscriptions are rendered again.',
     });
   }
 </script>
@@ -62,33 +62,33 @@
   </DropdownMenu.Trigger>
   <DropdownMenu.Content align="end" class="w-60">
     <DropdownMenu.Item disabled={busy} onSelect={() => (provisionOpen = true)}>
-      Provision an edge
+      Provision an address
     </DropdownMenu.Item>
     <DropdownMenu.Item disabled={act.isPending} onSelect={probeNow}>Probe now</DropdownMenu.Item>
     <DropdownMenu.Separator />
     {#if relay.enabled}
       <DropdownMenu.Item disabled={busy} onSelect={() => (disableOpen = true)}>
-        Disable origin
+        Turn this node off
       </DropdownMenu.Item>
     {:else}
       <DropdownMenu.Item disabled={busy || act.isPending} onSelect={enable}>
-        Enable origin
+        Turn this node on
       </DropdownMenu.Item>
     {/if}
     <DropdownMenu.Item disabled={busy} onSelect={() => (autoRotateOpen = true)}>
-      Turn auto rotate {relay.autoRotate ? 'off' : 'on'}
+      Turn automatic replacement {relay.autoRotate ? 'off' : 'on'}
     </DropdownMenu.Item>
     {#if relay.hostMode !== 'none'}
       <DropdownMenu.Item disabled={busy} onSelect={() => (hostModeOpen = true)}>
         {relay.hostMode === 'fcp'
-          ? 'Write the panel Hosts myself'
-          : 'Let FCP write the panel Hosts'}
+          ? 'Write the backend Hosts myself'
+          : 'Let FCP write the backend Hosts'}
       </DropdownMenu.Item>
     {/if}
     <DropdownMenu.Item disabled={busy} onSelect={() => (editOpen = true)}>Edit</DropdownMenu.Item>
     <DropdownMenu.Separator />
     <DropdownMenu.Item variant="destructive" disabled={busy} onSelect={() => (deleteOpen = true)}>
-      Delete origin
+      {relay.origin.kind === 'manual' ? 'Delete node' : 'Stop fronting'}
     </DropdownMenu.Item>
   </DropdownMenu.Content>
 </DropdownMenu.Root>
@@ -100,33 +100,33 @@
 
 <ActionConfirm
   bind:open={disableOpen}
-  title={`Disable origin ${relay.slug}?`}
+  title={`Turn ${relay.slug} off?`}
   body={relay.origin.kind === 'manual'
-    ? 'Rotations and automatic provisioning stop for this origin. Its edges stay where they are.'
-    : 'Members on this origin get "temporarily unavailable" until you enable it again, because delivery is edge-required. Edges stay provisioned and keep billing.'}
-  confirmLabel="Disable origin"
+    ? 'Replacements and automatic provisioning stop for this node. Its addresses stay where they are.'
+    : 'Members on this node get "temporarily unavailable" until you turn it on again, because it is fronted-only. Its addresses stay provisioned and keep billing.'}
+  confirmLabel="Turn off"
   danger
   run={() =>
     act.mutateAsync({
       run: () => updateRelay(relay.id, { enabled: false }),
-      success: 'Relay disabled.',
+      success: 'Node turned off.',
       quiet: true,
     })}
 />
 
 <ActionConfirm
   bind:open={autoRotateOpen}
-  title={relay.autoRotate ? 'Turn auto rotate off?' : 'Turn auto rotate on?'}
+  title={relay.autoRotate ? 'Turn automatic replacement off?' : 'Turn automatic replacement on?'}
   body={relay.autoRotate
-    ? 'The block detector keeps watching but never replaces an edge on its own. A suspected block waits for you on the overview.'
-    : 'The block detector replaces a suspected blocked edge on its own, within the cooldown and daily cap. Each replacement can cost provider budget. The fleet switch in Settings must also be on.'}
+    ? 'The block detector keeps watching but never replaces an address on its own. A suspected block waits for you on the overview.'
+    : 'The block detector replaces a suspected blocked address on its own, within the cooldown and daily cap. Each replacement can cost provider budget. The fleet switch in Settings must also be on.'}
   confirmLabel={relay.autoRotate ? 'Turn off' : 'Turn on'}
   run={() =>
     act.mutateAsync({
       run: () => updateRelay(relay.id, { autoRotate: !relay.autoRotate }),
       success: relay.autoRotate
-        ? 'Auto rotate is off for this origin.'
-        : 'Auto rotate is on for this origin.',
+        ? 'Automatic replacement is off for this node.'
+        : 'Automatic replacement is on for this node.',
       quiet: true,
     })}
 />

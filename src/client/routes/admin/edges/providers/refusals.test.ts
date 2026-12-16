@@ -7,7 +7,7 @@ const err = (code: string) =>
 
 describe('delete refusals', () => {
   it('explains an account that is still in use', () => {
-    expect(accountDeleteRefusal(err('edge.account_in_use'))).toContain('Edges still live');
+    expect(accountDeleteRefusal(err('edge.account_in_use'))).toContain('Addresses still live');
     expect(accountDeleteRefusal(err('edge.account_referenced'))).toContain('DNS');
     expect(accountDeleteRefusal(new Error('x'))).toBeNull();
   });

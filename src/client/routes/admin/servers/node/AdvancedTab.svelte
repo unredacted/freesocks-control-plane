@@ -224,7 +224,7 @@
             </KvRow>
           {/if}
           {#if node.tags.length > 0}
-            <KvRow label="Backend tags">
+            <KvRow label="Labels in the backend">
               <span class="font-mono text-[12.5px] break-all">{node.tags.join(', ')}</span>
             </KvRow>
           {/if}

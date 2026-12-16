@@ -355,7 +355,7 @@
           </p>
         {/if}
         {#if !preview.changed}
-          <p>Nothing would change. Check the tag and settings.</p>
+          <p>Nothing would change. Check the transport name and settings.</p>
         {:else}
           <ProfileImpact {preview} />
           <p>Existing nodes keep their transport assignments.</p>

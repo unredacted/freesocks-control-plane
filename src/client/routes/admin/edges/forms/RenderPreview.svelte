@@ -154,7 +154,7 @@
       <CodeNote
         issue={{
           code: unavailable.reason,
-          detail: 'Members on this origin get a temporary failure instead of a subscription.',
+          detail: 'Members on this node get a temporary failure instead of a subscription.',
         }}
         tone="blocker"
       />
@@ -164,11 +164,11 @@
       <div class="space-y-1.5">
         <p class="text-sm font-medium">
           {mismatches.length}
-          {mismatches.length === 1 ? 'listener has' : 'listeners have'} no rewritten entry
+          {mismatches.length === 1 ? 'transport has' : 'transports have'} no rewritten entry
         </p>
         {#each mismatches as l (l.listenerKey)}
           <CodeNote
-            issue={{ code: l.reason ?? 'no_match', subject: `listener ${l.listenerKey}` }}
+            issue={{ code: l.reason ?? 'no_match', subject: `transport ${l.listenerKey}` }}
             tone="warning"
           />
         {/each}
@@ -200,7 +200,7 @@
     {/if}
 
     <div class="grid gap-3 lg:grid-cols-2">
-      {#each [{ title: 'What the panel serves', hint: 'The input, still pointing at the origin.', text: data.input }, { title: 'What members receive', hint: 'The output, with origin entries replaced by edge entries.', text: data.body }] as pane (pane.title)}
+      {#each [{ title: 'What the backend serves', hint: 'The input, still pointing at the node.', text: data.input }, { title: 'What members receive', hint: 'The output, with node entries replaced by fronted entries.', text: data.body }] as pane (pane.title)}
         <section class="min-w-0 space-y-1">
           <div class="flex items-center justify-between gap-2">
             <div>

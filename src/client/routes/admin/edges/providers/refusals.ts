@@ -24,7 +24,7 @@ export function accountDeleteRefusal(err: unknown): string | null {
     return 'Another provider account writes its DNS records through this one. Point that account at a different DNS account, or remove it, then delete this one.';
   }
   if (code === 'edge.account_in_use') {
-    return 'Edges still live in this account. Destroy or move them first, then delete it. Disabling the account stops new edges and keeps the existing ones.';
+    return 'Addresses still live in this account. Destroy or move them first, then delete it. Disabling the account stops new addresses and keeps the existing ones.';
   }
   return null;
 }

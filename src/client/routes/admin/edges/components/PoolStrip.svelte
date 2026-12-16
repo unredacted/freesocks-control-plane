@@ -82,9 +82,9 @@
       case 'vacant':
         return `Slot ${(slot.poolIndex ?? 0) + 1}: empty`;
       case 'standby':
-        return 'Standby edge, ready to publish';
+        return 'Spare address, ready to publish';
       case 'draining':
-        return 'Draining edge, leaving the pool';
+        return 'Retiring address, leaving the pool';
     }
   }
 
@@ -111,7 +111,7 @@
             'focus-visible:ring-ring/60 cursor-pointer outline-none hover:opacity-80 focus-visible:ring-3',
           )}
           title={cellTitle(slot)}
-          aria-label={`${cellTitle(slot)}. Open edge.`}
+          aria-label={`${cellTitle(slot)}. Open address.`}
           onclick={() => onSelect(edgeId)}
         ></button>
       {:else}

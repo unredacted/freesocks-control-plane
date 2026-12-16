@@ -176,7 +176,7 @@
             publish,
           });
       toast.success(
-        named ? 'Provisioning started. The edge waits unpublished.' : 'Provisioning started.',
+        named ? 'Provisioning started. The address waits unpublished.' : 'Provisioning started.',
       );
       invalidateRelay(qc, relay.slug);
       invalidateProviders(qc);
@@ -193,22 +193,22 @@
 <Dialog.Root bind:open>
   <Dialog.Content class={`${DIALOG_FIT} sm:max-w-xl`}>
     <Dialog.Header>
-      <Dialog.Title>Provision an edge for {relay.slug}</Dialog.Title>
+      <Dialog.Title>Provision an address for {relay.slug}</Dialog.Title>
       <Dialog.Description>
-        FCP creates a new provider resource in front of this origin. It uses one of the account's
+        FCP creates a new provider resource in front of this node. It uses one of the account's
         daily allocations and starts billing.
       </Dialog.Description>
     </Dialog.Header>
 
     <div class="space-y-4">
       <div class="space-y-1.5">
-        <Label for={`${uid}-listener`}>Listener</Label>
+        <Label for={`${uid}-listener`}>Transport</Label>
         <Select.Root type="single" value={chosenKey} onValueChange={(v) => (chosenKey = v)}>
           <Select.Trigger id={`${uid}-listener`} class="w-full">
             {chosen
               ? `${chosen.listenerKey} (${protocolLine(chosen)})`
               : named
-                ? 'Choose a listener'
+                ? 'Choose a transport'
                 : 'Let FCP choose'}
           </Select.Trigger>
           <Select.Content>
@@ -220,7 +220,8 @@
         </Select.Root>
         {#if usable.length === 0}
           <p class="text-muted-foreground text-xs">
-            No listener is deployed and enabled yet. Add or enable one on the Listeners tab first.
+            No transport is deployed and enabled yet. Add or enable one under Advanced, Profile and
+            groups first.
           </p>
         {/if}
       </div>
@@ -249,10 +250,10 @@
         </Select.Root>
         <p class="text-muted-foreground text-xs">
           {#if named}
-            You can pick an untrusted account. Its edge waits unpublished so you can test it, then
-            publish it from the edges table.
+            You can pick an untrusted account. Its address waits unpublished so you can test it,
+            then publish it from the Addresses tab.
           {:else}
-            FCP picks a trusted account that can carry the listener.
+            FCP picks a trusted account that can carry the transport.
           {/if}
           {#if !providers.isPending && accounts.length === 0}
             No account has passed a credential test yet:
@@ -289,7 +290,7 @@
             </Select.Content>
           </Select.Root>
           <p class="text-muted-foreground text-xs">
-            The edge never leaves this location. Its first tested address makes a new location
+            The address never leaves this location. Its first tested address makes a new location
             trusted.
           </p>
         </div>
@@ -322,7 +323,7 @@
           <div>
             <Label for={`${uid}-publish`}>Publish it when it is ready</Label>
             <p class="text-muted-foreground text-xs">
-              If off, the edge waits as a standby until you publish it or a rotation needs it.
+              If off, the address waits as a spare until you publish it or a replacement needs it.
             </p>
           </div>
         </div>
@@ -338,7 +339,7 @@
         />
       {:else}
         <p class="text-muted-foreground text-sm">
-          Choose the listener to see whether the provision can start.
+          Choose the transport to see whether the provision can start.
         </p>
       {/if}
       {#if error !== null}

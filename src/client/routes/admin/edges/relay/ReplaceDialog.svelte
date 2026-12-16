@@ -335,7 +335,7 @@
       <div>
         <Label for={`force-${edge.id}`}>Start anyway</Label>
         <p class="text-xs text-muted-foreground">
-          The limits above protect budget and members. Overriding is recorded in the audit log.
+          The limits above keep budget and members safe. Overriding is recorded in the audit log.
           {#if blockers.some((b) => b.code === 'hosts_operator_managed')}
             FCP does not update the backend for this node. Change the address there right after, or
             members keep the old one.

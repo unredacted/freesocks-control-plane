@@ -71,17 +71,17 @@
       hint: 'Goes up whenever what members get changes.',
     },
     {
-      label: 'Last rotation',
+      label: 'Last replacement',
       value: relay.lastRotatedAt ? relativeTime(relay.lastRotatedAt) : 'Never',
     },
     {
       label: 'Cooldown',
       value: coolingDown
-        ? `Automatic rotations wait until ${relativeTime(relay.cooldownUntil)}`
-        : `${relay.cooldownMinutes} min after each rotation, not running now`,
+        ? `Automatic replacements wait until ${relativeTime(relay.cooldownUntil)}`
+        : `${relay.cooldownMinutes} min after each replacement, not running now`,
     },
     {
-      label: 'Rotations today',
+      label: 'Replacements today',
       value: `${relay.rotationsToday} of ${relay.maxRotationsPerDay} allowed`,
       tone: relay.rotationsToday >= relay.maxRotationsPerDay ? 'warning' : undefined,
     },
@@ -93,7 +93,7 @@
   <Card.Header>
     <Card.Title>Pool</Card.Title>
     <Card.Description>
-      Published edges members are spread over, by pool position. Select one to open it.
+      Published addresses members are spread over, by pool position. Select one to open it.
     </Card.Description>
   </Card.Header>
   <Card.Content class="space-y-4">

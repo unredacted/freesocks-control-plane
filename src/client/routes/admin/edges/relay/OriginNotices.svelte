@@ -25,7 +25,7 @@
 
 {#if relay.deleting}
   <div class="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm">
-    This origin is being deleted. The page disappears once its last edge is destroyed.
+    This node is being removed. The page disappears once its last address is destroyed.
   </div>
 {/if}
 
@@ -35,7 +35,7 @@
     role="status"
   >
     <span>
-      <span class="font-medium">A rotation is running.</span>
+      <span class="font-medium">A replacement is running.</span>
       Other pool changes wait until it finishes. This page refreshes every ten seconds.
     </span>
     <Button

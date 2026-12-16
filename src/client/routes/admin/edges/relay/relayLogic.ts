@@ -92,7 +92,7 @@ export const MATCH_WORDS: Record<QuarantineMatch, string> = {
   previous: 'The backend serves the previous binding',
   current: 'The backend serves the current binding',
   neither: 'The backend serves something else',
-  absent: 'The backend has no Host for this listener',
+  absent: 'The backend has no Host for this transport',
   unknown: 'Not inspected yet',
 };
 export function matchTone(match: QuarantineMatch): Tone {
@@ -128,7 +128,7 @@ export function justificationText(input: {
   } else if (agree.length > 0) {
     text = `Keep ${keep} binding. The backend serves it for ${agree.join(', ')}, not for ${differ.join(', ')} (inspected ${inspectedAt.slice(0, 16)}Z).`;
   } else {
-    text = `Keep ${keep} binding by operator decision. The backend does not serve it for any listener (inspected ${inspectedAt.slice(0, 16)}Z).`;
+    text = `Keep ${keep} binding by operator decision. The backend does not serve it for any transport (inspected ${inspectedAt.slice(0, 16)}Z).`;
   }
   return text.length <= REASON_MAX ? text : `${text.slice(0, REASON_MAX - 1).trimEnd()}.`;
 }
@@ -189,7 +189,7 @@ export function operatorFactsRows(edge: EdgeAdmin): KeyValueRow[] {
   if (!edge.managed)
     rows.push({
       label: 'Managed',
-      value: 'No. FCP only observes this edge and never destroys it.',
+      value: 'No. FCP only observes this address and never destroys it.',
     });
   return rows;
 }
@@ -238,7 +238,7 @@ export function relayProbeTargetKeys(
 
 export const ORIGIN_KIND_WORDS: Record<OriginAdmin['origin']['kind'], string> = {
   'panel-node': 'A node on a backend',
-  'backend-server': 'A whole backend server',
+  'backend-server': 'A whole backend',
   manual: 'Described by hand',
 };
 
@@ -246,7 +246,7 @@ export const HOST_MODE_WORDS: Record<HostMode, { label: string; explain: string 
   fcp: {
     label: 'FCP writes the Hosts',
     explain:
-      'FCP creates, switches and deletes the backend Hosts members use. Rotations need no backend work from you.',
+      'FCP creates, switches and deletes the backend Hosts members use. Replacements need no backend work from you.',
   },
   operator: {
     label: 'You write the Hosts',
@@ -264,14 +264,14 @@ export function matchRuleWords(rule: ListenerMatchRule, remark: string | null): 
     case 'remark':
       return `By remark: the entry with remark "${rule.remark || remark || ''}".`;
     case 'address':
-      return 'By address: the entry that dials the origin address and this port.';
+      return 'By address: the entry that dials the node address and this port.';
     case 'whole-body':
       return 'Whole body: the subscription has only this entry.';
   }
 }
 
 export function originTransportWords(t: ListenerOriginTransport | null): string {
-  if (!t) return 'Not declared. Edges forward raw TCP to the port (L4 only).';
+  if (!t) return 'Not declared. Fronts forward raw TCP to the port (L4 only).';
   if (t.scheme === 'http') return 'Plain HTTP behind the front. Only an L7 front can carry it.';
   const cert = t.certPublic
     ? `a publicly trusted certificate for ${t.certNames.join(', ') || 'no hostnames'}`

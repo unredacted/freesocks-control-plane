@@ -130,7 +130,7 @@
 </script>
 
 {#snippet unchecked()}
-  <span class="text-muted-foreground" title="Not checked" aria-hidden="true">—</span>
+  <span class="text-muted-foreground" title="Not checked" aria-hidden="true">·</span>
   <span class="sr-only">Not checked</span>
 {/snippet}
 
@@ -168,7 +168,7 @@
     <div class="text-muted-foreground space-y-2 px-4 pb-3 text-[13px]">
       <p>
         Select a result for history. Probe now checks all configured countries.
-        {#if missing}<span class="whitespace-nowrap">— Not checked</span>{/if}
+        {#if missing}<span class="whitespace-nowrap">· Not checked</span>{/if}
       </p>
       {#if probeNow.isError}<p role="alert" class="text-destructive">
           {edgeErrorMessage(probeNow.error)}

@@ -221,7 +221,7 @@ export const PROVIDER_FIELDS: Record<EdgeProviderId, ProviderField[]> = {
       location: true,
       required: false,
       advanced: true,
-      help: 'Leave empty to let each edge create its own gateway.',
+      help: 'Leave empty to let each address create its own gateway.',
     },
   ],
   cloudflare: [
@@ -275,7 +275,7 @@ export const PROVIDER_FIELDS: Record<EdgeProviderId, ProviderField[]> = {
       location: true,
       from: 'zones',
       required: true,
-      help: 'A Pro or Business zone the token reaches. It takes one application, so each edge needs its own zone.',
+      help: 'A Pro or Business zone the token reaches. It takes one application, so each address needs its own zone.',
       emptyHelp:
         'The token reaches no zone on Pro or Business, and a Spectrum front needs one: a Free zone takes no Worker application. Move a zone of that Cloudflare account to Pro or Business, or give this account the token of the Cloudflare account that holds one.',
     },
@@ -588,7 +588,7 @@ export const CREDENTIAL_HELP: Partial<Record<EdgeProviderId, string>> = {
   edgeone:
     "A key of a CAM sub-user, never the root account's. Its policy allows only the teo actions docs/edges.md lists (EdgeOne), limited to the zones FCP uses. A session token is needed only for a temporary STS key, which stops working when it expires.",
   projectShield:
-    "The API key from the site's API Control page in the Project Shield dashboard, with API usage switched on. Before adding the account, set up the site there by hand: its origin is this node's address, each hostname is added to the site with the ownership record the dashboard shows, and reCAPTCHA is off. FCP cannot do any of that: it only writes each front's address records and checks that the site serves the name.",
+    "The API key from the site's API Control page in the Project Shield dashboard, with API usage switched on. Before adding the account, set up the site there by hand: point it at this node's address, each hostname is added to the site with the ownership record the dashboard shows, and reCAPTCHA is off. FCP cannot do any of that: it only writes each front's address records and checks that the site serves the name.",
   cloudflareSpectrum:
     "A user or account API token with Zone Read and Zone Settings Edit (Spectrum) on the zones, and Workers Scripts Edit on their account. A Cloudflare CDN account can share its token: give that token these permissions too and choose that account as this one's token. Each zone must be on Pro or Business: a Free zone cannot take a Worker application.",
   cloudfront:

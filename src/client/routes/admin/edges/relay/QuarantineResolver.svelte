@@ -78,7 +78,7 @@
     assertEdgeOk(
       await resolveRelayQuarantine(relay.id, { keep, ...(text ? { reason: text } : {}) }),
     );
-    toast.success(`Quarantine resolved. FCP now treats the ${keep} binding as the truth.`);
+    toast.success(`Pause resolved. FCP now treats the ${keep} binding as the truth.`);
     invalidateRelay(qc, relay.slug);
   }
 </script>
@@ -86,12 +86,11 @@
 <Card.Root class="border-destructive/50">
   <Card.Header>
     <Card.Title class="flex flex-wrap items-center gap-2">
-      Quarantined
-      <Badge variant="danger">Decision needed</Badge>
+      Paused for safety <Badge variant="danger">Decision needed</Badge>
     </Card.Title>
     <Card.Description>
-      A rotation changed this origin's backend Hosts and could not finish or undo it. FCP runs no
-      rotation, publish or unpublish here until you choose which binding is real.
+      A replacement changed this node's backend Hosts and could not finish or undo it. FCP runs no
+      replacement, publish or unpublish here until you choose which binding is real.
     </Card.Description>
     {#if relay.quarantine}
       <Card.Action>
@@ -100,7 +99,7 @@
           size="sm"
           onclick={() => relay.quarantine && onOpenRotation(relay.quarantine.rotationId)}
         >
-          Open the rotation
+          Open the replacement
         </Button>
       </Card.Action>
     {/if}
@@ -115,16 +114,16 @@
     {/if}
 
     <ol class="list-decimal space-y-1 ps-5 text-muted-foreground">
-      <li>Inspect the backend to see which Host it serves for each listener right now.</li>
+      <li>Inspect the backend to see which Host it serves for each transport right now.</li>
       <li>
-        Keep the binding the backend serves. If the listeners disagree, fix the odd Host in the
+        Keep the binding the backend serves. If the transports disagree, fix the odd Host in the
         backend first, inspect again, then decide.
       </li>
     </ol>
 
     <div class="flex flex-wrap items-center gap-3">
       <Button variant="outline" disabled={inspect.isPending} onclick={() => inspect.mutate()}>
-        {inspect.isPending ? 'Reading the panel…' : 'Inspect panel'}
+        {inspect.isPending ? 'Reading the backend…' : 'Inspect backend'}
       </Button>
       <span class="text-xs text-muted-foreground">
         {view?.inspectedAt
@@ -144,14 +143,14 @@
     {:else if view}
       {#if view.listeners.length === 0}
         <AdminListState
-          emptyText="The rotation recorded no Host for any listener, so either binding is safe. Choose current unless the rotation never published its edge."
+          emptyText="The replacement recorded no Host for any transport, so either binding is safe. Choose current unless the replacement never published its address."
         />
       {/if}
       {#each view.listeners as l (l.listenerKey)}
         {@const column = highlightedColumn(l.match)}
-        <section class="space-y-2 rounded-lg border p-3" aria-label={`Listener ${l.listenerKey}`}>
+        <section class="space-y-2 rounded-lg border p-3" aria-label={`Transport ${l.listenerKey}`}>
           <div class="flex flex-wrap items-center gap-2">
-            <h3 class="font-medium">Listener <span class="font-mono">{l.listenerKey}</span></h3>
+            <h3 class="font-medium">Transport <span class="font-mono">{l.listenerKey}</span></h3>
             <Badge variant={matchTone(l.match)}>{MATCH_WORDS[l.match]}</Badge>
             {#if l.remark}
               <span class="text-xs text-muted-foreground">
@@ -164,24 +163,24 @@
               title="Previous binding"
               tuple={l.previous}
               edgeId={l.previous?.edgeId}
-              emptyText="There was no Host before this rotation."
+              emptyText="There was no Host before this replacement."
               highlight={column === 'previous'}
               {onOpenEdge}
             />
             <HostTupleBox
-              title="Panel, right now"
+              title="Backend, right now"
               tuple={l.live}
               uuid={l.live?.uuid}
               emptyText={l.match === 'absent'
-                ? 'The panel has no Host under this remark.'
-                : 'Unknown until you inspect the panel.'}
+                ? 'The backend has no Host under this remark.'
+                : 'Unknown until you inspect the backend.'}
               tone={column ? 'match' : l.match === 'unknown' ? 'plain' : 'mismatch'}
             />
             <HostTupleBox
               title="Current binding"
               tuple={l.current}
               edgeId={l.current?.edgeId}
-              emptyText="The rotation had not planned a Host for this listener."
+              emptyText="The replacement had not planned a Host for this transport."
               highlight={column === 'current'}
               {onOpenEdge}
             />
@@ -191,9 +190,9 @@
 
       {#if view.extraHosts.length > 0}
         <section class="space-y-1 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3">
-          <h3 class="font-medium">Other Hosts under this origin's remarks</h3>
+          <h3 class="font-medium">Other Hosts under this node's remarks</h3>
           <p class="text-xs text-muted-foreground">
-            The backend serves these but no listener claims them. They are likely duplicates or
+            The backend serves these but no transport claims them. They are likely duplicates or
             leftovers, and members may get them. Remove any you do not want in the backend.
           </p>
           <ul class="space-y-0.5 font-mono text-xs">
@@ -219,11 +218,11 @@
         </Button>
         <span class="text-xs text-muted-foreground">
           {#if recommended}
-            Every listener matches the {recommended} binding. That is the safe choice.
+            Every transport matches the {recommended} binding. That is the safe choice.
           {:else if view.inspectedAt}
-            The listeners do not agree on one binding. Look at each row before deciding.
+            The transports do not agree on one binding. Look at each row before deciding.
           {:else}
-            Inspect the panel first to see what it serves.
+            Inspect the backend first to see what it serves.
           {/if}
         </span>
       </div>
@@ -236,8 +235,8 @@
     open={true}
     title={keep === 'previous' ? 'Keep the previous binding?' : 'Keep the current binding?'}
     body={keep === 'previous'
-      ? 'The old edge stays published and the new one becomes an unpublished standby. FCP does not write to the panel, so it must already serve the previous Hosts.'
-      : 'The new edge is published and the old one drains. FCP does not write to the panel, so it must already serve the current Hosts.'}
+      ? 'The old address stays published and the new one becomes an unpublished spare. FCP does not write to the backend, so it must already serve the previous Hosts.'
+      : 'The new address is published and the old one retires. FCP does not write to the backend, so it must already serve the current Hosts.'}
     confirmLabel={keep === 'previous' ? 'Keep previous' : 'Keep current'}
     danger={recommended !== null && recommended !== keep}
     disabled={reason.trim().length > REASON_MAX}
@@ -248,8 +247,8 @@
       <p
         class="mb-3 rounded-md border border-destructive/40 bg-destructive/10 p-2 text-destructive"
       >
-        The panel serves the {recommended} binding for every listener. Keeping the other one makes FCP's
-        record disagree with what members get.
+        The backend serves the {recommended} binding for every transport. Keeping the other one makes
+        FCP's record disagree with what members get.
       </p>
     {/if}
     <div class="space-y-1.5">

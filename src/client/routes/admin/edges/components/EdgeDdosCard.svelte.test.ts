@@ -66,7 +66,7 @@ describe('An edge DDoS card', () => {
     mount();
     expect(fetchEdgeDdos).not.toHaveBeenCalled();
     button('Check protection')!.click();
-    await vi.waitFor(() => expect(text()).toContain('Not protected.'));
+    await vi.waitFor(() => expect(text()).toContain('No DDoS protection.'));
     expect(text()).toContain('offers it');
     expect(text()).toContain('60 EUR per 30 days');
     // Two profiles and none chosen: nothing to turn on yet.
@@ -78,7 +78,7 @@ describe('An edge DDoS card', () => {
     vi.mocked(changeEdgeDdos).mockResolvedValue({ state: 'done', view: ON });
     mount();
     button('Check protection')!.click();
-    await vi.waitFor(() => expect(text()).toContain('Not protected.'));
+    await vi.waitFor(() => expect(text()).toContain('No DDoS protection.'));
     const select = document.querySelector<HTMLSelectElement>('#edge-ddos-profile')!;
     select.value = '9';
     select.dispatchEvent(new Event('change'));
@@ -127,6 +127,8 @@ describe('An edge DDoS card', () => {
     button('Check protection')!.click();
     await vi.waitFor(() => expect(text()).toContain('Profile TCP generic'));
     expect(button('Turn off')).toBeUndefined();
-    expect(text()).toContain('Protection can change only on an address FCP manages that is up.');
+    expect(text()).toContain(
+      'DDoS protection can change only on an address FCP manages that is up.',
+    );
   });
 });

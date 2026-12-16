@@ -539,7 +539,7 @@ describe('per-source helpers', () => {
     expect(row).toMatchObject({
       key: 'main:read-failed',
       severity: 'critical',
-      text: 'The panel could not be read, so its node status may be out of date.',
+      text: 'The backend could not be read, so its node status may be out of date.',
       action: { href: '/admin/servers/nodes?backend=main' },
     });
   });

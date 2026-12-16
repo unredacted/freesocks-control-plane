@@ -54,15 +54,15 @@
 
   const MATCH_LABELS: Record<MatchRuleChoice, string> = {
     auto: 'Automatic',
-    address: 'By origin address and port',
+    address: 'By node address and port',
     'whole-body': 'The whole subscription',
     remark: 'By the entry remark',
   };
   const MATCH_HINTS: Record<MatchRuleChoice, string> = {
-    auto: 'The backend Host remark if the transport is bound, otherwise the origin address and port.',
-    address: 'Entries that dial the origin address on this port are rewritten.',
+    auto: 'The backend Host remark if the transport is bound, otherwise the node address and port.',
+    address: 'Entries that dial the node address on this port are rewritten.',
     'whole-body':
-      'Every entry is rewritten. Only valid when this is the only listener of the origin.',
+      'Every entry is rewritten. Only valid when this is the only transport of the node.',
     remark:
       'Entries whose remark equals the text below are rewritten. Needs the backend transport.',
   };
@@ -75,7 +75,7 @@
   <div class="grid gap-4 sm:grid-cols-2">
     {#if !brief}
       <div class="space-y-1.5">
-        <Label for={`${uid}-key`}>Listener key</Label>
+        <Label for={`${uid}-key`}>Transport key</Label>
         <Input
           id={`${uid}-key`}
           class="font-mono"
@@ -106,7 +106,7 @@
       </Select.Root>
       {#if combo.transport === 'udp'}
         <p class="text-xs text-amber-700 dark:text-amber-300">
-          You can save it, but no provider forwards UDP yet, so no edge can front it.
+          You can save it, but no provider forwards UDP yet, so no address can front it.
         </p>
       {:else if combo.l7Proof === 'vless'}
         <p class="text-muted-foreground text-xs">
@@ -117,7 +117,7 @@
       {/if}
     </div>
     <div class="space-y-1.5">
-      <Label for={`${uid}-port`}>Origin port</Label>
+      <Label for={`${uid}-port`}>Node port</Label>
       <Input
         id={`${uid}-port`}
         class="font-mono"
@@ -126,7 +126,7 @@
         bind:value={form.originPort}
         {disabled}
       />
-      <p class="text-muted-foreground text-xs">The port the transport listens on at the origin.</p>
+      <p class="text-muted-foreground text-xs">The port the transport listens on at the node.</p>
     </div>
   </div>
 
@@ -137,7 +137,7 @@
       normalize={normalizeHostname}
       placeholder="cdn.example"
       helper={combo.security === 'reality'
-        ? 'SNIs the inbound accepts. Members are spread across them, and a blocked one can be retired later.'
+        ? 'SNIs the transport accepts. Members are spread across them, and a blocked one can be retired later.'
         : 'SNIs the certificate covers. Members use one of them.'}
       invalidText="Not a valid hostname."
       max={32}
@@ -239,8 +239,8 @@
         <div>
           <Label for={`${uid}-frontable`}>A CDN front can reach this transport</Label>
           <p class="text-muted-foreground text-xs">
-            If off, only load balancers (L4) front it. If on, describe how a front reaches the
-            origin and the server decides if L7 is allowed.
+            If off, only load balancers (L4) front it. If on, describe how a front reaches the node
+            and the server decides if L7 is allowed.
           </p>
         </div>
         <Switch id={`${uid}-frontable`} bind:checked={form.frontable} {disabled} />
@@ -248,7 +248,7 @@
       {#if form.frontable}
         <div class="grid gap-4 sm:grid-cols-2">
           <div class="space-y-1.5">
-            <Label for={`${uid}-scheme`}>The front dials the origin over</Label>
+            <Label for={`${uid}-scheme`}>The front dials the node over</Label>
             <Select.Root
               type="single"
               value={form.scheme}
@@ -265,7 +265,7 @@
             </Select.Root>
             {#if form.scheme === 'http'}
               <p class="text-muted-foreground text-xs">
-                A plain HTTP origin can only use a CDN front (L7).
+                A plain HTTP node can only use a CDN front (L7).
               </p>
             {/if}
           </div>
@@ -293,18 +293,18 @@
         {#if form.scheme === 'https'}
           <div class="flex items-start justify-between gap-3">
             <div>
-              <Label for={`${uid}-certpublic`}>The origin certificate is publicly trusted</Label>
+              <Label for={`${uid}-certpublic`}>The node certificate is publicly trusted</Label>
               <p class="text-muted-foreground text-xs">
-                A front refuses a self-signed origin, so L7 needs a public certificate.
+                A front refuses a self-signed node, so L7 needs a public certificate.
               </p>
             </div>
             <Switch id={`${uid}-certpublic`} bind:checked={form.certPublic} {disabled} />
           </div>
           <TagInput
             bind:value={form.certNames}
-            label="Hostnames on the origin certificate"
+            label="Hostnames on the node certificate"
             normalize={normalizeCertName}
-            placeholder="origin.example"
+            placeholder="node.example"
             helper="Must cover every active SNI. A leading wildcard is allowed."
             invalidText="Not a valid hostname or wildcard."
             max={16}
@@ -334,8 +334,8 @@
               <div>
                 <Label for={`${uid}-bind`}>Bind the backend transport</Label>
                 <p class="text-muted-foreground text-xs">
-                  FCP needs this to create and switch the backend Host. Fronting the node from Edges
-                  fills it in.
+                  FCP needs this to create and switch the backend Host. Fronting the node fills it
+                  in.
                 </p>
               </div>
               <Switch id={`${uid}-bind`} bind:checked={form.bindPanel} {disabled} />
@@ -343,7 +343,7 @@
             {#if form.bindPanel}
               <div class="grid gap-4 sm:grid-cols-3">
                 <div class="space-y-1.5">
-                  <Label for={`${uid}-tag`}>Transport tag</Label>
+                  <Label for={`${uid}-tag`}>Transport name</Label>
                   <Input
                     id={`${uid}-tag`}
                     class="font-mono"
@@ -399,7 +399,7 @@
             {#if form.matchRule === 'remark'}
               <Input
                 class="font-mono"
-                placeholder="node1-relay-reality"
+                placeholder="node1-reality"
                 aria-label="Remark to match"
                 bind:value={form.remark}
                 {disabled}
@@ -429,9 +429,9 @@
 
         <div class="flex items-start justify-between gap-3">
           <div>
-            <Label for={`${uid}-deployed`}>The transport is deployed on the origin</Label>
+            <Label for={`${uid}-deployed`}>The transport is deployed on the node</Label>
             <p class="text-muted-foreground text-xs">
-              Leave off while the node is being prepared. No edge is provisioned until it is
+              Leave off while the node is being prepared. No address is provisioned until it is
               deployed.
             </p>
           </div>

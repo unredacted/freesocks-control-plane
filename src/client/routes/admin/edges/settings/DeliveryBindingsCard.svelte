@@ -33,7 +33,7 @@
   let open = $state(false);
 
   const placeOf = (b: { nodeName: string | null; relaySlug: string }): string =>
-    b.nodeName ? `node ${b.nodeName}` : `the whole backend server of ${b.relaySlug}`;
+    b.nodeName ? `node ${b.nodeName}` : `the whole backend of ${b.relaySlug}`;
 
   async function release(): Promise<void> {
     if (!target) return;
@@ -81,7 +81,7 @@
           {#each bindings.data?.bindings ?? [] as b (b.id)}
             <Table.Row>
               <Table.Cell data-label="Place">
-                {b.nodeName ? `Node ${b.nodeName}` : 'Whole backend server'}
+                {b.nodeName ? `Node ${b.nodeName}` : 'Whole backend'}
               </Table.Cell>
               <Table.Cell data-label="Node">
                 {#if b.relayPresent}

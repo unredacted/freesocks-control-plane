@@ -175,7 +175,7 @@
       <Dialog.Footer class={STICKY_FOOTER}>
         <Button variant="outline" disabled={busy} onclick={() => (open = false)}>Cancel</Button>
         <Button disabled={!dirty || busy} onclick={doPreview}>
-          {busy ? 'Reading the panel…' : 'Preview'}
+          {busy ? 'Reading the backend…' : 'Preview'}
         </Button>
       </Dialog.Footer>
     {:else}

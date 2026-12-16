@@ -152,7 +152,7 @@
     {@const s = review.data.shape}
     <ul class="space-y-1">
       {#if atOnce === 'external'}<li>
-          Members reconnect immediately through the existing external edge.
+          Members reconnect immediately through the existing external front.
         </li>{/if}
       {#if fronted}
         {#each review.data.display.standbys as standby (`${standby.listenerKey}:${standby.locationLabel ?? ''}:${standby.endpoint ?? ''}`)}
@@ -202,7 +202,7 @@
     : atOnce === 'kept'
       ? `Members get ${nodeName} again at once through the addresses it already has, all with current tests. Nothing new is bought.`
       : atOnce === 'external'
-        ? `Members get ${nodeName} again at once, through the edge it already has.`
+        ? `Members get ${nodeName} again at once, through the front it already has.`
         : fronted
           ? 'FCP rehearses the real subscriptions first. Members get the new addresses only if that passes.'
           : 'FCP rehearses the real subscriptions first. Members see the node only if that passes.'}

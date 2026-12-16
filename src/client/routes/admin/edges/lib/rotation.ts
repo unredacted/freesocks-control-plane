@@ -38,6 +38,6 @@ export function stepStateTone(state: string): Tone {
  */
 export function standbyResultWords(code: NonNullable<EdgeRotationAdmin['standbyReason']>): string {
   return code === 'pool_full'
-    ? 'The edge stayed a standby because every pool slot is taken. Replace a published edge with it, or raise the published edges wanted.'
-    : 'The edge stayed a standby. The free slot is held for a listener or provider-set location with nothing published. Replace a published edge with it, or remove that location from the provider set.';
+    ? 'The address stayed a spare because every pool slot is taken. Replace a published address with it, or raise the addresses in use wanted.'
+    : 'The address stayed a spare. The free slot is held for a transport or provider-set location with nothing published. Replace a published address with it, or remove that location from the provider set.';
 }

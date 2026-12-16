@@ -303,7 +303,7 @@
       <p class="text-destructive font-semibold">{connector.test.error}</p>
       <p>
         {panel
-          ? 'Go back to check the panel address and API token. Make sure the token is still active.'
+          ? 'Go back to check the Remnawave panel address and API token. Make sure the token is still active.'
           : 'Go back to check the full API URL from Outline Manager and the server certificate.'}
       </p>
     </div>
