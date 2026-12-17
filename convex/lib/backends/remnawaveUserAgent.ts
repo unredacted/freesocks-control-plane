@@ -59,17 +59,20 @@ export function remnawaveDefaultResponse(ua: string | undefined): RemnawaveRespo
  *  - ClashX Meta sets no User-Agent, so macOS sends its CFNetwork default,
  *    the bundle name percent-encoded (`ClashX%20Meta/<build> CFNetwork/…`),
  *    which the panel's `clashx meta` misses: `%20` becomes the space.
- *  - Everywhere (iOS) sends `Everywhere/1.0 Clash/1.11.0` whichever of its
- *    cores (Xray, sing-box, Mihomo) the member picked, and stores the body
- *    as its core's whole config: a link list (the panel's answer, its rules
- *    being anchored) works with none of them. It is asked for as its bundled
- *    Mihomo, so the Mihomo core works.
+ *  - Everywhere (iOS) builds before 2.2 send `Everywhere/1.0 Clash/1.11.0`
+ *    whichever of its cores (Xray, sing-box, Mihomo) the member picked, and
+ *    store the body as the core's whole config: a link list (the panel's
+ *    answer, its rules being anchored) works with none of them. That string
+ *    is asked for as its bundled Mihomo, so the Mihomo core works. From 2.2
+ *    each core sends its own User-Agent: the Mihomo and sing-box ones are
+ *    already recognised, and the Xray core's bare `Everywhere/<version>` is
+ *    left alone (no panel answer is a whole Xray config).
  */
 const SINGBOX_RECOGNIZED_UA_RE = /^SF[AIMT]\//;
 const SINGBOX_UNRECOGNIZED_UA_RE = /^(?:SF[LW](?:\/|\s+\(sing-box\s)|sing-?box)/i;
 const FLCLASH_RENAMED_UA_RE = /^(?:clash|fl_clash)(\/v?\d\S* clash-verge Platform\/)/i;
 const CLASHX_META_CFNETWORK_UA_RE = /^ClashX%20Meta\//i;
-const EVERYWHERE_UA_RE = /^Everywhere\//i;
+const EVERYWHERE_UA_RE = /^Everywhere\/\S+ Clash\//i;
 /** The Mihomo Everywhere bundles (EverywhereCore v2026.11.15). */
 const EVERYWHERE_PANEL_UA = 'mihomo/1.19.34';
 export function normalizeSubscriptionUserAgent(ua: string | undefined): string | undefined {

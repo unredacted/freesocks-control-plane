@@ -479,6 +479,13 @@ describe('normalizeSubscriptionUserAgent', () => {
       normalizeSubscriptionUserAgent('ClashX%20Meta/1 CFNetwork/1568.300.101 Darwin/24.4.0'),
     ).toBe('ClashX Meta/1 CFNetwork/1568.300.101 Darwin/24.4.0');
     expect(normalizeSubscriptionUserAgent('Everywhere/1.0 Clash/1.11.0')).toBe('mihomo/1.19.34');
+    // From 2.2 each Everywhere core names itself; none is rewritten.
+    for (const ua of [
+      'clash.meta/1.19.34 mihomo/1.19.34 Everywhere/2.2',
+      'SFI/1.14.7 (sing-box 1.14.7; Everywhere/2.2)',
+      'Everywhere/2.2',
+    ])
+      expect(normalizeSubscriptionUserAgent(ua)).toBe(ua);
     // A legacy core keeps its own name: the panel's CLASH template is its answer.
     for (const ua of ['clash', 'Clash/1.18.0', 'clash/v1.18.0', 'ClashX/1.118.0'])
       expect(normalizeSubscriptionUserAgent(ua)).toBe(ua);

@@ -183,8 +183,9 @@ export const ENCRYPTION_FLOORS: readonly EncryptionFloor[] = [
   {
     app: 'Anywhere',
     match: /^Anywhere(?:\/|$)/i,
-    // It sends no version (`Anywhere`; builds before 1.1(84) a fixed
-    // `Anywhere/1.0`), it reads the field from 1.10 (2026-05-11), and it
+    // It sends no version it can be held to (`Anywhere`; builds before
+    // 1.1(84) a fixed `Anywhere/1.0`; from 3.0 a fixed `Anywhere/3.0
+    // clash-verge/v2.6.0`), it reads the field from 1.10 (2026-05-11), and it
     // installs on iOS 18 but refuses the layer below iOS 26
     // (ProxyClient+VLESS.swift), which its User-Agent does not show either:
     // both entries, so an older phone connects on the plain one.
@@ -255,6 +256,15 @@ const RULES: Array<{ re: RegExp; family: RenderClientFamily; format: Subscriptio
     format: 'singbox-json',
   },
   { re: /sing-?box/i, family: 'singbox', format: 'singbox-json' },
+  // Anywhere (iOS): imports a plain link list and has no automatic group, so
+  // its members get the link entries (main, then backup). Before 3.0 its
+  // subscription fetch sent the bare name (`User-Agent: Anywhere`); from 3.0
+  // it sends `Anywhere/3.0 clash-verge/v2.6.0` (AnywhereKit's
+  // SubscriptionFetcher.swift), which the panel's anchored rules still answer
+  // with links. So before the Mihomo rule below, which its `clash-verge` would
+  // match. Anchored and whole: "anywhere" is an ordinary word inside other
+  // User-Agents.
+  { re: /^Anywhere(?:\/|$)/i, family: 'xray-links', format: 'links' },
   {
     re: /(?:mihomo|clash[.-]?meta|clash[- ]?verge|flclash|clashx|stash|clash)/i,
     family: 'mihomo',
@@ -266,12 +276,6 @@ const RULES: Array<{ re: RegExp; family: RenderClientFamily; format: Subscriptio
   { re: /happ/i, family: 'happ', format: 'links' },
   { re: /streisand/i, family: 'streisand', format: 'links' },
   { re: /v2rayng/i, family: 'v2rayng', format: 'links' },
-  // Anywhere (iOS): imports a plain link list and has no automatic group, so
-  // its members get the link entries (main, then backup). Its subscription
-  // fetch sends the bare name (`User-Agent: Anywhere`, its
-  // SubscriptionFetcher.swift); `Anywhere/<version>` is taken too. Anchored
-  // and whole: "anywhere" is an ordinary word inside other User-Agents.
-  { re: /^Anywhere(?:\/|$)/i, family: 'xray-links', format: 'links' },
   // Xray-cored link-list apps named by an ordinary word: anchored.
   { re: /^(?:Throne|Exclave)\//i, family: 'xray-links', format: 'links' },
   // Link-list apps NOT known to speak VLESS Encryption from a link: the plain

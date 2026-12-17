@@ -20,8 +20,9 @@ describe('classifyClient', () => {
     // Not known to read VLESS Encryption from a link: the plain rule (tests/compat/userAgents.ts).
     ['Shadowrocket/2.2', 'other', 'links'],
     ['Anywhere/1.0', 'xray-links', 'links'],
-    // What the app's subscription fetch really sends.
+    // What the app's subscription fetch really sends (before 3.0, and from 3.0).
     ['Anywhere', 'xray-links', 'links'],
+    ['Anywhere/3.0 clash-verge/v2.6.0', 'xray-links', 'links'],
     ['Anywhereelse/1.0', 'other', 'links'],
     ['Mozilla/5.0 (works anywhere)', 'other', 'links'],
     ['curl/8.0', 'other', 'links'],
@@ -103,6 +104,7 @@ describe('classifyClient', () => {
     // Anywhere sends no version, and refuses the layer below iOS 26: both entries.
     ['Anywhere', 'prefer'],
     ['Anywhere/1.0', 'prefer'],
+    ['Anywhere/3.0 clash-verge/v2.6.0', 'prefer'],
     // Karing names HiddifyNext among the apps it passes for: its own family's rule.
     ['Karing/1.2.10 HiddifyNext/2.0 mihomo/1.18 sing-box/1.12', undefined],
   ] as const)('%s → %s', (ua, cap) => {
