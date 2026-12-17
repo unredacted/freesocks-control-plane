@@ -3,10 +3,13 @@
    * The node-local DNS resolver (docs/servers.md "The node-local DNS
    * resolver"): per backend, whether its profile sends members' DNS and
    * Freedom's own lookups to the resolver the node role runs on each node
-   * (unbound on loopback). Off or On; On is refused until every node on the
+   * (unbound on loopback), and its templates then name the placeholder
+   * address. Off or On; On is refused until every node on the
    * backend reported the resolver ready, and a node no role runs blocks it
    * (FCP cannot confirm a resolver there, and without one the node would
-   * answer no DNS). Lives on Settings -> Backends -> Node DNS; its copy is in
+   * answer no DNS). Off drains first: the templates go back at once, the node
+   * rule stays until apps have had time to refresh, and "Take it out now" ends
+   * the drain. Lives on Settings -> Backends -> Node DNS; its copy is in
    * ../lib/backendSettingsWords.ts.
    */
   import { createMutation, useQueryClient } from '@tanstack/svelte-query';
@@ -40,8 +43,8 @@
       ?.details ?? {};
 
   const setState = createMutation(() => ({
-    mutationFn: (a: { id: string; state: ResolverBackendState }) =>
-      setResolverBackendState(a.id, { state: a.state }),
+    mutationFn: (a: { id: string; state: ResolverBackendState; immediately?: boolean }) =>
+      setResolverBackendState(a.id, { state: a.state, immediately: a.immediately }),
     onSuccess: refresh,
     onError: (err) => {
       const nodes = errorDetails(err).nodes;
@@ -92,6 +95,19 @@
     no_outbounds: 'its config has no outbound',
     not_a_config: 'its config could not be read',
   };
+
+  const dateOf = (ms: number) =>
+    new Date(ms).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+
+  /** What members' apps are told now. */
+  function templatesLine(b: Backend, placeholder: string): string | null {
+    if (b.state === 'draining' && b.drainUntil)
+      return `Off. App configs name the usual resolver again; the nodes keep answering DNS until ${dateOf(b.drainUntil)} for apps that have not refreshed yet.`;
+    if (b.state !== 'active') return null;
+    return b.templatesViaNode
+      ? `App configs send DNS to ${placeholder}, which only the nodes answer.`
+      : 'App configs switch to the nodes once the config below is written.';
+  }
 
   function profileLine(b: Backend): string | null {
     const p = b.profiles[0];
@@ -146,16 +162,27 @@
           aria-label={`Node DNS on ${b.name}`}
         >
           {#each STATES as s (s.id)}
+            {@const pressed = b.state === s.id || (s.id === 'off' && b.state === 'draining')}
             <Button
               size="sm"
-              variant={b.state === s.id ? 'default' : 'outline'}
-              aria-pressed={b.state === s.id}
-              disabled={!d.manageEnabled || setState.isPending || b.state === s.id}
+              variant={pressed ? 'default' : 'outline'}
+              aria-pressed={pressed}
+              disabled={!d.manageEnabled || setState.isPending || pressed}
               onclick={() => setState.mutate({ id: b.id, state: s.id })}
             >
               {s.label}
             </Button>
           {/each}
+          {#if b.state === 'draining'}
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={!d.manageEnabled || setState.isPending}
+              onclick={() => setState.mutate({ id: b.id, state: 'off', immediately: true })}
+            >
+              Take it out now
+            </Button>
+          {/if}
         </div>
       </div>
       {#if setState.isError && setState.variables?.id === b.id}
@@ -164,7 +191,10 @@
         </p>
       {/if}
       <p class="text-muted-foreground m-0 text-xs">{nodesLine(b)}</p>
-      {#if b.state === 'active'}
+      {#if templatesLine(b, d.placeholder)}
+        <p class="text-muted-foreground m-0 text-xs">{templatesLine(b, d.placeholder)}</p>
+      {/if}
+      {#if b.state !== 'off'}
         {#each b.attention as name (name)}
           <p class="text-warning m-0 text-xs">
             {name}: resolver not confirmed. Run the node role on it again. Until then it cannot go

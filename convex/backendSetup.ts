@@ -69,7 +69,7 @@ import type { TemplateDns } from './lib/backend/subscriptionTemplates/dns';
 import { resolveServerConfig } from './lib/serverConfig';
 import { FREEDOM_FAMILY, freedomEdgesOnly } from './lib/edges/freedomDelivery';
 import { observeInstance } from './backendObserve';
-import { resolveTemplateDns } from './templateDns';
+import { templateDnsFor } from './templateDns';
 import { EDGE_PROVIDER_CAPABILITIES } from './lib/edges/providers/capabilities';
 import { catalogOf } from './edgeProviderCatalog';
 import { locationsOfAccount } from './edgeLocations';
@@ -1278,7 +1278,9 @@ export const run = internalAction({
       // 7. Subscription templates: reconcile on drift; a refused write blocks activation later.
       await record({ step: 'templates' });
       if (!(await writable('templates'))) return null;
-      const dns: TemplateDns = await ctx.runQuery(internal.templateDns.get, {});
+      const dns: TemplateDns = await ctx.runQuery(internal.templateDns.forBackend, {
+        backendServerId: c.server._id,
+      });
       const reconciled = await reconcileTemplates(writes, config, () => writable('templates'), dns);
       if (!reconciled) return null;
       await record({ templates: reconciled.templates, templatesCheckedAt: Date.now() });
@@ -1419,12 +1421,14 @@ const templatesKey = (ts: readonly TemplateRecord[]) =>
 export const templatesDue = internalQuery({
   args: { now: v.number() },
   handler: async (ctx, { now }): Promise<Id<'panelSetups'>[]> => {
-    const shipped = await shippedTemplateHashes(await resolveTemplateDns(ctx.db));
-    return (await ctx.db.query('panelSetups').collect())
-      .filter(
-        (s) => s.state === 'ready' && claimAvailable(s, now) && templatesDueNow(s, shipped, now),
-      )
-      .map((s) => s._id);
+    // Each backend's own: its nodes may answer DNS themselves (templateDnsFor).
+    const due: Id<'panelSetups'>[] = [];
+    for (const s of await ctx.db.query('panelSetups').collect()) {
+      if (s.state !== 'ready' || !claimAvailable(s, now)) continue;
+      const shipped = await shippedTemplateHashes(await templateDnsFor(ctx.db, s.backendServerId));
+      if (templatesDueNow(s, shipped, now)) due.push(s._id);
+    }
+    return due;
   },
 });
 
@@ -1448,7 +1452,7 @@ export const claimTemplates = internalMutation({
     if (!row || row.state !== 'ready' || !claimAvailable(row, now)) return null;
     // The settings the hashes are staged under are the ones the write installs:
     // the action is handed this reading, never one of its own.
-    const dns = await resolveTemplateDns(ctx.db);
+    const dns = await templateDnsFor(ctx.db, row.backendServerId);
     const shipped = await shippedTemplateHashes(dns);
     if (!templatesDueNow(row, shipped, now)) return null;
     const server = await ctx.db.get(row.backendServerId);

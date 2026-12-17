@@ -769,6 +769,15 @@ over TLS (`tunnel-dns`, the first server and so the default, with `detour` to th
 group; it needs a certificate for its own address), Mihomo and Stash in plain DNS inside the
 tunnel (`nameserver`, below).
 
+A backend whose nodes answer DNS themselves (§ The node-local DNS resolver: On, and the block
+seen on its profile) names **`192.0.2.53`** instead (`NODE_RESOLVER_PLACEHOLDER`, RFC 5737
+TEST-NET-1, nothing behind it), and sing-box asks it in plain DNS (`type: udp`; DNS over TLS
+is not DNS to Xray and would pass the node's rule by). The node's port-53 rule catches the
+query whatever address it was sent to; anywhere that rule is missing the query reaches
+nothing, so tunnel DNS fails instead of going to a public resolver. Each backend's templates
+are judged and installed with its own DNS (`templateDns.templateDnsFor`), so its hashes differ
+from the other backends' while it is on, and a change of its state re-syncs them at once.
+
 The value is a public IPv4 address. A write that holds anything else (a name, a private or
 reserved address, an IPv6 literal, a port) is refused with `validation`, and a stored row that
 is not usable reads as the default, so a bad value never reaches a member's config. Not in the
@@ -1373,8 +1382,22 @@ refused (`resolver.not_ready`) until every enabled node on the backend's profile
 resolver ready on port 53 at its current machine revision. A node no role runs (adopted, or not
 enrolled) refuses it outright (`resolver.unverified_nodes`): unlike egress there is no
 acknowledgement, because a node without a resolver would answer no DNS at all, where a node
-without WARP only sends its sites out directly. Hand such a node to the role first. Off marks
-the backend's profiles `removing` and strips the block.
+without WARP only sends its sites out directly. Hand such a node to the role first.
+
+**The templates follow** (§ The resolvers in app configs): a backend's app configs name the
+placeholder `192.0.2.53` only while it is On AND its profile is seen carrying the block
+(`resolverProfiles` `carried`, `applied` or `pending`), so no app is told to send DNS where
+nothing answers it. Every state change, and every recorded outcome that moves that answer,
+re-syncs the templates at once.
+
+**Off drains first** wherever the block was on a profile: apps refresh their config on their
+own schedule, and one still naming the placeholder would lose its DNS the moment the rule went.
+So Off sets `{"state": "draining", "until": <now + 7 days>}` (`RESOLVER_DRAIN_MS`): the
+templates go back to the tunnel resolver at once, the block stays (and so does the
+verification gate), and past `until` the state reads as off and the next run strips it. On
+during a drain is On again at once; **Take it out now** (`immediately: true`) ends a drain, or
+skips it, and marks the profiles `removing`. A backend whose profile never carried the block
+goes straight to off.
 
 **The block FCP owns** in the profile (the rest of the config is never touched):
 
@@ -1406,14 +1429,14 @@ to the run. The logging and egress runs pass no resolver and leave the block as 
 hourly `node-resolver` cron (and a run scheduled at once after each change) keeps every active
 backend's profile carrying it and strips it wherever it is no longer wanted.
 
-**Nodes that join later:** while a backend is on, a node that has not reported the resolver
+**Nodes that join later:** while a backend is on (or draining), a node that has not reported the resolver
 ready at its current revision never passes machine verification (`servers.resolver_not_ready`),
 so it never goes live with DNS that answers nothing; the card lists it. A node already live
 whose next report says not ready is listed too.
 
 Routes: `GET /api/v1/admin/servers/config/resolver` (`admin:servers:read`) and
-`PATCH …/config/resolver/backends/{id}` (`state`) (`admin:servers:manage`). Audited as
-`admin.resolver.backend` (from, to, revision).
+`PATCH …/config/resolver/backends/{id}` (`state`, `immediately`) (`admin:servers:manage`).
+Audited as `admin.resolver.backend` (from, to, revision, and `drainUntil` for a drain).
 
 ### Removing a backend server
 

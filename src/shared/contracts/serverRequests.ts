@@ -30,7 +30,13 @@ export const ResolverBackendState = z.enum(['off', 'active']);
 export type ResolverBackendState = z.infer<typeof ResolverBackendState>;
 
 /** `PATCH …/servers/config/resolver/backends/{id}` (docs/servers.md "The node-local DNS resolver"). */
-export const ResolverBackendStatePatch = z.object({ state: ResolverBackendState }).strict();
+export const ResolverBackendStatePatch = z
+  .object({
+    state: ResolverBackendState,
+    /** Off without the drain, or end one now: the node rule is stripped at once. */
+    immediately: z.boolean().optional(),
+  })
+  .strict();
 export type ResolverBackendStatePatch = z.infer<typeof ResolverBackendStatePatch>;
 
 export const AddressWrite = z.object({

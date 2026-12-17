@@ -10,6 +10,9 @@
  * the generic settings route. The pure rules are in
  * lib/backend/subscriptionTemplates/dns.ts.
  *
+ * A backend whose nodes answer DNS themselves (Node DNS on) names the
+ * placeholder instead (`templateDnsFor`); the setting is for every other one.
+ *
  * A changed setting is a changed template. Saving one starts the template
  * re-sync at once; the five-minute sweep would also find it, since the hash a
  * backend's templates are recorded under no longer matches.
@@ -26,8 +29,10 @@ import {
   parseTemplateDns,
   sameTemplateDns,
   templateDnsFrom,
+  viaNodeResolver,
   type TemplateDns,
 } from './lib/backend/subscriptionTemplates/dns';
+import { nodeResolverAnswers } from './nodeResolver';
 
 /** The resolvers in force: what is stored, with the default for anything absent or unreadable. */
 export async function resolveTemplateDns(db: DatabaseReader): Promise<TemplateDns> {
@@ -45,6 +50,27 @@ export async function resolveTemplateDns(db: DatabaseReader): Promise<TemplateDn
   };
   return templateDnsFrom({ tunnel: await read(TEMPLATE_DNS_KEYS.tunnel) });
 }
+
+/**
+ * One backend's template DNS: the placeholder where its nodes answer DNS
+ * (Node DNS on and the block seen on its profile, convex/nodeResolver.ts),
+ * the setting everywhere else.
+ */
+export async function templateDnsFor(
+  db: DatabaseReader,
+  backendServerId: Id<'backendServers'>,
+): Promise<TemplateDns> {
+  return (await nodeResolverAnswers(db, backendServerId))
+    ? viaNodeResolver()
+    : resolveTemplateDns(db);
+}
+
+/** One backend's template DNS, for a caller in an action. */
+export const forBackend = internalQuery({
+  args: { backendServerId: v.id('backendServers') },
+  handler: (ctx, { backendServerId }): Promise<TemplateDns> =>
+    templateDnsFor(ctx.db, backendServerId),
+});
 
 export interface TemplateDnsView extends TemplateDns {
   defaults: TemplateDns;

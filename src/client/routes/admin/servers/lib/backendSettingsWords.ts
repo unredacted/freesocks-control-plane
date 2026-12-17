@@ -94,7 +94,7 @@ export const EGRESS_ABOUT =
   'Only Freedom modes use Cloudflare WARP for these sites. Privacy modes never use it. If WARP stops answering on a node, new connections to these sites go out directly within about a minute, and connections already open stay where they are.';
 
 export const RESOLVER_ABOUT =
-  "Members' DNS is answered by a resolver on each node instead of a public one. The node role runs it on every node, on loopback only, with no query log. It looks names up from the root servers itself. Freedom's own lookups use it too. Turn it on once every node has reported it ready.";
+  "Members' DNS is answered by a resolver on each node instead of a public one. The node role runs it on every node, on loopback only, with no query log. It looks names up from the root servers itself. Freedom's own lookups use it too. Turn it on once every node has reported it ready. App configs then name an address with nothing behind it, which only the nodes answer. Off keeps the nodes answering for a week, so apps that have not refreshed their config keep working.";
 
 export const EGRESS_SITES_HELP =
   'Write domain:example.com for a site and everything under it. Write full:www.example.com for that name only.';
