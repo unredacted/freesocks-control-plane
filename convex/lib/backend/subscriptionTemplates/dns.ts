@@ -3,10 +3,14 @@
  * are settings, not template text: the `templates.dns.*` rows of `appSettings`
  * (read by convex/templateDns.ts), with the values below when nothing is stored.
  *
- *  - `direct`: the resolvers an app asks on the member's OWN network, outside
- *    the tunnel, for the address of a server's name (nothing else can be asked
- *    there: the tunnel is not up yet). Mihomo, Clash and Stash list all of
- *    them as plain-DNS `nameserver`s; sing-box asks the first.
+ *  - `direct`: the resolvers an app asks in plain DNS on the member's OWN
+ *    network, outside the tunnel, for the address of a server's name (nothing
+ *    else can be asked there: the tunnel is not up yet). Mihomo and Stash list
+ *    them as `proxy-server-nameserver` (that lookup) and `nameserver`; Mihomo's
+ *    `respect-rules` sends the `nameserver` queries through the tunnel. The
+ *    legacy Clash core only has `nameserver`. sing-box asks the first. Mihomo
+ *    asks every listed resolver at once, so each one added is another query
+ *    per lookup: the default is one.
  *  - `tunnel`: the resolver a sing-box app asks THROUGH the tunnel, over DNS
  *    over TLS, for every query that is not an address lookup (address lookups
  *    get a fake address and are resolved at the far end).
@@ -27,7 +31,7 @@ export interface TemplateDns {
 }
 
 export const TEMPLATE_DNS_DEFAULTS: TemplateDns = {
-  direct: ['1.1.1.1', '8.8.8.8'],
+  direct: ['1.1.1.1'],
   tunnel: '1.1.1.1',
 };
 

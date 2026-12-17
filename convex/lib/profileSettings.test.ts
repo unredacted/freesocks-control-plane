@@ -65,7 +65,7 @@ describe('applyProfileSettings: own resolver', () => {
       delete expected.dns['fake-ip-range'];
       delete expected.dns['fake-ip-filter'];
       expect(doc).toEqual(expected);
-      expect(doc.dns.nameserver).toEqual(['1.1.1.1', '8.8.8.8']);
+      expect(doc.dns.nameserver).toEqual(['1.1.1.1']);
       // FCP never writes a TUN block: the apps set their own.
       expect(doc).not.toHaveProperty('tun');
       // A short id that reads like a number stays the string the node expects.

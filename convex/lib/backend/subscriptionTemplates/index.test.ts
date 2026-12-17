@@ -11,6 +11,7 @@ import {
   templateDrift,
   templateHash,
   templatesOutdated,
+  type TemplateFamily,
 } from './index';
 import { CLASH_YAML } from './CLASH';
 import { TEMPLATE_DNS_DEFAULTS, type TemplateDns } from './dns';
@@ -139,30 +140,66 @@ describe('the resolvers the templates name', () => {
     route: { default_domain_resolver: { server: string } };
     outbounds: { tag: string; type: string }[];
   };
-  type ClashDns = { dns: { 'default-nameserver': string[]; nameserver: string[] } };
+  type ClashDns = { dns: Record<string, unknown> };
+  const yamlDns = (f: TemplateFamily, dns: TemplateDns) => {
+    const d = subscriptionTemplates(dns)[f];
+    if (d.kind !== 'yaml') throw new Error(`${f} is not YAML`);
+    return (YAML.parse(d.body) as ClashDns).dns;
+  };
 
-  test('with the defaults, the Mihomo and Clash bodies are byte for byte what shipped before the setting', async () => {
+  test('with the defaults, the Mihomo and Clash bodies are byte for byte what ships', async () => {
     // A backend holds these as their base64: one moved byte re-installs the
     // template on every backend and moves the hash activation evidence records.
     expect(await sha256Hex(MIHOMO_YAML)).toBe(
-      '1ffec1d51043a4e310b89f0fff49ba265bbf8eeb9e909547ff32745a41e40427',
+      '828bbaf00fbea319d82c024e1806245484d3b21e5753f8a9491f2258868b5474',
     );
     expect(await sha256Hex(CLASH_YAML)).toBe(
-      '2254c679756827d6296d61db8f8647151d1b48f3a3f5f72a5d142b0c534dc926',
+      'bc2db4590673bf66c6db9162620dad729e1a8ee7bbe4c230b6df3a94083da660',
     );
   });
 
-  test('every YAML family lists the direct resolvers, in order, in both lists, and still parses', () => {
+  test('every YAML family names the direct resolvers, in order, and still parses', () => {
     const templates = subscriptionTemplates(custom);
     for (const f of TEMPLATE_FAMILIES) {
       const d = templates[f];
       if (d.kind !== 'yaml') continue;
-      const doc = YAML.parse(d.body) as ClashDns;
-      expect(doc.dns['default-nameserver'], f).toEqual(custom.direct);
-      expect(doc.dns.nameserver, f).toEqual(custom.direct);
+      const dns = (YAML.parse(d.body) as ClashDns).dns;
+      expect(dns.nameserver, f).toEqual(custom.direct);
+      // Every resolver here is an address: a list that looks up resolvers'
+      // names has nothing to do, so none is shipped.
+      expect(dns, f).not.toHaveProperty('default-nameserver');
       expect(d.body, f).toContain('proxies: # LEAVE THIS LINE!');
       for (const gone of TEMPLATE_DNS_DEFAULTS.direct) expect(d.body, f).not.toContain(gone);
     }
+  });
+
+  test('Mihomo sends DNS through the tunnel; only server names are looked up from the device', () => {
+    for (const dns of [TEMPLATE_DNS_DEFAULTS, custom]) {
+      const m = yamlDns('MIHOMO', dns);
+      // respect-rules routes the resolvers' queries like any other traffic
+      // (here: the one rule, through the tunnel). Mihomo refuses it without a
+      // resolver for server names, which is the one lookup made from the device.
+      expect(m['respect-rules']).toBe(true);
+      expect(m['proxy-server-nameserver']).toEqual(dns.direct);
+      // Stash finds server names the same way (its option that sends other
+      // queries through the tunnel is not documented well enough to ship).
+      expect(yamlDns('STASH', dns)['proxy-server-nameserver']).toEqual(dns.direct);
+      // The legacy Clash core knows neither key.
+      const c = yamlDns('CLASH', dns);
+      expect(c).not.toHaveProperty('respect-rules');
+      expect(c).not.toHaveProperty('proxy-server-nameserver');
+    }
+  });
+
+  test('fake addresses for every name but local ones and the Windows connectivity check', () => {
+    // A name on this list is resolved for real by the resolvers above. The
+    // Windows check compares the real answer and reports no internet otherwise.
+    for (const f of ['MIHOMO', 'CLASH'] as const)
+      expect(yamlDns(f, TEMPLATE_DNS_DEFAULTS)['fake-ip-filter'], f).toEqual([
+        '*.lan',
+        '*.msftconnecttest.com',
+        '*.msftncsi.com',
+      ]);
   });
 
   test('sing-box asks the first direct resolver for a server’s name, from the device', () => {

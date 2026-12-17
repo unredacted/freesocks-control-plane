@@ -95,7 +95,9 @@
           spellcheck={false}
         />
         <p class="text-xs text-muted-foreground mt-1">
-          Asked on the member’s own network to find a server. sing-box apps use the first.
+          Asked in plain DNS on the member’s own network to find a server. Mihomo apps ask every one
+          at once, and ask them through the tunnel for everything else. sing-box apps use the first.
+          One is enough. A resolver that only offers encrypted DNS will not work here.
         </p>
       </div>
       <div>

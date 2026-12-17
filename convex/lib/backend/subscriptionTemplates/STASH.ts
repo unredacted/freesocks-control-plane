@@ -46,7 +46,7 @@ script:
   shortcuts:
     quic: network == 'udp' and dst_port == 443
 dns:
-  default-nameserver:
+  proxy-server-nameserver:
 ${resolvers}
   nameserver:
 ${resolvers}

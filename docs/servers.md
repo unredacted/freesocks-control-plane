@@ -758,10 +758,10 @@ template text (`convex/templateDns.ts`, the `templates.dns.*` rows of `appSettin
 configs" (`GET` / `PATCH /api/v1/admin/template-dns`, `admin:settings:read` / `write`; a body
 `{direct, tunnel}` or `{reset: true}`; audited `admin.template_dns.change`):
 
-| Setting                    | Default              | Where the templates use it                                                                                                                                                                                                                                                                                 |
-| -------------------------- | -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `direct` (1 to 4, ordered) | `1.1.1.1`, `8.8.8.8` | Asked on the member's own network, outside the tunnel, for the address of a server's name: the one lookup that cannot use the tunnel. Mihomo, Clash and Stash list all of them as `default-nameserver` and `nameserver`; sing-box asks the first, over TCP (`local`, its `route.default_domain_resolver`). |
-| `tunnel`                   | `1.1.1.1`            | Asked by a sing-box app through the tunnel, over DNS over TLS, for every query that is not an address lookup (`tunnel-dns`, the first server and so the default, with `detour` to the template's group). It has to offer DNS over TLS with a certificate for its own address.                              |
+| Setting                    | Default   | Where the templates use it                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| -------------------------- | --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `direct` (1 to 4, ordered) | `1.1.1.1` | Asked in plain DNS on the member's own network, outside the tunnel, for the address of a server's name: the one lookup that cannot use the tunnel. Mihomo and Stash list them as `proxy-server-nameserver` (that lookup) and `nameserver`; Mihomo sends the `nameserver` queries through the tunnel (below). The legacy Clash core lists them as `nameserver`. sing-box asks the first, over TCP (`local`, its `route.default_domain_resolver`). A resolver that offers only DNS over HTTPS or TLS does not work here. |
+| `tunnel`                   | `1.1.1.1` | Asked by a sing-box app through the tunnel, over DNS over TLS, for every query that is not an address lookup (`tunnel-dns`, the first server and so the default, with `detour` to the template's group). It has to offer DNS over TLS with a certificate for its own address.                                                                                                                                                                                                                                          |
 
 Every value is a public IPv4 address. A write that holds anything else (a name, a private or
 reserved address, an IPv6 literal, a port, a repeat) is refused whole with `validation`, and a
@@ -781,6 +781,29 @@ from the device, not through the default outbound as the older server format did
 travel with the traffic they belong to. The renderer keeps the reference whole: a renamed
 group takes the `detour` with it, and a removed one is pruned like every other reference
 (`lib/edges/render/refs.ts`).
+
+**DNS in the Clash-family templates.** Mihomo asks every listed resolver at once for every
+lookup, A and AAAA both, and keeps an answer only as long as its TTL; it has no minimum. So
+each resolver added to `direct` is another set of queries for every server name, every time
+its answer expires: the default is one resolver.
+
+- **Mihomo** sets `respect-rules: true`: the queries for `nameserver` follow the rules like any
+  traffic, and with one rule that sends everything to the proxy, they go through the tunnel.
+  That covers what fake-ip does not answer itself (other query types, and the names on
+  `fake-ip-filter`) and every lookup in `redir-host` mode (a member's own resolver,
+  `lib/profileSettings.ts`). Mihomo refuses `respect-rules` without `proxy-server-nameserver`,
+  which looks up server names from the device, the one lookup that has to.
+- **Stash** gets `proxy-server-nameserver` too. Its option that sends DNS through the proxy
+  (`follow-rule`) is named in its docs without saying where it goes, and Stash is closed source,
+  so it is not shipped.
+- **The legacy Clash core** has neither key (and those apps get the app notice anyway, see
+  `docs/client-compatibility.md`).
+- No template has `default-nameserver`: it only looks up resolvers given by name, and every
+  resolver here is an address.
+- `fake-ip-filter` is `*.lan`, `*.msftconnecttest.com` and `*.msftncsi.com`: local names, and the
+  Windows connectivity check, which compares the real answer and reports no internet otherwise.
+  The stock list it replaced named consoles, NTP pools and services the templates have no reason
+  to resolve for real (every connection goes through the proxy whatever its answer).
 
 **Where a template sends traffic.** Every template sends what no rule claims to its proxy
 group: the Clash, Mihomo and Stash ones route by rule (`mode: rule`; global mode ignores

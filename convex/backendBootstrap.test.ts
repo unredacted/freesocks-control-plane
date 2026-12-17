@@ -25,7 +25,7 @@ import {
   templateHash,
   subscriptionTemplates,
 } from './lib/backend/subscriptionTemplates';
-import { TEMPLATE_DNS_KEYS } from './lib/backend/subscriptionTemplates/dns';
+import { TEMPLATE_DNS_DEFAULTS, TEMPLATE_DNS_KEYS } from './lib/backend/subscriptionTemplates/dns';
 import { upsertSettingRow } from './appSettings';
 import { TEMPLATE_RECHECK_MS } from './backendSetup';
 import { BackendSetupView, NodeIntentView, NodeRoleView } from '../src/shared/contracts/servers';
@@ -1908,8 +1908,16 @@ describe('subscription templates', () => {
 
     // Back to the defaults is a change like any other.
     await t.run(async (ctx) => {
-      await upsertSettingRow(ctx, TEMPLATE_DNS_KEYS.direct, JSON.stringify(['1.1.1.1', '8.8.8.8']));
-      await upsertSettingRow(ctx, TEMPLATE_DNS_KEYS.tunnel, JSON.stringify('1.1.1.1'));
+      await upsertSettingRow(
+        ctx,
+        TEMPLATE_DNS_KEYS.direct,
+        JSON.stringify(TEMPLATE_DNS_DEFAULTS.direct),
+      );
+      await upsertSettingRow(
+        ctx,
+        TEMPLATE_DNS_KEYS.tunnel,
+        JSON.stringify(TEMPLATE_DNS_DEFAULTS.tunnel),
+      );
     });
     expect(await resync(t)).toBe(1);
     expect(panel.templates[0]!.templateJson).toEqual(SUBSCRIPTION_TEMPLATES.SINGBOX.body);

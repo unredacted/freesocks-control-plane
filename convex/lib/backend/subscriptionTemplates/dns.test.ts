@@ -101,7 +101,7 @@ describe('what is stored, read fail-safe', () => {
   test('never hands out the defaults array itself', () => {
     const a = templateDnsFrom({});
     a.direct.push('9.9.9.9');
-    expect(TEMPLATE_DNS_DEFAULTS.direct).toEqual(['1.1.1.1', '8.8.8.8']);
+    expect(TEMPLATE_DNS_DEFAULTS.direct).toEqual(['1.1.1.1']);
   });
 });
 

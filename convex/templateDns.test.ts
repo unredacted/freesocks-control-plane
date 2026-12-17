@@ -104,7 +104,7 @@ describe('saving', () => {
     expect(log[0]!.payload).toEqual({
       direct: '9.9.9.9,149.112.112.112',
       tunnel: '9.9.9.9',
-      previousDirect: '1.1.1.1,8.8.8.8',
+      previousDirect: '1.1.1.1',
       previousTunnel: '1.1.1.1',
     });
     expect(await resyncsScheduled(t)).toBe(1);

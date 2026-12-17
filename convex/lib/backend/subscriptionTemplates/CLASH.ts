@@ -20,42 +20,12 @@ dns:
   ipv6: true
   enhanced-mode: fake-ip
   fake-ip-range: 198.18.0.1/16
-  default-nameserver:
-${resolvers}
   nameserver:
 ${resolvers}
   fake-ip-filter:
     - '*.lan'
-    - stun.*.*.*
-    - stun.*.*
-    - time.windows.com
-    - time.nist.gov
-    - time.apple.com
-    - time.asia.apple.com
-    - '*.openwrt.pool.ntp.org'
-    - pool.ntp.org
-    - ntp.ubuntu.com
-    - time1.apple.com
-    - time2.apple.com
-    - time3.apple.com
-    - time4.apple.com
-    - time5.apple.com
-    - time6.apple.com
-    - time7.apple.com
-    - time1.google.com
-    - time2.google.com
-    - time3.google.com
-    - time4.google.com
-    - api.joox.com
-    - joox.com
-    - '*.xiami.com'
     - '*.msftconnecttest.com'
     - '*.msftncsi.com'
-    - '+.xboxlive.com'
-    - '*.*.stun.playstation.net'
-    - xbox.*.*.microsoft.com
-    - '*.ipv6.microsoft.com'
-    - speedtest.cros.wr.pvp.net
 
 proxies: # LEAVE THIS LINE!
 
