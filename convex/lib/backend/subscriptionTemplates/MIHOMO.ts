@@ -1,4 +1,5 @@
 import { TEMPLATE_DNS_DEFAULTS, nameserverLines, type TemplateDns } from './dns';
+import { localNetworkRules } from './localNetwork';
 
 /**
  * The MIHOMO subscription template (YAML, byte-exact: the backend splices proxies at the
@@ -10,6 +11,9 @@ import { TEMPLATE_DNS_DEFAULTS, nameserverLines, type TemplateDns } from './dns'
  * `default-nameserver`: it only looks up resolvers given by name. The
  * `fake-ip-filter` names get real answers: local names, and the Windows
  * connectivity check, which reports no internet on any other answer.
+ *
+ * Routing: the member's own network direct (./localNetwork.ts), everything
+ * else to the proxy.
  */
 export function mihomoYaml(dns: TemplateDns): string {
   const resolvers = nameserverLines(dns);
@@ -45,6 +49,7 @@ proxy-groups:
     proxies: # LEAVE THIS LINE!
 
 rules:
+${localNetworkRules()}
   - MATCH,→ Remnawave
 `;
 }

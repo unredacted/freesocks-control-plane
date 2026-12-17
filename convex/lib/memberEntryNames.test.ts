@@ -625,6 +625,12 @@ describe('relabelMemberEntries: the backend’s groups', () => {
     return tags;
   }
 
+  /** A Clash rule's target: its last field, or the one before a trailing option. */
+  function ruleTarget(rule: string): string {
+    const parts = rule.split(',');
+    return (parts.at(-1) === 'no-resolve' ? parts.at(-2) : parts.at(-1))!;
+  }
+
   /** Every Clash group member and rule target names a proxy, a group or a built-in. */
   function expectClashResolves(doc: { proxies: Obj[]; 'proxy-groups': Obj[]; rules: string[] }) {
     const known = new Set([
@@ -635,7 +641,7 @@ describe('relabelMemberEntries: the backend’s groups', () => {
     ]);
     for (const g of doc['proxy-groups'])
       for (const m of g.proxies as string[]) expect(known.has(m)).toBe(true);
-    for (const r of doc.rules) expect(known.has(r.split(',').at(-1)!)).toBe(true);
+    for (const r of doc.rules) expect(known.has(ruleTarget(r))).toBe(true);
     return known;
   }
 
@@ -669,7 +675,9 @@ describe('relabelMemberEntries: the backend’s groups', () => {
     };
     expectClashResolves(next);
     expect(next['proxy-groups'].map((g) => g.name)).toEqual([SELECT]);
-    expect(next.rules).toEqual([`MATCH,${SELECT}`]);
+    // The template's local-network rules stay as they are; only the catch-all follows.
+    expect(next.rules.at(-1)).toBe(`MATCH,${SELECT}`);
+    expect(next.rules.filter((r) => r.startsWith('MATCH,'))).toHaveLength(1);
     expect(out.content).not.toMatch(/remnawave/i);
   });
 

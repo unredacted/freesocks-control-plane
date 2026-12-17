@@ -15,6 +15,7 @@ import {
 } from './index';
 import { CLASH_YAML } from './CLASH';
 import { TEMPLATE_DNS_DEFAULTS, type TemplateDns } from './dns';
+import { LOCAL_NETWORK_V4, LOCAL_NETWORK_V6 } from './localNetwork';
 import { MIHOMO_YAML } from './MIHOMO';
 import { SINGBOX_JSON, singboxTemplate } from './SINGBOX';
 import { sha256Hex } from '../../crypto';
@@ -151,10 +152,10 @@ describe('the resolvers the templates name', () => {
     // A backend holds these as their base64: one moved byte re-installs the
     // template on every backend and moves the hash activation evidence records.
     expect(await sha256Hex(MIHOMO_YAML)).toBe(
-      '828bbaf00fbea319d82c024e1806245484d3b21e5753f8a9491f2258868b5474',
+      '7469ebd0a8ee4ecd3c524ad7d0eb9f944a0e424dfea65354a65aca3d3e876d1b',
     );
     expect(await sha256Hex(CLASH_YAML)).toBe(
-      'bc2db4590673bf66c6db9162620dad729e1a8ee7bbe4c230b6df3a94083da660',
+      '4c04f9522e0accf1fc1417a362cd498228a1a4775c7282aa40be0fdcc1a2a228',
     );
   });
 
@@ -248,5 +249,43 @@ describe('the resolvers the templates name', () => {
   test('the default export is the default settings', () => {
     expect(SUBSCRIPTION_TEMPLATES).toEqual(subscriptionTemplates(TEMPLATE_DNS_DEFAULTS));
     expect(SINGBOX_JSON).toEqual(singboxTemplate(TEMPLATE_DNS_DEFAULTS));
+  });
+});
+
+describe('what leaves the tunnel', () => {
+  const local = [
+    ...LOCAL_NETWORK_V4.map((r) => `IP-CIDR,${r},DIRECT,no-resolve`),
+    ...LOCAL_NETWORK_V6.map((r) => `IP-CIDR6,${r},DIRECT,no-resolve`),
+  ];
+
+  test('Clash, Mihomo and Stash: only the member’s own network goes direct', () => {
+    for (const f of TEMPLATE_FAMILIES) {
+      const d = SUBSCRIPTION_TEMPLATES[f];
+      if (d.kind !== 'yaml') continue;
+      const rules = (YAML.parse(d.body) as { rules: string[] }).rules;
+      // Every rule names its target last, unless it carries an option after it.
+      const target = (r: string) => {
+        const parts = r.split(',');
+        return parts.at(-1) === 'no-resolve' ? parts.at(-2) : parts.at(-1);
+      };
+      expect(
+        rules.filter((r) => target(r) === 'DIRECT'),
+        f,
+      ).toEqual(local);
+      // The local ranges come first, so no other rule can claim them.
+      expect(rules.slice(0, local.length), f).toEqual(local);
+      // Nothing else bypasses the proxy: a refusal (Stash's QUIC, which apps
+      // retry over TCP) is allowed, and the catch-all is the proxy group.
+      const rest = rules.slice(local.length, -1);
+      for (const r of rest) expect(target(r), `${f}: ${r}`).toBe('REJECT');
+      expect(rules.at(-1), f).toBe(`MATCH,${BACKEND_TEMPLATE_GROUP}`);
+    }
+  });
+
+  test('sing-box: the only direct rule is private addresses', () => {
+    const rules = (SINGBOX_JSON as { route: { rules: Record<string, unknown>[] } }).route.rules;
+    expect(rules.filter((r) => r.outbound === 'direct')).toEqual([
+      { outbound: 'direct', ip_is_private: true },
+    ]);
   });
 });

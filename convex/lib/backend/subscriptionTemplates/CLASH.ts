@@ -1,4 +1,5 @@
 import { TEMPLATE_DNS_DEFAULTS, nameserverLines, type TemplateDns } from './dns';
+import { localNetworkRules } from './localNetwork';
 
 /**
  * The CLASH subscription template (YAML, byte-exact: the backend splices proxies at the
@@ -35,6 +36,7 @@ proxy-groups:
     proxies: # LEAVE THIS LINE!
 
 rules:
+${localNetworkRules()}
   - MATCH,→ Remnawave`;
 }
 

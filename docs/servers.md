@@ -815,6 +815,20 @@ pins it on every template, on rendered and renamed member bodies, and in the com
 suite, where real engines run what the panel serves from these templates
 (`docs/client-compatibility.md`).
 
+**What goes around the tunnel: only the member's own network.** Every template sends traffic
+to private, loopback, link-local and multicast addresses (IPv4 and IPv6) and the IPv4
+broadcast address direct, and nothing else. Through the proxy those would reach the node,
+which drops private destinations, so a member could not reach their router, printer or NAS.
+sing-box does it with one `ip_is_private` rule; the Clash, Mihomo and Stash templates list
+the same ranges as `IP-CIDR` / `IP-CIDR6` rules, first, each with `no-resolve` so a rule on a
+name never looks it up and names always go to the proxy (`lib/backend/subscriptionTemplates/localNetwork.ts`;
+no `GEOIP,LAN`, which would make Mihomo download a GeoIP database on first start). The stock
+Stash template's other DIRECT rules (download managers and torrent clients, other proxy apps,
+Cloudflare WARP, Apple push and location services) are gone: each sent that traffic out from
+the member's own address. Stash keeps refusing QUIC (UDP 443); apps retry over TCP, through
+the tunnel. A test holds every template to this. Apps that import links decide their own
+routing: a link carries no rules.
+
 **Who can use the app's local proxy.** Only the member's device: the Clash and Mihomo templates
 set `allow-lan: false` (their mixed, SOCKS and redirect ports answer on loopback only; open to
 the LAN they would be an unauthenticated proxy anyone on a shared network could use or
