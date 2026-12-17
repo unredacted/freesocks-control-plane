@@ -1,7 +1,8 @@
 import { describe, expect, test } from 'vitest';
 import {
+  RETIRED_DIRECT_KEY,
   TEMPLATE_DNS_DEFAULTS,
-  nameserverLines,
+  TEMPLATE_DNS_KEYS,
   parseTemplateDns,
   resolverAddress,
   sameTemplateDns,
@@ -41,79 +42,38 @@ describe('a resolver address', () => {
 });
 
 describe('a write', () => {
-  test('is taken whole: both fields, in the order given', () => {
-    expect(parseTemplateDns({ direct: ['9.9.9.9', ' 1.1.1.1 '], tunnel: '8.8.8.8' })).toEqual({
+  test('takes a public IPv4 tunnel resolver, trimmed', () => {
+    expect(parseTemplateDns({ tunnel: ' 9.9.9.9 ' })).toEqual({
       ok: true,
-      value: { direct: ['9.9.9.9', '1.1.1.1'], tunnel: '8.8.8.8' },
+      value: { tunnel: '9.9.9.9' },
     });
   });
 
-  test('is refused for an empty or over-long list, a repeat, or one unusable entry', () => {
-    const tunnel = '1.1.1.1';
-    expect(parseTemplateDns({ direct: [], tunnel })).toMatchObject({ ok: false, field: 'direct' });
-    expect(
-      parseTemplateDns({ direct: ['1.1.1.1', '8.8.8.8', '9.9.9.9', '1.0.0.1', '8.8.4.4'], tunnel }),
-    ).toMatchObject({ ok: false, field: 'direct' });
-    expect(parseTemplateDns({ direct: ['1.1.1.1', '1.1.1.1'], tunnel })).toMatchObject({
-      ok: false,
-      field: 'direct',
-    });
-    expect(parseTemplateDns({ direct: ['1.1.1.1', '10.0.0.1'], tunnel })).toEqual({
-      ok: false,
-      field: 'direct',
-      message: '"10.0.0.1" is not a public IPv4 address',
-    });
-    expect(parseTemplateDns({ direct: 'x', tunnel })).toMatchObject({ ok: false, field: 'direct' });
-  });
-
-  test('is refused for an unusable tunnel resolver, and quotes back only a short piece of it', () => {
-    const r = parseTemplateDns({ direct: ['1.1.1.1'], tunnel: `dns.example/${'x'.repeat(200)}` });
-    expect(r).toMatchObject({ ok: false, field: 'tunnel' });
-    if (!r.ok) expect(r.message.length).toBeLessThan(90);
-    expect(parseTemplateDns({ direct: ['1.1.1.1'] })).toMatchObject({ ok: false, field: 'tunnel' });
-  });
-
-  test('accepts the defaults', () => {
-    expect(parseTemplateDns(TEMPLATE_DNS_DEFAULTS)).toEqual({
-      ok: true,
-      value: TEMPLATE_DNS_DEFAULTS,
-    });
+  test('refuses anything else, quoting no more than was typed', () => {
+    for (const tunnel of ['dns.example', '10.0.0.1', '', undefined, 5])
+      expect(parseTemplateDns({ tunnel }).ok, String(tunnel)).toBe(false);
+    const long = 'x'.repeat(200);
+    const r = parseTemplateDns({ tunnel: long });
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.message.length).toBeLessThan(100);
   });
 });
 
 describe('what is stored, read fail-safe', () => {
-  test('nothing stored is the defaults', () => {
+  test('a usable value is used; anything else is the default', () => {
+    expect(templateDnsFrom({ tunnel: '9.9.9.9' })).toEqual({ tunnel: '9.9.9.9' });
+    expect(templateDnsFrom({ tunnel: '10.0.0.1' })).toEqual(TEMPLATE_DNS_DEFAULTS);
     expect(templateDnsFrom({})).toEqual(TEMPLATE_DNS_DEFAULTS);
   });
 
-  test('a field that does not parse is the default for that field alone', () => {
-    expect(templateDnsFrom({ direct: ['9.9.9.9'], tunnel: 'nope' })).toEqual({
-      direct: ['9.9.9.9'],
-      tunnel: TEMPLATE_DNS_DEFAULTS.tunnel,
-    });
-    expect(templateDnsFrom({ direct: ['9.9.9.9', '10.0.0.1'], tunnel: '8.8.8.8' })).toEqual({
-      direct: TEMPLATE_DNS_DEFAULTS.direct,
-      tunnel: '8.8.8.8',
-    });
-    expect(templateDnsFrom({ direct: [], tunnel: 5 })).toEqual(TEMPLATE_DNS_DEFAULTS);
-  });
-
-  test('never hands out the defaults array itself', () => {
-    const a = templateDnsFrom({});
-    a.direct.push('9.9.9.9');
-    expect(TEMPLATE_DNS_DEFAULTS.direct).toEqual(['1.1.1.1', '8.8.8.8']);
+  test('the only setting is the tunnel resolver', () => {
+    expect(TEMPLATE_DNS_DEFAULTS).toEqual({ tunnel: '1.1.1.1' });
+    // The on-device list is retired: no key of the setting reads it.
+    expect(Object.values(TEMPLATE_DNS_KEYS)).not.toContain(RETIRED_DIRECT_KEY);
   });
 });
 
-test('sameTemplateDns compares both fields, order included', () => {
-  const a = { direct: ['1.1.1.1', '8.8.8.8'], tunnel: '1.1.1.1' };
-  expect(sameTemplateDns(a, { ...a, direct: [...a.direct] })).toBe(true);
-  expect(sameTemplateDns(a, { ...a, direct: ['8.8.8.8', '1.1.1.1'] })).toBe(false);
-  expect(sameTemplateDns(a, { ...a, tunnel: '9.9.9.9' })).toBe(false);
-});
-
-test('nameserverLines is one YAML list entry per resolver, at the templates’ indent', () => {
-  expect(nameserverLines({ direct: ['9.9.9.9', '1.1.1.1'], tunnel: '1.1.1.1' })).toBe(
-    '    - 9.9.9.9\n    - 1.1.1.1',
-  );
+test('two settings are the same when their tunnel resolvers are', () => {
+  expect(sameTemplateDns({ tunnel: '1.1.1.1' }, { tunnel: '1.1.1.1' })).toBe(true);
+  expect(sameTemplateDns({ tunnel: '1.1.1.1' }, { tunnel: '9.9.9.9' })).toBe(false);
 });

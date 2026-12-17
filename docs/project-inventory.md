@@ -515,12 +515,13 @@ report new issues via [`SECURITY.md`](../SECURITY.md).)
   cf-ipcountry/cf-region-code) — IP never sent, city structurally absent. Audited as
   `admin.analytics.change` (booleans + truncated URL hash; never the host). **DORMANT by
   default** — ships disabled until an admin sets the URL + website id and enables it.
-- **DNS resolvers in app configs** (`convex/templateDns.ts`,
-  `lib/backend/subscriptionTemplates/dns.ts`): the resolvers the four subscription templates
-  name are the `appSettings` `templates.dns.*` namespace (`direct`, `tunnel`; public IPv4 only,
-  refused whole otherwise), edited on Admin → Settings (`GET/PATCH /api/v1/admin/template-dns`,
-  `admin:settings:read|write`, audited `admin.template_dns.change`). A change re-syncs every
-  backend's templates. See docs/servers.md "The resolvers in app configs".
+- **DNS in app configs** (`convex/templateDns.ts`,
+  `lib/backend/subscriptionTemplates/dns.ts`): the templates name no resolver for the member's
+  own network (apps use the device's own DNS to find a server). The one setting is the tunnel
+  resolver, `appSettings` `templates.dns.tunnel` (public IPv4 only), edited on Admin → Settings
+  (`GET/PATCH /api/v1/admin/template-dns`, `admin:settings:read|write`, audited
+  `admin.template_dns.change`). A change re-syncs every backend's templates. See
+  docs/servers.md "The resolvers in app configs".
 - **Self-hosted Cap captcha** (`convex/lib/captcha.ts` + `src/client/components/CapWidget.svelte`):
   proof-of-work CAPTCHA gating free issuance + account login. Replaced Cloudflare Turnstile (W1)
   — the widget is bundled from npm and challenge traffic is same-origin (Caddy `/cap` → the `cap`

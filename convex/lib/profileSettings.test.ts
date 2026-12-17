@@ -51,8 +51,8 @@ describe('profileSettingsOf', () => {
 });
 
 describe('applyProfileSettings: own resolver', () => {
-  test('the shipped Mihomo and Clash templates switch to real addresses, nothing else moves', () => {
-    for (const template of [MIHOMO_YAML, CLASH_YAML]) {
+  test('the shipped Mihomo template switches to real addresses, nothing else moves', () => {
+    for (const template of [MIHOMO_YAML]) {
       const before = body(template);
       const after = applyProfileSettings(before, OWN);
       const doc = YAML.parse(after) as Obj & { dns: Obj };
@@ -65,12 +65,17 @@ describe('applyProfileSettings: own resolver', () => {
       delete expected.dns['fake-ip-range'];
       delete expected.dns['fake-ip-filter'];
       expect(doc).toEqual(expected);
-      expect(doc.dns.nameserver).toEqual(['1.1.1.1', '8.8.8.8']);
+      expect(doc.dns.nameserver).toEqual(['1.1.1.1']);
       // FCP never writes a TUN block: the apps set their own.
       expect(doc).not.toHaveProperty('tun');
       // A short id that reads like a number stays the string the node expects.
       expect(((doc.proxies as Obj[])[0]!['reality-opts'] as Obj)['short-id']).toBe('0123');
     }
+  });
+
+  test('the legacy Clash template has no DNS section, so it comes back as served', () => {
+    const before = body(CLASH_YAML);
+    expect(applyProfileSettings(before, OWN)).toBe(before);
   });
 
   test('the IPv6 fake-ip keys go too', () => {

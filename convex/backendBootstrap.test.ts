@@ -25,7 +25,7 @@ import {
   templateHash,
   subscriptionTemplates,
 } from './lib/backend/subscriptionTemplates';
-import { TEMPLATE_DNS_KEYS } from './lib/backend/subscriptionTemplates/dns';
+import { TEMPLATE_DNS_DEFAULTS, TEMPLATE_DNS_KEYS } from './lib/backend/subscriptionTemplates/dns';
 import { upsertSettingRow } from './appSettings';
 import { TEMPLATE_RECHECK_MS } from './backendSetup';
 import { BackendSetupView, NodeIntentView, NodeRoleView } from '../src/shared/contracts/servers';
@@ -1855,9 +1855,8 @@ describe('subscription templates', () => {
   test('a backend set up after the resolvers were changed gets its templates with them', async () => {
     const { t, serverId, panel } = await seed();
     addTemplates(panel);
-    const dns = { direct: ['9.9.9.9'], tunnel: '149.112.112.112' };
+    const dns = { tunnel: '149.112.112.112' };
     await t.run(async (ctx) => {
-      await upsertSettingRow(ctx, TEMPLATE_DNS_KEYS.direct, JSON.stringify(dns.direct));
       await upsertSettingRow(ctx, TEMPLATE_DNS_KEYS.tunnel, JSON.stringify(dns.tunnel));
     });
     const want = subscriptionTemplates(dns);
@@ -1879,9 +1878,8 @@ describe('subscription templates', () => {
     expect(await resync(t)).toBe(0);
 
     // The setting as its save stores it (the save also starts this sweep itself).
-    const dns = { direct: ['9.9.9.9', '149.112.112.112'], tunnel: '9.9.9.9' };
+    const dns = { tunnel: '9.9.9.9' };
     await t.run(async (ctx) => {
-      await upsertSettingRow(ctx, TEMPLATE_DNS_KEYS.direct, JSON.stringify(dns.direct));
       await upsertSettingRow(ctx, TEMPLATE_DNS_KEYS.tunnel, JSON.stringify(dns.tunnel));
     });
     const want = subscriptionTemplates(dns);
@@ -1908,8 +1906,11 @@ describe('subscription templates', () => {
 
     // Back to the defaults is a change like any other.
     await t.run(async (ctx) => {
-      await upsertSettingRow(ctx, TEMPLATE_DNS_KEYS.direct, JSON.stringify(['1.1.1.1', '8.8.8.8']));
-      await upsertSettingRow(ctx, TEMPLATE_DNS_KEYS.tunnel, JSON.stringify('1.1.1.1'));
+      await upsertSettingRow(
+        ctx,
+        TEMPLATE_DNS_KEYS.tunnel,
+        JSON.stringify(TEMPLATE_DNS_DEFAULTS.tunnel),
+      );
     });
     expect(await resync(t)).toBe(1);
     expect(panel.templates[0]!.templateJson).toEqual(SUBSCRIPTION_TEMPLATES.SINGBOX.body);

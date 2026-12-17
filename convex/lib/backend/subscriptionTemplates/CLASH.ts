@@ -1,11 +1,16 @@
-import { TEMPLATE_DNS_DEFAULTS, nameserverLines, type TemplateDns } from './dns';
+import { TEMPLATE_DNS_DEFAULTS, type TemplateDns } from './dns';
+import { localNetworkRules } from './localNetwork';
 
 /**
  * The CLASH subscription template (YAML, byte-exact: the backend splices proxies at the
- * anchors). The resolvers it names are settings (./dns.ts).
+ * anchors), for the legacy Clash core.
+ *
+ * No `dns` section: the legacy core has no way to send its resolver's queries
+ * through the tunnel, so it names none and uses the device's own DNS. (Those
+ * apps get the app notice in place of this body anyway, docs/client-compatibility.md.)
+ * Takes the settings like every template, and names none of them.
  */
-export function clashYaml(dns: TemplateDns): string {
-  const resolvers = nameserverLines(dns);
+export function clashYaml(_dns: TemplateDns): string {
   return String.raw`mixed-port: 7890
 socks-port: 7891
 redir-port: 7892
@@ -14,48 +19,6 @@ ipv6: true
 mode: rule
 log-level: info
 external-controller: 127.0.0.1:9090
-dns:
-  enable: true
-  use-hosts: true
-  ipv6: true
-  enhanced-mode: fake-ip
-  fake-ip-range: 198.18.0.1/16
-  default-nameserver:
-${resolvers}
-  nameserver:
-${resolvers}
-  fake-ip-filter:
-    - '*.lan'
-    - stun.*.*.*
-    - stun.*.*
-    - time.windows.com
-    - time.nist.gov
-    - time.apple.com
-    - time.asia.apple.com
-    - '*.openwrt.pool.ntp.org'
-    - pool.ntp.org
-    - ntp.ubuntu.com
-    - time1.apple.com
-    - time2.apple.com
-    - time3.apple.com
-    - time4.apple.com
-    - time5.apple.com
-    - time6.apple.com
-    - time7.apple.com
-    - time1.google.com
-    - time2.google.com
-    - time3.google.com
-    - time4.google.com
-    - api.joox.com
-    - joox.com
-    - '*.xiami.com'
-    - '*.msftconnecttest.com'
-    - '*.msftncsi.com'
-    - '+.xboxlive.com'
-    - '*.*.stun.playstation.net'
-    - xbox.*.*.microsoft.com
-    - '*.ipv6.microsoft.com'
-    - speedtest.cros.wr.pvp.net
 
 proxies: # LEAVE THIS LINE!
 
@@ -65,6 +28,7 @@ proxy-groups:
     proxies: # LEAVE THIS LINE!
 
 rules:
+${localNetworkRules()}
   - MATCH,→ Remnawave`;
 }
 

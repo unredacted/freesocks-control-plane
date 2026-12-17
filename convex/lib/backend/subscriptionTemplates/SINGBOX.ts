@@ -5,15 +5,17 @@ const GROUP = '→ Remnawave';
 
 /**
  * The sing-box subscription template (JSON, compared structurally). The
- * resolvers it names are settings (./dns.ts).
+ * tunnel resolver it names is a setting (./dns.ts).
  *
  * Its three DNS servers, in the order sing-box reads them:
  *  - `tunnel-dns`, the first and so the default: every query that is not an
  *    address lookup. It carries `detour` to the group, so the query travels
  *    through the tunnel like the traffic it belongs to. A server with no
  *    `detour` is dialled from the device itself, outside the tunnel.
- *  - `local`: asked from the device for the address of a server's name
- *    (`route.default_domain_resolver`), the one lookup that cannot use the tunnel.
+ *  - `local`: the device's own DNS (sing-box's `local` type: whatever the
+ *    system resolves with), asked for the address of a server's name
+ *    (`route.default_domain_resolver`), the one lookup that cannot use the
+ *    tunnel. The template names no resolver for the member's network.
  *  - `remote`: fake addresses for A and AAAA queries, resolved at the far end.
  */
 export function singboxTemplate(dns: TemplateDns) {
@@ -21,7 +23,7 @@ export function singboxTemplate(dns: TemplateDns) {
     dns: {
       servers: [
         { type: 'tls', tag: 'tunnel-dns', server: dns.tunnel, detour: GROUP },
-        { type: 'tcp', tag: 'local', server: dns.direct[0]! },
+        { type: 'local', tag: 'local' },
         { type: 'fakeip', tag: 'remote', inet4_range: '198.18.0.0/15', inet6_range: 'fc00::/18' },
       ],
       rules: [{ query_type: ['A', 'AAAA'], server: 'remote' }],

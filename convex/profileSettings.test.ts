@@ -213,7 +213,7 @@ describe('GET /api/v1/sub/<token> with profile settings', () => {
     expect(dns['enhanced-mode']).toBe(OWN_RESOLVER_DNS_MODE);
     expect(dns).not.toHaveProperty('fake-ip-range');
     expect(dns).not.toHaveProperty('fake-ip-filter');
-    expect(dns.nameserver).toEqual(['1.1.1.1', '8.8.8.8']);
+    expect(dns.nameserver).toEqual(['1.1.1.1']);
     // FCP never writes a TUN block: the app sets its own.
     expect(YAML.parse(text)).not.toHaveProperty('tun');
     const etagAfter = after.headers.get('etag')!;
