@@ -1,7 +1,7 @@
 # FreeSocks translation review — Chinese (中文)
 
 Generated from `messages/en.json` (source of truth) vs `messages/zh.json`.
-**429 of 1022 strings are missing** (the app currently shows English for
+**429 of 1037 strings are missing** (the app currently shows English for
 those); the rest are first-pass machine translations that need a native speaker's
 review.
 
@@ -270,6 +270,20 @@ review.
 | `account.deviceRevokedTitle` | Device revoked | 设备被撤销 |
 | `account.deviceRevokedBody` | The slot is free. That device loses access until it re-imports your subscription. | 该插槽空闲。该设备将失去访问权限，直到重新导入您的订阅。 |
 | `account.deviceRevokeFailedTitle` | Couldn't revoke the device | 无法撤销该设备 |
+| `account.deleteAccount.title` | Delete account | 删除账户 |
+| `account.deleteAccount.hint` | Delete this account and everything tied to it: your keys, mirror links and history. This cannot be undone. | 删除此账户及与它相关的一切：密钥、镜像链接和记录。此操作无法撤销。 |
+| `account.deleteAccount.button` | Delete account | 删除账户 |
+| `account.deleteAccount.dialogTitle` | Delete your account? | 要删除你的账户吗？ |
+| `account.deleteAccount.dialogBody` | Your keys stop working and are removed from our servers, with their mirror links. Your account number stops working. We cannot bring any of it back. | 你的密钥将停止工作，并连同镜像链接一起从我们的服务器上删除。你的账户号码将失效。我们无法恢复其中任何内容。 |
+| `account.deleteAccount.paidWarning` | Your paid membership runs until {date}. Deleting the account ends it now. | 你的付费会员有效期至 {date}。删除账户会立即结束会员资格。 |
+| `account.deleteAccount.signInAgain` | We may ask you to sign in again first, to make sure it is you. | 我们可能会先请你重新登录，以确认是你本人。 |
+| `account.deleteAccount.typeLabel` | Type {word} to confirm | 输入 {word} 以确认 |
+| `account.deleteAccount.word` | delete | 删除 |
+| `account.deleteAccount.confirm` | Delete my account | 删除我的账户 |
+| `account.deleteAccount.deleting` | Deleting… | 正在删除… |
+| `account.deleteAccount.failedTitle` | Could not delete the account | 无法删除账户 |
+| `account.deleteAccount.doneTitle` | Your account is deleted | 你的账户已删除 |
+| `account.deleteAccount.doneBody` | Your keys will stop working shortly. This device is signed out. | 你的密钥很快将停止工作。此设备已退出登录。 |
 
 ## `hero` — The subscription panel: the key/URL block, traffic + expiry stats, QR, status callouts. *(10 missing)*
 
@@ -687,6 +701,7 @@ review.
 | `error.locationSwitchMembership` | Changing your location is part of membership. | ⚠️ **MISSING** |
 | `error.locationUnavailable` | That location cannot take your key right now. Please try again later. | ⚠️ **MISSING** |
 | `error.locationSame` | Your key is already in that location. | ⚠️ **MISSING** |
+| `error.accountDeletePaid` | This account has a paid membership. Reload the page and try again. | 此账户有付费会员资格。请刷新页面后重试。 |
 
 ## `setup` — The "set up your app" section: recommended VPN clients per platform, install steps. *(36 missing)*
 

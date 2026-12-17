@@ -624,6 +624,7 @@ describe('route-level scope enforcement', () => {
 describe('member login credential management', () => {
   const routes = [
     ['POST', 'account-id/rotate'],
+    ['POST', 'delete'],
     ['POST', 'passkey/register/options'],
     ['POST', 'passkey/register/verify'],
     ['GET', 'passkeys'],

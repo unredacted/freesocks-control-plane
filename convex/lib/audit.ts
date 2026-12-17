@@ -65,6 +65,12 @@ export const AUDIT_PAYLOAD_ALLOWLIST: Readonly<Record<string, readonly string[]>
   // the local row was marked deleted so the sweep moves on, but the backend
   // key may still exist — the operator's manual cleanup queue.
   'subscription.tombstone_abandoned': ['backend', 'backendUserId', 'attempts'],
+  // Member account deletion (convex/accountDeletion.ts). Neither row names the
+  // account: the request records only whether a paid membership was given up;
+  // `account.delete.completed` carries no payload. An abandoned backend user is
+  // named (backend-side id, non-secret) for the operator's manual cleanup.
+  'account.delete.request': ['paidMember'],
+  'account.delete.backend_abandoned': ['backend', 'backendUserId', 'attempts'],
   // The revocation watch (convex/revocationWatches.ts): a revoked Hysteria key
   // kept moving bytes after its revocation (an open connection outlived it),
   // the node restart that cut it, a restart that failed, and a key still

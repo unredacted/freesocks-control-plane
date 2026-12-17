@@ -1,7 +1,7 @@
 # FreeSocks translation review — Persian (فارسی)
 
 Generated from `messages/en.json` (source of truth) vs `messages/fa.json`.
-**429 of 1022 strings are missing** (the app currently shows English for
+**429 of 1037 strings are missing** (the app currently shows English for
 those); the rest are first-pass machine translations that need a native speaker's
 review.
 
@@ -271,6 +271,20 @@ review.
 | `account.deviceRevokedTitle` | Device revoked | دستگاه باطل شد |
 | `account.deviceRevokedBody` | The slot is free. That device loses access until it re-imports your subscription. | اسلات خالی است. آن دستگاه تا زمانی که اشتراک شما را دوباره وارد نکند، دسترسی خود را از دست می‌دهد. |
 | `account.deviceRevokeFailedTitle` | Couldn't revoke the device | نتوانستم دستگاه را باطل کنم |
+| `account.deleteAccount.title` | Delete account | حذف حساب |
+| `account.deleteAccount.hint` | Delete this account and everything tied to it: your keys, mirror links and history. This cannot be undone. | این حساب و هر چیزی که به آن مربوط است حذف می‌شود: کلیدها، لینک‌های آینه و سابقه. این کار برگشت‌پذیر نیست. |
+| `account.deleteAccount.button` | Delete account | حذف حساب |
+| `account.deleteAccount.dialogTitle` | Delete your account? | حساب خود را حذف می‌کنید؟ |
+| `account.deleteAccount.dialogBody` | Your keys stop working and are removed from our servers, with their mirror links. Your account number stops working. We cannot bring any of it back. | کلیدهای شما از کار می‌افتند و همراه با لینک‌های آینه از سرورهای ما حذف می‌شوند. شمارهٔ حساب شما دیگر کار نمی‌کند. ما نمی‌توانیم هیچ‌کدام را برگردانیم. |
+| `account.deleteAccount.paidWarning` | Your paid membership runs until {date}. Deleting the account ends it now. | عضویت پولی شما تا {date} اعتبار دارد. با حذف حساب، همین حالا تمام می‌شود. |
+| `account.deleteAccount.signInAgain` | We may ask you to sign in again first, to make sure it is you. | ممکن است اول از شما بخواهیم دوباره وارد شوید تا مطمئن شویم خودتان هستید. |
+| `account.deleteAccount.typeLabel` | Type {word} to confirm | برای تأیید، {word} را بنویسید |
+| `account.deleteAccount.word` | delete | حذف |
+| `account.deleteAccount.confirm` | Delete my account | حساب مرا حذف کن |
+| `account.deleteAccount.deleting` | Deleting… | در حال حذف… |
+| `account.deleteAccount.failedTitle` | Could not delete the account | حذف حساب انجام نشد |
+| `account.deleteAccount.doneTitle` | Your account is deleted | حساب شما حذف شد |
+| `account.deleteAccount.doneBody` | Your keys will stop working shortly. This device is signed out. | کلیدهای شما به‌زودی از کار می‌افتند. این دستگاه از حساب خارج شد. |
 
 ## `hero` — The subscription panel: the key/URL block, traffic + expiry stats, QR, status callouts. *(10 missing)*
 
@@ -688,6 +702,7 @@ review.
 | `error.locationSwitchMembership` | Changing your location is part of membership. | ⚠️ **MISSING** |
 | `error.locationUnavailable` | That location cannot take your key right now. Please try again later. | ⚠️ **MISSING** |
 | `error.locationSame` | Your key is already in that location. | ⚠️ **MISSING** |
+| `error.accountDeletePaid` | This account has a paid membership. Reload the page and try again. | این حساب عضویت پولی دارد. صفحه را دوباره بارگذاری کنید و دوباره تلاش کنید. |
 
 ## `setup` — The "set up your app" section: recommended VPN clients per platform, install steps. *(36 missing)*
 

@@ -41,6 +41,11 @@ export const CRON_META: { name: string; everyMs: number; description: string }[]
     description: 'Hard-delete subscriptions past their 24h grace',
   },
   {
+    name: 'account-deletions',
+    everyMs: 10 * MIN,
+    description: 'Resume member account deletions whose next attempt is due',
+  },
+  {
     name: 'backend-healthcheck',
     everyMs: 10 * MIN,
     description: 'Ping active backends; stamp health + fleet stats',

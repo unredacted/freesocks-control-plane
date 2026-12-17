@@ -32,3 +32,13 @@ export function setConnectionModePref(modeId: string): void {
     /* private mode / blocked storage - the in-memory value still drives this session */
   }
 }
+
+/** Forget the choice on this device (the account it was made for is gone). */
+export function clearConnectionModePref(): void {
+  pref = null;
+  try {
+    localStorage.removeItem(KEY);
+  } catch {
+    /* blocked storage - nothing was stored */
+  }
+}

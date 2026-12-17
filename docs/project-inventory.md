@@ -497,6 +497,20 @@ report new issues via [`SECURITY.md`](../SECURITY.md).)
   (ownership-checked against their own key, confirmation-gated, rate-limited via the
   `account.device-revoke` policy) instead of the nuclear full-key regenerate. Remnawave only
   (Outline has no device concept → typed 409). **Live.**
+- **Member account deletion** (`convex/accountDeletion.ts` + `POST /api/v1/account/delete`,
+  contract `AccountDeleteRequest` / `AccountDeleteResponse` in `src/shared/contracts/account.ts`):
+  the member deletes their own account from Account -> Security (typed confirm word in their
+  language, a member session signed in within the last few minutes, never a token; a current
+  paid membership needs an explicit acknowledgement, else 409 `account.delete_paid_membership`;
+  rate-limited via the `account.delete` policy). The request locks the account (status
+  `deleted`, every session and user token deleted, every key's `subToken` cleared); then the
+  backend users and S3 mirrors go through `deleteSubscriptionEverywhere` BEFORE any local row
+  (retried with backoff, abandoned and audited after `DELETE_MAX_ATTEMPTS`), and the local rows
+  are deleted or unlinked in bounded transactions with the `users` row last. Resumable state on
+  the row (`deletionRequestedAt` / `deletionAttempts` / `deletionRetryAfter`, index
+  `by_deletion_retry`); the `account-deletions` cron resumes due ones. What is deleted, unlinked
+  or kept is in `docs/privacy.md` § "Deleting an account". Audit actions
+  `account.delete.request` / `.completed` / `.backend_abandoned` carry no user id. **Live.**
 - **Umami analytics origin** (`convex/lib/{analyticsConfig,umami}.ts` + `convex/analytics.ts` +
   `src/client/lib/analytics.ts` + `PageviewBeacon.svelte`; `docs/privacy.md` §6): anonymous
   pageview counts relayed **server-side** to an operator-run Umami — the SPA loads no Umami
@@ -616,6 +630,8 @@ Convex runs these natively (no Workers triggers, no node-cron):
 
 - `grace-sweep` (10 min): `active→grace→disabled` (cursor-drained; backend-disable first).
 - `tombstone-sweep` (10 min): hard-delete subscriptions past their 24h regenerate/switch grace.
+- `account-deletions` (10 min): resume member account deletions whose next attempt is due (a
+  failed backend delete's backoff, a revocation drain, or a run that died holding its lease).
 - `revocation-watch` (5 min): revoked Hysteria keys; restart a node (through the operations
   ledger) when one keeps moving bytes after its revocation. Off unless `revocation.watch` is on
   (`docs/backends.md` "Revoking a key with an open Hysteria connection").

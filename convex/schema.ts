@@ -800,9 +800,20 @@ export default defineSchema({
     // (365d) never shrinks a donor's totals.
     donatedCentsTotal: v.optional(v.number()),
     donationCount: v.optional(v.number()),
+    // Member-requested account deletion (convex/accountDeletion.ts). Set when
+    // the member confirms; the status is 'deleted' from then on (no sign-in, no
+    // session). The row itself goes last, after the backend users and mirrors:
+    // until then these hold the resumable state. `deletionRetryAfter` doubles
+    // as the lease of a running attempt; `deletionAttempts` counts failed
+    // backend deletes (an attempt that waits for a drain counts none).
+    deletionRequestedAt: v.optional(v.number()),
+    deletionAttempts: v.optional(v.number()),
+    deletionRetryAfter: v.optional(v.number()),
     updatedAt: v.number(),
   })
     .index('by_account_id_hash', ['accountIdHash'])
+    // Pending deletions whose next attempt is due (unset sorts below every number).
+    .index('by_deletion_retry', ['deletionRetryAfter'])
     .index('by_account_id_prefix', ['accountIdPrefix'])
     .index('by_support_id', ['supportId'])
     .index('by_referral_code', ['referralCode'])
@@ -6167,6 +6178,8 @@ export default defineSchema({
     .index('by_status', ['status'])
     .index('by_batch', ['batchId'])
     .index('by_purchaser', ['purchasedByUserId'])
+    // An account deletion unlinks the codes the account redeemed.
+    .index('by_redeemer', ['redeemedByUserId'])
     // Tier-delete reference check (adminApi.deleteTier) — an O(table) collect in
     // a mutation trips the read limit as code history grows.
     .index('by_tier', ['tierId']),

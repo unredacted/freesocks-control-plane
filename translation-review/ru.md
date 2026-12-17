@@ -1,7 +1,7 @@
 # FreeSocks translation review — Russian (Русский)
 
 Generated from `messages/en.json` (source of truth) vs `messages/ru.json`.
-**429 of 1022 strings are missing** (the app currently shows English for
+**429 of 1037 strings are missing** (the app currently shows English for
 those); the rest are first-pass machine translations that need a native speaker's
 review.
 
@@ -270,6 +270,20 @@ review.
 | `account.deviceRevokedTitle` | Device revoked | Устройство аннулировано |
 | `account.deviceRevokedBody` | The slot is free. That device loses access until it re-imports your subscription. | Слот бесплатный. Это устройство потеряет доступ, пока не повторно не импортирует вашу подписку. |
 | `account.deviceRevokeFailedTitle` | Couldn't revoke the device | Не удалось отозвать устройство. |
+| `account.deleteAccount.title` | Delete account | Удаление аккаунта |
+| `account.deleteAccount.hint` | Delete this account and everything tied to it: your keys, mirror links and history. This cannot be undone. | Удалить этот аккаунт и всё, что с ним связано: ключи, зеркальные ссылки и историю. Это нельзя отменить. |
+| `account.deleteAccount.button` | Delete account | Удалить аккаунт |
+| `account.deleteAccount.dialogTitle` | Delete your account? | Удалить аккаунт? |
+| `account.deleteAccount.dialogBody` | Your keys stop working and are removed from our servers, with their mirror links. Your account number stops working. We cannot bring any of it back. | Ваши ключи перестанут работать и будут удалены с наших серверов вместе с зеркальными ссылками. Номер аккаунта перестанет работать. Мы не сможем ничего восстановить. |
+| `account.deleteAccount.paidWarning` | Your paid membership runs until {date}. Deleting the account ends it now. | Ваше платное членство действует до {date}. При удалении аккаунта оно сразу закончится. |
+| `account.deleteAccount.signInAgain` | We may ask you to sign in again first, to make sure it is you. | Возможно, сначала нужно будет снова войти, чтобы убедиться, что это вы. |
+| `account.deleteAccount.typeLabel` | Type {word} to confirm | Введите {word} для подтверждения |
+| `account.deleteAccount.word` | delete | удалить |
+| `account.deleteAccount.confirm` | Delete my account | Удалить мой аккаунт |
+| `account.deleteAccount.deleting` | Deleting… | Удаление… |
+| `account.deleteAccount.failedTitle` | Could not delete the account | Не удалось удалить аккаунт |
+| `account.deleteAccount.doneTitle` | Your account is deleted | Ваш аккаунт удалён |
+| `account.deleteAccount.doneBody` | Your keys will stop working shortly. This device is signed out. | Ваши ключи скоро перестанут работать. На этом устройстве выполнен выход. |
 
 ## `hero` — The subscription panel: the key/URL block, traffic + expiry stats, QR, status callouts. *(10 missing)*
 
@@ -687,6 +701,7 @@ review.
 | `error.locationSwitchMembership` | Changing your location is part of membership. | ⚠️ **MISSING** |
 | `error.locationUnavailable` | That location cannot take your key right now. Please try again later. | ⚠️ **MISSING** |
 | `error.locationSame` | Your key is already in that location. | ⚠️ **MISSING** |
+| `error.accountDeletePaid` | This account has a paid membership. Reload the page and try again. | У этого аккаунта есть платное членство. Обновите страницу и попробуйте снова. |
 
 ## `setup` — The "set up your app" section: recommended VPN clients per platform, install steps. *(36 missing)*
 

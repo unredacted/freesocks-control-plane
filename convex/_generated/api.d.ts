@@ -9,6 +9,7 @@
  */
 
 import type * as account from "../account.js";
+import type * as accountDeletion from "../accountDeletion.js";
 import type * as accountId from "../accountId.js";
 import type * as adminApi from "../adminApi.js";
 import type * as admins from "../admins.js";
@@ -447,6 +448,7 @@ import type * as lib_realityClients from "../lib/realityClients.js";
 import type * as lib_realityKeyShares from "../lib/realityKeyShares.js";
 import type * as lib_referralCode from "../lib/referralCode.js";
 import type * as lib_referralConfig from "../lib/referralConfig.js";
+import type * as lib_relayReportMark from "../lib/relayReportMark.js";
 import type * as lib_remnawavePlacement from "../lib/remnawavePlacement.js";
 import type * as lib_revocationWatch from "../lib/revocationWatch.js";
 import type * as lib_serverConfig from "../lib/serverConfig.js";
@@ -551,6 +553,7 @@ import type {
 
 declare const fullApi: ApiFromModules<{
   account: typeof account;
+  accountDeletion: typeof accountDeletion;
   accountId: typeof accountId;
   adminApi: typeof adminApi;
   admins: typeof admins;
@@ -989,6 +992,7 @@ declare const fullApi: ApiFromModules<{
   "lib/realityKeyShares": typeof lib_realityKeyShares;
   "lib/referralCode": typeof lib_referralCode;
   "lib/referralConfig": typeof lib_referralConfig;
+  "lib/relayReportMark": typeof lib_relayReportMark;
   "lib/remnawavePlacement": typeof lib_remnawavePlacement;
   "lib/revocationWatch": typeof lib_revocationWatch;
   "lib/serverConfig": typeof lib_serverConfig;
