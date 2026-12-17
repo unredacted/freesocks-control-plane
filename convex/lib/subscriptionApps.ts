@@ -8,8 +8,9 @@
  * What is kept (`subscriptions.appsSeen`, docs/privacy.md) is the id below and
  * a time, for at most a few apps a key was fetched by lately: never the
  * User-Agent, a version, a platform or an address. An app is told apart only
- * by the name its default User-Agent starts with, as the User-Agent inventory
- * (tests/compat/userAgents.ts) records it; a User-Agent any program may send
+ * by the name its default User-Agent starts with (Everywhere, which passes for
+ * other apps, by the `Everywhere/<version>` it appends), as the User-Agent
+ * inventory (tests/compat/userAgents.ts) records it; a User-Agent any program may send
  * (`Go-http-client`, `ktor-client`, a bare `clash.meta/` core) is no app, and
  * no app means no line. `convex/subscriptionApps.test.ts` pins every
  * inventory User-Agent to its catalog app.
@@ -35,6 +36,11 @@ export interface SubscriptionApp {
 export const SUBSCRIPTION_APPS: readonly SubscriptionApp[] = [
   { id: 'hiddify', name: 'Hiddify', re: /^HiddifyNext\//i },
   { id: 'karing', name: 'Karing', re: /^Karing\//i },
+  // Everywhere (left out of the default catalog): before 2.2 `Everywhere/<v> ...`;
+  // from 2.2 each core passes for another app and appends `Everywhere/<v>`
+  // (`SFI/<v> (sing-box <v>; Everywhere/<v>)`, `clash.meta/<v> ... Everywhere/<v>`).
+  // Before the sing-box shells, which its sing-box core would match.
+  { id: 'everywhere', name: 'Everywhere', re: /(?:^|\s)Everywhere\/\d/i },
   // The official shells (SFA, SFI, SFM, SFT, SFL, SFW) in both User-Agent forms.
   { id: 'singbox', name: 'sing-box', re: /^(?:SF[AIMTLW](?:\/|\s+\(sing-box\s)|sing-?box\/)/i },
   { id: 'v2rayng', name: 'v2rayNG', re: /^v2rayNG\//i },
@@ -67,7 +73,6 @@ export const SUBSCRIPTION_APPS: readonly SubscriptionApp[] = [
   { id: 'prizrak', name: 'Prizrak-Box', re: /^prizrak-box\//i },
   { id: 'clashx-meta', name: 'ClashX Meta', re: /^ClashX(?:%20| )Meta\//i },
   { id: 'stash', name: 'Stash', re: /^Stash\//i },
-  { id: 'everywhere', name: 'Everywhere', re: /^Everywhere\//i },
   { id: 'foxray', name: 'FoXray', re: /^FoXray\//i },
   { id: 'loon', name: 'Loon', re: /^Loon\//i },
   { id: 'quantumult-x', name: 'Quantumult X', re: /^Quantumult(?:%20| )X\//i },

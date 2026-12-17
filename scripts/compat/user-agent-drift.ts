@@ -8,6 +8,8 @@
  * A failure means: read the app's new source, update its entry (the
  * User-Agent, tag, commit, line and needle), and let
  * convex/clientUserAgents.test.ts say whether the classifier still agrees.
+ * When an app's User-Agent changed, keep the old line as `pinned` evidence
+ * (older builds still send it): it is not re-read.
  */
 import { appUserAgents, type UserAgentEvidence } from '../../tests/compat/userAgents';
 
@@ -42,8 +44,12 @@ let checked = 0;
 for (const app of appUserAgents) {
   for (const e of app.evidence) {
     if (e.kind !== 'source') continue;
-    checked++;
     const where = `${app.app} (${e.repo} ${e.path})`;
+    if (e.pinned) {
+      console.log(`kept ${where} (an older build's line, pinned at ${e.ref})`);
+      continue;
+    }
+    checked++;
     try {
       const ref = await newestRef(e);
       const file = await github(

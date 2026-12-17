@@ -68,8 +68,8 @@ export const clients: CompatibilityClient[] = [
   {
     name: 'Anywhere',
     format: 'links',
-    // What its SubscriptionFetcher sends: the bare name.
-    userAgents: ['Anywhere'],
+    // What its SubscriptionFetcher sends: from 3.0 (AnywhereKit), then before.
+    userAgents: ['Anywhere/3.0 clash-verge/v2.6.0', 'Anywhere'],
     application: 'manual',
     limitation: 'Apple hardware and installed App Store build required.',
   },

@@ -18,7 +18,8 @@
  * (`scripts/compat/user-agent-drift.ts`) re-reads each `source` line at the
  * app's newest release and fails when it changed.
  *
- * Checked 2026-11-21 at the tags named.
+ * Checked 2026-11-21 at the tags named; Prizrak-Box, Anywhere and Everywhere
+ * re-read 2026-12-17.
  */
 import type { RenderClientFamily } from '../../convex/lib/edgeConfig';
 import type { SubscriptionFormat } from '../../convex/lib/edges/clientFamilies';
@@ -26,7 +27,11 @@ import type { SubscriptionFormat } from '../../convex/lib/edges/clientFamilies';
 /** Where a User-Agent was read. */
 export type UserAgentEvidence =
   | {
-      /** The app's own source, at a release tag (or a pinned commit for apps without tags). */
+      /**
+       * The app's own source, at a release tag (or a pinned commit for apps
+       * without tags). Where a repository stopped publishing the app's source,
+       * the developer's docs in that same repository.
+       */
       kind: 'source';
       repo: string;
       /** The release tag read (or the commit, for an app with no tags). */
@@ -42,6 +47,12 @@ export type UserAgentEvidence =
       needle: string;
       /** What the drift check reads: the newest release (default) or a branch. */
       track?: { branch: string };
+      /**
+       * An older build's line, kept for the User-Agent those builds still
+       * send: the drift check does not re-read it (the app's current line is
+       * another `source` entry).
+       */
+      pinned?: true;
     }
   | { kind: 'docs'; url: string }
   | { kind: 'unconfirmed'; why: string; url?: string };
@@ -69,6 +80,7 @@ const gh = (
   line: number,
   needle: string,
   track?: { branch: string },
+  pinned?: true,
 ): UserAgentEvidence => ({
   kind: 'source',
   repo,
@@ -78,6 +90,7 @@ const gh = (
   line,
   needle,
   ...(track ? { track } : {}),
+  ...(pinned ? { pinned } : {}),
 });
 
 /** A permalink to a `source` line. */
@@ -396,10 +409,24 @@ export const appUserAgents: AppUserAgent[] = [
   },
   {
     app: 'Prizrak-Box',
-    userAgents: ['prizrak-box/v1.0.20', 'clash-verge/v2.3.0'],
+    userAgents: [
+      'prizrak-box/2.0.0 (Desktop Build; Windows OS; Prizrak-Core v1.19.34-r3)',
+      'prizrak-box/2.0.0 (Android Build; Prizrak-Core v1.19.34-r3)',
+      'prizrak-box/2.0.0 (Apple Build; Prizrak-Core v1.19.34-r3)',
+      'prizrak-box/v1.0.20',
+      'clash-verge/v2.3.0',
+    ],
     family: 'mihomo',
     format: 'clash-yaml',
     evidence: [
+      gh(
+        'legiz-ru/Prizrak-Box',
+        'v2.0.0',
+        'b40f19e858ab813ec0a9f346da7f7dc9145e62a4',
+        'docs/src/content/docs/for-devs/remnawave-integration.mdx',
+        36,
+        '`prizrak-box/{version} (Desktop Build; {OS} OS; Prizrak-Core {core})`',
+      ),
       gh(
         'legiz-ru/Prizrak-Box',
         'v1.0.20',
@@ -407,10 +434,12 @@ export const appUserAgents: AppUserAgent[] = [
         'src-go/api/handlers/pandora.go',
         158,
         'userAgent = "prizrak-box/" + config.Version',
+        undefined,
+        true,
       ),
     ],
     notes:
-      'Clash YAML, links and sing-box JSON. `clash-verge/v2.3.0` with its HWID switch off. Its core is a Mihomo fork whose VLESS Encryption is unconfirmed; the Mihomo group puts the plain entry behind the encrypted one.',
+      'Clash YAML, links and sing-box JSON. From 2.0.0 the repository publishes only its docs, which state the User-Agent per platform (core version from the v2.0.0 release notes). 1.x sent `prizrak-box/v<version>`, and `clash-verge/v2.3.0` with its HWID switch off. Its core is a Mihomo fork whose VLESS Encryption is unconfirmed; the Mihomo group puts the plain entry behind the encrypted one.',
   },
   {
     app: 'Mihomo (core, proxy providers)',
@@ -592,10 +621,19 @@ export const appUserAgents: AppUserAgent[] = [
   {
     app: 'Anywhere',
     catalog: 'Anywhere',
-    userAgents: ['Anywhere'],
+    userAgents: ['Anywhere/3.0 clash-verge/v2.6.0', 'Anywhere'],
     family: 'xray-links',
     format: 'links',
     evidence: [
+      gh(
+        'NodePassProject/AnywhereKit',
+        '3.1.0',
+        '7e3f40adba9b8a69b4a987ea8df60e0274674fd7',
+        'Sources/AnywhereData/Utilities/SubscriptionFetcher.swift',
+        31,
+        'request.setValue("Anywhere/',
+        { branch: 'main' },
+      ),
       gh(
         'NodePassProject/Anywhere',
         '8b1ec05bc5e0e2d4e477d9aced0b9832bbeff61d',
@@ -603,18 +641,28 @@ export const appUserAgents: AppUserAgent[] = [
         'Shared/Utilities/SubscriptionFetcher.swift',
         29,
         'request.setValue("Anywhere", forHTTPHeaderField: "User-Agent")',
-        { branch: 'main' },
+        undefined,
+        true,
       ),
     ],
     notes:
-      'Links (no vmess), Clash YAML and its own AJSON; the panel serves links. Its own Swift core reads `encryption=mlkem768x25519plus...` from a link (from 1.10), and only on iOS/macOS/tvOS 26, while the app installs on iOS 18. Its User-Agent shows neither, so FCP hands it both entries whatever the rule of its family (`ENCRYPTION_FLOORS`, convex/lib/edges/clientFamilies.ts). No tags: main at App Store 2.6.',
+      'Links (no vmess), Clash YAML (its parser reads `encryption`) and its own AJSON; the panel serves links to both strings, its rules being anchored. From 3.0 its fetcher lives in the AnywhereKit package and names itself `Anywhere/3.0 clash-verge/v2.6.0` (the version is a fixed string); before, the bare name (main at App Store 2.6). Its own Swift core reads `encryption=mlkem768x25519plus...` from a link (from 1.10), and only on iOS/macOS/tvOS 26, while the app installs on iOS 18. Its User-Agent shows neither, so FCP hands it both entries whatever the rule of its family (`ENCRYPTION_FLOORS`, convex/lib/edges/clientFamilies.ts). No releases: AnywhereKit main at tag 3.1.0.',
   },
   {
     app: 'Everywhere',
-    userAgents: ['Everywhere/1.0 Clash/1.11.0'],
+    userAgents: ['clash.meta/1.19.34 mihomo/1.19.34 Everywhere/2.2', 'Everywhere/1.0 Clash/1.11.0'],
     family: 'mihomo',
     format: 'clash-yaml',
     evidence: [
+      gh(
+        'NodePassProject/Everywhere',
+        'd90a2403e87dd590edb6c55d45c89ac12ffe371c',
+        'd90a2403e87dd590edb6c55d45c89ac12ffe371c',
+        'Everywhere/Core/ConfigurationStore.swift',
+        178,
+        'case .mihomo: return "clash.meta/1.19.34 mihomo/1.19.34 \\(app)"',
+        { branch: 'main' },
+      ),
       gh(
         'NodePassProject/Everywhere',
         '286165ae69df383d2b297c03c6336c66c83145b4',
@@ -622,11 +670,52 @@ export const appUserAgents: AppUserAgent[] = [
         'Everywhere/Configurations/ConfigurationsView.swift',
         253,
         'request.setValue("Everywhere/1.0 Clash/1.11.0", forHTTPHeaderField: "User-Agent")',
+        undefined,
+        true,
+      ),
+    ],
+    notes:
+      "Its Mihomo core. Keeps the body as its chosen core's whole config (Xray JSON, sing-box JSON or Mihomo YAML), so a link list works with none of its cores. From 2.2 (MARKETING_VERSION, the `Everywhere/<version>` tail) each core sends its own User-Agent. Builds before sent `Everywhere/1.0 Clash/1.11.0` whichever core ran; FCP asks the panel for that one as its bundled Mihomo 1.19.34, so the Mihomo core works (VLESS Encryption too).",
+  },
+  {
+    app: 'Everywhere (sing-box core)',
+    userAgents: ['SFI/1.14.7 (sing-box 1.14.7; Everywhere/2.2)'],
+    family: 'singbox',
+    format: 'singbox-json',
+    evidence: [
+      gh(
+        'NodePassProject/Everywhere',
+        'd90a2403e87dd590edb6c55d45c89ac12ffe371c',
+        'd90a2403e87dd590edb6c55d45c89ac12ffe371c',
+        'Everywhere/Core/ConfigurationStore.swift',
+        179,
+        'case .singbox: return "SFI/1.14.7 (sing-box 1.14.7; \\(app))"',
         { branch: 'main' },
       ),
     ],
     notes:
-      "Keeps the body as its chosen core's whole config (Xray JSON, sing-box JSON or Mihomo YAML), whichever core it runs, so a link list works with none. FCP asks the panel as its bundled Mihomo 1.19.34: the Mihomo core works (VLESS Encryption too); a member on its Xray or sing-box core does not.",
+      'From 2.2 its sing-box core passes for the official iOS shell, so the panel serves it sing-box JSON, the whole config it keeps. Before 2.2 this core sent the shared Mihomo-bound string and could not use the answer.',
+  },
+  {
+    app: 'Everywhere (Xray core)',
+    userAgents: ['Everywhere/2.2'],
+    family: 'other',
+    format: 'links',
+    evidence: [
+      gh(
+        'NodePassProject/Everywhere',
+        'd90a2403e87dd590edb6c55d45c89ac12ffe371c',
+        'd90a2403e87dd590edb6c55d45c89ac12ffe371c',
+        'Everywhere/Core/ConfigurationStore.swift',
+        180,
+        'case .xray: return app',
+        { branch: 'main' },
+      ),
+    ],
+    other:
+      'Its Xray core keeps the body as a whole Xray JSON config, which neither the panel nor FCP serves: no body works on it, so it takes the plain rule of the apps FCP does not tell apart.',
+    notes:
+      'From 2.2 its Xray core sends only `Everywhere/<version>`; the panel answers a link list.',
   },
   {
     app: 'Happ',
