@@ -1,9 +1,12 @@
 # "Auto" connection mode: design (approved 2026-12-17, being built)
 
-> **Status.** PR 1 (the model and the admin editor) is in: `bundleModeSlugs`, the
-> rules, the dark `freedom-auto` row, and availability composed but held off by
-> `BUNDLE_DELIVERY_READY` (convex/lib/connectionModes.ts). Issuance and delivery
-> come next; until then no member can land on a bundle.
+> **Status.** PR 1 (the model and the admin editor): `bundleModeSlugs`, the rules,
+> the dark `freedom-auto` row, and availability composed but held off by
+> `BUNDLE_DELIVERY_READY` (convex/lib/connectionModes.ts). PR 2 (issuance):
+> `lib/bundleIssue.ts` resolves a bundle key's groups, the main one in the member's
+> country order (`countryExits.modeOrderForIssue`); while the switch is off a bundle
+> key gets its main group alone. Delivery comes next; until then no member can land
+> on a bundle.
 
 ## Context
 
@@ -210,15 +213,19 @@ Most of the work is in the delivery path, which today assumes one node per body.
 
 1. **Model + admin:** `bundleModeSlugs`, validator, seed v4, availability, public
    projection, admin editor field, delete guard. convex-test.
-2. **Issuance + lifecycle:** bundle `resolveIssueTarget`. N-group generalisation of
-   `extraModeNodes`, switch-server and degraded state. Tier push, regenerate,
-   switch-mode and restore keep the set. Key counts per pin. Admin refresh sweep.
-3. **Per-mode pinning + link merge:** `pinSubscriptionPerMode`, `bundlePins`, per-slice
-   render, link-list merge, names, cache tokens, `lastRenderBundle`, attribution reads.
+2. **Issuance + lifecycle:** bundle `resolveIssueTarget` (`lib/bundleIssue.ts`), the
+   member's country order at issuance and in-place switch, and `extraModeNodes` no
+   longer reading a bundle key as a key with a backup mode. Tier push, regenerate,
+   switch-mode and restore already send the whole group set.
+3. **Per-mode pinning + link merge:** `pinSubscriptionPerMode`, `bundlePins`, key counts
+   per pin, switch-server and degraded state per mode, per-slice render, link-list
+   merge, names, cache tokens, `lastRenderBundle`, attribution reads.
 4. **sing-box and Mihomo merge + cross-mode group:** merge codec, top group, twin and
    XHTTP gates per slice, guard and leak checks on the merged body, mirrors.
 5. **Member UX + i18n + suggestion:** picker, account view, hint, country-prefs "leave
-   out", the bundle suggestion rule in `lib/modeSuggestion.ts`, and the bundle matrix cell.
+   out", the bundle suggestion rule in `lib/modeSuggestion.ts`, the bundle matrix cell,
+   and the admin "refresh Automatic keys" sweep (adds a mode that became available
+   after a key was issued).
 6. **Docs + engine tests:** docs/backends.md (N groups), edges.md (merge), privacy.md
    §5c (one node per mode; Auto is Freedom-only), client-compatibility.md. Engine
    failover tests below.

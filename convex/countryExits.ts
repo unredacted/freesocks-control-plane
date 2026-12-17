@@ -21,7 +21,9 @@ import {
 } from './lib/countryExits';
 import { locationOpenTo } from './lib/locationAccess';
 import { resolveLocations } from './lib/locations';
-import { liveChoice, type MemberFamily } from './lib/memberCountry';
+import { liveChoice, liveGuess, type MemberFamily } from './lib/memberCountry';
+import { preferredModesFor } from './lib/countryModes';
+import { resolveCountryModes } from './censoredCountries';
 import { effectiveDefaultFor, resolveCatalogWithAvailability } from './lib/placement';
 import { resolveMemberCountryConfig } from './memberCountry';
 import { currentOrActiveSub } from './subscriptions';
@@ -98,6 +100,40 @@ export const forIssue = internalQuery({
     const user = await ctx.db.get(userId);
     if (!user) return [];
     return (await exitsOf(ctx.db, user, backend, modeId, choiceHint)).codes;
+  },
+});
+
+/**
+ * The member's country order of connection modes (`delivery.country.modes`,
+ * lib/countryModes.ts) for a NEW key of a bundle mode: its first available
+ * member mode becomes the key's main group (lib/bundleIssue.ts). The country
+ * is the one delivery uses: the member's choice (the opt-out answers the
+ * "Everywhere else" row), else the live guess, else, for the first key, the
+ * sign-up hint when it is a listed country. Null: no row applies. Only ever
+ * read for a bundle, which is a Freedom mode (a Privacy key keeps no country).
+ */
+export const modeOrderForIssue = internalQuery({
+  args: {
+    userId: v.id('users'),
+    now: v.number(),
+    choiceHint: v.optional(v.string()),
+  },
+  handler: async (ctx, { userId, now, choiceHint }): Promise<string[] | null> => {
+    const user = await ctx.db.get(userId);
+    if (!user) return null;
+    const entries = await resolveCountryModes(ctx.db);
+    if (entries.length === 0) return null;
+    const sub = await currentOrActiveSub(ctx.db, user);
+    const listed = (await resolveCensoredCountries(ctx.db)).codes;
+    const hint = choiceHint ? choiceHint.trim().toUpperCase() : null;
+    const country = sub
+      ? (liveChoice(sub, listed) ??
+        liveGuess(sub, await resolveMemberCountryConfig(ctx.db), listed, now)?.country ??
+        null)
+      : hint && listed.includes(hint)
+        ? hint
+        : null;
+    return preferredModesFor(entries, country);
   },
 });
 

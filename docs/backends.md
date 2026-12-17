@@ -723,8 +723,15 @@ How a placement is chosen for Remnawave (all Remnawave-local, under
   write that could break a bundle is checked against it, and deleting a member drops it
   from the bundle unless the bundle would then break. A bundle is available where at
   least two of its members are, but only once bundle delivery is ready
-  (`BUNDLE_DELIVERY_READY`, off): a key of it will be placed in one group per member mode,
-  which issuance and delivery do not do yet. The built-in `freedom-auto` ships disabled
+  (`BUNDLE_DELIVERY_READY`, off). A key of it issues through `lib/bundleIssue.ts`: the main
+  group is the first available member mode in the member's country order
+  (`delivery.country.modes`, read by `countryExits.modeOrderForIssue` at issuance and at
+  an in-place switch), picked by node load and location as usual; every other available
+  member mode adds its group on THAT backend server, and one with no group there is left
+  out. The pair goes out as the usual `placementSet`, so every writer above keeps it. A
+  bundle key is never read as a key with a backup mode (`extraModeTiersOf` is null for a
+  mode with no `fallbackModeSlug`). While delivery is not ready a bundle key gets its main
+  group alone: delivery still serves one node per key. The built-in `freedom-auto` ships disabled
   (built-ins version 4); a deployment missing one of its members gets it without that
   member, or not at all when the rest would not make a bundle.
 

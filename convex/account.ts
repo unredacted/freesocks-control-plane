@@ -259,6 +259,14 @@ async function resolveIssueTarget(
   // must stay deterministic) and thread it through the resolution.
   const randBuf = new Uint32Array(1);
   crypto.getRandomValues(randBuf);
+  // A bundle mode's main group follows the member's country order of modes.
+  const preferredModes = userId
+    ? await ctx.runQuery(internal.countryExits.modeOrderForIssue, {
+        userId,
+        now: Date.now(),
+        ...(choiceHint ? { choiceHint } : {}),
+      })
+    : null;
   const t = await ctx.runQuery(internal.connectionModes.resolveIssueTarget, {
     backend,
     modeId,
@@ -267,6 +275,7 @@ async function resolveIssueTarget(
     rand: randBuf[0]! / 2 ** 32,
     // Never a location the member's tier is not allowed on (lib/locationAccess.ts).
     tierId: tier._id,
+    ...(preferredModes ? { preferredModes } : {}),
   });
   // Multi-backend + zero attributable mode groups: an unpinned issue would mint a
   // (mode group, wrong-backend) dead key — fail loudly (503, retryable once the stats
@@ -1502,6 +1511,10 @@ export const switchMode = internalAction({
       // The in-place PATCH lands on the key's OWN backend, so the new mode's
       // placement must exist there — a hard `onlyServerId` pin.
       const pinServerId = await resolveOwnPanel(ctx, oldSub, tier.backend);
+      const preferredModes = await ctx.runQuery(internal.countryExits.modeOrderForIssue, {
+        userId: user._id,
+        now: Date.now(),
+      });
       const {
         placement: nodePlacement,
         extraPlacements: nodeExtras,
@@ -1511,6 +1524,7 @@ export const switchMode = internalAction({
         tierId: tier._id,
         modeId: target,
         onlyServerId: pinServerId as Id<'backendServers'> | null,
+        ...(preferredModes ? { preferredModes } : {}),
       });
       // A mode whose backup group is not bound on this backend never moves a
       // key in without it (lib/placementSet.ts); the re-issue path decides.
