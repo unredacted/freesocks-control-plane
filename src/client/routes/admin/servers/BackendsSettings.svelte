@@ -8,6 +8,7 @@
    *   Mode pools       which mode groups each connection mode issues into (PoolsPage.svelte; `?mode=`)
    *   Logging privacy  the node logging check, for every backend (components/LoggingPrivacyCard.svelte)
    *   Egress routes    sites sent out through WARP, for every backend (components/EgressRoutesCard.svelte)
+   *   Node DNS         members' DNS on each node's own resolver, per backend (components/NodeResolverCard.svelte)
    *
    * A tab is `?tab=` on the same page, so switching keeps the page mounted, and
    * Egress routes stays mounted (hidden) so an unsaved sites list survives a tab
@@ -22,6 +23,7 @@
   import PoolsPage from './PoolsPage.svelte';
   import LoggingPrivacyCard from './components/LoggingPrivacyCard.svelte';
   import EgressRoutesCard from './components/EgressRoutesCard.svelte';
+  import NodeResolverCard from './components/NodeResolverCard.svelte';
   import { BACKENDS_TABS_WORDS } from './lib/backendSettingsWords';
   import { BACKENDS_TABS, parseBackendsTab, serversPaths, type BackendsTab } from './lib/routes';
 
@@ -44,6 +46,8 @@
   <PoolsPage />
 {:else if tab === 'logging'}
   <LoggingPrivacyCard />
+{:else if tab === 'resolver'}
+  <NodeResolverCard />
 {:else if tab === 'backends'}
   <BackendsPage />
 {/if}

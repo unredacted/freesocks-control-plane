@@ -152,6 +152,7 @@ import type * as lib_backend_profileCompat from "../lib/backend/profileCompat.js
 import type * as lib_backend_profileTemplate from "../lib/backend/profileTemplate.js";
 import type * as lib_backend_realityKeys from "../lib/backend/realityKeys.js";
 import type * as lib_backend_rehearsal from "../lib/backend/rehearsal.js";
+import type * as lib_backend_resolverRoute from "../lib/backend/resolverRoute.js";
 import type * as lib_backend_sniRouter from "../lib/backend/sniRouter.js";
 import type * as lib_backend_subscriptionTemplates_CLASH from "../lib/backend/subscriptionTemplates/CLASH.js";
 import type * as lib_backend_subscriptionTemplates_MIHOMO from "../lib/backend/subscriptionTemplates/MIHOMO.js";
@@ -448,6 +449,7 @@ import type * as lib_realityKeyShares from "../lib/realityKeyShares.js";
 import type * as lib_referralCode from "../lib/referralCode.js";
 import type * as lib_referralConfig from "../lib/referralConfig.js";
 import type * as lib_remnawavePlacement from "../lib/remnawavePlacement.js";
+import type * as lib_resolverConfig from "../lib/resolverConfig.js";
 import type * as lib_revocationWatch from "../lib/revocationWatch.js";
 import type * as lib_serverConfig from "../lib/serverConfig.js";
 import type * as lib_serverLoad from "../lib/serverLoad.js";
@@ -489,6 +491,7 @@ import type * as nodeIntentOps from "../nodeIntentOps.js";
 import type * as nodeIntents from "../nodeIntents.js";
 import type * as nodeKeyCounts from "../nodeKeyCounts.js";
 import type * as nodeNumbers from "../nodeNumbers.js";
+import type * as nodeResolver from "../nodeResolver.js";
 import type * as nodeRetirement from "../nodeRetirement.js";
 import type * as nodeTakeover from "../nodeTakeover.js";
 import type * as nodeTwins from "../nodeTwins.js";
@@ -694,6 +697,7 @@ declare const fullApi: ApiFromModules<{
   "lib/backend/profileTemplate": typeof lib_backend_profileTemplate;
   "lib/backend/realityKeys": typeof lib_backend_realityKeys;
   "lib/backend/rehearsal": typeof lib_backend_rehearsal;
+  "lib/backend/resolverRoute": typeof lib_backend_resolverRoute;
   "lib/backend/sniRouter": typeof lib_backend_sniRouter;
   "lib/backend/subscriptionTemplates/CLASH": typeof lib_backend_subscriptionTemplates_CLASH;
   "lib/backend/subscriptionTemplates/MIHOMO": typeof lib_backend_subscriptionTemplates_MIHOMO;
@@ -990,6 +994,7 @@ declare const fullApi: ApiFromModules<{
   "lib/referralCode": typeof lib_referralCode;
   "lib/referralConfig": typeof lib_referralConfig;
   "lib/remnawavePlacement": typeof lib_remnawavePlacement;
+  "lib/resolverConfig": typeof lib_resolverConfig;
   "lib/revocationWatch": typeof lib_revocationWatch;
   "lib/serverConfig": typeof lib_serverConfig;
   "lib/serverLoad": typeof lib_serverLoad;
@@ -1031,6 +1036,7 @@ declare const fullApi: ApiFromModules<{
   nodeIntents: typeof nodeIntents;
   nodeKeyCounts: typeof nodeKeyCounts;
   nodeNumbers: typeof nodeNumbers;
+  nodeResolver: typeof nodeResolver;
   nodeRetirement: typeof nodeRetirement;
   nodeTakeover: typeof nodeTakeover;
   nodeTwins: typeof nodeTwins;

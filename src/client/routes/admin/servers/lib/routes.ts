@@ -91,7 +91,7 @@ export const serversPaths = {
 };
 
 /** The tabs of Settings -> Backends (`?tab=`), in order. */
-export const BACKENDS_TABS = ['backends', 'pools', 'logging', 'egress'] as const;
+export const BACKENDS_TABS = ['backends', 'pools', 'logging', 'egress', 'resolver'] as const;
 export type BackendsTab = (typeof BACKENDS_TABS)[number];
 export const parseBackendsTab = (raw: string | null | undefined): BackendsTab =>
   (BACKENDS_TABS as readonly string[]).includes(raw ?? '') ? (raw as BackendsTab) : 'backends';

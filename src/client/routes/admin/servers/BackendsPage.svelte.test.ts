@@ -36,6 +36,7 @@ vi.mock('@client/lib/serversApi', async (importOriginal) => ({
     },
   }),
   egressQuery: () => ({ isPending: true }),
+  resolverQuery: () => ({ isPending: true }),
   setupQuery: () => ({ isPending: true }),
 }));
 
@@ -109,7 +110,7 @@ const tabLinks = () =>
   ]);
 const text = () => document.body.textContent ?? '';
 
-test('Backends, Mode pools, Logging privacy and Egress routes are tabs of one page', async () => {
+test('Backends, Mode pools, Logging privacy, Egress routes and Node DNS are tabs of one page', async () => {
   rows = [];
   await show('');
   expect(tabLinks()).toEqual([
@@ -117,6 +118,7 @@ test('Backends, Mode pools, Logging privacy and Egress routes are tabs of one pa
     ['Mode pools', '/admin/servers/settings/backends?tab=pools'],
     ['Logging privacy', '/admin/servers/settings/backends?tab=logging'],
     ['Egress routes', '/admin/servers/settings/backends?tab=egress'],
+    ['Node DNS', '/admin/servers/settings/backends?tab=resolver'],
   ]);
   expect(document.querySelector('a[href="/admin/setup"]')?.textContent?.trim()).toBe('Set up FCP');
   // What holds for every backend is a tab of its own, never under the list.
@@ -135,6 +137,11 @@ test('Backends, Mode pools, Logging privacy and Egress routes are tabs of one pa
   expect(document.querySelector('[aria-current="page"]')?.textContent?.trim()).toBe(
     'Egress routes',
   );
+  document.querySelector<HTMLAnchorElement>('a[href$="tab=resolver"]')!.click();
+  flushSync();
+  await tick();
+  expect(router.search).toBe('?tab=resolver');
+  expect(document.querySelector('[aria-current="page"]')?.textContent?.trim()).toBe('Node DNS');
 });
 
 test('Egress routes stays mounted behind the other tabs, so its draft survives a switch', async () => {

@@ -5141,6 +5141,27 @@ export default defineSchema({
     updatedAt: v.number(),
   }).index('by_server', ['backendServerId', 'profileUuid']),
 
+  // The node-local DNS resolver (convex/nodeResolver.ts, docs/servers.md "The
+  // node-local DNS resolver"): every config profile FCP wrote its resolver
+  // block to, or refused to, so a strip reaches it even once its backend is no
+  // longer active. `carried`: the block was on the profile when last seen.
+  resolverProfiles: defineTable({
+    backendServerId: v.id('backendServers'),
+    profileUuid: v.string(),
+    // `pending`: a write that puts the block in was about to be sent (recorded
+    // first, so the strip is owed even if the run never records its outcome).
+    state: v.union(
+      v.literal('pending'),
+      v.literal('applied'),
+      v.literal('removing'),
+      v.literal('refused'),
+    ),
+    carried: v.boolean(),
+    revision: v.number(),
+    reason: v.optional(v.string()),
+    updatedAt: v.number(),
+  }).index('by_server', ['backendServerId', 'profileUuid']),
+
   // One per backend server: the profile, one transport per mode, each mode's
   // group and family, the subscription templates, the origin-DNS account and
   // the delivery gate version.
@@ -5347,6 +5368,16 @@ export default defineSchema({
     // The node role's last word on the local WARP proxy (convex/egress.ts): a
     // record of that role run (`appliedRevision`, `verifiedAt`), not live health.
     egressWarp: v.optional(
+      v.object({
+        ready: v.boolean(),
+        port: v.number(),
+        appliedRevision: v.number(),
+        verifiedAt: v.number(),
+      }),
+    ),
+    // The node role's last word on the node-local DNS resolver
+    // (convex/nodeResolver.ts): a record of that role run, not live health.
+    nodeResolver: v.optional(
       v.object({
         ready: v.boolean(),
         port: v.number(),

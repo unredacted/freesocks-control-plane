@@ -522,6 +522,15 @@ report new issues via [`SECURITY.md`](../SECURITY.md).)
   (`GET/PATCH /api/v1/admin/template-dns`, `admin:settings:read|write`, audited
   `admin.template_dns.change`). A change re-syncs every backend's templates. See
   docs/servers.md "The resolvers in app configs".
+- **Node-local DNS resolver** (`convex/nodeResolver.ts`, `lib/backend/resolverRoute.ts`,
+  `lib/resolverConfig.ts`): per backend, the profile sends members' port-53 DNS and Freedom's
+  own lookups to the unbound the node role runs on each node's loopback. On only once every node
+  reported `nodeResolver` ready (no acknowledgement for nodes no role runs); while on, a node
+  without it never passes machine verification. Written through the ledger with the logging
+  posture; hourly `node-resolver` cron. Card: Settings → Backends → Node DNS
+  (`GET …/admin/servers/config/resolver`, `PATCH …/config/resolver/backends/{id}`, audited
+  `admin.resolver.backend`). **DORMANT by default.** See docs/servers.md "The node-local DNS
+  resolver".
 - **Self-hosted Cap captcha** (`convex/lib/captcha.ts` + `src/client/components/CapWidget.svelte`):
   proof-of-work CAPTCHA gating free issuance + account login. Replaced Cloudflare Turnstile (W1)
   — the widget is bundled from npm and challenge traffic is same-origin (Caddy `/cap` → the `cap`
