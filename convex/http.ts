@@ -4864,6 +4864,7 @@ function pickModeFields(body: Record<string, unknown>) {
     'order',
     'makeDefault',
     'fallbackModeSlug',
+    'bundleModeSlugs',
   ]) {
     if (body[k] !== undefined) out[k] = body[k];
   }

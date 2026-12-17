@@ -45,6 +45,8 @@ export const MODE_COPY: Record<
   string,
   { titleKey: MessageKey; bodyKey: MessageKey; rawConfigBodyKey?: MessageKey }
 > = {
+  // Automatic: every Freedom mode's entries in one subscription.
+  'freedom-auto': { titleKey: 'delivery.freedomAutoTitle', bodyKey: 'delivery.freedomAutoBody' },
   'freedom-ws': { titleKey: 'delivery.freedomWsTitle', bodyKey: 'delivery.freedomWsBody' },
   'freedom-reality': {
     titleKey: 'delivery.freedomRealityTitle',

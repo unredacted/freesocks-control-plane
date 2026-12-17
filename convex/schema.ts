@@ -862,6 +862,10 @@ export default defineSchema({
     // REALITY one). The mode is available only where both are bound and a node
     // serves both. Same family and backends, never itself, never a chain.
     fallbackModeSlug: v.optional(v.string()),
+    // A BUNDLE (docs/auto-mode-design.md): the Freedom modes a key of this mode
+    // is placed in, one group each, so the member's app gets all their entries.
+    // A bundle has no pool of its own. Absent = not a bundle.
+    bundleModeSlugs: v.optional(v.array(v.string())),
     updatedAt: v.number(),
   }).index('by_slug', ['slug']),
 

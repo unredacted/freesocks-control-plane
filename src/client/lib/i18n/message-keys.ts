@@ -172,6 +172,8 @@ export type MessageKey =
   | "delivery.currentUnavailable"
   | "delivery.detailsToggle"
   | "delivery.freedomAudience"
+  | "delivery.freedomAutoBody"
+  | "delivery.freedomAutoTitle"
   | "delivery.freedomBody"
   | "delivery.freedomRealityBody"
   | "delivery.freedomRealityLinkBody"

@@ -661,6 +661,8 @@ const ERROR_WORDS: Record<string, string> = {
     'The backend did not turn its address off. It is tried again shortly.',
   'servers.mode_unknown':
     'No such connection mode exists yet, or this backend is not set up for it. Add it under Connection modes first.',
+  'servers.mode_bundle':
+    'Automatic is made of other modes and is never set up on a backend. Set up the modes it includes.',
   'servers.family_missing': 'A REALITY mode uses an SNI list that does not exist or is off.',
   'servers.family_empty':
     'That SNI list has no usable SNI yet. Add SNIs and let them pass their check first.',

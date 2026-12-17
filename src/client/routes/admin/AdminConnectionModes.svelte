@@ -66,7 +66,8 @@
   const facts = (m: AdminConnectionMode) => ({
     ...m,
     // A backend with node placement (Remnawave): its pool says who serves it.
-    placed: m.backends.includes('remnawave'),
+    // A bundle has no pool: its modes' pools serve it.
+    placed: m.backends.includes('remnawave') && !m.bundleModeSlugs?.length,
   });
   const verdict = $derived(
     catalog.data
@@ -327,7 +328,11 @@
                       {/if}
                     </span>
                   </div>
-                  {#if m.backends.includes('remnawave')}
+                  {#if m.bundleModeSlugs?.length}
+                    <p class="text-muted-foreground text-[13px]">
+                      Uses the pools of {m.bundleModeSlugs.map(nameOf).join(', ')}
+                    </p>
+                  {:else if m.backends.includes('remnawave')}
                     <Link
                       href={serversPaths.pools(m.id)}
                       class="text-primary inline-flex min-h-7 flex-wrap items-center gap-x-1 text-[13px] font-semibold hover:underline max-sm:min-h-11"
@@ -400,6 +405,8 @@
                         · Censorship recommendation{/if}
                       {#if m.fallbackModeSlug}
                         · Backup {nameOf(m.fallbackModeSlug)}{/if}
+                      {#if m.bundleModeSlugs?.length}
+                        · Combines {m.bundleModeSlugs.map(nameOf).join(', ')}{/if}
                     </p>
                     {#each m.backends as b (b)}
                       <p class="text-muted-foreground">

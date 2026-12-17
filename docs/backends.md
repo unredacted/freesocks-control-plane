@@ -713,6 +713,21 @@ How a placement is chosen for Remnawave (all Remnawave-local, under
   backup, and a pick on a backend without the backup's group retries the backends
   that have one.
 
+- **A bundle mode ("Automatic", docs/auto-mode-design.md):** a Freedom mode may list
+  other Freedom modes (`connectionModes.bundleModeSlugs`, Admin → Connection modes →
+  "Combines modes"). It has no pool of its own (a placement patch for it is skipped and the
+  pools page leaves it out), and it is never set up on a backend (`servers.mode_bundle`).
+  The rules (`bundleProblem`, lib/connectionModes.ts): at least two members, all Freedom,
+  none a bundle, none with a backup mode, none Hysteria, not all XHTTP, each offering
+  every backend the bundle does; the bundle itself is URL-delivered with no backup. Every
+  write that could break a bundle is checked against it, and deleting a member drops it
+  from the bundle unless the bundle would then break. A bundle is available where at
+  least two of its members are, but only once bundle delivery is ready
+  (`BUNDLE_DELIVERY_READY`, off): a key of it will be placed in one group per member mode,
+  which issuance and delivery do not do yet. The built-in `freedom-auto` ships disabled
+  (built-ins version 4); a deployment missing one of its members gets it without that
+  member, or not at all when the rest would not make a bundle.
+
 Operator sizing: one mode group per node, add them all to the mode's pool, and FCP fills
 the emptiest node at issuance. `maxKeys` on an instance is the generic hard cap for
 the multi-backend / Outline case.

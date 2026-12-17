@@ -511,9 +511,13 @@ export const start = internalMutation({
       refuse('servers.unsupported_transport', 'This backend type cannot serve a UDP transport');
     const { modes: catalog } = await resolveModeCatalog(ctx.db);
     const known = new Set(catalog.map((m) => m.id));
+    const bundles = new Set(catalog.filter((m) => m.bundleModeSlugs.length > 0).map((m) => m.id));
     for (const m of input.modes) {
       if (!known.has(m.slug))
         refuse('servers.mode_unknown', `No connection mode "${m.slug}" exists. Add it first`);
+      // A bundle is served by its member modes' nodes, never set up itself.
+      if (bundles.has(m.slug))
+        refuse('servers.mode_bundle', `"${m.slug}" bundles other modes: set those up instead`);
       if (!isReality(m.shape)) continue;
       const family = await sniFamilyBySlug(ctx.db, m.familySlug!);
       if (!family || !family.enabled)
