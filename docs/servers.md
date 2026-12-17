@@ -793,9 +793,10 @@ its answer expires: the default is one resolver.
   `fake-ip-filter`) and every lookup in `redir-host` mode (a member's own resolver,
   `lib/profileSettings.ts`). Mihomo refuses `respect-rules` without `proxy-server-nameserver`,
   which looks up server names from the device, the one lookup that has to.
-- **Stash** gets `proxy-server-nameserver` too. Its option that sends DNS through the proxy
-  (`follow-rule`) is named in its docs without saying where it goes, and Stash is closed source,
-  so it is not shipped.
+- **Stash** does the same with `follow-rule: true` (its name for it) and
+  `proxy-server-nameserver`. Its docs name the option without saying where it goes; published
+  Stash configs put it directly under `dns:`. Stash is closed source and not in the
+  compatibility suite.
 - **The legacy Clash core** has neither key (and those apps get the app notice anyway, see
   `docs/client-compatibility.md`).
 - No template has `default-nameserver`: it only looks up resolvers given by name, and every

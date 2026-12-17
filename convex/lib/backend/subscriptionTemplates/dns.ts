@@ -7,7 +7,8 @@
  *    network, outside the tunnel, for the address of a server's name (nothing
  *    else can be asked there: the tunnel is not up yet). Mihomo and Stash list
  *    them as `proxy-server-nameserver` (that lookup) and `nameserver`; Mihomo's
- *    `respect-rules` sends the `nameserver` queries through the tunnel. The
+ *    `respect-rules` and Stash's `follow-rule` send the `nameserver` queries
+ *    through the tunnel. The
  *    legacy Clash core only has `nameserver`. sing-box asks the first. Mihomo
  *    asks every listed resolver at once, so each one added is another query
  *    per lookup: the default is one.

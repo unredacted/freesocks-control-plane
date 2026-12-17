@@ -174,7 +174,7 @@ describe('the resolvers the templates name', () => {
     }
   });
 
-  test('Mihomo sends DNS through the tunnel; only server names are looked up from the device', () => {
+  test('Mihomo and Stash send DNS through the tunnel; only server names are looked up from the device', () => {
     for (const dns of [TEMPLATE_DNS_DEFAULTS, custom]) {
       const m = yamlDns('MIHOMO', dns);
       // respect-rules routes the resolvers' queries like any other traffic
@@ -182,9 +182,10 @@ describe('the resolvers the templates name', () => {
       // resolver for server names, which is the one lookup made from the device.
       expect(m['respect-rules']).toBe(true);
       expect(m['proxy-server-nameserver']).toEqual(dns.direct);
-      // Stash finds server names the same way (its option that sends other
-      // queries through the tunnel is not documented well enough to ship).
-      expect(yamlDns('STASH', dns)['proxy-server-nameserver']).toEqual(dns.direct);
+      // Stash: the same, under its own name for it.
+      const st = yamlDns('STASH', dns);
+      expect(st['follow-rule']).toBe(true);
+      expect(st['proxy-server-nameserver']).toEqual(dns.direct);
       // The legacy Clash core knows neither key.
       const c = yamlDns('CLASH', dns);
       expect(c).not.toHaveProperty('respect-rules');
