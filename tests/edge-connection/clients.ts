@@ -289,9 +289,12 @@ export function sandboxServed(
     c.inbounds = (c.inbounds ?? []).filter((i: { type: string }) => i.type !== 'tun');
     const mixed = c.inbounds.find((i: { type: string }) => i.type === 'mixed');
     if (!mixed) throw new Error('the served sing-box body has no mixed listener');
+    // Every resolver the body names, the device's own (`local`) included: the
+    // stack's resolver stands in for the member's network and is the only one
+    // that knows the test names.
     if (c.dns?.servers)
       c.dns.servers = c.dns.servers.map((s: { type: string; tag: string }) =>
-        ['udp', 'tcp', 'tls', 'https', 'quic', 'h3'].includes(s.type)
+        ['local', 'udp', 'tcp', 'tls', 'https', 'quic', 'h3'].includes(s.type)
           ? { type: 'udp', tag: s.tag, server: SANDBOX_DNS }
           : s,
       );

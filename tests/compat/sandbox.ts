@@ -23,9 +23,10 @@ export function sandboxed(engine: 'singbox' | 'mihomo', body: string): string {
     const mixed = c.inbounds.find((i: Obj) => i.type === 'mixed');
     if (!mixed) throw new Error('the served sing-box body has no mixed listener');
     Object.assign(mixed, { listen: '127.0.0.1', listen_port: PORT });
+    // The device's own resolver (`local`) too: the sandbox's stands in for it.
     if (c.dns?.servers)
       c.dns.servers = c.dns.servers.map((s: Obj) =>
-        ['udp', 'tcp', 'tls', 'https', 'quic', 'h3'].includes(s.type)
+        ['local', 'udp', 'tcp', 'tls', 'https', 'quic', 'h3'].includes(s.type)
           ? { type: 'udp', tag: s.tag, server: DOCKER_DNS }
           : s,
       );
