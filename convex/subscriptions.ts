@@ -247,6 +247,16 @@ export const insertSubscription = internalMutation({
     periodCarryUntil: v.optional(v.number()),
   },
   handler: async (ctx, a) => {
+    // No key for an account that is gone or being deleted (convex/accountDeletion.ts).
+    // An issuance already waiting on the backend when the member confirmed lands
+    // here: the throw sends its saga to compensation, which deletes the backend
+    // user it just made. This read and the deletion's final transaction are
+    // serialized, so either the deletion sees this key (and tears it down first)
+    // or this insert sees the account gone; never a row left behind.
+    const owner = await ctx.db.get(a.userId);
+    if (!owner || owner.status === 'deleted' || owner.deletionRequestedAt !== undefined) {
+      throw new ConvexError({ code: 'auth.unauthenticated', message: 'Authentication required' });
+    }
     // The fronted-URL token: carried from the old row when requested, else a
     // fresh 128-bit mint. INVARIANT: at most one row per token — bySubToken
     // resolves with .unique(), so a carry VACATES the old row and inserts the

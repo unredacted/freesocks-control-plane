@@ -249,8 +249,11 @@ Rate-limited per account (`account.delete`).
    mirrors are deleted anyway, and an audit row (`account.delete.backend_abandoned`) names the
    backend user for the operator to remove by hand. A failed S3 delete is kept as a
    withdrawal record (object path and provider only) and retried by the mirror repair pass.
-3. Then the rows, a bounded batch per transaction, the `users` row last. A key issued after
-   step 1 by a request already in flight sends the deletion back to step 2 first.
+3. Then the rows, a bounded batch per transaction, the `users` row last. A key request
+   already waiting on the backend at step 1 cannot store its key afterwards: storing a key
+   for an account that is gone or being deleted is refused, and that request then deletes
+   the backend user it just made, as any failed key issue does. Should an open key still
+   turn up, the deletion goes back to step 2 first.
 
 **Each table, and why.**
 

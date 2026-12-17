@@ -20,9 +20,12 @@
  *     audit row naming the backend user for the operator) so the deletion
  *     always completes.
  *  3. `run`, local rows: `purgeStep` deletes or unlinks a bounded batch per
- *     transaction, in a fixed order, and deletes the `users` row last. It
- *     refuses while a key is still open (one issued after stage 1 by a request
- *     already in flight), which sends the run back to stage 2.
+ *     transaction, in a fixed order, and deletes the `users` row last. An
+ *     issuance already waiting on the backend at stage 1 cannot store its key
+ *     afterwards (`subscriptions.insertSubscription` refuses an owner that is
+ *     gone or being deleted, and the saga's compensation deletes the backend
+ *     user it made). As a second guard, `purgeStep` refuses while any key is
+ *     still open, which sends the run back to stage 2.
  *
  * A crashed or timed-out run holds a short lease (`deletionRetryAfter`); the
  * `account-deletions` cron resumes any deletion whose next attempt is due.

@@ -477,6 +477,54 @@ describe('account deletion: the whole cascade', () => {
   });
 });
 
+describe('account deletion: an issuance in flight', () => {
+  // A regenerate that was already waiting on the backend when the member
+  // confirmed reaches insertSubscription late: refused, so its saga compensates
+  // (deletes the backend user it just made) and no row outlives the account.
+  const lateInsert = (t: T, userId: Id<'users'>) =>
+    t.mutation(internal.subscriptions.insertSubscription, {
+      userId,
+      backend: 'remnawave',
+      backendUserId: `bu-late-${Math.random()}`,
+      backendShortId: 'late-s',
+      subscriptionUrl: `${PANEL}/sub/late`,
+      subscriptionMirrors: [],
+    });
+
+  test('a key cannot be stored once the deletion is requested', async () => {
+    const t = convexTest(schema, modules);
+    const s = await seedAccount(t, { paid: false });
+    panelAnswers(500);
+    await t.mutation(internal.accountDeletion.request, {
+      userId: s.userId,
+      acknowledgePaidMembership: false,
+    });
+    await expect(lateInsert(t, s.userId)).rejects.toThrow();
+    const open = await t.run((ctx) =>
+      ctx.db
+        .query('subscriptions')
+        .withIndex('by_user_state', (q) => q.eq('userId', s.userId).eq('state', 'active'))
+        .collect(),
+    );
+    expect(open.map((r) => r.backendUserId)).toEqual(['bu-active']);
+  });
+
+  test('nor after the account row is gone', async () => {
+    const t = convexTest(schema, modules);
+    const s = await seedAccount(t, { paid: false });
+    panelAnswers(204);
+    s3Recorder();
+    await t.mutation(internal.accountDeletion.request, {
+      userId: s.userId,
+      acknowledgePaidMembership: false,
+    });
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    expect(await residue(t, s.userId)).toEqual(GONE);
+    await expect(lateInsert(t, s.userId)).rejects.toThrow();
+    expect(await residue(t, s.userId)).toEqual(GONE);
+  });
+});
+
 describe('account deletion: retry-safe', () => {
   test('a failed backend delete leaves every row in place and is retried to the end', async () => {
     const t = convexTest(schema, modules);
