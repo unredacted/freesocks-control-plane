@@ -316,6 +316,42 @@ describe('the gate on machine verification', () => {
   });
 });
 
+describe('turning a node back on', () => {
+  test('a node left out while off rejoins only with its resolver reported', async () => {
+    const t = convexTest(schema, modules);
+    const sid = await managed(t);
+    const one = await roleNode(t, sid, { nodeUuid: 'n-1' });
+    // Off, it is not counted: the backend can be turned on without it.
+    await panelNode(t, sid, 'n-1', { disabled: true });
+    await setState(t, sid, 'active');
+    const enable = () =>
+      t.mutation(internal.backendWrites.requestNodeAction, {
+        backendServerId: sid,
+        nodeUuid: 'n-1',
+        action: 'enable',
+      });
+    expect(await codeOf(enable())).toBe('servers.resolver_not_ready');
+    await report(t, one, { ready: true, port: 53 });
+    expect(await enable()).toMatchObject({ opId: expect.any(String) });
+  });
+
+  test('a node the role does not run cannot be turned back on while on', async () => {
+    const t = convexTest(schema, modules);
+    const sid = await managed(t);
+    await panelNode(t, sid, 'n-9', { disabled: true });
+    await setState(t, sid, 'active');
+    expect(
+      await codeOf(
+        t.mutation(internal.backendWrites.requestNodeAction, {
+          backendServerId: sid,
+          nodeUuid: 'n-9',
+          action: 'enable',
+        }),
+      ),
+    ).toBe('servers.resolver_not_ready');
+  });
+});
+
 describe('node resolver writes', () => {
   test('an active backend gets the block in one ledger write; turning it off strips it', async () => {
     const t = convexTest(schema, modules);
@@ -389,6 +425,68 @@ describe('node resolver writes', () => {
     expect(b.profiles).toEqual([
       expect.objectContaining({ state: 'refused', reason: 'foreign_dns' }),
     ]);
+  });
+
+  test("an operator's own pieces under our names are never taken, refused or not", async () => {
+    const t = convexTest(schema, modules);
+    const operatorOut = { protocol: 'dns', tag: 'fcpdns' };
+    const profiles = [
+      {
+        uuid: 'p-1',
+        name: 'FreeSocks-Config',
+        config: profileConfig({
+          outbounds: [
+            { protocol: 'freedom', tag: 'DIRECT', settings: { domainStrategy: 'UseIPv4v6' } },
+            operatorOut,
+          ],
+        }) as unknown,
+      },
+    ];
+    const panel = fakePanel(profiles);
+    const sid = await managed(t);
+    await setState(t, sid, 'active');
+    for (let i = 0; i < 2; i++)
+      expect((await t.action(internal.nodeResolver.run, {})).rows).toMatchObject([
+        { outcome: 'refused', reason: 'tag_collision' },
+      ]);
+    // Seen, but never claimed: the row does not say FCP carries it.
+    const [row] = await t.run((ctx) => ctx.db.query('resolverProfiles').collect());
+    expect(row).toMatchObject({ state: 'refused', carried: false });
+    // Off: nothing is owed, nothing is stripped.
+    await setState(t, sid, 'off');
+    expect(await t.run((ctx) => ctx.db.query('resolverProfiles').collect())).toEqual([]);
+    expect((await t.action(internal.nodeResolver.run, {})).rows).toEqual([]);
+    expect(panel.patches).toEqual([]);
+    expect((profiles[0]!.config as { outbounds: unknown[] }).outbounds).toContainEqual(operatorOut);
+  });
+
+  test('a setup being changed holds the profile as it is: no write, no strip', async () => {
+    const t = convexTest(schema, modules);
+    const profiles = [
+      { uuid: 'p-1', name: 'FreeSocks-Config', config: profileConfig() as unknown },
+    ];
+    const panel = fakePanel(profiles);
+    const sid = await managed(t);
+    await setState(t, sid, 'active');
+    await t.action(internal.nodeResolver.run, {});
+    expect(panel.patches).toEqual(['p-1']);
+    const setPhase = (state: 'pending' | 'ready') =>
+      t.run(async (ctx) => {
+        const setup = await ctx.db
+          .query('panelSetups')
+          .withIndex('by_server', (q) => q.eq('backendServerId', sid))
+          .unique();
+        await ctx.db.patch(setup!._id, { state });
+      });
+    await setPhase('pending');
+    expect((await t.query(internal.nodeResolver.planRun, {})).targets).toEqual([]);
+    expect((await t.action(internal.nodeResolver.run, {})).rows).toEqual([]);
+    expect(carriesResolver(profiles[0]!.config)).toBe(true);
+    await setPhase('ready');
+    expect((await t.action(internal.nodeResolver.run, {})).rows).toMatchObject([
+      { outcome: 'unchanged' },
+    ]);
+    expect(panel.patches).toEqual(['p-1']);
   });
 
   test('a write planned at an older revision is never sent', async () => {

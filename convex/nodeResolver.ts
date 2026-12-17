@@ -98,6 +98,28 @@ export async function resolverGateFor(
   return resolverReported(intent) ? null : 'servers.resolver_not_ready';
 }
 
+/**
+ * Turning a disabled node back on (backendWrites.requestNodeAction): a node
+ * excluded from readiness while it was off must not rejoin a profile that
+ * sends DNS to a resolver it has not reported. Null when it may.
+ */
+export async function resolverEnableGate(
+  ctx: { db: QueryCtx['db'] },
+  sid: Id<'backendServers'>,
+  node: Pick<Doc<'panelNodes'>, 'nodeUuid' | 'configProfileUuid'>,
+): Promise<string | null> {
+  if ((await resolverBackendState(ctx.db, sid)) !== 'active') return null;
+  const setup = await setupOf(ctx.db, sid);
+  if (!setup?.profileUuid || node.configProfileUuid !== setup.profileUuid) return null;
+  const intent = (
+    await ctx.db
+      .query('panelNodeIntents')
+      .withIndex('by_server', (q) => q.eq('backendServerId', sid))
+      .collect()
+  ).find((i) => i.nodeUuid === node.nodeUuid && i.state !== 'retired' && i.state !== 'retiring');
+  return intent && resolverReported(intent) ? null : 'servers.resolver_not_ready';
+}
+
 /** The gate for one intent, read from an action (nodeIntents.verifyMachine). */
 export const gateForIntent = internalQuery({
   args: { intentId: v.id('panelNodeIntents') },
@@ -266,7 +288,9 @@ export const setBackendState = internalMutation({
         .query('resolverProfiles')
         .withIndex('by_server', (q) => q.eq('backendServerId', sid))
         .collect();
-      for (const r of rows) await ctx.db.patch(r._id, { state: 'removing', updatedAt: Date.now() });
+      for (const r of rows)
+        if (r.state === 'refused' && !r.carried) await ctx.db.delete(r._id);
+        else await ctx.db.patch(r._id, { state: 'removing', updatedAt: Date.now() });
     }
     await upsertSettingRow(ctx, resolverBackendKey(sid), JSON.stringify(a.state), a.actorAdminId);
     const revision = await bumpRevision(ctx, a.actorAdminId);
@@ -304,19 +328,25 @@ export const planRun = internalQuery({
     const revision = await resolveResolverRevision(ctx.db);
     const active = await resolveActiveResolverBackends(ctx.db);
     const rows = await ctx.db.query('resolverProfiles').take(500);
+    // Pieces under our names are FCP's only where its record says it may have
+    // written them: a refusal never claims them (it records `carried` only for
+    // a profile FCP already owned).
+    const ownedRow = (r: Doc<'resolverProfiles'>) => r.carried || r.state !== 'refused';
     const ownedBy = (sid: Id<'backendServers'>, profileUuid: string) =>
-      rows.some(
-        (r) =>
-          r.backendServerId === sid &&
-          r.profileUuid === profileUuid &&
-          (r.carried || r.state !== 'refused'),
-      );
+      rows.some((r) => r.backendServerId === sid && r.profileUuid === profileUuid && ownedRow(r));
     const targets: ResolverTarget[] = [];
+    // An active backend whose setup is being changed (or failed): its profile
+    // is left as it is, neither written nor stripped, until the setup is ready.
+    const held: { sid: Id<'backendServers'>; profileUuid: string }[] = [];
     for (const sid of active) {
       const id = ctx.db.normalizeId('backendServers', sid);
       if (!id) continue;
       const setup = await setupOf(ctx.db, id);
-      if (!setup?.profileUuid || setup.state !== 'ready') continue;
+      if (!setup?.profileUuid) continue;
+      if (setup.state !== 'ready') {
+        held.push({ sid: id, profileUuid: setup.profileUuid });
+        continue;
+      }
       targets.push({
         backendServerId: id,
         profileUuid: setup.profileUuid,
@@ -325,11 +355,13 @@ export const planRun = internalQuery({
       });
     }
     for (const r of rows) {
-      const covered = targets.some(
-        (t) => t.backendServerId === r.backendServerId && t.profileUuid === r.profileUuid,
-      );
-      // A row still `pending` may have been written: a strip is owed unless wanted.
-      if (!covered && (r.carried || r.state === 'removing' || r.state === 'pending'))
+      const covered =
+        targets.some(
+          (t) => t.backendServerId === r.backendServerId && t.profileUuid === r.profileUuid,
+        ) || held.some((h) => h.sid === r.backendServerId && h.profileUuid === r.profileUuid);
+      // A row still `pending` may have been written: a strip is owed unless
+      // wanted. A refusal that never carried the block owes nothing.
+      if (!covered && ownedRow(r) && (r.carried || r.state === 'removing' || r.state === 'pending'))
         targets.push({
           backendServerId: r.backendServerId,
           profileUuid: r.profileUuid,
@@ -470,8 +502,10 @@ async function runTarget(
     resolver,
   );
   if (preview.resolverRefused) {
-    // Refused as it is now: whatever an earlier write left stays (and is reported).
-    await record(preview.resolverCarried, preview.resolverRefused);
+    // Refused as it is now: whatever an earlier write left stays (and is
+    // reported). Pieces under our names count as carried only where FCP owned
+    // them already: an operator's own never become FCP's by being seen.
+    await record(t.owned && preview.resolverCarried, preview.resolverRefused);
     return row('refused', preview.resolverRefused);
   }
   if (!preview.resolverChanged) {

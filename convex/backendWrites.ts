@@ -51,6 +51,7 @@ import { generateRealityKey } from './lib/backend/realityKeys';
 import { generateVlessEncryption } from './lib/backend/vlessEncryption';
 import { patchOp } from './lib/backend/patchOpArgs';
 import type { EgressDesired } from './lib/backend/egressRoute';
+import { resolverEnableGate } from './nodeResolver';
 import { currentNodeName } from './lib/backend/nodeAliases';
 import { PROFILE_DEFAULTS, generateObfsPassword } from './lib/backend/profileTemplate';
 import { generateHysteriaCertificate } from './lib/backend/hysteriaCert';
@@ -814,6 +815,16 @@ export const requestNodeAction = internalMutation({
       refuse('servers.already', 'This node is already off');
     if (a.action === 'restart' && node.isDisabled)
       refuse('servers.node_off', 'This node is turned off');
+    // Off, it was left out of the node resolver's readiness: it rejoins a
+    // profile that sends DNS to each node's resolver only with one reported.
+    if (a.action === 'enable') {
+      const gate = await resolverEnableGate(ctx, sid, node);
+      if (gate)
+        refuse(
+          gate,
+          "This backend sends DNS to each node's own resolver, and this node has not reported it ready. Run the role on it, then turn it on",
+        );
+    }
     const opId = await claimOp(ctx, {
       backendServerId: sid,
       kind: 'node',
