@@ -33,7 +33,9 @@ import {
   ServerSummary,
   ServerTree,
   EgressView,
+  ResolverView,
   type EgressBackendStatePatch,
+  type ResolverBackendStatePatch,
   type EgressConfigPatch,
   type BackendSetupInput,
   type AddressPatch,
@@ -87,6 +89,15 @@ export const patchEgress = (patch: EgressConfigPatch) =>
 export const setEgressBackendState = (backendId: string, body: EgressBackendStatePatch) =>
   apiClient.patch(
     `${BASE}/config/egress/backends/${encodeURIComponent(backendId)}`,
+    body,
+    z.object({ state: z.string(), revision: z.number().nullable() }),
+  );
+
+// --- the node-local DNS resolver (docs/servers.md "The node-local DNS resolver") ---------------
+export const fetchResolver = () => apiClient.get(`${BASE}/config/resolver`, ResolverView);
+export const setResolverBackendState = (backendId: string, body: ResolverBackendStatePatch) =>
+  apiClient.patch(
+    `${BASE}/config/resolver/backends/${encodeURIComponent(backendId)}`,
     body,
     z.object({ state: z.string(), revision: z.number().nullable() }),
   );
@@ -356,6 +367,7 @@ export const serverKeys = {
   portChanges: (slug: string) => [...ROOT, 'portChanges', slug] as const,
   renames: (slug: string) => [...ROOT, 'renames', slug] as const,
   egress: [...ROOT, 'egress'] as const,
+  resolver: [...ROOT, 'resolver'] as const,
 };
 
 /** The egress card; polled gently (a role run or the hourly run moves it). */
@@ -363,6 +375,14 @@ export const egressQuery = () =>
   createQuery(() => ({
     queryKey: serverKeys.egress,
     queryFn: fetchEgress,
+    refetchInterval: 60_000,
+  }));
+
+/** The node DNS card; polled gently (a role run or the hourly run moves it). */
+export const resolverQuery = () =>
+  createQuery(() => ({
+    queryKey: serverKeys.resolver,
+    queryFn: fetchResolver,
     refetchInterval: 60_000,
   }));
 

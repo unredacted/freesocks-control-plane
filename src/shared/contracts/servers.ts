@@ -13,6 +13,7 @@ import {
   FirewallProtocol,
   ModeSetupInput,
   ModeShape,
+  ResolverBackendState,
 } from './serverRequests';
 
 export * from './serverRequests';
@@ -72,6 +73,43 @@ export const EgressView = z.object({
   ),
 });
 export type EgressView = z.infer<typeof EgressView>;
+
+// --- The node-local DNS resolver (docs/servers.md "The node-local DNS resolver") ----------------
+
+export const ResolverView = z.object({
+  address: z.string(),
+  port: z.number(),
+  revision: z.number(),
+  manageEnabled: z.boolean(),
+  backends: z.array(
+    z.object({
+      id: z.string(),
+      name: z.string(),
+      slug: z.string(),
+      state: ResolverBackendState,
+      setUp: z.boolean(),
+      nodes: z.array(
+        z.object({
+          name: z.string(),
+          state: z.enum(['ready', 'waiting', 'unverified']),
+          reason: z.enum(['adopted', 'not_enrolled']).optional(),
+          verifiedAt: z.number().nullable(),
+        }),
+      ),
+      /** While active: nodes whose resolver is not confirmed. */
+      attention: z.array(z.string()),
+      profiles: z.array(
+        z.object({
+          state: z.enum(['pending', 'applied', 'removing', 'refused']),
+          carried: z.boolean(),
+          reason: z.string().nullable(),
+          updatedAt: z.number(),
+        }),
+      ),
+    }),
+  ),
+});
+export type ResolverView = z.infer<typeof ResolverView>;
 
 export const ServerObserveState = z.object({
   observedAt: z.string().nullable(),

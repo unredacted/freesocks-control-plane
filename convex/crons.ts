@@ -41,6 +41,11 @@ crons.interval('logging-privacy', { hours: 1 }, internal.backendServers.autoHard
 // wanted, through the backend-write ledger. Dormant (no target) by default.
 crons.interval('egress-routes', { hours: 1 }, internal.egress.cronRun, {});
 
+// The node-local DNS resolver (docs/servers.md "The node-local DNS resolver"):
+// keep each active backend's profile sending DNS to its nodes' own resolver,
+// strip it wherever no longer wanted, through the ledger. Dormant by default.
+crons.interval('node-resolver', { hours: 1 }, internal.nodeResolver.cronRun, {});
+
 // The revocation watch (docs/backends.md "Revoking a key with an open Hysteria
 // connection"): read revoked Hysteria keys' bytes; restart a node whose revoked
 // key keeps moving them. A no-op unless revocation.watch is on.

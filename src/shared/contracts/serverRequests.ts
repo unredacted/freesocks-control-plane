@@ -26,6 +26,13 @@ export const EgressBackendStatePatch = z
   .strict();
 export type EgressBackendStatePatch = z.infer<typeof EgressBackendStatePatch>;
 
+export const ResolverBackendState = z.enum(['off', 'active']);
+export type ResolverBackendState = z.infer<typeof ResolverBackendState>;
+
+/** `PATCH …/servers/config/resolver/backends/{id}` (docs/servers.md "The node-local DNS resolver"). */
+export const ResolverBackendStatePatch = z.object({ state: ResolverBackendState }).strict();
+export type ResolverBackendStatePatch = z.infer<typeof ResolverBackendStatePatch>;
+
 export const AddressWrite = z.object({
   remark: z.string(),
   address: z.string(),
@@ -268,6 +275,14 @@ export const NodeAppliedReport = z.object({
    * `port` during this run. Absent: the run did not handle it.
    */
   egressWarp: z.object({ ready: z.boolean(), port: z.number().int().min(1).max(65535) }).optional(),
+  /**
+   * The node-local DNS resolver (docs/servers.md "The node-local DNS
+   * resolver"): `ready` = unbound ran on loopback only and answered during
+   * this run, on `port` (53). Absent: the run did not handle it.
+   */
+  nodeResolver: z
+    .object({ ready: z.boolean(), port: z.number().int().min(1).max(65535) })
+    .optional(),
   /**
    * The cover-site router ports nothing listens on after this run (FCP's
    * reserved loopback range): a router binds on every node of its profile.

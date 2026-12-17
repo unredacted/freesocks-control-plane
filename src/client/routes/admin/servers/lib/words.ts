@@ -722,6 +722,8 @@ const ERROR_WORDS: Record<string, string> = {
   'servers.config_moved': 'The profile changed under this node. It is checked again.',
   'servers.foreign_profile_edit': 'The profile was edited outside FCP. See it, then try again.',
   'servers.node_offline': 'The node is not connected to the backend.',
+  'servers.resolver_not_ready':
+    "This backend sends DNS to each node's own resolver, and this node has not reported it ready. Run the role on it again.",
   'servers.origin_hostname_missing':
     'This fronted node has no node hostname yet. Give the backend a zone for them with Change setup, or set a hostname under Settings.',
   'servers.adopt_origin_name_required':

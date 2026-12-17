@@ -1286,6 +1286,8 @@ export const applied = internalMutation({
     ),
     /** The local WARP proxy as this run left it (convex/egress.ts). Absent = not handled. */
     egressWarp: v.optional(v.object({ ready: v.boolean(), port: v.number() })),
+    /** The node-local DNS resolver as this run left it (convex/nodeResolver.ts). Absent = not handled. */
+    nodeResolver: v.optional(v.object({ ready: v.boolean(), port: v.number() })),
     /**
      * The cover-site router ports (lib/backend/sniRouter.ts `ROUTER_PORT_RANGE`)
      * nothing listens on after this run (convex/sniRouter.ts). Absent = not handled.
@@ -1329,6 +1331,9 @@ export const applied = internalMutation({
     const egressWarp = a.egressWarp
       ? { ...a.egressWarp, appliedRevision: a.appliedRevision, verifiedAt: now }
       : undefined;
+    const nodeResolver = a.nodeResolver
+      ? { ...a.nodeResolver, appliedRevision: a.appliedRevision, verifiedAt: now }
+      : undefined;
     const routerPorts = a.routerPortsFree
       ? {
           free: a.routerPortsFree.filter(
@@ -1350,8 +1355,9 @@ export const applied = internalMutation({
         appliedReport: { certificateReady: a.certificateReady, nodeStarted: a.nodeStarted },
         appliedAt: now,
         updatedAt: now,
-        // Each run affirms WARP again: a report without it clears the last one.
+        // Each run affirms WARP and the resolver again: a report without one clears the last.
         egressWarp,
+        nodeResolver,
         routerPorts,
       });
       await scheduleReconcile(ctx, (await ctx.db.get(intent._id))!);
@@ -1370,6 +1376,7 @@ export const applied = internalMutation({
       appliedAt: now,
       appliedReport: { certificateReady: a.certificateReady, nodeStarted: a.nodeStarted },
       egressWarp,
+      nodeResolver,
       routerPorts,
       activation: { ...intent.activation, evidence, stage },
       updatedAt: now,
@@ -2186,6 +2193,12 @@ async function verifyMachine(
     return { ok: false, code: 'servers.config_moved' };
   if (c.profile?.foreignEditAt) return { ok: false, code: 'servers.foreign_profile_edit' };
   if (!c.node || !c.node.online) return { ok: false, code: 'servers.node_offline' };
+  // A backend whose profile sends DNS to the node's own resolver: a node that
+  // has not reported it ready would answer no DNS (convex/nodeResolver.ts).
+  const resolverGate = await ctx.runQuery(internal.nodeResolver.gateForIntent, {
+    intentId: c.intent._id,
+  });
+  if (resolverGate) return { ok: false, code: resolverGate };
   const now = Date.now();
   const evidence: Evidence[] = [];
   if (isWs(c.mode.shape) && !adoptionOf(c.intent)?.externallyFronted) {

@@ -1,0 +1,584 @@
+/**
+ * The node-local DNS resolver (docs/servers.md "The node-local DNS
+ * resolver"): members' DNS and Freedom's own lookups are answered by the
+ * resolver the node role runs on each node's loopback (unbound on
+ * 127.0.0.1:53), never by a resolver the member or FCP picked. Per backend:
+ *
+ *   off -> active: refused until every node on the backend's profile reported
+ *     the resolver ready (`panelNodeIntents.nodeResolver`) at its current
+ *     machine revision. There is no acknowledgement for a node no role runs
+ *     (adopted, or not enrolled): a node without a resolver would answer no
+ *     DNS at all, so such a node is handed to the role first. Then the
+ *     backend's profile gets FCP's resolver block (lib/backend/resolverRoute.ts)
+ *     through the backend-write ledger.
+ *   active -> off: the block is stripped from every profile that carried it.
+ *
+ * While a backend is active, a node that has not reported the resolver ready
+ * never passes machine verification (nodeIntents.verifyMachine), so it never
+ * goes live with DNS that answers nothing.
+ *
+ * Every write goes through the ledger (`backendWrites.requestLoggingPatch`,
+ * the op logging privacy and egress use) and therefore through
+ * `servers.manage.enabled`. Each op carries the `resolver.revision` it was
+ * planned at and is never sent once that moved. `resolverProfiles` tracks
+ * every profile FCP wrote the block to, so a strip reaches it even on a
+ * backend that is no longer active.
+ */
+import { ConvexError, v } from 'convex/values';
+import {
+  internalAction,
+  internalMutation,
+  internalQuery,
+  type ActionCtx,
+  type MutationCtx,
+  type QueryCtx,
+} from './_generated/server';
+import { internal } from './_generated/api';
+import type { Doc, Id } from './_generated/dataModel';
+import { upsertSettingRow } from './appSettings';
+import { runWithCronOutcome } from './cronHeartbeat';
+import { writeAuditLog } from './lib/audit';
+import { panelDigestKey } from './lib/backend/key';
+import { RESOLVER_PORT, type ResolverRefusal } from './lib/backend/resolverRoute';
+import { capabilitiesOf } from './lib/backends/capabilities';
+import { PROVIDERS, type BackendConfig } from './lib/backends/registry';
+import {
+  RESOLVER_KEYS,
+  resolveActiveResolverBackends,
+  resolveResolverRevision,
+  resolverBackendKey,
+  resolverBackendState,
+  type ResolverBackendState,
+} from './lib/resolverConfig';
+import { resolveServerConfig } from './lib/serverConfig';
+
+type Setup = Doc<'panelSetups'>;
+type Intent = Doc<'panelNodeIntents'>;
+
+const refuse = (code: string, message: string, data?: { nodes?: string[] }): never => {
+  throw new ConvexError({ code, message, ...(data ? { data } : {}) });
+};
+
+async function setupOf(db: QueryCtx['db'], sid: Id<'backendServers'>): Promise<Setup | null> {
+  return db
+    .query('panelSetups')
+    .withIndex('by_server', (q) => q.eq('backendServerId', sid))
+    .unique();
+}
+
+async function bumpRevision(ctx: MutationCtx, actorAdminId?: Id<'adminUsers'>): Promise<number> {
+  const next = (await resolveResolverRevision(ctx.db)) + 1;
+  await upsertSettingRow(ctx, RESOLVER_KEYS.revision, JSON.stringify(next), actorAdminId);
+  return next;
+}
+
+/** Whether the role reported the resolver ready on this node's current machine revision. */
+export function resolverReported(intent: Intent): boolean {
+  const r = intent.nodeResolver;
+  return (
+    !intent.adopted &&
+    !!r &&
+    r.ready &&
+    r.port === RESOLVER_PORT &&
+    r.appliedRevision === intent.appliedRevision &&
+    intent.appliedRevision === intent.machineRevision
+  );
+}
+
+/**
+ * The machine-verification gate (nodeIntents.verifyMachine): null when the
+ * node may pass, else the refusal code. Only a backend whose resolver route
+ * is active asks anything of its nodes.
+ */
+export async function resolverGateFor(
+  ctx: { db: QueryCtx['db'] },
+  intent: Intent,
+): Promise<string | null> {
+  if ((await resolverBackendState(ctx.db, intent.backendServerId)) !== 'active') return null;
+  return resolverReported(intent) ? null : 'servers.resolver_not_ready';
+}
+
+/**
+ * Turning a disabled node back on (backendWrites.requestNodeAction): a node
+ * excluded from readiness while it was off must not rejoin a profile that
+ * sends DNS to a resolver it has not reported. Null when it may.
+ */
+export async function resolverEnableGate(
+  ctx: { db: QueryCtx['db'] },
+  sid: Id<'backendServers'>,
+  node: Pick<Doc<'panelNodes'>, 'nodeUuid' | 'configProfileUuid'>,
+): Promise<string | null> {
+  if ((await resolverBackendState(ctx.db, sid)) !== 'active') return null;
+  const setup = await setupOf(ctx.db, sid);
+  if (!setup?.profileUuid || node.configProfileUuid !== setup.profileUuid) return null;
+  const intent = (
+    await ctx.db
+      .query('panelNodeIntents')
+      .withIndex('by_server', (q) => q.eq('backendServerId', sid))
+      .collect()
+  ).find((i) => i.nodeUuid === node.nodeUuid && i.state !== 'retired' && i.state !== 'retiring');
+  return intent && resolverReported(intent) ? null : 'servers.resolver_not_ready';
+}
+
+/** The gate for one intent, read from an action (nodeIntents.verifyMachine). */
+export const gateForIntent = internalQuery({
+  args: { intentId: v.id('panelNodeIntents') },
+  handler: async (ctx, { intentId }): Promise<string | null> => {
+    const intent = await ctx.db.get(intentId);
+    return intent ? resolverGateFor(ctx, intent) : null;
+  },
+});
+
+// --- readiness ----------------------------------------------------------------------------------------
+
+export interface ResolverNodeReadiness {
+  name: string;
+  /** `ready`: the resolver reported at the node's current revision. */
+  state: 'ready' | 'waiting' | 'unverified';
+  /** Why unverified: no role runs the machine. */
+  reason?: 'adopted' | 'not_enrolled';
+  verifiedAt: number | null;
+}
+
+/**
+ * Every enabled node running the backend's profile, and whether its resolver
+ * is known to be ready. `waiting`: a role-run node that has not reported it
+ * at its current revision; `unverified`: a node no role runs.
+ */
+async function readinessOf(
+  ctx: { db: QueryCtx['db'] },
+  sid: Id<'backendServers'>,
+  setup: Setup | null,
+): Promise<ResolverNodeReadiness[]> {
+  if (!setup?.profileUuid) return [];
+  const [nodes, intents] = await Promise.all([
+    ctx.db
+      .query('panelNodes')
+      .withIndex('by_server', (q) => q.eq('backendServerId', sid))
+      .collect(),
+    ctx.db
+      .query('panelNodeIntents')
+      .withIndex('by_server', (q) => q.eq('backendServerId', sid))
+      .collect(),
+  ]);
+  const out: ResolverNodeReadiness[] = [];
+  for (const n of nodes) {
+    if (n.isDisabled || n.configProfileUuid !== setup.profileUuid) continue;
+    const intent = intents.find(
+      (i) => i.nodeUuid === n.nodeUuid && i.state !== 'retired' && i.state !== 'retiring',
+    );
+    if (!intent || intent.adopted) {
+      out.push({
+        name: intent?.name ?? n.name,
+        state: 'unverified',
+        reason: intent ? 'adopted' : 'not_enrolled',
+        verifiedAt: null,
+      });
+      continue;
+    }
+    out.push({
+      name: intent.name,
+      state: resolverReported(intent) ? 'ready' : 'waiting',
+      verifiedAt: intent.nodeResolver?.verifiedAt ?? null,
+    });
+  }
+  return out;
+}
+
+// --- admin ----------------------------------------------------------------------------------------------
+
+export const currentRevision = internalQuery({
+  args: {},
+  handler: async (ctx): Promise<number> => resolveResolverRevision(ctx.db),
+});
+
+/** A backend id from a path segment (null: not one). */
+export const backendId = internalQuery({
+  args: { id: v.string() },
+  handler: async (ctx, { id }): Promise<Id<'backendServers'> | null> => {
+    const sid = ctx.db.normalizeId('backendServers', id);
+    return sid && (await ctx.db.get(sid)) ? sid : null;
+  },
+});
+
+/** The card: per capable backend its state, its nodes and its profiles. */
+export const view = internalQuery({
+  args: {},
+  handler: async (ctx) => {
+    const active = await resolveActiveResolverBackends(ctx.db);
+    const servers = (await ctx.db.query('backendServers').take(200)).filter(
+      (s) => capabilitiesOf(s.backend).backendWrites,
+    );
+    const rows = await ctx.db.query('resolverProfiles').take(500);
+    const backends = [];
+    for (const s of servers) {
+      const setup = await setupOf(ctx.db, s._id);
+      const nodes = await readinessOf(ctx, s._id, setup);
+      const state: ResolverBackendState = active.has(s._id as string) ? 'active' : 'off';
+      backends.push({
+        id: s._id as string,
+        name: s.name,
+        slug: s.slug,
+        state,
+        setUp: !!setup?.profileUuid,
+        nodes,
+        // While active: nodes whose resolver is not confirmed (they cannot go
+        // live, and a live one answers no DNS until its resolver is back).
+        attention:
+          state === 'active' ? nodes.filter((n) => n.state !== 'ready').map((n) => n.name) : [],
+        profiles: rows
+          .filter((r) => r.backendServerId === s._id)
+          .map((r) => ({
+            state: r.state,
+            carried: r.carried,
+            reason: r.reason ?? null,
+            updatedAt: r.updatedAt,
+          })),
+      });
+    }
+    return {
+      address: '127.0.0.1',
+      port: RESOLVER_PORT,
+      revision: await resolveResolverRevision(ctx.db),
+      manageEnabled: (await resolveServerConfig(ctx.db)).manage.enabled,
+      backends,
+    };
+  },
+});
+
+/**
+ * One backend's state. `active` is refused until every node on its profile
+ * reported the resolver ready; a node no role runs refuses it outright.
+ * Leaving `active` marks its profiles for a strip.
+ */
+export const setBackendState = internalMutation({
+  args: {
+    backendServerId: v.id('backendServers'),
+    state: v.union(v.literal('off'), v.literal('active')),
+    actorAdminId: v.optional(v.id('adminUsers')),
+  },
+  handler: async (ctx, a) => {
+    if (!(await resolveServerConfig(ctx.db)).manage.enabled)
+      refuse('servers.manage_disabled', 'Server changes are switched off in Servers settings');
+    const server = await ctx.db.get(a.backendServerId);
+    if (!server) return refuse('not_found', 'Backend server not found');
+    if (!capabilitiesOf(server.backend).backendWrites)
+      refuse('servers.unsupported_backend', 'This backend type cannot be managed here');
+    const sid = a.backendServerId;
+    const from = await resolverBackendState(ctx.db, sid);
+    if (from === a.state) return { state: from, revision: null };
+    if (a.state === 'active') {
+      const setup = await setupOf(ctx.db, sid);
+      if (!setup?.profileUuid) refuse('resolver.not_set_up', 'FCP has not set up this backend');
+      const nodes = await readinessOf(ctx, sid, setup);
+      const unverified = nodes.filter((n) => n.state === 'unverified').map((n) => n.name);
+      if (unverified.length)
+        refuse(
+          'resolver.unverified_nodes',
+          'Some nodes are not run by the node role, so their resolver cannot be confirmed',
+          { nodes: unverified },
+        );
+      const waiting = nodes.filter((n) => n.state === 'waiting').map((n) => n.name);
+      if (waiting.length)
+        refuse('resolver.not_ready', 'The resolver is not ready on every node yet', {
+          nodes: waiting,
+        });
+    } else {
+      const rows = await ctx.db
+        .query('resolverProfiles')
+        .withIndex('by_server', (q) => q.eq('backendServerId', sid))
+        .collect();
+      for (const r of rows)
+        if (r.state === 'refused' && !r.carried) await ctx.db.delete(r._id);
+        else await ctx.db.patch(r._id, { state: 'removing', updatedAt: Date.now() });
+    }
+    await upsertSettingRow(ctx, resolverBackendKey(sid), JSON.stringify(a.state), a.actorAdminId);
+    const revision = await bumpRevision(ctx, a.actorAdminId);
+    await writeAuditLog(ctx, {
+      actorType: 'admin',
+      actorId: a.actorAdminId ?? undefined,
+      action: 'admin.resolver.backend',
+      targetType: 'backend',
+      targetId: sid,
+      payload: { from, to: a.state, revision },
+    });
+    await ctx.scheduler.runAfter(0, internal.nodeResolver.run, {});
+    return { state: a.state, revision };
+  },
+});
+
+// --- the run ------------------------------------------------------------------------------------------------
+
+export interface ResolverTarget {
+  backendServerId: Id<'backendServers'>;
+  profileUuid: string;
+  desired: boolean;
+  /** FCP's record says it may have written the block there (its pieces are ours). */
+  owned: boolean;
+}
+
+/**
+ * What one run writes, at one revision: the profile of every active backend
+ * FCP set up gets the block; every tracked profile that is not such a target
+ * gets a strip (a backend no longer active, or a profile it no longer runs).
+ */
+export const planRun = internalQuery({
+  args: {},
+  handler: async (ctx): Promise<{ revision: number; targets: ResolverTarget[] }> => {
+    const revision = await resolveResolverRevision(ctx.db);
+    const active = await resolveActiveResolverBackends(ctx.db);
+    const rows = await ctx.db.query('resolverProfiles').take(500);
+    // Pieces under our names are FCP's only where its record says it may have
+    // written them: a refusal never claims them (it records `carried` only for
+    // a profile FCP already owned).
+    const ownedRow = (r: Doc<'resolverProfiles'>) => r.carried || r.state !== 'refused';
+    const ownedBy = (sid: Id<'backendServers'>, profileUuid: string) =>
+      rows.some((r) => r.backendServerId === sid && r.profileUuid === profileUuid && ownedRow(r));
+    const targets: ResolverTarget[] = [];
+    // An active backend whose setup is being changed (or failed): its profile
+    // is left as it is, neither written nor stripped, until the setup is ready.
+    const held: { sid: Id<'backendServers'>; profileUuid: string }[] = [];
+    for (const sid of active) {
+      const id = ctx.db.normalizeId('backendServers', sid);
+      if (!id) continue;
+      const setup = await setupOf(ctx.db, id);
+      if (!setup?.profileUuid) continue;
+      if (setup.state !== 'ready') {
+        held.push({ sid: id, profileUuid: setup.profileUuid });
+        continue;
+      }
+      targets.push({
+        backendServerId: id,
+        profileUuid: setup.profileUuid,
+        desired: true,
+        owned: ownedBy(id, setup.profileUuid),
+      });
+    }
+    for (const r of rows) {
+      const covered =
+        targets.some(
+          (t) => t.backendServerId === r.backendServerId && t.profileUuid === r.profileUuid,
+        ) || held.some((h) => h.sid === r.backendServerId && h.profileUuid === r.profileUuid);
+      // A row still `pending` may have been written: a strip is owed unless
+      // wanted. A refusal that never carried the block owes nothing.
+      if (!covered && ownedRow(r) && (r.carried || r.state === 'removing' || r.state === 'pending'))
+        targets.push({
+          backendServerId: r.backendServerId,
+          profileUuid: r.profileUuid,
+          desired: false,
+          owned: true,
+        });
+    }
+    return { revision, targets };
+  },
+});
+
+/**
+ * Record what a run saw on one profile, only while the revision it planned at
+ * still holds. A profile that does not carry the block and is not refused
+ * needs no row.
+ */
+export const recordProfile = internalMutation({
+  args: {
+    backendServerId: v.id('backendServers'),
+    profileUuid: v.string(),
+    revision: v.number(),
+    carried: v.boolean(),
+    refused: v.optional(v.string()),
+  },
+  handler: async (ctx, a) => {
+    if ((await resolveResolverRevision(ctx.db)) !== a.revision) return { recorded: false };
+    const row = await ctx.db
+      .query('resolverProfiles')
+      .withIndex('by_server', (q) =>
+        q.eq('backendServerId', a.backendServerId).eq('profileUuid', a.profileUuid),
+      )
+      .unique();
+    if (!a.carried && !a.refused) {
+      if (row) await ctx.db.delete(row._id);
+      return { recorded: true };
+    }
+    const fields = {
+      state: a.refused ? ('refused' as const) : ('applied' as const),
+      carried: a.carried,
+      revision: a.revision,
+      reason: a.refused,
+      updatedAt: Date.now(),
+    };
+    if (row) await ctx.db.patch(row._id, fields);
+    else
+      await ctx.db.insert('resolverProfiles', {
+        backendServerId: a.backendServerId,
+        profileUuid: a.profileUuid,
+        ...fields,
+      });
+    return { recorded: true };
+  },
+});
+
+/**
+ * Before a write that puts the block in: record that the profile may carry it
+ * (`pending`), so a strip is owed whatever happens to the run afterwards.
+ * Only while the revision the run planned at still holds; false = do not send.
+ */
+export const markPending = internalMutation({
+  args: {
+    backendServerId: v.id('backendServers'),
+    profileUuid: v.string(),
+    revision: v.number(),
+  },
+  handler: async (ctx, a): Promise<boolean> => {
+    if ((await resolveResolverRevision(ctx.db)) !== a.revision) return false;
+    const row = await ctx.db
+      .query('resolverProfiles')
+      .withIndex('by_server', (q) =>
+        q.eq('backendServerId', a.backendServerId).eq('profileUuid', a.profileUuid),
+      )
+      .unique();
+    const now = Date.now();
+    if (!row)
+      await ctx.db.insert('resolverProfiles', {
+        backendServerId: a.backendServerId,
+        profileUuid: a.profileUuid,
+        state: 'pending',
+        carried: false,
+        revision: a.revision,
+        updatedAt: now,
+      });
+    else if (row.state !== 'removing')
+      await ctx.db.patch(row._id, { state: 'pending', revision: a.revision, updatedAt: now });
+    return true;
+  },
+});
+
+/** A ledger refusal that means "another change holds it": left for the next run. */
+const HELD_CODES = new Set(['servers.op_running', 'servers.op_uncertain']);
+const codeOf = (err: unknown): string | null =>
+  err instanceof ConvexError ? ((err.data as { code?: string })?.code ?? null) : null;
+
+export interface ResolverRunRow {
+  backendServerId: string;
+  profileUuid: string;
+  outcome: 'unchanged' | 'written' | 'refused' | 'held' | 'skipped' | 'failed';
+  reason?: string;
+}
+
+async function runTarget(
+  ctx: ActionCtx,
+  t: ResolverTarget,
+  revision: number,
+): Promise<ResolverRunRow> {
+  const row = (outcome: ResolverRunRow['outcome'], reason?: string): ResolverRunRow => ({
+    backendServerId: t.backendServerId as string,
+    profileUuid: t.profileUuid,
+    outcome,
+    ...(reason ? { reason } : {}),
+  });
+  const server = await ctx.runQuery(internal.backendServers.getById, { id: t.backendServerId });
+  if (!server) return row('skipped', 'not_found');
+  const writes = PROVIDERS[server.backend].backendWrites;
+  if (!writes) return row('skipped', 'unsupported_backend');
+  // Through the ledger only: changes off, or a backend FCP has not set up, is left alone.
+  const ledger = await ctx.runQuery(internal.backendServers.loggingThroughLedger, {
+    backendServerId: t.backendServerId,
+  });
+  if (!ledger) return row('skipped', 'manage_off');
+  const config = server.config as BackendConfig;
+  const digestKey = (await panelDigestKey()).key;
+  const record = (carried: boolean, refused?: ResolverRefusal) =>
+    ctx.runMutation(internal.nodeResolver.recordProfile, {
+      backendServerId: t.backendServerId,
+      profileUuid: t.profileUuid,
+      revision,
+      carried,
+      refused,
+    });
+  const resolver = { desired: t.desired, owned: t.owned };
+  const preview = await writes.previewLoggingPatch(
+    config,
+    t.profileUuid,
+    digestKey,
+    undefined,
+    resolver,
+  );
+  if (preview.resolverRefused) {
+    // Refused as it is now: whatever an earlier write left stays (and is
+    // reported). Pieces under our names count as carried only where FCP owned
+    // them already: an operator's own never become FCP's by being seen.
+    await record(t.owned && preview.resolverCarried, preview.resolverRefused);
+    return row('refused', preview.resolverRefused);
+  }
+  if (!preview.resolverChanged) {
+    await record(preview.resolverCarried);
+    return row('unchanged');
+  }
+  // The cleanup obligation is recorded BEFORE anything is sent.
+  if (
+    t.desired &&
+    !(await ctx.runMutation(internal.nodeResolver.markPending, {
+      backendServerId: t.backendServerId,
+      profileUuid: t.profileUuid,
+      revision,
+    }))
+  )
+    return row('held', 'resolver.stale');
+  const claim = {
+    backendServerId: t.backendServerId,
+    profileUuid: t.profileUuid,
+    baseToken: preview.baseToken,
+    expectedToken: preview.expectedToken,
+    inboundUuids: preview.inboundUuids,
+    resolver: { ...resolver, revision },
+    actorRun: 'cron:node-resolver',
+  };
+  let opId: Id<'panelOps'>;
+  try {
+    ({ opId } = await ctx.runMutation(internal.backendWrites.requestLoggingPatch, claim));
+  } catch (err) {
+    if (HELD_CODES.has(codeOf(err) ?? '')) return row('held');
+    if (codeOf(err) !== 'not_found') throw err;
+    await ctx.runAction(internal.backendObserve.refresh, { backendServerId: t.backendServerId });
+    ({ opId } = await ctx.runMutation(internal.backendWrites.requestLoggingPatch, claim));
+  }
+  await ctx.runAction(internal.backendWrites.run, { opId });
+  const op = await ctx.runQuery(internal.backendLedger.getForRun, { opId });
+  // Done only once the ledger SAW the expected profile; anything else is the
+  // next run's to look at again.
+  if (op?.request === 'acknowledged' && op.panelState === 'observed') {
+    await record(preview.resolverCarried);
+    return row('written');
+  }
+  return row('held', op?.errorCode ?? undefined);
+}
+
+/** One run over every target; a failure on one profile never stops the rest. */
+async function runAll(ctx: ActionCtx): Promise<ResolverRunRow[]> {
+  const plan = await ctx.runQuery(internal.nodeResolver.planRun, {});
+  const out: ResolverRunRow[] = [];
+  for (const t of plan.targets) {
+    try {
+      out.push(await runTarget(ctx, t, plan.revision));
+    } catch (err) {
+      out.push({
+        backendServerId: t.backendServerId,
+        profileUuid: t.profileUuid,
+        outcome: HELD_CODES.has(codeOf(err) ?? '') ? 'held' : 'failed',
+        ...(HELD_CODES.has(codeOf(err) ?? '') ? {} : { reason: codeOf(err) ?? 'error' }),
+      });
+    }
+  }
+  return out;
+}
+
+/** After a state change (scheduled at once), and the cron's body. */
+export const run = internalAction({
+  args: {},
+  handler: async (ctx): Promise<{ rows: ResolverRunRow[] }> => ({ rows: await runAll(ctx) }),
+});
+
+/** The `node-resolver` cron (hourly): keep every target in its desired state. */
+export const cronRun = internalAction({
+  args: {},
+  handler: async (ctx): Promise<{ rows: ResolverRunRow[] }> =>
+    runWithCronOutcome(ctx, 'node-resolver', async () => ({ rows: await runAll(ctx) })),
+});

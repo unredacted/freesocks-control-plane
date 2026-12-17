@@ -51,6 +51,7 @@ import { generateRealityKey } from './lib/backend/realityKeys';
 import { generateVlessEncryption } from './lib/backend/vlessEncryption';
 import { patchOp } from './lib/backend/patchOpArgs';
 import type { EgressDesired } from './lib/backend/egressRoute';
+import { resolverEnableGate } from './nodeResolver';
 import { currentNodeName } from './lib/backend/nodeAliases';
 import { PROFILE_DEFAULTS, generateObfsPassword } from './lib/backend/profileTemplate';
 import { generateHysteriaCertificate } from './lib/backend/hysteriaCert';
@@ -814,6 +815,16 @@ export const requestNodeAction = internalMutation({
       refuse('servers.already', 'This node is already off');
     if (a.action === 'restart' && node.isDisabled)
       refuse('servers.node_off', 'This node is turned off');
+    // Off, it was left out of the node resolver's readiness: it rejoins a
+    // profile that sends DNS to each node's resolver only with one reported.
+    if (a.action === 'enable') {
+      const gate = await resolverEnableGate(ctx, sid, node);
+      if (gate)
+        refuse(
+          gate,
+          "This backend sends DNS to each node's own resolver, and this node has not reported it ready. Run the role on it, then turn it on",
+        );
+    }
     const opId = await claimOp(ctx, {
       backendServerId: sid,
       kind: 'node',
@@ -1323,6 +1334,19 @@ export const requestLoggingPatch = internalMutation({
         revision: v.number(),
       }),
     ),
+    /**
+     * FCP's node-resolver block (docs/servers.md "The node-local DNS resolver"),
+     * the same way: on (`true`) or stripped (`false`), and the `resolver.revision`
+     * it was planned at.
+     */
+    resolver: v.optional(
+      v.object({
+        desired: v.boolean(),
+        /** FCP's record says it may have written the block here (lib/backend/resolverRoute.ts). */
+        owned: v.boolean(),
+        revision: v.number(),
+      }),
+    ),
     /** The admin who pressed Apply; `actorRun` names the run otherwise. */
     ...actor,
   },
@@ -1354,13 +1378,19 @@ export const requestLoggingPatch = internalMutation({
         logging: true,
         baseToken: a.baseToken,
         ...(a.egress ? { egress: a.egress } : {}),
+        ...(a.resolver ? { resolver: a.resolver } : {}),
       },
       postcondition: { expectedToken: a.expectedToken, inboundUuids: a.inboundUuids },
       asyncNodeUuids: nodes.map((n) => n.nodeUuid),
       actorAdminId: a.actorAdminId,
       actorRun: a.actorAdminId
         ? undefined
-        : (a.actorRun ?? (a.egress ? 'cron:egress-routes' : 'cron:logging-privacy')),
+        : (a.actorRun ??
+          (a.egress
+            ? 'cron:egress-routes'
+            : a.resolver
+              ? 'cron:node-resolver'
+              : 'cron:logging-privacy')),
     });
     return { opId };
   },
@@ -1579,16 +1609,22 @@ export const run = internalAction({
         // With an egress block, it is sent only while the egress revision it
         // was planned at still holds (an older enable never lands after a
         // disable); checked before the attempt is recorded.
+        // The same for the node-resolver block and its `resolver.revision`.
         const egress = intent.egress as
           { desired: EgressDesired | null; owned: boolean; revision: number } | undefined;
+        const resolver = intent.resolver as
+          { desired: boolean; owned: boolean; revision: number } | undefined;
         const sent = intent.logging
           ? await writes.applyLoggingPatch(config, op.objectUuid!, intent.baseToken, digestKey, {
               egress: egress ? { desired: egress.desired, owned: egress.owned } : undefined,
-              beforeSend: egress
-                ? async (token: string) =>
-                    (await ctx.runQuery(internal.egress.currentRevision, {})) === egress.revision &&
-                    beforeSend(token)
-                : beforeSend,
+              resolver: resolver ? { desired: resolver.desired, owned: resolver.owned } : undefined,
+              beforeSend: async (token: string) =>
+                (!egress ||
+                  (await ctx.runQuery(internal.egress.currentRevision, {})) === egress.revision) &&
+                (!resolver ||
+                  (await ctx.runQuery(internal.nodeResolver.currentRevision, {})) ===
+                    resolver.revision) &&
+                beforeSend(token),
             })
           : await writes.applyProfilePatch(
               config,

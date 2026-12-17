@@ -393,6 +393,7 @@ export interface NodeInventoryRow {
 
 import type { PatchChange, PatchMaterial, PatchOp } from '../backend/patchOps';
 import type { EgressRefusal, EgressRequest } from '../backend/egressRoute';
+import type { ResolverRefusal, ResolverRequest } from '../backend/resolverRoute';
 import type { RealityClientBounds } from '../../../src/shared/contracts/realityClients';
 
 // --- Backend observation (server management) -----------------------------------
@@ -567,6 +568,10 @@ export interface LoggingPatchPreview {
   egressUnsniffed: string[];
   /** Whether the profile would carry the block afterwards. */
   egressCarried: boolean;
+  /** FCP's node-resolver block (lib/backend/resolverRoute.ts): what would change, why not, after. */
+  resolverChanged: boolean;
+  resolverRefused?: ResolverRefusal;
+  resolverCarried: boolean;
   /** tag -> inbound uuid as read: a settled write must leave every one of them as it was. */
   inboundUuids: Record<string, string>;
 }
@@ -778,13 +783,18 @@ export interface PanelWrites<C> {
     digestKey: string,
     /** FCP's egress block: `desired` puts it in, `desired: null` strips it, absent leaves it alone. */
     egress?: EgressRequest,
+    /** FCP's node-resolver block: `desired: true` puts it in, `false` strips it, absent leaves it alone. */
+    resolver?: ResolverRequest,
   ): Promise<LoggingPatchPreview>;
   applyLoggingPatch(
     config: C,
     profileUuid: string,
     baseToken: string,
     digestKey: string,
-    opts?: Pick<ProfilePatchSendOptions, 'beforeSend'> & { egress?: EgressRequest },
+    opts?: Pick<ProfilePatchSendOptions, 'beforeSend'> & {
+      egress?: EgressRequest;
+      resolver?: ResolverRequest;
+    },
   ): Promise<
     | { sent: true }
     | { sent: false; reason: 'profile_changed' | 'nothing_to_change' | 'not_admitted' }
