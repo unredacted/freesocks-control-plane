@@ -388,16 +388,25 @@ export async function resolveModeCatalog(db: DatabaseReader): Promise<ModeCatalo
 
   // The default must be a mode a member can actually land on: an admin who
   // disables the current default must not leave every new account pointing at
-  // a dead id.
+  // a dead id. A bundle is never one while bundle delivery is not ready.
   const stored = await readDefaultPointer(db);
-  const usable = (id: string | null) => id != null && modes.some((m) => m.id === id && m.enabled);
+  const usable = (id: string | null) => id != null && modes.some((m) => m.id === id && pickable(m));
   const defaultId =
     (usable(stored) ? stored : null) ??
     (usable(DEFAULT_CONNECTION_MODE) ? DEFAULT_CONNECTION_MODE : null) ??
-    modes.find((m) => m.enabled)?.id ??
+    modes.find(pickable)?.id ??
     DEFAULT_CONNECTION_MODE;
   for (const m of modes) m.isDefault = m.id === defaultId;
   return { families, modes };
+}
+
+/**
+ * Whether a member may hold this mode at all: enabled, and not a bundle while
+ * bundle delivery is not ready (issuance and delivery do not serve one yet, so
+ * a member who picked one would be stuck on a mode nothing offers).
+ */
+export function pickable(m: Pick<ConnectionMode, 'enabled' | 'bundleModeSlugs'>): boolean {
+  return m.enabled && (BUNDLE_DELIVERY_READY || m.bundleModeSlugs.length === 0);
 }
 
 /**

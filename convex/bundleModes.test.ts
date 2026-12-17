@@ -13,9 +13,11 @@ import {
   BUNDLE_DELIVERY_READY,
   bundleProblem,
   publicProjection,
+  resolveModeCatalog,
   type BundleCheckMode,
 } from './lib/connectionModes';
 import { bundleBackends, resolveCatalogWithAvailability } from './lib/placement';
+import { upsertSettingRow } from './appSettings';
 
 const modules = import.meta.glob('./**/*.*s');
 
@@ -280,5 +282,86 @@ describe('admin writes keep every bundle valid', () => {
     ).rejects.toThrow(/no recognized/);
     const rows = await t.run((ctx) => ctx.db.query('modePlacements').collect());
     expect(rows).toEqual([]);
+  });
+
+  test('a mode used as a backup cannot become a bundle', async () => {
+    const t = await seeded();
+    await t.mutation(internal.connectionModes.createMode, {
+      slug: 'freedom-extra',
+      label: 'Extra',
+      family: 'freedom',
+      deliveryStyle: 'url',
+      backends: ['remnawave'],
+      fallbackModeSlug: 'freedom-ws',
+    });
+    await expect(
+      t.mutation(internal.connectionModes.updateMode, {
+        slug: 'freedom-ws',
+        bundleModeSlugs: ['freedom-reality', 'freedom-xhttp'],
+      }),
+    ).rejects.toThrow(/freedom-extra\W* uses this mode as its backup/);
+  });
+});
+
+describe('a bundle before delivery is ready', () => {
+  async function enabledAuto() {
+    const t = convexTest(schema, modules);
+    await t.mutation(internal.seed.seedConnectionModes, {});
+    await t.mutation(internal.connectionModes.updateMode, { slug: 'freedom-auto', enabled: true });
+    return t;
+  }
+
+  test('a member cannot pick it, even while no mode is available (bring-up)', async () => {
+    const t = await enabledAuto();
+    const userId = await t.run(async (ctx) => {
+      const now = Date.now();
+      const tierId = await ctx.db.insert('tiers', {
+        slug: 'free',
+        name: 'Free',
+        backend: 'remnawave',
+        monthlyTrafficGb: 50,
+        deviceLimit: 1,
+        hwidLimit: 1,
+        hwidEnabled: false,
+        trafficStrategy: 'MONTH',
+        isDefaultFree: true,
+        isActive: true,
+        priority: 0,
+        expirationDaysAfterMembershipLapse: 0,
+        updatedAt: now,
+      });
+      return ctx.db.insert('users', { tierId, status: 'active', updatedAt: now });
+    });
+    expect(
+      await t.query(internal.connectionModes.validateMemberChoice, {
+        userId,
+        modeId: 'freedom-auto',
+      }),
+    ).toEqual({ ok: false, code: 'unavailable' });
+    // A plain mode is still accepted during bring-up.
+    expect(
+      await t.query(internal.connectionModes.validateMemberChoice, {
+        userId,
+        modeId: 'freedom-ws',
+      }),
+    ).toEqual({ ok: true, modeId: 'freedom-ws' });
+  });
+
+  test('it is never the default, and cannot be made one', async () => {
+    const t = await enabledAuto();
+    await expect(
+      t.mutation(internal.connectionModes.updateMode, { slug: 'freedom-auto', makeDefault: true }),
+    ).rejects.toThrow(/cannot be the default/);
+    // Even a stored pointer, and with every plain mode off, never lands on it.
+    await t.mutation(internal.connectionModes.updateMode, { slug: 'freedom-ws', enabled: false });
+    await t.mutation(internal.connectionModes.updateMode, {
+      slug: 'privacy-reality',
+      enabled: false,
+    });
+    await t.run((ctx) =>
+      upsertSettingRow(ctx, 'connectionMode.default', JSON.stringify('freedom-auto')),
+    );
+    const { modes } = await t.run((ctx) => resolveModeCatalog(ctx.db));
+    expect(modes.find((m) => m.isDefault)?.id).not.toBe('freedom-auto');
   });
 });
