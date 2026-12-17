@@ -775,11 +775,21 @@ is not usable reads as the default, so a bad value never reaches a member's conf
 generic settings route on purpose: a value here lands in every member's app. The retired
 on-device list (`templates.dns.direct`) is read by nothing: a stored row changes no config.
 
-**What the device's own DNS means per app.** sing-box's `local` server uses the system
-resolver. Mihomo's `system` reads the system's resolver addresses itself (`/etc/resolv.conf`,
-or the network adapters on Windows) and sends them plain DNS; when it finds none, it falls back
-to resolvers built into Mihomo. An Android build of Mihomo that cannot read the system's
-resolver addresses would land there: not yet checked in FlClash on Android.
+**What the device's own DNS means per app.** sing-box's `local` server uses the system resolver.
+Mihomo's `system` reads the system's resolver addresses itself (`/etc/resolv.conf`, or the
+network adapters on Windows) and sends them plain DNS over UDP, straight from the device. With
+`dns.enable: true` a `system` entry that finds no addresses fails the lookup; Mihomo's built-in
+fallback resolvers belong only to its resolver for a config with DNS off.
+
+Android has no `/etc/resolv.conf`, so the app hands the addresses over. FlClash and Clash Meta
+for Android both take the DNS servers of the active non-VPN network (Wi-Fi or mobile data) from
+Android and pass them to the core: FlClash's Go fork and Clash Meta for Android through
+`dns.UpdateSystemDNS` (an Android-only build of `dns/patch_android.go`), FlClash 0.9.6 and later
+through its Rust core's `network.update`. With no servers handed over the lookup fails; it never
+falls back. These are the network's own servers, asked in plain DNS: a phone's Private DNS
+setting does not apply to the server-name lookup. An Android Mihomo that hands nothing over (a
+root module running the bare core) finds no `resolv.conf` unless one was written, and then
+cannot look the server up.
 
 A changed setting is a changed template: its hash moves, so the re-sync above carries it to
 every ready backend, and the save starts that re-sync at once instead of waiting for the sweep.
