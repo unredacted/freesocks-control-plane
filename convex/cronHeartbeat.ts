@@ -119,6 +119,11 @@ export const CRON_META: { name: string; everyMs: number; description: string }[]
   { name: 'session-sweep', everyMs: HOUR, description: 'Drop expired session rows' },
   { name: 'rate-limit-sweep', everyMs: HOUR, description: 'Drop expired rate-limit rows' },
   {
+    name: 'config-fetch-sweep',
+    everyMs: HOUR,
+    description: 'Drop config-route outcome buckets past their two hours',
+  },
+  {
     name: 'replay-guard-sweep',
     everyMs: HOUR,
     description: 'Drop consumed PoP nonces past their window',

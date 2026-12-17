@@ -280,6 +280,9 @@ export const AUDIT_PAYLOAD_ALLOWLIST: Readonly<Record<string, readonly string[]>
   // Admin -> Status: the availability matrix's row count and the load-band
   // thresholds (operator configuration of the public status page).
   'status.page.update': ['censorshipRows'],
+  // Admin -> Status: the thresholds that grade whether members' apps get their
+  // configuration (lib/configFetchHealth.ts).
+  'status.config_fetch.update': ['degradedPct', 'outagePct', 'minRequests', 'windowMinutes'],
   // By-id backend-server CRUD from the CMS (the by-slug IaC path audits
   // separately); never the config secret / apiUrl.
   'admin.backend_server.create': ['slug', 'backend'],

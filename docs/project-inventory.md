@@ -441,7 +441,11 @@ report new issues via [`SECURITY.md`](../SECURITY.md).)
   in the `status.*` namespace), and **operator-published incidents** (`statusIncidents` table,
   location-scoped, public for 30 days post-resolution). All data reuses the existing
   healthcheck cron signals (`lastHealthOkAt`, `fleetStats`, the per-node CPU load in
-  `backendNodeInventory`); nothing new is probed. Public + per-IP rate-limited
+  `backendNodeInventory`); nothing new is probed. Plus whether apps get their
+  configuration (`configFetch`, overall and per location: the subscription and copy
+  routes' answers, counted in sharded five-minute `configFetchBuckets`, graded by
+  admin-set thresholds; states only in public, counts on Admin → Status;
+  `convex/lib/configFetchHealth.ts`, docs/backends.md). Public + per-IP rate-limited
   (`status.fetch` policy). The member surfaces link in: the site header and footer
   link to `/status`, and the Access Pass shows the key's **node label + load band** and
   deep-links to `/status#loc-<code>` (`account.getNodeStatus` gained `load`); the

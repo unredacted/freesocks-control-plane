@@ -61,6 +61,10 @@ crons.daily(
 crons.hourly('session-sweep', { minuteUTC: 15 }, internal.sessions.sweepExpired, {});
 crons.hourly('rate-limit-sweep', { minuteUTC: 30 }, internal.rateLimits.sweepExpired, {});
 
+// Drop the config routes' outcome buckets past two hours (configFetchHealth.ts):
+// the status page reads at most the last hour.
+crons.hourly('config-fetch-sweep', { minuteUTC: 35 }, internal.configFetchHealth.sweep, {});
+
 // Drop consumed PoP request nonces past their freshness window (Phase 2). One
 // row per PoP-signed request: one open /account tab alone writes ~4k a day.
 crons.hourly('replay-guard-sweep', { minuteUTC: 45 }, internal.replayGuard.sweepExpired, {});

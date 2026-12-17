@@ -67,7 +67,9 @@ interface RegisteredRoute {
 const key = (r: RegisteredRoute) => `${r.method} ${r.path}${r.isPrefix ? '*' : ''}`;
 
 /** Handler wrappers in http.ts that never seal (a new wrapper must be classified here). */
-const PLAIN_WRAPPERS = new Set(['httpAction', 'guard', 'processorWebhook']);
+const PLAIN_WRAPPERS = new Set(['httpAction', 'guard', 'processorWebhook', 'countedHttpAction']);
+/** Handler wrappers in http.ts that seal (`countedSealed` = sealed + the status-page counter). */
+const SEALED_WRAPPERS = new Set(['sealed', 'countedSealed']);
 
 /** Parse the literal `http.route({ path|pathPrefix, method, handler: X( })` blocks. */
 function parseHttpRoutes(): RegisteredRoute[] {
@@ -78,14 +80,14 @@ function parseHttpRoutes(): RegisteredRoute[] {
   for (const m of src.matchAll(re)) {
     const [, kind, path, method, wrapper] = m;
     expect(
-      wrapper === 'sealed' || PLAIN_WRAPPERS.has(wrapper),
+      SEALED_WRAPPERS.has(wrapper) || PLAIN_WRAPPERS.has(wrapper),
       `unknown handler wrapper ${wrapper}( on ${method} ${path}: classify it as sealed or plain`,
     ).toBe(true);
     out.push({
       method,
       path,
       isPrefix: kind === 'pathPrefix',
-      sealed: wrapper === 'sealed',
+      sealed: SEALED_WRAPPERS.has(wrapper),
       source: 'http.ts',
     });
   }

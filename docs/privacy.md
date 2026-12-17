@@ -204,7 +204,13 @@ accidentally regress it).
   projection (the `/status` page) exposes per-location online bits and **load
   bands** (`quiet/busy/crowded`) only — never raw online-user counts, per-node
   numbers, or key counts (the same posture as the GB-only donation projection).
-  The exact numbers stay server-side.
+  The exact numbers stay server-side. The same holds for whether members' apps
+  get their configuration (`configFetch`): the config routes count their
+  answers per five-minute bucket and backend server (`configFetchBuckets`,
+  `convex/lib/configFetchHealth.ts`), never a token, a key, a member, an app
+  or an address, swept after two hours; the public page shows only
+  `ok/degraded/outage`, and too few requests reads as `ok`, so it never says
+  how busy a location is.
 - **Referral links are a minimal social graph.** The `referrals` table records
   which account invited which (two opaque user ids + reward state) — nothing
   else: no contact details, no IPs, and referral codes are non-secret by design

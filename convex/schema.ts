@@ -6071,6 +6071,22 @@ export default defineSchema({
     updatedAt: v.number(),
   }).index('by_slot', ['slot']),
 
+  // Config-route outcome counters (lib/configFetchHealth.ts): how many answers
+  // the subscription + copy routes gave and how many failed, per five-minute
+  // bucket (`t`), spread over CONFIG_FETCH_SHARDS rows (`shard`) so concurrent
+  // polls rarely write the same row; per backend server (`servers`, bounded)
+  // so the status page can name a location. Aggregate counts only: never a
+  // token, a key, a member or an address. Swept after two hours.
+  configFetchBuckets: defineTable({
+    shard: v.number(),
+    t: v.number(),
+    ok: v.number(),
+    fail: v.number(),
+    servers: v.array(v.object({ id: v.id('backendServers'), ok: v.number(), fail: v.number() })),
+  })
+    .index('by_shard_t', ['shard', 't'])
+    .index('by_t', ['t']),
+
   // Operator-published network-status incidents (the public /status page).
   // Deliberately NOT auto-derived from healthcheck flapping: a human writes and
   // resolves each entry, so the page stays trustworthy. `locationCodes` scopes

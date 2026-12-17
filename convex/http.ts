@@ -18,6 +18,7 @@ import { api, internal } from './_generated/api';
 import { registerEdgeRoutes } from './httpEdges';
 import { appNoticeContent } from './appNotices';
 import { noteSubscriptionApp } from './appsSeen';
+import { countedConfigFetch, type ConfigFetchTrack } from './lib/configFetchHealth';
 import { bodyIsCacheable, cacheIsServable } from './lib/edges/sni/country';
 import { checkInfraUrl } from './lib/urlSafety';
 import { applyProfileSettings, type ProfileSettings } from './lib/profileSettings';
@@ -1239,6 +1240,17 @@ http.route({
   }),
 });
 
+type CountedHandler = (ctx: ActionCtx, req: Request, track: ConfigFetchTrack) => Promise<Response>;
+
+/**
+ * The config routes, counted for the status page (lib/configFetchHealth.ts):
+ * a 5xx (a crash included) is a failure, a success is sampled, a 4xx is not
+ * counted. Aggregate counts per backend server only, never the token, the
+ * member or the caller. The route sets `track.server` once it knows the key.
+ */
+const countedHttpAction = (handler: CountedHandler) => httpAction(countedConfigFetch(handler));
+const countedSealed = (handler: CountedHandler) => sealed(countedConfigFetch(handler));
+
 // Raw subscription content (the actual proxy config) for manual setup. Fetched
 // server-side from the backend and returned over the SEALED reveal-leg channel
 // (the `GET /api/v1/subscription/content` REVEAL policy in
@@ -1246,10 +1258,11 @@ http.route({
 // x-fs-resp-eph header, PoP-bound), so a privacy-minded member can copy their
 // config by hand WITHOUT their proxy client pulling the subscription URL through
 // a CDN in plaintext — the alternative to the public S3 mirror that keeps the HPKE sealing.
+// Counted for the status page (countedSealed): what it answered, never who asked.
 http.route({
   path: '/api/v1/subscription/content',
   method: 'GET',
-  handler: sealed(async (ctx, req) => {
+  handler: countedSealed(async (ctx, req, track) => {
     const member = await resolveMember(ctx, req, 'subscription:read');
     if (!member) return errorJson('auth.unauthenticated', 'Authentication required', 401);
     // Per-user throttle: a live backend content fetch per request, no cache
@@ -1267,6 +1280,7 @@ http.route({
       userId: member.userId,
     });
     if (!sub) return errorJson('not_found', 'No active subscription', 404);
+    track.server = sub.backendServerId ?? null;
     try {
       // No client User-Agent: the panel's default link format (a browser's UA
       // could fetch the panel's HTML landing page instead of a configuration).
@@ -1294,13 +1308,15 @@ http.route({
         now: Date.now(),
       });
       // (No app notice here: this view asks for none, so `notice` never comes back.)
-      if (out.kind !== 'serve')
+      if (out.kind !== 'serve') {
+        track.refusal = out.kind === 'refuse' ? out.reason : 'app_notice';
         return errorJson(
           'delivery.unavailable',
           'This configuration is not available right now',
           503,
           { reason: out.kind === 'refuse' ? out.reason : 'app_notice' },
         );
+      }
       // Not a delivery stamp, but the account was handed these addresses
       // (their first exposure, convex/edgeTrust.ts).
       if (out.render)
@@ -1332,10 +1348,11 @@ http.route({
 // UA) absorbs the app's periodic re-polls. NOTE: this necessarily serves data-plane
 // config over the FCP edge in plaintext for evade users; privacy users never receive
 // this URL (the client hides it) and use the sealed /subscription/content copy path.
+// Every answer is counted for the status page (countedHttpAction).
 http.route({
   pathPrefix: '/api/v1/sub/',
   method: 'GET',
-  handler: httpAction(async (ctx, req) => {
+  handler: countedHttpAction(async (ctx, req, track) => {
     const token = lastPathSegment(req);
     if (!token) return errorJson('not_found', 'Not found', 404);
     // DoS hygiene: a lenient per-IP throttle (the cache absorbs normal polling; the
@@ -1409,6 +1426,7 @@ http.route({
     // The token left the key in between (a re-issue): as if never found.
     if (!dc) return notFound();
     const { sub, hints, lane } = dc;
+    track.server = sub.backendServerId ?? null;
 
     const now = Date.now();
     // Which app this is, as a coarse id, for the account page's line about
@@ -4423,11 +4441,12 @@ http.route({
   handler: guard(async (ctx, req) => {
     const admin = await resolveAdmin(ctx, req, 'admin:servers:write');
     if (!admin) return ADMIN_UNAUTH();
-    const body = await readJson<{ rows?: unknown }>(req);
+    const body = await readJson<{ rows?: unknown; configFetch?: unknown }>(req);
     try {
       return json(
         await ctx.runMutation(internal.statusPage.setPageConfig, {
           rows: body.rows,
+          configFetch: body.configFetch,
           actorAdminId: admin.adminUserId,
         }),
       );
