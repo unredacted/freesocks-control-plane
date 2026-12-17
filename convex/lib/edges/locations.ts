@@ -46,6 +46,9 @@ export function placeKeyOf(placement: EdgePlacement): string {
       return placement.zone;
     case 'ovh':
       return placement.regionName;
+    // A LocalToNet server is one place: its public addresses are its own.
+    case 'localtonet':
+      return placement.serverCode;
     case 'cloudflare':
     case 'fastly':
     case 'cloudfront':

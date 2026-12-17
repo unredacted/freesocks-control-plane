@@ -254,6 +254,24 @@ export function isL7CertificateCode(code: unknown): code is L7CertificateCode {
   return (L7_CERTIFICATE_CODES as readonly unknown[]).includes(code);
 }
 
+/**
+ * What a new edge served by an agent on the node (capability `nodeAgent`,
+ * LocalToNet) waits on once FCP has made it: the agent is not connected yet
+ * (the operator has not run the node's command), or the provider has not given
+ * the tunnel its public port or kept it. Kept on the edge as `waiting`, like a
+ * certificate's; a provision that times out ends with the code.
+ */
+export const AGENT_WAIT_CODES = [
+  'agent_not_connected',
+  'port_not_assigned',
+  'port_not_reserved',
+] as const;
+export type AgentWaitCode = (typeof AGENT_WAIT_CODES)[number];
+
+export function isAgentWaitCode(code: unknown): code is AgentWaitCode {
+  return (AGENT_WAIT_CODES as readonly unknown[]).includes(code);
+}
+
 /** Things that will not stop the operation but the operator should know. */
 export const PREFLIGHT_WARNING_CODES = [
   'render_disabled',
@@ -322,6 +340,9 @@ export const ATTENTION_KINDS = [
   // An L7 front's certificate waits on something FCP cannot fix (a CAA record,
   // the validation record), or an account's shared certificate failed.
   'certificate_waiting',
+  // A new tunnel waits for the agent on its node (capability `nodeAgent`): the
+  // operator has not run the node's command yet (`AGENT_WAIT_CODES`).
+  'agent_waiting',
   // A load balancer address's name FCP could not make, move or remove after its
   // tries (edgeNames.ts): its records may need removing by hand.
   'address_name_stuck',

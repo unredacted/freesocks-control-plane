@@ -83,6 +83,7 @@ export const PROVIDER_LABELS: Record<string, string> = {
   edgeone: 'Tencent EdgeOne',
   projectShield: 'Google Project Shield',
   cloudflareSpectrum: 'Cloudflare Spectrum',
+  localtonet: 'LocalToNet',
 };
 export const providerLabel = (id: string | null | undefined): string =>
   id ? (PROVIDER_LABELS[id] ?? id) : 'Imported';

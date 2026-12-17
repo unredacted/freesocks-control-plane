@@ -37,6 +37,7 @@ export const EDGE_INTENT_FACTS: Record<
   edgeone: {},
   cloudflareSpectrum: {},
   projectShield: {},
+  localtonet: {},
 };
 
 /**
@@ -62,4 +63,5 @@ export const EDGE_OBSERVED_PLACEMENT: Record<
   edgeone: {},
   cloudflareSpectrum: {},
   projectShield: {},
+  localtonet: {},
 };

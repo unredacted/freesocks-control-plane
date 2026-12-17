@@ -52,6 +52,7 @@ import type * as deliveryRefusals from "../deliveryRefusals.js";
 import type * as dnsRecordMarks from "../dnsRecordMarks.js";
 import type * as donations from "../donations.js";
 import type * as edgeAdmin from "../edgeAdmin.js";
+import type * as edgeAgentTokens from "../edgeAgentTokens.js";
 import type * as edgeAttribution from "../edgeAttribution.js";
 import type * as edgeAudiences from "../edgeAudiences.js";
 import type * as edgeClientCheck from "../edgeClientCheck.js";
@@ -194,6 +195,7 @@ import type * as lib_edgeProtocolIds from "../lib/edgeProtocolIds.js";
 import type * as lib_edgeProviderIds from "../lib/edgeProviderIds.js";
 import type * as lib_edges_accountSettings from "../lib/edges/accountSettings.js";
 import type * as lib_edges_addressNames from "../lib/edges/addressNames.js";
+import type * as lib_edges_agentCommand from "../lib/edges/agentCommand.js";
 import type * as lib_edges_assignedLocation from "../lib/edges/assignedLocation.js";
 import type * as lib_edges_assignment from "../lib/edges/assignment.js";
 import type * as lib_edges_audience from "../lib/edges/audience.js";
@@ -314,6 +316,7 @@ import type * as lib_edges_providers_gcore from "../lib/edges/providers/gcore.js
 import type * as lib_edges_providers_gcoreDdos from "../lib/edges/providers/gcoreDdos.js";
 import type * as lib_edges_providers_gcoreHttp from "../lib/edges/providers/gcoreHttp.js";
 import type * as lib_edges_providers_http from "../lib/edges/providers/http.js";
+import type * as lib_edges_providers_localtonet from "../lib/edges/providers/localtonet.js";
 import type * as lib_edges_providers_optionTable from "../lib/edges/providers/optionTable.js";
 import type * as lib_edges_providers_options from "../lib/edges/providers/options.js";
 import type * as lib_edges_providers_ovh from "../lib/edges/providers/ovh.js";
@@ -591,6 +594,7 @@ declare const fullApi: ApiFromModules<{
   dnsRecordMarks: typeof dnsRecordMarks;
   donations: typeof donations;
   edgeAdmin: typeof edgeAdmin;
+  edgeAgentTokens: typeof edgeAgentTokens;
   edgeAttribution: typeof edgeAttribution;
   edgeAudiences: typeof edgeAudiences;
   edgeClientCheck: typeof edgeClientCheck;
@@ -733,6 +737,7 @@ declare const fullApi: ApiFromModules<{
   "lib/edgeProviderIds": typeof lib_edgeProviderIds;
   "lib/edges/accountSettings": typeof lib_edges_accountSettings;
   "lib/edges/addressNames": typeof lib_edges_addressNames;
+  "lib/edges/agentCommand": typeof lib_edges_agentCommand;
   "lib/edges/assignedLocation": typeof lib_edges_assignedLocation;
   "lib/edges/assignment": typeof lib_edges_assignment;
   "lib/edges/audience": typeof lib_edges_audience;
@@ -853,6 +858,7 @@ declare const fullApi: ApiFromModules<{
   "lib/edges/providers/gcoreDdos": typeof lib_edges_providers_gcoreDdos;
   "lib/edges/providers/gcoreHttp": typeof lib_edges_providers_gcoreHttp;
   "lib/edges/providers/http": typeof lib_edges_providers_http;
+  "lib/edges/providers/localtonet": typeof lib_edges_providers_localtonet;
   "lib/edges/providers/optionTable": typeof lib_edges_providers_optionTable;
   "lib/edges/providers/options": typeof lib_edges_providers_options;
   "lib/edges/providers/ovh": typeof lib_edges_providers_ovh;

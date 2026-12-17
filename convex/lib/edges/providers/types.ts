@@ -204,7 +204,20 @@ export interface ProjectShieldConfig {
   /** Present once the referenced DNS account is resolved (edgeProviderOps.loadAdapter). */
   dns?: DnsZoneConfig;
 }
+/**
+ * LocalToNet TCP tunnels: one LocalToNet server (the location) whose public
+ * host and port forward to an agent running ON the node. `agentToken`: the
+ * origin's agent token on this account, when FCP holds one (edgeAgentTokens,
+ * resolved by `edgeProviderOps.loadAdapter` for an edge's calls).
+ */
+export interface LocaltonetConfig {
+  type: 'localtonet';
+  apiKey: string;
+  serverCode: string;
+  agentToken?: { name: string; token: string };
+}
 export type EdgeProviderConfig =
+  | LocaltonetConfig
   | ProjectShieldConfig
   | GandiConfig
   | GcoreConfig
@@ -261,6 +274,10 @@ export type ResourceKind =
   | 'create_ddos_profile'
   /** Spectrum: the relay Worker a Spectrum application forwards to (cloudflareSpectrum.ts). */
   | 'create_worker'
+  /** LocalToNet: the origin's agent token (shared by its tunnels, never an edge's own resource). */
+  | 'create_agent_token'
+  /** LocalToNet: naming and starting the TCP tunnel (`create_lb` makes it; localtonet.ts). */
+  | 'start_tunnel'
   // L7 (CDN) kinds
   | 'create_dns_record'
   | 'create_origin_rule'
@@ -342,8 +359,17 @@ export interface EdgeReadiness {
 }
 
 export type StepOutcome =
-  /** The call completed; every child it created is listed. */
-  | { status: 'done'; resources: ChildResource[]; addresses?: Addresses }
+  /**
+   * The call completed; every child it created is listed. `agentToken`: a
+   * secret the provider showed once (capability `nodeAgent`): the ops layer
+   * stores it (edgeAgentTokens) and strips it before the outcome goes on.
+   */
+  | {
+      status: 'done';
+      resources: ChildResource[];
+      addresses?: Addresses;
+      agentToken?: { name: string; token: string };
+    }
   /**
    * The call failed after creating some children (all listed). `refused`: the
    * provider answered and refused what FCP built (a configuration that does
@@ -389,6 +415,11 @@ export interface EdgeDescription {
   resources?: ChildResource[];
   /** L7 adapters: DNS and certificate readiness (state is `active` only when both are ready). */
   readiness?: EdgeReadiness;
+  /**
+   * The public port the provider gave the edge, for a provider that picks it
+   * (LocalToNet): recorded as the edge's port, which members dial.
+   */
+  edgePort?: number;
 }
 
 /**

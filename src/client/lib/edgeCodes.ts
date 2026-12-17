@@ -1047,6 +1047,12 @@ const COPY = {
       "A front's certificate waits on a change outside FCP, such as a CAA or validation record in the DNS zone.",
     fix: 'Open it to see what the certificate waits on.',
   },
+  agent_waiting: {
+    label: 'Waiting for the node',
+    explain:
+      'A new tunnel is made, but the agent on its node is not running yet, so nothing reaches the node through it.',
+    fix: 'Open the address and run the command it shows on the node.',
+  },
   provisioned: {
     label: 'Address made',
     explain: 'The provider made the new address. FCP checks it next.',
@@ -1718,6 +1724,50 @@ const COPY = {
     label: 'Hostname outside the zone',
     explain: "The hostname is not one label under this location's zone.",
     fix: 'List hostnames like name.example.org, directly under the zone.',
+  },
+  // LocalToNet tunnels (providers/localtonet.ts): a tunnel served by an agent on the node.
+  agent_not_connected: {
+    label: 'Waiting for the node',
+    explain:
+      'The tunnel is made, but the LocalToNet agent on the node is not connected, so nothing reaches the node through it yet.',
+    fix: 'Open the address and run the command it shows on the node. A node needs it once.',
+  },
+  port_not_assigned: {
+    label: 'No port yet',
+    explain: 'LocalToNet has not given the tunnel its public port yet.',
+    fix: 'Wait a minute. If it stays, check the tunnel in the LocalToNet dashboard.',
+  },
+  port_not_reserved: {
+    label: 'Port not kept',
+    explain:
+      'The tunnel keeps no fixed public port, so it would get a new one each time the agent restarts.',
+    fix: 'Add balance to the LocalToNet account (a tunnel made on the free plan never keeps its port), then replace the address.',
+  },
+  tunnel_stopped: {
+    label: 'Tunnel stopped',
+    explain:
+      'The tunnel was stopped at LocalToNet. LocalToNet stops tunnels when the balance runs out.',
+    fix: 'Add balance to the LocalToNet account, then replace the address.',
+  },
+  tunnel_not_started: {
+    label: 'Tunnel not started',
+    explain: 'The tunnel is made but not started yet.',
+    fix: 'Wait for the next step.',
+  },
+  agent_token_missing: {
+    label: 'No node token',
+    explain: 'FCP holds no LocalToNet token for this node yet, so it cannot make the tunnel.',
+    fix: 'Try again: the first step makes the token.',
+  },
+  agent_token_unkept: {
+    label: 'Token not kept',
+    explain: 'LocalToNet made a token but FCP had nowhere to keep it.',
+    fix: 'Try again. Delete unused fcp-agent tokens in the LocalToNet dashboard.',
+  },
+  address_unknown: {
+    label: 'No address yet',
+    explain: 'LocalToNet has not said which public address the tunnel is on.',
+    fix: 'Wait a minute. If it stays, check the tunnel in the LocalToNet dashboard.',
   },
   // --- published pool (reserved allocation, capacity, rebalance) -------------------------
   pool_full: {
@@ -3196,6 +3246,8 @@ const AUDIT_ACTION_LABELS: Record<string, string> = {
   'admin.edge.provision': 'Address requested',
   'admin.edge.test_provision': 'Test address requested',
   'admin.edge.ddos.change': 'DDoS protection changed',
+  'edge.agent_token_made': 'Node agent token made',
+  'admin.edge.agent_command_revealed': 'Node agent command shown',
   'admin.edge.publish': 'Put in use requested',
   'admin.edge.rotate': 'Replacement requested',
   'admin.edge.burn': 'Replacement requested (blocked)',

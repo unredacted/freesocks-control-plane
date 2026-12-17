@@ -419,6 +419,7 @@ export async function reconcile(ctx: ActionCtx): Promise<ReconcileReport> {
             // L7 adapters report DNS + certificate readiness; the `front`
             // dimension follows the stored qualification, not the adapter.
             readiness: desc.readiness,
+            ...(desc.edgePort !== undefined ? { edgePort: desc.edgePort } : {}),
           });
           report.described++;
           if (rec?.dropped) report.dropped++;

@@ -52,6 +52,7 @@ import type {
   FastlyConfig,
   GcoreConfig,
   Ledger,
+  LocaltonetConfig,
   LedgerResource,
   OvhConfig,
   ResourceStep,
@@ -100,6 +101,7 @@ import {
   projectShieldProvider,
 } from './projectShield';
 import { fakeEdgeOne } from '../testing/fakeEdgeOne';
+import { localtonetProvider } from './localtonet';
 import { __setGandiNsLookup, gandiDnsClient } from './dns/gandiDns';
 import { readFileSync } from 'node:fs';
 import ovhCatalog from './fixtures/pricing/ovh_public_cloud_catalog_lb.json';
@@ -3085,6 +3087,202 @@ describe('wire contract: projectShield', () => {
     expect(text).not.toContain(KEY);
     expect(text).not.toContain(ORIGIN_IP);
     expect(text).not.toContain('projectshield.withgoogle.com');
+  });
+});
+
+// --- localtonet --------------------------------------------------------------------------
+
+describe('wire contract: localtonet', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  const AGENT_TOKEN = 'SECRETAGENTTOKEN0123456789abcdefg';
+  const cfg: LocaltonetConfig = {
+    type: 'localtonet',
+    apiKey: 'SECRET_LOCALTONET_KEY',
+    serverCode: 'DE',
+  };
+  const spec: EdgeSpec = {
+    name: 'fcp-relay-o2-cafebabe',
+    listeners: [{ edgePort: 443, members: [{ address: ORIGIN_IP, port: 443 }] }],
+  };
+  const tpl = localtonetProvider.templateSchema.parse({}) as never;
+  const PUBLIC = '203.0.113.70';
+
+  // Shapes from https://localtonet.com/swagger/v2/swagger.json (TunnelModel,
+  // AuthTokenModel, AvailableServerModel), read 2026-12-16.
+  const TUNNEL = {
+    id: 4242,
+    title: spec.name,
+    authTokenName: 'fcp-agent-o2',
+    authToken: AGENT_TOKEN,
+    url: `de.localto.net:30443`,
+    serverDomain: 'de.localto.net',
+    serverIp: PUBLIC,
+    serverPort: 30443,
+    isReserved: true,
+    clientIp: '127.0.0.1',
+    clientPort: 443,
+    protocolType: 'TCP',
+    status: 1,
+    connectionStatus: true,
+    createDate: '2026-12-16T10:00:00Z',
+    authenticationPassword: 'SECRET_BASIC',
+  };
+
+  const route = (c: Captured): Response => {
+    const p = c.path;
+    if (p === '/api/v2/auth-tokens')
+      return c.method === 'POST'
+        ? jsonRes(AGENT_TOKEN, 201)
+        : jsonRes([{ id: 7, name: 'fcp-agent-o2', clientIsOnline: true }]);
+    if (p === '/api/v2/servers')
+      return jsonRes([{ serverCode: 'DE', serverName: 'Germany', serverDomain: 'de.localto.net' }]);
+    if (p === '/api/v2/tunnels/tcp-udp') return jsonRes(TUNNEL, 201);
+    if (p === '/api/v2/tunnels') return jsonRes([TUNNEL]);
+    if (p === '/api/v2/tunnels/4242')
+      return c.method === 'DELETE' ? new Response(null, { status: 204 }) : jsonRes(TUNNEL);
+    if (p.startsWith('/api/v2/tunnels/4242/')) return new Response(null, { status: 204 });
+    return jsonRes({ title: 'Not Found', status: 404 }, 404);
+  };
+
+  test('the lifecycle stays inside the contract and exercises all of it', async () => {
+    const stub = mockFetch(route);
+    await localtonetProvider.testCredentials(cfg);
+    await localtonetProvider.listRegions!(cfg);
+    await localtonetProvider.discoverOptions!(partial(cfg));
+
+    let ledger: Ledger = { steps: [], resources: [] };
+    const steps = localtonetProvider.planProvision(cfg, spec, tpl);
+    expect(steps.map((s) => s.kind)).toEqual(['create_agent_token', 'create_lb', 'start_tunnel']);
+    // The first step makes the token; the ops layer keeps it and the next calls carry it.
+    const first = await localtonetProvider.runStep(cfg, steps[0]!, spec, tpl, ledger);
+    expect(first).toMatchObject({
+      status: 'done',
+      resources: [],
+      agentToken: { name: expect.stringMatching(/^fcp-agent-o2-[0-9a-f]{6}$/), token: AGENT_TOKEN },
+    });
+    ledger = apply(ledger, steps[0]!, first);
+    const kept: LocaltonetConfig = {
+      ...cfg,
+      agentToken: { name: 'fcp-agent-o2', token: AGENT_TOKEN },
+    };
+    // Run again with the token kept: it is looked for, never made twice.
+    expect(await localtonetProvider.runStep(kept, steps[0]!, spec, tpl, ledger)).toEqual({
+      status: 'done',
+      resources: [],
+    });
+    for (const step of steps.slice(1)) {
+      const out = await localtonetProvider.runStep(kept, step, spec, tpl, ledger);
+      ledger = apply(ledger, step, out);
+    }
+    for (const step of steps) await localtonetProvider.discover(kept, step, spec, ledger, 1);
+
+    expect(await localtonetProvider.describe(kept, ledger)).toEqual({
+      state: 'active',
+      addresses: { v4: PUBLIC },
+      health: 'unknown',
+      edgePort: 30443,
+    });
+    const inspected = await localtonetProvider.inspect(kept, ledger);
+    expect(JSON.stringify(inspected)).not.toContain(AGENT_TOKEN);
+    expect(JSON.stringify(inspected)).not.toContain('SECRET_BASIC');
+    await localtonetProvider.inventory(kept);
+    expect(await localtonetProvider.plans!(kept)).toMatchObject([
+      { size: 'tunnel', perMonth: 2, currency: 'USD', traffic: { kind: 'unlimited' } },
+    ]);
+    expect(await destroyAll(localtonetProvider as never, kept as never, ledger)).toEqual(['lb']);
+
+    expectContractCovered('localtonet', fromCaptured(stub.calls));
+    expect(stub.calls.every((c) => c.headers.authorization === `Bearer ${cfg.apiKey}`)).toBe(true);
+    expect(stub.calls.every((c) => c.redirect === 'manual')).toBe(true);
+    const create = stub.calls.find((c) => c.path === '/api/v2/tunnels/tcp-udp')!;
+    // TCP, the location's server, the listener's port on the node's loopback, the origin's token.
+    expect(create.body).toEqual({
+      authToken: AGENT_TOKEN,
+      serverCode: 'DE',
+      protocolType: 3,
+      ip: '127.0.0.1',
+      port: 443,
+    });
+  });
+
+  test('a lost tunnel create is found by its token and port, never made again', async () => {
+    const kept: LocaltonetConfig = {
+      ...cfg,
+      agentToken: { name: 'fcp-agent-o2', token: AGENT_TOKEN },
+    };
+    const [, tunnelStep] = localtonetProvider.planProvision(kept, spec, tpl);
+    const startedAt = Date.parse('2026-12-16T09:59:30Z');
+    const ledger: Ledger = {
+      steps: [
+        {
+          stepId: 'tunnel',
+          kind: 'create_lb',
+          resourceName: spec.name,
+          state: 'unresolved',
+          attempt: 1,
+          startedAt,
+        },
+      ],
+      resources: [],
+    };
+    const untitled = { ...TUNNEL, title: null };
+    const stub = mockFetch((c) => (c.path === '/api/v2/tunnels' ? jsonRes([untitled]) : route(c)));
+    expect(await localtonetProvider.discover(kept, tunnelStep!, spec, ledger, 1)).toMatchObject({
+      status: 'found',
+      resources: [{ kind: 'lb', resourceId: '4242' }],
+    });
+    stub.route((c) =>
+      c.path === '/api/v2/tunnels' ? jsonRes([untitled, { ...untitled, id: 4243 }]) : route(c),
+    );
+    expect((await localtonetProvider.discover(kept, tunnelStep!, spec, ledger, 1)).status).toBe(
+      'ambiguous',
+    );
+    // No tunnel at all: the list answers 404, which is an empty list (unresolved on a first look).
+    stub.route(() => jsonRes({ title: 'Not Found' }, 404));
+    expect((await localtonetProvider.discover(kept, tunnelStep!, spec, ledger, 1)).status).toBe(
+      'unresolved',
+    );
+    expect(stub.calls.filter((c) => c.method === 'POST')).toHaveLength(0);
+    expectDeclared('localtonet', fromCaptured(stub.calls));
+  });
+
+  test('errors and refusals carry neither the key nor the agent token', async () => {
+    const kept: LocaltonetConfig = {
+      ...cfg,
+      agentToken: { name: 'fcp-agent-o2', token: AGENT_TOKEN },
+    };
+    mockFetch(() =>
+      jsonRes(
+        { title: `bad token ${AGENT_TOKEN} key ${cfg.apiKey} ${ORIGIN_IP}`, status: 400 },
+        400,
+      ),
+    );
+    const [, tunnelStep] = localtonetProvider.planProvision(kept, spec, tpl);
+    const out = await localtonetProvider.runStep(kept, tunnelStep!, spec, tpl, {
+      steps: [],
+      resources: [],
+    });
+    expect(out).toMatchObject({ status: 'partial', refused: true, code: 'create_refused' });
+    expect(JSON.stringify(out)).not.toContain(AGENT_TOKEN);
+    expect(JSON.stringify(out)).not.toContain('SECRET_');
+    expect(JSON.stringify(out)).not.toContain(ORIGIN_IP);
+    const err = await caught(() =>
+      localtonetProvider.describe(kept, {
+        steps: [],
+        resources: [
+          {
+            stepId: 'tunnel',
+            kind: 'lb',
+            resourceId: '4242',
+            ownership: 'created',
+            deleteState: 'present',
+          },
+        ],
+      }),
+    );
+    expect(errorBlob(err)).not.toContain(AGENT_TOKEN);
+    expect(errorBlob(err)).not.toContain('SECRET_');
   });
 });
 

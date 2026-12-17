@@ -718,6 +718,10 @@ export const AUDIT_PAYLOAD_ALLOWLIST: Readonly<Record<string, readonly string[]>
   'edge.live.pulled': ['edgeId', 'accountId'],
   // An edge's DDoS protection turned on, off or removed: never the template's name.
   'admin.edge.ddos.change': ['edgeId', 'accountId', 'action', 'state', 'profileTemplateSet', 'bgp'],
+  // A node agent's token (capability `nodeAgent`): made, or its command shown
+  // unmasked. The token's name only, never its value.
+  'edge.agent_token_made': ['edgeId', 'accountId', 'name', 'replaced'],
+  'admin.edge.agent_command_revealed': ['edgeId', 'accountId', 'tokenName'],
   'admin.edge.config.change': ['changedKeys'],
   'admin.edge.maintenance': ['frozen', 'reason'],
   // The explicit bootstrap provision from a tested but unqualified account.

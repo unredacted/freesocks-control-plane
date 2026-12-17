@@ -273,6 +273,13 @@ export function mapEdgeAdmin(
     nameBlocks: names?.nameBlocks ?? [],
     destroyAttempts: e.destroyAttempts,
     failure: e.failure ?? null,
+    waiting: e.waiting
+      ? {
+          step: e.waiting.step,
+          code: e.waiting.code,
+          since: new Date(e.waiting.since).toISOString(),
+        }
+      : null,
     burnedAt: e.burnedAt ? new Date(e.burnedAt).toISOString() : null,
     drainUntil: e.drainUntil ? new Date(e.drainUntil).toISOString() : null,
     // A drained L7 front held up for apps that have not refreshed (counts only).
@@ -828,11 +835,28 @@ export const recordDescribe = internalMutation({
      * like a step's; null clears it. Absent leaves it as it is.
      */
     waiting: v.optional(v.union(v.null(), v.object({ step: v.string(), code: v.string() }))),
+    /**
+     * The public port the provider gave the edge (a provider that picks it,
+     * LocalToNet). An ACTIVE describe of a one-listener edge records it as
+     * that listener's edge port: what members dial and what an operator's
+     * test confirmed (a new port is a new endpoint to test).
+     */
+    edgePort: v.optional(v.number()),
   },
   handler: async (ctx, a) => {
     const edge = await ctx.db.get(a.edgeId);
     if (!edge) return null;
     const now = Date.now();
+    const listenersNext =
+      a.state === 'active' &&
+      a.edgePort !== undefined &&
+      Number.isInteger(a.edgePort) &&
+      a.edgePort >= 1 &&
+      a.edgePort <= 65535 &&
+      edge.listeners.length === 1 &&
+      edge.listeners[0]!.edgePort !== a.edgePort
+        ? [{ ...edge.listeners[0]!, edgePort: a.edgePort }]
+        : null;
     const known = new Set(edge.resources.map((r) => `${r.kind}:${r.resourceId}`));
     const added: Resource[] = [];
     for (const r of a.resources ?? []) {
@@ -925,6 +949,7 @@ export const recordDescribe = internalMutation({
       health: a.health as Edge['health'],
       lastHealthAt: now,
       ...(resources !== edge.resources ? { resources } : {}),
+      ...(listenersNext ? { listeners: listenersNext } : {}),
       goneObservations: acted || !gone ? undefined : goneObservations,
       addressLossObservations: keepKnown ? addressLossObservations : undefined,
       // `front` is not the adapter's to judge (DNS existence is not a working

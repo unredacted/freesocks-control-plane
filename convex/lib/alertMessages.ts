@@ -531,6 +531,13 @@ function wordsFor(s: AlertSource, now: number): Words | null {
         next: spares > 0 ? 'Test a spare from the node page.' : 'Add a spare and test it.',
       };
     }
+    case 'agent_waiting':
+      return {
+        headline: 'Tunnel waits for its agent',
+        subject: node,
+        what: `A new tunnel is made but nothing serves it on the node yet${because(s.code)}.`,
+        next: 'Open the address and run the command it shows on the node.',
+      };
     case 'certificate_waiting': {
       if (s.relaySlug)
         return {

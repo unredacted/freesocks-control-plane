@@ -126,6 +126,18 @@ export const PROVIDER_FIELDS: Record<EdgeProviderId, ProviderField[]> = {
       required: true,
     },
   ],
+  localtonet: [
+    {
+      key: 'serverCode',
+      label: 'Server',
+      kind: 'select',
+      step: 'placement',
+      location: true,
+      from: 'regions',
+      required: true,
+      help: 'Where the public address is. Members dial this server, which forwards to the agent on the node.',
+    },
+  ],
   scaleway: [
     {
       key: 'accessKey',
@@ -591,6 +603,8 @@ export const CREDENTIAL_HELP: Partial<Record<EdgeProviderId, string>> = {
     "The API key from the site's API Control page in the Project Shield dashboard, with API usage switched on. Before adding the account, set up the site there by hand: point it at this node's address, each hostname is added to the site with the ownership record the dashboard shows, and reCAPTCHA is off. FCP cannot do any of that: it only writes each front's address records and checks that the site serves the name.",
   cloudflareSpectrum:
     "A user or account API token with Zone Read and Zone Settings Edit (Spectrum) on the zones, and Workers Scripts Edit on their account. A Cloudflare CDN account can share its token: give that token these permissions too and choose that account as this one's token. Each zone must be on Pro or Business: a Free zone cannot take a Worker application.",
+  localtonet:
+    'The API key from the LocalToNet dashboard (API Key card). The account needs a balance: a tunnel made on the free plan stops after 30 minutes and never keeps its port. FCP makes one agent token per node and shows the command to run on the node.',
   cloudfront:
     'An access key of a dedicated IAM user. Its policy allows cloudfront:CreateDistribution, GetDistribution, GetDistributionConfig, UpdateDistribution, DeleteDistribution, ListDistributions, CreateOriginRequestPolicy, ListOriginRequestPolicies and ListDistributionsByOriginRequestPolicyId, and acm:RequestCertificate, DescribeCertificate, ListCertificates and DeleteCertificate in us-east-1. No IAM or Lambda permissions.',
 };

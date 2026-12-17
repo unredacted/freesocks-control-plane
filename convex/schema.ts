@@ -151,6 +151,8 @@ const relayProviderCredentials = v.union(
   }),
   // A Project Shield site's own API key.
   v.object({ type: v.literal('projectShield'), apiKey: v.string() }),
+  // A LocalToNet API key (dashboard: API Key).
+  v.object({ type: v.literal('localtonet'), apiKey: v.string() }),
 );
 // Account settings: credential identifiers and intent defaults. WHERE an
 // account's edges live is never here: it is a location
@@ -222,6 +224,8 @@ const relayProviderSettings = v.union(
     siteId: v.string(),
     hostnames: v.optional(v.array(v.string())),
   }),
+  // L4 (LocalToNet TCP tunnels): nothing of its own; the server is a location.
+  v.object({ type: v.literal('localtonet') }),
 );
 // Where an edge's resources live (`lib/edges/accountSettings.ts`
 // EDGE_PLACEMENT_SCHEMAS validates every new one). A CDN front's keys are
@@ -290,6 +294,8 @@ const relayEdgePlacement = v.union(
     ipv4: v.string(),
     ipv6: v.optional(v.string()),
   }),
+  // The LocalToNet server a tunnel's public host and port are on.
+  v.object({ type: v.literal('localtonet'), serverCode: v.string() }),
 );
 // Layers an edge can be: an L4 forwarder (address = IP literal) or an L7 CDN
 // front (address = hostname). Absent on rows written before L7 = l4.
@@ -2452,6 +2458,24 @@ export default defineSchema({
     .index('by_backend_server', ['backendServerId'])
     .index('by_node', ['backendServerId', 'nodeName'])
     .index('by_enabled', ['enabled']),
+
+  // The agent token of a provider whose fronts are served by an agent on the
+  // node (capability `nodeAgent`, LocalToNet; docs/edges.md § "LocalToNet
+  // tunnels"): one per account and origin, made with the origin's first
+  // tunnel, shared by every later tunnel of that origin on the account. The
+  // provider shows the raw value only once, when it is made, so FCP keeps it
+  // here. A SECRET: never in a view, a log or an audit row; only the sealed
+  // agent-command answer carries it, masked unless the operator reveals it.
+  edgeAgentTokens: defineTable({
+    accountId: v.id('edgeProviderAccounts'),
+    relayId: v.id('relays'),
+    // The token's name at the provider (`fcp-agent-<origin>`), never secret.
+    name: v.string(),
+    token: v.string(),
+    createdAt: v.number(),
+  })
+    .index('by_account_relay', ['accountId', 'relayId'])
+    .index('by_relay', ['relayId']),
 
   // Temporary test credentials (docs/edges.md § "Publication", the test link):
   // a durable obligation to remove a backend user FCP minted for a test. The

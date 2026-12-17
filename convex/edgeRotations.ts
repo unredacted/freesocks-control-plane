@@ -164,7 +164,7 @@ import {
   type ProvisionIntent,
 } from './lib/edges/intent';
 import { qualificationBinding, qualificationVerdict } from './lib/edges/frontCheck/binding';
-import { isL7CertificateCode } from '../src/shared/contracts/edgeCodes';
+import { isAgentWaitCode, isL7CertificateCode } from '../src/shared/contracts/edgeCodes';
 import {
   edgeLayerOf,
   edgeRoleOf,
@@ -5291,8 +5291,13 @@ async function phaseProvisioning(ctx: ActionCtx, c: Ctx) {
     // (a Cloudflare zone's edge certificate) is kept on the edge like a
     // step's wait: logged once per change, raised, and the reason a timeout
     // ends with.
+    // An edge served by an agent on the node waits for it the same way
+    // (`agent_not_connected`: the operator has not started it yet), so the
+    // admin shows the command and a timeout names the agent, not the clock.
     const certificateWait =
       desc.state === 'pending' && isL7CertificateCode(desc.code) ? desc.code : null;
+    const agentWait = desc.state === 'pending' && isAgentWaitCode(desc.code) ? desc.code : null;
+    const heldBy = certificateWait ?? agentWait;
     await ctx.runMutation(internal.edges.recordDescribe, {
       edgeId: edge._id,
       state: desc.state,
@@ -5300,7 +5305,8 @@ async function phaseProvisioning(ctx: ActionCtx, c: Ctx) {
       health: desc.health,
       resources: desc.resources,
       readiness: desc.readiness,
-      waiting: certificateWait ? { step: 'certificate', code: certificateWait } : null,
+      ...(desc.edgePort !== undefined ? { edgePort: desc.edgePort } : {}),
+      waiting: heldBy ? { step: certificateWait ? 'certificate' : 'agent', code: heldBy } : null,
     });
     if (desc.state === 'error' || desc.state === 'gone') {
       await advanceCall(ctx, r._id, sv, {
@@ -5324,9 +5330,7 @@ async function phaseProvisioning(ctx: ActionCtx, c: Ctx) {
       type: 'progress',
       delayMs: poll,
       countPoll: true,
-      ...(certificateWait && certificateWait !== (edge.waiting?.code ?? null)
-        ? { waitCode: certificateWait }
-        : {}),
+      ...(heldBy && heldBy !== (edge.waiting?.code ?? null) ? { waitCode: heldBy } : {}),
     });
     return;
   }
@@ -5798,6 +5802,7 @@ async function phaseVerifying(ctx: ActionCtx, c: Ctx) {
       health: desc.health,
       resources: desc.resources,
       readiness: desc.readiness,
+      ...(desc.edgePort !== undefined ? { edgePort: desc.edgePort } : {}),
     });
     if (desc.state === 'gone' || desc.state === 'error') {
       await advanceCall(ctx, r._id, sv, {

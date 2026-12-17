@@ -41,6 +41,7 @@ jobs:
           - edgeone
           - cloudflareSpectrum
           - projectShield
+          - localtonet
     steps:
       - uses: actions/checkout@v7
       # Same single source of truth as ci.yml: Bun from package.json.
