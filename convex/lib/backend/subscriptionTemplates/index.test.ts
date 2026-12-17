@@ -14,7 +14,13 @@ import {
   type TemplateFamily,
 } from './index';
 import { CLASH_YAML } from './CLASH';
-import { TEMPLATE_DNS_DEFAULTS, type TemplateDns } from './dns';
+import {
+  NODE_RESOLVER_PLACEHOLDER,
+  TEMPLATE_DNS_DEFAULTS,
+  sameTemplateDns,
+  viaNodeResolver,
+  type TemplateDns,
+} from './dns';
 import { LOCAL_NETWORK_V4, LOCAL_NETWORK_V6 } from './localNetwork';
 import { MIHOMO_YAML } from './MIHOMO';
 import { SINGBOX_JSON, singboxTemplate } from './SINGBOX';
@@ -154,6 +160,32 @@ describe('DNS in the templates', () => {
     expect(await sha256Hex(CLASH_YAML)).toBe(
       '08a21af14a31aaabe167405c7da5d9e1e9f69b1083e0c544531f8fe53f8c177a',
     );
+  });
+
+  test('where the nodes answer DNS, every template names the placeholder, sing-box in plain DNS', async () => {
+    const via = viaNodeResolver();
+    expect(via).toEqual({ tunnel: '192.0.2.53', viaNode: true });
+    for (const f of ['MIHOMO', 'STASH'] as const)
+      expect(yamlDns(f, via).nameserver).toEqual([NODE_RESOLVER_PLACEHOLDER]);
+    const sb = subscriptionTemplates(via).SINGBOX;
+    if (sb.kind !== 'json') throw new Error('SINGBOX is not JSON');
+    const servers = (sb.body as Singbox).dns.servers;
+    expect(servers[0]).toEqual({
+      type: 'udp',
+      tag: 'tunnel-dns',
+      server: '192.0.2.53',
+      detour: '→ Remnawave',
+    });
+    // Everywhere else it stays DNS over TLS to the setting.
+    const plain = subscriptionTemplates(TEMPLATE_DNS_DEFAULTS).SINGBOX;
+    if (plain.kind !== 'json') throw new Error('SINGBOX is not JSON');
+    expect((plain.body as Singbox).dns.servers[0]!.type).toBe('tls');
+    // A different template on such a backend (re-synced), the same old Clash body.
+    const a = await shippedTemplateHashes(TEMPLATE_DNS_DEFAULTS);
+    const b = await shippedTemplateHashes(via);
+    for (const f of ['SINGBOX', 'MIHOMO', 'STASH'] as const) expect(b[f]).not.toBe(a[f]);
+    expect(b.CLASH).toBe(a.CLASH);
+    expect(sameTemplateDns(via, { tunnel: '192.0.2.53' })).toBe(false);
   });
 
   test('no template names a resolver for the member’s own network', () => {

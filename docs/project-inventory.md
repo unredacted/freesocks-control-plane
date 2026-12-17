@@ -529,8 +529,10 @@ report new issues via [`SECURITY.md`](../SECURITY.md).)
   without it never passes machine verification. Written through the ledger with the logging
   posture; hourly `node-resolver` cron. Card: Settings → Backends → Node DNS
   (`GET …/admin/servers/config/resolver`, `PATCH …/config/resolver/backends/{id}`, audited
-  `admin.resolver.backend`). **DORMANT by default.** See docs/servers.md "The node-local DNS
-  resolver".
+  `admin.resolver.backend`). While on (and the block is seen on the profile), that backend's
+  templates name the placeholder `192.0.2.53` (plain DNS) instead of the tunnel resolver; Off
+  drains for 7 days before the node rule is stripped. **DORMANT by default.** See
+  docs/servers.md "The node-local DNS resolver".
 - **Self-hosted Cap captcha** (`convex/lib/captcha.ts` + `src/client/components/CapWidget.svelte`):
   proof-of-work CAPTCHA gating free issuance + account login. Replaced Cloudflare Turnstile (W1)
   — the widget is bundled from npm and challenge traffic is same-origin (Caddy `/cap` → the `cap`

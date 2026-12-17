@@ -19,6 +19,8 @@ function backend(over: Partial<Backend>): Backend {
     name: 'b',
     slug: over.name ?? 'b',
     state: 'off',
+    drainUntil: null,
+    templatesViaNode: false,
     setUp: true,
     nodes: [],
     attention: [],
@@ -28,7 +30,15 @@ function backend(over: Partial<Backend>): Backend {
 }
 
 function view(backends: Backend[], manageEnabled = true): ResolverView {
-  return { address: '127.0.0.1', port: 53, revision: 1, manageEnabled, backends };
+  return {
+    address: '127.0.0.1',
+    port: 53,
+    placeholder: '192.0.2.53',
+    drainMs: 7 * 86_400_000,
+    revision: 1,
+    manageEnabled,
+    backends,
+  };
 }
 
 let app: ReturnType<typeof mountWithQuery> | null = null;
@@ -87,12 +97,32 @@ describe('NodeResolverCard', () => {
           state: 'active',
           nodes: [{ name: 'birch', state: 'waiting', verifiedAt: null }],
           attention: ['birch'],
+          templatesViaNode: true,
           profiles: [{ state: 'applied', carried: true, reason: null, updatedAt: 0 }],
         }),
       ]),
     );
     expect(text).toContain('birch: resolver not confirmed.');
     expect(text).toContain('In the config: DNS goes to each node.');
+    expect(text).toContain('App configs send DNS to 192.0.2.53, which only the nodes answer.');
+  });
+
+  test('draining reads as Off, says until when, and offers to take it out now', () => {
+    const text = mount(
+      view([
+        backend({
+          name: 'west',
+          state: 'draining',
+          drainUntil: Date.UTC(2026, 11, 24, 12),
+          profiles: [{ state: 'applied', carried: true, reason: null, updatedAt: 0 }],
+        }),
+      ]),
+    );
+    expect(button('Off', 'west')?.getAttribute('aria-pressed')).toBe('true');
+    expect(button('On', 'west')?.disabled).toBe(false);
+    expect(button('Take it out now', 'west')).toBeDefined();
+    expect(text).toContain('App configs name the usual resolver again');
+    expect(text).toContain('for apps that have not refreshed yet');
   });
 
   test('a refused profile says why, in words', () => {

@@ -64,7 +64,8 @@
     <CardDescription>
       Apps find a server with the device’s own DNS: the configs name no resolver for the member’s
       network. The one resolver set here is asked through the tunnel. A change updates every backend
-      within a few minutes and reaches a member the next time their app refreshes.
+      within a few minutes and reaches a member the next time their app refreshes. A backend with
+      Node DNS on (Servers, Backends) sends this DNS to its nodes instead.
     </CardDescription>
   </CardHeader>
   <CardContent class="space-y-3 text-sm">

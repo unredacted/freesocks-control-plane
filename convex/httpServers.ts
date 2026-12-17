@@ -510,6 +510,7 @@ async function resolverRoute(
         await ctx.runMutation(internal.nodeResolver.setBackendState, {
           backendServerId: id,
           state: w.data.state,
+          immediately: w.data.immediately,
           ...actorOf(admin),
         }),
       );

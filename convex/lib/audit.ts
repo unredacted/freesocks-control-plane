@@ -347,7 +347,7 @@ export const AUDIT_PAYLOAD_ALLOWLIST: Readonly<Record<string, readonly string[]>
   'admin.egress.change': ['changedKeys', 'revision'],
   'admin.egress.backend': ['from', 'to', 'revision', 'acknowledgedUnverified'],
   // The node-local DNS resolver (convex/nodeResolver.ts): one backend's state.
-  'admin.resolver.backend': ['from', 'to', 'revision'],
+  'admin.resolver.backend': ['from', 'to', 'revision', 'drainUntil'],
   'servers.host.create': ['backendSlug', 'label', 'outcome', 'code'],
   'servers.host.update': ['backendSlug', 'label', 'outcome', 'code'],
   'servers.host.delete': ['backendSlug', 'label', 'outcome', 'code'],

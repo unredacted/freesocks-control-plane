@@ -13,7 +13,6 @@ import {
   FirewallProtocol,
   ModeSetupInput,
   ModeShape,
-  ResolverBackendState,
 } from './serverRequests';
 
 export * from './serverRequests';
@@ -79,6 +78,10 @@ export type EgressView = z.infer<typeof EgressView>;
 export const ResolverView = z.object({
   address: z.string(),
   port: z.number(),
+  /** What the templates name on a backend whose nodes answer DNS. */
+  placeholder: z.string(),
+  /** How long Off keeps the node rule for apps that have not refreshed. */
+  drainMs: z.number(),
   revision: z.number(),
   manageEnabled: z.boolean(),
   backends: z.array(
@@ -86,7 +89,11 @@ export const ResolverView = z.object({
       id: z.string(),
       name: z.string(),
       slug: z.string(),
-      state: ResolverBackendState,
+      state: z.enum(['off', 'active', 'draining']),
+      /** Draining: when the node rule is stripped. */
+      drainUntil: z.number().nullable(),
+      /** The backend's templates name the placeholder now. */
+      templatesViaNode: z.boolean(),
       setUp: z.boolean(),
       nodes: z.array(
         z.object({
@@ -96,7 +103,7 @@ export const ResolverView = z.object({
           verifiedAt: z.number().nullable(),
         }),
       ),
-      /** While active: nodes whose resolver is not confirmed. */
+      /** While DNS goes to the nodes: nodes whose resolver is not confirmed. */
       attention: z.array(z.string()),
       profiles: z.array(
         z.object({

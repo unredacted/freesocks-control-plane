@@ -16,6 +16,10 @@ import { jsonRes, mockFetch } from './lib/edges/testing/mockFetch';
 import { PRIVACY_XRAY_LOG, profilePosture } from './lib/backends/remnawave';
 import { RESOLVER_OUT, RESOLVER_RULE, carriesResolver } from './lib/backend/resolverRoute';
 import { resolverGateFor } from './nodeResolver';
+import { templateDnsFor } from './templateDns';
+import { RESOLVER_DRAIN_MS } from './lib/resolverConfig';
+import { shippedTemplateHashes } from './lib/backend/subscriptionTemplates';
+import { TEMPLATE_DNS_DEFAULTS } from './lib/backend/subscriptionTemplates/dns';
 
 const modules = import.meta.glob('./**/*.*s');
 type T = ReturnType<typeof convexTest>;
@@ -388,8 +392,12 @@ describe('node resolver writes', () => {
     ]);
     expect(panel.patches).toEqual(['p-1']);
 
-    // Off: the strip is owed, then done, and the row goes.
-    await setState(t, sid, 'off');
+    // Off right away (no drain): the strip is owed, then done, and the row goes.
+    await t.mutation(internal.nodeResolver.setBackendState, {
+      backendServerId: sid,
+      state: 'off',
+      immediately: true,
+    });
     expect((await t.run((ctx) => ctx.db.query('resolverProfiles').collect()))[0]!.state).toBe(
       'removing',
     );
@@ -479,7 +487,7 @@ describe('node resolver writes', () => {
         await ctx.db.patch(setup!._id, { state });
       });
     await setPhase('pending');
-    expect((await t.query(internal.nodeResolver.planRun, {})).targets).toEqual([]);
+    expect((await t.query(internal.nodeResolver.planRun, { now: Date.now() })).targets).toEqual([]);
     expect((await t.action(internal.nodeResolver.run, {})).rows).toEqual([]);
     expect(carriesResolver(profiles[0]!.config)).toBe(true);
     await setPhase('ready');
@@ -497,7 +505,7 @@ describe('node resolver writes', () => {
     const panel = fakePanel(profiles);
     const sid = await managed(t);
     await setState(t, sid, 'active');
-    const plan = await t.query(internal.nodeResolver.planRun, {});
+    const plan = await t.query(internal.nodeResolver.planRun, { now: Date.now() });
     // Turned off and on again between the plan and the send: the revision moved.
     await setState(t, sid, 'off');
     await setState(t, sid, 'active');
@@ -526,5 +534,175 @@ describe('node resolver writes', () => {
     expect(again.loggingChanged).toBe(true);
     expect(again.resolverChanged).toBe(false);
     expect(carriesResolver(again.config)).toBe(true);
+  });
+});
+
+describe('the templates and turning it off', () => {
+  async function onAndWritten(t: T) {
+    const profiles = [
+      { uuid: 'p-1', name: 'FreeSocks-Config', config: profileConfig() as unknown },
+    ];
+    const panel = fakePanel(profiles);
+    const sid = await managed(t);
+    return { sid, profiles, panel };
+  }
+  const dnsOf = (t: T, sid: Id<'backendServers'>) => t.run((ctx) => templateDnsFor(ctx.db, sid));
+
+  test('the placeholder only once the block is seen on the profile, and back at once on Off', async () => {
+    const t = convexTest(schema, modules);
+    const { sid, profiles } = await onAndWritten(t);
+    expect(await dnsOf(t, sid)).toEqual({ tunnel: '1.1.1.1' });
+    await setState(t, sid, 'active');
+    // On, but nothing written yet: still the setting.
+    expect(await dnsOf(t, sid)).toEqual({ tunnel: '1.1.1.1' });
+    await t.action(internal.nodeResolver.run, {});
+    expect(await dnsOf(t, sid)).toEqual({ tunnel: '192.0.2.53', viaNode: true });
+
+    // Off drains: the templates go back at once, the block stays.
+    const off = await setState(t, sid, 'off');
+    expect(off).toMatchObject({ state: 'draining', drainUntil: expect.any(Number) });
+    expect(await dnsOf(t, sid)).toEqual({ tunnel: '1.1.1.1' });
+    expect((await t.action(internal.nodeResolver.run, {})).rows).toMatchObject([
+      { outcome: 'unchanged' },
+    ]);
+    expect(carriesResolver(profiles[0]!.config)).toBe(true);
+    // While draining, the gate still holds and Off again changes nothing.
+    expect(await setState(t, sid, 'off')).toMatchObject({ state: 'draining', revision: null });
+    const b = (await t.query(internal.nodeResolver.view, {})).backends.find((x) => x.id === sid)!;
+    expect(b).toMatchObject({ state: 'draining', templatesViaNode: false });
+
+    // Past the drain, the run strips it.
+    const later = Date.now() + RESOLVER_DRAIN_MS + 1000;
+    const plan = await t.query(internal.nodeResolver.planRun, { now: later });
+    expect(plan.targets).toMatchObject([{ profileUuid: 'p-1', desired: false }]);
+  });
+
+  test('Off right away skips the drain, and On ends one', async () => {
+    const t = convexTest(schema, modules);
+    const { sid, profiles } = await onAndWritten(t);
+    await setState(t, sid, 'active');
+    await t.action(internal.nodeResolver.run, {});
+    await setState(t, sid, 'off');
+    // On again while draining: active at once, the placeholder back.
+    expect(await setState(t, sid, 'active')).toMatchObject({ state: 'active' });
+    expect(await dnsOf(t, sid)).toEqual({ tunnel: '192.0.2.53', viaNode: true });
+    // Off right away: stripped on the next run.
+    expect(
+      await t.mutation(internal.nodeResolver.setBackendState, {
+        backendServerId: sid,
+        state: 'off',
+        immediately: true,
+      }),
+    ).toMatchObject({ state: 'off' });
+    expect((await t.action(internal.nodeResolver.run, {})).rows).toMatchObject([
+      { outcome: 'written' },
+    ]);
+    expect(carriesResolver(profiles[0]!.config)).toBe(false);
+  });
+
+  test('a backend that never carried the block goes straight to off', async () => {
+    const t = convexTest(schema, modules);
+    const sid = await managed(t);
+    await setState(t, sid, 'active');
+    expect(await setState(t, sid, 'off')).toMatchObject({ state: 'off' });
+  });
+});
+
+describe('what the placeholder waits for', () => {
+  const dnsOf = (t: T, sid: Id<'backendServers'>) => t.run((ctx) => templateDnsFor(ctx.db, sid));
+  const PLACEHOLDER = { tunnel: '192.0.2.53', viaNode: true };
+
+  test('the nodes must have applied the write, not only the panel stored it', async () => {
+    const t = convexTest(schema, modules);
+    fakePanel([{ uuid: 'p-1', name: 'FreeSocks-Config', config: profileConfig() as unknown }]);
+    const sid = await managed(t);
+    const one = await roleNode(t, sid, { nodeUuid: 'n-1' });
+    await panelNode(t, sid, 'n-1');
+    await report(t, one, { ready: true, port: 53 });
+    await setState(t, sid, 'active');
+    await t.action(internal.nodeResolver.run, {});
+    const [row] = await t.run((ctx) => ctx.db.query('resolverProfiles').collect());
+    expect(row!.opId).toBeDefined();
+    // The node has not restarted on it yet: still the setting.
+    const op = await t.run((ctx) => ctx.db.get(row!.opId!));
+    expect(op!.asyncEffect).toBe('pending');
+    expect(await dnsOf(t, sid)).toEqual({ tunnel: '1.1.1.1' });
+    await t.run((ctx) => ctx.db.patch(row!.opId!, { asyncEffect: 'complete' }));
+    expect(await dnsOf(t, sid)).toEqual(PLACEHOLDER);
+  });
+
+  test('every enabled node must run the profile that carries the block', async () => {
+    const t = convexTest(schema, modules);
+    fakePanel([{ uuid: 'p-1', name: 'FreeSocks-Config', config: profileConfig() as unknown }]);
+    const sid = await managed(t);
+    // A node on another profile refuses On.
+    await t.run((ctx) =>
+      ctx.db.insert('panelNodes', {
+        backendServerId: sid,
+        nodeUuid: 'n-x',
+        name: 'node-other',
+        online: true,
+        isDisabled: false,
+        usersOnline: 0,
+        configProfileUuid: 'p-other',
+        activeInboundUuids: [],
+        tags: [],
+        observedAt: Date.now(),
+      }),
+    );
+    expect(await codeOf(setState(t, sid, 'active'))).toBe('resolver.other_profiles');
+    // Disabled, it is not counted; turned on later, the placeholder goes away.
+    const other = await t.run(async (ctx) =>
+      (await ctx.db.query('panelNodes').collect()).find((n) => n.nodeUuid === 'n-x')!,
+    );
+    await t.run((ctx) => ctx.db.patch(other._id, { isDisabled: true }));
+    await setState(t, sid, 'active');
+    await t.action(internal.nodeResolver.run, {});
+    expect(await dnsOf(t, sid)).toEqual(PLACEHOLDER);
+    await t.run((ctx) => ctx.db.patch(other._id, { isDisabled: false }));
+    expect(await dnsOf(t, sid)).toEqual({ tunnel: '1.1.1.1' });
+  });
+
+  test('the block is stripped only once the templates are confirmed back', async () => {
+    const t = convexTest(schema, modules);
+    const profiles = [
+      { uuid: 'p-1', name: 'FreeSocks-Config', config: profileConfig() as unknown },
+    ];
+    fakePanel(profiles);
+    const sid = await managed(t);
+    await setState(t, sid, 'active');
+    await t.action(internal.nodeResolver.run, {});
+    const placeholderHashes = await shippedTemplateHashes({ tunnel: '192.0.2.53', viaNode: true });
+    const setTemplates = (hashes: Record<string, string>) =>
+      t.run(async (ctx) => {
+        const setup = await ctx.db
+          .query('panelSetups')
+          .withIndex('by_server', (q) => q.eq('backendServerId', sid))
+          .unique();
+        await ctx.db.patch(setup!._id, {
+          templates: Object.entries(hashes).map(([family, hash]) => ({
+            family: family as 'SINGBOX' | 'MIHOMO' | 'STASH' | 'CLASH',
+            hash,
+            state: 'matched' as const,
+          })),
+        });
+      });
+    // The backend still holds the placeholder templates (their rollback failed).
+    await setTemplates(placeholderHashes);
+    await t.mutation(internal.nodeResolver.setBackendState, {
+      backendServerId: sid,
+      state: 'off',
+      immediately: true,
+    });
+    expect((await t.query(internal.nodeResolver.planRun, { now: Date.now() })).targets).toEqual([]);
+    // Once they are back on the setting, the strip goes ahead.
+    await setTemplates(await shippedTemplateHashes(TEMPLATE_DNS_DEFAULTS));
+    expect(
+      (await t.query(internal.nodeResolver.planRun, { now: Date.now() })).targets,
+    ).toMatchObject([{ profileUuid: 'p-1', desired: false }]);
+    expect((await t.action(internal.nodeResolver.run, {})).rows).toMatchObject([
+      { outcome: 'written' },
+    ]);
+    expect(carriesResolver(profiles[0]!.config)).toBe(false);
   });
 });
