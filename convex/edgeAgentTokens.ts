@@ -128,7 +128,12 @@ export const agentCommand = internalMutation({
     if (!target) return { state: 'no_tunnel' };
     const row = await rowFor(ctx, edge.accountId, edge.relayId);
     if (!row) return { state: 'no_token' };
-    const cmd = localtonetAgentCommand({ token: row.token, ...target, masked: !a.reveal });
+    const cmd = localtonetAgentCommand({
+      account: edge.accountId,
+      token: row.token,
+      ...target,
+      masked: !a.reveal,
+    });
     if (a.reveal)
       await writeAuditLog(ctx, {
         actorType: 'admin',

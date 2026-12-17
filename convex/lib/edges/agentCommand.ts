@@ -1,7 +1,8 @@
 /**
  * What to run ON a node so that a provider whose edges are served by an
  * agent there (capability `nodeAgent`: LocalToNet) can forward to it: a PURE
- * function of the origin's agent token and the tunnel's local target, so the
+ * function of the account, the origin's agent token and the tunnel's local
+ * target, so the
  * admin's "Run this on the node" card and, later, the node role (which could
  * take the same values from FCP's bootstrap answer and run the agent as a
  * sidecar the way it runs WARP) build the same thing. docs/edges.md
@@ -21,9 +22,26 @@
 export const LOCALTONET_AGENT_IMAGE =
   'localtonet/localtonet:9.0.0@sha256:ab7290effdf738a82adaa2d9c7f56f098356a143b24503fa13ab9440e340a4aa';
 
-/** Where the token lives on the node, and the container's name. */
-export const LOCALTONET_TOKEN_PATH = '/etc/localtonet/auth-token';
-export const LOCALTONET_CONTAINER = 'fcp-localtonet';
+/**
+ * One agent per provider account on a node: each account's token is its own,
+ * so two accounts' agents on one node must not share a token file or a
+ * container (running the second account's lines would stop the first's agent
+ * and every address it serves). Both are named by `agentKey(account)`: a short
+ * stable hash of the account's id, the same on every run.
+ */
+export const LOCALTONET_TOKEN_DIR = '/etc/localtonet';
+export const localtonetTokenPath = (key: string) => `${LOCALTONET_TOKEN_DIR}/${key}.token`;
+export const localtonetContainer = (key: string) => `fcp-localtonet-${key}`;
+
+/** FNV-1a (32 bit) of the account's id as 8 hex digits: a name, never a secret. */
+export function agentKey(account: string): string {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < account.length; i++) {
+    h ^= account.charCodeAt(i);
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  return h.toString(16).padStart(8, '0');
+}
 
 /** What stands in for the token until the operator reveals it. */
 export const AGENT_TOKEN_MASK = '<token hidden>';
@@ -32,6 +50,8 @@ export const AGENT_TOKEN_MASK = '<token hidden>';
 const TOKEN_RE = /^[A-Za-z0-9_-]{16,128}$/;
 
 export interface AgentCommandInput {
+  /** The provider account the token belongs to (its id): names the file and container. */
+  account: string;
   /** The origin's agent token (never logged). */
   token: string;
   /** The tunnel's local target on the node: what the agent dials. */
@@ -51,7 +71,8 @@ export interface AgentCommand {
 
 /**
  * The lines that put the agent on the node and keep it running. One agent per
- * token: running them again replaces the container, never adds a second. The
+ * account: running them again replaces that account's container, never adds a
+ * second, and never touches another account's. The
  * agent shares the host's network so `127.0.0.1` is the node itself.
  * Throws on a token that is not a token (it would break the shell line).
  */
@@ -61,12 +82,16 @@ export function localtonetAgentCommand(input: AgentCommandInput): AgentCommand {
     throw new Error('agent target: not an IPv4');
   if (!Number.isInteger(input.localPort) || input.localPort < 1 || input.localPort > 65535)
     throw new Error('agent target: bad port');
+  if (!input.account) throw new Error('agent account: missing');
   const token = input.masked ? AGENT_TOKEN_MASK : input.token;
+  const key = agentKey(input.account);
+  const path = localtonetTokenPath(key);
+  const name = localtonetContainer(key);
   return {
     lines: [
-      `install -d -m 0700 /etc/localtonet`,
-      `(umask 077; printf '%s\\n' '${token}' > ${LOCALTONET_TOKEN_PATH})`,
-      `docker rm -f ${LOCALTONET_CONTAINER} 2>/dev/null; docker run -d --name ${LOCALTONET_CONTAINER} --restart unless-stopped --network host -v ${LOCALTONET_TOKEN_PATH}:/run/localtonet/token:ro -e LOCALTONET_AUTH_TOKEN_FILE=/run/localtonet/token ${LOCALTONET_AGENT_IMAGE}`,
+      `install -d -m 0700 ${LOCALTONET_TOKEN_DIR}`,
+      `(umask 077; printf '%s\\n' '${token}' > ${path})`,
+      `docker rm -f ${name} 2>/dev/null; docker run -d --name ${name} --restart unless-stopped --network host -v ${path}:/run/localtonet/token:ro -e LOCALTONET_AUTH_TOKEN_FILE=/run/localtonet/token ${LOCALTONET_AGENT_IMAGE}`,
     ],
     check: `nc -z -w 3 ${input.localIp} ${input.localPort} && echo listener answers`,
     image: LOCALTONET_AGENT_IMAGE,

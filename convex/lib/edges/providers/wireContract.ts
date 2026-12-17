@@ -1238,7 +1238,7 @@ export const WIRE_CONTRACTS: Record<EdgeProviderId, WireContract> = {
         method: 'GET',
         path: '^/api/v2/auth-tokens$',
         purpose:
-          "the account's agent tokens: credential test, whether the origin's token is still there",
+          "the account's agent tokens: credential test, whether the origin's kept token is still there (its step and that step's discovery)",
       },
       {
         method: 'POST',
@@ -1283,7 +1283,8 @@ export const WIRE_CONTRACTS: Record<EdgeProviderId, WireContract> = {
       {
         method: 'PATCH',
         path: '^/api/v2/tunnels/[^/]+/port-reserved$',
-        purpose: 'keep the public port across agent restarts',
+        purpose:
+          'keep the public port across agent restarts (the start step, and again from describe while it is not kept)',
         query: ['isReserve'],
       },
       {

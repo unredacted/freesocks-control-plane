@@ -12,18 +12,21 @@
  * published (capability `nodeAgent`).
  *
  * Three steps:
- *  1. `create_agent_token`: the origin's agent token, `fcp-agent-<origin>`. One
+ *  1. `create_agent_token`: the origin's agent token, `fcp-agent-<origin>-<hex6>`. One
  *     per account and origin, shared by all its tunnels, so a replacement is
  *     served by the agent already running. LocalToNet shows a token's value only
  *     when it is made: the step hands it to the ops layer, which keeps it
  *     (edgeAgentTokens) and never lets it into the ledger. A token FCP holds is
- *     only looked for by name; a token gone at LocalToNet is made again (and the
- *     node's agent then needs the new one).
+ *     only looked for by name, in the step and in its discovery; a token gone at
+ *     LocalToNet is made again under a new name (and the node's agent then needs
+ *     the new one).
  *  2. `create_lb`: the TCP tunnel (`protocolType` 3) on the location's server,
  *     to the listener's port at `localIp` (the template's, loopback by default).
  *     The create body takes no name, so the ledger keeps the tunnel's id.
  *  3. `start_tunnel`: named after the edge (its title, the discovery key),
- *     started, and its public port reserved, so an agent restart keeps it.
+ *     started, and its public port reserved, so an agent restart keeps it. A
+ *     refused reservation (no port before the agent connects) is asked again
+ *     by `describe` while it reads `port_not_reserved`.
  *
  * Discovery. A tunnel whose create answer was lost has no name yet: the
  * account's tunnels on the origin's token, to the same local port, without a
@@ -152,6 +155,39 @@ function getTunnel(cfg: LocaltonetConfig, step: string, id: string) {
   return ltn(cfg, step, 'GET', `/tunnels/${encodeURIComponent(id)}`, Tunnel);
 }
 
+/** The account's agent tokens by name (a 404 is read as none, like the tunnel list). */
+async function tokenNames(cfg: LocaltonetConfig, step: string): Promise<Set<string>> {
+  const list = await ltn(cfg, step, 'GET', `/auth-tokens`, TokenList, undefined, [404]);
+  return new Set((list ?? []).flatMap((t) => (t.name ? [t.name] : [])));
+}
+
+/** Whether LocalToNet still lists the token FCP holds for the origin on this account. */
+async function keptTokenListed(cfg: LocaltonetConfig, step: string): Promise<boolean> {
+  return !!cfg.agentToken && (await tokenNames(cfg, step)).has(cfg.agentToken.name);
+}
+
+/**
+ * Keep the tunnel's public port (`port-reserved?isReserve=true`). LocalToNet
+ * refuses while the tunnel has no port yet (its agent never connected): a 4xx
+ * is `false`, to be asked again by the next describe, never fatal.
+ */
+async function keepPort(cfg: LocaltonetConfig, step: string, id: string): Promise<boolean> {
+  try {
+    await ltn(
+      cfg,
+      step,
+      'PATCH',
+      `/tunnels/${encodeURIComponent(id)}/port-reserved?isReserve=true`,
+      z.unknown(),
+    );
+    return true;
+  } catch (e) {
+    const status = e instanceof EdgeProviderError ? (e.meta.status ?? 0) : 0;
+    if (status >= 400 && status < 500) return false;
+    throw e;
+  }
+}
+
 function stepError(step: string, code: string, message: string): EdgeProviderError {
   return new EdgeProviderError(`localtonet ${message}`, {
     provider: 'localtonet',
@@ -163,12 +199,21 @@ function stepError(step: string, code: string, message: string): EdgeProviderErr
 }
 
 /**
- * The origin part of an edge's resource name (`fcp-relay-<origin>-<nonce>`,
- * accountSettings `edgeResourceName`): what the origin's token is named for.
+ * A new token's name: the origin part of the edge's resource name
+ * (`fcp-relay-<origin>-<nonce>`, accountSettings `edgeResourceName`) and a
+ * fresh `suffix` (6 hex digits), so every token FCP makes has a name of its
+ * own. A token whose create answer was lost then never passes for the one FCP
+ * holds: FCP only ever looks for the name it kept.
  */
-export function agentTokenName(edgeName: string): string {
+export function agentTokenName(edgeName: string, suffix: string): string {
   const origin = edgeName.replace(/^fcp-relay-/, '').replace(/-[0-9a-f]{8}$/, '');
-  return `fcp-agent-${origin || edgeName}`.slice(0, 64);
+  return `fcp-agent-${(origin || edgeName).slice(0, 48)}-${suffix}`;
+}
+
+/** 6 random hex digits for a new token's name. */
+function tokenSuffix(): string {
+  const b = crypto.getRandomValues(new Uint8Array(3));
+  return [...b].map((x) => x.toString(16).padStart(2, '0')).join('');
 }
 
 function isActive(status: TunnelRow['status']): boolean {
@@ -284,26 +329,19 @@ export const localtonetProvider: EdgeProvider<LocaltonetConfig, LocaltonetTempla
     switch (step.kind) {
       case 'create_agent_token': {
         // A token FCP holds that LocalToNet still lists is the origin's token.
-        if (cfg.agentToken) {
-          const list = await ltn(cfg, step.id, 'GET', `/auth-tokens`, TokenList);
-          if (list.some((t) => t.name === cfg.agentToken!.name))
-            return { status: 'done', resources: [] };
-        }
+        if (await keptTokenListed(cfg, step.id)) return { status: 'done', resources: [] };
+        const name = agentTokenName(spec.name, tokenSuffix());
         let token: string;
         try {
           token = await ltn(cfg, step.id, 'POST', `/auth-tokens`, z.string().min(16).max(256), {
-            customName: agentTokenName(spec.name),
+            customName: name,
           });
         } catch (e) {
           const refused = refusedCreate(e, 'create_refused');
           if (refused) return refused;
           throw e;
         }
-        return {
-          status: 'done',
-          resources: [],
-          agentToken: { name: agentTokenName(spec.name), token },
-        };
+        return { status: 'done', resources: [], agentToken: { name, token } };
       }
       case 'create_lb': {
         if (!cfg.agentToken)
@@ -347,23 +385,9 @@ export const localtonetProvider: EdgeProvider<LocaltonetConfig, LocaltonetTempla
         await ltn(cfg, step.id, 'POST', `/tunnels/${id}/actions/start`, z.unknown());
         // A tunnel made with a balance starts with its port kept; one made
         // before may not. Keeping it needs a port, which an agent not yet
-        // connected may not have given it: a refusal here is read by describe
-        // (`port_not_reserved`), never fatal.
-        await ltn(
-          cfg,
-          step.id,
-          'PATCH',
-          `/tunnels/${id}/port-reserved?isReserve=true`,
-          z.unknown(),
-        ).catch((e: unknown) => {
-          if (
-            e instanceof EdgeProviderError &&
-            (e.meta.status ?? 0) >= 400 &&
-            (e.meta.status ?? 0) < 500
-          )
-            return undefined;
-          throw e;
-        });
+        // connected may not have given it: a refusal here is asked again by
+        // every describe that finds the port unkept, never fatal.
+        await keepPort(cfg, step.id, tunnel.resourceId);
         return { status: 'done', resources: [] };
       }
       default:
@@ -377,13 +401,18 @@ export const localtonetProvider: EdgeProvider<LocaltonetConfig, LocaltonetTempla
         ? { status: 'confirmed_absent' }
         : { status: 'unresolved' };
     switch (step.kind) {
-      // A token's value comes only with its create answer: with none kept, one
-      // more is made (an unused token costs nothing and serves nothing).
+      // A token's value comes only with its create answer: found only when the
+      // token FCP kept is still listed. With none kept, or the kept one gone
+      // at LocalToNet, one more is made (an unused token costs nothing and
+      // serves nothing; its own name never passes for the kept one).
       case 'create_agent_token':
-        return cfg.agentToken ? { status: 'found', resources: [] } : { status: 'confirmed_absent' };
+        return (await keptTokenListed(cfg, step.id))
+          ? { status: 'found', resources: [] }
+          : { status: 'confirmed_absent' };
       case 'create_lb': {
         const port = spec.listeners[0]?.members[0]?.port;
-        const tokenName = cfg.agentToken?.name ?? agentTokenName(spec.name);
+        const tokenName = cfg.agentToken?.name;
+        if (!tokenName) return absent();
         const since = (stepOf(ledger, step.id)?.startedAt ?? 0) - 60_000;
         const list = await listTunnels(cfg, step.id);
         const candidates: ChildResource[] = list
@@ -438,7 +467,12 @@ export const localtonetProvider: EdgeProvider<LocaltonetConfig, LocaltonetTempla
       throw e;
     }
     const started = ledger.steps.some((s) => s.kind === 'start_tunnel' && s.state === 'done');
-    return localtonetDescription(t, started);
+    const d = localtonetDescription(t, started);
+    // The port could not be kept while the agent was away (start_tunnel's
+    // try was refused): ask again now that there is one, then look again.
+    if (d.code !== 'port_not_reserved' || !(await keepPort(cfg, 'describe', tunnel.resourceId)))
+      return d;
+    return localtonetDescription(await getTunnel(cfg, 'describe', tunnel.resourceId), started);
   },
 
   async inspect(cfg, ledger) {

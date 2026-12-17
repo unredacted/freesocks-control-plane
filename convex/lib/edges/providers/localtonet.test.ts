@@ -90,9 +90,11 @@ describe('localtonet: what one look at the tunnel says', () => {
 });
 
 describe('localtonet: the origin token', () => {
-  test('one per origin, named after the origin part of the edge name', () => {
-    expect(agentTokenName('fcp-relay-o2-cafebabe')).toBe('fcp-agent-o2');
-    expect(agentTokenName('fcp-relay-node-a-b-0badf00d')).toBe('fcp-agent-node-a-b');
+  test('named after the origin part of the edge name, with a suffix of its own', () => {
+    expect(agentTokenName('fcp-relay-o2-cafebabe', 'abc123')).toBe('fcp-agent-o2-abc123');
+    expect(agentTokenName('fcp-relay-node-a-b-0badf00d', '00ff00')).toBe(
+      'fcp-agent-node-a-b-00ff00',
+    );
   });
 
   test('a token FCP holds that LocalToNet no longer lists is made again', async () => {
@@ -106,20 +108,43 @@ describe('localtonet: the origin token', () => {
     });
     expect(out).toMatchObject({
       status: 'done',
-      agentToken: { name: 'fcp-agent-o2', token: 'NEWAGENTTOKEN0123456789abcdefghij' },
+      agentToken: {
+        name: expect.stringMatching(/^fcp-agent-o2-[0-9a-f]{6}$/),
+        token: 'NEWAGENTTOKEN0123456789abcdefghij',
+      },
     });
     expect(stub.calls.map((c) => c.method)).toEqual(['GET', 'POST']);
-    expect(stub.calls[1]!.body).toEqual({ customName: 'fcp-agent-o2' });
+    const made = (out as { agentToken: { name: string } }).agentToken.name;
+    expect(made).not.toBe(cfg.agentToken!.name);
+    expect(stub.calls[1]!.body).toEqual({ customName: made });
   });
 
   test('a lost token create is made again (its value came only in the lost answer)', async () => {
     const [step] = localtonetProvider.planProvision(cfg, spec, tpl);
     const { agentToken: _a, ...none } = cfg;
     const ledger: Ledger = { steps: [], resources: [] };
+    const stub = mockFetch(() => jsonRes([{ id: 7, name: 'fcp-agent-o2' }]));
     expect((await localtonetProvider.discover(none, step!, spec, ledger, 1)).status).toBe(
       'confirmed_absent',
     );
+    expect(stub.calls).toHaveLength(0);
     expect((await localtonetProvider.discover(cfg, step!, spec, ledger, 1)).status).toBe('found');
+  });
+
+  test('discovery never takes a kept token LocalToNet no longer lists', async () => {
+    // The kept token was deleted at LocalToNet and its replacement's answer was
+    // lost: only the replacement (its own name) is listed, so the step is absent
+    // and made again, never "found" on the stale token.
+    mockFetch(() => jsonRes([{ id: 8, name: 'fcp-agent-o2-1a2b3c' }]));
+    const [step] = localtonetProvider.planProvision(cfg, spec, tpl);
+    const out = await localtonetProvider.discover(
+      cfg,
+      step!,
+      spec,
+      { steps: [], resources: [] },
+      1,
+    );
+    expect(out.status).toBe('confirmed_absent');
   });
 
   test('no tunnel is made without the token', async () => {
@@ -162,6 +187,48 @@ describe('localtonet: the tunnel', () => {
       'PATCH /api/v2/tunnels/1/port-reserved?isReserve=true',
     ]);
     expect(stub.calls[0]!.body).toEqual({ title: spec.name });
+  });
+
+  test('describe keeps a port the start step could not, then reads the tunnel again', async () => {
+    let reserved = false;
+    const stub = mockFetch((c) => {
+      if (c.path.endsWith('/port-reserved')) {
+        reserved = true;
+        return new Response(null, { status: 204 });
+      }
+      return jsonRes({ ...LIVE, isReserved: reserved });
+    });
+    const started: Ledger = {
+      ...ledger,
+      steps: [{ id: 'start', kind: 'start_tunnel', state: 'done' } as never],
+    };
+    expect(await localtonetProvider.describe(cfg, started)).toMatchObject({
+      state: 'active',
+      edgePort: 30443,
+    });
+    expect(stub.calls.map((c) => `${c.method} ${c.path}${c.query}`)).toEqual([
+      'GET /api/v2/tunnels/1',
+      'PATCH /api/v2/tunnels/1/port-reserved?isReserve=true',
+      'GET /api/v2/tunnels/1',
+    ]);
+  });
+
+  test('a keep still refused leaves the edge waiting on its port, asked again next time', async () => {
+    const stub = mockFetch((c) =>
+      c.path.endsWith('/port-reserved')
+        ? jsonRes({ title: 'Not yet' }, 400)
+        : jsonRes({ ...LIVE, isReserved: false }),
+    );
+    const started: Ledger = {
+      ...ledger,
+      steps: [{ id: 'start', kind: 'start_tunnel', state: 'done' } as never],
+    };
+    expect(await localtonetProvider.describe(cfg, started)).toMatchObject({
+      state: 'pending',
+      code: 'port_not_reserved',
+    });
+    await localtonetProvider.describe(cfg, started);
+    expect(stub.calls.filter((c) => c.path.endsWith('/port-reserved'))).toHaveLength(2);
   });
 
   test('the tunnel dials the listener port on the node, and its target is kept for the command', async () => {

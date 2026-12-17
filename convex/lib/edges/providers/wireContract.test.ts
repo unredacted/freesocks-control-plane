@@ -3159,7 +3159,7 @@ describe('wire contract: localtonet', () => {
     expect(first).toMatchObject({
       status: 'done',
       resources: [],
-      agentToken: { name: 'fcp-agent-o2', token: AGENT_TOKEN },
+      agentToken: { name: expect.stringMatching(/^fcp-agent-o2-[0-9a-f]{6}$/), token: AGENT_TOKEN },
     });
     ledger = apply(ledger, steps[0]!, first);
     const kept: LocaltonetConfig = {

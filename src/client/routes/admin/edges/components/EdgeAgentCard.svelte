@@ -3,7 +3,9 @@
    * What to run on the node of an address served by an agent there
    * (capability `nodeAgent`: LocalToNet). The lines carry the node's token, so
    * they arrive masked; "Show token" asks again for them in full (audited) and
-   * "Hide" drops them. Nothing here calls the provider.
+   * "Hide" drops them. Nothing here calls the provider. Opened before the
+   * tunnel is made, the card asks again when the address starts to wait for
+   * its agent, and "Check again" asks at any time.
    *
    * Props:
    *   edgeId: string
@@ -12,6 +14,7 @@
   import { untrack } from 'svelte';
   import { createMutation } from '@tanstack/svelte-query';
   import Eye from '@lucide/svelte/icons/eye';
+  import RefreshCw from '@lucide/svelte/icons/refresh-cw';
   import EyeOff from '@lucide/svelte/icons/eye-off';
   import type { EdgeAgentCommand } from '@shared/contracts/edges';
   import { Button } from '@client/components/ui/button';
@@ -43,6 +46,17 @@
     untrack(() => {
       view = null;
       read.mutate({ id, reveal: false });
+    });
+  });
+
+  // Nothing to run when the drawer opened (the tunnel not made yet): ask again
+  // once the address waits for its agent, which it does only after the tunnel
+  // is made. A ready answer is kept (a reveal is never re-asked unseen).
+  $effect(() => {
+    if (!waiting) return;
+    untrack(() => {
+      if (view?.state === 'ready' || read.isPending) return;
+      read.mutate({ id: edgeId, reveal: false });
     });
   });
 
@@ -98,6 +112,18 @@
       {#each words.notes as n (n)}<li>{n}</li>{/each}
     </ul>
   {:else if words.missing}
-    <p class="text-sm">{words.missing}</p>
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <p class="text-sm">{words.missing}</p>
+      {#if view && view.state !== 'not_agent'}
+        <Button
+          size="sm"
+          variant="outline"
+          disabled={read.isPending}
+          onclick={() => read.mutate({ id: edgeId, reveal: false })}
+        >
+          <RefreshCw aria-hidden="true" /> Check again
+        </Button>
+      {/if}
+    </div>
   {/if}
 </section>
