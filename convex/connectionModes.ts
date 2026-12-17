@@ -19,6 +19,7 @@ import {
   CONNECTION_MODE_DEFAULT_KEY,
   MODE_SLUG_RE,
   bundleProblem,
+  pickable,
   type BundleCheckMode,
   resolveDefaultModeId,
   resolveModeCatalog,
@@ -180,6 +181,9 @@ export const validateMemberChoice = internalQuery({
     if (!chosen || !chosen.enabled || !chosen.backends.includes(tier.backend)) {
       return { ok: false, code: 'unknown_mode' };
     }
+    // A bundle before bundle delivery is ready: never, not even during
+    // bring-up (lib/connectionModes.ts `pickable`).
+    if (!pickable(chosen)) return { ok: false, code: 'unavailable' };
     if (!chosen.availableBackends.includes(tier.backend)) {
       const anyAvailableHere = modes.some((m) => m.availableBackends.includes(tier.backend));
       if (anyAvailableHere) return { ok: false, code: 'unavailable' };
@@ -563,6 +567,12 @@ async function checkBundles(ctx: MutationCtx, next: BundleCheckMode): Promise<vo
     .filter((r) => r.slug !== next.slug)
     .map(bundleView);
   const modes = [...others, next];
+  // A mode another mode uses as its backup stays a plain mode: the backup's own
+  // pool is what that mode's keys are placed in, and a bundle has none.
+  if ((next.bundleModeSlugs?.length ?? 0) > 0) {
+    const leaning = others.find((r) => r.fallbackModeSlug === next.slug);
+    if (leaning) validationError(`"${leaning.slug}" uses this mode as its backup`);
+  }
   for (const b of modes) {
     const members = b.bundleModeSlugs ?? [];
     if (members.length === 0) continue;
@@ -962,6 +972,10 @@ export const updateMode = internalMutation({
     if (a.makeDefault && (a.enabled === false || (!row.enabled && a.enabled === undefined))) {
       validationError('cannot make a disabled mode the default');
     }
+    const bundleNow =
+      a.bundleModeSlugs === undefined ? (row.bundleModeSlugs ?? []) : (patch.bundleModeSlugs ?? []);
+    if (a.makeDefault && !pickable({ enabled: true, bundleModeSlugs: bundleNow }))
+      validationError('Automatic cannot be the default until it can be served');
     // Moved into the freedom family, or turned on there: never while set up direct.
     const family = patch.familySlug ?? row.familySlug;
     const enabled = patch.enabled ?? row.enabled;
