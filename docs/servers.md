@@ -791,6 +791,17 @@ setting does not apply to the server-name lookup. An Android Mihomo that hands n
 root module running the bare core) finds no `resolv.conf` unless one was written, and then
 cannot look the server up.
 
+**The known limit: a resolver that itself goes through the tunnel.** On a computer running the
+app in TUN mode, the device's resolver can be a local program whose own upstream queries the TUN
+captures: dnscrypt-proxy, systemd-resolved with DNS over TLS, or systemd-resolved forwarding to
+a public resolver on Linux. Looking up the server's name then needs the tunnel, which needs the
+server's address, so after a restart the app cannot connect until the member excludes that
+resolver's traffic from the TUN (by process or address) or points it at their local network.
+Where the device lists the network's own DNS servers (the usual case on Android, Windows and
+macOS) the app asks them itself, from a socket that bypasses the TUN, and nothing loops. The old
+templates avoided it by naming public resolvers, which is the choice these templates no longer
+make for the member. A server given as an address in the config needs no lookup at all.
+
 A changed setting is a changed template: its hash moves, so the re-sync above carries it to
 every ready backend, and the save starts that re-sync at once instead of waiting for the sweep.
 The claim hands the action the settings it staged the hashes under, so what is written is what
