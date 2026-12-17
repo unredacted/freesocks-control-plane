@@ -49,7 +49,12 @@ import { runWithCronOutcome } from './cronHeartbeat';
 import { writeAuditLog } from './lib/audit';
 import { panelDigestKey } from './lib/backend/key';
 import { RESOLVER_PORT, type ResolverRefusal } from './lib/backend/resolverRoute';
-import { NODE_RESOLVER_PLACEHOLDER } from './lib/backend/subscriptionTemplates/dns';
+import {
+  NODE_RESOLVER_PLACEHOLDER,
+  TEMPLATE_DNS_KEYS,
+  templateDnsFrom,
+} from './lib/backend/subscriptionTemplates/dns';
+import { shippedTemplateHashes } from './lib/backend/subscriptionTemplates';
 import { capabilitiesOf } from './lib/backends/capabilities';
 import { PROVIDERS, type BackendConfig } from './lib/backends/registry';
 import {
@@ -134,9 +139,31 @@ export async function resolverEnableGate(
 }
 
 /**
+ * The enabled nodes of a backend that run another profile than the one FCP
+ * set up: the templates are backend-wide, and those nodes carry no resolver
+ * block, so the placeholder would reach members whose node never answers it.
+ */
+async function nodesOnOtherProfiles(
+  db: QueryCtx['db'],
+  sid: Id<'backendServers'>,
+  profileUuid: string,
+): Promise<string[]> {
+  return (
+    await db
+      .query('panelNodes')
+      .withIndex('by_server', (q) => q.eq('backendServerId', sid))
+      .collect()
+  )
+    .filter((n) => !n.isDisabled && n.configProfileUuid !== profileUuid)
+    .map((n) => n.name);
+}
+
+/**
  * Whether the backend's templates name the placeholder (convex/templateDns.ts
- * `templateDnsFor`): only while it is active AND its current profile is seen
- * carrying the block, so no app is told to send DNS where nothing answers it.
+ * `templateDnsFor`): only while it is active, its current profile is seen
+ * carrying the block, the write that put it there has reached the nodes (the
+ * ledger's queued node work is complete), and every enabled node of the
+ * backend runs that profile. Otherwise no app is told to send DNS there.
  */
 export async function nodeResolverAnswers(
   db: QueryCtx['db'],
@@ -153,7 +180,38 @@ export async function nodeResolverAnswers(
     .unique();
   // `pending` keeps a carried block (a re-write is on its way); a refusal or a
   // strip does not.
-  return !!row && row.carried && (row.state === 'applied' || row.state === 'pending');
+  if (!row || !row.carried || (row.state !== 'applied' && row.state !== 'pending')) return false;
+  if (row.opId) {
+    const op = await db.get(row.opId);
+    if (!op || op.panelState !== 'observed') return false;
+    if (op.asyncEffect !== 'complete' && op.asyncEffect !== 'none') return false;
+  }
+  return (await nodesOnOtherProfiles(db, sid, setup.profileUuid)).length === 0;
+}
+
+/**
+ * Whether the backend's templates are back on the configured resolver: every
+ * family recorded `matched` under the hash the setting gives. Until then the
+ * block stays, Off, drained or not: apps that refresh still get a config
+ * naming the placeholder.
+ */
+async function templatesBack(db: QueryCtx['db'], sid: Id<'backendServers'>): Promise<boolean> {
+  const setup = await setupOf(db, sid);
+  if (!setup) return true;
+  const row = await db
+    .query('appSettings')
+    .withIndex('by_key', (q) => q.eq('key', TEMPLATE_DNS_KEYS.tunnel))
+    .unique();
+  let stored: unknown;
+  try {
+    stored = row ? JSON.parse(row.value) : undefined;
+  } catch {
+    stored = undefined;
+  }
+  const shipped = await shippedTemplateHashes(templateDnsFrom({ tunnel: stored }));
+  return setup.templates.every(
+    (t) => t.state === 'matched' && t.hash === (shipped as Record<string, string>)[t.family],
+  );
 }
 
 /** The gate for one intent, read from an action (nodeIntents.verifyMachine). */
@@ -337,6 +395,15 @@ export const setBackendState = internalMutation({
         refuse('resolver.not_ready', 'The resolver is not ready on every node yet', {
           nodes: waiting,
         });
+      // The templates are backend-wide: a node on another profile would get the
+      // placeholder with no resolver block behind it.
+      const others = await nodesOnOtherProfiles(ctx.db, sid, setup!.profileUuid!);
+      if (others.length)
+        refuse(
+          'resolver.other_profiles',
+          'Some nodes run another profile, which would not answer DNS sent to them',
+          { nodes: others },
+        );
       to = 'active';
       value = 'active';
     } else {
@@ -421,11 +488,22 @@ export const planRun = internalQuery({
         owned: ownedBy(id, setup.profileUuid),
       });
     }
+    // Not stripped from a backend whose templates may still name the
+    // placeholder: apps that refresh would get it with nothing answering.
+    const back = new Map<string, boolean>();
+    const templatesBackFor = async (sid: Id<'backendServers'>) => {
+      if (!back.has(sid)) back.set(sid, await templatesBack(ctx.db, sid));
+      return back.get(sid)!;
+    };
     for (const r of rows) {
       const covered =
         targets.some(
           (t) => t.backendServerId === r.backendServerId && t.profileUuid === r.profileUuid,
-        ) || held.some((h) => h.sid === r.backendServerId && h.profileUuid === r.profileUuid);
+        ) ||
+        held.some((h) => h.sid === r.backendServerId && h.profileUuid === r.profileUuid) ||
+        (r.carried &&
+          !active.has(r.backendServerId) &&
+          !(await templatesBackFor(r.backendServerId)));
       // A row still `pending` may have been written: a strip is owed unless
       // wanted. A refusal that never carried the block owes nothing.
       if (!covered && ownedRow(r) && (r.carried || r.state === 'removing' || r.state === 'pending'))
@@ -452,6 +530,8 @@ export const recordProfile = internalMutation({
     revision: v.number(),
     carried: v.boolean(),
     refused: v.optional(v.string()),
+    /** The ledger op that wrote the block on this run (kept from before when absent). */
+    opId: v.optional(v.id('panelOps')),
   },
   handler: async (ctx, a) => {
     if ((await resolveResolverRevision(ctx.db)) !== a.revision) return { recorded: false };
@@ -476,6 +556,7 @@ export const recordProfile = internalMutation({
       carried: a.carried,
       revision: a.revision,
       reason: a.refused,
+      ...(a.opId ? { opId: a.opId } : {}),
       updatedAt: Date.now(),
     };
     if (row) await ctx.db.patch(row._id, fields);
@@ -619,7 +700,13 @@ async function runTarget(
   // Done only once the ledger SAW the expected profile; anything else is the
   // next run's to look at again.
   if (op?.request === 'acknowledged' && op.panelState === 'observed') {
-    await record(preview.resolverCarried);
+    await ctx.runMutation(internal.nodeResolver.recordProfile, {
+      backendServerId: t.backendServerId,
+      profileUuid: t.profileUuid,
+      revision,
+      carried: preview.resolverCarried,
+      opId,
+    });
     return row('written');
   }
   return row('held', op?.errorCode ?? undefined);

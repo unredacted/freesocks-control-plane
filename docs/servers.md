@@ -1385,9 +1385,12 @@ acknowledgement, because a node without a resolver would answer no DNS at all, w
 without WARP only sends its sites out directly. Hand such a node to the role first.
 
 **The templates follow** (§ The resolvers in app configs): a backend's app configs name the
-placeholder `192.0.2.53` only while it is On AND its profile is seen carrying the block
-(`resolverProfiles` `carried`, `applied` or `pending`), so no app is told to send DNS where
-nothing answers it. Every state change, and every recorded outcome that moves that answer,
+placeholder `192.0.2.53` only while it is On, its profile is seen carrying the block
+(`resolverProfiles` `carried`, `applied` or `pending`), the ledger op that wrote it has finished
+the work it queued on the nodes (`asyncEffect` `complete`: the nodes run the new profile, not
+only the panel stores it), and every enabled node of the backend runs that profile (the
+templates are backend-wide; On is refused with `resolver.other_profiles` while a node runs
+another one). So no app is told to send DNS where nothing answers it. Every state change, and every recorded outcome that moves that answer,
 re-syncs the templates at once.
 
 **Off drains first** wherever the block was on a profile: apps refresh their config on their
@@ -1397,7 +1400,9 @@ templates go back to the tunnel resolver at once, the block stays (and so does t
 verification gate), and past `until` the state reads as off and the next run strips it. On
 during a drain is On again at once; **Take it out now** (`immediately: true`) ends a drain, or
 skips it, and marks the profiles `removing`. A backend whose profile never carried the block
-goes straight to off.
+goes straight to off. Drained or not, the block is stripped only once the backend's templates
+are confirmed back on the tunnel resolver (every family `matched` under the setting's hash): a
+template write the backend refuses keeps the block, and the nodes answering, until it lands.
 
 **The block FCP owns** in the profile (the rest of the config is never touched):
 

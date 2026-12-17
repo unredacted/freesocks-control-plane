@@ -18,6 +18,8 @@ import { RESOLVER_OUT, RESOLVER_RULE, carriesResolver } from './lib/backend/reso
 import { resolverGateFor } from './nodeResolver';
 import { templateDnsFor } from './templateDns';
 import { RESOLVER_DRAIN_MS } from './lib/resolverConfig';
+import { shippedTemplateHashes } from './lib/backend/subscriptionTemplates';
+import { TEMPLATE_DNS_DEFAULTS } from './lib/backend/subscriptionTemplates/dns';
 
 const modules = import.meta.glob('./**/*.*s');
 type T = ReturnType<typeof convexTest>;
@@ -603,5 +605,104 @@ describe('the templates and turning it off', () => {
     const sid = await managed(t);
     await setState(t, sid, 'active');
     expect(await setState(t, sid, 'off')).toMatchObject({ state: 'off' });
+  });
+});
+
+describe('what the placeholder waits for', () => {
+  const dnsOf = (t: T, sid: Id<'backendServers'>) => t.run((ctx) => templateDnsFor(ctx.db, sid));
+  const PLACEHOLDER = { tunnel: '192.0.2.53', viaNode: true };
+
+  test('the nodes must have applied the write, not only the panel stored it', async () => {
+    const t = convexTest(schema, modules);
+    fakePanel([{ uuid: 'p-1', name: 'FreeSocks-Config', config: profileConfig() as unknown }]);
+    const sid = await managed(t);
+    const one = await roleNode(t, sid, { nodeUuid: 'n-1' });
+    await panelNode(t, sid, 'n-1');
+    await report(t, one, { ready: true, port: 53 });
+    await setState(t, sid, 'active');
+    await t.action(internal.nodeResolver.run, {});
+    const [row] = await t.run((ctx) => ctx.db.query('resolverProfiles').collect());
+    expect(row!.opId).toBeDefined();
+    // The node has not restarted on it yet: still the setting.
+    const op = await t.run((ctx) => ctx.db.get(row!.opId!));
+    expect(op!.asyncEffect).toBe('pending');
+    expect(await dnsOf(t, sid)).toEqual({ tunnel: '1.1.1.1' });
+    await t.run((ctx) => ctx.db.patch(row!.opId!, { asyncEffect: 'complete' }));
+    expect(await dnsOf(t, sid)).toEqual(PLACEHOLDER);
+  });
+
+  test('every enabled node must run the profile that carries the block', async () => {
+    const t = convexTest(schema, modules);
+    fakePanel([{ uuid: 'p-1', name: 'FreeSocks-Config', config: profileConfig() as unknown }]);
+    const sid = await managed(t);
+    // A node on another profile refuses On.
+    await t.run((ctx) =>
+      ctx.db.insert('panelNodes', {
+        backendServerId: sid,
+        nodeUuid: 'n-x',
+        name: 'node-other',
+        online: true,
+        isDisabled: false,
+        usersOnline: 0,
+        configProfileUuid: 'p-other',
+        activeInboundUuids: [],
+        tags: [],
+        observedAt: Date.now(),
+      }),
+    );
+    expect(await codeOf(setState(t, sid, 'active'))).toBe('resolver.other_profiles');
+    // Disabled, it is not counted; turned on later, the placeholder goes away.
+    const other = await t.run(async (ctx) =>
+      (await ctx.db.query('panelNodes').collect()).find((n) => n.nodeUuid === 'n-x')!,
+    );
+    await t.run((ctx) => ctx.db.patch(other._id, { isDisabled: true }));
+    await setState(t, sid, 'active');
+    await t.action(internal.nodeResolver.run, {});
+    expect(await dnsOf(t, sid)).toEqual(PLACEHOLDER);
+    await t.run((ctx) => ctx.db.patch(other._id, { isDisabled: false }));
+    expect(await dnsOf(t, sid)).toEqual({ tunnel: '1.1.1.1' });
+  });
+
+  test('the block is stripped only once the templates are confirmed back', async () => {
+    const t = convexTest(schema, modules);
+    const profiles = [
+      { uuid: 'p-1', name: 'FreeSocks-Config', config: profileConfig() as unknown },
+    ];
+    fakePanel(profiles);
+    const sid = await managed(t);
+    await setState(t, sid, 'active');
+    await t.action(internal.nodeResolver.run, {});
+    const placeholderHashes = await shippedTemplateHashes({ tunnel: '192.0.2.53', viaNode: true });
+    const setTemplates = (hashes: Record<string, string>) =>
+      t.run(async (ctx) => {
+        const setup = await ctx.db
+          .query('panelSetups')
+          .withIndex('by_server', (q) => q.eq('backendServerId', sid))
+          .unique();
+        await ctx.db.patch(setup!._id, {
+          templates: Object.entries(hashes).map(([family, hash]) => ({
+            family: family as 'SINGBOX' | 'MIHOMO' | 'STASH' | 'CLASH',
+            hash,
+            state: 'matched' as const,
+          })),
+        });
+      });
+    // The backend still holds the placeholder templates (their rollback failed).
+    await setTemplates(placeholderHashes);
+    await t.mutation(internal.nodeResolver.setBackendState, {
+      backendServerId: sid,
+      state: 'off',
+      immediately: true,
+    });
+    expect((await t.query(internal.nodeResolver.planRun, { now: Date.now() })).targets).toEqual([]);
+    // Once they are back on the setting, the strip goes ahead.
+    await setTemplates(await shippedTemplateHashes(TEMPLATE_DNS_DEFAULTS));
+    expect(
+      (await t.query(internal.nodeResolver.planRun, { now: Date.now() })).targets,
+    ).toMatchObject([{ profileUuid: 'p-1', desired: false }]);
+    expect((await t.action(internal.nodeResolver.run, {})).rows).toMatchObject([
+      { outcome: 'written' },
+    ]);
+    expect(carriesResolver(profiles[0]!.config)).toBe(false);
   });
 });

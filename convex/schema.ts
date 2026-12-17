@@ -5159,6 +5159,9 @@ export default defineSchema({
     carried: v.boolean(),
     revision: v.number(),
     reason: v.optional(v.string()),
+    // The ledger op that last wrote the block: the templates name the
+    // placeholder only once its queued node work is complete (the nodes run it).
+    opId: v.optional(v.id('panelOps')),
     updatedAt: v.number(),
   }).index('by_server', ['backendServerId', 'profileUuid']),
 
