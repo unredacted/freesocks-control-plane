@@ -800,15 +800,14 @@ export const AdminAnalyticsConfig = z.object({
 });
 export type AdminAnalyticsConfig = z.infer<typeof AdminAnalyticsConfig>;
 
-/** The DNS resolvers named in members' app configs (`/api/v1/admin/template-dns`).
- *  Every value is a public IPv4 address; the server refuses anything else. */
+/** The tunnel resolver named in members' app configs (`/api/v1/admin/template-dns`).
+ *  A public IPv4 address; the server refuses anything else. The configs name no
+ *  resolver for the member's own network: apps use the device's own DNS there. */
 export const AdminTemplateDns = z.object({
-  /** Asked on the member's own network for a server's address, in order (1 to 4). */
-  direct: z.array(z.string()),
-  /** Asked through the tunnel, over DNS over TLS, by sing-box apps. */
+  /** Asked through the tunnel for what an app cannot answer with a made-up address. */
   tunnel: z.string(),
-  /** What "Reset to defaults" goes back to. */
-  defaults: z.object({ direct: z.array(z.string()), tunnel: z.string() }),
+  /** What "Reset to default" goes back to. */
+  defaults: z.object({ tunnel: z.string() }),
 });
 export type AdminTemplateDns = z.infer<typeof AdminTemplateDns>;
 

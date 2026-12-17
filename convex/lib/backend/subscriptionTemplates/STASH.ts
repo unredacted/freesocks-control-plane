@@ -1,4 +1,4 @@
-import { TEMPLATE_DNS_DEFAULTS, nameserverLines, type TemplateDns } from './dns';
+import { DEVICE_DNS, TEMPLATE_DNS_DEFAULTS, type TemplateDns } from './dns';
 import { localNetworkRules } from './localNetwork';
 
 /**
@@ -11,14 +11,14 @@ import { localNetworkRules } from './localNetwork';
  * clients, other proxy apps and Apple services are gone: each sent that
  * traffic out from the member's own address.
  *
- * DNS: `follow-rule` (Stash's `respect-rules`) routes the resolvers' queries
- * like other traffic, so they go through the tunnel; `proxy-server-nameserver`
- * looks up server names from the device, which also keeps follow-rule from
- * needing the tunnel to find the tunnel. Stash's docs name the option without
+ * DNS: a server's name is looked up with the device's own DNS
+ * (`proxy-server-nameserver: [system]`), which also keeps follow-rule from
+ * needing the tunnel to find the tunnel. `follow-rule` (Stash's
+ * `respect-rules`) routes the `nameserver` queries like other traffic, so the
+ * tunnel resolver is asked through the tunnel. Stash's docs name the option without
  * its place; published Stash configs put it directly under `dns:`.
  */
 export function stashYaml(dns: TemplateDns): string {
-  const resolvers = nameserverLines(dns);
   return String.raw`proxy-groups:
   - name: → Remnawave
     type: select
@@ -36,9 +36,9 @@ script:
 dns:
   follow-rule: true
   proxy-server-nameserver:
-${resolvers}
+    - ${DEVICE_DNS}
   nameserver:
-${resolvers}
+    - ${dns.tunnel}
 ipv6: true
 log-level: warning
 mode: rule

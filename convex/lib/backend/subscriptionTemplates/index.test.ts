@@ -130,11 +130,8 @@ describe('subscription templates', () => {
   });
 });
 
-describe('the resolvers the templates name', () => {
-  const custom: TemplateDns = {
-    direct: ['9.9.9.9', '149.112.112.112', '8.8.4.4'],
-    tunnel: '9.9.9.9',
-  };
+describe('DNS in the templates', () => {
+  const custom: TemplateDns = { tunnel: '9.9.9.9' };
   type Server = { type: string; tag: string; server?: string; detour?: string };
   type Singbox = {
     dns: { servers: Server[]; final?: string };
@@ -152,66 +149,56 @@ describe('the resolvers the templates name', () => {
     // A backend holds these as their base64: one moved byte re-installs the
     // template on every backend and moves the hash activation evidence records.
     expect(await sha256Hex(MIHOMO_YAML)).toBe(
-      '7469ebd0a8ee4ecd3c524ad7d0eb9f944a0e424dfea65354a65aca3d3e876d1b',
+      'ccbed165835b163a1c6c162e259332071b8251496c3ab89e923f0cfdee4f0eaa',
     );
     expect(await sha256Hex(CLASH_YAML)).toBe(
-      '4c04f9522e0accf1fc1417a362cd498228a1a4775c7282aa40be0fdcc1a2a228',
+      '08a21af14a31aaabe167405c7da5d9e1e9f69b1083e0c544531f8fe53f8c177a',
     );
   });
 
-  test('every YAML family names the direct resolvers, in order, and still parses', () => {
-    const templates = subscriptionTemplates(custom);
-    for (const f of TEMPLATE_FAMILIES) {
-      const d = templates[f];
-      if (d.kind !== 'yaml') continue;
-      const dns = (YAML.parse(d.body) as ClashDns).dns;
-      expect(dns.nameserver, f).toEqual(custom.direct);
-      // Every resolver here is an address: a list that looks up resolvers'
-      // names has nothing to do, so none is shipped.
-      expect(dns, f).not.toHaveProperty('default-nameserver');
-      expect(d.body, f).toContain('proxies: # LEAVE THIS LINE!');
-      for (const gone of TEMPLATE_DNS_DEFAULTS.direct) expect(d.body, f).not.toContain(gone);
-    }
-  });
-
-  test('Mihomo and Stash send DNS through the tunnel; only server names are looked up from the device', () => {
+  test('no template names a resolver for the member’s own network', () => {
     for (const dns of [TEMPLATE_DNS_DEFAULTS, custom]) {
-      const m = yamlDns('MIHOMO', dns);
-      // respect-rules routes the resolvers' queries like any other traffic
-      // (here: the one rule, through the tunnel). Mihomo refuses it without a
-      // resolver for server names, which is the one lookup made from the device.
-      expect(m['respect-rules']).toBe(true);
-      expect(m['proxy-server-nameserver']).toEqual(dns.direct);
-      // Stash: the same, under its own name for it.
-      const st = yamlDns('STASH', dns);
-      expect(st['follow-rule']).toBe(true);
-      expect(st['proxy-server-nameserver']).toEqual(dns.direct);
-      // The legacy Clash core knows neither key.
-      const c = yamlDns('CLASH', dns);
-      expect(c).not.toHaveProperty('respect-rules');
-      expect(c).not.toHaveProperty('proxy-server-nameserver');
+      // Mihomo and Stash find a server with the device's own DNS; the one
+      // resolver they name is the tunnel resolver, asked through the tunnel.
+      for (const f of ['MIHOMO', 'STASH'] as const) {
+        const d = yamlDns(f, dns);
+        expect(d['proxy-server-nameserver'], f).toEqual(['system']);
+        expect(d.nameserver, f).toEqual([dns.tunnel]);
+        // It only looks up resolvers given by name; none is.
+        expect(d, f).not.toHaveProperty('default-nameserver');
+      }
+      // The legacy Clash core cannot send its resolver through the tunnel, so
+      // it has no DNS section at all and uses the device's own.
+      const clash = subscriptionTemplates(dns).CLASH;
+      if (clash.kind !== 'yaml') throw new Error('CLASH is not YAML');
+      expect(YAML.parse(clash.body)).not.toHaveProperty('dns');
+      expect(clash.body).toContain('proxies: # LEAVE THIS LINE!');
+      // sing-box: its server-name lookup is the `local` type, which names no address.
+      const sb = singboxTemplate(dns) as Singbox;
+      const local = sb.dns.servers.find((x) => x.tag === sb.route.default_domain_resolver.server);
+      expect(local).toEqual({ type: 'local', tag: 'local' });
     }
   });
 
-  test('fake addresses for every name but local ones and the Windows connectivity check', () => {
-    // A name on this list is resolved for real by the resolvers above. The
-    // Windows check compares the real answer and reports no internet otherwise.
-    for (const f of ['MIHOMO', 'CLASH'] as const)
-      expect(yamlDns(f, TEMPLATE_DNS_DEFAULTS)['fake-ip-filter'], f).toEqual([
-        '*.lan',
-        '*.msftconnecttest.com',
-        '*.msftncsi.com',
-      ]);
+  test('Mihomo and Stash send the tunnel resolver’s queries through the tunnel', () => {
+    for (const dns of [TEMPLATE_DNS_DEFAULTS, custom]) {
+      // respect-rules routes the nameserver queries like any traffic (here:
+      // through the tunnel). Mihomo refuses it without proxy-server-nameserver.
+      expect(yamlDns('MIHOMO', dns)['respect-rules']).toBe(true);
+      // Stash: the same, under its own name for it.
+      expect(yamlDns('STASH', dns)['follow-rule']).toBe(true);
+    }
   });
 
-  test('sing-box asks the first direct resolver for a server’s name, from the device', () => {
-    const body = singboxTemplate(custom) as Singbox;
-    const local = body.dns.servers.find((s) => s.tag === body.route.default_domain_resolver.server);
-    expect(local).toEqual({ type: 'tcp', tag: 'local', server: '9.9.9.9' });
-    // No detour: this lookup is what finds the server the tunnel goes to.
-    expect(local).not.toHaveProperty('detour');
+  test('Mihomo: fake addresses for every name but local ones and the Windows connectivity check', () => {
+    // A name on this list gets a real answer. The Windows check compares the
+    // real answer and reports no internet otherwise.
+    expect(yamlDns('MIHOMO', TEMPLATE_DNS_DEFAULTS)['fake-ip-filter']).toEqual([
+      '*.lan',
+      '*.msftconnecttest.com',
+      '*.msftncsi.com',
+    ]);
   });
-
   test('sing-box sends every other query through the tunnel, never from the device', () => {
     for (const dns of [TEMPLATE_DNS_DEFAULTS, custom]) {
       const body = singboxTemplate(dns) as Singbox;
@@ -237,14 +224,13 @@ describe('the resolvers the templates name', () => {
     }
   });
 
-  test('a changed setting is a changed template: every family’s hash moves', async () => {
+  test('a changed tunnel resolver changes every template that names it', async () => {
     const before = await shippedTemplateHashes(TEMPLATE_DNS_DEFAULTS);
     const after = await shippedTemplateHashes(custom);
-    for (const f of TEMPLATE_FAMILIES) expect(after[f], f).not.toBe(before[f]);
-    // A tunnel resolver alone moves sing-box only: the others never name it.
-    const tunnelOnly = await shippedTemplateHashes({ ...TEMPLATE_DNS_DEFAULTS, tunnel: '9.9.9.9' });
-    expect(tunnelOnly.SINGBOX).not.toBe(before.SINGBOX);
-    for (const f of ['MIHOMO', 'CLASH', 'STASH'] as const) expect(tunnelOnly[f]).toBe(before[f]);
+    for (const f of ['SINGBOX', 'MIHOMO', 'STASH'] as const)
+      expect(after[f], f).not.toBe(before[f]);
+    // The legacy Clash body names no resolver.
+    expect(after.CLASH).toBe(before.CLASH);
   });
 
   test('the default export is the default settings', () => {

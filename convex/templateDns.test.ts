@@ -1,6 +1,6 @@
 /// <reference types="vite/client" />
 /**
- * The DNS resolvers named in app configs, as a setting (convex/templateDns.ts):
+ * The tunnel resolver named in app configs, as a setting (convex/templateDns.ts):
  * what is stored is read fail-safe, a write is taken whole or refused, a save
  * that changes something is audited and starts the template re-sync, and the
  * admin route enforces its scopes. The rules themselves are tested next to
@@ -13,12 +13,16 @@ import schema from './schema';
 import { internal } from './_generated/api';
 import { upsertSettingRow } from './appSettings';
 import { sha256Hex } from './lib/crypto';
-import { TEMPLATE_DNS_DEFAULTS, TEMPLATE_DNS_KEYS } from './lib/backend/subscriptionTemplates/dns';
+import {
+  RETIRED_DIRECT_KEY,
+  TEMPLATE_DNS_DEFAULTS,
+  TEMPLATE_DNS_KEYS,
+} from './lib/backend/subscriptionTemplates/dns';
 
 const modules = import.meta.glob('./**/*.*s');
 type T = TestConvex<typeof schema>;
 
-const CUSTOM = { direct: ['9.9.9.9', '149.112.112.112'], tunnel: '9.9.9.9' };
+const CUSTOM = { tunnel: '9.9.9.9' };
 const VIEW_DEFAULTS = { ...TEMPLATE_DNS_DEFAULTS, defaults: TEMPLATE_DNS_DEFAULTS };
 
 beforeEach(() => {
@@ -72,14 +76,17 @@ describe('the stored resolvers', () => {
     expect(await t.query(internal.templateDns.adminView, {})).toEqual(VIEW_DEFAULTS);
   });
 
-  test('a row that is not usable reads as the default for that field, never as itself', async () => {
+  test('a stored row of the retired on-device list changes nothing', async () => {
     const t = convexTest(schema, modules);
-    await store(t, TEMPLATE_DNS_KEYS.direct, ['10.0.0.1']);
+    await store(t, RETIRED_DIRECT_KEY, ['8.8.8.8', '9.9.9.9']);
+    expect(await t.query(internal.templateDns.get, {})).toEqual(TEMPLATE_DNS_DEFAULTS);
+    expect(await t.query(internal.templateDns.adminView, {})).toEqual(VIEW_DEFAULTS);
+  });
+
+  test('a row that is not usable reads as the default, never as itself', async () => {
+    const t = convexTest(schema, modules);
     await store(t, TEMPLATE_DNS_KEYS.tunnel, '9.9.9.9');
-    expect(await t.query(internal.templateDns.get, {})).toEqual({
-      direct: TEMPLATE_DNS_DEFAULTS.direct,
-      tunnel: '9.9.9.9',
-    });
+    expect(await t.query(internal.templateDns.get, {})).toEqual({ tunnel: '9.9.9.9' });
     await t.run(async (ctx) => {
       const row = await ctx.db
         .query('appSettings')
@@ -101,12 +108,7 @@ describe('saving', () => {
     expect(await t.query(internal.templateDns.get, {})).toEqual(CUSTOM);
     const log = await audits(t);
     expect(log).toHaveLength(1);
-    expect(log[0]!.payload).toEqual({
-      direct: '9.9.9.9,149.112.112.112',
-      tunnel: '9.9.9.9',
-      previousDirect: '1.1.1.1',
-      previousTunnel: '1.1.1.1',
-    });
+    expect(log[0]!.payload).toEqual({ tunnel: '9.9.9.9', previousTunnel: '1.1.1.1' });
     expect(await resyncsScheduled(t)).toBe(1);
   });
 
@@ -119,14 +121,7 @@ describe('saving', () => {
 
   test('anything an app could not use is refused whole: nothing stored, nothing audited', async () => {
     const t = convexTest(schema, modules);
-    for (const bad of [
-      { direct: ['9.9.9.9', 'dns.example'], tunnel: '9.9.9.9' },
-      { direct: ['9.9.9.9'], tunnel: '192.168.1.1' },
-      { direct: [], tunnel: '9.9.9.9' },
-      { direct: ['9.9.9.9', '9.9.9.9'], tunnel: '9.9.9.9' },
-      { direct: ['9.9.9.9'] },
-      { tunnel: '9.9.9.9' },
-    ])
+    for (const bad of [{ tunnel: '192.168.1.1' }, { tunnel: 'dns.example' }, {}])
       await expect(t.mutation(internal.templateDns.set, bad)).rejects.toThrow(/validation/);
     expect(await t.query(internal.templateDns.get, {})).toEqual(TEMPLATE_DNS_DEFAULTS);
     expect(await t.run((ctx) => ctx.db.query('appSettings').collect())).toHaveLength(0);
@@ -181,16 +176,15 @@ describe('GET / PATCH /api/v1/admin/template-dns', () => {
     const write = await insertToken(t, ['admin:settings:write']);
     for (const bad of [
       {},
-      { direct: '9.9.9.9', tunnel: '9.9.9.9' },
-      { direct: [9], tunnel: '9.9.9.9' },
+      { tunnel: 9 },
       { direct: ['9.9.9.9'] },
-      { direct: ['9.9.9.9'], tunnel: 'https://dns.example/dns-query' },
+      { tunnel: 'https://dns.example/dns-query' },
     ]) {
       const res = await patch(t, write, bad);
       expect(res.status, JSON.stringify(bad)).toBe(400);
       expect(((await res.json()) as { error: { code: string } }).error.code).toBe('validation');
     }
-    const named = await patch(t, write, { direct: ['9.9.9.9', '10.1.2.3'], tunnel: '9.9.9.9' });
+    const named = await patch(t, write, { tunnel: '10.1.2.3' });
     expect(((await named.json()) as { error: { message: string } }).error.message).toBe(
       '"10.1.2.3" is not a public IPv4 address',
     );

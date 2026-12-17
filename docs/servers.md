@@ -752,22 +752,34 @@ against the old template while the write is in flight. A node approved but not y
 until it is approved again (`servers.review_stale`); live nodes are untouched. Members get the
 new body on their app's next subscription refresh.
 
-**The resolvers in app configs.** The DNS resolvers the templates name are settings, not
-template text (`convex/templateDns.ts`, the `templates.dns.*` rows of `appSettings`; the rules in
-`lib/backend/subscriptionTemplates/dns.ts`), edited on Admin, Settings, "DNS resolvers in app
-configs" (`GET` / `PATCH /api/v1/admin/template-dns`, `admin:settings:read` / `write`; a body
-`{direct, tunnel}` or `{reset: true}`; audited `admin.template_dns.change`):
+**The resolvers in app configs.** The templates never name a resolver for the member's own
+network. The one lookup an app has to make there, the address of a server's name (the tunnel
+is not up yet), uses the device's own DNS: Mihomo and Stash `proxy-server-nameserver: [system]`,
+sing-box a `local` server (`route.default_domain_resolver`), and the legacy Clash body has no
+`dns` section at all. Whatever the member set up (their network's resolver, Private DNS,
+dnscrypt) answers it.
 
-| Setting                    | Default   | Where the templates use it                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
-| -------------------------- | --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `direct` (1 to 4, ordered) | `1.1.1.1` | Asked in plain DNS on the member's own network, outside the tunnel, for the address of a server's name: the one lookup that cannot use the tunnel. Mihomo and Stash list them as `proxy-server-nameserver` (that lookup) and `nameserver`; Mihomo sends the `nameserver` queries through the tunnel (below). The legacy Clash core lists them as `nameserver`. sing-box asks the first, over TCP (`local`, its `route.default_domain_resolver`). A resolver that offers only DNS over HTTPS or TLS does not work here. |
-| `tunnel`                   | `1.1.1.1` | Asked by a sing-box app through the tunnel, over DNS over TLS, for every query that is not an address lookup (`tunnel-dns`, the first server and so the default, with `detour` to the template's group). It has to offer DNS over TLS with a certificate for its own address.                                                                                                                                                                                                                                          |
+The one setting is the **tunnel resolver** (`convex/templateDns.ts`, the `templates.dns.tunnel`
+row of `appSettings`; the rules in `lib/backend/subscriptionTemplates/dns.ts`), edited on Admin,
+Settings, "DNS in app configs" (`GET` / `PATCH /api/v1/admin/template-dns`,
+`admin:settings:read` / `write`; a body `{tunnel}` or `{reset: true}`; audited
+`admin.template_dns.change`). Default `1.1.1.1`. It is asked through the tunnel, so the query
+leaves from the node, for what an app cannot answer with a made-up address: sing-box over DNS
+over TLS (`tunnel-dns`, the first server and so the default, with `detour` to the template's
+group; it needs a certificate for its own address), Mihomo and Stash in plain DNS inside the
+tunnel (`nameserver`, below).
 
-Every value is a public IPv4 address. A write that holds anything else (a name, a private or
-reserved address, an IPv6 literal, a port, a repeat) is refused whole with `validation`, and a
-stored row that is not usable reads as the default for that field, so a bad value never
-reaches a member's config. Not in the generic settings route on purpose: a value here lands in
-every member's app.
+The value is a public IPv4 address. A write that holds anything else (a name, a private or
+reserved address, an IPv6 literal, a port) is refused with `validation`, and a stored row that
+is not usable reads as the default, so a bad value never reaches a member's config. Not in the
+generic settings route on purpose: a value here lands in every member's app. The retired
+on-device list (`templates.dns.direct`) is read by nothing: a stored row changes no config.
+
+**What the device's own DNS means per app.** sing-box's `local` server uses the system
+resolver. Mihomo's `system` reads the system's resolver addresses itself (`/etc/resolv.conf`,
+or the network adapters on Windows) and sends them plain DNS; when it finds none, it falls back
+to resolvers built into Mihomo. An Android build of Mihomo that cannot read the system's
+resolver addresses would land there: not yet checked in FlClash on Android.
 
 A changed setting is a changed template: its hash moves, so the re-sync above carries it to
 every ready backend, and the save starts that re-sync at once instead of waiting for the sweep.
@@ -783,25 +795,24 @@ group takes the `detour` with it, and a removed one is pruned like every other r
 (`lib/edges/render/refs.ts`).
 
 **DNS in the Clash-family templates.** Mihomo asks every listed resolver at once for every
-lookup, A and AAAA both, and keeps an answer only as long as its TTL; it has no minimum. So
-each resolver added to `direct` is another set of queries for every server name, every time
-its answer expires: the default is one resolver.
+lookup, A and AAAA both, and keeps an answer only as long as its TTL; it has no minimum. Each
+template names one resolver in each list.
 
 - **Mihomo** sets `respect-rules: true`: the queries for `nameserver` follow the rules like any
   traffic, and with one rule that sends everything to the proxy, they go through the tunnel.
   That covers what fake-ip does not answer itself (other query types, and the names on
   `fake-ip-filter`) and every lookup in `redir-host` mode (a member's own resolver,
   `lib/profileSettings.ts`). Mihomo refuses `respect-rules` without `proxy-server-nameserver`,
-  which looks up server names from the device, the one lookup that has to.
+  which is `system`: server names are looked up with the device's own DNS, the one lookup that
+  has to happen there.
 - **Stash** does the same with `follow-rule: true` (its name for it) and
-  `proxy-server-nameserver`. Its docs name the option without saying where it goes; published
+  `proxy-server-nameserver: [system]`. Its docs name the option without saying where it goes; published
   Stash configs put it directly under `dns:`. Stash is closed source and not in the
   compatibility suite.
-- **The legacy Clash core** has neither key (and those apps get the app notice anyway, see
-  `docs/client-compatibility.md`).
-- No template has `default-nameserver`: it only looks up resolvers given by name, and every
-  resolver here is an address.
-- `fake-ip-filter` is `*.lan`, `*.msftconnecttest.com` and `*.msftncsi.com`: local names, and the
+- **The legacy Clash core** has neither key, so its body has no `dns` section and uses the
+  device's own DNS (those apps get the app notice anyway, see `docs/client-compatibility.md`).
+- No template has `default-nameserver`: it only looks up resolvers given by name, and none is.
+- Mihomo's `fake-ip-filter` is `*.lan`, `*.msftconnecttest.com` and `*.msftncsi.com`: local names, and the
   Windows connectivity check, which compares the real answer and reports no internet otherwise.
   The stock list it replaced named consoles, NTP pools and services the templates have no reason
   to resolve for real (every connection goes through the proxy whatever its answer).

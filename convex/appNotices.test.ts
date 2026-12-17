@@ -190,7 +190,8 @@ describe('a place no origin covers (direct delivery)', () => {
     expect(res.status).toBe(200);
     const body = await res.text();
     expect(body).not.toContain('socks5');
-    expect(body).toContain('fake-ip-range: 198.18.0.1/16');
+    // The body as served: the template's own rules, not a notice.
+    expect(body).toContain('IP-CIDR,10.0.0.0/8,DIRECT,no-resolve');
     await drain(t);
     expect((await rowOf(t, subId)).appNotice).toBeUndefined();
     expect((await refusals(t)).total).toBe(0);

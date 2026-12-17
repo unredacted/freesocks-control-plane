@@ -1,8 +1,9 @@
 <script lang="ts">
   /**
-   * DNS resolvers in app configs (Settings): the addresses the subscription
-   * templates name. The server refuses anything that is not a public IPv4
-   * address and takes a save whole or not at all; a change reaches every
+   * DNS in app configs (Settings): the tunnel resolver the subscription
+   * templates name. The configs name no resolver for the member's own
+   * network: apps find a server with the device's own DNS. The server refuses
+   * anything that is not a public IPv4 address; a change reaches every
    * backend's templates within minutes.
    */
   import {
@@ -25,12 +26,10 @@
   const query = adminTemplateDnsQuery();
   const view = $derived(query.data ?? null);
 
-  let direct = $state('');
   let tunnel = $state('');
   let init = $state(false);
 
   function fill(v: AdminTemplateDns) {
-    direct = v.direct.join(', ');
     tunnel = v.tunnel;
   }
   $effect(() => {
@@ -40,82 +39,51 @@
     }
   });
 
-  /** The list as typed: commas, spaces or new lines between addresses. */
-  const directList = $derived(
-    direct
-      .split(/[\s,]+/)
-      .map((s) => s.trim())
-      .filter(Boolean),
-  );
-  const atDefaults = $derived(
-    !!view &&
-      view.direct.join(',') === view.defaults.direct.join(',') &&
-      view.tunnel === view.defaults.tunnel,
-  );
-  const dirty = $derived(
-    !!view && (directList.join(',') !== view.direct.join(',') || tunnel.trim() !== view.tunnel),
-  );
+  const atDefaults = $derived(!!view && view.tunnel === view.defaults.tunnel);
+  const dirty = $derived(!!view && tunnel.trim() !== view.tunnel);
 
   const save = createMutation(() => ({
-    mutationFn: (body: { direct: string[]; tunnel: string } | { reset: true }) =>
+    mutationFn: (body: { tunnel: string } | { reset: true }) =>
       apiClient.patch('/api/v1/admin/template-dns', body, AdminTemplateDns),
     onSuccess: (updated) => {
       fill(updated);
       qc.setQueryData(queryKeys.adminTemplateDns, updated);
-      toast.success('Resolvers saved', {
+      toast.success('Resolver saved', {
         description: 'Backends get the new templates within a few minutes.',
       });
     },
     onError: (err) => {
-      toast.error('Could not save the resolvers', { description: apiErrorMessage(err) });
+      toast.error('Could not save the resolver', { description: apiErrorMessage(err) });
     },
   }));
 </script>
 
 <Card>
   <CardHeader>
-    <CardTitle class="text-base">DNS resolvers in app configs</CardTitle>
+    <CardTitle class="text-base">DNS in app configs</CardTitle>
     <CardDescription>
-      The resolvers named in the configs members import into sing-box, Mihomo, Clash and Stash apps.
-      Public IPv4 addresses only. A change updates every backend within a few minutes and reaches a
-      member the next time their app refreshes.
+      Apps find a server with the device’s own DNS: the configs name no resolver for the member’s
+      network. The one resolver set here is asked through the tunnel. A change updates every backend
+      within a few minutes and reaches a member the next time their app refreshes.
     </CardDescription>
   </CardHeader>
   <CardContent class="space-y-3 text-sm">
-    <div class="grid gap-3 sm:grid-cols-2">
-      <div>
-        <label class="text-xs text-muted-foreground mb-1 block" for="app-dns-direct">
-          Before connecting (1 to 4, in order)
-        </label>
-        <Input
-          id="app-dns-direct"
-          placeholder={view?.defaults.direct.join(', ') ?? ''}
-          bind:value={direct}
-          autocomplete="off"
-          spellcheck={false}
-        />
-        <p class="text-xs text-muted-foreground mt-1">
-          Asked in plain DNS on the member’s own network to find a server. Mihomo apps ask every one
-          at once, and ask them through the tunnel for everything else. sing-box apps use the first.
-          One is enough. A resolver that only offers encrypted DNS will not work here.
-        </p>
-      </div>
-      <div>
-        <label class="text-xs text-muted-foreground mb-1 block" for="app-dns-tunnel">
-          Through the tunnel
-        </label>
-        <Input
-          id="app-dns-tunnel"
-          placeholder={view?.defaults.tunnel ?? ''}
-          bind:value={tunnel}
-          autocomplete="off"
-          spellcheck={false}
-        />
-        <p class="text-xs text-muted-foreground mt-1">
-          Asked by sing-box apps over DNS over TLS, once connected. It must offer DNS over TLS with
-          a certificate for its own address.
-        </p>
-      </div>
+    <div class="max-w-sm">
+      <label class="text-xs text-muted-foreground mb-1 block" for="app-dns-tunnel">
+        Through the tunnel
+      </label>
+      <Input
+        id="app-dns-tunnel"
+        placeholder={view?.defaults.tunnel ?? ''}
+        bind:value={tunnel}
+        autocomplete="off"
+        spellcheck={false}
+      />
+      <p class="text-xs text-muted-foreground mt-1">
+        A public IPv4 address. Asked from the node, never from the member’s network, for what an app
+        cannot answer itself. sing-box apps use DNS over TLS, so it needs a certificate for its own
+        address.
+      </p>
     </div>
     <div class="flex flex-wrap justify-end gap-2">
       <Button
@@ -123,13 +91,13 @@
         onclick={() => save.mutate({ reset: true })}
         disabled={save.isPending || !init || atDefaults}
       >
-        Reset to defaults
+        Reset to default
       </Button>
       <Button
-        onclick={() => save.mutate({ direct: directList, tunnel: tunnel.trim() })}
+        onclick={() => save.mutate({ tunnel: tunnel.trim() })}
         disabled={save.isPending || !init || !dirty}
       >
-        {save.isPending ? 'Saving…' : 'Save resolvers'}
+        {save.isPending ? 'Saving…' : 'Save resolver'}
       </Button>
     </div>
   </CardContent>

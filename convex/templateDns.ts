@@ -1,7 +1,7 @@
 /**
- * The DNS resolvers named in the subscription templates, as stored
- * (docs/servers.md "The resolvers in app configs"): the `templates.dns.*` rows of
- * `appSettings`, read by everything that judges or installs a backend's
+ * The tunnel resolver named in the subscription templates, as stored
+ * (docs/servers.md "The resolvers in app configs"): the `templates.dns.tunnel`
+ * row of `appSettings`, read by everything that judges or installs a backend's
  * templates (convex/backendSetup.ts) and edited on Admin, Settings
  * (`GET` / `PATCH /api/v1/admin/template-dns`).
  *
@@ -43,11 +43,7 @@ export async function resolveTemplateDns(db: DatabaseReader): Promise<TemplateDn
       return undefined;
     }
   };
-  const [direct, tunnel] = await Promise.all([
-    read(TEMPLATE_DNS_KEYS.direct),
-    read(TEMPLATE_DNS_KEYS.tunnel),
-  ]);
-  return templateDnsFrom({ direct, tunnel });
+  return templateDnsFrom({ tunnel: await read(TEMPLATE_DNS_KEYS.tunnel) });
 }
 
 export interface TemplateDnsView extends TemplateDns {
@@ -56,7 +52,7 @@ export interface TemplateDnsView extends TemplateDns {
 
 const view = (dns: TemplateDns): TemplateDnsView => ({
   ...dns,
-  defaults: { direct: [...TEMPLATE_DNS_DEFAULTS.direct], tunnel: TEMPLATE_DNS_DEFAULTS.tunnel },
+  defaults: { tunnel: TEMPLATE_DNS_DEFAULTS.tunnel },
 });
 
 /** The resolvers in force, for a caller in an action. */
@@ -72,27 +68,23 @@ export const adminView = internalQuery({
 });
 
 /**
- * Save the resolvers, or with `reset` go back to the defaults. The input is
+ * Save the tunnel resolver, or with `reset` go back to the default. The input is
  * taken whole or refused (`validation`): nothing an app could not use is ever
  * stored. A save that changes something is audited and starts the re-sync.
  */
 export const set = internalMutation({
   args: {
-    direct: v.optional(v.array(v.string())),
     tunnel: v.optional(v.string()),
     reset: v.optional(v.boolean()),
     actorAdminId: v.optional(v.id('adminUsers')),
   },
-  handler: async (ctx, { direct, tunnel, reset, actorAdminId }): Promise<TemplateDnsView> => {
+  handler: async (ctx, { tunnel, reset, actorAdminId }): Promise<TemplateDnsView> => {
     const before = await resolveTemplateDns(ctx.db);
     const parsed =
-      reset === true
-        ? parseTemplateDns(TEMPLATE_DNS_DEFAULTS)
-        : parseTemplateDns({ direct, tunnel });
+      reset === true ? parseTemplateDns(TEMPLATE_DNS_DEFAULTS) : parseTemplateDns({ tunnel });
     if (!parsed.ok) throw new ConvexError({ code: 'validation', message: parsed.message });
     const next = parsed.value;
     const admin: Id<'adminUsers'> | undefined = actorAdminId;
-    await upsertSettingRow(ctx, TEMPLATE_DNS_KEYS.direct, JSON.stringify(next.direct), admin);
     await upsertSettingRow(ctx, TEMPLATE_DNS_KEYS.tunnel, JSON.stringify(next.tunnel), admin);
     if (!sameTemplateDns(before, next)) {
       await writeAuditLog(ctx, {
@@ -101,12 +93,7 @@ export const set = internalMutation({
         action: 'admin.template_dns.change',
         targetType: 'settings',
         targetId: 'templates.dns',
-        payload: {
-          direct: next.direct.join(','),
-          tunnel: next.tunnel,
-          previousDirect: before.direct.join(','),
-          previousTunnel: before.tunnel,
-        },
+        payload: { tunnel: next.tunnel, previousTunnel: before.tunnel },
       });
       await ctx.scheduler.runAfter(0, internal.backendSetup.resyncTemplates, {});
     }

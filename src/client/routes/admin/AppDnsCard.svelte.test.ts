@@ -4,8 +4,8 @@ import { afterEach, describe, expect, test, vi } from 'vitest';
 import { mountWithQuery } from '../../testing/mountWithQuery';
 import AppDnsCard from './AppDnsCard.svelte';
 
-/** The resolvers card: shows what is in force, saves what was typed, resets. */
-const DEFAULTS = { direct: ['1.1.1.1', '8.8.8.8'], tunnel: '1.1.1.1' };
+/** The DNS card: shows the tunnel resolver in force, saves what was typed, resets. */
+const DEFAULTS = { tunnel: '1.1.1.1' };
 let view: Record<string, unknown> = {};
 const patches: Record<string, unknown>[] = [];
 
@@ -18,7 +18,7 @@ vi.mock('@client/lib/api', async (importOriginal) => ({
       view =
         body.reset === true
           ? { ...DEFAULTS, defaults: DEFAULTS }
-          : { direct: body.direct, tunnel: body.tunnel, defaults: DEFAULTS };
+          : { tunnel: body.tunnel, defaults: DEFAULTS };
       return Promise.resolve(view);
     },
   },
@@ -56,41 +56,38 @@ afterEach(() => {
 });
 
 describe('AppDnsCard', () => {
-  test('shows the resolvers in force; nothing to save or reset at the defaults', async () => {
+  test('shows the tunnel resolver in force and no field for the member’s network', async () => {
     view = { ...DEFAULTS, defaults: DEFAULTS };
     await mount();
-    expect(input('app-dns-direct').value).toBe('1.1.1.1, 8.8.8.8');
     expect(input('app-dns-tunnel').value).toBe('1.1.1.1');
-    expect(button('Save resolvers').disabled).toBe(true);
-    expect(button('Reset to defaults').disabled).toBe(true);
+    // The configs name no resolver for the member's own network.
+    expect(document.getElementById('app-dns-direct')).toBeNull();
+    expect(button('Save resolver').disabled).toBe(true);
+    expect(button('Reset to default').disabled).toBe(true);
   });
 
-  test('saves the list as typed (commas, spaces or new lines), in order, and the tunnel resolver', async () => {
+  test('saves the tunnel resolver as typed, trimmed', async () => {
     view = { ...DEFAULTS, defaults: DEFAULTS };
     await mount();
-    await type('app-dns-direct', ' 9.9.9.9,149.112.112.112   8.8.8.8 ');
     await type('app-dns-tunnel', ' 9.9.9.9 ');
-    expect(button('Save resolvers').disabled).toBe(false);
-    button('Save resolvers').click();
+    expect(button('Save resolver').disabled).toBe(false);
+    button('Save resolver').click();
     await settle();
-    expect(patches).toEqual([
-      { direct: ['9.9.9.9', '149.112.112.112', '8.8.8.8'], tunnel: '9.9.9.9' },
-    ]);
+    expect(patches).toEqual([{ tunnel: '9.9.9.9' }]);
     // The card shows what the server stored, and the save has nothing left to send.
-    expect(input('app-dns-direct').value).toBe('9.9.9.9, 149.112.112.112, 8.8.8.8');
-    expect(button('Save resolvers').disabled).toBe(true);
-    expect(button('Reset to defaults').disabled).toBe(false);
+    expect(input('app-dns-tunnel').value).toBe('9.9.9.9');
+    expect(button('Save resolver').disabled).toBe(true);
+    expect(button('Reset to default').disabled).toBe(false);
   });
 
-  test('reset sends reset alone and shows the defaults again', async () => {
-    view = { direct: ['9.9.9.9'], tunnel: '9.9.9.9', defaults: DEFAULTS };
+  test('reset sends reset alone and shows the default again', async () => {
+    view = { tunnel: '9.9.9.9', defaults: DEFAULTS };
     await mount();
-    expect(button('Reset to defaults').disabled).toBe(false);
-    button('Reset to defaults').click();
+    expect(button('Reset to default').disabled).toBe(false);
+    button('Reset to default').click();
     await settle();
     expect(patches).toEqual([{ reset: true }]);
-    expect(input('app-dns-direct').value).toBe('1.1.1.1, 8.8.8.8');
     expect(input('app-dns-tunnel').value).toBe('1.1.1.1');
-    expect(button('Reset to defaults').disabled).toBe(true);
+    expect(button('Reset to default').disabled).toBe(true);
   });
 });
