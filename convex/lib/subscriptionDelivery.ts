@@ -36,12 +36,13 @@ import { normalizeAddress, sameAddress } from './edges/hosts';
 import { decodeBase64Loose } from './edges/render/base64';
 import { applyEdgeRender } from './edges/renderPipeline';
 import { withheldNoteDue } from './edges/withheld';
-import type { ResolvedWhere } from './edges/sni/country';
+import { bodyIsCacheable, type ResolvedWhere } from './edges/sni/country';
 import { resolveClientIp, resolveCountry } from './http';
 import { memberWhere, nextGuess, steeringCountry, type CountryFields } from './memberCountry';
 import { relabelMemberEntries, type EntryNaming } from './memberEntryNames';
 import { placeholderBody } from './nodePinning';
 import { mergeBundleBodies } from './bundleMerge';
+import { bundleCacheToken } from './bundleDelivery';
 import { isOwnExit } from './ownExits';
 import { askMlkemKeyShare } from './realityKeyShares';
 import { guardHysteria, type GuardOutcome } from './hysteriaGuard';
@@ -519,7 +520,19 @@ export async function deliverBody(
     });
   }
   const slices = fetched.slices && fetched.slices.length > 1 ? fetched.slices : null;
+  // The other modes' pins, beside the main one (lib/nodeKeyCounts.ts counts
+  // them): none when only one mode has a node, so a pin a mode no longer has
+  // does not stay counted (or keep the cache key on a node it left).
+  if (fetched.slices)
+    await ctx.runMutation(internal.subscriptions.recordBundlePins, {
+      subscriptionId: sub.subscriptionId,
+      pins: fetched.slices.slice(1).map((x) => ({ mode: x.mode, node: x.node })),
+      deliveryRev: sub.deliveryRev,
+    });
   let parts: PlacedBody[];
+  // Every address a bundle key's parts were checked against, a refused part's
+  // included: its node is in the panel body too, so no other part may name it.
+  const bundleGuards: string[] = [];
   if (!slices) {
     const placed = await placeBody(ctx, {
       sub,
@@ -535,12 +548,6 @@ export async function deliverBody(
     if (placed.kind !== 'placed') return placed;
     parts = [placed];
   } else {
-    // The other modes' pins, beside the main one (lib/nodeKeyCounts.ts counts them).
-    await ctx.runMutation(internal.subscriptions.recordBundlePins, {
-      subscriptionId: sub.subscriptionId,
-      pins: slices.slice(1).map((x) => ({ mode: x.mode, node: x.node })),
-      deliveryRev: sub.deliveryRev,
-    });
     // A slice that cannot be served here (its place refuses, or this app gets
     // no entry of that mode) leaves the body quietly; the others still go out.
     // Only when none can is the body refused, and counted.
@@ -548,6 +555,7 @@ export async function deliverBody(
     let first: string | null = null;
     for (const x of slices) {
       const placed = await placeBody(ctx, {
+        seen: bundleGuards,
         sub,
         content: x.content,
         node: x.node,
@@ -577,6 +585,11 @@ export async function deliverBody(
       : mergeBundleBodies(parts.map((x) => ({ mode: x.mode!, content: x.content })));
   const served = merged.merged ? parts : [main];
   let content = merged.content;
+  // A bundle body is checked once more against every part's origin and node
+  // addresses, a refused part's included: each part passed its own check, but
+  // the panel body holds every mode's node, and nothing of one may reach the
+  // member through another's part (a comment line, a field no codec reads).
+  if (slices && bodyMentionsAny(content, bundleGuards)) return refuse('leak_detected');
   // A body handed out as the backend sent it (a place no origin covers) that
   // holds no connection because the app is too old: told so too. A rendered
   // body always holds an entry, and a placeholder holds the backend's own.
@@ -614,15 +627,30 @@ export async function deliverBody(
     content,
     node: main.node,
     placeholder,
-    relay: main.relay,
+    // A bundle body is keyed by every part's token, in order (the route's
+    // context builds the same key from the key's pins, convex/deliveryContext.ts).
+    relay: slices
+      ? bundleCacheToken(
+          main.relay,
+          served.slice(1).map((x) => ({ mode: x.mode!, node: x.node, token: x.relay })),
+        )
+      : main.relay,
     renderedEpoch: main.renderedEpoch,
     validUntil,
     render: main.render,
     location: main.location,
-    // A bundle key's body is never cached yet, whatever survived: the cache
-    // is keyed by one node's token, so a body short of a mode that comes back
-    // would keep matching it (docs/auto-mode-design.md, PR 4).
-    ...(slices ? { uncached: true } : {}),
+    // A bundle key's body short of a mode (its node refused it, or this
+    // format is not merged) is not cached: its key would not tell when the
+    // mode comes back. A whole one is, under every part's token.
+    // Nor is one whose other part was shaped by a country it may not keep (an
+    // inferred one, where names are judged per country): the route judges only
+    // the main part's location.
+    ...(slices &&
+    (served.length < slices.length ||
+      !merged.merged ||
+      served.some((x) => !bodyIsCacheable(x.location.located.source, x.location.sensitive)))
+      ? { uncached: true }
+      : {}),
     // Exposed: only the other parts the served body holds.
     ...(served.length > 1
       ? {
@@ -666,6 +694,8 @@ async function placeBody(
     location: MemberLocation;
     client: ReturnType<typeof classifyClient>;
     now: number;
+    /** Collects every origin and node address this place was judged against (bundle slices). */
+    seen?: string[];
     refuse: (reason: string) => Promise<DeliveryOutcome>;
     noticeOf: (
       body: string,
@@ -720,6 +750,7 @@ async function placeBody(
       let passWithheld: WithheldNote | null = null;
       if (decision.kind === 'render') {
         const rctx = decision.context;
+        a.seen?.push(rctx.originAddress, ...(rctx.nodeAddresses ?? []));
         const renderKey =
           rctx.renderKey ??
           (await ctx.runMutation(internal.subscriptions.ensureRenderKey, {
@@ -819,6 +850,7 @@ async function placeBody(
       if (decision.kind === 'unavailable') return refuse(decision.reason);
       if (decision.kind === 'render') {
         const rctx = decision.context;
+        a.seen?.push(rctx.originAddress, ...(rctx.nodeAddresses ?? []));
         if (!rctx.published.some((e) => e.eligible !== false)) return refuse('empty_pool');
         if (bodyMentionsAny(a.content, [rctx.originAddress, ...(rctx.nodeAddresses ?? [])]))
           return refuse('leak_detected');

@@ -38,6 +38,7 @@ import {
   freedomEdgesOnly,
 } from './lib/edges/freedomDelivery';
 import { placementPanels, poolFromConfig } from './lib/remnawavePlacement';
+import { countryModesForUser } from './countryExits';
 import { resolveBundleTarget } from './lib/bundleIssue';
 import { hysteriaAppBackends, resolveClients } from './lib/clientCatalog';
 import { isHysteriaMode } from '../src/shared/hysteriaModes';
@@ -218,6 +219,13 @@ export const resolveIssueTarget = internalQuery({
     // A bundle mode only: the member's country order of modes
     // (countryExits.modeOrderForIssue), which decides its main group.
     preferredModes: v.optional(v.array(v.string())),
+    // A bundle mode only: the member modes it leaves out in the member's country.
+    leaveOutModes: v.optional(v.array(v.string())),
+    // A bundle mode only: the member whose key this is, read for the two
+    // above when the caller passed neither (every path that moves a key gets
+    // the member's country order and leave-out, countryExits.countryModesForUser).
+    forUserId: v.optional(v.id('users')),
+    now: v.optional(v.number()),
   },
   handler: async (
     ctx,
@@ -231,6 +239,9 @@ export const resolveIssueTarget = internalQuery({
       rand,
       tierId,
       preferredModes,
+      leaveOutModes,
+      forUserId,
+      now,
     },
   ) => {
     // A bundle ("Automatic") has no pool: its key takes one group per member
@@ -240,6 +251,10 @@ export const resolveIssueTarget = internalQuery({
       ? (await resolveModeCatalog(ctx.db)).modes.find((m) => m.id === issuing)?.bundleModeSlugs
       : undefined;
     if (bundle?.length) {
+      const country =
+        preferredModes === undefined && leaveOutModes === undefined && forUserId
+          ? await countryModesForUser(ctx.db, forUserId, now ?? 0)
+          : null;
       const b = await resolveBundleTarget(ctx.db, backend, bundle, {
         location: location ?? null,
         ...(exitLocations?.length ? { exitLocations } : {}),
@@ -247,7 +262,8 @@ export const resolveIssueTarget = internalQuery({
         excludePlacement: excludePlacement ?? null,
         rand: typeof rand === 'number' ? () => rand : undefined,
         tierId: tierId ?? null,
-        preferred: preferredModes ?? null,
+        preferred: preferredModes ?? country?.order ?? null,
+        leaveOut: leaveOutModes ?? country?.leaveOut ?? [],
       });
       return {
         placement: b.placement,

@@ -806,7 +806,7 @@ export const fetchSubscriptionContent = internalAction({
             backendShortId,
             bundle.modes,
             (n) => bundle.nodeModes[n] ?? [],
-            [...(excludeNode ? [excludeNode] : []), ...rules.blocked],
+            [...(excludeNode ? [excludeNode] : []), ...(bundle.exclude ?? []), ...rules.blocked],
             (n) => !blocked.has(n) && (!servable || servable.has(n)),
           );
           if (slices.length > 0)
@@ -814,7 +814,9 @@ export const fetchSubscriptionContent = internalAction({
               ...fetched,
               content: slices[0]!.content,
               pinnedNode: slices[0]!.node,
-              ...(slices.length > 1 ? { slices } : {}),
+              // Always, one slice or several: the caller records the other
+              // modes' pins (none, when only one mode has a node).
+              slices,
             };
         }
         const pinned = pinNode

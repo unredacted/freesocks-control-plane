@@ -1016,6 +1016,9 @@ export default defineSchema({
     // subscription at regenerate) — excluded from the pin pick when others
     // exist, so a regenerated key lands on a different node.
     excludeNode: v.optional(v.string()),
+    // A bundle key ("Automatic"): its other modes' nodes when "Switch server"
+    // last moved it (`bundlePins` then), kept out of those modes' next pick.
+    excludeBundleNodes: v.optional(v.array(v.string())),
     // Bumped whenever what this key should carry moves IN PLACE (a mode or
     // server switch that keeps the row, a pin rotation): the cached bodies, the
     // pin, the render snapshot and the mirror hash go with it, and a request

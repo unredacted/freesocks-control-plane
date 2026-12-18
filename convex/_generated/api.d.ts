@@ -32,6 +32,7 @@ import type * as backendTwins from "../backendTwins.js";
 import type * as backendWrites from "../backendWrites.js";
 import type * as backends from "../backends.js";
 import type * as billing from "../billing.js";
+import type * as bundleKeys from "../bundleKeys.js";
 import type * as censoredCountries from "../censoredCountries.js";
 import type * as checkHistory from "../checkHistory.js";
 import type * as clients from "../clients.js";
@@ -574,6 +575,7 @@ declare const fullApi: ApiFromModules<{
   backendWrites: typeof backendWrites;
   backends: typeof backends;
   billing: typeof billing;
+  bundleKeys: typeof bundleKeys;
   censoredCountries: typeof censoredCountries;
   checkHistory: typeof checkHistory;
   clients: typeof clients;

@@ -65,3 +65,47 @@ export async function nodeModesOf(
   }
   return out;
 }
+
+/**
+ * The cache token of a bundle key's body: the main part's token, then each
+ * other part's mode, node and token, in body order. Built the same way from
+ * the key's stored pins when a request looks for a cached body, so any part's
+ * place moving (or a mode's node changing) misses the cache.
+ */
+export function bundleCacheToken(
+  main: string | null,
+  others: readonly { mode: string; node: string | null; token: string | null }[],
+): string {
+  return [main ?? '-', ...others.map((o) => `${o.mode}@${o.node ?? '-'}=${o.token ?? '-'}`)].join(
+    '|',
+  );
+}
+
+/**
+ * The modes of a bundle key's groups that no node of its backend serves right
+ * now (none open for delivery, or each in maintenance): the account view says
+ * so, and the member's app uses the others meanwhile. [] for any other key.
+ */
+export async function bundleUnavailableOf(
+  db: DatabaseReader,
+  sub: Pick<
+    Doc<'subscriptions'>,
+    'backend' | 'backendServerId' | 'backendPlacement' | 'backendExtraPlacements'
+  >,
+): Promise<string[]> {
+  if (!sub.backendServerId) return [];
+  const modes = await bundleModesOf(db, sub);
+  if (!modes) return [];
+  const backendServerId = sub.backendServerId;
+  const intents = await db
+    .query('panelNodeIntents')
+    .withIndex('by_server', (q) => q.eq('backendServerId', backendServerId))
+    .collect();
+  const serving = new Set<string>();
+  for (const i of intents) {
+    if (i.delivery.disposition !== 'live' || i.maintenance) continue;
+    serving.add(i.mode);
+    for (const x of i.extraModes ?? []) if (x.state === 'serving') serving.add(x.slug);
+  }
+  return modes.filter((m) => !serving.has(m));
+}

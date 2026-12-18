@@ -1629,7 +1629,7 @@ http.route({
       };
       // Don't cache an hwid'd response — the next device (different hwid, same
       // UA) must reach the backend too, for its own registration + enforcement.
-      // A bundle key's body of several nodes is never cached (`uncached`).
+      // A bundle key's body short of a mode is not cached (`uncached`).
       const cacheable =
         bodyIsCacheable(at.located.source, at.sensitive) && !placeholder && !out.uncached;
       if (!hasHwid && cacheable) {
@@ -4900,6 +4900,29 @@ http.route({
           family: typeof body.family === 'string' ? body.family : '',
           actorAdminId: admin.adminUserId,
         } as never),
+      );
+    } catch (err) {
+      return adminError(err);
+    }
+  }),
+});
+
+// Refresh a bundle mode's keys ("Automatic", convex/bundleKeys.ts): every key
+// gains a group of each member mode it lacks and its backend now offers.
+// Before the per-mode prefix routes so the path is never read as a mode slug.
+http.route({
+  path: '/api/v1/admin/connection-modes/refresh-bundle-keys',
+  method: 'POST',
+  handler: guard(async (ctx, req) => {
+    const admin = await resolveAdmin(ctx, req, 'admin:settings:write');
+    if (!admin) return ADMIN_UNAUTH();
+    const body = await readJson<Record<string, unknown>>(req);
+    try {
+      return json(
+        await ctx.runMutation(internal.bundleKeys.start, {
+          slug: typeof body.slug === 'string' ? body.slug : '',
+          actorAdminId: admin.adminUserId,
+        }),
       );
     } catch (err) {
       return adminError(err);
