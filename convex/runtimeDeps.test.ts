@@ -141,6 +141,8 @@ function bundledPackages(only?: (entry: string) => boolean): Map<string, Set<str
       .replace(/\/\*[\s\S]*?\*\//g, '')
       .replace(/(^|[^:])\/\/.*$/gm, '$1');
     for (const m of src.matchAll(IMPORT)) {
+      // `import type` / `export type` are erased by the bundler: nothing runs.
+      if (/^\s*(?:import|export)\s+type\s/.test(m[0])) continue;
       const spec = m[1] ?? m[2] ?? m[3];
       if (spec.startsWith('.')) {
         const local = resolveLocal(file, spec);
