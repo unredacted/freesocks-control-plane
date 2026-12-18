@@ -94,6 +94,20 @@ they import, `src/shared` included) and requires each package to be listed with
 a reason. Before adding one, prefer a small hand-written client over an SDK, as
 the Gandi DNS adapter does.
 
+**Third-party code runs in V8, not in `"use node"`.** The two runtimes are not
+equal. A V8 call gets the deployment env vars and `fetch`, in a fresh context
+each time. A Node action runs as the backend's own user in one long-lived
+process shared by every Node action, so it can also read the backend's
+environment from `/proc` (`INSTANCE_SECRET`, which mints admin keys, and the
+database URL), read the data directory, run a shell and open raw sockets; and
+whatever a package leaves behind in that process sees every later Node action.
+Node is for FCP's own socket and DNS code (`node:tls`, `node:http2`,
+`node:dns`), which V8 cannot do. Most SDKs run in V8 unchanged, because Convex
+bundles V8 code for the `browser` platform and picks their `fetch` builds; check
+that first. The same test keeps a second list, `NODE_PACKAGES`: every package a
+`"use node"` module reaches, with why it is there. It fails on a new one, and on
+an entry whose package has left the Node runtime, so the list only shrinks.
+
 ## Randomness
 
 Convex makes `crypto.getRandomValues` and `Math.random` deterministic inside
