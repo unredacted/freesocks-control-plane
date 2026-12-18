@@ -234,15 +234,14 @@ describe("FCP's app check on a direct node", () => {
     expect(after!.activation.stage).toBe('candidates_verified');
   });
 
-  test('a fresh node with no origin: the refusal its own Xray predicts is excused', async () => {
-    // From Xray 26.9.8 on sing-box is refused whatever the transport sets; no
-    // origin (relay) holds that verdict for a node that was just enrolled.
+  test('from Xray 26.9.8 on, a sing-box refusal is no longer predicted: it fails the check', async () => {
+    // The check's sing-box (v1.14.5 or later) offers the X25519MLKEM768 key
+    // share these releases require, so a refusal there is a real one.
     const { intent, calls } = await seed((e) => (e === 'sing-box' ? 'timeout' : 'ok'), {
-      xray: '26.10.21',
+      xray: '26.11.9',
     });
     expect(calls).toEqual(['xray', 'sing-box']);
-    expect(intent.appCheck).toMatchObject({ state: 'passed' });
-    expect(intent.activation.stage).toBe('candidates_verified');
+    expect(intent.appCheck).toMatchObject({ state: 'failed', code: 'timeout' });
   });
 
   test('without that prediction the same refusal fails the check', async () => {

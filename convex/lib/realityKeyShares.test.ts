@@ -3,7 +3,13 @@ import YAML from 'yaml';
 import { addressRemark } from './backend/hostRemark';
 import { MIHOMO_YAML } from './backend/subscriptionTemplates/MIHOMO';
 import { encodeBase64 } from './edges/render/base64';
-import { askMlkemKeyShare, MLKEM_KEY_SHARE_OPTION } from './realityKeyShares';
+import {
+  askKaringKeyShare,
+  askMlkemKeyShare,
+  isKaringUserAgent,
+  KARING_KEY_SHARE_OPTION,
+  MLKEM_KEY_SHARE_OPTION,
+} from './realityKeyShares';
 import { finishMemberBody } from './subscriptionDelivery';
 
 const UUID = '11111111-2222-3333-4444-555555555555';
@@ -134,5 +140,94 @@ describe('finishMemberBody', () => {
       expect(doc.proxies[0]!['reality-opts']).toEqual(asked(REALITY['reality-opts']));
       if (naming) expect(doc.proxies[0]!.name).not.toContain(NODE);
     }
+  });
+});
+
+// The sing-box JSON the backend writes for a REALITY Host and a WebSocket one.
+// Example values only.
+const SINGBOX = (reality: Obj = { enabled: true, public_key: 'PUBKEY', short_id: '0123' }) =>
+  JSON.stringify({
+    outbounds: [
+      { type: 'selector', tag: 'proxy', outbounds: ['reality', 'ws'] },
+      {
+        type: 'vless',
+        tag: 'reality',
+        server: '192.0.2.10',
+        server_port: 443,
+        uuid: UUID,
+        flow: 'xtls-rprx-vision',
+        tls: {
+          enabled: true,
+          server_name: 'www.decoy-a.example',
+          utls: { enabled: true, fingerprint: 'chrome' },
+          reality,
+        },
+      },
+      {
+        type: 'vless',
+        tag: 'ws',
+        server: 'edge.example',
+        server_port: 443,
+        uuid: UUID,
+        tls: { enabled: true, server_name: 'edge.example' },
+        transport: { type: 'ws', path: '/ws' },
+      },
+      { type: 'direct', tag: 'direct' },
+    ],
+  });
+const outbound = (content: string, tag: string) =>
+  (JSON.parse(content) as { outbounds: Obj[] }).outbounds.find((o) => o.tag === tag)!;
+
+describe('askKaringKeyShare (Karing sing-box fork)', () => {
+  test('asks in every REALITY outbound, and only there', () => {
+    const out = askKaringKeyShare(SINGBOX());
+    expect(out.added).toBe(1);
+    expect((outbound(out.content, 'reality').tls as Obj).reality).toEqual({
+      enabled: true,
+      public_key: 'PUBKEY',
+      short_id: '0123',
+      [KARING_KEY_SHARE_OPTION]: true,
+    });
+    expect(outbound(out.content, 'ws')).toEqual(outbound(SINGBOX(), 'ws'));
+  });
+
+  test('a key the entry already sets, true or false, stays; a disabled reality is left alone', () => {
+    for (const reality of [
+      { enabled: true, public_key: 'PUBKEY', [KARING_KEY_SHARE_OPTION]: false },
+      { enabled: false, public_key: 'PUBKEY' },
+    ]) {
+      const body = SINGBOX(reality);
+      expect(askKaringKeyShare(body)).toEqual({ content: body, added: 0 });
+    }
+  });
+
+  test('is idempotent: a finished body comes back as it was', () => {
+    const once = askKaringKeyShare(SINGBOX()).content;
+    expect(askKaringKeyShare(once)).toEqual({ content: once, added: 0 });
+  });
+
+  test('any other body comes back verbatim', () => {
+    for (const other of [
+      body([REALITY]),
+      encodeBase64('vless://x@192.0.2.10:443?security=reality#r'),
+      '<html></html>',
+      '{not json',
+      '{"log":{}}',
+    ])
+      expect(askKaringKeyShare(other)).toEqual({ content: other, added: 0 });
+  });
+
+  test('only Karing User-Agents ask, through finishMemberBody', () => {
+    expect(isKaringUserAgent('Karing/1.2.28.3100')).toBe(true);
+    expect(isKaringUserAgent('SFA/1.14.9')).toBe(false);
+    expect(isKaringUserAgent(null)).toBe(false);
+    const karing = finishMemberBody(SINGBOX(), null, 'Karing/1.2.28.3100');
+    expect((outbound(karing, 'reality').tls as Obj).reality).toHaveProperty(
+      KARING_KEY_SHARE_OPTION,
+      true,
+    );
+    // The official sing-box refuses a key it does not know: never in its body.
+    for (const ua of ['SFA/1.14.9', 'SFI (sing-box 1.14.9; language en_US)', null])
+      expect(finishMemberBody(SINGBOX(), null, ua)).toBe(SINGBOX());
   });
 });

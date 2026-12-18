@@ -137,20 +137,16 @@ updates:
   # after the pin was stuck did exactly that, and the front check broke: newer
   # Xray blocks private targets in `freedom` unless a `finalRules` entry
   # allows them (docker/compat/frontcheck-xray.json). The REALITY key share
-  # test's second pin (a release from v26.9.8 on) moves by hand too.
+  # test's second pin (v26.7.28, the release before the key share) moves by
+  # hand too.
   #
-  # Held: `remnawave/node` at 3.4.3, the last image with Xray-core v26.7.28
-  # (3.4.4 bundles v26.10.31). From Xray v26.9.8 on, a REALITY server refuses a
-  # Client Hello without the X25519MLKEM768 key share, which sing-box (and every
-  # app on it) never sends: a node image past the hold locks every sing-box
-  # member out of REALITY (docs/client-compatibility.md § "REALITY client
-  # versions"). The image is pinned only in the test compose files, all covered
-  # by this entry; the real nodes' pin is the node role's. Before moving it,
-  # read a candidate's Xray with
-  # `docker run --rm --entrypoint xray remnawave/node:<version> version`; CI's
-  # node-image-xray job (scripts/compat/node-image-xray.sh) fails any pin past
-  # v26.7.28. Lift this only once sing-box sends the key share, and then move
-  # the compat Xray pins above with it.
+  # `remnawave/node` flows (the hold at 3.4.3 / Xray v26.7.28 lifted in 2026-12,
+  # once sing-box sent the X25519MLKEM768 key share from v1.14.5). The image is
+  # pinned only in the test compose files, all covered by this entry; the real
+  # nodes' pin is the node role's. CI's node-image-xray job
+  # (scripts/compat/node-image-xray.sh) fails a pin whose bundled Xray is not
+  # the release the compat Xray pins above prove, so a bump that moves Xray
+  # waits for those pins to move by hand with it (and their jobs to pass).
   #
   # `patterns: ['*']` with NO `update-types` filter, deliberately. A filter looks
   # like a way to keep majors out, but it silently drops DIGEST-ONLY updates
@@ -171,10 +167,6 @@ updates:
       default-days: 1
     ignore:
       - dependency-name: xtls/xray-core
-      # The REALITY hold above: nothing past 3.4.3 until sing-box sends
-      # X25519MLKEM768.
-      - dependency-name: remnawave/node
-        versions: ['>= 3.4.4']
       # The Postgres major hold above (the stack's server and the Remnawave
       # test database).
       - dependency-name: postgres

@@ -42,7 +42,7 @@ import { memberWhere, nextGuess, steeringCountry, type CountryFields } from './m
 import { relabelMemberEntries, type EntryNaming } from './memberEntryNames';
 import { placeholderBody } from './nodePinning';
 import { isOwnExit } from './ownExits';
-import { askMlkemKeyShare } from './realityKeyShares';
+import { askKaringKeyShare, askMlkemKeyShare, isKaringUserAgent } from './realityKeyShares';
 import { guardHysteria, type GuardOutcome } from './hysteriaGuard';
 import { subscriptionNow, withinValidity } from './subscriptionEtag';
 
@@ -50,12 +50,18 @@ import { subscriptionNow, withinValidity } from './subscriptionEtag';
  * The last touches of every body a member is handed, on every route, and again
  * when a cached one is served (a finished body comes back as it was):
  * member-facing names (docs/privacy.md), and the X25519MLKEM768 key share a
- * Mihomo client must offer a REALITY server from Xray v26.9.8 on
- * (lib/realityKeyShares.ts). Last, because pinning and the edge render both
- * read the original names.
+ * REALITY server needs from Xray v26.9.8 on (lib/realityKeyShares.ts): asked
+ * for in every Mihomo body, and in a sing-box body only when `ua` is Karing's
+ * (a mirror has no User-Agent, so its sing-box file never asks). Last, because
+ * pinning and the edge render both read the original names.
  */
-export function finishMemberBody(content: string, naming: EntryNaming | null): string {
-  return askMlkemKeyShare(relabelMemberEntries(content, naming).content).content;
+export function finishMemberBody(
+  content: string,
+  naming: EntryNaming | null,
+  ua: string | null = null,
+): string {
+  const named = askMlkemKeyShare(relabelMemberEntries(content, naming).content).content;
+  return isKaringUserAgent(ua) ? askKaringKeyShare(named).content : named;
 }
 
 /**
@@ -690,7 +696,7 @@ export async function deliverBody(
   const naming = await ctx.runQuery(internal.subscriptions.entryNamingFor, {
     backendServerId: sub.backendServerId ?? undefined,
   });
-  content = finishMemberBody(content, naming);
+  content = finishMemberBody(content, naming, input.ua);
   // Judged once more before the body is kept or stamped: a proof that lapsed
   // after the render answers like a policy that moved.
   if (!withinValidity(validUntil, subscriptionNow())) return refuse('policy_moved');

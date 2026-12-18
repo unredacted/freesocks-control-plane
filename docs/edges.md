@@ -2375,12 +2375,13 @@ client version is Xray-core v26.3.27`), so every sing-box and Mihomo member is r
 minClientVer, maxClientVer}` in the plan. Each restriction is its own reason with the families
   it refuses (`reasons[] {cause, families}`), so a low minimum and a low maximum are both named
   with both fixes: `min_above` (`minClientVer` above what the family sends), `core_default` (no
-  `minClientVer` on v26.7.11 to v26.7.28), `max_below` (`maxClientVer` below it), `core_key_share`
-  (v26.9.8 on: sing-box, whatever the transport sets) and `core_unknown` (the node's version could
-  not be read and a core rule may hold: never "they get in" while it is unknown). It is a
+  `minClientVer` on v26.7.11 to v26.7.28), `max_below` (`maxClientVer` below it) and
+  `core_unknown` (the node's version could not be read and no `minClientVer` is set, so the
+  default minimum may hold: never "they get in" while it is unknown). `core_key_share` (v26.9.8
+  on: sing-box) is no longer given, since sing-box sends the key share from v1.14.5 (a verdict
+  stored before is rewritten by the next look). It is a
   warning: Front a node names it on the transport and in the review with each reason and
-  its fix (`"minClientVer": "1.8.1"`, or removing a low `maxClientVer`; for the key share, a node
-  on v26.7.28 or earlier, or another node for sing-box members), and the create goes on. The test
+  its fix (`"minClientVer": "1.8.1"`, or removing a low `maxClientVer`), and the create goes on. The test
   card reads it again when it is built (`testLinks[].realityClients`, null when every family
   gets in): a REALITY line that refuses them says why and to test with one of those clients;
   every other REALITY line says to try a sing-box or Mihomo client too. Once the node is

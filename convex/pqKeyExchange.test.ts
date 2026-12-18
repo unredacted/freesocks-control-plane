@@ -298,18 +298,22 @@ describe('the post-quantum matrix', () => {
         expect(twinOf(familyOf(app.userAgent)), app.name).toBe(true);
   });
 
-  test('every measured engine is post-quantum in every REALITY mode it can use, except the pinned ones', () => {
-    // The pinned exceptions: sing-box removes the X25519MLKEM768 key share
-    // (no body can help it). An engine that learns it must flip its entry.
+  test('every measured engine is post-quantum in every REALITY mode it can use', () => {
+    // No pinned exception left: sing-box offers the X25519MLKEM768 key share
+    // from v1.14.5. An engine that loses it must flip its entry (and its
+    // members are then refused by the node's Xray, from v26.9.8 on).
     const pinnedClassic = Object.entries(PQ_ENGINES)
       .filter(([, e]) => e.reality === 'x25519')
       .map(([k]) => k);
-    expect(pinnedClassic).toEqual(['singbox']);
+    expect(pinnedClassic).toEqual([]);
     for (const app of PQ_APPS)
       for (const m of PQ_MODES.filter((x) => x.layer === 'reality')) {
         const c = pqCell(app, m.mode, twinOf(familyOf(app.userAgent)));
         if (PQ_ENGINES[app.engine].reality === 'X25519MLKEM768')
-          expect(c.pq, `${app.name} ${m.mode}`).toBe('yes');
+          // An XHTTP mode is n/a where the body carries no XHTTP entry (sing-box).
+          expect(c.pq, `${app.name} ${m.mode}`).toBe(
+            m.transport === 'xhttp' && !PQ_ENGINES[app.engine].xhttp ? 'n/a' : 'yes',
+          );
       }
   });
 

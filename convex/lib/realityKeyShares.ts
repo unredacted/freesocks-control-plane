@@ -17,8 +17,16 @@
  *
  * The key only keeps the share the fingerprint offers: of Mihomo's
  * fingerprints only `chrome` (the backend's default) offers X25519MLKEM768.
- * sing-box removes the share whatever its configuration says, so no body can
- * let it in (docs/client-compatibility.md § "REALITY client versions").
+ * sing-box sends the share by itself from v1.14.5 (SagerNet/sing-box 39501357);
+ * releases before it remove it whatever the configuration says, so no body can
+ * let them in (docs/client-compatibility.md § "REALITY client versions").
+ *
+ * Karing runs its own sing-box fork, which took v1.14.9's fix but removes the
+ * share again unless the REALITY entry says `support_x25519mlkem768: true`
+ * (KaringX/sing-box `karing_v1.14.9`, option/tls.go `OutboundRealityOptions`).
+ * The official sing-box reads its JSON strictly and refuses a key it does not
+ * know, so that key goes only into a body served to Karing's User-Agent
+ * (`askKaringKeyShare`), never into every sing-box body.
  *
  * It runs on the body the member receives, next to the member-facing names,
  * and asks for the key once, so a cached body goes through it again when it is
@@ -68,6 +76,42 @@ export function askMlkemKeyShare(content: string): KeyShareResult {
         added += askIn(xhttp['download-settings']);
     }
     return added === 0 ? verbatim : { content: YAML.stringify(doc, { lineWidth: 0 }), added };
+  } catch {
+    return verbatim;
+  }
+}
+
+/** The `tls.reality` key Karing's sing-box fork needs to keep X25519MLKEM768. */
+export const KARING_KEY_SHARE_OPTION = 'support_x25519mlkem768';
+
+/** Karing's User-Agent (`Karing/<version>`, tests/compat/userAgents.ts), as lib/edges/clientFamilies.ts reads it. */
+export function isKaringUserAgent(ua: string | null | undefined): boolean {
+  return !!ua && /karing/i.test(ua);
+}
+
+/**
+ * Add `support_x25519mlkem768: true` to the `tls.reality` of every REALITY
+ * outbound of a sing-box JSON body that does not set it, for Karing only (see
+ * above). Any other body (Clash YAML, links, an HTML page), and any parse
+ * failure, comes back verbatim, as does a body where every entry already says.
+ */
+export function askKaringKeyShare(content: string): KeyShareResult {
+  const verbatim = { content, added: 0 };
+  try {
+    const trimmed = content.trim();
+    if (!trimmed.startsWith('{')) return verbatim;
+    const doc = JSON.parse(trimmed) as unknown;
+    if (!isObj(doc) || !Array.isArray(doc.outbounds)) return verbatim;
+    let added = 0;
+    for (const o of doc.outbounds) {
+      if (!isObj(o) || !isObj(o.tls)) continue;
+      const reality = o.tls.reality;
+      if (!isObj(reality) || reality.enabled !== true || KARING_KEY_SHARE_OPTION in reality)
+        continue;
+      o.tls = { ...o.tls, reality: { ...reality, [KARING_KEY_SHARE_OPTION]: true } };
+      added++;
+    }
+    return added === 0 ? verbatim : { content: JSON.stringify(doc, null, 2), added };
   } catch {
     return verbatim;
   }

@@ -379,7 +379,7 @@ describe('a fronted transport: what members get', () => {
     const prefs = new acknowledgments.Acknowledgments('node-test');
     vi.spyOn(acknowledgments, 'useAcknowledgments').mockReturnValue(() => prefs);
     const kind = 'reality_refuses_clients';
-    const refusal = realityClientRefusal({ minClientVer: '1.8.1', maxClientVer: null }, '26.9.9')!;
+    const refusal = realityClientRefusal({ minClientVer: '1.8.2', maxClientVer: null }, '26.9.9')!;
     ANSWERS['/api/v1/admin/edges/attention'] = {
       origins: [
         {
@@ -419,8 +419,9 @@ describe('a fronted transport: what members get', () => {
     await click('nav[aria-label="Node"] a:first-of-type');
     expect(banner()).toBeNull();
     expect(document.body.textContent?.match(/REALITY client compatibility/g)).toHaveLength(1);
-    expect(document.body.textContent).toContain('reality-in · Xray 26.9.9');
-    expect(document.body.textContent).toContain('Use another node for sing-box users');
+    expect(document.body.textContent).toContain(
+      'reality-in · The minimum version (1.8.2) blocks sing-box',
+    );
     expect(document.body.textContent).not.toMatch(/Open the node|Mihomo/);
     await click(acknowledge);
     expect(document.activeElement).toBe(document.querySelector('[data-ack-summary]'));

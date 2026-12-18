@@ -135,11 +135,11 @@ jobs:
       - run: bun run test:integration:hysteria
 
   node-image-xray:
-    # The REALITY hold (.github/dependabot.yml): every remnawave/node image the
-    # compose files pin must bundle Xray-core v26.7.28 or older, because from
-    # v26.9.8 on a REALITY server refuses sing-box. Reads each image's own
-    # `xray version`, so a hand bump fails here with the reason.
-    name: Node images' Xray vs the REALITY hold
+    # Every remnawave/node image the compose files pin must bundle the Xray-core
+    # release the compat suite proves (the fleet core in docker-compose.compat.yml,
+    # .github/dependabot.yml). Reads each image's own `xray version`, so a bump
+    # that moves Xray fails here with the reason until the compat pins move too.
+    name: Node images' Xray vs the proven release
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -149,8 +149,9 @@ jobs:
   client-check:
     # FCP's own client check (docs/edges.md § "FCP's own client check"): the
     # edge-client-check service as the stack builds it, through real Xray-cores
-    # of the fleet release. It must pass with minClientVer 1.8.1, and must name
-    # sing-box refused (Xray connected) where minClientVer is unset.
+    # of v26.7.28 (the last release with a default minimum). It must pass with
+    # minClientVer 1.8.1, and must name sing-box refused (Xray connected) where
+    # minClientVer is unset.
     name: FCP's client check vs Xray-core
     runs-on: ubuntu-24.04
     timeout-minutes: 15

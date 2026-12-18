@@ -518,7 +518,7 @@ describe('the templates FCP ships: a member reaches the origin through the proxy
 // the daemon socket wait and Electron boot. Cold/Rosetta runners need headroom.
 const SFL_KILL_AFTER_MS = 240_000;
 test(
-  'SFL 1.14.0 package: deep link, manual URL entry, native import and refresh',
+  'SFL 1.14.9 package: deep link, manual URL entry, native import and refresh',
   async () => {
     const requests: string[] = [];
     const server = createServer(async (req, res) => {
