@@ -8,7 +8,7 @@
 import { v } from 'convex/values';
 import { internalMutation, internalQuery } from './_generated/server';
 import type { DatabaseReader } from './_generated/server';
-import type { Doc } from './_generated/dataModel';
+import type { Doc, Id } from './_generated/dataModel';
 import { backendIdValidator } from './lib/backendIds';
 import { capabilitiesOf } from './lib/backends/capabilities';
 import { resolveCensoredCountries } from './lib/censoredCountries';
@@ -119,35 +119,41 @@ export const modeOrderForIssue = internalQuery({
     now: v.number(),
     choiceHint: v.optional(v.string()),
   },
-  handler: async (
-    ctx,
-    { userId, now, choiceHint },
-  ): Promise<{ order: string[] | null; leaveOut: string[] }> => {
-    const none = { order: null, leaveOut: [] as string[] };
-    const user = await ctx.db.get(userId);
-    if (!user) return none;
-    const [entries, leaveOuts] = await Promise.all([
-      resolveCountryModes(ctx.db),
-      resolveCountryModes(ctx.db, AUTO_LEAVE_OUT_KEY),
-    ]);
-    if (entries.length === 0 && leaveOuts.length === 0) return none;
-    const sub = await currentOrActiveSub(ctx.db, user);
-    const listed = (await resolveCensoredCountries(ctx.db)).codes;
-    const hint = choiceHint ? choiceHint.trim().toUpperCase() : null;
-    const country = sub
-      ? (liveChoice(sub, listed) ??
-        liveGuess(sub, await resolveMemberCountryConfig(ctx.db), listed, now)?.country ??
-        null)
-      : hint && listed.includes(hint)
-        ? hint
-        : null;
-    return {
-      order: preferredModesFor(entries, country),
-      // The methods Automatic leaves out in that country (the same rows' rule).
-      leaveOut: preferredModesFor(leaveOuts, country) ?? [],
-    };
-  },
+  handler: (ctx, { userId, now, choiceHint }) =>
+    countryModesForUser(ctx.db, userId, now, choiceHint),
 });
+
+/** `modeOrderForIssue` for a caller already in a query (connectionModes.resolveIssueTarget). */
+export async function countryModesForUser(
+  db: DatabaseReader,
+  userId: Id<'users'>,
+  now: number,
+  choiceHint?: string,
+): Promise<{ order: string[] | null; leaveOut: string[] }> {
+  const none = { order: null, leaveOut: [] as string[] };
+  const user = await db.get(userId);
+  if (!user) return none;
+  const [entries, leaveOuts] = await Promise.all([
+    resolveCountryModes(db),
+    resolveCountryModes(db, AUTO_LEAVE_OUT_KEY),
+  ]);
+  if (entries.length === 0 && leaveOuts.length === 0) return none;
+  const sub = await currentOrActiveSub(db, user);
+  const listed = (await resolveCensoredCountries(db)).codes;
+  const hint = choiceHint ? choiceHint.trim().toUpperCase() : null;
+  const country = sub
+    ? (liveChoice(sub, listed) ??
+      liveGuess(sub, await resolveMemberCountryConfig(db), listed, now)?.country ??
+      null)
+    : hint && listed.includes(hint)
+      ? hint
+      : null;
+  return {
+    order: preferredModesFor(entries, country),
+    // The methods Automatic leaves out in that country (the same rows' rule).
+    leaveOut: preferredModesFor(leaveOuts, country) ?? [],
+  };
+}
 
 export interface MemberExit {
   /** The member's own country choice (shown back to them only). */

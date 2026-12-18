@@ -375,7 +375,11 @@ export async function resolvePublicStatusPage(db: DatabaseReader): Promise<Publi
           Object.entries(
             withBundleCells(
               r.cells,
-              columns.map((m) => ({ id: m.id, bundle: m.bundleModeSlugs })),
+              // Only the members shown (enabled): a disabled one keeps its cell.
+              columns.map((m) => ({
+                id: m.id,
+                bundle: m.bundleModeSlugs.filter((id) => columnIds.has(id)),
+              })),
             ),
           ).filter(([modeId]) => columnIds.has(modeId)),
         ),

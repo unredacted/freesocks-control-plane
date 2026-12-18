@@ -1928,6 +1928,9 @@ export const switchServer = internalAction({
           onlyServerId: pinServerId as Id<'backendServers'> | null,
           excludePlacement: oldSub.backendPlacement ?? null,
           rand: rand[0]! / 2 ** 32,
+          // A bundle key keeps the country order of its modes and what it leaves out.
+          forUserId: userId,
+          now: Date.now(),
         },
       );
       // A legacy row (issued before placements were persisted — a state
@@ -2125,6 +2128,8 @@ export const moveToCountryExit = internalAction({
       modeId,
       location: offer.code,
       rand: rand[0]! / 2 ** 32,
+      forUserId: userId,
+      now: Date.now(),
     });
     if (target.unattributedMultiPanel) {
       return {
@@ -2282,6 +2287,8 @@ async function reissueAtLocation(
     modeId,
     location,
     rand: rand[0]! / 2 ** 32,
+    forUserId: user._id,
+    now: Date.now(),
   });
   if (target.unattributedMultiPanel) {
     return {
