@@ -248,9 +248,12 @@ function docsRows(): string[][] {
 }
 
 describe('the post-quantum matrix', () => {
+  // A bundle (Automatic) carries its modes' entries, so it has no column of its own.
   test('covers every mode FCP ships, and nothing else', () => {
     expect(PQ_MODES.map((m) => m.mode).sort()).toEqual(
-      DEFAULT_CONNECTION_MODES.map((m) => m.slug).sort(),
+      DEFAULT_CONNECTION_MODES.filter((m) => !m.bundleModeSlugs)
+        .map((m) => m.slug)
+        .sort(),
     );
   });
 

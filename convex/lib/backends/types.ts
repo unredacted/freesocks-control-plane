@@ -238,6 +238,11 @@ export interface SubscriptionContent {
   // body: its cache token carries no node, so a node going live could not
   // re-key it.
   nodeless?: boolean;
+  // A key of a bundle mode ("Automatic"): its body cut into one slice per mode,
+  // each one node's entries (lib/nodePinning.ts `pinBundleSlices`), main mode
+  // first. `content` / `pinnedNode` are the first slice's. Absent with fewer
+  // than two slices: the body is one node's, as for any key.
+  slices?: { mode: string; node: string; content: string }[];
 }
 
 /**

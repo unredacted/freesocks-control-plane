@@ -1,7 +1,7 @@
 # FreeSocks translation review — Persian (فارسی)
 
 Generated from `messages/en.json` (source of truth) vs `messages/fa.json`.
-**429 of 1022 strings are missing** (the app currently shows English for
+**435 of 1049 strings are missing** (the app currently shows English for
 those); the rest are first-pass machine translations that need a native speaker's
 review.
 
@@ -194,7 +194,7 @@ review.
 | `passkey.signInFailed` | Passkey sign-in failed | ورود با کلید عبور ناموفق بود |
 | `passkey.notNow` | Not now | فعلاً نه |
 
-## `account` — The signed-in /account dashboard: connection, membership, codes, security tabs. *(12 missing)*
+## `account` — The signed-in /account dashboard: connection, membership, codes, security tabs. *(14 missing)*
 
 | Key | English | Persian (فارسی) |
 | --- | --- | --- |
@@ -230,6 +230,8 @@ review.
 | `account.memberActiveExpiry` | Active until {date} | فعال تا {date} |
 | `account.udpUnavailable.title` | UDP connection unavailable right now | ⚠️ **MISSING** |
 | `account.udpUnavailable.body` | Your configuration only has the REALITY connection for now, so you stay connected. Copy your configuration again later to get the faster UDP connection back. | ⚠️ **MISSING** |
+| `account.bundleUnavailable.title` | Some ways to connect are off right now | ⚠️ **MISSING** |
+| `account.bundleUnavailable.body` | Not available right now: {modes}. Your app uses the other ways meanwhile. Copy your configuration again later to get them back. | ⚠️ **MISSING** |
 | `account.appNotice.oldTitle` | One of your apps is too old to connect | ⚠️ **MISSING** |
 | `account.appNotice.modeTitle` | One of your apps can't use this connection mode | ⚠️ **MISSING** |
 | `account.appNotice.oldBody` | An app that fetched your link in the last 7 days got a message in place of a connection. Install one of the supported apps and add your link to it. Your other apps are not affected. | ⚠️ **MISSING** |
@@ -271,6 +273,20 @@ review.
 | `account.deviceRevokedTitle` | Device revoked | دستگاه باطل شد |
 | `account.deviceRevokedBody` | The slot is free. That device loses access until it re-imports your subscription. | اسلات خالی است. آن دستگاه تا زمانی که اشتراک شما را دوباره وارد نکند، دسترسی خود را از دست می‌دهد. |
 | `account.deviceRevokeFailedTitle` | Couldn't revoke the device | نتوانستم دستگاه را باطل کنم |
+| `account.deleteAccount.title` | Delete account | حذف حساب |
+| `account.deleteAccount.hint` | Delete this account and everything tied to it: your keys, mirror links and history. This cannot be undone. | این حساب و هر چیزی که به آن مربوط است حذف می‌شود: کلیدها، لینک‌های آینه و سابقه. این کار برگشت‌پذیر نیست. |
+| `account.deleteAccount.button` | Delete account | حذف حساب |
+| `account.deleteAccount.dialogTitle` | Delete your account? | حساب خود را حذف می‌کنید؟ |
+| `account.deleteAccount.dialogBody` | Your keys stop working and are removed from our servers, with their mirror links. Your account number stops working. We cannot bring any of it back. | کلیدهای شما از کار می‌افتند و همراه با لینک‌های آینه از سرورهای ما حذف می‌شوند. شمارهٔ حساب شما دیگر کار نمی‌کند. ما نمی‌توانیم هیچ‌کدام را برگردانیم. |
+| `account.deleteAccount.paidWarning` | Your paid membership runs until {date}. Deleting the account ends it now. | عضویت پولی شما تا {date} اعتبار دارد. با حذف حساب، همین حالا تمام می‌شود. |
+| `account.deleteAccount.signInAgain` | We may ask you to sign in again first, to make sure it is you. | ممکن است اول از شما بخواهیم دوباره وارد شوید تا مطمئن شویم خودتان هستید. |
+| `account.deleteAccount.typeLabel` | Type {word} to confirm | برای تأیید، {word} را بنویسید |
+| `account.deleteAccount.word` | delete | حذف |
+| `account.deleteAccount.confirm` | Delete my account | حساب مرا حذف کن |
+| `account.deleteAccount.deleting` | Deleting… | در حال حذف… |
+| `account.deleteAccount.failedTitle` | Could not delete the account | حذف حساب انجام نشد |
+| `account.deleteAccount.doneTitle` | Your account is deleted | حساب شما حذف شد |
+| `account.deleteAccount.doneBody` | Your keys will stop working shortly. This device is signed out. | کلیدهای شما به‌زودی از کار می‌افتند. این دستگاه از حساب خارج شد. |
 
 ## `hero` — The subscription panel: the key/URL block, traffic + expiry stats, QR, status callouts. *(10 missing)*
 
@@ -688,6 +704,7 @@ review.
 | `error.locationSwitchMembership` | Changing your location is part of membership. | ⚠️ **MISSING** |
 | `error.locationUnavailable` | That location cannot take your key right now. Please try again later. | ⚠️ **MISSING** |
 | `error.locationSame` | Your key is already in that location. | ⚠️ **MISSING** |
+| `error.accountDeletePaid` | This account has a paid membership. Reload the page and try again. | این حساب عضویت پولی دارد. صفحه را دوباره بارگذاری کنید و دوباره تلاش کنید. |
 
 ## `setup` — The "set up your app" section: recommended VPN clients per platform, install steps. *(36 missing)*
 
@@ -873,7 +890,7 @@ review.
 | `region.alsoMirrors` | This also shapes your mirror links. | ⚠️ **MISSING** |
 | `region.automaticMirrorWarn` | Automatic doesn't apply to mirror links. They won't be set up for any country. | ⚠️ **MISSING** |
 
-## `delivery` — The connection-mode picker: "Beat censorship" (for censored countries) vs "Maximum privacy" (for open internet), plus the switch-confirmation dialog. *(30 missing)*
+## `delivery` — The connection-mode picker: "Beat censorship" (for censored countries) vs "Maximum privacy" (for open internet), plus the switch-confirmation dialog. *(34 missing)*
 
 | Key | English | Persian (فارسی) |
 | --- | --- | --- |
@@ -892,6 +909,10 @@ review.
 | `delivery.freedomRealityTitle` | REALITY | ⚠️ **MISSING** |
 | `delivery.freedomRealityBody` | For the heaviest censorship, when WebSocket won't connect. Harder to block, but you copy the configuration in by hand. | ⚠️ **MISSING** |
 | `delivery.freedomRealityLinkBody` | For the heaviest censorship, when WebSocket won't connect. Harder to block, and it still comes as an auto-updating link. | ⚠️ **MISSING** |
+| `delivery.freedomAutoTitle` | Automatic | ⚠️ **MISSING** |
+| `delivery.freedomAutoBody` | Your app tries each way to connect and uses one that works. | ⚠️ **MISSING** |
+| `delivery.bundleIncludes` | Includes {modes}. | ⚠️ **MISSING** |
+| `delivery.bundleHint` | If one stops working, pick another in your app. | ⚠️ **MISSING** |
 | `delivery.freedomXhttpTitle` | XHTTP | ⚠️ **MISSING** |
 | `delivery.freedomXhttpBody` | Another way through when REALITY keeps getting cut off. Works in up-to-date Hiddify, v2rayNG, v2rayN, Throne and Clash apps. sing-box and Karing can't use it. | ⚠️ **MISSING** |
 | `delivery.privacyTitle` | Privacy Mode | ⚠️ **MISSING** |
@@ -1050,6 +1071,10 @@ review.
 | `status.overallOk` | All locations are operating normally | همهٔ مکان‌ها عادی کار می‌کنند |
 | `status.overallPartial` | Some locations are having issues | برخی مکان‌ها مشکل دارند |
 | `status.overallMajor` | A major outage is in progress | یک قطعی بزرگ در جریان است |
+| `status.configFetchDegraded` | Some apps can't update their settings right now. | برخی برنامه‌ها در حال حاضر نمی‌توانند تنظیمات خود را به‌روز کنند. |
+| `status.configFetchOutage` | Apps can't update their settings right now. Your app keeps the settings it already has. | برنامه‌ها در حال حاضر نمی‌توانند تنظیمات خود را به‌روز کنند. برنامهٔ شما تنظیماتی را که دارد نگه می‌دارد. |
+| `status.unreachable` | We can't reach the service right now. | در حال حاضر به سرویس دسترسی نداریم. |
+| `status.staleData` | This page may be out of date. | ممکن است این صفحه به‌روز نباشد. |
 | `status.locationsTitle` | Locations | مکان‌ها |
 | `status.online` | Online | آنلاین |
 | `status.offline` | Offline | آفلاین |
@@ -1058,6 +1083,8 @@ review.
 | `status.loadQuiet` | Quiet | خلوت |
 | `status.loadBusy` | Busy | شلوغ |
 | `status.loadCrowded` | Crowded | بسیار شلوغ |
+| `status.locConfigFetchDegraded` | Some updates fail | برخی به‌روزرسانی‌ها ناموفق است |
+| `status.locConfigFetchOutage` | Updates fail | به‌روزرسانی‌ها ناموفق است |
 | `status.matrixTitle` | Availability in censored regions | دسترسی‌پذیری در مناطق سانسورشده |
 | `status.matrixBody` | How well each connection mode works from specific countries, based on reports we receive. "Partial" means some networks or times of day block it. | هر حالت اتصال از کشورهای مشخص چقدر خوب کار می‌کند، بر اساس گزارش‌هایی که دریافت می‌کنیم. «جزئی» یعنی برخی شبکه‌ها یا برخی ساعت‌های روز آن را مسدود می‌کنند. |
 | `status.matrixAvailable` | Available | در دسترس |

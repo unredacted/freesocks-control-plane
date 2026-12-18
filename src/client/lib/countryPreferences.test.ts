@@ -10,14 +10,14 @@ describe('country preferences', () => {
           { country: 'IR', modes: ['xhttp'] },
         ],
         [
-          { country: 'IR', locations: ['loc-a'] },
-          { country: 'RU', locations: ['loc-b'] },
+          { country: 'IR', locations: ['loc-a'], leaveOut: [] },
+          { country: 'RU', locations: ['loc-b'], leaveOut: [] },
         ],
       ),
     ).toEqual([
-      { country: 'CN', modes: ['reality'], locations: [] },
-      { country: 'IR', modes: ['xhttp'], locations: ['loc-a'] },
-      { country: 'RU', modes: [], locations: ['loc-b'] },
+      { country: 'CN', modes: ['reality'], locations: [], leaveOut: [] },
+      { country: 'IR', modes: ['xhttp'], locations: ['loc-a'], leaveOut: [] },
+      { country: 'RU', modes: [], locations: ['loc-b'], leaveOut: [] },
     ]);
     expect(preferenceRows(undefined, null)).toEqual([]);
   });
@@ -25,24 +25,48 @@ describe('country preferences', () => {
   test('the patch holds the modes only, dropping empty lists; exits are never written', () => {
     expect(
       preferencePatch([
-        { country: 'CN', modes: ['reality', 'reality'], locations: [] },
-        { country: 'RU', modes: [], locations: ['a', 'b', 'c', 'd'] },
+        { country: 'CN', modes: ['reality', 'reality'], locations: [], leaveOut: [] },
+        { country: 'RU', modes: [], locations: ['a', 'b', 'c', 'd'], leaveOut: [] },
       ]),
     ).toEqual({
       'delivery.country.modes': [{ country: 'CN', modes: ['reality'] }],
+      'delivery.auto.leaveOut': [],
+    });
+  });
+
+  test("Automatic's leave-outs: read per country (a row of their own too), saved beside the modes", () => {
+    const rows = preferenceRows(
+      [{ country: 'IR', modes: ['xhttp'] }],
+      [],
+      [
+        { country: 'IR', modes: ['ws'] },
+        { country: 'RU', modes: ['xhttp'] },
+      ],
+    );
+    expect(rows).toEqual([
+      { country: 'IR', modes: ['xhttp'], locations: [], leaveOut: ['ws'] },
+      { country: 'RU', modes: [], locations: [], leaveOut: ['xhttp'] },
+    ]);
+    expect(preferencePatch(rows)).toEqual({
+      'delivery.country.modes': [{ country: 'IR', modes: ['xhttp'] }],
+      'delivery.auto.leaveOut': [
+        { country: 'IR', modes: ['ws'] },
+        { country: 'RU', modes: ['xhttp'] },
+      ],
     });
   });
 
   test('withRow replaces in place, adds at the end, removes with null; moved swaps', () => {
     const rows = [
-      { country: 'CN', modes: ['a'], locations: [] },
-      { country: 'IR', modes: ['b'], locations: [] },
+      { country: 'CN', modes: ['a'], locations: [], leaveOut: [] },
+      { country: 'IR', modes: ['b'], locations: [], leaveOut: [] },
     ];
-    expect(withRow(rows, 'CN', { country: 'CN', modes: ['z'], locations: [] })[0]!.modes).toEqual([
-      'z',
-    ]);
     expect(
-      withRow(rows, 'RU', { country: 'RU', modes: ['c'], locations: [] }).at(-1)!.country,
+      withRow(rows, 'CN', { country: 'CN', modes: ['z'], locations: [], leaveOut: [] })[0]!.modes,
+    ).toEqual(['z']);
+    expect(
+      withRow(rows, 'RU', { country: 'RU', modes: ['c'], locations: [], leaveOut: [] }).at(-1)!
+        .country,
     ).toBe('RU');
     expect(withRow(rows, 'CN', null).map((r) => r.country)).toEqual(['IR']);
     expect(moved(['a', 'b', 'c'], 0, 1)).toEqual(['b', 'a', 'c']);
@@ -54,6 +78,7 @@ describe('country preferences', () => {
       country: `C${i}`,
       modes: ['m'],
       locations: ['l'],
+      leaveOut: [],
     }));
     const patch = preferencePatch(rows);
     expect(patch['delivery.country.modes']).toHaveLength(64);

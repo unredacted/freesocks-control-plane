@@ -58,11 +58,12 @@ describe('seedConnectionModes: fresh deploy', () => {
   test('inserts the compiled defaults into empty tables', async () => {
     const t = convexTest(schema, modules);
     const out = await t.mutation(internal.seed.seedConnectionModes, {});
-    expect(out).toMatchObject({ familiesInserted: 2, modesInserted: 5 });
+    expect(out).toMatchObject({ familiesInserted: 2, modesInserted: 6 });
     const fams = await t.run((ctx) => ctx.db.query('connectionModeFamilies').collect());
     const modes = await t.run((ctx) => ctx.db.query('connectionModes').collect());
     expect(fams.map((f) => f.slug).sort()).toEqual(['freedom', 'privacy']);
     expect(modes.map((m) => m.slug).sort()).toEqual([
+      'freedom-auto',
       'freedom-reality',
       'freedom-ws',
       'freedom-xhttp',
@@ -108,10 +109,16 @@ describe('seedConnectionModes: fresh deploy', () => {
     const modes = await t.run((ctx) => ctx.db.query('connectionModes').collect());
     // Not resurrected, not clobbered.
     expect(modes.map((m) => m.slug).sort()).toEqual([
+      'freedom-auto',
       'freedom-ws',
       'freedom-xhttp',
       'privacy-hysteria',
       'privacy-reality',
+    ]);
+    // The deleted mode left the bundle with it.
+    expect(modes.find((m) => m.slug === 'freedom-auto')!.bundleModeSlugs).toEqual([
+      'freedom-ws',
+      'freedom-xhttp',
     ]);
     expect(modes.find((m) => m.slug === 'freedom-ws')!.label).toBe('Tunnel Mode');
     expect(modes.find((m) => m.slug === 'freedom-ws')!.enabled).toBe(false);
@@ -122,6 +129,7 @@ describe('seedConnectionModes: fresh deploy', () => {
   test('a version bump adds only the built-in it introduced', async () => {
     const t = convexTest(schema, modules);
     await t.mutation(internal.seed.seedConnectionModes, {});
+    await t.mutation(internal.connectionModes.removeMode, { slug: 'freedom-auto' });
     await t.mutation(internal.connectionModes.removeMode, { slug: 'freedom-reality' });
     await t.mutation(internal.connectionModes.removeMode, { slug: 'freedom-xhttp' });
     // Back to what the catalog looked like at version 1.
@@ -134,15 +142,21 @@ describe('seedConnectionModes: fresh deploy', () => {
     });
     await t.mutation(internal.seed.seedConnectionModes, {});
     const modes = await t.run((ctx) => ctx.db.query('connectionModes').collect());
-    // freedom-xhttp arrived with version 2 and privacy-hysteria with 3 (with
-    // its backup); freedom-reality was a version 1 built-in the admin
-    // removed, and stays removed.
+    // freedom-xhttp arrived with version 2, privacy-hysteria with 3 (with
+    // its backup) and freedom-auto with 4; freedom-reality was a version 1
+    // built-in the admin removed, and stays removed.
     expect(modes.map((m) => m.slug).sort()).toEqual([
+      'freedom-auto',
       'freedom-ws',
       'freedom-xhttp',
       'privacy-hysteria',
       'privacy-reality',
     ]);
+    // The bundle lists only the modes this deployment still has.
+    expect(modes.find((m) => m.slug === 'freedom-auto')).toMatchObject({
+      enabled: false,
+      bundleModeSlugs: ['freedom-ws', 'freedom-xhttp'],
+    });
     const hysteria = modes.find((m) => m.slug === 'privacy-hysteria')!;
     expect(hysteria).toMatchObject({ enabled: false, fallbackModeSlug: 'privacy-reality' });
   });
@@ -357,7 +371,7 @@ describe('seedCutover integration', () => {
   test('one call seeds the catalog; a second deploy is zero work', async () => {
     const t = convexTest(schema, modules);
     const out = await t.action(internal.seed.seedCutover, {});
-    expect(out.modesInserted).toBe(5);
+    expect(out.modesInserted).toBe(6);
     expect(out.modeFamiliesInserted).toBe(2);
     // Second deploy: fully converged, zero work.
     const out2 = await t.action(internal.seed.seedCutover, {});

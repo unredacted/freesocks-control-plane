@@ -11,6 +11,7 @@
     familyBody,
     familyTitle,
     modeBody,
+    modeNames,
     modeTitle,
   } from '../lib/connectionModeCopy';
   import { familyIcon } from '../lib/connectionModeIcons';
@@ -397,6 +398,16 @@
                     {/if}
                     {#if described && modeBody(described)}
                       <p class="mt-2 text-sm text-muted-foreground">{modeBody(described)}</p>
+                    {/if}
+                    {#if described?.bundle?.length}
+                      <!-- Automatic: the ways it tries, and what to do in an app
+                           that shows them as a plain list. -->
+                      <p class="mt-1 text-sm text-muted-foreground">
+                        {t('delivery.bundleIncludes', {
+                          modes: modeNames(described.bundle, modes),
+                        })}
+                        {t('delivery.bundleHint')}
+                      </p>
                     {/if}
                   </div>
                 {/if}

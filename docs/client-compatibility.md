@@ -126,6 +126,7 @@ Which app gets a post-quantum (PQ) key exchange in which connection mode, and th
 
 - **REALITY** (`privacy-reality`, `freedom-reality`, and `freedom-xhttp`, which is XHTTP under REALITY): the TLS 1.3 key exchange of the REALITY handshake, end to end between the app and the node. It is PQ when the server picks `X25519MLKEM768` (group `0x11ec`, the ML-KEM-768 + X25519 hybrid). The node's Xray-core picks it whenever the client offers it and falls back to X25519 otherwise, so the client decides.
 - **WebSocket behind a CDN** (`freedom-ws`): the TLS ends at the CDN, so its key exchange is the CDN's business. The guarantee is the VLESS Encryption layer inside the stream (`mlkem768x25519plus`, `docs/backends.md` "VLESS Encryption"): the mode's encrypted twin, handed to a family by its `edge.render.clients.<family>.encryption` rule (`prefer` or `only` hands it out, `plain` does not).
+- **Automatic** (`freedom-auto`, off by default) has no column: it carries the entries of the modes it combines, each as in its own column.
 - **Hysteria** (`privacy-hysteria`, off by default): the QUIC TLS key exchange. Not measured: the taps below forward TCP only, and reading a QUIC handshake means removing its Initial packet protection first (keys any observer derives from the connection id), which nothing here does yet.
 
 The table is `tests/compat/pqMatrix.ts` with each family's compiled default rule; `convex/pqKeyExchange.test.ts` (in `bun run test`) fails when they drift apart, so print it again with `bun tests/compat/pqMatrix.ts` after changing either. A deployment can set a family's rule to `only` (the encrypted entry alone) or to `plain`; `only` changes nothing in the table, `plain` takes that family's `freedom-ws` cell to no.
@@ -180,6 +181,25 @@ The REALITY version table above still applies to each: Hiddify sends 1.8.1 like 
 apps, so the transport's `minClientVer` must stay at 1.8.1. The member-facing words for the mode
 (`delivery.freedomXhttpBody`) name the apps in the yes rows; take one out there when a device test
 says otherwise.
+
+## Automatic (several modes in one subscription)
+
+A key of the Automatic mode (`freedom-auto`, docs/auto-mode-design.md) carries one node's
+entries per Freedom mode it combines, merged into one body (`convex/lib/bundleMerge.ts`). What an
+app does with them depends on the body FCP serves it:
+
+| App (catalog)                                                 | Body FCP serves | With Automatic                                                                                                                                                 |
+| ------------------------------------------------------------- | --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Clash Verge Rev, FlClash, Clash Meta for Android, Clash Party | Mihomo          | switches by itself: a top `fallback` over one group per mode, in the member's order, the first mode while it answers                                           |
+| sing-box (SFA, SFI, SFM, SFL), Karing                         | sing-box        | switches by itself: a top `urltest` over every entry (fastest that answers); no XHTTP entries, as for that mode alone                                          |
+| Hiddify, v2rayNG, v2rayN, Throne, Anywhere, Shadowrocket      | share links     | a plain list, the member's first mode first: the member picks another entry when one stops working (the picker says so). In-app auto selection is not measured |
+
+The compat job's **Automatic: the merged body fails over to the next mode in the real engines**
+(`tests/compat/clients.integration.test.ts`) proves the switch in Mihomo and sing-box: a merged
+body whose FIRST mode's entries point at a closed port, run with its own default route, reaches
+the origin through the second mode; with every mode dead, nothing passes. Each engine checks the
+groups against a plain URL on the test origin (`docker/compat/origin.mjs`, port 8080), as the
+sandbox has no Internet.
 
 ## Apps too old to connect
 

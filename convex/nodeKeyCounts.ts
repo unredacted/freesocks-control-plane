@@ -16,7 +16,7 @@ import { runWithCronOutcome } from './cronHeartbeat';
 import {
   NODE_KEY_COUNTED_AT_KEY,
   NODE_KEY_COUNTER,
-  nodeKeyBucket,
+  nodeKeyBuckets,
   type NodeKeyCounts,
 } from './lib/nodeKeyCounts';
 import {
@@ -40,8 +40,9 @@ export const scanPage = internalMutation({
       ctx,
       NODE_KEY_COUNTER,
       (row): NodeKeyCounts => {
-        const bucket = nodeKeyBucket(row);
-        return bucket ? { [bucket]: 1 } : {};
+        const out: NodeKeyCounts = {};
+        for (const b of nodeKeyBuckets(row)) out[b] = 1;
+        return out;
       },
       pageSize ?? PAGE,
     ),

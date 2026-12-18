@@ -146,6 +146,8 @@ export const publicConfigReturns = v.object({
       isFamilyDefault: v.boolean(),
       availableBackends: v.array(backendIdValidator),
       available: v.boolean(),
+      // A bundle's member modes ("Automatic"); absent on a plain mode.
+      bundle: v.optional(v.array(v.string())),
     }),
   ),
   connectionModeFamilies: v.array(

@@ -11,7 +11,7 @@
  * that test, under a refusal of its own.
  */
 import dns from 'node:dns';
-import { afterAll, afterEach } from 'vitest';
+import { afterAll, afterEach, beforeEach } from 'vitest';
 
 const refused: string[] = [];
 
@@ -61,6 +61,14 @@ function report(when: string): void {
       'scheduled included; answer CAA through the Fastly adapter seam.',
   );
 }
+
+// The config routes write one success in eight, at random, for the status page
+// (convex/lib/configFetchHealth.ts reads this key). Suites that pin a route's
+// exact function calls must never meet a random one: before each test, no
+// success is written; a test that wants some sets its own sampler.
+beforeEach(() => {
+  (globalThis as Record<symbol, unknown>)[Symbol.for('fcp.test.configFetchSampler')] = () => false;
+});
 
 afterEach(() => report('this test'));
 afterAll(() => report('this file, after its last test,'));

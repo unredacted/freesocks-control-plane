@@ -19,6 +19,11 @@ crons.interval('grace-sweep', { minutes: 10 }, internal.lifecycle.runGraceSweep,
 // Hard-delete subscriptions whose 24h regenerate/switch-backend grace elapsed.
 crons.interval('tombstone-sweep', { minutes: 10 }, internal.lifecycle.sweepTombstones, {});
 
+// Resume member-requested account deletions whose next attempt is due (a
+// failed backend delete's backoff, a drain, or a run that died holding its
+// lease). Each deletion also schedules its own retry; this is the backstop.
+crons.interval('account-deletions', { minutes: 10 }, internal.accountDeletion.resumeDue, {});
+
 // Ping active backend instances of every type; stamp lastHealthOkAt + rtt
 // (feeds pool selection). Per-type health lives in the provider registry.
 crons.interval('backend-healthcheck', { minutes: 10 }, internal.backendServers.healthcheck, {});
@@ -65,6 +70,10 @@ crons.daily(
 // gain rows with request traffic (a once-a-day run caps them at ~25.5k/day).
 crons.hourly('session-sweep', { minuteUTC: 15 }, internal.sessions.sweepExpired, {});
 crons.hourly('rate-limit-sweep', { minuteUTC: 30 }, internal.rateLimits.sweepExpired, {});
+
+// Drop the config routes' outcome buckets past two hours (configFetchHealth.ts):
+// the status page reads at most the last hour.
+crons.hourly('config-fetch-sweep', { minuteUTC: 35 }, internal.configFetchHealth.sweep, {});
 
 // Drop consumed PoP request nonces past their freshness window (Phase 2). One
 // row per PoP-signed request: one open /account tab alone writes ~4k a day.

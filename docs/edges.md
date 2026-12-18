@@ -1481,6 +1481,14 @@ Domain` (the address's name, § "Names for load balancer addresses"), `· IPv4` 
 - **Groups.** The url-test group the renderer adds is `⚡ Auto (fastest)`; the backend's selector
   group takes the bare site name (`subscription.siteName`, `FreeSocks`). No entry carries the site
   name.
+- **Automatic (a bundle key, docs/auto-mode-design.md).** Each mode's slice is rendered at its own
+  node as above, then merged (`convex/lib/bundleMerge.ts`): every slice's entries, a repeated name
+  tagged `· <mode>`; each slice's own auto group kept as `⚡ <mode>`; the top group under the auto
+  group's name, a `fallback` over the modes' groups in the member's order for Mihomo / Clash
+  (checked at the modes' own URL and interval, `lazy`), a `urltest` over every entry for sing-box.
+  The first slice's document is the frame; its selectors list the top group, each mode's group
+  and every entry. The merged body is checked against every slice's origin and node addresses, a
+  refused slice's included.
 - **The title** apps show (`profile-title`) is `<site name> · <mode>`, `FreeSocks · Freedom
 XHTTP`: the member's connection mode by its family and leaf names (their choice; with none
   stored, the mode whose bound pool holds the key's placement, so a later change of the default

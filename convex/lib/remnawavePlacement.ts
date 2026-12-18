@@ -242,7 +242,9 @@ export async function resolvePlacementPool(
 export async function resolveBoundModeCounts(db: DatabaseReader): Promise<Record<string, number>> {
   const { modes } = await resolveModeCatalog(db);
   const counts: Record<string, number> = {};
+  // A bundle has no pool of its own (lib/connectionModes.ts).
   for (const m of modes) {
+    if (m.bundleModeSlugs.length > 0) continue;
     counts[m.id] = (await readStoredPool(db, m.id)).length;
   }
   return counts;

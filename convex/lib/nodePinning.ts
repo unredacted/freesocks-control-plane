@@ -85,7 +85,8 @@ export function splitPanelRemark(
 ): { node: string; entry: string } | null {
   const fcp = ADDRESS_REMARK_RE.exec(remark);
   if (fcp) {
-    const [, node, entry] = fcp;
+    const node = fcp[1]!;
+    const entry = fcp[2]!;
     const owned = serverName
       ? entry.toLowerCase() === serverName.toLowerCase() || entry === remarkTag(serverName)
       : DOTTED_HOST_RE.test(entry) || REMARK_TAG_RE.test(entry);
@@ -264,7 +265,7 @@ export function pinSubscriptionToNode(
     // No identifiable node — serve verbatim, nothing to pin.
     if (byNode.size === 0) return { content, node: null };
     // Exactly one node: the body IS that node's; report it, content verbatim.
-    if (byNode.size === 1) return { content, node: [...byNode.keys()][0] };
+    if (byNode.size === 1) return { content, node: [...byNode.keys()][0]! };
 
     const chosen = pickNode(pinKey, [...byNode.keys()], excludeNode, servable);
     if (!chosen) return { content, node: null };
@@ -274,6 +275,48 @@ export function pinSubscriptionToNode(
   } catch {
     return { content, node: null };
   }
+}
+
+/** One mode's part of a bundle key's body: the entries of the one node picked for that mode. */
+export interface BundleSlice {
+  mode: string;
+  node: string;
+  content: string;
+}
+
+/**
+ * A bundle key's body ("Automatic", docs/auto-mode-design.md) cut into one
+ * slice per mode: each mode's entries come from ONE node serving that mode,
+ * picked as `pinSubscriptionToNode` picks (rendezvous on the key, the main mode
+ * on `pinKey` itself so its pick is the one a plain key would get, the others
+ * on `pinKey|mode`), among the nodes `nodeModes` says serve the mode and
+ * `servable` allows. A mode no such node in the body serves gets no slice; a
+ * node already picked for an earlier mode is not taken again (its slice already
+ * carries every entry it has). Slices come in `modes` order. [] when no mode
+ * gets one (the caller pins as for any key).
+ */
+export function pinBundleSlices(
+  content: string,
+  pinKey: string,
+  modes: readonly string[],
+  nodeModes: (node: string) => readonly string[],
+  excludeNode?: ExcludeNodes,
+  servable?: ServableNode,
+): BundleSlice[] {
+  const out: BundleSlice[] = [];
+  modes.forEach((mode, i) => {
+    const allowed = (n: string) => nodeModes(n).includes(mode) && (!servable || servable(n));
+    const pinned = pinSubscriptionToNode(
+      content,
+      i === 0 ? pinKey : `${pinKey}|${mode}`,
+      excludeNode,
+      allowed,
+    );
+    if (!pinned.node || !allowed(pinned.node)) return;
+    if (out.some((x) => x.node === pinned.node)) return;
+    out.push({ mode, node: pinned.node, content: pinned.content });
+  });
+  return out;
 }
 
 /** A config pinner's outcome: null = unknown shape (verbatim, no node);
@@ -461,7 +504,7 @@ function pinSingboxConfig(
 
   const byNode = groupByNode(outbounds, 'tag');
   if (!byNode || byNode.size === 0) return null;
-  if (byNode.size === 1) return { node: [...byNode.keys()][0] };
+  if (byNode.size === 1) return { node: [...byNode.keys()][0]! };
 
   const pick = chooseAndDrop(byNode, pinKey, excludeNode, servable);
   if (!pick) return null;
@@ -518,7 +561,7 @@ function pinClashConfig(
 
   const byNode = groupByNode(proxies, 'name');
   if (!byNode || byNode.size === 0) return null;
-  if (byNode.size === 1) return { node: [...byNode.keys()][0] };
+  if (byNode.size === 1) return { node: [...byNode.keys()][0]! };
 
   const pick = chooseAndDrop(byNode, pinKey, excludeNode, servable);
   if (!pick) return null;
