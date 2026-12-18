@@ -17,11 +17,28 @@ import { COMPAT_ENDPOINTS } from './fixture';
 import { cacheBlob, setCacheBlob } from '../../convex/lib/subscriptionBodies.testing';
 import { COMPAT_NODE, COMPAT_REMARK, docker, seedPanel, useTemplates } from './panel';
 import { routing, sandboxed, selectProxy } from './sandbox';
+import { isKaringUserAgent, KARING_KEY_SHARE_OPTION } from '../../convex/lib/realityKeyShares';
 
 const modules = import.meta.glob('../../convex/**/*.*s');
 const t = convexTest(schema, modules);
 let panel: Awaited<ReturnType<typeof seedPanel>>;
 const token = 'compat_subscription_capability';
+
+/**
+ * A Karing body as the official sing-box can load it: every REALITY outbound
+ * must ask for the key share (the fork's `support_x25519mlkem768`), which is
+ * then taken out, since the official sing-box refuses a key it does not know.
+ */
+function withoutKaringKeyShare(body: string): string {
+  const doc = JSON.parse(body) as { outbounds?: Record<string, unknown>[] };
+  for (const o of doc.outbounds ?? []) {
+    const reality = (o.tls as { reality?: Record<string, unknown> } | undefined)?.reality;
+    if (!reality || reality.enabled !== true) continue;
+    expect(reality[KARING_KEY_SHARE_OPTION], `${String(o.tag)}: Karing asks`).toBe(true);
+    delete reality[KARING_KEY_SHARE_OPTION];
+  }
+  return JSON.stringify(doc);
+}
 
 beforeAll(async () => {
   panel = await seedPanel();
@@ -495,8 +512,12 @@ describe('the templates FCP ships: a member reaches the origin through the proxy
           assertSubscription(body, engine, COMPAT_ENDPOINTS);
           expectMemberNames(body, engine);
           expect(defaultRouteFaults(body, 'FreeSocks')).toEqual([]);
-          const config = sandboxed(engine, body);
-          expect(routing(engine, config)).toEqual(routing(engine, body));
+          // Karing's body asks its own sing-box fork for the REALITY key share
+          // (lib/realityKeyShares.ts); the official sing-box that stands in for
+          // its engine here refuses that key, so it runs the body without it.
+          const runnable = isKaringUserAgent(ua) ? withoutKaringKeyShare(body) : body;
+          const config = sandboxed(engine, runnable);
+          expect(routing(engine, config)).toEqual(routing(engine, runnable));
           await startEngine(engine, config);
           await httpsProbe();
           for (const entry of subscriptionEntries(body, engine)) {
