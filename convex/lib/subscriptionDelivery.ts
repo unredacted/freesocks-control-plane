@@ -568,10 +568,15 @@ export async function deliverBody(
     }
   }
   const main = parts[0]!;
-  let content =
+  // The parts the served body really holds: every part of a merged body, the
+  // main one alone where the format is not merged yet (lib/bundleMerge.ts).
+  // Only those count below (proof expiry, withheld notes, exposures).
+  const merged =
     parts.length === 1
-      ? main.content
-      : mergeBundleBodies(parts.map((x) => ({ mode: x.mode!, content: x.content }))).content;
+      ? { content: main.content, merged: true }
+      : mergeBundleBodies(parts.map((x) => ({ mode: x.mode!, content: x.content })));
+  const served = merged.merged ? parts : [main];
+  let content = merged.content;
   // A body handed out as the backend sent it (a place no origin covers) that
   // holds no connection because the app is too old: told so too. A rendered
   // body always holds an entry, and a placeholder holds the backend's own.
@@ -597,12 +602,12 @@ export async function deliverBody(
   });
   content = finishMemberBody(content, naming);
   // The earliest proof expiry among every part's fronts.
-  const expiries = parts.map((x) => x.validUntil).filter((x): x is number => x !== null);
+  const expiries = served.map((x) => x.validUntil).filter((x): x is number => x !== null);
   const validUntil = expiries.length > 0 ? Math.min(...expiries) : null;
   // Judged once more before the body is kept or stamped: a proof that lapsed
   // after the render answers like a policy that moved.
   if (!withinValidity(validUntil, subscriptionNow())) return refuse('policy_moved');
-  for (const x of parts)
+  for (const x of served)
     if (x.withheld) await noteWithheldEntries(ctx, x.withheld.rctx, x.withheld.names, now);
   return {
     kind: 'serve',
@@ -614,12 +619,14 @@ export async function deliverBody(
     validUntil,
     render: main.render,
     location: main.location,
-    // A body of several nodes is never cached yet: the cache is keyed by one
-    // node's token (docs/auto-mode-design.md, PR 4).
-    ...(parts.length > 1
+    // A bundle key's body is never cached yet, whatever survived: the cache
+    // is keyed by one node's token, so a body short of a mode that comes back
+    // would keep matching it (docs/auto-mode-design.md, PR 4).
+    ...(slices ? { uncached: true } : {}),
+    // Exposed: only the other parts the served body holds.
+    ...(served.length > 1
       ? {
-          uncached: true,
-          otherEdgeIds: parts
+          otherEdgeIds: served
             .slice(1)
             .flatMap((x) => [x.render?.primaryEdgeId, x.render?.backupEdgeId])
             .filter((x): x is Id<'edges'> => !!x),

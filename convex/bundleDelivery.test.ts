@@ -224,8 +224,13 @@ async function liveNode(t: T, sid: Id<'backendServers'>, name: string, mode: str
   });
 }
 
-/** A bundle key in the WebSocket group (main) and the REALITY group. */
-async function seed(o: { extras?: string[] } = {}) {
+/**
+ * A bundle key in the WebSocket group (main) and the REALITY group. `noL4`:
+ * the REALITY node's edge is never adopted, so its slice cannot be served.
+ * `trusted`: every edge on the trusted lane and every account trusted, so
+ * first exposures are recorded (convex/edgeTrust.ts).
+ */
+async function seed(o: { extras?: string[]; noL4?: boolean; trusted?: boolean } = {}) {
   const t = convexTest(schema, modules);
   const serverId = await insertPanelServer(t);
   const ws = await registerRelay(t, {
@@ -304,14 +309,37 @@ async function seed(o: { extras?: string[] } = {}) {
     });
     await proveFront(t, e.edgeId as Id<'edges'>, host);
   }
-  await t.mutation(internal.relays.adoptEdge, {
-    relayId: r.relayId,
-    listenerId: r.listenerId,
-    ipv4: L4_EDGE,
-    publish: true,
-    verified: true,
-  });
-  return { t, serverId, subId };
+  const l4 = o.noL4
+    ? null
+    : await t.mutation(internal.relays.adoptEdge, {
+        relayId: r.relayId,
+        listenerId: r.listenerId,
+        ipv4: L4_EDGE,
+        publish: true,
+        verified: true,
+      });
+  if (o.trusted)
+    await t.run(async (ctx) => {
+      for (const e of await ctx.db.query('edges').collect())
+        await ctx.db.patch(e._id, { lane: 'trusted' });
+      await upsertSettingRow(ctx, 'edge.trust.promoteAfterDays', '0');
+    });
+  return { t, serverId, subId, l4Edge: (l4?.edgeId ?? null) as Id<'edges'> | null };
+}
+
+/** The edges whose first exposure was recorded for anyone. */
+const exposed = (t: T) =>
+  t.run(async (ctx) => (await ctx.db.query('edgeExposures').collect()).map((x) => x.edgeId));
+
+function clashBody(): string {
+  return [
+    'proxies:',
+    `  - {name: node-ws-relay-w, type: vless, server: ${WS_ORIGIN}, port: 443, uuid: ${UUID}, tls: true, servername: ws.example, network: ws, ws-opts: {path: /ws, headers: {Host: ws.example}}}`,
+    `  - {name: node-r-relay-a, type: vless, server: ${L4_EDGE}, port: 443, uuid: ${UUID}, tls: true, servername: a.example, network: tcp, flow: xtls-rprx-vision, reality-opts: {public-key: PUBKEY, short-id: abcd}}`,
+    'proxy-groups:',
+    '  - {name: proxy, type: select, proxies: [node-ws-relay-w, node-r-relay-a]}',
+    'rules: [MATCH,proxy]',
+  ].join('\n');
 }
 
 const get = (t: T, ua: string) => t.fetch('/api/v1/sub/tok_one', { headers: { 'user-agent': ua } });
@@ -367,17 +395,39 @@ describe('the fronted route for a bundle key', () => {
     expect(after?.subCache).toBeUndefined();
   });
 
+  test("a merged body records every slice's edges as exposed", async () => {
+    vi.stubEnv('EDGE_MARK_PEPPER', 'pepper');
+    stubPanel(() => [wsLink(), rLink()].join('\n'));
+    const { t, l4Edge } = await seed({ trusted: true });
+    const res = await get(t, 'v2rayNG/1.9.0');
+    expect(res.status).toBe(200);
+    expect(textOf(await res.text()).includes(L4_EDGE)).toBe(true);
+    expect(await exposed(t)).toContain(l4Edge);
+  });
+
+  test("a format not merged yet never records the dropped slice's edges", async () => {
+    vi.stubEnv('EDGE_MARK_PEPPER', 'pepper');
+    stubPanel(() => clashBody());
+    const { t, l4Edge } = await seed({ trusted: true });
+    const res = await get(t, 'clash-verge/v1.7.0');
+    expect(res.status).toBe(200);
+    expect((await res.text()).includes(L4_EDGE)).toBe(false);
+    expect(await exposed(t)).not.toContain(l4Edge);
+  });
+
+  test('a body short of a mode is not cached either: the mode can come back', async () => {
+    stubPanel(() => [wsLink(), rLink()].join('\n'));
+    const { t, subId } = await seed({ noL4: true });
+    const res = await get(t, 'v2rayNG/1.9.0');
+    expect(res.status).toBe(200);
+    const body = textOf(await res.text());
+    expect(FRONTS.some((f) => body.includes(f))).toBe(true);
+    for (const mark of [L4_EDGE, R_ORIGIN]) expect(body.includes(mark)).toBe(false);
+    expect((await row(t, subId))?.subCache).toBeUndefined();
+  });
+
   test('a format not merged yet gets the main mode alone', async () => {
-    stubPanel(() =>
-      [
-        'proxies:',
-        `  - {name: node-ws-relay-w, type: vless, server: ${WS_ORIGIN}, port: 443, uuid: ${UUID}, tls: true, servername: ws.example, network: ws, ws-opts: {path: /ws, headers: {Host: ws.example}}}`,
-        `  - {name: node-r-relay-a, type: vless, server: ${L4_EDGE}, port: 443, uuid: ${UUID}, tls: true, servername: a.example, network: tcp, flow: xtls-rprx-vision, reality-opts: {public-key: PUBKEY, short-id: abcd}}`,
-        'proxy-groups:',
-        '  - {name: proxy, type: select, proxies: [node-ws-relay-w, node-r-relay-a]}',
-        'rules: [MATCH,proxy]',
-      ].join('\n'),
-    );
+    stubPanel(() => clashBody());
     const { t } = await seed();
     const res = await get(t, 'clash-verge/v1.7.0');
     expect(res.status).toBe(200);
