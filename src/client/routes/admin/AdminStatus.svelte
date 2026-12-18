@@ -29,6 +29,7 @@
   import {
     AdminStatusIncidentCreateResponse,
     AdminStatusPageConfig,
+    type AdminConfigFetchThresholds,
     type StatusIncident,
     type CensorshipCell,
   } from '../../../shared/contracts/status';
@@ -218,6 +219,43 @@
     onError: (e) => toast.error(apiErrorMessage(e)),
   }));
 
+  // --- config fetches (lib/configFetchHealth.ts) -----------------------------
+
+  const fetchHealth = $derived(page.data?.configFetch);
+  let thresholdsDraft = $state<AdminConfigFetchThresholds | null>(null);
+  const thresholds = $derived(thresholdsDraft ?? fetchHealth?.thresholds ?? null);
+
+  function setThreshold(field: keyof AdminConfigFetchThresholds, raw: string) {
+    if (!thresholds) return;
+    thresholdsDraft = { ...thresholds, [field]: Number(raw) };
+  }
+
+  const saveThresholds = createMutation(() => ({
+    mutationFn: () =>
+      apiClient.patch(
+        '/api/v1/admin/status/page',
+        { configFetch: thresholds },
+        AdminStatusPageConfig,
+      ),
+    onSuccess: () => {
+      toast.success('Thresholds saved');
+      thresholdsDraft = null;
+      invalidate();
+    },
+    onError: (e) => toast.error(apiErrorMessage(e)),
+  }));
+
+  const FETCH_STATE_STYLES: Record<string, string> = {
+    ok: 'bg-primary/10 text-primary',
+    degraded: 'bg-amber-500/10 text-amber-600 dark:text-amber-400',
+    outage: 'bg-destructive/10 text-destructive',
+    unknown: 'bg-muted text-muted-foreground',
+  };
+
+  function failedPct(requests: number, failures: number): string {
+    return requests > 0 ? `${Math.round((failures * 100) / requests)}%` : '-';
+  }
+
   function fmt(ms: number): string {
     return new Date(ms).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' });
   }
@@ -238,6 +276,124 @@
         matrix. Changes go live immediately.
       </p>
     </div>
+
+    <!-- Config fetches: computed from the config routes' answers. -->
+    <Card>
+      <CardHeader>
+        <CardTitle>Config fetches</CardTitle>
+        <CardDescription>
+          Whether members' apps get their configuration: the answers of the subscription route and
+          the copy view over the window. A 5xx is a failure (an app that cannot speak the node's
+          protocol excepted), a 4xx is not counted. Successes are sampled (one in
+          {fetchHealth?.sampleEvery ?? 8}), so the request counts are estimates. /status shows the
+          state only, never a count: Degraded or Outage, overall and per location, and nothing when
+          there are too few requests to judge. It clears by itself once the window is clean; no
+          incident is opened.
+        </CardDescription>
+      </CardHeader>
+      <CardContent class="space-y-4">
+        {#if page.isPending}
+          <Skeleton class="h-24 w-full" />
+        {:else if fetchHealth && thresholds}
+          <div class="flex flex-wrap items-center gap-3 text-sm">
+            <span
+              class="rounded px-2 py-0.5 text-xs font-medium {FETCH_STATE_STYLES[
+                fetchHealth.state
+              ]}"
+            >
+              {fetchHealth.state}
+            </span>
+            <span>
+              ~{fetchHealth.requests} requests, {fetchHealth.failures} failed ({failedPct(
+                fetchHealth.requests,
+                fetchHealth.failures,
+              )}) in the last {fetchHealth.thresholds.windowMinutes} min
+            </span>
+          </div>
+          {#if fetchHealth.locations.length > 0}
+            <ul class="divide-y divide-border rounded-md border border-border text-sm">
+              {#each fetchHealth.locations as loc (loc.code)}
+                <li class="flex flex-wrap items-center gap-3 px-3 py-2">
+                  <span class="font-medium">{loc.label}</span>
+                  <span class="font-mono text-xs text-muted-foreground">{loc.code}</span>
+                  <span
+                    class="rounded px-2 py-0.5 text-xs font-medium {FETCH_STATE_STYLES[loc.state]}"
+                  >
+                    {loc.state}
+                  </span>
+                  <span class="ms-auto text-muted-foreground">
+                    ~{loc.requests} requests, {loc.failures} failed ({failedPct(
+                      loc.requests,
+                      loc.failures,
+                    )})
+                  </span>
+                </li>
+              {/each}
+            </ul>
+          {/if}
+          <form
+            class="grid gap-3 sm:grid-cols-4"
+            onsubmit={(e) => {
+              e.preventDefault();
+              saveThresholds.mutate();
+            }}
+          >
+            <div class="space-y-1">
+              <Label for="cf-degraded">Degraded from (% failed)</Label>
+              <Input
+                id="cf-degraded"
+                type="number"
+                min="1"
+                max="100"
+                value={thresholds.degradedPct}
+                oninput={(e) => setThreshold('degradedPct', e.currentTarget.value)}
+              />
+            </div>
+            <div class="space-y-1">
+              <Label for="cf-outage">Outage from (% failed)</Label>
+              <Input
+                id="cf-outage"
+                type="number"
+                min="1"
+                max="100"
+                value={thresholds.outagePct}
+                oninput={(e) => setThreshold('outagePct', e.currentTarget.value)}
+              />
+            </div>
+            <div class="space-y-1">
+              <Label for="cf-min">Fewest requests to judge</Label>
+              <Input
+                id="cf-min"
+                type="number"
+                min="1"
+                value={thresholds.minRequests}
+                oninput={(e) => setThreshold('minRequests', e.currentTarget.value)}
+              />
+            </div>
+            <div class="space-y-1">
+              <Label for="cf-window">Window (minutes, 5 to 60)</Label>
+              <Input
+                id="cf-window"
+                type="number"
+                min="5"
+                max="60"
+                value={thresholds.windowMinutes}
+                oninput={(e) => setThreshold('windowMinutes', e.currentTarget.value)}
+              />
+            </div>
+            <div class="sm:col-span-4">
+              <Button
+                size="sm"
+                type="submit"
+                disabled={thresholdsDraft === null || saveThresholds.isPending}
+              >
+                Save thresholds
+              </Button>
+            </div>
+          </form>
+        {/if}
+      </CardContent>
+    </Card>
 
     <!-- Incidents -->
     <Card>
