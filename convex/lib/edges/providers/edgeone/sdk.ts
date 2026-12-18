@@ -1,4 +1,3 @@
-'use node';
 /**
  * Typed, body-free wrapper over Tencent's official EdgeOne SDK
  * (`tencentcloud-sdk-nodejs-teo` 4.1.333 on `tencentcloud-sdk-nodejs-common`

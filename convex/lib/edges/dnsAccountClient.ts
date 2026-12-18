@@ -1,4 +1,3 @@
-'use node';
 /**
  * A DNS client for one zone of a DNS account, built from the account row: its
  * provider picks the client (`providers/dns/clients.ts`), its token signs the

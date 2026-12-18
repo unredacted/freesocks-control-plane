@@ -105,24 +105,15 @@ const NODE_PACKAGES: Record<string, string> = {
   '@noble/post-quantum': 'ML-KEM inside the front check socket (lib/edges/frontCheck)',
   '@simplewebauthn/server': 'runs in V8; still in Node because webauthn.ts / memberWebauthn.ts are',
   '@aws-sdk/client-s3': 'runs in V8; still in Node because storage.ts is',
-  '@aws-sdk/client-cloudfront':
-    'runs in V8; still in Node through the provider layer (CAA lookups use node:dns)',
-  '@aws-sdk/client-acm':
-    'runs in V8; still in Node through the provider layer (CAA lookups use node:dns)',
-  '@scaleway/sdk-client':
-    'runs in V8; still in Node through the provider layer (edgeProviderOps.ts)',
-  '@scaleway/sdk-lb': 'runs in V8; still in Node through the provider layer (edgeProviderOps.ts)',
-  cloudflare:
-    'runs in V8; still in Node through the provider layer and nodeIntentOps.ts DNS writes',
-  fastly:
-    'runs in V8 through fastly/fetchTransport.ts (superagent needs XMLHttpRequest there); still in Node through the provider layer',
   globalping: 'runs in V8; still in Node because probeOps / sniHuntOps / sniVantageOps are',
-  tldts: 'runs in V8; still in Node through countryListOps and the SNI hunt',
-  'naughty-words': 'runs in V8; still in Node through generated edge names (lib/edges/frontWords)',
+  tldts:
+    'runs in V8; still in Node through countryListOps (lib/edges/lists/parse) and the SNI hunt',
+  'naughty-words':
+    'runs in V8; still in Node through edgeOriginProbeOps (lib/edges/hostname -> frontWords)',
   'wordlist-english':
-    'runs in V8; still in Node through generated edge names (lib/edges/frontWords)',
-  yaml: 'runs in V8; still in Node through shared render helpers (storage.ts and the SNI ops)',
-  zod: 'runs in V8; still in Node through the provider layer (lib/edges/providers)',
+    'runs in V8; still in Node through edgeOriginProbeOps (lib/edges/hostname -> frontWords)',
+  yaml: 'runs in V8; still in Node through storage.ts (lib/profileSettings)',
+  zod: 'runs in V8; still in Node through sniTransportOps (sniFamilies -> shared contracts)',
 };
 
 const isNodeEntry = (file: string) => /^\s*['"]use node['"]/.test(readFileSync(file, 'utf8'));

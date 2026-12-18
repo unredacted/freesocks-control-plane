@@ -1,4 +1,3 @@
-'use node';
 /**
  * Google Project Shield L7 edge adapter: one hostname of a site an operator
  * made by hand, in front of one WebSocket origin.
@@ -43,6 +42,8 @@
  * name (another comment, another address, a second record, a CNAME) is never
  * adopted, changed or deleted.
  */
+import { dnsClientForZone } from './dns/clients';
+import { net } from '../net';
 import type {
   ChildResource,
   CredentialTestResult,
@@ -92,8 +93,7 @@ async function dnsClientFor(cfg: ProjectShieldConfig): Promise<DnsClient> {
   if (!dns)
     throw refusal('dns', 'dns_account_missing', 'the referenced DNS account is not resolved');
   if (dnsFactory) return await dnsFactory(dns);
-  const mod = await import('./dns/clients');
-  return mod.dnsClientForZone(dns);
+  return dnsClientForZone(dns);
 }
 
 /**
@@ -108,43 +108,8 @@ export type ShieldServingProbe = (opts: {
   timeoutMs: number;
 }) => Promise<ReadinessState>;
 
-const tlsServingProbe: ShieldServingProbe = async ({ address, hostname, timeoutMs }) => {
-  const tls = await import('node:tls');
-  return new Promise<ReadinessState>((resolve) => {
-    let settled = false;
-    const done = (r: ReadinessState) => {
-      if (settled) return;
-      settled = true;
-      socket.destroy();
-      resolve(r);
-    };
-    // The chain is checked by hand so a certificate for another name reads as
-    // "not served yet" instead of a thrown error.
-    const socket = tls.connect(
-      {
-        host: address,
-        port: 443,
-        servername: hostname,
-        rejectUnauthorized: false,
-        ALPNProtocols: ['http/1.1'],
-      },
-      () => {
-        const cert = socket.getPeerCertificate();
-        const named = !!cert && tls.checkServerIdentity(hostname, cert) === undefined;
-        done(socket.authorized && named ? 'ready' : 'pending');
-      },
-    );
-    socket.setTimeout(timeoutMs, () => done('unknown'));
-    // A refused handshake (no certificate for this name) is an answer.
-    socket.on('error', (err: NodeJS.ErrnoException) =>
-      done(
-        err.code === 'ETIMEDOUT' || err.code === 'ENETUNREACH' || err.code === 'EHOSTUNREACH'
-          ? 'unknown'
-          : 'pending',
-      ),
-    );
-  });
-};
+// The handshake runs in the Node runtime (convex/netOps.ts) through the network port.
+const tlsServingProbe: ShieldServingProbe = async (opts) => net().tlsServing(opts);
 
 let servingProbe: ShieldServingProbe = tlsServingProbe;
 /** Test seam: answer the serving probe without opening a socket. */

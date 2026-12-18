@@ -1,4 +1,3 @@
-'use node';
 /**
  * Typed, body-free wrapper over the official AWS SDK v3 clients the CloudFront
  * adapter drives: `@aws-sdk/client-cloudfront` (distributions, origin request

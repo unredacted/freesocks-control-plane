@@ -1,4 +1,3 @@
-'use node';
 /**
  * Fastly L7 (CDN) edge adapter: one hostname fronted by one VCL service.
  *
@@ -52,6 +51,7 @@
  * activation of its own, which the wildcard never gives it, and readiness
  * waits for that `activated` flag on every versionless domain.
  */
+import { dnsClientForZone } from './dns/clients';
 import { z } from 'zod';
 import type {
   AdoptionInspection,
@@ -92,7 +92,7 @@ import { acmeChallengeName, isFirstLevelUnder, normalizeZoneName } from '../host
 import { addressFamily } from '../ip';
 import { certCovers } from '../layers';
 import { caaProbeName, checkCaa, wildcardBase, wildcardNameFor, type CaaLookup } from '../caa';
-import { dnsCaaLookup } from './dns/caaLookup';
+import { netCaaLookup } from '../net';
 import type { L7CertificateCode } from '../../../../src/shared/contracts/edgeCodes';
 import type { DnsClient, DnsCreateArgs, DnsRecord } from './dns/types';
 import {
@@ -147,8 +147,7 @@ async function dnsClientFor(cfg: FastlyConfig): Promise<DnsClient> {
   if (!dns)
     throw refusal('dns', 'dns_account_missing', 'the referenced DNS account is not resolved');
   if (dnsFactory) return await dnsFactory(dns);
-  const mod = await import('./dns/clients');
-  return mod.dnsClientForZone(dns);
+  return dnsClientForZone(dns);
 }
 
 // --- CAA lookups (the credential test's issuance preflight) ---------------------------
@@ -160,7 +159,7 @@ export function __setFastlyCaaLookup(f: CaaLookup | null): void {
 }
 
 function caaLookup(): CaaLookup {
-  return caaLookupOverride ?? dnsCaaLookup;
+  return caaLookupOverride ?? netCaaLookup;
 }
 
 // --- per-edge choices (frozen in the intent; absent = how older edges were built) ----

@@ -1,4 +1,3 @@
-'use node';
 /**
  * Cloudflare Spectrum with a Worker origin (L4), on the official SDK
  * (`cloudflare@7.3.0`, through the one client factory in dns/cloudflareDns.ts).
@@ -34,7 +33,7 @@
  * /spectrum/reference/configuration-options/, /workers/runtime-apis/handlers/connect/
  * and /api/resources/spectrum/subresources/apps/methods/create/, read 2026-11-21.
  */
-import { Resolver } from 'node:dns/promises';
+import { net } from '../net';
 import type {
   ChildResource,
   CredentialTestResult,
@@ -260,10 +259,12 @@ const SPECTRUM_TARGET = /^[0-9a-f]{16,64}\.pacloudflare\.com\.?$/i;
 
 function cloudflareResolver(): SpectrumResolver {
   // Cloudflare's own resolver answers for a zone it hosts without waiting on
-  // another resolver's cache.
-  const r = new Resolver({ timeout: 3_000, tries: 2 });
-  r.setServers(['1.1.1.1', '1.0.0.1', '[2606:4700:4700::1111]']);
-  return r;
+  // another resolver's cache (the lookup runs in the Node runtime: ../net.ts).
+  return {
+    resolveCname: async (name) => net().resolveAtCloudflare('CNAME', name),
+    resolve4: async (name) => net().resolveAtCloudflare('A', name),
+    resolve6: async (name) => net().resolveAtCloudflare('AAAA', name),
+  };
 }
 
 let resolverFactory: () => SpectrumResolver = cloudflareResolver;

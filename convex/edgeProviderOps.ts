@@ -1,4 +1,3 @@
-'use node';
 /**
  * Origin-edge provider operations — the "use node" half of the origin layer.
  *
@@ -19,14 +18,13 @@
  * step's failure also carries the provider's own refusal (`detail`), with the
  * edge's names scrubbed (`refusalNames`); no other call forwards one.
  *
- * The Node version that executes this file is decided by the self-hosted Convex
- * backend image (its .nvmrc), not by FCP. `runtimeInfo` exposes it so the deploy
- * entrypoint can refuse a backend below the floor the imported packages declare
- * (scripts/node-floor.mjs) and the admin dashboard can show it.
+ * This module runs in the V8 isolate; the DNS lookups and the TLS handshake
+ * the adapters need run in convex/netOps.ts (Node) through the network port
+ * (lib/edges/net.ts), installed by `netAction` before every handler here.
  */
 import { ConvexError, v } from 'convex/values';
 import { ZodError } from 'zod';
-import { internalAction } from './_generated/server';
+import { netAction } from './lib/edges/netPort';
 import { internal } from './_generated/api';
 import type { Id } from './_generated/dataModel';
 import type { ActionCtx } from './_generated/server';
@@ -104,13 +102,6 @@ import type {
   SharedTeardownState,
   StepOutcome,
 } from './lib/edges/providers/types';
-
-export const runtimeInfo = internalAction({
-  args: {},
-  handler: async (): Promise<{ nodeVersion: string }> => {
-    return { nodeVersion: process.version };
-  },
-});
 
 // --- error surfacing -------------------------------------------------------------
 
@@ -862,7 +853,7 @@ function checkSpec(
  * rotation freezes exactly this into the edge's intent, so no later step needs
  * the template row again.
  */
-export const effectiveTemplate = internalAction({
+export const effectiveTemplate = netAction({
   args: {
     accountId: v.id('edgeProviderAccounts'),
     locationId: v.optional(v.id('edgeLocations')),
@@ -881,7 +872,7 @@ export const effectiveTemplate = internalAction({
 
 // --- credentials / discovery of provider metadata ---------------------------------
 
-export const testCredentials = internalAction({
+export const testCredentials = netAction({
   args: { accountId: v.id('edgeProviderAccounts') },
   handler: (ctx, { accountId }): Promise<{ ok: boolean; code?: string; detail?: string }> =>
     tracked(ctx, accountId, async (seen) => {
@@ -917,7 +908,7 @@ export const testCredentials = internalAction({
  * values laid over the account's, at the pick's zone (its CAA records). A
  * lookup that cannot be read never refuses: issuance then reports what it meets.
  */
-export const certificatePreflight = internalAction({
+export const certificatePreflight = netAction({
   args: {
     accountId: v.id('edgeProviderAccounts'),
     locationId: v.id('edgeLocations'),
@@ -990,7 +981,7 @@ async function recordSharedCertificate(
  * certificate per front, or about to be deleted, which refuses while one is
  * held). Refused while a live edge still uses it.
  */
-export const removeSharedCertificate = internalAction({
+export const removeSharedCertificate = netAction({
   args: {
     accountId: v.id('edgeProviderAccounts'),
     locationId: v.id('edgeLocations'),
@@ -1049,7 +1040,7 @@ export const removeSharedCertificate = internalAction({
  * renewal or a failure shows on the account page and in attention). Orders
  * nothing.
  */
-export const refreshSharedCertificate = internalAction({
+export const refreshSharedCertificate = netAction({
   args: { accountId: v.id('edgeProviderAccounts'), locationId: v.id('edgeLocations') },
   handler: (ctx, { accountId, locationId }): Promise<SharedCertificateStatus | null> =>
     tracked(ctx, accountId, async (seen) => {
@@ -1097,7 +1088,7 @@ async function checkLocationsOf(
  * the adapter's `checkLocation`, recorded on the row; an L4 location through
  * its inventory pull.
  */
-export const checkLocation = internalAction({
+export const checkLocation = netAction({
   args: { accountId: v.id('edgeProviderAccounts'), locationId: v.id('edgeLocations') },
   handler: (
     ctx,
@@ -1135,7 +1126,7 @@ export const checkLocation = internalAction({
  * `CATALOG_REFRESH_FLOOR_MS` of the last one does nothing (`fresh`), so a
  * picker opening on several screens costs one listing.
  */
-export const refreshCatalog = internalAction({
+export const refreshCatalog = netAction({
   args: {
     accountId: v.id('edgeProviderAccounts'),
     /** List again even right after a listing (new credentials reach other things). */
@@ -1220,7 +1211,7 @@ export const refreshCatalog = internalAction({
  * locating change. A failing test changes nothing and reports the code.
  * Nothing here is logged; the audit row carries booleans only.
  */
-export const rotateCredentials = internalAction({
+export const rotateCredentials = netAction({
   args: {
     accountId: v.id('edgeProviderAccounts'),
     credentials: v.any(),
@@ -1486,7 +1477,7 @@ export const rotateCredentials = internalAction({
  * credentials + the settings chosen so far, straight from the (sealed) request.
  * Nothing is stored; the credentials are used for this call only.
  */
-export const discoverOptions = internalAction({
+export const discoverOptions = netAction({
   args: {
     provider: v.string(),
     credentials: v.any(),
@@ -1556,7 +1547,7 @@ export const discoverOptions = internalAction({
  * with what could not be chosen (`missing`), and the lists are those of the
  * completed placement.
  */
-export const locationOptions = internalAction({
+export const locationOptions = netAction({
   args: {
     accountId: v.id('edgeProviderAccounts'),
     placement: v.optional(v.any()),
@@ -1718,7 +1709,7 @@ const LOCATION_REFUSALS: Record<string, string> = {
  * reaches (`completeRegionPick`); a value no default fills is refused
  * `edge.location_options_needed`, naming it, so the form can ask for it.
  */
-export const createLocation = internalAction({
+export const createLocation = netAction({
   args: {
     accountId: v.id('edgeProviderAccounts'),
     placement: v.any(),
@@ -1867,7 +1858,7 @@ export const createLocation = internalAction({
  * copy). Fail-soft per location (a read the provider refuses leaves the id);
  * scheduled by `seedCutover`, and it touches only such rows.
  */
-export const relabelLocations = internalAction({
+export const relabelLocations = netAction({
   args: {},
   handler: async (ctx): Promise<{ named: number }> => {
     const rows = await ctx.runQuery(internal.edgeLocations.unnamed, {});
@@ -1894,7 +1885,7 @@ export const relabelLocations = internalAction({
   },
 });
 
-export const listRegions = internalAction({
+export const listRegions = netAction({
   args: { accountId: v.id('edgeProviderAccounts') },
   handler: (ctx, { accountId }): Promise<Array<{ id: string; label: string }>> =>
     tracked(ctx, accountId, async (seen) => {
@@ -1908,7 +1899,7 @@ export const listRegions = internalAction({
  * flavors), the account's default location when none is named; recorded on
  * the location. An account without a location yet has nothing to list.
  */
-export const inventory = internalAction({
+export const inventory = netAction({
   args: { accountId: v.id('edgeProviderAccounts'), locationId: v.optional(v.id('edgeLocations')) },
   handler: (ctx, a): Promise<Inventory> =>
     tracked(ctx, a.accountId, async (seen) => {
@@ -1980,7 +1971,7 @@ async function readPlans(
  * `PLANS_REFRESH_FLOOR_MS` of the last one does nothing unless `force`d. A CDN
  * account has no plans (it is never priced on its own).
  */
-export const refreshPlans = internalAction({
+export const refreshPlans = netAction({
   args: {
     accountId: v.id('edgeProviderAccounts'),
     locationId: v.id('edgeLocations'),
@@ -2033,7 +2024,7 @@ async function plansOfPlacement(
 
 // --- provisioning steps ------------------------------------------------------------
 
-export const planProvision = internalAction({
+export const planProvision = netAction({
   args: {
     accountId: v.id('edgeProviderAccounts'),
     /** The location the new edge is created in (its placement is frozen on the edge). */
@@ -2068,7 +2059,7 @@ export const planProvision = internalAction({
   },
 });
 
-export const runStep = internalAction({
+export const runStep = netAction({
   args: {
     accountId: v.id('edgeProviderAccounts'),
     spec: edgeSpec,
@@ -2135,7 +2126,7 @@ async function keptAgentToken(
   return rest;
 }
 
-export const pollStep = internalAction({
+export const pollStep = netAction({
   args: {
     accountId: v.id('edgeProviderAccounts'),
     step: resourceStep,
@@ -2181,7 +2172,7 @@ export const pollStep = internalAction({
   },
 });
 
-export const discover = internalAction({
+export const discover = netAction({
   args: {
     accountId: v.id('edgeProviderAccounts'),
     spec: edgeSpec,
@@ -2222,7 +2213,7 @@ export const discover = internalAction({
  * adapter holds class values (`Date`s) Convex cannot return: both go through
  * `jsonSafe` here, once, for every adapter.
  */
-export const describe = internalAction({
+export const describe = netAction({
   args: { accountId: v.id('edgeProviderAccounts'), ledger, edgeId: v.optional(v.id('edges')) },
   handler: (ctx, a): Promise<EdgeDescription> =>
     tracked(ctx, a.accountId, async (seen) => {
@@ -2236,7 +2227,7 @@ export const describe = internalAction({
  * guided run's one retry when its outside check finds a new address
  * unreachable. `not_offered` when the adapter has nothing to save again.
  */
-export const reapply = internalAction({
+export const reapply = netAction({
   args: { accountId: v.id('edgeProviderAccounts'), ledger, edgeId: v.optional(v.id('edges')) },
   handler: (ctx, a): Promise<ReapplyOutcome | { status: 'skipped'; code: 'not_offered' }> =>
     tracked(ctx, a.accountId, async (seen) => {
@@ -2246,7 +2237,7 @@ export const reapply = internalAction({
     }),
 });
 
-export const inspect = internalAction({
+export const inspect = netAction({
   args: { accountId: v.id('edgeProviderAccounts'), ledger, edgeId: v.optional(v.id('edges')) },
   handler: (ctx, a): Promise<InspectResult> =>
     tracked(ctx, a.accountId, async (seen) => {
@@ -2260,7 +2251,7 @@ export const inspect = internalAction({
  * what it has now, and turning it on, off or removing it. Refused
  * `ddos_unsupported` for a provider without it, before any provider call.
  */
-export const ddosView = internalAction({
+export const ddosView = netAction({
   args: { accountId: v.id('edgeProviderAccounts'), ledger, edgeId: v.optional(v.id('edges')) },
   handler: (ctx, a): Promise<EdgeDdosView> =>
     tracked(ctx, a.accountId, async (seen) => {
@@ -2271,7 +2262,7 @@ export const ddosView = internalAction({
     }),
 });
 
-export const ddosChange = internalAction({
+export const ddosChange = netAction({
   args: {
     accountId: v.id('edgeProviderAccounts'),
     ledger,
@@ -2315,7 +2306,7 @@ const DDOS_RESUME_MAX = 10;
  * and turns it on. Stops when the edge is no longer up or FCP's, on any
  * refusal, or after `DDOS_RESUME_MAX` runs. Reads the edge fresh each time.
  */
-export const ddosResume = internalAction({
+export const ddosResume = netAction({
   args: {
     edgeId: v.id('edges'),
     attempt: v.number(),
@@ -2361,7 +2352,7 @@ export const ddosResume = internalAction({
  * adapter that cannot answer refuses `adoption_unsupported`: importing a front
  * FCP cannot describe would produce an edge that can never qualify.
  */
-export const inspectForAdoption = internalAction({
+export const inspectForAdoption = netAction({
   args: {
     accountId: v.id('edgeProviderAccounts'),
     /** Where the resource lives (the account's default location when absent). */
@@ -2448,7 +2439,7 @@ export function toWire(s: SharedTeardownState): SharedStateWire {
  * applies). Pure at the adapter; an action only because the adapter lives in
  * the Node runtime.
  */
-export const planSharedTeardown = internalAction({
+export const planSharedTeardown = netAction({
   args: {
     accountId: v.id('edgeProviderAccounts'),
     ledger,
@@ -2470,7 +2461,7 @@ export const planSharedTeardown = internalAction({
  * again next pass, under the per-service external lock; terminal phases are
  * `done` and `needs_operator`.
  */
-export const sharedTeardownStep = internalAction({
+export const sharedTeardownStep = netAction({
   args: {
     accountId: v.id('edgeProviderAccounts'),
     edgeId: v.optional(v.id('edges')),
@@ -2489,7 +2480,7 @@ export const sharedTeardownStep = internalAction({
     }),
 });
 
-export const planDestroy = internalAction({
+export const planDestroy = netAction({
   args: { accountId: v.id('edgeProviderAccounts'), ledger, edgeId: v.optional(v.id('edges')) },
   handler: (ctx, a) =>
     run(async () => {
@@ -2498,7 +2489,7 @@ export const planDestroy = internalAction({
     }),
 });
 
-export const runDestroy = internalAction({
+export const runDestroy = netAction({
   args: {
     accountId: v.id('edgeProviderAccounts'),
     resource: ledgerResource,
@@ -2522,7 +2513,7 @@ export const runDestroy = internalAction({
   },
 });
 
-export const confirmDestroyed = internalAction({
+export const confirmDestroyed = netAction({
   args: {
     accountId: v.id('edgeProviderAccounts'),
     resource: ledgerResource,

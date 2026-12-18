@@ -1,4 +1,3 @@
-'use node';
 /**
  * Amazon CloudFront L7 (CDN) edge adapter: one hostname fronted by one
  * distribution in front of one WebSocket origin.
@@ -63,6 +62,7 @@
  * Errors. ./cloudfront/sdk.ts reduces every SDK error to a status and the
  * exception's name; nothing here adds a body, a URL or a credential.
  */
+import { dnsClientForZone } from './dns/clients';
 import type {
   AdoptionInspection,
   ChildResource,
@@ -95,7 +95,7 @@ import { normalizeZoneName } from '../hostname';
 import { addressFamily } from '../ip';
 import { certCovers } from '../layers';
 import { checkCaa, wildcardNameFor, type CaaLookup } from '../caa';
-import { dnsCaaLookup } from './dns/caaLookup';
+import { netCaaLookup } from '../net';
 import type { L7CertificateCode } from '../../../../src/shared/contracts/edgeCodes';
 import type { DnsClient, DnsCreateArgs, DnsRecord } from './dns/types';
 import { originPortDialable } from './capabilities';
@@ -177,8 +177,7 @@ async function dnsClientFor(cfg: CloudFrontConfig): Promise<DnsClient> {
   if (!dns)
     throw refusal('dns', 'dns_account_missing', 'the referenced DNS account is not resolved');
   if (dnsFactory) return await dnsFactory(dns);
-  const mod = await import('./dns/clients');
-  return mod.dnsClientForZone(dns);
+  return dnsClientForZone(dns);
 }
 
 let caaLookupOverride: CaaLookup | null = null;
@@ -692,7 +691,7 @@ async function caaPreflight(cfg: CloudFrontConfig): Promise<
   const v = await checkCaa({
     name: `*.${zone}`,
     certificateAuthority: CLOUDFRONT_CERTIFICATE_AUTHORITY,
-    lookup: caaLookupOverride ?? dnsCaaLookup,
+    lookup: caaLookupOverride ?? netCaaLookup,
   });
   const observed: Record<string, string> = {
     caa: v.verdict,

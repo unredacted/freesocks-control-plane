@@ -140,9 +140,17 @@ fi
 # the probe function (every release after the one that introduced it), so
 # incompatible code is never published first. The very first deploy of the guard
 # can only check after its own push. DEPLOY_SKIP_NODE_FLOOR=true bypasses.
-read_backend_node() {
-  bunx convex run edgeProviderOps:runtimeInfo '{}' 2>/dev/null |
+# netOps:runtimeInfo is the probe; a deployment from before it moved there
+# answers on edgeProviderOps:runtimeInfo (read before the push only).
+read_backend_node_from() {
+  bunx convex run "$1" '{}' 2>/dev/null |
     bun -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{console.log(JSON.parse(s).nodeVersion??"")}catch{console.log("")}})' || true
+}
+read_backend_node() {
+  local v
+  v="$(read_backend_node_from netOps:runtimeInfo)"
+  if [ -z "${v}" ]; then v="$(read_backend_node_from edgeProviderOps:runtimeInfo)"; fi
+  printf '%s\n' "${v}"
 }
 check_node_floor() {
   # $1 = observed version, $2 = stage label
@@ -174,7 +182,7 @@ if [ "${DEPLOY_SKIP_NODE_FLOOR:-false}" != "true" ]; then
   echo "[deploy] checking the backend's Node runtime for \"use node\" actions"
   node_version="$(read_backend_node)"
   if [ -z "${node_version}" ]; then
-    echo "[deploy] ERROR: could not read the backend Node version (edgeProviderOps:runtimeInfo)" >&2
+    echo "[deploy] ERROR: could not read the backend Node version (netOps:runtimeInfo)" >&2
     exit 1
   fi
   check_node_floor "${node_version}" "after push"

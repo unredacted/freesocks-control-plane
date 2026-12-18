@@ -94,7 +94,7 @@ function sourceFiles(dir: string): string[] {
 function anyArgs(): string[] {
   const keys: string[] = [];
   const fn =
-    /export const (\w+) = (?:internalMutation|internalAction|internalQuery|query|mutation|action)\(\{/g;
+    /export const (\w+) = (?:internalMutation|internalAction|internalQuery|query|mutation|action|netAction)\(\{/g;
   for (const file of sourceFiles(CONVEX)) {
     const src = readFileSync(file, 'utf8');
     const mod = relative(CONVEX, file).replace(/\.ts$/, '');

@@ -1,4 +1,3 @@
-'use node';
 /**
  * Test helper: an in-memory AWS account (CloudFront + ACM in us-east-1) behind
  * the CloudFront adapter's API seam, and an in-memory DNS zone behind its DNS

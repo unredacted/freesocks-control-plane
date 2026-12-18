@@ -9936,12 +9936,17 @@ error shapes, redirects and oversized bodies refused), and EdgeOne's requests go
 `fetchClient.test.ts`; only the SDK's types are imported). That is what lets them move to the V8
 isolate, where third-party code belongs ([`convex-security.md`](convex-security.md), "Runtime
 dependencies").
-The adapters, the shared DNS client, the registry, the front check's socket layer and the
-internal probe start with `'use node';` because every file under `convex/` is a bundler entry
-point and the Fastly SDK and the `node:*` imports only bundle for the Node runtime; isolate code
-(queries, mutations, the renderer) imports the pure helpers next to them (`capabilities`,
-`templates`, `frontCheck/binding`, `frontCheck/vless`) instead, and `bun run convex:bundle-check`
-refuses an isolate import of a `"use node"` module in CI. `scripts/node-floor.mjs` derives the highest `engines.node`
+The adapters, the shared DNS clients, the registry, `edgeProviderOps.ts` and `edgeNameOps.ts`
+run in the V8 isolate. What V8 cannot do runs in `convex/netOps.ts` (Node, FCP's own code, no npm
+packages): the CAA and NS lookups, the Spectrum lookups at Cloudflare's resolver, and Project
+Shield's TLS serving check. The adapters reach those through the network port
+(`lib/edges/net.ts`), which `netAction` (`lib/edges/netPort.ts`) installs before every handler that
+can reach an adapter or a DNS client; tests answer the adapters through their own seams instead.
+The origin DNS writers of node intents are in `nodeIntentDnsOps.ts` (V8); the resolution and front
+ingress checks, which need sockets, stay in `nodeIntentOps.ts`. The front check's socket layer and
+the internal probe still start with `'use node';`, and `bun run convex:bundle-check` refuses an
+isolate import of a `"use node"` module (and a dynamic `import()` in isolate code) in CI. The
+Node version probe the deploy reads is `netOps:runtimeInfo`. `scripts/node-floor.mjs` derives the highest `engines.node`
 floor among those dependencies and `docker/deploy-entrypoint.sh` fails the deploy when the
 runtime is below it (`DEPLOY_SKIP_NODE_FLOOR=true` bypasses). The check runs BEFORE the push when
 the running deployment already exposes the runtime probe (so incompatible code is never

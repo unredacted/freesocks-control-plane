@@ -82,6 +82,7 @@
     "naughty-words": "1.2.0",
     "pako": "3.0.3",
     "qrcode": "^1.5.4",
+    "querystring": "0.2.1",
     "tailwind-merge": "^3.7.3",
     "tencentcloud-sdk-nodejs-common": "4.1.220",
     "tencentcloud-sdk-nodejs-teo": "4.1.362",
