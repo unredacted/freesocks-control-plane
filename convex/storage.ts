@@ -145,8 +145,9 @@ async function renderMirrorBody(
  * each mode's slice rendered at its own node, then merged as the main link
  * merges them (lib/bundleMerge.ts). A slice its node refuses (or that this
  * format cannot carry) leaves quietly; with none left, the first slice's
- * stub or notice. A merged body that names any rendered slice's origin or
- * node address is the stub, like a render's own leak check.
+ * stub or notice. A body that names any slice's origin or node address (a
+ * refused slice's included: every mode's node is in the panel body) is the
+ * stub, like a render's own leak check, however many parts survive.
  */
 async function renderMirrorSlices(
   ctx: ActionCtx,
@@ -156,9 +157,11 @@ async function renderMirrorSlices(
 ): Promise<MirrorRender> {
   const parts: { mode: string; out: MirrorRender }[] = [];
   let first: MirrorRender | null = null;
+  const guards: string[] = [];
   for (const slice of slices) {
     const out = await renderMirrorEndpoints(ctx, sub, slice.node, slice.content, format);
     first ??= out;
+    guards.push(...(out.guardAddresses ?? []));
     if (out.validated?.stub || out.notice) continue;
     parts.push({ mode: slice.mode, out });
   }
@@ -166,8 +169,7 @@ async function renderMirrorSlices(
   const merged = mergeBundleBodies(parts.map((p) => ({ mode: p.mode, content: p.out.content })));
   const used = merged.merged ? parts : parts.slice(0, 1);
   const lead = used[0]!.out;
-  const guards = used.flatMap((p) => p.out.guardAddresses ?? []);
-  if (used.length > 1 && bodyMentionsAny(merged.content, guards))
+  if (bodyMentionsAny(merged.content, guards))
     return {
       content: mirrorStub(format),
       renderedEpoch: null,
@@ -429,7 +431,7 @@ async function renderMirrorEndpoints(
     backendServerId: sub.backendServerId,
     nodeName: node,
   });
-  const stub = (epoch: number): MirrorRender => ({
+  const stub = (epoch: number, guardAddresses?: string[]): MirrorRender => ({
     content: mirrorStub(format),
     renderedEpoch: null,
     validated: {
@@ -439,13 +441,16 @@ async function renderMirrorEndpoints(
       at: Date.now(),
       stub: true,
     },
+    // A refused place's addresses still guard a bundle's other parts.
+    ...(guardAddresses ? { guardAddresses } : {}),
   });
   if (decision.kind === 'unavailable') return stub(-1);
   const rctx = decision.context;
+  const guards = [rctx.originAddress, ...(rctx.nodeAddresses ?? [])];
   const renderKey =
     rctx.renderKey ??
     (await ctx.runMutation(internal.subscriptions.ensureRenderKey, { subscriptionId: sub.id }));
-  if (!renderKey) return stub(rctx.epoch);
+  if (!renderKey) return stub(rctx.epoch, guards);
   // A mirror is fetched with no request FCP can see: never a name known
   // blocked in a curated country, unless the member said where they are.
   const out = applyEdgeRender(rctx, content, renderKey, {
@@ -464,12 +469,13 @@ async function renderMirrorEndpoints(
       ua && out.delivery.reason === 'no_entries'
         ? appNoticeFor({ body: content, ua, listeners: rctx.matchers.map((m) => m.proto) })
         : null;
-    if (!notice) return stub(rctx.epoch);
+    if (!notice) return stub(rctx.epoch, guards);
     return {
       content: await mirrorNotice(ctx, sub.id, notice, content),
       renderedEpoch: rctx.epoch,
       validated: null,
       notice: true,
+      guardAddresses: guards,
     };
   }
   const handed = [out.snapshot.primaryEdgeId, out.snapshot.backupEdgeId].filter(
@@ -480,7 +486,7 @@ async function renderMirrorEndpoints(
     renderedEpoch: rctx.epoch,
     // Both noted only once an upload of this body is accepted (`noteMirrorAccepted`).
     ...(out.withheld?.length ? { withheld: [{ rctx, names: out.withheld }] } : {}),
-    guardAddresses: [rctx.originAddress, ...(rctx.nodeAddresses ?? [])],
+    guardAddresses: guards,
     handed: { subscriptionId: sub.id, edgeIds: handed },
     validated: {
       policyVersion: policy.bindingVersion ?? 0,
