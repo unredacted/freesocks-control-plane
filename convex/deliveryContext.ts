@@ -16,7 +16,9 @@
  *  - this UA's cached body: `subscriptionBodies` (lib/subscriptionBodies.ts `entriesForUa`);
  *  - the country context: `memberCountry.contextFor` (once: a guess the route
  *    writes changes the row's country fields, never what this reads);
- *  - the place's render context: `edgeRender.renderContextFor`;
+ *  - the place's render context: `edgeRender.renderContextFor`; for a bundle
+ *    key ("Automatic") its cache token covers every mode's pinned node too
+ *    (lib/subscriptionDelivery.ts `bundleCacheToken`), as its body was keyed;
  *  - the address lane: `edgeLanes.laneOf`;
  *  - the member-facing names: `subscriptions.entryNamingFor`;
  *  - the member's own profile settings: `profileSettings.forSubscription`;
@@ -32,6 +34,7 @@ import { countryContextOf } from './memberCountry';
 import { entryNamingOf, hysteriaPinsOf, responseHintsOf } from './subscriptions';
 import { entriesForUa } from './lib/subscriptionBodies';
 import { guardHysteria } from './lib/hysteriaGuard';
+import { bundleCacheToken } from './lib/bundleDelivery';
 import { profileSettingsForUser } from './profileSettings';
 
 const HWID_KEY = 'devices.enforcementEnabled';
@@ -92,7 +95,7 @@ export const forKey = internalQuery({
     // A device-bound request is never answered from the cache: no body read.
     const hasHwid = hwidEnabled === true && hwidHeader;
     const node = sub.pinnedNode ?? undefined;
-    const [hints, entries, country, place, lane, naming, profile] = await Promise.all([
+    const [hints, entries, country, mainPlace, lane, naming, profile] = await Promise.all([
       responseHintsOf(ctx.db, row),
       hasHwid ? Promise.resolve([] as string[]) : entriesForUa(ctx.db, row._id, ua, row),
       countryContextOf(ctx.db, row, node),
@@ -103,6 +106,23 @@ export const forKey = internalQuery({
       entryNamingOf(ctx.db, row.backendServerId ?? undefined),
       profileSettingsForUser(ctx.db, row.userId),
     ]);
+    // A bundle key's body is keyed by every part's place: the other modes'
+    // pins are read too, and names are judged per country if any part does.
+    const pins0 = row.backendServerId ? (sub.bundlePins ?? []) : [];
+    let place = mainPlace;
+    if (pins0.length > 0) {
+      const others = await Promise.all(
+        pins0.map((p) => renderContextOf(ctx, row.backendServerId!, p.node)),
+      );
+      place = {
+        ...mainPlace,
+        token: bundleCacheToken(
+          mainPlace.token,
+          pins0.map((p, i) => ({ mode: p.mode, node: p.node, token: others[i]!.token })),
+        ),
+        sensitive: mainPlace.sensitive || others.some((o) => o.sensitive),
+      };
+    }
     // The pins only when a cached body needs them (the guard's own first look).
     const needsPins = entries.some((raw) => {
       let content: unknown;

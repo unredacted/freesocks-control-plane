@@ -280,7 +280,7 @@ export function resolveMatchers<T>(
         const names = new Set([m.rule.remark, ...(m.legacyRemarks ?? [])]);
         candidates = proxyEntries.filter((e) => e.identity !== null && names.has(e.identity));
         // Several legacy Hosts of one listener are all that listener; the first is the template.
-        if (candidates.length > 1) candidates = [candidates[0]];
+        if (candidates.length > 1) candidates = [candidates[0]!];
         break;
       }
       case 'address':
@@ -292,7 +292,7 @@ export function resolveMatchers<T>(
         );
         break;
       case 'whole-body':
-        candidates = proxyEntries.length === 1 ? [proxyEntries[0]] : [];
+        candidates = proxyEntries.length === 1 ? [proxyEntries[0]!] : [];
         if (proxyEntries.length > 1) {
           matches.push({ listenerKey: m.listenerKey, matched: false, reason: 'ambiguous_match' });
           continue;
@@ -310,7 +310,7 @@ export function resolveMatchers<T>(
       matches.push({ listenerKey: m.listenerKey, matched: false, reason: 'ambiguous_match' });
       continue;
     }
-    const c = candidates[0];
+    const c = candidates[0]!;
     if (!c.supported(m.proto)) {
       matches.push({ listenerKey: m.listenerKey, matched: false, reason: 'entry_unsupported' });
       continue;

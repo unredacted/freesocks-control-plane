@@ -490,6 +490,8 @@ export const drainPage = internalMutation({
       const patch: Partial<Doc<'subscriptions'>> = {};
       if (sub.pinnedNode && map.has(sub.pinnedNode)) patch.pinnedNode = map.get(sub.pinnedNode);
       if (sub.excludeNode && map.has(sub.excludeNode)) patch.excludeNode = map.get(sub.excludeNode);
+      if (sub.bundlePins?.some((p) => map.has(p.node)))
+        patch.bundlePins = sub.bundlePins.map((p) => ({ ...p, node: map.get(p.node) ?? p.node }));
       if (Object.keys(patch).length > 0) {
         await ctx.db.patch(sub._id, patch);
         // The key's count follows its node to the new name (lib/nodeKeyCounts.ts).

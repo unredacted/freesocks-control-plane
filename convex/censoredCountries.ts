@@ -256,6 +256,7 @@ async function suggestionInputs(db: DatabaseReader, backend: BackendId) {
     id: m.id,
     isCensorshipRecommended: m.isCensorshipRecommended,
     available: m.availableBackends.includes(backend),
+    bundle: m.bundleModeSlugs,
   }));
   return { listed: listed.codes, status, countryModes, defaultId, modes };
 }
@@ -275,10 +276,13 @@ function suggestIn(inputs: Awaited<ReturnType<typeof suggestionInputs>>, code: s
 }
 
 /** The stored `delivery.country.modes` setting, fail-safe (lib/countryModes.ts). */
-export async function resolveCountryModes(db: DatabaseReader): Promise<CountryModes[]> {
+export async function resolveCountryModes(
+  db: DatabaseReader,
+  key: string = COUNTRY_MODES_KEY,
+): Promise<CountryModes[]> {
   const row = await db
     .query('appSettings')
-    .withIndex('by_key', (q) => q.eq('key', COUNTRY_MODES_KEY))
+    .withIndex('by_key', (q) => q.eq('key', key))
     .unique();
   if (!row) return [];
   try {

@@ -8,6 +8,7 @@
   import { Skeleton } from '@client/components/ui/skeleton';
   import SubscriptionHero from '../components/SubscriptionHero.svelte';
   import UdpUnavailableNote from '../components/UdpUnavailableNote.svelte';
+  import BundleUnavailableNote from '../components/BundleUnavailableNote.svelte';
   import AppNoticeHint from '../components/AppNoticeHint.svelte';
   import UsagePanel from '../components/UsagePanel.svelte';
   import KeyLocationGlobe from '../components/KeyLocationGlobe.svelte';
@@ -24,6 +25,7 @@
   import { connectionModePref } from '../lib/connectionModePref.svelte';
   import { FALLBACK_CONNECTION_MODE, resolveEffectiveModeId } from '../lib/connectionMode';
   import { availableOn } from '../lib/connectionModeGroups';
+  import { modeNames } from '../lib/connectionModeCopy';
   import { backendEntry, enabledBackends } from '../lib/backends';
   import MembershipCallout from '../components/MembershipCallout.svelte';
   import RegenerateModal from '../components/RegenerateModal.svelte';
@@ -1235,6 +1237,13 @@
                   <!-- A Hysteria key whose node does not serve UDP right now:
                        its configuration carries the REALITY backup only. -->
                   <UdpUnavailableNote />
+                {/if}
+                {#if data.subscription.bundleUnavailable.length > 0}
+                  <!-- An Automatic key with ways to connect no server offers
+                       right now: its app uses the others meanwhile. -->
+                  <BundleUnavailableNote
+                    modes={modeNames(data.subscription.bundleUnavailable, connectionModes)}
+                  />
                 {/if}
                 {#if data.subscription.appNotice}
                   <!-- An app on this key got the app notice lately (too old, or

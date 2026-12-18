@@ -134,6 +134,19 @@ describe('resolveBundleTarget', () => {
     });
   });
 
+  test("a mode left out in the member's country gets no group; never every mode", async () => {
+    const w = await world({ aLoad: 1, bLoad: 50 });
+    expect(await target(w.t, { leaveOut: ['freedom-reality'] })).toMatchObject({
+      placement: WS_A,
+      extraPlacements: [],
+      modes: ['freedom-ws'],
+    });
+    // A list that would leave nothing is not applied.
+    expect(
+      await target(w.t, { leaveOut: ['freedom-ws', 'freedom-reality', 'freedom-xhttp'] }),
+    ).toMatchObject({ modes: ['freedom-ws', 'freedom-reality'] });
+  });
+
   test('an in-place move stays on the key’s own server', async () => {
     const w = await world({ aLoad: 50, bLoad: 1 });
     const out = await target(w.t, { onlyServerId: w.a as string });
@@ -168,12 +181,12 @@ describe('resolveBundleTarget', () => {
       modeId: 'freedom-auto',
       rand: 0,
     });
-    // Bundle delivery is not ready in this build: the main group alone, and
-    // never the cross-mode fallback ladder a pool-less mode would fall to.
+    // One group per mode, never the cross-mode fallback ladder a pool-less
+    // mode would fall to.
     expect(out).toMatchObject({
       placement: WS_A,
       serverId: w.a,
-      extraPlacements: [],
+      extraPlacements: [RE_A],
       fallbackUnresolved: false,
     });
   });
@@ -235,11 +248,13 @@ describe('countryExits.modeOrderForIssue', () => {
     });
   }
   const order = (t: ReturnType<typeof convexTest>, userId: Id<'users'>, choiceHint?: string) =>
-    t.query(internal.countryExits.modeOrderForIssue, {
-      userId,
-      now: Date.now(),
-      ...(choiceHint ? { choiceHint } : {}),
-    });
+    t
+      .query(internal.countryExits.modeOrderForIssue, {
+        userId,
+        now: Date.now(),
+        ...(choiceHint ? { choiceHint } : {}),
+      })
+      .then((x) => x.order);
 
   test("the member's own country choice decides the order", async () => {
     const t = convexTest(schema, modules);
@@ -258,6 +273,87 @@ describe('countryExits.modeOrderForIssue', () => {
     expect(await order(t, fresh)).toBeNull();
     expect(await order(t, fresh, 'ir')).toEqual(['freedom-reality', 'freedom-ws']);
     expect(await order(t, fresh, 'DE')).toBeNull();
+  });
+  test("the modes Automatic leaves out in the member's country come with the order", async () => {
+    const t = convexTest(schema, modules);
+    const userId = await member(t, 'IR');
+    await t.run((ctx) =>
+      upsertSettingRow(
+        ctx,
+        'delivery.auto.leaveOut',
+        JSON.stringify([{ country: 'IR', modes: ['freedom-xhttp'] }]),
+      ),
+    );
+    expect(
+      await t.query(internal.countryExits.modeOrderForIssue, { userId, now: Date.now() }),
+    ).toEqual({ order: ['freedom-reality', 'freedom-ws'], leaveOut: ['freedom-xhttp'] });
+  });
+});
+
+describe("every move of a bundle key follows the member's country", () => {
+  test('given the member, the issuance query reads their order and leave-out itself', async () => {
+    const w = await world({ aLoad: 1, bLoad: 50 });
+    const userId = await w.t.run(async (ctx) => {
+      const now = Date.now();
+      const tierId = await ctx.db.insert('tiers', {
+        slug: 'free',
+        name: 'Free',
+        backend: 'remnawave',
+        monthlyTrafficGb: 50,
+        deviceLimit: 1,
+        hwidLimit: 1,
+        hwidEnabled: false,
+        trafficStrategy: 'MONTH',
+        isDefaultFree: true,
+        isActive: true,
+        priority: 0,
+        expirationDaysAfterMembershipLapse: 0,
+        updatedAt: now,
+      });
+      const userId = await ctx.db.insert('users', {
+        tierId,
+        status: 'active',
+        connectionModeId: 'freedom-auto',
+        updatedAt: now,
+      });
+      const subId = await ctx.db.insert('subscriptions', {
+        userId,
+        backend: 'remnawave',
+        backendUserId: 'u-1',
+        backendShortId: 's-1',
+        backendServerId: w.a,
+        subscriptionUrl: 'https://a.example/sub/s-1',
+        subscriptionMirrors: [],
+        subToken: 'tok',
+        backendPlacement: WS_A,
+        state: 'active',
+        sniRegion: 'IR',
+        updatedAt: now,
+      });
+      await ctx.db.patch(userId, { currentSubscriptionId: subId });
+      await upsertSettingRow(
+        ctx,
+        CENSORED_COUNTRIES_KEY,
+        JSON.stringify([{ code: 'IR', checkEdges: true, checkNamesInside: false }]),
+      );
+      await upsertSettingRow(
+        ctx,
+        'delivery.auto.leaveOut',
+        JSON.stringify([{ country: 'IR', modes: ['freedom-reality'] }]),
+      );
+      return userId;
+    });
+    const args = { backend: 'remnawave' as const, modeId: 'freedom-auto', rand: 0 };
+    expect(
+      (await w.t.query(internal.connectionModes.resolveIssueTarget, args)).extraPlacements,
+    ).toEqual([RE_A]);
+    expect(
+      await w.t.query(internal.connectionModes.resolveIssueTarget, {
+        ...args,
+        forUserId: userId,
+        now: Date.now(),
+      }),
+    ).toMatchObject({ placement: WS_A, extraPlacements: [] });
   });
 });
 
