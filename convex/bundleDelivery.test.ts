@@ -31,7 +31,7 @@ import { AUTO_GROUP_NAME } from '../src/shared/entryNames';
 import { mergeBundleBodies } from './lib/bundleMerge';
 import { __setS3SendForTests, type S3Op } from './storage';
 import { pinBundleSlices } from './lib/nodePinning';
-import { bundleModesOf } from './lib/bundleDelivery';
+import { bundleModesOf, bundleUnavailableOf } from './lib/bundleDelivery';
 import { nodeKeyBuckets } from './lib/nodeKeyCounts';
 
 const modules = import.meta.glob('./**/*.*s');
@@ -585,6 +585,36 @@ describe('the fronted route for a bundle key', () => {
     } finally {
       __setS3SendForTests(null);
     }
+  });
+
+  test('"Switch server" moves every mode: the other modes\' nodes are kept out next', async () => {
+    stubPanel(() => [wsLink(), rLink()].join('\n'));
+    const { t, subId, serverId } = await seed();
+    expect((await get(t, 'v2rayNG/1.9.0')).status).toBe(200);
+    await t.mutation(internal.subscriptions.rotateNodePin, { subscriptionId: subId });
+    const after = await row(t, subId);
+    expect(after).toMatchObject({ excludeNode: 'node-ws', excludeBundleNodes: ['node-r'] });
+    expect(after?.bundlePins).toBeUndefined();
+    const rules = await t.query(internal.freedomDelivery.pinRules, {
+      backendServerId: serverId,
+      backendShortId: 'short-1',
+    });
+    expect(rules.bundle?.exclude).toEqual(['node-r']);
+  });
+
+  test('the modes no node serves right now are named for the account page', async () => {
+    stubPanel(() => wsLink());
+    const { t, subId } = await seed();
+    const unavailable = () =>
+      t.run(async (ctx) => bundleUnavailableOf(ctx.db, (await ctx.db.get(subId))!));
+    expect(await unavailable()).toEqual([]);
+    await t.run(async (ctx) => {
+      const r = (await ctx.db.query('panelNodeIntents').collect()).find(
+        (i) => i.name === 'node-r',
+      )!;
+      await ctx.db.patch(r._id, { maintenance: { id: 'm1', reason: 'test', since: Date.now() } });
+    });
+    expect(await unavailable()).toEqual(['freedom-reality']);
   });
 
   test("a mirror whose surviving part names a refused part's node is the stub", async () => {

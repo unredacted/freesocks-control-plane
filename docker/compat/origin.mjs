@@ -1,5 +1,6 @@
 // A test-owned HTTPS and DNS endpoint, reachable only from the proxy container.
 import { createServer } from 'node:https';
+import { createServer as createPlainServer } from 'node:http';
 import { readFileSync } from 'node:fs';
 import { createSocket } from 'node:dgram';
 const tls = { key: readFileSync('/work/key.pem'), cert: readFileSync('/work/cert.pem') };
@@ -13,6 +14,11 @@ createServer(tls, (req, res) => {
     }),
   );
 }).listen(8443, '0.0.0.0');
+// A plain 204 for the engines' group checks (an auto group's URL), through the proxy only.
+createPlainServer((_req, res) => {
+  res.statusCode = 204;
+  res.end();
+}).listen(8080, '0.0.0.0');
 const dns = createSocket('udp4');
 dns.on('message', (query, peer) => {
   // Echo a valid single-question DNS query with an A answer 192.0.2.42.

@@ -1,4 +1,4 @@
-# "Auto" connection mode: design (approved 2026-12-17, being built)
+# "Auto" connection mode: design (approved 2026-12-17, built)
 
 > **Status.** PR 1 (the model and the admin editor): `bundleModeSlugs`, the rules,
 > the dark `freedom-auto` row, and availability composed but held off by
@@ -16,7 +16,17 @@
 > cached), and mirrors carrying every slice. Report attribution stays on the main mode's
 > snapshot (`lastRender`): the account page lists the main mode's connections, and a
 > report about another mode's entry stays at origin level; no `lastRenderBundle` is kept.
-> No member can land on a bundle until the switch is on.
+> PR 5 (member UX): the switch is on (`BUNDLE_DELIVERY_READY`); the picker says what
+> Automatic includes; the account page names modes off right now; the suggestion rule and
+> the matrix cell for a bundle; "Switch server" moves every mode
+> (`excludeBundleNodes`); the per-country leave-out (`delivery.auto.leaveOut`); and the
+> admin "Add new methods to keys" sweep (`convex/bundleKeys.ts`). The built-in
+> `freedom-auto` still ships disabled: an operator turns it on.
+> PR 6 (engines and docs): the compat job proves the failover in Mihomo and sing-box (a merged
+> body whose first mode is dead reaches the origin through the second; all dead, nothing
+> passes); the Mihomo top group checks at the modes' own URL and interval;
+> docs/client-compatibility.md "Automatic" and docs/edges.md describe the merge. sing-box keeps
+> the flat top `urltest` (no group of groups is relied on).
 
 ## Context
 

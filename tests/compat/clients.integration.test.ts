@@ -17,6 +17,8 @@ import { COMPAT_ENDPOINTS } from './fixture';
 import { cacheBlob, setCacheBlob } from '../../convex/lib/subscriptionBodies.testing';
 import { COMPAT_NODE, COMPAT_REMARK, docker, seedPanel, useTemplates } from './panel';
 import { routing, sandboxed, selectProxy } from './sandbox';
+import { mergeBundleBodies } from '../../convex/lib/bundleMerge';
+import { AUTO_GROUP_NAME } from '../../src/shared/entryNames';
 
 const modules = import.meta.glob('../../convex/**/*.*s');
 const t = convexTest(schema, modules);
@@ -359,6 +361,140 @@ describe('reference engines: real panel-generated REALITY connections', () => {
           engine,
           engine === 'singbox' ? JSON.stringify(config) : YAML.stringify(config),
         );
+        await expect(httpsProbe()).rejects.toThrow();
+      } finally {
+        stopEngine();
+      }
+    });
+  }
+});
+
+/**
+ * "Automatic" (docs/auto-mode-design.md): a bundle key's body merges one slice
+ * per mode (convex/lib/bundleMerge.ts). Each slice here is what the panel
+ * served, behind an auto group the way FCP's renderer leaves it; the FIRST
+ * mode's entries point at a closed port, so only the second mode can carry the
+ * page. Left to the body's own default route, each engine must get there:
+ * Mihomo through the top `fallback` over the modes' groups, sing-box through
+ * the flat top `urltest` over every entry. The groups check a plain URL on the
+ * origin, through the proxy (the sandbox has no Internet).
+ */
+describe('Automatic: the merged body fails over to the next mode in the real engines', () => {
+  const CHECK_URL = 'http://compat-origin:8080/generate_204';
+  type Obj = Record<string, any>;
+
+  /** One mode's slice: the served entries (renamed and sent to `port` when given) behind an auto group the default selector leads with. */
+  function slice(engine: 'singbox' | 'mihomo', body: string, o: { tag?: string; port?: number }) {
+    const rename = (n: string) => (o.tag ? `${n} ${o.tag}` : n);
+    if (engine === 'singbox') {
+      const c = JSON.parse(body) as Obj;
+      const entries = (c.outbounds as Obj[]).filter((x) => x.type === 'vless');
+      const names = new Map(entries.map((e) => [e.tag as string, rename(e.tag)]));
+      for (const e of entries) {
+        e.tag = names.get(e.tag)!;
+        if (o.port) e.server_port = o.port;
+      }
+      for (const g of c.outbounds as Obj[])
+        if (Array.isArray(g.outbounds)) {
+          g.outbounds = g.outbounds.map((m: string) => names.get(m) ?? m);
+          if (g.default) g.default = names.get(g.default) ?? g.default;
+        }
+      c.outbounds.push({
+        type: 'urltest',
+        tag: AUTO_GROUP_NAME,
+        outbounds: entries.map((e) => e.tag),
+        url: CHECK_URL,
+        interval: '1m',
+        tolerance: 50,
+      });
+      const target = c.route?.final ?? c.outbounds[0].tag;
+      const selector = (c.outbounds as Obj[]).find((x) => x.tag === target)!;
+      selector.outbounds = [AUTO_GROUP_NAME, ...selector.outbounds];
+      selector.default = AUTO_GROUP_NAME;
+      return JSON.stringify(c);
+    }
+    const c = YAML.parse(body) as Obj;
+    const entries = (c.proxies as Obj[]).filter((x) => x.type === 'vless');
+    const names = new Map(entries.map((e) => [e.name as string, rename(e.name)]));
+    for (const e of entries) {
+      e.name = names.get(e.name)!;
+      if (o.port) e.port = o.port;
+    }
+    for (const g of c['proxy-groups'] as Obj[])
+      g.proxies = (g.proxies as string[]).map((m) => names.get(m) ?? m);
+    const target = (c.rules as string[]).at(-1)!.split(',')[1]!.trim();
+    const selector = (c['proxy-groups'] as Obj[]).find((g) => g.name === target)!;
+    selector.proxies = [AUTO_GROUP_NAME, ...selector.proxies];
+    c['proxy-groups'].unshift({
+      name: AUTO_GROUP_NAME,
+      type: 'url-test',
+      proxies: entries.map((e) => e.name),
+      url: CHECK_URL,
+      interval: 60,
+      tolerance: 50,
+      lazy: true,
+    });
+    return YAML.stringify(c);
+  }
+
+  /** Through the body's default route, until the groups have found the live mode. */
+  async function probeEventually(budgetMs: number) {
+    const started = Date.now();
+    let last: unknown = null;
+    while (Date.now() - started < budgetMs) {
+      try {
+        await httpsProbe();
+        return;
+      } catch (error) {
+        last = error;
+        await new Promise((r) => setTimeout(r, 2_000));
+      }
+    }
+    throw last;
+  }
+
+  for (const engine of ['mihomo', 'singbox'] as const) {
+    test(`${engine}: the first mode's entries are dead, the page comes through the second`, async () => {
+      const ua = clients.find((c) => c.format === engine)!.userAgents[0]!;
+      const served = await subscription(ua);
+      const merged = mergeBundleBodies([
+        { mode: 'freedom-ws', content: slice(engine, served, { tag: 'dead', port: 1 }) },
+        { mode: 'freedom-reality', content: slice(engine, served, {}) },
+      ]);
+      expect(merged.merged).toBe(true);
+      // The dead mode is tried first: only failing over reaches the page.
+      if (engine === 'mihomo') {
+        const top = (YAML.parse(merged.content) as Obj)['proxy-groups'].find(
+          (g: Obj) => g.name === AUTO_GROUP_NAME,
+        );
+        expect(top).toMatchObject({
+          type: 'fallback',
+          proxies: ['⚡ WebSocket', '⚡ REALITY'],
+          url: CHECK_URL,
+        });
+      } else {
+        const top = (JSON.parse(merged.content) as Obj).outbounds.find(
+          (o: Obj) => o.tag === AUTO_GROUP_NAME,
+        );
+        expect(top.type).toBe('urltest');
+        expect(top.outbounds.length).toBe(2 * COMPAT_ENDPOINTS.length);
+        expect(top.outbounds[0]).toMatch(/ dead$/);
+      }
+      const config = sandboxed(engine, merged.content);
+      expect(routing(engine, config)).toEqual(routing(engine, merged.content));
+      try {
+        await startEngine(engine, config);
+        await probeEventually(60_000);
+      } finally {
+        stopEngine();
+      }
+      // The control: with every mode dead, nothing passes.
+      const allDead = mergeBundleBodies([
+        { mode: 'freedom-ws', content: slice(engine, served, { tag: 'dead', port: 1 }) },
+        { mode: 'freedom-reality', content: slice(engine, served, { tag: 'gone', port: 2 }) },
+      ]);
+      try {
+        await startEngine(engine, sandboxed(engine, allDead.content));
         await expect(httpsProbe()).rejects.toThrow();
       } finally {
         stopEngine();

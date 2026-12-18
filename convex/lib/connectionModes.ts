@@ -166,7 +166,7 @@ export const BUILT_IN_MODES_VERSION = 4;
  * changes (docs/auto-mode-design.md "PR breakdown"); until then a bundle is
  * configurable but never available, so no member can land on it.
  */
-export const BUNDLE_DELIVERY_READY = false;
+export const BUNDLE_DELIVERY_READY = true;
 
 /** A bundle needs at least this many members, and this many available ones to be offered. */
 export const MIN_BUNDLE_MEMBERS = 2;

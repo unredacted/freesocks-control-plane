@@ -53,6 +53,11 @@ export async function resolveBundleTarget(
     tierId?: string | null;
     /** The member's country order (lib/countryModes.ts), if any. */
     preferred?: readonly string[] | null;
+    /**
+     * The member modes left out in the member's country (`delivery.auto.leaveOut`).
+     * Never every one: a list that would leave none is not applied.
+     */
+    leaveOut?: readonly string[];
   },
   ready: boolean = BUNDLE_DELIVERY_READY,
 ): Promise<BundleTarget> {
@@ -63,7 +68,8 @@ export async function resolveBundleTarget(
         m.id === slug && m.bundleModeSlugs.length === 0 && m.availableBackends.includes(backend),
     ),
   );
-  const order = orderBundle(available, opts.preferred);
+  const kept = available.filter((m) => !(opts.leaveOut ?? []).includes(m));
+  const order = orderBundle(kept.length > 0 ? kept : available, opts.preferred);
   const none: BundleTarget = { placement: null, serverId: null, extraPlacements: [], modes: [] };
 
   for (const main of order) {

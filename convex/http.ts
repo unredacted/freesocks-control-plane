@@ -4907,6 +4907,29 @@ http.route({
   }),
 });
 
+// Refresh a bundle mode's keys ("Automatic", convex/bundleKeys.ts): every key
+// gains a group of each member mode it lacks and its backend now offers.
+// Before the per-mode prefix routes so the path is never read as a mode slug.
+http.route({
+  path: '/api/v1/admin/connection-modes/refresh-bundle-keys',
+  method: 'POST',
+  handler: guard(async (ctx, req) => {
+    const admin = await resolveAdmin(ctx, req, 'admin:settings:write');
+    if (!admin) return ADMIN_UNAUTH();
+    const body = await readJson<Record<string, unknown>>(req);
+    try {
+      return json(
+        await ctx.runMutation(internal.bundleKeys.start, {
+          slug: typeof body.slug === 'string' ? body.slug : '',
+          actorAdminId: admin.adminUserId,
+        }),
+      );
+    } catch (err) {
+      return adminError(err);
+    }
+  }),
+});
+
 // Set up FCP's Done: the default becomes the first mode a node serves
 // (setupFlow.finish), never one whose pool is empty or unread. Before the
 // per-mode PATCH prefix so the path is never read as a mode slug.

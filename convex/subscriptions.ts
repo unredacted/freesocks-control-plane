@@ -605,6 +605,10 @@ export async function invalidateDelivery(
     lastRenderedAt: undefined,
     rawContentHash: undefined,
     ...(opts.excludePin && sub.pinnedNode ? { excludeNode: sub.pinnedNode } : {}),
+    // A bundle key moves every mode off the node it was on.
+    ...(opts.excludePin && sub.bundlePins?.length
+      ? { excludeBundleNodes: sub.bundlePins.map((p) => p.node) }
+      : {}),
     deliveryRev: (sub.deliveryRev ?? 0) + 1,
     updatedAt: Date.now(),
   });

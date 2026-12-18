@@ -80,3 +80,32 @@ export function bundleCacheToken(
     '|',
   );
 }
+
+/**
+ * The modes of a bundle key's groups that no node of its backend serves right
+ * now (none open for delivery, or each in maintenance): the account view says
+ * so, and the member's app uses the others meanwhile. [] for any other key.
+ */
+export async function bundleUnavailableOf(
+  db: DatabaseReader,
+  sub: Pick<
+    Doc<'subscriptions'>,
+    'backend' | 'backendServerId' | 'backendPlacement' | 'backendExtraPlacements'
+  >,
+): Promise<string[]> {
+  if (!sub.backendServerId) return [];
+  const modes = await bundleModesOf(db, sub);
+  if (!modes) return [];
+  const backendServerId = sub.backendServerId;
+  const intents = await db
+    .query('panelNodeIntents')
+    .withIndex('by_server', (q) => q.eq('backendServerId', backendServerId))
+    .collect();
+  const serving = new Set<string>();
+  for (const i of intents) {
+    if (i.delivery.disposition !== 'live' || i.maintenance) continue;
+    serving.add(i.mode);
+    for (const x of i.extraModes ?? []) if (x.state === 'serving') serving.add(x.slug);
+  }
+  return modes.filter((m) => !serving.has(m));
+}
