@@ -24,6 +24,9 @@ outside services required.
 - **Fix things themselves.** Replace a key, move to another server, change their account
   number, remove a device, add a passkey for quicker sign-in, or report that a connection
   isn't working.
+- **Delete their account.** One confirmation removes the account, its keys on the proxy
+  servers, its storage mirrors and everything else tied to it. See
+  [privacy.md](docs/privacy.md) ("Deleting an account").
 - **Check the network.** A public status page shows which locations are up, how busy they
   are, where each mode is known to work, and any ongoing incidents.
 - **Support the service.** Buy a membership (Bitcoin, other cryptocurrencies, card or

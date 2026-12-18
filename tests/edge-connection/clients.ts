@@ -36,7 +36,8 @@ export interface Endpoint {
   sni?: string;
   alpn?: string[];
   fingerprint?: string;
-  reality?: { publicKey: string; shortId: string };
+  /** `mlkemKeyShare`: the link's `support-x25519mlkem768` (Mihomo's link import reads it, common/convert/v.go). */
+  reality?: { publicKey: string; shortId: string; mlkemKeyShare?: boolean };
   network: 'tcp' | 'ws' | 'httpupgrade' | 'grpc' | 'xhttp';
   path?: string;
   host?: string;
@@ -83,7 +84,13 @@ export function parseShareLink(link: string): Endpoint {
     ...(q.get('alpn') ? { alpn: q.get('alpn')!.split(',') } : {}),
     ...(q.get('fp') ? { fingerprint: q.get('fp')! } : {}),
     ...(security === 'reality'
-      ? { reality: { publicKey: q.get('pbk') ?? '', shortId: q.get('sid') ?? '' } }
+      ? {
+          reality: {
+            publicKey: q.get('pbk') ?? '',
+            shortId: q.get('sid') ?? '',
+            ...(q.get('support-x25519mlkem768') === 'true' ? { mlkemKeyShare: true } : {}),
+          },
+        }
       : {}),
     network: type === ('raw' as never) ? 'tcp' : type,
     ...(q.get('path') ? { path: q.get('path')! } : {}),
@@ -158,7 +165,13 @@ function mihomoProxy(e: Endpoint, name: string): Record<string, unknown> {
     p['client-fingerprint'] = e.fingerprint || 'chrome';
   }
   if (e.reality)
-    p['reality-opts'] = { 'public-key': e.reality.publicKey, 'short-id': e.reality.shortId };
+    p['reality-opts'] = {
+      'public-key': e.reality.publicKey,
+      'short-id': e.reality.shortId,
+      // As Mihomo's own link import maps it: without it Mihomo drops the
+      // X25519MLKEM768 share a node from Xray v26.9.8 on requires.
+      ...(e.reality.mlkemKeyShare ? { 'support-x25519mlkem768': true } : {}),
+    };
   if (e.network !== 'tcp') p.network = e.network === 'httpupgrade' ? 'ws' : e.network;
   if (e.network === 'ws' || e.network === 'httpupgrade')
     p['ws-opts'] = {

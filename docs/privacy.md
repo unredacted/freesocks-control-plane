@@ -204,7 +204,13 @@ accidentally regress it).
   projection (the `/status` page) exposes per-location online bits and **load
   bands** (`quiet/busy/crowded`) only — never raw online-user counts, per-node
   numbers, or key counts (the same posture as the GB-only donation projection).
-  The exact numbers stay server-side.
+  The exact numbers stay server-side. The same holds for whether members' apps
+  get their configuration (`configFetch`): the config routes count their
+  answers per five-minute bucket and backend server (`configFetchBuckets`,
+  `convex/lib/configFetchHealth.ts`), never a token, a key, a member, an app
+  or an address, swept after two hours; the public page shows only
+  `ok/degraded/outage`, and too few requests reads as `ok`, so it never says
+  how busy a location is.
 - **Referral links are a minimal social graph.** The `referrals` table records
   which account invited which (two opaque user ids + reward state) — nothing
   else: no contact details, no IPs, and referral codes are non-secret by design
@@ -214,6 +220,76 @@ accidentally regress it).
 Client-IP _resolution_ (for those hash buckets) is fail-closed and topology-aware
 — see `resolveClientIp` in `convex/lib/http.ts` and the topology matrix in
 [`beta-deploy.md`](beta-deploy.md); `TRUSTED_PROXY_HOPS` is the current knob.
+
+## 1b. Deleting an account
+
+A signed-in member can delete their own account from Account -> Security
+(`POST /api/v1/account/delete`, `convex/accountDeletion.ts`). It removes the FCP account,
+the member's users on the proxy backend (Remnawave or Outline) and the S3 mirrors of their
+keys, and deletes or unlinks every other row tied to the account. It cannot be undone.
+
+**How it is asked for.** A typed confirm word in the member's language, and a member session
+signed in within the last few minutes (the same rule as changing the account number: a
+member whose session is older signs in again first, with the number or a passkey). API
+tokens can never delete an account, even one acting for that member. With a paid membership
+still current the dialog warns that it ends now, and the request must say so
+(`acknowledgePaidMembership`), else it is refused (409 `account.delete_paid_membership`).
+Rate-limited per account (`account.delete`).
+
+**What happens, in order.**
+
+1. At the confirmation, in one transaction: the account's status becomes `deleted` (sign-in
+   by number or passkey, every session and every token refuse it from then on), every
+   session and member token is deleted, and every key's FCP link (`subToken`) is cleared, so
+   the fronted subscription route stops serving it. This browser's cookie is cleared in the
+   same response; the page then forgets what it kept for the account (the PoP session key,
+   the chosen connection mode, a stored referral code). Language and theme stay: they belong
+   to the device.
+2. Every key that is not deleted yet (the current one, and any old one still in its 24 h
+   grace) goes through the same teardown as a replaced key: the backend user FIRST, then its
+   S3 objects, then the row is marked deleted. A Hysteria key is disabled and deleted after
+   its revocation drain, like any teardown. If a backend call fails, nothing local is
+   removed: the deletion waits and tries again (5 min, doubling, at most 12 h apart, resumed
+   by the `account-deletions` cron if a run dies). After 12 failed attempts (about two and a
+   half days) the remaining backend users are given up like an abandoned tombstone: their
+   mirrors are deleted anyway, and an audit row (`account.delete.backend_abandoned`) names the
+   backend user for the operator to remove by hand. A failed S3 delete is kept as a
+   withdrawal record (object path and provider only) and retried by the mirror repair pass.
+3. Then the rows, a bounded batch per transaction, the `users` row last. A key request
+   already waiting on the backend at step 1 cannot store its key afterwards: storing a key
+   for an account that is gone or being deleted is refused, and that request then deletes
+   the backend user it just made, as any failed key issue does. Should an open key still
+   turn up, the deletion goes back to step 2 first.
+
+**Each table, and why.**
+
+| Data                                                                                                                                   | What happens                                                                                                                                                                                                                                                                                                                                                                  |
+| -------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `users` (account number hash, support ID, referral code, settings, donation totals)                                                    | Deleted, last.                                                                                                                                                                                                                                                                                                                                                                |
+| Backend users (Remnawave / Outline), and the HWID devices the backend keeps under them                                                 | Deleted on the backend before any local row. FCP stores no device rows of its own.                                                                                                                                                                                                                                                                                            |
+| `subscriptions`, including keys in their grace, with `lastRender`, country, apps seen                                                  | Torn down (step 2), then deleted.                                                                                                                                                                                                                                                                                                                                             |
+| S3 mirror objects                                                                                                                      | Deleted (step 2). `mirrorCopies` deleted with the key.                                                                                                                                                                                                                                                                                                                        |
+| `mirrorUploads`                                                                                                                        | Kept while open: a record holds an object path and provider names only, and is how a failed S3 delete is retried. The repair pass withdraws what no key references and closes it.                                                                                                                                                                                             |
+| `subscriptionBodies` (cached bodies, User-Agent)                                                                                       | Deleted with the key.                                                                                                                                                                                                                                                                                                                                                         |
+| `sessions`, user `apiTokens`                                                                                                           | Deleted at step 1 (the `stats:sessionCounts` counter moves with them).                                                                                                                                                                                                                                                                                                        |
+| `memberPasskeyCredentials`, `memberWebauthnRegistrationChallenges`                                                                     | Deleted.                                                                                                                                                                                                                                                                                                                                                                      |
+| `memberWebauthnAuthChallenges`                                                                                                         | Left to expire: a sign-in challenge lives minutes, holds no secret, and the daily sweep deletes it.                                                                                                                                                                                                                                                                           |
+| `tierHistory`                                                                                                                          | Deleted.                                                                                                                                                                                                                                                                                                                                                                      |
+| `referrals` (both sides)                                                                                                               | Deleted. The other member keeps any reward already granted; a reward still vesting on this account is not granted.                                                                                                                                                                                                                                                            |
+| `billingOrders`                                                                                                                        | Kept, unlinked: the account id and any gift codes waiting to be shown are removed. An order holds no payer details; the amount, processor and processor reference stay for refunds and accounting until the usual retention (`BILLING_ORDER_RETENTION_DAYS`, 365). A membership order paid after the deletion grants nothing (a membership order with no account is refused). |
+| `redemptionCodes`                                                                                                                      | Kept, unlinked: a code the account bought stays valid for whoever holds it (it may already have been given away); a code it redeemed stays spent.                                                                                                                                                                                                                             |
+| `auditLog`                                                                                                                             | Kept, unlinked: rows that named the account (as actor or target) lose that id. Payloads are allowlisted and never carry the account number. Usual retention (`AUDIT_RETENTION_DAYS`, 180). The deletion's own rows (`account.delete.request`, `account.delete.completed`) name no account.                                                                                    |
+| `edgeTrust`, `edgeExposures` (keyed by the account's mark)                                                                             | Deleted (exposures a page at a time by their own scheduled job).                                                                                                                                                                                                                                                                                                              |
+| `relayReportMarks` (the account's report dedupe mark)                                                                                  | Deleted.                                                                                                                                                                                                                                                                                                                                                                      |
+| `issueReports`                                                                                                                         | Untouched: reports are unlinked from the account when they are written (section 7).                                                                                                                                                                                                                                                                                           |
+| `revocationWatches`                                                                                                                    | Left to their own sweep: a watch holds the backend user id only, and is how an open Hysteria connection on a deleted key gets cut.                                                                                                                                                                                                                                            |
+| `rateLimits` rows for the account                                                                                                      | Left to expire: counters, at most a day long, swept daily.                                                                                                                                                                                                                                                                                                                    |
+| Counters (`stats:userCounts`, `stats:sessionCounts`, `stats:nodeKeys`, `stats:countryKeys`, mirror copy counts, the free-users figure) | Moved with the rows they count; the public free-users figure is recounted right after.                                                                                                                                                                                                                                                                                        |
+| Monthly donation ledger                                                                                                                | Untouched: it holds monthly totals only, nothing per account.                                                                                                                                                                                                                                                                                                                 |
+| Database backups                                                                                                                       | Not rewritten. A backup taken before the deletion still holds the account until it ages out; restoring one brings the account back, so an operator who restores should delete it again.                                                                                                                                                                                       |
+
+Nothing in this path logs or audits the account number, and no audit row it writes names the
+account.
 
 ## 2. Webserver (Caddy, `Caddyfile`)
 
@@ -494,7 +570,10 @@ included, so what it names is part of the posture.
 
 - **One node's entries.** Node pinning (`convex/lib/nodePinning.ts`) serves each key
   the entries of one node, never the mode's whole fleet; a fronted node's entries are its
-  edges, never the origin (§5b).
+  edges, never the origin (§5b). A key of a bundle mode ("Automatic", Freedom modes only,
+  off by default; docs/auto-mode-design.md) gets one node per mode it combines, each
+  node's entries its edges as for any Freedom key, in one body (and in each mirror
+  format); the merged body is checked against every one of those nodes' addresses.
 - **No infrastructure names.** The backend names each entry after its Host's remark,
   and FCP's remarks carry the node name and the server name (`<node> | <server name>`).
   Every body a member receives (the fronted route, the sealed configuration copy, every
@@ -596,23 +675,22 @@ Freedom XHTTP`, `profile-title`, `docs/backends.md`).
 ## 5d. Post-quantum status of Privacy mode
 
 What protects a Privacy-mode (`privacy-reality`) connection against a quantum computer, as of
-2026-11-22. It sits here because members ask, and because the honest answer depends on the app.
+2026-12-18. It sits here because members ask, and because the honest answer depends on the app.
 
 - **Recorded traffic: post-quantum when the app asks for it.** REALITY is TLS 1.3 between the
   app and the node. Its key exchange is the hybrid X25519MLKEM768 when the app's Client Hello
   offers that key share. Measured in CI (the table in [client-compatibility.md](client-compatibility.md)
   § "Post-quantum key exchange"): Xray-core apps on the chrome fingerprint and Mihomo (every
-  Clash body FCP hands out asks for it, `convex/lib/realityKeyShares.ts`) do; sing-box does not
-  (in every release so far), and those connections use X25519 alone. Apps on their own engines
-  are not measured: Anywhere's source sends the share only on iOS/macOS 26 or later
-  (`RealityClient.swift`), which no test has checked. The node accepts either.
-- **Why the node does not require it.** Xray v26.9.8 and later refuse a REALITY Client Hello
-  without the hybrid share, with no switch. That would cut off every sing-box app (and, going
-  by its source, Anywhere below 26) on the configurations they already hold, and a Privacy configuration is pasted by
-  hand and never refreshes. So the node image stays on Xray 26.7.28 until sing-box sends the
-  share ([client-compatibility.md](client-compatibility.md) § "The X25519MLKEM768 key
-  share"). That bump is what makes Privacy
-  post-quantum for every app, with no change to delivery.
+  Clash body FCP hands out asks for it, `convex/lib/realityKeyShares.ts`) do, and so does
+  sing-box from v1.14.5. Apps on their own engines are not measured: Anywhere's source sends the
+  share only on iOS/macOS 26 or later (`RealityClient.swift`), which no test has checked.
+- **The node requires it.** Xray v26.9.8 and later refuse a REALITY Client Hello without the
+  hybrid share, with no switch, and the node image runs v26.11.9 (it stayed on v26.7.28, which
+  accepts either, until sing-box sent the share). So a connection that gets in is post-quantum
+  for its key exchange. The cost falls on apps that do not send it: a sing-box app before
+  1.14.5, Anywhere below iOS 26, and v2rayN on its sing-box core cannot connect until they are
+  updated ([client-compatibility.md](client-compatibility.md) § "The X25519MLKEM768 key
+  share").
 - **Node authentication is classical.** The app verifies the node by its X25519 REALITY key.
   Breaking it needs a quantum computer at the moment of connection; it does not open recorded
   traffic. Xray's ML-DSA-65 REALITY option (`mldsa65Seed`, links `pqv=`) would make it

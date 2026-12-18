@@ -50,6 +50,7 @@ import {
 } from './lib/edges/verification';
 import { toPublishedEdge } from './edgeRender';
 import { listenerRemark } from './relayListeners';
+import { askMlkemKeyShareInLinks } from './lib/realityKeyShares';
 
 /** A link-list client the backend serves plain share links to (the test link is always `links`). */
 export const TEST_LINK_USER_AGENT = 'v2rayNG/1.8.29';
@@ -502,7 +503,9 @@ export const build = internalAction({
         code: 'edge.test_link_render_failed',
         message: `The candidate could not be rendered (${out.delivery.reason})`,
       });
-    const link = out.body.trim();
+    // A Mihomo app the operator tests with keeps the X25519MLKEM768 share a
+    // node from Xray v26.9.8 on requires only when the link asks (lib/realityKeyShares.ts).
+    const link = askMlkemKeyShareInLinks(out.body.trim()).content;
     const addresses = linkAddresses(link);
     if (addresses.length !== 1 || addresses.some((a) => sameAddress(a.address, c.originAddress)))
       throw new ConvexError({

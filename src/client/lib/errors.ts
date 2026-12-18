@@ -39,6 +39,7 @@ const CODE_MESSAGES: Record<string, () => string> = {
   'auth.unauthenticated': () => t('error.sessionExpired'),
   'auth.invalid_account_id': () => t('error.invalidAccountId'),
   'code.invalid': () => t('error.codeInvalid'),
+  'account.delete_paid_membership': () => t('error.accountDeletePaid'),
   'issuance.in_progress': () => t('error.changeInProgress'),
   'backend.disabled': () => t('error.backendDisabled'),
   'tier.no_peer': () => t('error.noPeerTier'),

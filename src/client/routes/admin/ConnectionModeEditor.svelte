@@ -17,13 +17,16 @@
   import { ModeSlug } from '@shared/contracts/connectionModes';
   import { adminFamilyName, adminModeName } from '@client/lib/connectionModeCopy';
   import { z } from 'zod';
+  import { isHysteriaMode } from '@shared/hysteriaModes';
+  import { isXhttpMode } from '@shared/xhttpModes';
 
   /**
    * Modal editor for one connection MODE (a transport leaf). The slug is the
    * immutable wire id (it is what member rows store) — set once at create. A
    * label is required for admin-created modes; built-ins may leave it blank to
    * keep the translated copy. Placement pools are NOT edited here (they are
-   * backend-specific and write-only).
+   * backend-specific and write-only). A Freedom mode may combine other Freedom
+   * modes (a bundle, "Automatic"): it then has no pool of its own.
    */
   interface Props {
     mode?: AdminConnectionMode;
@@ -50,6 +53,7 @@
     backends: new Set<string>(m?.backends ?? ['remnawave']),
     order: m?.order ?? 0,
     fallbackModeSlug: m?.fallbackModeSlug ?? '',
+    bundle: new Set<string>(m?.bundleModeSlugs ?? []),
   }))(untrack(() => mode));
 
   let slug = $state(init.slug);
@@ -63,6 +67,37 @@
   let backends = $state(init.backends);
   let order = $state(init.order);
   let fallbackModeSlug = $state(init.fallbackModeSlug);
+  let bundle = $state(init.bundle);
+  const FREEDOM = 'freedom';
+  // What a bundle may combine: other Freedom modes that are not bundles, have
+  // no backup and are not Hysteria (the server checks the same rules).
+  let bundleChoices = $derived(
+    modes.filter(
+      (m) =>
+        m.id !== (mode?.id ?? slug.trim()) &&
+        m.family === FREEDOM &&
+        !m.bundleModeSlugs?.length &&
+        !m.fallbackModeSlug &&
+        !isHysteriaMode(m.id),
+    ),
+  );
+  const isBundle = $derived(family === FREEDOM && bundle.size > 0);
+  const bundlers = $derived(
+    modes.filter((m) => !!mode && (m.bundleModeSlugs ?? []).includes(mode.id)),
+  );
+  const bundleError = $derived(
+    !isBundle
+      ? null
+      : bundle.size < 2
+        ? 'Choose at least two modes.'
+        : deliveryStyle !== 'url'
+          ? 'Automatic is delivered by subscription link.'
+          : fallbackModeSlug
+            ? 'Automatic cannot have a backup mode.'
+            : [...bundle].every((id) => isXhttpMode(id))
+              ? 'Include a mode other than XHTTP.'
+              : null,
+  );
   // A backup is another mode of the same family that has no backup of its own.
   let backupChoices = $derived(
     modes.filter(
@@ -89,6 +124,13 @@
   );
   const pool = $derived(mode?.placements.find((p) => p.backendId === 'remnawave'));
 
+  function toggleBundle(id: string, on: boolean) {
+    const next = new Set(bundle);
+    if (on) next.add(id);
+    else next.delete(id);
+    bundle = next;
+  }
+
   function toggleBackend(id: string, on: boolean) {
     const next = new Set(backends);
     if (on) next.add(id);
@@ -111,6 +153,8 @@
         backends: [...backends],
         order,
         fallbackModeSlug: fallbackModeSlug || null,
+        // In catalog order: the first one a member's country prefers leads.
+        bundleModeSlugs: isBundle ? modes.filter((m) => bundle.has(m.id)).map((m) => m.id) : null,
       };
       if (isEdit) {
         return apiClient.patch(
@@ -251,6 +295,10 @@
           <p class="mt-1 text-warning text-sm">
             Removing Xray keeps its pool assignments. Selecting it again reuses them.
           </p>
+        {:else if backends.has('remnawave') && isBundle}
+          <p class="mt-1 text-muted-foreground text-xs">
+            Automatic has no pool of its own. It uses the pools of the modes it combines.
+          </p>
         {:else if backends.has('remnawave')}
           <p class="mt-1 text-muted-foreground text-xs">
             {#if pool?.bound}
@@ -318,6 +366,38 @@
           </p>
         {/if}
       </div>
+      {#if family === FREEDOM && !dependents.length}
+        <div>
+          <span class="text-[13px] font-medium mb-1 block">Combines modes</span>
+          {#if bundlers.length}
+            <p class="text-xs text-muted-foreground">
+              Part of {bundlers.map(adminModeName).join(', ')}, so it cannot combine modes itself.
+            </p>
+          {:else}
+            <div class="flex flex-wrap gap-3">
+              {#each bundleChoices as m (m.id)}
+                <label class="flex items-center gap-2 text-sm">
+                  <Checkbox
+                    checked={bundle.has(m.id)}
+                    onCheckedChange={(v) => toggleBundle(m.id, v === true)}
+                  />
+                  <span>{adminModeName(m)}</span>
+                </label>
+              {/each}
+            </div>
+            {#if bundleError}
+              <p class="mt-1 text-sm text-destructive">{bundleError}</p>
+            {:else if isBundle}
+              <p class="mt-1 text-xs text-muted-foreground">
+                Members get entries from every mode chosen here, and their app picks one that works.
+                Offered where at least two of them are available.
+              </p>
+            {:else}
+              <p class="mt-1 text-xs text-muted-foreground">Leave empty for a normal mode.</p>
+            {/if}
+          {/if}
+        </div>
+      {/if}
       <label class="flex items-center gap-3 text-sm">
         <Checkbox
           checked={isFamilyDefault}
@@ -350,6 +430,7 @@
           backends.size === 0 ||
           !group ||
           !!backupError ||
+          !!bundleError ||
           invalidSlug ||
           (!isEdit && !label.trim()) ||
           (isEdit && !mode?.builtIn && !label.trim())}

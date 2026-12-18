@@ -24,8 +24,11 @@ export interface ExtraModeTiers {
 }
 
 /**
- * Null for a key that is neither in two groups nor in a Hysteria mode, or whose
- * own group is no mode's.
+ * Null for a key whose own group is no mode's, or whose mode is neither a
+ * Hysteria mode nor one naming a backup mode: a key of a bundle ("Automatic",
+ * lib/bundleIssue.ts) is in several groups too, but each of its modes is
+ * served on its own nodes, never one beside another. The backup tier reads
+ * the key's other groups only when its mode names a backup.
  */
 export async function extraModeTiersOf(
   db: DatabaseReader,
@@ -44,8 +47,15 @@ export async function extraModeTiersOf(
   const modeOf = (placement: string) =>
     rows.find((r) => poolFromConfig(r.config).includes(placement))?.modeSlug;
   const slug = modeOf(sub.backendPlacement);
-  if (!slug || (extras.length === 0 && !isHysteriaMode(slug))) return null;
-  const backupModes = new Set(extras.map(modeOf).filter((m): m is string => !!m));
+  if (!slug) return null;
+  const own = await db
+    .query('connectionModes')
+    .withIndex('by_slug', (q) => q.eq('slug', slug))
+    .unique();
+  if (!own?.fallbackModeSlug && !isHysteriaMode(slug)) return null;
+  const backupModes = new Set(
+    own?.fallbackModeSlug ? extras.map(modeOf).filter((m): m is string => !!m) : [],
+  );
   const intents = await db
     .query('panelNodeIntents')
     .withIndex('by_server', (q) => q.eq('backendServerId', backendServerId))

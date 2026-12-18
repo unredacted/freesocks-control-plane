@@ -95,9 +95,12 @@
     ),
   );
   // Only modes that DECLARE the remnawave backend can be bound here; an orphan
-  // bucket keeps modes whose family row is gone manageable.
+  // bucket keeps modes whose family row is gone manageable. A bundle
+  // ("Automatic") has no pool of its own: it uses its modes' pools.
   let adminModes = $derived(
-    (modeCatalog.data?.modes ?? []).filter((m) => m.backends.includes('remnawave')),
+    (modeCatalog.data?.modes ?? []).filter(
+      (m) => m.backends.includes('remnawave') && !m.bundleModeSlugs?.length,
+    ),
   );
   let adminFamilies = $derived(modeCatalog.data?.families ?? []);
   let modeGroups = $derived(

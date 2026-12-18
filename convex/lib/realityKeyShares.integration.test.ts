@@ -1,23 +1,24 @@
 /**
  * The REALITY key share against REAL Xray-cores (docs/client-compatibility.md
  * § "REALITY client versions"): the pinned Mihomo and sing-box connect, or do
- * not, through the core the node image runs (v26.7.28) and a release from
- * v26.9.8 on, which refuses a Client Hello that does not offer X25519MLKEM768
- * ahead of X25519.
+ * not, through the core the node image runs (v26.11.9, from v26.9.8 on, so it
+ * refuses a Client Hello that does not offer X25519MLKEM768 ahead of X25519)
+ * and v26.7.28, the release before that, which nodes ran until the hold on the
+ * node image lifted.
  *
  * Mihomo runs a body as the backend writes it for a Host without its Mihomo
  * override, and the same body as FCP serves it (`finishMemberBody`), over raw
  * TCP with Vision and over XHTTP. sing-box runs the entry the backend writes
- * for it; it removes X25519MLKEM768 itself, so no body lets it into the newer
- * core. Each transport sets `minClientVer` 1.8.1, as FCP's profile template
- * does, so the older core's default minimum is not what is tested.
+ * for it; from v1.14.5 it offers X25519MLKEM768 by itself. Each transport sets
+ * `minClientVer` 1.8.1, as FCP's profile template does, so the previous core's
+ * default minimum is not what is tested.
  *
  * It also proves the post-quantum key exchange each engine ends up with
  * (docs/client-compatibility.md § "Post-quantum key exchange",
  * tests/compat/pqMatrix.ts): through a tap in front of the cores
  * (docker/compat/hello-tap.ts) that reads the TLS 1.3 Client and Server Hello
- * of every connection, Mihomo with FCP's body and Xray-core from the backend's
- * share link must end on X25519MLKEM768 and sing-box on X25519; and through a
+ * of every connection, Mihomo with FCP's body, sing-box and Xray-core from the
+ * backend's share link must end on X25519MLKEM768; and through a
  * VLESS Encryption inbound, Xray-core and Mihomo connect on the encrypted
  * entry and are refused without it, while sing-box cannot hold the entry.
  *
@@ -46,15 +47,15 @@ const COMPOSE = ['compose', '-f', 'docker-compose.compat.yml'];
 const SERVICES = [
   'compat-reality-target',
   'compat-reality-xray-fleet',
-  'compat-reality-xray-latest',
+  'compat-reality-xray-previous',
   'compat-reality-client',
   'compat-pq-tap',
 ];
 
 /** Fixed in docker-compose.compat.yml. */
 const CORES = {
-  fleet: { service: 'compat-reality-xray-fleet', address: '10.89.72.11', version: '26.7.28' },
-  latest: { service: 'compat-reality-xray-latest', address: '10.89.72.12', version: '26.10.21' },
+  fleet: { service: 'compat-reality-xray-fleet', address: '10.89.72.11', version: '26.11.9' },
+  previous: { service: 'compat-reality-xray-previous', address: '10.89.72.12', version: '26.7.28' },
 } as const;
 type Core = keyof typeof CORES;
 const TARGET = '10.89.73.20';
@@ -73,12 +74,12 @@ const LISTEN = 1080;
  */
 const TAP = {
   address: '10.89.72.13',
-  ports: { fleet: { raw: 443, xhttp: 8443 }, latest: { raw: 9443, xhttp: 9843 } },
+  ports: { fleet: { raw: 443, xhttp: 8443 }, previous: { raw: 9443, xhttp: 9843 } },
 } as const;
 /** Xray-core as a client, one container per release (started per test). */
 const XRAY_CLIENTS = {
   fleet: { service: 'compat-pq-xray-client-fleet', address: '10.89.72.14' },
-  latest: { service: 'compat-pq-xray-client-latest', address: '10.89.72.15' },
+  previous: { service: 'compat-pq-xray-client-previous', address: '10.89.72.15' },
 } as const;
 /**
  * A VLESS Encryption inbound on both cores, over a plain WebSocket: the layer
@@ -590,8 +591,8 @@ describe.skipIf(!ENABLED)('REALITY key shares against real Xray-cores', () => {
     }
   });
 
-  test("the node image's core (v26.7.28) lets every client in", async () => {
-    const backend = backendBody('fleet');
+  test('the previous core (v26.7.28) lets every client in', async () => {
+    const backend = backendBody('previous');
     const served = finishMemberBody(backend, null);
     // Booleans only: a body carries the per-run client id.
     expect(backend.includes('support-x25519mlkem768'), 'the backend body asks').toBe(false);
@@ -604,11 +605,11 @@ describe.skipIf(!ENABLED)('REALITY key shares against real Xray-cores', () => {
         true,
       );
     }
-    expect(await connects('singbox', singboxConfig('fleet')), 'sing-box').toBe(true);
+    expect(await connects('singbox', singboxConfig('previous')), 'sing-box').toBe(true);
   }, 300_000);
 
-  test('from v26.9.8 on, Mihomo gets in only with the body FCP serves', async () => {
-    const backend = backendBody('latest');
+  test("the node image's core (from v26.9.8 on): Mihomo gets in only with the body FCP serves", async () => {
+    const backend = backendBody('fleet');
     const served = finishMemberBody(backend, null);
     for (const pick of ['raw', 'xhttp'] as const) {
       expect(await refusal('mihomo', mihomoConfig(backend, pick)), `backend body, ${pick}`).toBe(
@@ -620,8 +621,8 @@ describe.skipIf(!ENABLED)('REALITY key shares against real Xray-cores', () => {
     }
   }, 300_000);
 
-  test('from v26.9.8 on, sing-box never gets in', async () => {
-    expect(await refusal('singbox', singboxConfig('latest'))).toBe('refused');
+  test("the node image's core: sing-box from v1.14.5 gets in with the entry the backend writes", async () => {
+    expect(await connects('singbox', singboxConfig('fleet'))).toBe(true);
   }, 120_000);
 
   // --- the post-quantum key exchange (tests/compat/pqMatrix.ts) ------------------------------------
@@ -629,7 +630,7 @@ describe.skipIf(!ENABLED)('REALITY key shares against real Xray-cores', () => {
   // every connection the engine made while it fetched the page.
 
   test('post-quantum: Mihomo with the body FCP serves ends on X25519MLKEM768, with the backend body on X25519', async () => {
-    for (const core of ['fleet', 'latest'] as const)
+    for (const core of ['fleet', 'previous'] as const)
       for (const pick of ['raw', 'xhttp'] as const) {
         const served = finishMemberBody(backendBody(core, 'tap'), null);
         const hellos = await keyExchanges(
@@ -640,13 +641,13 @@ describe.skipIf(!ENABLED)('REALITY key shares against real Xray-cores', () => {
         expectAllNegotiated(hellos, PQ_ENGINES.mihomo.reality!, `Mihomo, ${core}, ${pick}`);
         for (const h of hellos) expect(h.shares, `Mihomo, ${core}, ${pick}`).toContain(PQ_GROUP);
       }
-    // Why FCP adds the key: the backend's own body (only the node image's
-    // core still lets it in) removes the share, and the key exchange is classic.
+    // Why FCP adds the key: the backend's own body (only the previous core
+    // still lets it in) removes the share, and the key exchange is classic.
     for (const pick of ['raw', 'xhttp'] as const) {
       const hellos = await keyExchanges(
-        () => startEngine('mihomo', mihomoConfig(backendBody('fleet', 'tap'), pick)),
+        () => startEngine('mihomo', mihomoConfig(backendBody('previous', 'tap'), pick)),
         '127.0.0.1',
-        TAP.ports.fleet[pick],
+        TAP.ports.previous[pick],
       );
       expectAllNegotiated(hellos, CLASSIC_GROUP, `Mihomo, backend body, ${pick}`);
       for (const h of hellos) expect(h.shares).not.toContain(PQ_GROUP);
@@ -654,8 +655,8 @@ describe.skipIf(!ENABLED)('REALITY key shares against real Xray-cores', () => {
   }, 600_000);
 
   test('post-quantum: Xray-core of both releases, from the share link, ends on X25519MLKEM768 on both cores', async () => {
-    for (const release of ['fleet', 'latest'] as const)
-      for (const core of ['fleet', 'latest'] as const)
+    for (const release of ['fleet', 'previous'] as const)
+      for (const core of ['fleet', 'previous'] as const)
         for (const pick of ['raw', 'xhttp'] as const) {
           const what = `Xray-core ${CORES[release].version} to ${CORES[core].version}, ${pick}`;
           const hellos = await keyExchanges(
@@ -668,17 +669,19 @@ describe.skipIf(!ENABLED)('REALITY key shares against real Xray-cores', () => {
         }
   }, 900_000);
 
-  // The pinned no: when a sing-box release offers X25519MLKEM768 this fails,
-  // and the matrix, the docs and the hold on the node image's Xray move with it.
-  test("pinned: sing-box offers no post-quantum key share and ends on X25519 on the node image's core", async () => {
-    const hellos = await keyExchanges(
-      () => startEngine('singbox', singboxConfig('fleet', 'tap')),
-      '127.0.0.1',
-      TAP.ports.fleet.raw,
-    );
-    expectAllNegotiated(hellos, PQ_ENGINES.singbox.reality!, 'sing-box');
-    for (const h of hellos) expect(h.shares, 'sing-box').not.toContain(PQ_GROUP);
-  }, 120_000);
+  // sing-box offers X25519MLKEM768 from v1.14.5 (SagerNet/sing-box 39501357):
+  // a pinned release that stops offering it fails here, and the matrix moves.
+  test('post-quantum: sing-box offers the key share and ends on X25519MLKEM768 on both cores', async () => {
+    for (const core of ['fleet', 'previous'] as const) {
+      const hellos = await keyExchanges(
+        () => startEngine('singbox', singboxConfig(core, 'tap')),
+        '127.0.0.1',
+        TAP.ports[core].raw,
+      );
+      expectAllNegotiated(hellos, PQ_ENGINES.singbox.reality!, `sing-box, ${core}`);
+      for (const h of hellos) expect(h.shares, `sing-box, ${core}`).toContain(PQ_GROUP);
+    }
+  }, 240_000);
 
   test('VLESS Encryption: Xray-core and Mihomo connect on the encrypted entry and are refused without it; sing-box cannot hold it', async () => {
     /** No fetch gets through (two tries), the engine running. */
@@ -688,7 +691,7 @@ describe.skipIf(!ENABLED)('REALITY key shares against real Xray-cores', () => {
       return true;
     };
     expect(ENC_CLIENT.startsWith('mlkem768x25519plus.')).toBe(true);
-    for (const release of ['fleet', 'latest'] as const) {
+    for (const release of ['fleet', 'previous'] as const) {
       const what = `Xray-core ${CORES[release].version}`;
       expect(await xrayConnects(release, encryptedLink(ENC_CLIENT)), `${what}, encrypted`).toBe(
         PQ_ENGINES.xray.vlessEncryption,

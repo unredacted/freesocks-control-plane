@@ -70,6 +70,7 @@ const ALLOWED: Record<string, string> = {
   'sniFamilies:patchConfig.patch': ADMIN_JSON,
   'sniHunt:importCandidates.seed': `${ADMIN_JSON} (parseSeed)`,
   'statusPage:setPageConfig.rows': `${ADMIN_JSON} (sanitizeCensorshipRows)`,
+  'statusPage:setPageConfig.configFetch': `${ADMIN_JSON} (sanitizeConfigFetchThresholds)`,
   'statusPage:createIncident.input': `${ADMIN_JSON} (validateIncidentInput)`,
   'statusPage:updateIncident.input': `${ADMIN_JSON} (validateIncidentInput)`,
   'webauthn:registerBootstrapVerify.response': WEBAUTHN,

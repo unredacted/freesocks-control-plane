@@ -39,6 +39,8 @@ const INTENTIONALLY_UNSEALED: Record<string, string> = {
   // model leaves unsealed on purpose: single-use, origin-bound, non-replayable.
   'POST /api/v1/account/devices/revoke':
     'hwid only: a device identifier the proxy client already reports to the backend over its own TLS; not a credential, config or code',
+  'POST /api/v1/account/delete':
+    'a fixed confirm string and a boolean; the answer is { ok } or an error code',
   'POST /api/v1/account/passkey/register/options':
     'WebAuthn creation options: a single-use, origin-bound challenge',
   'POST /api/v1/account/passkey/register/verify': 'WebAuthn attestation: the credential PUBLIC key',
@@ -67,7 +69,9 @@ interface RegisteredRoute {
 const key = (r: RegisteredRoute) => `${r.method} ${r.path}${r.isPrefix ? '*' : ''}`;
 
 /** Handler wrappers in http.ts that never seal (a new wrapper must be classified here). */
-const PLAIN_WRAPPERS = new Set(['httpAction', 'guard', 'processorWebhook']);
+const PLAIN_WRAPPERS = new Set(['httpAction', 'guard', 'processorWebhook', 'countedHttpAction']);
+/** Handler wrappers in http.ts that seal (`countedSealed` = sealed + the status-page counter). */
+const SEALED_WRAPPERS = new Set(['sealed', 'countedSealed']);
 
 /** Parse the literal `http.route({ path|pathPrefix, method, handler: X( })` blocks. */
 function parseHttpRoutes(): RegisteredRoute[] {
@@ -78,14 +82,14 @@ function parseHttpRoutes(): RegisteredRoute[] {
   for (const m of src.matchAll(re)) {
     const [, kind, path, method, wrapper] = m;
     expect(
-      wrapper === 'sealed' || PLAIN_WRAPPERS.has(wrapper),
+      SEALED_WRAPPERS.has(wrapper) || PLAIN_WRAPPERS.has(wrapper),
       `unknown handler wrapper ${wrapper}( on ${method} ${path}: classify it as sealed or plain`,
     ).toBe(true);
     out.push({
       method,
       path,
       isPrefix: kind === 'pathPrefix',
-      sealed: wrapper === 'sealed',
+      sealed: SEALED_WRAPPERS.has(wrapper),
       source: 'http.ts',
     });
   }

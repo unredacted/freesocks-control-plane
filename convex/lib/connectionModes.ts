@@ -16,6 +16,11 @@
  *   - 'rawConfig' → the raw config is the deliverable; the URL is hidden and
  *                   S3 mirrors are suppressed (the privacy posture).
  *
+ * A mode may be a BUNDLE (`bundleModeSlugs`, docs/auto-mode-design.md): it has
+ * no pool of its own, and a key of it sits in one group per member mode, so
+ * the member's app gets every member mode's entries and picks one that works.
+ * Only Freedom modes bundle (`bundleProblem`).
+ *
  * Modes declare backend APPLICABILITY (`backends`, the clients.backends
  * pattern); per-backend AVAILABILITY additionally requires a bound placement
  * on placement-capable backends and is composed in lib/placement.ts — this
@@ -26,6 +31,8 @@
 import type { DatabaseReader } from '../_generated/server';
 import type { Doc } from '../_generated/dataModel';
 import type { BackendId } from './backendIds';
+import { isHysteriaMode } from '../../src/shared/hysteriaModes';
+import { isXhttpMode } from '../../src/shared/xhttpModes';
 
 export type DeliveryStyle = 'url' | 'rawConfig';
 
@@ -49,6 +56,8 @@ export interface DefaultModeRow {
   order: number;
   /** The backup mode (connectionModes.fallbackModeSlug). */
   fallbackModeSlug?: string;
+  /** The member modes of a bundle (connectionModes.bundleModeSlugs). */
+  bundleModeSlugs?: string[];
   /**
    * The BUILT_IN_MODES_VERSION this mode was added in (1 = the first catalog).
    * The seed inserts a mode only where this is newer than what the deployment
@@ -63,6 +72,20 @@ export const DEFAULT_CONNECTION_MODE_FAMILIES: readonly DefaultFamilyRow[] = [
 ] as const;
 
 export const DEFAULT_CONNECTION_MODES: readonly DefaultModeRow[] = [
+  {
+    // Automatic: one key in every Freedom mode's group, so the member's app
+    // finds a way through without a mode switch (docs/auto-mode-design.md).
+    // Ships dark, and stays unavailable while BUNDLE_DELIVERY_READY is false.
+    slug: 'freedom-auto',
+    familySlug: 'freedom',
+    deliveryStyle: 'url',
+    enabled: false,
+    isFamilyDefault: false,
+    backends: ['remnawave'],
+    order: -1,
+    bundleModeSlugs: ['freedom-ws', 'freedom-reality', 'freedom-xhttp'],
+    since: 4,
+  },
   {
     slug: 'freedom-ws',
     familySlug: 'freedom',
@@ -136,13 +159,25 @@ export const DEFAULT_CONNECTION_MODES: readonly DefaultModeRow[] = [
  * per version, without resurrecting one an admin removed on purpose after that
  * version, and applies each version's one-time rewrite of an existing row
  * (convex/seed.ts `seedConnectionModes`).
- *   4: `privacy-hysteria` loses its `privacy-reality` backup (one transport
+ *   4: `freedom-auto` (Automatic) is added.
+ *   5: `privacy-hysteria` loses its `privacy-reality` backup (one transport
  *      per mode), and keys already holding the backup group leave it.
  */
-export const BUILT_IN_MODES_VERSION = 4;
+export const BUILT_IN_MODES_VERSION = 5;
 
-/** The backup the built-in `privacy-hysteria` shipped with before version 4. */
+/** The backup the built-in `privacy-hysteria` shipped with before version 5. */
 export const PRIVACY_HYSTERIA_FORMER_BACKUP = 'privacy-reality';
+
+/**
+ * Whether a bundle mode can be served yet. Issuance and delivery learn to put
+ * a key in every member mode's group and to serve one node per mode in later
+ * changes (docs/auto-mode-design.md "PR breakdown"); until then a bundle is
+ * configurable but never available, so no member can land on it.
+ */
+export const BUNDLE_DELIVERY_READY = true;
+
+/** A bundle needs at least this many members, and this many available ones to be offered. */
+export const MIN_BUNDLE_MEMBERS = 2;
 
 export const DEFAULT_CONNECTION_MODE = 'freedom-ws';
 
@@ -159,6 +194,7 @@ export const BUILT_IN_FAMILY_NAMES_EN: Readonly<Record<string, string>> = {
   privacy: 'Privacy',
 };
 export const BUILT_IN_MODE_NAMES_EN: Readonly<Record<string, string>> = {
+  'freedom-auto': 'Automatic',
   'freedom-ws': 'WebSocket',
   'freedom-reality': 'REALITY',
   'freedom-xhttp': 'XHTTP',
@@ -221,6 +257,8 @@ export interface ConnectionMode {
    * (lib/placement.ts).
    */
   fallbackModeSlug: string | null;
+  /** The member modes when this mode is a bundle, in order; [] otherwise. */
+  bundleModeSlugs: string[];
 }
 
 export interface ModeCatalog {
@@ -263,6 +301,7 @@ type ModeSource = Pick<
   | 'backends'
   | 'order'
   | 'fallbackModeSlug'
+  | 'bundleModeSlugs'
 >;
 
 function defaultFamilySources(): FamilySource[] {
@@ -285,6 +324,7 @@ function defaultModeSources(): ModeSource[] {
     backends: [...m.backends],
     order: m.order,
     ...(m.fallbackModeSlug ? { fallbackModeSlug: m.fallbackModeSlug } : {}),
+    ...(m.bundleModeSlugs ? { bundleModeSlugs: [...m.bundleModeSlugs] } : {}),
   }));
 }
 
@@ -350,22 +390,32 @@ export async function resolveModeCatalog(db: DatabaseReader): Promise<ModeCatalo
         order: m.order,
         builtIn: BUILT_IN_MODE_SLUGS.has(m.slug),
         fallbackModeSlug: trimmedOrNull(m.fallbackModeSlug),
+        bundleModeSlugs: [...(m.bundleModeSlugs ?? [])],
       };
     })
     .sort(byFamilyThenOrder(familyOrder));
 
   // The default must be a mode a member can actually land on: an admin who
   // disables the current default must not leave every new account pointing at
-  // a dead id.
+  // a dead id. A bundle is never one while bundle delivery is not ready.
   const stored = await readDefaultPointer(db);
-  const usable = (id: string | null) => id != null && modes.some((m) => m.id === id && m.enabled);
+  const usable = (id: string | null) => id != null && modes.some((m) => m.id === id && pickable(m));
   const defaultId =
     (usable(stored) ? stored : null) ??
     (usable(DEFAULT_CONNECTION_MODE) ? DEFAULT_CONNECTION_MODE : null) ??
-    modes.find((m) => m.enabled)?.id ??
+    modes.find(pickable)?.id ??
     DEFAULT_CONNECTION_MODE;
   for (const m of modes) m.isDefault = m.id === defaultId;
   return { families, modes };
+}
+
+/**
+ * Whether a member may hold this mode at all: enabled, and not a bundle while
+ * bundle delivery is not ready (issuance and delivery do not serve one yet, so
+ * a member who picked one would be stuck on a mode nothing offers).
+ */
+export function pickable(m: Pick<ConnectionMode, 'enabled' | 'bundleModeSlugs'>): boolean {
+  return m.enabled && (BUNDLE_DELIVERY_READY || m.bundleModeSlugs.length === 0);
 }
 
 /**
@@ -414,6 +464,8 @@ export interface PublicConnectionMode {
   isFamilyDefault: boolean;
   availableBackends: BackendId[];
   available: boolean;
+  /** The member modes when this mode is a bundle (slugs only, never a placement). */
+  bundle?: string[];
 }
 
 export interface PublicConnectionModeFamily {
@@ -440,6 +492,7 @@ export function publicProjection(modes: ModeWithAvailability[]): PublicConnectio
       isFamilyDefault: m.isFamilyDefault,
       availableBackends: m.availableBackends,
       available: m.availableBackends.length > 0,
+      ...(m.bundleModeSlugs.length > 0 ? { bundle: [...m.bundleModeSlugs] } : {}),
     }));
 }
 
@@ -458,4 +511,54 @@ export function publicFamilyProjection(
       audience: f.audience,
       iconId: f.iconId,
     }));
+}
+
+// --- bundles ------------------------------------------------------------------
+
+/** What `bundleProblem` reads of a mode. */
+export interface BundleCheckMode {
+  slug: string;
+  family: string;
+  deliveryStyle: DeliveryStyle;
+  backends: readonly string[];
+  fallbackModeSlug?: string | null;
+  bundleModeSlugs?: readonly string[] | null;
+}
+
+/**
+ * Why `bundle` may not bundle `members` (a message for the admin), or null.
+ * A bundle is a Freedom mode delivered by URL: Privacy modes keep no country,
+ * hand out no URL and decide their family fail-closed, so their entries never
+ * ride in a bundle body. Every member is another Freedom mode that offers every
+ * backend the bundle does, with no backup mode and no bundle of its own, never
+ * Hysteria; and the members are not all XHTTP (XHTTP is never the only way in,
+ * and sing-box apps get no XHTTP at all).
+ */
+export function bundleProblem(
+  bundle: BundleCheckMode,
+  memberSlugs: readonly string[],
+  modes: readonly BundleCheckMode[],
+): string | null {
+  const FREEDOM = 'freedom';
+  const unique = [...new Set(memberSlugs)];
+  if (unique.length !== memberSlugs.length) return 'a mode is listed twice in the bundle';
+  if (unique.length < MIN_BUNDLE_MEMBERS)
+    return `a bundle needs at least ${MIN_BUNDLE_MEMBERS} modes`;
+  if (bundle.family !== FREEDOM) return 'only a Freedom mode can bundle other modes';
+  if (bundle.deliveryStyle !== 'url') return 'a bundle is delivered by its subscription URL';
+  if (bundle.fallbackModeSlug) return 'a bundle cannot have a backup mode';
+  for (const slug of unique) {
+    if (slug === bundle.slug) return 'a bundle cannot list itself';
+    const m = modes.find((x) => x.slug === slug);
+    if (!m) return `unknown mode "${slug}"`;
+    if (m.family !== FREEDOM) return `"${slug}" is not a Freedom mode`;
+    if ((m.bundleModeSlugs?.length ?? 0) > 0) return `"${slug}" is a bundle itself`;
+    if (m.fallbackModeSlug) return `"${slug}" has a backup mode`;
+    if (isHysteriaMode(slug)) return `"${slug}" is a Hysteria mode`;
+    if (!bundle.backends.every((b) => m.backends.includes(b)))
+      return `"${slug}" must offer every backend the bundle does`;
+  }
+  if (unique.every((slug) => isXhttpMode(slug)))
+    return 'a bundle needs a mode other than XHTTP: XHTTP is never the only way in';
+  return null;
 }

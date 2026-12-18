@@ -61,6 +61,7 @@ import { currentBonusGbOf, donationTotalsOf } from './donations';
 import { deliveryPolicyFor, rawUrlEdgeRequiredOf } from './edgeRender';
 import { freedomRawUrlWithheldOf } from './freedomDelivery';
 import { extraModeDegradedOf } from './lib/extraModeNodes';
+import { bundleUnavailableOf } from './lib/bundleDelivery';
 import { readingContextOf, memberViewOf } from './memberCountry';
 import { isListedOf, suggestModesOf } from './censoredCountries';
 import { suggestionCountry } from './lib/memberCountry';
@@ -259,6 +260,17 @@ async function resolveIssueTarget(
   // must stay deterministic) and thread it through the resolution.
   const randBuf = new Uint32Array(1);
   crypto.getRandomValues(randBuf);
+  // A bundle mode's main group follows the member's country order of modes,
+  // and it leaves out the modes the operator left out there.
+  const countryModes = userId
+    ? await ctx.runQuery(internal.countryExits.modeOrderForIssue, {
+        userId,
+        now: Date.now(),
+        ...(choiceHint ? { choiceHint } : {}),
+      })
+    : null;
+  const preferredModes = countryModes?.order ?? null;
+  const leaveOutModes = countryModes?.leaveOut ?? [];
   const t = await ctx.runQuery(internal.connectionModes.resolveIssueTarget, {
     backend,
     modeId,
@@ -267,6 +279,8 @@ async function resolveIssueTarget(
     rand: randBuf[0]! / 2 ** 32,
     // Never a location the member's tier is not allowed on (lib/locationAccess.ts).
     tierId: tier._id,
+    ...(preferredModes ? { preferredModes } : {}),
+    ...(leaveOutModes.length > 0 ? { leaveOutModes } : {}),
   });
   // Multi-backend + zero attributable mode groups: an unpinned issue would mint a
   // (mode group, wrong-backend) dead key — fail loudly (503, retryable once the stats
@@ -547,6 +561,7 @@ interface AccountView {
      * right now: its config has no entry of that mode (lib/extraModeNodes.ts).
      */
     udpUnavailable: boolean;
+    bundleUnavailable: string[];
     /**
      * An app that fetched this key's link got the app notice within the hint
      * window (lib/appNotice.ts `appNoticeShown`): the kind of app and when
@@ -696,6 +711,8 @@ async function accountViewDataOf(
           : null,
         canSwitchServer: await switchServerAvailableIn(db, user, tier, sub, now),
         udpUnavailable: await extraModeDegradedOf(db, sub),
+        // An Automatic key's modes no node serves right now (its app uses the others).
+        bundleUnavailable: await bundleUnavailableOf(db, sub),
         appNotice: notice ? { family: notice.family, at: new Date(notice.at).toISOString() } : null,
         // The client catalog is read only for a key some app was noted on.
         manualRefreshApp: sub.appsSeen?.length
@@ -1502,6 +1519,10 @@ export const switchMode = internalAction({
       // The in-place PATCH lands on the key's OWN backend, so the new mode's
       // placement must exist there — a hard `onlyServerId` pin.
       const pinServerId = await resolveOwnPanel(ctx, oldSub, tier.backend);
+      const { order: preferredModes, leaveOut: leaveOutModes } = await ctx.runQuery(
+        internal.countryExits.modeOrderForIssue,
+        { userId: user._id, now: Date.now() },
+      );
       const {
         placement: nodePlacement,
         extraPlacements: nodeExtras,
@@ -1511,6 +1532,8 @@ export const switchMode = internalAction({
         tierId: tier._id,
         modeId: target,
         onlyServerId: pinServerId as Id<'backendServers'> | null,
+        ...(preferredModes ? { preferredModes } : {}),
+        ...(leaveOutModes.length > 0 ? { leaveOutModes } : {}),
       });
       // A mode whose backup group is not bound on this backend never moves a
       // key in without it (lib/placementSet.ts); the re-issue path decides.
@@ -1785,6 +1808,11 @@ export const switchServer = internalAction({
               backend: tier.backend,
               modeId,
             });
+      // A bundle key keeps the country order of its modes and what it leaves out.
+      const countryModes = await ctx.runQuery(internal.countryExits.modeOrderForIssue, {
+        userId,
+        now: Date.now(),
+      });
       return ctx.runQuery(internal.connectionModes.resolveIssueTarget, {
         backend: tier.backend,
         tierId: tier._id,
@@ -1793,6 +1821,8 @@ export const switchServer = internalAction({
         ...(exitLocations.length > 0 ? { exitLocations } : {}),
         excludePlacement: oldSub.backendPlacement ?? null,
         rand: rand[0]! / 2 ** 32,
+        ...(countryModes.order ? { preferredModes: countryModes.order } : {}),
+        ...(countryModes.leaveOut.length > 0 ? { leaveOutModes: countryModes.leaveOut } : {}),
       });
     };
 
@@ -1898,6 +1928,9 @@ export const switchServer = internalAction({
           onlyServerId: pinServerId as Id<'backendServers'> | null,
           excludePlacement: oldSub.backendPlacement ?? null,
           rand: rand[0]! / 2 ** 32,
+          // A bundle key keeps the country order of its modes and what it leaves out.
+          forUserId: userId,
+          now: Date.now(),
         },
       );
       // A legacy row (issued before placements were persisted — a state
@@ -2095,6 +2128,8 @@ export const moveToCountryExit = internalAction({
       modeId,
       location: offer.code,
       rand: rand[0]! / 2 ** 32,
+      forUserId: userId,
+      now: Date.now(),
     });
     if (target.unattributedMultiPanel) {
       return {
@@ -2252,6 +2287,8 @@ async function reissueAtLocation(
     modeId,
     location,
     rand: rand[0]! / 2 ** 32,
+    forUserId: user._id,
+    now: Date.now(),
   });
   if (target.unattributedMultiPanel) {
     return {

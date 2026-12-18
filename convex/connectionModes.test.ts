@@ -42,6 +42,7 @@ describe('resolveModeCatalog', () => {
     expect(families.map((f) => f.id)).toEqual(['freedom', 'privacy']);
     expect(families.map((f) => f.iconId)).toEqual(['zap', 'shield-check']);
     expect(modes.map((m) => m.id)).toEqual([
+      'freedom-auto',
       'freedom-ws',
       'freedom-reality',
       'freedom-xhttp',
@@ -702,6 +703,7 @@ describe('admin CRUD', () => {
     });
     const rows = await t.run((ctx) => ctx.db.query('connectionModes').collect());
     expect(rows.map((r) => r.slug).sort()).toEqual([
+      'freedom-auto',
       'freedom-reality',
       'freedom-ws',
       'freedom-xhttp',
@@ -928,6 +930,7 @@ describe('internal list (validation surface)', () => {
     await bindPool(t, 'freedom-ws', [SQUAD]);
     const modes = await t.query(internal.connectionModes.list, {});
     expect(modes.map((m) => m.id)).toEqual([
+      'freedom-auto',
       'freedom-ws',
       'freedom-reality',
       'freedom-xhttp',

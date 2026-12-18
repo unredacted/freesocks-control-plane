@@ -8,6 +8,7 @@
   import { Skeleton } from '@client/components/ui/skeleton';
   import SubscriptionHero from '../components/SubscriptionHero.svelte';
   import UdpUnavailableNote from '../components/UdpUnavailableNote.svelte';
+  import BundleUnavailableNote from '../components/BundleUnavailableNote.svelte';
   import AppNoticeHint from '../components/AppNoticeHint.svelte';
   import UsagePanel from '../components/UsagePanel.svelte';
   import KeyLocationGlobe from '../components/KeyLocationGlobe.svelte';
@@ -24,6 +25,7 @@
   import { connectionModePref } from '../lib/connectionModePref.svelte';
   import { FALLBACK_CONNECTION_MODE, resolveEffectiveModeId } from '../lib/connectionMode';
   import { availableOn } from '../lib/connectionModeGroups';
+  import { modeNames } from '../lib/connectionModeCopy';
   import { backendEntry, enabledBackends } from '../lib/backends';
   import MembershipCallout from '../components/MembershipCallout.svelte';
   import RegenerateModal from '../components/RegenerateModal.svelte';
@@ -37,6 +39,9 @@
   import Heart from '@lucide/svelte/icons/heart';
   import AccountNumberReveal from '../components/AccountNumberReveal.svelte';
   import RotateAccountIdModal from '../components/RotateAccountIdModal.svelte';
+  import DeleteAccountModal from '../components/DeleteAccountModal.svelte';
+  import Trash2 from '@lucide/svelte/icons/trash-2';
+  import { clearMemberStateAfterDeletion } from '../lib/accountDeletion';
   import ConnectClient from '../components/ConnectClient.svelte';
   import EmptyState from '../components/EmptyState.svelte';
   import { t } from '../lib/i18n/index.svelte';
@@ -87,6 +92,9 @@
     RegenerateResponse,
     SwitchLocationResponse,
     SwitchServerResponse,
+    ACCOUNT_DELETE_CONFIRM,
+    AccountDeleteResponse,
+    type AccountDeleteRequest,
   } from '../../shared/contracts/account';
   import type { SwitchServerReason } from '../../shared/contracts/switchServerReasons';
   import type { ReportIssueReason } from '../../shared/contracts/issueReasons';
@@ -656,6 +664,33 @@
     },
   }));
 
+  // Account deletion (POST /api/v1/account/delete). The server locks the
+  // account, signs it out everywhere and clears the cookie in that request; the
+  // keys and mirrors go in the background. Here: forget what this browser kept
+  // for the account and leave (the home page says it is done).
+  let deleteOpen = $state(false);
+  const deleteAccount = createMutation(() => ({
+    mutationFn: () =>
+      apiClient.post(
+        '/api/v1/account/delete',
+        {
+          confirm: ACCOUNT_DELETE_CONFIRM,
+          acknowledgePaidMembership: paidUntil !== null,
+        } satisfies AccountDeleteRequest,
+        AccountDeleteResponse,
+      ),
+    onSuccess: async () => {
+      deleteOpen = false;
+      qc.clear();
+      await clearMemberStateAfterDeletion();
+      window.location.href = '/';
+    },
+    onError: (err) => {
+      liveMessage = t('account.deleteAccount.failedTitle');
+      toast.error(t('account.deleteAccount.failedTitle'), { description: apiErrorMessage(err) });
+    },
+  }));
+
   // Compute membership state explicitly so the UI can render the right CTA.
   // States:
   //   - 'no-membership':  signed in, on the free tier (no paid entitlement).
@@ -664,6 +699,13 @@
   //   - 'expired':        membership end date in the past.
   let membership = $derived(data?.user.membership ?? null);
   let expiresAt = $derived(membership?.expiresAt ? new Date(membership.expiresAt) : null);
+  // A paid membership still running: the delete dialog warns that it ends now
+  // (and the request acknowledges it, or the server refuses).
+  let paidUntil = $derived(
+    membership?.isCurrent && expiresAt && expiresAt.getTime() > Date.now()
+      ? formatDate(expiresAt)
+      : null,
+  );
   let daysUntilExpiry = $derived(
     expiresAt ? Math.ceil((expiresAt.getTime() - Date.now()) / 86_400_000) : null,
   );
@@ -857,6 +899,14 @@
       onCancel={() => (rotateConfirmOpen = false)}
       onConfirm={() => rotateAccountId.mutate()}
       busy={rotateAccountId.isPending}
+    />
+    <!-- Account deletion: typed confirm word, paid-membership warning. -->
+    <DeleteAccountModal
+      bind:open={deleteOpen}
+      {paidUntil}
+      onCancel={() => (deleteOpen = false)}
+      onConfirm={() => deleteAccount.mutate()}
+      busy={deleteAccount.isPending}
     />
 
     <!-- Page head: the title, then plan, support ID and lifecycle status on
@@ -1235,6 +1285,13 @@
                   <!-- A Hysteria key whose node does not serve UDP right now:
                        nothing answers it until a node serves it again. -->
                   <UdpUnavailableNote />
+                {/if}
+                {#if data.subscription.bundleUnavailable.length > 0}
+                  <!-- An Automatic key with ways to connect no server offers
+                       right now: its app uses the others meanwhile. -->
+                  <BundleUnavailableNote
+                    modes={modeNames(data.subscription.bundleUnavailable, connectionModes)}
+                  />
                 {/if}
                 {#if data.subscription.appNotice}
                   <!-- An app on this key got the app notice lately (too old, or
@@ -1674,6 +1731,23 @@
           </div>
           <div class="border-t border-border pt-6">
             <PasskeyManager />
+          </div>
+          <div
+            class="flex flex-col gap-3 border-t border-border pt-6 sm:flex-row sm:items-center sm:justify-between"
+          >
+            <div class="sm:max-w-md">
+              <p class="text-sm font-medium">{t('account.deleteAccount.title')}</p>
+              <p class="mt-1 text-xs text-muted-foreground">{t('account.deleteAccount.hint')}</p>
+            </div>
+            <Button
+              onclick={() => (deleteOpen = true)}
+              variant="outline"
+              size="sm"
+              class="min-h-11 shrink-0 border-destructive/50 text-destructive hover:bg-destructive/10"
+            >
+              <Trash2 class="size-4" />
+              {t('account.deleteAccount.button')}
+            </Button>
           </div>
         </section>
       </Tabs.Content>
