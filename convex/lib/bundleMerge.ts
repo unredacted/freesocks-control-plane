@@ -197,8 +197,9 @@ function mergeClash(slices: readonly MergeSlice[], tags: string[]): string | nul
           name: AUTO_GROUP_NAME,
           type: 'fallback',
           proxies: topMembers,
-          url: AUTO_GROUP_TEST_URL,
-          interval: 300,
+          // Checked like the modes' own groups (the renderer's URL and interval).
+          url: typeof modeGroups[0]!.url === 'string' ? modeGroups[0]!.url : AUTO_GROUP_TEST_URL,
+          interval: typeof modeGroups[0]!.interval === 'number' ? modeGroups[0]!.interval : 300,
           lazy: true,
         },
         ...modeGroups,

@@ -1,4 +1,4 @@
-# "Auto" connection mode: design (approved 2026-12-17, being built)
+# "Auto" connection mode: design (approved 2026-12-17, built)
 
 > **Status.** PR 1 (the model and the admin editor): `bundleModeSlugs`, the rules,
 > the dark `freedom-auto` row, and availability composed but held off by
@@ -22,6 +22,11 @@
 > (`excludeBundleNodes`); the per-country leave-out (`delivery.auto.leaveOut`); and the
 > admin "Add new methods to keys" sweep (`convex/bundleKeys.ts`). The built-in
 > `freedom-auto` still ships disabled: an operator turns it on.
+> PR 6 (engines and docs): the compat job proves the failover in Mihomo and sing-box (a merged
+> body whose first mode is dead reaches the origin through the second; all dead, nothing
+> passes); the Mihomo top group checks at the modes' own URL and interval;
+> docs/client-compatibility.md "Automatic" and docs/edges.md describe the merge. sing-box keeps
+> the flat top `urltest` (no group of groups is relied on).
 
 ## Context
 
