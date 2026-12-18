@@ -23,6 +23,7 @@ import {
 } from './mirrorCopies';
 import { randomHex } from './lib/crypto';
 import { extraModeDegradedOf, otherPinTargetsOf } from './lib/extraModeNodes';
+import { placementSetOf } from './lib/placementSet';
 import { backendIdValidator, type BackendId } from './lib/backendIds';
 import { capabilitiesOf } from './lib/backends/capabilities';
 import {
@@ -1246,24 +1247,87 @@ export const setPlacementAndClearCache = internalMutation({
     extraPlacements: v.optional(v.array(v.string())),
   },
   handler: async (ctx, { subscriptionId, placement, extraPlacements }) => {
-    const before = await ctx.db.get(subscriptionId);
-    const hysteriaGroups = before
-      ? await hysteriaGroupsAfter(ctx.db, before.backend, before.hysteriaGroups, placement)
-      : undefined;
-    await dropBodies(ctx, subscriptionId);
-    await ctx.db.patch(subscriptionId, {
-      ...(hysteriaGroups ? { hysteriaGroups } : {}),
-      backendPlacement: placement ?? undefined,
-      backendExtraPlacements: placement && extraPlacements?.length ? extraPlacements : undefined,
-      subCache: undefined,
-      updatedAt: Date.now(),
-    });
-    // An in-place move into a mode that is not freedom-family takes the member's
-    // country with it (convex/memberCountry.ts).
-    const moved = await ctx.db.get(subscriptionId);
-    if (before && moved) await bumpNodeKeysForRow(ctx, before, moved);
-    if (moved) await onPlacementChanged(ctx, moved, placement);
+    await writePlacement(ctx, subscriptionId, placement, extraPlacements);
     return null;
+  },
+});
+
+/** The write behind `setPlacementAndClearCache`: the whole set, the bodies dropped. */
+async function writePlacement(
+  ctx: MutationCtx,
+  subscriptionId: Id<'subscriptions'>,
+  placement: string | null,
+  extraPlacements: readonly string[] | undefined,
+): Promise<void> {
+  const before = await ctx.db.get(subscriptionId);
+  const hysteriaGroups = before
+    ? await hysteriaGroupsAfter(ctx.db, before.backend, before.hysteriaGroups, placement)
+    : undefined;
+  await dropBodies(ctx, subscriptionId);
+  await ctx.db.patch(subscriptionId, {
+    ...(hysteriaGroups ? { hysteriaGroups } : {}),
+    backendPlacement: placement ?? undefined,
+    backendExtraPlacements: placement && extraPlacements?.length ? [...extraPlacements] : undefined,
+    subCache: undefined,
+    updatedAt: Date.now(),
+  });
+  // An in-place move into a mode that is not freedom-family takes the member's
+  // country with it (convex/memberCountry.ts).
+  const moved = await ctx.db.get(subscriptionId);
+  if (before && moved) await bumpNodeKeysForRow(ctx, before, moved);
+  if (moved) await onPlacementChanged(ctx, moved, placement);
+}
+
+/**
+ * Claim one key for `connectionModes.dropBackupGroups`: take its backup group
+ * off ONLY if it is still as the migration found it (in `placement`, holding
+ * extras, its mode still without a backup). A member who switched mode or
+ * server since the key was listed keeps what they chose. True when claimed.
+ */
+export const dropBackupGroupIfStill = internalMutation({
+  args: {
+    subscriptionId: v.id('subscriptions'),
+    placement: v.string(),
+    modeSlug: v.string(),
+  },
+  handler: async (ctx, { subscriptionId, placement, modeSlug }): Promise<boolean> => {
+    const sub = await ctx.db.get(subscriptionId);
+    if (!sub || sub.state === 'deleted') return false;
+    if (sub.backendPlacement !== placement || !sub.backendExtraPlacements?.length) return false;
+    const mode = await ctx.db
+      .query('connectionModes')
+      .withIndex('by_slug', (q) => q.eq('slug', modeSlug))
+      .unique();
+    if (!mode || mode.fallbackModeSlug) return false;
+    await writePlacement(ctx, subscriptionId, placement, []);
+    return true;
+  },
+});
+
+/** A key's backend handles and its stored set, for a writer that re-sends it. */
+export const placementOf = internalQuery({
+  args: { subscriptionId: v.id('subscriptions') },
+  handler: async (
+    ctx,
+    { subscriptionId },
+  ): Promise<{
+    userId: Id<'users'>;
+    backend: BackendId;
+    backendUserId: string;
+    backendServerId: Id<'backendServers'> | null;
+    primary: string | null;
+    extras: string[];
+  } | null> => {
+    const sub = await ctx.db.get(subscriptionId);
+    if (!sub || sub.state === 'deleted') return null;
+    const set = placementSetOf(sub);
+    return {
+      userId: sub.userId,
+      backend: sub.backend,
+      backendUserId: sub.backendUserId,
+      backendServerId: sub.backendServerId ?? null,
+      ...set,
+    };
   },
 });
 

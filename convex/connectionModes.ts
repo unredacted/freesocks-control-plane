@@ -986,47 +986,109 @@ export const keysWithDroppedBackup = internalQuery({
 
 /**
  * Take the backup group off every key of `modeSlug` that still holds one
- * (`keysWithDroppedBackup`). Each key moves like an in-place switch
- * (account.ts): the database first, the backend after (Remnawave replaces a
- * key's groups with the set an update names), then the delivery the old set
- * shaped goes. A backend that refuses keeps the database's set; the tier push
- * sends it again with its own retries. Idempotent: a key already moved has no
- * backup group left. Scheduled by the mode seed at version 4; safe to run by
- * hand (`connectionModes:dropBackupGroups '{"modeSlug":"privacy-hysteria"}'`).
+ * (`keysWithDroppedBackup`). Each key is claimed first
+ * (`subscriptions.dropBackupGroupIfStill`: only if it is still as listed, so a
+ * member who switched mode or server meanwhile keeps their choice), then its
+ * set goes to the backend (`pushDroppedBackup`). Idempotent: a key already
+ * moved has no backup group left. Scheduled by the mode seed at version 4;
+ * safe to run by hand (`connectionModes:dropBackupGroups
+ * '{"modeSlug":"privacy-hysteria"}'`).
  */
 export const dropBackupGroups = internalAction({
   args: { modeSlug: v.string() },
-  handler: async (ctx, { modeSlug }): Promise<{ moved: number; retried: number }> => {
+  handler: async (
+    ctx,
+    { modeSlug },
+  ): Promise<{ moved: number; retrying: number; skipped: number }> => {
     const keys = await ctx.runQuery(internal.connectionModes.keysWithDroppedBackup, {
       modeSlug,
     });
     let moved = 0;
-    let retried = 0;
+    let retrying = 0;
+    let skipped = 0;
     for (const k of keys) {
-      await ctx.runMutation(internal.subscriptions.setPlacementAndClearCache, {
+      const claimed = await ctx.runMutation(internal.subscriptions.dropBackupGroupIfStill, {
         subscriptionId: k.subscriptionId,
         placement: k.placement,
-        extraPlacements: [],
+        modeSlug,
       });
-      try {
-        await ctx.runAction(internal.backends.updateUser, {
-          backend: k.backend,
-          backendUserId: k.backendUserId,
-          backendServerId: k.backendServerId,
-          patch: { placementSet: { primary: k.placement, extras: [] } },
-        });
-        await ctx.runMutation(internal.subscriptions.placementApplied, {
-          subscriptionId: k.subscriptionId,
-        });
-        moved++;
-      } catch (e) {
-        console.warn('[dropBackupGroups] backend update failed; the tier push retries', e);
-        await ctx.scheduler.runAfter(0, internal.lifecycle.pushTierToBackend, { userId: k.userId });
-        retried++;
+      if (!claimed) {
+        skipped++;
+        continue;
       }
+      const r = await ctx.runAction(internal.connectionModes.pushDroppedBackup, {
+        subscriptionId: k.subscriptionId,
+        attempt: 0,
+      });
+      if (r === 'applied') moved++;
+      else if (r === 'retrying') retrying++;
+      else skipped++;
     }
     if (keys.length > 0)
-      console.log(`[dropBackupGroups] ${modeSlug}: moved ${moved}, retried ${retried}`);
-    return { moved, retried };
+      console.log(
+        `[dropBackupGroups] ${modeSlug}: moved ${moved}, retrying ${retrying}, skipped ${skipped}`,
+      );
+    return { moved, retrying, skipped };
+  },
+});
+
+/** Backoff of `pushDroppedBackup` retries: 1, 2, 4, 8, 16 minutes, then 30. */
+const DROP_RETRY_MS = [1, 2, 4, 8, 16].map((m) => m * 60_000);
+const DROP_RETRY_LAST_MS = 30 * 60_000;
+const DROP_RETRY_MAX = 12;
+
+/**
+ * Send a claimed key's set (its own group alone) to the backend, then drop the
+ * delivery the old set shaped (`subscriptions.placementApplied`: bodies,
+ * render snapshot, mirrors, a new delivery revision), as an in-place switch
+ * does. Re-reads the key first: one whose stored set changed since (a switch
+ * that sends its own) is left to that writer. A refused update is retried
+ * here, with the same invalidation after it lands, never handed to a push that
+ * would skip it. After the update the key is read again: a switch that landed
+ * in between gets its stored set sent once more.
+ */
+export const pushDroppedBackup = internalAction({
+  args: { subscriptionId: v.id('subscriptions'), attempt: v.number() },
+  handler: async (
+    ctx,
+    { subscriptionId, attempt },
+  ): Promise<'applied' | 'retrying' | 'changed' | 'gave_up'> => {
+    const k = await ctx.runQuery(internal.subscriptions.placementOf, { subscriptionId });
+    if (!k || !k.primary || k.extras.length > 0) return 'changed';
+    const sent = { primary: k.primary, extras: [] as string[] };
+    try {
+      await ctx.runAction(internal.backends.updateUser, {
+        backend: k.backend,
+        backendUserId: k.backendUserId,
+        ...(k.backendServerId ? { backendServerId: k.backendServerId } : {}),
+        patch: { placementSet: sent },
+      });
+    } catch (e) {
+      if (attempt + 1 >= DROP_RETRY_MAX) {
+        console.warn('[pushDroppedBackup] backend update still refused; giving up', e);
+        return 'gave_up';
+      }
+      console.warn('[pushDroppedBackup] backend update refused; retrying', e);
+      await ctx.scheduler.runAfter(
+        DROP_RETRY_MS[attempt] ?? DROP_RETRY_LAST_MS,
+        internal.connectionModes.pushDroppedBackup,
+        { subscriptionId, attempt: attempt + 1 },
+      );
+      return 'retrying';
+    }
+    await ctx.runMutation(internal.subscriptions.placementApplied, { subscriptionId });
+    // A switch persisted between the read above and our update may have had
+    // its own update overwritten by ours: send what is stored now.
+    const now = await ctx.runQuery(internal.subscriptions.placementOf, { subscriptionId });
+    if (now && (now.primary !== sent.primary || now.extras.length > 0) && now.primary !== null) {
+      await ctx.runAction(internal.backends.updateUser, {
+        backend: now.backend,
+        backendUserId: now.backendUserId,
+        ...(now.backendServerId ? { backendServerId: now.backendServerId } : {}),
+        patch: { placementSet: { primary: now.primary, extras: now.extras } },
+      });
+      await ctx.runMutation(internal.subscriptions.placementApplied, { subscriptionId });
+    }
+    return 'applied';
   },
 });

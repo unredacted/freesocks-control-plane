@@ -536,9 +536,12 @@ describe('one transport per mode: the built-in Hysteria mode has no backup', () 
         modeSlug: 'privacy-hysteria',
       }),
     ).toHaveLength(1);
+    const revBefore = (await t.run((ctx) => ctx.db.get(subId)))!.deliveryRev ?? 0;
     expect(
       await t.action(internal.connectionModes.dropBackupGroups, { modeSlug: 'privacy-hysteria' }),
-    ).toEqual({ moved: 1, retried: 0 });
+    ).toEqual({ moved: 1, retrying: 0, skipped: 0 });
+    // The delivery the old set shaped is gone (a new delivery revision).
+    expect((await t.run((ctx) => ctx.db.get(subId)))!.deliveryRev ?? 0).toBeGreaterThan(revBefore);
     expect(patches(f).at(-1)!.activeInternalSquads).toEqual([SQ_HY]);
     expect(placementSetOf((await t.run((ctx) => ctx.db.get(subId)))!)).toEqual({
       primary: SQ_HY,
@@ -547,7 +550,7 @@ describe('one transport per mode: the built-in Hysteria mode has no backup', () 
     // Run again: nothing left to move.
     expect(
       await t.action(internal.connectionModes.dropBackupGroups, { modeSlug: 'privacy-hysteria' }),
-    ).toEqual({ moved: 0, retried: 0 });
+    ).toEqual({ moved: 0, retrying: 0, skipped: 0 });
 
     // A mode an admin gave a backup keeps its keys' backup group.
     const kept = await seed();
@@ -562,5 +565,62 @@ describe('one transport per mode: the built-in Hysteria mode has no backup', () 
         modeSlug: 'privacy-hysteria',
       }),
     ).toEqual([]);
+  });
+
+  test('a key that moved after it was listed keeps what its member chose', async () => {
+    const { t, subId } = await seed({ backup: null });
+    await t.run((ctx) =>
+      ctx.db.patch(subId, { backendPlacement: SQ_HY, backendExtraPlacements: [SQ_REALITY] }),
+    );
+    const [listed] = await t.query(internal.connectionModes.keysWithDroppedBackup, {
+      modeSlug: 'privacy-hysteria',
+    });
+    // The member switches to REALITY before the migration reaches the key.
+    await t.run((ctx) =>
+      ctx.db.patch(subId, { backendPlacement: SQ_REALITY, backendExtraPlacements: undefined }),
+    );
+    expect(
+      await t.mutation(internal.subscriptions.dropBackupGroupIfStill, {
+        subscriptionId: listed!.subscriptionId,
+        placement: listed!.placement,
+        modeSlug: 'privacy-hysteria',
+      }),
+    ).toBe(false);
+    expect(placementSetOf((await t.run((ctx) => ctx.db.get(subId)))!)).toEqual({
+      primary: SQ_REALITY,
+      extras: [],
+    });
+  });
+
+  test('a refused backend update is retried here, and the retry drops the old delivery', async () => {
+    const { t, subId } = await seed({ backup: null });
+    await t.run((ctx) =>
+      ctx.db.patch(subId, { backendPlacement: SQ_HY, backendExtraPlacements: [SQ_REALITY] }),
+    );
+    const ok = panel();
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response('down', { status: 503 })),
+    );
+    expect(
+      await t.action(internal.connectionModes.dropBackupGroups, { modeSlug: 'privacy-hysteria' }),
+    ).toEqual({ moved: 0, retrying: 1, skipped: 0 });
+    const scheduled = await t.run((ctx) => ctx.db.system.query('_scheduled_functions').collect());
+    expect(scheduled.map((f) => f.name)).toContain('connectionModes:pushDroppedBackup');
+    // The database already holds the one group; the backend comes next.
+    expect(placementSetOf((await t.run((ctx) => ctx.db.get(subId)))!)).toEqual({
+      primary: SQ_HY,
+      extras: [],
+    });
+    vi.stubGlobal('fetch', ok);
+    const revBefore = (await t.run((ctx) => ctx.db.get(subId)))!.deliveryRev ?? 0;
+    expect(
+      await t.action(internal.connectionModes.pushDroppedBackup, {
+        subscriptionId: subId,
+        attempt: 1,
+      }),
+    ).toBe('applied');
+    expect(patches(ok).at(-1)!.activeInternalSquads).toEqual([SQ_HY]);
+    expect((await t.run((ctx) => ctx.db.get(subId)))!.deliveryRev ?? 0).toBeGreaterThan(revBefore);
   });
 });
