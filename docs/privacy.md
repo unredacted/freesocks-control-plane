@@ -570,7 +570,10 @@ included, so what it names is part of the posture.
 
 - **One node's entries.** Node pinning (`convex/lib/nodePinning.ts`) serves each key
   the entries of one node, never the mode's whole fleet; a fronted node's entries are its
-  edges, never the origin (§5b).
+  edges, never the origin (§5b). A key of a bundle mode ("Automatic", Freedom modes only,
+  off by default; docs/auto-mode-design.md) gets one node per mode it combines, each
+  node's entries its edges as for any Freedom key, in one body (and in each mirror
+  format); the merged body is checked against every one of those nodes' addresses.
 - **No infrastructure names.** The backend names each entry after its Host's remark,
   and FCP's remarks carry the node name and the server name (`<node> | <server name>`).
   Every body a member receives (the fronted route, the sealed configuration copy, every

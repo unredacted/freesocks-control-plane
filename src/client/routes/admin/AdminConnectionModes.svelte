@@ -66,7 +66,8 @@
   const facts = (m: AdminConnectionMode) => ({
     ...m,
     // A backend with node placement (Remnawave): its pool says who serves it.
-    placed: m.backends.includes('remnawave'),
+    // A bundle has no pool: its modes' pools serve it.
+    placed: m.backends.includes('remnawave') && !m.bundleModeSlugs?.length,
   });
   const verdict = $derived(
     catalog.data
@@ -137,6 +138,25 @@
     },
     onError: (err) => {
       toast.error('Could not delete', { description: apiErrorMessage(err) });
+    },
+  }));
+
+  // A bundle mode's keys gain the member modes they lack (convex/bundleKeys.ts).
+  const refreshBundle = createMutation(() => ({
+    mutationFn: async (slug: string) => {
+      await apiClient.post(
+        '/api/v1/admin/connection-modes/refresh-bundle-keys',
+        { slug },
+        z.object({ ok: z.boolean() }),
+      );
+    },
+    onSuccess: () => {
+      toast.success('Refreshing keys', {
+        description: 'Each key gets the methods it is missing, a few at a time.',
+      });
+    },
+    onError: (err) => {
+      toast.error('Could not refresh keys', { description: apiErrorMessage(err) });
     },
   }));
 
@@ -327,7 +347,22 @@
                       {/if}
                     </span>
                   </div>
-                  {#if m.backends.includes('remnawave')}
+                  {#if m.bundleModeSlugs?.length}
+                    <p class="text-muted-foreground text-[13px]">
+                      Uses the pools of {m.bundleModeSlugs.map(nameOf).join(', ')}
+                    </p>
+                    <!-- Keys get the methods available when issued; one turned on
+                         later reaches existing keys only through this. -->
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      class="w-fit"
+                      disabled={refreshBundle.isPending || !m.enabled}
+                      onclick={() => refreshBundle.mutate(m.id)}
+                    >
+                      Add new methods to keys
+                    </Button>
+                  {:else if m.backends.includes('remnawave')}
                     <Link
                       href={serversPaths.pools(m.id)}
                       class="text-primary inline-flex min-h-7 flex-wrap items-center gap-x-1 text-[13px] font-semibold hover:underline max-sm:min-h-11"
@@ -400,6 +435,8 @@
                         · Censorship recommendation{/if}
                       {#if m.fallbackModeSlug}
                         · Backup {nameOf(m.fallbackModeSlug)}{/if}
+                      {#if m.bundleModeSlugs?.length}
+                        · Combines {m.bundleModeSlugs.map(nameOf).join(', ')}{/if}
                     </p>
                     {#each m.backends as b (b)}
                       <p class="text-muted-foreground">

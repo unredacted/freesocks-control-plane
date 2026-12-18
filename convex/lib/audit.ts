@@ -326,6 +326,9 @@ export const AUDIT_PAYLOAD_ALLOWLIST: Readonly<Record<string, readonly string[]>
   // flags are non-secret but noisy; the row itself is the record).
   'admin.connection_mode.create': ['slug'],
   'admin.connection_mode.update': ['slug'],
+  // An admin asked every key of a bundle mode ("Automatic") to gain the member
+  // modes it lacks (convex/bundleKeys.ts).
+  'admin.connection_mode.bundle_refresh': ['slug'],
   // Set up FCP's Done (setupFlow.finish): the first mode a node serves became the
   // default; `previous` is the default it replaced (non-secret mode ids).
   'admin.connection_mode.default_picked': ['mode', 'previous'],

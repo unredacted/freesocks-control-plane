@@ -2778,6 +2778,7 @@ export const getConnectionModes = internalQuery({
         order: m.order,
         builtIn: m.builtIn,
         fallbackModeSlug: m.fallbackModeSlug,
+        bundleModeSlugs: m.bundleModeSlugs,
         placements: summaries[m.id] ?? [],
         // "Served by N nodes": the nodes a read saw in its pool (lib/remnawavePlacement.ts).
         servedNodes: served.get(m.id)?.nodes ?? 0,

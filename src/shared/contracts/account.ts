@@ -136,6 +136,9 @@ export const AccountResponse = z.object({
        *  its configuration carries the REALITY backup only. Optional for
        *  rolling-deploy compat. */
       udpUnavailable: z.boolean().optional().default(false),
+      /** An Automatic key's ways to connect (mode ids) that no node serves
+       *  right now: its app uses the others. Optional for rolling-deploy compat. */
+      bundleUnavailable: z.array(z.string()).optional().default([]),
       /** An app that fetched this key's link was sent the app notice lately
        *  (a config whose only entries say the app can't connect): the kind of
        *  app (the format it reads) and when. Null when none was within the

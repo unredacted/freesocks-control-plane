@@ -1,7 +1,7 @@
 # FreeSocks translation review — Chinese (中文)
 
 Generated from `messages/en.json` (source of truth) vs `messages/zh.json`.
-**429 of 1037 strings are missing** (the app currently shows English for
+**435 of 1049 strings are missing** (the app currently shows English for
 those); the rest are first-pass machine translations that need a native speaker's
 review.
 
@@ -193,7 +193,7 @@ review.
 | `passkey.signInFailed` | Passkey sign-in failed | 通行密钥登录失败 |
 | `passkey.notNow` | Not now | 暂不 |
 
-## `account` — The signed-in /account dashboard: connection, membership, codes, security tabs. *(12 missing)*
+## `account` — The signed-in /account dashboard: connection, membership, codes, security tabs. *(14 missing)*
 
 | Key | English | Chinese (中文) |
 | --- | --- | --- |
@@ -229,6 +229,8 @@ review.
 | `account.memberActiveExpiry` | Active until {date} | 有效期至 {date} |
 | `account.udpUnavailable.title` | UDP connection unavailable right now | ⚠️ **MISSING** |
 | `account.udpUnavailable.body` | Your configuration only has the REALITY connection for now, so you stay connected. Copy your configuration again later to get the faster UDP connection back. | ⚠️ **MISSING** |
+| `account.bundleUnavailable.title` | Some ways to connect are off right now | ⚠️ **MISSING** |
+| `account.bundleUnavailable.body` | Not available right now: {modes}. Your app uses the other ways meanwhile. Copy your configuration again later to get them back. | ⚠️ **MISSING** |
 | `account.appNotice.oldTitle` | One of your apps is too old to connect | ⚠️ **MISSING** |
 | `account.appNotice.modeTitle` | One of your apps can't use this connection mode | ⚠️ **MISSING** |
 | `account.appNotice.oldBody` | An app that fetched your link in the last 7 days got a message in place of a connection. Install one of the supported apps and add your link to it. Your other apps are not affected. | ⚠️ **MISSING** |
@@ -887,7 +889,7 @@ review.
 | `region.alsoMirrors` | This also shapes your mirror links. | ⚠️ **MISSING** |
 | `region.automaticMirrorWarn` | Automatic doesn't apply to mirror links. They won't be set up for any country. | ⚠️ **MISSING** |
 
-## `delivery` — The connection-mode picker: "Beat censorship" (for censored countries) vs "Maximum privacy" (for open internet), plus the switch-confirmation dialog. *(30 missing)*
+## `delivery` — The connection-mode picker: "Beat censorship" (for censored countries) vs "Maximum privacy" (for open internet), plus the switch-confirmation dialog. *(34 missing)*
 
 | Key | English | Chinese (中文) |
 | --- | --- | --- |
@@ -906,6 +908,10 @@ review.
 | `delivery.freedomRealityTitle` | REALITY | ⚠️ **MISSING** |
 | `delivery.freedomRealityBody` | For the heaviest censorship, when WebSocket won't connect. Harder to block, but you copy the configuration in by hand. | ⚠️ **MISSING** |
 | `delivery.freedomRealityLinkBody` | For the heaviest censorship, when WebSocket won't connect. Harder to block, and it still comes as an auto-updating link. | ⚠️ **MISSING** |
+| `delivery.freedomAutoTitle` | Automatic | ⚠️ **MISSING** |
+| `delivery.freedomAutoBody` | Your app tries each way to connect and uses one that works. | ⚠️ **MISSING** |
+| `delivery.bundleIncludes` | Includes {modes}. | ⚠️ **MISSING** |
+| `delivery.bundleHint` | If one stops working, pick another in your app. | ⚠️ **MISSING** |
 | `delivery.freedomXhttpTitle` | XHTTP | ⚠️ **MISSING** |
 | `delivery.freedomXhttpBody` | Another way through when REALITY keeps getting cut off. Works in up-to-date Hiddify, v2rayNG, v2rayN, Throne and Clash apps. sing-box and Karing can't use it. | ⚠️ **MISSING** |
 | `delivery.privacyTitle` | Privacy Mode | ⚠️ **MISSING** |
@@ -1064,6 +1070,10 @@ review.
 | `status.overallOk` | All locations are operating normally | 所有位置运行正常 |
 | `status.overallPartial` | Some locations are having issues | 部分位置出现问题 |
 | `status.overallMajor` | A major outage is in progress | 正在发生重大故障 |
+| `status.configFetchDegraded` | Some apps can't update their settings right now. | 部分应用目前无法更新设置。 |
+| `status.configFetchOutage` | Apps can't update their settings right now. Your app keeps the settings it already has. | 应用目前无法更新设置。你的应用会保留已有的设置。 |
+| `status.unreachable` | We can't reach the service right now. | 目前无法连接到服务。 |
+| `status.staleData` | This page may be out of date. | 此页面可能不是最新的。 |
 | `status.locationsTitle` | Locations | 位置 |
 | `status.online` | Online | 在线 |
 | `status.offline` | Offline | 离线 |
@@ -1072,6 +1082,8 @@ review.
 | `status.loadQuiet` | Quiet | 空闲 |
 | `status.loadBusy` | Busy | 繁忙 |
 | `status.loadCrowded` | Crowded | 拥挤 |
+| `status.locConfigFetchDegraded` | Some updates fail | 部分更新失败 |
+| `status.locConfigFetchOutage` | Updates fail | 更新失败 |
 | `status.matrixTitle` | Availability in censored regions | 受审查地区的可用性 |
 | `status.matrixBody` | How well each connection mode works from specific countries, based on reports we receive. "Partial" means some networks or times of day block it. | 根据我们收到的报告，各连接模式在特定国家的可用情况。“部分可用”表示某些网络或某些时段会封锁它。 |
 | `status.matrixAvailable` | Available | 可用 |

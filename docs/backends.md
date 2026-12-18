@@ -735,6 +735,71 @@ How a placement is chosen for Remnawave (all Remnawave-local, under
   backup, and a pick on a backend without the backup's group retries the backends
   that have one.
 
+- **A bundle mode ("Automatic", docs/auto-mode-design.md):** a Freedom mode may list
+  other Freedom modes (`connectionModes.bundleModeSlugs`, Admin → Connection modes →
+  "Combines modes"). It has no pool of its own (a placement patch for it is skipped and the
+  pools page leaves it out), and it is never set up on a backend (`servers.mode_bundle`).
+  The rules (`bundleProblem`, lib/connectionModes.ts): at least two members, all Freedom,
+  none a bundle, none with a backup mode, none Hysteria, not all XHTTP, each offering
+  every backend the bundle does; the bundle itself is URL-delivered with no backup. Every
+  write that could break a bundle is checked against it, and deleting a member drops it
+  from the bundle unless the bundle would then break. A bundle is available where at
+  least two of its members are (`BUNDLE_DELIVERY_READY`, on). A key of it issues through
+  `lib/bundleIssue.ts`: the main group is the first available member mode in the member's
+  country order (`delivery.country.modes`, read by `countryExits.modeOrderForIssue` at
+  issuance, at an in-place switch and at "Switch server"), picked by node load and
+  location as usual; every other available member mode adds its group on THAT backend
+  server, and one with no group there is left out. A member mode the operator leaves out
+  in the member's country (`delivery.auto.leaveOut`, Admin → Connection modes → Country
+  preferences → "Automatic leaves out") gets no group, unless that would leave none. A mode
+  that becomes available after a key was issued reaches it only through Admin →
+  Connection modes → "Add new methods to keys" (`bundleKeys.ts`: every key of the bundle,
+  a page at a time, spaced out, under the member's issuance lock, gains a group of each
+  member mode it lacks on its own backend server, in place; nothing it has is taken, and
+  a PATCH that fails restores the set; audited `admin.connection_mode.bundle_refresh`). The pair goes out as the usual `placementSet`, so every writer above keeps it. A
+  bundle key is never read as a key with a backup mode (`extraModeTiersOf` is null for a
+  mode with no `fallbackModeSlug`). With delivery not ready (the switch off) a bundle key
+  gets its main group alone. "Switch server" moves every mode: besides `excludeNode`, the
+  other modes' pinned nodes go to `subscriptions.excludeBundleNodes`, kept out of those
+  modes' next pick (`pinRules` `bundle.exclude`). The account view names the bundle key's
+  modes no node serves right now (`subscription.bundleUnavailable`,
+  lib/bundleDelivery.ts `bundleUnavailableOf`: no live node out of maintenance serves it),
+  and the page says the app uses the others meanwhile.
+
+  Suggestion (lib/modeSuggestion.ts): in a censored country an available bundle is
+  suggested, judged by the best cell among its members (`withBundleCells`, also shown in
+  the status page's matrix column for it), first at an equal cell; the operator's list
+  for the country still wins. The picker shows what it includes and, for apps that show a
+  plain list, "If one stops working, pick another in your app."
+
+  Delivery of a bundle key (docs/auto-mode-design.md): `freedomDelivery.pinRules` names
+  its modes (`lib/bundleDelivery.ts` `bundleModesOf`: the groups' modes, main first) and
+  the modes each enrolled node serves (`nodeModesOf`, its own and its serving extra
+  modes). The pinner cuts the panel body into one slice per mode (`pinBundleSlices`:
+  rendezvous per mode, the main mode on the key itself so its pick is a plain key's,
+  among that mode's nodes under the usual gate and edge rules; a node already picked is
+  not taken again). `deliverBody` judges and renders each slice at its own node
+  (`placeBody`); a slice that cannot be served leaves the body quietly, and only when
+  none can is the body refused and counted. The slices merge in mode order
+  (`lib/bundleMerge.ts`), a repeated name tagged by its mode: link lists one after the
+  other; Mihomo / Clash with each mode's own auto group kept as `⚡ <mode>` and a top
+  `fallback` over them (the first mode while it answers), `lazy`; sing-box with each
+  mode's `urltest` and a top `urltest` over every entry, flat. The first slice's
+  document is the frame (rules, DNS, selectors), its selectors folded to list the top
+  group, each mode's group and every entry. The merged body is checked once more against
+  every slice's origin and node addresses, a refused slice's included. The other modes'
+  pins are `subscriptions.bundlePins` (cleared with the pin, renamed with the node), the
+  key is counted on every pinned node (lib/nodeKeyCounts.ts `nodeKeyBuckets`), and every
+  served slice's edges are noted as exposed. A whole body is cached under every part's
+  token in order (`bundleCacheToken`; the route's context builds it from `bundlePins`); a
+  body short of a mode is not (`uncached`). Mirrors carry every slice in every format,
+  each format merged the same way, and the barrier token covers every slice's node.
+  Known limit: drain holds and the operator-front key counts page keys by `pinnedNode`,
+  so a bundle key's other modes do not hold a draining edge on those nodes (its app still
+  has the other modes while it refreshes). The built-in `freedom-auto` ships disabled
+  (built-ins version 4); a deployment missing one of its members gets it without that
+  member, or not at all when the rest would not make a bundle.
+
 Operator sizing: one mode group per node, add them all to the mode's pool, and FCP fills
 the emptiest node at issuance. `maxKeys` on an instance is the generic hard cap for
 the multi-backend / Outline case.

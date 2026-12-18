@@ -8,7 +8,7 @@
 import { v } from 'convex/values';
 import { internalMutation, internalQuery } from './_generated/server';
 import type { DatabaseReader } from './_generated/server';
-import type { Doc } from './_generated/dataModel';
+import type { Doc, Id } from './_generated/dataModel';
 import { backendIdValidator } from './lib/backendIds';
 import { capabilitiesOf } from './lib/backends/capabilities';
 import { resolveCensoredCountries } from './lib/censoredCountries';
@@ -21,7 +21,9 @@ import {
 } from './lib/countryExits';
 import { locationOpenTo } from './lib/locationAccess';
 import { resolveLocations } from './lib/locations';
-import { liveChoice, type MemberFamily } from './lib/memberCountry';
+import { liveChoice, liveGuess, type MemberFamily } from './lib/memberCountry';
+import { AUTO_LEAVE_OUT_KEY, preferredModesFor } from './lib/countryModes';
+import { resolveCountryModes } from './censoredCountries';
 import { effectiveDefaultFor, resolveCatalogWithAvailability } from './lib/placement';
 import { resolveMemberCountryConfig } from './memberCountry';
 import { currentOrActiveSub } from './subscriptions';
@@ -100,6 +102,58 @@ export const forIssue = internalQuery({
     return (await exitsOf(ctx.db, user, backend, modeId, choiceHint)).codes;
   },
 });
+
+/**
+ * The member's country order of connection modes (`delivery.country.modes`,
+ * lib/countryModes.ts) for a NEW key of a bundle mode: its first available
+ * member mode becomes the key's main group (lib/bundleIssue.ts). With it, the
+ * modes the bundle leaves out in that country (`delivery.auto.leaveOut`). The country
+ * is the one delivery uses: the member's choice (the opt-out answers the
+ * "Everywhere else" row), else the live guess, else, for the first key, the
+ * sign-up hint when it is a listed country. Null: no row applies. Only ever
+ * read for a bundle, which is a Freedom mode (a Privacy key keeps no country).
+ */
+export const modeOrderForIssue = internalQuery({
+  args: {
+    userId: v.id('users'),
+    now: v.number(),
+    choiceHint: v.optional(v.string()),
+  },
+  handler: (ctx, { userId, now, choiceHint }) =>
+    countryModesForUser(ctx.db, userId, now, choiceHint),
+});
+
+/** `modeOrderForIssue` for a caller already in a query (connectionModes.resolveIssueTarget). */
+export async function countryModesForUser(
+  db: DatabaseReader,
+  userId: Id<'users'>,
+  now: number,
+  choiceHint?: string,
+): Promise<{ order: string[] | null; leaveOut: string[] }> {
+  const none = { order: null, leaveOut: [] as string[] };
+  const user = await db.get(userId);
+  if (!user) return none;
+  const [entries, leaveOuts] = await Promise.all([
+    resolveCountryModes(db),
+    resolveCountryModes(db, AUTO_LEAVE_OUT_KEY),
+  ]);
+  if (entries.length === 0 && leaveOuts.length === 0) return none;
+  const sub = await currentOrActiveSub(db, user);
+  const listed = (await resolveCensoredCountries(db)).codes;
+  const hint = choiceHint ? choiceHint.trim().toUpperCase() : null;
+  const country = sub
+    ? (liveChoice(sub, listed) ??
+      liveGuess(sub, await resolveMemberCountryConfig(db), listed, now)?.country ??
+      null)
+    : hint && listed.includes(hint)
+      ? hint
+      : null;
+  return {
+    order: preferredModesFor(entries, country),
+    // The methods Automatic leaves out in that country (the same rows' rule).
+    leaveOut: preferredModesFor(leaveOuts, country) ?? [],
+  };
+}
 
 export interface MemberExit {
   /** The member's own country choice (shown back to them only). */

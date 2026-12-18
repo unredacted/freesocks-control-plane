@@ -873,6 +873,10 @@ export default defineSchema({
     // REALITY one). The mode is available only where both are bound and a node
     // serves both. Same family and backends, never itself, never a chain.
     fallbackModeSlug: v.optional(v.string()),
+    // A BUNDLE (docs/auto-mode-design.md): the Freedom modes a key of this mode
+    // is placed in, one group each, so the member's app gets all their entries.
+    // A bundle has no pool of its own. Absent = not a bundle.
+    bundleModeSlugs: v.optional(v.array(v.string())),
     updatedAt: v.number(),
   }).index('by_slug', ['slug']),
 
@@ -1007,6 +1011,13 @@ export default defineSchema({
     // The node this key's subscription content is currently pinned to
     // (Remnawave node pinning), recorded at serve time.
     pinnedNode: v.optional(v.string()),
+    // A key of a bundle mode ("Automatic", docs/auto-mode-design.md): the node
+    // each of its OTHER modes' slices was pinned to, with that mode's group
+    // (the main mode's pin is `pinnedNode`). Recorded at serve time, counted per
+    // node (lib/nodeKeyCounts.ts), cleared with `pinnedNode`.
+    bundlePins: v.optional(
+      v.array(v.object({ mode: v.string(), placement: v.string(), node: v.string() })),
+    ),
     // The assignment version of `pinnedNode` and who wrote it: a node
     // migration moves a member only when the version it snapshotted is still
     // current, and restores only what it wrote itself (docs/servers.md).
@@ -1016,6 +1027,9 @@ export default defineSchema({
     // subscription at regenerate) — excluded from the pin pick when others
     // exist, so a regenerated key lands on a different node.
     excludeNode: v.optional(v.string()),
+    // A bundle key ("Automatic"): its other modes' nodes when "Switch server"
+    // last moved it (`bundlePins` then), kept out of those modes' next pick.
+    excludeBundleNodes: v.optional(v.array(v.string())),
     // Bumped whenever what this key should carry moves IN PLACE (a mode or
     // server switch that keeps the row, a pin rotation): the cached bodies, the
     // pin, the render snapshot and the mirror hash go with it, and a request
