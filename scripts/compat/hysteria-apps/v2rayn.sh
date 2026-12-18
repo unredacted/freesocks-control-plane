@@ -130,7 +130,7 @@ stop_app
 names="$HY_WORK/app-names.txt"
 if fetch_sub "$HY_GOOD_URL" "$names"; then
   snap imported
-  grep -q '· UDP$' "$names" && grep -q '· Direct$' "$names" && ok[rawImport]=true
+  grep -q '· UDP$' "$names" && ok[rawImport]=true
   same_names "$names" && ok[import]=true
   before=$(carried node)
   if run_udp && through_until 45 && carried_more "$before"; then

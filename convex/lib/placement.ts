@@ -163,10 +163,11 @@ export interface CatalogWithAvailability extends ModeCatalog {
  * The catalog with per-backend availability composed in:
  *   availableBackends(mode) = mode.backends where the mode is enabled AND
  *   (the backend has no placement concept OR the mode is bound there AND its
- *   pool has a node), and for a Hysteria mode an enabled catalog app on that
- *   backend with recorded Hysteria evidence. A BUNDLE has no pool of its own:
- *   it is available where at least MIN_BUNDLE_MEMBERS of its member modes are
- *   (and never while BUNDLE_DELIVERY_READY is off).
+ *   pool has a node), and for a Hysteria mode a node serving it (its address
+ *   checked) and an enabled catalog app on that backend with recorded Hysteria
+ *   evidence. A BUNDLE has no pool of its own: it is available where at least
+ *   MIN_BUNDLE_MEMBERS of its member modes are (and never while
+ *   BUNDLE_DELIVERY_READY is off).
  * `isDefault` is re-pointed to the effective default (`effectiveDefaultId`), so
  * no surface hands a new member a default that no node serves.
  * The single source for publicConfig, the internal mode list, and the admin
@@ -187,18 +188,24 @@ export async function resolveCatalogWithAvailability(
   const usableOn = (b: BackendId, slug: string) =>
     !CAPABILITIES[b].placement ||
     (boundByBackend.get(b)!.has(slug) && servedByBackend.get(b)!.has(slug));
-  // A mode with a backup mode (a Hysteria key also placed in REALITY's group):
-  // usable only where the backup is too, and while some node serves the mode
-  // beside the backup, its address checked (nodeExtraModes.ts `serving`).
-  const extraServing = new Set<string>();
-  if (catalog.modes.some((m) => m.fallbackModeSlug))
-    for (const i of await db.query('panelNodeIntents').collect())
-      for (const x of i.extraModes ?? []) if (x.state === 'serving') extraServing.add(x.slug);
+  // A mode with a backup mode (an admin's choice; no built-in has one): usable
+  // only where the backup is too.
   const withBackup = (b: BackendId, m: ConnectionMode) =>
     !m.fallbackModeSlug ||
     (!!catalog.modes.find((f) => f.id === m.fallbackModeSlug && f.enabled) &&
-      usableOn(b, m.fallbackModeSlug) &&
-      (!CAPABILITIES[b].placement || extraServing.has(m.id)));
+      usableOn(b, m.fallbackModeSlug));
+  // A mode served only beside a node's own mode (an extra mode: a Hysteria
+  // mode, or one with a backup): usable while some node serves it, its address
+  // checked (nodeExtraModes.ts `serving`). With or without a backup: a group
+  // that merely has nodes is not a node answering on UDP.
+  const extraServing = new Set<string>();
+  if (catalog.modes.some((m) => m.enabled && (m.fallbackModeSlug || isHysteriaMode(m.id))))
+    for (const i of await db.query('panelNodeIntents').collect())
+      for (const x of i.extraModes ?? []) if (x.state === 'serving') extraServing.add(x.slug);
+  const withServing = (b: BackendId, m: ConnectionMode) =>
+    !(m.fallbackModeSlug || isHysteriaMode(m.id)) ||
+    !CAPABILITIES[b].placement ||
+    extraServing.has(m.id);
   // A Hysteria mode also needs an app to offer: the setup page offers only
   // apps with recorded Hysteria evidence (src/shared/hysteriaModes.ts).
   const hysteriaApps = catalog.modes.some((m) => m.enabled && isHysteriaMode(m.id))
@@ -207,7 +214,9 @@ export async function resolveCatalogWithAvailability(
   const withApp = (b: BackendId, m: ConnectionMode) => !isHysteriaMode(m.id) || hysteriaApps.has(b);
   const single = (m: ConnectionMode): BackendId[] =>
     m.enabled
-      ? m.backends.filter((b) => usableOn(b, m.id) && withBackup(b, m) && withApp(b, m))
+      ? m.backends.filter(
+          (b) => usableOn(b, m.id) && withBackup(b, m) && withServing(b, m) && withApp(b, m),
+        )
       : [];
   const bySlug = new Map(catalog.modes.map((m) => [m.id, m]));
   const bundled = (m: ConnectionMode): BackendId[] =>

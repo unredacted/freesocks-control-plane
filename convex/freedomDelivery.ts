@@ -82,9 +82,9 @@ async function keyOf(
  * intersection:
  *  - a key held to freedom delivery while the switch is on: the nodes an
  *    origin with a live edge of the node's layer covers (`edgeServable`);
- *  - a key in two groups (a mode with a backup mode): the nodes serving its
- *    mode beside their own, else, while none does, its backup mode's nodes
- *    (lib/extraModeNodes.ts). A tier no covered node is in is skipped; with
+ *  - a key of an extra mode (a Hysteria mode, or one with a backup mode): the
+ *    nodes serving its mode beside their own, else, while none does, its
+ *    backup mode's nodes, if it has one (lib/extraModeNodes.ts). A tier no covered node is in is skipped; with
  *    none left the edge rule alone applies.
  * A key of a bundle mode also gets `bundle`: the modes of its groups, main
  * one first, and the modes each node serves, so the pinner cuts its body into

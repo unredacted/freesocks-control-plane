@@ -5,7 +5,8 @@
  * (resolveIssueTarget / effectiveGate) issuance routes through. All internal —
  * the public catalog ships via publicConfig.get, never a placement config.
  */
-import { internalMutation, internalQuery } from './_generated/server';
+import { internalAction, internalMutation, internalQuery } from './_generated/server';
+import { internal } from './_generated/api';
 import { ConvexError, v } from 'convex/values';
 import type { Doc, Id } from './_generated/dataModel';
 import type { DatabaseReader, MutationCtx } from './_generated/server';
@@ -308,9 +309,10 @@ export const resolveIssueTarget = internalQuery({
 
 /**
  * The group a key of `modeId` is ALSO placed in (its mode's
- * `fallbackModeSlug`), on the SAME backend as its own: a Hysteria key's
- * REALITY backup group. `fallbackUnresolved`: the mode names a backup that is
- * not bound there; the key must not issue without it (the caller refuses).
+ * `fallbackModeSlug`), on the SAME backend as its own: its backup mode's
+ * group (an admin's choice; no built-in mode has one). `fallbackUnresolved`:
+ * the mode names a backup that is not bound there; the key must not issue
+ * without it (the caller refuses).
  */
 async function fallbackPlacementOf(
   db: DatabaseReader,
@@ -1101,5 +1103,170 @@ export const removeMode = internalMutation({
       payload: { slug: row.slug },
     });
     return { ok: true };
+  },
+});
+
+// --- a mode that lost its backup ----------------------------------------------
+
+/**
+ * The keys of `modeSlug` that still hold a backup group (`backendExtraPlacements`)
+ * although the mode no longer names a backup: the built-in `privacy-hysteria`
+ * after BUILT_IN_MODES_VERSION 5 (one transport per mode). Empty while the mode
+ * still has a backup, so a mode an admin gave one again is never touched. Read
+ * by index, per backend server, state and mode group: never every key.
+ */
+export const keysWithDroppedBackup = internalQuery({
+  args: { modeSlug: v.string() },
+  handler: async (
+    ctx,
+    { modeSlug },
+  ): Promise<
+    {
+      subscriptionId: Id<'subscriptions'>;
+      userId: Id<'users'>;
+      backend: BackendId;
+      backendUserId: string;
+      backendServerId: Id<'backendServers'>;
+      placement: string;
+    }[]
+  > => {
+    const row = await modeRowOf(ctx.db, modeSlug);
+    if (!row || row.fallbackModeSlug) return [];
+    const groups = new Set<string>();
+    for (const p of await ctx.db
+      .query('modePlacements')
+      .withIndex('by_mode_backend', (q) => q.eq('modeSlug', modeSlug))
+      .collect())
+      for (const g of poolFromConfig(p.config)) groups.add(g);
+    if (groups.size === 0) return [];
+    const out = [];
+    for (const server of await ctx.db.query('backendServers').collect())
+      for (const state of ['active', 'disabled'] as const)
+        for (const group of groups)
+          for (const sub of await ctx.db
+            .query('subscriptions')
+            .withIndex('by_backend_server_state', (q) =>
+              q.eq('backendServerId', server._id).eq('state', state).eq('backendPlacement', group),
+            )
+            .collect())
+            if (sub.backendExtraPlacements?.length)
+              out.push({
+                subscriptionId: sub._id,
+                userId: sub.userId,
+                backend: sub.backend,
+                backendUserId: sub.backendUserId,
+                backendServerId: server._id,
+                placement: group,
+              });
+    return out;
+  },
+});
+
+/**
+ * Take the backup group off every key of `modeSlug` that still holds one
+ * (`keysWithDroppedBackup`). Each key is claimed first
+ * (`subscriptions.dropBackupGroupIfStill`: only if it is still as listed, so a
+ * member who switched mode or server meanwhile keeps their choice), then its
+ * set goes to the backend (`pushDroppedBackup`). Idempotent: a key already
+ * moved has no backup group left. Scheduled by the mode seed at version 5;
+ * safe to run by hand (`connectionModes:dropBackupGroups
+ * '{"modeSlug":"privacy-hysteria"}'`).
+ */
+export const dropBackupGroups = internalAction({
+  args: { modeSlug: v.string() },
+  handler: async (
+    ctx,
+    { modeSlug },
+  ): Promise<{ moved: number; retrying: number; skipped: number }> => {
+    const keys = await ctx.runQuery(internal.connectionModes.keysWithDroppedBackup, {
+      modeSlug,
+    });
+    let moved = 0;
+    let retrying = 0;
+    let skipped = 0;
+    for (const k of keys) {
+      const claimed = await ctx.runMutation(internal.subscriptions.dropBackupGroupIfStill, {
+        subscriptionId: k.subscriptionId,
+        placement: k.placement,
+        modeSlug,
+      });
+      if (!claimed) {
+        skipped++;
+        continue;
+      }
+      const r = await ctx.runAction(internal.connectionModes.pushDroppedBackup, {
+        subscriptionId: k.subscriptionId,
+        attempt: 0,
+      });
+      if (r === 'applied') moved++;
+      else if (r === 'retrying') retrying++;
+      else skipped++;
+    }
+    if (keys.length > 0)
+      console.log(
+        `[dropBackupGroups] ${modeSlug}: moved ${moved}, retrying ${retrying}, skipped ${skipped}`,
+      );
+    return { moved, retrying, skipped };
+  },
+});
+
+/** Backoff of `pushDroppedBackup` retries: 1, 2, 4, 8, 16 minutes, then 30. */
+const DROP_RETRY_MS = [1, 2, 4, 8, 16].map((m) => m * 60_000);
+const DROP_RETRY_LAST_MS = 30 * 60_000;
+const DROP_RETRY_MAX = 12;
+
+/**
+ * Send a claimed key's set (its own group alone) to the backend, then drop the
+ * delivery the old set shaped (`subscriptions.placementApplied`: bodies,
+ * render snapshot, mirrors, a new delivery revision), as an in-place switch
+ * does. Re-reads the key first: one whose stored set changed since (a switch
+ * that sends its own) is left to that writer. A refused update is retried
+ * here, with the same invalidation after it lands, never handed to a push that
+ * would skip it. After the update the key is read again: a switch that landed
+ * in between gets its stored set sent once more.
+ */
+export const pushDroppedBackup = internalAction({
+  args: { subscriptionId: v.id('subscriptions'), attempt: v.number() },
+  handler: async (
+    ctx,
+    { subscriptionId, attempt },
+  ): Promise<'applied' | 'retrying' | 'changed' | 'gave_up'> => {
+    const k = await ctx.runQuery(internal.subscriptions.placementOf, { subscriptionId });
+    if (!k || !k.primary || k.extras.length > 0) return 'changed';
+    const sent = { primary: k.primary, extras: [] as string[] };
+    try {
+      await ctx.runAction(internal.backends.updateUser, {
+        backend: k.backend,
+        backendUserId: k.backendUserId,
+        ...(k.backendServerId ? { backendServerId: k.backendServerId } : {}),
+        patch: { placementSet: sent },
+      });
+    } catch (e) {
+      if (attempt + 1 >= DROP_RETRY_MAX) {
+        console.warn('[pushDroppedBackup] backend update still refused; giving up', e);
+        return 'gave_up';
+      }
+      console.warn('[pushDroppedBackup] backend update refused; retrying', e);
+      await ctx.scheduler.runAfter(
+        DROP_RETRY_MS[attempt] ?? DROP_RETRY_LAST_MS,
+        internal.connectionModes.pushDroppedBackup,
+        { subscriptionId, attempt: attempt + 1 },
+      );
+      return 'retrying';
+    }
+    await ctx.runMutation(internal.subscriptions.placementApplied, { subscriptionId });
+    // A switch persisted between the read above and our update may have had
+    // its own update overwritten by ours: send what is stored now.
+    const now = await ctx.runQuery(internal.subscriptions.placementOf, { subscriptionId });
+    if (now && (now.primary !== sent.primary || now.extras.length > 0) && now.primary !== null) {
+      await ctx.runAction(internal.backends.updateUser, {
+        backend: now.backend,
+        backendUserId: now.backendUserId,
+        ...(now.backendServerId ? { backendServerId: now.backendServerId } : {}),
+        patch: { placementSet: { primary: now.primary, extras: now.extras } },
+      });
+      await ctx.runMutation(internal.subscriptions.placementApplied, { subscriptionId });
+    }
+    return 'applied';
   },
 });

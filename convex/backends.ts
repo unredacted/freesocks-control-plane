@@ -88,7 +88,7 @@ const updatePatch = v.object({
   hwidDeviceLimit: v.optional(v.union(v.number(), v.null())),
   trafficLimitStrategy: v.optional(trafficStrategy),
   // The key's whole group membership, sent together: the mode's group and the
-  // groups it also needs (a Hysteria key's REALITY backup). Never one without
+  // groups it also needs (a mode with a backup mode). Never one without
   // the other (lib/placementSet.ts).
   placementSet: v.optional(
     v.object({ primary: v.union(v.string(), v.null()), extras: v.array(v.string()) }),

@@ -292,8 +292,8 @@ async function resolveIssueTarget(
         'Node placement is still resolving on this deployment. Please try again in a few minutes.',
     });
   }
-  // A mode with a backup group (a Hysteria key's REALITY one) never issues
-  // without it: the member would hold a key with no fallback entry.
+  // A mode with a backup group (an admin's choice; no built-in has one) never
+  // issues without it: the member would hold a key with no fallback entry.
   if (t.fallbackUnresolved) {
     throw new ConvexError({
       code: 'mode.fallback_unbound',
@@ -557,8 +557,8 @@ interface AccountView {
     /** "Switch server" would move this key right now (`switchServerAvailable`). */
     canSwitchServer: boolean;
     /**
-     * A key in two groups (a Hysteria key with its REALITY backup) whose mode
-     * no node serves for it right now: its config carries the backup only.
+     * A key of an extra mode (a Hysteria key) whose mode no node serves for it
+     * right now: its config has no entry of that mode (lib/extraModeNodes.ts).
      */
     udpUnavailable: boolean;
     bundleUnavailable: string[];
@@ -1109,7 +1109,7 @@ export const regenerate = internalAction({
         hwidDeviceLimit: resolveHwidLimit(!!settings['devices.enforcementEnabled'], tier),
         tag: tier.slug,
         placement: target.placement,
-        // The groups it also needs (a Hysteria key's REALITY backup).
+        // The groups it also needs (a mode with a backup mode).
         extraPlacements: target.extraPlacements,
       },
       pinServerId: target.serverId,
@@ -1265,7 +1265,7 @@ export const switchBackend = internalAction({
         hwidDeviceLimit: resolveHwidLimit(!!settings['devices.enforcementEnabled'], peerTier),
         tag: peerTier.slug,
         placement: issueTarget.placement,
-        // The groups it also needs (a Hysteria key's REALITY backup).
+        // The groups it also needs (a mode with a backup mode).
         extraPlacements: issueTarget.extraPlacements,
       },
       pinServerId: issueTarget.serverId,
@@ -1462,7 +1462,7 @@ export const switchMode = internalAction({
           hwidDeviceLimit: resolveHwidLimit(!!settings['devices.enforcementEnabled'], tier),
           tag: tier.slug,
           placement: issueTarget.placement,
-          // The groups it also needs (a Hysteria key's REALITY backup).
+          // The groups it also needs (a mode with a backup mode).
           extraPlacements: issueTarget.extraPlacements,
         },
         pinServerId: issueTarget.serverId,
@@ -1551,8 +1551,8 @@ export const switchMode = internalAction({
         // order (PATCH → persist) let such a push silently revert the mode group
         // move while the DB recorded it. On PATCH failure we restore the old
         // persisted placement so the DB never claims a move that didn't happen.
-        // The WHOLE set moves: switching to Hysteria brings its REALITY backup
-        // group, switching away leaves only the target mode's own groups.
+        // The WHOLE set moves: switching to a mode with a backup brings its
+        // backup group, switching away leaves only the target mode's own groups.
         await ctx.runMutation(internal.subscriptions.setPlacementAndClearCache, {
           subscriptionId: oldSub._id,
           placement: nodePlacement,
@@ -1871,7 +1871,7 @@ export const switchServer = internalAction({
           hwidDeviceLimit: resolveHwidLimit(!!settings['devices.enforcementEnabled'], tier),
           tag: tier.slug,
           placement: target.placement,
-          // The groups it also needs (a Hysteria key's REALITY backup).
+          // The groups it also needs (a mode with a backup mode).
           extraPlacements: target.extraPlacements,
         },
         pinServerId: (target.serverId as Id<'backendServers'> | null) ?? undefined,
@@ -2165,7 +2165,7 @@ export const moveToCountryExit = internalAction({
         hwidDeviceLimit: resolveHwidLimit(!!settings['devices.enforcementEnabled'], tier),
         tag: tier.slug,
         placement: target.placement,
-        // The groups it also needs (a Hysteria key's REALITY backup).
+        // The groups it also needs (a mode with a backup mode).
         extraPlacements: target.extraPlacements,
       },
       pinServerId: target.serverId as Id<'backendServers'>,

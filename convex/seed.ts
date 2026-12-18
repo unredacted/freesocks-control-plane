@@ -16,6 +16,7 @@ import {
   CONNECTION_MODE_DEFAULT_KEY,
   DEFAULT_CONNECTION_MODES,
   DEFAULT_CONNECTION_MODE_FAMILIES,
+  PRIVACY_HYSTERIA_FORMER_BACKUP,
   bundleProblem,
   resolveModeCatalog,
 } from './lib/connectionModes';
@@ -442,6 +443,23 @@ export const seedConnectionModes = internalMutation({
         // Only the built-ins ADDED after what this deployment has seen: one it
         // was seeded with and an admin then deleted stays deleted. Plain modes
         // first, so a bundle added in the same pass can list them.
+        // 5: one transport per mode. `privacy-hysteria` drops the backup it
+        // shipped with (only that one: a backup an admin chose stays), and its
+        // keys already in the backup's group leave it (dropBackupGroups). Done
+        // first, so a bundle added below is checked against the rows as they
+        // will stay.
+        if (seen < 5) {
+          const hy = await ctx.db
+            .query('connectionModes')
+            .withIndex('by_slug', (q) => q.eq('slug', 'privacy-hysteria'))
+            .unique();
+          if (hy?.fallbackModeSlug === PRIVACY_HYSTERIA_FORMER_BACKUP) {
+            await ctx.db.patch(hy._id, { fallbackModeSlug: undefined, updatedAt: now });
+            await ctx.scheduler.runAfter(0, internal.connectionModes.dropBackupGroups, {
+              modeSlug: 'privacy-hysteria',
+            });
+          }
+        }
         const added = DEFAULT_CONNECTION_MODES.filter(
           (m) => (m.since ?? 1) > seen && !before.has(m.slug),
         );

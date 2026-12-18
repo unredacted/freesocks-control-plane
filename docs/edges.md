@@ -1400,7 +1400,7 @@ place leading edge entries (`… via …`) on 2026-11-05.
 
 🇨🇦 Example Port · Direct                       a node, dialled directly (Privacy, or a direct entry)
 🇨🇦 Example Port · Direct 2                     the next server name of the same place
-🇨🇦 Example Port · UDP                          the same node over Hysteria 2 (beside its Direct backup)
+🇨🇦 Example Port · UDP                          a node over Hysteria 2 (a Hysteria key's only entry)
 🇨🇦 Example Port via Example Town               a load balancer address (L4: REALITY, XHTTP)
 🇨🇦 Example Port via Example Town A · Domain    two addresses in one place get letters
 🇨🇦 Example Port via relay A                    an address whose location has no member-facing name
@@ -1470,7 +1470,7 @@ Domain` (the address's name, § "Names for load balancer addresses"), `· IPv4` 
 - **Direct.** A direct entry is `<flag> <place> · Direct`, then `Direct 2`, `Direct 3` for further
   server names. A UDP entry (Hysteria 2, TUIC: the link scheme, sing-box or Clash `type`, or Xray
   `protocol` says which) is `<flag> <place> · UDP`, then `UDP 2`, numbered among the UDP entries
-  only, so a Hysteria key's two entries read `· UDP` and `· Direct`. Both are numbered in the order the panel lists them (its Host order), so an app shows them
+  only, so a body with both kinds (a mode with a backup) reads `· UDP` and `· Direct`. Both are numbered in the order the panel lists them (its Host order), so an app shows them
   top to bottom (`docs/servers.md` § "A direct node's addresses"). The place is the backend
   instance's location label (its first comma segment); the flag is the country every node of the
   instance reports in the backend's node list (`backendNodeInventory.countryCode`; none when they

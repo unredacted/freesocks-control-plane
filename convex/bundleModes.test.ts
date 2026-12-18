@@ -35,7 +35,7 @@ const CATALOG = [
   mode('freedom-reality'),
   mode('freedom-xhttp'),
   mode('privacy-reality'),
-  mode('privacy-hysteria', { fallbackModeSlug: 'privacy-reality' }),
+  mode('privacy-hysteria'),
 ];
 const AUTO = mode('freedom-auto');
 

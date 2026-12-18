@@ -1283,7 +1283,7 @@
                 </SubscriptionHero>
                 {#if data.subscription.udpUnavailable}
                   <!-- A Hysteria key whose node does not serve UDP right now:
-                       its configuration carries the REALITY backup only. -->
+                       nothing answers it until a node serves it again. -->
                   <UdpUnavailableNote />
                 {/if}
                 {#if data.subscription.bundleUnavailable.length > 0}

@@ -361,7 +361,7 @@ export const activeSubAndTier = internalQuery({
       tag: tier.slug,
       hwidDeviceLimit: resolveHwidLimit(enforcementEnabled, tier),
       // The key's WHOLE membership, re-sent as issued (lib/placementSet.ts): a
-      // Hysteria key keeps its REALITY backup group through every renewal. A
+      // key keeps its backup mode's group through every renewal. A
       // legacy row resolved above has no extras. Undefined = the push omits it.
       placementSet:
         placement === undefined

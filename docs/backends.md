@@ -713,9 +713,14 @@ How a placement is chosen for Remnawave (all Remnawave-local, under
 - **A key in two groups (a backup mode):** a mode may name a **backup mode**
   (`connectionModes.fallbackModeSlug`, Admin → Connection modes; same family, offering
   every backend the mode does, never itself, no backup of its own, never deleted while
-  used). A key of such a mode (`privacy-hysteria`, backup `privacy-reality`) is placed
-  in its own group AND the backup mode's group **on the same backend**, so its
-  subscription carries the node's REALITY entry beside the Hysteria one. The pair is
+  used). **No built-in mode has one: one transport per mode.** The built-in
+  `privacy-hysteria` shipped with backup `privacy-reality` until
+  `BUILT_IN_MODES_VERSION` 5, when the seed took it off once (a backup an admin sets
+  again stays) and `connectionModes.dropBackupGroups` moved its keys out of the REALITY
+  group (database first, only for a key still as listed, then the backend, then the
+  delivery the old set shaped; a refused backend update is retried with backoff). A key of a mode with a backup is
+  placed in its own group AND the backup mode's group **on the same backend**, so its
+  subscription carries the backup's entry beside its own. The pair is
   `subscriptions.backendPlacement` + `subscriptions.backendExtraPlacements`, always
   written and sent together (`lib/placementSet.ts`): Remnawave **replaces** a key's
   groups with what an update names, so every writer sends
@@ -725,11 +730,13 @@ How a placement is chosen for Remnawave (all Remnawave-local, under
   key never issues without it), the tier push (re-sends the stored pair; a legacy
   row has no extras), regenerate, switch-mode in place (into the mode: both groups;
   away from it: the target's own) and switch-server, and every restore after a
-  failed PATCH. Such a mode is **available** only where its backup is too and a node
-  serves the mode beside the backup (`nodeExtraModes.ts`, `serving`); the pinner keeps
-  its keys on those nodes (`freedomDelivery.pinRules`, `lib/extraModeNodes.ts`), and
-  while none serves it right now a key pins among its backup mode's nodes (the member
-  keeps REALITY). Under the freedom edge rule too, each tier is narrowed to the
+  failed PATCH. Such a mode is **available** only where its backup is too. A mode
+  served beside a node's own (a Hysteria mode, with or without a backup) is available
+  only while a node serves it (`nodeExtraModes.ts`, `serving`); the pinner keeps its
+  keys on those nodes (`freedomDelivery.pinRules`, `lib/extraModeNodes.ts`). While none
+  serves it right now a key with a backup pins among its backup mode's nodes, and a
+  Hysteria key, which has none, is not narrowed and its account page says the UDP
+  connection is unavailable (`udpUnavailable`). Under the freedom edge rule too, each tier is narrowed to the
   edge-covered nodes. "Switch server" rotates the pin only when the tier has another
   node, not merely the group. A key with no mode chosen takes the default mode's
   backup, and a pick on a backend without the backup's group retries the backends
