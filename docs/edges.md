@@ -942,9 +942,9 @@ dropped; its answer carries a code (`reality_refused`, `tls_failed`, `timeout`, 
 `reset`, `unreachable`, `egress_unreadable`, `config_refused`, `session_failed`).
 
 **Engines.** `convex/lib/edges/clientCheck/outbound.ts` turns the test link into each engine's
-outbound. sing-box runs for every combination it speaks; it reports 1.8.1 to a REALITY server
-and offers no ML-KEM key share, so it is the client that catches the refusals in
-`docs/client-compatibility.md` § "REALITY client versions". Xray runs too, and alone for XHTTP and for VLESS with its own encryption (sing-box
+outbound. sing-box runs for every combination it speaks; it reports 1.8.1 to a REALITY server,
+so it is the client that catches the version refusals in `docs/client-compatibility.md`
+§ "REALITY client versions" (it offers the ML-KEM key share, as every sing-box from v1.14.5 does). Xray runs too, and alone for XHTTP and for VLESS with its own encryption (sing-box
 speaks neither); Hysteria2 and TUIC are sing-box only. The service also holds **Mihomo** (the
 Clash family's engine, the official `metacubex/mihomo` image, digest pinned like the others),
 given VLESS and Trojan over TCP, WebSocket, HTTPUpgrade or gRPC as a Clash proxy with the

@@ -34,6 +34,7 @@
  * everywhere, comes back verbatim.
  */
 import YAML from 'yaml';
+import { decodeBase64Loose, encodeBase64 } from './edges/render/base64';
 
 /** The Mihomo `reality-opts` key that keeps X25519MLKEM768 in the Client Hello. */
 export const MLKEM_KEY_SHARE_OPTION = 'support-x25519mlkem768';
@@ -115,4 +116,51 @@ export function askKaringKeyShare(content: string): KeyShareResult {
   } catch {
     return verbatim;
   }
+}
+
+/**
+ * The same ask in a share link: Mihomo's link import (common/convert/v.go)
+ * reads a non-standard `support-x25519mlkem768` query parameter into the
+ * proxy's `reality-opts`. Every other app ignores a parameter it does not
+ * know, so it goes on every VLESS REALITY link that does not already say:
+ * the links of a link-list body (a Privacy raw config pasted into a Mihomo app
+ * included) and the admin's test link. Plain or base64-wrapped, CRLF kept;
+ * anything else, or a body where every link already says, comes back verbatim.
+ */
+export function askMlkemKeyShareInLinks(content: string): KeyShareResult {
+  const verbatim = { content, added: 0 };
+  const trimmed = content.trim();
+  const LINK = /^vless:\/\//im;
+  let text = trimmed;
+  let encoded = false;
+  if (!LINK.test(trimmed)) {
+    const decoded = decodeBase64Loose(trimmed);
+    if (decoded === null || !LINK.test(decoded)) return verbatim;
+    text = decoded;
+    encoded = true;
+  }
+  let added = 0;
+  const lines = text.split('\n').map((raw) => {
+    const cr = raw.endsWith('\r');
+    const line = cr ? raw.slice(0, -1) : raw;
+    const next = askInLink(line);
+    if (next !== line) added++;
+    return cr ? `${next}\r` : next;
+  });
+  if (added === 0) return verbatim;
+  const joined = lines.join('\n');
+  return { content: encoded ? encodeBase64(joined) : joined, added };
+}
+
+/** One line: a VLESS REALITY link gets the parameter before its remark; any other line stays. */
+function askInLink(line: string): string {
+  if (!/^vless:\/\//i.test(line.trim())) return line;
+  const hash = line.indexOf('#');
+  const head = hash < 0 ? line : line.slice(0, hash);
+  const tail = hash < 0 ? '' : line.slice(hash);
+  const q = head.indexOf('?');
+  if (q < 0) return line;
+  const params = new URLSearchParams(head.slice(q + 1));
+  if (params.get('security') !== 'reality' || params.has(MLKEM_KEY_SHARE_OPTION)) return line;
+  return `${head}&${MLKEM_KEY_SHARE_OPTION}=true${tail}`;
 }

@@ -42,7 +42,12 @@ import { memberWhere, nextGuess, steeringCountry, type CountryFields } from './m
 import { relabelMemberEntries, type EntryNaming } from './memberEntryNames';
 import { placeholderBody } from './nodePinning';
 import { isOwnExit } from './ownExits';
-import { askKaringKeyShare, askMlkemKeyShare, isKaringUserAgent } from './realityKeyShares';
+import {
+  askKaringKeyShare,
+  askMlkemKeyShare,
+  askMlkemKeyShareInLinks,
+  isKaringUserAgent,
+} from './realityKeyShares';
 import { guardHysteria, type GuardOutcome } from './hysteriaGuard';
 import { subscriptionNow, withinValidity } from './subscriptionEtag';
 
@@ -51,7 +56,8 @@ import { subscriptionNow, withinValidity } from './subscriptionEtag';
  * when a cached one is served (a finished body comes back as it was):
  * member-facing names (docs/privacy.md), and the X25519MLKEM768 key share a
  * REALITY server needs from Xray v26.9.8 on (lib/realityKeyShares.ts): asked
- * for in every Mihomo body, and in a sing-box body only when `ua` is Karing's
+ * for in every Mihomo body and every VLESS REALITY share link (for a Mihomo app
+ * that imports one), and in a sing-box body only when `ua` is Karing's
  * (a mirror has no User-Agent, so its sing-box file never asks). Last, because
  * pinning and the edge render both read the original names.
  */
@@ -60,8 +66,9 @@ export function finishMemberBody(
   naming: EntryNaming | null,
   ua: string | null = null,
 ): string {
-  const named = askMlkemKeyShare(relabelMemberEntries(content, naming).content).content;
-  return isKaringUserAgent(ua) ? askKaringKeyShare(named).content : named;
+  const named = relabelMemberEntries(content, naming).content;
+  const asked = askMlkemKeyShareInLinks(askMlkemKeyShare(named).content).content;
+  return isKaringUserAgent(ua) ? askKaringKeyShare(asked).content : asked;
 }
 
 /**

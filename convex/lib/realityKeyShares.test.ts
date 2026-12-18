@@ -6,6 +6,7 @@ import { encodeBase64 } from './edges/render/base64';
 import {
   askKaringKeyShare,
   askMlkemKeyShare,
+  askMlkemKeyShareInLinks,
   isKaringUserAgent,
   KARING_KEY_SHARE_OPTION,
   MLKEM_KEY_SHARE_OPTION,
@@ -229,5 +230,38 @@ describe('askKaringKeyShare (Karing sing-box fork)', () => {
     // The official sing-box refuses a key it does not know: never in its body.
     for (const ua of ['SFA/1.14.9', 'SFI (sing-box 1.14.9; language en_US)', null])
       expect(finishMemberBody(SINGBOX(), null, ua)).toBe(SINGBOX());
+  });
+});
+
+describe('askMlkemKeyShareInLinks (Mihomo link import)', () => {
+  const reality = `vless://${UUID}@192.0.2.10:443?encryption=none&flow=xtls-rprx-vision&type=tcp&security=reality&sni=www.decoy-a.example&fp=chrome&pbk=PUBKEY&sid=0123#r`;
+  const ws = `vless://${UUID}@edge.example:443?encryption=none&type=ws&security=tls&path=%2Fws#w`;
+  const trojan = `trojan://secret@edge.example:443?security=tls&type=ws#t`;
+
+  test('asks in a VLESS REALITY link, before its remark, and nowhere else', () => {
+    const out = askMlkemKeyShareInLinks([reality, ws, trojan].join('\r\n'));
+    expect(out.added).toBe(1);
+    const [r, w, t] = out.content.split('\r\n');
+    expect(r).toBe(reality.replace('#r', '&support-x25519mlkem768=true#r'));
+    expect(new URL(r!).searchParams.get('support-x25519mlkem768')).toBe('true');
+    expect([w, t]).toEqual([ws, trojan]);
+  });
+
+  test('keeps a base64 body base64, and is idempotent', () => {
+    const once = askMlkemKeyShareInLinks(encodeBase64([reality, ws].join('\n')));
+    expect(once.added).toBe(1);
+    expect(once.content).not.toContain('vless://');
+    expect(askMlkemKeyShareInLinks(once.content)).toEqual({ content: once.content, added: 0 });
+  });
+
+  test('a link that already says, true or false, stays; other bodies come back verbatim', () => {
+    const said = reality.replace('#r', '&support-x25519mlkem768=false#r');
+    for (const other of [said, ws, body([REALITY]), '{"outbounds":[]}', '<html></html>'])
+      expect(askMlkemKeyShareInLinks(other)).toEqual({ content: other, added: 0 });
+  });
+
+  test('finishMemberBody asks in link bodies for every User-Agent', () => {
+    for (const ua of [null, 'v2rayNG/1.10.0', 'clash-verge/v2.4.1'])
+      expect(finishMemberBody(reality, null, ua)).toContain('&support-x25519mlkem768=true#');
   });
 });
