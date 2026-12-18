@@ -17,6 +17,7 @@ import schema from './schema';
 import { internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import { upsertSettingRow } from './appSettings';
+import { CENSORED_COUNTRIES_KEY } from './lib/censoredCountries';
 import { qualificationBinding } from './lib/edges/frontCheck/binding';
 import { decodeBase64Loose, encodeBase64 } from './lib/edges/render/base64';
 import {
@@ -614,6 +615,63 @@ describe('the fronted route for a bundle key', () => {
       await ctx.db.patch(r._id, { maintenance: { id: 'm1', reason: 'test', since: Date.now() } });
     });
     expect(await unavailable()).toEqual(['freedom-reality']);
+  });
+
+  test("a mirror whose surviving part names a refused part's node is the stub", async () => {
+    const puts: Array<Extract<S3Op, { kind: 'put' }>> = [];
+    __setS3SendForTests(async (_p, op) => {
+      if (op.kind === 'put') puts.push(op);
+    });
+    try {
+      // The REALITY part names its own origin (refused); the WebSocket part
+      // keeps the same comment line and would pass its own check.
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(
+          async () =>
+            new Response([wsLink(), rLink(), `# ${R_ORIGIN}`].join('\n'), {
+              status: 200,
+              headers: { 'content-type': 'text/plain' },
+            }),
+        ),
+      );
+      const { t, subId } = await seed({ mirror: true });
+      await t.action(internal.storage.refreshMirrorsForSubscription, { subscriptionId: subId });
+      const links = puts.find((p) => p.key === 'mirrors/m1');
+      expect(links).toBeDefined();
+      const body = textOf(links!.body);
+      expect(body.includes(R_ORIGIN)).toBe(false);
+      expect(FRONTS.some((f) => body.includes(f))).toBe(false);
+    } finally {
+      __setS3SendForTests(null);
+    }
+  });
+
+  test('a body with a part shaped by an inferred country is not cached', async () => {
+    vi.stubEnv('CF_FRONTED', 'true');
+    stubPanel(() => [wsLink(), rLink()].join('\n'));
+    const { t, subId } = await seed();
+    await t.run(async (ctx) => {
+      await upsertSettingRow(
+        ctx,
+        CENSORED_COUNTRIES_KEY,
+        JSON.stringify([{ code: 'IR', checkEdges: true, checkNamesInside: false }]),
+      );
+      await upsertSettingRow(ctx, 'delivery.country.detect', 'false');
+      // Only the REALITY place judges names per country.
+      for (const l of await ctx.db.query('relayListeners').collect())
+        if (l.security === 'reality')
+          await ctx.db.patch(l._id, {
+            sniPick: 'hrw1',
+            tlsNames: (l.tlsNames ?? []).map((n) => ({ ...n, listedIn: ['IR'] })),
+          });
+    });
+    const res = await t.fetch('/api/v1/sub/tok_one', {
+      headers: { 'user-agent': 'v2rayNG/1.9.0', 'cf-ipcountry': 'IR' },
+    });
+    expect(res.status).toBe(200);
+    expect(res.headers.get('cache-control')).toBe('private, no-store');
+    expect((await row(t, subId))?.subCache).toBeUndefined();
   });
 
   test('a plain key in one group is untouched: one node, no bundle pins', async () => {

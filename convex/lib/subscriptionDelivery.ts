@@ -36,7 +36,7 @@ import { normalizeAddress, sameAddress } from './edges/hosts';
 import { decodeBase64Loose } from './edges/render/base64';
 import { applyEdgeRender } from './edges/renderPipeline';
 import { withheldNoteDue } from './edges/withheld';
-import type { ResolvedWhere } from './edges/sni/country';
+import { bodyIsCacheable, type ResolvedWhere } from './edges/sni/country';
 import { resolveClientIp, resolveCountry } from './http';
 import { memberWhere, nextGuess, steeringCountry, type CountryFields } from './memberCountry';
 import { relabelMemberEntries, type EntryNaming } from './memberEntryNames';
@@ -642,7 +642,15 @@ export async function deliverBody(
     // A bundle key's body short of a mode (its node refused it, or this
     // format is not merged) is not cached: its key would not tell when the
     // mode comes back. A whole one is, under every part's token.
-    ...(slices && (served.length < slices.length || !merged.merged) ? { uncached: true } : {}),
+    // Nor is one whose other part was shaped by a country it may not keep (an
+    // inferred one, where names are judged per country): the route judges only
+    // the main part's location.
+    ...(slices &&
+    (served.length < slices.length ||
+      !merged.merged ||
+      served.some((x) => !bodyIsCacheable(x.location.located.source, x.location.sensitive)))
+      ? { uncached: true }
+      : {}),
     // Exposed: only the other parts the served body holds.
     ...(served.length > 1
       ? {
