@@ -177,6 +177,22 @@ describe('a bundle ("Automatic")', () => {
     ).toBe('reality');
   });
 
+  test('a member not available here lends the bundle no cell', () => {
+    // XHTTP is disabled but keeps an available cell; WebSocket and REALITY are blocked.
+    expect(
+      suggestModeFor({
+        ...base,
+        modes: [
+          { ...AUTO, bundle: ['ws', 'reality', 'xhttp'] },
+          ...MODES.map((m) => (m.id === 'xhttp' ? { ...m, available: false } : m)),
+          { id: 'other', isCensorshipRecommended: false, available: true },
+        ],
+        country: 'IR',
+        cells: { ws: 'blocked', reality: 'blocked', xhttp: 'available', other: 'partial' },
+      }),
+    ).toBe('other');
+  });
+
   test('withBundleCells: the best member cell, an explicit cell kept, none from nothing', () => {
     const modes = [{ id: 'auto', bundle: ['ws', 'reality'] }, { id: 'ws' }];
     expect(withBundleCells({ ws: 'partial', reality: 'available' }, modes)).toMatchObject({

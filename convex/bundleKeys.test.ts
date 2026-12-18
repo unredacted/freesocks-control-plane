@@ -195,6 +195,31 @@ describe('bundleKeys', () => {
     );
   });
 
+  test('a member with no stored mode, on Automatic as the default, is refreshed too', async () => {
+    const w = await world();
+    stubPanel();
+    await w.t.mutation(internal.connectionModes.updateMode, {
+      slug: 'freedom-auto',
+      makeDefault: true,
+    });
+    await w.t.run((ctx) => ctx.db.patch(w.userId, { connectionModeId: undefined }));
+    await w.t.mutation(internal.bundleKeys.start, { slug: 'freedom-auto' });
+    const sweeps = await w.t.run((ctx) => ctx.db.system.query('_scheduled_functions').collect());
+    expect(
+      sweeps.filter((f) => f.name.includes('sweep')).map((f) => f.args[0].implicit ?? false),
+    ).toEqual([false, true]);
+    const page = await w.t.query(internal.bundleKeys.usersPage, {
+      slug: 'freedom-auto',
+      cursor: null,
+      implicit: true,
+    });
+    expect(page.userIds).toEqual([w.userId]);
+    expect(await w.t.action(internal.bundleKeys.refreshOne, { userId: w.userId })).toBe(
+      'refreshed',
+    );
+    expect((await row(w))!.backendExtraPlacements).toEqual([RE_A]);
+  });
+
   test('the sweep starts only for a bundle mode, audited', async () => {
     const w = await world();
     await expect(w.t.mutation(internal.bundleKeys.start, { slug: 'freedom-ws' })).rejects.toThrow(

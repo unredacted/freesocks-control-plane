@@ -20,6 +20,7 @@ import { placementSetOf } from './lib/placementSet';
 import { poolFromConfig } from './lib/remnawavePlacement';
 import { capabilitiesOf } from './lib/backends/capabilities';
 import { currentOrActiveSub } from './subscriptions';
+import { defaultModeIdOf } from './connectionModes';
 
 const PAGE = 100;
 /** Between two keys' PATCHes, so a big bundle refreshes at a steady pace. */
@@ -33,6 +34,17 @@ export const start = internalMutation({
     if (!mode || mode.bundleModeSlugs.length === 0)
       throw new ConvexError({ code: 'validation', message: 'Not a mode that combines others.' });
     await ctx.scheduler.runAfter(0, internal.bundleKeys.sweep, { slug, cursor: null });
+    // Members with no stored mode are on the default: when it is this bundle,
+    // their keys are its keys too.
+    if (
+      (await defaultModeIdOf(ctx.db)) === slug ||
+      (await defaultModeIdOf(ctx.db, 'remnawave')) === slug
+    )
+      await ctx.scheduler.runAfter(0, internal.bundleKeys.sweep, {
+        slug,
+        cursor: null,
+        implicit: true,
+      });
     await writeAuditLog(ctx, {
       actorType: 'admin',
       actorId: actorAdminId ?? undefined,
@@ -45,16 +57,24 @@ export const start = internalMutation({
   },
 });
 
-/** One page of the members on a mode (active accounts only). */
+/**
+ * One page of the members on a mode (active accounts only): those who chose
+ * it, or with `implicit` those with no stored mode (on the default;
+ * `missingGroups` resolves it per key).
+ */
 export const usersPage = internalQuery({
-  args: { slug: v.string(), cursor: v.union(v.string(), v.null()) },
+  args: {
+    slug: v.string(),
+    cursor: v.union(v.string(), v.null()),
+    implicit: v.optional(v.boolean()),
+  },
   handler: async (
     ctx,
-    { slug, cursor },
+    { slug, cursor, implicit },
   ): Promise<{ userIds: Id<'users'>[]; cursor: string; isDone: boolean }> => {
     const page = await ctx.db
       .query('users')
-      .withIndex('by_connection_mode', (q) => q.eq('connectionModeId', slug))
+      .withIndex('by_connection_mode', (q) => q.eq('connectionModeId', implicit ? undefined : slug))
       .paginate({ numItems: PAGE, cursor });
     return {
       userIds: page.page.filter((u) => u.status === 'active').map((u) => u._id),
@@ -65,9 +85,13 @@ export const usersPage = internalQuery({
 });
 
 export const sweep = internalAction({
-  args: { slug: v.string(), cursor: v.union(v.string(), v.null()) },
-  handler: async (ctx, { slug, cursor }): Promise<null> => {
-    const page = await ctx.runQuery(internal.bundleKeys.usersPage, { slug, cursor });
+  args: {
+    slug: v.string(),
+    cursor: v.union(v.string(), v.null()),
+    implicit: v.optional(v.boolean()),
+  },
+  handler: async (ctx, { slug, cursor, implicit }): Promise<null> => {
+    const page = await ctx.runQuery(internal.bundleKeys.usersPage, { slug, cursor, implicit });
     let i = 0;
     for (const userId of page.userIds)
       await ctx.scheduler.runAfter(i++ * SPACING_MS, internal.bundleKeys.refreshOne, { userId });
@@ -75,6 +99,7 @@ export const sweep = internalAction({
       await ctx.scheduler.runAfter(i * SPACING_MS, internal.bundleKeys.sweep, {
         slug,
         cursor: page.cursor,
+        ...(implicit ? { implicit } : {}),
       });
     return null;
   },
@@ -104,15 +129,15 @@ export const missingGroups = internalQuery({
     add: string[];
   } | null> => {
     const user = await ctx.db.get(userId);
-    if (!user?.connectionModeId) return null;
+    if (!user) return null;
     const tier = await ctx.db.get(user.tierId);
     const sub = await currentOrActiveSub(ctx.db, user);
     if (!tier || !sub || sub.state !== 'active' || !sub.backendServerId || !sub.backendPlacement)
       return null;
     if (sub.backend !== tier.backend || !capabilitiesOf(sub.backend).placement) return null;
-    const mode = (await resolveModeCatalog(ctx.db)).modes.find(
-      (m) => m.id === user.connectionModeId,
-    );
+    // The member's mode: their choice, else the default on their backend.
+    const modeId = user.connectionModeId ?? (await defaultModeIdOf(ctx.db, sub.backend));
+    const mode = (await resolveModeCatalog(ctx.db)).modes.find((m) => m.id === modeId);
     if (!mode || mode.bundleModeSlugs.length === 0) return null;
     // The modes the key has: its groups' modes (its main one alone when one).
     const rows = await ctx.db

@@ -14,7 +14,8 @@
  * censorship-recommended mode when one is available, else the default.
  *
  * A bundle ("Automatic", docs/auto-mode-design.md) is judged by the best cell
- * among its members (`withBundleCells`) and, at an equal cell, comes first:
+ * among its members available on the member's backend (`withBundleCells`)
+ * and, at an equal cell, comes first:
  * in a censored country an available bundle is the suggestion unless every
  * member is blocked there, so a member who does not choose lands on the mode
  * that tries every method. The operator's list for the country still wins.
@@ -84,7 +85,17 @@ export function suggestModeFor(args: {
   // An available bundle in a censored country with no matrix row: it.
   const bundle = available.find((m) => m.bundle?.length)?.id;
   const recommended = bundle ?? available.find((m) => m.isCensorshipRecommended)?.id;
-  const judged = cells ? withBundleCells(cells, modes) : null;
+  // A bundle's cell from its members available here only: a disabled member
+  // keeps its stored cell, but an issued key would not carry it.
+  const judged = cells
+    ? withBundleCells(
+        cells,
+        modes.map((m) => ({
+          id: m.id,
+          bundle: m.bundle?.filter((id) => available.some((a) => a.id === id)),
+        })),
+      )
+    : null;
   const ranked = available
     .map((m, order) => ({ m, order, rank: judged?.[m.id] ? CELL_RANK[judged[m.id]] : null }))
     .filter((x): x is { m: SuggestibleMode; order: number; rank: number } => x.rank !== null)

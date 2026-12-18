@@ -290,6 +290,73 @@ describe('countryExits.modeOrderForIssue', () => {
   });
 });
 
+describe("every move of a bundle key follows the member's country", () => {
+  test('given the member, the issuance query reads their order and leave-out itself', async () => {
+    const w = await world({ aLoad: 1, bLoad: 50 });
+    const userId = await w.t.run(async (ctx) => {
+      const now = Date.now();
+      const tierId = await ctx.db.insert('tiers', {
+        slug: 'free',
+        name: 'Free',
+        backend: 'remnawave',
+        monthlyTrafficGb: 50,
+        deviceLimit: 1,
+        hwidLimit: 1,
+        hwidEnabled: false,
+        trafficStrategy: 'MONTH',
+        isDefaultFree: true,
+        isActive: true,
+        priority: 0,
+        expirationDaysAfterMembershipLapse: 0,
+        updatedAt: now,
+      });
+      const userId = await ctx.db.insert('users', {
+        tierId,
+        status: 'active',
+        connectionModeId: 'freedom-auto',
+        updatedAt: now,
+      });
+      const subId = await ctx.db.insert('subscriptions', {
+        userId,
+        backend: 'remnawave',
+        backendUserId: 'u-1',
+        backendShortId: 's-1',
+        backendServerId: w.a,
+        subscriptionUrl: 'https://a.example/sub/s-1',
+        subscriptionMirrors: [],
+        subToken: 'tok',
+        backendPlacement: WS_A,
+        state: 'active',
+        sniRegion: 'IR',
+        updatedAt: now,
+      });
+      await ctx.db.patch(userId, { currentSubscriptionId: subId });
+      await upsertSettingRow(
+        ctx,
+        CENSORED_COUNTRIES_KEY,
+        JSON.stringify([{ code: 'IR', checkEdges: true, checkNamesInside: false }]),
+      );
+      await upsertSettingRow(
+        ctx,
+        'delivery.auto.leaveOut',
+        JSON.stringify([{ country: 'IR', modes: ['freedom-reality'] }]),
+      );
+      return userId;
+    });
+    const args = { backend: 'remnawave' as const, modeId: 'freedom-auto', rand: 0 };
+    expect(
+      (await w.t.query(internal.connectionModes.resolveIssueTarget, args)).extraPlacements,
+    ).toEqual([RE_A]);
+    expect(
+      await w.t.query(internal.connectionModes.resolveIssueTarget, {
+        ...args,
+        forUserId: userId,
+        now: Date.now(),
+      }),
+    ).toMatchObject({ placement: WS_A, extraPlacements: [] });
+  });
+});
+
 describe('a bundle key is not a key with a backup mode', () => {
   test('extraModeTiersOf reads it as one group per mode, not as Hysteria + REALITY', async () => {
     const w = await world({ aLoad: 1, bLoad: 50 });
