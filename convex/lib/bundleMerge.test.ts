@@ -87,7 +87,13 @@ describe('mergeBundleBodies: Mihomo / Clash', () => {
       ['⚡ REALITY', 'url-test'],
       ['Proxy', 'select'],
     ]);
-    expect(groups[0]).toMatchObject({ proxies: ['⚡ WebSocket', '⚡ REALITY'], lazy: true });
+    expect(groups[0]).toMatchObject({
+      proxies: ['⚡ WebSocket', '⚡ REALITY'],
+      lazy: true,
+      // Checked where and as often as the modes' own groups.
+      url: 'https://t.example',
+      interval: 300,
+    });
     expect(groups[1]!.proxies).toEqual(['via CDN 1', 'via CDN 2']);
     expect(groups[2]!.proxies).toEqual(['via Somewhere']);
     expect(groups[3]!.proxies).toEqual([

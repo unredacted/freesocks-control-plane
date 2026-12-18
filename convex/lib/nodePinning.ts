@@ -85,7 +85,8 @@ export function splitPanelRemark(
 ): { node: string; entry: string } | null {
   const fcp = ADDRESS_REMARK_RE.exec(remark);
   if (fcp) {
-    const [, node, entry] = fcp;
+    const node = fcp[1]!;
+    const entry = fcp[2]!;
     const owned = serverName
       ? entry.toLowerCase() === serverName.toLowerCase() || entry === remarkTag(serverName)
       : DOTTED_HOST_RE.test(entry) || REMARK_TAG_RE.test(entry);
@@ -264,7 +265,7 @@ export function pinSubscriptionToNode(
     // No identifiable node — serve verbatim, nothing to pin.
     if (byNode.size === 0) return { content, node: null };
     // Exactly one node: the body IS that node's; report it, content verbatim.
-    if (byNode.size === 1) return { content, node: [...byNode.keys()][0] };
+    if (byNode.size === 1) return { content, node: [...byNode.keys()][0]! };
 
     const chosen = pickNode(pinKey, [...byNode.keys()], excludeNode, servable);
     if (!chosen) return { content, node: null };
@@ -503,7 +504,7 @@ function pinSingboxConfig(
 
   const byNode = groupByNode(outbounds, 'tag');
   if (!byNode || byNode.size === 0) return null;
-  if (byNode.size === 1) return { node: [...byNode.keys()][0] };
+  if (byNode.size === 1) return { node: [...byNode.keys()][0]! };
 
   const pick = chooseAndDrop(byNode, pinKey, excludeNode, servable);
   if (!pick) return null;
@@ -560,7 +561,7 @@ function pinClashConfig(
 
   const byNode = groupByNode(proxies, 'name');
   if (!byNode || byNode.size === 0) return null;
-  if (byNode.size === 1) return { node: [...byNode.keys()][0] };
+  if (byNode.size === 1) return { node: [...byNode.keys()][0]! };
 
   const pick = chooseAndDrop(byNode, pinKey, excludeNode, servable);
   if (!pick) return null;
