@@ -218,6 +218,8 @@ export const resolveIssueTarget = internalQuery({
     // A bundle mode only: the member's country order of modes
     // (countryExits.modeOrderForIssue), which decides its main group.
     preferredModes: v.optional(v.array(v.string())),
+    // A bundle mode only: the member modes it leaves out in the member's country.
+    leaveOutModes: v.optional(v.array(v.string())),
   },
   handler: async (
     ctx,
@@ -231,6 +233,7 @@ export const resolveIssueTarget = internalQuery({
       rand,
       tierId,
       preferredModes,
+      leaveOutModes,
     },
   ) => {
     // A bundle ("Automatic") has no pool: its key takes one group per member
@@ -248,6 +251,7 @@ export const resolveIssueTarget = internalQuery({
         rand: typeof rand === 'number' ? () => rand : undefined,
         tierId: tierId ?? null,
         preferred: preferredModes ?? null,
+        leaveOut: leaveOutModes ?? [],
       });
       return {
         placement: b.placement,

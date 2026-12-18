@@ -18,6 +18,7 @@ import { collectLocationCapableServers } from './locations';
 import { healthFresh, healthOf } from './serverLoad';
 import { byFamilyThenOrder, resolveModeCatalog } from './connectionModes';
 import { resolveCensoredCountries } from './censoredCountries';
+import { withBundleCells } from './modeSuggestion';
 import { computeLocationLoad, HEALTH_FRESH_MS, type LoadBand } from './loadBands';
 
 export type { LoadBand };
@@ -369,8 +370,14 @@ export async function resolvePublicStatusPage(db: DatabaseReader): Promise<Publi
       modes: columns.map((m) => ({ id: m.id, label: m.label })),
       rows: listedCensorshipRows(cfg.censorshipRows, censored.codes).map((r) => ({
         ...r,
+        // A bundle's column ("Automatic") shows the best of its members' cells.
         cells: Object.fromEntries(
-          Object.entries(r.cells).filter(([modeId]) => columnIds.has(modeId)),
+          Object.entries(
+            withBundleCells(
+              r.cells,
+              columns.map((m) => ({ id: m.id, bundle: m.bundleModeSlugs })),
+            ),
+          ).filter(([modeId]) => columnIds.has(modeId)),
         ),
       })),
     },

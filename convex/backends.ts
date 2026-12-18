@@ -806,7 +806,7 @@ export const fetchSubscriptionContent = internalAction({
             backendShortId,
             bundle.modes,
             (n) => bundle.nodeModes[n] ?? [],
-            [...(excludeNode ? [excludeNode] : []), ...rules.blocked],
+            [...(excludeNode ? [excludeNode] : []), ...(bundle.exclude ?? []), ...rules.blocked],
             (n) => !blocked.has(n) && (!servable || servable.has(n)),
           );
           if (slices.length > 0)

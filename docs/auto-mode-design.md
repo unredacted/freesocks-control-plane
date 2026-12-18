@@ -16,7 +16,12 @@
 > cached), and mirrors carrying every slice. Report attribution stays on the main mode's
 > snapshot (`lastRender`): the account page lists the main mode's connections, and a
 > report about another mode's entry stays at origin level; no `lastRenderBundle` is kept.
-> No member can land on a bundle until the switch is on.
+> PR 5 (member UX): the switch is on (`BUNDLE_DELIVERY_READY`); the picker says what
+> Automatic includes; the account page names modes off right now; the suggestion rule and
+> the matrix cell for a bundle; "Switch server" moves every mode
+> (`excludeBundleNodes`); the per-country leave-out (`delivery.auto.leaveOut`); and the
+> admin "Add new methods to keys" sweep (`convex/bundleKeys.ts`). The built-in
+> `freedom-auto` still ships disabled: an operator turns it on.
 
 ## Context
 

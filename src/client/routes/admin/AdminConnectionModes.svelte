@@ -141,6 +141,25 @@
     },
   }));
 
+  // A bundle mode's keys gain the member modes they lack (convex/bundleKeys.ts).
+  const refreshBundle = createMutation(() => ({
+    mutationFn: async (slug: string) => {
+      await apiClient.post(
+        '/api/v1/admin/connection-modes/refresh-bundle-keys',
+        { slug },
+        z.object({ ok: z.boolean() }),
+      );
+    },
+    onSuccess: () => {
+      toast.success('Refreshing keys', {
+        description: 'Each key gets the methods it is missing, a few at a time.',
+      });
+    },
+    onError: (err) => {
+      toast.error('Could not refresh keys', { description: apiErrorMessage(err) });
+    },
+  }));
+
   const makeDefault = createMutation(() => ({
     mutationFn: async (slug: string) => {
       await apiClient.patch(
@@ -332,6 +351,17 @@
                     <p class="text-muted-foreground text-[13px]">
                       Uses the pools of {m.bundleModeSlugs.map(nameOf).join(', ')}
                     </p>
+                    <!-- Keys get the methods available when issued; one turned on
+                         later reaches existing keys only through this. -->
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      class="w-fit"
+                      disabled={refreshBundle.isPending || !m.enabled}
+                      onclick={() => refreshBundle.mutate(m.id)}
+                    >
+                      Add new methods to keys
+                    </Button>
                   {:else if m.backends.includes('remnawave')}
                     <Link
                       href={serversPaths.pools(m.id)}

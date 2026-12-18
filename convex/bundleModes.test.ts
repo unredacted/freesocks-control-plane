@@ -17,7 +17,6 @@ import {
   type BundleCheckMode,
 } from './lib/connectionModes';
 import { bundleBackends, resolveCatalogWithAvailability } from './lib/placement';
-import { upsertSettingRow } from './appSettings';
 
 const modules = import.meta.glob('./**/*.*s');
 
@@ -118,31 +117,34 @@ async function bindPool(t: ReturnType<typeof convexTest>, slug: string, squad: s
 }
 
 describe('the seeded Automatic mode', () => {
-  test('ships dark, bundles the Freedom modes, and is never available before delivery is ready', async () => {
-    expect(BUNDLE_DELIVERY_READY).toBe(false);
+  test('ships disabled; once on, available where two of its members are', async () => {
+    expect(BUNDLE_DELIVERY_READY).toBe(true);
     const t = convexTest(schema, modules);
     await t.mutation(internal.seed.seedConnectionModes, {});
+    const seeded = await t.run(async (ctx) => (await resolveCatalogWithAvailability(ctx.db)).modes);
+    expect(seeded.find((m) => m.id === 'freedom-auto')).toMatchObject({ enabled: false });
     await t.mutation(internal.connectionModes.updateMode, { slug: 'freedom-auto', enabled: true });
     await t.mutation(internal.connectionModes.updateMode, {
       slug: 'freedom-reality',
       enabled: true,
     });
     await bindPool(t, 'freedom-ws', '11111111-2222-3333-4444-555555555555');
+    const catalog = () =>
+      t.run(async (ctx) => (await resolveCatalogWithAvailability(ctx.db)).modes);
+    // One member available: not a bundle anywhere yet.
+    expect((await catalog()).find((m) => m.id === 'freedom-auto')!.availableBackends).toEqual([]);
     await bindPool(t, 'freedom-reality', '11111111-2222-3333-4444-666666666666');
-    const modes = await t.run(async (ctx) => (await resolveCatalogWithAvailability(ctx.db)).modes);
-    const auto = modes.find((m) => m.id === 'freedom-auto')!;
-    expect(auto).toMatchObject({
+    const modes = await catalog();
+    expect(modes.find((m) => m.id === 'freedom-auto')).toMatchObject({
       enabled: true,
       family: 'freedom',
       deliveryStyle: 'url',
       bundleModeSlugs: ['freedom-ws', 'freedom-reality', 'freedom-xhttp'],
-      availableBackends: [],
+      availableBackends: ['remnawave'],
     });
-    // Its members are available on their own; the bundle is not, yet.
-    expect(modes.find((m) => m.id === 'freedom-ws')!.availableBackends).toEqual(['remnawave']);
     const pub = publicProjection(modes);
     expect(pub.find((m) => m.id === 'freedom-auto')).toMatchObject({
-      available: false,
+      available: true,
       bundle: ['freedom-ws', 'freedom-reality', 'freedom-xhttp'],
     });
     // A plain mode carries no bundle field.
@@ -303,16 +305,22 @@ describe('admin writes keep every bundle valid', () => {
   });
 });
 
-describe('a bundle before delivery is ready', () => {
-  async function enabledAuto() {
+describe('a bundle once delivery is ready', () => {
+  async function availableAuto() {
     const t = convexTest(schema, modules);
     await t.mutation(internal.seed.seedConnectionModes, {});
     await t.mutation(internal.connectionModes.updateMode, { slug: 'freedom-auto', enabled: true });
+    await t.mutation(internal.connectionModes.updateMode, {
+      slug: 'freedom-reality',
+      enabled: true,
+    });
+    await bindPool(t, 'freedom-ws', '11111111-2222-3333-4444-555555555555');
+    await bindPool(t, 'freedom-reality', '11111111-2222-3333-4444-666666666666');
     return t;
   }
 
-  test('a member cannot pick it, even while no mode is available (bring-up)', async () => {
-    const t = await enabledAuto();
+  test('a member can pick it', async () => {
+    const t = await availableAuto();
     const userId = await t.run(async (ctx) => {
       const now = Date.now();
       const tierId = await ctx.db.insert('tiers', {
@@ -337,31 +345,16 @@ describe('a bundle before delivery is ready', () => {
         userId,
         modeId: 'freedom-auto',
       }),
-    ).toEqual({ ok: false, code: 'unavailable' });
-    // A plain mode is still accepted during bring-up.
-    expect(
-      await t.query(internal.connectionModes.validateMemberChoice, {
-        userId,
-        modeId: 'freedom-ws',
-      }),
-    ).toEqual({ ok: true, modeId: 'freedom-ws' });
+    ).toEqual({ ok: true, modeId: 'freedom-auto' });
   });
 
-  test('it is never the default, and cannot be made one', async () => {
-    const t = await enabledAuto();
-    await expect(
-      t.mutation(internal.connectionModes.updateMode, { slug: 'freedom-auto', makeDefault: true }),
-    ).rejects.toThrow(/cannot be the default/);
-    // Even a stored pointer, and with every plain mode off, never lands on it.
-    await t.mutation(internal.connectionModes.updateMode, { slug: 'freedom-ws', enabled: false });
+  test('it can be made the default', async () => {
+    const t = await availableAuto();
     await t.mutation(internal.connectionModes.updateMode, {
-      slug: 'privacy-reality',
-      enabled: false,
+      slug: 'freedom-auto',
+      makeDefault: true,
     });
-    await t.run((ctx) =>
-      upsertSettingRow(ctx, 'connectionMode.default', JSON.stringify('freedom-auto')),
-    );
     const { modes } = await t.run((ctx) => resolveModeCatalog(ctx.db));
-    expect(modes.find((m) => m.isDefault)?.id).not.toBe('freedom-auto');
+    expect(modes.find((m) => m.isDefault)?.id).toBe('freedom-auto');
   });
 });

@@ -98,7 +98,7 @@ export const pinRules = internalQuery({
   ): Promise<{
     blocked: string[];
     servable: string[] | null;
-    bundle?: { modes: string[]; nodeModes: Record<string, string[]> };
+    bundle?: { modes: string[]; nodeModes: Record<string, string[]>; exclude: string[] };
   }> => {
     const blocked = await blockedNamesOf(ctx, backendServerId);
     const sub = await keyOf(ctx.db, backendServerId, backendShortId);
@@ -109,7 +109,12 @@ export const pinRules = internalQuery({
       return {
         blocked,
         servable: edge,
-        bundle: { modes: bundleModes, nodeModes: await nodeModesOf(ctx.db, backendServerId) },
+        bundle: {
+          modes: bundleModes,
+          nodeModes: await nodeModesOf(ctx.db, backendServerId),
+          // The other modes' nodes "Switch server" moved the key off.
+          exclude: sub.excludeBundleNodes ?? [],
+        },
       };
     const tiers = await extraModeTiersOf(ctx.db, sub);
     if (!tiers) return { blocked, servable: edge };

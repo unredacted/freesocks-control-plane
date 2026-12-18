@@ -722,16 +722,33 @@ How a placement is chosen for Remnawave (all Remnawave-local, under
   every backend the bundle does; the bundle itself is URL-delivered with no backup. Every
   write that could break a bundle is checked against it, and deleting a member drops it
   from the bundle unless the bundle would then break. A bundle is available where at
-  least two of its members are, but only once bundle delivery is ready
-  (`BUNDLE_DELIVERY_READY`, off). A key of it issues through `lib/bundleIssue.ts`: the main
-  group is the first available member mode in the member's country order
-  (`delivery.country.modes`, read by `countryExits.modeOrderForIssue` at issuance and at
-  an in-place switch), picked by node load and location as usual; every other available
-  member mode adds its group on THAT backend server, and one with no group there is left
-  out. The pair goes out as the usual `placementSet`, so every writer above keeps it. A
+  least two of its members are (`BUNDLE_DELIVERY_READY`, on). A key of it issues through
+  `lib/bundleIssue.ts`: the main group is the first available member mode in the member's
+  country order (`delivery.country.modes`, read by `countryExits.modeOrderForIssue` at
+  issuance, at an in-place switch and at "Switch server"), picked by node load and
+  location as usual; every other available member mode adds its group on THAT backend
+  server, and one with no group there is left out. A member mode the operator leaves out
+  in the member's country (`delivery.auto.leaveOut`, Admin → Connection modes → Country
+  preferences → "Automatic leaves out") gets no group, unless that would leave none. A mode
+  that becomes available after a key was issued reaches it only through Admin →
+  Connection modes → "Add new methods to keys" (`bundleKeys.ts`: every key of the bundle,
+  a page at a time, spaced out, under the member's issuance lock, gains a group of each
+  member mode it lacks on its own backend server, in place; nothing it has is taken, and
+  a PATCH that fails restores the set; audited `admin.connection_mode.bundle_refresh`). The pair goes out as the usual `placementSet`, so every writer above keeps it. A
   bundle key is never read as a key with a backup mode (`extraModeTiersOf` is null for a
-  mode with no `fallbackModeSlug`). While delivery is not ready a bundle key gets its main
-  group alone.
+  mode with no `fallbackModeSlug`). With delivery not ready (the switch off) a bundle key
+  gets its main group alone. "Switch server" moves every mode: besides `excludeNode`, the
+  other modes' pinned nodes go to `subscriptions.excludeBundleNodes`, kept out of those
+  modes' next pick (`pinRules` `bundle.exclude`). The account view names the bundle key's
+  modes no node serves right now (`subscription.bundleUnavailable`,
+  lib/bundleDelivery.ts `bundleUnavailableOf`: no live node out of maintenance serves it),
+  and the page says the app uses the others meanwhile.
+
+  Suggestion (lib/modeSuggestion.ts): in a censored country an available bundle is
+  suggested, judged by the best cell among its members (`withBundleCells`, also shown in
+  the status page's matrix column for it), first at an equal cell; the operator's list
+  for the country still wins. The picker shows what it includes and, for apps that show a
+  plain list, "If one stops working, pick another in your app."
 
   Delivery of a bundle key (docs/auto-mode-design.md): `freedomDelivery.pinRules` names
   its modes (`lib/bundleDelivery.ts` `bundleModesOf`: the groups' modes, main first) and
