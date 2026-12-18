@@ -557,7 +557,10 @@ How a placement is chosen for Remnawave (all Remnawave-local, under
   never read for is unknown, not empty, so a fresh deploy is not locked out; a
   failed group read keeps the last count. An enabled, bound mode whose pool has
   no node is not offered, not suggested, and refused as a member's choice; the
-  re-issue gate treats it like an unbound one.
+  re-issue gate treats it like an unbound one. A bundle ("Automatic") has no
+  pool, so it is never served on its own: the gate and the "Switch server" view
+  judge it by its members (`remnawaveUsable`: usable while at least two of its
+  member modes are, the same rule as its availability).
 - **The effective default.** The configured default while it is available;
   otherwise the first available mode in the same family, then in catalog
   order; with nothing available (bring-up) it stays the configured one. A

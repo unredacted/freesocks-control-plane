@@ -16,7 +16,14 @@
 import type { DatabaseReader } from '../_generated/server';
 import { keyCountsOf } from './serverLoad';
 import { serverAllowsTier } from './locationAccess';
-import { DEFAULT_CONNECTION_MODE, effectiveDefaultId, resolveModeCatalog } from './connectionModes';
+import {
+  BUNDLE_DELIVERY_READY,
+  DEFAULT_CONNECTION_MODE,
+  MIN_BUNDLE_MEMBERS,
+  effectiveDefaultId,
+  resolveModeCatalog,
+  type ConnectionMode,
+} from './connectionModes';
 
 /** Fail-safe parse of a stored mode group pool: a JSON array of non-empty strings,
  *  de-duplicated in declaration order; anything else resolves to []. */
@@ -171,8 +178,11 @@ export async function resolveServedModeIds(db: DatabaseReader): Promise<Set<stri
   return served;
 }
 
-/** The mode a key with no explicit choice issues into: the configured default
- *  while it can be served here, else the next servable mode (`effectiveDefaultId`). */
+/** The mode whose POOL a key with no explicit choice issues into: the
+ *  configured default while it can be served here, else the next servable mode
+ *  (`effectiveDefaultId`). A bundle has no pool, so it is never this slug: a
+ *  bundle default is issued by connectionModes.resolveIssueTarget, and the
+ *  re-issue gate judges it by its members (`remnawaveUsable`). */
 async function resolveIssueDefaultSlug(db: DatabaseReader): Promise<string> {
   const { modes } = await resolveModeCatalog(db);
   const served = await resolveServedModeIds(db);
@@ -281,17 +291,53 @@ export async function remnawaveEffectiveGate(
   modeId: string | null,
 ): Promise<{ blocked: boolean }> {
   const { modes } = await resolveModeCatalog(db);
-  const enabled = new Set(modes.filter((m) => m.enabled).map((m) => m.id));
   // Usable = enabled AND bound with a node in the pool: a pool that lost its
-  // last node is as unusable as an unbound one.
-  const served = await resolveServedModeIds(db);
-  const usable = (id: string) => enabled.has(id) && served.has(id);
+  // last node is as unusable as an unbound one. A bundle by its members.
+  const usable = remnawaveUsable(modes, await resolveServedModeIds(db));
 
-  const effective = modeId ?? (await resolveIssueDefaultSlug(db));
+  const effective =
+    modeId ?? effectiveDefaultId(modes, (m) => usable(m.id)) ?? DEFAULT_CONNECTION_MODE;
   if (usable(effective)) return { blocked: false };
   // Some OTHER mode is usable → refuse rather than downgrade.
-  const alternativeExists = [...enabled].some((id) => id !== effective && usable(id));
+  const alternativeExists = modes.some((m) => m.id !== effective && usable(m.id));
   return { blocked: alternativeExists };
+}
+
+/**
+ * Which modes a key can issue into on Remnawave (pure). A plain mode: enabled
+ * and served (`resolveServedModeIds`). A bundle has no pool, so no
+ * `modePlacements` row and never a served slug of its own: it is usable when
+ * it is enabled and at least MIN_BUNDLE_MEMBERS of its member modes are (the
+ * availability rule, lib/placement.ts `bundleBackends`), and never while
+ * BUNDLE_DELIVERY_READY is off.
+ */
+export function remnawaveUsable(
+  modes: readonly Pick<ConnectionMode, 'id' | 'enabled' | 'backends' | 'bundleModeSlugs'>[],
+  served: ReadonlySet<string>,
+  ready: boolean = BUNDLE_DELIVERY_READY,
+): (id: string) => boolean {
+  const byId = new Map(modes.map((m) => [m.id, m]));
+  const single = (id: string) => {
+    const m = byId.get(id);
+    return (
+      !!m &&
+      m.bundleModeSlugs.length === 0 &&
+      m.enabled &&
+      m.backends.includes('remnawave') &&
+      served.has(id)
+    );
+  };
+  return (id) => {
+    const m = byId.get(id);
+    if (!m) return false;
+    if (m.bundleModeSlugs.length === 0) return single(id);
+    return (
+      ready &&
+      m.enabled &&
+      m.backends.includes('remnawave') &&
+      m.bundleModeSlugs.filter(single).length >= MIN_BUNDLE_MEMBERS
+    );
+  };
 }
 
 // Same UUID shape the admin placement editor enforces client-side
