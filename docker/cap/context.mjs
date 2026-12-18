@@ -13,8 +13,16 @@ export function getClientIp(request, server) {
 export const setVisitorSalt = () => {};
 export const maskIp = () => '';
 
+// Cap 4.1.1: upstream hashes salt, address, user agent and language into a
+// per-visitor id ("network browser") for account protection and its events.
+// Here it is always empty: no visitor id is derived from a request.
+export const networkBrowser = () => '';
+
 const blank = {
   fp: '',
+  // Cap 4.1.1 keys its per-visitor velocity and account counters on `nb`:
+  // empty, like `fp` before it, so every visitor shares one bucket.
+  nb: '',
   country: '',
   asn: 0,
   asn_org: '',
