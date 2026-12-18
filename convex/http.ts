@@ -26,8 +26,9 @@ import { storedCountry, suggestionCountry, type CountryFields } from './lib/memb
 import { needsStoredCountry, nothingDue, planDelivery } from './lib/deliveryStamp';
 import { startAccountView } from './account';
 import { isOwnExit } from './lib/ownExits';
+import { relayReportMarkKey } from './lib/relayReportMark';
 import { registerServerRoutes } from './httpServers';
-import { hmacSha256Hex, timingSafeEqual } from './lib/crypto';
+import { timingSafeEqual } from './lib/crypto';
 import { sanitizeConnectionChoice, sanitizeConnectionEntry } from './edgeAttribution';
 import {
   deliverBody,
@@ -62,6 +63,7 @@ import {
 } from './lib/siteImage';
 import { detectedFromHeaders, sanitizeSubmitted } from './lib/issueTelemetry';
 import { isReportIssueReason } from '../src/shared/contracts/issueReasons';
+import { parseAccountDeleteRequest } from '../src/shared/contracts/accountDelete';
 import { sha256Hex } from './lib/crypto';
 import { requestWasSealed, sealed, sealedRequiredResponse } from './lib/hpke';
 import { readLiveEpoch } from './lib/hpkeServer';
@@ -2244,10 +2246,7 @@ http.route({
     // window, so a report either side of an aligned bucket edge cannot count
     // twice. The member id never reaches the mark row or the telemetry row.
     // No pepper configured → no key → the mutation fails CLOSED (weight 0).
-    const markPepper = process.env.EDGE_MARK_PEPPER || process.env.IP_HASH_SALT || '';
-    const markKey = markPepper
-      ? await hmacSha256Hex(markPepper, `relay-mark:${member.userId}`)
-      : null;
+    const markKey = await relayReportMarkKey(member.userId);
     const diagCfg = await ctx.runQuery(internal.issueReports.getConfig, {});
     const telemetry = sanitizeSubmitted(diagCfg, body.telemetry);
     // Same consent gate as switch-server: no consented payload, no header reads.
@@ -2341,6 +2340,66 @@ http.route({
     } catch (err) {
       return convexError(err);
     }
+  }),
+});
+
+// Delete the member's own account (convex/accountDeletion.ts, docs/privacy.md §
+// "Deleting an account"): the FCP account, the backend users, the S3 mirrors and
+// every row tied to it. As deliberate as rotating the account number: a member
+// session signed in within the last few minutes (never a token, so a delegated
+// token cannot delete the account it acts for), PoP-signed, a fixed confirm
+// string the SPA sends only after the member typed the confirm word, and an
+// explicit acknowledgement when a paid membership is still current. The account
+// is locked and signed out in this request; the backend work then runs (and is
+// retried) in the background, before any local row is removed.
+//
+// Intentionally UNSEALED (no envelope.ts policy entry; `sealed()` passes the
+// plaintext through): the body is the fixed confirm string and a boolean, the
+// answer `{ ok }` or an error code. Listed in convex/sealedRoutePolicy.test.ts.
+http.route({
+  path: '/api/v1/account/delete',
+  method: 'POST',
+  handler: sealed(async (ctx, req) => {
+    const member = await resolveMember(ctx, req, { recentSession: true });
+    if (!member?.sid) return recentMemberSessionRequired();
+    const rl = await ctx.runMutation(internal.rateLimits.enforce, {
+      policyKey: 'account.delete',
+      subject: member.userId,
+    });
+    if (!rl.allowed) {
+      return errorJson(
+        'rate_limit.exceeded',
+        'Too many attempts. Please wait and try again.',
+        429,
+        {
+          retryAfterMs: rl.retryAfterMs,
+        },
+      );
+    }
+    const parsed = parseAccountDeleteRequest(await readJson<unknown>(req));
+    if (!parsed) {
+      return errorJson('validation', 'Confirm the deletion to continue.', 400);
+    }
+    const result = await ctx.runMutation(internal.accountDeletion.request, {
+      userId: member.userId,
+      acknowledgePaidMembership: parsed.acknowledgePaidMembership,
+      requestId: newRequestId(),
+    });
+    if (!result.ok) {
+      if (result.code === 'account.delete_paid_membership') {
+        return errorJson(result.code, 'This account has a paid membership.', 409, {
+          membershipExpiresAt: result.membershipExpiresAt,
+        });
+      }
+      return errorJson('auth.unauthenticated', 'Authentication required', 401);
+    }
+    // Every session was deleted with the request; clear this browser's cookie too.
+    const cookie = buildSetCookie(MEMBER_COOKIE, '', {
+      maxAge: 0,
+      sameSite: 'Lax',
+      secure: secureCookies(),
+    });
+    return json({ ok: true }, 200, { 'set-cookie': cookie });
   }),
 });
 
