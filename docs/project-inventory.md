@@ -194,14 +194,14 @@ report new issues via [`SECURITY.md`](../SECURITY.md).)
   (an "effective admin" = active + ≥1 passkey; neither op may drop that count to zero).
   Deactivation is enforced everywhere: `resolveAdmin` re-checks the bound admin's `isActive` on
   **every request** (and the login verify path refuses), so a disabled admin loses access
-  immediately rather than at session-TTL. `convex/webauthn.ts` (`"use node"`) + `convex/admins.ts`. **Live.**
+  immediately rather than at session-TTL. `convex/webauthn.ts` (V8 runtime) + `convex/admins.ts`. **Live.**
 - **Member passkeys (opt-in)**: a member can additionally register WebAuthn passkeys as a
   convenience login (`POST /api/v1/auth/passkey/authenticate/*` also mints the normal
   `fs_session`); the account number remains the ONLY recovery credential, so losing every
   passkey costs nothing. Separate member-scoped tables (`memberPasskeyCredentials` +
   challenge tables with their own retention sweeps) keep the realms isolated from admin
   WebAuthn; RP display name via `WEBAUTHN_RP_NAME_MEMBER`. `convex/memberWebauthn.ts`
-  (`"use node"`) + `convex/memberPasskeys.ts`; UI `PasskeyManager.svelte` (Account →
+  (V8 runtime) + `convex/memberPasskeys.ts`; UI `PasskeyManager.svelte` (Account →
   Security + sign-up). **Live.**
 - **`fsv1_` API tokens** (services): SHA-256-hashed, scoped (`SCOPE_GROUPS.member|admin` in
   `src/shared/contracts/scopes.ts`, incl. `admin:status:read`), optional expiry,

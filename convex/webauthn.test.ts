@@ -1,4 +1,3 @@
-// @vitest-environment node
 /// <reference types="vite/client" />
 import { convexTest } from 'convex-test';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
@@ -16,13 +15,21 @@ import { internal } from './_generated/api';
 import type { Id } from './_generated/dataModel';
 import { hmacSha256Hex, sha256Hex } from './lib/crypto';
 import { verifyRegistrationResponse } from '@simplewebauthn/server';
+import { passkeyChallenge } from '../src/shared/crypto/pop';
+import {
+  COSE_ALG,
+  createSoftAuthenticator,
+  tamperSignature,
+} from '../tests/fixtures/softAuthenticator';
 
-// Keep the real assertion verifier for signed fixtures. Registration uses a mock.
+// The real verifiers by default (signed fixtures, the software authenticator);
+// a test that only exercises the post-verify logic overrides one call with
+// mockResolvedValueOnce.
 vi.mock('@simplewebauthn/server', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@simplewebauthn/server')>();
   return {
     ...actual,
-    verifyRegistrationResponse: vi.fn(),
+    verifyRegistrationResponse: vi.fn(actual.verifyRegistrationResponse),
     verifyAuthenticationResponse: vi.fn(actual.verifyAuthenticationResponse),
   };
 });
@@ -179,7 +186,7 @@ describe('registerBootstrapVerify', () => {
       });
       return id;
     });
-    vi.mocked(verifyRegistrationResponse).mockResolvedValue({
+    vi.mocked(verifyRegistrationResponse).mockResolvedValueOnce({
       verified: true,
       registrationInfo: {
         credential: {
@@ -769,3 +776,95 @@ describe('registerInviteOptions / registerInviteVerify (invite gating)', () => {
 // cookie) requires a real or virtual authenticator and belongs in an e2e
 // browser test, not convex-test.
 test.todo('e2e: full passkey registration + authentication happy-path with a real authenticator');
+
+describe('passkey ceremonies run in V8', () => {
+  // Vitest's edge-runtime environment still defines Buffer, so the tests above
+  // would pass with a Node global back in these modules; Convex's isolate has no
+  // Buffer, and `"use node"` would move them back into the backend's process.
+  const sources = import.meta.glob<string>(['./webauthn.ts', './memberWebauthn.ts'], {
+    query: '?raw',
+    import: 'default',
+    eager: true,
+  });
+
+  test.each(['./webauthn.ts', './memberWebauthn.ts'])('%s has no "use node" and no Buffer', (f) => {
+    const src = sources[f]!;
+    expect(src).toBeTruthy();
+    expect(src).not.toMatch(/^\s*['"]use node['"]/m);
+    expect(src).not.toMatch(/\bBuffer\s*\./);
+  });
+});
+
+describe('real passkeys (software authenticator, real verifier)', () => {
+  const ORIGIN = 'http://localhost:5173';
+
+  test.each(['ES256', 'RS256', 'EdDSA'] as const)(
+    '%s: none-attestation bootstrap, sign-in bumps the counter, a tampered signature is refused',
+    async (alg) => {
+      vi.stubEnv('ADMIN_SESSION_SIGNING_KEY', 'test-admin-signing-key');
+      const t = convexTest(schema, modules);
+      const authenticator = await createSoftAuthenticator(alg);
+
+      const { options, adminId } = await t.action(internal.webauthn.registerBootstrapOptions, {
+        bootstrapSecret: 'correct-secret',
+        username: 'first',
+      });
+      expect(options.pubKeyCredParams.map((p) => p.alg)).toContain(COSE_ALG[alg]);
+      expect(options.attestation).toBe('none');
+      await expect(
+        t.action(internal.webauthn.registerBootstrapVerify, {
+          bootstrapSecret: 'correct-secret',
+          adminId,
+          response: await authenticator.register(options, ORIGIN),
+          deviceLabel: 'Soft key',
+        }),
+      ).resolves.toEqual({ ok: true });
+      const stored = async () =>
+        t.run(async (ctx) =>
+          (await ctx.db.query('passkeyCredentials').collect()).find(
+            (c) => c.credentialId === authenticator.credentialId,
+          ),
+        );
+      // Stored as the authenticator's COSE key in standard base64, counter 0.
+      expect(await stored()).toMatchObject({
+        adminUserId: adminId,
+        publicKey: authenticator.cosePublicKeyBase64,
+        counter: 0,
+        deviceLabel: 'Soft key',
+      });
+
+      const signIn = async (tamper = false) => {
+        const { options, challengeId } = await t.action(internal.webauthn.authenticateOptions, {});
+        const challenge = await passkeyChallenge(
+          'admin',
+          options.challenge,
+          binding.popPublicKey,
+          binding.popAlg,
+        );
+        const response = await authenticator.assert(challenge, 'localhost', ORIGIN);
+        return t.action(internal.webauthn.authenticateVerify, {
+          ...binding,
+          challengeId,
+          response: tamper ? tamperSignature(response) : response,
+        });
+      };
+      const adminSessions = () =>
+        t.run(async (ctx) =>
+          (await ctx.db.query('sessions').collect()).filter((s) => s.kind === 'admin'),
+        );
+
+      await expect(signIn(true)).rejects.toThrow();
+      expect(await adminSessions()).toHaveLength(0);
+      expect((await stored())?.counter).toBe(0);
+
+      const first = await signIn();
+      expect(first).toMatchObject({ ok: true, username: 'first' });
+      const afterFirst = authenticator.nextCounter - 1;
+      expect((await stored())?.counter).toBe(afterFirst);
+
+      await signIn();
+      expect((await stored())?.counter).toBe(afterFirst + 1);
+      expect(await adminSessions()).toHaveLength(2);
+    },
+  );
+});

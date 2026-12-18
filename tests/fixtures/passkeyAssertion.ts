@@ -1,5 +1,7 @@
 // Fixed localhost WebAuthn assertions made by one disposable Ed25519 credential.
 // Each signs a different realm and PoP key. Only public test material is retained.
+import { isoBase64URL } from '@simplewebauthn/server/helpers';
+
 export const passkeyNonce = 'DHvoU78fFHJPJjqrp2t6qHByTnHLT9--F6aEyH8l2q8';
 export const credentialPublicKey = 'pAEBAycgBiFYILH4d73HEJgvt+S6Gh6acI+wkELKGQNShVvX74gss73x';
 export const passkeyExamples = {
@@ -24,13 +26,13 @@ export const passkeyExamples = {
 
 export function signedAssertion(realm: keyof typeof passkeyExamples) {
   const { challenge, signature } = passkeyExamples[realm];
-  const clientDataJSON = Buffer.from(
+  const clientDataJSON = isoBase64URL.fromUTF8String(
     JSON.stringify({
       type: 'webauthn.get',
       challenge,
       origin: 'http://localhost:5173',
     }),
-  ).toString('base64url');
+  );
   return {
     id: 'cred-1',
     rawId: 'cred-1',
