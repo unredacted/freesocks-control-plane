@@ -14,7 +14,8 @@ import { posix } from 'node:path';
 // What the overlay does, in order: (1-3) no request event is ever recorded,
 // (4) the request context carries no visitor data, (5) account protection
 // stays off whatever the dashboard says, (6) the browser signal script loses
-// every device trait.
+// every device trait, (7) nothing calls home while start.mjs sets
+// CAP_UPDATE_CHECK=off.
 //
 // Every check reads code only: codeOnly() blanks comments and the contents of
 // string, template and regex literals (same length, so indexes line up with
@@ -358,6 +359,54 @@ if (
   left[0][2].split(',').some((pair) => !SIGNALS_KEPT.includes(pair.split(':')[0]))
 ) {
   fail(`${signalsPath} still collects a dropped browser signal`);
+}
+
+// 7. Cap calls home (updates.trycap.dev) from two modules only: the update
+// check and, from 4.1.1, the error reports. start.mjs sets CAP_UPDATE_CHECK=off;
+// each sender must stand down on it before anything else, and no other module
+// may name the host.
+const HOME = 'updates.trycap.dev';
+const senders = { 'src/update-check.js': null, 'src/error-reports.js': null };
+for (const { path: p, text, code: c } of sources) {
+  if (p in senders) senders[p] = c;
+  else if (text.includes(HOME)) fail(`${p} calls ${HOME}, which has not been reviewed`);
+}
+const offSwitch = /\(\s*\)\s*=>\s*falsy\s*\(\s*process\.env\.CAP_UPDATE_CHECK\s*\)/;
+const firstStatement = (c, name, file) => {
+  const fn = exportedFunction(c, name, file);
+  return c.slice(fn.body + 1, fn.end).trimStart();
+};
+const updates = senders['src/update-check.js'];
+const reports = senders['src/error-reports.js'];
+if (!updates || !reports) fail('the update check or the error reports moved out of src/');
+if (!new RegExp(`\\bconst\\s+envDisabled\\s*=\\s*${offSwitch.source.slice(0)}`).test(updates)) {
+  fail('src/update-check.js no longer reads CAP_UPDATE_CHECK through envDisabled');
+}
+for (const name of ['sendUpdateCheck', 'sendPendingErrors']) {
+  if (
+    !/^if\s*\(\s*envDisabled\s*\(\s*\)\s*\)\s*return\b/.test(
+      firstStatement(updates, name, 'src/update-check.js'),
+    )
+  ) {
+    fail(`${name} in src/update-check.js no longer stands down when CAP_UPDATE_CHECK is off`);
+  }
+}
+if (!new RegExp(`\\bconst\\s+errorReportsEnvDisabled\\s*=\\s*${offSwitch.source}`).test(reports)) {
+  fail('src/error-reports.js no longer reads CAP_UPDATE_CHECK through errorReportsEnvDisabled');
+}
+if (
+  !/\bconst\s+enabled\s*=\s*async\s*\(\s*\)\s*=>\s*\{\s*if\s*\(\s*errorReportsEnvDisabled\s*\(\s*\)\s*\)\s*return\s+false\b/.test(
+    reports,
+  )
+) {
+  fail('src/error-reports.js no longer stands down first when CAP_UPDATE_CHECK is off');
+}
+for (const name of ['reportError', 'sendErrorReports']) {
+  const head = firstStatement(reports, name, 'src/error-reports.js');
+  const guarded =
+    /^if\s*\(\s*!\s*\(\s*await\s+enabled\s*\(\s*\)\s*\)\s*\)\s*return\b/.test(head) ||
+    /^try\s*\{\s*if\s*\(\s*!\s*\(\s*await\s+enabled\s*\(\s*\)\s*\)\s*\)\s*return\b/.test(head);
+  if (!guarded) fail(`${name} in src/error-reports.js no longer checks enabled() first`);
 }
 
 writeFileSync(path, patched);

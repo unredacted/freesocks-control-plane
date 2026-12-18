@@ -359,6 +359,17 @@ account.
   messages before loading Cap, suppressing arbitrary arguments and exception
   details. Fatal/startup failures still exit nonzero. `CAP_DISABLE_ERROR_LOGGING`
   is obsolete and can be removed from existing env files.
+- Cap calls no home server. Upstream checks for updates (with anonymous usage
+  numbers) and, from Cap 4.1.1, uploads redacted error reports (stack frames,
+  its version and an instance id) to `updates.trycap.dev`, both on by default.
+  The overlay's start script sets `CAP_UPDATE_CHECK=off` before Cap loads, so
+  neither runs whatever the dashboard or an env file says, and the image build
+  fails if either sender stops honouring that switch or another module names
+  the host.
+- Cap 4.1.1 hashes salt, address, user agent and language into a per-visitor
+  id (`networkBrowser`, `nb`) for its velocity limits and account protection.
+  The replacement context returns it empty, so every visitor shares one
+  velocity bucket, as with the visitor fingerprint before it.
 - Caddy strips client IP/geo headers on `/cap`, discards access logs and removes
   the entire `request` object from runtime logs, including proxy failures.
 - Valkey retains keys/settings, sessions and expiring challenge/token/rate-limit

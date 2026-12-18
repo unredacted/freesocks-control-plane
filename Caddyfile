@@ -179,9 +179,13 @@
 		# lands after Cap's response.
 		# img-src allows https://trycap.dev for the dashboard's logo (operator-only
 		# page, behind the fronting edge's auth); the member origin never permits
-		# it. font-src data: for any inlined dashboard fonts.
+		# it. font-src data: for any inlined dashboard fonts. base-uri 'self': from
+		# Cap 4.1.1 the dashboard page carries <base href="../"> (to /cap/) and
+		# resolves its API calls against it; with 'none' a browser drops the tag
+		# and a key's page asks /cap/keys/<id>/server/... for JSON. connect-src
+		# stays 'self': the dashboard's map tiles (tiles.openfreemap.org) do not load.
 		header {
-			Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://trycap.dev; font-src 'self' data:; connect-src 'self'; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"
+			Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://trycap.dev; font-src 'self' data:; connect-src 'self'; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'"
 			-X-Powered-By
 		}
 		uri strip_prefix /cap
