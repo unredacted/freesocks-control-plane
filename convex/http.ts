@@ -1303,12 +1303,14 @@ http.route({
         );
       // Not a delivery stamp, but the account was handed these addresses
       // (their first exposure, convex/edgeTrust.ts).
-      if (out.render)
+      if (out.render || out.otherEdgeIds?.length)
         await ctx.runMutation(internal.edgeTrust.noteExposure, {
           subscriptionId: place.subscriptionId,
-          edgeIds: [out.render.primaryEdgeId, out.render.backupEdgeId].filter(
-            (x): x is Id<'edges'> => !!x,
-          ),
+          edgeIds: [
+            out.render?.primaryEdgeId,
+            out.render?.backupEdgeId,
+            ...(out.otherEdgeIds ?? []),
+          ].filter((x): x is Id<'edges'> => !!x),
         });
       return json({
         content: out.content,
@@ -1627,7 +1629,9 @@ http.route({
       };
       // Don't cache an hwid'd response — the next device (different hwid, same
       // UA) must reach the backend too, for its own registration + enforcement.
-      const cacheable = bodyIsCacheable(at.located.source, at.sensitive) && !placeholder;
+      // A bundle key's body short of a mode is not cached (`uncached`).
+      const cacheable =
+        bodyIsCacheable(at.located.source, at.sensitive) && !placeholder && !out.uncached;
       if (!hasHwid && cacheable) {
         await ctx.runMutation(internal.subscriptions.writeContentCache, {
           subscriptionId: sub._id,
@@ -1648,6 +1652,7 @@ http.route({
         render: renderSnapshot,
         deliveryRev: place.deliveryRev,
         lane,
+        ...(out.otherEdgeIds?.length ? { otherEdgeIds: out.otherEdgeIds } : {}),
       });
       // hwid'd → `private, no-store` (device-specific); otherwise public + Vary: UA.
       // An inferred country shaped this body: it is this member's, here, now.
@@ -4895,6 +4900,29 @@ http.route({
           family: typeof body.family === 'string' ? body.family : '',
           actorAdminId: admin.adminUserId,
         } as never),
+      );
+    } catch (err) {
+      return adminError(err);
+    }
+  }),
+});
+
+// Refresh a bundle mode's keys ("Automatic", convex/bundleKeys.ts): every key
+// gains a group of each member mode it lacks and its backend now offers.
+// Before the per-mode prefix routes so the path is never read as a mode slug.
+http.route({
+  path: '/api/v1/admin/connection-modes/refresh-bundle-keys',
+  method: 'POST',
+  handler: guard(async (ctx, req) => {
+    const admin = await resolveAdmin(ctx, req, 'admin:settings:write');
+    if (!admin) return ADMIN_UNAUTH();
+    const body = await readJson<Record<string, unknown>>(req);
+    try {
+      return json(
+        await ctx.runMutation(internal.bundleKeys.start, {
+          slug: typeof body.slug === 'string' ? body.slug : '',
+          actorAdminId: admin.adminUserId,
+        }),
       );
     } catch (err) {
       return adminError(err);

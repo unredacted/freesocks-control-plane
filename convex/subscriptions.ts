@@ -40,6 +40,7 @@ import { carriedCountry, onPlacementChanged, resolveMemberCountryConfig } from '
 import { memberFamilyOf, modesOfPlacement } from './lib/memberFamily';
 import { bumpCountryKeysForRow } from './lib/countryKeyCounts';
 import { bumpNodeKeysForRow } from './lib/nodeKeyCounts';
+import { poolFromConfig } from './lib/remnawavePlacement';
 import { memberLaneOfUser } from './edgeLanes';
 import { noteExposures } from './edgeTrust';
 import { needsStoredCountry, planDelivery, revCurrent } from './lib/deliveryStamp';
@@ -409,10 +410,16 @@ export const markDelivered = internalMutation({
     deliveryRev: v.optional(v.number()),
     /** The account's address lane the request rendered (or found the body) under. */
     lane: v.optional(v.union(v.literal('open'), v.literal('trusted'), v.null())),
+    /** A bundle key's other slices' edges, handed out beside `render`'s. */
+    otherEdgeIds: v.optional(v.array(v.id('edges'))),
   },
-  handler: async (ctx, { subscriptionId, ...facts }) => {
+  handler: async (ctx, { subscriptionId, otherEdgeIds, ...facts }) => {
     const sub = await ctx.db.get(subscriptionId);
     if (!sub) return null;
+    // Recorded on every delivery that carries them: their snapshots are not
+    // stored, so no "same as before" check can skip them (each is one indexed
+    // read once known, convex/edgeTrust.ts).
+    if (otherEdgeIds?.length) await noteExposures(ctx, sub.userId, otherEdgeIds, Date.now());
     const now = Date.now();
     // What is due is decided by one pure plan (lib/deliveryStamp.ts), which the
     // route also evaluates first so a poll with nothing due never calls here.
@@ -531,6 +538,43 @@ export const recordPinnedNode = internalMutation({
 });
 
 /**
+ * Record the node each OTHER mode of a bundle key ("Automatic") was pinned to,
+ * with that mode's group on the key (docs/auto-mode-design.md). Written by the
+ * serve path beside `recordPinnedNode`; a pin whose mode has no group on the
+ * key is dropped, and a request that read an older `deliveryRev` records
+ * nothing. The key's count follows (lib/nodeKeyCounts.ts).
+ */
+export const recordBundlePins = internalMutation({
+  args: {
+    subscriptionId: v.id('subscriptions'),
+    pins: v.array(v.object({ mode: v.string(), node: v.string() })),
+    deliveryRev: v.optional(v.number()),
+  },
+  handler: async (ctx, { subscriptionId, pins, deliveryRev }) => {
+    const sub = await ctx.db.get(subscriptionId);
+    if (!sub || !revCurrent(sub, deliveryRev)) return;
+    const rows = await ctx.db
+      .query('modePlacements')
+      .withIndex('by_backend', (q) => q.eq('backend', sub.backend))
+      .collect();
+    const groupOf = (mode: string) => {
+      const pool = poolFromConfig(rows.find((r) => r.modeSlug === mode)?.config ?? '');
+      return (sub.backendExtraPlacements ?? []).find((p) => pool.includes(p)) ?? null;
+    };
+    const next = pins.flatMap((p) => {
+      const placement = groupOf(p.mode);
+      return placement ? [{ mode: p.mode, placement, node: p.node }] : [];
+    });
+    const same =
+      JSON.stringify(next) === JSON.stringify(sub.bundlePins ?? []) ||
+      (next.length === 0 && !sub.bundlePins);
+    if (same) return;
+    await ctx.db.patch(subscriptionId, { bundlePins: next.length > 0 ? next : undefined });
+    await bumpNodeKeysForRow(ctx, sub, { ...sub, bundlePins: next.length > 0 ? next : undefined });
+  },
+});
+
+/**
  * What a key should carry moved IN PLACE (its row, token and backend user
  * stay): a mode or server switch landed on the backend, or its node pin was
  * rotated. Everything stored about what it carried before goes, so the next
@@ -555,16 +599,21 @@ export async function invalidateDelivery(
   await ctx.db.patch(sub._id, {
     subCache: undefined,
     pinnedNode: undefined,
+    bundlePins: undefined,
     lastRender: undefined,
     lastRenderedEpoch: undefined,
     lastRenderedAt: undefined,
     rawContentHash: undefined,
     ...(opts.excludePin && sub.pinnedNode ? { excludeNode: sub.pinnedNode } : {}),
+    // A bundle key moves every mode off the node it was on.
+    ...(opts.excludePin && sub.bundlePins?.length
+      ? { excludeBundleNodes: sub.bundlePins.map((p) => p.node) }
+      : {}),
     deliveryRev: (sub.deliveryRev ?? 0) + 1,
     updatedAt: Date.now(),
   });
   // Unpinned, the key is on no node until its next fetch (lib/nodeKeyCounts.ts).
-  await bumpNodeKeysForRow(ctx, sub, { ...sub, pinnedNode: undefined });
+  await bumpNodeKeysForRow(ctx, sub, { ...sub, pinnedNode: undefined, bundlePins: undefined });
   // What the mirrors hold is the placement the key left: stale until rewritten.
   await invalidateCopies(ctx, sub._id, 'invalidated');
   if (opts.refreshMirrors && sub.state === 'active' && sub.subscriptionMirrors.length > 0)

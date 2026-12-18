@@ -227,6 +227,10 @@
       "title": "UDP connection unavailable right now",
       "body": "Your configuration only has the REALITY connection for now, so you stay connected. Copy your configuration again later to get the faster UDP connection back."
     },
+    "bundleUnavailable": {
+      "title": "Some ways to connect are off right now",
+      "body": "Not available right now: {modes}. Your app uses the other ways meanwhile. Copy your configuration again later to get them back."
+    },
     "appNotice": {
       "oldTitle": "One of your apps is too old to connect",
       "modeTitle": "One of your apps can't use this connection mode",
@@ -935,6 +939,8 @@
     "freedomRealityLinkBody": "For the heaviest censorship, when WebSocket won't connect. Harder to block, and it still comes as an auto-updating link.",
     "freedomAutoTitle": "Automatic",
     "freedomAutoBody": "Your app tries each way to connect and uses one that works.",
+    "bundleIncludes": "Includes {modes}.",
+    "bundleHint": "If one stops working, pick another in your app.",
     "freedomXhttpTitle": "XHTTP",
     "freedomXhttpBody": "Another way through when REALITY keeps getting cut off. Works in up-to-date Hiddify, v2rayNG, v2rayN, Throne and Clash apps. sing-box and Karing can't use it.",
     "privacyTitle": "Privacy Mode",

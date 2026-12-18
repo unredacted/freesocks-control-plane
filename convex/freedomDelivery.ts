@@ -37,6 +37,7 @@ import {
   type NodeProtection,
 } from './lib/edges/freedomDelivery';
 import { extraModeTiersOf } from './lib/extraModeNodes';
+import { bundleModesOf, nodeModesOf } from './lib/bundleDelivery';
 import { poolFromConfig } from './lib/remnawavePlacement';
 import { blockedNamesOf } from './lib/backend/nodeReads';
 import { relayForBackendNode } from './lib/edges/relayReads';
@@ -85,17 +86,36 @@ async function keyOf(
  *    mode beside their own, else, while none does, its backup mode's nodes
  *    (lib/extraModeNodes.ts). A tier no covered node is in is skipped; with
  *    none left the edge rule alone applies.
+ * A key of a bundle mode also gets `bundle`: the modes of its groups, main
+ * one first, and the modes each node serves, so the pinner cuts its body into
+ * one slice per mode (lib/bundleDelivery.ts, lib/nodePinning.ts).
  */
 export const pinRules = internalQuery({
   args: { backendServerId: v.id('backendServers'), backendShortId: v.string() },
   handler: async (
     ctx,
     { backendServerId, backendShortId },
-  ): Promise<{ blocked: string[]; servable: string[] | null }> => {
+  ): Promise<{
+    blocked: string[];
+    servable: string[] | null;
+    bundle?: { modes: string[]; nodeModes: Record<string, string[]>; exclude: string[] };
+  }> => {
     const blocked = await blockedNamesOf(ctx, backendServerId);
     const sub = await keyOf(ctx.db, backendServerId, backendShortId);
     if (!sub) return { blocked, servable: null };
     const edge = await edgeServable(ctx, backendServerId, sub);
+    const bundleModes = await bundleModesOf(ctx.db, sub);
+    if (bundleModes)
+      return {
+        blocked,
+        servable: edge,
+        bundle: {
+          modes: bundleModes,
+          nodeModes: await nodeModesOf(ctx.db, backendServerId),
+          // The other modes' nodes "Switch server" moved the key off.
+          exclude: sub.excludeBundleNodes ?? [],
+        },
+      };
     const tiers = await extraModeTiersOf(ctx.db, sub);
     if (!tiers) return { blocked, servable: edge };
     const shut = new Set(blocked);

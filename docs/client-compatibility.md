@@ -173,6 +173,25 @@ apps, so the transport's `minClientVer` must stay at 1.8.1. The member-facing wo
 (`delivery.freedomXhttpBody`) name the apps in the yes rows; take one out there when a device test
 says otherwise.
 
+## Automatic (several modes in one subscription)
+
+A key of the Automatic mode (`freedom-auto`, docs/auto-mode-design.md) carries one node's
+entries per Freedom mode it combines, merged into one body (`convex/lib/bundleMerge.ts`). What an
+app does with them depends on the body FCP serves it:
+
+| App (catalog)                                                 | Body FCP serves | With Automatic                                                                                                                                                 |
+| ------------------------------------------------------------- | --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Clash Verge Rev, FlClash, Clash Meta for Android, Clash Party | Mihomo          | switches by itself: a top `fallback` over one group per mode, in the member's order, the first mode while it answers                                           |
+| sing-box (SFA, SFI, SFM, SFL), Karing                         | sing-box        | switches by itself: a top `urltest` over every entry (fastest that answers); no XHTTP entries, as for that mode alone                                          |
+| Hiddify, v2rayNG, v2rayN, Throne, Anywhere, Shadowrocket      | share links     | a plain list, the member's first mode first: the member picks another entry when one stops working (the picker says so). In-app auto selection is not measured |
+
+The compat job's **Automatic: the merged body fails over to the next mode in the real engines**
+(`tests/compat/clients.integration.test.ts`) proves the switch in Mihomo and sing-box: a merged
+body whose FIRST mode's entries point at a closed port, run with its own default route, reaches
+the origin through the second mode; with every mode dead, nothing passes. Each engine checks the
+groups against a plain URL on the test origin (`docker/compat/origin.mjs`, port 8080), as the
+sandbox has no Internet.
+
 ## Apps too old to connect
 
 Every FreeSocks mode is VLESS. Apps on the original Clash core (Clash for Windows, ClashX, the original Clash for Android; User-Agents `clash`, `Clash/<ver>`, `ClashX/…`, `ClashforWindows/…`) have no VLESS, so the panel serves them its legacy CLASH template with no proxy, and the legacy core refuses to load it (an empty select group: "`use` or `proxies` missing"). FCP answers those apps the **app notice** instead (`docs/edges.md` § "Apps that get no connection"): a config of the same format whose only entries say the app is too old and which apps to install, and the member's account page says so for 7 days. A sing-box app at a node that serves only XHTTP gets the same kind of notice ("can't use this connection mode"). Old cores are not given another protocol: they are unmaintained since 2023.

@@ -11,6 +11,13 @@
 import { ELSEWHERE } from './memberCountry';
 
 export const COUNTRY_MODES_KEY = 'delivery.country.modes';
+/**
+ * Per country, the modes a bundle ("Automatic", docs/auto-mode-design.md)
+ * leaves out there: same shape as `delivery.country.modes`, read with
+ * `parseCountryModes`. Applied when a key is issued or refreshed, never to a
+ * key in place on its own.
+ */
+export const AUTO_LEAVE_OUT_KEY = 'delivery.auto.leaveOut';
 /** Countries the setting may hold. */
 export const MAX_COUNTRY_MODE_COUNTRIES = 64;
 /** Modes one country may list. */

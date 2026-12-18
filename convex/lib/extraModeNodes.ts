@@ -20,7 +20,12 @@ export interface ExtraModeTiers {
   backup: string[];
 }
 
-/** Null for a key not in two groups, or whose own group is no mode's. */
+/**
+ * Null for a key not in two groups, whose own group is no mode's, or whose
+ * mode names no backup mode: a key of a bundle ("Automatic",
+ * lib/bundleIssue.ts) is in several groups too, but each of its modes is
+ * served on its own nodes, never one beside another.
+ */
 export async function extraModeTiersOf(
   db: DatabaseReader,
   sub: Pick<
@@ -38,6 +43,11 @@ export async function extraModeTiersOf(
     rows.find((r) => poolFromConfig(r.config).includes(placement))?.modeSlug;
   const slug = modeOf(sub.backendPlacement);
   if (!slug) return null;
+  const own = await db
+    .query('connectionModes')
+    .withIndex('by_slug', (q) => q.eq('slug', slug))
+    .unique();
+  if (!own?.fallbackModeSlug) return null;
   const backupModes = new Set(
     sub.backendExtraPlacements.map(modeOf).filter((m): m is string => !!m),
   );

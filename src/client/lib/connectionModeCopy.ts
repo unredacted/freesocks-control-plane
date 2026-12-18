@@ -150,3 +150,12 @@ export function qualifiedModeLabel(m: ModeLike, families: FamilyLike[]): string 
   const parent = familyTitle(family);
   return parent && parent !== leaf ? `${parent} - ${leaf}` : leaf;
 }
+
+/**
+ * The member-facing names of some modes, in order, as one list ("WebSocket,
+ * REALITY"): an Automatic mode's methods, or the ones off right now. A mode
+ * the catalog no longer lists goes by its built-in name, else its slug.
+ */
+export function modeNames(ids: readonly string[], modes: readonly ModeLike[]): string {
+  return ids.map((id) => modeTitle(modes.find((m) => m.id === id) ?? { id })).join(', ');
+}
