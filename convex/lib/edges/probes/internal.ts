@@ -35,7 +35,7 @@
  * resolution could answer differently (DNS rebinding) and reach an address the
  * check never saw. The name survives only as the SNI and the HTTP Host header.
  */
-import { isPublicIpLiteral } from '../ip';
+import { resolvePublic } from '../dial';
 import { shortError, targetHost, type ProbeResult, type ProbeTarget } from './types';
 import type { FetchLike } from './checkhost';
 
@@ -292,27 +292,8 @@ export function pickDialAddress(addresses: string[], requestedFamily: 4 | 6 | 'a
 
 const vantage = { country: 'XX', vantageClass: 'datacenter' as const };
 
-/**
- * Resolve a name and refuse any answer outside public address space. Returns
- * the literals (so the caller can dial an address it has verified) or an error.
- */
-export async function resolvePublic(
-  name: string,
-  lookup: (n: string) => Promise<string[]>,
-): Promise<{ ok: true; addresses: string[] } | { ok: false; error: string }> {
-  let addresses: string[];
-  try {
-    addresses = await lookup(name);
-  } catch (err) {
-    const code = codeOf(err);
-    return { ok: false, error: shortError(code || 'resolve_failed', 60, [name]) };
-  }
-  if (addresses.length === 0) return { ok: false, error: 'no_address' };
-  // EVERY answer must be public: one private answer is enough for a
-  // round-robin name to reach the control plane's own network.
-  if (!addresses.every((a) => isPublicIpLiteral(a))) return { ok: false, error: 'private_address' };
-  return { ok: true, addresses };
-}
+// The public-address rule lives in lib/edges/dial.ts (no runtime of its own).
+export { resolvePublic };
 
 export async function internalProbe(
   deps: InternalProbeDeps,

@@ -1,4 +1,3 @@
-'use node';
 /**
  * Qualify server names against their family's TARGET (never against a node):
  * one TLS handshake per name, presenting that name, verifying the chain for it
@@ -10,113 +9,22 @@
  * probe: a hostname is resolved, EVERY answer must be public, and the
  * connection goes to one of those verified literals (never to the name again).
  * At most two handshakes a second per run, so a target never sees a scan.
+ *
+ * Runs in the V8 isolate; the lookups and handshakes are FCP's own sockets
+ * (probeSockets.ts, through lib/edges/sockets.ts).
  */
 import { v } from 'convex/values';
 import { internalAction } from './_generated/server';
 import { internal } from './_generated/api';
 import { runWithCronOutcome } from './cronHeartbeat';
-import { isPublicIpLiteral } from './lib/edges/ip';
-import { classifyHandshakeError, resolvePublic } from './lib/edges/probes/internal';
+import type { DialAddress } from './lib/edges/dial';
+import { socketsOf } from './lib/edges/sockets';
 import { judgeHandshake, type HandshakeResult } from './lib/edges/sni/family';
 import { allOnNetwork, qualificationNetworkVerdict } from './lib/edges/networks';
 import { ROUTER_UPSTREAM_PORT } from './lib/backend/sniRouter';
 import type { Id } from './_generated/dataModel';
 
-const TIMEOUT_MS = 8000;
 const GAP_MS = 500;
-
-async function lookup(name: string): Promise<string[]> {
-  const dns = await import('node:dns/promises');
-  return (await dns.lookup(name, { all: true, verbatim: true })).map((a) => a.address);
-}
-
-/** The DNS names of a certificate's `subjectaltname` (`DNS:a, DNS:b, IP Address:…`). */
-function certNames(san: string | undefined): string[] {
-  if (!san) return [];
-  return san
-    .split(',')
-    .map((p) => p.trim())
-    .filter((p) => p.startsWith('DNS:'))
-    .map((p) => p.slice(4).toLowerCase())
-    .slice(0, 500);
-}
-
-export async function tlsInspect(args: {
-  host: string;
-  port: number;
-  servername: string;
-  /**
-   * Offer only these key-exchange groups (`X25519`, `X25519MLKEM768`): whether
-   * the target accepts that one. Absent = the runtime's defaults, as qualification uses.
-   */
-  ecdhCurve?: string;
-  /** Also return the DNS names on the certificate presented. */
-  wantNames?: boolean;
-}): Promise<HandshakeResult> {
-  const tls = await import('node:tls');
-  return new Promise((resolve) => {
-    let settled = false;
-    const done = (r: HandshakeResult) => {
-      if (settled) return;
-      settled = true;
-      socket.destroy();
-      resolve(r);
-    };
-    const socket = tls.connect(
-      {
-        host: args.host,
-        port: args.port,
-        servername: args.servername,
-        // Completing the handshake is the point; validity is judged afterwards
-        // so a bad certificate is reported as that, not as a transport error.
-        rejectUnauthorized: false,
-        ALPNProtocols: ['h2', 'http/1.1'],
-        ...(args.ecdhCurve ? { ecdhCurve: args.ecdhCurve, minVersion: 'TLSv1.3' as const } : {}),
-      },
-      () =>
-        done({
-          ok: true,
-          authorized: socket.authorized,
-          protocol: socket.getProtocol(),
-          alpn: socket.alpnProtocol || null,
-          ...(args.wantNames
-            ? { names: certNames(socket.getPeerCertificate()?.subjectaltname) }
-            : {}),
-        }),
-    );
-    socket.setTimeout(TIMEOUT_MS, () => done({ ok: false, error: 'timeout' }));
-    socket.on('error', (err) => done({ ok: false, error: classifyHandshakeError(err).error }));
-  });
-}
-
-/**
- * Where to dial a target: a public literal as is, a name resolved with EVERY
- * answer public, then one of those verified literals (never the name again).
- * Finding names dials a family's target through this too.
- */
-export async function dialAddress(
-  address: string,
-  resolve: (name: string) => Promise<string[]> = lookup,
-): Promise<{ ok: true; host: string; all: string[] } | { ok: false; error: string }> {
-  const literal = /^[0-9.]+$/.test(address) || address.includes(':');
-  if (literal)
-    return isPublicIpLiteral(address)
-      ? { ok: true, host: address, all: [address] }
-      : { ok: false, error: 'private_address' };
-  const r = await resolvePublic(address, resolve);
-  return r.ok
-    ? { ok: true, host: r.addresses[0]!, all: r.addresses }
-    : { ok: false, error: r.error };
-}
-
-/** Every address a name resolves to (none when it does not resolve). */
-async function answersOf(name: string): Promise<string[]> {
-  try {
-    return await lookup(name);
-  } catch {
-    return [];
-  }
-}
 
 /**
  * "Find a list for it" (docs/edges.md "Finding a list for a name"): the name
@@ -134,13 +42,14 @@ export const findList = internalAction({
     name: string;
     lists: { slug: string; label: string; holds: boolean; ok: boolean; code: string | null }[];
   }> => {
+    const sockets = socketsOf(ctx);
     const { name: norm, lists } = await ctx.runQuery(internal.sniFamilies.coverSites, { name });
-    const dialled = new Map<string, Awaited<ReturnType<typeof dialAddress>>>();
+    const dialled = new Map<string, DialAddress>();
     const shaken = new Map<string, HandshakeResult>();
-    const nameAnswers = lists.some((l) => l.network) ? await answersOf(norm) : [];
+    const nameAnswers = lists.some((l) => l.network) ? await sockets.answersOf(norm) : [];
     const out = [];
     for (const l of lists) {
-      if (!dialled.has(l.address)) dialled.set(l.address, await dialAddress(l.address));
+      if (!dialled.has(l.address)) dialled.set(l.address, await sockets.dial(l.address));
       const at = dialled.get(l.address)!;
       const network =
         l.network && at.ok
@@ -154,7 +63,7 @@ export const findList = internalAction({
         const key = `${at.host}|${l.port}`;
         if (!shaken.has(key)) {
           if (shaken.size > 0) await new Promise((r) => setTimeout(r, GAP_MS));
-          shaken.set(key, await tlsInspect({ host: at.host, port: l.port, servername: norm }));
+          shaken.set(key, await sockets.inspect({ host: at.host, port: l.port, servername: norm }));
         }
         shake = shaken.get(key)!;
       }
@@ -187,17 +96,18 @@ export const run = internalAction({
       // What the pass walked past steps out of the head of the queue.
       if (defer.length > 0)
         await ctx.runMutation(internal.sniFamilies.deferQualification, { names: defer });
+      const sockets = socketsOf(ctx);
       let ok = 0;
-      const dialled = new Map<string, Awaited<ReturnType<typeof dialAddress>>>();
+      const dialled = new Map<string, DialAddress>();
       for (const n of names) {
         // A cover-site router list's name is its own target (sniRouter.ts):
         // dialled on its own public answers, on the port the router dials.
         const own = n.own === true;
-        const answers = own || n.network ? await answersOf(n.name) : [];
-        let at: Awaited<ReturnType<typeof dialAddress>>;
-        if (own) at = await dialAddress(n.name);
+        const answers = own || n.network ? await sockets.answersOf(n.name) : [];
+        let at: DialAddress;
+        if (own) at = await sockets.dial(n.name);
         else {
-          if (!dialled.has(n.address)) dialled.set(n.address, await dialAddress(n.address));
+          if (!dialled.has(n.address)) dialled.set(n.address, await sockets.dial(n.address));
           at = dialled.get(n.address)!;
         }
         const port = own ? ROUTER_UPSTREAM_PORT : n.port;
@@ -214,7 +124,7 @@ export const run = internalAction({
         const shake: HandshakeResult = at.ok
           ? network?.code
             ? { ok: false, error: network.code }
-            : await tlsInspect({ host: at.host, port, servername: n.name })
+            : await sockets.inspect({ host: at.host, port, servername: n.name })
           : { ok: false, error: at.error };
         const verdict = judgeHandshake(shake, { requireH2: n.requireH2 });
         if (verdict.ok) ok++;

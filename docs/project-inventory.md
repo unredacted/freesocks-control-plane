@@ -594,7 +594,7 @@ report new issues via [`SECURITY.md`](../SECURITY.md).)
   `pg_dump` shipped offsite to S3-compatible storage. **Live when `BACKUP_S3_*` is set** (else
   local-only with a loud warning).
 - **Edge providers + probes** (`convex/lib/edges/providers/*`, `convex/edgeProviderOps.ts`;
-  `convex/lib/edges/probes/*`, `convex/probeOps.ts`; `convex/lib/edges/frontCheck/*`,
+  `convex/lib/edges/probes/*`, `convex/probeOps.ts`, `convex/probeSockets.ts`; `convex/lib/edges/frontCheck/*`,
   `convex/frontQualifyOps.ts`; `docs/edges.md`): L4 load-balancer adapters and L7 CDN-front
   adapters for the supported providers (`src/shared/contracts/edgeProviderIds.ts`), a
   resource-step ledger with four-outcome discovery, operation claims and shared external locks,

@@ -1,4 +1,3 @@
-'use node';
 /**
  * Finding names, the network side (docs/edges.md "Finding names"). Every
  * action here stays well inside the 120 s action limit and writes its results
@@ -21,17 +20,23 @@
  *
  * Nothing scans an address range: names are resolved, and only a family's
  * target or a candidate's own answers are dialled, on the target's port.
+ *
+ * Runs in the V8 isolate: the list, certificate-transparency, OONI and
+ * Globalping calls are fetch only, and every answer is parsed here. The
+ * lookups and handshakes are FCP's own sockets (probeSockets.ts, through
+ * lib/edges/sockets.ts), called with plain data.
  */
-import { randomUUID } from 'node:crypto';
 import { Globalping } from 'globalping';
 import { v } from 'convex/values';
-import { internalAction } from './_generated/server';
+import { internalAction, type ActionCtx } from './_generated/server';
 import { internal } from './_generated/api';
 import type { Id } from './_generated/dataModel';
 import { isPublicIpLiteral } from './lib/edges/ip';
 import { judgeHandshake, type HandshakeResult } from './lib/edges/sni/family';
 import { qualificationNetworkCode, type NetworkPrefixes } from './lib/edges/networks';
-import { dialAddress, tlsInspect } from './sniQualifyOps';
+import { dialAddress } from './lib/edges/dial';
+import { socketsOf, type InspectArgs } from './lib/edges/sockets';
+import type { NameAnswers } from './lib/edges/sni/hunt/paced';
 import { compileRanges, hasV6, networksHit } from './lib/edges/sni/hunt/ranges';
 import {
   SWEEP_CHUNK_ENTRIES,
@@ -110,58 +115,44 @@ const CT_MAX_BYTES = 8 * 1024 * 1024;
 
 export interface HuntDeps {
   fetch: typeof fetch;
-  /** Ordinary lookups through the host's resolver; [] when the name has none. */
-  resolve4(name: string): Promise<string[]>;
-  resolve6(name: string): Promise<string[]>;
+  /**
+   * Ordinary A (and AAAA) lookups through the host's resolver, at most
+   * `perSecond` a second when given; [] for a name with none.
+   */
+  resolveNames(names: string[], withV6: boolean, perSecond?: number): Promise<NameAnswers[]>;
   /** What qualification resolves a target with. */
   lookup(name: string): Promise<string[]>;
-  tlsInspect: typeof tlsInspect;
+  /** One handshake (FCP's own socket), judged here. */
+  tlsInspect(args: InspectArgs): Promise<HandshakeResult>;
   /** A Globalping client for one token. */
   globalping(token: string): GlobalpingLike;
   now(): number;
   sleep(ms: number): Promise<void>;
 }
 
-async function resolver() {
-  const dns = await import('node:dns');
-  return new dns.promises.Resolver({ timeout: 3000, tries: 2 });
+function realDeps(ctx: ActionCtx): HuntDeps {
+  const net = socketsOf(ctx);
+  return {
+    fetch: (...args) => fetch(...args),
+    resolveNames: net.resolveNames,
+    lookup: (name) => net.lookup(name),
+    tlsInspect: net.inspect,
+    globalping: (token) =>
+      new Globalping({
+        auth: token || undefined,
+        userAgent: GLOBALPING_USER_AGENT,
+        timeout: 20_000,
+      }) as unknown as GlobalpingLike,
+    now: () => Date.now(),
+    sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
+  };
 }
-
-const realDeps: HuntDeps = {
-  fetch: (...args) => fetch(...args),
-  resolve4: async (name) => {
-    try {
-      return await (await resolver()).resolve4(name);
-    } catch {
-      return [];
-    }
-  },
-  resolve6: async (name) => {
-    try {
-      return await (await resolver()).resolve6(name);
-    } catch {
-      return [];
-    }
-  },
-  lookup: async (name) => {
-    const dns = await import('node:dns/promises');
-    return (await dns.lookup(name, { all: true, verbatim: true })).map((x) => x.address);
-  },
-  tlsInspect,
-  globalping: (token) =>
-    new Globalping({
-      auth: token || undefined,
-      userAgent: GLOBALPING_USER_AGENT,
-      timeout: 20_000,
-    }) as unknown as GlobalpingLike,
-  now: () => Date.now(),
-  sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
-};
-let deps: HuntDeps = realDeps;
+let overrides: Partial<HuntDeps> | null = null;
+const depsOf = (ctx: ActionCtx): HuntDeps => ({ ...realDeps(ctx), ...overrides });
 
 /** Test seam: swap the network (resolver, dial, handshake, clock). */
 export function __setHuntDepsForTests(d: Partial<HuntDeps> | null): void {
-  deps = d ? { ...realDeps, ...d } : realDeps;
+  overrides = d;
 }
 
 async function readCapped(res: Response, max: number): Promise<string | null> {
@@ -182,7 +173,13 @@ async function readCapped(res: Response, max: number): Promise<string | null> {
     }
     parts.push(value);
   }
-  return Buffer.concat(parts).toString('utf8');
+  const all = new Uint8Array(size);
+  let at = 0;
+  for (const p of parts) {
+    all.set(p, at);
+    at += p.byteLength;
+  }
+  return new TextDecoder().decode(all);
 }
 
 // --- the list -------------------------------------------------------------------------------------
@@ -190,6 +187,7 @@ async function readCapped(res: Response, max: number): Promise<string | null> {
 export const downloadList = internalAction({
   args: { runId: v.id('sniHuntRuns'), gen: v.number() },
   handler: async (ctx, a): Promise<{ ok: boolean; error?: string; total?: number }> => {
+    const deps = depsOf(ctx);
     const info: { depth: number; wwwDepth: number } | null = await ctx.runQuery(
       internal.sniHunt.runInfo,
       a,
@@ -253,30 +251,6 @@ export const downloadList = internalAction({
 
 // --- the sweep ------------------------------------------------------------------------------------
 
-/**
- * Resolve names at no more than `perSecond` lookups a second: each lookup
- * starts on its own slot, so the pace holds whatever the answers take.
- */
-async function resolvePaced(
-  names: readonly string[],
-  withV6: boolean,
-  perSecond: number,
-): Promise<string[][]> {
-  const slot = 1000 / perSecond;
-  const pending: Promise<string[]>[] = [];
-  for (const name of names) {
-    pending.push(deps.resolve4(name));
-    await deps.sleep(slot);
-    if (withV6) {
-      pending.push(deps.resolve6(name));
-      await deps.sleep(slot);
-    }
-  }
-  const answers = await Promise.all(pending);
-  const per = withV6 ? 2 : 1;
-  return names.map((_, i) => answers.slice(i * per, i * per + per).flat());
-}
-
 type StepOutcome = {
   claimed: boolean;
   done?: boolean;
@@ -288,8 +262,9 @@ type StepOutcome = {
 export const sweepStep = internalAction({
   args: { runId: v.id('sniHuntRuns') },
   handler: async (ctx, a): Promise<StepOutcome> => {
+    const deps = depsOf(ctx);
     const started = deps.now();
-    const leaseId = randomUUID();
+    const leaseId = crypto.randomUUID();
     const claim: {
       gen: number;
       cursor: number;
@@ -347,11 +322,14 @@ export const sweepStep = internalAction({
       const offset = cursor - index * SWEEP_CHUNK_ENTRIES;
       const batch = chunk.entries.slice(offset, offset + batchSize);
       if (batch.length === 0) break;
-      const answers = await resolvePaced(
-        batch.map((e) => e.name),
-        withV6,
-        claim.lookupsPerSecond,
-      );
+      // Paced on FCP's own host (probeSockets.resolveNames), one call a batch.
+      const answers = (
+        await deps.resolveNames(
+          batch.map((e) => e.name),
+          withV6,
+          claim.lookupsPerSecond,
+        )
+      ).map((x) => [...x.v4, ...x.v6]);
       const hits = batch.flatMap((e, i) => {
         const hit = networksHit(answers[i]!, networks);
         return hit.length > 0 ? [{ name: e.name, rank: e.rank, networks: hit }] : [];
@@ -401,8 +379,12 @@ type CheckResult = {
  * family's network; a network candidate is its own target. Every A and AAAA
  * answer counts for the network.
  */
-async function checkOne(c: ClaimedCheck, p: NetworkPrefixes | undefined): Promise<CheckResult> {
-  const [a4, a6] = await Promise.all([deps.resolve4(c.name), deps.resolve6(c.name)]);
+async function checkOne(
+  deps: HuntDeps,
+  c: ClaimedCheck,
+  p: NetworkPrefixes | undefined,
+): Promise<CheckResult> {
+  const { v4: a4, v6: a6 } = (await deps.resolveNames([c.name], true))[0] ?? { v4: [], v6: [] };
   const answers = [...a4, ...a6];
   const base = {
     answers: { v4: a4.length, v6: a6.length, onNetwork: answersOnNetwork(answers, p) },
@@ -474,6 +456,7 @@ async function checkOne(c: ClaimedCheck, p: NetworkPrefixes | undefined): Promis
 export const check = internalAction({
   args: {},
   handler: async (ctx): Promise<{ checked: number; released: number }> => {
+    const deps = depsOf(ctx);
     const started = deps.now();
     const {
       checks,
@@ -485,7 +468,7 @@ export const check = internalAction({
       if (deps.now() - started > CHECK_DEADLINE_MS) break;
       let r: CheckResult;
       try {
-        r = await checkOne(c, c.network ? networks[c.network] : undefined);
+        r = await checkOne(deps, c, c.network ? networks[c.network] : undefined);
       } catch {
         r = {
           code: 'q_unreachable',
@@ -516,6 +499,7 @@ type CertOutcome =
 export const readCert = internalAction({
   args: { slug: v.string(), actorAdminId: v.optional(v.id('adminUsers')) },
   handler: async (ctx, a): Promise<CertOutcome> => {
+    const deps = depsOf(ctx);
     const t: { address: string; port: number; servername: string } = await ctx.runQuery(
       internal.sniHunt.certTarget,
       { slug: a.slug },
@@ -543,6 +527,7 @@ export const readCert = internalAction({
 export const ctStep = internalAction({
   args: {},
   handler: async (ctx): Promise<{ read: boolean; kind?: string }> => {
+    const deps = depsOf(ctx);
     const claim: { id: Id<'sniHuntCt'>; domain: string; after: string | null } | null =
       await ctx.runMutation(internal.sniHunt.claimCt, { now: deps.now() });
     if (!claim) return { read: false };
@@ -600,6 +585,7 @@ const RUN_END_MS = 100_000;
 
 /** One Globalping measurement, created and waited for (at most `waitMs`); its items, or null. */
 async function measure(
+  deps: HuntDeps,
   client: GlobalpingLike,
   req: unknown,
   waitMs: number,
@@ -617,7 +603,12 @@ async function measure(
   return null;
 }
 
-async function ooniFor(domain: string, curated: readonly string[], timeoutMs: number) {
+async function ooniFor(
+  deps: HuntDeps,
+  domain: string,
+  curated: readonly string[],
+  timeoutMs: number,
+) {
   try {
     const res = await deps.fetch(ooniUrl(domain, deps.now()), {
       signal: AbortSignal.timeout(Math.max(1000, timeoutMs)),
@@ -641,6 +632,7 @@ async function ooniFor(domain: string, curated: readonly string[], timeoutMs: nu
 export const evidence = internalAction({
   args: {},
   handler: async (ctx): Promise<{ timed: number; ooni: number; released: number }> => {
+    const deps = depsOf(ctx);
     const started = deps.now();
     const until = (ms: number) => started + ms - deps.now();
     const work: { timing: TimingItem[]; ooni: OoniItem[]; curated: string[]; token: string } =
@@ -670,9 +662,10 @@ export const evidence = internalAction({
         const wait = Math.min(MEASURE_DEADLINE_MS, until(TIMING_WAIT_UNTIL_MS));
         // The target and the candidate's own site from the same place, at the same time.
         const [items, ownItems] = await Promise.all([
-          measure(client, req, wait),
+          measure(deps, client, req, wait),
           t.own
             ? measure(
+                deps,
                 client,
                 timingRequest({ address: t.own.address, port: t.own.port, host: t.host }, t.place),
                 wait,
@@ -704,8 +697,8 @@ export const evidence = internalAction({
           // The site's apex and www: context only, never scored for another name.
           const siteNames = [...new Set([o.site, `www.${o.site}`])].filter((d) => d !== o.name);
           const [exact, ...sites] = await Promise.all([
-            ooniFor(o.name, work.curated, timeout),
-            ...siteNames.map((d) => ooniFor(d, work.curated, timeout)),
+            ooniFor(deps, o.name, work.curated, timeout),
+            ...siteNames.map((d) => ooniFor(deps, d, work.curated, timeout)),
           ]);
           return { o, exact, sites };
         }),
@@ -748,6 +741,7 @@ export const evidence = internalAction({
 export const countryBatch = internalAction({
   args: { batch: v.string() },
   handler: async (ctx, a): Promise<{ measured: number; gate: string | null }> => {
+    const deps = depsOf(ctx);
     const c: {
       gate: string | null;
       country: string;

@@ -14,10 +14,9 @@
  * subscription is per name either way; deeper labels are always refused.
  */
 import { frontWords } from './frontWords';
-import { addressFamily } from './ip';
+import { isValidHostname, isValidLabel } from './hostnameSyntax';
 
-const HOSTNAME_RE = /^(?=.{1,253}$)(?!-)[a-z0-9-]{1,63}(?<!-)(\.(?!-)[a-z0-9-]{1,63}(?<!-))+$/;
-const LABEL_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
+export { isValidHostname, isValidLabel };
 /** Base-32 alphabet without vowels/ambiguous glyphs so labels never spell words. */
 const ALPHABET = '0123456789bcdfghjklmnpqrstvwxz';
 
@@ -82,14 +81,6 @@ export function wordsFromSeed(seed: string, count: number, words: readonly strin
     if (!out.includes(w)) out.push(w);
   }
   return out;
-}
-
-export function isValidLabel(label: string): boolean {
-  return LABEL_RE.test(label);
-}
-
-export function isValidHostname(name: string): boolean {
-  return HOSTNAME_RE.test(name) && addressFamily(name) === null;
 }
 
 export function normalizeZoneName(zone: string): string {

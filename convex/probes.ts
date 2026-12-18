@@ -10,7 +10,7 @@
  * operator-entered custom host:port (`probeTargets`). Only EDGE evidence feeds
  * the block detector; the other kinds are operator evidence.
  *
- * A run is started by a mutation that also schedules the "use node" executor
+ * A run is started by a mutation that also schedules the executor
  * (probeOps.execute), so the request and its work are one transaction. Rollup
  * semantics: a reachability row describes the LAST finished run for its
  * (target, country, source, address family, listener port); the summary
@@ -88,11 +88,11 @@ const PROBE_RUN_RETENTION_MS = 14 * 24 * 60 * 60_000;
 const MAX_SWEEP_ROUNDS = 20;
 const RUN_TIMEOUT_MS = 10 * MIN;
 /**
- * Probe executions (`probeOps.execute`, Node actions that wait on the source
- * for up to two and a half minutes) running at once, whatever asked for them
+ * Probe executions (`probeOps.execute`, actions that wait on the source for
+ * up to two and a half minutes) running at once, whatever asked for them
  * (the cron, the detector, an admin, a qualification): a run is handed to the
  * executor only through `dispatchRun`, which waits while this many run. Keeps
- * a probe batch from holding the backend's scheduled-job slots and Node pool
+ * a probe batch from holding the backend's scheduled-job slots and action pool
  * that member requests and every other job need.
  */
 export const PROBE_LANES = 4;

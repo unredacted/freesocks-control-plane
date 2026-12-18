@@ -1,4 +1,3 @@
-'use node';
 /**
  * The network half of a cover-site router (convex/sniRouter.ts): resolving the
  * guard's hostnames, checking names against a site, and the through-node
@@ -9,9 +8,10 @@
  * (its certificate covers the default cover host; it mismatches the presented
  * name, as it should).
  *
- * At most two handshakes a second per run; a node never sees a scan.
+ * At most two handshakes a second per run; a node never sees a scan. Runs in
+ * the V8 isolate; the lookups and handshakes are FCP's own sockets
+ * (probeSockets.ts, through lib/edges/sockets.ts).
  */
-import { randomBytes } from 'node:crypto';
 import { v } from 'convex/values';
 import { internalAction } from './_generated/server';
 import { internal } from './_generated/api';
@@ -19,27 +19,19 @@ import { runWithCronOutcome } from './cronHeartbeat';
 import { isPublicIpLiteral } from './lib/edges/ip';
 import { judgeHandshake } from './lib/edges/sni/family';
 import { FALLBACK_PROOF, certCovers, guardMoved } from './lib/edges/sni/router';
-import { dialAddress, tlsInspect } from './sniQualifyOps';
+import { socketsOf, type Sockets } from './lib/edges/sockets';
 
 const GAP_MS = 500;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-
-async function lookup(name: string): Promise<string[]> {
-  const dns = await import('node:dns/promises');
-  try {
-    return (await dns.lookup(name, { all: true, verbatim: true })).map((a) => a.address);
-  } catch {
-    return [];
-  }
-}
 
 /** The guard's addresses: the known literals and every public answer of the known hostnames. */
 export const guardAddresses = internalAction({
   args: { bindingId: v.id('sniInboundBindings') },
   handler: async (ctx, { bindingId }): Promise<string[]> => {
     const src = await ctx.runQuery(internal.sniRouter.guardSources, { bindingId });
+    const net = socketsOf(ctx);
     const out = new Set(src.literals);
-    for (const h of src.hostnames) for (const a of await lookup(h)) out.add(a);
+    for (const h of src.hostnames) for (const a of await net.answersOf(h)) out.add(a);
     // Private ranges are blocked by the guard's first rule already.
     return [...out].filter((a) => isPublicIpLiteral(a)).sort();
   },
@@ -48,20 +40,26 @@ export const guardAddresses = internalAction({
 /** Which names a site (`host:port`) serves: TLS 1.3 and a certificate valid for the name. */
 export const servedBy = internalAction({
   args: { target: v.string(), names: v.array(v.string()) },
-  handler: async (_ctx, { target, names }): Promise<string[]> => {
+  handler: async (ctx, { target, names }): Promise<string[]> => {
     const m = /^\[?([^\]]+?)\]?:(\d+)$/.exec(target);
     if (!m) return [];
-    const at = await dialAddress(m[1]!);
+    const net = socketsOf(ctx);
+    const at = await net.dial(m[1]!);
     if (!at.ok) return [];
     const out: string[] = [];
     for (const name of names) {
-      const r = await tlsInspect({ host: at.host, port: Number(m[2]), servername: name });
+      const r = await net.inspect({ host: at.host, port: Number(m[2]), servername: name });
       if (judgeHandshake(r, { requireH2: false }).ok) out.push(name);
       await sleep(GAP_MS);
     }
     return out;
   },
 });
+
+function randomHex(bytes: number): string {
+  const b = crypto.getRandomValues(new Uint8Array(bytes));
+  return Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('');
+}
 
 const sameNames = (a: readonly string[], b: readonly string[]) =>
   a.length === b.length && [...a].sort().every((n, i) => n === [...b].sort()[i]);
@@ -75,11 +73,11 @@ const sameNames = (a: readonly string[], b: readonly string[]) =>
  */
 export async function throughCheck(
   c: { name: string; host: string; port: number; defaultHost: string; defaultPort: number },
-  inspect: typeof tlsInspect = tlsInspect,
-  dial: typeof dialAddress = dialAddress,
+  inspect: Sockets['inspect'],
+  dial: Sockets['dial'],
 ): Promise<{ ok: boolean; code?: string }> {
   if (c.name === FALLBACK_PROOF) {
-    const random = `x${randomBytes(6).toString('hex')}.invalid`;
+    const random = `x${randomHex(6)}.invalid`;
     const node = await inspect({ host: c.host, port: c.port, servername: random, wantNames: true });
     const at = await dial(c.defaultHost);
     if (!at.ok) return { ok: false, code: 'fallback_site_unreachable' };
@@ -126,13 +124,14 @@ export const run = internalAction({
         }
       }
       const due = await ctx.runQuery(internal.sniRouter.dueChecks, {});
+      const net = socketsOf(ctx);
       const results = [];
       for (const c of due) {
         results.push({
           bindingId: c.bindingId,
           listenerId: c.listenerId,
           name: c.name,
-          ...(await throughCheck(c)),
+          ...(await throughCheck(c, net.inspect, net.dial)),
         });
         await sleep(GAP_MS);
       }
