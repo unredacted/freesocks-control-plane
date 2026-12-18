@@ -44,7 +44,12 @@ import { placeholderBody } from './nodePinning';
 import { mergeBundleBodies } from './bundleMerge';
 import { bundleCacheToken } from './bundleDelivery';
 import { isOwnExit } from './ownExits';
-import { askMlkemKeyShare } from './realityKeyShares';
+import {
+  askKaringKeyShare,
+  askMlkemKeyShare,
+  askMlkemKeyShareInLinks,
+  isKaringUserAgent,
+} from './realityKeyShares';
 import { guardHysteria, type GuardOutcome } from './hysteriaGuard';
 import { subscriptionNow, withinValidity } from './subscriptionEtag';
 
@@ -52,12 +57,20 @@ import { subscriptionNow, withinValidity } from './subscriptionEtag';
  * The last touches of every body a member is handed, on every route, and again
  * when a cached one is served (a finished body comes back as it was):
  * member-facing names (docs/privacy.md), and the X25519MLKEM768 key share a
- * Mihomo client must offer a REALITY server from Xray v26.9.8 on
- * (lib/realityKeyShares.ts). Last, because pinning and the edge render both
- * read the original names.
+ * REALITY server needs from Xray v26.9.8 on (lib/realityKeyShares.ts): asked
+ * for in every Mihomo body and every VLESS REALITY share link (for a Mihomo app
+ * that imports one), and in a sing-box body only when `ua` is Karing's
+ * (a mirror has no User-Agent, so its sing-box file never asks). Last, because
+ * pinning and the edge render both read the original names.
  */
-export function finishMemberBody(content: string, naming: EntryNaming | null): string {
-  return askMlkemKeyShare(relabelMemberEntries(content, naming).content).content;
+export function finishMemberBody(
+  content: string,
+  naming: EntryNaming | null,
+  ua: string | null = null,
+): string {
+  const named = relabelMemberEntries(content, naming).content;
+  const asked = askMlkemKeyShareInLinks(askMlkemKeyShare(named).content).content;
+  return isKaringUserAgent(ua) ? askKaringKeyShare(asked).content : asked;
 }
 
 /**
@@ -613,7 +626,7 @@ export async function deliverBody(
   const naming = await ctx.runQuery(internal.subscriptions.entryNamingFor, {
     backendServerId: sub.backendServerId ?? undefined,
   });
-  content = finishMemberBody(content, naming);
+  content = finishMemberBody(content, naming, input.ua);
   // The earliest proof expiry among every part's fronts.
   const expiries = served.map((x) => x.validUntil).filter((x): x is number => x !== null);
   const validUntil = expiries.length > 0 ? Math.min(...expiries) : null;

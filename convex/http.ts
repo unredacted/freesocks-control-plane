@@ -1453,7 +1453,7 @@ http.route({
     ): Promise<{ entry: T } | { refuse: string }> => {
       const guarded = await guardBody(ctx, entry.content, sub.backendServerId, dc.pins);
       if (guarded.kind === 'refuse') return { refuse: guarded.reason };
-      return { entry: { ...entry, content: finishMemberBody(guarded.content, dc.naming) } };
+      return { entry: { ...entry, content: finishMemberBody(guarded.content, dc.naming, ua) } };
     };
     // HWID headers are forwarded ONLY when device-limit enforcement is on
     // (Review B-F1): with the master toggle off FCP never sends a backend-side

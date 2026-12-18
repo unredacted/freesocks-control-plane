@@ -8,14 +8,22 @@ import { REALITY_TEST_ADVICE, realityAlertWords, realityRefusalWords } from './r
 
 const judged = (min: string | null, max: string | null, core: string | null) =>
   realityClientRefusal({ minClientVer: min, maxClientVer: max }, core)!;
+/** A verdict stored before the key share stopped being a refusal (read until the next look). */
+const storedKeyShare: RealityClientRefusal = {
+  refuses: ['singbox'],
+  reasons: [{ cause: 'core_key_share', families: ['singbox'] }],
+  xrayVersion: '26.9.9',
+  minClientVer: '1.8.1',
+  maxClientVer: null,
+};
 
 describe('REALITY alert summaries', () => {
   it('names the relevant change for the observed Xray version', () => {
     expect(realityAlertWords(judged(null, null, 'Xray 26.7.28'))).toBe(
       'Xray 26.7.28 blocks sing-box and Mihomo by default. Set minClientVer to 1.8.1 in the backend’s realitySettings.',
     );
-    const handshake = realityAlertWords(judged('1.8.1', null, '26.9.9'));
-    expect(handshake).toContain('Use another node for sing-box users');
+    const handshake = realityAlertWords(storedKeyShare);
+    expect(handshake).toContain('sing-box users need an up-to-date app');
     expect(handshake).not.toMatch(/Mihomo|minClientVer/);
   });
 
@@ -65,20 +73,21 @@ describe('realityRefusalWords', () => {
     expect(w.fix).toMatch(/Remove "maxClientVer"/);
   });
 
-  it('from Xray 26.9.8 on, sing-box is refused and no transport setting is offered as the fix', () => {
-    const w = realityRefusalWords(judged('1.8.1', null, '26.9.9'));
+  it('a stored key-share verdict says old sing-box apps need an update, not a transport change', () => {
+    const w = realityRefusalWords(storedKeyShare);
     expect(w.title).toBe('Refuses sing-box (Hiddify, Karing) clients');
-    expect(w.why).toMatch(/From Xray 26\.9\.8 on \(this node runs 26\.9\.9\).*X25519MLKEM768/);
-    expect(w.fix).toMatch(/^No setting of the transport lets sing-box in on this Xray/);
+    expect(w.why).toMatch(
+      /From Xray 26\.9\.8 on \(this node runs 26\.9\.9\).*X25519MLKEM768.*1\.14\.5/,
+    );
+    expect(w.fix).toMatch(/^Members on an older sing-box app update it/);
   });
 
   it('an unknown Xray version only may refuse them', () => {
     const w = realityRefusalWords(judged(null, null, null));
     expect(w.title).toMatch(/^May refuse /);
     expect(w.why).toMatch(/could not read the node's Xray version.*26\.7\.11 to 26\.7\.28/);
-    const withMin = realityRefusalWords(judged('1.8.1', null, null));
-    expect(withMin.title).toBe('May refuse sing-box (Hiddify, Karing) clients');
-    expect(withMin.fix).toMatch(/Check the node's Xray version/);
+    // With "minClientVer": "1.8.1" no core rule is left that could refuse anyone.
+    expect(realityClientRefusal({ minClientVer: '1.8.1', maxClientVer: null }, null)).toBeNull();
   });
 
   it('has words for every cause, and no em-dash anywhere', () => {

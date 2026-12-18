@@ -4,7 +4,8 @@
  * is called the way FCP calls it (signed, with outbounds converted from share
  * links by `outboundsForLink`).
  *
- * Two cores of the fleet release (v26.7.28): one whose REALITY transports set
+ * Two cores of v26.7.28 (the last release with a default minimum, what a node
+ * still on it runs): one whose REALITY transports set
  * `minClientVer` 1.8.1 (as FCP's profile template does) and one that leaves it
  * unset, which that release turns into a minimum of 26.3.27, refusing sing-box
  * (it reports 1.8.1) while an Xray client gets in. The check must pass the first

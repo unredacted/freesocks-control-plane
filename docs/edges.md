@@ -942,9 +942,9 @@ dropped; its answer carries a code (`reality_refused`, `tls_failed`, `timeout`, 
 `reset`, `unreachable`, `egress_unreadable`, `config_refused`, `session_failed`).
 
 **Engines.** `convex/lib/edges/clientCheck/outbound.ts` turns the test link into each engine's
-outbound. sing-box runs for every combination it speaks; it reports 1.8.1 to a REALITY server
-and offers no ML-KEM key share, so it is the client that catches the refusals in
-`docs/client-compatibility.md` § "REALITY client versions". Xray runs too, and alone for XHTTP and for VLESS with its own encryption (sing-box
+outbound. sing-box runs for every combination it speaks; it reports 1.8.1 to a REALITY server,
+so it is the client that catches the version refusals in `docs/client-compatibility.md`
+§ "REALITY client versions" (it offers the ML-KEM key share, as every sing-box from v1.14.5 does). Xray runs too, and alone for XHTTP and for VLESS with its own encryption (sing-box
 speaks neither); Hysteria2 and TUIC are sing-box only. The service also holds **Mihomo** (the
 Clash family's engine, the official `metacubex/mihomo` image, digest pinned like the others),
 given VLESS and Trojan over TCP, WebSocket, HTTPUpgrade or gRPC as a Clash proxy with the
@@ -2383,12 +2383,13 @@ client version is Xray-core v26.3.27`), so every sing-box and Mihomo member is r
 minClientVer, maxClientVer}` in the plan. Each restriction is its own reason with the families
   it refuses (`reasons[] {cause, families}`), so a low minimum and a low maximum are both named
   with both fixes: `min_above` (`minClientVer` above what the family sends), `core_default` (no
-  `minClientVer` on v26.7.11 to v26.7.28), `max_below` (`maxClientVer` below it), `core_key_share`
-  (v26.9.8 on: sing-box, whatever the transport sets) and `core_unknown` (the node's version could
-  not be read and a core rule may hold: never "they get in" while it is unknown). It is a
+  `minClientVer` on v26.7.11 to v26.7.28), `max_below` (`maxClientVer` below it) and
+  `core_unknown` (the node's version could not be read and no `minClientVer` is set, so the
+  default minimum may hold: never "they get in" while it is unknown). `core_key_share` (v26.9.8
+  on: sing-box) is no longer given, since sing-box sends the key share from v1.14.5 (a verdict
+  stored before is rewritten by the next look). It is a
   warning: Front a node names it on the transport and in the review with each reason and
-  its fix (`"minClientVer": "1.8.1"`, or removing a low `maxClientVer`; for the key share, a node
-  on v26.7.28 or earlier, or another node for sing-box members), and the create goes on. The test
+  its fix (`"minClientVer": "1.8.1"`, or removing a low `maxClientVer`), and the create goes on. The test
   card reads it again when it is built (`testLinks[].realityClients`, null when every family
   gets in): a REALITY line that refuses them says why and to test with one of those clients;
   every other REALITY line says to try a sing-box or Mihomo client too. Once the node is

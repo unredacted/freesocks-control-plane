@@ -33,7 +33,7 @@ services:
   # re-pin it by hand when the node image's Xray moves.
   compat-frontcheck-xray:
     platform: linux/amd64
-    image: ghcr.io/xtls/xray-core:26.7.28@sha256:b697cda1588faca696ab7f7755dd1161f60862af3ff6026300e44cff6aedd558
+    image: ghcr.io/xtls/xray-core:26.11.9@sha256:9812e382e229e9ed63fd179bf1a4e3fe244c12ff3ae4fd8128745d79c87575ab
     volumes:
       - ./docker/compat/frontcheck-xray.json:/etc/xray/config.json:ro
       - ./.cache/compat/frontcheck:/etc/xray/tls:ro
@@ -65,13 +65,14 @@ services:
   # REALITY key shares (scripts/compat/reality-keyshare.sh,
   # convex/lib/realityKeyShares.integration.test.ts): the pinned sing-box and
   # Mihomo against two real Xray-cores, the one the node image runs (the same
-  # pin as the front check above) and a release from v26.9.8 on, which refuses
-  # a Client Hello without X25519MLKEM768. The test writes the Xray config (a
-  # fresh key and client id per run) before it starts these. Both Xray pins
-  # move by hand: the latest one stays past v26.9.8 on purpose.
+  # pin as the front check above, from v26.9.8 on, so it refuses a Client Hello
+  # without X25519MLKEM768) and v26.7.28, the last release before that (what
+  # the nodes ran under the old hold, until each one moves). The test writes
+  # the Xray config (a fresh key and client id per run) before it starts these.
+  # Both Xray pins move by hand.
   compat-reality-xray-fleet:
     platform: linux/amd64
-    image: ghcr.io/xtls/xray-core:26.7.28@sha256:b697cda1588faca696ab7f7755dd1161f60862af3ff6026300e44cff6aedd558
+    image: ghcr.io/xtls/xray-core:26.11.9@sha256:9812e382e229e9ed63fd179bf1a4e3fe244c12ff3ae4fd8128745d79c87575ab
     volumes:
       - ./.cache/compat/reality/xray.json:/etc/xray/config.json:ro
     command: [run, -c, /etc/xray/config.json]
@@ -81,9 +82,9 @@ services:
         ipv4_address: 10.89.72.11
       compat-reality-origin:
         ipv4_address: 10.89.73.11
-  compat-reality-xray-latest:
+  compat-reality-xray-previous:
     platform: linux/amd64
-    image: ghcr.io/xtls/xray-core:26.10.21@sha256:d5c3729dfeed7c412af17a63b941c48c76ba68afee5b6184fe4078f8fa8bedcc
+    image: ghcr.io/xtls/xray-core:26.7.28@sha256:b697cda1588faca696ab7f7755dd1161f60862af3ff6026300e44cff6aedd558
     volumes:
       - ./.cache/compat/reality/xray.json:/etc/xray/config.json:ro
     command: [run, -c, /etc/xray/config.json]
@@ -101,7 +102,7 @@ services:
   compat-pq-tap:
     image: oven/bun:${FCP_COMPAT_BUN_VERSION:?read from packageManager by the run script}
     environment:
-      # listen port = core:port (443/8443 the node image's core, 9443/9843 the later one)
+      # listen port = core:port (443/8443 the node image's core, 9443/9843 the previous one)
       - TAP_FORWARDS=443=10.89.72.11:443,8443=10.89.72.11:8443,9443=10.89.72.12:443,9843=10.89.72.12:8443
     volumes:
       - ./docker/compat/hello-tap.ts:/src/compat/hello-tap.ts:ro
@@ -112,16 +113,16 @@ services:
         ipv4_address: 10.89.72.13
   compat-pq-xray-client-fleet:
     platform: linux/amd64
-    image: ghcr.io/xtls/xray-core:26.7.28@sha256:b697cda1588faca696ab7f7755dd1161f60862af3ff6026300e44cff6aedd558
+    image: ghcr.io/xtls/xray-core:26.11.9@sha256:9812e382e229e9ed63fd179bf1a4e3fe244c12ff3ae4fd8128745d79c87575ab
     volumes:
       - ./.cache/compat/reality/xray-client.json:/etc/xray/config.json:ro
     command: [run, -c, /etc/xray/config.json]
     networks:
       compat-reality-edge:
         ipv4_address: 10.89.72.14
-  compat-pq-xray-client-latest:
+  compat-pq-xray-client-previous:
     platform: linux/amd64
-    image: ghcr.io/xtls/xray-core:26.10.21@sha256:d5c3729dfeed7c412af17a63b941c48c76ba68afee5b6184fe4078f8fa8bedcc
+    image: ghcr.io/xtls/xray-core:26.7.28@sha256:b697cda1588faca696ab7f7755dd1161f60862af3ff6026300e44cff6aedd558
     volumes:
       - ./.cache/compat/reality/xray-client.json:/etc/xray/config.json:ro
     command: [run, -c, /etc/xray/config.json]
@@ -130,9 +131,10 @@ services:
         ipv4_address: 10.89.72.15
   # FCP's own client check (scripts/compat/client-check.sh,
   # convex/lib/edges/clientCheck/clientCheck.integration.test.ts): the service
-  # built from docker/edge-client-check/ checks through two cores of the fleet
-  # release, one whose REALITY transports set minClientVer 1.8.1 and one that
-  # leaves it unset (that release then refuses sing-box). The test writes both
+  # built from docker/edge-client-check/ checks through two cores of v26.7.28,
+  # the last release with a default minimum, one whose REALITY transports set
+  # minClientVer 1.8.1 and one that leaves it unset (that release then refuses
+  # sing-box): what the check must catch on a node still on it. The test writes both
   # configs first; their tunnels end at the target's echo page, which answers the
   # core's own address (the egress the check reads).
   compat-check-xray-min:
@@ -205,7 +207,7 @@ services:
   # not on. Same Xray pin as the cores above: it moves by hand with them.
   compat-hysteria-node:
     platform: linux/amd64
-    image: ghcr.io/xtls/xray-core:26.7.28@sha256:b697cda1588faca696ab7f7755dd1161f60862af3ff6026300e44cff6aedd558
+    image: ghcr.io/xtls/xray-core:26.11.9@sha256:9812e382e229e9ed63fd179bf1a4e3fe244c12ff3ae4fd8128745d79c87575ab
     volumes:
       - ./.cache/compat/hysteria/node.json:/etc/xray/config.json:ro
     command: [run, -c, /etc/xray/config.json]
@@ -217,7 +219,7 @@ services:
         ipv4_address: 10.89.73.41
   compat-hysteria-rogue:
     platform: linux/amd64
-    image: ghcr.io/xtls/xray-core:26.7.28@sha256:b697cda1588faca696ab7f7755dd1161f60862af3ff6026300e44cff6aedd558
+    image: ghcr.io/xtls/xray-core:26.11.9@sha256:9812e382e229e9ed63fd179bf1a4e3fe244c12ff3ae4fd8128745d79c87575ab
     volumes:
       - ./.cache/compat/hysteria/rogue.json:/etc/xray/config.json:ro
     command: [run, -c, /etc/xray/config.json]
@@ -230,7 +232,7 @@ services:
   # Started per test with the config the test just wrote.
   compat-hysteria-xray-client:
     platform: linux/amd64
-    image: ghcr.io/xtls/xray-core:26.7.28@sha256:b697cda1588faca696ab7f7755dd1161f60862af3ff6026300e44cff6aedd558
+    image: ghcr.io/xtls/xray-core:26.11.9@sha256:9812e382e229e9ed63fd179bf1a4e3fe244c12ff3ae4fd8128745d79c87575ab
     volumes:
       - ./.cache/compat/hysteria/xray-client.json:/etc/xray/config.json:ro
     command: [run, -c, /etc/xray/config.json]

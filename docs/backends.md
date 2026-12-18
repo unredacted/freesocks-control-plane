@@ -1139,7 +1139,7 @@ handshake otherwise. `0s` on the server turns tickets off and makes every client
 
 **Measured facts the design rests on.**
 
-- **Xray 26.7.28**, the version the node image runs, has it (`xray vlessenc` prints a pair). The
+- **Xray 26.7.28** (the node image's version when this was built; it runs v26.11.9 now) has it (`xray vlessenc` prints a pair). The
   unit test derives exactly the client strings that command printed, for both key kinds.
 - **An encrypted inbound refuses plain clients.** Xray's VLESS inbound runs the handshake on
   every connection once `decryption` is set (`proxy/vless/inbound/inbound.go`). A transport is
@@ -1171,7 +1171,7 @@ follow the transport:
 - The **front qualification** of an L7 edge ([edges.md](edges.md) § "L7 edges") runs the
   session's handshake itself (`convex/lib/edges/frontCheck/vlessEncryption.ts`): one key (either
   kind), `native` or `xorpub`, a full handshake every time. It was written from Xray-core's own
-  implementation and is proved against the pinned Xray 26.7.28 in the front-check integration
+  implementation and is proved against the pinned Xray (v26.11.9, the node image's) in the front-check integration
   test, over WebSocket, gRPC and XHTTP: real Xray completes the handshake and proxies, refuses
   another node's key, and gives a plain client nothing (and a plain transport gives an encrypted
   client nothing).

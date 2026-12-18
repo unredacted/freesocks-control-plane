@@ -7,7 +7,8 @@
  * plain one (docs/backends.md "VLESS Encryption").
  *
  * Written from Xray-core's own implementation (`proxy/vless/encryption`,
- * v26.7.28, the version the node image runs) and proved against that version
+ * v26.7.28, the node image's version when it was written; the front check now
+ * runs v26.11.9) and proved against the pinned version
  * in the front-check integration test. The wire, for ONE key and a full
  * handshake:
  *

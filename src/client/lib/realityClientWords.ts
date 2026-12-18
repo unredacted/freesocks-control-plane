@@ -60,7 +60,7 @@ export function realityAlertWords(r: RealityClientRefusal): string {
         case 'max_below':
           return `The maximum version (${r.maxClientVer}) blocks ${apps}. In the backend’s realitySettings, remove maxClientVer or raise it to at least ${REALITY_CLIENT_VERSIONS.mihomo}.`;
         case 'core_key_share':
-          return `${xray} requires a handshake that sing-box doesn’t support. Use another node for sing-box users.`;
+          return `${xray} requires a handshake that sing-box before 1.14.5 doesn’t support. sing-box users need an up-to-date app.`;
         case 'core_unknown':
           return `${apps} may fail to connect. FCP couldn’t read the Xray version. Check it in the backend.`;
       }
@@ -91,18 +91,18 @@ function reasonWords(
       };
     case 'core_key_share':
       return {
-        why: `From Xray ${XRAY_KEY_SHARE_SINCE} on (this node runs ${r.xrayVersion ?? ''}), a REALITY server refuses a Client Hello without an X25519MLKEM768 key share, and sing-box sends none, whatever the transport sets.`,
-        fix: `No setting of the transport lets sing-box in on this Xray: run the node on Xray ${XRAY_DEFAULT_MIN_LAST} or earlier with "minClientVer": "${ADMITTING_MIN_CLIENT_VER}", or give sing-box members another node.`,
+        why: `From Xray ${XRAY_KEY_SHARE_SINCE} on (this node runs ${r.xrayVersion ?? ''}), a REALITY server refuses a Client Hello without an X25519MLKEM768 key share, which sing-box sends only from 1.14.5 on.`,
+        fix: `Members on an older sing-box app update it. Nothing to change on the transport.`,
       };
     case 'core_unknown':
       return r.minClientVer === null
         ? {
-            why: `It sets no minClientVer, and FCP could not read the node's Xray version: Xray ${XRAY_DEFAULT_MIN_SINCE} to ${XRAY_DEFAULT_MIN_LAST} then let in only Xray clients from ${XRAY_DEFAULT_MIN_CLIENT_VER} on, and from ${XRAY_KEY_SHARE_SINCE} on no setting lets sing-box in.`,
-            fix: `${ADD_MIN} Then check the node's Xray version: sing-box cannot connect to ${XRAY_KEY_SHARE_SINCE} or later.`,
+            why: `It sets no minClientVer, and FCP could not read the node's Xray version: Xray ${XRAY_DEFAULT_MIN_SINCE} to ${XRAY_DEFAULT_MIN_LAST} then let in only Xray clients from ${XRAY_DEFAULT_MIN_CLIENT_VER} on.`,
+            fix: `${ADD_MIN} Then check the node's Xray version in the backend.`,
           }
         : {
-            why: `FCP could not read the node's Xray version: from Xray ${XRAY_KEY_SHARE_SINCE} on, no setting of the transport lets sing-box in.`,
-            fix: `Check the node's Xray version in the backend: sing-box cannot connect to ${XRAY_KEY_SHARE_SINCE} or later.`,
+            why: `FCP could not read the node's Xray version.`,
+            fix: `Check the node's Xray version in the backend.`,
           };
   }
 }

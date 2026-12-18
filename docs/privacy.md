@@ -675,23 +675,22 @@ Freedom XHTTP`, `profile-title`, `docs/backends.md`).
 ## 5d. Post-quantum status of Privacy mode
 
 What protects a Privacy-mode (`privacy-reality`) connection against a quantum computer, as of
-2026-11-22. It sits here because members ask, and because the honest answer depends on the app.
+2026-12-18. It sits here because members ask, and because the honest answer depends on the app.
 
 - **Recorded traffic: post-quantum when the app asks for it.** REALITY is TLS 1.3 between the
   app and the node. Its key exchange is the hybrid X25519MLKEM768 when the app's Client Hello
   offers that key share. Measured in CI (the table in [client-compatibility.md](client-compatibility.md)
   § "Post-quantum key exchange"): Xray-core apps on the chrome fingerprint and Mihomo (every
-  Clash body FCP hands out asks for it, `convex/lib/realityKeyShares.ts`) do; sing-box does not
-  (in every release so far), and those connections use X25519 alone. Apps on their own engines
-  are not measured: Anywhere's source sends the share only on iOS/macOS 26 or later
-  (`RealityClient.swift`), which no test has checked. The node accepts either.
-- **Why the node does not require it.** Xray v26.9.8 and later refuse a REALITY Client Hello
-  without the hybrid share, with no switch. That would cut off every sing-box app (and, going
-  by its source, Anywhere below 26) on the configurations they already hold, and a Privacy configuration is pasted by
-  hand and never refreshes. So the node image stays on Xray 26.7.28 until sing-box sends the
-  share ([client-compatibility.md](client-compatibility.md) § "The X25519MLKEM768 key
-  share"). That bump is what makes Privacy
-  post-quantum for every app, with no change to delivery.
+  Clash body FCP hands out asks for it, `convex/lib/realityKeyShares.ts`) do, and so does
+  sing-box from v1.14.5. Apps on their own engines are not measured: Anywhere's source sends the
+  share only on iOS/macOS 26 or later (`RealityClient.swift`), which no test has checked.
+- **The node requires it.** Xray v26.9.8 and later refuse a REALITY Client Hello without the
+  hybrid share, with no switch, and the node image runs v26.11.9 (it stayed on v26.7.28, which
+  accepts either, until sing-box sent the share). So a connection that gets in is post-quantum
+  for its key exchange. The cost falls on apps that do not send it: a sing-box app before
+  1.14.5, Anywhere below iOS 26, and v2rayN on its sing-box core cannot connect until they are
+  updated ([client-compatibility.md](client-compatibility.md) § "The X25519MLKEM768 key
+  share").
 - **Node authentication is classical.** The app verifies the node by its X25519 REALITY key.
   Breaking it needs a quantum computer at the moment of connection; it does not open recorded
   traffic. Xray's ML-DSA-65 REALITY option (`mldsa65Seed`, links `pqv=`) would make it
