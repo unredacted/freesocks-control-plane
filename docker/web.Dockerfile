@@ -10,6 +10,8 @@ WORKDIR /app
 
 # Install against the lockfile first so deps cache independently of source.
 COPY package.json bun.lock ./
+# A local package bun.lock installs from (file:): FCP's querystring stand-in.
+COPY shims ./shims
 RUN bun install --frozen-lockfile
 
 COPY . .

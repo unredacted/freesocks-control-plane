@@ -15,6 +15,8 @@ FROM bun-base AS deployer
 WORKDIR /app
 
 COPY package.json bun.lock ./
+# A local package bun.lock installs from (file:): FCP's querystring stand-in.
+COPY shims ./shims
 RUN bun install --frozen-lockfile
 # Everything .dockerignore lets through lands in the image, so database exports
 # and env captures live outside the checkout (docs/beta-deploy.md § Exports stay
