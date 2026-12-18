@@ -25,7 +25,10 @@ import {
   registerRelay,
   wsListener,
 } from './lib/edges/testing/fixtures';
+import YAML from 'yaml';
+import { AUTO_GROUP_NAME } from '../src/shared/entryNames';
 import { mergeBundleBodies } from './lib/bundleMerge';
+import { __setS3SendForTests, type S3Op } from './storage';
 import { pinBundleSlices } from './lib/nodePinning';
 import { bundleModesOf } from './lib/bundleDelivery';
 import { nodeKeyBuckets } from './lib/nodeKeyCounts';
@@ -114,12 +117,12 @@ describe('mergeBundleBodies', () => {
     expect(decodeBase64Loose(out.content)!.split('\n')).toEqual([wsLink('a'), rLink('b')]);
   });
 
-  test('any other format: the first slice alone, not merged', () => {
+  test('slices of different formats: the first slice alone, not merged', () => {
     const yaml = 'proxies:\n  - name: a\n';
     expect(
       mergeBundleBodies([
         { mode: 'freedom-ws', content: yaml },
-        { mode: 'freedom-reality', content: 'proxies:\n  - name: b\n' },
+        { mode: 'freedom-reality', content: rLink() },
       ]),
     ).toEqual({ content: yaml, merged: false });
   });
@@ -230,7 +233,9 @@ async function liveNode(t: T, sid: Id<'backendServers'>, name: string, mode: str
  * `trusted`: every edge on the trusted lane and every account trusted, so
  * first exposures are recorded (convex/edgeTrust.ts).
  */
-async function seed(o: { extras?: string[]; noL4?: boolean; trusted?: boolean } = {}) {
+async function seed(
+  o: { extras?: string[]; noL4?: boolean; trusted?: boolean; mirror?: boolean } = {},
+) {
   const t = convexTest(schema, modules);
   const serverId = await insertPanelServer(t);
   const ws = await registerRelay(t, {
@@ -288,7 +293,16 @@ async function seed(o: { extras?: string[]; noL4?: boolean; trusted?: boolean } 
       backendShortId: 'short-1',
       backendServerId: serverId,
       subscriptionUrl: 'https://panel.example/sub/short-1',
-      subscriptionMirrors: [],
+      subscriptionMirrors: o.mirror
+        ? [
+            {
+              provider: 'p1',
+              publicUrl: 'https://mirror.example/mirrors/m1',
+              objectPath: 'mirrors/m1',
+              status: 'ok',
+            },
+          ]
+        : [],
       subToken: 'tok_one',
       backendPlacement: SQUAD_WS,
       backendExtraPlacements: o.extras ?? [SQUAD_R],
@@ -296,6 +310,19 @@ async function seed(o: { extras?: string[]; noL4?: boolean; trusted?: boolean } 
       updatedAt: Date.now(),
     });
     await ctx.db.patch(userId, { currentSubscriptionId: subId });
+    if (o.mirror)
+      await ctx.db.insert('mirrorProviders', {
+        name: 'p1',
+        endpoint: 'https://s3.invalid',
+        bucket: 'b',
+        publicUrl: 'https://mirror.example',
+        region: 'auto',
+        accessKeyId: 'ak',
+        secretAccessKey: 'sk',
+        isActive: true,
+        priority: 0,
+        updatedAt: Date.now(),
+      });
     await upsertSettingRow(ctx, 'edge.render.enabled', 'true');
     return subId;
   });
@@ -324,7 +351,13 @@ async function seed(o: { extras?: string[]; noL4?: boolean; trusted?: boolean } 
         await ctx.db.patch(e._id, { lane: 'trusted' });
       await upsertSettingRow(ctx, 'edge.trust.promoteAfterDays', '0');
     });
-  return { t, serverId, subId, l4Edge: (l4?.edgeId ?? null) as Id<'edges'> | null };
+  return {
+    t,
+    serverId,
+    subId,
+    rRelay: r.relayId,
+    l4Edge: (l4?.edgeId ?? null) as Id<'edges'> | null,
+  };
 }
 
 /** The edges whose first exposure was recorded for anyone. */
@@ -340,6 +373,46 @@ function clashBody(): string {
     '  - {name: proxy, type: select, proxies: [node-ws-relay-w, node-r-relay-a]}',
     'rules: [MATCH,proxy]',
   ].join('\n');
+}
+
+function singboxBody(): string {
+  return JSON.stringify({
+    outbounds: [
+      { type: 'selector', tag: 'proxy', outbounds: ['node-ws-relay-w', 'node-r-relay-a'] },
+      {
+        type: 'vless',
+        tag: 'node-ws-relay-w',
+        server: WS_ORIGIN,
+        server_port: 443,
+        uuid: UUID,
+        tls: { enabled: true, server_name: 'ws.example' },
+        transport: { type: 'ws', path: '/ws', headers: { Host: 'ws.example' } },
+      },
+      {
+        type: 'vless',
+        tag: 'node-r-relay-a',
+        server: L4_EDGE,
+        server_port: 443,
+        uuid: UUID,
+        flow: 'xtls-rprx-vision',
+        tls: {
+          enabled: true,
+          server_name: 'a.example',
+          reality: { enabled: true, public_key: 'PUBKEY', short_id: 'abcd' },
+        },
+      },
+      { type: 'direct', tag: 'direct' },
+    ],
+    route: { final: 'proxy' },
+  });
+}
+
+/** The panel's body for an app, by User-Agent (as Remnawave formats it). */
+function bodyByUa(init?: RequestInit): string {
+  const ua = new Headers(init?.headers).get('user-agent') ?? '';
+  if (/mihomo|clash/i.test(ua)) return clashBody();
+  if (/sing-box|SFA/i.test(ua)) return singboxBody();
+  return [wsLink(), rLink()].join('\n');
 }
 
 const get = (t: T, ua: string) => t.fetch('/api/v1/sub/tok_one', { headers: { 'user-agent': ua } });
@@ -377,8 +450,8 @@ describe('bundleModesOf', () => {
 });
 
 describe('the fronted route for a bundle key', () => {
-  test("a link list with both modes' edges, no origin, every pin recorded, never cached", async () => {
-    stubPanel(() => [wsLink(), rLink()].join('\n'));
+  test("a link list with both modes' edges, no origin, every pin recorded, cached", async () => {
+    const panel = stubPanel(() => [wsLink(), rLink()].join('\n'));
     const { t, subId } = await seed();
     const res = await get(t, 'v2rayNG/1.9.0');
     expect(res.status).toBe(200);
@@ -391,8 +464,26 @@ describe('the fronted route for a bundle key', () => {
       pinnedNode: 'node-ws',
       bundlePins: [{ mode: 'freedom-reality', placement: SQUAD_R, node: 'node-r' }],
     });
-    // A body of two nodes is not cached: the next fetch asks the panel again.
-    expect(after?.subCache).toBeUndefined();
+    // A whole body of two nodes is cached, under both nodes' tokens: the
+    // next fetch is answered without the panel.
+    expect(after?.subCache).toBeDefined();
+    const fetches = panel.fetches;
+    expect((await get(t, 'v2rayNG/1.9.0')).status).toBe(200);
+    expect(panel.fetches).toBe(fetches);
+  });
+
+  test("the other mode's place moving misses the cache", async () => {
+    const panel = stubPanel(() => [wsLink(), rLink()].join('\n'));
+    const { t, rRelay } = await seed();
+    expect((await get(t, 'v2rayNG/1.9.0')).status).toBe(200);
+    const fetches = panel.fetches;
+    // Only the REALITY node's origin moves: the main node's token is the same.
+    await t.run(async (ctx) => {
+      const relay = (await ctx.db.get(rRelay))!;
+      await ctx.db.patch(rRelay, { publicationEpoch: relay.publicationEpoch + 1 });
+    });
+    expect((await get(t, 'v2rayNG/1.9.0')).status).toBe(200);
+    expect(panel.fetches).toBe(fetches + 1);
   });
 
   test("a merged body records every slice's edges as exposed", async () => {
@@ -405,14 +496,23 @@ describe('the fronted route for a bundle key', () => {
     expect(await exposed(t)).toContain(l4Edge);
   });
 
-  test("a format not merged yet never records the dropped slice's edges", async () => {
+  test("a Clash body merged: both modes' edges, one fallback over a group per mode, exposed", async () => {
     vi.stubEnv('EDGE_MARK_PEPPER', 'pepper');
     stubPanel(() => clashBody());
     const { t, l4Edge } = await seed({ trusted: true });
     const res = await get(t, 'clash-verge/v1.7.0');
     expect(res.status).toBe(200);
-    expect((await res.text()).includes(L4_EDGE)).toBe(false);
-    expect(await exposed(t)).not.toContain(l4Edge);
+    const body = await res.text();
+    expect(FRONTS.some((f) => body.includes(f))).toBe(true);
+    expect(body.includes(L4_EDGE)).toBe(true);
+    for (const origin of [WS_ORIGIN, R_ORIGIN]) expect(body.includes(origin)).toBe(false);
+    const doc = YAML.parse(body) as {
+      'proxy-groups': { name: string; type: string; proxies: string[] }[];
+    };
+    const top = doc['proxy-groups'].find((g) => g.name === AUTO_GROUP_NAME)!;
+    expect(top.type).toBe('fallback');
+    expect(top.proxies).toHaveLength(2);
+    expect(await exposed(t)).toContain(l4Edge);
   });
 
   test('a body short of a mode is not cached either: the mode can come back', async () => {
@@ -426,15 +526,64 @@ describe('the fronted route for a bundle key', () => {
     expect((await row(t, subId))?.subCache).toBeUndefined();
   });
 
-  test('a format not merged yet gets the main mode alone', async () => {
-    stubPanel(() => clashBody());
+  test('a merged body that names a node of another part is refused', async () => {
+    stubPanel(() =>
+      [
+        wsLink(),
+        rLink(),
+        `# ${R_ORIGIN}`,
+        `vless://${UUID}@${L4_EDGE}:443?security=reality&sni=a.example&pbk=P&sid=ab&type=tcp&spx=${WS_ORIGIN}#node-r-relay-b`,
+      ].join('\n'),
+    );
     const { t } = await seed();
-    const res = await get(t, 'clash-verge/v1.7.0');
-    expect(res.status).toBe(200);
-    const body = await res.text();
-    expect(FRONTS.some((f) => body.includes(f))).toBe(true);
-    expect(body.includes(L4_EDGE)).toBe(false);
-    expect(body.includes(WS_ORIGIN)).toBe(false);
+    // The REALITY part is refused on its own (it names the WS origin); the
+    // WS part's comment names the REALITY origin: the whole body is refused.
+    const res = await get(t, 'v2rayNG/1.9.0');
+    expect(res.status).toBe(503);
+  });
+
+  test("a mirror carries both modes in every format, and records both modes' pins", async () => {
+    const puts: Array<Extract<S3Op, { kind: 'put' }>> = [];
+    __setS3SendForTests(async (_p, op) => {
+      if (op.kind === 'put') puts.push(op);
+    });
+    try {
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(
+          async (_input: string | URL, init?: RequestInit) =>
+            new Response(bodyByUa(init), {
+              status: 200,
+              headers: { 'content-type': 'text/plain' },
+            }),
+        ),
+      );
+      const { t, subId } = await seed({ mirror: true });
+      await t.action(internal.storage.refreshMirrorsForSubscription, { subscriptionId: subId });
+      const written = new Map(puts.map((p) => [p.key, p.body]));
+      expect([...written.keys()].sort()).toEqual([
+        'mirrors/m1',
+        'mirrors/m1.json',
+        'mirrors/m1.yaml',
+      ]);
+      for (const [key, raw] of written) {
+        const body = textOf(raw);
+        expect({ key, l4: body.includes(L4_EDGE) }).toEqual({ key, l4: true });
+        expect({ key, front: FRONTS.some((f) => body.includes(f)) }).toEqual({ key, front: true });
+        for (const origin of [WS_ORIGIN, R_ORIGIN])
+          expect({ key, origin, has: body.includes(origin) }).toEqual({ key, origin, has: false });
+      }
+      const sb = JSON.parse(written.get('mirrors/m1.json')!) as {
+        outbounds: { tag: string; type: string }[];
+      };
+      expect(sb.outbounds.find((o) => o.tag === AUTO_GROUP_NAME)?.type).toBe('urltest');
+      expect(await row(t, subId)).toMatchObject({
+        pinnedNode: 'node-ws',
+        bundlePins: [{ mode: 'freedom-reality', node: 'node-r' }],
+      });
+    } finally {
+      __setS3SendForTests(null);
+    }
   });
 
   test('a plain key in one group is untouched: one node, no bundle pins', async () => {

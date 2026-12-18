@@ -9,8 +9,14 @@
 > slice per mode (`pinBundleSlices`), each slice judged and rendered at its own node
 > (`placeBody` in lib/subscriptionDelivery.ts), link lists merged in mode order
 > (lib/bundleMerge.ts), every pin recorded and counted (`bundlePins`), every slice's
-> edges noted as exposed. Such a body is not cached yet, and other formats carry the
-> main slice alone until PR 4. No member can land on a bundle until the switch is on.
+> edges noted as exposed. PR 4 (merge): Mihomo / Clash and sing-box bodies merged
+> (an ordered `fallback` over a group per mode for Mihomo, a flat `urltest` over every
+> entry for sing-box), a leak check over the merged body against every slice's node, a
+> cache key over every part's token (`bundleCacheToken`; a body short of a mode is not
+> cached), and mirrors carrying every slice. Report attribution stays on the main mode's
+> snapshot (`lastRender`): the account page lists the main mode's connections, and a
+> report about another mode's entry stays at origin level; no `lastRenderBundle` is kept.
+> No member can land on a bundle until the switch is on.
 
 ## Context
 
@@ -226,13 +232,14 @@ Most of the work is in the delivery path, which today assumes one node per body.
    exposure. A merged body is not cached.
 4. **sing-box and Mihomo merge + cross-mode group:** merge codec, top group, twin and
    XHTTP gates per slice, guard and leak checks on the merged body, a cache key over
-   every slice's token (so merged bodies cache again), mirrors carrying every slice,
-   `lastRenderBundle` and report attribution per slice; then `BUNDLE_DELIVERY_READY`
-   on.
+   every slice's token (so merged bodies cache again), mirrors carrying every slice.
+   Report attribution stays on the main mode (no `lastRenderBundle`).
 5. **Member UX + i18n + suggestion:** picker, account view, hint, country-prefs "leave
    out", the bundle suggestion rule in `lib/modeSuggestion.ts`, the bundle matrix cell,
    switch-server and the degraded note per mode, and the admin "refresh Automatic
-   keys" sweep (adds a mode that became available after a key was issued).
+   keys" sweep (adds a mode that became available after a key was issued); then
+   `BUNDLE_DELIVERY_READY` on (moved here from PR 4, so no member lands on a bundle before
+   its account view and switch-server know it).
 6. **Docs + engine tests:** docs/backends.md (N groups), edges.md (merge), privacy.md
    §5c (one node per mode; Auto is Freedom-only), client-compatibility.md. Engine
    failover tests below.

@@ -65,3 +65,18 @@ export async function nodeModesOf(
   }
   return out;
 }
+
+/**
+ * The cache token of a bundle key's body: the main part's token, then each
+ * other part's mode, node and token, in body order. Built the same way from
+ * the key's stored pins when a request looks for a cached body, so any part's
+ * place moving (or a mode's node changing) misses the cache.
+ */
+export function bundleCacheToken(
+  main: string | null,
+  others: readonly { mode: string; node: string | null; token: string | null }[],
+): string {
+  return [main ?? '-', ...others.map((o) => `${o.mode}@${o.node ?? '-'}=${o.token ?? '-'}`)].join(
+    '|',
+  );
+}

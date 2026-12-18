@@ -814,7 +814,9 @@ export const fetchSubscriptionContent = internalAction({
               ...fetched,
               content: slices[0]!.content,
               pinnedNode: slices[0]!.node,
-              ...(slices.length > 1 ? { slices } : {}),
+              // Always, one slice or several: the caller records the other
+              // modes' pins (none, when only one mode has a node).
+              slices,
             };
         }
         const pinned = pinNode

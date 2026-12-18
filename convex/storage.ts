@@ -30,11 +30,13 @@ import { needsUpload, type CopyOutcome, type VerifyOutcome } from './lib/mirrorS
 import { applyEdgeRender } from './lib/edges/renderPipeline';
 import { applyProfileSettings } from './lib/profileSettings';
 import {
+  bodyMentionsAny,
   finishMemberBody,
   guardBody,
   noteWithheldEntries,
   type WithheldNote,
 } from './lib/subscriptionDelivery';
+import { mergeBundleBodies } from './lib/bundleMerge';
 import type { Id } from './_generated/dataModel';
 import type { BackendId } from './lib/backendIds';
 import { appNoticeBody, appNoticeFor, type AppNotice } from './lib/appNotice';
@@ -130,7 +132,73 @@ async function renderMirrorBody(
   content: string,
   format: MirrorFormat = 'links',
 ): Promise<MirrorRender> {
-  const out = await renderMirrorEndpoints(ctx, sub, node, content, format);
+  return finishMirrorRender(
+    ctx,
+    sub,
+    await renderMirrorEndpoints(ctx, sub, node, content, format),
+    format,
+  );
+}
+
+/**
+ * A bundle key's body ("Automatic", docs/auto-mode-design.md) for a mirror:
+ * each mode's slice rendered at its own node, then merged as the main link
+ * merges them (lib/bundleMerge.ts). A slice its node refuses (or that this
+ * format cannot carry) leaves quietly; with none left, the first slice's
+ * stub or notice. A merged body that names any rendered slice's origin or
+ * node address is the stub, like a render's own leak check.
+ */
+async function renderMirrorSlices(
+  ctx: ActionCtx,
+  sub: { id: Id<'subscriptions'>; backendServerId: Id<'backendServers'> | null | undefined },
+  slices: readonly { mode: string; node: string; content: string }[],
+  format: MirrorFormat,
+): Promise<MirrorRender> {
+  const parts: { mode: string; out: MirrorRender }[] = [];
+  let first: MirrorRender | null = null;
+  for (const slice of slices) {
+    const out = await renderMirrorEndpoints(ctx, sub, slice.node, slice.content, format);
+    first ??= out;
+    if (out.validated?.stub || out.notice) continue;
+    parts.push({ mode: slice.mode, out });
+  }
+  if (parts.length === 0) return first!;
+  const merged = mergeBundleBodies(parts.map((p) => ({ mode: p.mode, content: p.out.content })));
+  const used = merged.merged ? parts : parts.slice(0, 1);
+  const lead = used[0]!.out;
+  const guards = used.flatMap((p) => p.out.guardAddresses ?? []);
+  if (used.length > 1 && bodyMentionsAny(merged.content, guards))
+    return {
+      content: mirrorStub(format),
+      renderedEpoch: null,
+      validated: {
+        policyVersion: lead.validated?.policyVersion ?? 0,
+        epoch: lead.validated?.epoch ?? -1,
+        edgeIds: [],
+        at: Date.now(),
+        stub: true,
+      },
+    };
+  const handed = used.flatMap((p) => p.out.handed?.edgeIds ?? []);
+  const combined: MirrorRender = {
+    content: merged.content,
+    renderedEpoch: lead.renderedEpoch,
+    validated: lead.validated
+      ? { ...lead.validated, edgeIds: used.flatMap((p) => p.out.validated?.edgeIds ?? []) }
+      : null,
+    withheld: used.flatMap((p) => p.out.withheld ?? []),
+    ...(handed.length > 0 ? { handed: { subscriptionId: sub.id, edgeIds: handed } } : {}),
+  };
+  return finishMirrorRender(ctx, sub, combined, format);
+}
+
+/** The Hysteria guard and the member-facing finish over a rendered mirror body. */
+async function finishMirrorRender(
+  ctx: ActionCtx,
+  sub: { id: Id<'subscriptions'>; backendServerId: Id<'backendServers'> | null | undefined },
+  out: MirrorRender,
+  format: MirrorFormat,
+): Promise<MirrorRender> {
   if (out.validated?.stub || out.notice) return out;
   // A mirror hands out only verified Hysteria entries too (lib/hysteriaGuard.ts,
   // which reads every format's body); a body that cannot be repaired is the
@@ -174,7 +242,9 @@ interface MirrorRender {
   content: string;
   renderedEpoch: number | null;
   validated: MirrorValidation | null;
-  withheld?: WithheldNote;
+  withheld?: WithheldNote[];
+  /** The origin and node addresses the render held out (a merged body is checked against them all). */
+  guardAddresses?: string[];
   handed?: { subscriptionId: Id<'subscriptions'>; edgeIds: Id<'edges'>[] };
   /** The body is the app notice (finished as it is, like the main link's). */
   notice?: true;
@@ -190,8 +260,8 @@ interface MirrorRender {
  */
 async function noteMirrorAccepted(ctx: ActionCtx, set: MirrorSet): Promise<void> {
   for (const rendered of set.renders) {
-    if (rendered.withheld)
-      await noteWithheldEntries(ctx, rendered.withheld.rctx, rendered.withheld.names, Date.now());
+    for (const w of rendered.withheld ?? [])
+      await noteWithheldEntries(ctx, w.rctx, w.names, Date.now());
     if (rendered.handed && rendered.handed.edgeIds.length > 0)
       await ctx.runMutation(internal.edgeTrust.noteExposure, rendered.handed);
   }
@@ -209,6 +279,17 @@ interface FetchedBody {
   content: string;
   contentType?: string;
   pinnedNode?: string;
+  /** A bundle key's body, one slice per mode (each its own node). */
+  slices?: { mode: string; node: string; content: string }[];
+}
+
+/** Every node a mirror's bodies resolved to: each format's, and each slice's of a bundle key. */
+function mirrorNodes(bodies: readonly { fetched: FetchedBody }[]): (string | undefined)[] {
+  return bodies.flatMap((b) =>
+    b.fetched.slices && b.fetched.slices.length > 1
+      ? b.fetched.slices.map((x) => x.node)
+      : [b.fetched.pinnedNode],
+  );
 }
 
 /** What fetching a key's bodies needs (the refresh item and the provisioning context both carry it). */
@@ -284,13 +365,16 @@ async function renderMirrorSet(
   const objects: MirrorObject[] = [];
   const hashes: { format: MirrorFormat; hash: string }[] = [];
   for (const { format, fetched } of bodies) {
-    const rendered = await renderMirrorBody(
-      ctx,
-      sub,
-      fetched.pinnedNode ?? undefined,
-      fetched.content,
-      format,
-    );
+    const rendered =
+      fetched.slices && fetched.slices.length > 1
+        ? await renderMirrorSlices(ctx, sub, fetched.slices, format)
+        : await renderMirrorBody(
+            ctx,
+            sub,
+            fetched.pinnedNode ?? undefined,
+            fetched.content,
+            format,
+          );
     renders.push(rendered);
     objects.push({ format, content: rendered.content, contentType: fetched.contentType });
     hashes.push({ format, hash: await sha256Hex(rendered.content) });
@@ -395,7 +479,8 @@ async function renderMirrorEndpoints(
     content: out.body,
     renderedEpoch: rctx.epoch,
     // Both noted only once an upload of this body is accepted (`noteMirrorAccepted`).
-    ...(out.withheld?.length ? { withheld: { rctx, names: out.withheld } } : {}),
+    ...(out.withheld?.length ? { withheld: [{ rctx, names: out.withheld }] } : {}),
+    guardAddresses: [rctx.originAddress, ...(rctx.nodeAddresses ?? [])],
     handed: { subscriptionId: sub.id, edgeIds: handed },
     validated: {
       policyVersion: policy.bindingVersion ?? 0,
@@ -747,7 +832,7 @@ export const provisionMirror = internalAction({
       return { status: 'error', remaining: Math.max(0, cap - used) };
     }
     const fetched = bodies[0]!.fetched;
-    const nodes = bodies.map((b) => b.fetched.pinnedNode);
+    const nodes = mirrorNodes(bodies);
     // The delivery token the bodies are rendered under: re-read after the
     // upload (the mirror barrier below).
     const tokenOf = () => mirrorToken(ctx, context.subscriptionId, context.backendServerId, nodes);
@@ -837,6 +922,12 @@ export const provisionMirror = internalAction({
         node: fetched.pinnedNode,
         deliveryRev: context.deliveryRev,
       });
+      if (fetched.slices)
+        await ctx.runMutation(internal.subscriptions.recordBundlePins, {
+          subscriptionId: context.subscriptionId,
+          pins: fetched.slices.slice(1).map((x) => ({ mode: x.mode, node: x.node })),
+          deliveryRev: context.deliveryRev,
+        });
     }
     await ctx.runMutation(internal.subscriptions.markMirrorRefreshed, {
       subscriptionId: context.subscriptionId,
@@ -1071,7 +1162,7 @@ async function refreshOneSubMirrors(
     // The `links` body's node is the one recorded (what the key's own link
     // serves an app without a format of its own).
     const fetched = bodies[0]!.fetched;
-    const nodes = bodies.map((b) => b.fetched.pinnedNode ?? undefined);
+    const nodes = mirrorNodes(bodies);
     const recordPin = async () => {
       if (!fetched.pinnedNode) return;
       await ctx.runMutation(internal.subscriptions.recordPinnedNode, {
@@ -1079,6 +1170,13 @@ async function refreshOneSubMirrors(
         node: fetched.pinnedNode,
         deliveryRev: sub.deliveryRev,
       });
+      // A bundle key's other modes' pins beside it (lib/nodeKeyCounts.ts).
+      if (fetched.slices)
+        await ctx.runMutation(internal.subscriptions.recordBundlePins, {
+          subscriptionId: sub.id,
+          pins: fetched.slices.slice(1).map((x) => ({ mode: x.mode, node: x.node })),
+          deliveryRev: sub.deliveryRev,
+        });
     };
     // The delivery token is read before the render and again before the upload:
     // a policy that moved meanwhile (a node gate, a rotation, the key's own

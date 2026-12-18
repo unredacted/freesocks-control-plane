@@ -1629,7 +1629,7 @@ http.route({
       };
       // Don't cache an hwid'd response — the next device (different hwid, same
       // UA) must reach the backend too, for its own registration + enforcement.
-      // A bundle key's body of several nodes is never cached (`uncached`).
+      // A bundle key's body short of a mode is not cached (`uncached`).
       const cacheable =
         bodyIsCacheable(at.located.source, at.sensitive) && !placeholder && !out.uncached;
       if (!hasHwid && cacheable) {

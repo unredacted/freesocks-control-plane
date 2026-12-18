@@ -741,13 +741,23 @@ How a placement is chosen for Remnawave (all Remnawave-local, under
   among that mode's nodes under the usual gate and edge rules; a node already picked is
   not taken again). `deliverBody` judges and renders each slice at its own node
   (`placeBody`); a slice that cannot be served leaves the body quietly, and only when
-  none can is the body refused and counted. Link lists merge in mode order with a
-  repeated name tagged by its mode (`lib/bundleMerge.ts`); other formats carry the main
-  slice alone for now. The other modes' pins are `subscriptions.bundlePins` (cleared with
-  the pin, renamed with the node), the key is counted on every pinned node
-  (lib/nodeKeyCounts.ts `nodeKeyBuckets`), every slice's edges are noted as exposed, and
-  a body of several nodes is never cached (`uncached`: the cache is keyed by one node's
-  token). The built-in `freedom-auto` ships disabled
+  none can is the body refused and counted. The slices merge in mode order
+  (`lib/bundleMerge.ts`), a repeated name tagged by its mode: link lists one after the
+  other; Mihomo / Clash with each mode's own auto group kept as `⚡ <mode>` and a top
+  `fallback` over them (the first mode while it answers), `lazy`; sing-box with each
+  mode's `urltest` and a top `urltest` over every entry, flat. The first slice's
+  document is the frame (rules, DNS, selectors), its selectors folded to list the top
+  group, each mode's group and every entry. The merged body is checked once more against
+  every slice's origin and node addresses, a refused slice's included. The other modes'
+  pins are `subscriptions.bundlePins` (cleared with the pin, renamed with the node), the
+  key is counted on every pinned node (lib/nodeKeyCounts.ts `nodeKeyBuckets`), and every
+  served slice's edges are noted as exposed. A whole body is cached under every part's
+  token in order (`bundleCacheToken`; the route's context builds it from `bundlePins`); a
+  body short of a mode is not (`uncached`). Mirrors carry every slice in every format,
+  each format merged the same way, and the barrier token covers every slice's node.
+  Known limit: drain holds and the operator-front key counts page keys by `pinnedNode`,
+  so a bundle key's other modes do not hold a draining edge on those nodes (its app still
+  has the other modes while it refreshes). The built-in `freedom-auto` ships disabled
   (built-ins version 4); a deployment missing one of its members gets it without that
   member, or not at all when the rest would not make a bundle.
 
