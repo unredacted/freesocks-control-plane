@@ -5,7 +5,8 @@
  * (resolveIssueTarget / effectiveGate) issuance routes through. All internal —
  * the public catalog ships via publicConfig.get, never a placement config.
  */
-import { internalMutation, internalQuery } from './_generated/server';
+import { internalAction, internalMutation, internalQuery } from './_generated/server';
+import { internal } from './_generated/api';
 import { ConvexError, v } from 'convex/values';
 import type { Doc, Id } from './_generated/dataModel';
 import type { DatabaseReader, MutationCtx } from './_generated/server';
@@ -18,6 +19,9 @@ import {
   BUILT_IN_MODE_SLUGS,
   CONNECTION_MODE_DEFAULT_KEY,
   MODE_SLUG_RE,
+  bundleProblem,
+  pickable,
+  type BundleCheckMode,
   resolveDefaultModeId,
   resolveModeCatalog,
   type DeliveryStyle,
@@ -35,6 +39,8 @@ import {
   freedomEdgesOnly,
 } from './lib/edges/freedomDelivery';
 import { placementPanels, poolFromConfig } from './lib/remnawavePlacement';
+import { countryModesForUser } from './countryExits';
+import { resolveBundleTarget } from './lib/bundleIssue';
 import { hysteriaAppBackends, resolveClients } from './lib/clientCatalog';
 import { isHysteriaMode } from '../src/shared/hysteriaModes';
 
@@ -63,6 +69,7 @@ export const list = internalQuery({
       availableBackends: m.availableBackends,
       bound: m.backends.some((b) => boundByBackend.get(b)?.has(m.id) ?? false),
       fallbackModeSlug: m.fallbackModeSlug,
+      bundleModeSlugs: m.bundleModeSlugs,
     }));
   },
 });
@@ -176,6 +183,9 @@ export const validateMemberChoice = internalQuery({
     if (!chosen || !chosen.enabled || !chosen.backends.includes(tier.backend)) {
       return { ok: false, code: 'unknown_mode' };
     }
+    // A bundle before bundle delivery is ready: never, not even during
+    // bring-up (lib/connectionModes.ts `pickable`).
+    if (!pickable(chosen)) return { ok: false, code: 'unavailable' };
     if (!chosen.availableBackends.includes(tier.backend)) {
       const anyAvailableHere = modes.some((m) => m.availableBackends.includes(tier.backend));
       if (anyAvailableHere) return { ok: false, code: 'unavailable' };
@@ -207,11 +217,63 @@ export const resolveIssueTarget = internalQuery({
     // The member's tier: instances that do not take it are never a target
     // (lib/locationAccess.ts). Absent = no tier filter.
     tierId: v.optional(v.id('tiers')),
+    // A bundle mode only: the member's country order of modes
+    // (countryExits.modeOrderForIssue), which decides its main group.
+    preferredModes: v.optional(v.array(v.string())),
+    // A bundle mode only: the member modes it leaves out in the member's country.
+    leaveOutModes: v.optional(v.array(v.string())),
+    // A bundle mode only: the member whose key this is, read for the two
+    // above when the caller passed neither (every path that moves a key gets
+    // the member's country order and leave-out, countryExits.countryModesForUser).
+    forUserId: v.optional(v.id('users')),
+    now: v.optional(v.number()),
   },
   handler: async (
     ctx,
-    { backend, modeId, location, exitLocations, onlyServerId, excludePlacement, rand, tierId },
+    {
+      backend,
+      modeId,
+      location,
+      exitLocations,
+      onlyServerId,
+      excludePlacement,
+      rand,
+      tierId,
+      preferredModes,
+      leaveOutModes,
+      forUserId,
+      now,
+    },
   ) => {
+    // A bundle ("Automatic") has no pool: its key takes one group per member
+    // mode on one backend server (lib/bundleIssue.ts).
+    const issuing = await modeSlugFor(ctx.db, backend, modeId);
+    const bundle = issuing
+      ? (await resolveModeCatalog(ctx.db)).modes.find((m) => m.id === issuing)?.bundleModeSlugs
+      : undefined;
+    if (bundle?.length) {
+      const country =
+        preferredModes === undefined && leaveOutModes === undefined && forUserId
+          ? await countryModesForUser(ctx.db, forUserId, now ?? 0)
+          : null;
+      const b = await resolveBundleTarget(ctx.db, backend, bundle, {
+        location: location ?? null,
+        ...(exitLocations?.length ? { exitLocations } : {}),
+        onlyServerId: (onlyServerId as string | null | undefined) ?? null,
+        excludePlacement: excludePlacement ?? null,
+        rand: typeof rand === 'number' ? () => rand : undefined,
+        tierId: tierId ?? null,
+        preferred: preferredModes ?? country?.order ?? null,
+        leaveOut: leaveOutModes ?? country?.leaveOut ?? [],
+      });
+      return {
+        placement: b.placement,
+        serverId: b.serverId,
+        ...(b.unattributedMultiPanel ? { unattributedMultiPanel: true } : {}),
+        extraPlacements: b.extraPlacements,
+        fallbackUnresolved: false,
+      };
+    }
     const t = await resolverFor(backend).resolveTarget(ctx.db, modeId, {
       location: location ?? null,
       ...(exitLocations?.length ? { exitLocations } : {}),
@@ -247,9 +309,10 @@ export const resolveIssueTarget = internalQuery({
 
 /**
  * The group a key of `modeId` is ALSO placed in (its mode's
- * `fallbackModeSlug`), on the SAME backend as its own: a Hysteria key's
- * REALITY backup group. `fallbackUnresolved`: the mode names a backup that is
- * not bound there; the key must not issue without it (the caller refuses).
+ * `fallbackModeSlug`), on the SAME backend as its own: its backup mode's
+ * group (an admin's choice; no built-in mode has one). `fallbackUnresolved`:
+ * the mode names a backup that is not bound there; the key must not issue
+ * without it (the caller refuses).
  */
 async function fallbackPlacementOf(
   db: DatabaseReader,
@@ -338,7 +401,9 @@ export const setModePlacements = internalMutation({
     }
     const entries = ((patch as Record<string, unknown>).modes ?? {}) as Record<string, unknown>;
     const { modes } = await resolveModeCatalog(ctx.db);
-    const known = new Set(modes.map((m) => m.id));
+    // A bundle has no pool of its own (its key takes its members' groups), so
+    // an entry for one is skipped like an unknown id.
+    const known = new Set(modes.filter((m) => m.bundleModeSlugs.length === 0).map((m) => m.id));
 
     let applied = 0;
     for (const slug of Object.keys(entries)) {
@@ -446,6 +511,8 @@ const modeUpsertFields = {
   makeDefault: v.optional(v.boolean()),
   // The backup mode a key of this mode is also placed in; null clears it.
   fallbackModeSlug: v.optional(v.union(v.string(), v.null())),
+  // The member modes when this mode is a bundle; null or [] makes it a plain mode.
+  bundleModeSlugs: v.optional(v.union(v.array(v.string()), v.null())),
 };
 
 /**
@@ -486,11 +553,58 @@ async function checkFallback(
   if (!self.backends.every((b) => row.backends.includes(b as never)))
     validationError('a backup mode must offer every backend this mode does');
   if (row.fallbackModeSlug) validationError('a backup mode cannot have a backup of its own');
+  if (row.bundleModeSlugs?.length) validationError('a bundle cannot be a backup mode');
   const leaning = await ctx.db
     .query('connectionModes')
     .collect()
     .then((rows) => rows.some((r) => r.fallbackModeSlug === self.slug));
   if (leaning) validationError('another mode uses this one as its backup');
+}
+
+/** A stored row as `bundleProblem` reads it. */
+function bundleView(r: Doc<'connectionModes'>): BundleCheckMode {
+  return {
+    slug: r.slug,
+    family: r.familySlug,
+    deliveryStyle: r.deliveryStyle,
+    backends: r.backends,
+    fallbackModeSlug: r.fallbackModeSlug ?? null,
+    bundleModeSlugs: r.bundleModeSlugs ?? [],
+  };
+}
+
+/**
+ * Every bundle the write touches must still hold (lib/connectionModes.ts
+ * `bundleProblem`), judged with `next` (the written mode as it will be) in
+ * place of its stored row: the mode itself when it is a bundle, and each
+ * bundle that lists it, since a member that leaves the Freedom family, drops a
+ * backend, gains a backup or becomes a bundle would break them.
+ */
+async function checkBundles(ctx: MutationCtx, next: BundleCheckMode): Promise<void> {
+  const others = (await ctx.db.query('connectionModes').collect())
+    .filter((r) => r.slug !== next.slug)
+    .map(bundleView);
+  const modes = [...others, next];
+  // A mode another mode uses as its backup stays a plain mode: the backup's own
+  // pool is what that mode's keys are placed in, and a bundle has none.
+  if ((next.bundleModeSlugs?.length ?? 0) > 0) {
+    const leaning = others.find((r) => r.fallbackModeSlug === next.slug);
+    if (leaning) validationError(`"${leaning.slug}" uses this mode as its backup`);
+  }
+  for (const b of modes) {
+    const members = b.bundleModeSlugs ?? [];
+    if (members.length === 0) continue;
+    if (b.slug !== next.slug && !members.includes(next.slug)) continue;
+    const problem = bundleProblem(b, members, modes);
+    if (problem)
+      validationError(b.slug === next.slug ? problem : `"${b.slug}" bundles this mode: ${problem}`);
+  }
+}
+
+/** Member slugs as written: trimmed, empty → none. */
+function cleanBundle(slugs: readonly string[] | null | undefined): string[] | undefined {
+  const out = (slugs ?? []).map((x) => x.trim()).filter(Boolean);
+  return out.length > 0 ? out : undefined;
 }
 
 function validationError(message: string): never {
@@ -566,6 +680,7 @@ async function materializeDefaultsIfEmpty(ctx: MutationCtx): Promise<void> {
       backends: m.backends,
       order: m.order,
       ...(m.fallbackModeSlug ? { fallbackModeSlug: m.fallbackModeSlug } : {}),
+      ...(m.bundleModeSlugs.length > 0 ? { bundleModeSlugs: m.bundleModeSlugs } : {}),
       updatedAt: now,
     });
   }
@@ -740,6 +855,16 @@ export const createMode = internalMutation({
         { slug, family: a.family, backends: a.backends },
         a.fallbackModeSlug,
       );
+    const bundle = cleanBundle(a.bundleModeSlugs);
+    if (bundle)
+      await checkBundles(ctx, {
+        slug,
+        family: a.family,
+        deliveryStyle: a.deliveryStyle,
+        backends: a.backends,
+        fallbackModeSlug: a.fallbackModeSlug ?? null,
+        bundleModeSlugs: bundle,
+      });
     const id = await ctx.db.insert('connectionModes', {
       slug,
       familySlug: a.family,
@@ -752,6 +877,7 @@ export const createMode = internalMutation({
       backends: a.backends,
       order: a.order ?? 0,
       ...(a.fallbackModeSlug ? { fallbackModeSlug: a.fallbackModeSlug } : {}),
+      ...(bundle ? { bundleModeSlugs: bundle } : {}),
       updatedAt: Date.now(),
     });
     if (a.isFamilyDefault) await clearOtherFamilyDefault(ctx, a.family, id);
@@ -805,6 +931,7 @@ export const updateMode = internalMutation({
     }
     if (a.order !== undefined) patch.order = a.order;
     if (a.fallbackModeSlug !== undefined) patch.fallbackModeSlug = a.fallbackModeSlug ?? undefined;
+    if (a.bundleModeSlugs !== undefined) patch.bundleModeSlugs = cleanBundle(a.bundleModeSlugs);
     // This mode may be another one's backup: it must stay in that mode's family
     // and keep offering every backend that mode does.
     if (a.family !== undefined || a.backends !== undefined) {
@@ -835,11 +962,38 @@ export const updateMode = internalMutation({
         fallback,
       );
 
+    // A bundle, or a member of one: every bundle it touches must still hold.
+    if (
+      a.bundleModeSlugs !== undefined ||
+      a.family !== undefined ||
+      a.backends !== undefined ||
+      a.deliveryStyle !== undefined ||
+      a.fallbackModeSlug !== undefined
+    ) {
+      const fallbackNow =
+        a.fallbackModeSlug === undefined ? row.fallbackModeSlug : a.fallbackModeSlug;
+      await checkBundles(ctx, {
+        slug: row.slug,
+        family: patch.familySlug ?? row.familySlug,
+        deliveryStyle: patch.deliveryStyle ?? row.deliveryStyle,
+        backends: patch.backends ?? row.backends,
+        fallbackModeSlug: fallbackNow ?? null,
+        bundleModeSlugs:
+          a.bundleModeSlugs === undefined
+            ? (row.bundleModeSlugs ?? [])
+            : (patch.bundleModeSlugs ?? []),
+      });
+    }
+
     // Guard: disabling the resolved default in the same patch as makeDefault
     // makes no sense; and makeDefault on a mode being disabled is refused.
     if (a.makeDefault && (a.enabled === false || (!row.enabled && a.enabled === undefined))) {
       validationError('cannot make a disabled mode the default');
     }
+    const bundleNow =
+      a.bundleModeSlugs === undefined ? (row.bundleModeSlugs ?? []) : (patch.bundleModeSlugs ?? []);
+    if (a.makeDefault && !pickable({ enabled: true, bundleModeSlugs: bundleNow }))
+      validationError('Automatic cannot be the default until it can be served');
     // Moved into the freedom family, or turned on there: never while set up direct.
     const family = patch.familySlug ?? row.familySlug;
     const enabled = patch.enabled ?? row.enabled;
@@ -883,6 +1037,18 @@ export const removeMode = internalMutation({
       (r) => r.fallbackModeSlug === row.slug,
     );
     if (leaning) validationError(`"${leaning.slug}" uses this mode as its backup`);
+    // A mode a bundle lists leaves the bundle with it, unless that would leave
+    // the bundle unusable (fewer than two modes, XHTTP only): then the admin
+    // edits the bundle first. Checked before anything is written.
+    const allRows = await ctx.db.query('connectionModes').collect();
+    const bundling = allRows.filter((r) => (r.bundleModeSlugs ?? []).includes(row.slug));
+    const remaining = allRows.filter((r) => r.slug !== row.slug).map(bundleView);
+    for (const b of bundling) {
+      const left = (b.bundleModeSlugs ?? []).filter((x) => x !== row.slug);
+      const problem = bundleProblem(bundleView(b), left, remaining);
+      if (problem)
+        validationError(`"${b.slug}" bundles this mode, and without it: ${problem}. Edit it first`);
+    }
 
     // Occupied guard: a member sitting on this slug would be silently re-homed
     // to the default on their next read — strand nobody, make the admin move
@@ -908,6 +1074,20 @@ export const removeMode = internalMutation({
         message: 'this mode is the default; set another default before deleting it',
       });
     }
+    for (const b of bundling) {
+      await ctx.db.patch(b._id, {
+        bundleModeSlugs: (b.bundleModeSlugs ?? []).filter((x) => x !== row.slug),
+        updatedAt: Date.now(),
+      });
+      await writeAuditLog(ctx, {
+        actorType: 'admin',
+        actorId: a.actorAdminId ?? undefined,
+        action: 'admin.connection_mode.update',
+        targetType: 'connection_mode',
+        targetId: b.slug,
+        payload: { slug: b.slug, bundleDropped: row.slug },
+      });
+    }
     // Cascade this mode's placement bindings (every backend).
     const placements = await ctx.db.query('modePlacements').collect();
     for (const p of placements) {
@@ -923,5 +1103,170 @@ export const removeMode = internalMutation({
       payload: { slug: row.slug },
     });
     return { ok: true };
+  },
+});
+
+// --- a mode that lost its backup ----------------------------------------------
+
+/**
+ * The keys of `modeSlug` that still hold a backup group (`backendExtraPlacements`)
+ * although the mode no longer names a backup: the built-in `privacy-hysteria`
+ * after BUILT_IN_MODES_VERSION 5 (one transport per mode). Empty while the mode
+ * still has a backup, so a mode an admin gave one again is never touched. Read
+ * by index, per backend server, state and mode group: never every key.
+ */
+export const keysWithDroppedBackup = internalQuery({
+  args: { modeSlug: v.string() },
+  handler: async (
+    ctx,
+    { modeSlug },
+  ): Promise<
+    {
+      subscriptionId: Id<'subscriptions'>;
+      userId: Id<'users'>;
+      backend: BackendId;
+      backendUserId: string;
+      backendServerId: Id<'backendServers'>;
+      placement: string;
+    }[]
+  > => {
+    const row = await modeRowOf(ctx.db, modeSlug);
+    if (!row || row.fallbackModeSlug) return [];
+    const groups = new Set<string>();
+    for (const p of await ctx.db
+      .query('modePlacements')
+      .withIndex('by_mode_backend', (q) => q.eq('modeSlug', modeSlug))
+      .collect())
+      for (const g of poolFromConfig(p.config)) groups.add(g);
+    if (groups.size === 0) return [];
+    const out = [];
+    for (const server of await ctx.db.query('backendServers').collect())
+      for (const state of ['active', 'disabled'] as const)
+        for (const group of groups)
+          for (const sub of await ctx.db
+            .query('subscriptions')
+            .withIndex('by_backend_server_state', (q) =>
+              q.eq('backendServerId', server._id).eq('state', state).eq('backendPlacement', group),
+            )
+            .collect())
+            if (sub.backendExtraPlacements?.length)
+              out.push({
+                subscriptionId: sub._id,
+                userId: sub.userId,
+                backend: sub.backend,
+                backendUserId: sub.backendUserId,
+                backendServerId: server._id,
+                placement: group,
+              });
+    return out;
+  },
+});
+
+/**
+ * Take the backup group off every key of `modeSlug` that still holds one
+ * (`keysWithDroppedBackup`). Each key is claimed first
+ * (`subscriptions.dropBackupGroupIfStill`: only if it is still as listed, so a
+ * member who switched mode or server meanwhile keeps their choice), then its
+ * set goes to the backend (`pushDroppedBackup`). Idempotent: a key already
+ * moved has no backup group left. Scheduled by the mode seed at version 5;
+ * safe to run by hand (`connectionModes:dropBackupGroups
+ * '{"modeSlug":"privacy-hysteria"}'`).
+ */
+export const dropBackupGroups = internalAction({
+  args: { modeSlug: v.string() },
+  handler: async (
+    ctx,
+    { modeSlug },
+  ): Promise<{ moved: number; retrying: number; skipped: number }> => {
+    const keys = await ctx.runQuery(internal.connectionModes.keysWithDroppedBackup, {
+      modeSlug,
+    });
+    let moved = 0;
+    let retrying = 0;
+    let skipped = 0;
+    for (const k of keys) {
+      const claimed = await ctx.runMutation(internal.subscriptions.dropBackupGroupIfStill, {
+        subscriptionId: k.subscriptionId,
+        placement: k.placement,
+        modeSlug,
+      });
+      if (!claimed) {
+        skipped++;
+        continue;
+      }
+      const r = await ctx.runAction(internal.connectionModes.pushDroppedBackup, {
+        subscriptionId: k.subscriptionId,
+        attempt: 0,
+      });
+      if (r === 'applied') moved++;
+      else if (r === 'retrying') retrying++;
+      else skipped++;
+    }
+    if (keys.length > 0)
+      console.log(
+        `[dropBackupGroups] ${modeSlug}: moved ${moved}, retrying ${retrying}, skipped ${skipped}`,
+      );
+    return { moved, retrying, skipped };
+  },
+});
+
+/** Backoff of `pushDroppedBackup` retries: 1, 2, 4, 8, 16 minutes, then 30. */
+const DROP_RETRY_MS = [1, 2, 4, 8, 16].map((m) => m * 60_000);
+const DROP_RETRY_LAST_MS = 30 * 60_000;
+const DROP_RETRY_MAX = 12;
+
+/**
+ * Send a claimed key's set (its own group alone) to the backend, then drop the
+ * delivery the old set shaped (`subscriptions.placementApplied`: bodies,
+ * render snapshot, mirrors, a new delivery revision), as an in-place switch
+ * does. Re-reads the key first: one whose stored set changed since (a switch
+ * that sends its own) is left to that writer. A refused update is retried
+ * here, with the same invalidation after it lands, never handed to a push that
+ * would skip it. After the update the key is read again: a switch that landed
+ * in between gets its stored set sent once more.
+ */
+export const pushDroppedBackup = internalAction({
+  args: { subscriptionId: v.id('subscriptions'), attempt: v.number() },
+  handler: async (
+    ctx,
+    { subscriptionId, attempt },
+  ): Promise<'applied' | 'retrying' | 'changed' | 'gave_up'> => {
+    const k = await ctx.runQuery(internal.subscriptions.placementOf, { subscriptionId });
+    if (!k || !k.primary || k.extras.length > 0) return 'changed';
+    const sent = { primary: k.primary, extras: [] as string[] };
+    try {
+      await ctx.runAction(internal.backends.updateUser, {
+        backend: k.backend,
+        backendUserId: k.backendUserId,
+        ...(k.backendServerId ? { backendServerId: k.backendServerId } : {}),
+        patch: { placementSet: sent },
+      });
+    } catch (e) {
+      if (attempt + 1 >= DROP_RETRY_MAX) {
+        console.warn('[pushDroppedBackup] backend update still refused; giving up', e);
+        return 'gave_up';
+      }
+      console.warn('[pushDroppedBackup] backend update refused; retrying', e);
+      await ctx.scheduler.runAfter(
+        DROP_RETRY_MS[attempt] ?? DROP_RETRY_LAST_MS,
+        internal.connectionModes.pushDroppedBackup,
+        { subscriptionId, attempt: attempt + 1 },
+      );
+      return 'retrying';
+    }
+    await ctx.runMutation(internal.subscriptions.placementApplied, { subscriptionId });
+    // A switch persisted between the read above and our update may have had
+    // its own update overwritten by ours: send what is stored now.
+    const now = await ctx.runQuery(internal.subscriptions.placementOf, { subscriptionId });
+    if (now && (now.primary !== sent.primary || now.extras.length > 0) && now.primary !== null) {
+      await ctx.runAction(internal.backends.updateUser, {
+        backend: now.backend,
+        backendUserId: now.backendUserId,
+        ...(now.backendServerId ? { backendServerId: now.backendServerId } : {}),
+        patch: { placementSet: { primary: now.primary, extras: now.extras } },
+      });
+      await ctx.runMutation(internal.subscriptions.placementApplied, { subscriptionId });
+    }
+    return 'applied';
   },
 });

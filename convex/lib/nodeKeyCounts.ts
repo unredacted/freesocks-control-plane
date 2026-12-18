@@ -43,17 +43,37 @@ export const NODE_KEY_COUNTER: CounterSpec<NodeKeyCounts, 'subscriptions'> = {
 
 type NodeRow = Pick<
   Doc<'subscriptions'>,
-  'state' | 'backendServerId' | 'backendPlacement' | 'pinnedNode'
+  'state' | 'backendServerId' | 'backendPlacement' | 'pinnedNode' | 'bundlePins'
 >;
 
-/** Where a row is counted, from the row alone: null when it is on no node. */
+function bucketOf(serverId: string, placement: string, node: string): string | null {
+  // A name or placement holding the separator cannot be keyed: not counted.
+  if (node.includes('|') || placement.includes('|')) return null;
+  const bucket = `${serverId}|${placement}|${node}`;
+  return BUCKET.test(bucket) ? bucket : null;
+}
+
+/** Where a row is counted for its main pin, from the row alone: null when it is on no node. */
 export function nodeKeyBucket(row: NodeRow): string | null {
   if (row.state !== 'active' || !row.backendServerId || !row.pinnedNode) return null;
-  const placement = row.backendPlacement ?? '';
-  // A name or placement holding the separator cannot be keyed: not counted.
-  if (row.pinnedNode.includes('|') || placement.includes('|')) return null;
-  const bucket = `${row.backendServerId}|${placement}|${row.pinnedNode}`;
-  return BUCKET.test(bucket) ? bucket : null;
+  return bucketOf(row.backendServerId, row.backendPlacement ?? '', row.pinnedNode);
+}
+
+/**
+ * Every bucket a row is counted in: its main pin's, and for a key of a bundle
+ * mode each other mode's pin (`bundlePins`), since its members may connect
+ * through any of them (docs/auto-mode-design.md: a block moves a whole
+ * country to the backup at once). Only beside a main pin; each bucket once.
+ */
+export function nodeKeyBuckets(row: NodeRow): string[] {
+  const main = nodeKeyBucket(row);
+  if (!main) return [];
+  const out = [main];
+  for (const p of row.bundlePins ?? []) {
+    const b = bucketOf(row.backendServerId!, p.placement, p.node);
+    if (b && !out.includes(b)) out.push(b);
+  }
+  return out;
 }
 
 /** One row before and after a write (null: the row is not there). Every write that moves it calls this. */
@@ -64,12 +84,11 @@ export async function bumpNodeKeysForRow(
 ): Promise<void> {
   const row = before ?? after;
   if (!row) return;
-  const from = before ? nodeKeyBucket(before) : null;
-  const to = after ? nodeKeyBucket(after) : null;
-  if (from === to) return;
   const delta: NodeKeyCounts = {};
-  if (from) delta[from] = (delta[from] ?? 0) - 1;
-  if (to) delta[to] = (delta[to] ?? 0) + 1;
+  for (const b of before ? nodeKeyBuckets(before) : []) delta[b] = (delta[b] ?? 0) - 1;
+  for (const b of after ? nodeKeyBuckets(after) : []) delta[b] = (delta[b] ?? 0) + 1;
+  for (const k of Object.keys(delta)) if (delta[k] === 0) delete delta[k];
+  if (Object.keys(delta).length === 0) return;
   await applyCounterDeltas(ctx, NODE_KEY_COUNTER, [{ delta, creationTime: row._creationTime }]);
 }
 

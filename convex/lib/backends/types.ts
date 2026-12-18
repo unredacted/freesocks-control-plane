@@ -197,8 +197,8 @@ export interface UpdateUserPatch {
   hwidDeviceLimit?: number | null;
   trafficLimitStrategy?: TrafficLimitStrategy;
   // The key's whole placement: the opaque handle of its mode (see
-  // IssueUserSpec.placement) and the extra handles it also needs (a Hysteria
-  // key's REALITY backup group). Always sent whole: Remnawave REPLACES the
+  // IssueUserSpec.placement) and the extra handles it also needs (the group
+  // of its mode's backup mode, if any). Always sent whole: Remnawave REPLACES the
   // key's groups with `[primary, ...extras]`, so a writer that knew only the
   // primary would silently drop the backup. A null primary clears them all.
   placementSet?: { primary: string | null; extras: string[] };
@@ -238,6 +238,11 @@ export interface SubscriptionContent {
   // body: its cache token carries no node, so a node going live could not
   // re-key it.
   nodeless?: boolean;
+  // A key of a bundle mode ("Automatic"): its body cut into one slice per mode,
+  // each one node's entries (lib/nodePinning.ts `pinBundleSlices`), main mode
+  // first. `content` / `pinnedNode` are the first slice's. Absent with fewer
+  // than two slices: the body is one node's, as for any key.
+  slices?: { mode: string; node: string; content: string }[];
 }
 
 /**

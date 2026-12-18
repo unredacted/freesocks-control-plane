@@ -33,18 +33,17 @@ describe('realityClientRefusal', () => {
     for (const core of ['1.8.24', '25.10.15', '26.3.27', '26.6.27'])
       expect(realityClientRefusal(unset, core)).toBeNull();
     // v26.9.8 already dropped it (the default floor would wrongly refuse Mihomo there).
-    expect(reasonsOf(unset, '26.9.8')).toEqual([
-      { cause: 'core_key_share', families: ['singbox'] },
-    ]);
+    expect(realityClientRefusal(unset, '26.9.8')).toBeNull();
   });
 
-  test('from v26.9.8 on, sing-box is refused whatever the transport sets; Mihomo is not', () => {
-    for (const core of ['26.9.8', '26.9.9', '26.10.21'])
+  test('from v26.9.8 on, the key share is no refusal: a current app of every family sends it', () => {
+    for (const core of ['26.9.8', '26.9.9', '26.10.21', '26.11.9'])
       for (const b of [unset, bounds('1.8.1'), bounds('1.0.0')])
-        expect(realityClientRefusal(b, core)).toMatchObject({
-          refuses: ['singbox'],
-          reasons: [{ cause: 'core_key_share', families: ['singbox'] }],
-        });
+        expect(realityClientRefusal(b, core)).toBeNull();
+    // The bounds still refuse there.
+    expect(reasonsOf(bounds('1.8.2'), '26.11.9')).toEqual([
+      { cause: 'min_above', families: ['singbox'] },
+    ]);
   });
 
   test('no known Xray version is never "they get in"', () => {
@@ -54,10 +53,8 @@ describe('realityClientRefusal', () => {
       reasons: [{ cause: 'core_unknown', families: ['singbox', 'mihomo'] }],
       xrayVersion: null,
     });
-    // With 1.8.1 the key share still may refuse sing-box.
-    expect(reasonsOf(bounds('1.8.1'), 'unknown')).toEqual([
-      { cause: 'core_unknown', families: ['singbox'] },
-    ]);
+    // With 1.8.1 no core rule is left that could refuse anyone.
+    expect(realityClientRefusal(bounds('1.8.1'), 'unknown')).toBeNull();
     // A family a bound already refuses is not named again as unknown.
     expect(reasonsOf(bounds('1.8.2'), null)).toEqual([
       { cause: 'min_above', families: ['singbox'] },

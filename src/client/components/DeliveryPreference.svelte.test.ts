@@ -192,3 +192,30 @@ describe('DeliveryPreference country order', () => {
     expect(cards()[0]!.textContent).toContain('Recommended for you');
   });
 });
+
+describe('DeliveryPreference: Automatic', () => {
+  test('selected, it says which ways it tries and what to do in a plain-list app', () => {
+    app = mount(DeliveryPreference, {
+      target: document.body,
+      props: {
+        modes: [
+          mode({
+            id: 'freedom-auto',
+            label: 'Automatic',
+            bundle: ['freedom-ws', 'freedom-reality'],
+          }),
+          ...MODES,
+        ],
+        families: FAMILIES,
+        selected: 'freedom-auto',
+        onChoose: () => {},
+      },
+    });
+    flushSync();
+    const text = cards()[0]!.textContent!;
+    expect(text).toContain('Includes WebSocket, REALITY.');
+    expect(text).toContain('If one stops working, pick another in your app.');
+    // A plain mode says neither.
+    expect(cards()[1]!.textContent).not.toContain('Includes');
+  });
+});

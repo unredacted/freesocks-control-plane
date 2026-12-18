@@ -41,6 +41,11 @@ export const CRON_META: { name: string; everyMs: number; description: string }[]
     description: 'Hard-delete subscriptions past their 24h grace',
   },
   {
+    name: 'account-deletions',
+    everyMs: 10 * MIN,
+    description: 'Resume member account deletions whose next attempt is due',
+  },
+  {
     name: 'backend-healthcheck',
     everyMs: 10 * MIN,
     description: 'Ping active backends; stamp health + fleet stats',
@@ -124,6 +129,11 @@ export const CRON_META: { name: string; everyMs: number; description: string }[]
   },
   { name: 'session-sweep', everyMs: HOUR, description: 'Drop expired session rows' },
   { name: 'rate-limit-sweep', everyMs: HOUR, description: 'Drop expired rate-limit rows' },
+  {
+    name: 'config-fetch-sweep',
+    everyMs: HOUR,
+    description: 'Drop config-route outcome buckets past their two hours',
+  },
   {
     name: 'replay-guard-sweep',
     everyMs: HOUR,

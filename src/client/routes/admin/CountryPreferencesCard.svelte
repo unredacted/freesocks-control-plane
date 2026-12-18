@@ -62,8 +62,11 @@
     preferenceRows(
       settings.data?.['delivery.country.modes'],
       settings.data?.['delivery.country.exits'],
+      settings.data?.['delivery.auto.leaveOut'],
     ),
   );
+  // The methods any bundle ("Automatic") combines: what a country may leave out.
+  let bundleMembers = $derived([...new Set(modes.flatMap((m) => m.bundleModeSlugs ?? []))]);
   // "Everywhere else" reads as the catch-all it is: after every country.
   let shownRows = $derived([
     ...rows.filter((r) => r.country !== EVERYWHERE_ELSE),
@@ -87,10 +90,16 @@
 
   function startNew() {
     const first = COUNTRY_CODES.find((c) => !rows.some((r) => r.country === c)) ?? 'IR';
-    editing = { country: first, modes: [], locations: [], isNew: true };
+    editing = { country: first, modes: [], locations: [], leaveOut: [], isNew: true };
   }
   function startEdit(r: CountryPreferenceRow) {
-    editing = { ...r, modes: [...r.modes], locations: [...r.locations], isNew: false };
+    editing = {
+      ...r,
+      modes: [...r.modes],
+      locations: [...r.locations],
+      leaveOut: [...r.leaveOut],
+      isNew: false,
+    };
   }
 
   const save = createMutation(() => ({
@@ -111,7 +120,9 @@
   function commit() {
     if (!editing) return;
     const { isNew: _n, ...row } = editing;
-    save.mutate(withRow(rows, row.country, row.modes.length === 0 ? null : row));
+    save.mutate(
+      withRow(rows, row.country, row.modes.length === 0 && row.leaveOut.length === 0 ? null : row),
+    );
   }
 
   let countryTaken = $derived(!!editing?.isNew && rows.some((r) => r.country === editing!.country));
@@ -183,6 +194,11 @@
                     <ol class="list-inside list-decimal">
                       {#each r.modes as m (m)}<li>{modeName(m)}</li>{/each}
                     </ol>
+                  {/if}
+                  {#if r.leaveOut.length > 0}
+                    <p class="text-xs text-muted-foreground">
+                      Automatic leaves out {r.leaveOut.map(modeName).join(', ')}
+                    </p>
                   {/if}
                 </td>
                 <td class="py-2.5 pe-3">
@@ -311,6 +327,31 @@
             <p class="text-xs text-muted-foreground">
               A disabled mode, or one with no node for the member's backend, is skipped.
             </p>
+            {#if bundleMembers.length > 0}
+              <fieldset class="space-y-1.5 pt-2">
+                <legend class="font-medium">Automatic leaves out</legend>
+                {#each bundleMembers as m (m)}
+                  <label class="flex min-h-8 items-center gap-2">
+                    <input
+                      type="checkbox"
+                      checked={editing.leaveOut.includes(m)}
+                      onchange={(e) => {
+                        if (!editing) return;
+                        const on = (e.currentTarget as HTMLInputElement).checked;
+                        editing.leaveOut = on
+                          ? [...editing.leaveOut, m]
+                          : editing.leaveOut.filter((x) => x !== m);
+                      }}
+                    />
+                    {modeName(m)}
+                  </label>
+                {/each}
+                <p class="text-xs text-muted-foreground">
+                  New keys of members in this country get no connection of these methods. Existing
+                  keys keep theirs. Leaving out every method leaves out none.
+                </p>
+              </fieldset>
+            {/if}
           </div>
 
           {#if editing.country !== EVERYWHERE_ELSE}

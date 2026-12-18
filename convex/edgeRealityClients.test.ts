@@ -131,14 +131,9 @@ describe('checking a REALITY transport on the panel', () => {
     expect((await check(await world({ xray: '26.6.27' })))[0]!.refusal).toBeNull();
   });
 
-  test('from Xray 26.9.8 on, sing-box is refused whatever the transport sets', async () => {
-    expect(
-      (await check(await world({ bounds: { minClientVer: '1.8.1' }, xray: '26.10.21' })))[0]!
-        .refusal,
-    ).toMatchObject({
-      refuses: ['singbox'],
-      reasons: [{ cause: 'core_key_share', families: ['singbox'] }],
-    });
+  test('from Xray 26.9.8 on, the key share is no refusal: a current app of every family sends it', async () => {
+    for (const bounds of [{ minClientVer: '1.8.1' }, {}])
+      expect((await check(await world({ bounds, xray: '26.11.9' })))[0]!.refusal).toBeNull();
   });
 
   test('a minClientVer above 1.8.1 refuses sing-box; a node that has not answered is unknown', async () => {
@@ -240,12 +235,13 @@ describe('a protected origin whose REALITY transport refuses clients', () => {
     w.served.nodes = [nodeRow('26.6.27')];
     await w.t.action(internal.edgeRealityClients.reobserve, {});
     expect((await w.relay()).realityClients).toBeUndefined();
-    // Past 26.9.8 the default is gone, but sing-box is refused for another reason.
-    w.served.nodes = [nodeRow('26.10.21')];
+    // Past 26.9.8 the default is gone too (and the key share is no refusal).
+    w.served.nodes = [nodeRow('26.7.28')];
     await w.t.action(internal.edgeRealityClients.reobserve, {});
-    expect((await w.relay()).realityClients?.refusals[0]?.reasons).toEqual([
-      { cause: 'core_key_share', families: ['singbox'] },
-    ]);
+    expect((await w.relay()).realityClients?.refusals).toHaveLength(1);
+    w.served.nodes = [nodeRow('26.11.9')];
+    await w.t.action(internal.edgeRealityClients.reobserve, {});
+    expect((await w.relay()).realityClients).toBeUndefined();
   });
 
   test('an origin that is not bound yet is not looked at', async () => {

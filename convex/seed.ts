@@ -16,6 +16,8 @@ import {
   CONNECTION_MODE_DEFAULT_KEY,
   DEFAULT_CONNECTION_MODES,
   DEFAULT_CONNECTION_MODE_FAMILIES,
+  PRIVACY_HYSTERIA_FORMER_BACKUP,
+  bundleProblem,
   resolveModeCatalog,
 } from './lib/connectionModes';
 
@@ -395,7 +397,10 @@ export const seedConnectionModes = internalMutation({
       ctx.db.query('connectionModeFamilies').first(),
       ctx.db.query('connectionModes').first(),
     ]);
-    const insertMode = async (m: (typeof DEFAULT_CONNECTION_MODES)[number]) => {
+    const insertMode = async (
+      m: (typeof DEFAULT_CONNECTION_MODES)[number],
+      bundleModeSlugs: string[] | undefined = m.bundleModeSlugs,
+    ) => {
       await ctx.db.insert('connectionModes', {
         slug: m.slug,
         familySlug: m.familySlug,
@@ -406,6 +411,7 @@ export const seedConnectionModes = internalMutation({
         backends: [...m.backends],
         order: m.order,
         ...(m.fallbackModeSlug ? { fallbackModeSlug: m.fallbackModeSlug } : {}),
+        ...(bundleModeSlugs ? { bundleModeSlugs: [...bundleModeSlugs] } : {}),
         updatedAt: now,
       });
       modesInserted++;
@@ -431,13 +437,56 @@ export const seedConnectionModes = internalMutation({
         .unique();
       const seen = versionRow ? Number(JSON.parse(versionRow.value)) || 0 : 1;
       if (seen < BUILT_IN_MODES_VERSION) {
-        const present = new Set(
+        const before = new Set(
           (await ctx.db.query('connectionModes').collect()).map((m) => m.slug),
         );
         // Only the built-ins ADDED after what this deployment has seen: one it
-        // was seeded with and an admin then deleted stays deleted.
-        for (const m of DEFAULT_CONNECTION_MODES)
-          if ((m.since ?? 1) > seen && !present.has(m.slug)) await insertMode(m);
+        // was seeded with and an admin then deleted stays deleted. Plain modes
+        // first, so a bundle added in the same pass can list them.
+        // 5: one transport per mode. `privacy-hysteria` drops the backup it
+        // shipped with (only that one: a backup an admin chose stays), and its
+        // keys already in the backup's group leave it (dropBackupGroups). Done
+        // first, so a bundle added below is checked against the rows as they
+        // will stay.
+        if (seen < 5) {
+          const hy = await ctx.db
+            .query('connectionModes')
+            .withIndex('by_slug', (q) => q.eq('slug', 'privacy-hysteria'))
+            .unique();
+          if (hy?.fallbackModeSlug === PRIVACY_HYSTERIA_FORMER_BACKUP) {
+            await ctx.db.patch(hy._id, { fallbackModeSlug: undefined, updatedAt: now });
+            await ctx.scheduler.runAfter(0, internal.connectionModes.dropBackupGroups, {
+              modeSlug: 'privacy-hysteria',
+            });
+          }
+        }
+        const added = DEFAULT_CONNECTION_MODES.filter(
+          (m) => (m.since ?? 1) > seen && !before.has(m.slug),
+        );
+        for (const m of added) if (!m.bundleModeSlugs) await insertMode(m);
+        const rows = await ctx.db.query('connectionModes').collect();
+        const present = new Set(rows.map((m) => m.slug));
+        for (const m of added) {
+          if (!m.bundleModeSlugs) continue;
+          // A bundle lists only the modes this deployment still has, and is
+          // left out when those no longer make a usable bundle.
+          const members = m.bundleModeSlugs.filter((slug) => present.has(slug));
+          const views = rows.map((r) => ({
+            slug: r.slug,
+            family: r.familySlug,
+            deliveryStyle: r.deliveryStyle,
+            backends: r.backends,
+            fallbackModeSlug: r.fallbackModeSlug ?? null,
+            bundleModeSlugs: r.bundleModeSlugs ?? [],
+          }));
+          const self = {
+            slug: m.slug,
+            family: m.familySlug,
+            deliveryStyle: m.deliveryStyle,
+            backends: m.backends,
+          };
+          if (!bundleProblem(self, members, views)) await insertMode(m, members);
+        }
       }
     }
     await upsertSettingRow(ctx, BUILT_IN_MODES_VERSION_KEY, JSON.stringify(BUILT_IN_MODES_VERSION));

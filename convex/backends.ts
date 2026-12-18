@@ -48,7 +48,7 @@ import type {
 import { PROVIDERS, type BackendConfig } from './lib/backends/registry';
 import { backendIdValidator } from './lib/backendIds';
 import { capabilitiesOf } from './lib/backends/capabilities';
-import { nodelessBody, pinSubscriptionToNode } from './lib/nodePinning';
+import { nodelessBody, pinBundleSlices, pinSubscriptionToNode } from './lib/nodePinning';
 import { refreshObservedHosts } from './backendObserve';
 import {
   mockBackendEnabled,
@@ -88,7 +88,7 @@ const updatePatch = v.object({
   hwidDeviceLimit: v.optional(v.union(v.number(), v.null())),
   trafficLimitStrategy: v.optional(trafficStrategy),
   // The key's whole group membership, sent together: the mode's group and the
-  // groups it also needs (a Hysteria key's REALITY backup). Never one without
+  // groups it also needs (a mode with a backup mode). Never one without
   // the other (lib/placementSet.ts).
   placementSet: v.optional(
     v.object({ primary: v.union(v.string(), v.null()), extras: v.array(v.string()) }),
@@ -809,6 +809,28 @@ export async function fetchSubscriptionContentIn(
         preferNode && !blocked.has(preferNode) && (!servable || servable.has(preferNode))
           ? pinSubscriptionToNode(fetched.content, backendShortId, [], (n) => n === preferNode)
           : null;
+      // A bundle key ("Automatic"): one node per mode, every mode's slice
+      // kept apart so each is rendered at its own node (deliverBody).
+      const bundle = !pinNode && !nodeCheck ? rules.bundle : undefined;
+      if (bundle) {
+        const slices = pinBundleSlices(
+          fetched.content,
+          backendShortId,
+          bundle.modes,
+          (n) => bundle.nodeModes[n] ?? [],
+          [...(excludeNode ? [excludeNode] : []), ...(bundle.exclude ?? []), ...rules.blocked],
+          (n) => !blocked.has(n) && (!servable || servable.has(n)),
+        );
+        if (slices.length > 0)
+          return {
+            ...fetched,
+            content: slices[0]!.content,
+            pinnedNode: slices[0]!.node,
+            // Always, one slice or several: the caller records the other
+            // modes' pins (none, when only one mode has a node).
+            slices,
+          };
+      }
       const pinned = pinNode
         ? pinSubscriptionToNode(fetched.content, backendShortId, [], (n) => n === pinNode)
         : preferred && preferred.node === preferNode

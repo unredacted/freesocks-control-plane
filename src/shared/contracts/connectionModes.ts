@@ -43,6 +43,8 @@ export const PublicConnectionMode = z.object({
   isFamilyDefault: z.boolean().optional().default(false),
   availableBackends: z.array(z.string()).optional().default([]),
   available: z.boolean(),
+  /** A bundle's member modes ("Automatic"); absent on a plain mode and on older servers. */
+  bundle: z.array(z.string()).optional(),
 });
 export type PublicConnectionMode = z.infer<typeof PublicConnectionMode>;
 
@@ -127,6 +129,8 @@ export const AdminConnectionMode = z.object({
   builtIn: z.boolean().optional().default(false),
   /** The backup mode a key of this mode is also placed in (null: none). */
   fallbackModeSlug: z.string().nullable().optional().default(null),
+  /** The member modes when this mode is a bundle ([]: a plain mode). */
+  bundleModeSlugs: z.array(z.string()).optional().default([]),
   placements: z.array(ModePlacementSummary).optional().default([]),
   /** Nodes a read saw serving it (its pools' groups, or live enrolled nodes). */
   servedNodes: z.number().int().nonnegative().optional().default(0),
@@ -190,6 +194,12 @@ export const ModeUpsert = z.object({
    * is its REALITY mode: members get both entries.
    */
   fallbackModeSlug: ModeSlug.nullable().optional(),
+  /**
+   * Makes this mode a bundle ("Automatic"): a key of it is placed in one group
+   * per listed Freedom mode, so the member's app gets all their entries. At
+   * least two; null or [] makes it a plain mode again.
+   */
+  bundleModeSlugs: z.array(ModeSlug).max(8).nullable().optional(),
 });
 export type ModeUpsert = z.infer<typeof ModeUpsert>;
 

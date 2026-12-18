@@ -441,7 +441,11 @@ report new issues via [`SECURITY.md`](../SECURITY.md).)
   in the `status.*` namespace), and **operator-published incidents** (`statusIncidents` table,
   location-scoped, public for 30 days post-resolution). All data reuses the existing
   healthcheck cron signals (`lastHealthOkAt`, `fleetStats`, the per-node CPU load in
-  `backendNodeInventory`); nothing new is probed. Public + per-IP rate-limited
+  `backendNodeInventory`); nothing new is probed. Plus whether apps get their
+  configuration (`configFetch`, overall and per location: the subscription and copy
+  routes' answers, counted in sharded five-minute `configFetchBuckets`, graded by
+  admin-set thresholds; states only in public, counts on Admin → Status;
+  `convex/lib/configFetchHealth.ts`, docs/backends.md). Public + per-IP rate-limited
   (`status.fetch` policy). The member surfaces link in: the site header and footer
   link to `/status`, and the Access Pass shows the key's **node label + load band** and
   deep-links to `/status#loc-<code>` (`account.getNodeStatus` gained `load`); the
@@ -497,6 +501,20 @@ report new issues via [`SECURITY.md`](../SECURITY.md).)
   (ownership-checked against their own key, confirmation-gated, rate-limited via the
   `account.device-revoke` policy) instead of the nuclear full-key regenerate. Remnawave only
   (Outline has no device concept → typed 409). **Live.**
+- **Member account deletion** (`convex/accountDeletion.ts` + `POST /api/v1/account/delete`,
+  contract `AccountDeleteRequest` / `AccountDeleteResponse` in `src/shared/contracts/account.ts`):
+  the member deletes their own account from Account -> Security (typed confirm word in their
+  language, a member session signed in within the last few minutes, never a token; a current
+  paid membership needs an explicit acknowledgement, else 409 `account.delete_paid_membership`;
+  rate-limited via the `account.delete` policy). The request locks the account (status
+  `deleted`, every session and user token deleted, every key's `subToken` cleared); then the
+  backend users and S3 mirrors go through `deleteSubscriptionEverywhere` BEFORE any local row
+  (retried with backoff, abandoned and audited after `DELETE_MAX_ATTEMPTS`), and the local rows
+  are deleted or unlinked in bounded transactions with the `users` row last. Resumable state on
+  the row (`deletionRequestedAt` / `deletionAttempts` / `deletionRetryAfter`, index
+  `by_deletion_retry`); the `account-deletions` cron resumes due ones. What is deleted, unlinked
+  or kept is in `docs/privacy.md` § "Deleting an account". Audit actions
+  `account.delete.request` / `.completed` / `.backend_abandoned` carry no user id. **Live.**
 - **Umami analytics origin** (`convex/lib/{analyticsConfig,umami}.ts` + `convex/analytics.ts` +
   `src/client/lib/analytics.ts` + `PageviewBeacon.svelte`; `docs/privacy.md` §6): anonymous
   pageview counts relayed **server-side** to an operator-run Umami — the SPA loads no Umami
@@ -627,6 +645,8 @@ Convex runs these natively (no Workers triggers, no node-cron):
 
 - `grace-sweep` (10 min): `active→grace→disabled` (cursor-drained; backend-disable first).
 - `tombstone-sweep` (10 min): hard-delete subscriptions past their 24h regenerate/switch grace.
+- `account-deletions` (10 min): resume member account deletions whose next attempt is due (a
+  failed backend delete's backoff, a revocation drain, or a run that died holding its lease).
 - `revocation-watch` (5 min): revoked Hysteria keys; restart a node (through the operations
   ledger) when one keeps moving bytes after its revocation. Off unless `revocation.watch` is on
   (`docs/backends.md` "Revoking a key with an open Hysteria connection").

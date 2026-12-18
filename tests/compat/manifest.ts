@@ -2,9 +2,9 @@
 export const artifacts = {
   singbox: {
     repo: 'SagerNet/sing-box',
-    version: '1.14.0',
-    asset: 'sing-box-1.14.0-linux-amd64.tar.gz',
-    sha256: '2375de6999f4f56ab46b4fc5ddf26a6aba1d3e61a0f4e7ddec2f4690457d5f63',
+    version: '1.14.9',
+    asset: 'sing-box-1.14.9-linux-amd64.tar.gz',
+    sha256: '24cadd90f6907ea0c5786a7dd61a3bfc1aa6b6fd0c4455fcf8737b57f6018f33',
   },
   mihomo: {
     repo: 'MetaCubeX/mihomo',
@@ -14,9 +14,9 @@ export const artifacts = {
   },
   sfl: {
     repo: 'SagerNet/sing-box',
-    version: '1.14.0',
-    asset: 'SFL-1.14.0-amd64.deb',
-    sha256: '8502e0c7aafbc7af03d8ddfbeb5b8de7f4c0b9cbe6ee3c19038a57b4c12e1a0e',
+    version: '1.14.9',
+    asset: 'SFL-1.14.9-amd64.deb',
+    sha256: '55ae6369977ca0ff4b55a9f88fcca8cb96d782e98c31147ed364f2acf7b82231',
   },
 } as const;
 

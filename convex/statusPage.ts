@@ -5,11 +5,17 @@
  * censorship matrix in the `status.*` namespace). Load bands need no config:
  * they come from the nodes' CPU load (lib/loadBands).
  */
-import { internalMutation, internalQuery } from './_generated/server';
+import { internalMutation, internalQuery, type QueryCtx } from './_generated/server';
 import { ConvexError, v } from 'convex/values';
 import { upsertSettingRow } from './appSettings';
 import { writeAuditLog } from './lib/audit';
 import { resolveCensoredCountries } from './lib/censoredCountries';
+import { readConfigFetchAdminView } from './configFetchHealth';
+import {
+  CONFIG_FETCH_KEY,
+  resolveConfigFetchThresholds,
+  sanitizeConfigFetchThresholds,
+} from './lib/configFetchHealth';
 import {
   mergeCensorshipRows,
   resolvePublicStatusPage,
@@ -38,35 +44,59 @@ export const locationLoad = internalQuery({
 /**
  * Current page config for the admin editor (sanitized, fail-safe). `countries`
  * is the censored-country list: the editor shows one row per listed country,
- * in that order; `rows` holds every stored row, listed or not.
+ * in that order; `rows` holds every stored row, listed or not. `configFetch`
+ * is the config routes' current window with its counts and thresholds
+ * (operator-only; lib/configFetchHealth.ts).
  */
+async function readPageConfig(ctx: QueryCtx) {
+  const [cfg, censored, configFetch] = await Promise.all([
+    resolveStatusConfig(ctx.db),
+    resolveCensoredCountries(ctx.db),
+    readConfigFetchAdminView(ctx.db),
+  ]);
+  return {
+    rows: cfg.censorshipRows,
+    countries: censored.codes,
+    configFetch,
+  };
+}
+
 export const getPageConfig = internalQuery({
   args: {},
-  handler: async (ctx) => {
-    const [cfg, censored] = await Promise.all([
-      resolveStatusConfig(ctx.db),
-      resolveCensoredCountries(ctx.db),
-    ]);
-    return {
-      rows: cfg.censorshipRows,
-      countries: censored.codes,
-    };
-  },
+  handler: (ctx) => readPageConfig(ctx),
 });
 
 /**
- * Admin sets the censorship matrix. `rows` replaces the full matrix (the
- * editor always submits the whole grid).
+ * Admin sets the censorship matrix and/or the config-fetch thresholds. `rows`
+ * replaces the full matrix (the editor always submits the whole grid);
+ * `configFetch` patches the thresholds (a missing or out-of-range field keeps
+ * its stored value).
  */
 export const setPageConfig = internalMutation({
   args: {
     rows: v.optional(v.any()),
+    configFetch: v.optional(v.any()),
     actorAdminId: v.optional(v.id('adminUsers')),
   },
-  handler: async (ctx, { rows, actorAdminId }) => {
-    if (rows === undefined) {
+  handler: async (ctx, { rows, configFetch, actorAdminId }) => {
+    if (rows === undefined && configFetch === undefined) {
       throw new ConvexError({ code: 'validation', message: 'no recognized status-page fields' });
     }
+    if (configFetch !== undefined) {
+      const next = sanitizeConfigFetchThresholds(
+        configFetch,
+        await resolveConfigFetchThresholds(ctx.db),
+      );
+      await upsertSettingRow(ctx, CONFIG_FETCH_KEY, JSON.stringify(next), actorAdminId);
+      await writeAuditLog(ctx, {
+        actorType: 'admin',
+        actorId: actorAdminId ?? undefined,
+        action: 'status.config_fetch.update',
+        targetType: 'status_page',
+        payload: { ...next },
+      });
+    }
+    if (rows === undefined) return readPageConfig(ctx);
     const valid = await resolveValidModeIds(ctx.db);
     const [current, censored] = await Promise.all([
       resolveStatusConfig(ctx.db),
@@ -97,11 +127,7 @@ export const setPageConfig = internalMutation({
       targetType: 'status_page',
       payload: { censorshipRows: clean.length },
     });
-    const cfg = await resolveStatusConfig(ctx.db);
-    return {
-      rows: cfg.censorshipRows,
-      countries: censored.codes,
-    };
+    return readPageConfig(ctx);
   },
 });
 

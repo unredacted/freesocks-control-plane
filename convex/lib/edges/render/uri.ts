@@ -34,9 +34,9 @@ export function parseProxyUri(line: string): ParsedUri | null {
   const p = Number(port);
   if (!Number.isInteger(p) || p < 1 || p > 65535) return null;
   return {
-    scheme: scheme.toLowerCase(),
+    scheme: scheme!.toLowerCase(),
     userinfo: userinfo ?? '',
-    host: host.replace(/^\[|\]$/g, ''),
+    host: host!.replace(/^\[|\]$/g, ''),
     port: p,
     path: path ?? '',
     params: new URLSearchParams(query ? query.slice(1) : ''),
