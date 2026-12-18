@@ -228,84 +228,105 @@ export const resolveIssueTarget = internalQuery({
     forUserId: v.optional(v.id('users')),
     now: v.optional(v.number()),
   },
-  handler: async (
-    ctx,
-    {
-      backend,
-      modeId,
-      location,
-      exitLocations,
-      onlyServerId,
-      excludePlacement,
-      rand,
-      tierId,
-      preferredModes,
-      leaveOutModes,
-      forUserId,
-      now,
-    },
-  ) => {
-    // A bundle ("Automatic") has no pool: its key takes one group per member
-    // mode on one backend server (lib/bundleIssue.ts).
-    const issuing = await modeSlugFor(ctx.db, backend, modeId);
-    const bundle = issuing
-      ? (await resolveModeCatalog(ctx.db)).modes.find((m) => m.id === issuing)?.bundleModeSlugs
-      : undefined;
-    if (bundle?.length) {
-      const country =
-        preferredModes === undefined && leaveOutModes === undefined && forUserId
-          ? await countryModesForUser(ctx.db, forUserId, now ?? 0)
-          : null;
-      const b = await resolveBundleTarget(ctx.db, backend, bundle, {
-        location: location ?? null,
-        ...(exitLocations?.length ? { exitLocations } : {}),
-        onlyServerId: (onlyServerId as string | null | undefined) ?? null,
-        excludePlacement: excludePlacement ?? null,
-        rand: typeof rand === 'number' ? () => rand : undefined,
-        tierId: tierId ?? null,
-        preferred: preferredModes ?? country?.order ?? null,
-        leaveOut: leaveOutModes ?? country?.leaveOut ?? [],
-      });
-      return {
-        placement: b.placement,
-        serverId: b.serverId,
-        ...(b.unattributedMultiPanel ? { unattributedMultiPanel: true } : {}),
-        extraPlacements: b.extraPlacements,
-        fallbackUnresolved: false,
-      };
-    }
-    const t = await resolverFor(backend).resolveTarget(ctx.db, modeId, {
+  handler: (ctx, args) => resolveIssueTargetIn(ctx.db, args),
+});
+
+/** The arguments of `resolveIssueTarget` (see its validator for each one). */
+export interface IssueTargetArgs {
+  backend: BackendId;
+  modeId: string | null;
+  location?: string | null;
+  exitLocations?: string[];
+  onlyServerId?: string | null;
+  excludePlacement?: string | null;
+  rand?: number;
+  tierId?: string | null;
+  preferredModes?: string[];
+  leaveOutModes?: string[];
+  forUserId?: Id<'users'>;
+  now?: number;
+}
+
+/**
+ * `resolveIssueTarget` for a caller already in a query: lib/switchServer.ts
+ * judges the "Switch server" button with it, so the view and the action
+ * resolve a bundle key (and a key with a backup mode) the same way.
+ */
+export async function resolveIssueTargetIn(db: DatabaseReader, args: IssueTargetArgs) {
+  const {
+    backend,
+    modeId,
+    location,
+    exitLocations,
+    onlyServerId,
+    excludePlacement,
+    rand,
+    tierId,
+    preferredModes,
+    leaveOutModes,
+    forUserId,
+    now,
+  } = args;
+  // A bundle ("Automatic") has no pool: its key takes one group per member
+  // mode on one backend server (lib/bundleIssue.ts).
+  const issuing = await modeSlugFor(db, backend, modeId);
+  const bundle = issuing
+    ? (await resolveModeCatalog(db)).modes.find((m) => m.id === issuing)?.bundleModeSlugs
+    : undefined;
+  if (bundle?.length) {
+    const country =
+      preferredModes === undefined && leaveOutModes === undefined && forUserId
+        ? await countryModesForUser(db, forUserId, now ?? 0)
+        : null;
+    const b = await resolveBundleTarget(db, backend, bundle, {
       location: location ?? null,
       ...(exitLocations?.length ? { exitLocations } : {}),
       onlyServerId: (onlyServerId as string | null | undefined) ?? null,
       excludePlacement: excludePlacement ?? null,
       rand: typeof rand === 'number' ? () => rand : undefined,
       tierId: tierId ?? null,
+      preferred: preferredModes ?? country?.order ?? null,
+      leaveOut: leaveOutModes ?? country?.leaveOut ?? [],
     });
-    const withBackup = { ...t, ...(await fallbackPlacementOf(ctx.db, backend, modeId, t)) };
-    if (!withBackup.fallbackUnresolved || onlyServerId) return withBackup;
-    // The pick landed on a backend that does not host the backup group: try,
-    // in turn, the backends that do, so a valid target is never missed.
-    const slug = await modeSlugFor(ctx.db, backend, modeId);
-    const backup = slug ? (await modeRowOf(ctx.db, slug))?.fallbackModeSlug : null;
-    if (!backup) return withBackup;
-    for (const sid of await backendsHosting(ctx.db, backup)) {
-      if (sid === t.serverId) continue;
-      const alt = await resolverFor(backend).resolveTarget(ctx.db, modeId, {
-        location: location ?? null,
-        ...(exitLocations?.length ? { exitLocations } : {}),
-        onlyServerId: sid,
-        excludePlacement: excludePlacement ?? null,
-        rand: typeof rand === 'number' ? () => rand : undefined,
-        tierId: tierId ?? null,
-      });
-      if (!alt.placement) continue;
-      const f = await fallbackPlacementOf(ctx.db, backend, modeId, alt);
-      if (!f.fallbackUnresolved) return { ...alt, ...f };
-    }
-    return withBackup;
-  },
-});
+    return {
+      placement: b.placement,
+      serverId: b.serverId,
+      ...(b.unattributedMultiPanel ? { unattributedMultiPanel: true } : {}),
+      extraPlacements: b.extraPlacements,
+      fallbackUnresolved: false,
+    };
+  }
+  const t = await resolverFor(backend).resolveTarget(db, modeId, {
+    location: location ?? null,
+    ...(exitLocations?.length ? { exitLocations } : {}),
+    onlyServerId: (onlyServerId as string | null | undefined) ?? null,
+    excludePlacement: excludePlacement ?? null,
+    rand: typeof rand === 'number' ? () => rand : undefined,
+    tierId: tierId ?? null,
+  });
+  const withBackup = { ...t, ...(await fallbackPlacementOf(db, backend, modeId, t)) };
+  if (!withBackup.fallbackUnresolved || onlyServerId) return withBackup;
+  // The pick landed on a backend that does not host the backup group: try,
+  // in turn, the backends that do, so a valid target is never missed.
+  const slug = await modeSlugFor(db, backend, modeId);
+  const backup = slug ? (await modeRowOf(db, slug))?.fallbackModeSlug : null;
+  if (!backup) return withBackup;
+  for (const sid of await backendsHosting(db, backup)) {
+    if (sid === t.serverId) continue;
+    const alt = await resolverFor(backend).resolveTarget(db, modeId, {
+      location: location ?? null,
+      ...(exitLocations?.length ? { exitLocations } : {}),
+      onlyServerId: sid,
+      excludePlacement: excludePlacement ?? null,
+      rand: typeof rand === 'number' ? () => rand : undefined,
+      tierId: tierId ?? null,
+    });
+    if (!alt.placement) continue;
+    const f = await fallbackPlacementOf(db, backend, modeId, alt);
+    if (!f.fallbackUnresolved) return { ...alt, ...f };
+  }
+  return withBackup;
+}
 
 /**
  * The group a key of `modeId` is ALSO placed in (its mode's
