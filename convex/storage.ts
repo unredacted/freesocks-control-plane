@@ -1,8 +1,10 @@
-'use node';
 /**
- * S3 subscription-content mirrors as a Node action (ported from
- * src/server/providers/storage/*). `@aws-sdk/client-s3` needs the Node runtime,
- * so this whole file is `"use node"`; it can't define queries/mutations.
+ * S3 subscription-content mirrors (ported from src/server/providers/storage/*).
+ * Runs in the V8 isolate: `@aws-sdk/client-s3`, bundled for the isolate
+ * (esbuild platform `browser`), signs its requests and sends them with the
+ * isolate's `fetch`. Actions only: the queries and mutations they need are in
+ * mirrorProviders.ts, mirrorCopies.ts and mirrorUploads.ts (an action reads the
+ * database through `ctx.runQuery` in either runtime).
  *
  * Mirrors are the censorship-resistance hedge: the proxy subscription content is
  * uploaded to S3-compatible providers so a client can fetch it even if the
@@ -14,8 +16,12 @@
  *
  * Config is fully DB-driven (the `mirrorProviders` table, CMS-managed via
  * Admin → Storage; replaced the old S3_PROVIDER_* and S3_MIRRORS_ENABLED env vars).
- * Because this file is `"use node"` it can't define queries, so each action
- * pulls the provider list from `internal.mirrorProviders.*`.
+ *
+ * V8-action slots (shared with every HTTP action, docs/convex-self-hosting.md
+ * "Background work in lanes"): every action here holds ONE for its run and
+ * starts no other action; the backend bodies are fetched in this run
+ * (`fetchSubscriptionContentIn`), and the S3 writes and public-URL reads are
+ * plain `fetch`es. Several run at once only as separate scheduled jobs.
  */
 import { internalAction } from './_generated/server';
 import type { ActionCtx } from './_generated/server';
@@ -47,6 +53,7 @@ import {
 } from './lib/mirrorFormats';
 import { mirrorFormatPath, mirrorObjectPaths } from '../src/shared/mirrorFormats';
 import { inLanes } from './lib/lanes';
+import { fetchSubscriptionContentIn } from './backends';
 
 /** The body a mirror holds when its place is edge-required and nothing can render. */
 export const MIRROR_UNAVAILABLE_STUB =
@@ -234,7 +241,7 @@ async function fetchMirrorBodies(
   src: MirrorSource,
 ): Promise<{ format: MirrorFormat; fetched: FetchedBody }[]> {
   const fetchOne = (format: MirrorFormat, preferNode?: string) =>
-    ctx.runAction(internal.backends.fetchSubscriptionContent, {
+    fetchSubscriptionContentIn(ctx, {
       backend: src.backend,
       backendServerId: src.backendServerId ?? undefined,
       backendShortId: src.backendShortId,
@@ -428,12 +435,21 @@ export interface SubscriptionMirror {
   formats: MirrorFormat[];
 }
 
+/**
+ * How long one S3 request may take before the SDK gives up on it (and retries,
+ * up to its default three attempts). The SDK sets no limit of its own: a store
+ * that accepts the connection and never answers would hold the action, and its
+ * V8-action slot, until the action's own time limit.
+ */
+const S3_REQUEST_TIMEOUT_MS = 30_000;
+
 function clientFor(p: S3Provider): S3Client {
   return new S3Client({
     region: p.region,
     endpoint: p.endpoint,
     forcePathStyle: true,
     credentials: { accessKeyId: p.accessKeyId, secretAccessKey: p.secretAccessKey },
+    requestHandler: { requestTimeout: S3_REQUEST_TIMEOUT_MS },
   });
 }
 
@@ -610,8 +626,14 @@ export type MirrorFetch = (
 ) => Promise<{ status: number; body: string | null; oversize?: boolean }>;
 
 const VERIFY_TIMEOUT_MS = 8_000;
-/** A mirror body is a few KB; anything far larger is not one. */
-const VERIFY_MAX_BYTES = 4 * 1024 * 1024;
+/**
+ * A mirror body is a few KB; anything far larger is not one. 1 MiB: a member
+ * body is also cached in a Convex document (lib/subscriptionBodies.ts), which
+ * holds at most 1 MiB, so FCP never writes a larger one. The bound is also what
+ * keeps the reads inside a V8 isolate's heap: `verifyMirrorCopies` has at most
+ * `VERIFY_CONCURRENCY` copies x 3 formats in flight.
+ */
+const VERIFY_MAX_BYTES = 1024 * 1024;
 
 /**
  * The real read (a plain GET, no credentials); exported for the store
@@ -649,7 +671,13 @@ export const realFetch: MirrorFetch = async (url) => {
     }
     chunks.push(value);
   }
-  return { status: 200, body: Buffer.concat(chunks).toString('utf8') };
+  const bytes = new Uint8Array(size);
+  let at = 0;
+  for (const c of chunks) {
+    bytes.set(c, at);
+    at += c.byteLength;
+  }
+  return { status: 200, body: new TextDecoder().decode(bytes) };
 };
 
 let fetchImpl: MirrorFetch | null = null;
@@ -1607,8 +1635,11 @@ export const refreshActiveMirrors = internalAction({
 });
 
 const VERIFY_BATCH = 100;
-/** Reads in flight at once, and how long one run may spend reading. */
-const VERIFY_CONCURRENCY = 10;
+/**
+ * Copies read at once (each reads its formats together: at most 12 reads of at
+ * most `VERIFY_MAX_BYTES` each), and how long one run may spend reading.
+ */
+const VERIFY_CONCURRENCY = 4;
 const VERIFY_RUN_BUDGET_MS = 3 * 60_000;
 /**
  * Rewrites a read asked for: keys rewritten at once inside ONE driver action

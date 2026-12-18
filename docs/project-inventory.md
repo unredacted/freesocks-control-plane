@@ -568,7 +568,7 @@ report new issues via [`SECURITY.md`](../SECURITY.md).)
   `translation-review/*.md` (English-vs-current tables per namespace, missing keys flagged,
   ICU plurals per variant, reviewer instructions); the human review pass is in progress.
   **Live (English authoritative; other locales first-pass MT pending native review).**
-- **S3 subscription mirrors** (`convex/storage.ts` `"use node"` + `convex/mirrorProviders.ts`):
+- **S3 subscription mirrors** (`convex/storage.ts` V8 actions + `convex/mirrorProviders.ts`):
   the censorship-resistance hedge, **opt-in + lazy**. Providers are a DB pool (`mirrorProviders`,
   admin CMS → "Storage mirrors", country-tiered, no env flag — replaced `S3_MIRRORS_ENABLED`/
   `S3_PROVIDER_*`). A config hits S3 ONLY when a member who can't connect requests a mirror
@@ -666,7 +666,7 @@ Convex runs these natively (no Workers triggers, no node-cron):
 - `mirror-barrier-repair` (5 min): repair an upload a policy move overtook, retry a failed copy,
   delete a copy nothing should serve (cleared, torn down, withdrawn); backoff per record.
   `mirror-barrier-repair`, `mirror-verify`, `sni-qualify` and `country-lists` enter through V8
-  gates (`convex/cronGates.ts`) that start their Node action only when something is due.
+  gates (`convex/cronGates.ts`) that start their action only when something is due.
 - `mirror-verify` (15 min): read mirror copies back through their public URL (~6h per copy) and
   rewrite or flag the ones that do not serve what FCP wrote (`docs/mirrors.md`).
 - `mirror-copies-reconcile` (daily 04:20 UTC): rebuild the `stats:mirrorCopies` counter and drop

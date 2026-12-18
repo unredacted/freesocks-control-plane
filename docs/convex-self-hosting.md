@@ -169,8 +169,7 @@ objects and deny anonymous listing (the provider's Test connection checks both).
 
 ### Node runtime for `"use node"` actions
 
-Actions that use npm SDKs (`convex/relayProviderOps.ts`, `convex/relayProbeOps.ts`,
-`convex/storage.ts`, …) run on the backend image's `/usr/bin/node`. Upstream
+Actions that use npm SDKs (`convex/relayProviderOps.ts`, `convex/relayProbeOps.ts`, …) run on the backend image's `/usr/bin/node`. Upstream
 (`ghcr.io/convex/convex-backend`) installs the exact version in that repo's `.nvmrc` and does
 not follow Node security releases (22.22.2 from March 2026 was still current upstream when
 22.23.4 shipped in October; the pinned release's 24.22.3 is behind the 24.24.0 security
@@ -222,8 +221,10 @@ background work over many rows runs in a bounded lane instead:
     per driver run. Its rows are durable (pending lanes in `appState`, each taken off by the
     row's own job), because a lost row would skip a window for good; the next tick resumes a
     pass whose driver died.
-  - `mirror-verify`: the rewrites one run asks for go to `storage.rewriteVerified`, one Node
-    action rewriting 2 keys at a time, 90 s per driver run.
+  - `mirror-verify`: the rewrites one run asks for go to `storage.rewriteVerified`, one V8
+    action rewriting 2 keys at a time, 90 s per driver run. Every mirror action holds one
+    V8-action slot and starts no other action: it fetches the backend bodies in its own run
+    (`backends.fetchSubscriptionContentIn`), never through `ctx.runAction`.
 - **A dispatch gate for long actions**: a probe run is handed to its executor
   (`probeOps.execute`, which waits on the source for up to 150 s) only by
   `probes.dispatchRun`, which marks it running when fewer than `PROBE_LANES` (4) run and

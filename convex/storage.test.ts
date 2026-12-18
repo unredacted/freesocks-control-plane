@@ -1,4 +1,3 @@
-// @vitest-environment node
 /// <reference types="vite/client" />
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { convexTest } from 'convex-test';

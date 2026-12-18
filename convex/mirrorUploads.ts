@@ -264,10 +264,10 @@ export const markAttempt = internalMutation({
  * the new row serves, never withdraw it.
  */
 /**
- * Whether the repair pass (storage.ts `repairMirrorUploads`, Node) has anything
+ * Whether the repair pass (storage.ts `repairMirrorUploads`) has anything
  * to do: the same open-and-due range `listDue` reads, with its in-flight grace.
- * The V8 cron gate (cronGates.ts) asks this first, so an idle tick never starts
- * a Node action. A false "due" only costs one Node run that finds nothing.
+ * The cron gate (cronGates.ts) asks this first, so an idle tick never starts
+ * the action. A false "due" only costs one run that finds nothing.
  */
 export async function hasDueRepair(db: DatabaseReader, now: number): Promise<boolean> {
   const candidates = await db

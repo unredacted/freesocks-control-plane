@@ -33,7 +33,7 @@ import { internalAction } from './_generated/server';
 import type { ActionCtx } from './_generated/server';
 import { internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
-import { ConvexError, v } from 'convex/values';
+import { ConvexError, v, type ObjectType } from 'convex/values';
 import type {
   IssueUserSpec,
   IssuedUser,
@@ -698,126 +698,137 @@ export const findUserByUsername = internalAction({
   },
 });
 
+const fetchContentArgs = {
+  backend: backendId,
+  // The instance is passed explicitly (optional so the dev mock path validates).
+  backendServerId: v.optional(v.id('backendServers')),
+  backendShortId: v.string(),
+  userAgent: v.optional(v.string()),
+  // The backend-provided public subscription URL — the actual location of the
+  // raw content. Remnawave fetches THIS (the shortUuid is a public capability,
+  // no admin token), not the admin API. Callers resolve it from the sub row.
+  subscriptionUrl: v.optional(v.string()),
+  // HWID identification headers forwarded from the member's proxy app (the
+  // FCP-fronted /api/v1/sub/ route), so backend device registration + limits work.
+  hwidHeaders: v.optional(v.record(v.string(), v.string())),
+  // The node this key was PREVIOUSLY pinned to (set at issuance from the old
+  // subscription's pinnedNode) — excluded from the pin pick when others
+  // exist, so a regenerated key lands on a different node.
+  excludeNode: v.optional(v.string()),
+  // Skip the node pin and return the backend body whole: the origin test link
+  // resolves ONE node's entry itself (by Host identity), so a pin that
+  // rendezvous-picked another node of the placement would hide it.
+  unpinned: v.optional(v.boolean()),
+  // An operator's look at what ONE node hands a key (the delivery rehearsal
+  // before a binding, the restore's raw checks): pinned as a member's body is
+  // before freedom delivery through edges narrows the pick, so a node about
+  // to be covered (or uncovered) is the node looked at, not a covered one.
+  nodeCheck: v.optional(v.boolean()),
+  // The delivery rehearsal's node: the body is pinned to it while it is in
+  // the body, whatever its gate says (it is closed for the length of an
+  // activation, which is exactly when the rehearsal looks at it), so the
+  // rehearsal renders what its members get once it opens, not another node's.
+  pinNode: v.optional(v.string()),
+  // A mirror's other formats (docs/mirrors.md "Formats"): pinned to the node
+  // its plain link list landed on whenever this body names it, so every
+  // format serves the node the key's pin records; a body without it (a
+  // format that cannot carry that node's transport) is pinned as usual.
+  preferNode: v.optional(v.string()),
+};
+
 export const fetchSubscriptionContent = internalAction({
-  args: {
-    backend: backendId,
-    // The instance is passed explicitly (optional so the dev mock path validates).
-    backendServerId: v.optional(v.id('backendServers')),
-    backendShortId: v.string(),
-    userAgent: v.optional(v.string()),
-    // The backend-provided public subscription URL — the actual location of the
-    // raw content. Remnawave fetches THIS (the shortUuid is a public capability,
-    // no admin token), not the admin API. Callers resolve it from the sub row.
-    subscriptionUrl: v.optional(v.string()),
-    // HWID identification headers forwarded from the member's proxy app (the
-    // FCP-fronted /api/v1/sub/ route), so backend device registration + limits work.
-    hwidHeaders: v.optional(v.record(v.string(), v.string())),
-    // The node this key was PREVIOUSLY pinned to (set at issuance from the old
-    // subscription's pinnedNode) — excluded from the pin pick when others
-    // exist, so a regenerated key lands on a different node.
-    excludeNode: v.optional(v.string()),
-    // Skip the node pin and return the backend body whole: the origin test link
-    // resolves ONE node's entry itself (by Host identity), so a pin that
-    // rendezvous-picked another node of the placement would hide it.
-    unpinned: v.optional(v.boolean()),
-    // An operator's look at what ONE node hands a key (the delivery rehearsal
-    // before a binding, the restore's raw checks): pinned as a member's body is
-    // before freedom delivery through edges narrows the pick, so a node about
-    // to be covered (or uncovered) is the node looked at, not a covered one.
-    nodeCheck: v.optional(v.boolean()),
-    // The delivery rehearsal's node: the body is pinned to it while it is in
-    // the body, whatever its gate says (it is closed for the length of an
-    // activation, which is exactly when the rehearsal looks at it), so the
-    // rehearsal renders what its members get once it opens, not another node's.
-    pinNode: v.optional(v.string()),
-    // A mirror's other formats (docs/mirrors.md "Formats"): pinned to the node
-    // its plain link list landed on whenever this body names it, so every
-    // format serves the node the key's pin records; a body without it (a
-    // format that cannot carry that node's transport) is pinned as usual.
-    preferNode: v.optional(v.string()),
-  },
-  handler: async (
-    ctx,
-    {
-      backendServerId,
+  args: fetchContentArgs,
+  handler: (ctx, args): Promise<SubscriptionContent> => fetchSubscriptionContentIn(ctx, args),
+});
+
+/**
+ * `fetchSubscriptionContent`'s work, for another V8 action to call in its own
+ * run (the mirror passes, convex/storage.ts): `ctx.runAction` from an action
+ * would start a second function run, holding a second V8-action slot for the
+ * length of the backend fetch (docs/convex-self-hosting.md "Background work in
+ * lanes").
+ */
+export async function fetchSubscriptionContentIn(
+  ctx: Pick<ActionCtx, 'runQuery'>,
+  {
+    backendServerId,
+    backendShortId,
+    userAgent,
+    subscriptionUrl,
+    hwidHeaders,
+    excludeNode,
+    unpinned,
+    nodeCheck,
+    pinNode,
+    preferNode,
+  }: ObjectType<typeof fetchContentArgs>,
+): Promise<SubscriptionContent> {
+  if (mockBackendEnabled()) return mockFetchContent();
+  if (!backendServerId) throw new Error('backendServerId required to fetch subscription content');
+  const server = await ctx.runQuery(internal.backendServers.getById, { id: backendServerId });
+  if (!server) throw new Error('Backend instance not found for subscription content fetch');
+  try {
+    const fetched = await PROVIDERS[server.backend].fetchContent(
+      server.config as BackendConfig,
       backendShortId,
       userAgent,
       subscriptionUrl,
       hwidHeaders,
-      excludeNode,
-      unpinned,
-      nodeCheck,
-      pinNode,
-      preferNode,
-    },
-  ): Promise<SubscriptionContent> => {
-    if (mockBackendEnabled()) return mockFetchContent();
-    if (!backendServerId) throw new Error('backendServerId required to fetch subscription content');
-    const server = await ctx.runQuery(internal.backendServers.getById, { id: backendServerId });
-    if (!server) throw new Error('Backend instance not found for subscription content fetch');
-    try {
-      const fetched = await PROVIDERS[server.backend].fetchContent(
-        server.config as BackendConfig,
+    );
+    // Pin each key to ONE node's endpoints: the backend serves every Host of
+    // the shared mode group, which would expose the whole fleet in every
+    // subscription. Filter down to the pinned node's lines (deterministic
+    // rendezvous pick on the backend user id — stable per key, moves only when
+    // the pinned node disappears, e.g. rotation/teardown).
+    if (
+      !unpinned &&
+      capabilitiesOf(server.backend).nodePinning &&
+      typeof fetched.content === 'string'
+    ) {
+      // Nodes whose delivery gate is closed (enrolled but not live, under
+      // maintenance, retiring; docs/servers.md "Node lifecycle") are never
+      // picked while another node exists; a body that can only resolve to one
+      // is refused by the delivery policy afterwards. A key held to freedom
+      // delivery through edges is pinned among the nodes an edge covers while
+      // one is in the body (lib/edges/freedomDelivery.ts); otherwise the
+      // delivery policy refuses the node it lands on (`node_unprotected`).
+      const rules = await ctx.runQuery(internal.freedomDelivery.pinRules, {
+        backendServerId,
         backendShortId,
-        userAgent,
-        subscriptionUrl,
-        hwidHeaders,
-      );
-      // Pin each key to ONE node's endpoints: the backend serves every Host of
-      // the shared mode group, which would expose the whole fleet in every
-      // subscription. Filter down to the pinned node's lines (deterministic
-      // rendezvous pick on the backend user id — stable per key, moves only when
-      // the pinned node disappears, e.g. rotation/teardown).
-      if (
-        !unpinned &&
-        capabilitiesOf(server.backend).nodePinning &&
-        typeof fetched.content === 'string'
-      ) {
-        // Nodes whose delivery gate is closed (enrolled but not live, under
-        // maintenance, retiring; docs/servers.md "Node lifecycle") are never
-        // picked while another node exists; a body that can only resolve to one
-        // is refused by the delivery policy afterwards. A key held to freedom
-        // delivery through edges is pinned among the nodes an edge covers while
-        // one is in the body (lib/edges/freedomDelivery.ts); otherwise the
-        // delivery policy refuses the node it lands on (`node_unprotected`).
-        const rules = await ctx.runQuery(internal.freedomDelivery.pinRules, {
-          backendServerId,
+      });
+      const blocked = new Set(rules.blocked);
+      const servable = rules.servable && !nodeCheck ? new Set(rules.servable) : null;
+      const usual = () =>
+        pinSubscriptionToNode(
+          fetched.content,
           backendShortId,
-        });
-        const blocked = new Set(rules.blocked);
-        const servable = rules.servable && !nodeCheck ? new Set(rules.servable) : null;
-        const usual = () =>
-          pinSubscriptionToNode(
-            fetched.content,
-            backendShortId,
-            [...(excludeNode ? [excludeNode] : []), ...rules.blocked],
-            servable ? (n) => servable.has(n) && !blocked.has(n) : undefined,
-          );
-        const preferred =
-          preferNode && !blocked.has(preferNode) && (!servable || servable.has(preferNode))
-            ? pinSubscriptionToNode(fetched.content, backendShortId, [], (n) => n === preferNode)
-            : null;
-        const pinned = pinNode
-          ? pinSubscriptionToNode(fetched.content, backendShortId, [], (n) => n === pinNode)
-          : preferred && preferred.node === preferNode
-            ? preferred
-            : usual();
-        return {
-          ...fetched,
-          content: pinned.content,
-          pinnedNode: pinned.node ?? undefined,
-          ...(!pinned.node && nodelessBody(fetched.content) ? { nodeless: true } : {}),
-        };
-      }
-      return fetched;
-    } catch (err) {
-      // A backend 404 on a HWID-gated fetch (no/invalid x-hwid) is AUTHORITATIVE,
-      // not an outage — surface it as a typed error so the fronted route passes
-      // 404 through instead of serving a stale entry or a generic 502.
-      if (capabilitiesOf(server.backend).fetch404IsDeviceRejection && isRemnawaveNotFound(err)) {
-        throw new ConvexError({ code: 'subscription.device_rejected' });
-      }
-      throw err;
+          [...(excludeNode ? [excludeNode] : []), ...rules.blocked],
+          servable ? (n) => servable.has(n) && !blocked.has(n) : undefined,
+        );
+      const preferred =
+        preferNode && !blocked.has(preferNode) && (!servable || servable.has(preferNode))
+          ? pinSubscriptionToNode(fetched.content, backendShortId, [], (n) => n === preferNode)
+          : null;
+      const pinned = pinNode
+        ? pinSubscriptionToNode(fetched.content, backendShortId, [], (n) => n === pinNode)
+        : preferred && preferred.node === preferNode
+          ? preferred
+          : usual();
+      return {
+        ...fetched,
+        content: pinned.content,
+        pinnedNode: pinned.node ?? undefined,
+        ...(!pinned.node && nodelessBody(fetched.content) ? { nodeless: true } : {}),
+      };
     }
-  },
-});
+    return fetched;
+  } catch (err) {
+    // A backend 404 on a HWID-gated fetch (no/invalid x-hwid) is AUTHORITATIVE,
+    // not an outage — surface it as a typed error so the fronted route passes
+    // 404 through instead of serving a stale entry or a generic 502.
+    if (capabilitiesOf(server.backend).fetch404IsDeviceRejection && isRemnawaveNotFound(err)) {
+      throw new ConvexError({ code: 'subscription.device_rejected' });
+    }
+    throw err;
+  }
+}
