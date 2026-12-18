@@ -1000,6 +1000,13 @@ export default defineSchema({
     // The node this key's subscription content is currently pinned to
     // (Remnawave node pinning), recorded at serve time.
     pinnedNode: v.optional(v.string()),
+    // A key of a bundle mode ("Automatic", docs/auto-mode-design.md): the node
+    // each of its OTHER modes' slices was pinned to, with that mode's group
+    // (the main mode's pin is `pinnedNode`). Recorded at serve time, counted per
+    // node (lib/nodeKeyCounts.ts), cleared with `pinnedNode`.
+    bundlePins: v.optional(
+      v.array(v.object({ mode: v.string(), placement: v.string(), node: v.string() })),
+    ),
     // The assignment version of `pinnedNode` and who wrote it: a node
     // migration moves a member only when the version it snapshotted is still
     // current, and restores only what it wrote itself (docs/servers.md).

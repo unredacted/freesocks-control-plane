@@ -48,7 +48,7 @@ import type {
 import { PROVIDERS, type BackendConfig } from './lib/backends/registry';
 import { backendIdValidator } from './lib/backendIds';
 import { capabilitiesOf } from './lib/backends/capabilities';
-import { nodelessBody, pinSubscriptionToNode } from './lib/nodePinning';
+import { nodelessBody, pinBundleSlices, pinSubscriptionToNode } from './lib/nodePinning';
 import { refreshObservedHosts } from './backendObserve';
 import {
   mockBackendEnabled,
@@ -797,6 +797,26 @@ export const fetchSubscriptionContent = internalAction({
           preferNode && !blocked.has(preferNode) && (!servable || servable.has(preferNode))
             ? pinSubscriptionToNode(fetched.content, backendShortId, [], (n) => n === preferNode)
             : null;
+        // A bundle key ("Automatic"): one node per mode, every mode's slice
+        // kept apart so each is rendered at its own node (deliverBody).
+        const bundle = !pinNode && !nodeCheck ? rules.bundle : undefined;
+        if (bundle) {
+          const slices = pinBundleSlices(
+            fetched.content,
+            backendShortId,
+            bundle.modes,
+            (n) => bundle.nodeModes[n] ?? [],
+            [...(excludeNode ? [excludeNode] : []), ...rules.blocked],
+            (n) => !blocked.has(n) && (!servable || servable.has(n)),
+          );
+          if (slices.length > 0)
+            return {
+              ...fetched,
+              content: slices[0]!.content,
+              pinnedNode: slices[0]!.node,
+              ...(slices.length > 1 ? { slices } : {}),
+            };
+        }
         const pinned = pinNode
           ? pinSubscriptionToNode(fetched.content, backendShortId, [], (n) => n === pinNode)
           : preferred && preferred.node === preferNode

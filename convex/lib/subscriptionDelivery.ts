@@ -41,6 +41,7 @@ import { resolveClientIp, resolveCountry } from './http';
 import { memberWhere, nextGuess, steeringCountry, type CountryFields } from './memberCountry';
 import { relabelMemberEntries, type EntryNaming } from './memberEntryNames';
 import { placeholderBody } from './nodePinning';
+import { mergeBundleBodies } from './bundleMerge';
 import { isOwnExit } from './ownExits';
 import { askMlkemKeyShare } from './realityKeyShares';
 import { guardHysteria, type GuardOutcome } from './hysteriaGuard';
@@ -324,6 +325,16 @@ export type DeliveryOutcome =
       render: RenderSnapshot | null;
       /** Where the member was located for this body (at `node`): what cacheability follows. */
       location: MemberLocation;
+      /**
+       * Never cached: a bundle key's body of several nodes (the cache is keyed
+       * by one node's token). Absent = cacheable as usual.
+       */
+      uncached?: boolean;
+      /**
+       * A bundle key's other slices' edges: handed out too, so their first
+       * exposure is recorded like the main snapshot's (convex/edgeTrust.ts).
+       */
+      otherEdgeIds?: Id<'edges'>[];
     }
   | { kind: 'refuse'; reason: string }
   | {
@@ -431,7 +442,17 @@ export async function deliverBody(
   ctx: ActionCtx,
   input: {
     sub: DeliverySubscription;
-    fetched: { content: string; pinnedNode?: string | null; nodeless?: boolean };
+    fetched: {
+      content: string;
+      pinnedNode?: string | null;
+      nodeless?: boolean;
+      /**
+       * A bundle key's body ("Automatic") cut into one slice per mode, each one
+       * node's entries (lib/nodePinning.ts `pinBundleSlices`): each slice is
+       * judged and rendered at its own node, then they are merged.
+       */
+      slices?: { mode: string; node: string; content: string }[];
+    };
     ua: string;
     /** From `locateMember` (at the stored pin); re-read here when the body resolves elsewhere. */
     location: MemberLocation;
@@ -453,16 +474,19 @@ export async function deliverBody(
   // visible to the operator, and where. Counting never changes the answer, nor
   // delays it: the write is scheduled, not awaited, so a burst of refusals
   // never waits on writes conflicting over the shared counter rows.
-  const refuse = async (reason: string): Promise<DeliveryOutcome> => {
+  const count = async (reason: string, at: string | null | undefined): Promise<void> => {
     try {
       await ctx.scheduler.runAfter(0, internal.deliveryRefusals.record, {
         reason,
-        ...(node ? { node } : {}),
+        ...(at ? { node: at } : {}),
         family,
       });
     } catch {
       /* the counter is best effort */
     }
+  };
+  const refuse = async (reason: string): Promise<DeliveryOutcome> => {
+    await count(reason, node);
     return { kind: 'refuse', reason };
   };
   // The app notice, counted beside the refusals (and as they are) so the
@@ -474,15 +498,7 @@ export async function deliverBody(
     if (!input.notices) return null;
     const notice = appNoticeFor({ body, ua: input.ua, listeners });
     if (!notice) return null;
-    try {
-      await ctx.scheduler.runAfter(0, internal.deliveryRefusals.record, {
-        reason: 'app_notice',
-        ...(node ? { node } : {}),
-        family,
-      });
-    } catch {
-      /* the counter is best effort */
-    }
+    await count('app_notice', node);
     return { kind: 'notice', notice, node };
   };
   // A backend placeholder (an expired or disabled key: every entry at a
@@ -502,23 +518,174 @@ export async function deliverBody(
       deliveryRev: sub.deliveryRev,
     });
   }
+  const slices = fetched.slices && fetched.slices.length > 1 ? fetched.slices : null;
+  let parts: PlacedBody[];
+  if (!slices) {
+    const placed = await placeBody(ctx, {
+      sub,
+      content: fetched.content,
+      node,
+      passthrough,
+      location: input.location,
+      client,
+      now,
+      refuse,
+      noticeOf,
+    });
+    if (placed.kind !== 'placed') return placed;
+    parts = [placed];
+  } else {
+    // The other modes' pins, beside the main one (lib/nodeKeyCounts.ts counts them).
+    await ctx.runMutation(internal.subscriptions.recordBundlePins, {
+      subscriptionId: sub.subscriptionId,
+      pins: slices.slice(1).map((x) => ({ mode: x.mode, node: x.node })),
+      deliveryRev: sub.deliveryRev,
+    });
+    // A slice that cannot be served here (its place refuses, or this app gets
+    // no entry of that mode) leaves the body quietly; the others still go out.
+    // Only when none can is the body refused, and counted.
+    parts = [];
+    let first: string | null = null;
+    for (const x of slices) {
+      const placed = await placeBody(ctx, {
+        sub,
+        content: x.content,
+        node: x.node,
+        passthrough: false,
+        location: input.location,
+        client,
+        now,
+        refuse: async (reason) => ({ kind: 'refuse', reason }),
+        noticeOf: async () => null,
+      });
+      if (placed.kind === 'placed') parts.push({ ...placed, mode: x.mode });
+      else first ??= placed.kind === 'refuse' ? placed.reason : 'no_entries';
+    }
+    if (parts.length === 0) {
+      const reason = first ?? 'no_entries';
+      const told = reason === 'no_entries' ? await noticeOf(fetched.content, null) : null;
+      return told ?? refuse(reason);
+    }
+  }
+  const main = parts[0]!;
+  let content =
+    parts.length === 1
+      ? main.content
+      : mergeBundleBodies(parts.map((x) => ({ mode: x.mode!, content: x.content }))).content;
+  // A body handed out as the backend sent it (a place no origin covers) that
+  // holds no connection because the app is too old: told so too. A rendered
+  // body always holds an entry, and a placeholder holds the backend's own.
+  if (parts.every((x) => x.render === null) && !passthrough) {
+    const told = await noticeOf(content, null);
+    if (told) return told;
+  }
+  // Every Hysteria entry verifies the node by an expected pin, or it goes
+  // (lib/hysteriaGuard.ts): its password is the member's VLESS id. Run on
+  // whatever the steps above produced, the pinner's verbatim body included, so
+  // nothing upstream can hand out an unverified entry. A body it cannot
+  // repair is refused, never served as it came.
+  const guarded = await guardBody(ctx, content, sub.backendServerId);
+  if (guarded.kind === 'refuse') return refuse(guarded.reason);
+  if (guarded.dropped > 0) await count('hysteria_dropped', node);
+  content = guarded.content;
+  // Member-facing names (docs/privacy.md): an entry the backend named after its
+  // node and server name gets a neutral label; a Mihomo REALITY entry asks for
+  // the key share. Last, because pinning and the edge render both read those
+  // names.
+  const naming = await ctx.runQuery(internal.subscriptions.entryNamingFor, {
+    backendServerId: sub.backendServerId ?? undefined,
+  });
+  content = finishMemberBody(content, naming);
+  // The earliest proof expiry among every part's fronts.
+  const expiries = parts.map((x) => x.validUntil).filter((x): x is number => x !== null);
+  const validUntil = expiries.length > 0 ? Math.min(...expiries) : null;
+  // Judged once more before the body is kept or stamped: a proof that lapsed
+  // after the render answers like a policy that moved.
+  if (!withinValidity(validUntil, subscriptionNow())) return refuse('policy_moved');
+  for (const x of parts)
+    if (x.withheld) await noteWithheldEntries(ctx, x.withheld.rctx, x.withheld.names, now);
+  return {
+    kind: 'serve',
+    content,
+    node: main.node,
+    placeholder,
+    relay: main.relay,
+    renderedEpoch: main.renderedEpoch,
+    validUntil,
+    render: main.render,
+    location: main.location,
+    // A body of several nodes is never cached yet: the cache is keyed by one
+    // node's token (docs/auto-mode-design.md, PR 4).
+    ...(parts.length > 1
+      ? {
+          uncached: true,
+          otherEdgeIds: parts
+            .slice(1)
+            .flatMap((x) => [x.render?.primaryEdgeId, x.render?.backupEdgeId])
+            .filter((x): x is Id<'edges'> => !!x),
+        }
+      : {}),
+  };
+}
+
+/** One place's body, judged (and rendered where an origin covers it) at one node. */
+interface PlacedBody {
+  kind: 'placed';
+  node: string | null;
+  content: string;
+  relay: string | null;
+  renderedEpoch: number | null;
+  validUntil: number | null;
+  render: RenderSnapshot | null;
+  withheld: WithheldNote | null;
+  location: MemberLocation;
+  /** The mode of a bundle key's slice. */
+  mode?: string;
+}
+
+/**
+ * Decide and render one body at one node (`deliverBody`, once per bundle
+ * slice): the member located there, the policy token read before the decision
+ * and again after the render (one re-render when it moved, then
+ * `policy_moved`), a placeholder judged without a render.
+ */
+async function placeBody(
+  ctx: ActionCtx,
+  a: {
+    sub: DeliverySubscription;
+    content: string;
+    node: string | null | undefined;
+    passthrough: boolean;
+    location: MemberLocation;
+    client: ReturnType<typeof classifyClient>;
+    now: number;
+    refuse: (reason: string) => Promise<DeliveryOutcome>;
+    noticeOf: (
+      body: string,
+      listeners: readonly ListenerProto[] | null,
+    ) => Promise<DeliveryOutcome | null>;
+  },
+): Promise<PlacedBody | DeliveryOutcome> {
+  const { sub, passthrough, client, now, refuse, noticeOf } = a;
+  const node = a.node ?? null;
+  const family = client.family;
   // The country rules are the place's: a body that resolved to another node
   // than the one the caller located at (a first fetch with no pin, a moved pin)
   // is located again there, from the same request inputs, before any render.
   // Otherwise a node-scoped origin would see an empty curated list and judge no
   // country at all (names blocked in the member's country could be picked).
   const location =
-    input.location.node === node
-      ? input.location
+    a.location.node === node
+      ? a.location
       : await locateAt(ctx, {
           subscriptionId: sub.subscriptionId,
           backendServerId: sub.backendServerId,
           node,
-          fields: input.location.fields,
-          inferred: input.location.inferred,
+          fields: a.location.fields,
+          inferred: a.location.inferred,
         });
   const where: CountryContext = location.located.where;
-  let content = fetched.content;
+  let content = a.content;
   let relay: string | null = null;
   let renderedEpoch: number | null = null;
   let validUntil: number | null = null;
@@ -539,7 +706,7 @@ export async function deliverBody(
         ...(client.encryptionCap ? { encryptionCap: client.encryptionCap } : {}),
       });
       if (decision.kind === 'unavailable') return refuse(decision.reason);
-      let body = fetched.content;
+      let body = a.content;
       let epoch: number | null = null;
       let passValidUntil: number | null = null;
       let snapshot: RenderSnapshot | null = null;
@@ -646,7 +813,7 @@ export async function deliverBody(
       if (decision.kind === 'render') {
         const rctx = decision.context;
         if (!rctx.published.some((e) => e.eligible !== false)) return refuse('empty_pool');
-        if (bodyMentionsAny(fetched.content, [rctx.originAddress, ...(rctx.nodeAddresses ?? [])]))
+        if (bodyMentionsAny(a.content, [rctx.originAddress, ...(rctx.nodeAddresses ?? [])]))
           return refuse('leak_detected');
       }
       const after = await ctx.runQuery(internal.edgeRender.epochFor, {
@@ -657,53 +824,15 @@ export async function deliverBody(
     }
     if (!settled) return refuse('policy_moved');
   }
-  // A body handed out as the backend sent it (a place no origin covers) that
-  // holds no connection because the app is too old: told so too. A rendered
-  // body always holds an entry, and a placeholder holds the backend's own.
-  if (render === null && !passthrough) {
-    const told = await noticeOf(content, null);
-    if (told) return told;
-  }
-  // Every Hysteria entry verifies the node by an expected pin, or it goes
-  // (lib/hysteriaGuard.ts): its password is the member's VLESS id. Run on
-  // whatever the steps above produced, the pinner's verbatim body included, so
-  // nothing upstream can hand out an unverified entry. A body it cannot
-  // repair is refused, never served as it came.
-  const guarded = await guardBody(ctx, content, sub.backendServerId);
-  if (guarded.kind === 'refuse') return refuse(guarded.reason);
-  if (guarded.dropped > 0) {
-    try {
-      await ctx.scheduler.runAfter(0, internal.deliveryRefusals.record, {
-        reason: 'hysteria_dropped',
-        ...(node ? { node } : {}),
-        family,
-      });
-    } catch {
-      /* the counter is best effort */
-    }
-  }
-  content = guarded.content;
-  // Member-facing names (docs/privacy.md): an entry the backend named after its
-  // node and server name gets a neutral label; a Mihomo REALITY entry asks for
-  // the key share. Last, because pinning and the edge render both read those
-  // names.
-  const naming = await ctx.runQuery(internal.subscriptions.entryNamingFor, {
-    backendServerId: sub.backendServerId ?? undefined,
-  });
-  content = finishMemberBody(content, naming);
-  // Judged once more before the body is kept or stamped: a proof that lapsed
-  // after the render answers like a policy that moved.
-  if (!withinValidity(validUntil, subscriptionNow())) return refuse('policy_moved');
-  if (withheld) await noteWithheldEntries(ctx, withheld.rctx, withheld.names, now);
   return {
-    kind: 'serve',
-    content,
+    kind: 'placed',
     node,
-    placeholder,
+    content,
     relay,
     renderedEpoch,
     validUntil,
     render,
+    withheld,
     location,
   };
 }

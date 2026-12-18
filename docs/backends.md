@@ -731,7 +731,23 @@ How a placement is chosen for Remnawave (all Remnawave-local, under
   out. The pair goes out as the usual `placementSet`, so every writer above keeps it. A
   bundle key is never read as a key with a backup mode (`extraModeTiersOf` is null for a
   mode with no `fallbackModeSlug`). While delivery is not ready a bundle key gets its main
-  group alone: delivery still serves one node per key. The built-in `freedom-auto` ships disabled
+  group alone.
+
+  Delivery of a bundle key (docs/auto-mode-design.md): `freedomDelivery.pinRules` names
+  its modes (`lib/bundleDelivery.ts` `bundleModesOf`: the groups' modes, main first) and
+  the modes each enrolled node serves (`nodeModesOf`, its own and its serving extra
+  modes). The pinner cuts the panel body into one slice per mode (`pinBundleSlices`:
+  rendezvous per mode, the main mode on the key itself so its pick is a plain key's,
+  among that mode's nodes under the usual gate and edge rules; a node already picked is
+  not taken again). `deliverBody` judges and renders each slice at its own node
+  (`placeBody`); a slice that cannot be served leaves the body quietly, and only when
+  none can is the body refused and counted. Link lists merge in mode order with a
+  repeated name tagged by its mode (`lib/bundleMerge.ts`); other formats carry the main
+  slice alone for now. The other modes' pins are `subscriptions.bundlePins` (cleared with
+  the pin, renamed with the node), the key is counted on every pinned node
+  (lib/nodeKeyCounts.ts `nodeKeyBuckets`), every slice's edges are noted as exposed, and
+  a body of several nodes is never cached (`uncached`: the cache is keyed by one node's
+  token). The built-in `freedom-auto` ships disabled
   (built-ins version 4); a deployment missing one of its members gets it without that
   member, or not at all when the rest would not make a bundle.
 

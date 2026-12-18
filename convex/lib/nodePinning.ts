@@ -276,6 +276,48 @@ export function pinSubscriptionToNode(
   }
 }
 
+/** One mode's part of a bundle key's body: the entries of the one node picked for that mode. */
+export interface BundleSlice {
+  mode: string;
+  node: string;
+  content: string;
+}
+
+/**
+ * A bundle key's body ("Automatic", docs/auto-mode-design.md) cut into one
+ * slice per mode: each mode's entries come from ONE node serving that mode,
+ * picked as `pinSubscriptionToNode` picks (rendezvous on the key, the main mode
+ * on `pinKey` itself so its pick is the one a plain key would get, the others
+ * on `pinKey|mode`), among the nodes `nodeModes` says serve the mode and
+ * `servable` allows. A mode no such node in the body serves gets no slice; a
+ * node already picked for an earlier mode is not taken again (its slice already
+ * carries every entry it has). Slices come in `modes` order. [] when no mode
+ * gets one (the caller pins as for any key).
+ */
+export function pinBundleSlices(
+  content: string,
+  pinKey: string,
+  modes: readonly string[],
+  nodeModes: (node: string) => readonly string[],
+  excludeNode?: ExcludeNodes,
+  servable?: ServableNode,
+): BundleSlice[] {
+  const out: BundleSlice[] = [];
+  modes.forEach((mode, i) => {
+    const allowed = (n: string) => nodeModes(n).includes(mode) && (!servable || servable(n));
+    const pinned = pinSubscriptionToNode(
+      content,
+      i === 0 ? pinKey : `${pinKey}|${mode}`,
+      excludeNode,
+      allowed,
+    );
+    if (!pinned.node || !allowed(pinned.node)) return;
+    if (out.some((x) => x.node === pinned.node)) return;
+    out.push({ mode, node: pinned.node, content: pinned.content });
+  });
+  return out;
+}
+
 /** A config pinner's outcome: null = unknown shape (verbatim, no node);
  *  `content` undefined = single node (verbatim WITH the node). */
 type ConfigPin = { node: string; content?: string } | null;

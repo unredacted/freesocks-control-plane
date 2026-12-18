@@ -1303,12 +1303,14 @@ http.route({
         );
       // Not a delivery stamp, but the account was handed these addresses
       // (their first exposure, convex/edgeTrust.ts).
-      if (out.render)
+      if (out.render || out.otherEdgeIds?.length)
         await ctx.runMutation(internal.edgeTrust.noteExposure, {
           subscriptionId: place.subscriptionId,
-          edgeIds: [out.render.primaryEdgeId, out.render.backupEdgeId].filter(
-            (x): x is Id<'edges'> => !!x,
-          ),
+          edgeIds: [
+            out.render?.primaryEdgeId,
+            out.render?.backupEdgeId,
+            ...(out.otherEdgeIds ?? []),
+          ].filter((x): x is Id<'edges'> => !!x),
         });
       return json({
         content: out.content,
@@ -1627,7 +1629,9 @@ http.route({
       };
       // Don't cache an hwid'd response — the next device (different hwid, same
       // UA) must reach the backend too, for its own registration + enforcement.
-      const cacheable = bodyIsCacheable(at.located.source, at.sensitive) && !placeholder;
+      // A bundle key's body of several nodes is never cached (`uncached`).
+      const cacheable =
+        bodyIsCacheable(at.located.source, at.sensitive) && !placeholder && !out.uncached;
       if (!hasHwid && cacheable) {
         await ctx.runMutation(internal.subscriptions.writeContentCache, {
           subscriptionId: sub._id,
@@ -1648,6 +1652,7 @@ http.route({
         render: renderSnapshot,
         deliveryRev: place.deliveryRev,
         lane,
+        ...(out.otherEdgeIds?.length ? { otherEdgeIds: out.otherEdgeIds } : {}),
       });
       // hwid'd → `private, no-store` (device-specific); otherwise public + Vary: UA.
       // An inferred country shaped this body: it is this member's, here, now.

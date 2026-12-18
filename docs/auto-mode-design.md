@@ -5,8 +5,12 @@
 > `BUNDLE_DELIVERY_READY` (convex/lib/connectionModes.ts). PR 2 (issuance):
 > `lib/bundleIssue.ts` resolves a bundle key's groups, the main one in the member's
 > country order (`countryExits.modeOrderForIssue`); while the switch is off a bundle
-> key gets its main group alone. Delivery comes next; until then no member can land
-> on a bundle.
+> key gets its main group alone. PR 3 (delivery): a bundle key's body is cut into one
+> slice per mode (`pinBundleSlices`), each slice judged and rendered at its own node
+> (`placeBody` in lib/subscriptionDelivery.ts), link lists merged in mode order
+> (lib/bundleMerge.ts), every pin recorded and counted (`bundlePins`), every slice's
+> edges noted as exposed. Such a body is not cached yet, and other formats carry the
+> main slice alone until PR 4. No member can land on a bundle until the switch is on.
 
 ## Context
 
@@ -217,15 +221,18 @@ Most of the work is in the delivery path, which today assumes one node per body.
    member's country order at issuance and in-place switch, and `extraModeNodes` no
    longer reading a bundle key as a key with a backup mode. Tier push, regenerate,
    switch-mode and restore already send the whole group set.
-3. **Per-mode pinning + link merge:** `pinSubscriptionPerMode`, `bundlePins`, key counts
-   per pin, switch-server and degraded state per mode, per-slice render, link-list
-   merge, names, cache tokens, `lastRenderBundle`, attribution reads.
+3. **Per-mode pinning + link merge:** `pinBundleSlices`, `bundlePins`, key counts per
+   pin, per-slice render, link-list merge with names told apart, every slice's edge
+   exposure. A merged body is not cached.
 4. **sing-box and Mihomo merge + cross-mode group:** merge codec, top group, twin and
-   XHTTP gates per slice, guard and leak checks on the merged body, mirrors.
+   XHTTP gates per slice, guard and leak checks on the merged body, a cache key over
+   every slice's token (so merged bodies cache again), mirrors carrying every slice,
+   `lastRenderBundle` and report attribution per slice; then `BUNDLE_DELIVERY_READY`
+   on.
 5. **Member UX + i18n + suggestion:** picker, account view, hint, country-prefs "leave
    out", the bundle suggestion rule in `lib/modeSuggestion.ts`, the bundle matrix cell,
-   and the admin "refresh Automatic keys" sweep (adds a mode that became available
-   after a key was issued).
+   switch-server and the degraded note per mode, and the admin "refresh Automatic
+   keys" sweep (adds a mode that became available after a key was issued).
 6. **Docs + engine tests:** docs/backends.md (N groups), edges.md (merge), privacy.md
    §5c (one node per mode; Auto is Freedom-only), client-compatibility.md. Engine
    failover tests below.
