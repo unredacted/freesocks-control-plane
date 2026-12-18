@@ -197,8 +197,8 @@ export interface UpdateUserPatch {
   hwidDeviceLimit?: number | null;
   trafficLimitStrategy?: TrafficLimitStrategy;
   // The key's whole placement: the opaque handle of its mode (see
-  // IssueUserSpec.placement) and the extra handles it also needs (a Hysteria
-  // key's REALITY backup group). Always sent whole: Remnawave REPLACES the
+  // IssueUserSpec.placement) and the extra handles it also needs (the group
+  // of its mode's backup mode, if any). Always sent whole: Remnawave REPLACES the
   // key's groups with `[primary, ...extras]`, so a writer that knew only the
   // primary would silently drop the backup. A null primary clears them all.
   placementSet?: { primary: string | null; extras: string[] };

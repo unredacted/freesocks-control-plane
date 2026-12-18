@@ -134,9 +134,9 @@ describe('seedConnectionModes: fresh deploy', () => {
     });
     await t.mutation(internal.seed.seedConnectionModes, {});
     const modes = await t.run((ctx) => ctx.db.query('connectionModes').collect());
-    // freedom-xhttp arrived with version 2 and privacy-hysteria with 3 (with
-    // its backup); freedom-reality was a version 1 built-in the admin
-    // removed, and stays removed.
+    // freedom-xhttp arrived with version 2 and privacy-hysteria with 3;
+    // freedom-reality was a version 1 built-in the admin removed, and stays
+    // removed.
     expect(modes.map((m) => m.slug).sort()).toEqual([
       'freedom-ws',
       'freedom-xhttp',
@@ -144,7 +144,51 @@ describe('seedConnectionModes: fresh deploy', () => {
       'privacy-reality',
     ]);
     const hysteria = modes.find((m) => m.slug === 'privacy-hysteria')!;
-    expect(hysteria).toMatchObject({ enabled: false, fallbackModeSlug: 'privacy-reality' });
+    expect(hysteria).toMatchObject({ enabled: false });
+    // One transport per mode: no backup.
+    expect(hysteria.fallbackModeSlug).toBeUndefined();
+  });
+
+  // Version 4: a deployment whose privacy-hysteria still has the backup it
+  // shipped with loses it once, and the move of its keys is scheduled; a
+  // deployment already at version 4 is never rewritten again.
+  test('version 4 drops the backup privacy-hysteria shipped with, once', async () => {
+    const t = convexTest(schema, modules);
+    await t.mutation(internal.seed.seedConnectionModes, {});
+    const setVersion = (n: number) =>
+      t.run(async (ctx) => {
+        const row = await ctx.db
+          .query('appSettings')
+          .withIndex('by_key', (q) => q.eq('key', 'connectionModes.builtInsVersion'))
+          .unique();
+        await ctx.db.patch(row!._id, { value: JSON.stringify(n) });
+      });
+    const hysteria = () =>
+      t.run((ctx) =>
+        ctx.db
+          .query('connectionModes')
+          .withIndex('by_slug', (q) => q.eq('slug', 'privacy-hysteria'))
+          .unique(),
+      );
+    const withBackup = () =>
+      t.run(async (ctx) => {
+        const row = await ctx.db
+          .query('connectionModes')
+          .withIndex('by_slug', (q) => q.eq('slug', 'privacy-hysteria'))
+          .unique();
+        await ctx.db.patch(row!._id, { fallbackModeSlug: 'privacy-reality' });
+      });
+    // As a version 3 deployment holds it.
+    await withBackup();
+    await setVersion(3);
+    await t.mutation(internal.seed.seedConnectionModes, {});
+    expect((await hysteria())!.fallbackModeSlug).toBeUndefined();
+    const scheduled = await t.run((ctx) => ctx.db.system.query('_scheduled_functions').collect());
+    expect(scheduled.map((f) => f.name)).toContain('connectionModes:dropBackupGroups');
+    // An admin who gives it a backup again after version 4 keeps it.
+    await withBackup();
+    await t.mutation(internal.seed.seedConnectionModes, {});
+    expect((await hysteria())!.fallbackModeSlug).toBe('privacy-reality');
   });
 });
 

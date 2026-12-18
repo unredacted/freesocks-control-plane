@@ -228,7 +228,7 @@ review.
 | `account.memberActiveTitle` | Membership active | 会员有效 |
 | `account.memberActiveExpiry` | Active until {date} | 有效期至 {date} |
 | `account.udpUnavailable.title` | UDP connection unavailable right now | ⚠️ **MISSING** |
-| `account.udpUnavailable.body` | Your configuration only has the REALITY connection for now, so you stay connected. Copy your configuration again later to get the faster UDP connection back. | ⚠️ **MISSING** |
+| `account.udpUnavailable.body` | No server is answering your Hysteria connection right now. To stay connected, pick another connection mode, or copy your configuration again later. | ⚠️ **MISSING** |
 | `account.appNotice.oldTitle` | One of your apps is too old to connect | ⚠️ **MISSING** |
 | `account.appNotice.modeTitle` | One of your apps can't use this connection mode | ⚠️ **MISSING** |
 | `account.appNotice.oldBody` | An app that fetched your link in the last 7 days got a message in place of a connection. Install one of the supported apps and add your link to it. Your other apps are not affected. | ⚠️ **MISSING** |
@@ -899,7 +899,7 @@ review.
 | `delivery.privacyRealityTitle` | REALITY | ⚠️ **MISSING** |
 | `delivery.privacyRealityBody` | A direct connection with no CDN in the path. | ⚠️ **MISSING** |
 | `delivery.privacyHysteriaTitle` | Hysteria | ⚠️ **MISSING** |
-| `delivery.privacyHysteriaBody` | Uses UDP for quicker connections on Wi-Fi and mobile. Your configuration also includes a REALITY connection to use when UDP is blocked. | ⚠️ **MISSING** |
+| `delivery.privacyHysteriaBody` | Uses UDP for quicker connections on Wi-Fi and mobile. If your network blocks UDP, pick REALITY instead. | ⚠️ **MISSING** |
 | `delivery.transportLabel` | Connection method | ⚠️ **MISSING** |
 | `delivery.recommendedForYou` | Recommended for you | ⚠️ **MISSING** |
 | `delivery.alsoRecommended` | Also recommended | ⚠️ **MISSING** |

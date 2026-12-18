@@ -12,9 +12,10 @@
  * writes four raw configs (base64 link lists, as Privacy delivers them) under
  * .cache/compat/hysteria-apps/www, for `scripts/compat/hysteria-apps/serve.py`:
  *
- *  - `good`: a `· Direct` REALITY entry and the `· UDP` Hysteria entry for the
- *    node, the Hysteria one as the backend writes it for a pinned Host with
- *    FCP's rewrites applied, through FCP's delivery guard unchanged;
+ *  - `good`: the `· UDP` Hysteria entry for the node, alone, as a Privacy
+ *    Hysteria key carries it (one transport per mode): as the backend writes
+ *    it for a pinned Host with FCP's rewrites applied, through FCP's delivery
+ *    guard unchanged;
  *  - `wrongpin`: the same `· UDP` entry with one character of its pin changed;
  *  - `rogue`: the `· UDP` entry with the node's pin, pointed at the rogue
  *    (as a hijacked route would), which would accept the member's password;
@@ -29,7 +30,7 @@
  * Every value here is per run and dies with the containers.
  */
 import { execFileSync, spawnSync } from 'node:child_process';
-import { createHash, generateKeyPairSync, randomBytes, randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { lookup } from 'node:dns/promises';
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { isIP } from 'node:net';
@@ -62,8 +63,6 @@ const SERVICES = [
 /** Published by docker-compose.compat-apps.yml. */
 const NODE_PORT = 8443;
 const ROGUE_PORT = 8444;
-/** Nothing listens here: the `· Direct` entry only has to be imported. */
-const DIRECT_PORT = 8445;
 /** An example name only (docs/privacy.md: never a real node's name). */
 const SERVER_NAME = 'hy.example';
 const EMAIL = 'compat-member';
@@ -128,23 +127,6 @@ function hysteriaLink(password: string, host: string, port: number, pins: Pins):
   return `hysteria2://${password}@${host}:${port}/?${new URLSearchParams(q).toString()}#${encodeURIComponent(`${PLACE} · UDP`)}`;
 }
 
-/** A REALITY entry of the shape Privacy delivers (a real X25519 key, nothing listening). */
-function directLink(id: string, host: string): string {
-  const { publicKey } = generateKeyPairSync('x25519');
-  const raw = publicKey.export({ format: 'der', type: 'spki' }).subarray(-32);
-  const q = new URLSearchParams({
-    encryption: 'none',
-    flow: 'xtls-rprx-vision',
-    security: 'reality',
-    sni: 'dl.example',
-    fp: 'chrome',
-    pbk: raw.toString('base64url'),
-    sid: randomBytes(4).toString('hex'),
-    type: 'tcp',
-  });
-  return `vless://${id}@${host}:${DIRECT_PORT}?${q.toString()}#${encodeURIComponent(`${PLACE} · Direct`)}`;
-}
-
 const raw = (...lines: string[]) => Buffer.from(lines.join('\n') + '\n').toString('base64');
 /** One character of a hex pin changed. */
 const flip = (hex: string) => (hex[0] === '0' ? '1' : '0') + hex.slice(1);
@@ -189,7 +171,7 @@ function up(host: string): void {
   writeFileSync(`${ENGINES_WORK}/rogue.json`, JSON.stringify(serverConfig(rogue, password)));
 
   const good = hysteriaLink(password, host, NODE_PORT, node);
-  const body = raw(directLink(password, host), good);
+  const body = raw(good);
   // The body a member gets, through the delivery guard unchanged.
   const guarded = guardHysteria(body, { pinHex: [node.pinHex], spkiB64: [node.spkiB64] });
   if (guarded.kind !== 'kept' || guarded.content !== body || guarded.dropped !== 0)

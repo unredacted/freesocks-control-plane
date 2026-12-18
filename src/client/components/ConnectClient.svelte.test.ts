@@ -293,7 +293,7 @@ describe('which apps a Hysteria mode offers', () => {
   test('only apps with Hysteria evidence; untested and false ones are left out, one line says why', () => {
     client.setQueryData(queryKeys.config, {
       clients: [
-        app('Hiddify', 'hiddify', { hysteria2: false }),
+        app('Unable App', 'hiddify', { hysteria2: false }),
         app('v2rayNG', 'v2rayng', { hysteria2: true }),
         // Untested: no flag. Unlike XHTTP, it is not offered.
         app('Shadowrocket', 'shadowrocket'),
@@ -311,7 +311,7 @@ describe('which apps a Hysteria mode offers', () => {
   test('none checked on this platform: it says to pick another mode, never "any compatible client"', () => {
     client.setQueryData(queryKeys.config, {
       clients: [
-        app('Hiddify', 'hiddify', { hysteria2: false }),
+        app('Unable App', 'hiddify', { hysteria2: false }),
         app('Shadowrocket', 'shadowrocket'),
       ],
       backends: { list: [] },
@@ -328,7 +328,7 @@ describe('which apps a Hysteria mode offers', () => {
   test('the REALITY mode of the same family offers every app', () => {
     client.setQueryData(queryKeys.config, {
       clients: [
-        app('Hiddify', 'hiddify', { hysteria2: false }),
+        app('Unable App', 'hiddify', { hysteria2: false }),
         app('Shadowrocket', 'shadowrocket'),
       ],
       backends: { list: [] },
@@ -336,7 +336,7 @@ describe('which apps a Hysteria mode offers', () => {
     props.modeId = 'privacy-reality';
     mounted = mountWithQuery(client, ConnectClient, props);
     flushSync();
-    expect(names()).toEqual(['Hiddify', 'Shadowrocket']);
+    expect(names()).toEqual(['Unable App', 'Shadowrocket']);
   });
 });
 

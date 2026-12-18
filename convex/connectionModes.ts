@@ -5,7 +5,8 @@
  * (resolveIssueTarget / effectiveGate) issuance routes through. All internal —
  * the public catalog ships via publicConfig.get, never a placement config.
  */
-import { internalMutation, internalQuery } from './_generated/server';
+import { internalAction, internalMutation, internalQuery } from './_generated/server';
+import { internal } from './_generated/api';
 import { ConvexError, v } from 'convex/values';
 import type { Doc, Id } from './_generated/dataModel';
 import type { DatabaseReader, MutationCtx } from './_generated/server';
@@ -247,9 +248,10 @@ export const resolveIssueTarget = internalQuery({
 
 /**
  * The group a key of `modeId` is ALSO placed in (its mode's
- * `fallbackModeSlug`), on the SAME backend as its own: a Hysteria key's
- * REALITY backup group. `fallbackUnresolved`: the mode names a backup that is
- * not bound there; the key must not issue without it (the caller refuses).
+ * `fallbackModeSlug`), on the SAME backend as its own: its backup mode's
+ * group (an admin's choice; no built-in mode has one). `fallbackUnresolved`:
+ * the mode names a backup that is not bound there; the key must not issue
+ * without it (the caller refuses).
  */
 async function fallbackPlacementOf(
   db: DatabaseReader,
@@ -923,5 +925,108 @@ export const removeMode = internalMutation({
       payload: { slug: row.slug },
     });
     return { ok: true };
+  },
+});
+
+// --- a mode that lost its backup ----------------------------------------------
+
+/**
+ * The keys of `modeSlug` that still hold a backup group (`backendExtraPlacements`)
+ * although the mode no longer names a backup: the built-in `privacy-hysteria`
+ * after BUILT_IN_MODES_VERSION 4 (one transport per mode). Empty while the mode
+ * still has a backup, so a mode an admin gave one again is never touched. Read
+ * by index, per backend server, state and mode group: never every key.
+ */
+export const keysWithDroppedBackup = internalQuery({
+  args: { modeSlug: v.string() },
+  handler: async (
+    ctx,
+    { modeSlug },
+  ): Promise<
+    {
+      subscriptionId: Id<'subscriptions'>;
+      userId: Id<'users'>;
+      backend: BackendId;
+      backendUserId: string;
+      backendServerId: Id<'backendServers'>;
+      placement: string;
+    }[]
+  > => {
+    const row = await modeRowOf(ctx.db, modeSlug);
+    if (!row || row.fallbackModeSlug) return [];
+    const groups = new Set<string>();
+    for (const p of await ctx.db
+      .query('modePlacements')
+      .withIndex('by_mode_backend', (q) => q.eq('modeSlug', modeSlug))
+      .collect())
+      for (const g of poolFromConfig(p.config)) groups.add(g);
+    if (groups.size === 0) return [];
+    const out = [];
+    for (const server of await ctx.db.query('backendServers').collect())
+      for (const state of ['active', 'disabled'] as const)
+        for (const group of groups)
+          for (const sub of await ctx.db
+            .query('subscriptions')
+            .withIndex('by_backend_server_state', (q) =>
+              q.eq('backendServerId', server._id).eq('state', state).eq('backendPlacement', group),
+            )
+            .collect())
+            if (sub.backendExtraPlacements?.length)
+              out.push({
+                subscriptionId: sub._id,
+                userId: sub.userId,
+                backend: sub.backend,
+                backendUserId: sub.backendUserId,
+                backendServerId: server._id,
+                placement: group,
+              });
+    return out;
+  },
+});
+
+/**
+ * Take the backup group off every key of `modeSlug` that still holds one
+ * (`keysWithDroppedBackup`). Each key moves like an in-place switch
+ * (account.ts): the database first, the backend after (Remnawave replaces a
+ * key's groups with the set an update names), then the delivery the old set
+ * shaped goes. A backend that refuses keeps the database's set; the tier push
+ * sends it again with its own retries. Idempotent: a key already moved has no
+ * backup group left. Scheduled by the mode seed at version 4; safe to run by
+ * hand (`connectionModes:dropBackupGroups '{"modeSlug":"privacy-hysteria"}'`).
+ */
+export const dropBackupGroups = internalAction({
+  args: { modeSlug: v.string() },
+  handler: async (ctx, { modeSlug }): Promise<{ moved: number; retried: number }> => {
+    const keys = await ctx.runQuery(internal.connectionModes.keysWithDroppedBackup, {
+      modeSlug,
+    });
+    let moved = 0;
+    let retried = 0;
+    for (const k of keys) {
+      await ctx.runMutation(internal.subscriptions.setPlacementAndClearCache, {
+        subscriptionId: k.subscriptionId,
+        placement: k.placement,
+        extraPlacements: [],
+      });
+      try {
+        await ctx.runAction(internal.backends.updateUser, {
+          backend: k.backend,
+          backendUserId: k.backendUserId,
+          backendServerId: k.backendServerId,
+          patch: { placementSet: { primary: k.placement, extras: [] } },
+        });
+        await ctx.runMutation(internal.subscriptions.placementApplied, {
+          subscriptionId: k.subscriptionId,
+        });
+        moved++;
+      } catch (e) {
+        console.warn('[dropBackupGroups] backend update failed; the tier push retries', e);
+        await ctx.scheduler.runAfter(0, internal.lifecycle.pushTierToBackend, { userId: k.userId });
+        retried++;
+      }
+    }
+    if (keys.length > 0)
+      console.log(`[dropBackupGroups] ${modeSlug}: moved ${moved}, retried ${retried}`);
+    return { moved, retried };
   },
 });

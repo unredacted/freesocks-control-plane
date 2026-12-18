@@ -132,7 +132,7 @@ export const AccountResponse = z.object({
        *  capability. */
       canSwitchServer: z.boolean().optional(),
       /** A Hysteria key whose UDP connection no node serves for it right now:
-       *  its configuration carries the REALITY backup only. Optional for
+       *  its configuration has nothing to connect with. Optional for
        *  rolling-deploy compat. */
       udpUnavailable: z.boolean().optional().default(false),
       /** An app that fetched this key's link was sent the app notice lately

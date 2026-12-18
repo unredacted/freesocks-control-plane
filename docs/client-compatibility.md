@@ -381,8 +381,10 @@ Each catalog app also carries a `hysteria2` flag (`convex/lib/clientCatalog.ts`)
 | `hysteria2` | Apps                                                                                                              |
 | ----------- | ----------------------------------------------------------------------------------------------------------------- |
 | `true`      | v2rayNG (2.3.15, Android) and v2rayN (7.25.6, Linux), recorded against beta's canary by **Hysteria in real apps** |
-| `false`     | Hiddify (its link parser ignores `pinSHA256`, so the pin never reaches its core)                                  |
+| `false`     | none: `false` needs a recorded check of that app that failed                                                      |
 | unset       | Every other app, until a record exists                                                                            |
+
+`true` and `false` are both set only from a check of the app through FCP's own delivery, never from its source code, release notes or what its core can do (`convex/clientCompatibility.test.ts` holds both). Hiddify is untested: what its source suggests is a lead for its check, not a result. Its link import has no code for `pinSHA256`, while its core takes sing-box's `certificate_public_key_sha256`, so its check should try both bodies FCP can send it (links, and a sing-box body with the public-key pin).
 
 What counts as a record: an entry in `tests/compat/application-evidence.json` made with `scripts/compat/evidence.ts --hysteria2`, for a specific app version, after the three Hysteria checks in `docs/client-device-checklists.md` § "Hysteria": the app imports a `privacy-hysteria` key's raw config through its own importer, connects through the `· UDP` entry over UDP, and refuses to connect once one character of the entry's pin is changed. `convex/clientCompatibility.test.ts` fails when a default app is `true` without such a record for it. An admin who sets **Hysteria support** in **Client apps** is held to the same rule by the field's own help text; the CMS cannot see the evidence file.
 
@@ -390,7 +392,7 @@ Three places read it, through `appFitsMode` in `src/shared/hysteriaModes.ts` (`i
 
 - **The setup page** (`ConnectClient.svelte`) offers only `true` apps and says so in one line (`setup.hysteriaOnly`). A platform with none says to pick another connection mode (`setup.hysteriaNoApps`), never the usual "use any compatible client".
 - **The app notice** (`convex/lib/appNotice.ts`) names only `true` apps for a member on a Hysteria mode, and none when there are none.
-- **Availability** (`resolveCatalogWithAvailability`, `convex/lib/placement.ts`): a Hysteria mode is available on a backend only while an enabled app on that backend is `true`, besides the backup and serving rules. The CMS refuses to turn the mode on, or to give it a backend, where no such app exists, and says why. Disabling the last such app later takes the mode out of the catalog rather than leaving members with nothing to install.
+- **Availability** (`resolveCatalogWithAvailability`, `convex/lib/placement.ts`): a Hysteria mode is available on a backend only while an enabled app on that backend is `true`, besides the serving rule (a node serves it, its address checked). The CMS refuses to turn the mode on, or to give it a backend, where no such app exists, and says why. Disabling the last such app later takes the mode out of the catalog rather than leaving members with nothing to install.
 
 To turn `privacy-hysteria` on: record an app, set its default to `true` in `DEFAULT_CLIENTS` with the record in the same pull request (or set **Hysteria support** in **Client apps** after the same check), run `seed:refreshDefaultClients` on a seeded deployment, then enable the mode. The engines behind the record are proved in CI by the Hysteria job (§ "Hysteria engines").
 
@@ -408,10 +410,10 @@ It needs Docker and takes under two minutes once the images and engines are cach
 
 The engines above are not the apps. `.github/workflows/client-app-hysteria.yml` (**Hysteria in real apps**) runs the released apps themselves: v2rayNG on an Android emulator (API 34, KVM on the standard runner) and v2rayN on Linux in a virtual display, each pinned by version and SHA-256 in `tests/compat/hysteriaApps.ts`. Their drivers (`scripts/compat/hysteria-apps/`) do what a member does:
 
-- **import**: the app takes the raw config through its own importer. v2rayNG uses `v2rayng://install-sub`. v2rayN has no URL scheme, so the subscription row its dialog writes is written while it is stopped, and its own updater fetches and parses the config. Every entry must be in the app, `· UDP` and `· Direct` among them;
+- **import**: the app takes the raw config through its own importer. v2rayNG uses `v2rayng://install-sub`. v2rayN has no URL scheme, so the subscription row its dialog writes is written while it is stopped, and its own updater fetches and parses the config. Every entry must be in the app, the `· UDP` one among them (a Privacy Hysteria key carries Hysteria entries only: one transport per mode);
 - **connection**: the `· UDP` entry is chosen and started as from the app's list, and a request through the app's own listener goes through the node;
 - **UDP**: with the runner's UDP to the node dropped, nothing gets through;
-- **refresh**: the app's own update runs (v2rayN writes a newer update time; on v2rayNG an entry deleted in the app comes back) and keeps the same entries;
+- **refresh**: the app's own update runs (v2rayN writes a newer update time; on v2rayNG the entries deleted with More options > Delete configs, which ignores the selected entry, come back) and keeps the same entries;
 - **wrong pin**: a copy with one character of the entry's pin changed is refused;
 - **rogue**: the entry with the node's pin, pointed at a local rogue with another certificate for the same name that would accept the member's password, is refused, and the rogue's access log carries nothing for the member. A control with the rogue's own pin then gets through it and is logged, so the refusal is the pin, not a broken rogue;
 - **DNS** (beta only): a fresh name under a resolver echo (`<random>.edns.ip-api.com`, whose page names the resolver that looked it up) is looked up the way the app's traffic is: on Android by the device itself inside the app's VPN (toybox `nc`), on v2rayN through the app's HTTP proxy as a browser on the system proxy does. The resolver must be none of the runner's own.

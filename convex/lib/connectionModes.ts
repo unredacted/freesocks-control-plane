@@ -113,11 +113,12 @@ export const DEFAULT_CONNECTION_MODES: readonly DefaultModeRow[] = [
   },
   {
     // Hysteria 2 (QUIC over UDP) on the Privacy nodes, beside their REALITY
-    // (docs/privacy.md §5c). Every key is also placed in REALITY's group, so
-    // its config carries that entry as the backup when UDP is blocked. Ships
-    // dark: it is available only once a node serves it beside REALITY, and the
-    // operator turns it on once the client catalog says which apps verify its
-    // certificate pin.
+    // (docs/privacy.md §5c). One transport, like every built-in mode: a key
+    // carries the Hysteria entry alone, with no backup from another mode, and
+    // a member whose network blocks UDP picks another mode. Ranked after
+    // REALITY. Ships dark: it is available only once a node serves it beside
+    // REALITY, and the operator turns it on once the client catalog says which
+    // apps verify its certificate pin.
     slug: 'privacy-hysteria',
     familySlug: 'privacy',
     deliveryStyle: 'rawConfig',
@@ -125,17 +126,23 @@ export const DEFAULT_CONNECTION_MODES: readonly DefaultModeRow[] = [
     isFamilyDefault: false,
     backends: ['remnawave'],
     order: 1,
-    fallbackModeSlug: 'privacy-reality',
     since: 3,
   },
 ] as const;
 
 /**
- * Bumped whenever a built-in mode is ADDED: the seed inserts the built-ins a
- * deployment does not have yet, once per version, without resurrecting one
- * an admin removed on purpose after that version.
+ * Bumped whenever a built-in mode is ADDED, or a built-in's stored default
+ * changes: the seed inserts the built-ins a deployment does not have yet, once
+ * per version, without resurrecting one an admin removed on purpose after that
+ * version, and applies each version's one-time rewrite of an existing row
+ * (convex/seed.ts `seedConnectionModes`).
+ *   4: `privacy-hysteria` loses its `privacy-reality` backup (one transport
+ *      per mode), and keys already holding the backup group leave it.
  */
-export const BUILT_IN_MODES_VERSION = 3;
+export const BUILT_IN_MODES_VERSION = 4;
+
+/** The backup the built-in `privacy-hysteria` shipped with before version 4. */
+export const PRIVACY_HYSTERIA_FORMER_BACKUP = 'privacy-reality';
 
 export const DEFAULT_CONNECTION_MODE = 'freedom-ws';
 
@@ -208,9 +215,10 @@ export interface ConnectionMode {
   order: number;
   builtIn: boolean;
   /**
-   * The mode a key of this mode is also placed in, as a backup (a Hysteria
-   * key's REALITY mode); null without one. The mode is available only where
-   * its backup is too and a node serves both (lib/placement.ts).
+   * The mode a key of this mode is also placed in, as a backup; null without
+   * one, as on every built-in mode (one transport per mode). The mode is
+   * available only where its backup is too and a node serves both
+   * (lib/placement.ts).
    */
   fallbackModeSlug: string | null;
 }

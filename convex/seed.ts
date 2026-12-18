@@ -16,6 +16,7 @@ import {
   CONNECTION_MODE_DEFAULT_KEY,
   DEFAULT_CONNECTION_MODES,
   DEFAULT_CONNECTION_MODE_FAMILIES,
+  PRIVACY_HYSTERIA_FORMER_BACKUP,
   resolveModeCatalog,
 } from './lib/connectionModes';
 
@@ -438,6 +439,21 @@ export const seedConnectionModes = internalMutation({
         // was seeded with and an admin then deleted stays deleted.
         for (const m of DEFAULT_CONNECTION_MODES)
           if ((m.since ?? 1) > seen && !present.has(m.slug)) await insertMode(m);
+        // 4: one transport per mode. `privacy-hysteria` drops the backup it
+        // shipped with (only that one: a backup an admin chose stays), and its
+        // keys already in the backup's group leave it (dropBackupGroups).
+        if (seen < 4) {
+          const hy = await ctx.db
+            .query('connectionModes')
+            .withIndex('by_slug', (q) => q.eq('slug', 'privacy-hysteria'))
+            .unique();
+          if (hy?.fallbackModeSlug === PRIVACY_HYSTERIA_FORMER_BACKUP) {
+            await ctx.db.patch(hy._id, { fallbackModeSlug: undefined, updatedAt: now });
+            await ctx.scheduler.runAfter(0, internal.connectionModes.dropBackupGroups, {
+              modeSlug: 'privacy-hysteria',
+            });
+          }
+        }
       }
     }
     await upsertSettingRow(ctx, BUILT_IN_MODES_VERSION_KEY, JSON.stringify(BUILT_IN_MODES_VERSION));

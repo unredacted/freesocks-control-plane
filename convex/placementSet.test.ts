@@ -1,8 +1,10 @@
 /// <reference types="vite/client" />
 /**
- * A key in two groups (lib/placementSet.ts): a Hysteria key is placed in its
- * own mode's group AND its backup mode's (REALITY), so its subscription carries
- * both entries. Every writer sends the whole set:
+ * A key in two groups (lib/placementSet.ts): a key of a mode with a backup mode
+ * is placed in its own mode's group AND the backup's, so its subscription
+ * carries both entries. No built-in mode has a backup (one transport per mode):
+ * these tests give the Hysteria mode one, as an admin may. Every writer sends
+ * the whole set:
  *
  *  - issue target resolution names the backup group on the SAME backend, and
  *    says so when it is not bound there (the key never issues without it);
@@ -53,17 +55,28 @@ describe('placementSetOf', () => {
 
 /** A backend with REALITY and Hysteria groups bound, a member on REALITY, and a node serving both. */
 async function seed(
-  opts: { bindHysteria?: boolean; serving?: boolean; hysteriaApp?: boolean } = {},
+  opts: {
+    bindHysteria?: boolean;
+    serving?: boolean;
+    hysteriaApp?: boolean;
+    /** The backup an admin gives the mode; `null`: none, as built in. */
+    backup?: string | null;
+  } = {},
 ) {
   const t = convexTest(schema, modules);
   await t.mutation(internal.seed.seedConnectionModes, {});
   const ids = await t.run(async (ctx) => {
-    // The built-in ships dark: turned on here.
+    // The built-in ships dark and without a backup: turned on here, and given
+    // the backup the tests of the two-group mechanism need.
     const hysteria = (await ctx.db
       .query('connectionModes')
       .withIndex('by_slug', (q) => q.eq('slug', 'privacy-hysteria'))
       .unique())!;
-    await ctx.db.patch(hysteria._id, { enabled: true });
+    const backup = opts.backup === undefined ? 'privacy-reality' : opts.backup;
+    await ctx.db.patch(hysteria._id, {
+      enabled: true,
+      fallbackModeSlug: backup ?? undefined,
+    });
     // An app with recorded Hysteria evidence: without one the mode is never offered.
     await ctx.db.insert('clients', {
       name: 'Evidenced',
@@ -447,5 +460,107 @@ describe('the backup mode', () => {
     expect(await avail(noApp.t)).toEqual([]);
     const unbound = await seed({ bindHysteria: false });
     expect(await avail(unbound.t)).toEqual([]);
+  });
+});
+
+describe('one transport per mode: the built-in Hysteria mode has no backup', () => {
+  test('a key issues into its own group alone', async () => {
+    const { t, serverId } = await seed({ backup: null });
+    const fresh = convexTest(schema, modules);
+    await fresh.mutation(internal.seed.seedConnectionModes, {});
+    const builtIn = await fresh.run((ctx) =>
+      ctx.db
+        .query('connectionModes')
+        .withIndex('by_slug', (q) => q.eq('slug', 'privacy-hysteria'))
+        .unique(),
+    );
+    expect(builtIn?.fallbackModeSlug).toBeUndefined();
+    expect(
+      await t.query(internal.connectionModes.resolveIssueTarget, {
+        backend: 'remnawave',
+        modeId: 'privacy-hysteria',
+        onlyServerId: serverId,
+      }),
+    ).toMatchObject({ placement: SQ_HY, extraPlacements: [], fallbackUnresolved: false });
+  });
+
+  test('available only while a node serves it, with no backup to lean on', async () => {
+    const avail = async (t: Awaited<ReturnType<typeof seed>>['t']) =>
+      (await t.query(internal.connectionModes.list, {})).find((m) => m.id === 'privacy-hysteria')!
+        .availableBackends;
+    expect(await avail((await seed({ backup: null })).t)).toEqual(['remnawave']);
+    // Bound and its group has nodes, but no node answers it on UDP yet.
+    expect(await avail((await seed({ backup: null, serving: false })).t)).toEqual([]);
+  });
+
+  test('its key is pinned among the nodes serving it; none serving says so', async () => {
+    const { t, serverId, subId } = await seed({ backup: null });
+    await t.run((ctx) => ctx.db.patch(subId, { backendPlacement: SQ_HY }));
+    await t.run((ctx) => ctx.db.insert('panelNodeIntents', nodeIntent(serverId, null, 'node-b')));
+    const rules = () =>
+      t.query(internal.freedomDelivery.pinRules, {
+        backendServerId: serverId,
+        backendShortId: 'shortA',
+      });
+    const degraded = () =>
+      t.query(internal.subscriptions.extraModeDegraded, { subscriptionId: subId });
+    expect((await rules()).servable).toEqual(['node-a']);
+    await t.run((ctx) => ctx.db.patch(subId, { pinnedNode: 'node-a' }));
+    expect(await degraded()).toBe(false);
+    // Its address closed for a re-check: no backup tier, nothing narrows, and
+    // the account view says the UDP connection is unavailable.
+    await t.run(async (ctx) => {
+      const i = (await ctx.db.query('panelNodeIntents').collect()).find(
+        (r) => r.name === 'node-a',
+      )!;
+      await ctx.db.patch(i._id, {
+        extraModes: i.extraModes!.map((m) => ({ ...m, state: 'activating' as const })),
+      });
+    });
+    expect((await rules()).servable).toBeNull();
+    expect(await degraded()).toBe(true);
+    // A REALITY key is never told about UDP.
+    await t.run((ctx) => ctx.db.patch(subId, { backendPlacement: SQ_REALITY }));
+    expect(await degraded()).toBe(false);
+  });
+
+  test('a key still in the old backup group leaves it; a mode with a backup is left alone', async () => {
+    const { t, subId } = await seed({ backup: null });
+    const f = panel();
+    vi.stubGlobal('fetch', f);
+    await t.run((ctx) =>
+      ctx.db.patch(subId, { backendPlacement: SQ_HY, backendExtraPlacements: [SQ_REALITY] }),
+    );
+    expect(
+      await t.query(internal.connectionModes.keysWithDroppedBackup, {
+        modeSlug: 'privacy-hysteria',
+      }),
+    ).toHaveLength(1);
+    expect(
+      await t.action(internal.connectionModes.dropBackupGroups, { modeSlug: 'privacy-hysteria' }),
+    ).toEqual({ moved: 1, retried: 0 });
+    expect(patches(f).at(-1)!.activeInternalSquads).toEqual([SQ_HY]);
+    expect(placementSetOf((await t.run((ctx) => ctx.db.get(subId)))!)).toEqual({
+      primary: SQ_HY,
+      extras: [],
+    });
+    // Run again: nothing left to move.
+    expect(
+      await t.action(internal.connectionModes.dropBackupGroups, { modeSlug: 'privacy-hysteria' }),
+    ).toEqual({ moved: 0, retried: 0 });
+
+    // A mode an admin gave a backup keeps its keys' backup group.
+    const kept = await seed();
+    await kept.t.run((ctx) =>
+      ctx.db.patch(kept.subId, {
+        backendPlacement: SQ_HY,
+        backendExtraPlacements: [SQ_REALITY],
+      }),
+    );
+    expect(
+      await kept.t.query(internal.connectionModes.keysWithDroppedBackup, {
+        modeSlug: 'privacy-hysteria',
+      }),
+    ).toEqual([]);
   });
 });

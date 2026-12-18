@@ -225,7 +225,7 @@
     "memberActiveExpiry": "Active until {date}",
     "udpUnavailable": {
       "title": "UDP connection unavailable right now",
-      "body": "Your configuration only has the REALITY connection for now, so you stay connected. Copy your configuration again later to get the faster UDP connection back."
+      "body": "No server is answering your Hysteria connection right now. To stay connected, pick another connection mode, or copy your configuration again later."
     },
     "appNotice": {
       "oldTitle": "One of your apps is too old to connect",
@@ -941,7 +941,7 @@
     "privacyRealityTitle": "REALITY",
     "privacyRealityBody": "A direct connection with no CDN in the path.",
     "privacyHysteriaTitle": "Hysteria",
-    "privacyHysteriaBody": "Uses UDP for quicker connections on Wi-Fi and mobile. Your configuration also includes a REALITY connection to use when UDP is blocked.",
+    "privacyHysteriaBody": "Uses UDP for quicker connections on Wi-Fi and mobile. If your network blocks UDP, pick REALITY instead.",
     "transportLabel": "Connection method",
     "recommendedForYou": "Recommended for you",
     "alsoRecommended": "Also recommended",
