@@ -51,7 +51,6 @@ const RUNTIME_PACKAGES: Record<string, string> = {
   '@scaleway/sdk-lb': 'Scaleway load-balancer edge provider adapter',
   cloudflare: 'Cloudflare DNS and fronting adapter',
   fastly: 'Fastly edge provider adapter',
-  'tencentcloud-sdk-nodejs-teo': 'EdgeOne edge provider adapter (TC3 signing)',
   globalping: 'Globalping probe measurements',
   tldts: 'registrable-domain parsing for country lists and SNI hunting',
   'naughty-words': 'filters generated edge address names',
@@ -115,9 +114,8 @@ const NODE_PACKAGES: Record<string, string> = {
   '@scaleway/sdk-lb': 'runs in V8; still in Node through the provider layer (edgeProviderOps.ts)',
   cloudflare:
     'runs in V8; still in Node through the provider layer and nodeIntentOps.ts DNS writes',
-  fastly: 'superagent needs XMLHttpRequest in V8; needs a fetch transport for its callApi',
-  'tencentcloud-sdk-nodejs-teo':
-    'loads node-fetch, node crypto and readline at import; needs a fetch transport',
+  fastly:
+    'runs in V8 through fastly/fetchTransport.ts (superagent needs XMLHttpRequest there); still in Node through the provider layer',
   globalping: 'runs in V8; still in Node because probeOps / sniHuntOps / sniVantageOps are',
   tldts: 'runs in V8; still in Node through countryListOps and the SNI hunt',
   'naughty-words': 'runs in V8; still in Node through generated edge names (lib/edges/frontWords)',

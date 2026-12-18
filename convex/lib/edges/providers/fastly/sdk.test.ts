@@ -7,10 +7,11 @@
  * in-process HTTP recorder through `__setFastlyBasePath`, so nothing here can
  * agree with a hand-written mock on a shape the SDK does not actually produce.
  */
-import { createServer, type Server } from 'node:http';
+import { startHttpRecorder, type HttpRecorder } from '../../testing/httpRecorder';
 import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, test } from 'vitest';
 import { errorBlob } from '../../testing/mockFetch';
+import { EdgeProviderError } from '../http';
 import type { FastlyConfig } from '../types';
 import {
   FASTLY_TIMEOUT_MS,
@@ -32,11 +33,7 @@ interface Call {
 type Reply = { status: number; body?: unknown; contentType?: string };
 type Route = (call: Call, index: number) => Reply;
 
-interface Recorder {
-  calls: Call[];
-  base: string;
-  close: () => Promise<void>;
-}
+type Recorder = HttpRecorder;
 
 /** A fixture body with its provenance marker stripped (arrays are stored under `_body`). */
 function fixture(name: string): unknown {
@@ -48,54 +45,8 @@ function fixture(name: string): unknown {
   return rest;
 }
 
-async function startRecorder(route: Route): Promise<Recorder> {
-  const calls: Call[] = [];
-  const server: Server = createServer((req, res) => {
-    const chunks: Buffer[] = [];
-    req.on('data', (c: Buffer) => chunks.push(c));
-    req.on('end', () => {
-      const raw = Buffer.concat(chunks).toString('utf8');
-      const url = new URL(req.url ?? '/', 'http://recorder.invalid');
-      const query: Record<string, string> = {};
-      url.searchParams.forEach((v, k) => (query[k] = v));
-      const contentType = String(req.headers['content-type'] ?? '');
-      let body: unknown;
-      if (raw.length > 0) {
-        if (contentType.includes('json')) {
-          try {
-            body = JSON.parse(raw);
-          } catch {
-            body = raw;
-          }
-        } else if (contentType.includes('x-www-form-urlencoded')) {
-          body = Object.fromEntries(new URLSearchParams(raw).entries());
-        } else body = raw;
-      }
-      const call: Call = {
-        method: req.method ?? 'GET',
-        path: url.pathname,
-        query,
-        headers: req.headers as Record<string, string | undefined>,
-        body,
-      };
-      calls.push(call);
-      const reply = route(call, calls.length - 1);
-      const payload = reply.body === undefined ? '' : JSON.stringify(reply.body);
-      res.writeHead(reply.status, {
-        'content-type': reply.contentType ?? 'application/json',
-        'content-length': Buffer.byteLength(payload),
-      });
-      res.end(payload);
-    });
-  });
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-  const addr = server.address();
-  const port = typeof addr === 'object' && addr ? addr.port : 0;
-  return {
-    calls,
-    base: `http://127.0.0.1:${port}`,
-    close: () => new Promise<void>((resolve) => server.close(() => resolve())),
-  };
+function startRecorder(route: Route): Promise<Recorder> {
+  return startHttpRecorder(route);
 }
 
 const HOST = 'k3m7q9zb.example.org';
@@ -114,7 +65,7 @@ afterEach(async () => {
 
 async function recorder(route: Route) {
   rec = await startRecorder(route);
-  __setFastlyBasePath(rec.base);
+  __setFastlyBasePath(rec.base, rec.fetch);
   return rec;
 }
 
@@ -289,6 +240,28 @@ describe('fastly sdk wrapper: errors never carry bodies', () => {
       .searchService('missing')
       .catch((e) => e);
     expect(err.meta).toMatchObject({ status: 404, code: 'record_not_found', retryable: false });
+  });
+
+  test('a redirect is refused, never followed with the Fastly-Key', async () => {
+    const r = await recorder(() => ({
+      status: 302,
+      headers: { location: 'https://elsewhere.example/steal' },
+    }));
+    const err = await fastlyApi(cfg)
+      .searchService('svc')
+      .catch((e) => e);
+    expect(err).toBeInstanceOf(EdgeProviderError);
+    expect(err.meta).toMatchObject({ status: 302, code: 'redirect_refused', retryable: false });
+    expect(r.calls).toHaveLength(1);
+  });
+
+  test('a body over the response cap is refused, not buffered', async () => {
+    await recorder(() => ({ status: 200, raw: 'x'.repeat(2 * 1024 * 1024 + 1) }));
+    const err = await fastlyApi(cfg)
+      .getLoggedInCustomer()
+      .catch((e) => e);
+    expect(err).toBeInstanceOf(EdgeProviderError);
+    expect(err.meta).toMatchObject({ code: 'response_too_large', retryable: false });
   });
 });
 

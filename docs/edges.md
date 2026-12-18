@@ -9929,6 +9929,13 @@ official TypeScript SDK, retries off) and `fastly` (the official JavaScript SDK 
 wrapper; it declares `superagent@^6`, which is deprecated along with its `formidable@1`, so
 `package.json` overrides `superagent` to the maintained 10.x line and `sdk.test.ts` pins that the
 resolved major stays at or above 10); both bundle into the Node action without external packages.
+Neither Fastly nor EdgeOne sends through its SDK's own HTTP stack any more: Fastly's
+`ApiClient.callApi` is replaced on every client by `fastly/fetchTransport.ts` (same result and
+error shapes, redirects and oversized bodies refused), and EdgeOne's requests go through
+`edgeone/fetchClient.ts` (TC3 signing on Web Crypto, pinned against the SDK's own signer in
+`fetchClient.test.ts`; only the SDK's types are imported). That is what lets them move to the V8
+isolate, where third-party code belongs ([`convex-security.md`](convex-security.md), "Runtime
+dependencies").
 The adapters, the shared DNS client, the registry, the front check's socket layer and the
 internal probe start with `'use node';` because every file under `convex/` is a bundler entry
 point and the Fastly SDK and the `node:*` imports only bundle for the Node runtime; isolate code
