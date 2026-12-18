@@ -13,6 +13,10 @@
  * query leaves from the node, never from the member's network. sing-box asks
  * it over DNS over TLS; Mihomo and Stash in plain DNS inside the tunnel.
  *
+ * On a backend whose nodes answer DNS themselves (Node DNS on), every
+ * template names `NODE_RESOLVER_PLACEHOLDER` instead, in plain DNS: the node
+ * answers it, and nothing else ever could.
+ *
  * The value is a public IPv4 literal: a name would need a resolver of its own
  * before it could be asked. A write that is anything else is refused
  * (`parseTemplateDns`) and a stored value that is anything else reads as the
@@ -23,6 +27,27 @@ import { isIpv4Literal, isPublicIpLiteral } from '../../edges/ip';
 export interface TemplateDns {
   /** Asked through the tunnel for everything but address lookups. */
   tunnel: string;
+  /**
+   * The backend's nodes answer every port-53 query themselves (Node DNS on,
+   * convex/nodeResolver.ts): `tunnel` is then `NODE_RESOLVER_PLACEHOLDER`, and
+   * sing-box asks it in plain DNS, which the node's rule catches (DNS over TLS
+   * is not DNS to Xray and would pass it by).
+   */
+  viaNode?: boolean;
+}
+
+/**
+ * What the templates name on a backend whose nodes answer DNS themselves: an
+ * address with nothing behind it (RFC 5737 TEST-NET-1). The node's port-53
+ * rule catches the query whatever address it was sent to; where that rule is
+ * missing, the query reaches nothing, so tunnel DNS fails instead of going to
+ * a public resolver. Never stored, never a setting.
+ */
+export const NODE_RESOLVER_PLACEHOLDER = '192.0.2.53';
+
+/** The templates' DNS for a backend whose nodes answer it. */
+export function viaNodeResolver(): TemplateDns {
+  return { tunnel: NODE_RESOLVER_PLACEHOLDER, viaNode: true };
 }
 
 export const TEMPLATE_DNS_DEFAULTS: TemplateDns = { tunnel: '1.1.1.1' };
@@ -66,5 +91,5 @@ export function templateDnsFrom(raw: { tunnel?: unknown }): TemplateDns {
 }
 
 export function sameTemplateDns(a: TemplateDns, b: TemplateDns): boolean {
-  return a.tunnel === b.tunnel;
+  return a.tunnel === b.tunnel && !!a.viaNode === !!b.viaNode;
 }

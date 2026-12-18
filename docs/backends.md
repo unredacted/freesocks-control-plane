@@ -687,6 +687,28 @@ How a placement is chosen for Remnawave (all Remnawave-local, under
   reports it), plus operator-published
   incidents and the censorship-availability matrix (Admin → Status). Bands only,
   never raw counts — see `docs/privacy.md`.
+- **Whether apps get their configuration (the status page's `configFetch`):**
+  the healthcheck says the fleet is up; it does not see a config route that
+  fails. So `GET /api/v1/sub/<token>` and `GET /api/v1/subscription/content`
+  count what they answer (`convex/lib/configFetchHealth.ts`): a 5xx is a
+  failure (the panel could not be reached with no cached body, a delivery
+  refusal under edge-required delivery, a crash inside the route), except a
+  refusal no fix on our side changes (`no_entries`, `app_notice`); a 2xx or 304
+  is a success; a 4xx (unknown token, throttle, device limit) is not counted.
+  Every failure is written, one success in eight (with weight eight), each as a
+  scheduled write the answer never waits on, onto one of 16 bucket rows picked
+  at random (`configFetchBuckets`: five-minute buckets, per backend server,
+  swept after two hours by `config-fetch-sweep`), so concurrent polls rarely
+  touch the same row. The window (15 minutes by default) is graded by failed
+  share: Degraded from 10%, Outage from 50%, judged only from 20 requests, per
+  location (a server's requests count for its location) and overall. All four
+  are set in Admin → Status, which shows the counts; the public page shows the
+  state alone (too few requests to judge reads as nothing to report), and the
+  `/status` page reads Outage as a major outage, Degraded as partial. The state
+  clears by itself once the window is clean: it opens no incident (incidents
+  stay a person's words). A config request FCP never sees (FCP itself down, a
+  proxy in front refusing, an S3 mirror) cannot be counted; the `/status` page
+  then says it cannot reach the service, since its own API call fails too.
 
 - **A key in two groups (a backup mode):** a mode may name a **backup mode**
   (`connectionModes.fallbackModeSlug`, Admin → Connection modes; same family, offering

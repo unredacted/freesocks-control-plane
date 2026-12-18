@@ -22,7 +22,11 @@ export function singboxTemplate(dns: TemplateDns) {
   return {
     dns: {
       servers: [
-        { type: 'tls', tag: 'tunnel-dns', server: dns.tunnel, detour: GROUP },
+        // Plain DNS where the node answers it (its port-53 rule catches it);
+        // DNS over TLS to the configured resolver everywhere else.
+        dns.viaNode
+          ? { type: 'udp', tag: 'tunnel-dns', server: dns.tunnel, detour: GROUP }
+          : { type: 'tls', tag: 'tunnel-dns', server: dns.tunnel, detour: GROUP },
         { type: 'local', tag: 'local' },
         { type: 'fakeip', tag: 'remote', inet4_range: '198.18.0.0/15', inet6_range: 'fc00::/18' },
       ],

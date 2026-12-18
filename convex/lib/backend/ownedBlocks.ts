@@ -1,7 +1,8 @@
 /**
  * The ONE order FCP's owned blocks take in an Xray config, whichever block was
- * written first: the egress block (lib/backend/egressRoute.ts) and the
- * per-name cover-site routers (lib/backend/sniRouter.ts). Both merges end
+ * written first: the egress block (lib/backend/egressRoute.ts), the node
+ * resolver (lib/backend/resolverRoute.ts) and the per-name cover-site routers
+ * (lib/backend/sniRouter.ts). Both merges end
  * here, so writing egress then a router gives the same config as a router
  * then egress, and writing either again is no change (no needless write, no
  * node restart).
@@ -11,7 +12,9 @@
  *              `fcpsocks`, `fcpdrop`), then routers sorted by tag. Never first:
  *              Xray sends unmatched traffic to the FIRST outbound
  *   rules      routers first, by transport (its names rule, then its
- *              catch-all), then everything else in the order it has; egress
+ *              catch-all), then the resolver's port-53 rule (`fcp-dns`: no
+ *              rule of the profile or of egress may catch a DNS query before
+ *              it), then everything else in the order it has; egress
  *              keeps the place its own merge gave it (after the profile's last
  *              rule to a blackhole)
  *
@@ -22,6 +25,7 @@ const EGRESS_OUTBOUNDS = ['fcpwarp', 'fcpsocks', 'fcpdrop'];
 const ROUTER_INBOUND = 'fcp-sni-';
 const ROUTER_OUT = 'fcpsni-';
 const ROUTER_RULE = 'fcpsni-';
+const RESOLVER_RULE = 'fcp-dns';
 
 type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => !!v && typeof v === 'object' && !Array.isArray(v);
@@ -69,9 +73,14 @@ export function orderOwnedBlocks(config: Obj): Obj {
       const [tb, kb] = ruleKey(b);
       return ta < tb ? -1 : ta > tb ? 1 : ka - kb;
     });
+    const resolver = rules.filter((r) => ruleTagOf(r) === RESOLVER_RULE);
     out.routing = {
       ...config.routing,
-      rules: [...routers, ...rules.filter((r) => !isRouterRule(r))],
+      rules: [
+        ...routers,
+        ...resolver,
+        ...rules.filter((r) => !isRouterRule(r) && ruleTagOf(r) !== RESOLVER_RULE),
+      ],
     };
   }
   return out;

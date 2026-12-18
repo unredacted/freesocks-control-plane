@@ -769,6 +769,15 @@ over TLS (`tunnel-dns`, the first server and so the default, with `detour` to th
 group; it needs a certificate for its own address), Mihomo and Stash in plain DNS inside the
 tunnel (`nameserver`, below).
 
+A backend whose nodes answer DNS themselves (§ The node-local DNS resolver: On, and the block
+seen on its profile) names **`192.0.2.53`** instead (`NODE_RESOLVER_PLACEHOLDER`, RFC 5737
+TEST-NET-1, nothing behind it), and sing-box asks it in plain DNS (`type: udp`; DNS over TLS
+is not DNS to Xray and would pass the node's rule by). The node's port-53 rule catches the
+query whatever address it was sent to; anywhere that rule is missing the query reaches
+nothing, so tunnel DNS fails instead of going to a public resolver. Each backend's templates
+are judged and installed with its own DNS (`templateDns.templateDnsFor`), so its hashes differ
+from the other backends' while it is on, and a change of its state re-syncs them at once.
+
 The value is a public IPv4 address. A write that holds anything else (a name, a private or
 reserved address, an IPv6 literal, a port) is refused with `validation`, and a stored row that
 is not usable reads as the default, so a bad value never reaches a member's config. Not in the
@@ -1355,6 +1364,85 @@ Routes: `GET /api/v1/admin/servers/config/egress` (`admin:servers:read`), `PATCH
 `acknowledgeUnverified`) (`admin:servers:manage`). Audited as `admin.egress.change`
 (changed keys and revision, never the sites) and `admin.egress.backend` (from, to).
 
+### The node-local DNS resolver
+
+Members' DNS, and Freedom's own lookups, can be answered by a resolver on each node instead of by
+a public resolver a member or FCP picked (`convex/nodeResolver.ts`,
+`lib/backend/resolverRoute.ts`, `lib/resolverConfig.ts`; tab: Settings -> Backends -> **Node
+DNS**). The node role runs it on every node: unbound on loopback only (`127.0.0.1:53` and
+`[::1]:53`), resolving from the root servers itself, validating DNSSEC, with no query log, and
+dropping answers that point at loopback, private, link-local or overlay addresses (the role's
+README, "Node-local DNS resolver"). Every role run reports it in the applied report,
+`nodeResolver: {ready, port}`, kept as a record of that run (`panelNodeIntents.nodeResolver`,
+bound to the revision it applied); a later report without it clears it. Everything ships
+dormant: a backend's profile changes only when an admin turns it on.
+
+**One backend at a time** (`resolver.backend.<id>`): **Off** or **On** (`active`). On is
+refused (`resolver.not_ready`) until every enabled node on the backend's profile reported the
+resolver ready on port 53 at its current machine revision. A node no role runs (adopted, or not
+enrolled) refuses it outright (`resolver.unverified_nodes`): unlike egress there is no
+acknowledgement, because a node without a resolver would answer no DNS at all, where a node
+without WARP only sends its sites out directly. Hand such a node to the role first.
+
+**The templates follow** (§ The resolvers in app configs): a backend's app configs name the
+placeholder `192.0.2.53` only while it is On, its profile is seen carrying the block
+(`resolverProfiles` `carried`, `applied` or `pending`), the ledger op that wrote it has finished
+the work it queued on the nodes (`asyncEffect` `complete`: the nodes run the new profile, not
+only the panel stores it), and every enabled node of the backend runs that profile (the
+templates are backend-wide; On is refused with `resolver.other_profiles` while a node runs
+another one). So no app is told to send DNS where nothing answers it. Every state change, and every recorded outcome that moves that answer,
+re-syncs the templates at once.
+
+**Off drains first** wherever the block was on a profile: apps refresh their config on their
+own schedule, and one still naming the placeholder would lose its DNS the moment the rule went.
+So Off sets `{"state": "draining", "until": <now + 7 days>}` (`RESOLVER_DRAIN_MS`): the
+templates go back to the tunnel resolver at once, the block stays (and so does the
+verification gate), and past `until` the state reads as off and the next run strips it. On
+during a drain is On again at once; **Take it out now** (`immediately: true`) ends a drain, or
+skips it, and marks the profiles `removing`. A backend whose profile never carried the block
+goes straight to off. Drained or not, the block is stripped only once the backend's templates
+are confirmed back on the tunnel resolver (every family `matched` under the setting's hash): a
+template write the backend refuses keeps the block, and the nodes answering, until it lands.
+
+**The block FCP owns** in the profile (the rest of the config is never touched):
+
+- outbound `fcpdns`: a DNS outbound sending every query to `127.0.0.1:53` whole
+  (`rules: [{action: "direct"}]`). Without that rule Xray answers A and AAAA from its own
+  resolver and returns an empty answer for every other type (HTTPS, TXT);
+- rule `fcp-dns`: port 53, TCP and UDP, to `fcpdns`, whatever address the member's app asked.
+  It stands first among the profile's rules (after the cover-site routers' own, which only see
+  their inbounds), so no rule of the profile or of egress (a private-address block, say)
+  catches a DNS query before it. The order holds whichever block was written first
+  (`lib/backend/ownedBlocks.ts`);
+- `dns`: Xray's built-in DNS on `127.0.0.1:53`, so Freedom's `UseIPv4v6` lookups ask the
+  same resolver.
+
+A profile that already has its own `dns` section is refused (`foreign_dns`), and so is one with
+a piece under one of these names that `resolverProfiles` has no record of FCP writing
+(`tag_collision`), one whose routing is a `script`, or one with no outbound at all (the DNS
+outbound would become the first one, which Xray sends unmatched traffic to). A `dns` section
+is FCP's only while it is exactly the one FCP writes (compared canonically); a strip leaves any
+other alone. DNS over TLS (853) or HTTPS (443) is not DNS to Xray and passes like any other
+traffic.
+
+**Writes** go through the backend-write ledger in the same op as the logging posture and egress
+(`backendWrites.requestLoggingPatch` with `resolver: {desired, owned, revision}`), so they need
+server changes on and a backend FCP set up. Every state change bumps `resolver.revision`; an op
+is never sent once the revision it was planned at moved. A profile is recorded `pending` in
+`resolverProfiles` before a write that puts the block in, so the strip is owed whatever happens
+to the run. The logging and egress runs pass no resolver and leave the block as it is. The
+hourly `node-resolver` cron (and a run scheduled at once after each change) keeps every active
+backend's profile carrying it and strips it wherever it is no longer wanted.
+
+**Nodes that join later:** while a backend is on (or draining), a node that has not reported the resolver
+ready at its current revision never passes machine verification (`servers.resolver_not_ready`),
+so it never goes live with DNS that answers nothing; the card lists it. A node already live
+whose next report says not ready is listed too.
+
+Routes: `GET /api/v1/admin/servers/config/resolver` (`admin:servers:read`) and
+`PATCH …/config/resolver/backends/{id}` (`state`, `immediately`) (`admin:servers:manage`).
+Audited as `admin.resolver.backend` (from, to, revision, and `drainUntil` for a drain).
+
 ### Removing a backend server
 
 Removing a backend server (Admin -> Servers -> Backends, or the slug route automation uses)
@@ -1401,7 +1489,7 @@ registered → bootstrap_available → machine_applied → machine_ready → can
 | `registered` | The intent exists; the node row is created or brought in line through the ledger; a direct node's Host is created **disabled**; a front node's origin record is written (obligations, below). |
 | `bootstrap_available` | `POST …/bootstrap` served the machine configuration and the backend's node secret. The secret is read from the backend on the call and returned to the caller; FCP never persists, audits or logs it (the machine holds it in its compose file). |
 | `machine_applied` | The role reported `appliedRevision == machineRevision`. Idempotent; a lower revision is `servers.revision_stale` (run the role again), a higher one `servers.revision_unknown`; a report never regresses a stage. |
-| `machine_ready` | The node op that applied the current profile and transport is done by its own ledger evidence, the node is online, the profile token has not moved; a front node's origin name resolves to the intended addresses, presents a publicly valid certificate naming it, proxies the WebSocket path and answers a foreign Host header. A managed name's resolution is proved earlier, before the applied report (§ Origin names); the rest once the role has reported, never while a role run is under way (§ Node registration). |
+| `machine_ready` | The node op that applied the current profile and transport is done by its own ledger evidence, the node is online, the profile token has not moved, its resolver is reported ready where the backend sends DNS to it (§ The node-local DNS resolver); a front node's origin name resolves to the intended addresses, presents a publicly valid certificate naming it, proxies the WebSocket path and answers a foreign Host header. A managed name's resolution is proved earlier, before the applied report (§ Origin names); the rest once the role has reported, never while a role run is under way (§ Node registration). |
 | `candidates_verified` | Direct: **FCP's app check** (`convex/nodeAppCheck.ts`, verdict `lib/backend/directAppCheck.ts`): real client engines (the client-check service) connect through the isolated **direct test links** and must come out of the node (an engine the node's own REALITY transport is predicted to refuse, from its client bounds and Xray version read from the panel at check time, is excused); a pass records `direct_confirmed` with no tick. It starts by itself at `machine_ready`, once per machine and config revision, again when a change takes `direct_confirmed` away (the old check is dropped with it), and on `POST app-check` (the node page's "Check now" / "Check again"); its outcome (`passed`, `failed` with a session code, `unchecked` when it could not say) is kept as codes on `intent.appCheck` and audited as `servers.node.app_check`. The operator's **hand test** is the fallback: a tick counts only where the check cannot say (no service, or `unchecked`, which includes a running check past its 3-minute lease), never over a failed or running check. Either way the links are one per server name the transport serves (the node's own test credential, the transport's live parameters), confirmed together against a **binding** recomputed from live rows: endpoint, machine, config and authentication revisions, the parameters tested, the full name set the links cover, the credential. A moved endpoint or a name set that differs from the live one refuses (`servers.confirmation_stale`); after a family adds a name, the re-tick covers it. Fronted: every listener of the open Autopilot run (the one waiting at publish for this approval) has a live, verified standby (L7 proof; L4 confirmation); with no run, a node that was live is approved on the addresses it already has, when their checks are current (§ A fronted node's activation, "Approve on the addresses it has"); recorded as `standbys_verified` evidence at approval, refused as `servers.standbys_missing` / `servers.standbys_unverified` until then. |
 | `awaiting_approval` | The review card hashes the delivery **shape** (mode, ingress, profile revision, every listener with its provider account, location + template, subscription templates, the Host tuple), never individual addresses. |
 | `activating` | Approval creates one run with an **immutable candidate snapshot** (`panelActivationRuns`); older runs are superseded. A direct run enables the addresses as **candidate resources**, rehearses the backend's real bodies in every client family (`lib/backend/rehearsal.ts`), and commits. The rehearsal reads EVERY address the run would commit, each with the server name it is there to serve (links `sni`, sing-box `tls.server_name`, Clash `servername`) and the expected REALITY key: one entry proves nothing about the others, and the detail records `<family>:<name>:absent                                                                                                                                                                                                                                   | key | sni`. A run that fails its rehearsal, blocks, throws, is refused by its commit or is superseded turns off again what it turned on and releases nothing: each address it enables is recorded on the run before the write (`enabledHostUuids`), and an address that was on before the run (a live or adopted node's) stays on. A run owns an address until its rollback has turned it off (one the backend refused to turn off, or with a write to it still open, stays owned); an approval takes over what an older run still owns, whatever the cache shows (an enable in flight may still land; the older run gives it up), so an address an operator turned on again after a rollback is never turned off by a later run. A run superseded mid-way leaves that to the newer run. A run that blocks or fails **parks** the node at `awaiting_approval` with no current run (`staged` again unless it was live): the next approval supersedes it and starts a fresh run. |
@@ -1700,7 +1788,7 @@ boundary the answer is 403 `servers.registration_boundary`. Only `bootstrap` is 
 | `PUT`              | Enroll or report observations (`NodeRegistration`): `{roleContractVersion: 2, mode, label?, machineName?, observed: {management: {address, port}, publicIps: {v4?, v6?}, capabilities: {caddy, ipv6}}}`. `mode` and `label` are taken once; observations every run. `machineName` is the machine's own name (the role sends its inventory host name), shown to operators next to the node and matched by the Nodes filter; it is never member-facing (the node name stays in address remarks and subscription bodies), never part of the desired hash, kept when a run omits it, and ignored when it is not a plain host name. The role never sends FCP-owned settings. Answers the view. |
 | `GET`              | The node's own view (`NodeRoleView`): `name` (the current one), `mode {slug, name, shape}`, `registration {state, code, generation}`, `stage`, `delivery`, `machineRevision`, `appliedRevision`, `node {uuid, port}`, `origin {hostname, dns}` (the hostname the bootstrap answer hands out: FCP's resolving record, else the name in the node's settings, such as an adopted front node's origin name; `null` for a node with no front), `retirement`, `firewall.ports`, `takeover {state, managementAddress, publicV4}` or null (an adopted node handed to the role, with the addresses its enrollment must report: § Handing an adopted node to the node role), `updatedAt`.           |
 | `POST …/bootstrap` | The machine configuration and the node secret: `machineRevision`, `secretKey` (read from the backend per call, never stored, logged or audited), `node {port, name, mode}`, `ingress {hostname, externalPort, routes[{path, port, upstream?: 'h2c'}]}` or null (`upstream: 'h2c'` for a gRPC transport, proxied over HTTP/2 cleartext), `origin {hostname, dns}`, `firewall.ports`. `SEAL_BOTH`; bearer callers get plaintext over TLS as on every IaC route.                                                                                                                                                                                                                             |
-| `POST …/applied`   | `NodeAppliedReport`: `{appliedRevision, caddy?: {certificateReady}, nodeStarted, firewall?: {ports: [{port, protocol?}]}}` (at most 64 ports; `protocol` is `tcp` or `udp`, absent = `tcp`). `appliedRevision` must equal the current `machineRevision`; the same revision again is idempotent. The listed ports confirm this node's waiting port requirements for the protocol each names (§ Firewall acknowledgement).                                                                                                                                                                                                                                                                  |
+| `POST …/applied`   | `NodeAppliedReport`: `{appliedRevision, caddy?: {certificateReady}, nodeStarted, firewall?: {ports: [{port, protocol?}]}, egressWarp?, nodeResolver?: {ready, port}, routerPortsFree?}` (at most 64 ports; `protocol` is `tcp` or `udp`, absent = `tcp`; `nodeResolver` § The node-local DNS resolver). `appliedRevision` must equal the current `machineRevision`; the same revision again is idempotent. The listed ports confirm this node's waiting port requirements for the protocol each names (§ Firewall acknowledgement).                                                                                                                                                       |
 | `DELETE`           | A retirement request (below). Answers the view.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | `POST …/wiped`     | The role's acknowledgement that the machine is cleaned up (`ready_to_wipe → retired`).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 

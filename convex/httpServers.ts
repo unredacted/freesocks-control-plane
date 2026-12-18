@@ -36,6 +36,7 @@ import {
   DirectTestConfirm,
   EgressBackendStatePatch,
   EgressConfigPatch,
+  ResolverBackendStatePatch,
   ModeGroupPatch,
   ModeTwinRequest,
   ModeGroupWrite,
@@ -72,6 +73,7 @@ function statusFromCode(code: string): number {
   if (code === 'not_found') return 404;
   if (code === 'egress.rules_invalid') return 400;
   if (code.startsWith('egress.')) return 409;
+  if (code.startsWith('resolver.')) return 409;
   if (code === 'servers.manage_disabled') return 403;
   if (code === 'node_enroll.unavailable') return 503;
   // The backend could not be read: an upstream fault, not a refusal.
@@ -276,6 +278,7 @@ async function byNameHandler(
         protocol: p.protocol,
       })),
       egressWarp: parsed.data.egressWarp,
+      nodeResolver: parsed.data.nodeResolver,
       routerPortsFree: parsed.data.routerPortsFree,
     });
     return view();
@@ -482,8 +485,56 @@ async function egressRoute(
   }
 }
 
+/**
+ * The node-local DNS resolver (convex/nodeResolver.ts): `config/resolver` (GET
+ * the card) and `config/resolver/backends/{id}` (PATCH one backend's state).
+ * A refusal carries the nodes that are not ready.
+ */
+async function resolverRoute(
+  ctx: ActionCtx,
+  parts: string[],
+  method: string,
+  admin: AdminAuth,
+  body: Record<string, unknown>,
+): Promise<Response | null> {
+  if (parts[0] !== 'config' || parts[1] !== 'resolver') return null;
+  const [, , c, d, e] = parts;
+  try {
+    if (method === 'GET' && !c) return json(await ctx.runQuery(internal.nodeResolver.view, {}));
+    if (method === 'PATCH' && c === 'backends' && d && !e) {
+      const w = ResolverBackendStatePatch.safeParse(body);
+      if (!w.success) return errorJson('validation', 'The request body is not usable', 400);
+      const id = await ctx.runQuery(internal.nodeResolver.backendId, { id: d });
+      if (!id) return notFound();
+      return json(
+        await ctx.runMutation(internal.nodeResolver.setBackendState, {
+          backendServerId: id,
+          state: w.data.state,
+          immediately: w.data.immediately,
+          ...actorOf(admin),
+        }),
+      );
+    }
+    return notFound();
+  } catch (err) {
+    if (err instanceof ConvexError) {
+      const data = err.data as {
+        code?: string;
+        message?: string;
+        data?: Record<string, unknown>;
+      };
+      const code = data.code ?? 'error';
+      if (code.startsWith('resolver.') && data.data)
+        return errorJson(code, data.message ?? 'Request failed', statusFromCode(code), data.data);
+    }
+    return fail(err);
+  }
+}
+
 const getHandler: Handler = async (ctx, parts, admin, body) => {
-  const routed = await egressRoute(ctx, parts, 'GET', admin, body);
+  const routed =
+    (await egressRoute(ctx, parts, 'GET', admin, body)) ??
+    (await resolverRoute(ctx, parts, 'GET', admin, body));
   if (routed) return routed;
   const [a, b, c] = parts;
   if (!a || (a === 'summary' && !b))
@@ -997,7 +1048,9 @@ const postHandler: Handler = async (ctx, parts, admin, body) => {
 };
 
 const patchHandler: Handler = async (ctx, parts, admin, body) => {
-  const routed = await egressRoute(ctx, parts, 'PATCH', admin, body);
+  const routed =
+    (await egressRoute(ctx, parts, 'PATCH', admin, body)) ??
+    (await resolverRoute(ctx, parts, 'PATCH', admin, body));
   if (routed) return routed;
   const [a, b, c, d] = parts;
   if (a && b === 'nodes' && c && !d) {

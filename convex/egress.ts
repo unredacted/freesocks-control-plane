@@ -439,7 +439,9 @@ export const setBackendState = internalMutation({
     if (a.state === 'off' && rows.some((r) => r.carried || r.state !== 'refused'))
       refuse('egress.still_routed', 'Stop routing first, then turn WARP off once that is done');
     if (from === 'active' && a.state !== 'active')
-      for (const r of rows) await ctx.db.patch(r._id, { state: 'removing', updatedAt: Date.now() });
+      for (const r of rows)
+        if (r.state === 'refused' && !r.carried) await ctx.db.delete(r._id);
+        else await ctx.db.patch(r._id, { state: 'removing', updatedAt: Date.now() });
     await upsertSettingRow(ctx, egressBackendKey(sid), JSON.stringify(a.state), a.actorAdminId);
     const revision = await bumpRevision(ctx, a.actorAdminId);
     await writeAuditLog(ctx, {
@@ -486,20 +488,23 @@ export const planRun = internalQuery({
     const rows = await ctx.db.query('egressProfiles').take(500);
     // Pieces under our names are FCP's only where its record says it may have
     // written them (anything but a refusal that never carried the block).
+    const ownedRow = (r: Doc<'egressProfiles'>) => r.carried || r.state !== 'refused';
     const ownedBy = (sid: Id<'backendServers'>, profileUuid: string) =>
-      rows.some(
-        (r) =>
-          r.backendServerId === sid &&
-          r.profileUuid === profileUuid &&
-          (r.carried || r.state !== 'refused'),
-      );
+      rows.some((r) => r.backendServerId === sid && r.profileUuid === profileUuid && ownedRow(r));
     const targets: EgressTarget[] = [];
+    // An active backend whose setup is being changed (or failed): its profile
+    // is left as it is, neither written nor stripped, until the setup is ready.
+    const held: { sid: Id<'backendServers'>; profileUuid: string }[] = [];
     for (const [sid, state] of states) {
       if (state !== 'active') continue;
       const id = ctx.db.normalizeId('backendServers', sid);
       if (!id) continue;
       const setup = await setupOf(ctx.db, id);
-      if (!setup?.profileUuid || setup.state !== 'ready') continue;
+      if (!setup?.profileUuid) continue;
+      if (setup.state !== 'ready') {
+        held.push({ sid: id, profileUuid: setup.profileUuid });
+        continue;
+      }
       targets.push({
         backendServerId: id,
         profileUuid: setup.profileUuid,
@@ -508,11 +513,13 @@ export const planRun = internalQuery({
       });
     }
     for (const r of rows) {
-      const covered = targets.some(
-        (t) => t.backendServerId === r.backendServerId && t.profileUuid === r.profileUuid,
-      );
-      // A row still `pending` may have been written: a strip is owed unless wanted.
-      if (!covered && (r.carried || r.state === 'removing' || r.state === 'pending'))
+      const covered =
+        targets.some(
+          (t) => t.backendServerId === r.backendServerId && t.profileUuid === r.profileUuid,
+        ) || held.some((h) => h.sid === r.backendServerId && h.profileUuid === r.profileUuid);
+      // A row still `pending` may have been written: a strip is owed unless
+      // wanted. A refusal that never carried the block owes nothing.
+      if (!covered && ownedRow(r) && (r.carried || r.state === 'removing' || r.state === 'pending'))
         targets.push({
           backendServerId: r.backendServerId,
           profileUuid: r.profileUuid,
@@ -648,8 +655,10 @@ async function runTarget(ctx: ActionCtx, t: EgressTarget, revision: number): Pro
   const egress = { desired: t.desired, owned: t.owned };
   const preview = await writes.previewLoggingPatch(config, t.profileUuid, digestKey, egress);
   if (preview.egressRefused) {
-    // Refused as it is now: whatever an earlier write left stays (and is reported).
-    await record(preview.egressCarried, preview.egressRefused);
+    // Refused as it is now: whatever an earlier write left stays (and is
+    // reported). Pieces under our names count as carried only where FCP owned
+    // them already: an operator's own never become FCP's by being seen.
+    await record(t.owned && preview.egressCarried, preview.egressRefused);
     return row('refused', preview.egressRefused);
   }
   if (!preview.egressChanged) {

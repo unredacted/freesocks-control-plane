@@ -800,9 +800,20 @@ export default defineSchema({
     // (365d) never shrinks a donor's totals.
     donatedCentsTotal: v.optional(v.number()),
     donationCount: v.optional(v.number()),
+    // Member-requested account deletion (convex/accountDeletion.ts). Set when
+    // the member confirms; the status is 'deleted' from then on (no sign-in, no
+    // session). The row itself goes last, after the backend users and mirrors:
+    // until then these hold the resumable state. `deletionRetryAfter` doubles
+    // as the lease of a running attempt; `deletionAttempts` counts failed
+    // backend deletes (an attempt that waits for a drain counts none).
+    deletionRequestedAt: v.optional(v.number()),
+    deletionAttempts: v.optional(v.number()),
+    deletionRetryAfter: v.optional(v.number()),
     updatedAt: v.number(),
   })
     .index('by_account_id_hash', ['accountIdHash'])
+    // Pending deletions whose next attempt is due (unset sorts below every number).
+    .index('by_deletion_retry', ['deletionRetryAfter'])
     .index('by_account_id_prefix', ['accountIdPrefix'])
     .index('by_support_id', ['supportId'])
     .index('by_referral_code', ['referralCode'])
@@ -5155,6 +5166,30 @@ export default defineSchema({
     updatedAt: v.number(),
   }).index('by_server', ['backendServerId', 'profileUuid']),
 
+  // The node-local DNS resolver (convex/nodeResolver.ts, docs/servers.md "The
+  // node-local DNS resolver"): every config profile FCP wrote its resolver
+  // block to, or refused to, so a strip reaches it even once its backend is no
+  // longer active. `carried`: the block was on the profile when last seen.
+  resolverProfiles: defineTable({
+    backendServerId: v.id('backendServers'),
+    profileUuid: v.string(),
+    // `pending`: a write that puts the block in was about to be sent (recorded
+    // first, so the strip is owed even if the run never records its outcome).
+    state: v.union(
+      v.literal('pending'),
+      v.literal('applied'),
+      v.literal('removing'),
+      v.literal('refused'),
+    ),
+    carried: v.boolean(),
+    revision: v.number(),
+    reason: v.optional(v.string()),
+    // The ledger op that last wrote the block: the templates name the
+    // placeholder only once its queued node work is complete (the nodes run it).
+    opId: v.optional(v.id('panelOps')),
+    updatedAt: v.number(),
+  }).index('by_server', ['backendServerId', 'profileUuid']),
+
   // One per backend server: the profile, one transport per mode, each mode's
   // group and family, the subscription templates, the origin-DNS account and
   // the delivery gate version.
@@ -5361,6 +5396,16 @@ export default defineSchema({
     // The node role's last word on the local WARP proxy (convex/egress.ts): a
     // record of that role run (`appliedRevision`, `verifiedAt`), not live health.
     egressWarp: v.optional(
+      v.object({
+        ready: v.boolean(),
+        port: v.number(),
+        appliedRevision: v.number(),
+        verifiedAt: v.number(),
+      }),
+    ),
+    // The node role's last word on the node-local DNS resolver
+    // (convex/nodeResolver.ts): a record of that role run, not live health.
+    nodeResolver: v.optional(
       v.object({
         ready: v.boolean(),
         port: v.number(),
@@ -6085,6 +6130,22 @@ export default defineSchema({
     updatedAt: v.number(),
   }).index('by_slot', ['slot']),
 
+  // Config-route outcome counters (lib/configFetchHealth.ts): how many answers
+  // the subscription + copy routes gave and how many failed, per five-minute
+  // bucket (`t`), spread over CONFIG_FETCH_SHARDS rows (`shard`) so concurrent
+  // polls rarely write the same row; per backend server (`servers`, bounded)
+  // so the status page can name a location. Aggregate counts only: never a
+  // token, a key, a member or an address. Swept after two hours.
+  configFetchBuckets: defineTable({
+    shard: v.number(),
+    t: v.number(),
+    ok: v.number(),
+    fail: v.number(),
+    servers: v.array(v.object({ id: v.id('backendServers'), ok: v.number(), fail: v.number() })),
+  })
+    .index('by_shard_t', ['shard', 't'])
+    .index('by_t', ['t']),
+
   // Operator-published network-status incidents (the public /status page).
   // Deliberately NOT auto-derived from healthcheck flapping: a human writes and
   // resolves each entry, so the page stays trustworthy. `locationCodes` scopes
@@ -6181,6 +6242,8 @@ export default defineSchema({
     .index('by_status', ['status'])
     .index('by_batch', ['batchId'])
     .index('by_purchaser', ['purchasedByUserId'])
+    // An account deletion unlinks the codes the account redeemed.
+    .index('by_redeemer', ['redeemedByUserId'])
     // Tier-delete reference check (adminApi.deleteTier) — an O(table) collect in
     // a mutation trips the read limit as code history grows.
     .index('by_tier', ['tierId']),

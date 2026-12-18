@@ -9,6 +9,7 @@
  */
 
 import type * as account from "../account.js";
+import type * as accountDeletion from "../accountDeletion.js";
 import type * as accountId from "../accountId.js";
 import type * as adminApi from "../adminApi.js";
 import type * as admins from "../admins.js";
@@ -36,6 +37,7 @@ import type * as bundleKeys from "../bundleKeys.js";
 import type * as censoredCountries from "../censoredCountries.js";
 import type * as checkHistory from "../checkHistory.js";
 import type * as clients from "../clients.js";
+import type * as configFetchHealth from "../configFetchHealth.js";
 import type * as connectionModes from "../connectionModes.js";
 import type * as countryExits from "../countryExits.js";
 import type * as countryKeyCounts from "../countryKeyCounts.js";
@@ -153,6 +155,7 @@ import type * as lib_backend_profileCompat from "../lib/backend/profileCompat.js
 import type * as lib_backend_profileTemplate from "../lib/backend/profileTemplate.js";
 import type * as lib_backend_realityKeys from "../lib/backend/realityKeys.js";
 import type * as lib_backend_rehearsal from "../lib/backend/rehearsal.js";
+import type * as lib_backend_resolverRoute from "../lib/backend/resolverRoute.js";
 import type * as lib_backend_sniRouter from "../lib/backend/sniRouter.js";
 import type * as lib_backend_subscriptionTemplates_CLASH from "../lib/backend/subscriptionTemplates/CLASH.js";
 import type * as lib_backend_subscriptionTemplates_MIHOMO from "../lib/backend/subscriptionTemplates/MIHOMO.js";
@@ -180,6 +183,7 @@ import type * as lib_censoredCountries from "../lib/censoredCountries.js";
 import type * as lib_checkHistory from "../lib/checkHistory.js";
 import type * as lib_clientCatalog from "../lib/clientCatalog.js";
 import type * as lib_clientGuidance from "../lib/clientGuidance.js";
+import type * as lib_configFetchHealth from "../lib/configFetchHealth.js";
 import type * as lib_connectionModes from "../lib/connectionModes.js";
 import type * as lib_cookies from "../lib/cookies.js";
 import type * as lib_countryExits from "../lib/countryExits.js";
@@ -448,7 +452,9 @@ import type * as lib_realityClients from "../lib/realityClients.js";
 import type * as lib_realityKeyShares from "../lib/realityKeyShares.js";
 import type * as lib_referralCode from "../lib/referralCode.js";
 import type * as lib_referralConfig from "../lib/referralConfig.js";
+import type * as lib_relayReportMark from "../lib/relayReportMark.js";
 import type * as lib_remnawavePlacement from "../lib/remnawavePlacement.js";
+import type * as lib_resolverConfig from "../lib/resolverConfig.js";
 import type * as lib_revocationWatch from "../lib/revocationWatch.js";
 import type * as lib_serverConfig from "../lib/serverConfig.js";
 import type * as lib_serverLoad from "../lib/serverLoad.js";
@@ -490,6 +496,7 @@ import type * as nodeIntentOps from "../nodeIntentOps.js";
 import type * as nodeIntents from "../nodeIntents.js";
 import type * as nodeKeyCounts from "../nodeKeyCounts.js";
 import type * as nodeNumbers from "../nodeNumbers.js";
+import type * as nodeResolver from "../nodeResolver.js";
 import type * as nodeRetirement from "../nodeRetirement.js";
 import type * as nodeTakeover from "../nodeTakeover.js";
 import type * as nodeTwins from "../nodeTwins.js";
@@ -552,6 +559,7 @@ import type {
 
 declare const fullApi: ApiFromModules<{
   account: typeof account;
+  accountDeletion: typeof accountDeletion;
   accountId: typeof accountId;
   adminApi: typeof adminApi;
   admins: typeof admins;
@@ -579,6 +587,7 @@ declare const fullApi: ApiFromModules<{
   censoredCountries: typeof censoredCountries;
   checkHistory: typeof checkHistory;
   clients: typeof clients;
+  configFetchHealth: typeof configFetchHealth;
   connectionModes: typeof connectionModes;
   countryExits: typeof countryExits;
   countryKeyCounts: typeof countryKeyCounts;
@@ -696,6 +705,7 @@ declare const fullApi: ApiFromModules<{
   "lib/backend/profileTemplate": typeof lib_backend_profileTemplate;
   "lib/backend/realityKeys": typeof lib_backend_realityKeys;
   "lib/backend/rehearsal": typeof lib_backend_rehearsal;
+  "lib/backend/resolverRoute": typeof lib_backend_resolverRoute;
   "lib/backend/sniRouter": typeof lib_backend_sniRouter;
   "lib/backend/subscriptionTemplates/CLASH": typeof lib_backend_subscriptionTemplates_CLASH;
   "lib/backend/subscriptionTemplates/MIHOMO": typeof lib_backend_subscriptionTemplates_MIHOMO;
@@ -723,6 +733,7 @@ declare const fullApi: ApiFromModules<{
   "lib/checkHistory": typeof lib_checkHistory;
   "lib/clientCatalog": typeof lib_clientCatalog;
   "lib/clientGuidance": typeof lib_clientGuidance;
+  "lib/configFetchHealth": typeof lib_configFetchHealth;
   "lib/connectionModes": typeof lib_connectionModes;
   "lib/cookies": typeof lib_cookies;
   "lib/countryExits": typeof lib_countryExits;
@@ -991,7 +1002,9 @@ declare const fullApi: ApiFromModules<{
   "lib/realityKeyShares": typeof lib_realityKeyShares;
   "lib/referralCode": typeof lib_referralCode;
   "lib/referralConfig": typeof lib_referralConfig;
+  "lib/relayReportMark": typeof lib_relayReportMark;
   "lib/remnawavePlacement": typeof lib_remnawavePlacement;
+  "lib/resolverConfig": typeof lib_resolverConfig;
   "lib/revocationWatch": typeof lib_revocationWatch;
   "lib/serverConfig": typeof lib_serverConfig;
   "lib/serverLoad": typeof lib_serverLoad;
@@ -1033,6 +1046,7 @@ declare const fullApi: ApiFromModules<{
   nodeIntents: typeof nodeIntents;
   nodeKeyCounts: typeof nodeKeyCounts;
   nodeNumbers: typeof nodeNumbers;
+  nodeResolver: typeof nodeResolver;
   nodeRetirement: typeof nodeRetirement;
   nodeTakeover: typeof nodeTakeover;
   nodeTwins: typeof nodeTwins;

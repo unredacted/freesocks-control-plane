@@ -71,6 +71,13 @@ import {
   type EgressRefusal,
   type EgressRequest,
 } from '../backend/egressRoute';
+import {
+  applyResolverRoute,
+  carriesResolver,
+  stripResolver,
+  type ResolverRefusal,
+  type ResolverRequest,
+} from '../backend/resolverRoute';
 import { clientEncryption, isVlessEncrypted } from '../backend/vlessEncryption';
 import { PRIVACY_XRAY_LOG } from './xrayPrivacy';
 import { realityClientBoundsOf } from '../../../src/shared/contracts/realityClients';
@@ -396,7 +403,9 @@ export function hardenXrayLoggingConfig(config: unknown): {
 }
 
 /**
- * The posture FCP keeps on a profile: logging off (always), and its egress
+ * The posture FCP keeps on a profile: logging off (always), its node-resolver
+ * block (lib/backend/resolverRoute.ts) when `resolver` is given (`desired:
+ * false` strips it, absent leaves it alone), and its egress
  * block (lib/backend/egressRoute.ts) when `egress` is given: a desired block
  * puts it in, `desired: null` strips it, no `egress` leaves whatever is there
  * alone. One merge, so both land in ONE write (one node restart). A block
@@ -411,6 +420,7 @@ export function hardenXrayLoggingConfig(config: unknown): {
 export function profilePosture(
   config: unknown,
   egress?: EgressRequest,
+  resolver?: ResolverRequest,
 ): {
   config: Record<string, unknown>;
   changed: boolean;
@@ -419,46 +429,68 @@ export function profilePosture(
   egressRefused?: EgressRefusal;
   egressNoTransports?: boolean;
   egressUnsniffed: string[];
+  resolverChanged: boolean;
+  resolverRefused?: ResolverRefusal;
 } {
   let logged: { config: Record<string, unknown>; changed: boolean };
   try {
     logged = hardenXrayLoggingConfig(config);
   } catch (err) {
     const c = config as { inbounds?: unknown } | null;
+    const emptied =
+      !!c && typeof c === 'object' && Array.isArray(c.inbounds) && c.inbounds.length === 0;
+    // Only strips FCP owns may still run on a profile whose transports are all gone.
+    const egressStrip = egress?.desired === null && egress.owned;
+    const resolverStrip = resolver?.desired === false && resolver.owned;
     const stripOnly =
-      egress?.desired === null &&
-      egress.owned &&
-      !!c &&
-      typeof c === 'object' &&
-      Array.isArray(c.inbounds) &&
-      c.inbounds.length === 0;
+      emptied &&
+      (egressStrip || resolverStrip) &&
+      (egress === undefined || egressStrip) &&
+      (resolver === undefined || resolverStrip);
     if (!stripOnly) throw err;
-    const stripped = stripEgress(c as Record<string, unknown>);
+    let out = c as Record<string, unknown>;
+    let egressRemoved = false;
+    let resolverRemoved = false;
+    if (egressStrip) ({ config: out, removed: egressRemoved } = stripEgress(out));
+    if (resolverStrip) ({ config: out, removed: resolverRemoved } = stripResolver(out));
     return {
-      config: stripped.config,
-      changed: stripped.removed,
+      config: out,
+      changed: egressRemoved || resolverRemoved,
       loggingChanged: false,
-      egressChanged: stripped.removed,
+      egressChanged: egressRemoved,
       egressUnsniffed: [],
+      resolverChanged: resolverRemoved,
     };
   }
-  if (egress === undefined)
-    return {
-      config: logged.config,
-      changed: logged.changed,
-      loggingChanged: logged.changed,
-      egressChanged: false,
-      egressUnsniffed: [],
-    };
-  const routed = applyEgressRoute(logged.config, egress.desired, { owned: egress.owned });
+  let out = logged.config;
+  let egressPart: {
+    changed: boolean;
+    refused?: EgressRefusal;
+    noTransports?: boolean;
+    unsniffed: string[];
+  } = { changed: false, unsniffed: [] };
+  if (egress !== undefined) {
+    const routed = applyEgressRoute(out, egress.desired, { owned: egress.owned });
+    egressPart = routed;
+    // A block the profile cannot carry leaves the config as the rest would.
+    if (!routed.refused) out = routed.config;
+  }
+  let resolverPart: { changed: boolean; refused?: ResolverRefusal } = { changed: false };
+  if (resolver !== undefined) {
+    const r = applyResolverRoute(out, resolver.desired, { owned: resolver.owned });
+    resolverPart = r;
+    if (!r.refused) out = r.config;
+  }
   return {
-    config: routed.config,
-    changed: logged.changed || routed.changed,
+    config: out,
+    changed: logged.changed || egressPart.changed || resolverPart.changed,
     loggingChanged: logged.changed,
-    egressChanged: routed.changed,
-    ...(routed.refused ? { egressRefused: routed.refused } : {}),
-    ...(routed.noTransports ? { egressNoTransports: true } : {}),
-    egressUnsniffed: routed.unsniffed,
+    egressChanged: egressPart.changed,
+    ...(egressPart.refused ? { egressRefused: egressPart.refused } : {}),
+    ...(egressPart.noTransports ? { egressNoTransports: true } : {}),
+    egressUnsniffed: egressPart.unsniffed,
+    resolverChanged: resolverPart.changed,
+    ...(resolverPart.refused ? { resolverRefused: resolverPart.refused } : {}),
   };
 }
 
@@ -2293,9 +2325,10 @@ export async function remnawavePreviewLoggingPatch(
   profileUuid: string,
   digestKey: string,
   egress?: EgressRequest,
+  resolver?: ResolverRequest,
 ): Promise<LoggingPatchPreview> {
   const full = await readFullProfile(cfg, profileUuid);
-  const merged = profilePosture(full.config, egress);
+  const merged = profilePosture(full.config, egress, resolver);
   const baseToken = await changeToken(full.config, digestKey);
   return {
     profileName: full.name,
@@ -2308,6 +2341,9 @@ export async function remnawavePreviewLoggingPatch(
     ...(merged.egressNoTransports ? { egressNoTransports: true } : {}),
     egressUnsniffed: merged.egressUnsniffed,
     egressCarried: carriesEgress(merged.config),
+    resolverChanged: merged.resolverChanged,
+    ...(merged.resolverRefused ? { resolverRefused: merged.resolverRefused } : {}),
+    resolverCarried: carriesResolver(merged.config),
     inboundUuids: Object.fromEntries((full.inbounds ?? []).map((i) => [i.tag, i.uuid])),
   };
 }
@@ -2323,16 +2359,20 @@ export async function remnawaveApplyLoggingPatch(
   profileUuid: string,
   baseToken: string,
   digestKey: string,
-  opts: Pick<ProfilePatchSendOptions, 'beforeSend'> & { egress?: EgressRequest } = {},
+  opts: Pick<ProfilePatchSendOptions, 'beforeSend'> & {
+    egress?: EgressRequest;
+    resolver?: ResolverRequest;
+  } = {},
 ): Promise<
   { sent: true } | { sent: false; reason: 'profile_changed' | 'nothing_to_change' | 'not_admitted' }
 > {
   const full = await readFullProfile(cfg, profileUuid);
   if ((await changeToken(full.config, digestKey)) !== baseToken)
     return { sent: false, reason: 'profile_changed' };
-  const merged = profilePosture(full.config, opts.egress);
+  const merged = profilePosture(full.config, opts.egress, opts.resolver);
   // A block the profile cannot carry is never half-written.
-  if (merged.egressRefused) return { sent: false, reason: 'not_admitted' };
+  if (merged.egressRefused || merged.resolverRefused)
+    return { sent: false, reason: 'not_admitted' };
   if (!merged.changed) return { sent: false, reason: 'nothing_to_change' };
   if (opts.beforeSend && !(await opts.beforeSend(await changeToken(merged.config, digestKey))))
     return { sent: false, reason: 'not_admitted' };

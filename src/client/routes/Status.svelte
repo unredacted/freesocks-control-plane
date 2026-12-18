@@ -28,22 +28,43 @@
     return d.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
   }
 
-  // Overall banner: a major incident or >half of locations offline reads
-  // "major"; any open incident or any offline location reads "partial".
+  // The status API itself failed (its last poll, or every one so far): what
+  // the page shows, if anything, may be out of date. Read as a major outage:
+  // the apps' config route runs on the same service.
+  const unreachable = $derived(status.isError);
+
+  // Overall banner: a major incident, >half of locations offline, apps unable
+  // to get their settings (`configFetch`, from the config route's answers) or
+  // the status API itself unreachable reads "major"; any open incident, any
+  // offline location or some apps failing reads "partial".
   const overall = $derived.by(() => {
+    if (unreachable) return 'major';
     const d = status.data;
     if (!d) return 'ok';
     const open = d.incidents.filter((i) => !i.resolvedAt);
     const offline = d.locations.filter((l) => !l.online).length;
     if (
       open.some((i) => i.severity === 'outage') ||
+      d.configFetch === 'outage' ||
       (d.locations.length > 0 && offline > d.locations.length / 2)
     ) {
       return 'major';
     }
-    if (open.length > 0 || offline > 0) return 'partial';
+    if (open.length > 0 || offline > 0 || d.configFetch === 'degraded') return 'partial';
+    if (d.locations.some((l) => l.configFetch !== 'ok')) return 'partial';
     return 'ok';
   });
+
+  // Members' apps fetching their settings: the line under the banner, and a
+  // badge on each location (states only, never a count).
+  const FETCH_LINE: Record<string, MessageKey> = {
+    degraded: 'status.configFetchDegraded',
+    outage: 'status.configFetchOutage',
+  };
+  const FETCH_BADGE: Record<string, MessageKey> = {
+    degraded: 'status.locConfigFetchDegraded',
+    outage: 'status.locConfigFetchOutage',
+  };
 
   const openIncidents = $derived((status.data?.incidents ?? []).filter((i) => !i.resolvedAt));
   const pastIncidents = $derived((status.data?.incidents ?? []).filter((i) => i.resolvedAt));
@@ -90,7 +111,7 @@
     >
       {t('status.title')}
     </h1>
-    {#if status.data}
+    {#if status.data || unreachable}
       <p
         class="flex items-center gap-2.5 text-lg font-bold {overall === 'ok'
           ? 'text-foreground'
@@ -112,9 +133,19 @@
             ? t('status.overallPartial')
             : t('status.overallMajor')}
       </p>
-      <p class="text-sm text-muted-foreground">
-        {t('status.updated', { time: fmtTime(status.data.generatedAt) })}
-      </p>
+      {#if unreachable}
+        <p class="text-body">
+          {t('status.unreachable')}
+          {#if status.data}{t('status.staleData')}{/if}
+        </p>
+      {:else if status.data && FETCH_LINE[status.data.configFetch]}
+        <p class="text-body">{t(FETCH_LINE[status.data.configFetch]!)}</p>
+      {/if}
+      {#if status.data}
+        <p class="text-sm text-muted-foreground">
+          {t('status.updated', { time: fmtTime(status.data.generatedAt) })}
+        </p>
+      {/if}
     {:else}
       <Skeleton class="h-8 w-64" />
     {/if}
@@ -129,6 +160,7 @@
       <ul>
         {#each status.data.locations as loc (loc.code)}
           {@const badge = LOAD_BADGE[loc.load]}
+          {@const fetchBadge = FETCH_BADGE[loc.configFetch]}
           <li
             id="loc-{loc.code}"
             class="flex scroll-mt-24 flex-wrap items-center justify-between gap-x-6 gap-y-1 border-t border-border/70 py-4 last:border-b"
@@ -153,6 +185,16 @@
               {#if badge}
                 <span class="text-muted-foreground" aria-hidden="true">·</span>
                 <span class="font-bold {badge.cls}">{t(badge.key)}</span>
+              {/if}
+              {#if fetchBadge}
+                <span class="text-muted-foreground" aria-hidden="true">·</span>
+                <span
+                  class="font-bold {loc.configFetch === 'outage'
+                    ? 'text-destructive'
+                    : 'text-amber-700 dark:text-amber-400'}"
+                >
+                  {t(fetchBadge)}
+                </span>
               {/if}
             </p>
           </li>

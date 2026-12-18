@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { ACCOUNT_DELETE_CONFIRM } from './accountDelete';
 import { MemberCurrentMode } from './connectionModes';
 import { UserStatus } from './common';
 import { SubscriptionMirror } from './subscription';
@@ -551,3 +552,23 @@ export type ConnectionRegionResponse = z.infer<typeof ConnectionRegionResponse>;
 export const ProfileSettingsRequest = ProfileSettings;
 export const ProfileSettingsResponse = z.object({ profileSettings: ProfileSettings });
 export type ProfileSettingsResponse = z.infer<typeof ProfileSettingsResponse>;
+
+/**
+ * `POST /api/v1/account/delete`: delete the signed-in member's account (FCP
+ * account, backend users, mirrors and everything tied to it; docs/privacy.md
+ * § "Deleting an account"). Needs a member session signed in within the last
+ * few minutes (like the account number rotation), never a token. `confirm` is a
+ * fixed string the SPA sends only after the member typed the confirm word in
+ * their language. With a current paid membership the request is refused (409
+ * `account.delete_paid_membership`) unless `acknowledgePaidMembership` is true.
+ */
+export { ACCOUNT_DELETE_CONFIRM };
+export const AccountDeleteRequest = z.object({
+  confirm: z.literal(ACCOUNT_DELETE_CONFIRM),
+  acknowledgePaidMembership: z.boolean().optional(),
+});
+export type AccountDeleteRequest = z.infer<typeof AccountDeleteRequest>;
+
+/** The account is locked and signed out at once; the rest finishes in the background. */
+export const AccountDeleteResponse = z.object({ ok: z.literal(true) });
+export type AccountDeleteResponse = z.infer<typeof AccountDeleteResponse>;

@@ -65,6 +65,12 @@ export const AUDIT_PAYLOAD_ALLOWLIST: Readonly<Record<string, readonly string[]>
   // the local row was marked deleted so the sweep moves on, but the backend
   // key may still exist — the operator's manual cleanup queue.
   'subscription.tombstone_abandoned': ['backend', 'backendUserId', 'attempts'],
+  // Member account deletion (convex/accountDeletion.ts). Neither row names the
+  // account: the request records only whether a paid membership was given up;
+  // `account.delete.completed` carries no payload. An abandoned backend user is
+  // named (backend-side id, non-secret) for the operator's manual cleanup.
+  'account.delete.request': ['paidMember'],
+  'account.delete.backend_abandoned': ['backend', 'backendUserId', 'attempts'],
   // The revocation watch (convex/revocationWatches.ts): a revoked Hysteria key
   // kept moving bytes after its revocation (an open connection outlived it),
   // the node restart that cut it, a restart that failed, and a key still
@@ -280,6 +286,9 @@ export const AUDIT_PAYLOAD_ALLOWLIST: Readonly<Record<string, readonly string[]>
   // Admin -> Status: the availability matrix's row count and the load-band
   // thresholds (operator configuration of the public status page).
   'status.page.update': ['censorshipRows'],
+  // Admin -> Status: the thresholds that grade whether members' apps get their
+  // configuration (lib/configFetchHealth.ts).
+  'status.config_fetch.update': ['degradedPct', 'outagePct', 'minRequests', 'windowMinutes'],
   // By-id backend-server CRUD from the CMS (the by-slug IaC path audits
   // separately); never the config secret / apiUrl.
   'admin.backend_server.create': ['slug', 'backend'],
@@ -349,6 +358,8 @@ export const AUDIT_PAYLOAD_ALLOWLIST: Readonly<Record<string, readonly string[]>
   // a backend's state change. Never a site list.
   'admin.egress.change': ['changedKeys', 'revision'],
   'admin.egress.backend': ['from', 'to', 'revision', 'acknowledgedUnverified'],
+  // The node-local DNS resolver (convex/nodeResolver.ts): one backend's state.
+  'admin.resolver.backend': ['from', 'to', 'revision', 'drainUntil'],
   'servers.host.create': ['backendSlug', 'label', 'outcome', 'code'],
   'servers.host.update': ['backendSlug', 'label', 'outcome', 'code'],
   'servers.host.delete': ['backendSlug', 'label', 'outcome', 'code'],
