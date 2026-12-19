@@ -38,5 +38,45 @@
       "udp": "passed",
       "wrongPinRefused": "passed"
     }
+  },
+  {
+    "client": "v2rayNG",
+    "appVersion": "2.3.15",
+    "os": "Android 14 (emulator, API 34)",
+    "backendVersion": "3.4.11",
+    "fcpCommit": "7b5231993b885b86c7486f2291bc74eb7dc16953",
+    "testedAt": "2026-12-18T10:30:37.000Z",
+    "testedBy": "CI: Hysteria in real apps",
+    "evidence": "https://github.com/unredacted/freesocks-control-plane/actions/runs/50275132694",
+    "import": "passed",
+    "connection": "passed",
+    "dns": "passed",
+    "https": "passed",
+    "refresh": "passed",
+    "hysteria2": {
+      "rawImport": "passed",
+      "udp": "passed",
+      "wrongPinRefused": "passed"
+    }
+  },
+  {
+    "client": "v2rayN",
+    "appVersion": "7.25.6",
+    "os": "Ubuntu 24.04",
+    "backendVersion": "3.4.11",
+    "fcpCommit": "7b5231993b885b86c7486f2291bc74eb7dc16953",
+    "testedAt": "2026-12-18T10:29:24.000Z",
+    "testedBy": "CI: Hysteria in real apps",
+    "evidence": "https://github.com/unredacted/freesocks-control-plane/actions/runs/50275132694",
+    "import": "passed",
+    "connection": "passed",
+    "dns": "passed",
+    "https": "passed",
+    "refresh": "passed",
+    "hysteria2": {
+      "rawImport": "passed",
+      "udp": "passed",
+      "wrongPinRefused": "passed"
+    }
   }
 ]
