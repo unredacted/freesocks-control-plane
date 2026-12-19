@@ -745,6 +745,56 @@ describe('public GET throttles (WS5)', () => {
     );
   });
 
+  test('sealed envelopes are counted per IP before any is opened', async () => {
+    const t = convexTest(schema, modules);
+    await t.mutation(internal.rateLimits.setPolicy, {
+      policyKey: 'hpke.open',
+      max: 2,
+      windowMs: 60_000,
+      enabled: true,
+    });
+    // Junk envelopes, no credential: the first two reach the open (and fail
+    // there), the third is refused before it.
+    const junk = () =>
+      t.fetch('/api/v1/account/redeem-code', {
+        method: 'POST',
+        headers: { 'x-forwarded-for': '203.0.113.90', 'content-type': 'application/json' },
+        body: JSON.stringify({ fsSealed: { v: 1, kid: 'nope', enc: 'AAAA', ct: 'AAAA' } }),
+      });
+    for (let i = 0; i < 2; i++) expect((await junk()).status).not.toBe(429);
+    const over = await junk();
+    expect(over.status).toBe(429);
+    expect(((await over.json()) as { error: { code: string } }).error.code).toBe(
+      'rate_limit.exceeded',
+    );
+    // Another address keeps its own budget; a plain body is never counted.
+    const other = await t.fetch('/api/v1/account/redeem-code', {
+      method: 'POST',
+      headers: { 'x-forwarded-for': '203.0.113.91', 'content-type': 'application/json' },
+      body: JSON.stringify({ fsSealed: { v: 1, kid: 'nope', enc: 'AAAA', ct: 'AAAA' } }),
+    });
+    expect(other.status).not.toBe(429);
+    const plain = await t.fetch('/api/v1/account/redeem-code', {
+      method: 'POST',
+      headers: { 'x-forwarded-for': '203.0.113.90', 'content-type': 'application/json' },
+      body: JSON.stringify({ code: 'x' }),
+    });
+    expect(plain.status).not.toBe(429);
+  });
+
+  test('/api/v1/billing/coins is per-IP rate limited past its policy', async () => {
+    const t = convexTest(schema, modules);
+    await t.mutation(internal.rateLimits.setPolicy, {
+      policyKey: 'billing.coins.fetch',
+      max: 1,
+      windowMs: 60_000,
+      enabled: true,
+    });
+    const headers = { 'x-forwarded-for': '203.0.113.92' };
+    expect((await t.fetch('/api/v1/billing/coins', { headers })).status).toBe(200);
+    expect((await t.fetch('/api/v1/billing/coins', { headers })).status).toBe(429);
+  });
+
   test('/api/v1/hpke/keys past its per-IP policy still answers, from the datastore alone', async () => {
     const t = convexTest(schema, modules);
     await t.mutation(internal.rateLimits.setPolicy, {
