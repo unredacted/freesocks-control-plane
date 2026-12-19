@@ -331,8 +331,10 @@ jobs:
           [ -z "$AHEAD_BY" ] || [[ "$AHEAD_BY" =~ ^[0-9]+$ ]] || { echo "::error::bad ahead_by"; exit 1; }
           b="$(docker buildx imagetools inspect "ghcr.io/convex/convex-backend:$NEW" --format '{{.Manifest.Digest}}')"
           d="$(docker buildx imagetools inspect "ghcr.io/convex/convex-dashboard:$NEW" --format '{{.Manifest.Digest}}')"
-          [ "${b#sha256:}" = "$BDIG" ] && [ "${d#sha256:}" = "$DDIG" ] \
-            || { echo "::error::the image digests do not match what GHCR serves for $NEW"; exit 1; }
+          if [ "${b#sha256:}" != "$BDIG" ] || [ "${d#sha256:}" != "$DDIG" ]; then
+            echo "::error::the image digests do not match what GHCR serves for $NEW"
+            exit 1
+          fi
 
       - name: Check out the tested commit and rewrite the pins again
         run: |
