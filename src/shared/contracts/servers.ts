@@ -705,6 +705,28 @@ export const NodeIntentView = z.object({
   appliedRevision: z.number().nullable(),
   /** When the node role last reported in (a run starts with a report); null on older servers. */
   roleSeenAt: z.string().nullable().default(null),
+  /**
+   * Where the node role last reported this node reached, when that is not
+   * where FCP has it: held until an admin approves (the node moves, closed for
+   * maintenance) or rejects it (`POST …/nodes/intents/{id}/endpoint`). Null
+   * when nothing is waiting.
+   */
+  pendingEndpoint: z
+    .object({
+      managementAddress: z.string(),
+      managementPort: z.number(),
+      publicV4: z.string().nullable(),
+      publicV6: z.string().nullable(),
+      current: z.object({
+        managementAddress: z.string(),
+        managementPort: z.number(),
+        publicV4: z.string().nullable(),
+        publicV6: z.string().nullable(),
+      }),
+      at: z.string(),
+    })
+    .nullable()
+    .default(null),
   nodeUuid: z.string().nullable(),
   /** The node's own addresses on the backend (one per family name on a direct node). */
   addressUuids: z.array(z.string()),
