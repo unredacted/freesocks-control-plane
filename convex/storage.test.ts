@@ -853,3 +853,42 @@ describe('a change members must see reaches every mirror in one pass', () => {
     expect(panelFetches()).toBe(3 * MIRROR_FORMATS.length);
   }, 60_000);
 });
+
+describe('the admin S3 connection test', () => {
+  test('refuses an endpoint saving would refuse, and sends nothing', async () => {
+    const t = convexTest(schema, modules);
+    const fetchSpy = vi.fn();
+    vi.stubGlobal('fetch', fetchSpy);
+    for (const endpoint of [
+      'http://169.254.169.254/',
+      'http://127.0.0.1:6379/',
+      'http://valkey:6379/',
+    ]) {
+      const out = await t.action(internal.storage.testProviderConnection, {
+        endpoint,
+        bucket: 'b',
+        accessKeyId: 'k',
+        secretAccessKey: 's',
+      });
+      expect(out).toMatchObject({ ok: false });
+    }
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  test("says only the service's refusal, never a network error's text", async () => {
+    const { s3TestFailure } = await import('./storage');
+    const refused = Object.assign(new Error('Access Denied'), {
+      name: 'AccessDenied',
+      $metadata: { httpStatusCode: 403 },
+    });
+    expect(s3TestFailure(refused)).toBe(
+      'The storage service refused the test (AccessDenied, HTTP 403)',
+    );
+    for (const err of [
+      new TypeError('fetch failed: connect ECONNREFUSED 10.0.0.5:6379'),
+      new Error('socket hang up'),
+      'nope',
+    ])
+      expect(s3TestFailure(err)).toBe('Could not reach the storage service at that endpoint');
+  });
+});
