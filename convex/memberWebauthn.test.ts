@@ -1,4 +1,3 @@
-// @vitest-environment node
 /// <reference types="vite/client" />
 import { convexTest } from 'convex-test';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
@@ -14,13 +13,20 @@ import type { Id } from './_generated/dataModel';
 import { hmacSha256Hex } from './lib/crypto';
 import { signValue } from './lib/cookies';
 import { verifyAuthenticationResponse, verifyRegistrationResponse } from '@simplewebauthn/server';
+import { passkeyChallenge } from '../src/shared/crypto/pop';
+import {
+  COSE_ALG,
+  createSoftAuthenticator,
+  tamperSignature,
+} from '../tests/fixtures/softAuthenticator';
 
-// Use the real assertion verifier for signed fixtures and stub it for account-state tests.
+// The real verifiers by default (signed fixtures, the software authenticator);
+// account-state tests override one call with mockResolvedValueOnce.
 vi.mock('@simplewebauthn/server', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@simplewebauthn/server')>();
   return {
     ...actual,
-    verifyRegistrationResponse: vi.fn(),
+    verifyRegistrationResponse: vi.fn(actual.verifyRegistrationResponse),
     verifyAuthenticationResponse: vi.fn(actual.verifyAuthenticationResponse),
   };
 });
@@ -145,7 +151,7 @@ describe('registerVerify', () => {
     const options = await post('register/options', {});
     expect(options.status).toBe(200);
     expect(await options.json()).toMatchObject({ options: { challenge: expect.any(String) } });
-    vi.mocked(verifyRegistrationResponse).mockResolvedValue({
+    vi.mocked(verifyRegistrationResponse).mockResolvedValueOnce({
       verified: true,
       registrationInfo: {
         credential: { id: 'new-member-cred', publicKey: new Uint8Array([1, 2, 3]), counter: 0 },
@@ -405,4 +411,93 @@ describe('listCredentials (masked)', () => {
     expect(list[0]).not.toHaveProperty('publicKey');
     expect(list[0]).not.toHaveProperty('counter');
   });
+});
+
+describe('real passkeys (software authenticator, real verifier)', () => {
+  const ORIGIN = 'http://localhost:5173';
+
+  test.each(['ES256', 'RS256', 'EdDSA'] as const)(
+    '%s: enroll over HTTP (none attestation), sign-in bumps the counter, a tampered signature is refused',
+    async (alg) => {
+      const t = convexTest(schema, modules);
+      const { userId } = await seedMember(t);
+      const sid = 'owner-session';
+      await t.mutation(internal.sessions.create, { sid, kind: 'member', userId, ttlMs: 3_600_000 });
+      const headers = {
+        cookie: `fs_session=${await signValue(sid, 'test-member-signing-key')}`,
+        'content-type': 'application/json',
+      };
+      const post = (path: string, body: unknown) =>
+        t.fetch(`/api/v1/account/passkey/${path}`, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify(body),
+        });
+      const authenticator = await createSoftAuthenticator(alg);
+
+      const optionsRes = await post('register/options', {});
+      expect(optionsRes.status).toBe(200);
+      const { options } = (await optionsRes.json()) as {
+        options: Parameters<typeof authenticator.register>[0];
+      };
+      expect(options.pubKeyCredParams.map((p) => p.alg)).toContain(COSE_ALG[alg]);
+      expect(options.attestation).toBe('none');
+      const verifyRes = await post('register/verify', {
+        response: await authenticator.register(options, ORIGIN),
+        deviceLabel: 'Soft key',
+      });
+      expect(verifyRes.status).toBe(200);
+      expect(await verifyRes.json()).toEqual({ ok: true });
+      const stored = async () =>
+        t.run(async (ctx) =>
+          (await ctx.db.query('memberPasskeyCredentials').collect()).find(
+            (c) => c.credentialId === authenticator.credentialId,
+          ),
+        );
+      // Stored as the authenticator's COSE key in standard base64, counter 0.
+      expect(await stored()).toMatchObject({
+        userId,
+        publicKey: authenticator.cosePublicKeyBase64,
+        counter: 0,
+        deviceLabel: 'Soft key',
+      });
+
+      const signIn = async (tamper = false) => {
+        const { options, challengeId } = await t.action(
+          internal.memberWebauthn.authenticateOptions,
+          {},
+        );
+        const challenge = await passkeyChallenge(
+          'member',
+          options.challenge,
+          binding.popPublicKey,
+          binding.popAlg,
+        );
+        const response = await authenticator.assert(challenge, 'localhost', ORIGIN);
+        return t.action(internal.memberWebauthn.authenticateVerify, {
+          ...binding,
+          challengeId,
+          response: tamper ? tamperSignature(response) : response,
+        });
+      };
+      const loginSessions = () =>
+        t.run(async (ctx) =>
+          (await ctx.db.query('sessions').collect()).filter(
+            (s) => s.kind === 'member' && s.sid !== sid,
+          ),
+        );
+
+      await expect(signIn(true)).rejects.toThrow();
+      expect(await loginSessions()).toHaveLength(0);
+      expect((await stored())?.counter).toBe(0);
+
+      expect(await signIn()).toMatchObject({ ok: true });
+      const afterFirst = authenticator.nextCounter - 1;
+      expect((await stored())?.counter).toBe(afterFirst);
+
+      await signIn();
+      expect((await stored())?.counter).toBe(afterFirst + 1);
+      expect(await loginSessions()).toHaveLength(2);
+    },
+  );
 });

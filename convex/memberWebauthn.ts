@@ -1,8 +1,8 @@
-'use node';
 /**
  * Member passkey ceremonies — the MEMBER analogue of convex/webauthn.ts (admin).
- * A "use node" action module because @simplewebauthn/server needs Node; the data
- * layer (memberPasskeys.ts) holds the queries/mutations this orchestrates.
+ * Runs in the default V8 runtime like webauthn.ts (@simplewebauthn/server v14
+ * needs no Node built-in); the data layer (memberPasskeys.ts) holds the
+ * queries/mutations this orchestrates.
  *
  * A member passkey is an OPT-IN, additive login credential. Design (locked with
  * the operator):
@@ -36,12 +36,13 @@ import type {
   PublicKeyCredentialRequestOptionsJSON,
   RegistrationResponseJSON,
 } from '@simplewebauthn/server';
+import { isoBase64URL } from '@simplewebauthn/server/helpers';
 import { hmacSha256Hex, randomHex } from './lib/crypto';
 import { passkeyChallenge } from '../src/shared/crypto/pop';
 import { signValue } from './lib/cookies';
 
 // 30 days, matches auth.MEMBER_TTL_MS + the fs_session cookie (kept local, like
-// webauthn.ts's ADMIN_TTL_MS, so this node module doesn't import the auth action).
+// webauthn.ts's ADMIN_TTL_MS, so this module doesn't import the auth action).
 const MEMBER_TTL_MS = 30 * 86_400_000;
 
 /**
@@ -147,7 +148,7 @@ export const registerVerify = internalAction({
       userId,
       registrationSessionSid,
       credentialId: cred.id,
-      publicKey: Buffer.from(cred.publicKey).toString('base64'),
+      publicKey: isoBase64URL.fromBuffer(cred.publicKey, 'base64'),
       counter: cred.counter,
       transports: JSON.stringify(cred.transports ?? []),
       deviceLabel: deviceLabel?.trim() || 'unnamed',
@@ -245,7 +246,7 @@ export const authenticateVerify = internalAction({
       expectedRPID: rpId,
       credential: {
         id: credRow.credentialId,
-        publicKey: new Uint8Array(Buffer.from(credRow.publicKey, 'base64')),
+        publicKey: isoBase64URL.toBuffer(credRow.publicKey, 'base64'),
         counter: credRow.counter,
       },
     });
