@@ -838,6 +838,12 @@ export const NodeEnrollCodeMinted = z.object({
   id: z.string(),
   code: z.string(),
   expiresAt: z.string(),
+  /**
+   * Where the installer is served for nodes and its SHA-256, so the command
+   * shown checks the script before running it. Null when FCP has no fixed
+   * origin to render the script for (then the plain command is shown).
+   */
+  installer: z.object({ url: z.string(), sha256: z.string() }).nullable().default(null),
 });
 export type NodeEnrollCodeMinted = z.infer<typeof NodeEnrollCodeMinted>;
 /** `GET {slug}/nodes/enroll-codes/{id}`: a code's state, never the code. */

@@ -18,7 +18,17 @@ export const NODE_ROLE_REPO = 'https://github.com/unredacted/ansible-role-freeso
 
 const VERSION_RE = /^\d+\.\d+\.\d+$/;
 const SHA256_RE = /^[0-9a-f]{64}$/;
-const ORIGIN_RE = /^https?:\/\/[A-Za-z0-9.\-[\]:]+$/;
+/**
+ * A usable FCP origin for the script: https, or plain http on loopback only (a
+ * local stack). A node fetching its role vars over plain http would hand its
+ * token to every hop on the way.
+ */
+const ORIGIN_RE =
+  /^(https:\/\/[A-Za-z0-9.\-[\]:]+|http:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d{1,5})?)$/;
+
+export function usableOrigin(s: string): boolean {
+  return ORIGIN_RE.test(s);
+}
 
 export interface PinnedRelease {
   version: string;
@@ -45,6 +55,9 @@ const TEMPLATE = `#!/bin/sh
 # the install code, and removes the download. Nothing else is fetched.
 set -eu
 
+# Everything runs from main, called on the last line: a download cut short
+# defines nothing and runs nothing.
+main() {
 FCP_URL='@@FCP_URL@@'
 ROLE_VERSION='@@ROLE_VERSION@@'
 ROLE_SHA256='@@ROLE_SHA256@@'
@@ -106,6 +119,9 @@ else
   say "The node role stopped. FCP shows where." >&2
 fi
 exit "$STATUS"
+}
+
+main "$@"
 `;
 
 /**

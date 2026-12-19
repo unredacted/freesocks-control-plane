@@ -509,6 +509,10 @@ services:
       # references them when those blocks are uncommented.
       - CONVEX_DASHBOARD_ADDRESS=${CONVEX_DASHBOARD_ADDRESS:-}
       - CONVEX_API_ADDRESS=${CONVEX_API_ADDRESS:-}
+      # The node site (commented block in Caddyfile): the direct or tailnet name
+      # nodes talk to FCP at, paired with FCP_NODE_API_ORIGIN in the backend's
+      # env. Empty unless you opt in.
+      - NODE_API_ADDRESS=${NODE_API_ADDRESS:-}
     healthcheck:
       # The public edge: a wedged Caddy is otherwise only caught by the external
       # /readyz monitor. Check the backend's health endpoint over the compose
