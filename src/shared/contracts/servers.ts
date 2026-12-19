@@ -22,6 +22,7 @@ export { WIPE_ACK_GRACE_MS } from './serverTimings';
 export const ServerManageConfig = z.object({
   'manage.enabled': z.boolean(),
   'manage.observe': z.boolean(),
+  'nodes.fleetToken': z.boolean(),
 });
 export type ServerManageConfig = z.infer<typeof ServerManageConfig>;
 

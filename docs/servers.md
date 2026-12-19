@@ -1778,7 +1778,12 @@ the rename aliases). Scopes (`scopeFor`, `lib/adminHttp.ts` `registrationBoundar
 takes `admin:servers:read`, `admin:servers:write`, `admin:edges:register` or
 `admin:servers:manage`; every other verb `admin:servers:write`, `admin:edges:register` or
 `admin:servers:manage`. Only `admin:servers:write` (and `admin:servers:read` on a `GET`) is
-unbounded. `admin:edges:register` and `admin:servers:manage` are confined to the token's
+unbounded, and only while the Servers setting `nodes.fleetToken` is on (the default; Settings →
+Common → "Node role token acts for every node", `servers.nodes.fleetToken`). Turned off, a
+token acts only for the nodes its boundary names, so a leaked fleet token can no longer fetch
+every node's `bootstrap` (the backend's node secret); role runs then use a per-node
+`admin:edges:register` token, the kind the one-line installer mints. A signed-in admin is never
+bounded. `admin:edges:register` and `admin:servers:manage` are confined to the token's
 registration boundary (backend servers and, optionally, node names; none = nothing), so
 backend-write automation never reaches a node's secret (`bootstrap`) on its own; outside the
 boundary the answer is 403 `servers.registration_boundary`. Only `bootstrap` is throttled

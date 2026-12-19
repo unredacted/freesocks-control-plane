@@ -8,20 +8,31 @@
  *  - `enabled`: accept management WRITES. Off, every write route refuses with
  *    `servers.manage_disabled`. Observation does not depend on it, and turning
  *    it off never hands ownership of anything back to another writer.
+ *  - `nodes.fleetToken`: whether a token holding `admin:servers:write` (the
+ *    node role's fleet token) may act for EVERY node on the by-name routes,
+ *    `bootstrap` (the backend's node secret) included. On by default so role
+ *    runs that use the fleet token keep working; off, only a register token
+ *    confined to its boundary (one per node, as the installer mints) acts
+ *    for a node. docs/servers.md "Node registration".
  */
 import type { DatabaseReader } from '../_generated/server';
 import { sanitizeBool } from './edgeConfig';
 
 export interface ServerConfig {
   manage: { enabled: boolean; observe: boolean };
+  nodes: { fleetToken: boolean };
 }
 
-export const SERVER_DEFAULTS: ServerConfig = { manage: { enabled: false, observe: false } };
+export const SERVER_DEFAULTS: ServerConfig = {
+  manage: { enabled: false, observe: false },
+  nodes: { fleetToken: true },
+};
 
 /** Flat path -> appSettings key. */
 export const SERVER_KEYS = {
   'manage.enabled': 'servers.manage.enabled',
   'manage.observe': 'servers.manage.observe',
+  'nodes.fleetToken': 'servers.nodes.fleetToken',
 } as const;
 export type ServerKeyPath = keyof typeof SERVER_KEYS;
 
@@ -39,20 +50,26 @@ async function readSetting(db: DatabaseReader, key: string): Promise<unknown> {
 }
 
 export async function resolveServerConfig(db: DatabaseReader): Promise<ServerConfig> {
-  const [enabled, observe] = await Promise.all([
+  const [enabled, observe, fleetToken] = await Promise.all([
     readSetting(db, SERVER_KEYS['manage.enabled']),
     readSetting(db, SERVER_KEYS['manage.observe']),
+    readSetting(db, SERVER_KEYS['nodes.fleetToken']),
   ]);
   return {
     manage: {
       enabled: sanitizeBool(enabled, SERVER_DEFAULTS.manage.enabled),
       observe: sanitizeBool(observe, SERVER_DEFAULTS.manage.observe),
     },
+    nodes: { fleetToken: sanitizeBool(fleetToken, SERVER_DEFAULTS.nodes.fleetToken) },
   };
 }
 
 export function flattenServerConfig(cfg: ServerConfig): Record<ServerKeyPath, boolean> {
-  return { 'manage.enabled': cfg.manage.enabled, 'manage.observe': cfg.manage.observe };
+  return {
+    'manage.enabled': cfg.manage.enabled,
+    'manage.observe': cfg.manage.observe,
+    'nodes.fleetToken': cfg.nodes.fleetToken,
+  };
 }
 
 /** The appSettings writes for a flat patch; unknown paths and non-booleans are ignored. */

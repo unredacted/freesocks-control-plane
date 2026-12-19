@@ -966,6 +966,7 @@ export const ENTRY_IDS = {
   pause: 'maintenance.pause',
   panelRead: 'manage.observe',
   panelChanges: 'manage.enabled',
+  fleetToken: 'nodes.fleetToken',
   censored: 'countries.censored',
   countryDelivery: 'countries.delivery',
   sniLists: 'sni.enabled',
