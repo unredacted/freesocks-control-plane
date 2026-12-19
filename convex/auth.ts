@@ -24,7 +24,8 @@ import { internal } from './_generated/api';
 import type { Id } from './_generated/dataModel';
 import { v } from 'convex/values';
 import { hashAccountId, isValidAccountId, normalizeAccountId } from './lib/accountId';
-import { hmacSha256Hex, randomHex } from './lib/crypto';
+import { randomHex } from './lib/crypto';
+import { ipBucketHash } from './lib/ipBucket';
 import { writeAuditLog } from './lib/audit';
 import { signValue } from './lib/cookies';
 import { verifyCaptcha } from './lib/captcha';
@@ -110,9 +111,7 @@ export const accountLogin = internalAction({
     //    can't resolve one; if a future caller ever passes none we must throw
     //    rather than silently degrade to the global-per-prefix bucket P2 killed.
     if (!ip) throw new Error('accountLogin requires a resolved client IP');
-    const salt = process.env.IP_HASH_SALT;
-    if (!salt) throw new Error('IP_HASH_SALT must be set');
-    const ipHash = await hmacSha256Hex(salt, ip);
+    const ipHash = await ipBucketHash(ip);
     const prefixRl = await ctx.runMutation(internal.rateLimits.enforce, {
       policyKey: 'account-login.prefix',
       subject: `${prefix}:${ipHash}`,

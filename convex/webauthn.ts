@@ -31,6 +31,7 @@ import type {
 } from '@simplewebauthn/server';
 import { isoBase64URL } from '@simplewebauthn/server/helpers';
 import { hmacSha256Hex, randomHex, sha256Hex, timingSafeEqual } from './lib/crypto';
+import { ipBucketHash } from './lib/ipBucket';
 import { passkeyChallenge } from '../src/shared/crypto/pop';
 import { signValue } from './lib/cookies';
 
@@ -174,9 +175,7 @@ export const authenticateOptions = internalAction({
     // Per-IP throttle to bound credential-stuffing / enumeration (policy-driven,
     // admin-tunable like every other limit).
     if (ip) {
-      const salt = process.env.IP_HASH_SALT;
-      if (!salt) throw new Error('IP_HASH_SALT must be set');
-      const ipHash = await hmacSha256Hex(salt, ip);
+      const ipHash = await ipBucketHash(ip);
       const rl = await ctx.runMutation(internal.rateLimits.enforce, {
         policyKey: 'admin.auth.ip',
         subject: ipHash,
@@ -388,9 +387,7 @@ export const registerInviteOptions = internalAction({
     { invite, ip },
   ): Promise<{ options: PublicKeyCredentialCreationOptionsJSON }> => {
     if (ip) {
-      const salt = process.env.IP_HASH_SALT;
-      if (!salt) throw new Error('IP_HASH_SALT must be set');
-      const ipHash = await hmacSha256Hex(salt, ip);
+      const ipHash = await ipBucketHash(ip);
       const rl = await ctx.runMutation(internal.rateLimits.enforce, {
         policyKey: 'admin.register.ip',
         subject: ipHash,

@@ -422,8 +422,9 @@ describe('route-level scope enforcement', () => {
         expect(res.status).toBe(200);
         expect(AccountResponse.parse(await res.json()).subscription).toMatchObject({
           backend,
-          url: rawUrl,
-          shortUuid,
+          // A tokened key never carries its raw URL; a legacy one still does.
+          url: subToken ? '' : rawUrl,
+          shortUuid: subToken ? '' : shortUuid,
           subToken: subToken ?? null,
           mirrors: [{ provider: 'fixture', publicUrl: mirrorUrl }],
         });

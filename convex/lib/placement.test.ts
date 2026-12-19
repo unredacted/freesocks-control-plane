@@ -110,7 +110,8 @@ describe('priority regression: multi-backend mode, no pools bound anywhere', () 
       ctx.db.insert('users', { tierId, status: 'active', updatedAt: Date.now() }),
     );
     const out = await t.action(internal.account.regenerate, { userId });
-    expect(out.subscriptionUrl).toBeTruthy();
+    // Issued; the answer never carries a tokened key's raw URL.
+    expect(out.subscriptionUrl).toBe('');
     await t.run(async (ctx) => {
       const subs = await ctx.db.query('subscriptions').collect();
       expect(subs).toHaveLength(1);
@@ -132,7 +133,8 @@ describe('priority regression: multi-backend mode, no pools bound anywhere', () 
       ctx.db.insert('users', { tierId, status: 'active', updatedAt: Date.now() }),
     );
     const out = await t.action(internal.account.regenerate, { userId });
-    expect(out.subscriptionUrl).toBeTruthy();
+    // Issued; the answer never carries a tokened key's raw URL.
+    expect(out.subscriptionUrl).toBe('');
     await t.run(async (ctx) => {
       const audits = await ctx.db
         .query('auditLog')
