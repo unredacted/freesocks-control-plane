@@ -24,6 +24,19 @@
 # guard) and prettier on the exact commit before opening the PR; the PR body
 # says so and gives the close/reopen recipe for kicking full CI.
 #
+# SECURITY. Two jobs, because the test run executes third-party code (every
+# dependency in bun.lock, the setup-bun action, the upstream images' build):
+#  - `prepare` resolves the target, rewrites the pins, and runs the tests and
+#    the image build with a READ-ONLY token (`persist-credentials: false`, so
+#    no token is left in .git/config either).
+#  - `open-pr` holds the write token. It has NO `uses:` steps (an action
+#    reaches github.token without being passed it) and runs only git, gh,
+#    docker buildx and the repository's own scripts/convex-repin.sh from a
+#    fresh checkout of the same commit. It trusts nothing `prepare` produced
+#    beyond five values it validates by shape, re-resolves both image digests
+#    itself, and pushes only a change to docker-compose.stack.yml.
+# convex/deployPins.test.ts checks this split.
+#
 # NOTE: GitHub disables `schedule` triggers after 60 days without repo
 # activity. If both this workflow and the watcher go quiet at once, check the
 # Actions tab for a "workflow disabled" banner.
@@ -55,9 +68,7 @@ on:
         default: false
         type: boolean
 
-permissions:
-  contents: write
-  pull-requests: write
+permissions: {}
 
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: 'true'
@@ -82,10 +93,21 @@ jobs:
             echo "proceed=false" >> "$GITHUB_OUTPUT"
           fi
 
-  repin:
+  prepare:
     needs: gate
     if: needs.gate.outputs.proceed == 'true'
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read # the open-PR dedupe below
+    outputs:
+      proceed: ${{ steps.prepare.outputs.proceed }}
+      version: ${{ steps.prepare.outputs.version }}
+      tag: ${{ steps.prepare.outputs.tag }}
+      new: ${{ steps.prepare.outputs.new }}
+      bdig: ${{ steps.prepare.outputs.bdig }}
+      ddig: ${{ steps.prepare.outputs.ddig }}
+      ahead_by: ${{ steps.prepare.outputs.ahead_by }}
     env:
       GH_TOKEN: ${{ github.token }}
       UPSTREAM: convex/convex-backend
@@ -95,6 +117,8 @@ jobs:
       DRY_RUN: ${{ (github.event_name == 'workflow_dispatch' && inputs.dry_run) && 'true' || 'false' }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - name: Resolve the target anchor and rewrite the pins
         id: prepare
@@ -241,15 +265,14 @@ jobs:
             echo "version=$ver"
             echo "tag=$tag"
             echo "new=$new"
-            echo "old=$old"
-            echo "old_tag=$old_tag"
-            echo "branch=$branch"
+            echo "bdig=$bdig"
+            echo "ddig=$ddig"
             echo "ahead_by=$ahead_by"
           } >> "$GITHUB_OUTPUT"
 
       # Self-verification on the exact commit the PR will carry. This stands in
       # for PR CI, which will NOT run (GITHUB_TOKEN-opened PR).
-      - uses: oven-sh/setup-bun@v2
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         if: steps.prepare.outputs.proceed == 'true'
         with:
           bun-version-file: package.json
@@ -279,16 +302,65 @@ jobs:
           name: repin-diff
           path: repin.diff
 
+  open-pr:
+    needs: prepare
+    if: needs.prepare.outputs.proceed == 'true' && !(github.event_name == 'workflow_dispatch' && inputs.dry_run)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # push the re-pin branch
+      pull-requests: write # open the PR, close a superseded one
+    env:
+      GH_TOKEN: ${{ github.token }}
+      UPSTREAM: convex/convex-backend
+      VER: ${{ needs.prepare.outputs.version }}
+      TAG: ${{ needs.prepare.outputs.tag }}
+      NEW: ${{ needs.prepare.outputs.new }}
+      BDIG: ${{ needs.prepare.outputs.bdig }}
+      DDIG: ${{ needs.prepare.outputs.ddig }}
+      AHEAD_BY: ${{ needs.prepare.outputs.ahead_by }}
+    # No `uses:` in this job: see SECURITY above (deployPins.test.ts checks).
+    steps:
+      - name: Check what prepare handed over, and re-resolve the digests
+        run: |
+          set -euo pipefail
+          [[ "$NEW" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::bad commit"; exit 1; }
+          [[ "$BDIG" =~ ^[0-9a-f]{64}$ && "$DDIG" =~ ^[0-9a-f]{64}$ ]] || { echo "::error::bad digest"; exit 1; }
+          [[ "$TAG" =~ ^precompiled-[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9a-f]{7}$ ]] || { echo "::error::bad tag"; exit 1; }
+          [[ "$NEW" == "${TAG##*-}"* ]] || { echo "::error::tag and commit disagree"; exit 1; }
+          [ -z "$VER" ] || [[ "$VER" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::bad version"; exit 1; }
+          [ -z "$AHEAD_BY" ] || [[ "$AHEAD_BY" =~ ^[0-9]+$ ]] || { echo "::error::bad ahead_by"; exit 1; }
+          b="$(docker buildx imagetools inspect "ghcr.io/convex/convex-backend:$NEW" --format '{{.Manifest.Digest}}')"
+          d="$(docker buildx imagetools inspect "ghcr.io/convex/convex-dashboard:$NEW" --format '{{.Manifest.Digest}}')"
+          if [ "${b#sha256:}" != "$BDIG" ] || [ "${d#sha256:}" != "$DDIG" ]; then
+            echo "::error::the image digests do not match what GHCR serves for $NEW"
+            exit 1
+          fi
+
+      - name: Check out the tested commit and rewrite the pins again
+        run: |
+          set -euo pipefail
+          auth=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)
+          echo "::add-mask::$auth"
+          git init -q work
+          cd work
+          git config http.https://github.com/.extraheader "AUTHORIZATION: basic $auth"
+          git remote add origin "https://github.com/$GITHUB_REPOSITORY.git"
+          git fetch -q --depth=1 origin "$GITHUB_SHA"
+          git checkout -q --detach FETCH_HEAD
+          old="$(bash scripts/convex-repin.sh "$NEW" "$BDIG" "$DDIG" "$TAG" ${VER:+"$VER"})"
+          [[ "$old" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::could not read the old pin"; exit 1; }
+          changed="$(git diff --name-only)"
+          [ "$changed" = "docker-compose.stack.yml" ] \
+            || { echo "::error::the re-pin changed more than docker-compose.stack.yml: $changed"; exit 1; }
+          if [ -n "$VER" ]; then branch="convex-repin/npm-$VER"; else branch="convex-repin/$TAG"; fi
+          # Name the old pin by its release tag when it is recent enough to be listed.
+          old_tag="$(gh api "/repos/$UPSTREAM/releases?per_page=100" \
+            --jq ".[] | select(.tag_name | test(\"^precompiled-.*-${old:0:7}$\")) | .tag_name" | head -n1)"
+          [ -n "$old_tag" ] || old_tag="$old"
+          { echo "OLD=$old"; echo "OLD_TAG=$old_tag"; echo "BRANCH=$branch"; } >> "$GITHUB_ENV"
+
       - name: Open the re-pin PR
-        if: steps.prepare.outputs.proceed == 'true' && env.DRY_RUN != 'true'
-        env:
-          VER: ${{ steps.prepare.outputs.version }}
-          TAG: ${{ steps.prepare.outputs.tag }}
-          NEW: ${{ steps.prepare.outputs.new }}
-          OLD: ${{ steps.prepare.outputs.old }}
-          OLD_TAG: ${{ steps.prepare.outputs.old_tag }}
-          BRANCH: ${{ steps.prepare.outputs.branch }}
-          AHEAD_BY: ${{ steps.prepare.outputs.ahead_by }}
+        working-directory: work
         run: |
           set -euo pipefail
 
