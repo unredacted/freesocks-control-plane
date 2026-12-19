@@ -78,6 +78,12 @@ export const placementIsSolelyInMode = internalQuery({
 });
 
 /** Unique-index lookup by the backend's primary user id. */
+/** Whether a key has a fronted token (then its raw panel URL is never handed out). */
+export const hasSubToken = internalQuery({
+  args: { subscriptionId: v.id('subscriptions') },
+  handler: async (ctx, { subscriptionId }) => Boolean((await ctx.db.get(subscriptionId))?.subToken),
+});
+
 export const byBackendUserId = internalQuery({
   args: { backendUserId: v.string() },
   handler: (ctx, { backendUserId }) =>

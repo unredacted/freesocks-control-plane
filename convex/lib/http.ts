@@ -14,7 +14,8 @@ import { httpAction } from '../_generated/server';
 import { internal } from '../_generated/api';
 import type { Id } from '../_generated/dataModel';
 import { parseCookies, verifySignedValue } from './cookies';
-import { hmacSha256Hex, randomHex } from './crypto';
+import { randomHex } from './crypto';
+import { ipBucketHash } from './ipBucket';
 import { allowedPopHosts, evaluatePop, extractPopFields, REPLAY_TTL_MS } from './pop';
 import { POP_HOST_HEADER } from '../../src/shared/crypto/pop';
 
@@ -213,15 +214,14 @@ async function sessionPopOk(
 }
 
 /**
- * Hash a client IP into a stable rate-limit bucket subject. Never store or bucket
+ * Hash a client IP (IPv6: its /64) into a stable rate-limit bucket subject. Never store or bucket
  * on a raw IP (consistent with the audit-log posture); the salted HMAC keeps the
  * counter keyed without persisting the address. Throws if IP_HASH_SALT is unset
  * (fail closed, like every other IP-hash site).
  */
 export async function ipHashSubject(ip: string): Promise<string> {
-  const salt = process.env.IP_HASH_SALT;
-  if (!salt) throw new Error('IP_HASH_SALT must be set (bunx convex env set ...)');
-  return hmacSha256Hex(salt, ip);
+  // IPv6 counts by its /64 (lib/ipBucket.ts), never the full address.
+  return ipBucketHash(ip);
 }
 
 export function bearerToken(req: Request): string | null {

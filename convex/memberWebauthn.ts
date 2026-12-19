@@ -37,7 +37,8 @@ import type {
   RegistrationResponseJSON,
 } from '@simplewebauthn/server';
 import { isoBase64URL } from '@simplewebauthn/server/helpers';
-import { hmacSha256Hex, randomHex } from './lib/crypto';
+import { randomHex } from './lib/crypto';
+import { ipBucketHash } from './lib/ipBucket';
 import { passkeyChallenge } from '../src/shared/crypto/pop';
 import { signValue } from './lib/cookies';
 
@@ -65,9 +66,7 @@ function memberWebauthnConfig() {
 }
 
 async function ipHash(ip: string): Promise<string> {
-  const salt = process.env.IP_HASH_SALT;
-  if (!salt) throw new Error('IP_HASH_SALT must be set');
-  return hmacSha256Hex(salt, ip);
+  return ipBucketHash(ip);
 }
 
 // --- registration (add a passkey; authorized by the caller's member session) --

@@ -208,8 +208,9 @@ describe('account.regenerate saga', () => {
     const userId = await seedUser(t, tierId);
 
     const out = await t.action(internal.account.regenerate, { userId });
-    expect(out.subscriptionUrl).toBeTruthy();
-    expect(out.shortUuid).toBeTruthy();
+    // The key has a fronted token, so the raw panel URL and short id stay home.
+    expect(out.subscriptionUrl).toBe('');
+    expect(out.shortUuid).toBe('');
 
     await t.run(async (ctx) => {
       const subs = await ctx.db.query('subscriptions').collect();
@@ -909,7 +910,8 @@ describe('account.switchMode saga', () => {
     expect(res).toMatchObject({
       ok: true,
       mode: { id: 'privacy-reality' },
-      subscriptionUrl: 'https://panel.test/sub/oldshort',
+      // Fronted token: the raw panel URL is never handed out.
+      subscriptionUrl: '',
       oldSubscriptionDeletedAt: null,
     });
 
@@ -1038,7 +1040,8 @@ describe('account.switchMode saga', () => {
     expect(res).toMatchObject({
       ok: true,
       mode: { id: 'privacy-reality' },
-      subscriptionUrl: 'https://panel.test/sub/oldshort',
+      // Fronted token: the raw panel URL is never handed out.
+      subscriptionUrl: '',
       oldSubscriptionDeletedAt: null,
     });
     expect(
@@ -1872,7 +1875,8 @@ describe('account.switchServer', () => {
     expect(res).toMatchObject({
       ok: true,
       inPlace: true,
-      subscriptionUrl: 'https://panel.test/sub/oldshort',
+      // Fronted token: the raw panel URL is never handed out.
+      subscriptionUrl: '',
       oldSubscriptionDeletedAt: null,
     });
 
