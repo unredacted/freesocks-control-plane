@@ -233,7 +233,7 @@ export async function reconcile(ctx: ActionCtx): Promise<ReconcileReport> {
   // Hourly, not every tick: reading it starts a Node action.
   try {
     if (await ctx.runQuery(internal.edgeReconcileMutations.runtimeCheckDue, { now })) {
-      const info = await ctx.runAction(internal.edgeProviderOps.runtimeInfo, {});
+      const info = await ctx.runAction(internal.netOps.runtimeInfo, {});
       await ctx.runMutation(internal.edgeReconcileMutations.recordRuntime, {
         nodeVersion: info.nodeVersion,
       });

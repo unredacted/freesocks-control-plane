@@ -10,7 +10,7 @@
  * The DNS writer is an in-memory fake injected through the adapter's factory
  * seam, so these tests never load the Cloudflare SDK.
  */
-import { createServer, type Server } from 'node:http';
+import { startHttpRecorder, type HttpRecorder } from '../testing/httpRecorder';
 import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { errorBlob } from '../testing/mockFetch';
@@ -67,11 +67,7 @@ interface Call {
 }
 type Reply = { status: number; body?: unknown; contentType?: string };
 type Route = (call: Call, index: number) => Reply;
-interface Recorder {
-  calls: Call[];
-  base: string;
-  close: () => Promise<void>;
-}
+type Recorder = HttpRecorder;
 
 function fixture(name: string): unknown {
   const raw = JSON.parse(
@@ -82,54 +78,8 @@ function fixture(name: string): unknown {
   return rest;
 }
 
-async function startRecorder(route: Route): Promise<Recorder> {
-  const calls: Call[] = [];
-  const server: Server = createServer((req, res) => {
-    const chunks: Buffer[] = [];
-    req.on('data', (c: Buffer) => chunks.push(c));
-    req.on('end', () => {
-      const raw = Buffer.concat(chunks).toString('utf8');
-      const url = new URL(req.url ?? '/', 'http://recorder.invalid');
-      const query: Record<string, string> = {};
-      url.searchParams.forEach((v, k) => (query[k] = v));
-      const contentType = String(req.headers['content-type'] ?? '');
-      let body: unknown;
-      if (raw.length > 0) {
-        if (contentType.includes('json')) {
-          try {
-            body = JSON.parse(raw);
-          } catch {
-            body = raw;
-          }
-        } else if (contentType.includes('x-www-form-urlencoded')) {
-          body = Object.fromEntries(new URLSearchParams(raw).entries());
-        } else body = raw;
-      }
-      const call: Call = {
-        method: req.method ?? 'GET',
-        path: url.pathname,
-        query,
-        headers: req.headers as Record<string, string | undefined>,
-        body,
-      };
-      calls.push(call);
-      const reply = route(call, calls.length - 1);
-      const payload = reply.body === undefined ? '' : JSON.stringify(reply.body);
-      res.writeHead(reply.status, {
-        'content-type': reply.contentType ?? 'application/json',
-        'content-length': Buffer.byteLength(payload),
-      });
-      res.end(payload);
-    });
-  });
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-  const addr = server.address();
-  const port = typeof addr === 'object' && addr ? addr.port : 0;
-  return {
-    calls,
-    base: `http://127.0.0.1:${port}`,
-    close: () => new Promise<void>((resolve) => server.close(() => resolve())),
-  };
+function startRecorder(route: Route): Promise<Recorder> {
+  return startHttpRecorder(route);
 }
 
 // --- fixtures of our own -------------------------------------------------------------
@@ -316,7 +266,7 @@ afterEach(async () => {
 async function serve(route: Route = defaultReply): Promise<Recorder> {
   versionOff = false;
   rec = await startRecorder(route);
-  __setFastlyBasePath(rec.base);
+  __setFastlyBasePath(rec.base, rec.fetch);
   return rec;
 }
 

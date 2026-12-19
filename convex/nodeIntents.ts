@@ -2051,7 +2051,7 @@ export const reconcile = internalAction({
         if (!c.hostname) {
           // A name it had (its backend's zone was taken away) is withdrawn
           // first, through its own obligation: nothing FCP wrote stays behind.
-          const gone = await ctx.runAction(internal.nodeIntentOps.ensureOriginDns, f);
+          const gone = await ctx.runAction(internal.nodeIntentDnsOps.ensureOriginDns, f);
           if (gone.state === 'unresolved') {
             await stop('pending', 'servers.obligation_unresolved');
             return null;
@@ -2059,7 +2059,7 @@ export const reconcile = internalAction({
           await stop('blocked', 'servers.origin_hostname_missing');
           return null;
         }
-        const dns = await ctx.runAction(internal.nodeIntentOps.ensureOriginDns, f);
+        const dns = await ctx.runAction(internal.nodeIntentDnsOps.ensureOriginDns, f);
         if (dns.state === 'conflict') {
           await stop('blocked', 'servers.origin_name_taken');
           return null;

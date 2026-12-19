@@ -1,4 +1,3 @@
-'use node';
 /**
  * Gandi LiveDNS adapter: a DNS ACCOUNT only (`role: 'dns'`, `dnsOnly`).
  *

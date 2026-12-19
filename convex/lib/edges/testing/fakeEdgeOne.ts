@@ -1,4 +1,3 @@
-'use node';
 /**
  * Test helper: an in-memory Tencent Cloud account with EdgeOne zones, answering
  * the SDK client's actions with Tencent's own request and response shapes.

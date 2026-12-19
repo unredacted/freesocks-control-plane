@@ -184,7 +184,7 @@ every day (`.github/dependabot.yml`), so a Node release, security or not, reache
 day; GitHub's advisory database never covers the Node runtime, so no security update would.
 An end-of-life Node line gets no security releases, so `convex-release-watch.yml` fails from 90
 days before the overlay major's end (Node 24 ends 2028-04-30). The deploy entrypoint runs
-`bunx convex run relayProviderOps:runtimeInfo` before `convex deploy` (when the running
+`bunx convex run netOps:runtimeInfo` before `convex deploy` (when the running
 deployment already has it) and again after, and fails when the runtime is below the highest
 `engines.node` floor among the node-action dependencies (`scripts/node-floor.mjs`;
 `DEPLOY_SKIP_NODE_FLOOR=true` bypasses). The observed version is shown on the admin dashboard.

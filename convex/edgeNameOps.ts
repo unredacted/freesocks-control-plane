@@ -1,4 +1,3 @@
-'use node';
 /**
  * Names for load balancer addresses: the DNS calls (edgeNames.ts is the DB
  * half). One pass = claim (`edgeNames.begin`), read the name back from its
@@ -8,7 +7,7 @@
  * second blind create.
  */
 import { v } from 'convex/values';
-import { internalAction } from './_generated/server';
+import { netAction } from './lib/edges/netPort';
 import type { ActionCtx } from './_generated/server';
 import { internal } from './_generated/api';
 import type { Id } from './_generated/dataModel';
@@ -41,7 +40,7 @@ export function __setAddressNameDnsFactory(f: ClientFactory | null): void {
 }
 
 /** One pass over a name (by id), or for an address that wants one (by edge id). */
-export const work = internalAction({
+export const work = netAction({
   args: { nameId: v.optional(v.id('edgeNames')), edgeId: v.optional(v.id('edges')) },
   handler: async (ctx, a): Promise<string> => {
     const order: NameOrder = await ctx.runMutation(internal.edgeNames.begin, a);

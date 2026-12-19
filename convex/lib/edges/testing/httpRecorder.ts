@@ -3,11 +3,11 @@
  * Test helper: an in-process HTTP server that RECORDS every request and answers
  * from a routing function. Not a test file itself.
  *
- * Why a real socket rather than a `fetch` stub: the Fastly SDK talks through
- * superagent (node `http`), so a global `fetch` stub never sees its requests.
- * Pointing the SDK's base path at this recorder is the only way to observe what
- * the SDK actually puts on the wire (paths, query serialization, form vs JSON
- * bodies, headers) instead of what a hand-written mock agrees to pretend.
+ * Why a real socket rather than a `fetch` stub: the Fastly and EdgeOne clients
+ * are observed on the wire as an HTTP server sees them (paths, query
+ * serialization, form vs JSON bodies, headers), not as a hand-written mock
+ * agrees to pretend. They send through `fetch`; hand them `recorder.fetch`,
+ * which reaches this server over a real socket, through their test seam.
  *
  * `Reply.abort` destroys the connection without answering: that is how a lost
  * response / transport failure is simulated for an SDK with no retry, so a test
@@ -15,7 +15,7 @@
  *
  * Requires the node environment (`// @vitest-environment node`).
  */
-import { createServer, type Server } from 'node:http';
+import { createServer, request as httpRequest, type Server } from 'node:http';
 
 export interface RecordedCall {
   method: string;
@@ -46,6 +46,12 @@ export interface HttpRecorder {
   calls: RecordedCall[];
   /** `http://127.0.0.1:<port>`: the base path an SDK is pointed at. */
   base: string;
+  /**
+   * A `fetch` that sends to this recorder over a real socket (Node `http`), for
+   * code that talks through `fetch`: the suite's global `fetch` refuses the
+   * network, so pass this one in through the code's own test seam.
+   */
+  fetch: typeof fetch;
   /** Swap the routing function (e.g. for a second phase of one test). */
   route: (next: RecorderRoute) => void;
   close: () => Promise<void>;
@@ -109,9 +115,54 @@ export async function startHttpRecorder(initial: RecorderRoute): Promise<HttpRec
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   const addr = server.address();
   const port = typeof addr === 'object' && addr ? addr.port : 0;
+  const recorderFetch = ((input: RequestInfo | URL, init?: RequestInit) =>
+    new Promise<Response>((resolve, reject) => {
+      const url = new URL(input instanceof Request ? input.url : String(input));
+      const headers: Record<string, string> = {};
+      new Headers(init?.headers).forEach((v, k) => (headers[k] = v));
+      const body = typeof init?.body === 'string' ? init.body : undefined;
+      if (body !== undefined) headers['content-length'] = String(Buffer.byteLength(body));
+      const req = httpRequest(
+        {
+          host: url.hostname,
+          port: url.port,
+          path: url.pathname + url.search,
+          method: init?.method ?? 'GET',
+          headers,
+          signal: init?.signal ?? undefined,
+        },
+        (res) => {
+          const chunks: Buffer[] = [];
+          res.on('data', (c: Buffer) => chunks.push(c));
+          res.on('error', reject);
+          res.on('end', () => {
+            const out = new Headers();
+            for (const [k, v] of Object.entries(res.headers)) {
+              if (v !== undefined) out.set(k, Array.isArray(v) ? v.join(', ') : v);
+            }
+            const status = res.statusCode ?? 0;
+            resolve(
+              new Response(status === 204 || status === 304 ? null : Buffer.concat(chunks), {
+                status,
+                statusText: res.statusMessage,
+                headers: out,
+              }),
+            );
+          });
+        },
+      );
+      req.on('error', (err) => {
+        // As fetch does: an abort stays an AbortError, anything else is a TypeError.
+        if (err.name === 'AbortError') reject(err);
+        else reject(Object.assign(new TypeError('fetch failed'), { cause: err }));
+      });
+      if (body !== undefined) req.write(body);
+      req.end();
+    })) as typeof fetch;
   return {
     calls,
     base: `http://127.0.0.1:${port}`,
+    fetch: recorderFetch,
     route: (next) => {
       current = next;
     },

@@ -1,0 +1,8 @@
+{
+  "name": "querystring",
+  "version": "0.0.0-fcp",
+  "private": true,
+  "description": "FCP's stand-in for Node's querystring, so the Fastly SDK bundles for the Convex V8 isolate",
+  "main": "index.js",
+  "license": "AGPL-3.0-or-later"
+}

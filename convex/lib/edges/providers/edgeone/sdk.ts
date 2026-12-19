@@ -1,4 +1,3 @@
-'use node';
 /**
  * Typed, body-free wrapper over Tencent's official EdgeOne SDK
  * (`tencentcloud-sdk-nodejs-teo` 4.1.333 on `tencentcloud-sdk-nodejs-common`
@@ -18,19 +17,19 @@
  *  - No retries: the SDK makes one request per call and so does the wrapper,
  *    so an unknown outcome is resolved by discovery, never by a replayed create.
  *
+ * Transport: the SDK cannot load in the V8 isolate (it imports Node's
+ * `crypto`, `readline`, `node-fetch` and more), so requests go through
+ * ./fetchClient.ts, which signs with TC3 on Web Crypto and makes the same POST.
+ * Only the SDK's TYPES are used here (`import type`); nothing of it is bundled.
+ *
  * Pinned on purpose: the credentials are ALWAYS the account's own SecretId and
  * SecretKey (and the optional STS session token), never a credential chain;
- * the endpoint is the account's site's API host; and every client gets its own
- * `agent`, so the SDK never builds a proxy agent from the backend's
- * `http_proxy` variable. The SDK's node-fetch follows redirects; a TC3
- * signature is bound to the API host, so a redirected request is refused
- * wherever it lands. Tests point the real SDK at an in-process recorder
+ * the endpoint is the account's site's API host; no proxy variable is read; a
+ * redirect is never followed. Tests point the client at an in-process recorder
  * (`__setEdgeOneEndpoint`) or replace the whole API with a fake
  * (`__setEdgeOneApiFactory`).
  */
-import http from 'node:http';
-import https from 'node:https';
-import { teo } from 'tencentcloud-sdk-nodejs-teo';
+import type { teo } from 'tencentcloud-sdk-nodejs-teo';
 import type {
   AccelerationDomain,
   DnsRecord as TeoDnsRecord,
@@ -38,6 +37,7 @@ import type {
 } from 'tencentcloud-sdk-nodejs-teo/tencentcloud/services/teo/v20220901/teo_models';
 import { EdgeProviderError, refusalOf, toProviderError, withRefusal } from '../http';
 import type { EdgeOneConfig } from '../types';
+import { edgeOneFetchClient } from './fetchClient';
 
 /** The API host of each Tencent Cloud site: an account lives on one of them. */
 export const EDGEONE_API_HOSTS = {
@@ -396,8 +396,11 @@ export function dnsRecordOf(r: TeoDnsRecord): EdgeOneDnsRecord {
 
 /** Test seam: point the real SDK at an in-process recorder (`http://127.0.0.1:<port>`). */
 let endpointOverride: string | null = null;
-export function __setEdgeOneEndpoint(url: string | null): void {
+let fetchOverride: typeof fetch | undefined;
+/** Test seam: an in-process recorder's URL, with its `fetch` (the suite's own refuses the network). */
+export function __setEdgeOneEndpoint(url: string | null, fetchImpl?: typeof fetch): void {
   endpointOverride = url;
+  fetchOverride = url === null ? undefined : fetchImpl;
 }
 
 type ApiFactory = (cfg: EdgeOneConfig, diagnostic?: string) => EdgeOneApi;
@@ -417,22 +420,14 @@ export function edgeOneApiFor(cfg: EdgeOneConfig, diagnostic?: string): EdgeOneA
   return edgeOneSdkApi(cfg, diagnostic);
 }
 
-function sdkClient(cfg: EdgeOneConfig) {
+function sdkClient(cfg: EdgeOneConfig): EdgeOneSdkClient {
   const override = endpointOverride ? new URL(endpointOverride) : null;
-  const host = override ? override.host : EDGEONE_API_HOSTS[cfg.site ?? 'intl'];
-  const protocol = override ? `${override.protocol}//` : 'https://';
-  // Its own agent: the SDK builds a proxy agent from `http_proxy` only when none is given.
-  const agent = override?.protocol === 'http:' ? new http.Agent() : new https.Agent();
-  return new teo.v20220901.Client({
-    credential: {
-      secretId: cfg.secretId,
-      secretKey: cfg.secretKey,
-      ...(cfg.sessionToken ? { token: cfg.sessionToken } : {}),
-    },
-    profile: {
-      language: 'en-US',
-      httpProfile: { endpoint: host, protocol, reqTimeout: EDGEONE_TIMEOUT_S, agent },
-    },
+  return edgeOneFetchClient(cfg, {
+    host: override ? override.host : EDGEONE_API_HOSTS[cfg.site ?? 'intl'],
+    protocol: override ? `${override.protocol}//` : 'https://',
+    timeoutMs: EDGEONE_TIMEOUT_S * 1000,
+    language: 'en-US',
+    fetchImpl: fetchOverride,
   });
 }
 

@@ -463,7 +463,7 @@ export const advance = internalAction({
       }
       // 4. Origin DNS.
       step = 'dns';
-      const dns = await ctx.runAction(internal.nodeIntentOps.withdrawOriginDns, {
+      const dns = await ctx.runAction(internal.nodeIntentDnsOps.withdrawOriginDns, {
         intentId: c.intent._id,
       });
       if (dns.unresolved > 0) {

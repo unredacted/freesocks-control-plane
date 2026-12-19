@@ -1,4 +1,3 @@
-'use node';
 /**
  * Cloudflare L7 edge adapter.
  *
@@ -63,7 +62,7 @@ import type { DnsRecord } from './dns/types';
 import { addressFamily } from '../ip';
 import { isFirstLevelUnder } from '../hostname';
 import { checkCaa, type CaaLookup, type CaaRecord, type CaaVerdictKind } from '../caa';
-import { dnsCaaLookup } from './dns/caaLookup';
+import { netCaaLookup } from '../net';
 import {
   cfCall,
   cloudflareApi,
@@ -555,7 +554,7 @@ export async function cloudflareCaaPreflight(zone: string): Promise<{
   allowed: string[];
   decidedAt?: string;
 }> {
-  const lookup = caaLookupOverride ?? dnsCaaLookup;
+  const lookup = caaLookupOverride ?? netCaaLookup;
   // Every authority walks the same names: one lookup per name.
   const seen = new Map<string, Promise<CaaRecord[]>>();
   const once: CaaLookup = (name) => {

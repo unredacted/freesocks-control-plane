@@ -1,4 +1,3 @@
-'use node';
 /**
  * Typed, body-free wrapper over the official `fastly` JS SDK (16.1.0).
  *
@@ -20,12 +19,11 @@
  *    needs: an unknown outcome is resolved by discovery, never by a blind
  *    replay of an allocating POST.
  *
- * Residual risk, accepted and documented: superagent follows redirects by
- * default and the SDK exposes no way to set `redirects(0)`, so a 3xx from the
- * API host would replay the `Fastly-Key` header to wherever it points. The
- * base path is therefore pinned to the HTTPS API origin (`https://api.fastly.com`,
- * which never redirects) and overridden only by tests. If Fastly ever starts
- * redirecting an endpoint used here, that call moves to `providerFetch`.
+ * Transport: the SDK's own `callApi` (superagent) is replaced on every client
+ * by ./fetchTransport.ts, a `fetch` version with the same result and error
+ * shapes. It refuses redirects (superagent followed them, replaying
+ * `Fastly-Key`) and bodies over `MAX_RESPONSE_BYTES`, and it is what lets this
+ * SDK run in the V8 isolate (superagent needs `XMLHttpRequest` there).
  */
 import { z } from 'zod';
 import {
@@ -53,6 +51,7 @@ import {
   withRefusal,
 } from '../http';
 import type { FastlyConfig } from '../types';
+import { FastlyTransportError, useFetchTransport } from './fetchTransport';
 
 /** Activations read per page, and the most pages one listing reads (100 x 50 fronts). */
 const ACTIVATION_PAGE_SIZE = 100;
@@ -286,6 +285,17 @@ export function toFastlyError(
   secrets: string[] = [],
 ): EdgeProviderError {
   if (err instanceof EdgeProviderError) return err;
+  if (err instanceof FastlyTransportError) {
+    // Refused by the transport itself: no Fastly error body behind it.
+    return new EdgeProviderError(`fastly ${err.code} on ${step}`, {
+      provider: 'fastly',
+      step,
+      status: err.status,
+      code: err.code,
+      retryable: false,
+      timedOut: false,
+    });
+  }
   const e = (err ?? {}) as SdkRejection;
   const status =
     typeof e.status === 'number'
@@ -329,10 +339,15 @@ export function isFastlyNotFound(err: unknown): boolean {
 
 // --- client construction -------------------------------------------------------------
 
-/** Test seam: point the real SDK at an in-process recorder instead of the API host. */
+/**
+ * Test seam: point the real SDK at an in-process recorder instead of the API
+ * host, with the recorder's `fetch` (the suite's global `fetch` refuses the network).
+ */
 let basePathOverride: string | null = null;
-export function __setFastlyBasePath(url: string | null): void {
+let fetchOverride: typeof fetch | undefined;
+export function __setFastlyBasePath(url: string | null, fetchImpl?: typeof fetch): void {
   basePathOverride = url;
+  fetchOverride = url === null ? undefined : fetchImpl;
 }
 
 function rewritePlugin(base: string): FastlyPlugin {
@@ -356,6 +371,7 @@ function newClient(cfg: FastlyConfig, basePath: string | undefined, extra: Fastl
   client.authenticate(cfg.apiToken);
   const plugins = [...(base === FASTLY_API_ORIGIN ? [] : [rewritePlugin(base)]), ...extra];
   client.plugins = plugins.length > 0 ? plugins : null;
+  useFetchTransport(client, fetchOverride);
   return client;
 }
 

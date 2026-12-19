@@ -1,4 +1,3 @@
-'use node';
 /**
  * The one place a DNS client is chosen: by the DNS account's provider. Every
  * writer of FCP's DNS records (the Fastly and CloudFront fronts, origin names,

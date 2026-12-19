@@ -1,4 +1,3 @@
-'use node';
 /**
  * Tencent Cloud EdgeOne L7 (CDN) edge adapter: one hostname, one acceleration
  * domain in the operator's EdgeOne zone, in front of one WebSocket origin.
@@ -41,6 +40,7 @@
  * definite refusal), and the CAM action a refusal needed travels in the
  * refusal's words.
  */
+import { dnsClientForZone } from './dns/clients';
 import type {
   ChildResource,
   CredentialTestResult,
@@ -65,7 +65,7 @@ import { EdgeProviderError, credentialTestFailure, noteDiscoverError, refusedCre
 import { normalizeZoneName } from '../hostname';
 import { addressFamily } from '../ip';
 import { caaProbeName, checkCaa, type CaaLookup } from '../caa';
-import { dnsCaaLookup } from './dns/caaLookup';
+import { netCaaLookup } from '../net';
 import type { L7CertificateCode } from '../../../../src/shared/contracts/edgeCodes';
 import type { DnsClient, DnsRecord } from './dns/types';
 import { originPortDialable } from './capabilities';
@@ -102,8 +102,7 @@ async function dnsClientFor(cfg: EdgeOneConfig): Promise<DnsClient> {
   if (!dns)
     throw refusal('dns', 'dns_account_missing', 'the referenced DNS account is not resolved');
   if (dnsFactory) return await dnsFactory(dns);
-  const mod = await import('./dns/clients');
-  return mod.dnsClientForZone(dns);
+  return dnsClientForZone(dns);
 }
 
 let caaLookupOverride: CaaLookup | null = null;
@@ -397,7 +396,7 @@ async function caaPreflight(cfg: EdgeOneConfig): Promise<{
         name: caaProbeName(cfg.zoneName),
         certificateAuthority,
         validationMethod,
-        lookup: caaLookupOverride ?? dnsCaaLookup,
+        lookup: caaLookupOverride ?? netCaaLookup,
       }),
     );
   const forbidden = verdicts.filter((v) => v.verdict === 'forbids');

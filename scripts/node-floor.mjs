@@ -11,8 +11,9 @@
 //   bun scripts/node-floor.mjs --check v22.22.2   -> exit 0 if >= floor, else 1
 import { readFileSync } from 'node:fs';
 
-// Packages imported from "use node" action modules. Keep in sync with the
-// imports in convex/edgeProviderOps.ts (the probes run in the V8 isolate).
+// Packages imported from "use node" action modules, plus the ones that ran
+// there before they moved to the V8 isolate (kept: the floor stays at least as
+// strict as before). convex/runtimeDeps.test.ts lists what Node reaches today.
 const NODE_ACTION_DEPS = [
   '@scaleway/sdk-client',
   '@scaleway/sdk-lb',

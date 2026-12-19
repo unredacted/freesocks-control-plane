@@ -16,10 +16,10 @@
  * provisioning, and that no error text carries a secret, the origin address or
  * the fronted hostname.
  *
- * Node environment: the Fastly SDK talks through superagent (node `http`), so
- * its traffic is observed with an in-process recorder rather than a `fetch`
- * stub; the other five adapters are observed through the global `fetch` stub in
- * the same environment, which keeps every provider under one `-t` filter.
+ * Node environment: Fastly and EdgeOne traffic is observed with an in-process
+ * HTTP recorder (their `fetch` goes to it over a real socket) rather than a
+ * `fetch` stub; the other adapters are observed through the global `fetch` stub
+ * in the same environment, which keeps every provider under one `-t` filter.
  */
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { errorBlob, jsonRes, mockFetch, type Captured } from '../testing/mockFetch';
@@ -2006,7 +2006,7 @@ describe('wire contract: fastly', () => {
 
   async function serve(route = defaultReply): Promise<HttpRecorder> {
     rec = await startHttpRecorder(route);
-    __setFastlyBasePath(rec.base);
+    __setFastlyBasePath(rec.base, rec.fetch);
     // CAA is DNS, not HTTP: no record anywhere (the suite refuses real lookups).
     __setFastlyCaaLookup(async () => []);
     return rec;
@@ -2866,7 +2866,7 @@ describe('wire contract: edgeone', () => {
     // second (EdgeOne adds none) a record FCP writes and later deletes.
     const tencent = fakeEdgeOne({ zones: [zone] });
     rec = await startHttpRecorder(tencent.route);
-    __setEdgeOneEndpoint(rec.base);
+    __setEdgeOneEndpoint(rec.base, rec.fetch);
     __setEdgeOneCaaLookup(async () => []);
 
     expect((await edgeOneProvider.testCredentials(cfg)).ok).toBe(true);
@@ -2964,7 +2964,7 @@ describe('wire contract: edgeone', () => {
       }
       return reply;
     });
-    __setEdgeOneEndpoint(rec.base);
+    __setEdgeOneEndpoint(rec.base, rec.fetch);
     const step = edgeOneProvider.planProvision(cfg, spec, tpl)[0]!;
     const out = await edgeOneProvider.runStep(cfg, step, spec, tpl, { steps: [], resources: [] });
     expect(out).toMatchObject({ status: 'done', resources: [{ ownership: 'adopted' }] });
@@ -2981,7 +2981,7 @@ describe('wire contract: edgeone', () => {
       'UnauthorizedOperation.CamUnauthorized',
     );
     rec = await startHttpRecorder(tencent.route);
-    __setEdgeOneEndpoint(rec.base);
+    __setEdgeOneEndpoint(rec.base, rec.fetch);
     const e = await caught(() => edgeOneProvider.inventory(cfg));
     expect(e).toMatchObject({
       meta: { provider: 'edgeone', status: 403, code: 'permission_missing' },

@@ -14,6 +14,15 @@
  * The set is computed from source: every non-test file under convex/ (the
  * Convex CLI bundles each one as an entry point) plus every local file they
  * import, including src/shared.
+ *
+ * The `"use node"` runtime is a much bigger prize than the V8 isolate: a Node
+ * action shares one long-lived process with every other Node action and runs
+ * as the backend's user, so it can read the backend's own environment
+ * (INSTANCE_SECRET, the database URL) from /proc, read the data directory, run
+ * a shell and open raw sockets. A V8 action gets the deployment env vars and
+ * `fetch`, in a fresh context per call. So third-party code belongs in V8, and
+ * NODE_PACKAGES below is the second review point: each package that a
+ * `"use node"` module reaches must say why it is there.
  */
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { dirname, join, normalize, relative } from 'node:path';
@@ -42,7 +51,6 @@ const RUNTIME_PACKAGES: Record<string, string> = {
   '@scaleway/sdk-lb': 'Scaleway load-balancer edge provider adapter',
   cloudflare: 'Cloudflare DNS and fronting adapter',
   fastly: 'Fastly edge provider adapter',
-  'tencentcloud-sdk-nodejs-teo': 'EdgeOne edge provider adapter (TC3 signing)',
   globalping: 'Globalping probe measurements',
   tldts: 'registrable-domain parsing for country lists and SNI hunting',
   'naughty-words': 'filters generated edge address names',
@@ -83,10 +91,26 @@ function resolveLocal(from: string, spec: string): string | null {
   return null;
 }
 
-function bundledPackages(): Map<string, Set<string>> {
+/**
+ * package → why a `"use node"` module reaches it. Either it has to run next to a
+ * socket, or the entry names the Node module that still keeps it there (moving
+ * that module to V8 removes the entry). Keep reasons short and concrete.
+ */
+const NODE_PACKAGES: Record<string, string> = {
+  convex: 'the Convex runtime itself',
+  '@noble/curves':
+    'VLESS Encryption handshake inside the front check socket (lib/edges/frontCheck)',
+  '@noble/hashes':
+    'VLESS Encryption handshake inside the front check socket (lib/edges/frontCheck)',
+  '@noble/post-quantum': 'ML-KEM inside the front check socket (lib/edges/frontCheck)',
+};
+
+const isNodeEntry = (file: string) => /^\s*['"]use node['"]/.test(readFileSync(file, 'utf8'));
+
+function bundledPackages(only?: (entry: string) => boolean): Map<string, Set<string>> {
   const seen = new Set<string>();
   const packages = new Map<string, Set<string>>();
-  const queue = entryFiles(CONVEX);
+  const queue = only ? entryFiles(CONVEX).filter(only) : entryFiles(CONVEX);
   while (queue.length) {
     const file = queue.pop()!;
     if (seen.has(file)) continue;
@@ -95,6 +119,8 @@ function bundledPackages(): Map<string, Set<string>> {
       .replace(/\/\*[\s\S]*?\*\//g, '')
       .replace(/(^|[^:])\/\/.*$/gm, '$1');
     for (const m of src.matchAll(IMPORT)) {
+      // `import type` / `export type` are erased by the bundler: nothing runs.
+      if (/^\s*(?:import|export)\s+type\s/.test(m[0])) continue;
       const spec = m[1] ?? m[2] ?? m[3];
       if (spec.startsWith('.')) {
         const local = resolveLocal(file, spec);
@@ -123,6 +149,16 @@ describe('backend runtime dependencies', () => {
 
   test('the list has no stale entries', () => {
     expect(Object.keys(RUNTIME_PACKAGES).filter((p) => !found.has(p))).toEqual([]);
+  });
+
+  test('every package a "use node" module reaches says why it is in Node', () => {
+    const inNode = bundledPackages(isNodeEntry);
+    const unlisted = [...inNode.keys()]
+      .filter((p) => !(p in NODE_PACKAGES))
+      .map((p) => `${p} (from ${[...inNode.get(p)!].slice(0, 2).join(', ')})`);
+    expect(unlisted).toEqual([]);
+    // A package that left the Node runtime leaves this list too.
+    expect(Object.keys(NODE_PACKAGES).filter((p) => !inNode.has(p))).toEqual([]);
   });
 
   test('the scan sees the code it should', () => {

@@ -1,4 +1,3 @@
-'use node';
 /**
  * Gandi LiveDNS (API v5) as a `DnsClient`: a hand-rolled client on
  * `providerFetch` (no transport retries, redirects refused, bodies capped,
@@ -38,6 +37,7 @@
  * organization's domains and the LiveDNS permissions when it is created. The
  * legacy API key (`Authorization: Apikey`) is deprecated and is not accepted.
  */
+import { net } from '../../net';
 import { z } from 'zod';
 import { normalizeAddress } from '../../hosts';
 import { EdgeProviderError, providerFetch } from '../http';
@@ -147,15 +147,8 @@ export type NsLookup = (zone: string) => Promise<string[]>;
 
 /** Public NS of a zone; `[]` when it has none (no data / no such name). */
 export async function dnsNsLookup(zone: string): Promise<string[]> {
-  const { Resolver } = await import('node:dns/promises');
-  const resolver = new Resolver({ timeout: 4_000, tries: 2 });
-  try {
-    return await resolver.resolveNs(zone);
-  } catch (e) {
-    const code = (e as { code?: unknown }).code;
-    if (code === 'ENODATA' || code === 'ENOTFOUND') return [];
-    throw e;
-  }
+  // Runs in the Node runtime (convex/netOps.ts) through the network port.
+  return net().ns(zone);
 }
 
 let nsLookupOverride: NsLookup | null = null;

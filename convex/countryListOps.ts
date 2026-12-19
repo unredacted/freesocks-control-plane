@@ -1,4 +1,3 @@
-'use node';
 /**
  * Reading a country list into a version (docs/edges.md "Country lists"). One
  * path for both sources: a fetch (pinned to the addresses it checked,
@@ -6,8 +5,10 @@
  * hashed in its canonical form, compared with what the list already holds,
  * and only then staged and finished in countryLists.ts, which publishes it or
  * holds it for a person.
+ *
+ * Runs in the V8 isolate. Only the download needs Node (its DNS and HTTPS, to
+ * pin the address it checked): that is countryListFetch.ts, called here.
  */
-import { createHash } from 'node:crypto';
 import { v } from 'convex/values';
 import { internalAction, type ActionCtx } from './_generated/server';
 import { internal } from './_generated/api';
@@ -22,22 +23,37 @@ import {
   type ListFamily,
   type Spans,
 } from './lib/edges/lists/intervals';
-import { DEFAULT_DEPS, pinnedFetch, type PinnedFetchDeps } from './lib/edges/lists/pinnedFetch';
+import { sha256Hex } from './lib/crypto';
+import type { PinnedFetchResult } from './lib/edges/lists/pinnedFetch';
 
-const FETCH_MAX_BYTES = 16 * 1024 * 1024;
+/**
+ * Under Convex's 16 MiB limit on a function's return value, with room for the
+ * rest of the answer: the text crosses from countryListFetch.ts (Node) to here.
+ */
+const FETCH_MAX_BYTES = 15 * 1024 * 1024;
 const FETCH_TIMEOUT_MS = 20_000;
 /** Names written per staging mutation (each is a short row; a batch stays small). */
 const NAMES_PER_STAGE = 1_000;
 
 type Fetcher = (
   url: string,
-  opts: Parameters<typeof pinnedFetch>[1],
-) => ReturnType<typeof pinnedFetch>;
-const realFetch: Fetcher = (url, opts) => pinnedFetch(url, opts, DEFAULT_DEPS);
-let fetcher: Fetcher = realFetch;
+  opts: { etag?: string | null; lastModified?: string | null; maxBytes: number; timeoutMs: number },
+) => Promise<PinnedFetchResult>;
+/** The real download: the Node action in countryListFetch.ts. */
+function realFetch(ctx: ActionCtx): Fetcher {
+  return (url, opts) =>
+    ctx.runAction(internal.countryListFetch.download, {
+      url,
+      ...(opts.etag ? { etag: opts.etag } : {}),
+      ...(opts.lastModified ? { lastModified: opts.lastModified } : {}),
+      maxBytes: opts.maxBytes,
+      timeoutMs: opts.timeoutMs,
+    });
+}
+let fetcherOverride: Fetcher | null = null;
 /** Test seam: the source fetch (pinnedFetch.test.ts covers the real one against a TLS server). */
 export function __setListFetchForTests(f: Fetcher | null): void {
-  fetcher = f ?? realFetch;
+  fetcherOverride = f;
 }
 
 type VersionId = Id<'countryListVersions'>;
@@ -208,7 +224,7 @@ export const ingest = internalAction({
           await record('not_url', false, 'keep');
           return 'not_url';
         }
-        const r = await fetcher(c.source.url, {
+        const r = await (fetcherOverride ?? realFetch(ctx))(c.source.url, {
           etag: c.etag,
           lastModified: c.lastModified,
           maxBytes: FETCH_MAX_BYTES,
@@ -231,7 +247,7 @@ export const ingest = internalAction({
         };
       }
       const parsed = parseList(text);
-      const sha256 = createHash('sha256').update(canonicalText(parsed)).digest('hex');
+      const sha256 = await sha256Hex(canonicalText(parsed));
       if (sha256 === c.activeSha) {
         await record('unchanged', true, 'active', validators);
         return 'unchanged';
