@@ -868,8 +868,11 @@ no `GEOIP,LAN`, which would make Mihomo download a GeoIP database on first start
 Stash template's other DIRECT rules (download managers and torrent clients, other proxy apps,
 Cloudflare WARP, Apple push and location services) are gone: each sent that traffic out from
 the member's own address. Stash keeps refusing QUIC (UDP 443); apps retry over TCP, through
-the tunnel. A test holds every template to this. Apps that import links decide their own
-routing: a link carries no rules.
+the tunnel. The sing-box template's dashboard (Yacd, downloaded once by apps that serve
+`clash_api`) comes through the proxy group too: with `external_ui_download_detour: direct` the
+first start looked GitHub up with the device's own DNS and fetched it outside the tunnel. A
+test holds every template to this, and for sing-box checks every `detour` and `outbound` in
+the config. Apps that import links decide their own routing: a link carries no rules.
 
 **Who can use the app's local proxy.** Only the member's device: the Clash and Mihomo templates
 set `allow-lan: false` (their mixed, SOCKS and redirect ports answer on loopback only; open to

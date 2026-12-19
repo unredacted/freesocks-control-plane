@@ -85,7 +85,10 @@ export function singboxTemplate(dns: TemplateDns) {
         default_mode: 'rule',
         external_controller: '127.0.0.1:9090',
         external_ui_download_url: 'https://github.com/MetaCubeX/Yacd-meta/archive/gh-pages.zip',
-        external_ui_download_detour: 'direct',
+        // Through the tunnel like everything else: 'direct' looked GitHub up
+        // with the device's own DNS and fetched it outside the tunnel on the
+        // first start, in plain sight of the member's network.
+        external_ui_download_detour: GROUP,
       },
       // Neutral names (docs/privacy.md §5c): `cache.db` is sing-box's own default
       // file; a non-empty id keeps this profile's store apart from other profiles

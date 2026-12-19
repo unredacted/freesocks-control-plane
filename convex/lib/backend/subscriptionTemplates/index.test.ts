@@ -307,4 +307,28 @@ describe('what leaves the tunnel', () => {
       { outbound: 'direct', ip_is_private: true },
     ]);
   });
+
+  test('sing-box: nothing else in the template dials direct', () => {
+    // Every `detour` (DNS servers, the dashboard download, any later one) and
+    // every `outbound` anywhere in the config: only the private-address rule
+    // may name `direct`. The dashboard download once went direct, looking
+    // GitHub up with the device's DNS outside the tunnel.
+    const found: string[] = [];
+    const walk = (v: unknown, path: string) => {
+      if (Array.isArray(v)) v.forEach((x, i) => walk(x, `${path}[${i}]`));
+      else if (v && typeof v === 'object')
+        for (const [k, x] of Object.entries(v)) {
+          if (/(^|_)(detour|outbound)$/.test(k) && x === 'direct') found.push(`${path}.${k}`);
+          walk(x, `${path}.${k}`);
+        }
+    };
+    for (const viaNode of [false, true]) {
+      found.length = 0;
+      walk(singboxTemplate({ tunnel: '192.0.2.53', viaNode }), '');
+      expect(found, `viaNode ${viaNode}`).toEqual(['.route.rules[2].outbound']);
+    }
+    const ui = (SINGBOX_JSON as { experimental: { clash_api: Record<string, unknown> } })
+      .experimental.clash_api;
+    expect(ui.external_ui_download_detour).toBe(BACKEND_TEMPLATE_GROUP);
+  });
 });
