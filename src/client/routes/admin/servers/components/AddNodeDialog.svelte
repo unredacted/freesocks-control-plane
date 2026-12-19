@@ -261,7 +261,12 @@
   let acmeEmail = $state('');
   let emailTried = $state(false);
   const emailProblem = $derived(acmeEmailProblem(acmeEmail));
-  let enroll = $state<{ id: string; code: string; expiresAt: string } | null>(null);
+  let enroll = $state<{
+    id: string;
+    code: string;
+    expiresAt: string;
+    installer: { url: string; sha256: string } | null;
+  } | null>(null);
   let enrolling = $state(false);
   let enrollError = $state<string | null>(null);
   let now = $state(Date.now());
@@ -349,7 +354,9 @@
       : null,
   );
   const codeNow = $derived(codeView ? codeState(codeView, now) : null);
-  const command = $derived(enroll ? installCommand(runInput.fcpUrl, enroll.code) : '');
+  const command = $derived(
+    enroll ? installCommand(runInput.fcpUrl, enroll.code, enroll.installer) : '',
+  );
 
   async function mint() {
     if (!tokenInput || minting) return;

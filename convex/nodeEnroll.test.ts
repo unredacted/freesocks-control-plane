@@ -384,6 +384,52 @@ describe('the code view and retention', () => {
   });
 });
 
+describe('a separate node API origin', () => {
+  const NODES = 'https://nodes.fcp.example';
+  const viaNodeSite = { 'x-fcp-node-origin': '1' };
+
+  test('the exchange and the script answer only through it, and name it', async () => {
+    vi.stubEnv('FCP_NODE_API_ORIGIN', `${NODES}/`);
+    const s = await seed();
+    const { code } = await s.mint();
+    // Through the member-facing origin (no marker): refused, the code unspent.
+    const wrong = await s.exchange(code);
+    expect(wrong.status).toBe(421);
+    expect(await errorCode(wrong)).toBe('node_enroll.wrong_origin');
+    expect((await s.t.fetch('/install/node.sh')).status).toBe(421);
+    // Through the node site: answered, pointing the role at the node origin.
+    const ok = await s.t.fetch('/api/v1/node-enroll/exchange', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', ...viaNodeSite },
+      body: JSON.stringify({ code }),
+    });
+    expect(ok.status).toBe(200);
+    expect(((await ok.json()) as { vars: { fcp_api_url: string } }).vars.fcp_api_url).toBe(NODES);
+    const script = await s.t.fetch('/install/node.sh', { headers: viaNodeSite });
+    expect(await script.text()).toContain(`FCP_URL='${NODES}'`);
+  });
+
+  test("the code's answer carries the script's address and hash, matching what is served", async () => {
+    vi.stubEnv('FCP_NODE_API_ORIGIN', NODES);
+    const s = await seed();
+    const res = await s.admin('POST', 'nodes/enroll-codes', {
+      mode: 'privacy',
+      name: 'sin-direct-9',
+    });
+    const minted = (await res.json()) as { installer: { url: string; sha256: string } };
+    expect(minted.installer.url).toBe(`${NODES}/install/node.sh`);
+    const served = await (await s.t.fetch('/install/node.sh', { headers: viaNodeSite })).text();
+    expect(minted.installer.sha256).toBe(await sha256Hex(served));
+  });
+
+  test('an http origin off loopback is not used', async () => {
+    vi.stubEnv('FCP_NODE_API_ORIGIN', 'http://nodes.fcp.example');
+    const s = await seed();
+    const { code } = await s.mint();
+    expect((await s.exchange(code)).status).toBe(200);
+  });
+});
+
 describe('the installer script route', () => {
   test('serves the script for this FCP, not cached', async () => {
     const s = await seed();

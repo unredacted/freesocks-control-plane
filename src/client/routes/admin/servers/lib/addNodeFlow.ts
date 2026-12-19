@@ -223,8 +223,23 @@ export function stageProgress(stages: readonly OnlineStage[]): {
 export const installerAvailable = (release: { version: string; sha256: string }): boolean =>
   nodeRoleReleasePinned(release);
 
-/** The one line to run on the server (docs/servers.md "Installing a node with one line"). */
-export function installCommand(fcpUrl: string, code: string): string {
+/**
+ * The one line to run on the server (docs/servers.md "Installing a node with one
+ * line"). With the script's hash from FCP, the line downloads it, checks it,
+ * and only then runs it: whatever serves the script cannot swap what runs as
+ * root. Without one (FCP has no fixed origin), the plain pipe.
+ */
+export function installCommand(
+  fcpUrl: string,
+  code: string,
+  installer?: { url: string; sha256: string } | null,
+): string {
+  if (installer && /^[0-9a-f]{64}$/.test(installer.sha256))
+    return (
+      `curl -fsSL ${installer.url} -o fcp-node.sh && ` +
+      `echo '${installer.sha256}  fcp-node.sh' | sha256sum -c - && ` +
+      `sudo sh fcp-node.sh ${code}`
+    );
   return `curl -fsSL ${fcpUrl}/install/node.sh | sudo sh -s -- ${code}`;
 }
 

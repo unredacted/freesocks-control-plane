@@ -248,7 +248,12 @@
 		request_body {
 			max_size 1MB
 		}
-		reverse_proxy backend:3211
+		reverse_proxy backend:3211 {
+			# Only the node site below may say a request came through it
+			# (convex/httpNodeEnroll.ts NODE_ORIGIN_HEADER): never a client or a
+			# CDN in front of this one.
+			header_up -X-FCP-Node-Origin
+		}
 	}
 
 	# Never serve source maps from the public root (defense in depth; the prod
@@ -321,6 +326,24 @@
 #     A record so it never hits CT logs — defense-in-depth, never the lock.
 # (Convex serves the dashboard cross-origin to the API; if it loads but won't
 # connect after enabling, verify origin/CORS on your Convex version there.)
+#
+# The address nodes talk to FCP at, when the site above sits behind a CDN
+# (FCP_NODE_API_ORIGIN, a direct or tailnet name no CDN fronts). Only what the
+# node role and the one-line installer use; the marker tells FCP the request
+# came this way, so it never hands a node's token or script out through the CDN.
+# {$NODE_API_ADDRESS} {
+# 	header -Server
+# 	@node path /install/node.sh /api/v1/node-enroll/exchange /api/v1/admin/servers/*
+# 	handle @node {
+# 		request_body {
+# 			max_size 1MB
+# 		}
+# 		reverse_proxy backend:3211 {
+# 			header_up X-FCP-Node-Origin 1
+# 		}
+# 	}
+# 	respond 404
+# }
 #
 # {$CONVEX_DASHBOARD_ADDRESS} {
 # 	encode zstd gzip

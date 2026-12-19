@@ -1972,6 +1972,27 @@ role trades the code for its own token before anything else. This section is the
 FCP (`convex/nodeEnroll.ts`, `convex/lib/nodeInstaller.ts`) and the node role
 (ansible-role-freesocks, its local-run playbook).
 
+**When FCP has a fixed origin to render the script for** (`FCP_NODE_API_ORIGIN`, else the first
+`WEBAUTHN_ORIGIN`), the Add a node dialog shows a line that checks the script before running it:
+
+```
+curl -fsSL https://<fcp>/install/node.sh -o fcp-node.sh && echo '<sha256>  fcp-node.sh' | sha256sum -c - && sudo sh fcp-node.sh FSE-XXXX-XXXX
+```
+
+The hash comes in the code's mint answer (`installer: {url, sha256}`), so whatever serves the
+script cannot swap what runs as root. The script's body sits in a function called on its last
+line (a download cut short runs nothing), and FCP's origin in it must be `https://` (plain http
+only on loopback).
+
+**A node API origin apart from the member-facing one.** Where the member-facing origin sits
+behind a CDN, set `FCP_NODE_API_ORIGIN` to a direct or tailnet name no CDN fronts, and serve it
+with the Caddyfile's node site (commented example `{$NODE_API_ADDRESS}`: only the installer, the
+exchange and the Servers routes, with the `X-FCP-Node-Origin: 1` marker; the member-facing site
+strips that header). The script, the install line and the role's `fcp_api_url` then name the node
+origin, and the installer and the exchange refuse any request that did not come through it
+(`421 node_enroll.wrong_origin`), so a CDN can neither swap the script nor read the token the
+exchange hands out. Role calls with the node token then go to the node origin too.
+
 ### The enrollment code
 
 - **Shape.** `FSE-XXXX-XXXX`: 8 data characters of Crockford base32 (`0-9`, `A-Z` without `I`,
@@ -1993,7 +2014,8 @@ FCP (`convex/nodeEnroll.ts`, `convex/lib/nodeInstaller.ts`) and the node role
 `admin:servers:write` and an admin session (a bare token is refused `auth.forbidden`, as on
 Tokens: the token the code becomes needs an admin to be minted by). HPKE both legs, like the
 other Servers POSTs. Body `{mode, name, acmeEmail?, publicAddress?}`; answer
-`{id, code, expiresAt}` (ISO time). Refusals: `servers.manage_disabled`,
+`{id, code, expiresAt, installer}` (ISO time; `installer` is `{url, sha256}` of the script, or null
+when FCP has no fixed origin). Refusals: `servers.manage_disabled`,
 `servers.panel_not_set_up`, `servers.mode_unknown`, `validation` (name, email or address),
 `node_enroll.unavailable` (no pepper set). `GET {slug}/nodes/enroll-codes/{id}`
 (`admin:servers:read`) answers `{id, name, mode, state: 'waiting' | 'used' | 'expired',

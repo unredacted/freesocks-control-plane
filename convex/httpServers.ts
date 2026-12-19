@@ -18,6 +18,7 @@ import { httpAction } from './_generated/server';
 import type { ActionCtx } from './_generated/server';
 import type { Id } from './_generated/dataModel';
 import { internal } from './_generated/api';
+import { installerFingerprint } from './httpNodeEnroll';
 import {
   makeFail,
   nodeWithinBoundary,
@@ -607,13 +608,13 @@ const postHandler: Handler = async (ctx, parts, admin, body) => {
       return errorJson('auth.forbidden', 'Making an install code needs an admin session', 403);
     const w = parseWrite(NodeEnrollCodeRequest, body, {});
     if (!w.ok) return w.res;
-    return json(
-      await ctx.runAction(internal.nodeEnroll.mintCode, {
-        slug: a,
-        ...w.data,
-        adminUserId: admin.adminUserId,
-      }),
-    );
+    const minted = await ctx.runAction(internal.nodeEnroll.mintCode, {
+      slug: a,
+      ...w.data,
+      adminUserId: admin.adminUserId,
+    });
+    // The script's address and hash, so the command shown checks it before running it.
+    return json({ ...minted, installer: await installerFingerprint() });
   }
   // Set up FCP's "Let FCP manage this backend": both server switches on, audited
   // with the backend it was agreed for (setupFlow.consent). No backend call.
