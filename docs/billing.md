@@ -223,6 +223,16 @@ Gift codes are bearer credentials (anyone holding one can redeem it), so the
 reveal-once + sweep design keeps the plaintext out of long-term storage. The buyer
 manages their codes from the `GiftCodes` backend.
 
+**Refunds and chargebacks.** A web gift's codes carry their order
+(`redemptionCodes.purchasedByOrderId`, index `by_order`). A refund-class event for the paid
+order (the same events that audit `billing.refund_seen`) revokes every code of it that is still
+active (on a crypto rail only a refund of the payment that funded the order: a refunded extra
+payment on an overpaid invoice leaves the codes alone), clears an unseen reveal, and audits `billing.gift_codes_revoked` with the counts
+(`revoked`, `alreadyRedeemed`); a redeemed code's membership is left alone, like the buyer's own
+membership on a refund. A partial refund revokes them all too: an operator can mint replacements
+on Admin → Membership codes. A bot gift's codes are bound to no order (see "Telegram gift
+shop") and are not revoked.
+
 ## Telegram gift shop
 
 An optional Telegram bot (`convex/telegramBot.ts`) that sells **gift codes and
@@ -797,6 +807,8 @@ the balance frequently, and treat the account as expendable.
 - **Unredeemed / not-yet-paid:** nothing to do; the order expires.
 - **NOWPayments (non-custodial):** there is no processor-side refund button —
   refunds are sent manually from the org wallet. Build it into ops.
+- **Gift codes** a refunded web order bought are revoked automatically if still
+  unredeemed (see "Gift purchases").
 - **Already-granted membership:** downgrade via the lifecycle seam (admin tier
   change / `setMembership`); the audit log records it. In-app refund issuance is
   out of scope for v1.
