@@ -1983,6 +1983,41 @@ describe('billing gift codes', () => {
     expect(await revokedAudits()).toHaveLength(1);
   });
 
+  test("refunding a crypto invoice's EXTRA payment leaves the gift codes alone", async () => {
+    const t = convexTest(schema, modules);
+    const { userId, memberTierId } = await seedTiersAndUser(t);
+    await insertGiftOrder(t, userId, memberTierId, 'ref-gift-extra', 2);
+    const payload = {
+      payment_status: 'finished',
+      payment_id: 201,
+      order_id: 'ref-gift-extra',
+      ...FULL_AMOUNTS,
+    };
+    await t.action(internal.billing.ingestEvent, {
+      processor: 'nowpayments',
+      rawBody: JSON.stringify(payload),
+      signature: await signIpn(payload),
+    });
+    // The buyer paid the invoice a second time (payment 202); that one is refunded.
+    await t.mutation(internal.billing.applyEvent, {
+      processor: 'nowpayments',
+      orderRef: 'ref-gift-extra',
+      status: 'failed',
+      processorRef: '202',
+    });
+    const codes = await t.run((ctx) =>
+      ctx.db
+        .query('redemptionCodes')
+        .withIndex('by_purchaser', (q) => q.eq('purchasedByUserId', userId))
+        .collect(),
+    );
+    expect(codes.map((c) => c.status)).toEqual(['active', 'active']);
+    const audits = await t.run((ctx) => ctx.db.query('auditLog').collect());
+    expect(audits.some((a) => a.action === 'billing.gift_codes_revoked')).toBe(false);
+    // Still seen by the operator.
+    expect(audits.some((a) => a.action === 'billing.refund_seen')).toBe(true);
+  });
+
   test('a finished IPN mints codes for the buyer WITHOUT extending their own membership', async () => {
     const t = convexTest(schema, modules);
     const { userId, freeTierId, memberTierId } = await seedTiersAndUser(t);

@@ -226,7 +226,8 @@ manages their codes from the `GiftCodes` backend.
 **Refunds and chargebacks.** A web gift's codes carry their order
 (`redemptionCodes.purchasedByOrderId`, index `by_order`). A refund-class event for the paid
 order (the same events that audit `billing.refund_seen`) revokes every code of it that is still
-active, clears an unseen reveal, and audits `billing.gift_codes_revoked` with the counts
+active (on a crypto rail only a refund of the payment that funded the order: a refunded extra
+payment on an overpaid invoice leaves the codes alone), clears an unseen reveal, and audits `billing.gift_codes_revoked` with the counts
 (`revoked`, `alreadyRedeemed`); a redeemed code's membership is left alone, like the buyer's own
 membership on a refund. A partial refund revokes them all too: an operator can mint replacements
 on Admin → Membership codes. A bot gift's codes are bound to no order (see "Telegram gift

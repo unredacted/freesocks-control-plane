@@ -1130,7 +1130,14 @@ export const applyEvent = internalMutation({
         //    working (a stolen card's codes are resold within minutes; the
         //    dispute lands days later). Redeemed ones are counted for the
         //    operator, never undone here. The one-time reveal goes with them.
-        if (order.kind === 'gift') await revokeOrderGiftCodes(ctx, order);
+        //    Only a refund of the payment that FUNDED the order: a crypto
+        //    invoice can be paid twice (billing.overpayment_seen above), and a
+        //    refund of the extra payment leaves the funding one standing. Card
+        //    rails pay an order once, and their refund events name a charge or
+        //    refund id rather than the payment's, so any refund there counts.
+        const refundsFunding =
+          a.processor === 'stripe' || a.processor === 'paypal' || isSamePayment;
+        if (order.kind === 'gift' && refundsFunding) await revokeOrderGiftCodes(ctx, order);
         // 3. Referral rewards the refunded purchase triggered never vest (only
         //    pending/converted rows — an already-rewarded row stays, same
         //    not-auto-revoked posture as the membership). Anonymous orders have
