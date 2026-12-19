@@ -33,6 +33,12 @@ import { __setFrontIngressCheckForTests, __setOriginResolutionForTests } from '.
 import { verifyResolution } from './lib/backend/originDns';
 
 const modules = import.meta.glob('./**/*.*s');
+
+/** The held report's time, as the node page sends it with a decision. */
+async function heldAt(t: T, intentId: Id<'panelNodeIntents'>): Promise<string> {
+  const i = await t.run((ctx) => ctx.db.get(intentId));
+  return new Date(i!.pendingEndpoint!.at).toISOString();
+}
 type T = TestConvex<typeof schema>;
 
 beforeEach(() => {
@@ -1501,7 +1507,11 @@ describe("a front node's origin name", () => {
     expect(heldAudit.some((a) => a.action === 'servers.node.endpoint_held')).toBe(true);
     expect(heldAudit.some((a) => a.action === 'servers.node.drift')).toBe(false);
 
-    await t.mutation(internal.nodeIntents.decideEndpoint, { intentId, approve: true });
+    await t.mutation(internal.nodeIntents.decideEndpoint, {
+      intentId,
+      approve: true,
+      expectedAt: await heldAt(t, intentId),
+    });
     const after = await runIntent(t, intentId);
     expect(after.pendingEndpoint).toBeUndefined();
     expect(after.delivery.disposition).toBe('unavailable');

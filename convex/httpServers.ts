@@ -861,12 +861,13 @@ const postHandler: Handler = async (ctx, parts, admin, body) => {
     }
     // An address the role reported for this node, held for the admin (nodeIntents.decideEndpoint).
     if (verb === 'endpoint') {
-      if (typeof body.approve !== 'boolean')
-        return errorJson('validation', 'approve (true or false) is required', 400);
+      if (typeof body.approve !== 'boolean' || typeof body.expectedAt !== 'string')
+        return errorJson('validation', 'approve (true or false) and expectedAt are required', 400);
       return json(
         await ctx.runMutation(internal.nodeIntents.decideEndpoint, {
           intentId,
           approve: body.approve,
+          expectedAt: body.expectedAt,
           ...actorOf(admin),
         }),
       );

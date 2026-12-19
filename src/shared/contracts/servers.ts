@@ -717,7 +717,12 @@ export const NodeIntentView = z.object({
       managementPort: z.number(),
       publicV4: z.string().nullable(),
       publicV6: z.string().nullable(),
-      current: z.object({ managementAddress: z.string(), publicV4: z.string().nullable() }),
+      current: z.object({
+        managementAddress: z.string(),
+        managementPort: z.number(),
+        publicV4: z.string().nullable(),
+        publicV6: z.string().nullable(),
+      }),
       at: z.string(),
     })
     .nullable()

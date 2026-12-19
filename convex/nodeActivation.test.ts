@@ -32,6 +32,12 @@ import {
 import { gateOfNode } from './lib/edges/testing/reads';
 
 const modules = import.meta.glob('./**/*.*s');
+
+/** The held report's time, as the node page sends it with a decision. */
+async function heldAt(t: T, intentId: Id<'panelNodeIntents'>): Promise<string> {
+  const i = await t.run((ctx) => ctx.db.get(intentId));
+  return new Date(i!.pendingEndpoint!.at).toISOString();
+}
 type T = TestConvex<typeof schema>;
 
 beforeEach(() => {
@@ -994,6 +1000,7 @@ describe('activating a direct node', () => {
   test('retiring a node revokes its own token, never a token that acts for more', async () => {
     for (const shape of ['node', 'fleet'] as const) {
       const { t, serverId, intentId } = await seedLiveDirect();
+      let olderId: Id<'apiTokens'> | undefined;
       const tokenId = await t.run(async (ctx) => {
         const admin = await ctx.db.insert('adminUsers', {
           username: `minter-${shape}`,
@@ -1001,6 +1008,17 @@ describe('activating a direct node', () => {
           isActive: true,
           updatedAt: Date.now(),
         });
+        const older = await ctx.db.insert('apiTokens', {
+          name: 'older',
+          tokenHash: `hash-older-${shape}`,
+          tokenPrefix: 'fsv1_y',
+          createdByAdminId: admin,
+          scopes: ['admin:edges:register'],
+          subjectType: 'service',
+          edgeRegistration: { backendServerIds: [serverId], nodeNames: ['node-a'] },
+          updatedAt: Date.now(),
+        });
+        olderId = older;
         const id = await ctx.db.insert('apiTokens', {
           name: shape,
           tokenHash: `hash-${shape}`,
@@ -1023,17 +1041,27 @@ describe('activating a direct node', () => {
           createdAt: Date.now(),
           updatedAt: Date.now(),
         });
-        await ctx.db.patch(intentId, { retirementId: r, state: 'retiring', tokenId: id });
+        await ctx.db.patch(intentId, {
+          retirementId: r,
+          state: 'retiring',
+          tokenId: id,
+          // An older node token whose installer code was swept long ago.
+          ...(shape === 'node' ? { tokenIds: [older, id] } : {}),
+        });
         return id;
       });
       await t.mutation(internal.nodeIntents.markWiped, { intentId });
       const tok = (await t.run((ctx) => ctx.db.get(tokenId)))!;
       if (shape === 'node') expect(tok.revokedAt).toBeTypeOf('number');
       else expect(tok.revokedAt).toBeUndefined();
+      const older = (await t.run((ctx) => ctx.db.get(olderId!)))!;
+      // Kept on the node (tokenIds): revoked too. Not on the node: left alone.
+      if (shape === 'node') expect(older.revokedAt).toBeTypeOf('number');
+      else expect(older.revokedAt).toBeUndefined();
       const row = (await t.run((ctx) => ctx.db.query('auditLog').collect())).find(
         (a) => a.action === 'servers.node.retired',
       )!;
-      expect(row.payload).toMatchObject({ tokensRevoked: shape === 'node' ? 1 : 0 });
+      expect(row.payload).toMatchObject({ tokensRevoked: shape === 'node' ? 2 : 0 });
     }
   });
 
@@ -1054,12 +1082,27 @@ describe('activating a direct node', () => {
       });
     for (const v4 of ['10.0.0.5', '127.0.0.1', '169.254.169.254', '100.64.0.1'])
       await expect(report(v4)).rejects.toThrow(/public address/);
+    await report('203.0.113.13');
+    const seen = await heldAt(t, intentId);
+    // A later report replaces what the admin looked at: the old decision is refused.
+    await new Promise((r) => setTimeout(r, 5));
     await report('203.0.113.12');
+    await expect(
+      t.mutation(internal.nodeIntents.decideEndpoint, {
+        intentId,
+        approve: true,
+        expectedAt: seen,
+      }),
+    ).rejects.toThrow(/another address since/);
     const held = await settled(() => t.run((ctx) => ctx.db.get(intentId)));
     expect(held.pendingEndpoint?.publicIps.v4).toBe('203.0.113.12');
     expect(held.machineRevision).toBe(before.machineRevision);
     expect(held.observed.publicIps).toEqual(before.observed.publicIps);
-    await t.mutation(internal.nodeIntents.decideEndpoint, { intentId, approve: false });
+    await t.mutation(internal.nodeIntents.decideEndpoint, {
+      intentId,
+      approve: false,
+      expectedAt: await heldAt(t, intentId),
+    });
     const after = await settled(() => t.run((ctx) => ctx.db.get(intentId)));
     expect(after.pendingEndpoint).toBeUndefined();
     expect(after.delivery.disposition).toBe(before.delivery.disposition);
@@ -1070,7 +1113,11 @@ describe('activating a direct node', () => {
     expect(actions).not.toContain('servers.node.drift');
     // Nothing waits any more.
     await expect(
-      t.mutation(internal.nodeIntents.decideEndpoint, { intentId, approve: true }),
+      t.mutation(internal.nodeIntents.decideEndpoint, {
+        intentId,
+        approve: true,
+        expectedAt: new Date().toISOString(),
+      }),
     ).rejects.toThrow(/No new address/);
   });
 
@@ -1267,7 +1314,11 @@ describe('activating a direct node', () => {
     expect((await gateOf(t, serverId)).state).toBe('open');
     expect(panel.hosts[0]!.address).not.toBe('203.0.113.11');
 
-    await t.mutation(internal.nodeIntents.decideEndpoint, { intentId, approve: true });
+    await t.mutation(internal.nodeIntents.decideEndpoint, {
+      intentId,
+      approve: true,
+      expectedAt: await heldAt(t, intentId),
+    });
     const intent = await settled(() => t.run((ctx) => ctx.db.get(intentId)));
     expect(intent.delivery.disposition).toBe('unavailable');
     expect(intent.maintenance?.reason).toBe('drift');

@@ -361,6 +361,7 @@ export const enroll = internalMutation({
         desiredHash,
         generation: changed ? intent.generation + 1 : intent.generation,
         tokenId: a.tokenId,
+        ...(a.tokenId ? { tokenIds: withToken(intent.tokenIds, a.tokenId) } : {}),
         // A run that omits it keeps the last one reported.
         ...(machineName ? { machineName } : {}),
         // The takeover moves no endpoint (`takeoverMismatch`): what the role
@@ -464,6 +465,7 @@ export const enroll = internalMutation({
         },
         origin: { dns: 'none' },
         tokenId: a.tokenId,
+        ...(a.tokenId ? { tokenIds: [a.tokenId] } : {}),
         registeredAt: now,
         updatedAt: now,
       });
@@ -1056,6 +1058,14 @@ const settingsPatch = v.object({
  * old revisions left to commit.
  */
 
+/** The tokens a node reported with, the new one last, at most 20 (`tokenIds`). */
+function withToken(
+  ids: Id<'apiTokens'>[] | undefined,
+  tokenId: Id<'apiTokens'>,
+): Id<'apiTokens'>[] {
+  return [...(ids ?? []).filter((t) => t !== tokenId), tokenId].slice(-20);
+}
+
 /** Two held endpoints are the same report (the time aside). */
 function sameEndpoint(
   a: Intent['pendingEndpoint'],
@@ -1082,13 +1092,22 @@ export const decideEndpoint = internalMutation({
   args: {
     intentId: v.id('panelNodeIntents'),
     approve: v.boolean(),
+    /** When the report the admin looked at was held (the view's `pendingEndpoint.at`). */
+    expectedAt: v.string(),
     actorAdminId: v.optional(v.id('adminUsers')),
   },
-  handler: async (ctx, { intentId, approve, actorAdminId }) => {
+  handler: async (ctx, { intentId, approve, expectedAt, actorAdminId }) => {
     const intent = await ctx.db.get(intentId);
     if (!intent) return refuse('not_found', 'No such node');
     const p = intent.pendingEndpoint;
     if (!p) return refuse('servers.no_pending_endpoint', 'No new address is waiting for this node');
+    // The decision is about the report the admin saw: a later report that
+    // replaced it is never approved (or dropped) in its place.
+    if (new Date(p.at).toISOString() !== expectedAt)
+      refuse(
+        'servers.endpoint_changed',
+        'The node role reported another address since. Look at it again',
+      );
     if (intent.state === 'retiring' || intent.state === 'retired')
       refuse('servers.node_retiring', 'This node is being retired');
     const now = Date.now();
@@ -2907,7 +2926,7 @@ export const holdsView = internalQuery({
  * shared with other nodes is never touched here. Returns how many were revoked.
  */
 async function revokeNodeTokens(ctx: MutationCtx, intent: Intent, now: number): Promise<number> {
-  const ids = new Set<Id<'apiTokens'>>();
+  const ids = new Set<Id<'apiTokens'>>(intent.tokenIds ?? []);
   if (intent.tokenId) ids.add(intent.tokenId);
   for (const c of await ctx.db
     .query('nodeEnrollCodes')

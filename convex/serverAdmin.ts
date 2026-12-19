@@ -154,7 +154,9 @@ export const intentsView = internalQuery({
               publicV6: i.pendingEndpoint.publicIps.v6 ?? null,
               current: {
                 managementAddress: i.observed.management.address,
+                managementPort: i.observed.management.port,
                 publicV4: i.observed.publicIps.v4 ?? null,
+                publicV6: i.observed.publicIps.v6 ?? null,
               },
               at: new Date(i.pendingEndpoint.at).toISOString(),
             }

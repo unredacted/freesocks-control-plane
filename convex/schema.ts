@@ -5684,6 +5684,10 @@ export default defineSchema({
     ),
     retirementId: v.optional(v.id('panelRetirements')),
     tokenId: v.optional(v.id('apiTokens')),
+    // Every token the role has reported this node with (newest last, at most
+    // 20), so retirement revokes the node's own tokens even after the installer
+    // codes they came from were swept (nodeIntents.revokeNodeTokens).
+    tokenIds: v.optional(v.array(v.id('apiTokens'))),
     registeredAt: v.number(),
     updatedAt: v.number(),
   })

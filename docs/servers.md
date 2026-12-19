@@ -1819,7 +1819,10 @@ node's token, or the fleet token, must not move where members go. The rest of th
 taken; the new endpoint is kept as `pendingEndpoint` (audited `servers.node.endpoint_held`) and
 written nowhere: not the panel's node address, not the origin record, not the addresses. The node
 serves on where it was, and its page shows the reported address with **Approve the new address**
-and **Reject** (`POST {slug}/nodes/intents/{id}/endpoint {approve}`, `nodeIntents.decideEndpoint`,
+and **Reject**, listing every field the approval would change, old and new (`POST
+{slug}/nodes/intents/{id}/endpoint {approve, expectedAt}`, `nodeIntents.decideEndpoint`;
+`expectedAt` is the held report's time, so a report that replaced it since is never decided in
+its place: `servers.endpoint_changed`;
 audited `servers.node.endpoint_approved` / `_rejected`; nothing waiting is
 `servers.no_pending_endpoint`). A report back at the old address drops what was held; a rejected
 move that the role reports again is held again.
@@ -1835,8 +1838,9 @@ A node's public addresses must be public: a `PUT` whose `publicIps.v4` or `publi
 private, loopback, link-local or CGNAT is refused (`validation`), since fronts and FCP's checks
 dial them. (The management address may be private: panels reach nodes over a tailnet.)
 
-**A retired node's own tokens are revoked** when it reaches `retired`: the token its role last
-reported with and the tokens its installer codes were traded for, each only when it acts for this
+**A retired node's own tokens are revoked** when it reaches `retired`: every token its role
+reported with (kept on the node as `tokenIds`, the last 20, so a swept installer code does not
+hide one) and the tokens its installer codes were traded for, each only when it acts for this
 node alone (`admin:edges:register`, a boundary of this backend and this node name). The fleet
 token and a token shared with other nodes are left alone. The count is in the
 `servers.node.retired` audit row (`tokensRevoked`).
