@@ -97,6 +97,12 @@ captured session cookie from being replayed. Call it **CDN-blinding for sensitiv
   rollback schema while any records contain them. Expiry alone does not remove these
   fields. Keep invitation issuance and redemption paused until the enrollment checks
   are restored.
+- **Opening is counted before it runs.** The wrapper opens an envelope before the handler knows
+  who is calling, and opening costs the epoch key's seed read, a KEM keygen and a decapsulation.
+  Every open first counts against the per-IP `hpke.open` policy (default 300 a minute, generous
+  for carrier NAT; `throttleOpen` in `convex/lib/hpke.ts`), so junk envelopes from one address
+  cannot tie up the action pool or the seed store. A plaintext body is never counted, and a
+  request whose client address cannot be resolved is not counted either.
 - **The policy table decides, not the wrapper.** `SEALED_ROUTES` / `SEALED_PREFIXES` in
   `src/shared/crypto/envelope.ts` is the single source of truth for both the SPA seam and the
   server's `sealed()` wrapper; a wrapped `httpAction` with no entry passes plaintext straight
