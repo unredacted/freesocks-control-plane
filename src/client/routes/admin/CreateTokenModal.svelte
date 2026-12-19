@@ -7,7 +7,7 @@
   import { apiClient } from '../../lib/api';
   import { apiErrorMessage } from '../../lib/errors';
   import { CreateTokenResponse } from '../../../shared/contracts/tokens';
-  import { type ApiScope, SCOPE_GROUPS } from '../../../shared/contracts/scopes';
+  import { type ApiScope, SCOPE_GROUPS, tokenNeedsExpiry } from '../../../shared/contracts/scopes';
   import { createMutation } from '@tanstack/svelte-query';
   import { adminBackendServersQuery } from '../../lib/queries';
   import { toast } from 'svelte-sonner';
@@ -37,6 +37,10 @@
   // svelte-ignore state_referenced_locally -- deliberate mount-time snapshot of the prefill.
   let scopes = $state<Set<ApiScope>>(new Set(initialScopes));
   let expiry = $state<string>('none');
+  // A token with an admin scope (other than a node's register scope) expires
+  // within a year; the server refuses one without. 'No expiry' reads as 90 days.
+  const needsExpiry = $derived(tokenNeedsExpiry([...scopes]));
+  const chosenExpiry = $derived(needsExpiry && expiry === 'none' ? '90' : expiry);
 
   // The node role's token is confined to a boundary: the backend servers (and
   // optionally the node names) it may enroll and report nodes for.
@@ -84,11 +88,11 @@
   }
 
   const expiryLabel = $derived(
-    expiry === 'none'
+    chosenExpiry === 'none'
       ? 'No expiry'
-      : expiry === '30'
+      : chosenExpiry === '30'
         ? '30 days'
-        : expiry === '90'
+        : chosenExpiry === '90'
           ? '90 days'
           : '1 year',
   );
@@ -103,7 +107,13 @@
   const create = createMutation(() => ({
     mutationFn: () => {
       const expiresInDays =
-        expiry === 'none' ? null : expiry === '30' ? 30 : expiry === '90' ? 90 : 365;
+        chosenExpiry === 'none'
+          ? null
+          : chosenExpiry === '30'
+            ? 30
+            : chosenExpiry === '90'
+              ? 90
+              : 365;
       return apiClient.post(
         '/api/v1/admin/tokens',
         {
@@ -234,12 +244,19 @@
         <Select.Root type="single" bind:value={expiry}>
           <Select.Trigger class="w-full">{expiryLabel}</Select.Trigger>
           <Select.Content>
-            <Select.Item value="none">No expiry</Select.Item>
+            {#if !needsExpiry}
+              <Select.Item value="none">No expiry</Select.Item>
+            {/if}
             <Select.Item value="30">30 days</Select.Item>
             <Select.Item value="90">90 days</Select.Item>
             <Select.Item value="365">1 year</Select.Item>
           </Select.Content>
         </Select.Root>
+        {#if needsExpiry}
+          <p class="mt-1 text-xs text-muted-foreground">
+            A token with admin scopes expires within a year.
+          </p>
+        {/if}
       </div>
     </div>
 

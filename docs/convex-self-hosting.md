@@ -377,8 +377,11 @@ members to carry). On a fresh backend:
    ```
    This mints a scoped `fsv1_` token attributed to a synthetic, credential-less
    `automation` admin (a valid audit actor that can never sign in — it has no
-   passkey). Only `admin:*` scopes are allowed. It uses the same self-hosted admin
-   key as `seed:seedCutover`, so no browser/passkey is needed — and the HTTP
+   passkey). `admin:servers:write` registers rows (they start off) but cannot move,
+   activate or delete a backend, nor bind mode pools: a role run that binds pools
+   (`operation_mode=bootstrap` with `fcp_enabled`) needs `admin:servers:manage` too
+   (docs/servers.md § "Writes: the operations ledger"). Only `admin:*` scopes are
+   allowed. It uses the same self-hosted admin key as `seed:seedCutover`, so no browser/passkey is needed — and the HTTP
    `/api/v1/admin/tokens` route deliberately stays cookie-gated, so a leaked token
    can't mint another token over the public edge.
 7. **Verify** (§8), then point DNS at the reverse proxy and decommission the old stack.
