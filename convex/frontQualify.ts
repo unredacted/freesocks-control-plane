@@ -5,7 +5,7 @@
  * The session itself is a `"use node"` action (frontQualifyOps.ts) because it
  * speaks TLS, HTTP/2 and raw frames. Everything that reads or writes origin
  * state stays here, so the action remains one bounded outbound operation that
- * returns plain data — the same split probeOps.ts and edgeProviderOps.ts use.
+ * returns plain data — the same split edgeProviderOps.ts and probeSockets.ts use.
  *
  * Two functions:
  *  - `context` gathers the edge, its frozen intent, the listener's transport

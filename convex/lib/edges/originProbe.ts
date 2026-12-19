@@ -33,7 +33,7 @@ import type {
 } from '../../../src/shared/contracts/edgeProtocolIds';
 import { isPublicIpLiteral, addressFamily } from './ip';
 import type { OriginTransport } from './layers';
-import { isValidHostname } from './hostname';
+import { isValidHostname } from './hostnameSyntax';
 import { DEFAULT_UPGRADE_TOKEN } from './frontCheck/httpupgrade';
 
 export interface OriginProbeDeps {

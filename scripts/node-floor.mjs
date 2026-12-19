@@ -12,9 +12,8 @@
 import { readFileSync } from 'node:fs';
 
 // Packages imported from "use node" action modules. Keep in sync with the
-// imports in convex/edgeProviderOps.ts / convex/probeOps.ts.
+// imports in convex/edgeProviderOps.ts (the probes run in the V8 isolate).
 const NODE_ACTION_DEPS = [
-  'globalping',
   '@scaleway/sdk-client',
   '@scaleway/sdk-lb',
   '@scaleway/sdk-std',

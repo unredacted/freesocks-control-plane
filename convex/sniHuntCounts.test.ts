@@ -20,6 +20,7 @@ import schema from './schema';
 import { internal } from './_generated/api';
 import { signValue } from './lib/cookies';
 import { __setHuntDepsForTests, type HuntDeps } from './sniHuntOps';
+import { resolvePaced } from './lib/edges/sni/hunt/paced';
 import { SniHuntScopeView, usableCandidate } from '../src/shared/contracts/sni';
 
 const modules = import.meta.glob('./**/*.*s');
@@ -55,8 +56,17 @@ function deps() {
   const zone: Record<string, string[]> = { 'target.example.com': [TARGET_IP] };
   CERT.forEach((n, i) => (zone[n] ??= [`192.0.2.${20 + i}`]));
   const d: Partial<HuntDeps> = {
-    resolve4: async (n) => zone[n] ?? (n.endsWith('.example.net') ? ['192.0.2.99'] : []),
-    resolve6: async () => [],
+    resolveNames: (names, withV6, perSecond) =>
+      resolvePaced(
+        {
+          resolve4: async (n) => zone[n] ?? (n.endsWith('.example.net') ? ['192.0.2.99'] : []),
+          resolve6: async () => [],
+          sleep: async () => undefined,
+        },
+        names,
+        withV6,
+        perSecond,
+      ),
     lookup: async (n) => zone[n] ?? [],
     tlsInspect: async () => ({
       ok: true,

@@ -1,10 +1,11 @@
-'use node';
 /**
- * Reachability probe executor — the "use node" half (the Globalping SDK and
- * outbound fetches live here). One run per invocation: start the measurement,
- * poll until it finishes or the source's ceiling passes, then hand the results
- * to probes.finishRun. Nothing here reads or writes member data; the
- * target is one of FCP's own edge addresses.
+ * Reachability probe executor, in the V8 isolate: the Globalping SDK and the
+ * check-host and RIPE Atlas clients are fetch only. One run per invocation:
+ * start the measurement, poll until it finishes or the source's ceiling
+ * passes, then hand the results to probes.finishRun. The `internal` source is
+ * FCP's own host dialling the target, the one part that needs sockets
+ * (probeSockets.internalProbe, `"use node"`). Nothing here reads or writes
+ * member data; the target is one of FCP's own edge addresses.
  */
 import { v } from 'convex/values';
 import { internalAction } from './_generated/server';
@@ -28,7 +29,6 @@ import { saveGlobalpingReadings } from './lib/edges/probes/globalpingNote';
 import { countAllProbes, type CountryProbeCounts } from './lib/edges/probes/networks';
 import { checkhostNodes, checkhostPoll, checkhostStart } from './lib/edges/probes/checkhost';
 import { ripeAtlasPoll, ripeAtlasStart, type AtlasStarted } from './lib/edges/probes/ripeatlas';
-import { internalProbe, type InternalProbeDeps } from './lib/edges/probes/internal';
 import {
   shortError,
   type ProbeAddressKind,
@@ -52,16 +52,6 @@ let globalpingFactory: (token: string) => GlobalpingLike = (token) =>
 export function __setGlobalpingFactory(f: typeof globalpingFactory | null): void {
   globalpingFactory =
     f ?? ((token) => new Globalping({ auth: token || undefined }) as unknown as GlobalpingLike);
-}
-
-/**
- * Test seam: the internal probe's socket-level dependencies (TLS handshake,
- * TCP connect, resolver). The `tls-sni` shape check opens a real `node:tls`
- * socket, which a test must stub the way it stubs `fetch`.
- */
-let internalProbeDeps: Omit<InternalProbeDeps, 'fetchFn'> = {};
-export function __setInternalProbeDeps(deps: Omit<InternalProbeDeps, 'fetchFn'> | null): void {
-  internalProbeDeps = deps ?? {};
 }
 
 /**
@@ -147,7 +137,7 @@ export const execute = internalAction({
       switch (run.source) {
         case 'internal': {
           await ctx.runMutation(internal.probes.markRunning, { runId });
-          const r = await internalProbe({ fetchFn: fetch, ...internalProbeDeps }, target);
+          const r = await ctx.runAction(internal.probeSockets.internalProbe, { target });
           // FCP's own host has no route for this family (no IPv6 on the host):
           // it could not test the address, which is no evidence either way.
           if ('untested' in r) await fail(ctx, runId, r.untested);

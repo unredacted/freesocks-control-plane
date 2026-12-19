@@ -9932,8 +9932,13 @@ before deploying a build without them: set the switch off, then run
 returned `phase` and `cursor` until `done: true`: the measurements first, then the evidence). It
 deletes the twins and strips the new fields, so the older schema accepts what is left.
 
-The `"use node"` actions (provider SDKs, probes, the front qualification) run on the Node
-version baked into the self-hosted Convex backend image. The L7 adapters add `cloudflare` (the
+The `"use node"` actions (provider SDKs, the probes' and server-name checks' own sockets in
+`probeSockets.ts`, the front qualification) run on the Node version baked into the self-hosted
+Convex backend image. The probe and server-name executors themselves (`probeOps`,
+`sniQualifyOps`, `sniHuntOps`, `sniVantageOps`, `sniRouterChecks`, `sniTransportOps`) run in the
+V8 isolate: Globalping, check-host, RIPE Atlas, OONI and the list services are fetch only, and
+every answer is parsed there; they reach `probeSockets` with `ctx.runAction` for a lookup, a
+handshake, the internal probe or an X.509 check, with plain data both ways. The L7 adapters add `cloudflare` (the
 official TypeScript SDK, retries off) and `fastly` (the official JavaScript SDK behind a typed
 wrapper; it declares `superagent@^6`, which is deprecated along with its `formidable@1`, so
 `package.json` overrides `superagent` to the maintained 10.x line and `sdk.test.ts` pins that the

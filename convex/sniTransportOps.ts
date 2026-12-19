@@ -1,4 +1,3 @@
-'use node';
 /**
  * `POST sni/transports/manage` (docs/edges.md "A transport's names"). A dry run
  * resolves the transport's target the way qualification does (every answer
@@ -10,12 +9,15 @@
  * transport's names taken in), then, with finding names on, one read of the
  * target's certificate so suggestions arrive (`sniHuntOps.readCert`, the same
  * single handshake as its own route). Nothing reaches the backend here.
+ * Runs in the V8 isolate; the target's lookup is FCP's own resolver
+ * (probeSockets.ts).
  */
 import { v } from 'convex/values';
 import { internalAction } from './_generated/server';
 import { internal } from './_generated/api';
 import { suggestNetwork } from './lib/edges/sni/delivery';
-import { dialAddress } from './sniQualifyOps';
+import { dialAddress } from './lib/edges/dial';
+import { socketsOf } from './lib/edges/sockets';
 import { onNetworkOf } from './sniTransports';
 
 interface ManageDeps {
@@ -48,7 +50,7 @@ export const manage = internalAction({
         backendSlug: a.backendSlug,
         transportUuid: a.transportUuid,
       });
-      const at = await dialAddress(c.target.address, deps.lookup);
+      const at = await dialAddress(c.target.address, deps.lookup ?? socketsOf(ctx).lookup);
       const network = at.ok ? suggestNetwork(at.all, c.addresses, c.networks, onNetworkOf) : null;
       return {
         dryRun: true,

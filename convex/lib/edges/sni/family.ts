@@ -11,8 +11,11 @@
  * adding its replacement needs both on the backend at once.
  */
 import { normalizeName } from '../registration';
+import type { HandshakeResult } from './handshake';
 import { routerPortOf } from '../../backend/sniRouter';
 import { DISPLACE_PER_ROLLOUT } from './preferences';
+
+export type { HandshakeResult };
 
 /** Production Xray takes 1024 names on one transport (measured); this is the working cap. */
 export const PANEL_ALLOWLIST_MAX = 512;
@@ -60,19 +63,6 @@ export function judgeImport(
 }
 
 // --- qualification -------------------------------------------------------------------------------
-
-/** What one handshake against the family's target showed. */
-export interface HandshakeResult {
-  ok: boolean;
-  /** The chain verified for the presented name. */
-  authorized?: boolean;
-  protocol?: string | null;
-  alpn?: string | null;
-  /** A code word from the dialler: `timeout`, `refused`, `private_address`, `resolve_failed`... */
-  error?: string;
-  /** The DNS names on the presented certificate, when the caller asked for them. */
-  names?: string[];
-}
 
 export type QualificationCode =
   | 'q_timeout'

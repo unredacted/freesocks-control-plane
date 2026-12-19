@@ -1,9 +1,11 @@
-'use node';
 /**
- * Checks of server names from inside a country, the "use node" half: one
- * batch (one address, one country, a few names) against one source. The
- * Globalping SDK and X.509 parsing live here; everything that decides lives in
- * pure modules (lib/edges/probes/nameCheck.ts, lib/edges/sni/vantage.ts).
+ * Checks of server names from inside a country, the network half: one batch
+ * (one address, one country, a few names) against one source. Runs in the V8
+ * isolate (the Globalping SDK and the Atlas client are fetch only); FCP's own
+ * resolver, its handshake with a real site and the X.509 check of a
+ * certificate Atlas brought back are FCP's own sockets (probeSockets.ts,
+ * through lib/edges/sockets.ts). Everything that decides lives in pure modules
+ * (lib/edges/probes/nameCheck.ts, lib/edges/sni/vantage.ts).
  *
  * Every name of a batch is measured from the SAME vantages: Globalping reuses
  * the first measurement's probes (`locations` = its id), Atlas pins one probe
@@ -12,7 +14,6 @@
  * the address is FCP's own, the name is a public site's.
  */
 import { v } from 'convex/values';
-import { X509Certificate } from 'node:crypto';
 import Globalping from 'globalping';
 import { internalAction, type ActionCtx } from './_generated/server';
 import { internal } from './_generated/api';
@@ -25,10 +26,10 @@ import {
 } from './lib/edges/probes/globalping';
 import { saveGlobalpingReadings, saveNamePool } from './lib/edges/probes/globalpingNote';
 import { RIPE_ATLAS_BASE } from './lib/edges/probes/ripeatlas';
-import { resolvePublic } from './lib/edges/probes/internal';
+import { resolvePublic } from './lib/edges/dial';
+import { socketsOf, type Sockets } from './lib/edges/sockets';
 import { addressFamily } from './lib/edges/ip';
 import { normalizeAddress } from './lib/edges/hosts';
-import { tlsInspect } from './sniQualifyOps';
 import type { RealHostSkip } from '../src/shared/contracts/edgeCodes';
 import {
   atlasNameBody,
@@ -69,17 +70,36 @@ export function __setVantageGlobalpingFactory(f: typeof globalpingFactory | null
       }) as unknown as GlobalpingLike);
 }
 
-const x509Covers: CertCovers = (pem, name) => {
-  try {
-    return new X509Certificate(pem).checkHost(name) !== undefined;
-  } catch {
-    return null;
-  }
-};
-let certCovers: CertCovers = x509Covers;
+let certCoversOverride: CertCovers | null = null;
 /** Test seam: the leaf-certificate check (a fixture has no real chain). */
 export function __setVantageCertCovers(f: CertCovers | null): void {
-  certCovers = f ?? x509Covers;
+  certCoversOverride = f;
+}
+
+/**
+ * The leaf certificates of one Atlas answer, checked against the name in one
+ * call to FCP's X.509 (Node), so the pure parser can ask synchronously. A
+ * certificate already checked for the name in this batch (`seen`, across polls)
+ * is not sent again.
+ */
+async function certCoversFor(
+  net: Sockets,
+  body: unknown,
+  name: string,
+  seen: Map<string, boolean | null>,
+): Promise<CertCovers> {
+  if (certCoversOverride) return certCoversOverride;
+  const key = (pem: string) => `${name}\u0000${pem}`;
+  const fresh = [
+    ...new Set(
+      (Array.isArray(body) ? (body as Array<Record<string, unknown>>) : [])
+        .map((raw) => (Array.isArray(raw?.cert) ? raw.cert[0] : undefined))
+        .filter((pem): pem is string => typeof pem === 'string' && !seen.has(key(pem))),
+    ),
+  ];
+  const answers = await net.certCovers(fresh.map((pem) => ({ pem, name })));
+  fresh.forEach((pem, i) => seen.set(key(pem), answers[i] ?? null));
+  return (pem, n) => seen.get(`${n}\u0000${pem}`) ?? null;
 }
 
 interface Row {
@@ -113,20 +133,19 @@ export interface RealHostDeps {
   serves: (host: string, servername: string) => Promise<boolean>;
 }
 
-const defaultRealHostDeps: RealHostDeps = {
-  lookup: async (name, family) => {
-    const dns = await import('node:dns/promises');
-    return (await dns.lookup(name, { all: true, family, verbatim: true })).map((a) => a.address);
-  },
-  serves: async (host, servername) => {
-    const r = await tlsInspect({ host, port: REAL_HOST_PORT, servername });
-    return r.ok && r.authorized === true;
-  },
-};
-let realHostDeps: RealHostDeps = defaultRealHostDeps;
+function socketRealHostDeps(net: Sockets): RealHostDeps {
+  return {
+    lookup: (name, family) => net.lookup(name, family),
+    serves: async (host, servername) => {
+      const r = await net.inspect({ host, port: REAL_HOST_PORT, servername });
+      return r.ok && r.authorized === true;
+    },
+  };
+}
+let realHostOverrides: Partial<RealHostDeps> | null = null;
 /** Test seam: the resolver and FCP's own handshake. */
 export function __setRealHostDeps(d: Partial<RealHostDeps> | null): void {
-  realHostDeps = d ? { ...defaultRealHostDeps, ...d } : defaultRealHostDeps;
+  realHostOverrides = d;
 }
 
 /**
@@ -136,6 +155,7 @@ export function __setRealHostDeps(d: Partial<RealHostDeps> | null): void {
  * serves the name. Otherwise a skip code and nothing is dialled from the country.
  */
 export async function realSiteOf(
+  realHostDeps: RealHostDeps,
   name: string,
   family: 4 | 6,
   own: ReadonlySet<string>,
@@ -239,6 +259,7 @@ async function atlasJson(url: string, key: string, init: RequestInit = {}) {
 }
 
 async function runAtlas(
+  net: Sockets,
   rows: readonly Row[],
   c: { country: string; perCountryLimit: number },
   key: string,
@@ -272,6 +293,7 @@ async function runAtlas(
   const deadline = Date.now() + ATLAS_DEADLINE_MS;
   const pending = new Map(rows.map((r, i) => [r.id as string, { row: r, mid: Number(ids[i]) }]));
   const last = new Map<string, NameVantageResult[]>();
+  const covers = new Map<string, boolean | null>();
   while (pending.size > 0 && Date.now() < deadline) {
     await sleep(10_000);
     for (const [k, { row, mid }] of pending) {
@@ -279,7 +301,7 @@ async function runAtlas(
       if (!res.ok) continue;
       const results = parseAtlasNameResults(res.body, row.name, {
         asnByProbe,
-        certCovers,
+        certCovers: await certCoversFor(net, res.body, row.name, covers),
         redact: [row.address],
       });
       last.set(k, results);
@@ -324,6 +346,8 @@ export const executeBatch = internalAction({
     // once FCP's own host has found it (public, not ours) and seen it serve the
     // name; otherwise it is settled with the reason and nothing is dialled.
     const own = new Set(c.own);
+    const net = socketsOf(ctx);
+    const realHostDeps = { ...socketRealHostDeps(net), ...realHostOverrides };
     const dial: Row[] = [];
     const skipped: Settled['failed'] = [];
     for (const r of valid) {
@@ -336,7 +360,12 @@ export const executeBatch = internalAction({
         skipped.push({ id: r.id, error: 'gate_real_host' });
         continue;
       }
-      const site = await realSiteOf(r.name, addressFamily(r.address) === 'v6' ? 6 : 4, own);
+      const site = await realSiteOf(
+        realHostDeps,
+        r.name,
+        addressFamily(r.address) === 'v6' ? 6 : 4,
+        own,
+      );
       if (site.ok)
         dial.push({ ...r, address: site.address, port: REAL_HOST_PORT, realAddress: site.address });
       else skipped.push({ id: r.id, error: site.error });
@@ -349,7 +378,7 @@ export const executeBatch = internalAction({
           ? { done: [], failed: [] }
           : source === 'globalping'
             ? await runGlobalping(dial, c, c.secrets.globalpingToken, readings)
-            : await runAtlas(dial, c, c.secrets.ripeAtlasKey);
+            : await runAtlas(net, dial, c, c.secrets.ripeAtlasKey);
     } catch {
       // Service text is never stored: the run failed, that is all.
       settled = { done: [], failed: dial.map((r) => ({ id: r.id, error: 'source_error' })) };

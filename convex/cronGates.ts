@@ -84,7 +84,7 @@ async function gate(
   return { scheduled: false };
 }
 
-/** `sni-qualify`: TLS checks of due names (sniQualifyOps.run, Node). */
+/** `sni-qualify`: TLS checks of due names (sniQualifyOps.run; its handshakes in probeSockets, Node). */
 export const sniQualify = internalMutation({
   args: {},
   handler: (ctx): Promise<GateResult> =>
@@ -127,7 +127,7 @@ export const sniQualifyNow = internalMutation({
 const QUALIFY_NOW_TRIES = 10;
 const QUALIFY_NOW_WAIT_MS = 20_000;
 
-/** `sni-router`: cover-site routers' converts, reverts and through-node checks (sniRouterChecks.run, Node). */
+/** `sni-router`: cover-site routers' converts, reverts and through-node checks (sniRouterChecks.run; its handshakes in probeSockets, Node). */
 export const sniRouter = internalMutation({
   args: {},
   handler: (ctx): Promise<GateResult> =>
