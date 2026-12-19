@@ -4866,8 +4866,8 @@ confirmed for `edge.lists.staleDays` (30) is stale, and evidence never reads a s
 list or one with no version in use. A 304 on the validators of a version that waits confirms
 nothing.
 
-**Fetching** (`convex/countryListOps.ts` with `lib/edges/lists/pinnedFetch.ts`): https on 443, no
-user name, no redirects (enter the final address), 16 MiB, 20 seconds, `If-None-Match` /
+**Fetching** (the download in `convex/countryListFetch.ts`, the only part in the Node runtime, with `lib/edges/lists/pinnedFetch.ts`; parsing, hashing and staging run in the V8 isolate in `convex/countryListOps.ts`; 15 MiB keeps the text under Convex's 16 MiB limit on the value passed between them): https on 443, no
+user name, no redirects (enter the final address), 15 MiB, 20 seconds, `If-None-Match` /
 `If-Modified-Since`. The host is resolved **once** and every answer must be public; the
 connection's lookup then hands back only those checked answers, for a single address and for the
 list a dual-stack connect asks for, so a second resolution (a rebinding answer) never reaches a
@@ -9944,7 +9944,7 @@ Shield's TLS serving check. The adapters reach those through the network port
 can reach an adapter or a DNS client; tests answer the adapters through their own seams instead.
 The origin DNS writers of node intents are in `nodeIntentDnsOps.ts` (V8); the resolution and front
 ingress checks, which need sockets, stay in `nodeIntentOps.ts`. The front check's socket layer and
-the internal probe still start with `'use node';`, and `bun run convex:bundle-check` refuses an
+the internal probe and the country-list download (`countryListFetch.ts`) still start with `'use node';`, and `bun run convex:bundle-check` refuses an
 isolate import of a `"use node"` module (and a dynamic `import()` in isolate code) in CI. The
 Node version probe the deploy reads is `netOps:runtimeInfo`. `scripts/node-floor.mjs` derives the highest `engines.node`
 floor among those dependencies and `docker/deploy-entrypoint.sh` fails the deploy when the

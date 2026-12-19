@@ -106,8 +106,7 @@ const NODE_PACKAGES: Record<string, string> = {
   '@simplewebauthn/server': 'runs in V8; still in Node because webauthn.ts / memberWebauthn.ts are',
   '@aws-sdk/client-s3': 'runs in V8; still in Node because storage.ts is',
   globalping: 'runs in V8; still in Node because probeOps / sniHuntOps / sniVantageOps are',
-  tldts:
-    'runs in V8; still in Node through countryListOps (lib/edges/lists/parse) and the SNI hunt',
+  tldts: 'runs in V8; still in Node through sniHuntOps (lib/edges/sni/hunt/sources)',
   'naughty-words':
     'runs in V8; still in Node through edgeOriginProbeOps (lib/edges/hostname -> frontWords)',
   'wordlist-english':

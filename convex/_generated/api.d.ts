@@ -41,6 +41,7 @@ import type * as countryKeyCounts from "../countryKeyCounts.js";
 import type * as countryListEdges from "../countryListEdges.js";
 import type * as countryListFacts from "../countryListFacts.js";
 import type * as countryListFeeds from "../countryListFeeds.js";
+import type * as countryListFetch from "../countryListFetch.js";
 import type * as countryListOps from "../countryListOps.js";
 import type * as countryLists from "../countryLists.js";
 import type * as countryPreferences from "../countryPreferences.js";
@@ -590,6 +591,7 @@ declare const fullApi: ApiFromModules<{
   countryListEdges: typeof countryListEdges;
   countryListFacts: typeof countryListFacts;
   countryListFeeds: typeof countryListFeeds;
+  countryListFetch: typeof countryListFetch;
   countryListOps: typeof countryListOps;
   countryLists: typeof countryLists;
   countryPreferences: typeof countryPreferences;
