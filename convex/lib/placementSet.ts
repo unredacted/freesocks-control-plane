@@ -1,9 +1,10 @@
 /**
  * A key's whole group membership on a placement-capable backend (pure): the
  * group of its mode (`primary`, `subscriptions.backendPlacement`) and the
- * groups it also needs (`extras`, `subscriptions.backendExtraPlacements`): a
- * Hysteria key's REALITY backup group, so its subscription carries the node's
- * REALITY entry beside the Hysteria one (connectionModes.fallbackModeSlug).
+ * groups it also needs (`extras`, `subscriptions.backendExtraPlacements`): the
+ * group of its mode's backup mode (connectionModes.fallbackModeSlug), so its
+ * subscription carries that mode's entry beside its own. No built-in mode has a
+ * backup (one transport per mode); an admin's mode may.
  *
  * The two are always written and sent together: Remnawave REPLACES a key's
  * groups with what an update names, so a writer that knew only the primary

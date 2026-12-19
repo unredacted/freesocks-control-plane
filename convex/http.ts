@@ -18,6 +18,7 @@ import { api, internal } from './_generated/api';
 import { registerEdgeRoutes } from './httpEdges';
 import { appNoticeContent } from './appNotices';
 import { noteSubscriptionApp } from './appsSeen';
+import { countedConfigFetch, type ConfigFetchTrack } from './lib/configFetchHealth';
 import { bodyIsCacheable, cacheIsServable } from './lib/edges/sni/country';
 import { checkInfraUrl } from './lib/urlSafety';
 import { applyProfileSettings, type ProfileSettings } from './lib/profileSettings';
@@ -25,8 +26,9 @@ import { storedCountry, suggestionCountry, type CountryFields } from './lib/memb
 import { needsStoredCountry, nothingDue, planDelivery } from './lib/deliveryStamp';
 import { startAccountView } from './account';
 import { isOwnExit } from './lib/ownExits';
+import { relayReportMarkKey } from './lib/relayReportMark';
 import { registerServerRoutes } from './httpServers';
-import { hmacSha256Hex, timingSafeEqual } from './lib/crypto';
+import { timingSafeEqual } from './lib/crypto';
 import { sanitizeConnectionChoice, sanitizeConnectionEntry } from './edgeAttribution';
 import {
   deliverBody,
@@ -61,6 +63,7 @@ import {
 } from './lib/siteImage';
 import { detectedFromHeaders, sanitizeSubmitted } from './lib/issueTelemetry';
 import { isReportIssueReason } from '../src/shared/contracts/issueReasons';
+import { parseAccountDeleteRequest } from '../src/shared/contracts/accountDelete';
 import { sha256Hex } from './lib/crypto';
 import { requestWasSealed, sealed, sealedRequiredResponse } from './lib/hpke';
 import { readLiveEpoch } from './lib/hpkeServer';
@@ -1239,6 +1242,17 @@ http.route({
   }),
 });
 
+type CountedHandler = (ctx: ActionCtx, req: Request, track: ConfigFetchTrack) => Promise<Response>;
+
+/**
+ * The config routes, counted for the status page (lib/configFetchHealth.ts):
+ * a 5xx (a crash included) is a failure, a success is sampled, a 4xx is not
+ * counted. Aggregate counts per backend server only, never the token, the
+ * member or the caller. The route sets `track.server` once it knows the key.
+ */
+const countedHttpAction = (handler: CountedHandler) => httpAction(countedConfigFetch(handler));
+const countedSealed = (handler: CountedHandler) => sealed(countedConfigFetch(handler));
+
 // Raw subscription content (the actual proxy config) for manual setup. Fetched
 // server-side from the backend and returned over the SEALED reveal-leg channel
 // (the `GET /api/v1/subscription/content` REVEAL policy in
@@ -1246,10 +1260,11 @@ http.route({
 // x-fs-resp-eph header, PoP-bound), so a privacy-minded member can copy their
 // config by hand WITHOUT their proxy client pulling the subscription URL through
 // a CDN in plaintext — the alternative to the public S3 mirror that keeps the HPKE sealing.
+// Counted for the status page (countedSealed): what it answered, never who asked.
 http.route({
   path: '/api/v1/subscription/content',
   method: 'GET',
-  handler: sealed(async (ctx, req) => {
+  handler: countedSealed(async (ctx, req, track) => {
     const member = await resolveMember(ctx, req, 'subscription:read');
     if (!member) return errorJson('auth.unauthenticated', 'Authentication required', 401);
     // Per-user throttle: a live backend content fetch per request, no cache
@@ -1267,6 +1282,7 @@ http.route({
       userId: member.userId,
     });
     if (!sub) return errorJson('not_found', 'No active subscription', 404);
+    track.server = sub.backendServerId ?? null;
     try {
       // No client User-Agent: the panel's default link format (a browser's UA
       // could fetch the panel's HTML landing page instead of a configuration).
@@ -1294,21 +1310,25 @@ http.route({
         now: Date.now(),
       });
       // (No app notice here: this view asks for none, so `notice` never comes back.)
-      if (out.kind !== 'serve')
+      if (out.kind !== 'serve') {
+        track.refusal = out.kind === 'refuse' ? out.reason : 'app_notice';
         return errorJson(
           'delivery.unavailable',
           'This configuration is not available right now',
           503,
           { reason: out.kind === 'refuse' ? out.reason : 'app_notice' },
         );
+      }
       // Not a delivery stamp, but the account was handed these addresses
       // (their first exposure, convex/edgeTrust.ts).
-      if (out.render)
+      if (out.render || out.otherEdgeIds?.length)
         await ctx.runMutation(internal.edgeTrust.noteExposure, {
           subscriptionId: place.subscriptionId,
-          edgeIds: [out.render.primaryEdgeId, out.render.backupEdgeId].filter(
-            (x): x is Id<'edges'> => !!x,
-          ),
+          edgeIds: [
+            out.render?.primaryEdgeId,
+            out.render?.backupEdgeId,
+            ...(out.otherEdgeIds ?? []),
+          ].filter((x): x is Id<'edges'> => !!x),
         });
       return json({
         content: out.content,
@@ -1332,10 +1352,11 @@ http.route({
 // UA) absorbs the app's periodic re-polls. NOTE: this necessarily serves data-plane
 // config over the FCP edge in plaintext for evade users; privacy users never receive
 // this URL (the client hides it) and use the sealed /subscription/content copy path.
+// Every answer is counted for the status page (countedHttpAction).
 http.route({
   pathPrefix: '/api/v1/sub/',
   method: 'GET',
-  handler: httpAction(async (ctx, req) => {
+  handler: countedHttpAction(async (ctx, req, track) => {
     const token = lastPathSegment(req);
     if (!token) return errorJson('not_found', 'Not found', 404);
     // DoS hygiene: a lenient per-IP throttle (the cache absorbs normal polling; the
@@ -1409,6 +1430,7 @@ http.route({
     // The token left the key in between (a re-issue): as if never found.
     if (!dc) return notFound();
     const { sub, hints, lane } = dc;
+    track.server = sub.backendServerId ?? null;
 
     const now = Date.now();
     // Which app this is, as a coarse id, for the account page's line about
@@ -1431,7 +1453,7 @@ http.route({
     ): Promise<{ entry: T } | { refuse: string }> => {
       const guarded = await guardBody(ctx, entry.content, sub.backendServerId, dc.pins);
       if (guarded.kind === 'refuse') return { refuse: guarded.reason };
-      return { entry: { ...entry, content: finishMemberBody(guarded.content, dc.naming) } };
+      return { entry: { ...entry, content: finishMemberBody(guarded.content, dc.naming, ua) } };
     };
     // HWID headers are forwarded ONLY when device-limit enforcement is on
     // (Review B-F1): with the master toggle off FCP never sends a backend-side
@@ -1627,7 +1649,9 @@ http.route({
       };
       // Don't cache an hwid'd response — the next device (different hwid, same
       // UA) must reach the backend too, for its own registration + enforcement.
-      const cacheable = bodyIsCacheable(at.located.source, at.sensitive) && !placeholder;
+      // A bundle key's body short of a mode is not cached (`uncached`).
+      const cacheable =
+        bodyIsCacheable(at.located.source, at.sensitive) && !placeholder && !out.uncached;
       if (!hasHwid && cacheable) {
         await ctx.runMutation(internal.subscriptions.writeContentCache, {
           subscriptionId: sub._id,
@@ -1648,6 +1672,7 @@ http.route({
         render: renderSnapshot,
         deliveryRev: place.deliveryRev,
         lane,
+        ...(out.otherEdgeIds?.length ? { otherEdgeIds: out.otherEdgeIds } : {}),
       });
       // hwid'd → `private, no-store` (device-specific); otherwise public + Vary: UA.
       // An inferred country shaped this body: it is this member's, here, now.
@@ -2226,10 +2251,7 @@ http.route({
     // window, so a report either side of an aligned bucket edge cannot count
     // twice. The member id never reaches the mark row or the telemetry row.
     // No pepper configured → no key → the mutation fails CLOSED (weight 0).
-    const markPepper = process.env.EDGE_MARK_PEPPER || process.env.IP_HASH_SALT || '';
-    const markKey = markPepper
-      ? await hmacSha256Hex(markPepper, `relay-mark:${member.userId}`)
-      : null;
+    const markKey = await relayReportMarkKey(member.userId);
     const diagCfg = await ctx.runQuery(internal.issueReports.getConfig, {});
     const telemetry = sanitizeSubmitted(diagCfg, body.telemetry);
     // Same consent gate as switch-server: no consented payload, no header reads.
@@ -2323,6 +2345,66 @@ http.route({
     } catch (err) {
       return convexError(err);
     }
+  }),
+});
+
+// Delete the member's own account (convex/accountDeletion.ts, docs/privacy.md §
+// "Deleting an account"): the FCP account, the backend users, the S3 mirrors and
+// every row tied to it. As deliberate as rotating the account number: a member
+// session signed in within the last few minutes (never a token, so a delegated
+// token cannot delete the account it acts for), PoP-signed, a fixed confirm
+// string the SPA sends only after the member typed the confirm word, and an
+// explicit acknowledgement when a paid membership is still current. The account
+// is locked and signed out in this request; the backend work then runs (and is
+// retried) in the background, before any local row is removed.
+//
+// Intentionally UNSEALED (no envelope.ts policy entry; `sealed()` passes the
+// plaintext through): the body is the fixed confirm string and a boolean, the
+// answer `{ ok }` or an error code. Listed in convex/sealedRoutePolicy.test.ts.
+http.route({
+  path: '/api/v1/account/delete',
+  method: 'POST',
+  handler: sealed(async (ctx, req) => {
+    const member = await resolveMember(ctx, req, { recentSession: true });
+    if (!member?.sid) return recentMemberSessionRequired();
+    const rl = await ctx.runMutation(internal.rateLimits.enforce, {
+      policyKey: 'account.delete',
+      subject: member.userId,
+    });
+    if (!rl.allowed) {
+      return errorJson(
+        'rate_limit.exceeded',
+        'Too many attempts. Please wait and try again.',
+        429,
+        {
+          retryAfterMs: rl.retryAfterMs,
+        },
+      );
+    }
+    const parsed = parseAccountDeleteRequest(await readJson<unknown>(req));
+    if (!parsed) {
+      return errorJson('validation', 'Confirm the deletion to continue.', 400);
+    }
+    const result = await ctx.runMutation(internal.accountDeletion.request, {
+      userId: member.userId,
+      acknowledgePaidMembership: parsed.acknowledgePaidMembership,
+      requestId: newRequestId(),
+    });
+    if (!result.ok) {
+      if (result.code === 'account.delete_paid_membership') {
+        return errorJson(result.code, 'This account has a paid membership.', 409, {
+          membershipExpiresAt: result.membershipExpiresAt,
+        });
+      }
+      return errorJson('auth.unauthenticated', 'Authentication required', 401);
+    }
+    // Every session was deleted with the request; clear this browser's cookie too.
+    const cookie = buildSetCookie(MEMBER_COOKIE, '', {
+      maxAge: 0,
+      sameSite: 'Lax',
+      secure: secureCookies(),
+    });
+    return json({ ok: true }, 200, { 'set-cookie': cookie });
   }),
 });
 
@@ -4423,11 +4505,12 @@ http.route({
   handler: guard(async (ctx, req) => {
     const admin = await resolveAdmin(ctx, req, 'admin:servers:write');
     if (!admin) return ADMIN_UNAUTH();
-    const body = await readJson<{ rows?: unknown }>(req);
+    const body = await readJson<{ rows?: unknown; configFetch?: unknown }>(req);
     try {
       return json(
         await ctx.runMutation(internal.statusPage.setPageConfig, {
           rows: body.rows,
+          configFetch: body.configFetch,
           actorAdminId: admin.adminUserId,
         }),
       );
@@ -4864,6 +4947,7 @@ function pickModeFields(body: Record<string, unknown>) {
     'order',
     'makeDefault',
     'fallbackModeSlug',
+    'bundleModeSlugs',
   ]) {
     if (body[k] !== undefined) out[k] = body[k];
   }
@@ -4894,6 +4978,29 @@ http.route({
           family: typeof body.family === 'string' ? body.family : '',
           actorAdminId: admin.adminUserId,
         } as never),
+      );
+    } catch (err) {
+      return adminError(err);
+    }
+  }),
+});
+
+// Refresh a bundle mode's keys ("Automatic", convex/bundleKeys.ts): every key
+// gains a group of each member mode it lacks and its backend now offers.
+// Before the per-mode prefix routes so the path is never read as a mode slug.
+http.route({
+  path: '/api/v1/admin/connection-modes/refresh-bundle-keys',
+  method: 'POST',
+  handler: guard(async (ctx, req) => {
+    const admin = await resolveAdmin(ctx, req, 'admin:settings:write');
+    if (!admin) return ADMIN_UNAUTH();
+    const body = await readJson<Record<string, unknown>>(req);
+    try {
+      return json(
+        await ctx.runMutation(internal.bundleKeys.start, {
+          slug: typeof body.slug === 'string' ? body.slug : '',
+          actorAdminId: admin.adminUserId,
+        }),
       );
     } catch (err) {
       return adminError(err);

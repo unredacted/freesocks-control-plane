@@ -116,35 +116,26 @@ fresh() {
   adb shell appops set "$PKG" ACTIVATE_VPN allow
   adb shell pm grant "$PKG" android.permission.POST_NOTIFICATIONS 2>/dev/null || true
 }
-# delete_udp: the `· UDP` entry deleted from the app's list (its row's own
-# Delete, and the confirmation if one is asked). Only the app's updater,
-# fetching and parsing the raw config again, brings it back.
-delete_udp() {
+# delete_entries: every entry of the imported subscription deleted from the
+# app's list (More options > Delete configs, which removes what the group
+# shows, the selected `· UDP` entry included; a row's own Delete refuses the
+# selected entry, and a Hysteria key carries no other). Only the app's
+# updater, fetching and parsing the raw config again, brings them back.
+delete_entries() {
   sub_tab || return 1
-  scroll_top
-  # The app does not delete the selected entry (`· UDP`, from the connection
-  # check): another one is selected first.
   dump
-  tap_text '· Direct$' || { echo 'no · Direct entry to select'; return 1; }
+  tap_text '^More options$' || { echo 'no More options'; return 1; }
   sleep 1
-  local at i
-  for i in 1 2 3 4 5 6; do
-    dump
-    at=$(python3 "$DIR/ui.py" "$UI" row '· UDP$' Delete) && break
-    ((i == 6)) && { echo 'no Delete on the · UDP entry'; return 1; }
-    scroll_down
-  done
-  tap_at "$at"
-  # A confirmation comes only with the app's own setting for it (off by
-  # default). Its button says Delete too, as the row's icon describes itself:
-  # it is found by its visible text. The list below shows whether it went.
+  dump
+  tap_text '^Delete configs$' || { echo 'no Delete configs in the menu'; return 1; }
   sleep 2
   dump
-  if at=$(python3 "$DIR/ui.py" "$UI" label '^Delete$'); then
-    snap confirm-delete
-    tap_at "$at"
-    sleep 2
-  fi
+  snap confirm-delete
+  # The confirmation's own button.
+  local at
+  at=$(python3 "$DIR/ui.py" "$UI" label '^Delete$') || { echo 'no Delete confirmation'; return 1; }
+  tap_at "$at"
+  sleep 3
   local left="$HY_WORK/app-names-deleted.txt"
   names_on_screen "$left"
   ! grep -q '· UDP$' "$left" || { echo 'the · UDP entry is still listed'; return 1; }
@@ -177,12 +168,12 @@ adb logcat -v time 'com.v2ray.ang:V' 'AndroidRuntime:E' '*:S' >"$LOGCAT" 2>&1 </
 launch
 snap first-run
 
-# The raw config through the app's importer: every entry, `· UDP` and `· Direct`.
+# The raw config through the app's importer: every entry, the `· UDP` one among them.
 names="$HY_WORK/app-names.txt"
 import_sub "$HY_GOOD_URL"
 snap imported
 names_on_screen "$names"
-grep -q '· UDP$' "$names" && grep -q '· Direct$' "$names" && ok[rawImport]=true
+grep -q '· UDP$' "$names" && ok[rawImport]=true
 has_all_names "$names" && ok[import]=true
 
 before=$(carried node)
@@ -198,10 +189,10 @@ if start_udp && through_until 45 && carried_more "$before"; then
 fi
 stop_app
 
-# Refresh from the app's own menu: an entry deleted in the app comes back,
+# Refresh from the app's own menu: entries deleted in the app come back,
 # so the update fetched and parsed the raw config, and every entry is there.
 launch
-if delete_udp; then
+if delete_entries; then
   snap deleted
   dump
   if tap_text '^More options$'; then

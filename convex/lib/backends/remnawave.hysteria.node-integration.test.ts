@@ -1,7 +1,7 @@
 // @vitest-environment node
 /**
  * NODE-SIDE HYSTERIA: a live Remnawave backend WITH a backend-managed node
- * (remnawave/node 3.4.3, the Xray release the fleet runs) serving FCP's own
+ * (remnawave/node 3.4.6, the Xray release the fleet runs) serving FCP's own
  * Hysteria transport beside a REALITY one, and the node image's Xray as the
  * client (docker-compose.remnawave-node-test.yml). What the backend and engine
  * jobs cannot show without a node:

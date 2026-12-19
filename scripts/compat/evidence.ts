@@ -103,7 +103,7 @@ const checks = [
     ? ([
         [
           'rawImport',
-          'Hysteria import: the app took the raw config of a privacy-hysteria key through its own importer, with both the · UDP and the · Direct entries',
+          'Hysteria import: the app took the raw config of a privacy-hysteria key through its own importer, with its · UDP entry',
         ],
         [
           'udp',

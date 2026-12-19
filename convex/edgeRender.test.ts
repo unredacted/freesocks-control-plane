@@ -31,6 +31,7 @@ import { signValue } from './lib/cookies';
 import { DEFAULT_CENSORED_COUNTRIES } from './lib/censoredCountries';
 import { AUTO_GROUP_NAME } from '../src/shared/entryNames';
 import { __setSubscriptionClockForTests } from './lib/subscriptionEtag';
+import { askMlkemKeyShareInLinks } from './lib/realityKeyShares';
 
 const modules = import.meta.glob('./**/*.*s');
 
@@ -388,9 +389,12 @@ describe('edgeRender: fronted route (edge-required delivery)', () => {
     const res = await get(t);
     expect(res.status).toBe(200);
     // The backend's body, under the member-facing entry name (docs/servers.md
-    // "A direct node's addresses"): nothing else changes.
+    // "A direct node's addresses"), asking for the REALITY key share Mihomo's
+    // link import reads (lib/realityKeyShares.ts): nothing else changes.
     expect(await res.text()).toBe(
-      `${raw.slice(0, raw.indexOf('#'))}#${encodeURIComponent('FreeSocks · Direct')}`,
+      askMlkemKeyShareInLinks(
+        `${raw.slice(0, raw.indexOf('#'))}#${encodeURIComponent('FreeSocks · Direct')}`,
+      ).content,
     );
     const sub = (await t.run(async (ctx) => withBodies(ctx.db, await ctx.db.get(subId))))!;
     expect(sub.pinnedNode).toBe('node-nine');
@@ -424,7 +428,7 @@ describe('edgeRender: fronted route (edge-required delivery)', () => {
     const { t, subId } = await seed({ pinned: false });
     const first = await get(t);
     expect(first.status).toBe(200);
-    expect(await first.text()).toBe(placeholder);
+    expect(await first.text()).toBe(askMlkemKeyShareInLinks(placeholder).content);
     expect(first.headers.get('cache-control')).toBe('private, no-store');
     const sub = (await t.run(async (ctx) => withBodies(ctx.db, await ctx.db.get(subId))))!;
     expect(sub.pinnedNode).toBeUndefined();

@@ -66,6 +66,9 @@ export const RATE_LIMIT_DEFAULTS = {
   'account.refresh-membership': { max: 1, windowMs: 30_000, enabled: true },
   // Account-number rotation mints a fresh credential; throttle hard vs. churn.
   'account.rotate': { max: 5, windowMs: HOUR, enabled: true },
+  // Member account deletion (per member): one confirmation does it; the cap
+  // only stops a script hammering the route.
+  'account.delete': { max: 5, windowMs: HOUR, enabled: true },
   // Member issue reports (per member): enough for a genuinely bad day, low
   // enough that one frustrated user can't dominate the telemetry trends.
   'account.report-issue': { max: 5, windowMs: DAY, enabled: true },

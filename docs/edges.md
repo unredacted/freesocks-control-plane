@@ -942,9 +942,9 @@ dropped; its answer carries a code (`reality_refused`, `tls_failed`, `timeout`, 
 `reset`, `unreachable`, `egress_unreadable`, `config_refused`, `session_failed`).
 
 **Engines.** `convex/lib/edges/clientCheck/outbound.ts` turns the test link into each engine's
-outbound. sing-box runs for every combination it speaks; it reports 1.8.1 to a REALITY server
-and offers no ML-KEM key share, so it is the client that catches the refusals in
-`docs/client-compatibility.md` § "REALITY client versions". Xray runs too, and alone for XHTTP and for VLESS with its own encryption (sing-box
+outbound. sing-box runs for every combination it speaks; it reports 1.8.1 to a REALITY server,
+so it is the client that catches the version refusals in `docs/client-compatibility.md`
+§ "REALITY client versions" (it offers the ML-KEM key share, as every sing-box from v1.14.5 does). Xray runs too, and alone for XHTTP and for VLESS with its own encryption (sing-box
 speaks neither); Hysteria2 and TUIC are sing-box only. The service also holds **Mihomo** (the
 Clash family's engine, the official `metacubex/mihomo` image, digest pinned like the others),
 given VLESS and Trojan over TCP, WebSocket, HTTPUpgrade or gRPC as a Clash proxy with the
@@ -1400,7 +1400,7 @@ place leading edge entries (`… via …`) on 2026-11-05.
 
 🇨🇦 Example Port · Direct                       a node, dialled directly (Privacy, or a direct entry)
 🇨🇦 Example Port · Direct 2                     the next server name of the same place
-🇨🇦 Example Port · UDP                          the same node over Hysteria 2 (beside its Direct backup)
+🇨🇦 Example Port · UDP                          a node over Hysteria 2 (a Hysteria key's only entry)
 🇨🇦 Example Port via Example Town               a load balancer address (L4: REALITY, XHTTP)
 🇨🇦 Example Port via Example Town A · Domain    two addresses in one place get letters
 🇨🇦 Example Port via relay A                    an address whose location has no member-facing name
@@ -1470,7 +1470,7 @@ Domain` (the address's name, § "Names for load balancer addresses"), `· IPv4` 
 - **Direct.** A direct entry is `<flag> <place> · Direct`, then `Direct 2`, `Direct 3` for further
   server names. A UDP entry (Hysteria 2, TUIC: the link scheme, sing-box or Clash `type`, or Xray
   `protocol` says which) is `<flag> <place> · UDP`, then `UDP 2`, numbered among the UDP entries
-  only, so a Hysteria key's two entries read `· UDP` and `· Direct`. Both are numbered in the order the panel lists them (its Host order), so an app shows them
+  only, so a body with both kinds (a mode with a backup) reads `· UDP` and `· Direct`. Both are numbered in the order the panel lists them (its Host order), so an app shows them
   top to bottom (`docs/servers.md` § "A direct node's addresses"). The place is the backend
   instance's location label (its first comma segment); the flag is the country every node of the
   instance reports in the backend's node list (`backendNodeInventory.countryCode`; none when they
@@ -1481,6 +1481,14 @@ Domain` (the address's name, § "Names for load balancer addresses"), `· IPv4` 
 - **Groups.** The url-test group the renderer adds is `⚡ Auto (fastest)`; the backend's selector
   group takes the bare site name (`subscription.siteName`, `FreeSocks`). No entry carries the site
   name.
+- **Automatic (a bundle key, docs/auto-mode-design.md).** Each mode's slice is rendered at its own
+  node as above, then merged (`convex/lib/bundleMerge.ts`): every slice's entries, a repeated name
+  tagged `· <mode>`; each slice's own auto group kept as `⚡ <mode>`; the top group under the auto
+  group's name, a `fallback` over the modes' groups in the member's order for Mihomo / Clash
+  (checked at the modes' own URL and interval, `lazy`), a `urltest` over every entry for sing-box.
+  The first slice's document is the frame; its selectors list the top group, each mode's group
+  and every entry. The merged body is checked against every slice's origin and node addresses, a
+  refused slice's included.
 - **The title** apps show (`profile-title`) is `<site name> · <mode>`, `FreeSocks · Freedom
 XHTTP`: the member's connection mode by its family and leaf names (their choice; with none
   stored, the mode whose bound pool holds the key's placement, so a later change of the default
@@ -2375,12 +2383,13 @@ client version is Xray-core v26.3.27`), so every sing-box and Mihomo member is r
 minClientVer, maxClientVer}` in the plan. Each restriction is its own reason with the families
   it refuses (`reasons[] {cause, families}`), so a low minimum and a low maximum are both named
   with both fixes: `min_above` (`minClientVer` above what the family sends), `core_default` (no
-  `minClientVer` on v26.7.11 to v26.7.28), `max_below` (`maxClientVer` below it), `core_key_share`
-  (v26.9.8 on: sing-box, whatever the transport sets) and `core_unknown` (the node's version could
-  not be read and a core rule may hold: never "they get in" while it is unknown). It is a
+  `minClientVer` on v26.7.11 to v26.7.28), `max_below` (`maxClientVer` below it) and
+  `core_unknown` (the node's version could not be read and no `minClientVer` is set, so the
+  default minimum may hold: never "they get in" while it is unknown). `core_key_share` (v26.9.8
+  on: sing-box) is no longer given, since sing-box sends the key share from v1.14.5 (a verdict
+  stored before is rewritten by the next look). It is a
   warning: Front a node names it on the transport and in the review with each reason and
-  its fix (`"minClientVer": "1.8.1"`, or removing a low `maxClientVer`; for the key share, a node
-  on v26.7.28 or earlier, or another node for sing-box members), and the create goes on. The test
+  its fix (`"minClientVer": "1.8.1"`, or removing a low `maxClientVer`), and the create goes on. The test
   card reads it again when it is built (`testLinks[].realityClients`, null when every family
   gets in): a REALITY line that refuses them says why and to test with one of those clients;
   every other REALITY line says to try a sing-box or Mihomo client too. Once the node is
@@ -9923,8 +9932,13 @@ before deploying a build without them: set the switch off, then run
 returned `phase` and `cursor` until `done: true`: the measurements first, then the evidence). It
 deletes the twins and strips the new fields, so the older schema accepts what is left.
 
-The `"use node"` actions (provider SDKs, probes, the front qualification) run on the Node
-version baked into the self-hosted Convex backend image. The L7 adapters add `cloudflare` (the
+The `"use node"` actions (provider SDKs, the probes' and server-name checks' own sockets in
+`probeSockets.ts`, the front qualification) run on the Node version baked into the self-hosted
+Convex backend image. The probe and server-name executors themselves (`probeOps`,
+`sniQualifyOps`, `sniHuntOps`, `sniVantageOps`, `sniRouterChecks`, `sniTransportOps`) run in the
+V8 isolate: Globalping, check-host, RIPE Atlas, OONI and the list services are fetch only, and
+every answer is parsed there; they reach `probeSockets` with `ctx.runAction` for a lookup, a
+handshake, the internal probe or an X.509 check, with plain data both ways. The L7 adapters add `cloudflare` (the
 official TypeScript SDK, retries off) and `fastly` (the official JavaScript SDK behind a typed
 wrapper; it declares `superagent@^6`, which is deprecated along with its `formidable@1`, so
 `package.json` overrides `superagent` to the maintained 10.x line and `sdk.test.ts` pins that the

@@ -5,8 +5,10 @@
  * user count, or per-node number (the privacy posture, matching the GB-only
  * donation projection).
  *
- * Three inputs, all already collected: backendServers (healthcheck cron),
- * backendNodeInventory (per-node CPU load, for the load bands), and the
+ * Four inputs, all already collected: backendServers (healthcheck cron),
+ * backendNodeInventory (per-node CPU load, for the load bands), the config
+ * routes' outcome counters (lib/configFetchHealth.ts: whether members' apps can
+ * fetch their configuration, as a coarse state only), and the
  * operator-published `statusIncidents` table. The censorship availability
  * matrix lives in the `appSettings` `status.*` namespace (deliberately NOT in
  * SETTINGS_DEFAULTS — typed validation here, fail-safe resolve), edited from
@@ -18,7 +20,13 @@ import { collectLocationCapableServers } from './locations';
 import { healthFresh, healthOf } from './serverLoad';
 import { byFamilyThenOrder, resolveModeCatalog } from './connectionModes';
 import { resolveCensoredCountries } from './censoredCountries';
+import { withBundleCells } from './modeSuggestion';
 import { computeLocationLoad, HEALTH_FRESH_MS, type LoadBand } from './loadBands';
+import {
+  publicConfigFetchState,
+  resolveConfigFetchHealth,
+  type PublicConfigFetchState,
+} from './configFetchHealth';
 
 export type { LoadBand };
 
@@ -53,9 +61,19 @@ export interface StatusIncidentView {
   resolvedAt: number | null;
 }
 
+/** A location on the public page: plus whether its members' apps get their configuration. */
+export interface PublicStatusLocation extends StatusLocation {
+  configFetch: PublicConfigFetchState;
+}
+
 export interface PublicStatusPage {
   generatedAt: string;
-  locations: StatusLocation[];
+  /**
+   * Whether members' apps can fetch their configuration, over every config
+   * request (a coarse state, never a count; lib/configFetchHealth.ts).
+   */
+  configFetch: PublicConfigFetchState;
+  locations: PublicStatusLocation[];
   censorship: {
     modes: { id: string; label: string | null }[];
     rows: CensorshipRow[];
@@ -348,13 +366,17 @@ export function mergeCensorshipRows(
 }
 
 export async function resolvePublicStatusPage(db: DatabaseReader): Promise<PublicStatusPage> {
-  const [locations, cfg, incidents, catalog, censored] = await Promise.all([
+  const now = Date.now();
+  const [locations, cfg, incidents, catalog, censored, fetchHealth] = await Promise.all([
     resolveStatusLocations(db),
     resolveStatusConfig(db),
-    resolvePublicIncidents(db, Date.now()),
+    resolvePublicIncidents(db, now),
     resolveModeCatalog(db),
     resolveCensoredCountries(db),
+    resolveConfigFetchHealth(db, now),
   ]);
+  // States only: the counts behind them stay server-side (Admin → Status).
+  const fetchByCode = new Map(fetchHealth.locations.map((l) => [l.code, l.state]));
   // Columns = ENABLED catalog modes in display order (the old compiled-array
   // projection leaked deprecated/disabled columns). Cells stored for a
   // disabled mode survive in the config but are filtered from the public rows
@@ -363,14 +385,28 @@ export async function resolvePublicStatusPage(db: DatabaseReader): Promise<Publi
   const columns = catalog.modes.filter((m) => m.enabled).sort(byFamilyThenOrder(familyOrder));
   const columnIds = new Set(columns.map((m) => m.id));
   return {
-    generatedAt: new Date().toISOString(),
-    locations,
+    generatedAt: new Date(now).toISOString(),
+    configFetch: publicConfigFetchState(fetchHealth.state),
+    locations: locations.map((l) => ({
+      ...l,
+      configFetch: publicConfigFetchState(fetchByCode.get(l.code) ?? 'unknown'),
+    })),
     censorship: {
       modes: columns.map((m) => ({ id: m.id, label: m.label })),
       rows: listedCensorshipRows(cfg.censorshipRows, censored.codes).map((r) => ({
         ...r,
+        // A bundle's column ("Automatic") shows the best of its members' cells.
         cells: Object.fromEntries(
-          Object.entries(r.cells).filter(([modeId]) => columnIds.has(modeId)),
+          Object.entries(
+            withBundleCells(
+              r.cells,
+              // Only the members shown (enabled): a disabled one keeps its cell.
+              columns.map((m) => ({
+                id: m.id,
+                bundle: m.bundleModeSlugs.filter((id) => columnIds.has(id)),
+              })),
+            ),
+          ).filter(([modeId]) => columnIds.has(modeId)),
         ),
       })),
     },

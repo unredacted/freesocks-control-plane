@@ -1,17 +1,20 @@
 /**
- * Which nodes a key placed in two groups (a mode with a backup mode,
- * docs/backends.md "A key in two groups") may be pinned to, in order of
- * preference:
+ * Which nodes a key of a mode served beside a node's own (an extra mode: a
+ * Hysteria mode, or a mode with a backup mode, docs/backends.md "A key in two
+ * groups") may be pinned to, in order of preference:
  *  1. the nodes serving the key's own mode beside their own
- *     (nodeExtraModes.ts, state `serving`): the body carries both entries;
- *  2. while none does (its address is closed for a re-check), the nodes of the
- *     key's backup mode: the member keeps the backup's entry.
+ *     (nodeExtraModes.ts, state `serving`);
+ *  2. for a key also in a backup's group, while none does (its address is
+ *     closed for a re-check), the nodes of the backup mode: the member keeps
+ *     the backup's entry. A Hysteria key carries no backup (one transport per
+ *     mode), so this tier is empty for it.
  * Names are the intents' current names; the pinner adds the former ones.
  */
 import type { DatabaseReader } from '../_generated/server';
 import type { Doc } from '../_generated/dataModel';
 import { formerNamesByName } from './backend/nodeAliases';
 import { poolFromConfig } from './remnawavePlacement';
+import { isHysteriaMode } from '../../src/shared/hysteriaModes';
 
 export interface ExtraModeTiers {
   /** Nodes serving the key's own mode as an extra mode. */
@@ -20,7 +23,13 @@ export interface ExtraModeTiers {
   backup: string[];
 }
 
-/** Null for a key not in two groups, or whose own group is no mode's. */
+/**
+ * Null for a key whose own group is no mode's, or whose mode is neither a
+ * Hysteria mode nor one naming a backup mode: a key of a bundle ("Automatic",
+ * lib/bundleIssue.ts) is in several groups too, but each of its modes is
+ * served on its own nodes, never one beside another. The backup tier reads
+ * the key's other groups only when its mode names a backup.
+ */
 export async function extraModeTiersOf(
   db: DatabaseReader,
   sub: Pick<
@@ -29,7 +38,8 @@ export async function extraModeTiersOf(
   >,
 ): Promise<ExtraModeTiers | null> {
   const backendServerId = sub.backendServerId;
-  if (!backendServerId || !sub.backendPlacement || !sub.backendExtraPlacements?.length) return null;
+  if (!backendServerId || !sub.backendPlacement) return null;
+  const extras = sub.backendExtraPlacements ?? [];
   const rows = await db
     .query('modePlacements')
     .withIndex('by_backend', (q) => q.eq('backend', sub.backend))
@@ -38,8 +48,13 @@ export async function extraModeTiersOf(
     rows.find((r) => poolFromConfig(r.config).includes(placement))?.modeSlug;
   const slug = modeOf(sub.backendPlacement);
   if (!slug) return null;
+  const own = await db
+    .query('connectionModes')
+    .withIndex('by_slug', (q) => q.eq('slug', slug))
+    .unique();
+  if (!own?.fallbackModeSlug && !isHysteriaMode(slug)) return null;
   const backupModes = new Set(
-    sub.backendExtraPlacements.map(modeOf).filter((m): m is string => !!m),
+    own?.fallbackModeSlug ? extras.map(modeOf).filter((m): m is string => !!m) : [],
   );
   const intents = await db
     .query('panelNodeIntents')
@@ -69,9 +84,11 @@ export function preferredTier(
 }
 
 /**
- * Whether a two-group key gets only its backup's entry right now: no node
- * serves its mode, or the node it is pinned to does not (its address closed
- * for a re-check). The account view says so ("UDP unavailable right now").
+ * Whether a key of an extra mode is without its own mode's entry right now: no
+ * node serves its mode, or the node it is pinned to does not (its address
+ * closed for a re-check). A Hysteria key then has no entry to connect with; a
+ * key with a backup gets only the backup's. The account view says so ("UDP
+ * unavailable right now").
  */
 export async function extraModeDegradedOf(
   db: DatabaseReader,
@@ -99,9 +116,9 @@ async function pinnedNameOf(
 }
 
 /**
- * The nodes "Switch server" may move a two-group key's pin to: those of the
- * tier the pinner picks from, other than the key's pin. Null for a key not in
- * two groups (its group's node count decides).
+ * The nodes "Switch server" may move an extra-mode key's pin to: those of the
+ * tier the pinner picks from, other than the key's pin. Null for any other key
+ * (its group's node count decides).
  */
 export async function otherPinTargetsOf(
   db: DatabaseReader,

@@ -1,9 +1,11 @@
-'use node';
 /**
- * Admin passkey ceremonies (P6c): a "use node" action module because
- * @simplewebauthn/server needs Node (Buffer, node crypto). Ported from
- * providers/webauthn/server.ts + routes/api/admin/auth.ts. The data layer
- * (admins.ts) holds the queries/mutations; this file is just the ceremonies +
+ * Admin passkey ceremonies (P6c), in the default V8 runtime. Since v14
+ * @simplewebauthn/server verifies with Web Crypto and its own base64/CBOR
+ * helpers, so it needs no Node built-in. Keep it that way (no `Buffer`, no
+ * `node:` import): a `"use node"` action shares the backend's process and can
+ * read its secrets, a V8 action cannot (docs/convex-security.md).
+ * Ported from providers/webauthn/server.ts + routes/api/admin/auth.ts. The data
+ * layer (admins.ts) holds the queries/mutations; this file is just the ceremonies +
  * session mint. First-run BOOTSTRAP is gated by a constant-time
  * ADMIN_BOOTSTRAP_SECRET check and LOCKS FOREVER once any credential exists
  * (re-checked at both options and verify to close the TOCTOU window).
@@ -27,6 +29,7 @@ import type {
   PublicKeyCredentialRequestOptionsJSON,
   RegistrationResponseJSON,
 } from '@simplewebauthn/server';
+import { isoBase64URL } from '@simplewebauthn/server/helpers';
 import { hmacSha256Hex, randomHex, sha256Hex, timingSafeEqual } from './lib/crypto';
 import { passkeyChallenge } from '../src/shared/crypto/pop';
 import { signValue } from './lib/cookies';
@@ -146,7 +149,7 @@ export const registerBootstrapVerify = internalAction({
     await ctx.runMutation(internal.admins.bootstrapInsertCredential, {
       adminUserId: adminId,
       credentialId: cred.id,
-      publicKey: Buffer.from(cred.publicKey).toString('base64'),
+      publicKey: isoBase64URL.fromBuffer(cred.publicKey, 'base64'),
       counter: cred.counter,
       transports: JSON.stringify(cred.transports ?? []),
       deviceLabel: deviceLabel ?? 'unnamed',
@@ -272,7 +275,7 @@ export const authenticateVerify = internalAction({
       expectedRPID: rpId,
       credential: {
         id: credRow.credentialId,
-        publicKey: new Uint8Array(Buffer.from(credRow.publicKey, 'base64')),
+        publicKey: isoBase64URL.toBuffer(credRow.publicKey, 'base64'),
         counter: credRow.counter,
       },
     });
@@ -469,7 +472,7 @@ export const registerInviteVerify = internalAction({
       requestId,
       credential: {
         credentialId: cred.id,
-        publicKey: Buffer.from(cred.publicKey).toString('base64'),
+        publicKey: isoBase64URL.fromBuffer(cred.publicKey, 'base64'),
         counter: cred.counter,
         transports: JSON.stringify(cred.transports ?? []),
         deviceLabel: deviceLabel ?? 'unnamed',

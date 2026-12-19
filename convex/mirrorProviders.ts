@@ -4,9 +4,9 @@
  * scheme). A sibling of backendServers.ts: a variable-length pool of
  * secret-bearing rows.
  *
- * Every function here is INTERNAL. The actions in convex/storage.ts ("use node",
- * so they can't define queries) call `listActiveWithSecret` to get the providers
- * to upload to, and `anyActive` as the cheap issuance gate. The admin CMS reaches
+ * Every function here is INTERNAL. The actions in convex/storage.ts call
+ * `listActiveWithSecret` to get the providers to upload to, and `anyActive` as
+ * the cheap issuance gate. The admin CMS reaches
  * the *masked* CRUD (no secretAccessKey ever leaves the server) via the
  * admin-gated HTTP layer. Mirroring is ACTIVE iff ≥1 row is `isActive`.
  *
@@ -41,7 +41,7 @@ function checkProviderUrls(endpoint: string, publicUrl: string): void {
  * One active provider with its full credentials, shaped exactly like
  * storage.ts's `S3Provider` (structurally identical, so it passes straight into
  * uploadToProviders). Exported + used as the explicit handler return type so the
- * shape survives Convex's cross-module codegen into the "use node" storage actions.
+ * shape survives Convex's cross-module codegen into the storage actions.
  */
 export interface MirrorProvider {
   name: string;

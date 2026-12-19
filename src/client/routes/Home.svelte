@@ -35,6 +35,8 @@
   import { router } from '../stores/router.svelte';
   import { slide, fly, fade } from 'svelte/transition';
   import { onMount } from 'svelte';
+  import { toast } from 'svelte-sonner';
+  import { takeAccountDeletedFlag } from '../lib/accountDeletion';
   import Plus from '@lucide/svelte/icons/plus';
   import Heart from '@lucide/svelte/icons/heart';
   import Zap from '@lucide/svelte/icons/zap';
@@ -73,6 +75,12 @@
   let heroIdx = $state(0);
   let reducedMotion = $state(false);
   onMount(() => {
+    // Back from deleting an account (lib/accountDeletion.ts): say so once.
+    if (takeAccountDeletedFlag()) {
+      toast.success(t('account.deleteAccount.doneTitle'), {
+        description: t('account.deleteAccount.doneBody'),
+      });
+    }
     // A #threat-model deep link lands on the FAQ's threat tab.
     if (window.location.hash === `#${THREAT_MODEL_ID}`) homeFaq.tab = 'threat';
     reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;

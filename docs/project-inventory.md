@@ -194,14 +194,14 @@ report new issues via [`SECURITY.md`](../SECURITY.md).)
   (an "effective admin" = active + ≥1 passkey; neither op may drop that count to zero).
   Deactivation is enforced everywhere: `resolveAdmin` re-checks the bound admin's `isActive` on
   **every request** (and the login verify path refuses), so a disabled admin loses access
-  immediately rather than at session-TTL. `convex/webauthn.ts` (`"use node"`) + `convex/admins.ts`. **Live.**
+  immediately rather than at session-TTL. `convex/webauthn.ts` (V8 runtime) + `convex/admins.ts`. **Live.**
 - **Member passkeys (opt-in)**: a member can additionally register WebAuthn passkeys as a
   convenience login (`POST /api/v1/auth/passkey/authenticate/*` also mints the normal
   `fs_session`); the account number remains the ONLY recovery credential, so losing every
   passkey costs nothing. Separate member-scoped tables (`memberPasskeyCredentials` +
   challenge tables with their own retention sweeps) keep the realms isolated from admin
   WebAuthn; RP display name via `WEBAUTHN_RP_NAME_MEMBER`. `convex/memberWebauthn.ts`
-  (`"use node"`) + `convex/memberPasskeys.ts`; UI `PasskeyManager.svelte` (Account →
+  (V8 runtime) + `convex/memberPasskeys.ts`; UI `PasskeyManager.svelte` (Account →
   Security + sign-up). **Live.**
 - **`fsv1_` API tokens** (services): SHA-256-hashed, scoped (`SCOPE_GROUPS.member|admin` in
   `src/shared/contracts/scopes.ts`, incl. `admin:status:read`), optional expiry,
@@ -441,7 +441,11 @@ report new issues via [`SECURITY.md`](../SECURITY.md).)
   in the `status.*` namespace), and **operator-published incidents** (`statusIncidents` table,
   location-scoped, public for 30 days post-resolution). All data reuses the existing
   healthcheck cron signals (`lastHealthOkAt`, `fleetStats`, the per-node CPU load in
-  `backendNodeInventory`); nothing new is probed. Public + per-IP rate-limited
+  `backendNodeInventory`); nothing new is probed. Plus whether apps get their
+  configuration (`configFetch`, overall and per location: the subscription and copy
+  routes' answers, counted in sharded five-minute `configFetchBuckets`, graded by
+  admin-set thresholds; states only in public, counts on Admin → Status;
+  `convex/lib/configFetchHealth.ts`, docs/backends.md). Public + per-IP rate-limited
   (`status.fetch` policy). The member surfaces link in: the site header and footer
   link to `/status`, and the Access Pass shows the key's **node label + load band** and
   deep-links to `/status#loc-<code>` (`account.getNodeStatus` gained `load`); the
@@ -497,6 +501,20 @@ report new issues via [`SECURITY.md`](../SECURITY.md).)
   (ownership-checked against their own key, confirmation-gated, rate-limited via the
   `account.device-revoke` policy) instead of the nuclear full-key regenerate. Remnawave only
   (Outline has no device concept → typed 409). **Live.**
+- **Member account deletion** (`convex/accountDeletion.ts` + `POST /api/v1/account/delete`,
+  contract `AccountDeleteRequest` / `AccountDeleteResponse` in `src/shared/contracts/account.ts`):
+  the member deletes their own account from Account -> Security (typed confirm word in their
+  language, a member session signed in within the last few minutes, never a token; a current
+  paid membership needs an explicit acknowledgement, else 409 `account.delete_paid_membership`;
+  rate-limited via the `account.delete` policy). The request locks the account (status
+  `deleted`, every session and user token deleted, every key's `subToken` cleared); then the
+  backend users and S3 mirrors go through `deleteSubscriptionEverywhere` BEFORE any local row
+  (retried with backoff, abandoned and audited after `DELETE_MAX_ATTEMPTS`), and the local rows
+  are deleted or unlinked in bounded transactions with the `users` row last. Resumable state on
+  the row (`deletionRequestedAt` / `deletionAttempts` / `deletionRetryAfter`, index
+  `by_deletion_retry`); the `account-deletions` cron resumes due ones. What is deleted, unlinked
+  or kept is in `docs/privacy.md` § "Deleting an account". Audit actions
+  `account.delete.request` / `.completed` / `.backend_abandoned` carry no user id. **Live.**
 - **Umami analytics origin** (`convex/lib/{analyticsConfig,umami}.ts` + `convex/analytics.ts` +
   `src/client/lib/analytics.ts` + `PageviewBeacon.svelte`; `docs/privacy.md` §6): anonymous
   pageview counts relayed **server-side** to an operator-run Umami — the SPA loads no Umami
@@ -568,7 +586,7 @@ report new issues via [`SECURITY.md`](../SECURITY.md).)
   `translation-review/*.md` (English-vs-current tables per namespace, missing keys flagged,
   ICU plurals per variant, reviewer instructions); the human review pass is in progress.
   **Live (English authoritative; other locales first-pass MT pending native review).**
-- **S3 subscription mirrors** (`convex/storage.ts` `"use node"` + `convex/mirrorProviders.ts`):
+- **S3 subscription mirrors** (`convex/storage.ts` V8 actions + `convex/mirrorProviders.ts`):
   the censorship-resistance hedge, **opt-in + lazy**. Providers are a DB pool (`mirrorProviders`,
   admin CMS → "Storage mirrors", country-tiered, no env flag — replaced `S3_MIRRORS_ENABLED`/
   `S3_PROVIDER_*`). A config hits S3 ONLY when a member who can't connect requests a mirror
@@ -594,7 +612,7 @@ report new issues via [`SECURITY.md`](../SECURITY.md).)
   `pg_dump` shipped offsite to S3-compatible storage. **Live when `BACKUP_S3_*` is set** (else
   local-only with a loud warning).
 - **Edge providers + probes** (`convex/lib/edges/providers/*`, `convex/edgeProviderOps.ts`;
-  `convex/lib/edges/probes/*`, `convex/probeOps.ts`; `convex/lib/edges/frontCheck/*`,
+  `convex/lib/edges/probes/*`, `convex/probeOps.ts`, `convex/probeSockets.ts`; `convex/lib/edges/frontCheck/*`,
   `convex/frontQualifyOps.ts`; `docs/edges.md`): L4 load-balancer adapters and L7 CDN-front
   adapters for the supported providers (`src/shared/contracts/edgeProviderIds.ts`), a
   resource-step ledger with four-outcome discovery, operation claims and shared external locks,
@@ -627,6 +645,8 @@ Convex runs these natively (no Workers triggers, no node-cron):
 
 - `grace-sweep` (10 min): `active→grace→disabled` (cursor-drained; backend-disable first).
 - `tombstone-sweep` (10 min): hard-delete subscriptions past their 24h regenerate/switch grace.
+- `account-deletions` (10 min): resume member account deletions whose next attempt is due (a
+  failed backend delete's backoff, a revocation drain, or a run that died holding its lease).
 - `revocation-watch` (5 min): revoked Hysteria keys; restart a node (through the operations
   ledger) when one keeps moving bytes after its revocation. Off unless `revocation.watch` is on
   (`docs/backends.md` "Revoking a key with an open Hysteria connection").
@@ -666,7 +686,7 @@ Convex runs these natively (no Workers triggers, no node-cron):
 - `mirror-barrier-repair` (5 min): repair an upload a policy move overtook, retry a failed copy,
   delete a copy nothing should serve (cleared, torn down, withdrawn); backoff per record.
   `mirror-barrier-repair`, `mirror-verify`, `sni-qualify` and `country-lists` enter through V8
-  gates (`convex/cronGates.ts`) that start their Node action only when something is due.
+  gates (`convex/cronGates.ts`) that start their action only when something is due.
 - `mirror-verify` (15 min): read mirror copies back through their public URL (~6h per copy) and
   rewrite or flag the ones that do not serve what FCP wrote (`docs/mirrors.md`).
 - `mirror-copies-reconcile` (daily 04:20 UTC): rebuild the `stats:mirrorCopies` counter and drop

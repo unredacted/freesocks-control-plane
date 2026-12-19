@@ -23,6 +23,7 @@ import {
 } from './mirrorCopies';
 import { randomHex } from './lib/crypto';
 import { extraModeDegradedOf, otherPinTargetsOf } from './lib/extraModeNodes';
+import { placementSetOf } from './lib/placementSet';
 import { backendIdValidator, type BackendId } from './lib/backendIds';
 import { capabilitiesOf } from './lib/backends/capabilities';
 import {
@@ -40,6 +41,7 @@ import { carriedCountry, onPlacementChanged, resolveMemberCountryConfig } from '
 import { memberFamilyOf, modesOfPlacement } from './lib/memberFamily';
 import { bumpCountryKeysForRow } from './lib/countryKeyCounts';
 import { bumpNodeKeysForRow } from './lib/nodeKeyCounts';
+import { poolFromConfig } from './lib/remnawavePlacement';
 import { memberLaneOfUser } from './edgeLanes';
 import { noteExposures } from './edgeTrust';
 import { needsStoredCountry, planDelivery, revCurrent } from './lib/deliveryStamp';
@@ -247,6 +249,16 @@ export const insertSubscription = internalMutation({
     periodCarryUntil: v.optional(v.number()),
   },
   handler: async (ctx, a) => {
+    // No key for an account that is gone or being deleted (convex/accountDeletion.ts).
+    // An issuance already waiting on the backend when the member confirmed lands
+    // here: the throw sends its saga to compensation, which deletes the backend
+    // user it just made. This read and the deletion's final transaction are
+    // serialized, so either the deletion sees this key (and tears it down first)
+    // or this insert sees the account gone; never a row left behind.
+    const owner = await ctx.db.get(a.userId);
+    if (!owner || owner.status === 'deleted' || owner.deletionRequestedAt !== undefined) {
+      throw new ConvexError({ code: 'auth.unauthenticated', message: 'Authentication required' });
+    }
     // The fronted-URL token: carried from the old row when requested, else a
     // fresh 128-bit mint. INVARIANT: at most one row per token — bySubToken
     // resolves with .unique(), so a carry VACATES the old row and inserts the
@@ -409,10 +421,16 @@ export const markDelivered = internalMutation({
     deliveryRev: v.optional(v.number()),
     /** The account's address lane the request rendered (or found the body) under. */
     lane: v.optional(v.union(v.literal('open'), v.literal('trusted'), v.null())),
+    /** A bundle key's other slices' edges, handed out beside `render`'s. */
+    otherEdgeIds: v.optional(v.array(v.id('edges'))),
   },
-  handler: async (ctx, { subscriptionId, ...facts }) => {
+  handler: async (ctx, { subscriptionId, otherEdgeIds, ...facts }) => {
     const sub = await ctx.db.get(subscriptionId);
     if (!sub) return null;
+    // Recorded on every delivery that carries them: their snapshots are not
+    // stored, so no "same as before" check can skip them (each is one indexed
+    // read once known, convex/edgeTrust.ts).
+    if (otherEdgeIds?.length) await noteExposures(ctx, sub.userId, otherEdgeIds, Date.now());
     const now = Date.now();
     // What is due is decided by one pure plan (lib/deliveryStamp.ts), which the
     // route also evaluates first so a poll with nothing due never calls here.
@@ -531,6 +549,43 @@ export const recordPinnedNode = internalMutation({
 });
 
 /**
+ * Record the node each OTHER mode of a bundle key ("Automatic") was pinned to,
+ * with that mode's group on the key (docs/auto-mode-design.md). Written by the
+ * serve path beside `recordPinnedNode`; a pin whose mode has no group on the
+ * key is dropped, and a request that read an older `deliveryRev` records
+ * nothing. The key's count follows (lib/nodeKeyCounts.ts).
+ */
+export const recordBundlePins = internalMutation({
+  args: {
+    subscriptionId: v.id('subscriptions'),
+    pins: v.array(v.object({ mode: v.string(), node: v.string() })),
+    deliveryRev: v.optional(v.number()),
+  },
+  handler: async (ctx, { subscriptionId, pins, deliveryRev }) => {
+    const sub = await ctx.db.get(subscriptionId);
+    if (!sub || !revCurrent(sub, deliveryRev)) return;
+    const rows = await ctx.db
+      .query('modePlacements')
+      .withIndex('by_backend', (q) => q.eq('backend', sub.backend))
+      .collect();
+    const groupOf = (mode: string) => {
+      const pool = poolFromConfig(rows.find((r) => r.modeSlug === mode)?.config ?? '');
+      return (sub.backendExtraPlacements ?? []).find((p) => pool.includes(p)) ?? null;
+    };
+    const next = pins.flatMap((p) => {
+      const placement = groupOf(p.mode);
+      return placement ? [{ mode: p.mode, placement, node: p.node }] : [];
+    });
+    const same =
+      JSON.stringify(next) === JSON.stringify(sub.bundlePins ?? []) ||
+      (next.length === 0 && !sub.bundlePins);
+    if (same) return;
+    await ctx.db.patch(subscriptionId, { bundlePins: next.length > 0 ? next : undefined });
+    await bumpNodeKeysForRow(ctx, sub, { ...sub, bundlePins: next.length > 0 ? next : undefined });
+  },
+});
+
+/**
  * What a key should carry moved IN PLACE (its row, token and backend user
  * stay): a mode or server switch landed on the backend, or its node pin was
  * rotated. Everything stored about what it carried before goes, so the next
@@ -555,16 +610,21 @@ export async function invalidateDelivery(
   await ctx.db.patch(sub._id, {
     subCache: undefined,
     pinnedNode: undefined,
+    bundlePins: undefined,
     lastRender: undefined,
     lastRenderedEpoch: undefined,
     lastRenderedAt: undefined,
     rawContentHash: undefined,
     ...(opts.excludePin && sub.pinnedNode ? { excludeNode: sub.pinnedNode } : {}),
+    // A bundle key moves every mode off the node it was on.
+    ...(opts.excludePin && sub.bundlePins?.length
+      ? { excludeBundleNodes: sub.bundlePins.map((p) => p.node) }
+      : {}),
     deliveryRev: (sub.deliveryRev ?? 0) + 1,
     updatedAt: Date.now(),
   });
   // Unpinned, the key is on no node until its next fetch (lib/nodeKeyCounts.ts).
-  await bumpNodeKeysForRow(ctx, sub, { ...sub, pinnedNode: undefined });
+  await bumpNodeKeysForRow(ctx, sub, { ...sub, pinnedNode: undefined, bundlePins: undefined });
   // What the mirrors hold is the placement the key left: stale until rewritten.
   await invalidateCopies(ctx, sub._id, 'invalidated');
   if (opts.refreshMirrors && sub.state === 'active' && sub.subscriptionMirrors.length > 0)
@@ -1246,24 +1306,87 @@ export const setPlacementAndClearCache = internalMutation({
     extraPlacements: v.optional(v.array(v.string())),
   },
   handler: async (ctx, { subscriptionId, placement, extraPlacements }) => {
-    const before = await ctx.db.get(subscriptionId);
-    const hysteriaGroups = before
-      ? await hysteriaGroupsAfter(ctx.db, before.backend, before.hysteriaGroups, placement)
-      : undefined;
-    await dropBodies(ctx, subscriptionId);
-    await ctx.db.patch(subscriptionId, {
-      ...(hysteriaGroups ? { hysteriaGroups } : {}),
-      backendPlacement: placement ?? undefined,
-      backendExtraPlacements: placement && extraPlacements?.length ? extraPlacements : undefined,
-      subCache: undefined,
-      updatedAt: Date.now(),
-    });
-    // An in-place move into a mode that is not freedom-family takes the member's
-    // country with it (convex/memberCountry.ts).
-    const moved = await ctx.db.get(subscriptionId);
-    if (before && moved) await bumpNodeKeysForRow(ctx, before, moved);
-    if (moved) await onPlacementChanged(ctx, moved, placement);
+    await writePlacement(ctx, subscriptionId, placement, extraPlacements);
     return null;
+  },
+});
+
+/** The write behind `setPlacementAndClearCache`: the whole set, the bodies dropped. */
+async function writePlacement(
+  ctx: MutationCtx,
+  subscriptionId: Id<'subscriptions'>,
+  placement: string | null,
+  extraPlacements: readonly string[] | undefined,
+): Promise<void> {
+  const before = await ctx.db.get(subscriptionId);
+  const hysteriaGroups = before
+    ? await hysteriaGroupsAfter(ctx.db, before.backend, before.hysteriaGroups, placement)
+    : undefined;
+  await dropBodies(ctx, subscriptionId);
+  await ctx.db.patch(subscriptionId, {
+    ...(hysteriaGroups ? { hysteriaGroups } : {}),
+    backendPlacement: placement ?? undefined,
+    backendExtraPlacements: placement && extraPlacements?.length ? [...extraPlacements] : undefined,
+    subCache: undefined,
+    updatedAt: Date.now(),
+  });
+  // An in-place move into a mode that is not freedom-family takes the member's
+  // country with it (convex/memberCountry.ts).
+  const moved = await ctx.db.get(subscriptionId);
+  if (before && moved) await bumpNodeKeysForRow(ctx, before, moved);
+  if (moved) await onPlacementChanged(ctx, moved, placement);
+}
+
+/**
+ * Claim one key for `connectionModes.dropBackupGroups`: take its backup group
+ * off ONLY if it is still as the migration found it (in `placement`, holding
+ * extras, its mode still without a backup). A member who switched mode or
+ * server since the key was listed keeps what they chose. True when claimed.
+ */
+export const dropBackupGroupIfStill = internalMutation({
+  args: {
+    subscriptionId: v.id('subscriptions'),
+    placement: v.string(),
+    modeSlug: v.string(),
+  },
+  handler: async (ctx, { subscriptionId, placement, modeSlug }): Promise<boolean> => {
+    const sub = await ctx.db.get(subscriptionId);
+    if (!sub || sub.state === 'deleted') return false;
+    if (sub.backendPlacement !== placement || !sub.backendExtraPlacements?.length) return false;
+    const mode = await ctx.db
+      .query('connectionModes')
+      .withIndex('by_slug', (q) => q.eq('slug', modeSlug))
+      .unique();
+    if (!mode || mode.fallbackModeSlug) return false;
+    await writePlacement(ctx, subscriptionId, placement, []);
+    return true;
+  },
+});
+
+/** A key's backend handles and its stored set, for a writer that re-sends it. */
+export const placementOf = internalQuery({
+  args: { subscriptionId: v.id('subscriptions') },
+  handler: async (
+    ctx,
+    { subscriptionId },
+  ): Promise<{
+    userId: Id<'users'>;
+    backend: BackendId;
+    backendUserId: string;
+    backendServerId: Id<'backendServers'> | null;
+    primary: string | null;
+    extras: string[];
+  } | null> => {
+    const sub = await ctx.db.get(subscriptionId);
+    if (!sub || sub.state === 'deleted') return null;
+    const set = placementSetOf(sub);
+    return {
+      userId: sub.userId,
+      backend: sub.backend,
+      backendUserId: sub.backendUserId,
+      backendServerId: sub.backendServerId ?? null,
+      ...set,
+    };
   },
 });
 

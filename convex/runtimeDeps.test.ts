@@ -103,16 +103,6 @@ const NODE_PACKAGES: Record<string, string> = {
   '@noble/hashes':
     'VLESS Encryption handshake inside the front check socket (lib/edges/frontCheck)',
   '@noble/post-quantum': 'ML-KEM inside the front check socket (lib/edges/frontCheck)',
-  '@simplewebauthn/server': 'runs in V8; still in Node because webauthn.ts / memberWebauthn.ts are',
-  '@aws-sdk/client-s3': 'runs in V8; still in Node because storage.ts is',
-  globalping: 'runs in V8; still in Node because probeOps / sniHuntOps / sniVantageOps are',
-  tldts: 'runs in V8; still in Node through sniHuntOps (lib/edges/sni/hunt/sources)',
-  'naughty-words':
-    'runs in V8; still in Node through edgeOriginProbeOps (lib/edges/hostname -> frontWords)',
-  'wordlist-english':
-    'runs in V8; still in Node through edgeOriginProbeOps (lib/edges/hostname -> frontWords)',
-  yaml: 'runs in V8; still in Node through storage.ts (lib/profileSettings)',
-  zod: 'runs in V8; still in Node through sniTransportOps (sniFamilies -> shared contracts)',
 };
 
 const isNodeEntry = (file: string) => /^\s*['"]use node['"]/.test(readFileSync(file, 'utf8'));

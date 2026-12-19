@@ -26,6 +26,7 @@ import { signValue } from './lib/cookies';
 import { insertPanelServer, registerRelay } from './lib/edges/testing/fixtures';
 import { candidateScope, touchScope } from './lib/edges/sni/hunt/store';
 import { __setHuntDepsForTests, sweepBatchSize, type HuntDeps } from './sniHuntOps';
+import { resolvePaced, type PacedResolvers } from './lib/edges/sni/hunt/paced';
 import { SniHuntOverview, SniHuntScopeView } from '../src/shared/contracts/sni';
 
 const modules = import.meta.glob('./**/*.*s');
@@ -54,11 +55,24 @@ afterEach(() => {
 /** DNS for the fixtures: name -> answers. */
 type Zone = Record<string, { a?: string[]; aaaa?: string[] }>;
 
-function fakeDeps(zone: Zone, over: Partial<HuntDeps> = {}) {
+/** Single lookups, paced into `resolveNames` the way FCP's own resolver paces them. */
+type FakeOver = Partial<HuntDeps> & Partial<Omit<PacedResolvers, 'sleep'>>;
+
+function fakeDeps(zone: Zone, over: FakeOver = {}) {
   const shakes: { host: string; port: number; servername: string; ecdhCurve?: string }[] = [];
+  const {
+    resolve4 = async (n: string) => zone[n]?.a ?? [],
+    resolve6 = async (n: string) => zone[n]?.aaaa ?? [],
+    ...rest
+  } = over;
   const deps: Partial<HuntDeps> = {
-    resolve4: async (n) => zone[n]?.a ?? [],
-    resolve6: async (n) => zone[n]?.aaaa ?? [],
+    resolveNames: (names, withV6, perSecond) =>
+      resolvePaced(
+        { resolve4, resolve6, sleep: (ms) => deps.sleep!(ms) },
+        names,
+        withV6,
+        perSecond,
+      ),
     lookup: async (n) => [...(zone[n]?.a ?? []), ...(zone[n]?.aaaa ?? [])],
     tlsInspect: async (o) => {
       shakes.push(o);
@@ -66,7 +80,7 @@ function fakeDeps(zone: Zone, over: Partial<HuntDeps> = {}) {
     },
     now: () => clock,
     sleep: async () => undefined,
-    ...over,
+    ...rest,
   };
   __setHuntDepsForTests(deps);
   return { shakes };

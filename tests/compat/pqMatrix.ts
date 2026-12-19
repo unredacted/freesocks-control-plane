@@ -9,7 +9,8 @@
  *   REALITY (privacy-reality, freedom-reality, freedom-xhttp)   the TLS 1.3
  *     key exchange of the REALITY handshake, end to end with the node: PQ when
  *     the server picks X25519MLKEM768, which it does whenever the client
- *     offers it (the node's Xray-core, v26.7.28) and X25519 otherwise.
+ *     offers it (the node's Xray-core, v26.11.9, which refuses a client that
+ *     does not; v26.7.28 before it) and X25519 otherwise.
  *   WebSocket behind a CDN (freedom-ws)   the TLS ends at the CDN, so the
  *     guarantee is the VLESS Encryption layer inside the stream
  *     (mlkem768x25519plus): the mode's encrypted twin, handed to a family by
@@ -22,7 +23,7 @@
  * Every `yes` and every pinned `no` below is an assertion in CI with the
  * pinned engines, so a regression (a body losing the Mihomo key share
  * option, a family rule turning plain) or an engine release that changes its
- * key exchange (sing-box learning X25519MLKEM768) fails a job and lands here:
+ * key exchange (a sing-box release dropping X25519MLKEM768 again) fails a job and lands here:
  *   - `bun run test:integration:reality-keyshare`: every engine through a tap
  *     in front of the node's core and a later one, the group the server
  *     picked; Xray-core and Mihomo through a VLESS Encryption inbound, plain
@@ -73,7 +74,7 @@ export interface PqEngineFacts {
 
 export const PQ_ENGINES: Record<PqEngine, PqEngineFacts> = {
   xray: {
-    label: 'Xray-core v26.7.28, v26.10.21',
+    label: 'Xray-core v26.11.9, v26.7.28',
     reality: PQ_GROUP,
     xhttp: true,
     vlessEncryption: true,
@@ -86,9 +87,9 @@ export const PQ_ENGINES: Record<PqEngine, PqEngineFacts> = {
   },
   singbox: {
     label: `sing-box v${artifacts.singbox.version}`,
-    // common/tls/reality_client.go removes the X25519MLKEM768 share whatever
-    // the configuration says (docs/client-compatibility.md § "REALITY client versions").
-    reality: CLASSIC_GROUP,
+    // Offers the X25519MLKEM768 share from v1.14.5 (SagerNet/sing-box 39501357;
+    // docs/client-compatibility.md § "REALITY client versions").
+    reality: PQ_GROUP,
     // The panel leaves XHTTP out of a sing-box body: sing-box has no XHTTP.
     xhttp: false,
     vlessEncryption: false,
@@ -125,7 +126,8 @@ export interface PqApp {
 const ENGINE_OF: Record<string, Pick<PqApp, 'engine' | 'engineLabel'>> = {
   'sing-box': { engine: 'singbox' },
   Hiddify: { engine: 'hiddify' },
-  // Its own sing-box build: the body is sing-box JSON, the core is not the pinned one.
+  // Its own sing-box fork: the body is sing-box JSON (FCP asks it for the key
+  // share, lib/realityKeyShares.ts), the core is not the pinned one.
   Karing: { engine: 'unverified', engineLabel: 'own sing-box build (not run in CI)' },
   Anywhere: { engine: 'unverified' },
   v2rayNG: { engine: 'xray' },

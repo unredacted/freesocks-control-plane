@@ -14,10 +14,15 @@
  * those releases, which is what FCP's own profile template sets.
  *
  * The same commit brought XTLS/REALITY 8cdf7bf9: from v26.9.8 the server
- * refuses a Client Hello that does not offer X25519MLKEM768 ahead of X25519,
- * and sing-box strips that key share (SagerNet/sing-box issue 4520, open as of
- * 1.14.1), so no transport setting lets sing-box in there. Revisit
- * `core_key_share` once a sing-box release sends it.
+ * refuses a Client Hello that does not offer X25519MLKEM768 ahead of X25519.
+ * sing-box removed that key share until v1.14.5 (SagerNet/sing-box 39501357),
+ * Mihomo removes it unless the body asks (FCP's bodies ask), and Karing's fork
+ * unless its sing-box body asks (FCP asks for Karing): lib/realityKeyShares.ts.
+ * A current app of every family sends it, and the version a client puts in its
+ * Client Hello does not say which release it is, so the verdict no longer
+ * names `core_key_share` (an older sing-box app is the member's update to make,
+ * docs/client-compatibility.md § "REALITY client versions"). The cause stays in
+ * the enum: a verdict stored before is read until the next look rewrites it.
  */
 import { z } from 'zod';
 
@@ -46,10 +51,10 @@ export const REALITY_CLIENT_VERSIONS: Record<RealityClientFamily, string> = {
  *  - `min_above`: the `minClientVer` set is above what the family sends;
  *  - `core_default`: no `minClientVer`, and the node's Xray (v26.7.11 to v26.7.28) takes 26.3.27;
  *  - `max_below`: the `maxClientVer` set is below what the family sends;
- *  - `core_key_share`: the node's Xray (v26.9.8 on) needs an X25519MLKEM768 key
- *    share sing-box does not send, whatever the transport sets;
- *  - `core_unknown`: the node's Xray version could not be read, and one of the
- *    two core rules above may apply (never "they get in" while it is unknown).
+ *  - `core_key_share`: no longer given (see above): it said the node's Xray
+ *    (v26.9.8 on) needs an X25519MLKEM768 key share sing-box did not send;
+ *  - `core_unknown`: the node's Xray version could not be read, and the
+ *    default minimum may apply (never "they get in" while it is unknown).
  */
 export const REALITY_REFUSAL_CAUSES = [
   'min_above',
@@ -146,14 +151,12 @@ export function realityClientRefusal(
       'max_below',
       REALITY_CLIENT_FAMILIES.filter((f) => compare(sent(f), max) > 0),
     );
-  if (core && compare(core, v(XRAY_KEY_SHARE_SINCE)) >= 0) add('core_key_share', ['singbox']);
-  if (!core) {
-    // Either core rule may hold: the default minimum (no minClientVer set) or the key share.
+  if (!core && !min) {
+    // The default minimum may hold (no minClientVer set, a release from v26.7.11 to v26.7.28).
     const known = new Set(reasons.flatMap((r) => r.families));
-    const risk: RealityClientFamily[] = min ? ['singbox'] : [...REALITY_CLIENT_FAMILIES];
     add(
       'core_unknown',
-      risk.filter((f) => !known.has(f)),
+      REALITY_CLIENT_FAMILIES.filter((f) => !known.has(f)),
     );
   }
   if (reasons.length === 0) return null;

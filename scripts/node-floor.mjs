@@ -15,7 +15,6 @@ import { readFileSync } from 'node:fs';
 // there before they moved to the V8 isolate (kept: the floor stays at least as
 // strict as before). convex/runtimeDeps.test.ts lists what Node reaches today.
 const NODE_ACTION_DEPS = [
-  'globalping',
   '@scaleway/sdk-client',
   '@scaleway/sdk-lb',
   '@scaleway/sdk-std',

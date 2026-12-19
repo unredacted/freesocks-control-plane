@@ -371,10 +371,10 @@ const COPY = {
     fix: 'Remove "maxClientVer" from the transport\'s realitySettings in the backend, or raise it to 1.8.2 or above.',
   },
   reality_core_key_share: {
-    label: 'sing-box lacks a key share',
+    label: 'Old sing-box lacks a key share',
     explain:
-      'From Xray 26.9.8 on, REALITY refuses a Client Hello without an X25519MLKEM768 key share, which sing-box never sends, whatever the transport sets.',
-    fix: 'Run the node on Xray 26.7.28 or earlier with "minClientVer": "1.8.1", or give sing-box members another node.',
+      'From Xray 26.9.8 on, REALITY refuses a Client Hello without an X25519MLKEM768 key share, which sing-box sends only from 1.14.5 on.',
+    fix: 'Members on an older sing-box app update it. Nothing to change on the transport.',
   },
   reality_core_unknown: {
     label: 'Node Xray version unknown',

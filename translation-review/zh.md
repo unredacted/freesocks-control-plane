@@ -1,7 +1,7 @@
 # FreeSocks translation review — Chinese (中文)
 
 Generated from `messages/en.json` (source of truth) vs `messages/zh.json`.
-**429 of 1022 strings are missing** (the app currently shows English for
+**435 of 1049 strings are missing** (the app currently shows English for
 those); the rest are first-pass machine translations that need a native speaker's
 review.
 
@@ -193,7 +193,7 @@ review.
 | `passkey.signInFailed` | Passkey sign-in failed | 通行密钥登录失败 |
 | `passkey.notNow` | Not now | 暂不 |
 
-## `account` — The signed-in /account dashboard: connection, membership, codes, security tabs. *(12 missing)*
+## `account` — The signed-in /account dashboard: connection, membership, codes, security tabs. *(14 missing)*
 
 | Key | English | Chinese (中文) |
 | --- | --- | --- |
@@ -228,7 +228,9 @@ review.
 | `account.memberActiveTitle` | Membership active | 会员有效 |
 | `account.memberActiveExpiry` | Active until {date} | 有效期至 {date} |
 | `account.udpUnavailable.title` | UDP connection unavailable right now | ⚠️ **MISSING** |
-| `account.udpUnavailable.body` | Your configuration only has the REALITY connection for now, so you stay connected. Copy your configuration again later to get the faster UDP connection back. | ⚠️ **MISSING** |
+| `account.udpUnavailable.body` | No server is answering your Hysteria connection right now. To stay connected, pick another connection mode, or copy your configuration again later. | ⚠️ **MISSING** |
+| `account.bundleUnavailable.title` | Some ways to connect are off right now | ⚠️ **MISSING** |
+| `account.bundleUnavailable.body` | Not available right now: {modes}. Your app uses the other ways meanwhile. Copy your configuration again later to get them back. | ⚠️ **MISSING** |
 | `account.appNotice.oldTitle` | One of your apps is too old to connect | ⚠️ **MISSING** |
 | `account.appNotice.modeTitle` | One of your apps can't use this connection mode | ⚠️ **MISSING** |
 | `account.appNotice.oldBody` | An app that fetched your link in the last 7 days got a message in place of a connection. Install one of the supported apps and add your link to it. Your other apps are not affected. | ⚠️ **MISSING** |
@@ -270,6 +272,20 @@ review.
 | `account.deviceRevokedTitle` | Device revoked | 设备被撤销 |
 | `account.deviceRevokedBody` | The slot is free. That device loses access until it re-imports your subscription. | 该插槽空闲。该设备将失去访问权限，直到重新导入您的订阅。 |
 | `account.deviceRevokeFailedTitle` | Couldn't revoke the device | 无法撤销该设备 |
+| `account.deleteAccount.title` | Delete account | 删除账户 |
+| `account.deleteAccount.hint` | Delete this account and everything tied to it: your keys, mirror links and history. This cannot be undone. | 删除此账户及与它相关的一切：密钥、镜像链接和记录。此操作无法撤销。 |
+| `account.deleteAccount.button` | Delete account | 删除账户 |
+| `account.deleteAccount.dialogTitle` | Delete your account? | 要删除你的账户吗？ |
+| `account.deleteAccount.dialogBody` | Your keys stop working and are removed from our servers, with their mirror links. Your account number stops working. We cannot bring any of it back. | 你的密钥将停止工作，并连同镜像链接一起从我们的服务器上删除。你的账户号码将失效。我们无法恢复其中任何内容。 |
+| `account.deleteAccount.paidWarning` | Your paid membership runs until {date}. Deleting the account ends it now. | 你的付费会员有效期至 {date}。删除账户会立即结束会员资格。 |
+| `account.deleteAccount.signInAgain` | We may ask you to sign in again first, to make sure it is you. | 我们可能会先请你重新登录，以确认是你本人。 |
+| `account.deleteAccount.typeLabel` | Type {word} to confirm | 输入 {word} 以确认 |
+| `account.deleteAccount.word` | delete | 删除 |
+| `account.deleteAccount.confirm` | Delete my account | 删除我的账户 |
+| `account.deleteAccount.deleting` | Deleting… | 正在删除… |
+| `account.deleteAccount.failedTitle` | Could not delete the account | 无法删除账户 |
+| `account.deleteAccount.doneTitle` | Your account is deleted | 你的账户已删除 |
+| `account.deleteAccount.doneBody` | Your keys will stop working shortly. This device is signed out. | 你的密钥很快将停止工作。此设备已退出登录。 |
 
 ## `hero` — The subscription panel: the key/URL block, traffic + expiry stats, QR, status callouts. *(10 missing)*
 
@@ -687,6 +703,7 @@ review.
 | `error.locationSwitchMembership` | Changing your location is part of membership. | ⚠️ **MISSING** |
 | `error.locationUnavailable` | That location cannot take your key right now. Please try again later. | ⚠️ **MISSING** |
 | `error.locationSame` | Your key is already in that location. | ⚠️ **MISSING** |
+| `error.accountDeletePaid` | This account has a paid membership. Reload the page and try again. | 此账户有付费会员资格。请刷新页面后重试。 |
 
 ## `setup` — The "set up your app" section: recommended VPN clients per platform, install steps. *(36 missing)*
 
@@ -872,7 +889,7 @@ review.
 | `region.alsoMirrors` | This also shapes your mirror links. | ⚠️ **MISSING** |
 | `region.automaticMirrorWarn` | Automatic doesn't apply to mirror links. They won't be set up for any country. | ⚠️ **MISSING** |
 
-## `delivery` — The connection-mode picker: "Beat censorship" (for censored countries) vs "Maximum privacy" (for open internet), plus the switch-confirmation dialog. *(30 missing)*
+## `delivery` — The connection-mode picker: "Beat censorship" (for censored countries) vs "Maximum privacy" (for open internet), plus the switch-confirmation dialog. *(34 missing)*
 
 | Key | English | Chinese (中文) |
 | --- | --- | --- |
@@ -891,6 +908,10 @@ review.
 | `delivery.freedomRealityTitle` | REALITY | ⚠️ **MISSING** |
 | `delivery.freedomRealityBody` | For the heaviest censorship, when WebSocket won't connect. Harder to block, but you copy the configuration in by hand. | ⚠️ **MISSING** |
 | `delivery.freedomRealityLinkBody` | For the heaviest censorship, when WebSocket won't connect. Harder to block, and it still comes as an auto-updating link. | ⚠️ **MISSING** |
+| `delivery.freedomAutoTitle` | Automatic | ⚠️ **MISSING** |
+| `delivery.freedomAutoBody` | Your app tries each way to connect and uses one that works. | ⚠️ **MISSING** |
+| `delivery.bundleIncludes` | Includes {modes}. | ⚠️ **MISSING** |
+| `delivery.bundleHint` | If one stops working, pick another in your app. | ⚠️ **MISSING** |
 | `delivery.freedomXhttpTitle` | XHTTP | ⚠️ **MISSING** |
 | `delivery.freedomXhttpBody` | Another way through when REALITY keeps getting cut off. Works in up-to-date Hiddify, v2rayNG, v2rayN, Throne and Clash apps. sing-box and Karing can't use it. | ⚠️ **MISSING** |
 | `delivery.privacyTitle` | Privacy Mode | ⚠️ **MISSING** |
@@ -899,7 +920,7 @@ review.
 | `delivery.privacyRealityTitle` | REALITY | ⚠️ **MISSING** |
 | `delivery.privacyRealityBody` | A direct connection with no CDN in the path. | ⚠️ **MISSING** |
 | `delivery.privacyHysteriaTitle` | Hysteria | ⚠️ **MISSING** |
-| `delivery.privacyHysteriaBody` | Uses UDP for quicker connections on Wi-Fi and mobile. Your configuration also includes a REALITY connection to use when UDP is blocked. | ⚠️ **MISSING** |
+| `delivery.privacyHysteriaBody` | Uses UDP for quicker connections on Wi-Fi and mobile. If your network blocks UDP, pick REALITY instead. | ⚠️ **MISSING** |
 | `delivery.transportLabel` | Connection method | ⚠️ **MISSING** |
 | `delivery.recommendedForYou` | Recommended for you | ⚠️ **MISSING** |
 | `delivery.alsoRecommended` | Also recommended | ⚠️ **MISSING** |
@@ -1049,6 +1070,10 @@ review.
 | `status.overallOk` | All locations are operating normally | 所有位置运行正常 |
 | `status.overallPartial` | Some locations are having issues | 部分位置出现问题 |
 | `status.overallMajor` | A major outage is in progress | 正在发生重大故障 |
+| `status.configFetchDegraded` | Some apps can't update their settings right now. | 部分应用目前无法更新设置。 |
+| `status.configFetchOutage` | Apps can't update their settings right now. Your app keeps the settings it already has. | 应用目前无法更新设置。你的应用会保留已有的设置。 |
+| `status.unreachable` | We can't reach the service right now. | 目前无法连接到服务。 |
+| `status.staleData` | This page may be out of date. | 此页面可能不是最新的。 |
 | `status.locationsTitle` | Locations | 位置 |
 | `status.online` | Online | 在线 |
 | `status.offline` | Offline | 离线 |
@@ -1057,6 +1082,8 @@ review.
 | `status.loadQuiet` | Quiet | 空闲 |
 | `status.loadBusy` | Busy | 繁忙 |
 | `status.loadCrowded` | Crowded | 拥挤 |
+| `status.locConfigFetchDegraded` | Some updates fail | 部分更新失败 |
+| `status.locConfigFetchOutage` | Updates fail | 更新失败 |
 | `status.matrixTitle` | Availability in censored regions | 受审查地区的可用性 |
 | `status.matrixBody` | How well each connection mode works from specific countries, based on reports we receive. "Partial" means some networks or times of day block it. | 根据我们收到的报告，各连接模式在特定国家的可用情况。“部分可用”表示某些网络或某些时段会封锁它。 |
 | `status.matrixAvailable` | Available | 可用 |

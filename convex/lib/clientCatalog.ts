@@ -52,7 +52,9 @@ export interface CatalogClient {
   // true = recorded evidence that the app imports FCP's raw config, connects
   // over UDP and refuses a server with another certificate
   // (tests/compat/application-evidence.json, the `hysteria2` check); false =
-  // it can't, or drops the pin; missing = untested. Unlike `xhttp` this is an
+  // a recorded check of that app failed (it can't, or drops the pin); missing
+  // = untested. Neither true nor false is ever set from source code, release
+  // notes or what an app's core can do: only from a check of the app. Unlike `xhttp` this is an
   // allowlist: on a Hysteria mode only `true` is offered, because an app that
   // ignores the pin hands the member's password to whoever answers.
   hysteria2?: boolean;
@@ -129,7 +131,8 @@ export const DEFAULT_CLIENTS: CatalogClient[] = [
     sourceUrl: 'https://github.com/hiddify/hiddify-app',
     easeOfUse: 'easy',
     xhttp: true, // its sing-box fork carries XHTTP from app v4.0.4 (2026-02)
-    hysteria2: false, // its link parser ignores pinSHA256, so the pin never reaches the core
+    // hysteria2 unset: untested. Test both bodies FCP can send it (links, and a
+    // sing-box body with the public-key pin) before marking it either way.
     autoRefresh: 'on', // on through the profile-update-interval FCP sends (re-read every update)
     refreshViaHeader: true, // no interval of its own: a mirror link leaves it off
     enabled: true,

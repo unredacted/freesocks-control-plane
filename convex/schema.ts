@@ -800,9 +800,20 @@ export default defineSchema({
     // (365d) never shrinks a donor's totals.
     donatedCentsTotal: v.optional(v.number()),
     donationCount: v.optional(v.number()),
+    // Member-requested account deletion (convex/accountDeletion.ts). Set when
+    // the member confirms; the status is 'deleted' from then on (no sign-in, no
+    // session). The row itself goes last, after the backend users and mirrors:
+    // until then these hold the resumable state. `deletionRetryAfter` doubles
+    // as the lease of a running attempt; `deletionAttempts` counts failed
+    // backend deletes (an attempt that waits for a drain counts none).
+    deletionRequestedAt: v.optional(v.number()),
+    deletionAttempts: v.optional(v.number()),
+    deletionRetryAfter: v.optional(v.number()),
     updatedAt: v.number(),
   })
     .index('by_account_id_hash', ['accountIdHash'])
+    // Pending deletions whose next attempt is due (unset sorts below every number).
+    .index('by_deletion_retry', ['deletionRetryAfter'])
     .index('by_account_id_prefix', ['accountIdPrefix'])
     .index('by_support_id', ['supportId'])
     .index('by_referral_code', ['referralCode'])
@@ -862,6 +873,10 @@ export default defineSchema({
     // REALITY one). The mode is available only where both are bound and a node
     // serves both. Same family and backends, never itself, never a chain.
     fallbackModeSlug: v.optional(v.string()),
+    // A BUNDLE (docs/auto-mode-design.md): the Freedom modes a key of this mode
+    // is placed in, one group each, so the member's app gets all their entries.
+    // A bundle has no pool of its own. Absent = not a bundle.
+    bundleModeSlugs: v.optional(v.array(v.string())),
     updatedAt: v.number(),
   }).index('by_slug', ['slug']),
 
@@ -996,6 +1011,13 @@ export default defineSchema({
     // The node this key's subscription content is currently pinned to
     // (Remnawave node pinning), recorded at serve time.
     pinnedNode: v.optional(v.string()),
+    // A key of a bundle mode ("Automatic", docs/auto-mode-design.md): the node
+    // each of its OTHER modes' slices was pinned to, with that mode's group
+    // (the main mode's pin is `pinnedNode`). Recorded at serve time, counted per
+    // node (lib/nodeKeyCounts.ts), cleared with `pinnedNode`.
+    bundlePins: v.optional(
+      v.array(v.object({ mode: v.string(), placement: v.string(), node: v.string() })),
+    ),
     // The assignment version of `pinnedNode` and who wrote it: a node
     // migration moves a member only when the version it snapshotted is still
     // current, and restores only what it wrote itself (docs/servers.md).
@@ -1005,6 +1027,9 @@ export default defineSchema({
     // subscription at regenerate) — excluded from the pin pick when others
     // exist, so a regenerated key lands on a different node.
     excludeNode: v.optional(v.string()),
+    // A bundle key ("Automatic"): its other modes' nodes when "Switch server"
+    // last moved it (`bundlePins` then), kept out of those modes' next pick.
+    excludeBundleNodes: v.optional(v.array(v.string())),
     // Bumped whenever what this key should carry moves IN PLACE (a mode or
     // server switch that keeps the row, a pin rotation): the cached bodies, the
     // pin, the render snapshot and the mirror hash go with it, and a request
@@ -6105,6 +6130,22 @@ export default defineSchema({
     updatedAt: v.number(),
   }).index('by_slot', ['slot']),
 
+  // Config-route outcome counters (lib/configFetchHealth.ts): how many answers
+  // the subscription + copy routes gave and how many failed, per five-minute
+  // bucket (`t`), spread over CONFIG_FETCH_SHARDS rows (`shard`) so concurrent
+  // polls rarely write the same row; per backend server (`servers`, bounded)
+  // so the status page can name a location. Aggregate counts only: never a
+  // token, a key, a member or an address. Swept after two hours.
+  configFetchBuckets: defineTable({
+    shard: v.number(),
+    t: v.number(),
+    ok: v.number(),
+    fail: v.number(),
+    servers: v.array(v.object({ id: v.id('backendServers'), ok: v.number(), fail: v.number() })),
+  })
+    .index('by_shard_t', ['shard', 't'])
+    .index('by_t', ['t']),
+
   // Operator-published network-status incidents (the public /status page).
   // Deliberately NOT auto-derived from healthcheck flapping: a human writes and
   // resolves each entry, so the page stays trustworthy. `locationCodes` scopes
@@ -6201,6 +6242,8 @@ export default defineSchema({
     .index('by_status', ['status'])
     .index('by_batch', ['batchId'])
     .index('by_purchaser', ['purchasedByUserId'])
+    // An account deletion unlinks the codes the account redeemed.
+    .index('by_redeemer', ['redeemedByUserId'])
     // Tier-delete reference check (adminApi.deleteTier) — an O(table) collect in
     // a mutation trips the read limit as code history grows.
     .index('by_tier', ['tierId']),

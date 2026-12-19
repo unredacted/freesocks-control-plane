@@ -80,6 +80,10 @@ export const SETTINGS_DEFAULTS = {
   // slugs the picker suggests, in order; the first one the member's backend
   // serves wins over the status-page matrix. Edited on Admin → Connection modes.
   'delivery.country.modes': [] as Array<{ country: string; modes: string[] }>,
+  // Methods "Automatic" leaves out per country (lib/countryModes.ts
+  // AUTO_LEAVE_OUT_KEY): a bundle key issued for a member in that country
+  // gets no group of those modes. Edited on Admin → Connection modes.
+  'delivery.auto.leaveOut': [] as Array<{ country: string; modes: string[] }>,
   // The revocation watch (lib/revocationWatch.ts, docs/backends.md "Revoking a
   // key with an open Hysteria connection"): a Hysteria connection opened before
   // a key is disabled or deleted stays served until the node's core restarts.

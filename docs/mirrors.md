@@ -9,7 +9,7 @@ mirrored by default, there is no backfill and there is no bulk "mirror everyone"
 confidentiality trade (plaintext in a third-party bucket) is in
 `docs/threat-model-cdn-blinding.md`.
 
-Code: `convex/storage.ts` (`"use node"`: uploads, passes, read-back, withdrawal),
+Code: `convex/storage.ts` (V8 actions: uploads, passes, read-back, withdrawal),
 `convex/mirrorCopies.ts` (the sync ledger), `convex/lib/mirrorSync.ts` (its rules),
 `convex/mirrorUploads.ts` (the barrier), `convex/mirrorProviders.ts` (the provider pool),
 `subscriptions.subscriptionMirrors` (what each member holds), `MirrorHelp.svelte` (the member
@@ -213,8 +213,9 @@ its first check), `fetch_failed`, `upload_failed`, `provider_missing`, `url_unre
   or stays stale.
 - **Read-back** (`mirror-verify`, every 15 min): each copy's member-facing URLs (one per format it
   holds) are read with a plain GET about every six hours (a new copy at the next run) and their
-  combined hash compared with `objectHash`; any one missing is `missing` (even while another format's read fails), and each read stops at 4
-  MiB (a larger answer is not the object). Another body or
+  combined hash compared with `objectHash`; any one missing is `missing` (even while another format's read fails), and each read stops at 1
+  MiB (a larger answer is not the object; a member body is also cached in a Convex document,
+  which holds at most 1 MiB). Another body or
   nothing at all gets the object rewritten once and read back right after (one driver per run,
   two keys at a time: `storage.rewriteVerified`); if that read finds the
   same, the URL itself is the problem (not publicly readable, wrong public URL, a cache keeping an

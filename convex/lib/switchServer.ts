@@ -16,6 +16,7 @@ import { capabilitiesOf } from './backends/capabilities';
 import { resolverFor } from './placement';
 import { NODE_STATS_STALE_MS } from './remnawavePlacement';
 import { otherPinTargetsOf } from './extraModeNodes';
+import { resolveIssueTargetIn } from '../connectionModes';
 
 /** Lever 1: the in-place pick is a different group than a KNOWN source. A
  *  legacy row with no recorded group proves nothing either way. */
@@ -98,12 +99,19 @@ export async function switchServerAvailable(
     ownPanelId = ownServer._id;
 
   if (canPlace) {
-    const { placement } = await resolver.resolveTarget(db, modeId, {
+    // The action's own resolution (account.switchServer): a bundle key moves
+    // its whole group set in the member's country order, and a key whose
+    // backup group cannot follow does not move.
+    const { placement, fallbackUnresolved } = await resolveIssueTargetIn(db, {
+      backend: tier.backend,
+      modeId,
       onlyServerId: ownPanelId,
       excludePlacement: source,
       tierId: tier._id,
+      forUserId: user._id,
+      now,
     });
-    if (inPlaceMoveProven(source, placement)) return true;
+    if (!fallbackUnresolved && inPlaceMoveProven(source, placement)) return true;
   }
 
   // Rotating needs a pin to rotate: a key no app has fetched since it was
@@ -117,10 +125,14 @@ export async function switchServerAvailable(
   }
 
   if (canPlace) {
-    const target = await resolver.resolveTarget(db, modeId, {
+    const target = await resolveIssueTargetIn(db, {
+      backend: tier.backend,
+      modeId,
       location: ownLocation ?? user.preferredLocation ?? null,
       excludePlacement: source,
       tierId: tier._id,
+      forUserId: user._id,
+      now,
     });
     if (target.unattributedMultiPanel) return true;
     const targetServer = target.serverId

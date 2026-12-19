@@ -37,7 +37,7 @@ describe('client compatibility coverage', () => {
       expect(entry?.xhttp, client.name).not.toBe(true);
     }
   });
-  test('an app is marked Hysteria-capable only with a recorded Hysteria check of that app', () => {
+  test('an app is marked for Hysteria only with a recorded Hysteria check of that app', () => {
     // An app that drops the certificate pin hands the member's password to
     // whoever answers, so `hysteria2: true` is never a guess from release notes.
     const records = evidenceSchema.parse(evidenceFile);
@@ -48,8 +48,10 @@ describe('client compatibility coverage', () => {
         `${app.name} has no recorded Hysteria check`,
       ).toBe(true);
     }
-    // Hiddify's link parser ignores pinSHA256: recorded as unable.
-    expect(DEFAULT_CLIENTS.find((c) => c.name === 'Hiddify')?.hysteria2).toBe(false);
+    // Nor `false`: the evidence file records checks that passed, so no default
+    // app is marked unable. An untested app stays unset (left out of a
+    // Hysteria mode until a check passes).
+    for (const app of DEFAULT_CLIENTS) expect(app.hysteria2, app.name).not.toBe(false);
   });
   test('every catalog autoRefresh value matches its recorded evidence in the docs', () => {
     // docs/client-compatibility.md "Refresh behaviour" is the evidence: one row

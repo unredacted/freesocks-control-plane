@@ -1,6 +1,6 @@
 /**
  * Hysteria 2 against a REAL Xray-core (docs/client-compatibility.md
- * § "Hysteria engines"): the core the node image runs (v26.7.28) serves FCP's
+ * § "Hysteria engines"): the core the node image runs (v26.11.9) serves FCP's
  * own Hysteria transport (`buildTransport`, with a certificate from
  * `generateHysteriaCertificate`), and the pinned engines connect through it
  * from the entry a member receives: the backend's entry for a pinned Host,
@@ -44,7 +44,7 @@ const WORK = '.cache/compat/hysteria';
 // The project name comes from COMPOSE_PROJECT_NAME (set by the run script).
 const COMPOSE = ['compose', '-f', 'docker-compose.compat.yml'];
 /** Fixed in docker-compose.compat.yml. */
-const NODE = { service: 'compat-hysteria-node', address: '10.89.72.41', version: '26.7.28' };
+const NODE = { service: 'compat-hysteria-node', address: '10.89.72.41', version: '26.11.9' };
 const ROGUE = { service: 'compat-hysteria-rogue', address: '10.89.72.42' };
 const XRAY_CLIENT = { service: 'compat-hysteria-xray-client', address: '10.89.72.43' };
 const ENGINE_CLIENT = 'compat-hysteria-client';

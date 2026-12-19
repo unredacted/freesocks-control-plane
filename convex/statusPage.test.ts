@@ -175,7 +175,11 @@ describe('setPageConfig', () => {
       /no recognized status-page fields/,
     );
     const out = await t.mutation(internal.statusPage.setPageConfig, { rows: [] });
-    expect(out).toEqual({ rows: [], countries: expect.any(Array) });
+    expect(out).toEqual({
+      rows: [],
+      countries: expect.any(Array),
+      configFetch: expect.objectContaining({ state: 'unknown' }),
+    });
   });
 });
 

@@ -40,8 +40,8 @@
  * The post-quantum key exchange (docs/client-compatibility.md § "Post-quantum
  * key exchange", tests/compat/pqMatrix.ts) rides along: the L4 edge reads each
  * connection's TLS handshake, so every REALITY cell asserts the group the
- * node's core picked for the engine's REAL body (X25519MLKEM768 for Mihomo,
- * X25519 for sing-box, the pinned no); the share links the Xray apps get must
+ * node's core picked for the engine's REAL body (X25519MLKEM768 for Mihomo
+ * and for sing-box from v1.14.5); the share links the Xray apps get must
  * carry the `chrome` fingerprint; and the encrypted twin is checked as every
  * catalogued app is served it.
  *
@@ -1047,7 +1047,7 @@ describe.skipIf(!ENABLED)(
                 });
               }
               // REALITY: the key exchange the engine's real body ends on
-              // (tests/compat/pqMatrix.ts; sing-box's X25519 is the pinned no).
+              // (tests/compat/pqMatrix.ts).
               await connectThrough(
                 engine,
                 served,

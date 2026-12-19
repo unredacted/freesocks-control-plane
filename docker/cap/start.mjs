@@ -11,6 +11,11 @@ for (const event of ['uncaughtException', 'unhandledRejection']) {
     process.exit(1);
   });
 }
+// Cap calls home only through its update check and, from 4.1.1, its error
+// reports (stack traces, version, instance id to updates.trycap.dev). Both
+// stand down when this is off; patch.mjs (7) fails the build if that stops
+// being true. Set here, not in compose, so no env file can turn them back on.
+process.env.CAP_UPDATE_CHECK = 'off';
 try {
   await import('../src/index.js');
 } catch {

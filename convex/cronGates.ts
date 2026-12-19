@@ -84,7 +84,7 @@ async function gate(
   return { scheduled: false };
 }
 
-/** `sni-qualify`: TLS checks of due names (sniQualifyOps.run, Node). */
+/** `sni-qualify`: TLS checks of due names (sniQualifyOps.run; its handshakes in probeSockets, Node). */
 export const sniQualify = internalMutation({
   args: {},
   handler: (ctx): Promise<GateResult> =>
@@ -127,14 +127,17 @@ export const sniQualifyNow = internalMutation({
 const QUALIFY_NOW_TRIES = 10;
 const QUALIFY_NOW_WAIT_MS = 20_000;
 
-/** `sni-router`: cover-site routers' converts, reverts and through-node checks (sniRouterChecks.run, Node). */
+/** `sni-router`: cover-site routers' converts, reverts and through-node checks (sniRouterChecks.run; its handshakes in probeSockets, Node). */
 export const sniRouter = internalMutation({
   args: {},
   handler: (ctx): Promise<GateResult> =>
     gate(ctx, 'sni-router', internal.sniRouterChecks.run, () => hasRouterWork(ctx.db)),
 });
 
-/** `mirror-barrier-repair`: unfinished mirror uploads (storage.repairMirrorUploads, Node). */
+/**
+ * `mirror-barrier-repair`: unfinished mirror uploads (storage.repairMirrorUploads,
+ * V8: the gate still spares an idle tick the action and its V8-action slot).
+ */
 export const mirrorBarrierRepair = internalMutation({
   args: {},
   handler: (ctx): Promise<GateResult> =>
@@ -143,7 +146,7 @@ export const mirrorBarrierRepair = internalMutation({
     ),
 });
 
-/** `mirror-verify`: read published mirror copies back (storage.verifyMirrorCopies, Node). */
+/** `mirror-verify`: read published mirror copies back (storage.verifyMirrorCopies, V8). */
 export const mirrorVerify = internalMutation({
   args: {},
   handler: (ctx): Promise<GateResult> =>
