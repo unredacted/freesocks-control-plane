@@ -991,6 +991,89 @@ describe('activating a direct node', () => {
     expect(row.payload).toMatchObject({ confirmedBy: 'admin', unchecked: true });
   });
 
+  test('retiring a node revokes its own token, never a token that acts for more', async () => {
+    for (const shape of ['node', 'fleet'] as const) {
+      const { t, serverId, intentId } = await seedLiveDirect();
+      const tokenId = await t.run(async (ctx) => {
+        const admin = await ctx.db.insert('adminUsers', {
+          username: `minter-${shape}`,
+          displayName: 'M',
+          isActive: true,
+          updatedAt: Date.now(),
+        });
+        const id = await ctx.db.insert('apiTokens', {
+          name: shape,
+          tokenHash: `hash-${shape}`,
+          tokenPrefix: 'fsv1_x',
+          createdByAdminId: admin,
+          scopes: shape === 'node' ? ['admin:edges:register'] : ['admin:servers:write'],
+          subjectType: 'service',
+          ...(shape === 'node'
+            ? { edgeRegistration: { backendServerIds: [serverId], nodeNames: ['node-a'] } }
+            : {}),
+          updatedAt: Date.now(),
+        });
+        const r = await ctx.db.insert('panelRetirements', {
+          backendServerId: serverId,
+          intentId,
+          stage: 'ready_to_wipe',
+          disposition: 'keep-dark',
+          requestedBy: 'role',
+          events: [{ at: Date.now(), code: 'ready_to_wipe' }],
+          createdAt: Date.now(),
+          updatedAt: Date.now(),
+        });
+        await ctx.db.patch(intentId, { retirementId: r, state: 'retiring', tokenId: id });
+        return id;
+      });
+      await t.mutation(internal.nodeIntents.markWiped, { intentId });
+      const tok = (await t.run((ctx) => ctx.db.get(tokenId)))!;
+      if (shape === 'node') expect(tok.revokedAt).toBeTypeOf('number');
+      else expect(tok.revokedAt).toBeUndefined();
+      const row = (await t.run((ctx) => ctx.db.query('auditLog').collect())).find(
+        (a) => a.action === 'servers.node.retired',
+      )!;
+      expect(row.payload).toMatchObject({ tokensRevoked: shape === 'node' ? 1 : 0 });
+    }
+  });
+
+  test('a reported move that is rejected changes nothing, and a private address is refused', async () => {
+    const { t, serverId, panel, intentId } = await seedLiveDirect();
+    const before = (await t.run((ctx) => ctx.db.get(intentId)))!;
+    const report = (v4: string) =>
+      t.mutation(internal.nodeIntents.enroll, {
+        backendServerId: serverId,
+        name: 'node-a',
+        mode: 'privacy-reality',
+        contractVersion: 2,
+        observed: {
+          management: { address: '192.0.2.10', port: 2222 },
+          publicIps: { v4 },
+          capabilities: { caddy: false, ipv6: false },
+        },
+      });
+    for (const v4 of ['10.0.0.5', '127.0.0.1', '169.254.169.254', '100.64.0.1'])
+      await expect(report(v4)).rejects.toThrow(/public address/);
+    await report('203.0.113.12');
+    const held = await settled(() => t.run((ctx) => ctx.db.get(intentId)));
+    expect(held.pendingEndpoint?.publicIps.v4).toBe('203.0.113.12');
+    expect(held.machineRevision).toBe(before.machineRevision);
+    expect(held.observed.publicIps).toEqual(before.observed.publicIps);
+    await t.mutation(internal.nodeIntents.decideEndpoint, { intentId, approve: false });
+    const after = await settled(() => t.run((ctx) => ctx.db.get(intentId)));
+    expect(after.pendingEndpoint).toBeUndefined();
+    expect(after.delivery.disposition).toBe(before.delivery.disposition);
+    expect(after.observed.publicIps).toEqual(before.observed.publicIps);
+    expect(panel.hosts.every((h: { address: string }) => h.address !== '203.0.113.12')).toBe(true);
+    const actions = (await t.run((ctx) => ctx.db.query('auditLog').collect())).map((a) => a.action);
+    expect(actions).toContain('servers.node.endpoint_rejected');
+    expect(actions).not.toContain('servers.node.drift');
+    // Nothing waits any more.
+    await expect(
+      t.mutation(internal.nodeIntents.decideEndpoint, { intentId, approve: true }),
+    ).rejects.toThrow(/No new address/);
+  });
+
   test("the role's own wipe ack needs no wait and is not marked unchecked", async () => {
     const { t, serverId, intentId } = await seedLiveDirect();
     const retirementId = await t.run(async (ctx) => {
@@ -1149,7 +1232,7 @@ describe('activating a direct node', () => {
     expect((await gateOf(t, serverId)).state).toBe('blocked');
   });
 
-  test('a moved endpoint under a live node is observed drift: the gate closes, the address follows, the tick is gone', async () => {
+  test('a moved endpoint under a live node is held; approved, it is drift: the gate closes, the address follows, the tick is gone', async () => {
     const { t, serverId, panel, intentId } = await seedLiveDirect();
     const built = await t.action(internal.nodeActivation.buildDirectTestLink, { intentId });
     const { intentId: _i, issuedAt: _t, ...binding } = built.binding;
@@ -1177,6 +1260,14 @@ describe('activating a direct node', () => {
         capabilities: { caddy: false, ipv6: false },
       },
     });
+    // Held for an admin: the node serves on at its address.
+    const held = await settled(() => t.run((ctx) => ctx.db.get(intentId)));
+    expect(held.pendingEndpoint?.publicIps.v4).toBe('203.0.113.11');
+    expect(held.delivery.disposition).toBe('live');
+    expect((await gateOf(t, serverId)).state).toBe('open');
+    expect(panel.hosts[0]!.address).not.toBe('203.0.113.11');
+
+    await t.mutation(internal.nodeIntents.decideEndpoint, { intentId, approve: true });
     const intent = await settled(() => t.run((ctx) => ctx.db.get(intentId)));
     expect(intent.delivery.disposition).toBe('unavailable');
     expect(intent.maintenance?.reason).toBe('drift');

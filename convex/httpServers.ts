@@ -859,6 +859,18 @@ const postHandler: Handler = async (ctx, parts, admin, body) => {
         }),
       );
     }
+    // An address the role reported for this node, held for the admin (nodeIntents.decideEndpoint).
+    if (verb === 'endpoint') {
+      if (typeof body.approve !== 'boolean')
+        return errorJson('validation', 'approve (true or false) is required', 400);
+      return json(
+        await ctx.runMutation(internal.nodeIntents.decideEndpoint, {
+          intentId,
+          approve: body.approve,
+          ...actorOf(admin),
+        }),
+      );
+    }
     // The node role asked to retire it and the admin says no: it keeps serving.
     if (verb === 'reject-retirement')
       return json(

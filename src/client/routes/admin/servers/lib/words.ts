@@ -692,6 +692,7 @@ const ERROR_WORDS: Record<string, string> = {
   'servers.contract_version': 'The node role is too old for this backend. Update the role.',
   'servers.panel_not_set_up': 'Set up this backend first.',
   'servers.node_retiring': 'This node is being retired.',
+  'servers.no_pending_endpoint': 'No new address is waiting for this node.',
   'servers.not_retiring': 'This node is not being retired.',
   'servers.retirement_stage': 'The node is not at that point of its retirement.',
   'servers.node_adopted':

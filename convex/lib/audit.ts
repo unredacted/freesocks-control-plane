@@ -431,6 +431,10 @@ export const AUDIT_PAYLOAD_ALLOWLIST: Readonly<Record<string, readonly string[]>
   'servers.node.approved': ['backendSlug', 'name', 'mode', 'kept'],
   'servers.node.live': ['backendSlug', 'name', 'mode'],
   'servers.node.drift': ['backendSlug', 'name', 'kind', 'wasLive'],
+  // The role reported an enrolled node at another address: held for an admin.
+  'servers.node.endpoint_held': ['backendSlug', 'name'],
+  'servers.node.endpoint_approved': ['backendSlug', 'name'],
+  'servers.node.endpoint_rejected': ['backendSlug', 'name'],
   'servers.node.maintenance_started': ['backendSlug', 'name'],
   'servers.node.maintenance_finished': ['backendSlug', 'name'],
   'servers.node.retire_requested': ['backendSlug', 'name', 'stage'],
@@ -438,7 +442,7 @@ export const AUDIT_PAYLOAD_ALLOWLIST: Readonly<Record<string, readonly string[]>
   'servers.node.retire_rejected': ['backendSlug', 'name'],
   // `unchecked`: an admin vouched that a machine the node role runs is gone or
   // was wiped by hand (the role never acked), which FCP cannot check.
-  'servers.node.retired': ['backendSlug', 'name', 'confirmedBy', 'unchecked'],
+  'servers.node.retired': ['backendSlug', 'name', 'confirmedBy', 'unchecked', 'tokensRevoked'],
   // A port change staged until every node's firewall lets the port in
   // (docs/servers.md "Firewall acknowledgement"): the profile name, the port and
   // counts; `by` is who confirmed (the node role, or an admin).

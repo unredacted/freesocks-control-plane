@@ -1474,8 +1474,9 @@ describe("a front node's origin name", () => {
     });
 
   // Whoever holds the node's token could otherwise move where the edges send
-  // members: an endpoint that moves under a live node is taken out first.
-  test('a live node reported at another address closes before its origin record moves, and is verified again', async () => {
+  // members: a reported move is held for an admin, and once approved the node
+  // is taken out before its origin record moves.
+  test('a live node reported at another address is held; approved, it closes before its origin record moves, and is verified again', async () => {
     const { t, serverId, panel } = await frontNode();
     __setFrontIngressCheckForTests(async () => ingressOk);
     const intentId = await put(t, serverId);
@@ -1491,7 +1492,18 @@ describe("a front node's origin name", () => {
     expect((await gateOfNode(t, { backendServerId: serverId, nodeName: NAME })).state).toBe('open');
 
     await putAt(t, serverId, '198.51.100.66');
+    // Held: the node serves on, and neither the record nor the panel moved.
+    const held = await runIntent(t, intentId);
+    expect(held.pendingEndpoint?.publicIps.v4).toBe('198.51.100.66');
+    expect(held.delivery.disposition).toBe('live');
+    expect(panel.zone.some((r: { content: string }) => r.content === '198.51.100.66')).toBe(false);
+    const heldAudit = await t.run((ctx) => ctx.db.query('auditLog').collect());
+    expect(heldAudit.some((a) => a.action === 'servers.node.endpoint_held')).toBe(true);
+    expect(heldAudit.some((a) => a.action === 'servers.node.drift')).toBe(false);
+
+    await t.mutation(internal.nodeIntents.decideEndpoint, { intentId, approve: true });
     const after = await runIntent(t, intentId);
+    expect(after.pendingEndpoint).toBeUndefined();
     expect(after.delivery.disposition).toBe('unavailable');
     expect(after.maintenance?.reason).toBe('drift');
     expect((await gateOfNode(t, { backendServerId: serverId, nodeName: NAME })).state).toBe(

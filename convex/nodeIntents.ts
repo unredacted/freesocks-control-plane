@@ -47,6 +47,7 @@ import { resolveServerConfig } from './lib/serverConfig';
 import { observeInstance } from './backendObserve';
 import { scheduleMirrorRefresh } from './lib/edges/relayGuards';
 import { sameAddress } from './lib/edges/hosts';
+import { isIpv4Literal, isIpv6Literal, isPublicIpLiteral } from './lib/edges/ip';
 import {
   needsEndpointVerification,
   verificationBinding,
@@ -294,6 +295,19 @@ export const enroll = internalMutation({
       refuse('validation', 'A management port is 1 to 65535');
     if (o.publicIps.v4 !== undefined && !IPV4.test(o.publicIps.v4))
       refuse('validation', 'publicIps.v4 is not an IPv4 address');
+    // A node's public addresses are what fronts and checks dial: never a
+    // private, loopback or link-local one (a node token must not turn FCP's
+    // checks into a probe of the stack's own network).
+    if (
+      o.publicIps.v4 !== undefined &&
+      (!isIpv4Literal(o.publicIps.v4) || !isPublicIpLiteral(o.publicIps.v4))
+    )
+      refuse('validation', 'publicIps.v4 must be a public address');
+    if (
+      o.publicIps.v6 !== undefined &&
+      (!isIpv6Literal(o.publicIps.v6) || !isPublicIpLiteral(o.publicIps.v6))
+    )
+      refuse('validation', 'publicIps.v6 must be a public IPv6 address');
     const now = Date.now();
     let intent = await intentByName(ctx, sid, a.name);
     // A role run begins with this report. An attempt still holding the lease
@@ -323,7 +337,20 @@ export const enroll = internalMutation({
         );
       const takeover = intent.adopted ? await takeoverPatch(ctx, intent, setup!, o, now) : null;
       const settings = takeover?.settings ?? intent.settings;
-      const reportedObserved = takeover?.observed ?? o;
+      // A report of the node at another address is HELD for an admin
+      // (`decideEndpoint`): the rest of the report is taken, the endpoint
+      // stays where FCP has it, so neither the panel address nor the origin
+      // record moves on a token's word.
+      const moved = !takeover && endpointMoved(intent, o);
+      const held = moved
+        ? { management: o.management, publicIps: o.publicIps, at: now }
+        : undefined;
+      const heldIsNew = !!held && !sameEndpoint(intent.pendingEndpoint, held);
+      const reportedObserved =
+        takeover?.observed ??
+        (moved
+          ? { ...o, management: intent.observed.management, publicIps: intent.observed.publicIps }
+          : o);
       const desiredHash = await desiredHashOf({ observed: reportedObserved, settings });
       const changed = desiredHash !== intent.desiredHash;
       fenceAttempt = !changed && intent.appliedRevision === intent.machineRevision;
@@ -340,12 +367,24 @@ export const enroll = internalMutation({
         // reports for the first time is the machine's own view, never drift.
         ...(takeover
           ? takeover.patch
-          : endpointMoved(intent, o)
-            ? await movedEndpoint(ctx, reported, now)
-            : {}),
+          : held
+            ? { pendingEndpoint: heldIsNew ? held : intent.pendingEndpoint }
+            : intent.pendingEndpoint
+              ? { pendingEndpoint: undefined }
+              : {}),
         updatedAt: now,
       });
       intent = (await ctx.db.get(intent._id))!;
+      if (heldIsNew) {
+        const server = await ctx.db.get(sid);
+        await writeAuditLog(ctx, {
+          actorType: 'system',
+          action: 'servers.node.endpoint_held',
+          targetType: 'panel_node_intent',
+          targetId: intent._id,
+          payload: { backendSlug: server?.slug ?? '', name: intent.name },
+        });
+      }
       if (takeover) {
         const server = await ctx.db.get(sid);
         await writeAuditLog(ctx, {
@@ -1016,6 +1055,79 @@ const settingsPatch = v.object({
  * dropped), a new desired hash and generation, and no activation run of the
  * old revisions left to commit.
  */
+
+/** Two held endpoints are the same report (the time aside). */
+function sameEndpoint(
+  a: Intent['pendingEndpoint'],
+  b: NonNullable<Intent['pendingEndpoint']>,
+): boolean {
+  return (
+    !!a &&
+    a.management.address === b.management.address &&
+    a.management.port === b.management.port &&
+    (a.publicIps.v4 ?? null) === (b.publicIps.v4 ?? null) &&
+    (a.publicIps.v6 ?? null) === (b.publicIps.v6 ?? null)
+  );
+}
+
+/**
+ * An admin's decision on an address the role reported for an enrolled node
+ * (held by `enroll`). Approve: the node moves exactly as a report used to move
+ * it (`movedEndpoint`: a new machine revision, a live node closed for
+ * maintenance until Finish maintenance), and the reconcile then writes the new
+ * panel address and origin record. Reject: the held report is dropped; the
+ * role's next run that reports it again holds it again.
+ */
+export const decideEndpoint = internalMutation({
+  args: {
+    intentId: v.id('panelNodeIntents'),
+    approve: v.boolean(),
+    actorAdminId: v.optional(v.id('adminUsers')),
+  },
+  handler: async (ctx, { intentId, approve, actorAdminId }) => {
+    const intent = await ctx.db.get(intentId);
+    if (!intent) return refuse('not_found', 'No such node');
+    const p = intent.pendingEndpoint;
+    if (!p) return refuse('servers.no_pending_endpoint', 'No new address is waiting for this node');
+    if (intent.state === 'retiring' || intent.state === 'retired')
+      refuse('servers.node_retiring', 'This node is being retired');
+    const now = Date.now();
+    const server = await ctx.db.get(intent.backendServerId);
+    const audit = (action: string) =>
+      writeAuditLog(ctx, {
+        actorType: 'admin',
+        actorId: actorAdminId ?? undefined,
+        action,
+        targetType: 'panel_node_intent',
+        targetId: intentId,
+        payload: { backendSlug: server?.slug ?? '', name: intent.name },
+      });
+    if (!approve) {
+      await ctx.db.patch(intentId, { pendingEndpoint: undefined, updatedAt: now });
+      await audit('servers.node.endpoint_rejected');
+      return { approved: false };
+    }
+    if (!(await resolveServerConfig(ctx.db)).manage.enabled)
+      refuse('servers.manage_disabled', 'Server changes are switched off in Servers settings');
+    const observedNow = {
+      ...intent.observed,
+      management: p.management,
+      publicIps: p.publicIps,
+      at: now,
+    };
+    const reported: Intent = { ...intent, observed: observedNow, pendingEndpoint: undefined };
+    await ctx.db.patch(intentId, {
+      observed: observedNow,
+      pendingEndpoint: undefined,
+      // A new machine revision, desired hash and generation, closing a live node.
+      ...(await movedEndpoint(ctx, reported, now)),
+      updatedAt: now,
+    });
+    await audit('servers.node.endpoint_approved');
+    await scheduleReconcile(ctx, (await ctx.db.get(intentId))!);
+    return { approved: true };
+  },
+});
 
 /** Where the node is reached moved: its management address, its public v4, or a v6 it publishes. */
 function endpointMoved(intent: Intent, o: Infer<typeof observed>): boolean {
@@ -2787,6 +2899,42 @@ export const holdsView = internalQuery({
  * that is gone or was wiped by hand, which FCP cannot check (event `wiped_unchecked`,
  * audited `unchecked: true`). Without either, the retirement would sit at `ready_to_wipe`.
  */
+/**
+ * A retired node's own credentials end with it: the token its role reported
+ * with and the tokens its installer codes were traded for, each revoked only
+ * when it acts for this node and nothing else (`admin:edges:register` alone,
+ * a boundary of this backend and this node name). The fleet token or a token
+ * shared with other nodes is never touched here. Returns how many were revoked.
+ */
+async function revokeNodeTokens(ctx: MutationCtx, intent: Intent, now: number): Promise<number> {
+  const ids = new Set<Id<'apiTokens'>>();
+  if (intent.tokenId) ids.add(intent.tokenId);
+  for (const c of await ctx.db
+    .query('nodeEnrollCodes')
+    .withIndex('by_server_name', (q) =>
+      q.eq('backendServerId', intent.backendServerId).eq('nodeName', intent.name),
+    )
+    .collect())
+    if (c.tokenId) ids.add(c.tokenId);
+  let revoked = 0;
+  for (const id of ids) {
+    const t = await ctx.db.get(id);
+    if (!t || t.revokedAt) continue;
+    const b = t.edgeRegistration;
+    const onlyThisNode =
+      t.scopes.length === 1 &&
+      t.scopes[0] === 'admin:edges:register' &&
+      b?.backendServerIds.length === 1 &&
+      b.backendServerIds[0] === intent.backendServerId &&
+      b.nodeNames?.length === 1 &&
+      b.nodeNames[0] === intent.name;
+    if (!onlyThisNode) continue;
+    await ctx.db.patch(id, { revokedAt: now, updatedAt: now });
+    revoked++;
+  }
+  return revoked;
+}
+
 export const markWiped = internalMutation({
   args: { intentId: v.id('panelNodeIntents'), byAdminId: v.optional(v.id('adminUsers')) },
   handler: async (ctx, { intentId, byAdminId }) => {
@@ -2820,6 +2968,7 @@ export const markWiped = internalMutation({
       updatedAt: now,
     });
     await ctx.db.patch(intentId, { state: 'retired', updatedAt: now });
+    const tokensRevoked = await revokeNodeTokens(ctx, intent, now);
     const server = await ctx.db.get(intent.backendServerId);
     await writeAuditLog(ctx, {
       actorType: byAdmin ? 'admin' : 'system',
@@ -2832,6 +2981,7 @@ export const markWiped = internalMutation({
         name: intent.name,
         ...(byAdmin ? { confirmedBy: 'admin' } : {}),
         ...(unchecked ? { unchecked: true } : {}),
+        tokensRevoked,
       },
     });
     return { stage: 'retired' as const };

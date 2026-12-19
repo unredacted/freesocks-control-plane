@@ -42,6 +42,7 @@
   import { Button } from '@client/components/ui/button';
   import {
     confirmWiped,
+    decideNodeEndpoint,
     finishMaintenance,
     invalidateServers,
     rejectRetirement,
@@ -114,6 +115,19 @@
     run(async () => {
       await rejectRetirement(slug, intent.id);
       toast.success(`${intent.name} keeps serving its members.`);
+    });
+  // An address the node role reported, held until decided here.
+  let pending = $derived(intent.pendingEndpoint);
+  const where = (a: { managementAddress: string; publicV4: string | null }) =>
+    a.publicV4 ?? a.managementAddress;
+  const decideEndpoint = (approve: boolean) =>
+    run(async () => {
+      await decideNodeEndpoint(slug, intent.id, approve);
+      toast.success(
+        approve
+          ? `${intent.name} moves to its new address. Finish maintenance once it checks out.`
+          : `${intent.name} stays at its address.`,
+      );
     });
 
   let direct = $derived(intent.mode.shape.fronting === 'direct');
@@ -238,6 +252,29 @@
         <StatusDot dot={words.dot} />
         <span>{intent.mode.name}. {words.sentence}</span>
       </p>
+    {/if}
+    {#if pending && !intent.retirement}
+      <div
+        class="mt-2 rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-sm"
+        role="status"
+      >
+        <p class="m-0">
+          The node role reports this node at {where(pending)}, not {where(pending.current)}. Nothing
+          moves until you decide.
+        </p>
+        <p class="text-muted-foreground m-0 mt-1">
+          Approving closes the node for maintenance and moves its backend address and DNS record.
+          Reject it if you did not move this machine.
+        </p>
+        <div class="mt-2 flex flex-wrap gap-2">
+          <Button size="sm" disabled={busy} onclick={() => decideEndpoint(true)}>
+            Approve the new address
+          </Button>
+          <Button size="sm" variant="outline" disabled={busy} onclick={() => decideEndpoint(false)}>
+            Reject
+          </Button>
+        </div>
+      </div>
     {/if}
     {#if !intent.modeEnabled && !intent.retirement}
       <p
