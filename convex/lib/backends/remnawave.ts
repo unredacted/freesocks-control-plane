@@ -19,6 +19,15 @@
 import { z } from 'zod';
 import { lazy } from '../lazy';
 import { fetchBackendProbe } from '../urlSafety';
+import { readBoundedBody } from '../readBoundedBody';
+import {
+  BACKEND_API_MAX_BYTES,
+  ERROR_BODY_MAX_BYTES,
+  SUBSCRIPTION_MAX_BYTES,
+  BackendBodyTooLarge,
+  backendFetch,
+  backendText,
+} from './backendFetch';
 // The panel's User-Agent rules and FCP's rewrites of the app UAs it misreads.
 import { normalizeSubscriptionUserAgent } from './remnawaveUserAgent';
 import type {
@@ -226,7 +235,7 @@ class RemnawaveApiError extends Error {
     }
     let body: string | undefined;
     try {
-      body = await res.text();
+      body = (await readBoundedBody(res, ERROR_BODY_MAX_BYTES)) ?? undefined;
     } catch {
       body = undefined;
     }
@@ -291,7 +300,8 @@ async function call<T>(
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), args.timeoutMs ?? cfg.timeoutMs ?? 8000);
   try {
-    const res = await fetch(url, {
+    // Never follows a redirect: the bearer token must reach the panel and nothing else.
+    const res = await backendFetch(url, {
       method: args.method,
       headers: {
         authorization: `Bearer ${cfg.apiToken}`,
@@ -306,7 +316,16 @@ async function call<T>(
     // 2.x returned `{ response: {...} }` for both). An empty 2xx parses as
     // `undefined` — the callers of those routes use `z.unknown()` — while a
     // non-empty body that is not JSON is still a hard error, never a guess.
-    const text = await res.text();
+    let text: string;
+    try {
+      text = await backendText(res, BACKEND_API_MAX_BYTES);
+    } catch (err) {
+      if (!(err instanceof BackendBodyTooLarge)) throw err;
+      throw new RemnawaveApiError(`Remnawave oversized ${res.status} body on ${args.path}`, {
+        status: res.status,
+        path: args.path,
+      });
+    }
     let json: unknown = undefined;
     if (text.trim().length > 0) {
       try {
@@ -1661,7 +1680,9 @@ export async function remnawaveFetchSubscription(
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), cfg.timeoutMs ?? 8000);
   try {
-    const res = await fetch(url, { headers, signal: controller.signal });
+    // A redirect is an error, never followed: the body this returns can reach
+    // a member unchanged, so it must come from the backend itself.
+    const res = await backendFetch(url, { headers, signal: controller.signal });
     if (!res.ok) throw await RemnawaveApiError.fromResponse(res, 'subscription content');
     // Pass through the well-known subscription metadata headers (never a secret)
     // so the FCP-fronted URL is a faithful stand-in for the backend URL — the proxy
@@ -1673,8 +1694,18 @@ export async function remnawaveFetchSubscription(
       const val = res.headers.get(h);
       if (val) passthrough[h] = val;
     }
+    let content: string;
+    try {
+      content = await backendText(res, SUBSCRIPTION_MAX_BYTES);
+    } catch (err) {
+      if (!(err instanceof BackendBodyTooLarge)) throw err;
+      throw new RemnawaveApiError('Remnawave oversized subscription content', {
+        status: res.status,
+        path: 'subscription content',
+      });
+    }
     return {
-      content: await res.text(),
+      content,
       contentType: res.headers.get('content-type') ?? 'text/plain',
       headers: passthrough,
     };
@@ -1702,7 +1733,7 @@ const HEALTH_PROBE_USERNAME = 'fcp-health-probe-absent';
  */
 export async function remnawaveHealth(
   cfg: RemnawaveConfig,
-  request: typeof fetchBackendProbe = fetch,
+  request: typeof fetchBackendProbe = backendFetch,
 ): Promise<{ keyCount: number | null; rttMs: number }> {
   const url = remnawaveApiUrl(cfg.baseUrl, `/api/users/by-username/${HEALTH_PROBE_USERNAME}`);
   const controller = new AbortController();

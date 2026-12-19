@@ -12,6 +12,12 @@
 import { z } from 'zod';
 import { lazy } from '../lazy';
 import { fetchBackendProbe } from '../urlSafety';
+import {
+  BACKEND_API_MAX_BYTES,
+  BackendBodyTooLarge,
+  backendFetch,
+  backendText,
+} from './backendFetch';
 import type { IssuedUser, SubscriptionContent, UpdateUserPatch, UserState } from './types';
 
 export interface OutlineServerConfig {
@@ -59,7 +65,7 @@ async function call<T>(
     body?: unknown;
     schema: z.ZodType<T>;
   },
-  request: typeof fetchBackendProbe = fetch,
+  request: typeof fetchBackendProbe = backendFetch,
 ): Promise<T> {
   // apiUrl already includes the secret path segment; append to its trailing slash.
   const base = cfg.apiUrl.endsWith('/') ? cfg.apiUrl : `${cfg.apiUrl}/`;
@@ -81,7 +87,14 @@ async function call<T>(
       });
     }
     if (res.status === 204) return args.schema.parse(undefined);
-    const json: unknown = await res.json().catch(() => undefined);
+    let json: unknown = undefined;
+    try {
+      json = JSON.parse(await backendText(res, BACKEND_API_MAX_BYTES));
+    } catch (err) {
+      if (err instanceof BackendBodyTooLarge)
+        throw new OutlineApiError(`Outline oversized body on ${args.path}`, { path: args.path });
+      json = undefined;
+    }
     const parsed = args.schema.safeParse(json);
     if (!parsed.success) throw new OutlineApiError('Outline schema mismatch', { path: args.path });
     return parsed.data;
@@ -181,7 +194,7 @@ const OutlineAccessKeyList = lazy(() =>
 );
 export async function outlineHealth(
   cfg: OutlineServerConfig,
-  request: typeof fetchBackendProbe = fetch,
+  request: typeof fetchBackendProbe = backendFetch,
 ): Promise<{ keyCount: number }> {
   const list = await call(
     cfg,
