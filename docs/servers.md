@@ -1986,9 +1986,11 @@ only on loopback).
 
 **A node API origin apart from the member-facing one.** Where the member-facing origin sits
 behind a CDN, set `FCP_NODE_API_ORIGIN` to a direct or tailnet name no CDN fronts, and serve it
-with the Caddyfile's node site (commented example `{$NODE_API_ADDRESS}`: only the installer, the
-exchange and the Servers routes, with the `X-FCP-Node-Origin: 1` marker; the member-facing site
-strips that header). The script, the install line and the role's `fcp_api_url` then name the node
+with the Caddyfile's node site (commented example `{$NODE_API_ADDRESS}`, the name passed to the
+`web` service as `NODE_API_ADDRESS`: only the installer, the exchange and the Servers routes, with
+the `X-FCP-Node-Origin: 1` marker, which the member-facing site strips; nothing fronts that site,
+so it sets `CF-Connecting-IP` to the TCP peer and drops the other client-IP headers a caller
+sends, and the per-IP guard on install codes counts the real address). The script, the install line and the role's `fcp_api_url` then name the node
 origin, and the installer and the exchange refuse any request that did not come through it
 (`421 node_enroll.wrong_origin`), so a CDN can neither swap the script nor read the token the
 exchange hands out. Role calls with the node token then go to the node origin too.

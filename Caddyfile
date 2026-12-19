@@ -340,6 +340,15 @@
 # 		}
 # 		reverse_proxy backend:3211 {
 # 			header_up X-FCP-Node-Origin 1
+# 			# Nothing fronts this site: the client is the TCP peer. Whatever IP
+# 			# header a caller sends is replaced (CF-Connecting-IP, read when
+# 			# CF_FRONTED=true) or dropped, so the per-IP guard on install codes
+# 			# counts the real address. X-Forwarded-For Caddy sets itself.
+# 			header_up CF-Connecting-IP {remote_host}
+# 			header_up -X-Real-IP
+# 			header_up -CF-IPCountry
+# 			header_up -CF-Region-Code
+# 			header_up -CF-IPCity
 # 		}
 # 	}
 # 	respond 404
