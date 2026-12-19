@@ -134,7 +134,10 @@ export const sniRouter = internalMutation({
     gate(ctx, 'sni-router', internal.sniRouterChecks.run, () => hasRouterWork(ctx.db)),
 });
 
-/** `mirror-barrier-repair`: unfinished mirror uploads (storage.repairMirrorUploads, Node). */
+/**
+ * `mirror-barrier-repair`: unfinished mirror uploads (storage.repairMirrorUploads,
+ * V8: the gate still spares an idle tick the action and its V8-action slot).
+ */
 export const mirrorBarrierRepair = internalMutation({
   args: {},
   handler: (ctx): Promise<GateResult> =>
@@ -143,7 +146,7 @@ export const mirrorBarrierRepair = internalMutation({
     ),
 });
 
-/** `mirror-verify`: read published mirror copies back (storage.verifyMirrorCopies, Node). */
+/** `mirror-verify`: read published mirror copies back (storage.verifyMirrorCopies, V8). */
 export const mirrorVerify = internalMutation({
   args: {},
   handler: (ctx): Promise<GateResult> =>
