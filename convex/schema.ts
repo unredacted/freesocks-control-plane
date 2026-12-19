@@ -6231,8 +6231,9 @@ export default defineSchema({
     // `by_purchaser` drives the buyer's "codes I bought" list.
     mintedByAdminId: v.optional(v.id('adminUsers')),
     purchasedByUserId: v.optional(v.id('users')),
-    // Legacy field kept (optional) so pre-removal documents still pass
-    // deploy-time schema validation (dropped as dead in bcc663e).
+    // The order a web purchase's code came from (a bot gift's codes stay bound
+    // to nothing): a refund or chargeback of that order revokes the codes it
+    // bought that are still active (billing.applyEvent, `by_order`).
     purchasedByOrderId: v.optional(v.id('billingOrders')),
     redeemedByUserId: v.optional(v.id('users')),
     redeemedAt: v.optional(v.number()),
@@ -6242,6 +6243,7 @@ export default defineSchema({
     .index('by_status', ['status'])
     .index('by_batch', ['batchId'])
     .index('by_purchaser', ['purchasedByUserId'])
+    .index('by_order', ['purchasedByOrderId'])
     // An account deletion unlinks the codes the account redeemed.
     .index('by_redeemer', ['redeemedByUserId'])
     // Tier-delete reference check (adminApi.deleteTier) — an O(table) collect in

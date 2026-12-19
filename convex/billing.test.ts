@@ -1924,6 +1924,65 @@ describe('billing gift codes', () => {
     });
   });
 
+  test('a refund revokes the codes the gift order bought that nobody redeemed yet', async () => {
+    const t = convexTest(schema, modules);
+    const { userId, memberTierId } = await seedTiersAndUser(t);
+    await insertGiftOrder(t, userId, memberTierId, 'ref-gift-refund', 3);
+    const payload = {
+      payment_status: 'finished',
+      payment_id: 101,
+      order_id: 'ref-gift-refund',
+      ...FULL_AMOUNTS,
+    };
+    await t.action(internal.billing.ingestEvent, {
+      processor: 'nowpayments',
+      rawBody: JSON.stringify(payload),
+      signature: await signIpn(payload),
+    });
+    const order = await t.run(async (ctx) =>
+      ctx.db
+        .query('billingOrders')
+        .withIndex('by_opaque_ref', (q) => q.eq('opaqueRef', 'ref-gift-refund'))
+        .unique(),
+    );
+    const codesOf = () =>
+      t.run((ctx) =>
+        ctx.db
+          .query('redemptionCodes')
+          .withIndex('by_order', (q) => q.eq('purchasedByOrderId', order!._id))
+          .collect(),
+      );
+    const minted = await codesOf();
+    expect(minted).toHaveLength(3);
+    // One code was already redeemed before the dispute arrived.
+    await t.run((ctx) => ctx.db.patch(minted[0]!._id, { status: 'redeemed' }));
+    const refund = () =>
+      t.mutation(internal.billing.applyEvent, {
+        processor: 'nowpayments',
+        orderRef: 'ref-gift-refund',
+        status: 'failed',
+        processorRef: '101',
+      });
+    await refund();
+    const after = await codesOf();
+    expect(after.map((c) => c.status).sort()).toEqual(['redeemed', 'revoked', 'revoked']);
+    const revokedAudits = async () =>
+      t.run(async (ctx) =>
+        (await ctx.db.query('auditLog').collect()).filter(
+          (a) => a.action === 'billing.gift_codes_revoked',
+        ),
+      );
+    const audits = await revokedAudits();
+    expect(audits).toHaveLength(1);
+    expect(audits[0]!.payload).toMatchObject({ revoked: 2, alreadyRedeemed: 1 });
+    const cleared = await t.run((ctx) => ctx.db.get(order!._id));
+    expect(cleared?.giftReveal).toBeUndefined();
+    expect(cleared?.giftRevealPending).toBeUndefined();
+    // A second refund event finds nothing left to revoke.
+    await refund();
+    expect(await revokedAudits()).toHaveLength(1);
+  });
+
   test('a finished IPN mints codes for the buyer WITHOUT extending their own membership', async () => {
     const t = convexTest(schema, modules);
     const { userId, freeTierId, memberTierId } = await seedTiersAndUser(t);
