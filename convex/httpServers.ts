@@ -212,11 +212,20 @@ async function byNameHandler(
   const [slug, , , name, verb, extra] = parts;
   if (!slug || !name || extra) return notFound();
   const instance = await ctx.runQuery(internal.serverAdmin.instanceBySlug, { slug });
-  // Unbounded: the fleet token's scope for this verb (a GET takes read or write), or manage.
+  // Unbounded: the fleet token's scope for this verb (a GET takes read or write), while
+  // the `nodes.fleetToken` setting allows it. Off, nothing but a cookie session is
+  // unbounded: a token acts only for the nodes its boundary names.
+  const fleetUnbounded = admin.tokenId
+    ? await ctx.runQuery(internal.serverAdmin.fleetTokenActsForNodes, {})
+    : true;
   const boundary = await registrationBoundaryOf(
     ctx,
     admin,
-    method === 'GET' ? ['admin:servers:read', 'admin:servers:write'] : 'admin:servers:write',
+    !fleetUnbounded
+      ? []
+      : method === 'GET'
+        ? ['admin:servers:read', 'admin:servers:write']
+        : 'admin:servers:write',
   );
   if (!nodeWithinBoundary(boundary, instance.id, name))
     return errorJson('servers.registration_boundary', 'This token may not act for that node', 403);
