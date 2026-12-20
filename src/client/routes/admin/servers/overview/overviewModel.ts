@@ -12,10 +12,11 @@
  *                             (member impact first within severity), each backend's own
  *                             rows (holds, setup, key mismatches, edits made on
  *                             the backend, port changes, changes of unknown
- *                             outcome, nodes not enrolled), SNI lists that need
+ *                             outcome, nodes not enrolled, node moves to
+ *                             approve), SNI lists that need
  *                             you, countries where a node has no working address,
  *                             and provider accounts at their cost cap.
- *   unadoptedNodes(nodes, intents), frontedCount(origins),
+ *   unadoptedNodes(nodes, intents), heldMoves(intents), frontedCount(origins),
  *   oldestRead(times)         the per-source figures the page and BackendFeed feed in.
  *
  * The verdict, headline, stats, node rows, country cards and Getting started
@@ -116,6 +117,11 @@ export interface BackendInput {
   ops: readonly (OpLike & { id: string })[];
   /** Nodes that serve members but are not enrolled, while the backend is set up to adopt them. */
   unadopted: readonly string[];
+  /**
+   * Enrolled nodes the role reported at another address, held until an admin
+   * decides on the node page (`heldMoves(intents)`).
+   */
+  heldMoves?: readonly HeldMove[];
   /** Its last panel read failed (or its tree could not be fetched): node status may be stale. */
   readFailed: boolean;
 }
@@ -223,6 +229,21 @@ export function backendRows(b: BackendInput, multi: boolean, now: number): Overv
       `${h.heldNodeNames.join(', ')} ${h.heldNodeNames.length === 1 ? 'is' : 'are'} held closed since a profile change ${ago(now - Date.parse(h.since))}. Check ${h.heldNodeNames.length === 1 ? 'it' : 'them'} yourself, then release the hold.`,
       b.canWrite ? { kind: 'release', label: 'Release', slug: b.slug, holdId: h.id } : { ...open },
       [h.since, [...h.heldNodeNames].sort()],
+    );
+  for (const m of b.heldMoves ?? [])
+    row(
+      `moved:${m.name}`,
+      'warning',
+      'New node address to approve',
+      `The node role reports ${m.name} at a new address. The backend still reaches it at the old one, so it may be offline until you approve or reject the move on its page.`,
+      m.nodeUuid
+        ? {
+            kind: 'link',
+            label: 'Open node',
+            href: serversPaths.node(m.nodeUuid, { backend: b.slug }),
+          }
+        : { ...open },
+      m.at,
     );
   if (b.manageOn && b.setupRow)
     row(
@@ -605,6 +626,29 @@ export function nextCheck(kind: string): string | null {
 // --- per-source helpers (BackendFeed and the page) -------------------------------------------------
 
 /** Nodes switched on that serve members without being enrolled (no intent by uuid or name). */
+export interface HeldMove {
+  name: string;
+  nodeUuid: string | null;
+  /** When the report was held: a newer report is a new row. */
+  at: string;
+}
+
+/** Enrolled nodes with a reported move waiting for an admin (a retiring node's is moot). */
+export function heldMoves(
+  intents: readonly {
+    name: string;
+    nodeUuid: string | null;
+    state: string;
+    pendingEndpoint: { at: string } | null;
+  }[],
+): HeldMove[] {
+  return intents.flatMap((i) =>
+    i.pendingEndpoint && i.state !== 'retiring' && i.state !== 'retired'
+      ? [{ name: i.name, nodeUuid: i.nodeUuid, at: i.pendingEndpoint.at }]
+      : [],
+  );
+}
+
 export function unadoptedNodes(
   nodes: readonly { nodeUuid: string; name: string; isDisabled: boolean }[],
   intents: readonly { nodeUuid: string | null; name: string }[],

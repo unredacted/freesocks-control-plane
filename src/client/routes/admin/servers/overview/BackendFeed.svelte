@@ -42,7 +42,7 @@
   import { needsYou, setupWords } from '../lib/words';
   import { ApiCallError } from '@client/lib/api';
   import { observation } from './dataAge';
-  import { oldestRead, unadoptedNodes } from './overviewModel';
+  import { heldMoves, oldestRead, unadoptedNodes } from './overviewModel';
 
   interface Props {
     slug: string;
@@ -96,6 +96,7 @@
         portChanges: portChanges.data?.changes ?? [],
         ops: ops.data?.ops ?? [],
         unadopted,
+        heldMoves: heldMoves(intents.data?.intents ?? []),
         setupGeneration: setup.data?.generation,
         readFailure: [tree.isError ? 'reload' : t?.state.errorCode, t?.state.observedAt],
         // As the Nodes page: "The panel could not be read" (cached nodes are not current).

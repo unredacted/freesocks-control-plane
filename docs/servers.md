@@ -1849,6 +1849,12 @@ audited `servers.node.endpoint_approved` / `_rejected`; nothing waiting is
 `servers.no_pending_endpoint`). A report back at the old address drops what was held; a rejected
 move that the role reports again is held again.
 
+The held move is in the node's own view too (`GET`/`PUT {slug}/nodes/by-name/{name}`,
+`pendingEndpoint`: the reported addresses, `current` where FCP has the node, `at`; null when
+nothing waits), so the node role stops with "approve the move in Servers" instead of finishing
+while the backend still dials the old address. The Servers Overview lists it under **Action
+needed** (**New node address to approve**, linking to the node).
+
 Approving is the endpoint move. What was proved at the old address no longer holds, so the node
 gets a new machine revision (the role applies it, and the machine check runs again), and a node
 that is `live` or `activating` closes in the decision's own transaction, before any reconcile
