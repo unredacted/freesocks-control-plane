@@ -2175,6 +2175,11 @@ script to that file. A POSIX `sh` script, `set -eu`, which:
 While no node role release is pinned, the tab is hidden and `/install/node.sh` stops with "This
 FCP has no node role release pinned yet". To pin one, set `version` and `sha256` in
 `src/shared/nodeRoleRelease.ts` to a tagged release and its tarball's checksum.
+`convex/lib/nodeInstaller.test.ts` lists every key of the applied report (`NodeAppliedReport`)
+with the first role release that sends it, and fails while the pinned release predates one: a
+key FCP gates on, such as `nodeResolver` (role 2.1.0, `servers.resolver_not_ready`), would
+otherwise stop every node installed with one line. A new report key goes in that list with its
+release, and the pin follows once that release is tagged.
 
 ### What the node role does (PR 13)
 

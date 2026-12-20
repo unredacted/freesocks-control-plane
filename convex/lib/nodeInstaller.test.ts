@@ -11,6 +11,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, test } from 'vitest';
+import { NodeAppliedReport } from '../../src/shared/contracts/serverRequests';
 import { NODE_ROLE_RELEASE, nodeRoleReleasePinned } from '../../src/shared/nodeRoleRelease';
 import { NODE_ROLE_REPO, releaseUrl, renderNodeInstaller, validRelease } from './nodeInstaller';
 
@@ -106,6 +107,52 @@ describe('the pin', () => {
     // Every command sits inside main: only the definition and the call are top level.
     expect(s.slice(0, s.indexOf('main() {'))).not.toMatch(/^(apt-get|curl|tar|ansible)/m);
     expect(body).toContain('apt-get');
+  });
+});
+
+/**
+ * Each key of the role's applied report (NodeAppliedReport), with the first
+ * role release that sends it. A node installed with one line runs the pinned
+ * release, so a key FCP reads, and may gate on, must be one that release sends:
+ * `nodeResolver` is the resolver gate (convex/nodeResolver.ts). A new key in
+ * the contract lands here with its release, and the pin follows.
+ */
+const REPORT_KEY_SINCE: Record<string, string> = {
+  appliedRevision: '2.0.0',
+  nodeStarted: '2.0.0',
+  caddy: '2.0.0',
+  firewall: '2.0.0',
+  egressWarp: '2.0.0',
+  routerPortsFree: '2.0.0',
+  nodeResolver: '2.1.0',
+};
+const versionParts = (v: string) => v.split('.').map(Number);
+const atLeast = (v: string, min: string) => {
+  const [a, b] = [versionParts(v), versionParts(min)];
+  for (let i = 0; i < 3; i++) if (a[i] !== b[i]) return a[i]! > b[i]!;
+  return true;
+};
+
+describe('the pinned release and the applied report', () => {
+  test('every report key is listed with the release that first sends it', () => {
+    expect(Object.keys(NodeAppliedReport.shape).sort()).toEqual(
+      Object.keys(REPORT_KEY_SINCE).sort(),
+    );
+  });
+
+  test('the pinned release sends every report key FCP reads', () => {
+    if (!nodeRoleReleasePinned(NODE_ROLE_RELEASE)) return;
+    const behind = Object.entries(REPORT_KEY_SINCE)
+      .filter(([, since]) => !atLeast(NODE_ROLE_RELEASE.version, since))
+      .map(([key, since]) => `${key} (role ${since})`);
+    expect(behind).toEqual([]);
+  });
+
+  test('the comparison', () => {
+    expect(atLeast('2.1.0', '2.1.0')).toBe(true);
+    expect(atLeast('2.10.0', '2.9.3')).toBe(true);
+    expect(atLeast('2.0.1', '2.1.0')).toBe(false);
+    expect(atLeast('3.0.0', '2.99.99')).toBe(true);
   });
 });
 
