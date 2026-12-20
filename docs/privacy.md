@@ -585,7 +585,10 @@ row, `remnawave.logging_hardened`, with the same counts.
 
 - **Edge-required delivery never leaks an origin.** A subscription whose node or backend
   server is covered by an origin is served a rendered body (edge addresses only) or a 503,
-  never the origin body; every outgoing entry is checked against the origin address; the
+  never the origin body; every outgoing entry is checked against the origin address, read
+  in every shape the body carries it (an entry whose address cannot be read is left out, and
+  one still in the body refuses it); a bundle or mirror body is checked once more against
+  every address of its nodes, inside each line's own encoding too; the
   account view and the issuance responses hand out only the fronted token URL (never the
   raw URL or its short id, also for a key not pinned to a node yet on a backend where any node is
   covered); stored S3

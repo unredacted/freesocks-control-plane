@@ -43,6 +43,13 @@ const SQUAD_R = '44444444-4444-4444-8444-444444444444';
 const SQUAD_P = '55555555-5555-4555-8555-555555555555';
 const WS_ORIGIN = '203.0.113.20';
 const R_ORIGIN = '203.0.113.30';
+/**
+ * A VMess line (its address inside base64 JSON) at another part's node: no
+ * listener speaks it, so a part's render keeps it, and only the bundle check
+ * reads the address inside it.
+ */
+const vmessAt = (add: string) =>
+  `vmess://${encodeBase64(JSON.stringify({ v: '2', ps: 'note', add, port: '443', id: 'x' }))}`;
 const FRONTS = ['front-a.example', 'front-b.example'];
 const L4_EDGE = '198.51.100.7';
 
@@ -532,13 +539,13 @@ describe('the fronted route for a bundle key', () => {
       [
         wsLink(),
         rLink(),
-        `# ${R_ORIGIN}`,
+        vmessAt(R_ORIGIN),
         `vless://${UUID}@${L4_EDGE}:443?security=reality&sni=a.example&pbk=P&sid=ab&type=tcp&spx=${WS_ORIGIN}#node-r-relay-b`,
       ].join('\n'),
     );
     const { t } = await seed();
     // The REALITY part is refused on its own (it names the WS origin); the
-    // WS part's comment names the REALITY origin: the whole body is refused.
+    // WS part's VMess line names the REALITY origin: the whole body is refused.
     const res = await get(t, 'v2rayNG/1.9.0');
     expect(res.status).toBe(503);
   });
@@ -624,12 +631,12 @@ describe('the fronted route for a bundle key', () => {
     });
     try {
       // The REALITY part names its own origin (refused); the WebSocket part
-      // keeps the same comment line and would pass its own check.
+      // keeps the same VMess line and would pass its own check.
       vi.stubGlobal(
         'fetch',
         vi.fn(
           async () =>
-            new Response([wsLink(), rLink(), `# ${R_ORIGIN}`].join('\n'), {
+            new Response([wsLink(), rLink(), vmessAt(R_ORIGIN)].join('\n'), {
               status: 200,
               headers: { 'content-type': 'text/plain' },
             }),

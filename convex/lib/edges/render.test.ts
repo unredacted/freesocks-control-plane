@@ -746,7 +746,16 @@ describe('sing-box rendering', () => {
   test('a template tag still referenced elsewhere (detour, route.final, rules) is rewritten to the rendered fallback, never served', () => {
     const withRefs = {
       ...singbox,
-      outbounds: [...singbox.outbounds, { type: 'http', tag: 'helper', detour: TEMPLATE }],
+      outbounds: [
+        ...singbox.outbounds,
+        {
+          type: 'http',
+          tag: 'helper',
+          server: 'proxy.example',
+          server_port: 8080,
+          detour: TEMPLATE,
+        },
+      ],
       route: {
         final: TEMPLATE,
         rules: [
@@ -1067,5 +1076,174 @@ rules:
       type: 'url-test',
       proxies: [`${P4} (2)`, P6, B],
     });
+  });
+});
+
+describe('entries the share-link codec cannot parse, and other address fields', () => {
+  const vmessAt = (add: string, ps = 'vm') =>
+    `vmess://${encodeBase64(JSON.stringify({ v: '2', ps, add, port: '443', id: UUID, net: 'ws' }))}`;
+  const legacySsAt = (host: string) =>
+    `ss://${encodeBase64(`aes-128-gcm:pw@${host}:8388`)}#${encodeURIComponent('legacy')}`;
+
+  test('a vmess JSON blob at the origin refuses the body, in a plain and a base64 list', () => {
+    const plain = render([templateLink, vmessAt(ORIGIN)].join('\n'));
+    expect(plain.originEntries).toBe(1);
+    expect(plain.delivery).toEqual({ kind: 'unavailable', reason: 'leak_detected' });
+    const wrapped = render(encodeBase64([templateLink, vmessAt(ORIGIN)].join('\n')));
+    expect(wrapped.delivery).toEqual({ kind: 'unavailable', reason: 'leak_detected' });
+    // Elsewhere, it is read and stays.
+    const elsewhere = render([templateLink, vmessAt('edge.example')].join('\n'));
+    expect(elsewhere.delivery).toEqual({ kind: 'serve' });
+    expect(elsewhere.body).toContain(vmessAt('edge.example'));
+  });
+
+  test('a legacy ss credential at the origin refuses the body', () => {
+    const out = render([templateLink, legacySsAt(ORIGIN)].join('\n'));
+    expect(out.originEntries).toBe(1);
+    expect(out.delivery).toEqual({ kind: 'unavailable', reason: 'leak_detected' });
+    const elsewhere = render([templateLink, legacySsAt('203.0.113.99')].join('\n'));
+    expect(elsewhere.delivery).toEqual({ kind: 'serve' });
+  });
+
+  test('a trojan link without a port at the origin refuses the body', () => {
+    const portless = `trojan://pw@${ORIGIN}?security=tls&sni=x.example#t`;
+    const out = render([templateLink, portless].join('\n'));
+    expect(out.originEntries).toBe(1);
+    expect(out.delivery).toEqual({ kind: 'unavailable', reason: 'leak_detected' });
+  });
+
+  test('a line that says nowhere (a blob with no address, a comment) is withheld, the rest served', () => {
+    const noAddress = `vmess://${encodeBase64(JSON.stringify({ ps: 'blank', id: UUID }))}#blank`;
+    const out = render([templateLink, otherLink, noAddress, '# operator note'].join('\n'));
+    expect(out.delivery).toEqual({ kind: 'serve' });
+    expect(out.body).not.toContain('vmess://');
+    expect(out.body).not.toContain('operator note');
+    expect(out.body).toContain(otherLink);
+    expect(out.withheld).toEqual(['blank', null]);
+  });
+
+  test('sing-box: an endpoint at the origin refuses the body; one that says nowhere is withheld', () => {
+    const doc = (endpoint: Record<string, unknown>) => ({
+      outbounds: [
+        { tag: 'proxy', type: 'selector', outbounds: [TEMPLATE, 'wg'] },
+        {
+          type: 'vless',
+          tag: TEMPLATE,
+          server: ORIGIN,
+          server_port: 443,
+          uuid: UUID,
+          tls: { enabled: true, server_name: 'old.example', reality: { enabled: true } },
+        },
+        { tag: 'direct', type: 'direct' },
+      ],
+      endpoints: [endpoint],
+      route: { rules: [{ outbound: 'wg', domain_suffix: ['example.org'] }], final: 'proxy' },
+    });
+    const wgAt = (address: string) => ({
+      type: 'wireguard',
+      tag: 'wg',
+      address: ['10.0.0.2/32'],
+      private_key: 'k',
+      peers: [{ address, port: 51820, public_key: 'p', allowed_ips: ['0.0.0.0/0'] }],
+    });
+    const leaky = render(JSON.stringify(doc(wgAt(ORIGIN))), { rule: autoRule });
+    expect(leaky.originEntries).toBe(1);
+    expect(leaky.delivery).toEqual({ kind: 'unavailable', reason: 'leak_detected' });
+    const fine = render(JSON.stringify(doc(wgAt('203.0.113.99'))), { rule: autoRule });
+    expect(fine.delivery).toEqual({ kind: 'serve' });
+
+    const nowhere = render(JSON.stringify(doc({ type: 'tailscale', tag: 'wg' })), {
+      rule: autoRule,
+    });
+    expect(nowhere.delivery).toEqual({ kind: 'serve' });
+    expect(nowhere.withheld).toEqual(['wg']);
+    const cfg = JSON.parse(nowhere.body) as {
+      endpoints: unknown[];
+      outbounds: Array<{ tag: string; outbounds?: string[] }>;
+      route: { rules: Array<{ outbound: string }> };
+    };
+    expect(cfg.endpoints).toEqual([]);
+    expect(nowhere.body).not.toContain('"wg"');
+  });
+
+  test('sing-box: a direct outbound overriding to the origin refuses; a proxy with no server is withheld', () => {
+    const base = {
+      outbounds: [
+        { tag: 'proxy', type: 'selector', outbounds: [TEMPLATE, 'helper'] },
+        {
+          type: 'vless',
+          tag: TEMPLATE,
+          server: ORIGIN,
+          server_port: 443,
+          uuid: UUID,
+          tls: { enabled: true, server_name: 'old.example', reality: { enabled: true } },
+        },
+      ],
+    };
+    const override = render(
+      JSON.stringify({
+        ...base,
+        outbounds: [...base.outbounds, { tag: 'direct', type: 'direct', override_address: ORIGIN }],
+      }),
+      { rule: autoRule },
+    );
+    expect(override.delivery).toEqual({ kind: 'unavailable', reason: 'leak_detected' });
+    const noServer = render(
+      JSON.stringify({ ...base, outbounds: [...base.outbounds, { tag: 'helper', type: 'http' }] }),
+      { rule: autoRule },
+    );
+    expect(noServer.delivery).toEqual({ kind: 'serve' });
+    expect(noServer.withheld).toEqual(['helper']);
+    expect(noServer.body).not.toContain('"helper"');
+  });
+
+  test('clash: a WireGuard peer at the origin refuses; a proxy with no server is withheld', () => {
+    const body = (extra: string) => `proxies:
+  - name: ${TEMPLATE}
+    type: vless
+    server: ${ORIGIN}
+    port: 443
+    uuid: ${UUID}
+    tls: true
+    servername: old.example
+    network: tcp
+    reality-opts:
+      public-key: PUBKEY
+${extra}
+proxy-groups:
+  - name: sel
+    type: select
+    proxies:
+      - ${TEMPLATE}
+      - extra
+rules:
+  - MATCH,sel
+`;
+    const peer = (server: string) => `  - name: extra
+    type: wireguard
+    private-key: k
+    ip: 10.0.0.2
+    peers:
+      - server: ${server}
+        port: 51820
+        public-key: p
+        allowed-ips: ['0.0.0.0/0']`;
+    const leaky = render(body(peer(ORIGIN)), { rule: mihomoRule });
+    expect(leaky.originEntries).toBe(1);
+    expect(leaky.delivery).toEqual({ kind: 'unavailable', reason: 'leak_detected' });
+    const fine = render(body(peer('203.0.113.99')), { rule: mihomoRule });
+    expect(fine.delivery).toEqual({ kind: 'serve' });
+
+    const noServer = render(body('  - name: extra\n    type: socks5\n    port: 1080'), {
+      rule: mihomoRule,
+    });
+    expect(noServer.delivery).toEqual({ kind: 'serve' });
+    expect(noServer.withheld).toEqual(['extra']);
+    const doc = YAML.parse(noServer.body) as {
+      proxies: Array<{ name: string }>;
+      'proxy-groups': Array<{ proxies: string[] }>;
+    };
+    expect(doc.proxies.map((p) => p.name)).not.toContain('extra');
+    expect(doc['proxy-groups'].flatMap((g) => g.proxies)).not.toContain('extra');
   });
 });

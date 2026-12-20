@@ -33,9 +33,10 @@ import {
 import { edgeHostname, type AssignedEndpoint, type DeliveryPath } from './assignment';
 import { CLIENT_FAMILY_FORMATS, detectBodyFormat, type SubscriptionFormat } from './clientFamilies';
 import { sameAddress } from './hosts';
-import { clashAddresses, matchClash, renderClash } from './render/clash';
-import { decodeLinkList, linkAddresses, matchLinks, renderLinks } from './render/links';
-import { matchSingbox, renderSingbox, singboxAddresses } from './render/singbox';
+import type { OutgoingEntries } from './render/addresses';
+import { clashEntries, matchClash, renderClash } from './render/clash';
+import { decodeLinkList, linkEntries, matchLinks, renderLinks } from './render/links';
+import { matchSingbox, renderSingbox, singboxEntries } from './render/singbox';
 import {
   orderEndpoints,
   type ListenerMatch,
@@ -465,20 +466,23 @@ export function matchListeners(
   return { format, matches: r?.matches ?? null };
 }
 
-/** Every proxy entry address:port in a body, per format (the outgoing leak check). */
-export function outgoingAddresses(
+/**
+ * Every address the entries of a body connect to, per format, and how many
+ * entries say nowhere (render/addresses.ts): the outgoing leak check.
+ */
+export function outgoingEntries(
   body: string,
   format: ReturnType<typeof detectBodyFormat>,
-): Array<{ address: string; port: number }> {
+): OutgoingEntries {
   switch (format) {
     case 'links':
-      return linkAddresses(body);
+      return linkEntries(body);
     case 'singbox-json':
-      return singboxAddresses(body);
+      return singboxEntries(body);
     case 'clash-yaml':
-      return clashAddresses(body);
+      return clashEntries(body);
     default:
-      return [];
+      return { addresses: [], unaddressed: 0 };
   }
 }
 
@@ -543,7 +547,10 @@ export type DeliveryVerdict =
 export interface RenderResult extends RenderOutput {
   /** Endpoints dropped because they pointed at the origin. */
   leaked: number;
-  /** Retained or emitted entries still at the origin address after rendering. */
+  /**
+   * Retained or emitted entries still at the origin address after rendering,
+   * or whose address cannot be read.
+   */
   originEntries: number;
   delivery: DeliveryVerdict;
 }
@@ -629,6 +636,8 @@ export function renderEdgeEndpoints(args: {
     matchers: args.matchers,
     endpoints: entries,
     rule,
+    // An entry that says nowhere cannot be shown not to be the node: it goes.
+    withholdUnaddressed: true,
     ...(edgeAddresses
       ? {
           withholds: (address: string) =>
@@ -657,10 +666,15 @@ export function renderEdgeEndpoints(args: {
   }
   if (out.emitted === 0) return unavailable('empty_pool', out);
   // Every entry that leaves (emitted AND retained) must not be the node, by
-  // any of its addresses.
-  const originEntries = outgoingAddresses(out.body, format).filter((e) =>
-    isNodeAddress(e.address, args.originAddress, args.nodeAddresses),
-  ).length;
+  // any of its addresses, read in every shape the format carries one. An
+  // entry whose address cannot be read was withheld above; one still here
+  // cannot be shown not to be the node, so it refuses the body like one that
+  // is.
+  const outgoing = outgoingEntries(out.body, format);
+  const originEntries =
+    outgoing.addresses.filter((e) =>
+      isNodeAddress(e.address, args.originAddress, args.nodeAddresses),
+    ).length + outgoing.unaddressed;
   if (originEntries > 0)
     return {
       ...out,

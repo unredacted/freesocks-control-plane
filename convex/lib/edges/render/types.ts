@@ -115,6 +115,14 @@ export interface RenderInput {
    * reported in `withheld`. Absent: every other entry passes, as before.
    */
   withholds?: (address: string) => boolean;
+  /**
+   * Edge-required delivery: leave out every entry (a line, a sing-box outbound
+   * or endpoint, a Clash proxy) whose address cannot be read
+   * (render/addresses.ts), whatever it speaks, and every link-list line that is
+   * not a share link. FCP cannot show such an entry is not the node. Reported in
+   * `withheld` like the rest.
+   */
+  withholdUnaddressed?: boolean;
 }
 
 /** Why a listener's template entry could not be used. */
@@ -155,7 +163,7 @@ export interface RenderOutput {
   emitted: number;
   /** Per listener, whether its template entry resolved in this body. */
   listeners?: ListenerMatch[];
-  /** The entries left out (`RenderInput.withholds`): their names, never their addresses. */
+  /** The entries left out (`RenderInput.withholds` / `withholdUnaddressed`): their names, never their addresses. */
   withheld?: Array<string | null>;
 }
 
