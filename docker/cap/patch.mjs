@@ -20,7 +20,8 @@ import { posix } from 'node:path';
 // every device trait, (7) nothing calls home while start.mjs sets
 // CAP_UPDATE_CHECK=off, (8) whole-pixel text on Haiku and BSD desktops is not
 // taken for an automated browser (a compatibility fix, not a privacy one),
-// (9) the MCP feedback tool sends nothing.
+// (9) the MCP feedback tool sends nothing, (10) Strict's page-watching
+// settings become reports, so it works with the isolated frame.
 //
 // Every check reads code only: codeOnly() blanks comments and the contents of
 // string, template and regex literals (same length, so indexes line up with
@@ -525,9 +526,77 @@ const detectPatched =
   hintedRule.replace(LINUX_TEST, '/\\b(?:Linux|X11|Haiku)\\b/.test(ua)') +
   detect.slice(hintedEnd);
 
+// The signals an isolated frame raises on every solve, whose "block" action
+// would refuse it (policy/signals.js applySignalPolicy blocks isolated_frame
+// whenever an interaction signal is set to block).
+const ISOLATED_SIGNALS = [
+  'interaction_synthetic_clicks',
+  'interaction_synthetic_keydowns',
+  'isolated_frame',
+  'bh_missing',
+];
+const SIGNALS_SOURCE = readFileSync('src/policy/signals.js', 'utf8');
+for (const name of ISOLATED_SIGNALS) {
+  if (!SIGNALS_SOURCE.includes(`"${name}"`))
+    fail(`src/policy/signals.js no longer names the signal ${name}`);
+}
+
+// 10. Strict without page access. FCP's widget runs Cap's instrumentation in an
+// isolated, opaque-origin frame (CAP_ISOLATE): a same-origin frame would give
+// a tampered challenge (from a CDN or a bad image) the member page, the
+// account number at sign-in included. An isolated frame sees no pointer or key
+// input, so three settings refuse every solve: behavior scoring set to
+// "block", automated-interaction blocking, and a "block" action on the
+// signals an isolated frame always raises. The dashboard's Strict preset sets
+// the first two. Every parse of a key's settings in cap.js goes through
+// fcpIsolatedKeyConfig, which turns those into their reporting form, so
+// Strict keeps its harder puzzle and its automated-browser block.
+const capPath = 'src/cap.js';
+const cap = readFileSync(capPath, 'utf8');
+const capCode = codeOnly(cap);
+const parses = [...capCode.matchAll(/\bconst\s+keyConfig\s*=\s*(JSON\.parse)\s*\(/g)];
+if (parses.length !== 2) fail(`${capPath} no longer parses a key's settings in exactly two places`);
+let capPatched = cap;
+for (const m of parses.reverse()) {
+  const open = m.index + m[0].length - 1;
+  const end = closing(capCode, open, capPath) + 1;
+  const call = m.index + m[0].indexOf('JSON.parse');
+  capPatched =
+    capPatched.slice(0, call) +
+    `fcpIsolatedKeyConfig(${capPatched.slice(call, end)})` +
+    capPatched.slice(end);
+}
+if (/\bfunction\s+fcpIsolatedKeyConfig\b/.test(capCode))
+  fail(`${capPath} already names fcpIsolatedKeyConfig`);
+capPatched += `
+function fcpIsolatedKeyConfig(config) {
+  if (!config || typeof config !== "object") return config;
+  const out = { ...config, blockAutomatedInteractions: false };
+  if (out.behavior === "block") out.behavior = "report";
+  if (out.signalActions && typeof out.signalActions === "object") {
+    out.signalActions = { ...out.signalActions };
+    for (const name of ${JSON.stringify(ISOLATED_SIGNALS)})
+      if (out.signalActions[name] === "block") out.signalActions[name] = "report";
+  }
+  return out;
+}
+`;
+// Only cap.js (and the dashboard's settings routes in server.js) may read the
+// two settings, and only cap.js may apply the signal actions.
+for (const { path: p, code: c } of sources) {
+  if (p === capPath || p === 'src/server.js') continue;
+  if (/\bblockAutomatedInteractions\b|\bbehaviorStrict\b/.test(c)) {
+    fail(`${p} reads a key's interaction or behavior settings, which has not been reviewed`);
+  }
+  if (p !== 'src/policy/signals.js' && /\bapplySignalPolicy\s*\(/.test(c)) {
+    fail(`${p} applies the signal actions, which has not been reviewed`);
+  }
+}
+
 writeFileSync(path, patched);
 writeFileSync('src/events/context.js', context);
 writeFileSync(policyPath, policyPatched);
 writeFileSync(signalsPath, `export const SIGNALS = ${JSON.stringify(trimmed)};\n`);
 writeFileSync(detectPath, detectPatched);
 writeFileSync(feedbackPath, feedbackPatched);
+writeFileSync(capPath, capPatched);
