@@ -18,6 +18,7 @@ import { httpAction } from './_generated/server';
 import type { ActionCtx } from './_generated/server';
 import type { Id } from './_generated/dataModel';
 import { internal } from './_generated/api';
+import { installerFingerprint } from './httpNodeEnroll';
 import {
   makeFail,
   nodeWithinBoundary,
@@ -212,11 +213,20 @@ async function byNameHandler(
   const [slug, , , name, verb, extra] = parts;
   if (!slug || !name || extra) return notFound();
   const instance = await ctx.runQuery(internal.serverAdmin.instanceBySlug, { slug });
-  // Unbounded: the fleet token's scope for this verb (a GET takes read or write), or manage.
+  // Unbounded: the fleet token's scope for this verb (a GET takes read or write), while
+  // the `nodes.fleetToken` setting allows it. Off, nothing but a cookie session is
+  // unbounded: a token acts only for the nodes its boundary names.
+  const fleetUnbounded = admin.tokenId
+    ? await ctx.runQuery(internal.serverAdmin.fleetTokenActsForNodes, {})
+    : true;
   const boundary = await registrationBoundaryOf(
     ctx,
     admin,
-    method === 'GET' ? ['admin:servers:read', 'admin:servers:write'] : 'admin:servers:write',
+    !fleetUnbounded
+      ? []
+      : method === 'GET'
+        ? ['admin:servers:read', 'admin:servers:write']
+        : 'admin:servers:write',
   );
   if (!nodeWithinBoundary(boundary, instance.id, name))
     return errorJson('servers.registration_boundary', 'This token may not act for that node', 403);
@@ -607,13 +617,13 @@ const postHandler: Handler = async (ctx, parts, admin, body) => {
       return errorJson('auth.forbidden', 'Making an install code needs an admin session', 403);
     const w = parseWrite(NodeEnrollCodeRequest, body, {});
     if (!w.ok) return w.res;
-    return json(
-      await ctx.runAction(internal.nodeEnroll.mintCode, {
-        slug: a,
-        ...w.data,
-        adminUserId: admin.adminUserId,
-      }),
-    );
+    const minted = await ctx.runAction(internal.nodeEnroll.mintCode, {
+      slug: a,
+      ...w.data,
+      adminUserId: admin.adminUserId,
+    });
+    // The script's address and hash, so the command shown checks it before running it.
+    return json({ ...minted, installer: await installerFingerprint() });
   }
   // Set up FCP's "Let FCP manage this backend": both server switches on, audited
   // with the backend it was agreed for (setupFlow.consent). No backend call.
@@ -855,6 +865,19 @@ const postHandler: Handler = async (ctx, parts, admin, body) => {
         await ctx.runMutation(internal.nodeIntents.requestRetirement, {
           intentId,
           requestedBy: 'admin',
+          ...actorOf(admin),
+        }),
+      );
+    }
+    // An address the role reported for this node, held for the admin (nodeIntents.decideEndpoint).
+    if (verb === 'endpoint') {
+      if (typeof body.approve !== 'boolean' || typeof body.expectedAt !== 'string')
+        return errorJson('validation', 'approve (true or false) and expectedAt are required', 400);
+      return json(
+        await ctx.runMutation(internal.nodeIntents.decideEndpoint, {
+          intentId,
+          approve: body.approve,
+          expectedAt: body.expectedAt,
           ...actorOf(admin),
         }),
       );

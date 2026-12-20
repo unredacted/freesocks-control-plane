@@ -45,6 +45,12 @@ export const manageEnabled = internalQuery({
   handler: async (ctx) => (await resolveServerConfig(ctx.db)).manage.enabled,
 });
 
+/** Whether the fleet token (`admin:servers:write`) may act for every node (lib/serverConfig.ts). */
+export const fleetTokenActsForNodes = internalQuery({
+  args: {},
+  handler: async (ctx) => (await resolveServerConfig(ctx.db)).nodes.fleetToken,
+});
+
 export const configView = internalQuery({
   args: {},
   handler: async (ctx) => ({ config: flattenServerConfig(await resolveServerConfig(ctx.db)) }),
@@ -144,6 +150,23 @@ export const intentsView = internalQuery({
         appliedRevision: i.appliedRevision ?? null,
         // When the node role last reported in (each run starts with a report).
         roleSeenAt: new Date(i.observed.at).toISOString(),
+        // Where the role reports the node now, when that is not where FCP has
+        // it: held for the admin (approve or reject on the node page).
+        pendingEndpoint: i.pendingEndpoint
+          ? {
+              managementAddress: i.pendingEndpoint.management.address,
+              managementPort: i.pendingEndpoint.management.port,
+              publicV4: i.pendingEndpoint.publicIps.v4 ?? null,
+              publicV6: i.pendingEndpoint.publicIps.v6 ?? null,
+              current: {
+                managementAddress: i.observed.management.address,
+                managementPort: i.observed.management.port,
+                publicV4: i.observed.publicIps.v4 ?? null,
+                publicV6: i.observed.publicIps.v6 ?? null,
+              },
+              at: new Date(i.pendingEndpoint.at).toISOString(),
+            }
+          : null,
         nodeUuid: i.nodeUuid ?? null,
         addressUuids: i.addressUuids ?? [],
         adopted: !!i.adopted,

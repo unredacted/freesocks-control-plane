@@ -346,7 +346,14 @@ export const setAdminActive = internalMutation({
           'Cannot deactivate the last admin who can still sign in. Add or activate another admin with a passkey first.',
       });
     }
-    await ctx.db.patch(adminUserId, { isActive, updatedAt: Date.now() });
+    // Deactivating moves the session generation on, so a later reactivation
+    // does not bring back the sessions open at the time. (The admin's wide
+    // tokens stop resolving while inactive: apiTokens.byTokenHash.)
+    await ctx.db.patch(adminUserId, {
+      isActive,
+      ...(isActive ? {} : { sessionGeneration: (target.sessionGeneration ?? 0) + 1 }),
+      updatedAt: Date.now(),
+    });
     await writeAuditLog(ctx, {
       actorType: 'admin',
       actorId: actorAdminId,

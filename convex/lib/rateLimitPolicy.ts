@@ -157,6 +157,12 @@ export const RATE_LIMIT_DEFAULTS = {
   // sealed login, and both are briefly cacheable.
   'config.fetch': { max: 120, windowMs: MINUTE, enabled: true },
   'hpke.keys.fetch': { max: 120, windowMs: MINUTE, enabled: true },
+  // Every sealed request body opened (per IP), counted before the handler
+  // authenticates: opening costs a seed read and a KEM decapsulation
+  // (lib/hpke.ts throttleOpen). Generous for carrier-NAT regions.
+  'hpke.open': { max: 300, windowMs: MINUTE, enabled: true },
+  // The public direct-checkout coin list (per IP). Cached; DoS hygiene only.
+  'billing.coins.fetch': { max: 120, windowMs: MINUTE, enabled: true },
   // The public network-status page (per IP): the SPA polls it ~every 60s while
   // open, and the payload is cron-quantized — DoS hygiene, not access control.
   'status.fetch': { max: 120, windowMs: MINUTE, enabled: true },

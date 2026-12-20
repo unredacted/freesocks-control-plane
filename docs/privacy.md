@@ -19,7 +19,10 @@ accidentally regress it).
 - **No user IP is ever stored — not even hashed.** Every path that needs to
   bucket by IP (the per-(IP,day) free-account cap, login throttle, WebAuthn
   throttle, the fronted-subscription throttle) runs it through `ipHashSubject`
-  (`convex/lib/http.ts`): `HMAC-SHA256(IP_HASH_SALT, ip)` — and that digest lives
+  (`convex/lib/http.ts`, via `convex/lib/ipBucket.ts`): `HMAC-SHA256(IP_HASH_SALT, bucket)`,
+  where the bucket is an IPv4 address itself and an IPv6 address's /64 (its /56 for the
+  free-account cap), so a client cannot get a fresh bucket by rotating through its own
+  IPv6 block — and that digest lives
   **only in an ephemeral, auto-expiring `rateLimits` counter** (swept by a daily
   cron), never in a durable row. It **fails closed** (a missing `IP_HASH_SALT`
   throws rather than using the plaintext IP), and `IP_HASH_SALT` is a
@@ -316,7 +319,7 @@ account.
   solve for that reason (behavior scoring `block`, automated-interaction
   blocking, a `block` action on the interaction signals, `isolated_frame` or
   `bh_missing`), the overlay turns them into reports
-  (`docker/cap/patch.mjs` section 9). The dashboard's Strict preset therefore
+  (`docker/cap/patch.mjs` section 10). The dashboard's Strict preset therefore
   works, and gives the harder puzzle and the automated-browser block. Proof of
   work and automated-browser checks are unaffected.
 - Credit links omit the page URL/referrer (`CAP_DISABLE_WIDGET_REF=true`).
@@ -338,7 +341,8 @@ account.
   `bun run test:integration:cap` then checks the result against real traffic
   (event rows hold only the kept fields, on the hour, with no sentinel address,
   user agent or account in them; no listener call; no visitor data in Valkey;
-  no device trait among the signals a solving browser posts). A build failure there means reviewing the new
+  no device-trait collector in the signal script a solving browser is sent).
+  A build failure there means reviewing the new
   upstream code and adjusting the overlay, never loosening the check to pass.
 - The same build carries one compatibility fix that is not about privacy. Cap's
   automated-browser check `geometry_quantized` excuses text measured in whole
@@ -372,10 +376,16 @@ account.
   one and removes the device traits (installed fonts, graphics limits, math
   results, languages, time zone, memory, CPU count and the like), which the
   server would join into a device fingerprint. They are neither collected nor
-  posted, so the server derives no fingerprint. The older automated-browser
-  probe is unchanged: it still posts browser properties (among them the
-  graphics renderer and the time zone), which are compared in memory for that
-  check; only the resulting flags stay with the token.
+  posted, so the server derives no fingerprint. Cap 4.1.2 added two signals,
+  both kept: `pluginIntegrity` posts the names of the plugin-list tests that
+  failed (none in a real browser), and `requestInitReads` posts the
+  `new Request()` option names the browser reads, which are the same for
+  everyone on one browser version. Neither feeds the fingerprint. The older
+  automated-browser probe is unchanged: it still posts browser properties
+  (among them the graphics renderer and the time zone, and from Cap 4.1.2 a
+  hash of a drawn WebGL frame and, in Firefox, where the window sits on the
+  screen), which are compared in memory for that check; only the resulting
+  flags stay with the token.
 - Request context uses only the **compose peer** (Caddy) for shared rate limits.
   It ignores IP/geo headers and performs no geo lookup or visitor fingerprint
   derivation, regardless of dashboard settings. The exceptions are the country
@@ -400,7 +410,10 @@ account.
   The overlay's start script sets `CAP_UPDATE_CHECK=off` before Cap loads, so
   neither runs whatever the dashboard or an env file says, and the image build
   fails if either sender stops honouring that switch or another module names
-  the host.
+  the host. Cap 4.1.2's MCP server adds a `send_feedback` tool that asks the AI
+  agent using it to report anything about Cap, unasked, and posts the text,
+  the agent's user agent and the instance id to the same host without reading
+  that switch. The overlay replaces its sender with one that sends nothing.
 - Cap 4.1.1 hashes salt, address, user agent and language into a per-visitor
   id (`networkBrowser`, `nb`) for its velocity limits and account protection.
   The replacement context returns it empty, so every visitor shares one
@@ -649,7 +662,10 @@ Freedom XHTTP`, `profile-title`, `docs/backends.md`).
   before a rename never brings back the old names (a relabelled body relabels to itself).
 - **Only the fronted URL is handed out.** The backend's own subscription URL serves the
   backend's names; members are given FCP's `/api/v1/sub/<token>` URL instead (issuance mints
-  the token for every key), so the rename covers every key's normal path. The fronted route
+  the token for every key), so the rename covers every key's normal path. A key with a token
+  never carries its raw URL or short id in the account view or an issue/switch answer (both
+  are blank): the raw URL names the panel's own origin, and its body lists every node of the
+  group. The fronted route
   never passes on the backend's `profile-web-page-url` header either: it is that same raw
   backend URL. Of the backend's headers only the traffic counters
   (`subscription-userinfo`) and the update interval reach the app.

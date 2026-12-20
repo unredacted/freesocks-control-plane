@@ -1538,6 +1538,59 @@ function mergeBackendServerConfig(
   return cfg;
 }
 
+/**
+ * A caller holding `admin:servers:write` but not `admin:servers:manage` (the
+ * node role's fleet token) is LIMITED on backend servers: it may create a row
+ * only inactive, and on a row change only its name, location and key cap.
+ * Where a backend is (its URL, credential, Outline WebSocket domain), whether it
+ * takes keys, its priority and deleting it need `admin:servers:manage` or a
+ * signed-in admin: otherwise a leaked fleet token could point a panel, and
+ * every member's subscription fetch on it, at a host of its choosing.
+ */
+const limitedArg = v.optional(v.boolean());
+
+function manageRequired(what: string): ConvexError<{ code: string; message: string }> {
+  return new ConvexError({
+    code: 'auth.forbidden',
+    message: `${what} needs admin:servers:manage or a signed-in admin`,
+  });
+}
+
+/** Key-order-blind deep equality over a stored config (plain JSON values). */
+function sameJson(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return false;
+  if (Array.isArray(a) !== Array.isArray(b)) return false;
+  const ra = a as Record<string, unknown>;
+  const rb = b as Record<string, unknown>;
+  const keys = new Set([...Object.keys(ra), ...Object.keys(rb)]);
+  for (const k of keys) {
+    if (ra[k] === undefined && rb[k] === undefined) continue;
+    if (!sameJson(ra[k], rb[k])) return false;
+  }
+  return true;
+}
+
+/** Refuse a limited caller's change to anything but name, location and key cap. */
+function assertLimitedUpdate(
+  existing: Doc<'backendServers'>,
+  fields: Partial<Doc<'backendServers'>>,
+): void {
+  if (fields.isActive !== undefined && fields.isActive !== existing.isActive)
+    throw manageRequired('Turning a backend server on or off');
+  if (fields.priority !== undefined && fields.priority !== existing.priority)
+    throw manageRequired("Changing a backend server's priority");
+  if (fields.slug !== undefined && fields.slug !== existing.slug)
+    throw manageRequired("Changing a backend server's slug");
+  if (
+    fields.allowedTierIds !== undefined &&
+    !sameJson(fields.allowedTierIds, existing.allowedTierIds)
+  )
+    throw manageRequired("Changing a backend server's plans");
+  if (fields.config !== undefined && !sameJson(fields.config, existing.config))
+    throw manageRequired("Changing a backend server's address or credential");
+}
+
 export const createBackendServer = internalMutation({
   args: {
     backend: backendId,
@@ -1561,6 +1614,7 @@ export const createBackendServer = internalMutation({
     websocketDomain: v.optional(v.union(v.string(), v.null())),
     prometheusUrl: v.optional(v.union(v.string(), v.null())),
     actorAdminId: v.optional(v.id('adminUsers')),
+    limited: limitedArg,
   },
   handler: async (ctx, a) => {
     const clash = await ctx.db
@@ -1584,7 +1638,8 @@ export const createBackendServer = internalMutation({
       locationLat: coords.locationLat,
       locationLng: coords.locationLng,
       config,
-      isActive: a.isActive ?? true,
+      // A limited caller's row starts off: an admin turns it on.
+      isActive: a.limited ? false : (a.isActive ?? true),
       priority: a.priority ?? 0,
       // Rollback compatibility only (the build before the side tables requires
       // it); the live count is in backendServerLoad (lib/serverLoad.ts).
@@ -1598,7 +1653,7 @@ export const createBackendServer = internalMutation({
       action: 'admin.backend_server.create',
       targetType: 'backend_server',
       targetId: id,
-      payload: { slug: a.slug, backend: a.backend },
+      payload: { slug: a.slug, backend: a.backend, ...(a.limited ? { startedOff: true } : {}) },
     });
     return mapBackendServerAt(ctx.db, (await ctx.db.get(id))!);
   },
@@ -1789,6 +1844,7 @@ export const upsertBackendServerBySlug = internalMutation({
     websocketDomain: v.optional(v.union(v.string(), v.null())),
     prometheusUrl: v.optional(v.union(v.string(), v.null())),
     actorAdminId: v.optional(v.id('adminUsers')),
+    limited: limitedArg,
   },
   handler: async (ctx, a) => {
     const existing = await ctx.db
@@ -1811,7 +1867,8 @@ export const upsertBackendServerBySlug = internalMutation({
         locationLat: coords.locationLat,
         locationLng: coords.locationLng,
         config,
-        isActive: a.isActive ?? true,
+        // A limited caller's row starts off: an admin turns it on.
+        isActive: a.limited ? false : (a.isActive ?? true),
         priority: a.priority ?? 0,
         keyCount: 0, // rollback compatibility only, as in createBackendServer
         maxKeys: a.maxKeys ?? undefined,
@@ -1823,7 +1880,12 @@ export const upsertBackendServerBySlug = internalMutation({
         action: 'admin.backend_server.upsert',
         targetType: 'backendServer',
         targetId: id,
-        payload: { slug: a.slug, backend: a.backend, created: true },
+        payload: {
+          slug: a.slug,
+          backend: a.backend,
+          created: true,
+          ...(a.limited ? { startedOff: true } : {}),
+        },
       });
       return { ...(await mapBackendServerAt(ctx.db, (await ctx.db.get(id))!)), created: true };
     }
@@ -1845,7 +1907,9 @@ export const upsertBackendServerBySlug = internalMutation({
       fields.locationLat = coords.locationLat;
       fields.locationLng = coords.locationLng;
     }
-    fields.config = mergeBackendServerConfig(existing.config, a);
+    const { limited, ...configPatch } = a;
+    fields.config = mergeBackendServerConfig(existing.config, configPatch);
+    if (limited) assertLimitedUpdate(existing, fields);
     await ctx.db.patch(existing._id, fields);
     if (positionMoved(existing, coords)) await nodePositionMoved(ctx, existing._id);
     await writeAuditLog(ctx, {

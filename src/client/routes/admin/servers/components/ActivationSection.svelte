@@ -42,6 +42,7 @@
   import { Button } from '@client/components/ui/button';
   import {
     confirmWiped,
+    decideNodeEndpoint,
     finishMaintenance,
     invalidateServers,
     rejectRetirement,
@@ -114,6 +115,35 @@
     run(async () => {
       await rejectRetirement(slug, intent.id);
       toast.success(`${intent.name} keeps serving its members.`);
+    });
+  // An address the node role reported, held until decided here.
+  let pending = $derived(intent.pendingEndpoint);
+  // Every field the approval would change, old and new.
+  let endpointChanges = $derived.by(() => {
+    if (!pending) return [];
+    const c = pending.current;
+    const rows: { label: string; from: string; to: string }[] = [];
+    const add = (label: string, from: string | null, to: string | null) => {
+      if (from !== to) rows.push({ label, from: from ?? 'none', to: to ?? 'none' });
+    };
+    add(
+      'Backend reaches it at',
+      `${c.managementAddress}:${c.managementPort}`,
+      `${pending.managementAddress}:${pending.managementPort}`,
+    );
+    add('Public IPv4', c.publicV4, pending.publicV4);
+    add('Public IPv6', c.publicV6, pending.publicV6);
+    return rows;
+  });
+  const decideEndpoint = (approve: boolean) =>
+    run(async () => {
+      if (!pending) return;
+      await decideNodeEndpoint(slug, intent.id, approve, pending.at);
+      toast.success(
+        approve
+          ? `${intent.name} moves to its new address. Finish maintenance once it checks out.`
+          : `${intent.name} stays at its address.`,
+      );
     });
 
   let direct = $derived(intent.mode.shape.fronting === 'direct');
@@ -238,6 +268,36 @@
         <StatusDot dot={words.dot} />
         <span>{intent.mode.name}. {words.sentence}</span>
       </p>
+    {/if}
+    {#if pending && !intent.retirement}
+      <div
+        class="mt-2 rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-sm"
+        role="status"
+      >
+        <p class="m-0">
+          The node role reports this node at a new address. Nothing moves until you decide.
+        </p>
+        <ul class="m-0 mt-1 list-none space-y-0.5 p-0">
+          {#each endpointChanges as ch (ch.label)}
+            <li>
+              {ch.label}: <span class="font-mono">{ch.from}</span> to
+              <span class="font-mono">{ch.to}</span>
+            </li>
+          {/each}
+        </ul>
+        <p class="text-muted-foreground m-0 mt-1">
+          Approving closes the node for maintenance and moves its backend address and DNS record.
+          Reject it if you did not move this machine.
+        </p>
+        <div class="mt-2 flex flex-wrap gap-2">
+          <Button size="sm" disabled={busy} onclick={() => decideEndpoint(true)}>
+            Approve the new address
+          </Button>
+          <Button size="sm" variant="outline" disabled={busy} onclick={() => decideEndpoint(false)}>
+            Reject
+          </Button>
+        </div>
+      </div>
     {/if}
     {#if !intent.modeEnabled && !intent.retirement}
       <p

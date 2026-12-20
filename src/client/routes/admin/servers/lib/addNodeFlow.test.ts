@@ -175,6 +175,22 @@ describe('the one-line installer', () => {
       'curl -fsSL https://fcp.example.org/install/node.sh | sudo sh -s -- FSE-7Q4K-M2XD',
     );
   });
+  it("checks the script's hash before running it when FCP gives one", () => {
+    const sha = 'ab'.repeat(32);
+    expect(
+      installCommand('https://fcp.example.org', 'FSE-7Q4K-M2XD', {
+        url: 'https://nodes.fcp.example/install/node.sh',
+        sha256: sha,
+      }),
+    ).toBe(
+      'curl -fsSL https://nodes.fcp.example/install/node.sh -o fcp-node.sh && ' +
+        `echo '${sha}  fcp-node.sh' | sha256sum -c - && sudo sh fcp-node.sh FSE-7Q4K-M2XD`,
+    );
+    // A malformed hash is never shown as a check.
+    expect(
+      installCommand('https://fcp.example.org', 'FSE-7Q4K-M2XD', { url: 'x', sha256: 'nope' }),
+    ).toContain('| sudo sh -s --');
+  });
   it('ties the code to the mode and name, and the extras only when given', () => {
     expect(
       enrollCodeRequest({

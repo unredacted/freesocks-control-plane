@@ -340,6 +340,35 @@ describe('cross-file image pins', () => {
     expect(ciWorkflow).toMatch(/^\s*workflow_dispatch:/m);
   });
 
+  test('convex-repin keeps the tested code out of its write job', () => {
+    // The re-pin runs the whole test suite (every dependency in bun.lock) and
+    // builds the upstream images, then needs a write token to push the branch
+    // and open the PR. Same split as dependabot-fixups.
+    const repin = read('../.github/workflows/convex-repin.yml');
+    expect(repin, 'no workflow-wide token').toMatch(/^permissions: \{\}$/m);
+    const prepare = repin.slice(repin.indexOf('\n  prepare:'), repin.indexOf('\n  open-pr:'));
+    const openPr = repin.slice(repin.indexOf('\n  open-pr:'));
+    expect(prepare).toContain('contents: read');
+    expect(prepare).not.toMatch(/:\s*write/);
+    expect(prepare, 'no token left in .git/config for the test run').toContain(
+      'persist-credentials: false',
+    );
+    expect(openPr).toContain('contents: write');
+    // `npm` only as a command: the PR body names npm releases in prose.
+    expect(
+      openPr,
+      'the write job must run git, gh and the repo script only, never the dependencies',
+    ).not.toMatch(
+      /setup-bun|\bbun (install|run|x)\b|\bbunx\b|\bnpm (ci|i|install|run|exec)\b|\bnpx\b|node_modules/,
+    );
+    expect(openPr, 'the write job must have no `uses:` step').not.toMatch(/^\s*-?\s*uses:/m);
+    // It re-resolves the digests and allows a change to the compose file only.
+    expect(openPr).toContain('docker buildx imagetools inspect');
+    expect(openPr).toContain('[ "$changed" = "docker-compose.stack.yml" ]');
+    // The third-party action in the read job is pinned by commit.
+    expect(prepare).toMatch(/uses: oven-sh\/setup-bun@[0-9a-f]{40}\b/);
+  });
+
   test('CI derives its Bun version from package.json rather than pinning a copy', () => {
     // `setup-bun` reads `packageManager` (then `engines.bun`) out of the file,
     // so `bun-version-file: package.json` keeps CI on the same Bun as the images

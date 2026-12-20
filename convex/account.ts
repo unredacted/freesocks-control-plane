@@ -87,13 +87,19 @@ async function rawUrlWithheld(
   );
 }
 
-/** The raw URL and short id an issue or switch answer carries: both blank when withheld. */
+/**
+ * The raw URL and short id an issue or switch answer carries: both blank when
+ * withheld, and always for a key with a fronted token (every key minted today):
+ * the raw URL is the panel's own origin and short id, and its body lists every
+ * node of the group (docs/privacy.md "Only the fronted URL is handed out").
+ */
 async function memberFacing(
   ctx: ActionCtx,
   subscriptionId: Id<'subscriptions'>,
   key: { subscriptionUrl: string; backendShortId: string },
 ): Promise<{ subscriptionUrl: string; shortUuid: string }> {
-  return (await rawUrlWithheld(ctx, subscriptionId))
+  return (await ctx.runQuery(internal.subscriptions.hasSubToken, { subscriptionId })) ||
+    (await rawUrlWithheld(ctx, subscriptionId))
     ? { subscriptionUrl: '', shortUuid: '' }
     : { subscriptionUrl: key.subscriptionUrl, shortUuid: key.backendShortId };
 }
@@ -677,8 +683,10 @@ async function accountViewDataOf(
     const edgeRequired = delivery?.required === true;
     // An app on this key got the app notice lately (lib/appNotice.ts).
     const notice = appNoticeShown(sub.appNotice, now);
+    // A key with a fronted token never shows its raw panel URL (memberFacing).
     const withheld =
       !includeSubscriptionCredentials ||
+      Boolean(sub.subToken) ||
       edgeRequired ||
       (await rawUrlEdgeRequiredOf(db, sub)) ||
       (await freedomRawUrlWithheldOf(db, sub._id));

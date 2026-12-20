@@ -59,6 +59,8 @@ type T = TestConvex<typeof schema>;
 async function world(): Promise<T> {
   vi.stubEnv('DEV_MOCK_BACKEND', '');
   vi.stubEnv('ENVIRONMENT', 'production');
+  // The test store listens on loopback, which the endpoint rule refuses otherwise.
+  vi.stubEnv('ALLOW_INTERNAL_BACKENDS', 'true');
   // Only the proxy backend is canned; every other request (the member-facing
   // reads) goes to the real store.
   vi.stubGlobal(

@@ -1,6 +1,7 @@
 import { test, expect } from '../compat/browser/fixtures';
 import { verifyCaptcha } from '../../convex/lib/captcha';
 import { execFileSync } from 'node:child_process';
+import { inflateRawSync } from 'node:zlib';
 
 const valkey = (...args: string[]) =>
   execFileSync(
@@ -31,7 +32,7 @@ const keys = JSON.parse(process.env.FCP_CAP_TEST_KEYS!) as Record<
 // of browser signals and posts back what they return. docker/cap/patch.mjs
 // keeps the ones that tell a browser from an automated one and drops these,
 // the device traits the server would join into a device fingerprint. None may
-// be posted.
+// reach the browser.
 const DEVICE_TRAITS = [
   'cssTrigonometry',
   'deviceMemory',
@@ -54,24 +55,36 @@ const DEVICE_TRAITS = [
   'webgl2Limits',
   'webglRenderer',
 ];
-// The signal results (`sg`) in a redeem body. The script's output travels as a
-// JSON string inside the JSON body.
-function postedSignals(value: unknown): Record<string, unknown> | null {
-  if (typeof value === 'string' && value.startsWith('{')) {
-    try {
-      return postedSignals(JSON.parse(value));
-    } catch {
-      return null;
-    }
-  }
+// The signal collectors in a challenge response. Its instrumentation (the
+// `instrumentation` string, or in a format-2 hashwx challenge the `blob` of
+// the `instrumentation` protocol entry) is the base64 of a raw-deflated script
+// that starts with the signal script (`var x=function(){...}`, unobfuscated)
+// ahead of the obfuscated probe. Read from what the browser is sent: from Cap
+// 4.1.2 the result it posts back is encrypted, so the posted signal names
+// cannot be read off the redeem body.
+function instrumentationBlob(value: unknown): string | null {
   if (!value || typeof value !== 'object') return null;
-  for (const [name, inner] of Object.entries(value)) {
-    if (name === 'sg' && inner && typeof inner === 'object')
-      return inner as Record<string, unknown>;
-    const found = postedSignals(inner);
+  const v = value as Record<string, unknown>;
+  if (typeof v.instrumentation === 'string') return v.instrumentation;
+  const payload = v.payload as Record<string, unknown> | undefined;
+  if (v.protocol === 'instrumentation' && typeof payload?.blob === 'string') return payload.blob;
+  for (const inner of Object.values(v)) {
+    const found = instrumentationBlob(inner);
     if (found) return found;
   }
   return null;
+}
+function servedSignals(value: unknown): string[] | null {
+  const blob = instrumentationBlob(value);
+  if (!blob) return null;
+  const script = inflateRawSync(Buffer.from(blob, 'base64')).toString('utf8');
+  // The same table patch.mjs cuts down: the one `name: function` object
+  // literal that lists mathRandom.
+  const tables = [...script.matchAll(/[\w$]+=\{((?:[\w$]+:[\w$]+,?)+)\}/g)].filter((m) =>
+    /(^|,)mathRandom:/.test(m[1]!),
+  );
+  if (tables.length !== 1) return null;
+  return tables[0]![1]!.split(',').map((pair) => pair.split(':')[0]!);
 }
 
 for (const protocol of ['hashwx', 'sha256-pow']) {
@@ -96,10 +109,13 @@ for (const protocol of ['hashwx', 'sha256-pow']) {
       if (/violates.*Content Security Policy|Refused to/i.test(message.text()))
         cspErrors.push(message.text());
     });
-    const redeems: string[] = [];
-    page.on('request', (request) => {
-      if (request.method() === 'POST' && new URL(request.url()).pathname.endsWith('/redeem'))
-        redeems.push(request.postData() ?? '');
+    const challenges: Promise<unknown>[] = [];
+    page.on('response', (response) => {
+      if (
+        response.request().method() === 'POST' &&
+        new URL(response.url()).pathname.endsWith('/challenge')
+      )
+        challenges.push(response.json().catch(() => null));
     });
     const response = await page.goto(`/?siteKey=${key.siteKey}`);
     expect(response!.headers()['content-security-policy']).toContain("'nonce-");
@@ -132,11 +148,11 @@ for (const protocol of ['hashwx', 'sha256-pow']) {
     expect(external).toEqual([]);
     expect(cspErrors).toEqual([]);
     if (process.env.FCP_CAP_TEST_V4 === '1') {
-      expect(redeems.length).toBeGreaterThan(0);
-      for (const body of redeems) {
-        const signals = postedSignals(JSON.parse(body));
-        expect(Object.keys(signals ?? {})).toContain('automationMarkers');
-        expect(Object.keys(signals!).filter((name) => DEVICE_TRAITS.includes(name))).toEqual([]);
+      expect(challenges.length).toBeGreaterThan(0);
+      for (const body of await Promise.all(challenges)) {
+        const signals = servedSignals(body);
+        expect(signals ?? []).toContain('automationMarkers');
+        expect(signals!.filter((name) => DEVICE_TRAITS.includes(name))).toEqual([]);
       }
     }
     expect(await page.evaluate(() => window.CAP_ISOLATE)).toBe(true);

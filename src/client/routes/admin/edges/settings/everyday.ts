@@ -43,8 +43,8 @@ export type EverydayControl =
   | { kind: 'spend' }
   /** Pause new address work (`edges/maintenance/freeze|thaw`); pausing asks first. */
   | { kind: 'pause' }
-  /** One of the two backend switches (`PATCH servers/config`). */
-  | { kind: 'panel'; key: 'manage.observe' | 'manage.enabled' }
+  /** One of the backend switches (`PATCH servers/config`). */
+  | { kind: 'panel'; key: 'manage.observe' | 'manage.enabled' | 'nodes.fleetToken' }
   /** The SNI lists switch (`PATCH sni/config {enabled}`). */
   | { kind: 'sni'; key: 'enabled' };
 
@@ -182,6 +182,14 @@ export const EVERYDAY: readonly EverydayRow[] = [
     key: 'manage.enabled',
     label: 'Allow changes from here',
     hint: 'Set up modes, add nodes, change transports.',
+  },
+  {
+    id: ENTRY_IDS.fleetToken,
+    heading: 'backends',
+    kind: 'panel',
+    key: 'nodes.fleetToken',
+    label: 'Node role token acts for every node',
+    hint: 'Off: each node needs its own token, as the installer makes.',
   },
 ];
 

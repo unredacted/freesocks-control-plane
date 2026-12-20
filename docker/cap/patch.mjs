@@ -9,7 +9,8 @@ import { posix } from 'node:path';
 // overlay actually needs instead; tests/cap/migration.mjs (CI's
 // `test:integration:cap`) then proves the result against real traffic: event
 // rows in DuckDB hold only the kept fields, no listener fired, no visitor data
-// in Valkey, no device trait in the signals a solving browser posts.
+// in Valkey, no device-trait collector in the signal script a solving browser
+// is sent.
 //
 // What the overlay does, in order: (1-3) a request event is stored only as
 // the hour, what happened, the failed checks, country and browser/OS families,
@@ -19,8 +20,8 @@ import { posix } from 'node:path';
 // every device trait, (7) nothing calls home while start.mjs sets
 // CAP_UPDATE_CHECK=off, (8) whole-pixel text on Haiku and BSD desktops is not
 // taken for an automated browser (a compatibility fix, not a privacy one),
-// (9) Strict's page-watching settings become reports, so it works with the
-// isolated frame.
+// (9) the MCP feedback tool sends nothing, (10) Strict's page-watching
+// settings become reports, so it works with the isolated frame.
 //
 // Every check reads code only: codeOnly() blanks comments and the contents of
 // string, template and regex literals (same length, so indexes line up with
@@ -321,6 +322,20 @@ if (!/^function upstreamAccountConfig\b/m.test(codeOnly(policyPatched))) {
 // fails a solve that lacks a signal it requires, so each of those must be one
 // that is kept. (The automated-browser probe that predates the table is not
 // touched: what it posts is read in memory and never stored.)
+//
+// Kept from capjs-core 0.1.25 (Cap 4.1.2), reviewed from the image diff:
+// pluginIntegrity asks whether navigator.plugins behaves like the browser's
+// own list (it cannot be structured-cloned, item() wraps at 2^32, namedItem()
+// and each MIME type point back at their plugin) and posts only the names of
+// the tests that failed: an empty list in every real browser, null without a
+// plugin list. requestInitReads hands new Request() a Proxy as its options and
+// posts the option names the browser reads, in order (at most 40; no request
+// is sent). That list is fixed by the browser's engine and build, the same
+// for everyone on one version, so it says no more than the user agent we
+// already keep. The server turns each into pass/fail checks
+// (plugin_list_forged, request_init_order, request_init_engine,
+// request_init_not_blink); neither feeds the device fingerprint, and the
+// event recorder (1) stores only the names of failed checks.
 const SIGNALS_KEPT = [
   'attackGlobals',
   'automationMarkers',
@@ -333,7 +348,9 @@ const SIGNALS_KEPT = [
   'mimeTypePrototypes',
   'navigatorMethodNames',
   'nodeProcess',
+  'pluginIntegrity',
   'pluginPrototypes',
+  'requestInitReads',
   'strippedBrowser',
   'userAgent',
 ];
@@ -409,12 +426,16 @@ if (
   fail(`${signalsPath} still collects a dropped browser signal`);
 }
 
-// 7. Cap calls home (updates.trycap.dev) from two modules only: the update
-// check and, from 4.1.1, the error reports. start.mjs sets CAP_UPDATE_CHECK=off;
-// each sender must stand down on it before anything else, and no other module
-// may name the host.
+// 7. Cap calls home (updates.trycap.dev) from three modules only: the update
+// check, from 4.1.1 the error reports and from 4.1.2 the MCP feedback tool
+// (9). start.mjs sets CAP_UPDATE_CHECK=off; the first two must stand down on it
+// before anything else, and no other module may name the host.
 const HOME = 'updates.trycap.dev';
-const senders = { 'src/update-check.js': null, 'src/error-reports.js': null };
+const senders = {
+  'src/update-check.js': null,
+  'src/error-reports.js': null,
+  'src/feedback.js': null,
+};
 for (const { path: p, text, code: c } of sources) {
   if (p in senders) senders[p] = c;
   else if (text.includes(HOME)) fail(`${p} calls ${HOME}, which has not been reviewed`);
@@ -457,6 +478,30 @@ for (const name of ['reportError', 'sendErrorReports']) {
   if (!guarded) fail(`${name} in src/error-reports.js no longer checks enabled() first`);
 }
 
+// 9. The MCP feedback tool (Cap 4.1.2). Its send_feedback tool asks the AI
+// agent on the other end to report anything about Cap, unasked, and posts the
+// text, the agent's user agent, the Cap version and the install id to
+// updates.trycap.dev (or CAP_FEEDBACK_URL). It does not read CAP_UPDATE_CHECK,
+// so sendFeedback is replaced by one that sends nothing and answers "failed"
+// (the tool then tells the agent Cap could not be reached). After the
+// replacement the module may not fetch, and only the MCP server may call it.
+const feedbackPath = 'src/feedback.js';
+const feedback = readFileSync(feedbackPath, 'utf8');
+const sendFeedback = exportedFunction(codeOnly(feedback), 'sendFeedback', feedbackPath);
+if (!sendFeedback.async) fail(`sendFeedback in ${feedbackPath} is no longer async`);
+const feedbackPatched =
+  feedback.slice(0, sendFeedback.start) +
+  'export async function sendFeedback() {\n  return "failed";\n}' +
+  feedback.slice(sendFeedback.end);
+if (/\b(fetch|XMLHttpRequest|WebSocket)\b/.test(codeOnly(feedbackPatched))) {
+  fail(`${feedbackPath} still reaches out after sendFeedback is replaced`);
+}
+for (const { path: p, code: c } of sources) {
+  if (p !== feedbackPath && p !== 'src/mcp.js' && /\bsendFeedback\b/.test(c)) {
+    fail(`${p} sends feedback, which has not been reviewed`);
+  }
+}
+
 // 8. Whole-pixel text on other desktops (capjs-core 0.1.25). The automated-
 // browser check geometry_quantized blocks a browser whose test string measures
 // a whole number of pixels in every font, unless the text is expected to be
@@ -496,7 +541,7 @@ for (const name of ISOLATED_SIGNALS) {
     fail(`src/policy/signals.js no longer names the signal ${name}`);
 }
 
-// 9. Strict without page access. FCP's widget runs Cap's instrumentation in an
+// 10. Strict without page access. FCP's widget runs Cap's instrumentation in an
 // isolated, opaque-origin frame (CAP_ISOLATE): a same-origin frame would give
 // a tampered challenge (from a CDN or a bad image) the member page, the
 // account number at sign-in included. An isolated frame sees no pointer or key
@@ -553,4 +598,5 @@ writeFileSync('src/events/context.js', context);
 writeFileSync(policyPath, policyPatched);
 writeFileSync(signalsPath, `export const SIGNALS = ${JSON.stringify(trimmed)};\n`);
 writeFileSync(detectPath, detectPatched);
+writeFileSync(feedbackPath, feedbackPatched);
 writeFileSync(capPath, capPatched);

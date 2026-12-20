@@ -123,7 +123,7 @@ export async function testMigration({
   // The dashboard's Strict preset, minus its automated-browser block (which
   // refuses Playwright's own browsers; it works with the isolated frame), plus
   // a "block" action on the interaction signals. Each of these refuses every
-  // solve from an isolated frame unless overlay section 9 turns it into a
+  // solve from an isolated frame unless overlay section 10 turns it into a
   // report.
   const strict = await api(
     '/server/keys',

@@ -37,10 +37,13 @@ export { postureKnob };
 import {
   ADMIN_COOKIE,
   errorJson,
+  ipHashSubject,
   PayloadTooLargeError,
   readBodyTextCapped,
   resolveAdminCookie,
+  resolveClientIp,
 } from './http';
+import { internal } from '../_generated/api';
 import { parseCookies } from './cookies';
 import {
   RESP_EPH_FIELD,
@@ -150,6 +153,28 @@ export function sealed(
   });
 }
 
+/**
+ * Opening an envelope is the costly step of a sealed route (the epoch key's
+ * seed read, a KEM keygen and a decapsulation), and it runs before the
+ * handler knows who is calling. So every open counts against a per-IP budget
+ * (`hpke.open`) first: junk envelopes from one address cannot tie up the
+ * action pool or the seed store. Generous, because many members share an
+ * address behind carrier NAT; a client with no resolvable address is not
+ * counted (one shared bucket would be a lever against everyone).
+ */
+async function throttleOpen(ctx: ActionCtx, req: Request): Promise<Response | null> {
+  const ip = resolveClientIp(req);
+  if (!ip) return null;
+  const rl = await ctx.runMutation(internal.rateLimits.enforce, {
+    policyKey: 'hpke.open',
+    subject: await ipHashSubject(ip),
+  });
+  if (rl.allowed) return null;
+  return errorJson('rate_limit.exceeded', 'Too many requests. Please slow down.', 429, {
+    retryAfterMs: rl.retryAfterMs,
+  });
+}
+
 async function sealedInner(ctx: ActionCtx, req: Request, handler: RawHandler): Promise<Response> {
   const url = new URL(req.url);
   const path = url.pathname;
@@ -202,6 +227,8 @@ async function sealedInner(ctx: ActionCtx, req: Request, handler: RawHandler): P
     if (wire) {
       // A mandatory request envelope must not also carry cleartext application fields.
       if (policy.required && Object.keys(wire).length !== 1) return sealedRequired();
+      const limited = await throttleOpen(ctx, req);
+      if (limited) return limited;
       const opened = await openSealedRequest(ctx, { method, path, wireBody: wire });
       if ('unavailable' in opened) {
         return errorJson(

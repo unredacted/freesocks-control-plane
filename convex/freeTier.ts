@@ -22,7 +22,8 @@ import { internalAction, internalMutation } from './_generated/server';
 import { internal } from './_generated/api';
 import type { Id } from './_generated/dataModel';
 import { v } from 'convex/values';
-import { hmacSha256Hex, randomHex } from './lib/crypto';
+import { randomHex } from './lib/crypto';
+import { ipBucketHash, V6_BUCKET_ACCOUNT_CREATE } from './lib/ipBucket';
 import { signValue } from './lib/cookies';
 import { MEMBER_TTL_MS } from './auth';
 import { freeWindowExpiryMs } from './lifecycle';
@@ -118,8 +119,6 @@ export const createFreeAccount = internalAction({
     referralCode: v.optional(v.string()),
   },
   handler: async (ctx, a): Promise<CreateAccountResult> => {
-    const salt = process.env.IP_HASH_SALT;
-    if (!salt) throw new Error('IP_HASH_SALT must be set (bunx convex env set ...)');
     const signingKey = process.env.SESSION_SIGNING_KEY;
     if (!signingKey) throw new Error('SESSION_SIGNING_KEY must be set');
 
@@ -128,7 +127,8 @@ export const createFreeAccount = internalAction({
     // by the serializable rate-limit counter; the hash lives only in that
     // auto-expiring bucket, never in a durable row. A disabled policy => no cap
     // (enforce allows through). This is the account-creation slot RESERVATION.
-    const ipHash = await hmacSha256Hex(salt, a.ip);
+    // IPv6 counts by its /56 (lib/ipBucket.ts): one block is one cap.
+    const ipHash = await ipBucketHash(a.ip, V6_BUCKET_ACCOUNT_CREATE);
     const gate = await ctx.runMutation(internal.rateLimits.enforce, {
       policyKey: 'freetier.create',
       subject: ipHash,

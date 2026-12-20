@@ -152,6 +152,23 @@ scope **`admin:servers:manage`**. That is deliberately not `admin:servers:write`
 role's token holds that one and must not gain the power to change a backend here. (A signed-in
 admin is not scope-limited; scopes confine tokens.)
 
+The same split holds on the backend-server rows themselves (`/api/v1/admin/backend-servers`).
+A token holding `admin:servers:write` but not `admin:servers:manage` (the role's fleet token)
+may create a row, which starts **off** until an admin turns it on, and on an existing row change
+only its name, location and key cap: an identical re-send passes, anything else is refused
+`auth.forbidden` (403). Where a backend is (its URL, credential, Outline WebSocket domain),
+turning it on or off, its priority, its plans, `PATCH`/`DELETE` by id and `DELETE` by slug, and
+binding mode pools (`PATCH /api/v1/admin/backends/{backend}/mode-placements`) need
+`admin:servers:manage` or a signed-in admin. Otherwise a leaked fleet token could point a panel,
+and every member's subscription fetch on it, at a host of its choosing.
+
+**Token lifetime.** A token holding any scope but `admin:edges:register` (a node's bounded token)
+stops working while the admin who minted it is deactivated; deactivating an admin also ends their
+open sessions for good (reactivation does not revive them). A node enroll code made by an admin
+since deactivated is refused at the exchange. A token with an admin scope other than
+`admin:edges:register` minted on the Tokens page needs an expiry of at most a year (the
+headless `adminApi:mintAutomationToken` still allows none: it needs the instance admin key).
+
 **One op, one attempt.** A `request*` mutation validates against what FCP knows and inserts the
 op **and all its claims** in one transaction, before anything is sent; a claimed key refuses the
 whole op. `run` then looks first, records the one attempt (`markSent` refuses a second), sends
@@ -1778,7 +1795,12 @@ the rename aliases). Scopes (`scopeFor`, `lib/adminHttp.ts` `registrationBoundar
 takes `admin:servers:read`, `admin:servers:write`, `admin:edges:register` or
 `admin:servers:manage`; every other verb `admin:servers:write`, `admin:edges:register` or
 `admin:servers:manage`. Only `admin:servers:write` (and `admin:servers:read` on a `GET`) is
-unbounded. `admin:edges:register` and `admin:servers:manage` are confined to the token's
+unbounded, and only while the Servers setting `nodes.fleetToken` is on (the default; Settings →
+Common → "Node role token acts for every node", `servers.nodes.fleetToken`). Turned off, a
+token acts only for the nodes its boundary names, so a leaked fleet token can no longer fetch
+every node's `bootstrap` (the backend's node secret); role runs then use a per-node
+`admin:edges:register` token, the kind the one-line installer mints. A signed-in admin is never
+bounded. `admin:edges:register` and `admin:servers:manage` are confined to the token's
 registration boundary (backend servers and, optionally, node names; none = nothing), so
 backend-write automation never reaches a node's secret (`bootstrap`) on its own; outside the
 boundary the answer is 403 `servers.registration_boundary`. Only `bootstrap` is throttled
@@ -1813,14 +1835,37 @@ check (`machine_ready`); for a run that never reports, the end of its 20 minutes
 (`nodeIntents.afterRoleRunWindow`, scheduled when the check was skipped, since a ready node is
 not on the sweep).
 
-**A report at another address is an endpoint move.** A `PUT` whose management address, public
-v4 or (when published) v6 differs from the last one never just re-points the node: whoever holds
-the node's token, or the fleet token, must not move where members go. What was proved at the old
-address no longer holds, so the node gets a new machine revision (the role applies it, and the
-machine check runs again), and a node that is `live` or `activating` closes in the report's own
-transaction, before any reconcile rewrites its origin record or its addresses (a live one under a
-maintenance transition, reason `drift`, audited `servers.node.drift` with `kind: endpoint`). It
-reopens only through Finish maintenance, the checks and a fresh approval.
+**A report at another address is held for an admin.** A `PUT` whose management address, public
+v4 or (when published) v6 differs from the last one never re-points the node: whoever holds the
+node's token, or the fleet token, must not move where members go. The rest of the report is
+taken; the new endpoint is kept as `pendingEndpoint` (audited `servers.node.endpoint_held`) and
+written nowhere: not the panel's node address, not the origin record, not the addresses. The node
+serves on where it was, and its page shows the reported address with **Approve the new address**
+and **Reject**, listing every field the approval would change, old and new (`POST
+{slug}/nodes/intents/{id}/endpoint {approve, expectedAt}`, `nodeIntents.decideEndpoint`;
+`expectedAt` is the held report's time, so a report that replaced it since is never decided in
+its place: `servers.endpoint_changed`;
+audited `servers.node.endpoint_approved` / `_rejected`; nothing waiting is
+`servers.no_pending_endpoint`). A report back at the old address drops what was held; a rejected
+move that the role reports again is held again.
+
+Approving is the endpoint move. What was proved at the old address no longer holds, so the node
+gets a new machine revision (the role applies it, and the machine check runs again), and a node
+that is `live` or `activating` closes in the decision's own transaction, before any reconcile
+rewrites its origin record or its addresses (a live one under a maintenance transition, reason
+`drift`, audited `servers.node.drift` with `kind: endpoint`). It reopens only through Finish
+maintenance, the checks and a fresh approval.
+
+A node's public addresses must be public: a `PUT` whose `publicIps.v4` or `publicIps.v6` is
+private, loopback, link-local or CGNAT is refused (`validation`), since fronts and FCP's checks
+dial them. (The management address may be private: panels reach nodes over a tailnet.)
+
+**A retired node's own tokens are revoked** when it reaches `retired`: every token its role
+reported with (kept on the node as `tokenIds`, the last 20, so a swept installer code does not
+hide one) and the tokens its installer codes were traded for, each only when it acts for this
+node alone (`admin:edges:register`, a boundary of this backend and this node name). The fleet
+token and a token shared with other nodes are left alone. The count is in the
+`servers.node.retired` audit row (`tokensRevoked`).
 
 Refusals. `PUT`: `servers.manage_disabled`, `servers.contract_version`,
 `servers.panel_not_set_up`, `servers.mode_unknown`, `servers.node_retiring`,
@@ -1972,6 +2017,29 @@ role trades the code for its own token before anything else. This section is the
 FCP (`convex/nodeEnroll.ts`, `convex/lib/nodeInstaller.ts`) and the node role
 (ansible-role-freesocks, its local-run playbook).
 
+**When FCP has a fixed origin to render the script for** (`FCP_NODE_API_ORIGIN`, else the first
+`WEBAUTHN_ORIGIN`), the Add a node dialog shows a line that checks the script before running it:
+
+```
+curl -fsSL https://<fcp>/install/node.sh -o fcp-node.sh && echo '<sha256>  fcp-node.sh' | sha256sum -c - && sudo sh fcp-node.sh FSE-XXXX-XXXX
+```
+
+The hash comes in the code's mint answer (`installer: {url, sha256}`), so whatever serves the
+script cannot swap what runs as root. The script's body sits in a function called on its last
+line (a download cut short runs nothing), and FCP's origin in it must be `https://` (plain http
+only on loopback).
+
+**A node API origin apart from the member-facing one.** Where the member-facing origin sits
+behind a CDN, set `FCP_NODE_API_ORIGIN` to a direct or tailnet name no CDN fronts, and serve it
+with the Caddyfile's node site (commented example `{$NODE_API_ADDRESS}`, the name passed to the
+`web` service as `NODE_API_ADDRESS`: only the installer, the exchange and the Servers routes, with
+the `X-FCP-Node-Origin: 1` marker, which the member-facing site strips; nothing fronts that site,
+so it sets `CF-Connecting-IP` to the TCP peer and drops the other client-IP headers a caller
+sends, and the per-IP guard on install codes counts the real address). The script, the install line and the role's `fcp_api_url` then name the node
+origin, and the installer and the exchange refuse any request that did not come through it
+(`421 node_enroll.wrong_origin`), so a CDN can neither swap the script nor read the token the
+exchange hands out. Role calls with the node token then go to the node origin too.
+
 ### The enrollment code
 
 - **Shape.** `FSE-XXXX-XXXX`: 8 data characters of Crockford base32 (`0-9`, `A-Z` without `I`,
@@ -1993,7 +2061,8 @@ FCP (`convex/nodeEnroll.ts`, `convex/lib/nodeInstaller.ts`) and the node role
 `admin:servers:write` and an admin session (a bare token is refused `auth.forbidden`, as on
 Tokens: the token the code becomes needs an admin to be minted by). HPKE both legs, like the
 other Servers POSTs. Body `{mode, name, acmeEmail?, publicAddress?}`; answer
-`{id, code, expiresAt}` (ISO time). Refusals: `servers.manage_disabled`,
+`{id, code, expiresAt, installer}` (ISO time; `installer` is `{url, sha256}` of the script, or null
+when FCP has no fixed origin). Refusals: `servers.manage_disabled`,
 `servers.panel_not_set_up`, `servers.mode_unknown`, `validation` (name, email or address),
 `node_enroll.unavailable` (no pepper set). `GET {slug}/nodes/enroll-codes/{id}`
 (`admin:servers:read`) answers `{id, name, mode, state: 'waiting' | 'used' | 'expired',

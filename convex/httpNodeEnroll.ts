@@ -23,7 +23,8 @@ import {
   nodeEnrollCodeHash,
   normalizeNodeEnrollCode,
 } from './lib/nodeEnrollCode';
-import { renderNodeInstaller } from './lib/nodeInstaller';
+import { renderNodeInstaller, usableOrigin } from './lib/nodeInstaller';
+import { sha256Hex } from './lib/crypto';
 import type { RateLimitPolicyKey } from './lib/rateLimitPolicy';
 import { NODE_ROLE_RELEASE } from '../src/shared/nodeRoleRelease';
 
@@ -48,9 +49,57 @@ async function throttleIp(
   });
 }
 
-/** FCP's own origin: the first WEBAUTHN_ORIGIN, else the origin this request reached. */
-export function fcpOrigin(req: Request): string {
-  return adminOrigin(process.env.WEBAUTHN_ORIGIN) ?? new URL(req.url).origin;
+/**
+ * The address nodes talk to FCP at, when the deployment has one apart from the
+ * member-facing origin (`FCP_NODE_API_ORIGIN`: a direct or tailnet name that
+ * no CDN fronts). Null when unset or unusable (not https, loopback aside).
+ */
+export function nodeApiOrigin(): string | null {
+  const raw = process.env.FCP_NODE_API_ORIGIN?.trim().replace(/\/+$/, '');
+  return raw && usableOrigin(raw) ? raw : null;
+}
+
+/**
+ * FCP's origin for a node: the node API origin, else the first
+ * WEBAUTHN_ORIGIN, else the origin this request reached.
+ */
+export function fcpOrigin(req?: Request): string {
+  return (
+    nodeApiOrigin() ??
+    adminOrigin(process.env.WEBAUTHN_ORIGIN) ??
+    (req ? new URL(req.url).origin : '')
+  );
+}
+
+/**
+ * The header the node origin's own proxy site sets (and the member-facing site
+ * strips, Caddyfile): with a node API origin set, the exchange and the
+ * installer answer only requests that came through it, never through the CDN
+ * in front of the member-facing origin, which could otherwise swap the script
+ * a node runs as root or read the token the exchange hands out.
+ */
+export const NODE_ORIGIN_HEADER = 'x-fcp-node-origin';
+
+function wrongOrigin(req: Request): Response | null {
+  const origin = nodeApiOrigin();
+  if (!origin || req.headers.get(NODE_ORIGIN_HEADER) === '1') return null;
+  return errorJson(
+    'node_enroll.wrong_origin',
+    `Use the node address this FCP shows: ${origin}`,
+    421,
+  );
+}
+
+/**
+ * The script a node would fetch right now and its SHA-256, so the command FCP
+ * shows can check it before running it. Null when FCP has no fixed origin to
+ * render it for (then the script depends on the address a request reached).
+ */
+export async function installerFingerprint(): Promise<{ url: string; sha256: string } | null> {
+  const origin = fcpOrigin();
+  if (!origin || !usableOrigin(origin)) return null;
+  const script = renderNodeInstaller({ fcpUrl: origin, release: NODE_ROLE_RELEASE });
+  return { url: `${origin}/install/node.sh`, sha256: await sha256Hex(script) };
 }
 
 const REFUSALS = {
@@ -64,6 +113,8 @@ export async function exchangeNodeEnrollCode(ctx: ActionCtx, req: Request): Prom
   // Every request counts, a malformed one too: this is the guessing guard.
   const limited = await throttleIp(ctx, req, 'node.enroll.exchange');
   if (limited) return limited;
+  const elsewhere = wrongOrigin(req);
+  if (elsewhere) return elsewhere;
   const body = await readJson<{ code?: unknown }>(req, { maxBytes: 1024 });
   if (typeof body.code !== 'string' || !body.code.trim())
     return errorJson('validation', 'Send {"code": "FSE-XXXX-XXXX"} as JSON', 400);
@@ -116,6 +167,8 @@ export async function exchangeNodeEnrollCode(ctx: ActionCtx, req: Request): Prom
 export async function serveNodeInstaller(ctx: ActionCtx, req: Request): Promise<Response> {
   const limited = await throttleIp(ctx, req, 'node.install.fetch');
   if (limited) return limited;
+  const elsewhere = wrongOrigin(req);
+  if (elsewhere) return elsewhere;
   return new Response(renderNodeInstaller({ fcpUrl: fcpOrigin(req), release: NODE_ROLE_RELEASE }), {
     status: 200,
     headers: { 'content-type': 'text/x-shellscript; charset=utf-8', ...NO_STORE },

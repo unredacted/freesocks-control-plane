@@ -64,6 +64,7 @@ import {
 import { detectedFromHeaders, sanitizeSubmitted } from './lib/issueTelemetry';
 import { isReportIssueReason } from '../src/shared/contracts/issueReasons';
 import { parseAccountDeleteRequest } from '../src/shared/contracts/accountDelete';
+import { ADMIN_TOKEN_MAX_DAYS, tokenNeedsExpiry } from '../src/shared/contracts/scopes';
 import { sha256Hex } from './lib/crypto';
 import { requestWasSealed, sealed, sealedRequiredResponse } from './lib/hpke';
 import { readLiveEpoch } from './lib/hpkeServer';
@@ -530,6 +531,15 @@ function userIdAndOp(req: Request): { id: string; op: string } {
 }
 
 /** Turn an admin-resource handler error into a 400 envelope (uniqueness, etc.). */
+/**
+ * Backend-server writes: `admin:servers:manage` (or a signed-in admin) for
+ * everything; `admin:servers:write` alone (the node role's fleet token) only
+ * for the LIMITED create/upsert (adminApi.ts `limitedArg`).
+ */
+const SERVER_WRITE_SCOPES = ['admin:servers:write', 'admin:servers:manage'];
+const limitedServerWriter = (admin: { tokenScopes?: string[] }): boolean =>
+  !!admin.tokenScopes && !admin.tokenScopes.includes('admin:servers:manage');
+
 function adminError(err: unknown): Response {
   if (err instanceof ConvexError) return convexError(err);
   // Never echo raw internal error text (Convex internals, backend error bodies,
@@ -586,7 +596,8 @@ async function throttlePublicGet(
     | 'readyz.fetch'
     | 'admin.auth-status.fetch'
     | 'telemetry.send'
-    | 'site.image.fetch',
+    | 'site.image.fetch'
+    | 'billing.coins.fetch',
   opts?: { unknownSubject?: boolean },
 ): Promise<Response | null> {
   const ip = resolveClientIp(req);
@@ -2850,7 +2861,9 @@ http.route({
 http.route({
   path: '/api/v1/billing/coins',
   method: 'GET',
-  handler: httpAction(async (ctx) => {
+  handler: httpAction(async (ctx, req) => {
+    const limited = await throttlePublicGet(ctx, req, 'billing.coins.fetch');
+    if (limited) return limited;
     return json(await ctx.runQuery(internal.billing.publicDirectCoins, {}), 200, {
       'cache-control': 'public, max-age=60',
     });
@@ -3882,6 +3895,20 @@ http.route({
       );
     if (!body.name || !Array.isArray(body.scopes) || body.scopes.length === 0) {
       return errorJson('validation', 'name and at least one scope are required', 400);
+    }
+    const days = body.expiresInDays ?? null;
+    if (days !== null && !(Number.isInteger(days) && days > 0)) {
+      return errorJson('validation', 'expiresInDays must be a whole number of days', 400);
+    }
+    // A token with a wide admin scope expires within a year: a forgotten one
+    // must not keep full API reach for good. (A node's bounded register token
+    // and member scopes may run without one.)
+    if (tokenNeedsExpiry(body.scopes) && (days === null || days > ADMIN_TOKEN_MAX_DAYS)) {
+      return errorJson(
+        'validation',
+        `A token with admin scopes needs an expiry of at most ${ADMIN_TOKEN_MAX_DAYS} days`,
+        400,
+      );
     }
     try {
       const minted = await ctx.runAction(internal.apiTokens.createToken, {
@@ -5168,7 +5195,9 @@ http.route({
   pathPrefix: '/api/v1/admin/backends/',
   method: 'PATCH',
   handler: sealed(async (ctx, req) => {
-    const admin = await resolveAdmin(ctx, req, 'admin:servers:write');
+    // Rebinding a mode's pools moves every new key: a manage write, never the
+    // node role's fleet token.
+    const admin = await resolveAdmin(ctx, req, 'admin:servers:manage');
     if (!admin) return ADMIN_UNAUTH();
     const backend = backendFromPlacementPath(req);
     if (!backend) return errorJson('not_found', 'unknown backend route', 404);
@@ -5370,7 +5399,7 @@ http.route({
   path: '/api/v1/admin/backend-servers',
   method: 'POST',
   handler: sealed(async (ctx, req) => {
-    const admin = await resolveAdmin(ctx, req, 'admin:servers:write');
+    const admin = await resolveAdmin(ctx, req, SERVER_WRITE_SCOPES);
     if (!admin) return ADMIN_UNAUTH();
     const body = await readJson<Record<string, unknown>>(req);
     if (!isBackendId(body.backend)) {
@@ -5381,6 +5410,7 @@ http.route({
         await ctx.runMutation(internal.adminApi.createBackendServer, {
           ...body,
           actorAdminId: admin.adminUserId,
+          limited: limitedServerWriter(admin),
         } as never),
       );
     } catch (err) {
@@ -5427,7 +5457,7 @@ http.route({
   pathPrefix: '/api/v1/admin/backend-servers/by-slug/',
   method: 'PUT',
   handler: sealed(async (ctx, req) => {
-    const admin = await resolveAdmin(ctx, req, 'admin:servers:write');
+    const admin = await resolveAdmin(ctx, req, SERVER_WRITE_SCOPES);
     if (!admin) return ADMIN_UNAUTH();
     const slug = decodeURIComponent(lastPathSegment(req));
     const body = await readJson<Record<string, unknown>>(req);
@@ -5440,6 +5470,7 @@ http.route({
           ...body,
           slug,
           actorAdminId: admin.adminUserId,
+          limited: limitedServerWriter(admin),
         } as never),
       );
     } catch (err) {
@@ -5454,7 +5485,7 @@ http.route({
   pathPrefix: '/api/v1/admin/backend-servers/by-slug/',
   method: 'DELETE',
   handler: httpAction(async (ctx, req) => {
-    const admin = await resolveAdmin(ctx, req, 'admin:servers:write');
+    const admin = await resolveAdmin(ctx, req, 'admin:servers:manage');
     if (!admin) return ADMIN_UNAUTH();
     const slug = decodeURIComponent(lastPathSegment(req));
     try {
@@ -5474,7 +5505,7 @@ http.route({
   pathPrefix: '/api/v1/admin/backend-servers/',
   method: 'PATCH',
   handler: sealed(async (ctx, req) => {
-    const admin = await resolveAdmin(ctx, req, 'admin:servers:write');
+    const admin = await resolveAdmin(ctx, req, 'admin:servers:manage');
     if (!admin) return ADMIN_UNAUTH();
     const id = lastPathSegment(req) as Id<'backendServers'>;
     const body = await readJson<Record<string, unknown>>(req);
@@ -5496,7 +5527,7 @@ http.route({
   pathPrefix: '/api/v1/admin/backend-servers/',
   method: 'DELETE',
   handler: httpAction(async (ctx, req) => {
-    const admin = await resolveAdmin(ctx, req, 'admin:servers:write');
+    const admin = await resolveAdmin(ctx, req, 'admin:servers:manage');
     if (!admin) return ADMIN_UNAUTH();
     const id = lastPathSegment(req) as Id<'backendServers'>;
     try {

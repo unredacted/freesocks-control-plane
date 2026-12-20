@@ -422,8 +422,9 @@ describe('route-level scope enforcement', () => {
         expect(res.status).toBe(200);
         expect(AccountResponse.parse(await res.json()).subscription).toMatchObject({
           backend,
-          url: rawUrl,
-          shortUuid,
+          // A tokened key never carries its raw URL; a legacy one still does.
+          url: subToken ? '' : rawUrl,
+          shortUuid: subToken ? '' : shortUuid,
           subToken: subToken ?? null,
           mirrors: [{ provider: 'fixture', publicUrl: mirrorUrl }],
         });
@@ -478,9 +479,13 @@ describe('route-level scope enforcement', () => {
   test('remnawave placement routes enforce the servers scope (moved off settings:write)', async () => {
     const t = convexTest(schema, modules);
     // The pool bind moved from admin:settings:write (the old /connection-profiles
-    // route) to admin:servers:write — the Ansible backend-bootstrap token that mints
-    // per-node mode groups must now carry servers:write to bind them.
+    // route) to the servers scopes, and from admin:servers:write (the node role's
+    // fleet token) to admin:servers:manage: rebinding a pool moves every new key.
     const serversW = await insertToken(t, {
+      scopes: ['admin:servers:manage'],
+      subjectType: 'service',
+    });
+    const fleet = await insertToken(t, {
       scopes: ['admin:servers:write'],
       subjectType: 'service',
     });
@@ -502,6 +507,14 @@ describe('route-level scope enforcement', () => {
       body,
     });
     expect(bound.status).toBe(200);
+
+    // The fleet token is refused.
+    const fleetBind = await t.fetch('/api/v1/admin/backends/remnawave/mode-placements', {
+      method: 'PATCH',
+      headers: { authorization: `Bearer ${fleet}`, 'content-type': 'application/json' },
+      body,
+    });
+    expect(fleetBind.status).toBe(401);
 
     // The OLD scope (settings:write) is rejected on the pool bind.
     const wrongScope = await t.fetch('/api/v1/admin/backends/remnawave/mode-placements', {
@@ -743,6 +756,56 @@ describe('public GET throttles (WS5)', () => {
     expect(((await blocked.json()) as { error: { code: string } }).error.code).toBe(
       'rate_limit.exceeded',
     );
+  });
+
+  test('sealed envelopes are counted per IP before any is opened', async () => {
+    const t = convexTest(schema, modules);
+    await t.mutation(internal.rateLimits.setPolicy, {
+      policyKey: 'hpke.open',
+      max: 2,
+      windowMs: 60_000,
+      enabled: true,
+    });
+    // Junk envelopes, no credential: the first two reach the open (and fail
+    // there), the third is refused before it.
+    const junk = () =>
+      t.fetch('/api/v1/account/redeem-code', {
+        method: 'POST',
+        headers: { 'x-forwarded-for': '203.0.113.90', 'content-type': 'application/json' },
+        body: JSON.stringify({ fsSealed: { v: 1, kid: 'nope', enc: 'AAAA', ct: 'AAAA' } }),
+      });
+    for (let i = 0; i < 2; i++) expect((await junk()).status).not.toBe(429);
+    const over = await junk();
+    expect(over.status).toBe(429);
+    expect(((await over.json()) as { error: { code: string } }).error.code).toBe(
+      'rate_limit.exceeded',
+    );
+    // Another address keeps its own budget; a plain body is never counted.
+    const other = await t.fetch('/api/v1/account/redeem-code', {
+      method: 'POST',
+      headers: { 'x-forwarded-for': '203.0.113.91', 'content-type': 'application/json' },
+      body: JSON.stringify({ fsSealed: { v: 1, kid: 'nope', enc: 'AAAA', ct: 'AAAA' } }),
+    });
+    expect(other.status).not.toBe(429);
+    const plain = await t.fetch('/api/v1/account/redeem-code', {
+      method: 'POST',
+      headers: { 'x-forwarded-for': '203.0.113.90', 'content-type': 'application/json' },
+      body: JSON.stringify({ code: 'x' }),
+    });
+    expect(plain.status).not.toBe(429);
+  });
+
+  test('/api/v1/billing/coins is per-IP rate limited past its policy', async () => {
+    const t = convexTest(schema, modules);
+    await t.mutation(internal.rateLimits.setPolicy, {
+      policyKey: 'billing.coins.fetch',
+      max: 1,
+      windowMs: 60_000,
+      enabled: true,
+    });
+    const headers = { 'x-forwarded-for': '203.0.113.92' };
+    expect((await t.fetch('/api/v1/billing/coins', { headers })).status).toBe(200);
+    expect((await t.fetch('/api/v1/billing/coins', { headers })).status).toBe(429);
   });
 
   test('/api/v1/hpke/keys past its per-IP policy still answers, from the datastore alone', async () => {
@@ -2077,7 +2140,10 @@ describe('connection-mode admin routes', () => {
 
   test('generic per-backend placement route: PATCH + GET summaries; placement-less backend 400s', async () => {
     const t = convexTest(schema, modules);
-    const write = await insertToken(t, { scopes: ['admin:servers:write'], subjectType: 'service' });
+    const write = await insertToken(t, {
+      scopes: ['admin:servers:manage'],
+      subjectType: 'service',
+    });
     const read = await insertToken(t, { scopes: ['admin:servers:read'], subjectType: 'service' });
 
     const patch = await t.fetch('/api/v1/admin/backends/remnawave/mode-placements', {

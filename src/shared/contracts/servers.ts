@@ -22,6 +22,7 @@ export { WIPE_ACK_GRACE_MS } from './serverTimings';
 export const ServerManageConfig = z.object({
   'manage.enabled': z.boolean(),
   'manage.observe': z.boolean(),
+  'nodes.fleetToken': z.boolean(),
 });
 export type ServerManageConfig = z.infer<typeof ServerManageConfig>;
 
@@ -705,6 +706,28 @@ export const NodeIntentView = z.object({
   appliedRevision: z.number().nullable(),
   /** When the node role last reported in (a run starts with a report); null on older servers. */
   roleSeenAt: z.string().nullable().default(null),
+  /**
+   * Where the node role last reported this node reached, when that is not
+   * where FCP has it: held until an admin approves (the node moves, closed for
+   * maintenance) or rejects it (`POST …/nodes/intents/{id}/endpoint`). Null
+   * when nothing is waiting.
+   */
+  pendingEndpoint: z
+    .object({
+      managementAddress: z.string(),
+      managementPort: z.number(),
+      publicV4: z.string().nullable(),
+      publicV6: z.string().nullable(),
+      current: z.object({
+        managementAddress: z.string(),
+        managementPort: z.number(),
+        publicV4: z.string().nullable(),
+        publicV6: z.string().nullable(),
+      }),
+      at: z.string(),
+    })
+    .nullable()
+    .default(null),
   nodeUuid: z.string().nullable(),
   /** The node's own addresses on the backend (one per family name on a direct node). */
   addressUuids: z.array(z.string()),
@@ -838,6 +861,12 @@ export const NodeEnrollCodeMinted = z.object({
   id: z.string(),
   code: z.string(),
   expiresAt: z.string(),
+  /**
+   * Where the installer is served for nodes and its SHA-256, so the command
+   * shown checks the script before running it. Null when FCP has no fixed
+   * origin to render the script for (then the plain command is shown).
+   */
+  installer: z.object({ url: z.string(), sha256: z.string() }).nullable().default(null),
 });
 export type NodeEnrollCodeMinted = z.infer<typeof NodeEnrollCodeMinted>;
 /** `GET {slug}/nodes/enroll-codes/{id}`: a code's state, never the code. */
