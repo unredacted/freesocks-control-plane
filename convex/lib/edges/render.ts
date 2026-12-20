@@ -486,6 +486,14 @@ export function outgoingEntries(
   }
 }
 
+/** Every address the entries of a body connect to, per format (`outgoingEntries`). */
+export function outgoingAddresses(
+  body: string,
+  format: ReturnType<typeof detectBodyFormat>,
+): Array<{ address: string; port: number }> {
+  return outgoingEntries(body, format).addresses;
+}
+
 /** sing-box outbound types that route rather than connect: not an entry. */
 const SINGBOX_ROUTING_TYPES = new Set(['direct', 'block', 'dns', 'selector', 'urltest']);
 /** A share link of any scheme: an entry, whether or not FCP parses it. */
