@@ -219,6 +219,18 @@ accidentally regress it).
   else: no contact details, no IPs, and referral codes are non-secret by design
   (they credit the referrer, grant the holder nothing). Rewards vest only on a
   real paid conversion, so the edge is created by money, not by signup volume.
+  A daily sweep (`retention.sweepReferrals`) deletes a link 90 days after it
+  settled (rewarded or void; `REFERRAL_SETTLED_RETENTION_DAYS`, never under 32
+  so the monthly reward cap still sees it) and a link whose referee never paid
+  365 days after the sign-up (`REFERRAL_PENDING_RETENTION_DAYS`; a later first
+  purchase credits no one). A link with a reward still vesting is kept. Before
+  a link goes, the referrer's own card totals absorb it as plain numbers
+  (`referralTotalsArchived`: invited, converted, days earned), naming no one.
+- **Redemption codes** are stored as a hash. A spent or revoked code (which can
+  link the member who bought it to the one who redeemed it) is deleted 365 days
+  after it settled (`retention.sweepRedemptionCodes`,
+  `REDEMPTION_CODE_RETENTION_DAYS`); an unused code stays, since it may still
+  be in someone's hands.
 
 Client-IP _resolution_ (for those hash buckets) is fail-closed and topology-aware
 — see `resolveClientIp` in `convex/lib/http.ts` and the topology matrix in

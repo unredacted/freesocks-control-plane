@@ -393,6 +393,10 @@ the rails it needs no external keys/prices to function). The public knobs
 the member's share link + stats are on the Account page
 (`GET /api/v1/account/referrals`, rate-limited `account.referrals`). All
 transitions audit (`referral.bound/converted/rewarded/void`, with `voidReason`).
+The card counts at most `REFERRAL_STATS_CAP` (1000) links per state (a figure
+at the cap reads "N+", `stats.capped`), plus the totals of links the retention
+sweep already deleted (`users.referralTotalsArchived`); see
+[privacy.md](privacy.md) for the windows (settled 90 days, never-paid 365).
 
 ## Donations
 

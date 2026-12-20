@@ -147,6 +147,18 @@ crons.daily(
   {},
 );
 crons.daily(
+  'retention-referrals',
+  { hourUTC: 4, minuteUTC: 26 },
+  internal.retention.sweepReferrals,
+  {},
+);
+crons.daily(
+  'retention-redemption-codes',
+  { hourUTC: 4, minuteUTC: 27 },
+  internal.retention.sweepRedemptionCodes,
+  {},
+);
+crons.daily(
   'retention-webauthn-auth',
   { hourUTC: 4, minuteUTC: 30 },
   internal.retention.sweepWebauthnAuthChallenges,
