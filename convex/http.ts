@@ -596,7 +596,8 @@ async function throttlePublicGet(
     | 'readyz.fetch'
     | 'admin.auth-status.fetch'
     | 'telemetry.send'
-    | 'site.image.fetch',
+    | 'site.image.fetch'
+    | 'billing.coins.fetch',
   opts?: { unknownSubject?: boolean },
 ): Promise<Response | null> {
   const ip = resolveClientIp(req);
@@ -2860,7 +2861,9 @@ http.route({
 http.route({
   path: '/api/v1/billing/coins',
   method: 'GET',
-  handler: httpAction(async (ctx) => {
+  handler: httpAction(async (ctx, req) => {
+    const limited = await throttlePublicGet(ctx, req, 'billing.coins.fetch');
+    if (limited) return limited;
     return json(await ctx.runQuery(internal.billing.publicDirectCoins, {}), 200, {
       'cache-control': 'public, max-age=60',
     });
