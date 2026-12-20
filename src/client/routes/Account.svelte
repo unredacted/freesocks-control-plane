@@ -380,15 +380,19 @@
   // so the SubscriptionHero re-fetches with the new URL automatically. The
   // location pick rides along when the deployment has a choice to make (≥2
   // locations); 'auto' clears the stored preference server-side.
+  // `keepLocation` (the replace-key step of an account-number change) sends no
+  // location pick, so the key is re-issued where the stored preference says.
   const regenerate = createMutation(() => ({
-    mutationFn: () =>
+    mutationFn: (opts?: { keepLocation?: boolean }) =>
       apiClient.post(
         '/api/v1/account/regenerate',
         {
           confirm: true,
           // A tier that keeps its first location sends no pick once it has a
           // key (the server would refuse a change); the stored one applies.
-          ...(locations.length >= 2 && (canSwitchLocation || !account.data?.subscription)
+          ...(!opts?.keepLocation &&
+          locations.length >= 2 &&
+          (canSwitchLocation || !account.data?.subscription)
             ? { location: pickedLocation === 'auto' ? null : pickedLocation }
             : {}),
         },
@@ -633,6 +637,9 @@
   let revealedAccountId = $state<string | null>(null);
   let revealOpen = $state(false);
   let rotateConfirmOpen = $state(false);
+  // "Also replace my key" in the rotate dialog: ticked by default, and ticked
+  // again each time the dialog opens.
+  let rotateReplaceKey = $state(true);
   // Support ID one-click copy (mirrors the Access Pass copy affordance).
   let supportIdCopied = $state(false);
   async function copySupportId(id: string) {
@@ -657,6 +664,12 @@
       rotateConfirmOpen = false;
       revealedAccountId = result.accountId;
       revealOpen = true; // A2: same blocking, gated reveal as initial issuance
+      // The number changed; now the key, when the member kept the box ticked.
+      // Runs on the same session (rotation keeps it). A failure here shows the
+      // usual regenerate error; the new number is already in place.
+      if (rotateReplaceKey && account.data?.subscription) {
+        regenerate.mutate({ keepLocation: true });
+      }
     },
     onError: (err) => {
       liveMessage = t('account.rotateFailedTitle');
@@ -903,6 +916,8 @@
       onCancel={() => (rotateConfirmOpen = false)}
       onConfirm={() => rotateAccountId.mutate()}
       busy={rotateAccountId.isPending}
+      hasKey={!!data.subscription}
+      bind:replaceKey={rotateReplaceKey}
     />
     <!-- Account deletion: typed confirm word, paid-membership warning. -->
     <DeleteAccountModal
@@ -1723,7 +1738,10 @@
               <p class="text-xs text-muted-foreground sm:max-w-md">{t('account.rotateHint')}</p>
               <Button
                 bind:ref={rotateTriggerEl}
-                onclick={() => (rotateConfirmOpen = true)}
+                onclick={() => {
+                  rotateReplaceKey = true;
+                  rotateConfirmOpen = true;
+                }}
                 variant="outline"
                 size="sm"
                 class="min-h-11 shrink-0"

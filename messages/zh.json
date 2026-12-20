@@ -135,6 +135,8 @@
     "rotateTitle": "更换账户号码？",
     "rotateBody": "将生成一个新的 32 位号码，并且只显示一次。当前号码立即失效，持有它的任何人都会失去访问权限。如果你的号码可能已泄露，请执行此操作。 此操作会移除账号上的所有通行密钥，并退出其他会话。",
     "rotateConfirm": "是，更换",
+    "rotateReplaceKey": "同时更换我的密钥",
+    "rotateReplaceKeyHint": "如果号码可能已泄露，建议勾选：看到过您密钥链接的人也将无法再使用。您需要在每台设备上重新导入新密钥。旧链接还能用 24 小时。",
     "rotating": "更换中…",
     "rotateFailedTitle": "无法更换账户号码",
     "refreshMembership": "已付款？查询我的会员状态",

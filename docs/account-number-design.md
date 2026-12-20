@@ -238,6 +238,11 @@ built, and neither is planned.
   member session via `POST /api/v1/account/account-id/rotate`. Rotation immediately
   invalidates the old number. After five minutes the owner must sign in again
   with the current number or an enrolled passkey before rotating.
+  Rotation does not touch the key. Whoever had the number could also read the
+  key's link, so the rotate dialog offers "Also replace my key", ticked by
+  default when the member has a key. The SPA then runs the ordinary regenerate
+  (`POST /api/v1/account/regenerate`, stored location kept) on the same
+  session; the old link keeps its usual 24-hour grace.
 - **2FA / device association**: future work, out of scope for v1.
 
 ## 8. Audit and admin
