@@ -250,6 +250,25 @@ export const BILLING_KEYS = {
   btcpay_directMethods: 'billing.btcpay.directMethods',
 } as const;
 
+/**
+ * The billing settings that decide what a membership costs and what a
+ * payment buys: the tier sold, its currency, the price list, how short a
+ * payment may arrive and still grant, and the donation amounts and bonus.
+ * Only a signed-in admin may change them (setBillingConfig refuses an API
+ * token), so a token can never turn a checkout into a cheap or free code.
+ */
+export const BILLING_SESSION_ONLY_KEYS: ReadonlySet<string> = new Set([
+  BILLING_KEYS.tierSlug,
+  BILLING_KEYS.currency,
+  BILLING_KEYS.durations,
+  BILLING_KEYS.underpaymentTolerancePct,
+  BILLING_KEYS.donation_suggestedAmounts,
+  BILLING_KEYS.donation_minAmountCents,
+  BILLING_KEYS.donation_bonusGbPerUsd,
+  BILLING_KEYS.donation_monthlyBonusCapGb,
+  BILLING_KEYS.donation_bonusWindowDays,
+]);
+
 /** 10 years: a sane upper bound on a single fixed term (the Telegram shop shares it). */
 export const MAX_DURATION_MONTHS = 120;
 const MAX_MONTHS = MAX_DURATION_MONTHS;

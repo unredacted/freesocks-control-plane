@@ -637,6 +637,9 @@ export const createCheckout = internalAction({
 // nor an order the stale sweep already expired can bury it. 'failed' outranks
 // 'underpaid': a refund/reversal (or BTCPay invalidating the payment) closes a
 // held short payment, and a late out-of-order partial event can't reopen it.
+/** At most this many refunded payment ids are kept on one unpaid order. */
+const MAX_REFUNDED_REFS = 16;
+
 const STATUS_RANK: Record<OrderStatus, number> = {
   pending: 0,
   confirming: 1,
@@ -1023,6 +1026,9 @@ export const applyEvent = internalMutation({
     // settle-tolerance cross-checks could not be read back (BTCPay API key
     // missing canviewinvoices). Audited so the weakened guard is visible.
     detailUnavailable: v.optional(v.boolean()),
+    // See ParsedEvent.refund: this `failed` event returned the money (refund,
+    // reversal, chargeback), as opposed to a plain provider failure.
+    refund: v.optional(v.boolean()),
     // For a 'gift' order being paid: the codes the caller pre-generated (CSPRNG
     // runs in the ingest action). Inserted hash-only into redemptionCodes here;
     // the plaintext is stashed in the order's transient giftReveal buffer.
@@ -1192,7 +1198,7 @@ export const applyEvent = internalMutation({
       // undershoots the order, is a processor-side anomaly — e.g. a 1-cent
       // invoice forged with a victim's orderRef on a shared store/account.
       const refuse = async (
-        reason: 'ref_mismatch' | 'amount_mismatch' | 'dismissed',
+        reason: 'ref_mismatch' | 'amount_mismatch' | 'dismissed' | 'refunded',
       ): Promise<{ applied: boolean; granted: boolean }> => {
         console.warn(
           `[billing] grant refused (${reason}) for order ${order.opaqueRef.slice(0, 8)}…`,
@@ -1220,6 +1226,22 @@ export const applyEvent = internalMutation({
       // that decision is final, so a later payment event (a top-up, a status
       // flipped by hand on the processor) is refused and audited, never granted.
       if (order.dismissedAt != null) return refuse('dismissed');
+      // A refund-class event already returned this payment (delivered out of
+      // order, or refunded before FCP saw it settle): the money is gone, so
+      // the order never grants. Card rails pay an order once and their refund
+      // events name a charge or refund id, so any refund there counts; a
+      // crypto invoice or a Stars order can carry several payments, so there
+      // only a refund of THIS payment does (another one is held below).
+      if (order.refundSeenAt != null) {
+        const cardRail =
+          a.processor === 'stripe' ||
+          a.processor === 'paypal' ||
+          order.processor === 'stripe' ||
+          order.processor === 'paypal';
+        if (cardRail || (order.refundedRefs ?? []).includes(a.processorRef)) {
+          return refuse('refunded');
+        }
+      }
       if (a.processor === 'paypal' || order.processor === 'paypal') {
         if (a.processor !== order.processor || !a.checkoutRef || !order.processorRef) {
           return refuse('ref_mismatch');
@@ -1240,6 +1262,39 @@ export const applyEvent = internalMutation({
         if (currencyMismatch || a.amountMinor < order.amountCents - 1) {
           return refuse('amount_mismatch');
         }
+      }
+      // Money arrived after the processor reported this order failed (a
+      // declined/invalid payment, or a refund of another payment on the same
+      // invoice). It can be real (a BTCPay invoice marked settled by hand
+      // after going invalid, a failed crypto payment resolved by the
+      // processor), so it is never refused outright, but never granted
+      // either: the order is held as `underpaid` for the operator to grant or
+      // dismiss from Admin -> Billing, and stays held on any later event.
+      // Only a paid event: a non-final short payment (BTCPay expired holding a
+      // partial one) on a failed order leaves it failed, as before.
+      if (a.status === 'paid' && (order.status === 'failed' || order.heldAfterFailure === true)) {
+        await writeAuditLog(ctx, {
+          actorType: 'webhook',
+          actorId: order.userId,
+          action: 'billing.paid_after_failure',
+          targetType: 'billing_order',
+          targetId: order._id,
+          payload: {
+            processor: a.processor,
+            expectedMinor: order.amountCents,
+            reportedMinor: a.amountMinor ?? null,
+            refundSeen: order.refundSeenAt != null,
+          },
+        });
+        const ratio = a.underpaid && a.paidRatio != null ? a.paidRatio : null;
+        await ctx.db.patch(order._id, {
+          status: 'underpaid',
+          heldAfterFailure: true,
+          directPayment: undefined,
+          ...(ratio != null ? { paidRatio: Math.max(ratio, order.paidRatio ?? 0) } : {}),
+          updatedAt: now,
+        });
+        return { applied: true, granted: false };
       }
     }
 
@@ -1309,12 +1364,26 @@ export const applyEvent = internalMutation({
     // Non-paid update (pending/confirming/failed/expired): advance the order
     // FORWARD only, so an out-of-order or re-delivered webhook can't walk it
     // backward (e.g. a late 'pending' after 'confirming'). (Review #8.)
+    // A refund-class event on an order not yet paid: remember it (and the
+    // payment it names), so a paid event delivered after it is refused.
+    const refundPatch =
+      a.status === 'failed' && a.refund === true
+        ? {
+            refundSeenAt: order.refundSeenAt ?? now,
+            refundedRefs: [
+              ...new Set([...(order.refundedRefs ?? []), a.processorRef].filter(Boolean)),
+            ].slice(-MAX_REFUNDED_REFS),
+          }
+        : null;
     if (STATUS_RANK[a.status] > STATUS_RANK[order.status]) {
       await ctx.db.patch(order._id, {
         status: a.status,
         ...(directPaymentLive(a.status) ? {} : { directPayment: undefined }),
+        ...refundPatch,
         updatedAt: now,
       });
+    } else if (refundPatch) {
+      await ctx.db.patch(order._id, { ...refundPatch, updatedAt: now });
     }
     return { applied: true, granted: false };
   },
@@ -1576,6 +1645,7 @@ export const ingestEvent = internalAction({
         underpaid: verified.underpaid === true,
         paidRatio: verified.paidRatio ?? null,
         detailUnavailable: verified.detailUnavailable === true,
+        refund: verified.refund === true,
         giftCodes,
       });
       await ctx.runMutation(internal.webhooks.markEventProcessed, {
@@ -2117,6 +2187,7 @@ export const ingestStarsPayment = internalAction({
         processor: 'telegram_stars',
         orderRef: a.orderRef,
         status: a.event === 'paid' ? 'paid' : 'failed',
+        ...(a.event === 'refunded' ? { refund: true } : {}),
         processorRef: a.chargeId,
         checkoutRef: null,
         amountMinor: a.totalAmount,

@@ -11,6 +11,25 @@ import { internal } from './_generated/api';
 import type { Id } from './_generated/dataModel';
 import { hmacSha512Hex } from './lib/crypto';
 
+// The Telegram shop's settings change only with a signed-in admin (an
+// actorAdminId); an API token is refused. One admin row per test instance.
+const admins = new WeakMap<object, Promise<Id<'adminUsers'>>>();
+const adminOf = (t: { run: ReturnType<typeof convexTest>['run'] }) => {
+  let id = admins.get(t);
+  if (!id) {
+    id = t.run((ctx) =>
+      ctx.db.insert('adminUsers', {
+        username: 'shop-operator',
+        displayName: 'Shop operator',
+        isActive: true,
+        updatedAt: Date.now(),
+      }),
+    );
+    admins.set(t, id);
+  }
+  return id;
+};
+
 const modules = import.meta.glob('./**/*.*s');
 const IPN_SECRET = 'test-ipn-secret';
 
@@ -406,7 +425,10 @@ describe('Stars orders in the billing currency', () => {
     });
   // Save the Stars rate and let the backfill it schedules run.
   const setRate = async (t: ReturnType<typeof newTest>, starsValuePer1000: number) => {
-    await t.mutation(internal.telegramAdmin.setConfig, { starsValuePer1000 });
+    await t.mutation(internal.telegramAdmin.setConfig, {
+      actorAdminId: await adminOf(t),
+      starsValuePer1000,
+    });
     await t.finishAllScheduledFunctions(vi.runAllTimers);
   };
   // A paid Stars order from before values were recorded.
@@ -547,7 +569,10 @@ describe('Stars orders in the billing currency', () => {
     expect((await t.query(internal.telegramAdmin.view, {})).starsValuePer1000).toBe(1300);
     for (const bad of [0, -5, 12.5]) {
       await expect(
-        t.mutation(internal.telegramAdmin.setConfig, { starsValuePer1000: bad }),
+        t.mutation(internal.telegramAdmin.setConfig, {
+          actorAdminId: await adminOf(t),
+          starsValuePer1000: bad,
+        }),
       ).rejects.toThrow(/starsValuePer1000/);
     }
     await setRate(t, 1450);

@@ -68,6 +68,7 @@ import { remnawaveApiUrl } from './lib/backends/remnawave';
 import { PROVIDERS, type BackendConfig, type RemnawaveServerConfig } from './lib/backends/registry';
 import { removalBlocker } from './serverAdmin';
 import {
+  BILLING_SESSION_ONLY_KEYS,
   billingConfigWrites,
   billingSecretWrites,
   processorSecretStatus,
@@ -2032,6 +2033,8 @@ function mapBillingOrder(o: Doc<'billingOrders'>) {
     amountCents: o.amountCents,
     // Fraction of the invoice delivered when the payment arrived short.
     paidRatio: o.paidRatio ?? null,
+    // Held because money arrived after the processor reported a failure.
+    heldAfterFailure: o.heldAfterFailure === true,
     // What the order buys: own membership, gift codes, or a donation.
     kind: o.kind ?? 'self',
     quantity: o.quantity ?? 1,
@@ -2254,6 +2257,14 @@ export const setBillingConfig = internalMutation({
       throw new ConvexError({
         code: 'auth.forbidden',
         message: 'Changing processor credentials and endpoints requires an admin session',
+      });
+    }
+    // Prices, the tier sold, the currency and what a payment buys: a token
+    // (no actorAdminId) may not change them. The whole patch is refused.
+    if (!actorAdminId && configWrites.some((w) => BILLING_SESSION_ONLY_KEYS.has(w.key))) {
+      throw new ConvexError({
+        code: 'auth.forbidden',
+        message: 'Changing prices, the membership tier or the currency requires an admin session',
       });
     }
     const writes = [...configWrites, ...secretWrites];

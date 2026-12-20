@@ -200,6 +200,7 @@ export async function verifyAndParse(args: {
     orderRef,
     processorRef,
     status: mapEvent(type, paymentStatus),
+    ...(type === 'charge.refunded' || type === 'charge.dispute.created' ? { refund: true } : {}),
     checkoutRef: isSessionEvent && typeof obj.id === 'string' ? obj.id : null,
     amountMinor:
       isSessionEvent && typeof obj.amount_total === 'number'
