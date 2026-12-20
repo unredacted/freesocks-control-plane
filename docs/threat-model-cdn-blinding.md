@@ -195,8 +195,10 @@ sessions that predate PoP or that belong to a client which could not enroll a ke
   Bound sessions are unaffected. (From a machine whose CLI is already pointed at the deployment — a
   dev box with `.env.local`, or `docker compose run --rm --no-deps --entrypoint bash deployer` with
   the admin key exported — `bunx convex env set POP_REQUIRED true` works directly.)
-- **Rollback:** remove the line from `.env.convex` and re-run the deployer (or `bunx convex env
-remove POP_REQUIRED` where the CLI is configured). Takes effect on the next request.
+- **Rollback:** set `POP_REQUIRED=false` in `.env.convex` and re-run the deployer (or `bunx convex
+env remove POP_REQUIRED` where the CLI is configured). Deleting the line is NOT enough: the
+  deployer only runs `env set` for the lines present and never removes a var, so the old `true`
+  would stay. Takes effect on the next request.
 - **Caveat (intended posture).** With the flag on there is no cookie-only fallback: a browser that
   cannot run the signing Worker or persist to IndexedDB cannot hold a session. That is the point (a
   captured cookie alone is worthless) — which is precisely why the readiness card exists. Confirm
