@@ -131,8 +131,15 @@ asymmetric key the CDN never sees.
 - At login the browser mints a **non-extractable ECDSA P-256 key** inside a dedicated Web Worker,
   persisted in IndexedDB (survives reload, so no forced re-login), and posts only the **public** point
   (folded into the sealed login body). The server stores the public key on the session row
-  (`sessions.popPublicKey`). The private key never leaves the Worker and is never exposed to page
-  script. Keys are scoped by realm (member vs admin) so the two never share one.
+  (`sessions.popPublicKey`). The key's bytes can never be read out (non-extractable) and the Worker
+  never posts it to the main thread. Keys are scoped by realm (member vs admin) so the two never
+  share one.
+- **What PoP does not cover: script in the origin.** IndexedDB is origin-wide, so any script that
+  runs on the member origin (an injection, a tampered asset an active CDN served) can open the
+  `fcp-pop` store, take the non-extractable CryptoKey object and sign arbitrary requests with
+  WebCrypto directly; the Worker's path allowlist does not bind it. PoP turns a **captured cookie**
+  into nothing; it does not contain code that already executes in the page. That is what SRI, the
+  strict CSP and keeping third-party apps (Cap's dashboard) off the member origin are for.
 - Every authenticated request carries `x-fs-pop-{sig,ts,nonce,v}`: a signature over a canonical
   message (`FCP-PoP v1` + method + path + canonical query + **bodyHash** (SHA-256 of the exact wire
   body) + ts + 16-byte nonce). The bodyHash is over the ciphertext envelope as sent, so PoP is a pure

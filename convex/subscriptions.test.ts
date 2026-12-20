@@ -805,3 +805,105 @@ describe('subscriptions — origin render key + delivery stamps', () => {
     expect(c?.lastDeliveredContentAt).toBe(t0 + 1000);
   });
 });
+
+describe('subscriptions — mirror providers a key was handed (lib/mirrorHanded.ts)', () => {
+  async function seedCurrent(
+    t: ReturnType<typeof convexTest>,
+    extra: {
+      subscriptionMirrors?: { provider: string; publicUrl: string; objectPath: string }[];
+    } = {},
+  ) {
+    const tierId = await seedTier(t);
+    return t.run(async (ctx) => {
+      const userId = await ctx.db.insert('users', {
+        tierId,
+        status: 'active',
+        updatedAt: Date.now(),
+      });
+      const subId = await ctx.db.insert('subscriptions', {
+        ...subFields(userId, 'k', 'active'),
+        ...extra,
+      });
+      await ctx.db.patch(userId, { currentSubscriptionId: subId });
+      return { userId, subId };
+    });
+  }
+  const mirrorOf = (provider: string) => ({
+    provider,
+    publicUrl: `https://${provider}.test/subs/x`,
+    objectPath: 'subs/x',
+  });
+
+  test('removing every mirror does not free a slot under the cap', async () => {
+    const t = convexTest(schema, modules);
+    const { userId, subId } = await seedCurrent(t);
+    const append = (provider: string) =>
+      t.mutation(internal.subscriptions.appendMirror, {
+        subscriptionId: subId,
+        mirror: mirrorOf(provider),
+        rawContentHash: 'h',
+        cap: 2,
+      });
+    expect((await append('p1')).appended).toBe(true);
+    expect((await append('p2')).appended).toBe(true);
+
+    const { items } = await t.mutation(internal.subscriptions.clearMirrors, {
+      subscriptionId: subId,
+    });
+    expect(items.map((i) => i.provider)).toEqual(['p1', 'p2']);
+
+    const context = await t.query(internal.subscriptions.mirrorContextForUser, { userId });
+    expect(context?.triedProviders).toEqual(['p1', 'p2']);
+    // A third provider is refused: the key was already handed two.
+    expect(await append('p3')).toEqual({ appended: false, reason: 'capped' });
+    await t.run(async (ctx) => {
+      const row = (await ctx.db.get(subId))!;
+      expect(row.subscriptionMirrors).toEqual([]);
+      expect(row.mirrorProvidersHanded).toEqual(['p1', 'p2']);
+    });
+  });
+
+  test('a row written before the field counts its listed mirrors, and keeps them on clear', async () => {
+    const t = convexTest(schema, modules);
+    const { userId, subId } = await seedCurrent(t, { subscriptionMirrors: [mirrorOf('p1')] });
+    await t.mutation(internal.subscriptions.clearMirrors, { subscriptionId: subId });
+    const context = await t.query(internal.subscriptions.mirrorContextForUser, { userId });
+    expect(context?.triedProviders).toEqual(['p1']);
+  });
+
+  test('an admin-removed provider is forgotten, so the member may ask for another', async () => {
+    const t = convexTest(schema, modules);
+    const { userId, subId } = await seedCurrent(t);
+    await t.mutation(internal.subscriptions.appendMirror, {
+      subscriptionId: subId,
+      mirror: mirrorOf('p1'),
+      rawContentHash: 'h',
+      cap: 1,
+    });
+    await t.mutation(internal.subscriptions.stripMirror, { subscriptionId: subId, provider: 'p1' });
+    const context = await t.query(internal.subscriptions.mirrorContextForUser, { userId });
+    expect(context?.triedProviders).toEqual([]);
+  });
+
+  test('a switch carries what the key was handed, even with no mirror listed', async () => {
+    const t = convexTest(schema, modules);
+    const { userId, subId } = await seedCurrent(t);
+    await t.run((ctx) =>
+      ctx.db.patch(subId, { subToken: 'tok-1', mirrorProvidersHanded: ['p1', 'p2'] }),
+    );
+    const newId = await t.run((ctx) =>
+      ctx.runMutation(internal.subscriptions.insertSubscription, {
+        userId,
+        backend: 'remnawave',
+        backendUserId: 'new',
+        backendShortId: 'newshort',
+        subscriptionUrl: 'https://panel.test/sub/newshort',
+        subscriptionMirrors: [],
+        carrySubTokenFromId: subId,
+      }),
+    );
+    await t.run(async (ctx) => {
+      expect((await ctx.db.get(newId))!.mirrorProvidersHanded).toEqual(['p1', 'p2']);
+    });
+  });
+});

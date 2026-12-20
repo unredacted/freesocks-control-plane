@@ -42,6 +42,7 @@ const CODE_MESSAGES: Record<string, () => string> = {
   'account.delete_paid_membership': () => t('error.accountDeletePaid'),
   'issuance.in_progress': () => t('error.changeInProgress'),
   'backend.disabled': () => t('error.backendDisabled'),
+  'backend.choice_disabled': () => t('error.backendDisabled'),
   'tier.no_peer': () => t('error.noPeerTier'),
   'devices.not_found': () => t('error.deviceNotFound'),
   'devices.unsupported': () => t('error.deviceUnsupported'),

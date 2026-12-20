@@ -498,8 +498,39 @@ describe('account.revokeDevice', () => {
 });
 
 describe('account.switchBackend guards', () => {
+  // Switching is a member's choice of backend: only with the admin switch on.
+  async function allowBackendChoice(t: ReturnType<typeof convexTest>) {
+    await t.run((ctx) =>
+      ctx.db.insert('appSettings', {
+        key: 'subscription.user_choice_enabled',
+        value: 'true',
+        updatedAt: Date.now(),
+      }),
+    );
+  }
+
+  test('refused while members may not choose a backend (the default)', async () => {
+    const t = convexTest(schema, modules);
+    const tierId = await seedTier(t, { backend: 'remnawave' });
+    await seedTier(t, { slug: 'free-outline', backend: 'outline' });
+    const userId = await seedUser(t, tierId);
+    await t.run((ctx) =>
+      ctx.db.insert('appSettings', {
+        key: 'outline.enabled',
+        value: 'true',
+        updatedAt: Date.now(),
+      }),
+    );
+    const res = await t.action(internal.account.switchBackend, { userId, target: 'outline' });
+    expect(res).toMatchObject({ ok: false, code: 'backend.choice_disabled', status: 403 });
+    await t.run(async (ctx) => {
+      expect((await ctx.db.get(userId))!.tierId).toBe(tierId);
+    });
+  });
+
   test('same-backend switch is a validation error', async () => {
     const t = convexTest(schema, modules);
+    await allowBackendChoice(t);
     const tierId = await seedTier(t, { backend: 'remnawave' });
     const userId = await seedUser(t, tierId);
     const res = await t.action(internal.account.switchBackend, {
@@ -511,6 +542,7 @@ describe('account.switchBackend guards', () => {
 
   test('a disabled target backend is refused (outline ships disabled)', async () => {
     const t = convexTest(schema, modules);
+    await allowBackendChoice(t);
     const tierId = await seedTier(t, { backend: 'remnawave' });
     const userId = await seedUser(t, tierId);
     // appSettings default: outline.enabled=false
@@ -520,6 +552,7 @@ describe('account.switchBackend guards', () => {
 
   test('a paid (non-default-free) tier gets the interim 409 tier.no_peer', async () => {
     const t = convexTest(schema, modules);
+    await allowBackendChoice(t);
     const tierId = await seedTier(t, { slug: 'member', isDefaultFree: false });
     const userId = await seedUser(t, tierId);
     await t.run(async (ctx) => {
@@ -535,6 +568,7 @@ describe('account.switchBackend guards', () => {
 
   test('a paid tier with a linked peer switches to it (D-1 tier-linkage, forward)', async () => {
     const t = convexTest(schema, modules);
+    await allowBackendChoice(t);
     const fromTier = await seedTier(t, {
       slug: 'member',
       backend: 'remnawave',
@@ -566,6 +600,7 @@ describe('account.switchBackend guards', () => {
 
   test('the peer link resolves in reverse (only the other tier points back)', async () => {
     const t = convexTest(schema, modules);
+    await allowBackendChoice(t);
     const fromTier = await seedTier(t, {
       slug: 'member',
       backend: 'remnawave',
@@ -597,6 +632,7 @@ describe('account.switchBackend guards', () => {
 
   test('a paid tier switches via the symmetric peerGroup (no pairwise link needed)', async () => {
     const t = convexTest(schema, modules);
+    await allowBackendChoice(t);
     const fromTier = await seedTier(t, {
       slug: 'member',
       backend: 'remnawave',
@@ -631,6 +667,7 @@ describe('account.switchBackend guards', () => {
 
   test('a free user switches via the default-free peer tier', async () => {
     const t = convexTest(schema, modules);
+    await allowBackendChoice(t);
     const fromTier = await seedTier(t, { slug: 'free', backend: 'remnawave' });
     const peerTier = await seedTier(t, { slug: 'free-outline', backend: 'outline' });
     const userId = await seedUser(t, fromTier);
@@ -657,6 +694,7 @@ describe('account.switchBackend guards', () => {
 
   test('a switch INTO remnawave is refused when the stored mode lost its pool (no silent downgrade)', async () => {
     const t = convexTest(schema, modules);
+    await allowBackendChoice(t);
     const fromTier = await seedTier(t, { slug: 'free-outline', backend: 'outline' });
     await seedTier(t, { slug: 'free', backend: 'remnawave' }); // default-free peer
     const userId = await seedUser(t, fromTier);
@@ -1679,6 +1717,11 @@ describe('mode gates on placement-less backends', () => {
       });
       await ctx.db.insert('appSettings', {
         key: 'outline.enabled',
+        value: 'true',
+        updatedAt: Date.now(),
+      });
+      await ctx.db.insert('appSettings', {
+        key: 'subscription.user_choice_enabled',
         value: 'true',
         updatedAt: Date.now(),
       });

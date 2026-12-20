@@ -124,7 +124,7 @@ for (const protocol of ['hashwx', 'sha256-pow']) {
     const token = page.getByTestId('token');
     await expect(token).not.toHaveText('', { timeout: 60_000 });
     const first = (await token.textContent())!;
-    process.env.CAP_API_ENDPOINT = `${process.env.FCP_CAP_TEST_URL}/cap`;
+    process.env.CAP_API_ENDPOINT = process.env.FCP_CAP_ADMIN_URL;
     process.env.CAP_SITE_KEY = key.siteKey;
     process.env.CAP_SECRET = key.secretKey;
     expect(await verifyCaptcha(first)).toMatchObject({ success: true, configured: true });
@@ -201,7 +201,7 @@ test('a slow instrumentation frame gets one silent retry, a second block shows t
   page,
 }) => {
   const key = keys.hashwx!;
-  process.env.CAP_API_ENDPOINT = `${process.env.FCP_CAP_TEST_URL}/cap`;
+  process.env.CAP_API_ENDPOINT = process.env.FCP_CAP_ADMIN_URL;
   process.env.CAP_SITE_KEY = key.siteKey;
   process.env.CAP_SECRET = key.secretKey;
   const fail = () =>
@@ -248,7 +248,7 @@ test('Strict: an isolated frame still solves, the page-watching settings only re
   await page.locator('cap-widget').getByRole('button').click();
   const token = page.getByTestId('token');
   await expect(token).not.toHaveText('', { timeout: 60_000 });
-  process.env.CAP_API_ENDPOINT = `${process.env.FCP_CAP_TEST_URL}/cap`;
+  process.env.CAP_API_ENDPOINT = process.env.FCP_CAP_ADMIN_URL;
   process.env.CAP_SITE_KEY = key.siteKey;
   process.env.CAP_SECRET = key.secretKey;
   expect(await verifyCaptcha((await token.textContent())!)).toMatchObject({ success: true });

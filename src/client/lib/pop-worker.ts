@@ -4,11 +4,17 @@
  * in WebCrypto (the preferred, non-NIST curve), else ECDSA P-256 (the fallback,
  * for older browsers). The key is generated here, persisted in IndexedDB (so it
  * survives a reload without forcing re-login), and used only to sign canonical
- * requests; it can never be read out (non-extractable) and is never posted to the
- * main thread, so neither page script nor the CDN ever sees the private scalar.
- * The Worker exposes only three operations and validates the request path against
- * an allowlist, so a compromised main thread cannot turn it into a
- * general-purpose signing oracle.
+ * requests; its bytes can never be read out (non-extractable) and it is never
+ * posted to the main thread, so neither page script nor a passive CDN ever sees
+ * the private scalar. The Worker exposes only three operations and validates the
+ * request path against an allowlist.
+ *
+ * What this does NOT stop: script running in this origin. The IndexedDB store
+ * (`fcp-pop`) is origin-wide, so any same-origin script (an injection, a
+ * tampered asset) can open it, take the CryptoKey object and sign whatever it
+ * likes with WebCrypto directly, bypassing the Worker and its allowlist. PoP
+ * defeats replay of a CAPTURED cookie, not code that already runs in the page;
+ * see docs/threat-model-cdn-blinding.md (Layer 2).
  *
  * Bundled by Vite as a same-origin module Worker (the `new URL(..., import.meta.url)`
  * form, NOT a `blob:`), so the strict CSP `worker-src 'self'` allows it.

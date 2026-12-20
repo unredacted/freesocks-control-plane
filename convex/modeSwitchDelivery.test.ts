@@ -490,6 +490,13 @@ describe('entering Privacy with a fresh key', () => {
       await ctx.db.patch(userId, { tierId: fromTier, connectionModeId: MODE.p });
       await ctx.db.patch(subId, { backend: 'outline' });
     });
+    await t.run((ctx) =>
+      ctx.db.insert('appSettings', {
+        key: 'subscription.user_choice_enabled',
+        value: 'true',
+        updatedAt: Date.now(),
+      }),
+    );
     const result = await t.action(internal.account.switchBackend, { userId, target: 'remnawave' });
     expect(result).toMatchObject({ ok: true });
     expect((await get(t, CLIENTS[0])).status).toBe(404);

@@ -22,6 +22,7 @@ import {
   type MirrorPage,
 } from './mirrorCopies';
 import { randomHex } from './lib/crypto';
+import { handedProviders, union } from './lib/mirrorHanded';
 import { extraModeDegradedOf, otherPinTargetsOf } from './lib/extraModeNodes';
 import { placementSetOf } from './lib/placementSet';
 import { backendIdValidator, type BackendId } from './lib/backendIds';
@@ -282,6 +283,9 @@ export const insertSubscription = internalMutation({
     // them with the new key's config (the new row has no rawContentHash, so it
     // cannot short-circuit) well inside the old key's 24h grace.
     let carriedMirrors: typeof a.subscriptionMirrors | null = null;
+    // The providers the key was ever handed travel with its URL too, even when
+    // it lists none now (lib/mirrorHanded.ts): a switch must not reset the cap.
+    let carriedHanded: string[] | null = null;
     // Where the member connects from follows them to a re-issued key of a
     // freedom-family mode, like the stable URL does: the choice and the guess on
     // a switch, the choice only on regenerate; nothing into a privacy mode
@@ -307,6 +311,10 @@ export const insertSubscription = internalMutation({
       }
       if (old && old.subscriptionMirrors.length > 0) {
         carriedMirrors = old.subscriptionMirrors;
+      }
+      if (old) {
+        const handed = handedProviders(old);
+        if (handed.length > 0) carriedHanded = handed;
       }
       if (old) {
         await ctx.db.patch(old._id, {
@@ -341,6 +349,7 @@ export const insertSubscription = internalMutation({
     const inserted = await ctx.db.insert('subscriptions', {
       ...rest,
       ...(carriedMirrors ? { subscriptionMirrors: carriedMirrors } : {}),
+      ...(carriedHanded ? { mirrorProvidersHanded: carriedHanded } : {}),
       ...carried,
       // Map the generic arg onto the schema field name.
       backendPlacement: placement,
@@ -799,7 +808,9 @@ export const mirrorContextForUser = internalQuery({
       backendShortId: sub.backendShortId,
       subscriptionUrl: sub.subscriptionUrl,
       excludeNode: sub.excludeNode ?? null,
-      triedProviders: sub.subscriptionMirrors.map((m) => m.provider),
+      // Every provider this key was ever handed, not only the ones it lists
+      // now (lib/mirrorHanded.ts): removing the mirrors does not reset the cap.
+      triedProviders: handedProviders(sub),
       objectPath: sub.subscriptionMirrors[0]?.objectPath ?? null,
       deliveryRev: sub.deliveryRev ?? 0,
       countryRev: sub.countryRev ?? 0,
@@ -979,8 +990,9 @@ export const appendMirror = internalMutation({
     if (hasNewer || pointerMoved) {
       return { appended: false as const, reason: 'superseded' as const };
     }
-    const existing = row.subscriptionMirrors.some((m) => m.provider === entry.provider);
-    if (!existing && row.subscriptionMirrors.length >= cap) {
+    // The cap counts every provider the key was ever handed (lib/mirrorHanded.ts).
+    const handed = handedProviders(row);
+    if (!handed.includes(entry.provider) && handed.length >= cap) {
       return { appended: false as const, reason: 'capped' as const };
     }
     const others = row.subscriptionMirrors.filter((m) => m.provider !== entry.provider);
@@ -1012,6 +1024,7 @@ export const appendMirror = internalMutation({
     }
     await ctx.db.patch(subscriptionId, {
       subscriptionMirrors: [...others, entry],
+      mirrorProvidersHanded: union(handed, [entry.provider]),
       rawContentHash: behind === 0 ? rawContentHash : undefined,
       updatedAt: now,
     });
@@ -1056,7 +1069,12 @@ export const clearMirrors = internalMutation({
     const items = row.subscriptionMirrors
       .filter((m): m is typeof m & { objectPath: string } => typeof m.objectPath === 'string')
       .map((m) => ({ provider: m.provider, objectPath: m.objectPath }));
-    await ctx.db.patch(subscriptionId, { subscriptionMirrors: [], updatedAt: Date.now() });
+    // The list empties; what the key was handed is remembered (lib/mirrorHanded.ts).
+    await ctx.db.patch(subscriptionId, {
+      subscriptionMirrors: [],
+      mirrorProvidersHanded: handedProviders(row),
+      updatedAt: Date.now(),
+    });
     await deleteCopiesOf(ctx, subscriptionId);
     return { items };
   },
@@ -1071,9 +1089,15 @@ export const stripMirror = internalMutation({
   args: { subscriptionId: v.id('subscriptions'), provider: v.string() },
   handler: async (ctx, { subscriptionId, provider }) => {
     const row = await ctx.db.get(subscriptionId);
-    if (row && row.subscriptionMirrors.some((m) => m.provider === provider))
+    if (
+      row &&
+      (row.subscriptionMirrors.some((m) => m.provider === provider) ||
+        row.mirrorProvidersHanded?.includes(provider))
+    )
       await ctx.db.patch(subscriptionId, {
         subscriptionMirrors: row.subscriptionMirrors.filter((m) => m.provider !== provider),
+        // Forgotten too: the member may ask for another in its place.
+        mirrorProvidersHanded: handedProviders(row).filter((p) => p !== provider),
         updatedAt: Date.now(),
       });
     await deleteCopiesOf(ctx, subscriptionId, [provider]);
@@ -1243,7 +1267,11 @@ export const markSubscriptionDeleted = internalMutation({
             // see a match, and skip the rewrite — stranding a deleted key's
             // config in the member's mirror permanently.
             ...(restoreMirrors
-              ? { subscriptionMirrors: dying.subscriptionMirrors, rawContentHash: undefined }
+              ? {
+                  subscriptionMirrors: dying.subscriptionMirrors,
+                  mirrorProvidersHanded: union(handedProviders(source), handedProviders(dying)),
+                  rawContentHash: undefined,
+                }
               : {}),
             updatedAt: Date.now(),
           });

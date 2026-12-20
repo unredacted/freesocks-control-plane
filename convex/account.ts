@@ -1202,6 +1202,16 @@ export const switchBackend = internalAction({
       };
     }
     const settings = await ctx.runQuery(internal.appSettings.resolved, {});
+    // Members pick a backend only when the admin lets them (the same switch as
+    // the /get-account chooser; the account page hides the buttons without it).
+    if (!settings['subscription.user_choice_enabled']) {
+      return {
+        ok: false,
+        code: 'backend.choice_disabled',
+        message: 'Choosing a backend is not offered on this deployment.',
+        status: 403,
+      };
+    }
     if (!settings[`${target}.enabled`]) {
       return {
         ok: false,

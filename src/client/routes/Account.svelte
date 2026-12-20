@@ -742,8 +742,12 @@
   let currentBackendEnabled = $derived(
     !!backendEntry(config.data?.backends, data?.subscription?.backend)?.enabled,
   );
+  // Only when the admin lets members choose a backend (the server refuses otherwise).
   let canSwitchBackend = $derived(
-    !!data?.subscription && currentBackendEnabled && switchTargets.length > 0,
+    !!data?.subscription &&
+      !!config.data?.backends.userChoiceEnabled &&
+      currentBackendEnabled &&
+      switchTargets.length > 0,
   );
   // Only offer "switch server" when it can move THIS key: the backend has to
   // support it (Outline has neither placement nor node pinning), and the server
