@@ -92,6 +92,21 @@ describe('the pin', () => {
       renderNodeInstaller({ fcpUrl: "https://x.example'; rm -rf /", release: FAKE }),
     ).toThrow();
   });
+
+  test('takes https, or plain http on loopback only', () => {
+    expect(() => renderNodeInstaller({ fcpUrl: 'http://fcp.example', release: FAKE })).toThrow();
+    for (const ok of ['https://fcp.example', 'http://localhost:3000', 'http://127.0.0.1'])
+      expect(() => renderNodeInstaller({ fcpUrl: ok, release: FAKE })).not.toThrow();
+  });
+
+  test('runs nothing until its last line: a cut-off download defines main and stops', () => {
+    const s = renderNodeInstaller({ fcpUrl: FCP, release: FAKE });
+    expect(s.trimEnd().endsWith('main "$@"')).toBe(true);
+    const body = s.slice(s.indexOf('main() {'));
+    // Every command sits inside main: only the definition and the call are top level.
+    expect(s.slice(0, s.indexOf('main() {'))).not.toMatch(/^(apt-get|curl|tar|ansible)/m);
+    expect(body).toContain('apt-get');
+  });
 });
 
 describe('running it', () => {
