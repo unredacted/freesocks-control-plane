@@ -306,9 +306,19 @@ account.
 
 - The bundled widget isolates instrumentation in an opaque-origin iframe
   (`CAP_ISOLATE=true`), preventing it from reading member cookies, storage or
-  page interactions. Leave behavior scoring, automated-interaction blocking
-  and agent blocking off: they require parent-page access and reject isolated
-  solves. Proof of work and automated-browser checks remain available.
+  page interactions. This is a security boundary as much as a privacy one:
+  the instrumentation script arrives inside the `/cap` challenge response,
+  which no subresource-integrity hash covers, so a same-origin frame would
+  hand a tampered challenge (from a CDN or a bad Cap image) the member page,
+  including the account number typed at sign-in. An isolated frame sees no
+  pointer or key input, so Cap's behavior scoring and automated-interaction
+  checks have nothing to score. Where a key's settings would refuse every
+  solve for that reason (behavior scoring `block`, automated-interaction
+  blocking, a `block` action on the interaction signals, `isolated_frame` or
+  `bh_missing`), the overlay turns them into reports
+  (`docker/cap/patch.mjs` section 9). The dashboard's Strict preset therefore
+  works, and gives the harder puzzle and the automated-browser block. Proof of
+  work and automated-browser checks are unaffected.
 - Credit links omit the page URL/referrer (`CAP_DISABLE_WIDGET_REF=true`).
   Troubleshooting points to our own FAQ, avoiding upstream diagnostic
   links that package the page URL and browser details.

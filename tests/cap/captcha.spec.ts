@@ -218,3 +218,22 @@ test('a slow instrumentation frame gets one silent retry, a second block shows t
   await expect(page.locator('cap-widget')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Retry', exact: true })).toBeVisible();
 });
+
+test('Strict: an isolated frame still solves, the page-watching settings only report', async ({
+  page,
+}) => {
+  test.skip(!process.env.FCP_CAP_TEST_STRICT_KEY, 'the Strict key exists only on the v4 image');
+  const key = JSON.parse(process.env.FCP_CAP_TEST_STRICT_KEY!) as {
+    siteKey: string;
+    secretKey: string;
+  };
+  await page.goto(`/?siteKey=${key.siteKey}`);
+  expect(await page.evaluate(() => window.CAP_ISOLATE)).toBe(true);
+  await page.locator('cap-widget').getByRole('button').click();
+  const token = page.getByTestId('token');
+  await expect(token).not.toHaveText('', { timeout: 60_000 });
+  process.env.CAP_API_ENDPOINT = `${process.env.FCP_CAP_TEST_URL}/cap`;
+  process.env.CAP_SITE_KEY = key.siteKey;
+  process.env.CAP_SECRET = key.secretKey;
+  expect(await verifyCaptcha((await token.textContent())!)).toMatchObject({ success: true });
+});

@@ -211,7 +211,9 @@ remove POP_REQUIRED` where the CLI is configured). Takes effect on the next requ
   Types report-only in the reverse proxy. **COEP `require-corp` is now ENFORCED** — replacing Cloudflare
   Turnstile with the bundled, same-origin Cap captcha (W1, 2026-06-10) removed the last cross-origin
   subresource that blocked it. The CSP is pure `'self'` origins plus `'wasm-unsafe-eval'` (Cap's PoW
-  WASM), with ONE deliberate relaxation: Cap's instrumentation runs inside a sandboxed srcdoc iframe
+  WASM), with ONE deliberate relaxation: Cap's instrumentation runs inside a sandboxed (opaque-origin,
+  `CAP_ISOLATE`; keep it: the script arrives in the `/cap` challenge JSON, which no SRI hash covers,
+  so a same-origin frame would let an active CDN script the member page) srcdoc iframe
   that inherits the member-origin policy and needs `eval`/`new Function`, so the member scope also
   carries `'unsafe-eval'` — any code that achieves execution in the origin gets live string-to-code
   sinks (see the Caddyfile comment). The per-request CSP nonce is templated into the DOM

@@ -559,9 +559,12 @@ Put the new `siteKey` / `secretKey` into `.env.convex` as `CAP_SITE_KEY` /
 > the probes run (without it they throw, the probe silently returns null, and
 > the widget reports `instr_timeout` after 20 s). `CAP_ISOLATE=true` removes
 > `allow-same-origin`, so
-> the frame cannot read member cookies, storage or interactions. Keep behavior
-> scoring, automated-interaction blocking and agent blocking off on the key;
-> those modes reject isolated frames. Instrumentation + the proof-of-work challenge + the
+> the frame cannot read member cookies, storage or interactions. Do not remove
+> it: the instrumentation script is not covered by SRI, so a same-origin frame
+> would give a tampered `/cap` response the member page. The settings that
+> would then refuse every solve (behavior `block`, automated-interaction
+> blocking, as in the Strict preset) are turned into reports by the overlay
+> (docs/privacy.md section 3), so any preset works. Instrumentation + the proof-of-work challenge + the
 > DB-driven per-IP rate limits (A1/W2) together are the anti-abuse stack.
 
 If the fronting proxy is down or not yet configured, the dashboard also binds
