@@ -22,7 +22,7 @@ import {
   type MirrorPage,
 } from './mirrorCopies';
 import { randomHex } from './lib/crypto';
-import { handedProviders, union } from './lib/mirrorHanded';
+import { handedProviders, liveOnly, union } from './lib/mirrorHanded';
 import { extraModeDegradedOf, otherPinTargetsOf } from './lib/extraModeNodes';
 import { placementSetOf } from './lib/placementSet';
 import { backendIdValidator, type BackendId } from './lib/backendIds';
@@ -794,6 +794,21 @@ export interface MirrorContext {
   countryRev: number;
 }
 
+/**
+ * What a key was handed (lib/mirrorHanded.ts), counting only providers that
+ * still exist and are not being removed. The provider table is a short,
+ * admin-managed list.
+ */
+async function liveHandedProviders(
+  db: DatabaseReader,
+  row: Parameters<typeof handedProviders>[0],
+): Promise<string[]> {
+  const handed = handedProviders(row);
+  if (handed.length === 0) return handed;
+  const providers = await db.query('mirrorProviders').collect();
+  return liveOnly(handed, new Set(providers.filter((p) => !p.removing).map((p) => p.name)));
+}
+
 export const mirrorContextForUser = internalQuery({
   args: { userId: v.id('users') },
   handler: async (ctx, { userId }): Promise<MirrorContext | null> => {
@@ -810,7 +825,7 @@ export const mirrorContextForUser = internalQuery({
       excludeNode: sub.excludeNode ?? null,
       // Every provider this key was ever handed, not only the ones it lists
       // now (lib/mirrorHanded.ts): removing the mirrors does not reset the cap.
-      triedProviders: handedProviders(sub),
+      triedProviders: await liveHandedProviders(ctx.db, sub),
       objectPath: sub.subscriptionMirrors[0]?.objectPath ?? null,
       deliveryRev: sub.deliveryRev ?? 0,
       countryRev: sub.countryRev ?? 0,
@@ -990,8 +1005,9 @@ export const appendMirror = internalMutation({
     if (hasNewer || pointerMoved) {
       return { appended: false as const, reason: 'superseded' as const };
     }
-    // The cap counts every provider the key was ever handed (lib/mirrorHanded.ts).
-    const handed = handedProviders(row);
+    // The cap counts every provider the key was ever handed that still exists
+    // (lib/mirrorHanded.ts). Writing it back below prunes removed ones.
+    const handed = await liveHandedProviders(ctx.db, row);
     if (!handed.includes(entry.provider) && handed.length >= cap) {
       return { appended: false as const, reason: 'capped' as const };
     }
