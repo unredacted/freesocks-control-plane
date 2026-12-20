@@ -2356,10 +2356,13 @@ can share a backend type, and a uuid missing on this backend may live on another
 
 ### The page
 
-Admin -> **Servers** is ONE sidebar leaf (the Servers group has four: Servers, Connection
-modes, Storage mirrors, Status page). Every Servers page lives under `/admin/servers`, with one
-tab bar, `Overview | Nodes | Countries | SNIs | Providers | Settings`
-(`components/ServersNav.svelte`; which tab a page lights is `tabOf` in `servers/lib/routes.ts`).
+Admin -> **Servers** is a group in the one admin sidebar (`AdminLayout.svelte`), the same
+sidebar every admin page has, with no second navigation of its own. Its entries are
+`Overview | Nodes | Countries | SNIs | Providers | Settings | Backends` (`SERVERS_TABS`), every
+page under `/admin/servers`; which entry a deep page lights (a node page lights Nodes, a provider
+account Providers) is `tabOf` in `servers/lib/routes.ts`. The Nodes entry keeps the backend the
+URL names and, from a node opened out of the Nodes results, goes back to those results
+(`ServersSection.svelte` passes it to the layout as `nodesLink`). The pages stay one lazy chunk.
 The paths are spelled only in `src/client/routes/admin/servers/lib/routes.ts` (the section's own
 pages) and `src/client/routes/admin/edges/lib/routes.ts` (the pages that came from the old Edges
 section, docs/edges.md "Admin section"):
@@ -2371,7 +2374,7 @@ section, docs/edges.md "Admin section"):
 | Countries | `/admin/servers/countries[/<CC>][?tab=]`, `/admin/servers/countries/reachability`, `/admin/servers/countries/lists`                                        | Sub-views Countries, Reachability and Country lists (below, "Countries and Reachability").                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | SNIs      | `/admin/servers/snis[?country=][&sni=]`, `/admin/servers/snis/lists[/<slug>]`                                                                              | **SNIs**: Action needed, then every SNI seen from one country as Preferred / Usable / Blocked, one pill each, a cell per censored country (`?sni=` opens one in a sheet). **SNI lists**: each list as a card with the transports using it, and one list's page. Over both: Find more SNIs (`?find=1[&list=\|&network=]`, a step dialog) (the SNI settings are a group of Settings). The old `/snis/ports`, `/snis/find[/<network>]`, `/snis/settings`, `/snis/checks` and `?settings=1` redirect. docs/edges.md "The page". |
 | Providers | `/admin/servers/providers[/<id>]`, `/admin/servers/providers/templates`                                                                                    | Account cards (pill, In use with spares, this month against its limit; `?add=1` adds one, `?front=1&account=` makes a test address), one account (`?tab=overview                                                                                                                                                                                                                                                                                                                                                            | locations | settings`, docs/edges.md), and all templates (under More). |
-| Settings  | `/admin/servers/settings[?group=][&q=][&changed=1][&field=]`, `/admin/servers/settings/backends[?tab=pools\|logging\|egress][&backend=<slug>][&mode=<id>]` | Two sidebar entries: Settings (the Common lines, then the topics, one search) and Backends (four tabs) (below, "Settings").                                                                                                                                                                                                                                                                                                                                                                                                 |
+| Settings  | `/admin/servers/settings[?group=][&q=][&changed=1][&field=]`, `/admin/servers/settings/backends[?tab=pools\|logging\|egress][&backend=<slug>][&mode=<id>]` | Two entries of the Servers group: Settings (the Common lines, then the topics, one search) and Backends (four tabs) (below, "Settings").                                                                                                                                                                                                                                                                                                                                                                                    |
 
 #### The Overview
 
@@ -2447,9 +2450,8 @@ offline); a failed read retains the dated snapshot if one exists, marked partial
 snapshot its status is unknown. `nodesTable.test.ts` "one node
 count" and the Overview test pin it.
 
-**The top bar** (`components/ServersTopbar.svelte`, above the tab bar on every Servers page):
-Servers puts the main admin navigation in a menu to leave room for the inventory. On phones
-the six section links share a selector named for the current section. Search (⌘K or Ctrl+K)
+**The top bar** (`components/ServersTopbar.svelte`, above the page on every Servers page; below
+`lg` it sits beside the admin Menu button). Search (⌘K or Ctrl+K)
 finds nodes, censored countries and addresses (`fleetModel.ts` `searchFleet`).
 Outside Overview it sits beside a fleet chip, which opens
 the Overview when something is listed, else Nodes. Its fleet is
@@ -2457,7 +2459,7 @@ the Overview when something is listed, else Nodes. Its fleet is
 
 #### Settings
 
-The sidebar's Server settings group has two entries, **Settings** and **Backends**.
+The Servers group ends with two settings entries, **Settings** and **Backends**.
 
 - **Settings** (`/admin/servers/settings`, `edges/EdgesSettings.svelte`) is ONE page for every
   knob: one search, then the **Common** lines, then the **Topics** list.
@@ -2640,7 +2642,7 @@ under the backend list) lands on `?tab=logging`.
 
 #### Countries and Reachability
 
-The Countries tab has three sub-views, a row of chips under the tab bar
+The Countries page has three sub-views, a row of chips at its top
 (`edges/countries/CountriesNav.svelte`): **Countries | Reachability | Country lists**.
 
 - **Countries** (`edges/countries/CountriesPage.svelte`) opens on one list of the censored

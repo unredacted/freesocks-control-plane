@@ -363,8 +363,8 @@ report new issues via [`SECURITY.md`](../SECURITY.md).)
   registration (`PUT …/edges/relays/by-slug/{slug}`, contract v1) is retired; `GET
 …/relays/by-slug/{slug}` stays as an admin read of `publishedEndpoints`, `connectionPlan` and
   `hostsPlan`. **The admin CMS section** (own lazy chunk,
-  `src/client/routes/admin/edges/`, under the Servers sidebar leaf and its tab bar
-  `Overview | Nodes | Countries | SNIs | Probes | Providers | Settings`, all under
+  `src/client/routes/admin/edges/`, under the Servers group of the admin sidebar
+  `Overview | Nodes | Countries | SNIs | Providers | Settings | Backends`, all under
   `/admin/servers`; old `/admin/edges/...` addresses redirect) has a
   **simple face** in plain words (the Overview with "Front a node" = the guided setup runs, a
   per-node page, provider cards; `simple/`) and the technical pages (All origins under Nodes): the fleet dashboard (fleet tiles, server-ranked
