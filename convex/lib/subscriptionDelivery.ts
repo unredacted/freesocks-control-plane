@@ -275,9 +275,15 @@ function fieldsOfPlace(sub: DeliverySubscription): CountryFields {
 /**
  * The request's CDN country may set or refresh the stored guess first
  * (lib/memberCountry.ts `nextGuess`); returns the fields to locate with.
+ *
+ * Best effort: a write that fails (it conflicted on every retry with another
+ * write to the same row) locates with the fields this request read, as if no
+ * reading were due, and the next poll asks again. Without this the whole
+ * answer failed and the member's app went without its config until its next
+ * poll, over a guess that only steers server names.
  */
 async function noteReading(
-  ctx: ActionCtx,
+  ctx: Pick<ActionCtx, 'runMutation'>,
   sub: DeliverySubscription,
   req: Request,
   reading: string | null,
@@ -287,13 +293,19 @@ async function noteReading(
   const ownExit = isOwnExit(resolveClientIp(req), country.ownExits);
   if (nextGuess({ ...country, sub: fields, now: Date.now(), reading, ownExit }).kind === 'none')
     return fields;
-  const after = await ctx.runMutation(internal.memberCountry.noteSeenCountry, {
-    subscriptionId: sub.subscriptionId,
-    countryRev: sub.countryRev ?? 0,
-    country: reading,
-    ownExit,
-  });
-  return after ?? fields;
+  try {
+    const after = await ctx.runMutation(internal.memberCountry.noteSeenCountry, {
+      subscriptionId: sub.subscriptionId,
+      countryRev: sub.countryRev ?? 0,
+      country: reading,
+      ownExit,
+    });
+    return after ?? fields;
+  } catch {
+    // A label only: the error text carries row ids, and the reading is a country.
+    console.warn('[memberCountry.noteSeenCountry] stored guess not updated; located as read');
+    return fields;
+  }
 }
 
 export interface RenderSnapshot {

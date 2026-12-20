@@ -14,6 +14,8 @@ import { internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import { upsertSettingRow } from './appSettings';
 import { CENSORED_COUNTRIES_KEY } from './lib/censoredCountries';
+import { noteSeenCountry } from './memberCountry';
+import { APP_SEEN_RECORD_DELAY_MS } from './appsSeen';
 
 const modules = import.meta.glob('./**/*.*s');
 type T = ReturnType<typeof convexTest>;
@@ -247,6 +249,53 @@ describe('readings on the fronted route', () => {
       }),
     ).toBeNull();
     expect((await row(t, subId)).regionSeenCountry).toBeUndefined();
+  });
+
+  // The route schedules the app record (convex/appsSeen.ts) and then writes the
+  // guess, both to the same `subscriptions` row. Convex conflicts per document,
+  // so a write can run out of retries; the guess only steers server names and
+  // must never cost the member their config.
+  test('a guess write that ran out of retries still answers, and the next poll stores it', async () => {
+    const { t, subId } = await world();
+    const handler = noteSeenCountry as unknown as { _handler: (...a: unknown[]) => unknown };
+    const spy = vi
+      .spyOn(handler, '_handler')
+      .mockRejectedValue(
+        new Error(
+          'Documents read from or written to the "subscriptions" table changed while this mutation was being run and on every subsequent retry.',
+        ),
+      );
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const res = await fetchSub(t, { country: 'IR', ua: 'v2rayNG/2.3.15' });
+      expect(spy).toHaveBeenCalledOnce();
+      expect(res.status).toBe(200);
+      expect(await res.text()).toContain('RAW-CONFIG');
+      expect((await row(t, subId)).regionSeenCountry).toBeUndefined();
+      // A label, never the reading or the row.
+      expect(warn.mock.calls.flat().join(' ')).not.toMatch(/IR|subscriptions"/);
+    } finally {
+      spy.mockRestore();
+      warn.mockRestore();
+    }
+    await fetchSub(t, { country: 'IR', ua: 'app/2' });
+    expect((await row(t, subId)).regionSeenCountry).toBe('IR');
+  });
+
+  test("the app record runs after the request's own writes, not alongside them", async () => {
+    const { t, subId } = await world();
+    const before = Date.now();
+    const res = await fetchSub(t, { country: 'IR', ua: 'v2rayNG/2.3.15' });
+    expect(res.status).toBe(200);
+    // The request wrote its guess and stamp; the record has not run.
+    const sub = await row(t, subId);
+    expect(sub.regionSeenCountry).toBe('IR');
+    expect(sub.appsSeen).toBeUndefined();
+    const jobs = await t.run((ctx) => ctx.db.system.query('_scheduled_functions').collect());
+    const record = jobs.filter((j) => j.name.startsWith('appsSeen'));
+    expect(record).toHaveLength(1);
+    expect(record[0]!.args).toEqual([{ subscriptionId: subId, app: 'v2rayng' }]);
+    expect(record[0]!.scheduledTime).toBeGreaterThanOrEqual(before + APP_SEEN_RECORD_DELAY_MS);
   });
 });
 

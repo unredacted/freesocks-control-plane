@@ -21,7 +21,7 @@ import {
   noteAppSeen,
   subscriptionAppOf,
 } from './lib/subscriptionApps';
-import { noteSubscriptionApp } from './appsSeen';
+import { APP_SEEN_RECORD_DELAY_MS, noteSubscriptionApp } from './appsSeen';
 
 const modules = import.meta.glob('./**/*.*s');
 
@@ -221,11 +221,14 @@ describe('the route part', () => {
   const now = 1_800_000_000_000;
   const scheduler = () => {
     const calls: unknown[] = [];
+    const delays: number[] = [];
     return {
       calls,
+      delays,
       ctx: {
         scheduler: {
-          runAfter: async (_ms: number, _fn: unknown, args: unknown) => {
+          runAfter: async (ms: number, _fn: unknown, args: unknown) => {
+            delays.push(ms);
             calls.push(args);
             return 'job' as never;
           },
@@ -240,6 +243,9 @@ describe('the route part', () => {
     const s = scheduler();
     await noteSubscriptionApp(s.ctx, sub(), 'v2rayNG/2.3.15', now);
     expect(s.calls).toEqual([{ subscriptionId: 'sub1', app: 'v2rayng' }]);
+    // Never at once: the route writes the same row itself (the guess, the stamp).
+    expect(s.delays).toEqual([APP_SEEN_RECORD_DELAY_MS]);
+    expect(APP_SEEN_RECORD_DELAY_MS).toBeGreaterThan(0);
     await noteSubscriptionApp(
       s.ctx,
       sub([{ app: 'v2rayng', at: now - 1000 }]),
