@@ -178,6 +178,30 @@ describe('a poll answered from the cache', () => {
     expect(calls).toEqual(['rateLimits:enforce', 'deliveryContext:keyForToken']);
   });
 
+  test('a superseded key is one read and a 404, like an unknown token', async () => {
+    const t = convexTest(schema, modules);
+    const { subId } = await seedSub(t);
+    await poll(t);
+    await t.run((ctx) => ctx.db.patch(subId, { state: 'disabled', deletedAt: Date.now() + 1e6 }));
+    calls = [];
+    const res = await poll(t);
+    expect(res.status).toBe(404);
+    expect(calls).toEqual(['rateLimits:enforce', 'deliveryContext:keyForToken']);
+  });
+
+  test('an owner who may not receive keys costs the same calls as a hit, then a 404', async () => {
+    const t = convexTest(schema, modules);
+    const { subId } = await seedSub(t);
+    await poll(t);
+    const userId = (await t.run((ctx) => ctx.db.get(subId)))!.userId;
+    await t.run((ctx) => ctx.db.patch(userId, { status: 'disabled' }));
+    calls = [];
+    const res = await poll(t);
+    expect(res.status).toBe(404);
+    expect(calls).toEqual(HIT);
+    expect(fetches).toBe(1);
+  });
+
   test('a device-bound request reads no cached body and is never served one', async () => {
     const t = convexTest(schema, modules);
     await seedSub(t);

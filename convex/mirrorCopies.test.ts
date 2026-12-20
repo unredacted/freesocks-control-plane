@@ -727,8 +727,8 @@ describe('a carried object is never left with, or deleted under, the old key', (
   });
 });
 
-describe('a superseded key keeps its mirror through the grace', () => {
-  test('a refresh that lands after a regenerate tombstoned the key settles, deleting nothing early', async () => {
+describe("a superseded key's mirror is retired with its URL", () => {
+  test('a refresh that lands after a regenerate tombstoned the key settles, then the object is withdrawn', async () => {
     const w = await world();
     const { subId } = await member(w);
     await mirrored(w, subId, ['p1'], { p1: 'old' });
@@ -739,16 +739,23 @@ describe('a superseded key keeps its mirror through the grace', () => {
       });
     };
     await w.t.action(internal.storage.refreshMirrorsForSubscription, { subscriptionId: subId });
-    // The upload settled; what stays is the withdrawal due when the grace ends.
+    // The upload settled; what stays is the withdrawal, due now (the key
+    // keeps routing through its grace, but its URLs are retired).
     const open = await openUploads(w.t);
     expect(open.map((o) => o.kind)).toEqual(['withdraw']);
-    expect(open[0]!.dueAt).toBeGreaterThan(Date.now() + 86_000_000);
+    expect(open[0]!.dueAt).toBeLessThanOrEqual(Date.now());
+    // Not inside the in-flight grace of the record itself.
     await w.t.action(internal.storage.repairMirrorUploads, {});
     expect(deletes(w)).toEqual([]);
     expect(w.objects.has('p1:mirrors/m1')).toBe(true);
+    // Past it, the repair pass deletes the object.
+    await makeDue(w.t);
+    await w.t.action(internal.storage.repairMirrorUploads, {});
+    expect(w.objects.has('p1:mirrors/m1')).toBe(false);
+    expect(await openUploads(w.t)).toEqual([]);
   });
 
-  test('a provider removed during the grace keeps its credentials until those mirrors are gone', async () => {
+  test('a provider removed meanwhile keeps its credentials until those mirrors are gone', async () => {
     const w = await world();
     const { subId } = await member(w);
     await mirrored(w, subId, ['p1'], { p1: 'old' });
@@ -767,8 +774,8 @@ describe('a superseded key keeps its mirror through the grace', () => {
     expect(
       await w.t.action(internal.storage.withdrawProviderMirrors, { providerId: p1._id }),
     ).toMatchObject({ done: false });
-    // The grace ends: the repair pass deletes the old key's object with p1's
-    // credentials, and only then does the provider go.
+    // The repair pass deletes the old key's object with p1's credentials,
+    // and only then does the provider go.
     await makeDue(w.t);
     await w.t.action(internal.storage.repairMirrorUploads, {});
     expect(w.objects.has('p1:mirrors/m1')).toBe(false);
