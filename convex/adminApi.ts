@@ -240,6 +240,7 @@ function mapToken(t: Doc<'apiTokens'>, minterActive: boolean) {
     revokedAt: t.revokedAt != null ? iso(t.revokedAt) : null,
     createdAt: iso(t._creationTime),
     minterActive,
+    replaced: t.replacedAt != null,
   };
 }
 

@@ -8,7 +8,8 @@
  *   status    the dialog's view of a code: waiting, used or expired
  *   consume   the exchange: look the code up, mark it used and mint the token in
  *             ONE transaction, so of two exchanges at once exactly one wins
- *   sweep     the daily retention sweep, 7 days after a code expired
+ *   sweep     the daily retention sweep, 7 days after a code expired (and the
+ *             node tokens a renewal replaced, convex/nodeTokens.ts)
  *
  * Only the code's peppered hash is stored (lib/nodeEnrollCode.ts). The token is
  * the one "With Ansible" mints: `admin:edges:register` bound to this backend and
@@ -20,6 +21,7 @@ import { internalAction, internalMutation, internalQuery } from './_generated/se
 import { internal } from './_generated/api';
 import type { Id } from './_generated/dataModel';
 import { insertApiToken } from './apiTokens';
+import { NODE_TOKEN_TTL_MS, sweepReplacedTokens } from './nodeTokens';
 import { modeOf } from './backendSetup';
 import { recordHeartbeat } from './cronHeartbeat';
 import { readySetup } from './nodeIntents';
@@ -226,6 +228,8 @@ export const consume = internalMutation({
       createdByAdminId: row.createdByAdminId,
       scopes: [REGISTER_SCOPE],
       subjectType: 'service',
+      // Each role run renews it well before then (convex/nodeTokens.ts).
+      expiresAt: Date.now() + NODE_TOKEN_TTL_MS,
       edgeRegistration: { backendServerIds: [server._id], nodeNames: [row.nodeName] },
     });
     await ctx.db.patch(row._id, { usedAt: Date.now(), tokenId });
@@ -257,11 +261,13 @@ export const sweep = internalMutation({
       .withIndex('by_expires', (q) => q.lt('expiresAt', Date.now() - ENROLL_CODE_KEEP_MS))
       .take(SWEEP_PAGE);
     for (const row of old) await ctx.db.delete(row._id);
-    if (old.length === SWEEP_PAGE) {
+    // Node tokens a renewal replaced, a while after (convex/nodeTokens.ts).
+    const replaced = await sweepReplacedTokens(ctx, SWEEP_PAGE);
+    if (old.length === SWEEP_PAGE || replaced === SWEEP_PAGE) {
       const n = rounds ?? 0;
       if (n >= MAX_DRAIN_ROUNDS) console.warn('[node-enroll-sweep] drain cap hit; rest next run');
       else await ctx.scheduler.runAfter(0, internal.nodeEnroll.sweep, { rounds: n + 1 });
     }
-    return { removed: old.length };
+    return { removed: old.length, replacedTokens: replaced };
   },
 });

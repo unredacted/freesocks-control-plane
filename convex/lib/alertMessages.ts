@@ -703,7 +703,10 @@ function wordsFor(s: AlertSource, now: number): Words | null {
         headline: 'API token expiring',
         subject: label(fact(s, 'name')) ?? 'an API token',
         what: `A token used in the last 30 days expires ${days === 0 ? 'today' : `in ${plural(days, 'day', 'days')}`}. What uses it stops then.`,
-        next: 'Make a new token on the Tokens page and switch to it.',
+        next:
+          s.facts.nodeToken === true
+            ? 'Run the node role on that node: each run renews the token the one-line installer gave it. A node token made on the Tokens page needs a new one.'
+            : 'Make a new token on the Tokens page and switch to it.',
       };
     }
     case 'token_minter_inactive':

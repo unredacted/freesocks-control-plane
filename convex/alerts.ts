@@ -25,7 +25,7 @@ import { upsertSettingRow } from './appSettings';
 import { CRON_META, cronStaleAfterMs, runWithCronOutcome } from './cronHeartbeat';
 import { spendOf } from './edgePlans';
 import { atCap } from './lib/edges/pricing';
-import { tokenLifetime } from '../src/shared/tokenLifetime';
+import { isNodeToken, tokenLifetime } from '../src/shared/tokenLifetime';
 import {
   ALERTS_KEYS,
   resolveAlertsConfig,
@@ -377,6 +377,7 @@ export const systemSignals = internalQuery({
           lastUsedAt: t.lastUsedAt ?? null,
           revokedAt: t.revokedAt ?? null,
           minterActive: activeAdmins.has(t.createdByAdminId),
+          replaced: t.replacedAt !== undefined,
         },
         now,
       );
@@ -389,6 +390,7 @@ export const systemSignals = internalQuery({
         facts: {
           name: t.name,
           ...(life.daysLeft !== null ? { daysLeft: life.daysLeft } : {}),
+          ...(isNodeToken(t.scopes) ? { nodeToken: true } : {}),
         },
         since: life.warning === 'minter_inactive' ? iso(t.lastUsedAt) : null,
         path: adminPaths.tokens(),

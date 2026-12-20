@@ -167,7 +167,9 @@ stops working while the admin who minted it is deactivated; deactivating an admi
 open sessions for good (reactivation does not revive them). A node enroll code made by an admin
 since deactivated is refused at the exchange. A token with an admin scope other than
 `admin:edges:register` minted on the Tokens page needs an expiry of at most a year (the
-headless `adminApi:mintAutomationToken` still allows none: it needs the instance admin key).
+headless `adminApi:mintAutomationToken` still allows none: it needs the instance admin key). A
+node's own token from the one-line installer expires a year after it is minted and each role run
+renews it (§ The node's token).
 
 **One op, one attempt.** A `request*` mutation validates against what FCP knows and inserts the
 op **and all its claims** in one transaction, before anything is sent; a claimed key refuses the
@@ -1815,6 +1817,7 @@ boundary the answer is 403 `servers.registration_boundary`. Only `bootstrap` is 
 | `POST …/applied`   | `NodeAppliedReport`: `{appliedRevision, caddy?: {certificateReady}, nodeStarted, firewall?: {ports: [{port, protocol?}]}, egressWarp?, nodeResolver?: {ready, port}, routerPortsFree?}` (at most 64 ports; `protocol` is `tcp` or `udp`, absent = `tcp`; `nodeResolver` § The node-local DNS resolver). `appliedRevision` must equal the current `machineRevision`; the same revision again is idempotent. The listed ports confirm this node's waiting port requirements for the protocol each names (§ Firewall acknowledgement).                                                                                                                                                       |
 | `DELETE`           | A retirement request (below). Answers the view.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | `POST …/wiped`     | The role's acknowledgement that the machine is cleaned up (`ready_to_wipe → retired`).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| `POST …/token`     | The node's own token renewing itself (§ The node's token): `{renewed: true, token, expiresAt}` or `{renewed: false, expiresAt}`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 
 `firewall.ports` entries are `{port, protocol: 'tcp' | 'udp', reason: 'serving' | 'pending'}`
 (`lib/backend/portRequirements.ts`): `serving` = the non-loopback ports of the transports the
@@ -1865,7 +1868,34 @@ reported with (kept on the node as `tokenIds`, the last 20, so a swept installer
 hide one) and the tokens its installer codes were traded for, each only when it acts for this
 node alone (`admin:edges:register`, a boundary of this backend and this node name). The fleet
 token and a token shared with other nodes are left alone. The count is in the
-`servers.node.retired` audit row (`tokensRevoked`).
+`servers.node.retired` audit row (`tokensRevoked`). A token renewed from one of them
+(`renewedToId`, below) is revoked with it, even before the node reports with it.
+
+### The node's token
+
+The token the one-line installer's code is traded for expires a year after it is minted
+(`NODE_TOKEN_DAYS`, src/shared/tokenLifetime.ts) and renews itself (convex/nodeTokens.ts). Each
+role run calls `POST {slug}/nodes/by-name/{name}/token` with it, before any other call:
+
+- A token younger than 30 days answers `{renewed: false, expiresAt}` and nothing changes.
+- An older one gets a successor with the same name, scope, boundary and maker, expiring a year
+  from now: `{renewed: true, token, expiresAt}`. The role writes it to its state file (0600) and
+  uses it from then on. Audited `admin.token.renew` (the name only).
+- The old token keeps working until the successor's first use, then 24 more hours
+  (`apiTokens.touchLastUsed` cuts its expiry and stamps `replacedAt`). A run that renews and dies
+  before saving the new token leaves the node on the old one; its next renewal deletes the
+  successor nobody holds, so at most one unused successor exists. Renewing a token already
+  replaced is refused `409 servers.token_replaced`.
+- Only a token acting for this node alone renews (`admin:edges:register`, a boundary of this
+  backend and this name). The fleet token, a token for several nodes and a signed-in admin are
+  refused `403 servers.token_not_renewable`. An expired or revoked token is `401`: make a new
+  install code.
+- The daily `nodeEnroll.sweep` deletes a replaced token 30 days after it was replaced.
+
+A node token made on the Tokens page (kept in a vault, not in the role's state file) is not
+renewed by the role; give it an expiry you will see coming or none. The Tokens page and the
+operator alerts flag any token used in the last 30 days that expires within 30 days, so a node
+whose role has not run in about eleven months is flagged before its token ends.
 
 Refusals. `PUT`: `servers.manage_disabled`, `servers.contract_version`,
 `servers.panel_not_set_up`, `servers.mode_unknown`, `servers.node_retiring`,

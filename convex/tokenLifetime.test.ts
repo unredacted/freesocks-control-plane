@@ -132,9 +132,32 @@ describe('token warnings in FCP', () => {
 
     const words = describeAlert(expiring as AlertSource);
     expect(words.headline ?? JSON.stringify(words)).toContain('expiring');
-    expect(JSON.stringify(describeAlert(signals.find((s) => s.kind !== 'token_expiring')!))).toContain(
-      'deactivated',
+    expect(
+      JSON.stringify(describeAlert(signals.find((s) => s.kind !== 'token_expiring')!)),
+    ).toContain('deactivated');
+  });
+
+  test('a node token that ends soon says to run the role; a replaced one is quiet', async () => {
+    const t = convexTest(schema, modules);
+    const now = Date.now();
+    const alice = await admin(t, 'alice');
+    const node = await token(t, alice, 'Node role: a on b (installer)', {
+      scopes: ['admin:edges:register'],
+      expiresAt: now + 20 * DAY,
+      lastUsedAt: now,
+    });
+    const old = await token(t, alice, 'Node role: c on b (installer)', {
+      scopes: ['admin:edges:register'],
+      expiresAt: now + 3_600_000,
+      lastUsedAt: now,
+    });
+    await t.run((ctx) => ctx.db.patch(old, { replacedAt: now }));
+    const signals = (await t.query(internal.alerts.systemSignals, {})).filter((s) =>
+      s.kind.startsWith('token_'),
     );
+    expect(signals.map((s) => s.id)).toEqual([`token_expiring:${node}`]);
+    expect(signals[0]).toMatchObject({ severity: 'warning', facts: { nodeToken: true } });
+    expect(describeAlert(signals[0] as AlertSource).next).toContain('Run the node role');
   });
 
   test('the Tokens list says whose maker is gone; the admins list names what deactivation ends', async () => {

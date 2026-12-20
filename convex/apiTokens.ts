@@ -13,6 +13,7 @@ import { ConvexError, v } from 'convex/values';
 import { base64UrlEncode, sha256Hex } from './lib/crypto';
 import { writeAuditLog } from './lib/audit';
 import { tokenIsWide } from '../src/shared/contracts/scopes';
+import { NODE_TOKEN_OVERLAP_HOURS } from '../src/shared/tokenLifetime';
 
 export const TOKEN_PREFIX = 'fsv1_';
 const TOKEN_RANDOM_BYTES = 32;
@@ -95,19 +96,44 @@ export const registrationBoundary = internalQuery({
   },
 });
 
-/** Debounced last-used write (≤ once per 5 min) to avoid hot-row updates. */
+/**
+ * Debounced last-used write (≤ once per 5 min) to avoid hot-row updates. A
+ * renewed node token's first use replaces the token it was renewed from.
+ */
 export const touchLastUsed = internalMutation({
   args: { tokenId: v.id('apiTokens') },
   handler: async (ctx, { tokenId }) => {
     const row = await ctx.db.get(tokenId);
     if (!row) return null;
     const now = Date.now();
+    if (!row.lastUsedAt) await replacePredecessor(ctx, row, now);
     if (!row.lastUsedAt || now - row.lastUsedAt > LAST_USED_DEBOUNCE_MS) {
       await ctx.db.patch(tokenId, { lastUsedAt: now, updatedAt: now });
     }
     return null;
   },
 });
+
+/**
+ * A renewed node token's first use (convex/nodeTokens.ts): the token it was
+ * renewed from stops NODE_TOKEN_OVERLAP_HOURS later, never later than it would
+ * have, and is stamped replaced (the daily sweep deletes it a while later).
+ */
+export async function replacePredecessor(
+  ctx: MutationCtx,
+  row: Doc<'apiTokens'>,
+  now: number,
+): Promise<void> {
+  if (!row.renewedFromId) return;
+  const prev = await ctx.db.get(row.renewedFromId);
+  if (!prev || prev.replacedAt !== undefined || prev.renewedToId !== row._id) return;
+  const cut = now + NODE_TOKEN_OVERLAP_HOURS * 3_600_000;
+  await ctx.db.patch(prev._id, {
+    replacedAt: now,
+    expiresAt: Math.min(prev.expiresAt ?? cut, cut),
+    updatedAt: now,
+  });
+}
 
 // --- mint / revoke (admin) ---
 
@@ -254,6 +280,8 @@ export interface ApiTokenInsert {
   subjectUserId?: Id<'users'>;
   expiresAt?: number;
   edgeRegistration?: { backendServerIds?: string[]; backendSlugs?: string[]; nodeNames?: string[] };
+  /** A node token's renewal (convex/nodeTokens.ts): audited as a renewal, not a mint. */
+  renewedFromId?: Id<'apiTokens'>;
 }
 
 /**
@@ -283,6 +311,17 @@ export async function insertApiToken(
     ...(edgeRegistration ? { edgeRegistration } : {}),
     updatedAt: Date.now(),
   });
+  // A node token renewed by the node itself: no admin acted.
+  if (a.renewedFromId) {
+    await writeAuditLog(ctx, {
+      actorType: 'system',
+      action: 'admin.token.renew',
+      targetType: 'api_token',
+      targetId: id,
+      payload: { name: a.name },
+    });
+    return id;
+  }
   // Credential mints are security-relevant: audit (never the token/hash).
   await writeAuditLog(ctx, {
     actorType: 'admin',

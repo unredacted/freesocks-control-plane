@@ -18,7 +18,7 @@
   import { router } from '../../stores/router.svelte';
   import { setSearchParams } from '../../lib/urlState.svelte';
   import { NEW_TOKEN_PARAMS, parseNewTokenParams, type NewTokenPrefill } from './tokenPrefill';
-  import { tokenLifetime, type TokenLifetime } from '@shared/tokenLifetime';
+  import { isNodeToken, tokenLifetime, type TokenLifetime } from '@shared/tokenLifetime';
   import type { TokenSummary } from '@shared/contracts/tokens';
 
   const tokens = adminTokensQuery();
@@ -33,10 +33,10 @@
       lastUsedAt: ms(t.lastUsedAt),
       revokedAt: ms(t.revokedAt),
       minterActive: t.minterActive,
+      replaced: t.replaced,
     });
   }
-  const daysWords = (n: number) =>
-    n === 0 ? 'today' : n === 1 ? 'in 1 day' : `in ${n} days`;
+  const daysWords = (n: number) => (n === 0 ? 'today' : n === 1 ? 'in 1 day' : `in ${n} days`);
   const flagged = $derived(
     (tokens.data ?? []).map(lifetimeOf).filter((l) => l.warning !== null).length,
   );
@@ -180,10 +180,20 @@
                 The admin who made it was deactivated, so it no longer works. Make a new token for
                 whatever used it, then revoke this one.
               </p>
+            {:else if life.warning === 'expiring' && isNodeToken(tok.scopes)}
+              <p class="text-amber-600">
+                It was used in the last 30 days and expires {daysWords(life.daysLeft ?? 0)}. Run the
+                node role on that node: each run renews the token the one-line installer gave it. A
+                node token made here needs a new one.
+              </p>
             {:else if life.warning === 'expiring'}
               <p class="text-amber-600">
                 It was used in the last 30 days and expires {daysWords(life.daysLeft ?? 0)}. Make a
                 new token and switch to it before then.
+              </p>
+            {:else if life.status === 'replaced'}
+              <p class="text-muted-foreground">
+                A renewal replaced it and the new token is in use. It stops on its own within a day.
               </p>
             {/if}
             {#if !tok.revokedAt}

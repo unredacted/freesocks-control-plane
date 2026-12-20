@@ -69,6 +69,8 @@ import {
 } from './lib/backend/portRequirements';
 import { currentNodeName, formerNamesByName, runningRenameOf } from './lib/backend/nodeAliases';
 import { WIPE_ACK_GRACE_MS } from '../src/shared/contracts/serverTimings';
+// The tokens a node reported with or renewed to, the new one last (`tokenIds`).
+import { actsOnlyForNode, withToken } from './nodeTokens';
 import {
   modeSlug,
   intentByName,
@@ -1057,14 +1059,6 @@ const settingsPatch = v.object({
  * dropped), a new desired hash and generation, and no activation run of the
  * old revisions left to commit.
  */
-
-/** The tokens a node reported with, the new one last, at most 20 (`tokenIds`). */
-function withToken(
-  ids: Id<'apiTokens'>[] | undefined,
-  tokenId: Id<'apiTokens'>,
-): Id<'apiTokens'>[] {
-  return [...(ids ?? []).filter((t) => t !== tokenId), tokenId].slice(-20);
-}
 
 /** Two held endpoints are the same report (the time aside). */
 function sameEndpoint(
@@ -2925,7 +2919,11 @@ export const holdsView = internalQuery({
  * a boundary of this backend and this node name). The fleet token or a token
  * shared with other nodes is never touched here. Returns how many were revoked.
  */
-async function revokeNodeTokens(ctx: MutationCtx, intent: Intent, now: number): Promise<number> {
+export async function revokeNodeTokens(
+  ctx: MutationCtx,
+  intent: Intent,
+  now: number,
+): Promise<number> {
   const ids = new Set<Id<'apiTokens'>>(intent.tokenIds ?? []);
   if (intent.tokenId) ids.add(intent.tokenId);
   for (const c of await ctx.db
@@ -2936,18 +2934,17 @@ async function revokeNodeTokens(ctx: MutationCtx, intent: Intent, now: number): 
     .collect())
     if (c.tokenId) ids.add(c.tokenId);
   let revoked = 0;
-  for (const id of ids) {
+  // A renewal's successor is revoked with the token it renewed from, even one
+  // the node has not reported with yet (nodeTokens.renew).
+  const queue = [...ids];
+  for (let id = queue.shift(); id; id = queue.shift()) {
     const t = await ctx.db.get(id);
-    if (!t || t.revokedAt) continue;
-    const b = t.edgeRegistration;
-    const onlyThisNode =
-      t.scopes.length === 1 &&
-      t.scopes[0] === 'admin:edges:register' &&
-      b?.backendServerIds.length === 1 &&
-      b.backendServerIds[0] === intent.backendServerId &&
-      b.nodeNames?.length === 1 &&
-      b.nodeNames[0] === intent.name;
-    if (!onlyThisNode) continue;
+    if (!t) continue;
+    if (t.renewedToId && !ids.has(t.renewedToId)) {
+      ids.add(t.renewedToId);
+      queue.push(t.renewedToId);
+    }
+    if (t.revokedAt || !actsOnlyForNode(t, intent.backendServerId, intent.name)) continue;
     await ctx.db.patch(id, { revokedAt: now, updatedAt: now });
     revoked++;
   }

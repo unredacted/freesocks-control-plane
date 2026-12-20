@@ -18,6 +18,18 @@ export const TOKEN_IN_USE_DAYS = 30;
 
 const DAY_MS = 86_400_000;
 
+/**
+ * A node's own token (the one the installer's code is traded for) expires
+ * NODE_TOKEN_DAYS after it was minted. Each role run renews a token older than
+ * NODE_TOKEN_RENEW_AFTER_DAYS (convex/nodeTokens.ts); the old one keeps working
+ * until the new one is first used, then NODE_TOKEN_OVERLAP_HOURS more. A
+ * replaced token is deleted NODE_TOKEN_REPLACED_KEEP_DAYS after it was replaced.
+ */
+export const NODE_TOKEN_DAYS = 365;
+export const NODE_TOKEN_RENEW_AFTER_DAYS = 30;
+export const NODE_TOKEN_OVERLAP_HOURS = 24;
+export const NODE_TOKEN_REPLACED_KEEP_DAYS = 30;
+
 export type TokenStatus =
   | 'active'
   | 'revoked'
@@ -49,6 +61,11 @@ export interface TokenLifetime {
   warning: TokenWarning;
   /** The warning is critical: it ends within TOKEN_EXPIRY_CRITICAL_DAYS. */
   critical: boolean;
+}
+
+/** A node's own token: the register scope alone. The role renews one it installed with. */
+export function isNodeToken(scopes: readonly string[]): boolean {
+  return scopes.length === 1 && scopes[0] === 'admin:edges:register';
 }
 
 export function tokenLifetime(t: TokenLifetimeInput, now = Date.now()): TokenLifetime {
