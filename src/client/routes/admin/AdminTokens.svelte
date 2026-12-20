@@ -18,9 +18,28 @@
   import { router } from '../../stores/router.svelte';
   import { setSearchParams } from '../../lib/urlState.svelte';
   import { NEW_TOKEN_PARAMS, parseNewTokenParams, type NewTokenPrefill } from './tokenPrefill';
+  import { tokenLifetime, type TokenLifetime } from '@shared/tokenLifetime';
+  import type { TokenSummary } from '@shared/contracts/tokens';
 
   const tokens = adminTokensQuery();
   const qc = useQueryClient();
+
+  const ms = (iso: string | null) => (iso ? Date.parse(iso) : null);
+  // The same rules as the operator alerts (src/shared/tokenLifetime.ts).
+  function lifetimeOf(t: TokenSummary): TokenLifetime {
+    return tokenLifetime({
+      scopes: t.scopes,
+      expiresAt: ms(t.expiresAt),
+      lastUsedAt: ms(t.lastUsedAt),
+      revokedAt: ms(t.revokedAt),
+      minterActive: t.minterActive,
+    });
+  }
+  const daysWords = (n: number) =>
+    n === 0 ? 'today' : n === 1 ? 'in 1 day' : `in ${n} days`;
+  const flagged = $derived(
+    (tokens.data ?? []).map(lifetimeOf).filter((l) => l.warning !== null).length,
+  );
 
   let creating = $state(false);
   let prefill = $state<NewTokenPrefill | null>(null);
@@ -68,6 +87,20 @@
     Bearer tokens for service consumers. Send as
     <code class="bg-muted px-1 py-0.5 rounded text-xs"> Authorization: Bearer fsv1_... </code>
   </p>
+  <p class="text-sm text-muted-foreground mb-4">
+    A token with an admin scope made here expires within a year. Every token but a node's own
+    (admin:edges:register) stops working when the admin who made it is deactivated.
+  </p>
+
+  {#if flagged > 0}
+    <div
+      class="mb-4 rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-sm"
+      data-testid="token-warnings"
+    >
+      {flagged === 1 ? 'One token in use needs' : `${flagged} tokens in use need`} attention: see the
+      notes below.
+    </div>
+  {/if}
 
   {#if tokens.isPending}
     <div class="space-y-3">
@@ -90,6 +123,7 @@
         <AdminListState emptyText="No tokens yet." />
       {/if}
       {#each tokens.data ?? [] as tok (tok.id)}
+        {@const life = lifetimeOf(tok)}
         <Card>
           <CardHeader>
             <CardTitle class="text-lg flex items-center justify-between">
@@ -97,13 +131,25 @@
                 {tok.name}
                 <code class="text-xs text-muted-foreground font-mono ml-2">{tok.tokenPrefix}…</code>
               </span>
-              {#if tok.revokedAt}
+              {#if life.status === 'revoked'}
                 <span class="text-xs px-2 py-1 rounded bg-destructive/15 text-destructive">
                   Revoked
                 </span>
-              {:else if tok.expiresAt && new Date(tok.expiresAt) < new Date()}
+              {:else if life.status === 'expired'}
                 <span class="text-xs px-2 py-1 rounded bg-muted text-muted-foreground">
                   Expired
+                </span>
+              {:else if life.status === 'minter_inactive'}
+                <span class="text-xs px-2 py-1 rounded bg-destructive/15 text-destructive">
+                  Stopped
+                </span>
+              {:else if life.status === 'replaced'}
+                <span class="text-xs px-2 py-1 rounded bg-muted text-muted-foreground">
+                  Replaced
+                </span>
+              {:else if life.warning === 'expiring'}
+                <span class="text-xs px-2 py-1 rounded bg-amber-500/15 text-amber-600">
+                  Expires {daysWords(life.daysLeft ?? 0)}
                 </span>
               {:else}
                 <span class="text-xs px-2 py-1 rounded bg-emerald-500/15 text-emerald-500">
@@ -129,6 +175,17 @@
                 · expires {formatDateTime(tok.expiresAt)}
               {/if}
             </div>
+            {#if life.status === 'minter_inactive'}
+              <p class="text-destructive">
+                The admin who made it was deactivated, so it no longer works. Make a new token for
+                whatever used it, then revoke this one.
+              </p>
+            {:else if life.warning === 'expiring'}
+              <p class="text-amber-600">
+                It was used in the last 30 days and expires {daysWords(life.daysLeft ?? 0)}. Make a
+                new token and switch to it before then.
+              </p>
+            {/if}
             {#if !tok.revokedAt}
               <Button
                 size="sm"

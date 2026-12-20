@@ -25,6 +25,7 @@ import { upsertSettingRow } from './appSettings';
 import { CRON_META, cronStaleAfterMs, runWithCronOutcome } from './cronHeartbeat';
 import { spendOf } from './edgePlans';
 import { atCap } from './lib/edges/pricing';
+import { tokenLifetime } from '../src/shared/tokenLifetime';
 import {
   ALERTS_KEYS,
   resolveAlertsConfig,
@@ -260,7 +261,8 @@ export const labels = internalQuery({
  * the backend disables, nor one being retired); a scheduled job that stopped
  * firing or fails every run (the dashboard's own rule, cronHeartbeat.ts); an
  * edge provider account at 90% of its monthly cap (the cap itself is the
- * `account_spend_cap` attention item). Operator-scale reads.
+ * `account_spend_cap` attention item); an API token in use that expires within
+ * 30 days, or that stopped because its maker was deactivated. Operator-scale reads.
  */
 export const systemSignals = internalQuery({
   args: {},
@@ -360,6 +362,37 @@ export const systemSignals = internalQuery({
           since: iso(hb.lastOkAt),
           path: adminPaths.dashboard(),
         });
+    }
+    // A token automation uses that ends soon, or that stopped with its maker
+    // (src/shared/tokenLifetime.ts, the Tokens page's own rule). Only the
+    // token's name leaves, never its secret or prefix.
+    const activeAdmins = new Set(
+      (await ctx.db.query('adminUsers').collect()).filter((a) => a.isActive).map((a) => a._id),
+    );
+    for (const t of await ctx.db.query('apiTokens').collect()) {
+      const life = tokenLifetime(
+        {
+          scopes: t.scopes,
+          expiresAt: t.expiresAt ?? null,
+          lastUsedAt: t.lastUsedAt ?? null,
+          revokedAt: t.revokedAt ?? null,
+          minterActive: activeAdmins.has(t.createdByAdminId),
+        },
+        now,
+      );
+      if (!life.warning) continue;
+      out.push({
+        ...blank,
+        id: `token_${life.warning}:${t._id}`,
+        kind: life.warning === 'expiring' ? 'token_expiring' : 'token_minter_inactive',
+        severity: life.critical ? 'critical' : 'warning',
+        facts: {
+          name: t.name,
+          ...(life.daysLeft !== null ? { daysLeft: life.daysLeft } : {}),
+        },
+        since: life.warning === 'minter_inactive' ? iso(t.lastUsedAt) : null,
+        path: adminPaths.tokens(),
+      });
     }
     for (const a of await ctx.db.query('edgeProviderAccounts').collect()) {
       if (!a.enabled || typeof a.cost?.monthlyCap !== 'number' || a.cost.monthlyCap <= 0) continue;

@@ -18,6 +18,8 @@ export const TokenSummary = z.object({
   lastUsedAt: z.string().datetime().nullable(),
   revokedAt: z.string().datetime().nullable(),
   createdAt: z.string().datetime(),
+  /** Whether the admin who minted it is still active: a wide token stops with them. */
+  minterActive: z.boolean().default(true),
 });
 export type TokenSummary = z.infer<typeof TokenSummary>;
 
