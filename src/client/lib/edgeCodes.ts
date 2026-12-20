@@ -1348,6 +1348,12 @@ const COPY = {
     label: 'Node offline',
     explain: 'The node is offline, so the suspicion is an outage rather than a block.',
   },
+  origin_unreachable: {
+    label: 'Node unreachable through its front',
+    explain:
+      "FCP's own check got through the front but the node behind it did not answer, so this is an outage, not a block. A new front would fail the same way, so nothing is replaced.",
+    fix: 'Check the node and its network. Replacement starts again on its own once the node answers.',
+  },
   protocol_level_block: {
     label: 'Protocol-level block',
     explain:

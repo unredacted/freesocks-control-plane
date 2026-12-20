@@ -5601,7 +5601,18 @@ ways:
   The outage vetoes apply as to any probe evidence: the node offline (`node_offline`), FCP's own
   check of the address failing or its provider reporting it offline (`edge_outage`), every
   published edge failing alike (`protocol_level_block`), stale or missing sources
-  (`probe_sources_down`), and probe-only rotations need `detect.allowProbeOnlyAutoRotate`. The
+  (`probe_sources_down`), and probe-only rotations need `detect.allowProbeOnlyAutoRotate`. Once
+  the decision has picked a CDN front, FCP runs its own front check through that front from its
+  own host, outside every censored country, and records it nowhere (`frontQualifyOps.check`, so
+  the answer never takes the front out of members' subscriptions by itself). A check that got
+  through the front and not to the node (`timeout_transport`, `timeout_vless`, `egress_failed`,
+  or the CDN answering 502, 503 or 504) is an outage behind the front: no replacement starts and
+  the veto is `origin_unreachable`. A front blocked only in some countries still passes this
+  check, and anything else it reports (a TLS failure at the front, no credential) changes nothing.
+  It exists because the panel can go on seeing a node that the rest of the internet cannot reach
+  (an upstream fault at the node's site), so `node_offline` stays false. Each replacement in such
+  an outage built a new front, failed its check on `timeout_transport` and was destroyed, until the
+  day's cap stopped it. The
   suspicion's evidence names such countries (`edgeEvidence[].neverReached`; the origin page says
   "Never reached from there"), and a rotation it starts is a `detector:probes` replacement under
   the same cooldowns, daily caps and fleet guards as any other.

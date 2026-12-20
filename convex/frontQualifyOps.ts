@@ -13,6 +13,7 @@
  * dependency: the checker adds no npm package.
  */
 import { v } from 'convex/values';
+import type { FunctionReturnType } from 'convex/server';
 import { internalAction } from './_generated/server';
 import type { ActionCtx } from './_generated/server';
 import { internal } from './_generated/api';
@@ -67,6 +68,33 @@ async function accountUsable(ctx: ActionCtx, relayId: Id<'relays'>): Promise<boo
   return (await ctx.runAction(internal.relayQualification.keepUsable, { relayId })).ok;
 }
 
+type QualifyContext = NonNullable<FunctionReturnType<typeof internal.frontQualify.context>>;
+
+/** One authenticated session through the edge's front, as the context describes it. */
+async function session(ctx: ActionCtx, c: QualifyContext): Promise<FrontCheckResult> {
+  const checkedAt = Date.now();
+  if (!c.carried) return refusal('unsupported_protocol', checkedAt);
+  if (!c.credential)
+    return {
+      ...refusal('no_qualification_credential', checkedAt),
+      // Distinguishes "never minted" from "minted but not a usable UUID", with
+      // no identifier in the string.
+      detail: c.credentialConfigured ? 'id_shape' : 'absent',
+    };
+  if (!(await accountUsable(ctx, c.relayId))) return refusal('test_account_used_up', checkedAt);
+  return providerVerdict(
+    c.provider,
+    c.proto.streamTransport,
+    await checker({
+      hostname: c.hostname,
+      proto: c.proto,
+      params: c.params,
+      credential: c.credential,
+      stepTimeoutMs: c.stepTimeoutMs,
+    }),
+  );
+}
+
 export const run = internalAction({
   args: { edgeId: v.id('edges') },
   handler: async (ctx, { edgeId }): Promise<{ ok: boolean; code: string | null }> => {
@@ -74,37 +102,31 @@ export const run = internalAction({
     // No row, no frozen intent, or an L4 edge: there is nothing to qualify and
     // nothing to record against.
     if (!c) return { ok: false, code: 'not_qualifiable' };
-    const checkedAt = Date.now();
-
-    let result: FrontCheckResult;
-    if (!c.carried) result = refusal('unsupported_protocol', checkedAt);
-    else if (!c.credential)
-      result = {
-        ...refusal('no_qualification_credential', checkedAt),
-        // Distinguishes "never minted" from "minted but not a usable UUID", with
-        // no identifier in the string.
-        detail: c.credentialConfigured ? 'id_shape' : 'absent',
-      };
-    else if (!(await accountUsable(ctx, c.relayId)))
-      result = refusal('test_account_used_up', checkedAt);
-    else
-      result = providerVerdict(
-        c.provider,
-        c.proto.streamTransport,
-        await checker({
-          hostname: c.hostname,
-          proto: c.proto,
-          params: c.params,
-          credential: c.credential,
-          stepTimeoutMs: c.stepTimeoutMs,
-        }),
-      );
-
+    const result = await session(ctx, c);
     return await ctx.runMutation(internal.frontQualify.record, {
       edgeId,
       result,
       binding: c.binding,
     });
+  },
+});
+
+/**
+ * The same session, recorded nowhere: the block detector asks it before it
+ * replaces a front (convex/edgeDetector.ts, the `origin_unreachable` veto),
+ * and the answer must not move the front out of members' subscriptions on its
+ * own. `qualifiable: false` = nothing to check (no intent, or an L4 edge).
+ */
+export const check = internalAction({
+  args: { edgeId: v.id('edges') },
+  handler: async (
+    ctx,
+    { edgeId },
+  ): Promise<{ qualifiable: boolean; ok: boolean; code: string | null; detail: string | null }> => {
+    const c = await ctx.runQuery(internal.frontQualify.context, { edgeId });
+    if (!c) return { qualifiable: false, ok: false, code: 'not_qualifiable', detail: null };
+    const r = await session(ctx, c);
+    return { qualifiable: true, ok: r.ok, code: r.code ?? null, detail: r.detail ?? null };
   },
 });
 

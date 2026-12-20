@@ -341,6 +341,11 @@ export type AutoRotateVeto =
   | 'target_not_published'
   | 'node_offline'
   | 'edge_outage'
+  // FCP's own front check through the chosen front reached the front but not
+  // the node behind it (lib/edges/originThroughFront.ts): an outage behind the
+  // front, which a new front cannot fix. Decided by the detector after this
+  // pure decision picked an edge (it needs a live session).
+  | 'origin_unreachable'
   | 'protocol_level_block'
   | 'probe_only_disallowed'
   | 'probe_sources_down'

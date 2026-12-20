@@ -31,6 +31,8 @@ import {
   realityListener,
   registerRelay,
 } from './lib/edges/testing/fixtures';
+import { __setFrontChecker } from './frontQualifyOps';
+import type { FrontCheckResult } from './lib/edges/frontCheck';
 
 const modules = import.meta.glob('./**/*.*s');
 const SIGN_KEY = 'test-sign';
@@ -46,6 +48,7 @@ afterEach(() => {
   vi.unstubAllEnvs();
   vi.useRealTimers();
   __setEdgePlumbingForTests(null);
+  __setFrontChecker(null);
 });
 
 const ORIGIN = '203.0.113.10';
@@ -1235,6 +1238,154 @@ describe('origin block detector', () => {
     expect((await s.t.query(internal.relays.get, { id: s.relayId }))!.suspicion!.veto).toBe(
       'rotation_active',
     );
+  });
+
+  /**
+   * The probe-only seed with its listener a VLESS-over-WebSocket one behind an
+   * HTTPS origin and edge B a CDN front FCP built (a frozen intent): what the
+   * front check needs to run through it.
+   */
+  /** Unreachable from these countries after being reached there (a transition), reached elsewhere. */
+  const blockedIn = (countries: string[]) => {
+    const sum = summaryOf([
+      ...countries.map((country) => ({ country, verdict: 'unreachable' as const })),
+      { country: 'XX', verdict: 'reachable' },
+    ]);
+    return {
+      ...sum,
+      reachability: {
+        ...sum.reachability,
+        byCountry: sum.reachability.byCountry.map((c) => ({ ...c, wasReachable: true })),
+      },
+    };
+  };
+
+  async function frontSeed() {
+    const s = await probeOnlySeed();
+    const originTransport = {
+      scheme: 'https' as const,
+      certPublic: true,
+      certNames: ['node-one.origin.example'],
+      acceptsHostHeader: 'any' as const,
+    };
+    const hostname = 'front-b.edge.example';
+    await s.t.run(async (ctx) => {
+      await ctx.db.patch(s.listenerId, {
+        protocol: 'vless',
+        streamTransport: 'ws',
+        security: 'tls',
+        originTransport,
+        transportParams: { path: '/ws' },
+      });
+      await ctx.db.patch(s.relayId, {
+        qualificationUserId: '99999999-9999-4999-8999-999999999999',
+      });
+      await ctx.db.patch(s.edgeA, summaryOf(reachesAll));
+      await ctx.db.patch(s.edgeB, {
+        ...blockedIn(['IR', 'RU']),
+        layer: 'l7',
+        addresses: { hostname },
+        provisionIntent: JSON.stringify({
+          hostname,
+          zoneId: 'zone-1',
+          zoneName: 'edge.example',
+          originTransport,
+          originPort: 443,
+          templateHash: 'h',
+          templateParams: {},
+        }),
+      });
+    });
+    await reachableHistory(s.t, s.edgeB, ['IR', 'RU']);
+    return s;
+  }
+
+  const frontCheck = (code: string | null, detail?: string): FrontCheckResult => ({
+    ok: code === null,
+    ...(code ? { code } : {}),
+    ...(detail ? { detail } : {}),
+    steps: [],
+    checkedAt: Date.now(),
+  });
+
+  test('a front FCP itself gets through but the node behind it does not answer is an outage: nothing is built, veto origin_unreachable', async () => {
+    vi.useFakeTimers({ now: NOW - 1000 });
+    const s = await frontSeed();
+    const before = (await s.t.run((ctx) => ctx.db.get(s.edgeB)))!;
+    const epochBefore = (await s.t.run((ctx) => ctx.db.get(s.relayId)))!.publicationEpoch;
+    const seen: string[] = [];
+    // What the 2026-12 outages looked like: the front's TLS answered, the
+    // WebSocket upgrade through it to the node never did.
+    __setFrontChecker(async (args) => {
+      seen.push(args.hostname);
+      return frontCheck('timeout_transport');
+    });
+    const r = await evaluateDetector(s.t);
+    expect(r).toMatchObject({ suspected: 1, rotated: 0 });
+    expect(seen).toEqual(['front-b.edge.example']);
+    const o = (await s.t.query(internal.relays.get, { id: s.relayId }))!;
+    expect(o.activeRotationId).toBeUndefined();
+    expect(o.suspicion).toMatchObject({ state: 'suspected', veto: 'origin_unreachable' });
+    expect(o.suspicion!.hint).toContain('outage, not a block');
+    // An outage holds no replacement back: no operator alert, no re-block hold.
+    expect(o.suspicion!.heldBack).toBeUndefined();
+    expect(o.autoReplaceHolds ?? []).toEqual([]);
+    expect(await s.t.run((ctx) => ctx.db.query('edgeRotations').collect())).toEqual([]);
+    // The check is recorded nowhere: the published front keeps its proof and
+    // stays in members' subscriptions; the epoch did not move.
+    const after = (await s.t.run((ctx) => ctx.db.get(s.edgeB)))!;
+    expect(after.frontQualification).toEqual(before.frontQualification);
+    expect(after.publication).toBe('published');
+    expect(o.publicationEpoch).toBe(epochBefore);
+
+    // The CDN's own "cannot reach the origin" answer counts the same.
+    __setFrontChecker(async () => frontCheck('front_error', '503'));
+    await evaluateDetector(s.t);
+    expect((await s.t.query(internal.relays.get, { id: s.relayId }))!.suspicion!.veto).toBe(
+      'origin_unreachable',
+    );
+    expect(await s.t.run((ctx) => ctx.db.query('edgeRotations').collect())).toEqual([]);
+  });
+
+  test('a front that answers end to end from FCP, or fails at the front itself, is replaced as before', async () => {
+    vi.useFakeTimers({ now: NOW - 1000 });
+    for (const verdict of [frontCheck(null), frontCheck('tls_failed', 'chain')]) {
+      const s = await frontSeed();
+      __setFrontChecker(async () => verdict);
+      await evaluateDetector(s.t);
+      const o = (await s.t.query(internal.relays.get, { id: s.relayId }))!;
+      // No veto: the replacement was asked for. This seed has no CDN account
+      // to build a new front with, so the start itself refuses on that, which
+      // is exactly what shows the detector went on to start it.
+      expect(o.suspicion).toMatchObject({
+        veto: null,
+        lastRotateError: 'edge.l7_auto_select_disabled',
+      });
+    }
+  });
+
+  test('a check that cannot run, or an edge with nothing to check, never holds a replacement back', async () => {
+    vi.useFakeTimers({ now: NOW - 1000 });
+    const s = await frontSeed();
+    __setFrontChecker(async () => {
+      throw new Error('socket exploded');
+    });
+    await evaluateDetector(s.t);
+    expect((await s.t.query(internal.relays.get, { id: s.relayId }))!.suspicion).toMatchObject({
+      veto: null,
+      lastRotateError: 'edge.l7_auto_select_disabled',
+    });
+    // The plain L4 seed: the check has nothing to run through, so it is never sent.
+    const l4 = await probeOnlySeed();
+    await l4.t.run(async (ctx) => {
+      await ctx.db.patch(l4.edgeA, summaryOf(reachesAll));
+      await ctx.db.patch(l4.edgeB, blockedIn(['IR']));
+    });
+    await reachableHistory(l4.t, l4.edgeB, ['IR']);
+    const checker = vi.fn(async () => frontCheck('timeout_transport'));
+    __setFrontChecker(checker);
+    expect(await evaluateDetector(l4.t)).toMatchObject({ rotated: 1 });
+    expect(checker).not.toHaveBeenCalled();
   });
 
   test('never reached is no block when nothing else reaches it, when every address fails there, over IPv6 alone, or in an outage', async () => {
