@@ -177,6 +177,8 @@ const CALL_TIMEOUT_MS = 4000;
  * first mint boots the Worker, opens IndexedDB and generates + probes a key,
  * which a slow phone or a throttled tab can stretch past CALL_TIMEOUT_MS. A
  * cookie-only session for that is a member the POP_REQUIRED flip would lock out.
+ * The retry does not start a second mint: the Worker joins it to the one still
+ * running, so the key the server gets is the key IndexedDB keeps.
  */
 const SLOW_MINT_TIMEOUT_MS = 15_000;
 
