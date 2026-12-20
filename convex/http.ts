@@ -4452,7 +4452,7 @@ http.route({
     const fromMs = Number(params.get('from') ?? '');
     const toMs = Number(params.get('to') ?? '');
     return json(
-      await ctx.runQuery(internal.issueReports.summary, {
+      await ctx.runAction(internal.issueReports.summary, {
         ...(Number.isFinite(fromMs) && fromMs > 0
           ? {
               sinceMs: fromMs,
@@ -4812,7 +4812,7 @@ http.route({
     const fromMs = Number(params.get('from') ?? '');
     const toMs = Number(params.get('to') ?? '');
     return json(
-      await ctx.runQuery(internal.adminApi.billingRevenueSeries, {
+      await ctx.runAction(internal.adminApi.billingRevenueSeries, {
         ...(Number.isFinite(fromMs) && fromMs > 0
           ? {
               sinceMs: fromMs,
