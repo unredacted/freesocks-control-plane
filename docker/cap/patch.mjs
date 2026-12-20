@@ -7,15 +7,18 @@ import { posix } from 'node:path';
 // src/events/index.js for any reason (a log string, the store's query wiring)
 // failed CI and waited for a hand re-pin. The checks below name what the
 // overlay actually needs instead; tests/cap/migration.mjs (CI's
-// `test:integration:cap`) then proves the result against real traffic: no
-// event row in DuckDB, no listener fired, no visitor data in Valkey, no device
-// trait in the signals a solving browser posts.
+// `test:integration:cap`) then proves the result against real traffic: event
+// rows in DuckDB hold only the kept fields, no listener fired, no visitor data
+// in Valkey, no device trait in the signals a solving browser posts.
 //
-// What the overlay does, in order: (1-3) no request event is ever recorded,
-// (4) the request context carries no visitor data, (5) account protection
+// What the overlay does, in order: (1-3) a request event is stored only as
+// the hour, what happened, the failed checks, country and browser/OS families,
+// (4) the request context carries no visitor data beyond the country Caddy
+// hands it, (5) account protection
 // stays off whatever the dashboard says, (6) the browser signal script loses
 // every device trait, (7) nothing calls home while start.mjs sets
-// CAP_UPDATE_CHECK=off.
+// CAP_UPDATE_CHECK=off, (8) whole-pixel text on Haiku and BSD desktops is not
+// taken for an automated browser (a compatibility fix, not a privacy one).
 //
 // Every check reads code only: codeOnly() blanks comments and the contents of
 // string, template and regex literals (same length, so indexes line up with
@@ -148,37 +151,77 @@ const sources = readdirSync('src', { recursive: true })
     return { path: `src/${p}`, text, code: codeOnly(text) };
   });
 
-// 1. The event recorder and the writer behind it. recordEvent is the one
-// function every request event passes through; flush is the one function that
-// writes buffered events to the store. Both are replaced exactly (their own
-// braces), keeping async if upstream made them async. No events reach DuckDB,
-// live-event listeners or webhook delivery. Merely setting ipMode=none would
-// still store UA, language, fingerprint and timing. flush used to be kept and
-// held to the shape of its drain; Cap 4.1.0 gave it a row-by-row salvage path,
-// and an empty function needs no shape.
+// 1. The event recorder. recordEvent is the one function every request event
+// passes through; it is replaced exactly (its own braces). The replacement
+// rebuilds each event from the fields fcpEvent() (context.mjs) keeps: the
+// hour, type, outcome, reason, failed checks, country, browser/OS families and
+// a rounded solve time. Everything else Cap gathers (address, network, city,
+// full user agent, language, time zone, device fingerprint, token, account)
+// never reaches the buffer. It never calls the per-event listeners, so live
+// events and webhook delivery stay off. Merely setting ipMode=none would still
+// store UA, language, fingerprint and timing. flush (upstream, untouched)
+// writes the buffer to the store.
 const path = 'src/events/index.js';
 const events = readFileSync(path, 'utf8');
 const eventsCode = codeOnly(events);
-const inert = { recordEvent: '{ return null; }', flush: '{}' };
-let patched = events;
-for (const fn of Object.keys(inert)
-  .map((name) => ({ name, ...exportedFunction(eventsCode, name) }))
-  .sort((a, b) => b.start - a.start)) {
-  patched =
-    patched.slice(0, fn.start) +
-    `export ${fn.async ? 'async ' : ''}function ${fn.name}() ${inert[fn.name]}` +
-    patched.slice(fn.end);
+// Module-level names the replacement relies on, as upstream declares them.
+for (const name of ['buffer', 'dropped', 'settings']) {
+  if (!new RegExp(`^let\\s+${name}\\s*=`, 'm').test(eventsCode)) {
+    fail(`${path} no longer declares ${name} at module level`);
+  }
 }
+for (const name of ['BUFFER_MAX', 'FLUSH_AT']) {
+  if (!new RegExp(`^const\\s+${name}\\s*=`, 'm').test(eventsCode)) {
+    fail(`${path} no longer declares ${name} at module level`);
+  }
+}
+if (!/^import\s*\{[^}]*\bbufferEvents\b[^}]*\}\s*from\s*["']#platform["']/m.test(events)) {
+  fail(`${path} no longer imports bufferEvents from #platform`);
+}
+if (!/^import\s*\{\s*normalizeEvent\s*\}\s*from\s*["']\.\/schema\.js["']/m.test(events)) {
+  fail(`${path} no longer imports normalizeEvent from ./schema.js`);
+}
+exportedFunction(eventsCode, 'flush');
+const recorder = exportedFunction(eventsCode, 'recordEvent');
+if (recorder.async) fail(`recordEvent in ${path} became async`);
+const RECORD = `export function recordEvent(raw) {
+  if (!bufferEvents) return null;
+  if (raw?.type === "challenge" && raw?.outcome === "pass" && !settings.logChallenges) return null;
+  if (buffer.length >= BUFFER_MAX) {
+    dropped++;
+    return null;
+  }
+  buffer.push(normalizeEvent(fcpEvent(raw)));
+  if (buffer.length >= FLUSH_AT) flush();
+  return null;
+}`;
+const patched =
+  'import { fcpEvent } from "./context.js";\n' +
+  events.slice(0, recorder.start) +
+  RECORD +
+  events.slice(recorder.end);
 
-// 2. With both gone, nothing left in the module may write an event row, fill
-// the event buffer or reach the per-event listeners (webhooks subscribe
-// there). The buffer may only be declared empty and measured. The module may
-// call the store only in the ways reviewed for 4.1.0: none of them adds a row
-// of visitor data (insertRollups imports Cap 3's hourly counts; replaceIps
-// rewrites the address of rows already stored, and the table holds none).
+// 2. Nothing else in the module may write an event row, fill the event buffer
+// or reach the per-event listeners (webhooks subscribe there). Outside flush
+// and the replacement recorder the buffer may only be declared empty and
+// measured; only flush may insert into the store or ping it (flush only drains
+// and requeues what the recorder put there). The module may call the store
+// only in the ways reviewed for 4.1.1: insertRollups imports Cap 3's hourly
+// counts; replaceIps rewrites the address of rows already stored, and the
+// table holds none.
 const code = codeOnly(patched);
-if (/\.\s*insert\s*\(/.test(code)) fail(`${path} still writes event rows to the store`);
+const ownRange = (name) => {
+  const fn = exportedFunction(code, name);
+  return [fn.start, fn.end];
+};
+const inside = (i, ranges) => ranges.some(([a, b]) => i >= a && i < b);
+const flushRange = ownRange('flush');
+const recordRange = ownRange('recordEvent');
+for (const m of code.matchAll(/\.\s*insert\s*\(/g)) {
+  if (!inside(m.index, [flushRange])) fail(`${path} writes event rows outside flush`);
+}
 for (const m of code.matchAll(/\bbuffer\b/g)) {
+  if (inside(m.index, [flushRange, recordRange])) continue;
   const after = code.slice(m.index + m[0].length);
   const declared = /\blet\s+$/.test(code.slice(0, m.index)) && /^\s*=\s*\[\s*\]\s*;/.test(after);
   if (!declared && !/^\s*\.\s*length\b/.test(after)) {
@@ -202,8 +245,11 @@ const STORE_USES = new Set([
   'replaceIps',
   'setRetention',
 ]);
+const FLUSH_STORE_USES = new Set(['insert', 'ping', 'kind']);
 for (const m of code.matchAll(/\b(?:store|target)\s*\??\.\s*([\w$]+)/g)) {
-  if (!STORE_USES.has(m[1])) fail(`${path} uses the store's ${m[1]}, which has not been reviewed`);
+  if (STORE_USES.has(m[1])) continue;
+  if (FLUSH_STORE_USES.has(m[1]) && inside(m.index, [flushRange])) continue;
+  fail(`${path} uses the store's ${m[1]}, which has not been reviewed`);
 }
 
 // 3. No other module writes to a store directly: every event goes through
@@ -409,7 +455,32 @@ for (const name of ['reportError', 'sendErrorReports']) {
   if (!guarded) fail(`${name} in src/error-reports.js no longer checks enabled() first`);
 }
 
+// 8. Whole-pixel text on other desktops (capjs-core 0.1.25). The automated-
+// browser check geometry_quantized blocks a browser whose test string measures
+// a whole number of pixels in every font, unless the text is expected to be
+// hinted: a Linux or ChromeOS user agent, or Chromium on Windows. Haiku and the
+// BSDs hint text too, but their user agents (X11; Haiku / X11; FreeBSD ...) do
+// not say Linux, so a real browser there is refused as automated. The excuse
+// is widened to any X11 or Haiku user agent. A bot gains nothing: it could
+// already claim Linux for the same excuse. Not a privacy change; it lives here
+// because this is the one place the image is patched.
+const detectPath = `${core}/detect.js`;
+const detect = readFileSync(detectPath, 'utf8');
+const hinted = [...codeOnly(detect).matchAll(/\bconst\s+hintedText\s*=/g)];
+if (hinted.length !== 1) fail(`${detectPath} no longer has one hintedText rule`);
+const hintedEnd = codeOnly(detect).indexOf(';', hinted[0].index);
+const hintedRule = detect.slice(hinted[0].index, hintedEnd);
+const LINUX_TEST = '/\\bLinux\\b/.test(ua)';
+if (hintedRule.split(LINUX_TEST).length !== 2) {
+  fail(`${detectPath}: the hintedText rule no longer tests the user agent for Linux once`);
+}
+const detectPatched =
+  detect.slice(0, hinted[0].index) +
+  hintedRule.replace(LINUX_TEST, '/\\b(?:Linux|X11|Haiku)\\b/.test(ua)') +
+  detect.slice(hintedEnd);
+
 writeFileSync(path, patched);
 writeFileSync('src/events/context.js', context);
 writeFileSync(policyPath, policyPatched);
 writeFileSync(signalsPath, `export const SIGNALS = ${JSON.stringify(trimmed)};\n`);
+writeFileSync(detectPath, detectPatched);

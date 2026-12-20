@@ -19,6 +19,7 @@ services:
     environment:
       CADDY_SCHEME: http
       SITE_ADDRESS: ':80'
+      CADDY_TRUST_CF_HEADER: ${CADDY_TRUST_CF_HEADER:-}
     ports:
       - '127.0.0.1:${FCP_CAP_TEST_PORT:-18340}:80'
     volumes:
