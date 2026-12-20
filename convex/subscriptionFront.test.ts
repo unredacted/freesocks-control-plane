@@ -1167,20 +1167,21 @@ describe('getAccountView subscription URL', () => {
     });
   });
 
-  test('exposes the raw backend url + the opaque subToken (SPA builds the fronted URL)', async () => {
+  test('hands out the opaque subToken and never the raw backend url beside it', async () => {
     const t = convexTest(schema, modules);
     const { userId } = await seedSub(t);
     const view = await t.action(internal.account.getAccountView, {
       userId,
       includeSubscriptionCredentials: true,
     });
-    // The server returns the RAW backend URL; the SPA fronts it from subToken +
-    // its own origin (subscriptionDisplayUrl), so there's no PUBLIC_BASE_URL dep.
-    expect(view?.subscription?.url).toBe('https://panel.internal/sub/short-1');
+    // The SPA fronts the key from subToken + its own origin
+    // (subscriptionDisplayUrl). The raw URL names the panel's own origin and
+    // its body every node of the group, so it stays home.
     expect(view?.subscription?.subToken).toBe('tok_abc');
+    expect(view?.subscription).toMatchObject({ url: '', shortUuid: '' });
   });
 
-  test('subToken is null for a legacy subscription issued before the token existed', async () => {
+  test('a legacy subscription issued before the token existed keeps its raw url', async () => {
     const t = convexTest(schema, modules);
     const { userId } = await seedSub(t, { subToken: undefined });
     const view = await t.action(internal.account.getAccountView, {
@@ -1188,11 +1189,13 @@ describe('getAccountView subscription URL', () => {
       includeSubscriptionCredentials: true,
     });
     expect(view?.subscription?.subToken).toBeNull();
+    expect(view?.subscription?.url).toBe('https://panel.internal/sub/short-1');
   });
 
   test('a node-scoped edge-required binding keeps the raw URL and its short id from keys that may land there', async () => {
     const t = convexTest(schema, modules);
-    const { userId, subId } = await seedSub(t);
+    // A legacy key with no token: a tokened key never shows its raw URL at all.
+    const { userId, subId } = await seedSub(t, { subToken: undefined });
     await t.run(async (ctx) => {
       const sub = (await ctx.db.get(subId))!;
       await ctx.db.insert('edgeDeliveryBindings', {
@@ -1212,7 +1215,7 @@ describe('getAccountView subscription URL', () => {
       }))!;
     // Not pinned yet: the key may land on the bound node.
     let view = await urlOf();
-    expect(view.subscription).toMatchObject({ url: '', shortUuid: '', subToken: 'tok_abc' });
+    expect(view.subscription).toMatchObject({ url: '', shortUuid: '', subToken: null });
     // Pinned to the bound node: withheld; to another node: handed out.
     await t.run((ctx) => ctx.db.patch(subId, { pinnedNode: 'node-a' }));
     view = await urlOf();

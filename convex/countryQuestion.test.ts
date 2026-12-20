@@ -472,7 +472,8 @@ describe('sealing posture (FS_HPKE_REQUIRED) on the routes that may carry a coun
       respEphPriv: ok.prep.respEphPriv!,
       wire: await ok.res.json(),
     })) as { subscriptionUrl: string };
-    expect(opened.subscriptionUrl).toBeTruthy();
+    // The answer opened (a tokened key's raw URL is always blank).
+    expect(opened).toHaveProperty('subscriptionUrl', '');
     for (const [path, body] of [
       [REGEN, { confirm: true, region: 'IR' }],
       [MIRROR, { countryCode: 'IR' }],

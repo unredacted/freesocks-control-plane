@@ -19,7 +19,10 @@ accidentally regress it).
 - **No user IP is ever stored — not even hashed.** Every path that needs to
   bucket by IP (the per-(IP,day) free-account cap, login throttle, WebAuthn
   throttle, the fronted-subscription throttle) runs it through `ipHashSubject`
-  (`convex/lib/http.ts`): `HMAC-SHA256(IP_HASH_SALT, ip)` — and that digest lives
+  (`convex/lib/http.ts`, via `convex/lib/ipBucket.ts`): `HMAC-SHA256(IP_HASH_SALT, bucket)`,
+  where the bucket is an IPv4 address itself and an IPv6 address's /64 (its /56 for the
+  free-account cap), so a client cannot get a fresh bucket by rotating through its own
+  IPv6 block — and that digest lives
   **only in an ephemeral, auto-expiring `rateLimits` counter** (swept by a daily
   cron), never in a durable row. It **fails closed** (a missing `IP_HASH_SALT`
   throws rather than using the plaintext IP), and `IP_HASH_SALT` is a
@@ -639,7 +642,10 @@ Freedom XHTTP`, `profile-title`, `docs/backends.md`).
   before a rename never brings back the old names (a relabelled body relabels to itself).
 - **Only the fronted URL is handed out.** The backend's own subscription URL serves the
   backend's names; members are given FCP's `/api/v1/sub/<token>` URL instead (issuance mints
-  the token for every key), so the rename covers every key's normal path. The fronted route
+  the token for every key), so the rename covers every key's normal path. A key with a token
+  never carries its raw URL or short id in the account view or an issue/switch answer (both
+  are blank): the raw URL names the panel's own origin, and its body lists every node of the
+  group. The fronted route
   never passes on the backend's `profile-web-page-url` header either: it is that same raw
   backend URL. Of the backend's headers only the traffic counters
   (`subscription-userinfo`) and the update interval reach the app.
