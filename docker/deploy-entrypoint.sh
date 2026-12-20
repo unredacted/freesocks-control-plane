@@ -25,6 +25,26 @@ set_deployment_env() {
 is_auto_gen() {
   case " ${AUTO_GEN_SECRETS} " in *" $1 "*) return 0 ;; *) return 1 ;; esac
 }
+# Run a function, retrying when it fails. The counter reconciles page through a
+# traffic-scaled table while live sign-ups bump the same counter row, so on a
+# busy deployment a page can lose every write-conflict retry and fail the whole
+# run; a fresh run starts over and usually passes. Only for idempotent functions.
+# Attempts and the first wait come from DEPLOY_RETRY_ATTEMPTS (default 3) and
+# DEPLOY_RETRY_WAIT (seconds, default 15, doubling).
+run_with_retry() {
+  local fn="$1" args="$2"
+  local attempts="${DEPLOY_RETRY_ATTEMPTS:-3}" wait="${DEPLOY_RETRY_WAIT:-15}" n=1
+  until bunx convex run "${fn}" "${args}"; do
+    if [ "${n}" -ge "${attempts}" ]; then
+      echo "[deploy] ERROR: ${fn} failed ${attempts} times" >&2
+      return 1
+    fi
+    echo "[deploy]   ${fn} failed (attempt ${n} of ${attempts}); retrying in ${wait}s" >&2
+    sleep "${wait}"
+    n=$((n + 1))
+    wait=$((wait * 2))
+  done
+}
 
 echo "[deploy] reading admin key from ${KEY_FILE}"
 admin_key=""
@@ -198,11 +218,11 @@ bunx convex run seed:seedCutover '{}'
 # Recompute the user-status counter (feeds /admin/status) so it starts consistent.
 # Idempotent; also self-healed by a daily cron.
 echo "[deploy] reconciling the user-status counter"
-bunx convex run userStats:reconcileUserCounts '{}'
+run_with_retry userStats:reconcileUserCounts '{}'
 # Same for the session counter (statusSummary's PoP readiness tally): builds the
 # row from nothing on the first deploy that ships it, self-heals after.
 echo "[deploy] reconciling the session counter"
-bunx convex run userStats:reconcileSessionCounts '{}'
+run_with_retry userStats:reconcileSessionCounts '{}'
 # The mirror sync ledger: give every mirror without ledger rows its rows (on
 # every deploy: idempotent, nothing uploaded; a rollback may have added some),
 # so the mirror passes, which page the ledger, reach every mirror.
