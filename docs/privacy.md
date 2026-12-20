@@ -339,10 +339,11 @@ account.
 - The dashboard's statistics come from per-request event rows, and the overlay
   decides what a row may hold (`fcpEvent` in `docker/cap/context.mjs`): the
   hour, the site key, type, outcome and reason, the checks that failed
-  (`flags`, e.g. `geometry_quantized`), the country code, browser and OS
-  families and the platform (phone, tablet, desktop), and the solve time
-  rounded to 100 ms. Everything else Cap gathers is dropped before the row is
-  buffered: address, network (ASN), city and coordinates, the full user agent,
+  (`flags`, e.g. `geometry_quantized`), the country code, the network number
+  (ASN, kept to line up with future flow statistics), browser and OS families
+  and the platform (phone, tablet, desktop), and the solve time rounded to
+  100 ms. Everything else Cap gathers is dropped before the row is buffered:
+  address, network name, city and coordinates, the full user agent,
   language, time zone, device fingerprint, token, account, origin and path.
   Upstream's `ipMode=none` alone is insufficient: it still stores UA,
   language, visitor fingerprints and exact times. The time is the hour, not
@@ -367,14 +368,18 @@ account.
   check; only the resulting flags stay with the token.
 - Request context uses only the **compose peer** (Caddy) for shared rate limits.
   It ignores IP/geo headers and performs no geo lookup or visitor fingerprint
-  derivation, regardless of dashboard settings. The one exception is the
-  country: Caddy sets `X-FCP-Country` itself (overwriting any a client sent),
-  from Cloudflare's `CF-IPCountry`, and only when `CADDY_TRUST_CF_HEADER=true`
-  declares a real Cloudflare edge; otherwise it is empty. Cap never sees the
-  visitor's address, so it cannot look one up. UA and request headers are
-  available only in memory for protection/signature checks. Visitor matching,
-  ASN rules and per-visitor velocity are unavailable in this deployment;
-  country rules work only where the country is passed.
+  derivation, regardless of dashboard settings. The exceptions are the country
+  and the ASN: Caddy sets `X-FCP-Country` and `X-FCP-ASN` itself (overwriting
+  any a client sent), from Cloudflare's `CF-IPCountry` and from
+  `X-Visitor-ASN`, and only when `CADDY_TRUST_CF_HEADER=true` declares a real
+  Cloudflare edge; otherwise both are empty. Cloudflare sends no ASN by
+  default: a request-header transform rule must set `X-Visitor-ASN` to
+  `ip.src.asnum`. Without that rule, a trusted deployment would pass on an
+  `X-Visitor-ASN` a client sent itself. Cap never sees the visitor's address,
+  so it cannot look either up. UA and request headers are available only in
+  memory for protection/signature checks. Visitor matching and per-visitor
+  velocity are unavailable in this deployment; country and ASN rules work
+  only where those are passed.
 - `DISABLE_ERROR_LOGGING` was removed upstream. The overlay installs fixed log
   messages before loading Cap, suppressing arbitrary arguments and exception
   details. Fatal/startup failures still exit nonzero. `CAP_DISABLE_ERROR_LOGGING`
@@ -391,7 +396,7 @@ account.
   The replacement context returns it empty, so every visitor shares one
   velocity bucket, as with the visitor fingerprint before it.
 - Caddy strips client IP/geo headers on `/cap` (passing only the vouched
-  country code above), discards access logs and removes
+  country code and ASN above), discards access logs and removes
   the entire `request` object from runtime logs, including proxy failures.
 - Valkey retains keys/settings, sessions and expiring challenge/token/rate-limit
   state. It receives no real client IPs or visitor fingerprints. The integration

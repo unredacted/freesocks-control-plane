@@ -1,9 +1,10 @@
 // Installed as src/events/context.js in the pinned image. The public proxy's
 // socket address remains the shared rate-limit bucket; forwarding and geo
-// headers are never consulted, even if a dashboard setting changes. The one
-// exception is X-FCP-Country: a two-letter country code that our Caddy sets
-// itself (overwriting anything a client sent) and fills only when the
-// operator trusts a Cloudflare edge (CADDY_TRUST_CF_HEADER=true).
+// headers are never consulted, even if a dashboard setting changes. The
+// exceptions are X-FCP-Country (a two-letter country code) and X-FCP-ASN (the
+// visitor's network number), which our Caddy sets itself (overwriting anything
+// a client sent) and fills only when the operator trusts a Cloudflare edge
+// (CADDY_TRUST_CF_HEADER=true).
 import { socketIp } from '#platform';
 import { unmapIpv4 } from '../policy/address.js';
 
@@ -43,6 +44,15 @@ const countryCode = (value) => {
   return COUNTRY.test(v) && v !== 'XX' ? v : '';
 };
 
+// An autonomous system number: 1 to 4294967295, else 0 (unknown).
+const asnNumber = (value) => {
+  const v =
+    typeof value === 'string' ? value.trim() : typeof value === 'number' ? String(value) : '';
+  if (!/^\d{1,10}$/.test(v)) return 0;
+  const n = Number(v);
+  return n >= 1 && n <= 4294967295 ? n : 0;
+};
+
 export async function requestContext(request, server) {
   return {
     ip: getClientIp(request, server) || '',
@@ -52,6 +62,7 @@ export async function requestContext(request, server) {
     headers: request.headers,
     ...blank,
     country: countryCode(request.headers.get('x-fcp-country')),
+    asn: asnNumber(request.headers.get('x-fcp-asn')),
   };
 }
 
@@ -98,9 +109,10 @@ export function parseUA(ua) {
 
 // The one shape a stored event may have (patch.mjs (1) puts every event
 // through it before Cap buffers it). Kept: the hour, what happened and why,
-// the checks that failed, country, and browser/OS families. Dropped: address,
-// network, city, coordinates, full user agent, language, time zone, device
-// fingerprint, token, account, origin, path. The hour, not the millisecond,
+// the checks that failed, country, network number (ASN), and browser/OS
+// families. Dropped: address, network name, city, coordinates, full user
+// agent, language, time zone, device fingerprint, token, account, origin,
+// path. The hour, not the millisecond,
 // so a row cannot be matched to the account FCP created at that moment; the
 // id is random (Cap's uuidv7 carries the time).
 const HOUR = 3_600_000;
@@ -117,6 +129,7 @@ export function fcpEvent(raw, now = Date.now()) {
     reason: word(raw?.reason),
     flags: Array.isArray(raw?.flags) ? raw.flags.map(word).filter(Boolean) : [],
     country: countryCode(raw?.country),
+    asn: asnNumber(raw?.asn),
     ...parseUA(raw?.ua),
     solve_ms:
       raw?.solve_ms == null || raw.solve_ms === '' || !Number.isFinite(solve)

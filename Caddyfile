@@ -189,16 +189,21 @@
 			-X-Powered-By
 		}
 		uri strip_prefix /cap
-		# Cap's statistics keep a country code and nothing finer (docs/privacy.md
-		# §3). It reaches Cap only as X-FCP-Country, which Caddy always sets
-		# itself (a client-sent one is overwritten) from Cloudflare's
-		# CF-IPCountry, and only when CADDY_TRUST_CF_HEADER=true says a real
+		# Cap's statistics keep a country code and a network number (ASN), and
+		# nothing finer (docs/privacy.md §3). They reach Cap only as
+		# X-FCP-Country and X-FCP-ASN, which Caddy always sets itself (a
+		# client-sent one is overwritten) from Cloudflare's CF-IPCountry and from
+		# X-Visitor-ASN (a Cloudflare request-header transform rule sets it to
+		# ip.src.asnum), and only when CADDY_TRUST_CF_HEADER=true says a real
 		# Cloudflare edge fronts this host (same rule as the /api block below).
-		# Otherwise the header is stripped first and the country stays empty.
+		# Otherwise both edge headers are stripped first and the fields stay empty.
 		@capUntrustedCfHeader `{env.CADDY_TRUST_CF_HEADER} != "true"`
 		request_header @capUntrustedCfHeader -CF-IPCountry
+		request_header @capUntrustedCfHeader -X-Visitor-ASN
 		reverse_proxy cap:3000 {
 			header_up X-FCP-Country {http.request.header.CF-IPCountry}
+			header_up X-FCP-ASN {http.request.header.X-Visitor-ASN}
+			header_up -X-Visitor-ASN
 			# Symmetry with the backend proxy: strip any client-supplied
 			# CF-Connecting-IP so a request hitting Caddy directly can't hand Cap a
 			# spoofed client IP. Cap rate-limits on the compose peer (Caddy) by
