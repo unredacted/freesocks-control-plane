@@ -331,7 +331,8 @@ account.
   `bun run test:integration:cap` then checks the result against real traffic
   (event rows hold only the kept fields, on the hour, with no sentinel address,
   user agent or account in them; no listener call; no visitor data in Valkey;
-  no device trait among the signals a solving browser posts). A build failure there means reviewing the new
+  no device-trait collector in the signal script a solving browser is sent).
+  A build failure there means reviewing the new
   upstream code and adjusting the overlay, never loosening the check to pass.
 - The same build carries one compatibility fix that is not about privacy. Cap's
   automated-browser check `geometry_quantized` excuses text measured in whole
@@ -365,10 +366,16 @@ account.
   one and removes the device traits (installed fonts, graphics limits, math
   results, languages, time zone, memory, CPU count and the like), which the
   server would join into a device fingerprint. They are neither collected nor
-  posted, so the server derives no fingerprint. The older automated-browser
-  probe is unchanged: it still posts browser properties (among them the
-  graphics renderer and the time zone), which are compared in memory for that
-  check; only the resulting flags stay with the token.
+  posted, so the server derives no fingerprint. Cap 4.1.2 added two signals,
+  both kept: `pluginIntegrity` posts the names of the plugin-list tests that
+  failed (none in a real browser), and `requestInitReads` posts the
+  `new Request()` option names the browser reads, which are the same for
+  everyone on one browser version. Neither feeds the fingerprint. The older
+  automated-browser probe is unchanged: it still posts browser properties
+  (among them the graphics renderer and the time zone, and from Cap 4.1.2 a
+  hash of a drawn WebGL frame and, in Firefox, where the window sits on the
+  screen), which are compared in memory for that check; only the resulting
+  flags stay with the token.
 - Request context uses only the **compose peer** (Caddy) for shared rate limits.
   It ignores IP/geo headers and performs no geo lookup or visitor fingerprint
   derivation, regardless of dashboard settings. The exceptions are the country
@@ -393,7 +400,10 @@ account.
   The overlay's start script sets `CAP_UPDATE_CHECK=off` before Cap loads, so
   neither runs whatever the dashboard or an env file says, and the image build
   fails if either sender stops honouring that switch or another module names
-  the host.
+  the host. Cap 4.1.2's MCP server adds a `send_feedback` tool that asks the AI
+  agent using it to report anything about Cap, unasked, and posts the text,
+  the agent's user agent and the instance id to the same host without reading
+  that switch. The overlay replaces its sender with one that sends nothing.
 - Cap 4.1.1 hashes salt, address, user agent and language into a per-visitor
   id (`networkBrowser`, `nb`) for its velocity limits and account protection.
   The replacement context returns it empty, so every visitor shares one
