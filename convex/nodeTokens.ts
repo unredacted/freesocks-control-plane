@@ -45,20 +45,25 @@ export function withToken(
   return [...(ids ?? []).filter((t) => t !== tokenId), tokenId].slice(-NODE_TOKEN_IDS);
 }
 
-/** The token acts for this one node and nothing else: the register scope alone, one backend, one name. */
+/**
+ * The token acts for this one node and nothing else: the register scope alone,
+ * one backend, and names that are all this node's (its name, or one it had
+ * before a rename: a rename adds the new name to the token's boundary and keeps
+ * the old, lib/backend/nodeRename.ts).
+ */
 export function actsOnlyForNode(
   t: Doc<'apiTokens'>,
-  backendServerId: Id<'backendServers'>,
-  name: string,
+  node: Pick<Doc<'panelNodeIntents'>, 'backendServerId' | 'name' | 'formerNames'>,
 ): boolean {
   const b = t.edgeRegistration;
+  const names = new Set([node.name, ...(node.formerNames ?? [])]);
   return (
     t.scopes.length === 1 &&
     t.scopes[0] === 'admin:edges:register' &&
     b?.backendServerIds.length === 1 &&
-    b.backendServerIds[0] === backendServerId &&
-    b.nodeNames?.length === 1 &&
-    b.nodeNames[0] === name
+    b.backendServerIds[0] === node.backendServerId &&
+    !!b.nodeNames?.length &&
+    b.nodeNames.every((n) => names.has(n))
   );
 }
 
@@ -79,7 +84,7 @@ export const renew = internalMutation({
     const intent = await ctx.db.get(a.intentId);
     if (!intent) return { ok: false, code: 'not_found' };
     const t = await ctx.db.get(a.tokenId);
-    if (!t || t.revokedAt || !actsOnlyForNode(t, intent.backendServerId, intent.name))
+    if (!t || t.revokedAt || !actsOnlyForNode(t, intent))
       return { ok: false, code: 'servers.token_not_renewable' };
     // Its successor is in use: whoever still holds this one should not.
     if (t.replacedAt !== undefined) return { ok: false, code: 'servers.token_replaced' };

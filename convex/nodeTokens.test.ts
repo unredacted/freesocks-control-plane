@@ -245,6 +245,24 @@ describe('renewing a node token', () => {
     expect(await s.tokens()).toHaveLength(3);
   });
 
+  test("a renamed node's token, which names its old and new names, still renews", async () => {
+    const s = await seed();
+    advance(31 * DAY);
+    // What a rename leaves (lib/backend/nodeRename.ts): the intent under its new
+    // name with the old one as a former name, the token naming both.
+    await s.t.run(async (ctx) => {
+      await ctx.db.patch(s.intentId, { formerNames: ['sin-direct-old'] });
+      await ctx.db.patch(s.node.id, {
+        edgeRegistration: { backendServerIds: [s.serverId], nodeNames: ['sin-direct-old', NODE] },
+      });
+    });
+    const res = await s.call(s.node.plaintext);
+    expect(res.status).toBe(200);
+    expect(((await res.json()) as Renewal).renewed).toBe(true);
+    const fresh = (await s.tokens()).find((r) => r._id !== s.node.id)!;
+    expect(fresh.edgeRegistration?.nodeNames).toEqual(['sin-direct-old', NODE]);
+  });
+
   test('an expired or revoked token is 401', async () => {
     const s = await seed();
     await s.t.run((ctx) => ctx.db.patch(s.node.id, { expiresAt: Date.now() + DAY }));

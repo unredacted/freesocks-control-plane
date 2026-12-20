@@ -2944,7 +2944,7 @@ export async function revokeNodeTokens(
       ids.add(t.renewedToId);
       queue.push(t.renewedToId);
     }
-    if (t.revokedAt || !actsOnlyForNode(t, intent.backendServerId, intent.name)) continue;
+    if (t.revokedAt || !actsOnlyForNode(t, intent)) continue;
     await ctx.db.patch(id, { revokedAt: now, updatedAt: now });
     revoked++;
   }

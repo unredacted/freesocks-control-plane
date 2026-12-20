@@ -1866,7 +1866,8 @@ dial them. (The management address may be private: panels reach nodes over a tai
 **A retired node's own tokens are revoked** when it reaches `retired`: every token its role
 reported with (kept on the node as `tokenIds`, the last 20, so a swept installer code does not
 hide one) and the tokens its installer codes were traded for, each only when it acts for this
-node alone (`admin:edges:register`, a boundary of this backend and this node name). The fleet
+node alone (`admin:edges:register`, a boundary of this backend and this node's names: its name
+and those it had before a rename, which a rename adds to the boundary). The fleet
 token and a token shared with other nodes are left alone. The count is in the
 `servers.node.retired` audit row (`tokensRevoked`). A token renewed from one of them
 (`renewedToId`, below) is revoked with it, even before the node reports with it.
@@ -1887,7 +1888,7 @@ role run calls `POST {slug}/nodes/by-name/{name}/token` with it, before any othe
   successor nobody holds, so at most one unused successor exists. Renewing a token already
   replaced is refused `409 servers.token_replaced`.
 - Only a token acting for this node alone renews (`admin:edges:register`, a boundary of this
-  backend and this name). The fleet token, a token for several nodes and a signed-in admin are
+  backend and this node's names, a renamed node's former names included). The fleet token, a token for several nodes and a signed-in admin are
   refused `403 servers.token_not_renewable`. An expired or revoked token is `401`: make a new
   install code.
 - The daily `nodeEnroll.sweep` deletes a replaced token 30 days after it was replaced.
