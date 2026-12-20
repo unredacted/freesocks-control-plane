@@ -184,7 +184,10 @@
   }
 
   // --- the backend switches
-  async function setPanel(key: 'manage.observe' | 'manage.enabled', on: boolean): Promise<void> {
+  async function setPanel(
+    key: 'manage.observe' | 'manage.enabled' | 'nodes.fleetToken',
+    on: boolean,
+  ): Promise<void> {
     saving.add(key);
     failures[key] = null;
     try {
@@ -194,9 +197,13 @@
           ? on
             ? 'Backends are read every ten minutes.'
             : 'Backends are no longer read on a schedule.'
-          : on
-            ? 'Changes from here are on.'
-            : 'Changes from here are off.',
+          : key === 'nodes.fleetToken'
+            ? on
+              ? 'The node role token acts for every node again.'
+              : 'Each node now needs its own token.'
+            : on
+              ? 'Changes from here are on.'
+              : 'Changes from here are off.',
       );
     } catch (e) {
       failures[key] = serverErrorWords(codeOf(e));
@@ -392,7 +399,7 @@
     </p>
   {:else if r.kind === 'spend' && spend.atCap.length > 0}
     <p class="text-warning m-0">At its limit: {spend.atCap.join(', ')}.</p>
-  {:else if r.kind === 'panel' && servers.data && !(r.key === 'manage.observe' ? observable : writable)}
+  {:else if r.kind === 'panel' && r.key !== 'nodes.fleetToken' && servers.data && !(r.key === 'manage.observe' ? observable : writable)}
     <p class="text-muted-foreground m-0">
       {r.key === 'manage.observe'
         ? 'No backend here can be read yet.'

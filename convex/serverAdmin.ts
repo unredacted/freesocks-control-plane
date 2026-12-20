@@ -45,6 +45,12 @@ export const manageEnabled = internalQuery({
   handler: async (ctx) => (await resolveServerConfig(ctx.db)).manage.enabled,
 });
 
+/** Whether the fleet token (`admin:servers:write`) may act for every node (lib/serverConfig.ts). */
+export const fleetTokenActsForNodes = internalQuery({
+  args: {},
+  handler: async (ctx) => (await resolveServerConfig(ctx.db)).nodes.fleetToken,
+});
+
 export const configView = internalQuery({
   args: {},
   handler: async (ctx) => ({ config: flattenServerConfig(await resolveServerConfig(ctx.db)) }),

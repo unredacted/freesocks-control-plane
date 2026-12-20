@@ -631,7 +631,11 @@ describe('/api/v1/admin/servers', () => {
     await insertPanelServer(t, { slug: 'outline-a', backend: 'outline' });
     await call('POST', 'panel-a/refresh');
     const s = ServerSummary.parse(await (await call('GET', 'summary')).json());
-    expect(s.config).toEqual({ 'manage.enabled': false, 'manage.observe': false });
+    expect(s.config).toEqual({
+      'manage.enabled': false,
+      'manage.observe': false,
+      'nodes.fleetToken': true,
+    });
     expect(s.instances.map((i) => [i.slug, i.observable, i.ok])).toEqual([
       ['outline-a', false, null],
       ['panel-a', true, true],
@@ -820,5 +824,35 @@ describe('/api/v1/admin/servers', () => {
     await notEnrolled(await as(inside, 'GET', path));
     // The fleet token's write scope is still not `manage`: no backend write outside its routes.
     expect((await as(fleet, 'POST', 'panel-a/hosts', {})).status).toBe(401);
+  });
+
+  test('with nodes.fleetToken off the fleet token acts for no node; a node token still does', async () => {
+    const { t, serverId } = await seed();
+    const as = (tok: string, method: string, path: string, body?: unknown) =>
+      t.fetch(`/api/v1/admin/servers/${path}`, {
+        method,
+        headers: { 'content-type': 'application/json', authorization: `Bearer ${tok}` },
+        body: body === undefined ? undefined : JSON.stringify(body),
+      });
+    const path = 'panel-a/nodes/by-name/node-one';
+    await t.mutation(internal.serverAdmin.patchConfig, { patch: { 'nodes.fleetToken': false } });
+    const fleet = await token(t, ['admin:servers:read', 'admin:servers:write']);
+    for (const [method, sub] of [
+      ['GET', ''],
+      ['PUT', ''],
+      ['POST', '/bootstrap'],
+    ] as const) {
+      const res = await as(fleet, method, `${path}${sub}`, method === 'GET' ? undefined : {});
+      expect(res.status, `${method} ${sub}`).toBe(403);
+      expect(await res.json()).toMatchObject({ error: { code: 'servers.registration_boundary' } });
+    }
+    const node = await token(t, ['admin:edges:register'], {
+      backendServerIds: [serverId],
+      nodeNames: ['node-one'],
+    });
+    expect((await as(node, 'GET', path)).status).toBe(404); // past the boundary: not enrolled
+    // Turned back on, the fleet token is unbounded again.
+    await t.mutation(internal.serverAdmin.patchConfig, { patch: { 'nodes.fleetToken': true } });
+    expect((await as(fleet, 'GET', path)).status).toBe(404);
   });
 });
