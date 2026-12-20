@@ -204,6 +204,17 @@ and stamps `lastHealthOkAt` + rtt (+ key count for types that report one, i.e. O
 Remnawave instances it also refreshes the `remnawaveNodeStats` node-load cache (via the
 provider's `getNodeStats`) that feeds issuance-time node placement (see "Node placement").
 
+**Redirects and body size** (`convex/lib/backends/backendFetch.ts`): every call to a backend
+(panel API, the key's subscription URL, the health probe, an Outline management API) is made
+with `redirect: 'manual'`, so a 3xx is an error like any other non-2xx and is never followed:
+the panel bearer token goes to the panel and nowhere else, and a subscription body that can
+reach a member unchanged comes from the backend itself. Answers are read with a cap (12 MiB for
+an API answer, 8 MiB for a subscription body, 64 KiB on an error path) and refused past it. A
+panel that answers its API or subscription URL with a redirect (an `http://` base URL behind an
+HTTPS redirect, say) shows as unhealthy: store the URL it redirects to. The address rule
+(`checkInfraUrl`) still judges the literal host when a URL is saved; V8 cannot resolve names, so
+a name that resolves to a private address is not refused here.
+
 **Bootstrapping Remnawave from env**: the cutover seed (`seed:seedCutover`) creates the first
 Remnawave instance from `REMNAWAVE_BASE_URL` / `REMNAWAVE_API_TOKEN` if they are set, as a one-time
 bridge. After that, instances are DB-managed and the env vars can be removed. A fresh install can

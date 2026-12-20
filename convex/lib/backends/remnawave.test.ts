@@ -599,12 +599,50 @@ describe('remnawaveFetchSubscription', () => {
     const noCt = {
       ok: true,
       status: 200,
-      text: async () => 'payload',
+      body: new Response('payload').body,
       headers: { get: () => null },
     } as unknown as Response;
     mockFetch(() => noCt);
     const out = await remnawaveFetchSubscription(cfg, 'short123');
     expect(out).toEqual({ content: 'payload', contentType: 'text/plain', headers: {} });
+  });
+});
+
+describe('never following a redirect, never buffering a huge answer', () => {
+  test('a redirect on the subscription URL is an error, and the redirect is not followed', async () => {
+    let fetches = 0;
+    let redirectMode: RequestRedirect | undefined;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (_input: string | URL, init: RequestInit = {}) => {
+        fetches++;
+        redirectMode = init.redirect;
+        return new Response(null, {
+          status: 302,
+          headers: { location: 'http://169.254.169.254/latest/user-data' },
+        });
+      }),
+    );
+    await expect(remnawaveFetchSubscription(cfg, 'short123')).rejects.toThrow(/302/);
+    expect(fetches).toBe(1);
+    expect(redirectMode).toBe('manual');
+  });
+
+  test('a redirect on an API call is an error, and the bearer token goes nowhere else', async () => {
+    mockFetch(() => new Response(null, { status: 307, headers: { location: 'https://x.test/' } }));
+    await expect(remnawaveHealth(cfg)).rejects.toThrow(/307/);
+    expect(calls).toHaveLength(1);
+  });
+
+  test('an oversized subscription body is refused', async () => {
+    mockFetch(
+      () =>
+        new Response('x', {
+          status: 200,
+          headers: { 'content-length': String(64 * 1024 * 1024) },
+        }),
+    );
+    await expect(remnawaveFetchSubscription(cfg, 'short123')).rejects.toThrow(/oversized/);
   });
 });
 

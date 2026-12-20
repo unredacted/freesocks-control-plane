@@ -56,6 +56,7 @@ import {
 import { mirrorFormatPath, mirrorObjectPaths } from '../src/shared/mirrorFormats';
 import { inLanes } from './lib/lanes';
 import { fetchSubscriptionContentIn } from './backends';
+import { checkInfraUrl } from './lib/urlSafety';
 
 /** The body a mirror holds when its place is edge-required and nothing can render. */
 export const MIRROR_UNAVAILABLE_STUB =
@@ -1037,6 +1038,22 @@ export const deleteMirrors = internalAction({
  * object is deleted again. The secret is never echoed back or put in the error
  * (the SDK error name/message carries no credential).
  */
+/**
+ * What a failed test says: the storage service's own refusal (its error name
+ * and HTTP status), or one fixed sentence when nothing answered. A network
+ * error's text (refused, reset, timed out, the address and port) would make
+ * the test a way to map what FCP can reach.
+ */
+export function s3TestFailure(err: unknown): string {
+  const status = (err as { $metadata?: { httpStatusCode?: unknown } } | null)?.$metadata
+    ?.httpStatusCode;
+  if (typeof status === 'number' && err instanceof Error) {
+    const name = /^[A-Za-z][A-Za-z0-9.]{0,63}$/.test(err.name) ? err.name : 'Error';
+    return `The storage service refused the test (${name}, HTTP ${status})`;
+  }
+  return 'Could not reach the storage service at that endpoint';
+}
+
 export const testProviderConnection = internalAction({
   args: {
     endpoint: v.string(),
@@ -1060,6 +1077,11 @@ export const testProviderConnection = internalAction({
     if (!a.endpoint || !a.bucket || !a.accessKeyId || !a.secretAccessKey) {
       return { ok: false, error: 'endpoint, bucket, access key ID and secret are all required' };
     }
+    // The same address rule a saved provider's endpoint must pass
+    // (mirrorProviders.checkProviderUrls): the test must not reach what saving
+    // would refuse.
+    const ep = checkInfraUrl(a.endpoint);
+    if (!ep.ok) return { ok: false, error: `The endpoint ${ep.reason}` };
     const provider: S3Provider = {
       name: '__test__',
       endpoint: a.endpoint,
@@ -1074,8 +1096,7 @@ export const testProviderConnection = internalAction({
     try {
       await s3Send(provider, { kind: 'put', key, body, contentType: 'text/plain' });
     } catch (err) {
-      const msg = err instanceof Error ? `${err.name}: ${err.message}` : 'connection failed';
-      return { ok: false, error: msg.slice(0, 200) };
+      return { ok: false, error: s3TestFailure(err) };
     }
     let publicRead: 'ok' | 'unreadable' | 'mismatch' | null = null;
     // A mirror URL is a capability: a bucket that lists its objects to anyone
