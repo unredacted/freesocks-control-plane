@@ -497,6 +497,35 @@ reappear and the check above stops reading 0; fall back to `RUST_LOG=warn`
 (loses info-level operational detail but guarantees no request lines).
 `convex/deployPins.test.ts` fails if the compose default drops either directive.
 
+**The function log is a second place, and `RUST_LOG` does not reach it.** Convex
+keeps a function log in the backend's memory, which feeds the dashboard's Logs
+page, `convex logs` (admin key) and any configured log stream. It names each
+line of an HTTP action after the action's route, but lines written while the
+action runs use the **raw request path**: every `console.*` line, and the
+`[INFO] Client disconnected` line Convex adds when the connection closes before
+the function ends (the answer's head already sent; with no answer yet, the
+completion itself records the error, under the same raw path). A disconnect
+line for `/api/v1/sub/<subToken>` therefore named the member's token. Tested on
+beta at the pinned backend (754b5821; `route_for_failure()` in
+`crates/application/src/application_function_runner/http_routing.rs` and
+`crates/udf/src/action_outcome.rs`).
+
+So the token never reaches the backend in the path. The Caddyfile (`handle @api`)
+copies the last segment of `/api/v1/sub/<subToken>` into `X-FCP-Sub-Token`,
+dropping any client-sent copy first, and rewrites the path to `/api/v1/sub/-`
+(the query string is kept). The route reads the header first and the path only
+as a fallback, for a local `convex dev` with no Caddy in front
+(`convex/lib/subTokenRequest.ts`). Apps keep requesting the same URL. The
+order (drop, set, rewrite) sits inside a `route` block because Caddy's default
+directive order runs `rewrite` before `request_header`. Guarded by
+`convex/deployPins.test.ts` (the Caddyfile lines and their order) and
+`tests/caddy-subscription-csp.sh` (what the backend receives, run by CI against
+the deployed Caddy).
+
+Not moved, and lower stakes: `/api/v1/billing/order/<ref>`, where the ref is
+the capability only for an anonymous donation order's status, and the admin
+routes that name a record id behind an admin session.
+
 ## 5. Proxy data plane (Remnawave backend + Xray nodes)
 
 The nodes carry the actual user traffic, so this is where a client's source IP is

@@ -6,6 +6,9 @@ cat > Caddyfile <<'CADDY'
 import /etc/caddy/Caddyfile
 
 http://:3211 {
+	# What the backend received, for the token-out-of-the-path checks below.
+	header X-Seen-Uri "{uri}"
+	header X-Seen-Token "{header.X-FCP-Sub-Token}"
 	header Content-Security-Policy "sandbox; default-src 'none'"
 	header Content-Type "text/html"
 	header ETag `"fixture"`
@@ -42,3 +45,22 @@ policies | grep -q "'nonce-"
 fetch -H 'If-None-Match: "fixture"' "$url/api/v1/sub/fixture"
 grep -Eq '^HTTP/1\.[01] 304 ' headers
 policies | grep -Fxq "sandbox; default-src 'none'"
+
+# The subscription token leaves the path: the backend sees /api/v1/sub/- and the
+# token in X-FCP-Sub-Token (Convex names log lines after the raw path;
+# docs/privacy.md §4). The query string survives the rewrite; a client-sent
+# header is replaced, and dropped on every other route.
+seen() {
+	sed -n "s/^$1: //p" headers | tr -d '\r'
+}
+tok=0123456789abcdef0123456789abcdef
+fetch -H 'X-FCP-Sub-Token: forged' "$url/api/v1/sub/$tok?flag=1"
+test "$(seen X-Seen-Uri)" = '/api/v1/sub/-?flag=1'
+test "$(seen X-Seen-Token)" = "$tok"
+fetch "$url/api/v1/sub/$tok/"
+test "$(seen X-Seen-Uri)" = '/api/v1/sub/-'
+test "$(seen X-Seen-Token)" = "$tok"
+fetch -H 'X-FCP-Sub-Token: forged' "$url/api/v1/account/me"
+test "$(seen X-Seen-Uri)" = '/api/v1/account/me'
+test -z "$(seen X-Seen-Token)"
+echo 'caddy subscription checks: OK'

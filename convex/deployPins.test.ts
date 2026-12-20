@@ -884,3 +884,33 @@ describe('the Caddy request-body cap', () => {
     expect(capBytes).toBeLessThanOrEqual(4_000_000);
   });
 });
+
+describe('the subscription token never reaches the backend in the path', () => {
+  // Convex names an HTTP action's log lines (console output, "Client
+  // disconnected") after the RAW request path, so /api/v1/sub/<subToken> would
+  // put the token in the function log. Caddy moves it to a header first.
+  // docs/privacy.md §4; the runtime check is tests/caddy-subscription-csp.sh.
+  test('Caddy strips, sets and rewrites, in that order, before the backend proxy', async () => {
+    const caddy = read('../Caddyfile');
+    const api = caddy.slice(caddy.indexOf('handle @api {'));
+    const { SUB_TOKEN_HEADER, SUB_TOKEN_PLACEHOLDER } = await import('./lib/subTokenRequest');
+    // Header names are case-insensitive, so the lines compare that way too.
+    const lines = api.split('\n').map((l) => l.trim());
+    const at = (needle: string) => {
+      const i = lines.findIndex((l) => l.toLowerCase() === needle.toLowerCase());
+      expect(i, `Caddyfile @api block should contain: ${needle}`).toBeGreaterThanOrEqual(0);
+      return i;
+    };
+    const matcher = at('@subToken path_regexp subToken ^/api/v1/sub/([^/]+)/?$');
+    const route = at('route {');
+    const strip = at(`request_header -${SUB_TOKEN_HEADER}`);
+    const set = at(`request_header @subToken ${SUB_TOKEN_HEADER} {re.subToken.1}`);
+    const rewrite = at(`rewrite @subToken /api/v1/sub/${SUB_TOKEN_PLACEHOLDER}`);
+    const proxy = at('reverse_proxy backend:3211 {');
+    expect(matcher).toBeLessThan(route);
+    expect(route).toBeLessThan(strip);
+    expect(strip).toBeLessThan(set);
+    expect(set).toBeLessThan(rewrite);
+    expect(rewrite).toBeLessThan(proxy);
+  });
+});

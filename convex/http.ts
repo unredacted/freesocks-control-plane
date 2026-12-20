@@ -71,6 +71,7 @@ import { readLiveEpoch } from './lib/hpkeServer';
 import { POP_ALG_FIELD, POP_PUBKEY_FIELD } from '../src/shared/crypto/pop';
 import { isBackendId, type BackendId } from './lib/backendIds';
 import { throttleFailOpen } from './lib/throttleFailOpen';
+import { subTokenOf } from './lib/subTokenRequest';
 import { exchangeNodeEnrollCode, serveNodeInstaller } from './httpNodeEnroll';
 import { isSwitchServerReason } from '../src/shared/contracts/switchServerReasons';
 import {
@@ -1368,7 +1369,9 @@ http.route({
   pathPrefix: '/api/v1/sub/',
   method: 'GET',
   handler: countedHttpAction(async (ctx, req, track) => {
-    const token = lastPathSegment(req);
+    // Caddy hands the token over in a header so it never names a log line
+    // (lib/subTokenRequest.ts); the path is the fallback without Caddy.
+    const token = subTokenOf(req);
     if (!token) return errorJson('not_found', 'Not found', 404);
     // DoS hygiene: a lenient per-IP throttle (the cache absorbs normal polling; the
     // token is the real access control). Skip when the IP can't be resolved,

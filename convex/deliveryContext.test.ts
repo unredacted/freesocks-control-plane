@@ -178,6 +178,35 @@ describe('a poll answered from the cache', () => {
     expect(calls).toEqual(['rateLimits:enforce', 'deliveryContext:keyForToken']);
   });
 
+  test('the form Caddy forwards (token in the header, placeholder path) is the same poll', async () => {
+    const t = convexTest(schema, modules);
+    await seedSub(t);
+    const viaPath = await poll(t);
+    expect(viaPath.status).toBe(200);
+    calls = [];
+    const viaHeader = await t.fetch('/api/v1/sub/-', {
+      headers: {
+        'user-agent': 'Clash/1',
+        'x-forwarded-for': '192.0.2.7',
+        'x-fcp-sub-token': 'tok_abc',
+      },
+    });
+    expect(viaHeader.status).toBe(200);
+    expect(await viaHeader.text()).toBe(await viaPath.text());
+    // A cache hit on the same key (the stamp is not due again so soon).
+    expect(calls).toEqual(HIT);
+  });
+
+  test('the placeholder path without its header names no token', async () => {
+    const t = convexTest(schema, modules);
+    await seedSub(t);
+    const res = await t.fetch('/api/v1/sub/-', {
+      headers: { 'user-agent': 'Clash/1', 'x-forwarded-for': '192.0.2.7' },
+    });
+    expect(res.status).toBe(404);
+    expect(calls).toEqual([]);
+  });
+
   test('a device-bound request reads no cached body and is never served one', async () => {
     const t = convexTest(schema, modules);
     await seedSub(t);

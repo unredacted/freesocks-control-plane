@@ -262,6 +262,22 @@
 		request_body {
 			max_size 1MB
 		}
+		# The subscription token leaves the path before the backend sees it.
+		# Convex names an HTTP action's log lines after the RAW request path
+		# (console output, and "Client disconnected" when a client hangs up before
+		# the function ends), so /api/v1/sub/<subToken> would write the member's
+		# bearer token into the function log (dashboard, `convex logs`, log
+		# streams). The token travels in X-FCP-Sub-Token instead and the backend
+		# sees /api/v1/sub/- (docs/privacy.md §4, SUB_TOKEN_HEADER in
+		# convex/http.ts). Apps keep the same URL. A client-sent copy of the header
+		# is dropped first. `route` keeps this order: Caddy's default directive
+		# order runs rewrite BEFORE request_header, which would copy `-` instead.
+		@subToken path_regexp subToken ^/api/v1/sub/([^/]+)/?$
+		route {
+			request_header -X-FCP-Sub-Token
+			request_header @subToken X-FCP-Sub-Token {re.subToken.1}
+			rewrite @subToken /api/v1/sub/-
+		}
 		reverse_proxy backend:3211 {
 			# Only the node site below may say a request came through it
 			# (convex/httpNodeEnroll.ts NODE_ORIGIN_HEADER): never a client or a
