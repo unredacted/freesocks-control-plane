@@ -139,13 +139,36 @@ async function generateKeyPair(): Promise<CryptoKeyPair> {
   }
 }
 
-async function ensureKey(realm: Realm): Promise<{ pubB64: string; alg: string }> {
-  let kp = await loadKeyPair(realm);
-  if (!kp) {
-    kp = await generateKeyPair();
-    await storeKeyPair(realm, kp);
+/**
+ * A failure tagged with the PoP_UNBOUND reason it maps to, so the main thread
+ * can tell the server WHY this browser could not bind a session key
+ * (POP_UNBOUND_FIELD). Only the tag leaves the Worker, never the message.
+ */
+class KeyFailure extends Error {
+  constructor(readonly reason: 'storage' | 'crypto') {
+    super(reason);
   }
-  const pubRaw = new Uint8Array(await crypto.subtle.exportKey('raw', kp.publicKey));
+}
+
+async function tagged<T>(reason: 'storage' | 'crypto', f: () => Promise<T>): Promise<T> {
+  try {
+    return await f();
+  } catch {
+    throw new KeyFailure(reason);
+  }
+}
+
+async function ensureKey(realm: Realm): Promise<{ pubB64: string; alg: string }> {
+  if (typeof indexedDB === 'undefined') throw new KeyFailure('storage');
+  if (typeof crypto === 'undefined' || !crypto.subtle) throw new KeyFailure('crypto');
+  let kp = await tagged('storage', () => loadKeyPair(realm));
+  if (!kp) {
+    kp = await tagged('crypto', () => generateKeyPair());
+    const fresh = kp;
+    await tagged('storage', () => storeKeyPair(realm, fresh));
+  }
+  const pub = kp.publicKey;
+  const pubRaw = new Uint8Array(await tagged('crypto', () => crypto.subtle.exportKey('raw', pub)));
   return { pubB64: bytesToB64Url(pubRaw), alg: algOf(kp.privateKey) };
 }
 
@@ -209,7 +232,12 @@ ctx.addEventListener('message', (e: MessageEvent) => {
         ctx.postMessage({ id: data.id, ok: false, error: 'unknown' });
       }
     } catch (err) {
-      ctx.postMessage({ id: data.id, ok: false, error: String(err) });
+      ctx.postMessage({
+        id: data.id,
+        ok: false,
+        error: String(err),
+        ...(err instanceof KeyFailure ? { reason: err.reason } : {}),
+      });
     }
   })();
 });

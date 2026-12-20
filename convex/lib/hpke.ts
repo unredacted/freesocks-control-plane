@@ -44,6 +44,7 @@ import {
   resolveClientIp,
 } from './http';
 import { internal } from '../_generated/api';
+import { STAMP_EVERY_MS } from '../sessionPosture';
 import { parseCookies } from './cookies';
 import {
   RESP_EPH_FIELD,
@@ -117,6 +118,25 @@ export async function isBearerCaller(ctx: ActionCtx, req: Request): Promise<bool
   if (!bearerHeaderPresent(req)) return false;
   if (!parseCookies(req.headers.get('cookie'))[ADMIN_COOKIE]) return true;
   return (await resolveAdminCookie(ctx, req)) === null;
+}
+
+// Per-isolate throttle in front of the (already coarse) stamp mutation, so a
+// busy admin page costs at most one write per kind per STAMP_EVERY_MS.
+const lastAdminStamp = { sealed: 0, unsealed: 0 };
+
+/** Stamp an admin cookie call as sealed / unsealed (convex/sessionPosture.ts). Best-effort. */
+async function noteAdminSealing(ctx: ActionCtx, sealedCall: boolean): Promise<void> {
+  const kind = sealedCall ? 'sealed' : 'unsealed';
+  const now = Date.now();
+  if (now - lastAdminStamp[kind] < STAMP_EVERY_MS) return;
+  lastAdminStamp[kind] = now;
+  try {
+    await ctx.runMutation(internal.sessionPosture.recordAdminSealing, { sealed: sealedCall });
+  } catch (err) {
+    console.error(
+      `[hpke] admin sealing stamp failed: ${err instanceof Error ? err.message : String(err)}`,
+    );
+  }
 }
 
 /** The refusal of a request that had to be sealed and was not. */
@@ -205,6 +225,10 @@ async function sealedInner(ctx: ActionCtx, req: Request, handler: RawHandler): P
 
   let handlerReq = req;
   let respEphPubB64: string | undefined;
+  // Would FS_HPKE_ADMIN_REQUIRED (or FS_HPKE_REQUIRED) refuse this request?
+  // Set at the same points the refusals below test `hpkeRequired`, so the
+  // admin readiness stamp (noteAdminSealing) agrees with the real gate.
+  let unsealedLike = false;
 
   // Order matters for a seal+reveal policy: the response ephemeral rides INSIDE
   // the sealed request body (channel.clientPrepareRequest), so open first, then
@@ -247,12 +271,14 @@ async function sealedInner(ctx: ActionCtx, req: Request, handler: RawHandler): P
         policy.plainWithReveal === true && typeof bodyObj[RESP_EPH_FIELD] === 'string';
       // A request carrying none of the optional sealed fields can pass in
       // either posture. A required response ephemeral is still checked below.
+      if (!policy.requireSealWith && !olderRevealShape) unsealedLike = true;
       if (hpkeRequired && !policy.requireSealWith && !olderRevealShape) return sealedRequired();
     }
     if (policy.response === 'reveal') {
       const eph = bodyObj[RESP_EPH_FIELD];
       if (typeof eph === 'string') respEphPubB64 = eph;
       delete bodyObj[RESP_EPH_FIELD];
+      if (!respEphPubB64) unsealedLike = true;
       // A sealed request with no response ephemeral would get its answer back
       // in plaintext: refused like the reveal-only routes are.
       if (!respEphPubB64 && (hpkeRequired || (wire && policy.requireSealWith))) {
@@ -282,10 +308,19 @@ async function sealedInner(ctx: ActionCtx, req: Request, handler: RawHandler): P
     }
     // The account number (account create/rotate) rides the RESPONSE on these
     // routes; with no response ephemeral it would go out in plaintext.
+    if (!respEphPubB64) unsealedLike = true;
     if (hpkeRequired && !respEphPubB64) return sealedRequired();
   }
 
   const res = await handler(ctx, handlerReq);
+
+  // FS_HPKE_ADMIN_REQUIRED readiness: a SUCCESSFUL admin call with no bearer
+  // header was made by an admin cookie session (resolveAdmin had nothing else
+  // to authenticate it with), i.e. the CMS. Unauthenticated probes never get a
+  // 2xx here, so they cannot move the readiness either way.
+  if (isAdminPath && !policy.required && res.ok && !bearerHeaderPresent(req)) {
+    await noteAdminSealing(ctx, !unsealedLike);
+  }
 
   if (policy.response === 'reveal' && respEphPubB64 && res.ok) {
     const ct = res.headers.get('content-type') ?? '';

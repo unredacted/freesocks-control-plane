@@ -17,6 +17,7 @@ import { internal } from '../_generated/api';
 import { signValue } from './cookies';
 import { sha256Hex } from './crypto';
 import { bearerHeaderPresent } from './hpke';
+import { readAdminSealing } from '../sessionPosture';
 import {
   bytesToB64Url,
   isSealedWire,
@@ -244,6 +245,73 @@ describe('hpke: FS_HPKE_ADMIN_REQUIRED', () => {
     });
     expect(patch.status).toBe(200);
     expect(await patch.json()).toEqual({ changedKeys: ['render.enabled'], warnings: [] });
+  });
+});
+
+// --- FS_HPKE_ADMIN_REQUIRED readiness stamps (convex/sessionPosture.ts) -------
+
+describe('hpke: admin sealing readiness stamps', () => {
+  // The wrapper throttles stamps per isolate (module state shared across tests),
+  // so every test starts its clock a day past the previous one.
+  let clock = Date.UTC(2030, 0, 1);
+  beforeEach(() => {
+    clock += 86_400_000;
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(clock);
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  async function stamps(t: Awaited<ReturnType<typeof setup>>['t']) {
+    return t.run((ctx) => readAdminSealing(ctx.db, Date.now()));
+  }
+
+  test('knob off: an unsealed CMS call is stamped unsealed (the flag would refuse it)', async () => {
+    const { t, cookie } = await setup();
+    expect((await t.fetch(SUMMARY, { headers: { cookie } })).status).toBe(200);
+    const s = await stamps(t);
+    expect(s.lastUnsealedAt).toBeGreaterThanOrEqual(clock);
+    expect(s.lastSealedAt).toBeNull();
+    expect(s.readyToEnable).toBe(false);
+  });
+
+  test('knob off: a sealed CMS call is stamped sealed, and readiness follows', async () => {
+    const { t, cookie, kp, kid } = await setup();
+    const prep = await clientPrepareRequest({
+      serverPub: kp.publicKey,
+      serverKid: kid,
+      method: 'GET',
+      path: SUMMARY,
+      policy: routePolicy(SUMMARY, 'GET')!,
+      bodyObj: undefined,
+    });
+    const get = await t.fetch(SUMMARY, {
+      headers: { cookie, 'x-fs-resp-eph': prep.respEphPubB64! },
+    });
+    expect(get.status).toBe(200);
+    const s = await stamps(t);
+    expect(s.lastSealedAt).toBeGreaterThanOrEqual(clock);
+    expect(s.lastUnsealedAt).toBeNull();
+    expect(s.readyToEnable).toBe(true);
+  });
+
+  test('token callers, failed calls and anonymous probes are never stamped', async () => {
+    const { t, bearer } = await setup();
+    expect((await t.fetch(SUMMARY, { headers: { authorization: bearer } })).status).toBe(200);
+    expect((await t.fetch(SUMMARY)).status).toBe(401);
+    expect((await t.fetch(SUMMARY, { headers: { cookie: 'fs_admin_session=junk' } })).status).toBe(
+      401,
+    );
+    const s = await stamps(t);
+    expect(s).toEqual({ lastSealedAt: null, lastUnsealedAt: null, readyToEnable: false });
+  });
+
+  test('knob on: a refused call is not stamped (its caller is unknown before auth)', async () => {
+    vi.stubEnv('FS_HPKE_ADMIN_REQUIRED', 'true');
+    const { t, cookie } = await setup();
+    expect((await t.fetch(SUMMARY, { headers: { cookie } })).status).toBe(400);
+    expect((await stamps(t)).lastUnsealedAt).toBeNull();
   });
 });
 

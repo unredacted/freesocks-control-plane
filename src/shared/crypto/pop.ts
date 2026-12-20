@@ -82,6 +82,41 @@ export const POP_HOST_HEADER = 'x-fs-pop-host';
 export const POP_PUBKEY_FIELD = 'fsPopPub';
 
 /**
+ * Request-body field a session-establishing request (login / account creation)
+ * carries INSTEAD of POP_PUBKEY_FIELD when the browser could not mint a session
+ * key: why, as one of POP_UNBOUND_REASONS. The server only tallies it (per day,
+ * per reason, no user or address) so the admin dashboard can say why sessions
+ * stay cookie-only before anyone flips POP_REQUIRED. Rides the sealed body.
+ */
+export const POP_UNBOUND_FIELD = 'fsPopUnbound';
+
+/**
+ * Why a browser could not bind a session key:
+ *  - no-worker: no Worker support, or constructing the signing Worker threw.
+ *  - worker-error: the Worker died (onerror) or answered garbage.
+ *  - timeout: the Worker did not answer in time, even on the slower retry.
+ *  - storage: IndexedDB is missing or refused (storage blocked, old private modes).
+ *  - crypto: WebCrypto could not generate or export the key.
+ *  - other: anything else the Worker threw.
+ */
+export const POP_UNBOUND_REASONS = [
+  'no-worker',
+  'worker-error',
+  'timeout',
+  'storage',
+  'crypto',
+  'other',
+] as const;
+export type PopUnboundReason = (typeof POP_UNBOUND_REASONS)[number];
+
+/** Narrow an untrusted value to a known reason (null when it is not one). */
+export function asPopUnboundReason(v: unknown): PopUnboundReason | null {
+  return typeof v === 'string' && (POP_UNBOUND_REASONS as readonly string[]).includes(v)
+    ? (v as PopUnboundReason)
+    : null;
+}
+
+/**
  * PoP freshness window: a signature's `ts` must be within +/- this of server
  * time (symmetric, so it tolerates modest clock skew in either direction without
  * a server-time resync channel; an explicit clock_skew resync is a Phase 3
