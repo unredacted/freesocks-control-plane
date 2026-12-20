@@ -143,7 +143,15 @@ export async function testMigration({
     'cf-ipcountry': 'ZZ',
     'user-agent': markers[2],
   };
-  await request(`/${keys.hashwx.siteKey}/challenge`, { method: 'POST', headers: visitorHeaders });
+  // A country header a client sends itself must never reach Cap's statistics.
+  // The ASNs are from the documentation range (RFC 5398).
+  const proxied = {
+    ...visitorHeaders,
+    'x-fcp-country': 'ZY',
+    'x-fcp-asn': '64511',
+    'x-visitor-asn': '64510',
+  };
+  await request(`/${keys.hashwx.siteKey}/challenge`, { method: 'POST', headers: proxied });
   await request('/auth/login', {
     method: 'POST',
     headers: { ...visitorHeaders, 'content-type': 'application/json' },
@@ -176,6 +184,17 @@ export async function testMigration({
       {requestIP: () => ({address: '172.19.0.2'})});
     if(ctx.ip !== '172.19.0.2' || ctx.fp || ctx.country || ctx.asn || ctx.lang || ctx.origin)
       throw new Error('Request context retained visitor data');
+    // Only Caddy's own X-FCP-Country carries a country, and only a plain code.
+    for (const [value, expected] of [['IR', 'IR'], [' IR ', 'IR'], ['ir', ''], ['XX', ''], ['T1', ''], ['Tehran', '']]) {
+      const c = await requestContext(new Request('https://test.invalid/', {headers: {'x-fcp-country': value}}),
+        {requestIP: () => ({address: '172.19.0.2'})});
+      if(c.country !== expected) throw new Error('Country ' + JSON.stringify(value) + ' became ' + JSON.stringify(c.country));
+    }
+    for (const [value, expected] of [['64496', 64496], [' 64496 ', 64496], ['AS64496', 0], ['0', 0], ['4294967296', 0], ['-1', 0], ['1.5', 0]]) {
+      const c = await requestContext(new Request('https://test.invalid/', {headers: {'x-fcp-asn': value}}),
+        {requestIP: () => ({address: '172.19.0.2'})});
+      if(c.asn !== expected) throw new Error('ASN ' + JSON.stringify(value) + ' became ' + JSON.stringify(c.asn));
+    }
     const reported = await ipContext(${JSON.stringify(markers[0])}, ${JSON.stringify(markers[2])}, 'fa-IR');
     if(Object.values(reported).some(Boolean)) throw new Error('A reported visitor kept its data');
     const { onEvent, recordEvent, flush } = await import('./src/events/index.js');
@@ -214,6 +233,23 @@ export async function testMigration({
     process.stdout.write('Request context and Valkey privacy verified\\n');
   `,
   );
+  // With a Cloudflare edge declared, Caddy hands Cap the edge's country and
+  // ASN, and still overwrites the ones the client sent.
+  env.CADDY_TRUST_CF_HEADER = 'true';
+  compose('up', '-d', 'web');
+  await ready();
+  await request(`/${keys.hashwx.siteKey}/challenge`, {
+    method: 'POST',
+    headers: {
+      'cf-ipcountry': 'IR',
+      'x-fcp-country': 'ZY',
+      'x-visitor-asn': '64496',
+      'x-fcp-asn': '64511',
+    },
+  });
+  delete env.CADDY_TRUST_CF_HEADER;
+  compose('up', '-d', 'web');
+  await ready();
   const dataVolume = capture('ps', '-q', 'cap');
   const volume = run(
     'docker',
@@ -281,10 +317,33 @@ export async function testMigration({
     const {DuckDBInstance} = await import('@duckdb/node-api');
     const db = await DuckDBInstance.create('/usr/src/app/data/events.duckdb');
     const conn = await db.connect();
-    const rows = (await conn.runAndReadAll('SELECT count(*) AS n FROM events')).getRowObjectsJS();
-    if(Number(rows[0].n) !== 0) throw new Error('Per-request events persisted');
+    const rows = (await conn.runAndReadAll('SELECT * FROM events')).getRowObjectsJS();
     conn.closeSync(); db.closeSync();
-    process.stdout.write('DuckDB contains no request events\\n');
+    if(!rows.length) throw new Error('No request events were recorded');
+    // What a row may hold; every other column must stay empty.
+    const KEPT = new Set(['id', 'ts', 'site_key', 'type', 'outcome', 'reason', 'flags', 'country', 'asn', 'browser', 'os', 'platform', 'solve_ms']);
+    const markers = ${JSON.stringify(markers)};
+    for (const row of rows) {
+      const text = JSON.stringify(row, (k, v) => typeof v === 'bigint' ? String(v) : v);
+      if(markers.some(marker => text.includes(marker)) || text.includes('Mozilla/5.0 ('))
+        throw new Error('Visitor data persisted in an event row');
+      for (const [name, value] of Object.entries(row)) {
+        if(KEPT.has(name)) continue;
+        const empty = value === null || value === '' || value === false || Number(value) === 0 ||
+          (Array.isArray(value) && !value.length);
+        if(!empty) throw new Error('An event row holds ' + name);
+      }
+      if(Number(row.ts) % 3600000 !== 0) throw new Error('An event row holds a time finer than the hour');
+      if(/^[0-9a-f]{8}-[0-9a-f]{4}-7/i.test(row.id)) throw new Error('An event id carries its time (uuidv7)');
+      if(row.country && !/^[A-Z]{2}$/.test(row.country)) throw new Error('An event row holds a malformed country');
+      if(['ZZ', 'ZY'].includes(row.country)) throw new Error('A country Caddy did not vouch for reached an event row');
+      if(![0, 64496].includes(Number(row.asn))) throw new Error('An ASN Caddy did not vouch for reached an event row');
+    }
+    if(!rows.some(row => row.country === 'IR')) throw new Error('The trusted Cloudflare country was not recorded');
+    if(!rows.some(row => Number(row.asn) === 64496)) throw new Error('The trusted Cloudflare ASN was not recorded');
+    if(!rows.some(row => row.type === 'redeem' && row.outcome === 'pass' && ['Chrome', 'Firefox'].includes(row.browser)))
+      throw new Error('A browser solve was not recorded with its browser family');
+    process.stdout.write('DuckDB holds ' + rows.length + ' request events with the kept fields only\\n');
   `,
   );
 

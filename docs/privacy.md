@@ -318,23 +318,39 @@ account.
 
 - Cap runs through `docker/cap/`, a privacy overlay on the digest-pinned
   upstream image. Its build (`docker/cap/patch.mjs`) fails closed when upstream
-  changes what the overlay relies on: the `recordEvent` and `flush` it
-  replaces, any other path in the event module that writes an event row, fills
-  the buffer or reaches the per-event listeners, a store call there that has
-  not been reviewed, any module outside `src/events/` writing to a store, a
+  changes what the overlay relies on: the `recordEvent` it replaces and the
+  module-level names that replacement uses, any other path in the event module
+  that writes an event row, fills the buffer or reaches the per-event
+  listeners, a store call there that has not been reviewed, any module outside `src/events/` writing to a store, a
   name imported from `events/context.js` that the replacement does not export,
   the `accountConfig` it wraps, or a browser signal that has not been sorted
   into kept or dropped. Unrelated upstream edits build;
   `bun run test:integration:cap` then checks the result against real traffic
-  (no event row, no listener call, no visitor data in Valkey, no device trait
-  among the signals a solving browser posts). A build failure there means reviewing the new
+  (event rows hold only the kept fields, on the hour, with no sentinel address,
+  user agent or account in them; no listener call; no visitor data in Valkey;
+  no device trait among the signals a solving browser posts). A build failure there means reviewing the new
   upstream code and adjusting the overlay, never loosening the check to pass.
-- The overlay disables per-request event recording entirely, including live
-  listeners/webhook delivery. Upstream's `ipMode=none` alone is insufficient:
-  it still stores UA, language, visitor fingerprints, timings and outcomes.
-  Event history and request-driven webhook features therefore stay empty.
-  Legacy aggregate counts can migrate; the named `cap_data` volume preserves
-  that store across recreations. It does not contain new request events.
+- The same build carries one compatibility fix that is not about privacy. Cap's
+  automated-browser check `geometry_quantized` excuses text measured in whole
+  pixels only for Linux and ChromeOS user agents, so real browsers on Haiku and
+  the BSDs were refused as automated. The overlay extends the excuse to any
+  `X11` or `Haiku` user agent; a bot gains nothing, since it could already
+  claim Linux.
+- The dashboard's statistics come from per-request event rows, and the overlay
+  decides what a row may hold (`fcpEvent` in `docker/cap/context.mjs`): the
+  hour, the site key, type, outcome and reason, the checks that failed
+  (`flags`, e.g. `geometry_quantized`), the country code, the network number
+  (ASN, kept to line up with future flow statistics), browser and OS families
+  and the platform (phone, tablet, desktop), and the solve time rounded to
+  100 ms. Everything else Cap gathers is dropped before the row is buffered:
+  address, network name, city and coordinates, the full user agent,
+  language, time zone, device fingerprint, token, account, origin and path.
+  Upstream's `ipMode=none` alone is insufficient: it still stores UA,
+  language, visitor fingerprints and exact times. The time is the hour, not
+  the millisecond, so a row cannot be matched to the FCP account created at
+  that moment, and the row id is random (Cap's own id carries the time). Live
+  listeners and webhook delivery stay off. The named `cap_data` volume keeps
+  the rows across recreations; set a retention period on the dashboard.
 - Account protection (Cap 4.1.0, a per-project dashboard toggle, off by
   default) stays off whatever is saved. Turned on, a solve would store the
   visitor's user agent, browser details and a device hash with its token, and
@@ -352,9 +368,18 @@ account.
   check; only the resulting flags stay with the token.
 - Request context uses only the **compose peer** (Caddy) for shared rate limits.
   It ignores IP/geo headers and performs no geo lookup or visitor fingerprint
-  derivation, regardless of dashboard settings. UA and request headers are
-  available only in memory for protection/signature checks. Visitor matching,
-  country/ASN rules and per-visitor velocity are unavailable in this deployment.
+  derivation, regardless of dashboard settings. The exceptions are the country
+  and the ASN: Caddy sets `X-FCP-Country` and `X-FCP-ASN` itself (overwriting
+  any a client sent), from Cloudflare's `CF-IPCountry` and from
+  `X-Visitor-ASN`, and only when `CADDY_TRUST_CF_HEADER=true` declares a real
+  Cloudflare edge; otherwise both are empty. Cloudflare sends no ASN by
+  default: a request-header transform rule must set `X-Visitor-ASN` to
+  `ip.src.asnum`. Without that rule, a trusted deployment would pass on an
+  `X-Visitor-ASN` a client sent itself. Cap never sees the visitor's address,
+  so it cannot look either up. UA and request headers are available only in
+  memory for protection/signature checks. Visitor matching and per-visitor
+  velocity are unavailable in this deployment; country and ASN rules work
+  only where those are passed.
 - `DISABLE_ERROR_LOGGING` was removed upstream. The overlay installs fixed log
   messages before loading Cap, suppressing arbitrary arguments and exception
   details. Fatal/startup failures still exit nonzero. `CAP_DISABLE_ERROR_LOGGING`
@@ -370,7 +395,8 @@ account.
   id (`networkBrowser`, `nb`) for its velocity limits and account protection.
   The replacement context returns it empty, so every visitor shares one
   velocity bucket, as with the visitor fingerprint before it.
-- Caddy strips client IP/geo headers on `/cap`, discards access logs and removes
+- Caddy strips client IP/geo headers on `/cap` (passing only the vouched
+  country code and ASN above), discards access logs and removes
   the entire `request` object from runtime logs, including proxy failures.
 - Valkey retains keys/settings, sessions and expiring challenge/token/rate-limit
   state. It receives no real client IPs or visitor fingerprints. The integration
