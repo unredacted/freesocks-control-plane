@@ -292,6 +292,22 @@ export const approveNode = (slug: string, id: string, reviewHash: string, closeG
   );
 export const retireNode = (slug: string, id: string, decision?: { disposition: 'keep-dark' }) =>
   apiClient.post(`${intentPath(slug, id)}/retire`, decision ?? {}, z.object({ stage: z.string() }));
+/**
+ * Decide an address the node role reported for this node (held, written nowhere
+ * until now): approve moves the node (closed for maintenance), reject drops it.
+ */
+export const decideNodeEndpoint = (
+  slug: string,
+  id: string,
+  approve: boolean,
+  /** The held report's `at`, so a newer report is never decided in its place. */
+  expectedAt: string,
+) =>
+  apiClient.post(
+    `${intentPath(slug, id)}/endpoint`,
+    { approve, expectedAt },
+    z.object({ approved: z.boolean() }),
+  );
 /** Turn down a retirement the node role asked for: the node keeps serving. */
 export const rejectRetirement = (slug: string, id: string) =>
   apiClient.post(

@@ -5363,6 +5363,17 @@ export default defineSchema({
       capabilities: v.object({ caddy: v.boolean(), ipv6: v.boolean() }),
       at: v.number(),
     }),
+    // Where the role last reported an enrolled node reached, when that is not
+    // `observed` above: held for an admin's decision (nodeIntents.decideEndpoint)
+    // and written nowhere until then, so whoever holds a node's token never
+    // moves its panel address or origin record. Absent = nothing pending.
+    pendingEndpoint: v.optional(
+      v.object({
+        management: v.object({ address: v.string(), port: v.number() }),
+        publicIps: v.object({ v4: v.optional(v.string()), v6: v.optional(v.string()) }),
+        at: v.number(),
+      }),
+    ),
     // FCP-owned machine settings; changed only by an admin (bumps machineRevision).
     settings: v.object({
       ingress: v.optional(
@@ -5673,6 +5684,10 @@ export default defineSchema({
     ),
     retirementId: v.optional(v.id('panelRetirements')),
     tokenId: v.optional(v.id('apiTokens')),
+    // Every token the role has reported this node with (newest last, at most
+    // 20), so retirement revokes the node's own tokens even after the installer
+    // codes they came from were swept (nodeIntents.revokeNodeTokens).
+    tokenIds: v.optional(v.array(v.id('apiTokens'))),
     registeredAt: v.number(),
     updatedAt: v.number(),
   })

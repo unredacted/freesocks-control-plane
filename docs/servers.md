@@ -1835,14 +1835,37 @@ check (`machine_ready`); for a run that never reports, the end of its 20 minutes
 (`nodeIntents.afterRoleRunWindow`, scheduled when the check was skipped, since a ready node is
 not on the sweep).
 
-**A report at another address is an endpoint move.** A `PUT` whose management address, public
-v4 or (when published) v6 differs from the last one never just re-points the node: whoever holds
-the node's token, or the fleet token, must not move where members go. What was proved at the old
-address no longer holds, so the node gets a new machine revision (the role applies it, and the
-machine check runs again), and a node that is `live` or `activating` closes in the report's own
-transaction, before any reconcile rewrites its origin record or its addresses (a live one under a
-maintenance transition, reason `drift`, audited `servers.node.drift` with `kind: endpoint`). It
-reopens only through Finish maintenance, the checks and a fresh approval.
+**A report at another address is held for an admin.** A `PUT` whose management address, public
+v4 or (when published) v6 differs from the last one never re-points the node: whoever holds the
+node's token, or the fleet token, must not move where members go. The rest of the report is
+taken; the new endpoint is kept as `pendingEndpoint` (audited `servers.node.endpoint_held`) and
+written nowhere: not the panel's node address, not the origin record, not the addresses. The node
+serves on where it was, and its page shows the reported address with **Approve the new address**
+and **Reject**, listing every field the approval would change, old and new (`POST
+{slug}/nodes/intents/{id}/endpoint {approve, expectedAt}`, `nodeIntents.decideEndpoint`;
+`expectedAt` is the held report's time, so a report that replaced it since is never decided in
+its place: `servers.endpoint_changed`;
+audited `servers.node.endpoint_approved` / `_rejected`; nothing waiting is
+`servers.no_pending_endpoint`). A report back at the old address drops what was held; a rejected
+move that the role reports again is held again.
+
+Approving is the endpoint move. What was proved at the old address no longer holds, so the node
+gets a new machine revision (the role applies it, and the machine check runs again), and a node
+that is `live` or `activating` closes in the decision's own transaction, before any reconcile
+rewrites its origin record or its addresses (a live one under a maintenance transition, reason
+`drift`, audited `servers.node.drift` with `kind: endpoint`). It reopens only through Finish
+maintenance, the checks and a fresh approval.
+
+A node's public addresses must be public: a `PUT` whose `publicIps.v4` or `publicIps.v6` is
+private, loopback, link-local or CGNAT is refused (`validation`), since fronts and FCP's checks
+dial them. (The management address may be private: panels reach nodes over a tailnet.)
+
+**A retired node's own tokens are revoked** when it reaches `retired`: every token its role
+reported with (kept on the node as `tokenIds`, the last 20, so a swept installer code does not
+hide one) and the tokens its installer codes were traded for, each only when it acts for this
+node alone (`admin:edges:register`, a boundary of this backend and this node name). The fleet
+token and a token shared with other nodes are left alone. The count is in the
+`servers.node.retired` audit row (`tokensRevoked`).
 
 Refusals. `PUT`: `servers.manage_disabled`, `servers.contract_version`,
 `servers.panel_not_set_up`, `servers.mode_unknown`, `servers.node_retiring`,
