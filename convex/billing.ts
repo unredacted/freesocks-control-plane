@@ -891,8 +891,9 @@ async function grantOrder(
         tierId,
         durationDays: order.durationDays,
         status: 'active',
-        // A bot gift's codes are bound to nobody (no buyer, no order id).
-        ...(buyerId ? { purchasedByUserId: buyerId } : {}),
+        // A bot gift's codes are bound to nobody (no buyer, no order id). A web
+        // gift's carry its order too, so a refund can revoke them.
+        ...(buyerId ? { purchasedByUserId: buyerId, purchasedByOrderId: order._id } : {}),
         updatedAt: now,
       });
     }
@@ -955,6 +956,42 @@ async function grantOrder(
     },
   });
   return { applied: true, granted: true };
+}
+
+/**
+ * Revoke the still-active gift codes a refunded order bought and audit the
+ * counts (`billing.gift_codes_revoked`). Idempotent: a second refund event
+ * finds nothing active and writes no audit row.
+ */
+async function revokeOrderGiftCodes(ctx: MutationCtx, order: Doc<'billingOrders'>): Promise<void> {
+  const codes = await ctx.db
+    .query('redemptionCodes')
+    .withIndex('by_order', (q) => q.eq('purchasedByOrderId', order._id))
+    .collect();
+  const now = Date.now();
+  let revoked = 0;
+  let redeemed = 0;
+  for (const c of codes) {
+    if (c.status === 'redeemed') redeemed++;
+    if (c.status !== 'active') continue;
+    await ctx.db.patch(c._id, { status: 'revoked', updatedAt: now });
+    revoked++;
+  }
+  if (order.giftReveal !== undefined || order.giftRevealPending)
+    await ctx.db.patch(order._id, {
+      giftReveal: undefined,
+      giftRevealPending: undefined,
+      updatedAt: now,
+    });
+  if (revoked === 0) return;
+  await writeAuditLog(ctx, {
+    actorType: 'webhook',
+    actorId: order.userId,
+    action: 'billing.gift_codes_revoked',
+    targetType: 'billing_order',
+    targetId: order._id,
+    payload: { revoked, alreadyRedeemed: redeemed },
+  });
 }
 
 /**
@@ -1089,7 +1126,19 @@ export const applyEvent = internalMutation({
             });
           }
         }
-        // 2. Referral rewards the refunded purchase triggered never vest (only
+        // 2. The gift codes the order bought that nobody has redeemed yet stop
+        //    working (a stolen card's codes are resold within minutes; the
+        //    dispute lands days later). Redeemed ones are counted for the
+        //    operator, never undone here. The one-time reveal goes with them.
+        //    Only a refund of the payment that FUNDED the order: a crypto
+        //    invoice can be paid twice (billing.overpayment_seen above), and a
+        //    refund of the extra payment leaves the funding one standing. Card
+        //    rails pay an order once, and their refund events name a charge or
+        //    refund id rather than the payment's, so any refund there counts.
+        const refundsFunding =
+          a.processor === 'stripe' || a.processor === 'paypal' || isSamePayment;
+        if (order.kind === 'gift' && refundsFunding) await revokeOrderGiftCodes(ctx, order);
+        // 3. Referral rewards the refunded purchase triggered never vest (only
         //    pending/converted rows — an already-rewarded row stays, same
         //    not-auto-revoked posture as the membership). Anonymous orders have
         //    no referee to look up.

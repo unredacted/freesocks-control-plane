@@ -207,6 +207,9 @@ export const AUDIT_PAYLOAD_ALLOWLIST: Readonly<Record<string, readonly string[]>
   // Refund/reversal-class event seen for an ALREADY-PAID order: the operator's
   // chargeback action queue (membership is not auto-revoked).
   'billing.refund_seen': ['processor', 'amountCents', 'reportedMinor'],
+  // A refunded gift order's still-active codes were revoked; redeemed ones are
+  // counted for the operator, never undone.
+  'billing.gift_codes_revoked': ['revoked', 'alreadyRedeemed'],
   // A second paid event with a different payment id for an already-paid order:
   // the buyer paid twice on one invoice. The operator's refund-review queue.
   'billing.overpayment_seen': ['processor', 'amountCents', 'reportedMinor'],
