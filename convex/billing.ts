@@ -1286,12 +1286,23 @@ export const applyEvent = internalMutation({
             refundSeen: order.refundSeenAt != null,
           },
         });
-        const ratio = a.underpaid && a.paidRatio != null ? a.paidRatio : null;
+        // A full settlement replaces any shortfall measured earlier (a partial
+        // payment before the failure) and names the payment that funded the
+        // order, which an operator grant records as the order's payment. A
+        // short one only adds to what arrived, and never undoes a full one.
+        const full = a.underpaid !== true;
         await ctx.db.patch(order._id, {
           status: 'underpaid',
           heldAfterFailure: true,
           directPayment: undefined,
-          ...(ratio != null ? { paidRatio: Math.max(ratio, order.paidRatio ?? 0) } : {}),
+          ...(full
+            ? {
+                paidRatio: undefined,
+                ...(a.processorRef ? { heldPaymentRef: a.processorRef } : {}),
+              }
+            : order.heldPaymentRef == null && a.paidRatio != null
+              ? { paidRatio: Math.max(a.paidRatio, order.paidRatio ?? 0) }
+              : {}),
           updatedAt: now,
         });
         return { applied: true, granted: false };
@@ -1492,7 +1503,9 @@ export const grantOrderByAdmin = internalMutation({
     }
     const res = await grantOrder(ctx, order, {
       processor: order.processor,
-      processorRef: order.processorRef ?? '',
+      // An order held after a failure records the payment that settled it,
+      // so a later refund of that payment is matched to this order.
+      processorRef: order.heldPaymentRef ?? order.processorRef ?? '',
       giftCodes: a.giftCodes,
       paidRatio: order.paidRatio ?? null,
       actorType: 'admin',

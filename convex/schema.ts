@@ -1520,6 +1520,10 @@ export default defineSchema({
     // Money arrived after the processor reported the order failed (not
     // refunded): held as `underpaid` for the operator to grant or dismiss.
     heldAfterFailure: v.optional(v.boolean()),
+    // The payment that settled such a held order in full. processorRef stays
+    // the checkout id (later events still cross-check against it); an
+    // operator grant records this one, so a later refund of it is recognized.
+    heldPaymentRef: v.optional(v.string()),
     // Gift purchases: a 'gift' order mints `quantity` shareable codes (bound to
     // the buyer via redemptionCodes.purchasedByOrderId) instead of extending the
     // buyer's own membership. Absent ⇒ legacy self-upgrade. A 'donation' order

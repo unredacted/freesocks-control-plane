@@ -319,6 +319,108 @@ describe('a payment after a provider failure', () => {
     expect(await membership(t, userId)).toBeNull();
   });
 
+  test('a held gift order granted by the operator keeps the payment that settled it', async () => {
+    const t = convexTest(schema, modules);
+    const { orderId } = await seed(t, 'nowpayments', 'ref-g', 'inv-g');
+    await t.run((ctx) => ctx.db.patch(orderId, { kind: 'gift', quantity: 1 }));
+    // One payment on the invoice fails, a second one settles it in full.
+    await event(t, {
+      processor: 'nowpayments',
+      orderRef: 'ref-g',
+      status: 'failed',
+      processorRef: 'pay-1',
+      checkoutRef: 'inv-g',
+    });
+    await event(t, {
+      processor: 'nowpayments',
+      orderRef: 'ref-g',
+      status: 'paid',
+      processorRef: 'pay-2',
+      checkoutRef: 'inv-g',
+    });
+    let order = await t.run((ctx) => ctx.db.get(orderId));
+    expect(order).toMatchObject({
+      status: 'underpaid',
+      processorRef: 'inv-g',
+      heldPaymentRef: 'pay-2',
+    });
+    await t.mutation(internal.billing.grantOrderByAdmin, {
+      orderId,
+      giftCodes: [{ plaintext: 'GIFT-TEST-0001', hash: 'h-1', prefix: 'GIFT' }],
+    });
+    order = await t.run((ctx) => ctx.db.get(orderId));
+    expect(order).toMatchObject({ status: 'paid', processorRef: 'pay-2' });
+    const codes = () => t.run((ctx) => ctx.db.query('redemptionCodes').collect());
+    expect((await codes()).map((c) => c.status)).toEqual(['active']);
+    // The payment that funded the codes is refunded: they stop working.
+    await event(t, {
+      processor: 'nowpayments',
+      orderRef: 'ref-g',
+      status: 'failed',
+      processorRef: 'pay-2',
+      checkoutRef: 'inv-g',
+      refund: true,
+    });
+    expect((await codes()).map((c) => c.status)).toEqual(['revoked']);
+  });
+
+  test('a full settlement after a partial payment and a failure credits the whole donation', async () => {
+    const t = convexTest(schema, modules);
+    const { userId, orderId } = await seed(t, 'btcpay', 'ref-d', 'inv-d');
+    await t.run((ctx) =>
+      ctx.db.patch(orderId, {
+        kind: 'donation',
+        tierId: undefined,
+        durationDays: 0,
+        amountCents: 1000,
+        donationCents: 1000,
+      }),
+    );
+    // Half arrives (held short), the invoice goes invalid, then it is settled.
+    await t.mutation(internal.billing.applyEvent, {
+      processor: 'btcpay',
+      orderRef: 'ref-d',
+      status: 'paid',
+      processorRef: 'inv-d',
+      checkoutRef: 'inv-d',
+      underpaid: true,
+      paidRatio: 0.5,
+    });
+    expect((await t.run((ctx) => ctx.db.get(orderId)))?.paidRatio).toBe(0.5);
+    await event(t, {
+      processor: 'btcpay',
+      orderRef: 'ref-d',
+      status: 'failed',
+      processorRef: 'inv-d',
+    });
+    await event(t, {
+      processor: 'btcpay',
+      orderRef: 'ref-d',
+      status: 'paid',
+      processorRef: 'inv-d',
+      checkoutRef: 'inv-d',
+    });
+    let order = await t.run((ctx) => ctx.db.get(orderId));
+    expect(order).toMatchObject({ status: 'underpaid', heldAfterFailure: true });
+    expect(order?.paidRatio).toBeUndefined();
+    // A short event after the full one does not bring the shortfall back.
+    await t.mutation(internal.billing.applyEvent, {
+      processor: 'btcpay',
+      orderRef: 'ref-d',
+      status: 'paid',
+      processorRef: 'inv-d',
+      checkoutRef: 'inv-d',
+      underpaid: true,
+      paidRatio: 0.5,
+    });
+    expect((await t.run((ctx) => ctx.db.get(orderId)))?.paidRatio).toBeUndefined();
+    await t.mutation(internal.billing.grantOrderByAdmin, { orderId });
+    order = await t.run((ctx) => ctx.db.get(orderId));
+    expect(order).toMatchObject({ status: 'paid', donationCents: 1000 });
+    const user = await t.run((ctx) => ctx.db.get(userId));
+    expect(user?.donatedCentsTotal).toBe(1000);
+  });
+
   test('an expired order paid late still grants (unchanged)', async () => {
     const t = convexTest(schema, modules);
     const { userId, orderId } = await seed(t, 'nowpayments', 'ref-exp');
