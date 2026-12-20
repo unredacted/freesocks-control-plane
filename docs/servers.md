@@ -152,6 +152,23 @@ scope **`admin:servers:manage`**. That is deliberately not `admin:servers:write`
 role's token holds that one and must not gain the power to change a backend here. (A signed-in
 admin is not scope-limited; scopes confine tokens.)
 
+The same split holds on the backend-server rows themselves (`/api/v1/admin/backend-servers`).
+A token holding `admin:servers:write` but not `admin:servers:manage` (the role's fleet token)
+may create a row, which starts **off** until an admin turns it on, and on an existing row change
+only its name, location and key cap: an identical re-send passes, anything else is refused
+`auth.forbidden` (403). Where a backend is (its URL, credential, Outline WebSocket domain),
+turning it on or off, its priority, its plans, `PATCH`/`DELETE` by id and `DELETE` by slug, and
+binding mode pools (`PATCH /api/v1/admin/backends/{backend}/mode-placements`) need
+`admin:servers:manage` or a signed-in admin. Otherwise a leaked fleet token could point a panel,
+and every member's subscription fetch on it, at a host of its choosing.
+
+**Token lifetime.** A token holding any scope but `admin:edges:register` (a node's bounded token)
+stops working while the admin who minted it is deactivated; deactivating an admin also ends their
+open sessions for good (reactivation does not revive them). A node enroll code made by an admin
+since deactivated is refused at the exchange. A token with an admin scope other than
+`admin:edges:register` minted on the Tokens page needs an expiry of at most a year (the
+headless `adminApi:mintAutomationToken` still allows none: it needs the instance admin key).
+
 **One op, one attempt.** A `request*` mutation validates against what FCP knows and inserts the
 op **and all its claims** in one transaction, before anything is sent; a claimed key refuses the
 whole op. `run` then looks first, records the one attempt (`markSent` refuses a second), sends

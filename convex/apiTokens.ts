@@ -12,6 +12,7 @@ import type { Doc, Id } from './_generated/dataModel';
 import { ConvexError, v } from 'convex/values';
 import { base64UrlEncode, sha256Hex } from './lib/crypto';
 import { writeAuditLog } from './lib/audit';
+import { tokenIsWide } from '../src/shared/contracts/scopes';
 
 export const TOKEN_PREFIX = 'fsv1_';
 const TOKEN_RANDOM_BYTES = 32;
@@ -19,7 +20,10 @@ const LAST_USED_DEBOUNCE_MS = 5 * 60_000;
 
 /**
  * Resolve a plaintext token by its SHA-256 hash. Returns null for unknown,
- * revoked, or expired tokens. Scope enforcement is the caller's job.
+ * revoked, or expired tokens, and for a wide token (any scope but a node's
+ * bounded `admin:edges:register`) whose minting admin is no longer active:
+ * deactivating an admin ends what they minted, not only their sessions.
+ * Scope enforcement is the caller's job.
  * Internal (pass 2): a public query here was a token-hash → scopes oracle on
  * the raw Convex channel. Explicit return type breaks the same-file
  * internal.* self-reference inference cycle.
@@ -33,6 +37,7 @@ export const byTokenHash = internalQuery({
       .unique();
     if (!tok || tok.revokedAt) return null;
     if (tok.expiresAt && tok.expiresAt < Date.now()) return null;
+    if (tokenIsWide(tok.scopes) && !(await ctx.db.get(tok.createdByAdminId))?.isActive) return null;
     return tok;
   },
 });

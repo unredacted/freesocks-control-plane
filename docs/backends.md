@@ -531,7 +531,9 @@ How a placement is chosen for Remnawave (all Remnawave-local, under
   config (Remnawave: `{"squadUuids": [...]}`). Bind it in **Admin → Remnawave**
   (one UUID per line, per mode) or via
   `PATCH /api/v1/admin/backends/remnawave/mode-placements` (scope
-  `admin:servers:write`) — the route the Ansible role's backend-bootstrap PATCHes
+  `admin:servers:manage`; the node role's fleet token, `admin:servers:write`, is refused because
+  rebinding a pool moves every new key) — the route the Ansible role's backend-bootstrap PATCHes,
+  so a bootstrap run that binds pools needs a token holding `admin:servers:manage`
   (its legacy `/admin/remnawave/mode-placements` alias was removed 2026-07-30
   once the role converged). Per mode the patch composes three ops (applied replace → add →
   remove): `groupUuids` (full replace; `[]` clears), `addGroupUuids` (union,

@@ -479,9 +479,13 @@ describe('route-level scope enforcement', () => {
   test('remnawave placement routes enforce the servers scope (moved off settings:write)', async () => {
     const t = convexTest(schema, modules);
     // The pool bind moved from admin:settings:write (the old /connection-profiles
-    // route) to admin:servers:write — the Ansible backend-bootstrap token that mints
-    // per-node mode groups must now carry servers:write to bind them.
+    // route) to the servers scopes, and from admin:servers:write (the node role's
+    // fleet token) to admin:servers:manage: rebinding a pool moves every new key.
     const serversW = await insertToken(t, {
+      scopes: ['admin:servers:manage'],
+      subjectType: 'service',
+    });
+    const fleet = await insertToken(t, {
       scopes: ['admin:servers:write'],
       subjectType: 'service',
     });
@@ -503,6 +507,14 @@ describe('route-level scope enforcement', () => {
       body,
     });
     expect(bound.status).toBe(200);
+
+    // The fleet token is refused.
+    const fleetBind = await t.fetch('/api/v1/admin/backends/remnawave/mode-placements', {
+      method: 'PATCH',
+      headers: { authorization: `Bearer ${fleet}`, 'content-type': 'application/json' },
+      body,
+    });
+    expect(fleetBind.status).toBe(401);
 
     // The OLD scope (settings:write) is rejected on the pool bind.
     const wrongScope = await t.fetch('/api/v1/admin/backends/remnawave/mode-placements', {
@@ -2078,7 +2090,10 @@ describe('connection-mode admin routes', () => {
 
   test('generic per-backend placement route: PATCH + GET summaries; placement-less backend 400s', async () => {
     const t = convexTest(schema, modules);
-    const write = await insertToken(t, { scopes: ['admin:servers:write'], subjectType: 'service' });
+    const write = await insertToken(t, {
+      scopes: ['admin:servers:manage'],
+      subjectType: 'service',
+    });
     const read = await insertToken(t, { scopes: ['admin:servers:read'], subjectType: 'service' });
 
     const patch = await t.fetch('/api/v1/admin/backends/remnawave/mode-placements', {

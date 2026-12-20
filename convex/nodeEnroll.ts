@@ -215,6 +215,10 @@ export const consume = internalMutation({
     if (!row || !server) return { ok: false, code: 'node_enroll.unknown' };
     if (row.usedAt !== undefined) return { ok: false, code: 'node_enroll.used' };
     if (row.expiresAt <= Date.now()) return { ok: false, code: 'node_enroll.expired' };
+    // A code made by an admin who has since been deactivated is dead: the
+    // exchange would mint a node credential in their name.
+    if (!(await ctx.db.get(row.createdByAdminId))?.isActive)
+      return { ok: false, code: 'node_enroll.unknown' };
     const tokenId = await insertApiToken(ctx, {
       name: installerTokenName(row.nodeName, server.name),
       tokenHash: a.tokenHash,

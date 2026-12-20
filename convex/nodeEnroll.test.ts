@@ -289,6 +289,15 @@ describe('the exchange', () => {
     expect(await s.t.run((ctx) => ctx.db.query('apiTokens').collect())).toHaveLength(1);
   });
 
+  test('a code made by an admin since deactivated is dead', async () => {
+    const s = await seed();
+    const { code } = await s.mint();
+    await s.t.run((ctx) => ctx.db.patch(s.adminUserId, { isActive: false }));
+    const res = await s.exchange(code);
+    expect(await errorCode(res)).toBe('node_enroll.unknown');
+    expect(await s.t.run((ctx) => ctx.db.query('apiTokens').collect())).toEqual([]);
+  });
+
   test('an expired code is refused, and says so in the dialog', async () => {
     const s = await seed();
     const minted = await s.mint();

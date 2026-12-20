@@ -61,3 +61,22 @@ export const SCOPE_GROUPS = {
     'admin:status:read',
   ] as const,
 };
+
+/** The longest a token holding a wide admin scope may live, in days. */
+export const ADMIN_TOKEN_MAX_DAYS = 365;
+
+/**
+ * Whether a token reaches past a node's own registration: any scope but the
+ * bounded `admin:edges:register`. Such a token dies with the admin who minted
+ * it (apiTokens.byTokenHash) and, minted on the Tokens page, needs an expiry
+ * of at most ADMIN_TOKEN_MAX_DAYS. A node's register-only token outlives its
+ * minter: it acts for its own node, nothing else.
+ */
+export function tokenIsWide(scopes: readonly string[]): boolean {
+  return scopes.some((s) => s !== 'admin:edges:register');
+}
+
+/** Whether a token minted on the Tokens page must carry an expiry. */
+export function tokenNeedsExpiry(scopes: readonly string[]): boolean {
+  return scopes.some((s) => s.startsWith('admin:') && s !== 'admin:edges:register');
+}
