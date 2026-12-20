@@ -304,11 +304,32 @@ account.
 
 ## 3. Captcha (Cap, the `cap` + `valkey` services)
 
-- The bundled widget isolates instrumentation in an opaque-origin iframe
-  (`CAP_ISOLATE=true`), preventing it from reading member cookies, storage or
-  page interactions. Leave behavior scoring, automated-interaction blocking
-  and agent blocking off: they require parent-page access and reject isolated
-  solves. Proof of work and automated-browser checks remain available.
+- Cap's instrumentation runs in a same-origin frame with access to the
+  member page (`CAP_ISOLATE` unset), so every preset works, Strict included.
+  Strict's behavior scoring and automated-interaction blocking need it: an
+  isolated, opaque-origin frame sees no input and Cap refuses every solve
+  (`instr_isolated`). The trade-off, chosen deliberately:
+  - Cap's script, which its server writes per challenge, can read the page
+    and its storage. It cannot read our session cookies (`httpOnly`) or the
+    proof-of-possession key (non-extractable). It is the pinned, patched image
+    in `docker/cap/`; review each upgrade for what the collector reads.
+  - With behavior scoring on (`report` or `block`), the browser posts a trace
+    for the time the check is loaded (the widget fetches its challenge when
+    the page opens, so from page load until the check is submitted): pointer
+    positions and times (up
+    to 320), key-down/up timing (never which key), counts of clicks, scrolls,
+    pastes and inputs, and where the check's button was pressed. Typing in
+    password, one-time-code and card fields, and in fields marked
+    `data-cap-sensitive` (the account number on sign-in, the referral code on
+    sign-up; `docker/cap/patch.mjs` (9) adds the marker to Cap's selector),
+    is left out of the key timing.
+  - The trace goes to `/cap`, which is not HPKE-sealed like `/api`, so a CDN
+    in front of the site sees it in readable form.
+  - Cap scores it in memory. It keeps only a hash of each trace for a short
+    time (to refuse a replayed trace); the trace is in no event row.
+  - Behavior scoring posts the trace whenever it is on: Strict (`block`) and
+    Balanced (`report`, scored but never refused) both do. Relaxed (`off`)
+    posts none. The page access remains either way.
 - Credit links omit the page URL/referrer (`CAP_DISABLE_WIDGET_REF=true`).
   Troubleshooting points to our own FAQ, avoiding upstream diagnostic
   links that package the page URL and browser details.
@@ -998,7 +1019,7 @@ If you deploy or fork FCP, keep the posture:
       writes to a file/stdout unless you truly intend to log client IPs).
 - [ ] `RUST_LOG` leaves both `convex-cloud-http` and `common::http` at `warn` (or
       use `warn`), and the §4 check reads 0.
-- [ ] Cap: deploy the `docker/cap/` overlay with `--build`; run `bun run test:integration:cap`; keep parent-page behavior/agent blocking off.
+- [ ] Cap: deploy the `docker/cap/` overlay with `--build`; run `bun run test:integration:cap`; keep inputs that take an account number or code marked `data-cap-sensitive`.
 - [ ] Don't add a reverse-proxy access log at any fronting layer (Pangolin / CDN)
       that persists client IPs beyond what you need for abuse handling.
 - [ ] If you add a new rate limit or audit event, bucket on `ipHashSubject(ip)`

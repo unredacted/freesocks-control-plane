@@ -621,6 +621,7 @@
             bind:value={referralInput}
             placeholder={t('referral.fieldPlaceholder')}
             autocomplete="off"
+            data-cap-sensitive
             spellcheck="false"
             class="w-full min-h-11 rounded-sm border border-border bg-well px-3 py-2 font-mono text-sm uppercase focus:outline-none focus:ring-2 focus:ring-primary"
           />

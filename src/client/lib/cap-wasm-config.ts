@@ -35,9 +35,13 @@ if (typeof window !== 'undefined') {
   window.CAP_CUSTOM_WASM_URL = wasmUrl;
   window.CAP_CUSTOM_HASHWX_URL = hashwxUrl;
   window.CAP_PAKO_URL = pakoUrl;
-  // The server's instrumentation must not inherit the member page's origin or
-  // inspect its interactions, cookies or storage. Keep behavior/agent blocking
-  // off on the site key: those modes require access to the parent page.
-  window.CAP_ISOLATE = true;
+  // CAP_ISOLATE stays unset: the site key may use
+  // Cap's Strict preset, whose behavior scoring and automated-interaction
+  // blocking watch pointer movement and key timing on the member page, so the
+  // instrumentation frame runs same-origin with access to the page. An
+  // isolated frame sees no input and every Strict solve fails with
+  // instr_isolated. Fields marked data-cap-sensitive (account numbers, codes)
+  // are excluded from key timing; docs/privacy.md section 3 lists what leaves
+  // the device.
   window.CAP_DISABLE_WIDGET_REF = true;
 }

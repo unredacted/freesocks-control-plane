@@ -118,11 +118,11 @@
       }
     };
     const onError = (e: Event) => {
-      // With CAP_ISOLATE the widget gives its sandboxed instrumentation frame
-      // one second after load to report in, then calls it instr_csp_blocked.
-      // A slow device or a busy browser can miss that. Our CSP is pinned by
-      // tests/cap, so remount and solve once more before showing the failure;
-      // a real CSP block fails the second time too.
+      // The widget reports instr_csp_blocked when its instrumentation frame's
+      // script did not run (and, were CAP_ISOLATE on, when a sandboxed frame
+      // misses a one-second deadline, which a slow device can). Our CSP is
+      // pinned by tests/cap, so remount and solve once more before showing
+      // the failure; a real CSP block fails the second time too.
       if (
         (e as CustomEvent<{ code?: string }>).detail?.code === 'instr_csp_blocked' &&
         !autoRetried

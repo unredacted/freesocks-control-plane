@@ -120,6 +120,24 @@ export async function testMigration({
   }
   env.FCP_CAP_TEST_KEYS = JSON.stringify(keys);
   env.FCP_CAP_TEST_V4 = '1';
+  // The dashboard's Strict preset, minus its automated-browser block: that
+  // part refuses Playwright's own browsers (they announce webdriver) and does
+  // not depend on the page. Behavior scoring and interaction blocking do: they
+  // need the instrumentation frame to watch the page (CAP_ISOLATE off).
+  const strict = await api(
+    '/server/keys',
+    {
+      name: 'integration-strict',
+      protocol: 'hashwx',
+      hashwxDifficulty: 50000,
+      instrumentation: true,
+      blockAutomatedBrowsers: false,
+      blockAutomatedInteractions: true,
+      behavior: 'block',
+    },
+    auth,
+  );
+  env.FCP_CAP_TEST_STRICT_KEY = JSON.stringify(strict);
   console.log('[cap integration] v4 rotated secrets: real browser solves');
   run('bunx', ['playwright', 'test', '--config', 'tests/cap/playwright.config.ts']);
 
@@ -367,6 +385,7 @@ export async function testMigration({
   await api('/server/keys', undefined, `Bot ${bot.apiKey}`);
   env.FCP_CAP_TEST_KEYS = JSON.stringify(oldKeys);
   delete env.FCP_CAP_TEST_V4;
+  delete env.FCP_CAP_TEST_STRICT_KEY;
   console.log('[cap integration] restored v3 snapshot: real browser solves');
   run('bunx', ['playwright', 'test', '--config', 'tests/cap/playwright.config.ts']);
   console.log(

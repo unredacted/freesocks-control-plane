@@ -18,7 +18,8 @@ import { posix } from 'node:path';
 // stays off whatever the dashboard says, (6) the browser signal script loses
 // every device trait, (7) nothing calls home while start.mjs sets
 // CAP_UPDATE_CHECK=off, (8) whole-pixel text on Haiku and BSD desktops is not
-// taken for an automated browser (a compatibility fix, not a privacy one).
+// taken for an automated browser (a compatibility fix, not a privacy one),
+// (9) fields marked data-cap-sensitive are left out of the typing trace.
 //
 // Every check reads code only: codeOnly() blanks comments and the contents of
 // string, template and regex literals (same length, so indexes line up with
@@ -479,8 +480,27 @@ const detectPatched =
   hintedRule.replace(LINUX_TEST, '/\\b(?:Linux|X11|Haiku)\\b/.test(ua)') +
   detect.slice(hintedEnd);
 
+// 9. Fields whose typing rhythm is not recorded. With the instrumentation
+// frame same-origin (FCP leaves CAP_ISOLATE off so the Strict preset works),
+// Cap's behavior trace records key-down/up timing on the member page, except
+// in fields matching SENSITIVE_FIELDS (password, one-time-code and card
+// autocomplete). FCP's account-number and code inputs carry
+// data-cap-sensitive, which the selector gains here.
+const instrPath = `${core}/instrumentation.js`;
+const instr = readFileSync(instrPath, 'utf8');
+const sensitive = [...instr.matchAll(/^const SENSITIVE_FIELDS =\s*\n?\s*'([^']*)';$/gm)];
+if (sensitive.length !== 1) fail(`${instrPath} no longer has one SENSITIVE_FIELDS selector`);
+if (!/\bsens:\s*SENSITIVE_FIELDS\b/.test(codeOnly(instr))) {
+  fail(`${instrPath} no longer hands SENSITIVE_FIELDS to the collector`);
+}
+const instrPatched =
+  instr.slice(0, sensitive[0].index) +
+  `const SENSITIVE_FIELDS =\n  '${sensitive[0][1]},[data-cap-sensitive]';` +
+  instr.slice(sensitive[0].index + sensitive[0][0].length);
+
 writeFileSync(path, patched);
 writeFileSync('src/events/context.js', context);
 writeFileSync(policyPath, policyPatched);
 writeFileSync(signalsPath, `export const SIGNALS = ${JSON.stringify(trimmed)};\n`);
 writeFileSync(detectPath, detectPatched);
+writeFileSync(instrPath, instrPatched);

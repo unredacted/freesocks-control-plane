@@ -199,6 +199,7 @@
           type={reveal ? 'text' : 'password'}
           inputmode="numeric"
           autocomplete="current-password"
+          data-cap-sensitive
           spellcheck="false"
           placeholder="1234 5678 9012 3456 7890 1234 5678 9012"
           value={accountId}

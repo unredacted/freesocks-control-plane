@@ -557,11 +557,11 @@ Put the new `siteKey` / `secretKey` into `.env.convex` as `CAP_SITE_KEY` /
 > `<meta name="csp-nonce">`; `main.ts` hands it to `window.CAP_SCRIPT_NONCE`,
 > which the widget stamps on the srcdoc script), and **`'unsafe-eval'`** lets
 > the probes run (without it they throw, the probe silently returns null, and
-> the widget reports `instr_timeout` after 20 s). `CAP_ISOLATE=true` removes
-> `allow-same-origin`, so
-> the frame cannot read member cookies, storage or interactions. Keep behavior
-> scoring, automated-interaction blocking and agent blocking off on the key;
-> those modes reject isolated frames. Instrumentation + the proof-of-work challenge + the
+> the widget reports `instr_timeout` after 20 s). `CAP_ISOLATE` is left unset,
+> so the frame keeps `allow-same-origin` and can watch the page: the Strict
+> preset's behavior scoring and automated-interaction blocking need that, and
+> an isolated frame fails every Strict solve with `instr_isolated` (what it
+> costs: docs/privacy.md section 3). Instrumentation + the proof-of-work challenge + the
 > DB-driven per-IP rate limits (A1/W2) together are the anti-abuse stack.
 
 If the fronting proxy is down or not yet configured, the dashboard also binds
