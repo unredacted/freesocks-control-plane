@@ -521,6 +521,7 @@
       case 'dns_zone_missing':
       case 'location_disabled':
       case 'location_capacity_reached':
+      case 'location_only_for_some_countries':
       case 'project_unresolved':
       case 'size_not_multicloud':
       case 'account_spend_cap_reached':

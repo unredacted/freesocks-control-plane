@@ -6106,6 +6106,9 @@ in it is ever handed it.
   backend's Host, and every raw body, follow it): `refreshTemplateEdges` skips it, no Host flip
   follows it, and it is never a transport's first address in use
   (`edge.audience_first_address`).
+  A guided setup makes addresses for everyone, so its plan names such a location
+  `location_only_for_some_countries` (no pick, the account's default included) and create refuses
+  it before anything is bought; add the location to the node's set once it is set up.
 - **The requirement:** an only location carries no basic coverage or diversity, and contained
   addresses count for neither (nor for the rehearsal's groups); its count (§ Addresses per
   location) counts only addresses contained to exactly its current countries. Lanes size and

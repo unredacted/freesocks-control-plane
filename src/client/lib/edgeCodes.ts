@@ -3082,6 +3082,12 @@ export const SETUP_ACCOUNT_REASON_COPY: Record<SetupAccountReason, CodeCopy> = {
       "This account's transports here have SNIs on one network, and this place is not on it or its network is unknown.",
     fix: 'Pick a location on that network, or set this location’s network on its provider account.',
   },
+  location_only_for_some_countries: {
+    label: 'Only for some countries',
+    explain:
+      'This location is only for some countries. A new node’s first address must be for everyone, so an address made here would stay a spare.',
+    fix: 'Pick a location for everyone. Add this one to the node’s locations once it is set up.',
+  },
   provider_mismatch: {
     label: 'Other provider pinned',
     explain: 'A transport on this node is pinned to another provider.',
