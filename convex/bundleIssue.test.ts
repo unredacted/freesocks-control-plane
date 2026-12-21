@@ -147,6 +147,38 @@ describe('resolveBundleTarget', () => {
     ).toMatchObject({ modes: ['freedom-ws', 'freedom-reality'] });
   });
 
+  test('at an asked location, a mode with no node there gives way to one with a node', async () => {
+    const w = await world({ aLoad: 1, bLoad: 50 });
+    // `a` is set up for WebSocket, but no node of it carries WebSocket yet.
+    await w.t.run(async (ctx) => {
+      const row = await ctx.db
+        .query('remnawaveNodeStats')
+        .withIndex('by_placement', (q) => q.eq('placement', WS_A))
+        .unique();
+      await ctx.db.patch(row!._id, { nodeCount: 0, online: false, nodeCountReadAt: Date.now() });
+    });
+    // WebSocket alone would fall soft to `b`; REALITY serves the key at `a`, so
+    // the key lives at `a` (with no WebSocket group: that one has no node).
+    expect(await target(w.t, { location: 'loc-a' })).toEqual({
+      placement: RE_A,
+      serverId: w.a,
+      extraPlacements: [],
+      modes: ['freedom-reality'],
+    });
+    // Exit locations pick the earliest code any mode can serve.
+    expect(await target(w.t, { exitLocations: ['loc-gone', 'loc-a', 'loc-b'] })).toMatchObject({
+      placement: RE_A,
+      serverId: w.a,
+    });
+    // A location WebSocket does serve keeps the usual order.
+    expect(await target(w.t, { location: 'loc-b' })).toEqual({
+      placement: WS_B,
+      serverId: w.b,
+      extraPlacements: [],
+      modes: ['freedom-ws'],
+    });
+  });
+
   test('an in-place move stays on the key’s own server', async () => {
     const w = await world({ aLoad: 50, bLoad: 1 });
     const out = await target(w.t, { onlyServerId: w.a as string });

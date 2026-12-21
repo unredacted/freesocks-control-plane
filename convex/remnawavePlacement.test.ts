@@ -15,6 +15,7 @@ import {
   resolveBoundModeIds,
   resolveModeSquadPool,
   resolvePlacementPool,
+  knownEmptyGroups,
   resolvePlacementTarget,
 } from './lib/remnawavePlacement';
 import { internal } from './_generated/api';
@@ -58,6 +59,7 @@ function seedNode(
       usersOnline: o.usersOnline,
       online: o.online ?? true,
       nodeCount: o.nodeCount ?? 1,
+      nodeCountReadAt: at,
       lastStatsAt: at,
       updatedAt: at,
     }),
@@ -576,6 +578,55 @@ describe('resolvePlacementTarget', () => {
           resolvePlacementTarget(ctx.db, 'freedom-xhttp', { location: 'ORD', rand: () => 0 }),
         ),
       ).toEqual({ placement: 'sq-ord-xhttp', serverId: b.ord });
+    });
+
+    test('failed membership reads never refresh an old zero into proof of empty', async () => {
+      vi.useFakeTimers();
+      try {
+        const t = convexTest(schema, modules);
+        const { ord } = await seedTwoLocations(t);
+        vi.setSystemTime(Date.UTC(2026, 11, 21, 6, 0, 0));
+        const read = (nodeCountUnknown?: boolean) =>
+          t.mutation(internal.remnawaveNodes.markNodeStats, {
+            backendServerId: ord,
+            nodes: [
+              {
+                placement: 'sq-ord-xhttp',
+                label: 'sq-ord-xhttp',
+                usersOnline: 0,
+                online: false,
+                nodeCount: 0,
+                ...(nodeCountUnknown ? { nodeCountUnknown } : {}),
+              },
+            ],
+          });
+        const empty = () =>
+          t.run(async (ctx) => [...(await knownEmptyGroups(ctx.db, ['sq-ord-xhttp']))]);
+        const stored = () =>
+          t.run((ctx) =>
+            ctx.db
+              .query('remnawaveNodeStats')
+              .withIndex('by_placement', (q) => q.eq('placement', 'sq-ord-xhttp'))
+              .unique(),
+          );
+        await read();
+        expect(await empty()).toEqual(['sq-ord-xhttp']);
+        const readAt = (await stored())!.nodeCountReadAt!;
+        // Every later read fails: the row refreshes, the zero keeps its old read time.
+        vi.setSystemTime(readAt + 31 * 60_000);
+        await read(true);
+        const row = await stored();
+        expect(row!.lastStatsAt).toBeGreaterThan(readAt + 30 * 60_000);
+        expect(row!.nodeCountReadAt).toBe(readAt);
+        expect(await empty()).toEqual([]);
+        // A row from before the read time was recorded is no proof either.
+        await t.run((ctx) =>
+          ctx.db.patch(row!._id, { nodeCountReadAt: undefined, lastStatsAt: Date.now() }),
+        );
+        expect(await empty()).toEqual([]);
+      } finally {
+        vi.useRealTimers();
+      }
     });
 
     test('onlyServerId: a key never moves into a known-empty group, but FCP checks still may', async () => {

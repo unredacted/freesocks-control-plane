@@ -639,12 +639,15 @@ How a placement is chosen for Remnawave (all Remnawave-local, under
     key (persisted as `users.preferredLocation`; 'auto' = least-loaded anywhere).
     The filter is **fail-soft**: a stale/offline location never blocks issuance.
     A location whose group for the mode no node serves is skipped the same way
-    (`knownEmptyGroups`: a healthcheck read under 30 minutes old counted the
-    group's nodes and found none; no row, an unread count or an older zero is
-    not proof). That covers a location set up to offer a mode before any of its
+    (`knownEmptyGroups`: a healthcheck read under 30 minutes old listed the
+    group's nodes and found none, timed by `remnawaveNodeStats.nodeCountReadAt`,
+    which a failed read does not move; no row, an unread count or an older zero
+    is not proof). That covers a location set up to offer a mode before any of its
     nodes carries it: "Switch location" there answers `location.unavailable`,
     and a key pinned to that backend (an in-place mode switch, an Automatic
-    key's other modes) is never moved into the empty group. FCP's own checks
+    key's other modes) is never moved into the empty group. An Automatic key
+    asked to a location takes its main group from the first of its modes that
+    can serve it there, before any mode falls back to another location. FCP's own checks
     (`includeInactive`) still may use it. Just after a backend is turned on,
     before its first healthcheck, its groups have no row and are not skipped.
 - **Tier-gated locations** (`convex/lib/locationAccess.ts`): a backend-server row may

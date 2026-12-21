@@ -491,12 +491,13 @@ export async function placementPanels(
 
 /**
  * The groups of `pool` a fresh healthcheck read saw with no node at all: the
- * panel counted the group's nodes (`nodeCountUnknown` unset), found none, and
- * the read is under `NODE_STATS_STALE_MS` old. A key placed there connects
- * nowhere (a location set up to offer a mode no node of it serves yet).
- * Everything else is NOT known empty: no row (bring-up, an instance not yet
- * health-checked), an unread membership, or a stale zero (a node may have
- * joined since).
+ * panel listed the group's nodes, found none, and that read
+ * (`nodeCountReadAt`, not `lastStatsAt`, which a failed read also moves) is
+ * under `NODE_STATS_STALE_MS` old. A key placed there connects nowhere (a
+ * location set up to offer a mode no node of it serves yet). Everything else
+ * is NOT known empty: no row (bring-up, an instance not yet health-checked),
+ * an unread membership, a row from before the read time was recorded, or a
+ * stale zero (a node may have joined since).
  */
 export async function knownEmptyGroups(
   db: DatabaseReader,
@@ -513,7 +514,8 @@ export async function knownEmptyGroups(
       row &&
       !row.nodeCountUnknown &&
       row.nodeCount === 0 &&
-      now - row.lastStatsAt < NODE_STATS_STALE_MS
+      row.nodeCountReadAt != null &&
+      now - row.nodeCountReadAt < NODE_STATS_STALE_MS
     )
       out.add(placement);
   }
