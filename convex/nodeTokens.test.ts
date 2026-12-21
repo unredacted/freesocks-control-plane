@@ -176,7 +176,10 @@ describe('renewing a node token', () => {
     expect(replaced.replacedAt).toBeGreaterThanOrEqual(Date.now());
     expect(replaced.expiresAt! - replaced.replacedAt!).toBe(NODE_TOKEN_OVERLAP_HOURS * 3_600_000);
     expect((await s.call(s.node.plaintext, 'GET', '')).status).toBe(200);
-    advance(NODE_TOKEN_OVERLAP_HOURS * 3_600_000 + 1);
+    // Step past the end the row stores, not the overlap from the test's own clock:
+    // the first-use write can land a millisecond after it, and a token is still
+    // valid at its exact end.
+    vi.setSystemTime(replaced.expiresAt! + 1);
     expect((await s.call(s.node.plaintext, 'GET', '')).status).toBe(401);
     expect((await s.call(body.token!, 'GET', '')).status).toBe(200);
 
