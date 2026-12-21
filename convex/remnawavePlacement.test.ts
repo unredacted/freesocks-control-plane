@@ -490,6 +490,122 @@ describe('resolvePlacementTarget', () => {
     ).toEqual({ placement: 'sq-unobserved', serverId: mci });
   });
 
+  describe('a location whose group for the mode no node serves', () => {
+    // Shape: a second location is set up for a mode (its group is in the pool)
+    // but none of its nodes carries the mode yet. The healthcheck reads that
+    // group as nodeCount 0 (offline), a known zero.
+    async function seedTwoLocations(t: ReturnType<typeof convexTest>) {
+      const mci = await seedLocatedServer(t, { slug: 'mci', location: 'MCI' });
+      const ord = await seedLocatedServer(t, { slug: 'ord', location: 'ORD' });
+      await bindPool(t, 'freedom-xhttp', ['sq-mci-xhttp', 'sq-ord-xhttp']);
+      await seedNode(t, mci, { placement: 'sq-mci-xhttp', usersOnline: 40 });
+      return { mci, ord };
+    }
+
+    test('a location pick skips a known-empty group and falls soft to another location', async () => {
+      const t = convexTest(schema, modules);
+      const { mci, ord } = await seedTwoLocations(t);
+      await seedNode(t, ord, {
+        placement: 'sq-ord-xhttp',
+        usersOnline: 0,
+        online: false,
+        nodeCount: 0,
+      });
+      // Not at ORD: "Switch location" compares the pick's location and refuses.
+      expect(
+        await t.run((ctx) =>
+          resolvePlacementTarget(ctx.db, 'freedom-xhttp', { location: 'ORD', rand: () => 0 }),
+        ),
+      ).toEqual({ placement: 'sq-mci-xhttp', serverId: mci });
+    });
+
+    test('exit locations skip a known-empty location for the next one', async () => {
+      const t = convexTest(schema, modules);
+      const { mci, ord } = await seedTwoLocations(t);
+      await seedNode(t, ord, {
+        placement: 'sq-ord-xhttp',
+        usersOnline: 0,
+        online: false,
+        nodeCount: 0,
+      });
+      expect(
+        await t.run((ctx) =>
+          resolvePlacementTarget(ctx.db, 'freedom-xhttp', {
+            exitLocations: ['ORD', 'MCI'],
+            rand: () => 0,
+          }),
+        ),
+      ).toEqual({ placement: 'sq-mci-xhttp', serverId: mci });
+    });
+
+    test('a group not KNOWN empty still takes the location pick (unread count, stale zero)', async () => {
+      // Unread membership: the panel could not list the group's nodes.
+      const unread = convexTest(schema, modules);
+      const a = await seedTwoLocations(unread);
+      await unread.run((ctx) =>
+        ctx.db.insert('remnawaveNodeStats', {
+          backendServerId: a.ord,
+          placement: 'sq-ord-xhttp',
+          label: 'sq-ord-xhttp',
+          usersOnline: 0,
+          online: false,
+          nodeCount: 0,
+          nodeCountUnknown: true,
+          lastStatsAt: Date.now(),
+          updatedAt: Date.now(),
+        }),
+      );
+      expect(
+        await unread.run((ctx) =>
+          resolvePlacementTarget(ctx.db, 'freedom-xhttp', { location: 'ORD', rand: () => 0 }),
+        ),
+      ).toEqual({ placement: 'sq-ord-xhttp', serverId: a.ord });
+
+      // A zero read longer ago than the freshness window: a node may have joined.
+      const stale = convexTest(schema, modules);
+      const b = await seedTwoLocations(stale);
+      await seedNode(stale, b.ord, {
+        placement: 'sq-ord-xhttp',
+        usersOnline: 0,
+        online: false,
+        nodeCount: 0,
+        ageMs: 31 * 60_000,
+      });
+      expect(
+        await stale.run((ctx) =>
+          resolvePlacementTarget(ctx.db, 'freedom-xhttp', { location: 'ORD', rand: () => 0 }),
+        ),
+      ).toEqual({ placement: 'sq-ord-xhttp', serverId: b.ord });
+    });
+
+    test('onlyServerId: a key never moves into a known-empty group, but FCP checks still may', async () => {
+      const t = convexTest(schema, modules);
+      const { ord } = await seedTwoLocations(t);
+      await seedNode(t, ord, {
+        placement: 'sq-ord-xhttp',
+        usersOnline: 0,
+        online: false,
+        nodeCount: 0,
+      });
+      // An in-place mode switch (or an Automatic key's other mode) on ORD: no
+      // usable group there, so the caller re-issues or leaves that mode out.
+      expect(
+        await t.run((ctx) =>
+          resolvePlacementTarget(ctx.db, 'freedom-xhttp', { onlyServerId: ord as string }),
+        ),
+      ).toEqual({ placement: null, serverId: null });
+      // FCP's own check runs while a node may still be joining the group.
+      expect(
+        await t.run((ctx) =>
+          resolvePlacementTarget(ctx.db, 'freedom-xhttp', {
+            onlyServerId: ord as string,
+            includeInactive: true,
+          }),
+        ),
+      ).toEqual({ placement: 'sq-ord-xhttp', serverId: ord });
+    });
+  });
+
   describe('a group observed on another panel (no stats row there)', () => {
     // Prod shape: each mode's pool lists one group per panel, the second panel
     // is inactive, so the healthcheck cron never writes stats for its groups.
