@@ -1610,10 +1610,18 @@ export default defineSchema({
     expiresAt: v.optional(v.number()),
     lastUsedAt: v.optional(v.number()),
     revokedAt: v.optional(v.number()),
+    // A node token's renewal (convex/nodeTokens.ts): the token it was renewed
+    // from, the token renewed from it, and when that one's first use replaced it
+    // (its expiry then cut to the overlap; deleted a while later).
+    renewedFromId: v.optional(v.id('apiTokens')),
+    renewedToId: v.optional(v.id('apiTokens')),
+    replacedAt: v.optional(v.number()),
     updatedAt: v.number(),
   })
     .index('by_token_hash', ['tokenHash'])
     .index('by_creator', ['createdByAdminId'])
+    // The sweep of replaced node tokens (nodeEnroll.sweep).
+    .index('by_replaced', ['replacedAt'])
     // Purge cascade (lifecycle.deleteInactiveUser) drops a user's subject tokens.
     .index('by_subject_user', ['subjectUserId']),
 

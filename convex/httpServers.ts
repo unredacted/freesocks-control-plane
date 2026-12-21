@@ -19,6 +19,7 @@ import type { ActionCtx } from './_generated/server';
 import type { Id } from './_generated/dataModel';
 import { internal } from './_generated/api';
 import { installerFingerprint } from './httpNodeEnroll';
+import { newTokenSecret } from './apiTokens';
 import {
   makeFail,
   nodeWithinBoundary,
@@ -200,7 +201,8 @@ function wrap(handler: Handler, sealedRoute: boolean) {
  * The node role's routes on `{slug}/nodes/by-name/{name}`: PUT enrolls or
  * reports observations, GET reads the node's own view, POST bootstrap serves
  * the machine configuration and the node secret, POST applied and POST wiped
- * are the role's reports, DELETE asks for retirement. A register-scoped token
+ * are the role's reports, POST token renews the node's own token
+ * (convex/nodeTokens.ts), DELETE asks for retirement. A register-scoped token
  * is confined to its boundary; nothing here is an admin decision.
  */
 async function byNameHandler(
@@ -296,6 +298,31 @@ async function byNameHandler(
   if (verb === 'wiped') {
     await ctx.runMutation(internal.nodeIntents.markWiped, { intentId: intent._id });
     return view();
+  }
+  if (verb === 'token') {
+    // The node's own token renews itself (convex/nodeTokens.ts). The answer
+    // carries the new token once: never stored in clear, never audited.
+    if (!admin.tokenId)
+      return errorJson('servers.token_not_renewable', 'Only a node token renews itself', 403);
+    const secret = await newTokenSecret();
+    const r = await ctx.runMutation(internal.nodeTokens.renew, {
+      tokenId: admin.tokenId as Id<'apiTokens'>,
+      intentId: intent._id,
+      tokenHash: secret.tokenHash,
+      tokenPrefix: secret.tokenPrefix,
+    });
+    if (!r.ok) {
+      if (r.code === 'not_found') return notFound();
+      return r.code === 'servers.token_replaced'
+        ? errorJson(r.code, 'This token was replaced by a newer one: use that', 409)
+        : errorJson(r.code, 'Only a token for this one node renews itself', 403);
+    }
+    const expiresAt = r.expiresAt === null ? null : new Date(r.expiresAt).toISOString();
+    return json(
+      r.renewed
+        ? { renewed: true, token: secret.plaintext, expiresAt }
+        : { renewed: false, expiresAt },
+    );
   }
   return notFound();
 }

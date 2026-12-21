@@ -303,6 +303,26 @@
           passkey can still sign in - the last admin who can sign in cannot be deactivated.
         </AlertDialog.Description>
       </AlertDialog.Header>
+      {#if (confirmDeactivate?.liveTokenCount ?? 0) > 0}
+        <div
+          class="rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-sm"
+          data-testid="deactivate-token-warning"
+        >
+          <p>
+            {confirmDeactivate?.liveTokenCount === 1
+              ? 'One API token they made stops working too:'
+              : `${confirmDeactivate?.liveTokenCount} API tokens they made stop working too:`}
+            {confirmDeactivate?.liveTokenNames.join(', ')}{(confirmDeactivate?.liveTokenCount ??
+              0) > (confirmDeactivate?.liveTokenNames.length ?? 0)
+              ? ', and more'
+              : ''}.
+          </p>
+          <p class="mt-1 text-muted-foreground">
+            Make new tokens on the Tokens page first for any automation that uses them. Node tokens
+            keep working.
+          </p>
+        </div>
+      {/if}
       <AlertDialog.Footer>
         <AlertDialog.Cancel>Cancel</AlertDialog.Cancel>
         <Button

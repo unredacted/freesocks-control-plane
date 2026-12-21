@@ -219,7 +219,12 @@ function mapTier(t: Doc<'tiers'>) {
   };
 }
 
-function mapToken(t: Doc<'apiTokens'>) {
+/**
+ * A token on the wire. `minterActive`: whether the admin who minted it is still
+ * active (a wide token stops with them, apiTokens.byTokenHash), so the Tokens
+ * page can say why a token stopped (src/shared/tokenLifetime.ts).
+ */
+function mapToken(t: Doc<'apiTokens'>, minterActive: boolean) {
   return {
     id: t._id as string,
     name: t.name,
@@ -237,6 +242,8 @@ function mapToken(t: Doc<'apiTokens'>) {
     lastUsedAt: t.lastUsedAt != null ? iso(t.lastUsedAt) : null,
     revokedAt: t.revokedAt != null ? iso(t.revokedAt) : null,
     createdAt: iso(t._creationTime),
+    minterActive,
+    replaced: t.replacedAt != null,
   };
 }
 
@@ -1218,7 +1225,14 @@ export const tokensList = internalQuery({
   args: {},
   handler: async (ctx) => {
     const rows = await ctx.db.query('apiTokens').collect();
-    return { tokens: rows.sort((a, b) => b._creationTime - a._creationTime).map(mapToken) };
+    const active = new Set(
+      (await ctx.db.query('adminUsers').collect()).filter((a) => a.isActive).map((a) => a._id),
+    );
+    return {
+      tokens: rows
+        .sort((a, b) => b._creationTime - a._creationTime)
+        .map((t) => mapToken(t, active.has(t.createdByAdminId))),
+    };
   },
 });
 
@@ -1227,7 +1241,7 @@ export const tokenById = internalQuery({
   args: { id: v.id('apiTokens') },
   handler: async (ctx, { id }) => {
     const t = await ctx.db.get(id);
-    return t ? mapToken(t) : null;
+    return t ? mapToken(t, !!(await ctx.db.get(t.createdByAdminId))?.isActive) : null;
   },
 });
 

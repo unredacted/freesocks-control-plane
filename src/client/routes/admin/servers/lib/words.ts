@@ -714,6 +714,8 @@ const ERROR_WORDS: Record<string, string> = {
     'The backend already has this node or address. Adopt it here before the role enrolls it.',
   'servers.origin_label_invalid': 'The name cannot be made into a DNS label.',
   'servers.registration_boundary': 'This token may not act for that node.',
+  'servers.token_not_renewable': 'Only a token for this one node renews itself.',
+  'servers.token_replaced': 'A newer token replaced this one: use that.',
   'servers.revision_stale': 'The machine settings changed. Run the role again.',
   'servers.revision_unknown': 'That machine revision was never handed out.',
   'servers.reconcile_failed': 'The node could not be reconciled with the backend.',

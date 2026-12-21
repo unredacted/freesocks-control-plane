@@ -80,6 +80,8 @@ export const SYSTEM_KINDS = [
   'cron_stale',
   'cron_failing',
   'spend_near_cap',
+  'token_expiring',
+  'token_minter_inactive',
 ] as const;
 const SYSTEM: ReadonlySet<string> = new Set(SYSTEM_KINDS);
 
@@ -178,6 +180,7 @@ export const adminPaths = {
     withSearch(`${S}/nodes/${enc(uuid)}`, { backend }),
   backends: () => `${S}/settings/backends`,
   dashboard: () => '/admin/dashboard',
+  tokens: () => '/admin/tokens',
 };
 
 function fact(s: Pick<AlertSource, 'facts'>, key: string): string | null {
@@ -694,6 +697,25 @@ function wordsFor(s: AlertSource, now: number): Words | null {
         next: 'Check the backend logs; restart the backend if jobs stopped.',
       };
     }
+    case 'token_expiring': {
+      const days = num(s, 'daysLeft') ?? 0;
+      return {
+        headline: 'API token expiring',
+        subject: label(fact(s, 'name')) ?? 'an API token',
+        what: `A token used in the last 30 days expires ${days === 0 ? 'today' : `in ${plural(days, 'day', 'days')}`}. What uses it stops then.`,
+        next:
+          s.facts.nodeToken === true
+            ? 'Run the node role on that node: each run renews the token the one-line installer gave it. A node token made on the Tokens page needs a new one.'
+            : 'Make a new token on the Tokens page and switch to it.',
+      };
+    }
+    case 'token_minter_inactive':
+      return {
+        headline: 'API token stopped',
+        subject: label(fact(s, 'name')) ?? 'an API token',
+        what: 'The admin who made it was deactivated, so it no longer works. It was in use in the last 30 days.',
+        next: 'Make a new token for what used it, then revoke this one.',
+      };
     case 'cron_failing': {
       const every = num(s, 'everyMs');
       return {

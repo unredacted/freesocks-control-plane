@@ -17,6 +17,7 @@ import { recordHeartbeat } from './cronHeartbeat';
 import type { Doc, Id } from './_generated/dataModel';
 import { ConvexError, v } from 'convex/values';
 import { writeAuditLog } from './lib/audit';
+import { tokenIsWide } from '../src/shared/contracts/scopes';
 import { isReservedAdminUsername } from './lib/adminUsernames';
 
 /** Matches retention.ts: bound the immediate re-run chain (see sweepExpiredInvites). */
@@ -241,6 +242,9 @@ export const consumeAuthChallenge = internalMutation({
  * management page. Timestamps are ISO strings (the wire convention). The set of
  * admins is small (operators), so the per-admin credential/invite reads are fine.
  */
+/** How many of an admin's live token names the admins list carries. */
+const LIVE_TOKEN_NAMES = 5;
+
 export const listAdminsWithCounts = internalQuery({
   args: {},
   handler: async (ctx) => {
@@ -253,6 +257,15 @@ export const listAdminsWithCounts = internalQuery({
         .withIndex('by_admin', (q) => q.eq('adminUserId', a._id))
         .collect();
       const invite = a.pendingInviteId ? await ctx.db.get(a.pendingInviteId) : null;
+      // The wide tokens this admin minted that work now: deactivating them ends
+      // these too (apiTokens.byTokenHash), so the confirm dialog names them.
+      const minted = await ctx.db
+        .query('apiTokens')
+        .withIndex('by_creator', (q) => q.eq('createdByAdminId', a._id))
+        .collect();
+      const liveTokens = minted.filter(
+        (t) => !t.revokedAt && !(t.expiresAt && t.expiresAt <= now) && tokenIsWide(t.scopes),
+      );
       out.push({
         id: a._id,
         username: a.username,
@@ -266,6 +279,8 @@ export const listAdminsWithCounts = internalQuery({
           invite.expiresAt > now,
         lastLoginAt: a.lastLoginAt ? new Date(a.lastLoginAt).toISOString() : null,
         createdAt: new Date(a._creationTime).toISOString(),
+        liveTokenCount: liveTokens.length,
+        liveTokenNames: liveTokens.slice(0, LIVE_TOKEN_NAMES).map((t) => t.name),
       });
     }
     return out;

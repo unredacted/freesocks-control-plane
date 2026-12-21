@@ -594,6 +594,10 @@ export const AdminListItem = z.object({
   pendingInvite: z.boolean(),
   lastLoginAt: z.string().datetime().nullable(),
   createdAt: z.string().datetime(),
+  // The wide API tokens this admin minted that work now: deactivating the admin
+  // ends them too. The names are the first few only.
+  liveTokenCount: z.number().int().nonnegative().default(0),
+  liveTokenNames: z.array(z.string()).default([]),
 });
 export type AdminListItem = z.infer<typeof AdminListItem>;
 

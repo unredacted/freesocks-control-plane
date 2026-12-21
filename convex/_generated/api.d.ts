@@ -509,6 +509,7 @@ import type * as nodeNumbers from "../nodeNumbers.js";
 import type * as nodeResolver from "../nodeResolver.js";
 import type * as nodeRetirement from "../nodeRetirement.js";
 import type * as nodeTakeover from "../nodeTakeover.js";
+import type * as nodeTokens from "../nodeTokens.js";
 import type * as nodeTwins from "../nodeTwins.js";
 import type * as ownExits from "../ownExits.js";
 import type * as probeDomains from "../probeDomains.js";
@@ -1071,6 +1072,7 @@ declare const fullApi: ApiFromModules<{
   nodeResolver: typeof nodeResolver;
   nodeRetirement: typeof nodeRetirement;
   nodeTakeover: typeof nodeTakeover;
+  nodeTokens: typeof nodeTokens;
   nodeTwins: typeof nodeTwins;
   ownExits: typeof ownExits;
   probeDomains: typeof probeDomains;

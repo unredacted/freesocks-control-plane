@@ -259,7 +259,9 @@ describe('the exchange', () => {
       createdByAdminId: s.adminUserId,
       edgeRegistration: { backendServerIds: [s.serverId], nodeNames: ['ams-ws-1'] },
     });
-    expect(tokens[0]!.expiresAt).toBeUndefined();
+    // A year out: each role run renews it (convex/nodeTokens.ts).
+    expect(tokens[0]!.expiresAt).toBeGreaterThan(Date.now() + 364 * 86_400_000);
+    expect(tokens[0]!.expiresAt).toBeLessThanOrEqual(Date.now() + 365 * 86_400_000);
     const resolved = await s.t.action(internal.apiTokens.resolveToken, {
       plaintext: body.vars.fcp_api_token!,
     });
@@ -387,7 +389,7 @@ describe('the code view and retention', () => {
       )!;
       await ctx.db.patch(old._id, { expiresAt: Date.now() - ENROLL_CODE_KEEP_MS - 1 });
     });
-    expect(await s.t.mutation(internal.nodeEnroll.sweep, {})).toEqual({ removed: 1 });
+    expect(await s.t.mutation(internal.nodeEnroll.sweep, {})).toMatchObject({ removed: 1 });
     const left = await s.t.run((ctx) => ctx.db.query('nodeEnrollCodes').collect());
     expect(left.map((r) => r.nodeName)).toEqual(['new-node']);
   });
