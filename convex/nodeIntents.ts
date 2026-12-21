@@ -1066,6 +1066,29 @@ function withToken(
   return [...(ids ?? []).filter((t) => t !== tokenId), tokenId].slice(-20);
 }
 
+/**
+ * A held endpoint as the views carry it (the Servers page and the role's own
+ * view): what was reported, beside where FCP has the node now. Null when
+ * nothing waits. Only this node's own addresses, never a secret.
+ */
+export function pendingEndpointView(i: Intent) {
+  const p = i.pendingEndpoint;
+  if (!p) return null;
+  return {
+    managementAddress: p.management.address,
+    managementPort: p.management.port,
+    publicV4: p.publicIps.v4 ?? null,
+    publicV6: p.publicIps.v6 ?? null,
+    current: {
+      managementAddress: i.observed.management.address,
+      managementPort: i.observed.management.port,
+      publicV4: i.observed.publicIps.v4 ?? null,
+      publicV6: i.observed.publicIps.v6 ?? null,
+    },
+    at: new Date(p.at).toISOString(),
+  };
+}
+
 /** Two held endpoints are the same report (the time aside). */
 function sameEndpoint(
   a: Intent['pendingEndpoint'],
@@ -3053,6 +3076,10 @@ export function roleView(
     origin: { hostname: intent.origin.hostname ?? originHostname ?? null, dns: intent.origin.dns },
     retirement: retirement ? { stage: retirement.stage, code: retirement.code ?? null } : null,
     firewall: { ports: firewall },
+    // An address this node was reported at that waits for an admin (`enroll`
+    // holds it, `decideEndpoint` settles it). The role reads it to stop saying
+    // done while the backend still dials the address in `current`.
+    pendingEndpoint: pendingEndpointView(intent),
     // A hand-over to the role (`takeoverMismatch` reads the same addresses).
     takeover: intent.takeover
       ? {

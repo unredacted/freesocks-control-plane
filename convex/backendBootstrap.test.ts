@@ -1506,6 +1506,17 @@ describe("a front node's origin name", () => {
     const heldAudit = await t.run((ctx) => ctx.db.query('auditLog').collect());
     expect(heldAudit.some((a) => a.action === 'servers.node.endpoint_held')).toBe(true);
     expect(heldAudit.some((a) => a.action === 'servers.node.drift')).toBe(false);
+    // The role's own view says what waits, beside where FCP has the node, so a
+    // run stops instead of finishing while the backend dials the old address.
+    const roleView = NodeRoleView.parse(
+      await t.query(internal.nodeIntents.roleViewByName, { backendServerId: serverId, name: NAME }),
+    );
+    expect(roleView.registration.state).toBe('ready');
+    expect(roleView.pendingEndpoint).toMatchObject({
+      managementAddress: '192.0.2.10',
+      publicV4: '198.51.100.66',
+      current: { managementAddress: '192.0.2.10', publicV4: V4 },
+    });
 
     await t.mutation(internal.nodeIntents.decideEndpoint, {
       intentId,
@@ -1514,6 +1525,14 @@ describe("a front node's origin name", () => {
     });
     const after = await runIntent(t, intentId);
     expect(after.pendingEndpoint).toBeUndefined();
+    expect(
+      NodeRoleView.parse(
+        await t.query(internal.nodeIntents.roleViewByName, {
+          backendServerId: serverId,
+          name: NAME,
+        }),
+      ).pendingEndpoint,
+    ).toBeNull();
     expect(after.delivery.disposition).toBe('unavailable');
     expect(after.maintenance?.reason).toBe('drift');
     expect((await gateOfNode(t, { backendServerId: serverId, nodeName: NAME })).state).toBe(
