@@ -363,8 +363,8 @@ report new issues via [`SECURITY.md`](../SECURITY.md).)
   registration (`PUT …/edges/relays/by-slug/{slug}`, contract v1) is retired; `GET
 …/relays/by-slug/{slug}` stays as an admin read of `publishedEndpoints`, `connectionPlan` and
   `hostsPlan`. **The admin CMS section** (own lazy chunk,
-  `src/client/routes/admin/edges/`, under the Servers sidebar leaf and its tab bar
-  `Overview | Nodes | Countries | SNIs | Probes | Providers | Settings`, all under
+  `src/client/routes/admin/edges/`, under the Servers group of the admin sidebar
+  `Overview | Nodes | Countries | SNIs | Providers | Settings | Backends`, all under
   `/admin/servers`; old `/admin/edges/...` addresses redirect) has a
   **simple face** in plain words (the Overview with "Front a node" = the guided setup runs, a
   per-node page, provider cards; `simple/`) and the technical pages (All origins under Nodes): the fleet dashboard (fleet tiles, server-ranked
@@ -809,9 +809,14 @@ Origin tables (`relays`, `edges`, `edgeRotations`, …) are operator-scale and m
 collected; `probeRuns` grows with the probe budget and `relaySamples` with the 5-min detector
 cadence, so both are read through indexed ranges (`by_target_requested`, `by_relay_at`) and
 pruned (probe runs after 14 days, samples after 7 days).
+`referrals` and `redemptionCodes` are swept daily (`retention.sweepReferrals`,
+`retention.sweepRedemptionCodes`); the member referral card counts per state with
+`take(REFERRAL_STATS_CAP + 1)` on `by_referrer_status` and shows "N+" past it.
 Patterns that are safe: `take(page)` + drain-chain (the sweeps), `paginate()` (admin lists,
-reconciles), `first()` on a compound index (`assertBackendServerUnused`), or a **maintained
-counter** in `appState` bumped at every transition + a daily paginated reconcile
+reconciles), an action adding up per-page counts from a paged query (Admin → Telemetry's
+`issueReports:summary`, the revenue chart's `adminApi:billingRevenueSeries`: each page is its
+own query, and a page budget sets `truncated`), `first()` on a compound index
+(`assertBackendServerUnused`), or a **maintained counter** in `appState` bumped at every transition + a daily paginated reconcile
 (`stats:userCounts`, `stats:sessionCounts`, `stats:mirrorCopies` in
 `convex/lib/statusCounters.ts`; `stats:countryKeys`, keys by country with one count per country,
 in `convex/lib/countryKeyCounts.ts`). `mirrorCopies` grows with the mirrors members ask for: paged by

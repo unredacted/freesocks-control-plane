@@ -41,9 +41,21 @@ export const record = internalMutation({
 });
 
 /**
+ * How long after the poll the record runs. The route writes the same
+ * `subscriptions` row itself (the stored country guess, the delivery stamp),
+ * and a record scheduled to run at once raced those writes: Convex conflicts
+ * per document, so each retried the other and the route's write could run out
+ * of retries. A minute later the request has answered; the record is due at
+ * most twice a day, so a minute changes nothing it shows.
+ */
+export const APP_SEEN_RECORD_DELAY_MS = 60_000;
+
+/**
  * The route's part: from the User-Agent it already holds, schedule the record
- * when the row it read says one is due (most polls schedule nothing). Never
- * awaited by the answer, and never failing it.
+ * when the row it read says one is due (most polls schedule nothing), to run
+ * after the request's own writes (`APP_SEEN_RECORD_DELAY_MS`). Never awaited
+ * by the answer, and never failing it. The record judges "due" again when it
+ * runs, so polls in between that schedule it too write once.
  */
 export async function noteSubscriptionApp(
   ctx: Pick<ActionCtx, 'scheduler'>,
@@ -56,7 +68,7 @@ export async function noteSubscriptionApp(
   const app = subscriptionAppOf(ua);
   if (!app || !appSeenDue(sub.appsSeen, app.id, now)) return;
   try {
-    await ctx.scheduler.runAfter(0, internal.appsSeen.record, {
+    await ctx.scheduler.runAfter(APP_SEEN_RECORD_DELAY_MS, internal.appsSeen.record, {
       subscriptionId: sub._id,
       app: app.id,
     });

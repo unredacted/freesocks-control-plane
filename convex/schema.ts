@@ -795,6 +795,14 @@ export default defineSchema({
     // creation, lazily backfilled on first referral-stats read for older
     // accounts. Unique (enforced in the mint mutation).
     referralCode: v.optional(v.string()),
+    // The referral card's figures for referral rows the retention sweep has
+    // deleted (retention.sweepReferrals folds each row in before deleting it),
+    // so pruning old rows never shrinks a member's invited/converted/earned
+    // totals: the card shows these plus a count of the rows still kept.
+    // Numbers only, no link to any referee.
+    referralTotalsArchived: v.optional(
+      v.object({ invited: v.number(), converted: v.number(), bonusDaysEarned: v.number() }),
+    ),
     // Lifetime settled-donation aggregates (the impact backend). Maintained at
     // grant time (billing.fundDonation) so billing-order retention pruning
     // (365d) never shrinks a donor's totals.
@@ -904,6 +912,10 @@ export default defineSchema({
     backendServerId: v.optional(v.id('backendServers')),
     subscriptionUrl: v.string(),
     subscriptionMirrors: v.array(subscriptionMirror),
+    // Every mirror provider this key was ever handed (lib/mirrorHanded.ts):
+    // the per-key cap counts it, so removing the mirrors does not reset the cap.
+    // Absent on rows written before it; an admin-removed provider is dropped.
+    mirrorProvidersHanded: v.optional(v.array(v.string())),
     rawContentHash: v.optional(v.string()),
     // Opaque per-subscription capability token for the FCP-fronted subscription
     // URL (GET /api/v1/sub/<subToken>): the member's proxy app fetches its config
@@ -1512,6 +1524,18 @@ export default defineSchema({
     // Set when an operator dismissed this order from Admin → Billing (refunded
     // or settled off-platform). Terminal: no later webhook may grant it.
     dismissedAt: v.optional(v.number()),
+    // Set when a refund-class event (refund, reversal, chargeback) arrived
+    // while the order was still unpaid, with the payment ids it named (at most
+    // 16). A later paid event for a refunded payment is refused, never granted.
+    refundSeenAt: v.optional(v.number()),
+    refundedRefs: v.optional(v.array(v.string())),
+    // Money arrived after the processor reported the order failed (not
+    // refunded): held as `underpaid` for the operator to grant or dismiss.
+    heldAfterFailure: v.optional(v.boolean()),
+    // The payment that settled such a held order in full. processorRef stays
+    // the checkout id (later events still cross-check against it); an
+    // operator grant records this one, so a later refund of it is recognized.
+    heldPaymentRef: v.optional(v.string()),
     // Gift purchases: a 'gift' order mints `quantity` shareable codes (bound to
     // the buyer via redemptionCodes.purchasedByOrderId) instead of extending the
     // buyer's own membership. Absent ⇒ legacy self-upgrade. A 'donation' order
@@ -6271,7 +6295,10 @@ export default defineSchema({
     .index('by_redeemer', ['redeemedByUserId'])
     // Tier-delete reference check (adminApi.deleteTier) — an O(table) collect in
     // a mutation trips the read limit as code history grows.
-    .index('by_tier', ['tierId']),
+    .index('by_tier', ['tierId'])
+    // Retention: spent (redeemed) and revoked codes by when they settled
+    // (retention.sweepRedemptionCodes). Active codes are never swept.
+    .index('by_status_updated', ['status', 'updatedAt']),
 
   // Referrals (word-of-mouth growth): ONE row per referee (uniqueness enforced
   // in the bind mutation), linking the new account to the member whose
@@ -6303,6 +6330,11 @@ export default defineSchema({
   })
     .index('by_referee', ['refereeUserId'])
     .index('by_referrer', ['referrerUserId'])
+    // The member card counts each state by a bounded range (referrals.getStats).
+    .index('by_referrer_status', ['referrerUserId', 'status'])
+    // Retention: settled (rewarded/void) and never-converted (pending) rows by
+    // age (retention.sweepReferrals). A pending row's updatedAt is its signup.
+    .index('by_status_updated', ['status', 'updatedAt'])
     // Monthly reward-cap counting: eq referrer + range rewardedAt >= month start.
     .index('by_referrer_rewarded', ['referrerUserId', 'rewardedAt']),
 

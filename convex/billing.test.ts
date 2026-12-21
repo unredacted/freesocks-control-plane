@@ -2891,7 +2891,7 @@ describe('adminApi.billingRevenueSeries', () => {
       });
     });
 
-    const r = await t.query(internal.adminApi.billingRevenueSeries, {
+    const r = await t.action(internal.adminApi.billingRevenueSeries, {
       sinceMs: t0,
       untilMs: t0 + 7 * DAY,
     });
@@ -2910,6 +2910,46 @@ describe('adminApi.billingRevenueSeries', () => {
     expect(r.buckets[3]).toMatchObject({ membershipCents: 0, giftCents: 0, donationCents: 0 });
     expect(r.otherCurrencyOrders).toBe(1);
     expect(r.truncated).toBe(false);
+
+    // Paged one order at a time (each page its own query, never near the read
+    // limit), the pages add up to exactly the same series.
+    const paged = await t.action(internal.adminApi.billingRevenueSeries, {
+      sinceMs: t0,
+      untilMs: t0 + 7 * DAY,
+      pageSize: 1,
+    });
+    expect(paged).toEqual(r);
+  });
+
+  test('past the page budget the series says it is truncated', async () => {
+    const t = convexTest(schema, modules);
+    const { userId, memberTierId } = await seedTiersAndUser(t);
+    const t0 = Date.UTC(2026, 7, 1);
+    await t.run(async (ctx) => {
+      for (let i = 0; i < 101; i++)
+        await ctx.db.insert('billingOrders', {
+          processor: 'nowpayments',
+          opaqueRef: `rev-many-${i}`,
+          userId,
+          tierId: memberTierId,
+          durationDays: 30,
+          amountCents: 100,
+          currency: 'USD',
+          status: 'paid',
+          paidAt: t0 + i * 60_000,
+          updatedAt: t0,
+        });
+    });
+    const range = { sinceMs: t0, untilMs: t0 + 86_400_000 };
+    const capped = await t.action(internal.adminApi.billingRevenueSeries, {
+      ...range,
+      pageSize: 1,
+    });
+    expect(capped.truncated).toBe(true);
+    expect(capped.totals.orders).toBe(100);
+    const whole = await t.action(internal.adminApi.billingRevenueSeries, range);
+    expect(whole.truncated).toBe(false);
+    expect(whole.totals.orders).toBe(101);
   });
 });
 

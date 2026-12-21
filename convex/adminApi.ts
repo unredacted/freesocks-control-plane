@@ -25,6 +25,7 @@ import type { Doc, Id } from './_generated/dataModel';
 import { blockSimulatorAllowedIn } from './lib/edges/simulation';
 import { mirrorSyncSummary } from './mirrorCopies';
 import { postureKnob } from './lib/hpkePosture';
+import { readAdminSealing, readUnboundLogins } from './sessionPosture';
 import { resolveRange } from './lib/timeRange';
 import { ConvexError, v } from 'convex/values';
 import { writeAuditLog } from './lib/audit';
@@ -68,6 +69,7 @@ import { remnawaveApiUrl } from './lib/backends/remnawave';
 import { PROVIDERS, type BackendConfig, type RemnawaveServerConfig } from './lib/backends/registry';
 import { removalBlocker } from './serverAdmin';
 import {
+  BILLING_SESSION_ONLY_KEYS,
   billingConfigWrites,
   billingSecretWrites,
   processorSecretStatus,
@@ -75,6 +77,7 @@ import {
   resolveProcessorSecrets,
 } from './lib/billingConfig';
 import { nodePositionMoved } from './edgeLatency';
+import { AUTOMATION_ADMIN_USERNAME } from './lib/adminUsernames';
 
 // Admin resource functions are INTERNAL: the only caller is the admin-gated
 // HTTP layer (convex/http.ts) via ctx.runQuery/runMutation. Keeping them off
@@ -1184,7 +1187,7 @@ export const mintAutomationToken = internalAction({
 
     // Idempotent synthetic admin (no passkey ⇒ can't log in, only an audit anchor).
     const adminUserId = await ctx.runMutation(internal.admins.upsertByUsername, {
-      username: 'automation',
+      username: AUTOMATION_ADMIN_USERNAME,
       displayName: 'Automation (service)',
     });
 
@@ -2046,6 +2049,8 @@ function mapBillingOrder(o: Doc<'billingOrders'>) {
     amountCents: o.amountCents,
     // Fraction of the invoice delivered when the payment arrived short.
     paidRatio: o.paidRatio ?? null,
+    // Held because money arrived after the processor reported a failure.
+    heldAfterFailure: o.heldAfterFailure === true,
     // What the order buys: own membership, gift codes, or a donation.
     kind: o.kind ?? 'self',
     quantity: o.quantity ?? 1,
@@ -2073,9 +2078,117 @@ const BILLING_ORDER_STATUSES = new Set<string>([
 // Held underpaid orders counted for the Admin → Billing banner (read "50+").
 const UNDERPAID_COUNT_CAP = 51;
 
-// The most paid orders one revenue computation reads (current + previous range
-// combined); the response flags `truncated` past it instead of under-counting.
-const REVENUE_SCAN_CAP = 20_000;
+// Paid orders one revenue page reads, and the pages one series reads (current +
+// previous range combined). A page is its own query, far under the 8 MiB a
+// single query may read (docs/project-inventory.md "Read-limit rule"); past the
+// page budget the response flags `truncated` instead of under-counting.
+const REVENUE_PAGE = 2_000;
+const REVENUE_MAX_PAGES = 100;
+
+/** One page's share of the revenue series: sums only, so pages add up exactly. */
+interface RevenuePart {
+  currency: string;
+  membershipCents: number;
+  giftCents: number;
+  donationCents: number;
+  orders: number;
+  previousTotalCents: number;
+  otherCurrencyOrders: number;
+  convertedOrders: number;
+  /** [bucket index, membership, gift, donation] for the current range. */
+  buckets: [number, number, number, number][];
+}
+
+/**
+ * One page of paid orders inside [prevSince, until), newest settle time first,
+ * folded into sums. Scanned on the settle-time index so the budget bounds the
+ * SELECTED range: an old custom range still finds its orders, and when
+ * `truncated` fires, narrowing the range genuinely helps. (Rows without paidAt
+ * sort below the range start and never match.)
+ */
+export const billingRevenuePage = internalQuery({
+  args: {
+    since: v.number(),
+    until: v.number(),
+    prevSince: v.number(),
+    bucketMs: v.number(),
+    /** The chart's currency, fixed by the first page (absent: the configured one). */
+    currency: v.optional(v.string()),
+    cursor: v.union(v.string(), v.null()),
+    numItems: v.optional(v.number()),
+  },
+  handler: async (ctx, a) => {
+    const currency = a.currency ?? (await resolveBillingConfig(ctx.db)).currency;
+    const res = await ctx.db
+      .query('billingOrders')
+      .withIndex('by_status_paidAt', (q) =>
+        q.eq('status', 'paid').gte('paidAt', a.prevSince).lt('paidAt', a.until),
+      )
+      .order('desc')
+      .paginate({
+        cursor: a.cursor,
+        numItems: Math.min(Math.max(a.numItems ?? REVENUE_PAGE, 1), REVENUE_PAGE),
+      });
+    const part: RevenuePart = {
+      currency,
+      membershipCents: 0,
+      giftCents: 0,
+      donationCents: 0,
+      orders: 0,
+      previousTotalCents: 0,
+      otherCurrencyOrders: 0,
+      convertedOrders: 0,
+      buckets: [],
+    };
+    const buckets = new Map<number, [number, number, number, number]>();
+    for (const o of res.page) {
+      // One chart, one unit: only amounts in the CONFIGURED currency are summed.
+      // Minor units of different currencies must never share a total, so an
+      // order paid in another unit counts only through the value it recorded in
+      // this currency when it was paid (a Telegram Stars order); the rest
+      // (orders settled under an older billing currency) are counted out
+      // separately and surfaced instead of being silently mislabeled.
+      let amount: number;
+      let converted = false;
+      if (o.currency === currency) amount = o.amountCents;
+      else if (o.valueCurrency === currency && o.valueMinor !== undefined) {
+        amount = o.valueMinor;
+        converted = true;
+      } else {
+        part.otherCurrencyOrders++;
+        continue;
+      }
+      const paidAt = o.paidAt as number;
+      if (paidAt < a.since) {
+        part.previousTotalCents += amount;
+        continue;
+      }
+      // `amount` is the order in the chart's currency. A converted order (paid
+      // in Stars) never carries a donation, so its donation share is 0.
+      const donation = converted
+        ? 0
+        : o.kind === 'donation'
+          ? o.amountCents
+          : (o.donationCents ?? 0);
+      const rest = Math.max(0, amount - donation);
+      const membership = o.kind === 'gift' || o.kind === 'donation' ? 0 : rest;
+      const gift = o.kind === 'gift' ? rest : 0;
+      part.orders++;
+      if (converted) part.convertedOrders++;
+      part.membershipCents += membership;
+      part.giftCents += gift;
+      part.donationCents += donation;
+      const i = Math.floor((paidAt - a.since) / a.bucketMs);
+      const b = buckets.get(i) ?? [i, 0, 0, 0];
+      b[1] += membership;
+      b[2] += gift;
+      b[3] += donation;
+      buckets.set(i, b);
+    }
+    part.buckets = [...buckets.values()];
+    return { part, continueCursor: res.continueCursor, isDone: res.isDone };
+  },
+});
 
 /**
  * Revenue over time for the Admin → Billing chart: paid orders bucketed by
@@ -2083,46 +2196,20 @@ const REVENUE_SCAN_CAP = 20_000;
  * into the three income kinds — membership (self), gift codes, and donations.
  * A membership/gift order's optional donation add-on counts toward donations,
  * not the membership line, so the donation series is the pool's actual income.
- * Cents only; no user data (the orders list is the per-order view).
+ * Cents only; no user data (the orders list is the per-order view). An action
+ * adding up `billingRevenuePage`s, so a busy range can never cross the
+ * per-query read limit and fail as a bare "Server Error".
  */
-export const billingRevenueSeries = internalQuery({
+export const billingRevenueSeries = internalAction({
   args: {
     windowMs: v.optional(v.number()),
     sinceMs: v.optional(v.number()),
     untilMs: v.optional(v.number()),
+    /** Tests only: a smaller page, to exercise the paging. */
+    pageSize: v.optional(v.number()),
   },
   handler: async (ctx, a) => {
     const { since, until, prevSince, bucketMs } = resolveRange(a);
-    const config = await resolveBillingConfig(ctx.db);
-    // Paid orders inside [prevSince, until), scanned on the settle-time index
-    // so the cap bounds the SELECTED range: an old custom range still finds
-    // its orders even after the deployment accumulates more than the cap
-    // overall, and when `truncated` fires, narrowing the range genuinely
-    // helps. (Rows without paidAt sort below the range start and never match.)
-    const rows = await ctx.db
-      .query('billingOrders')
-      .withIndex('by_status_paidAt', (q) =>
-        q.eq('status', 'paid').gte('paidAt', prevSince).lt('paidAt', until),
-      )
-      .order('desc')
-      .take(REVENUE_SCAN_CAP);
-    // One chart, one unit: only amounts in the CONFIGURED currency are summed.
-    // Minor units of different currencies must never share a total, so an
-    // order paid in another unit counts only through the value it recorded in
-    // this currency when it was paid (a Telegram Stars order); the rest
-    // (orders settled under an older billing currency) are counted out
-    // separately and surfaced instead of being silently mislabeled.
-    const valued = rows.flatMap((o) => {
-      if (o.currency === config.currency) return [{ o, amount: o.amountCents, converted: false }];
-      if (o.valueCurrency === config.currency && o.valueMinor !== undefined) {
-        return [{ o, amount: o.valueMinor, converted: true }];
-      }
-      return [];
-    });
-    const otherCurrencyOrders = rows.length - valued.length;
-    const current = valued.filter(({ o }) => (o.paidAt as number) >= since);
-    const previous = valued.filter(({ o }) => (o.paidAt as number) < since);
-
     const n = Math.ceil((until - since) / bucketMs);
     const buckets = Array.from({ length: n }, (_, i) => ({
       start: since + i * bucketMs,
@@ -2130,43 +2217,53 @@ export const billingRevenueSeries = internalQuery({
       giftCents: 0,
       donationCents: 0,
     }));
-    // `amount` is the order in the chart's currency. A converted order (paid
-    // in Stars) never carries a donation, so its donation share is 0.
-    const split = ({ o, amount, converted }: (typeof valued)[number]) => {
-      const donation = converted
-        ? 0
-        : o.kind === 'donation'
-          ? o.amountCents
-          : (o.donationCents ?? 0);
-      const rest = Math.max(0, amount - donation);
-      return {
-        donation,
-        membership: o.kind === 'gift' || o.kind === 'donation' ? 0 : rest,
-        gift: o.kind === 'gift' ? rest : 0,
-      };
-    };
-    const totals = { membershipCents: 0, giftCents: 0, donationCents: 0, orders: current.length };
-    for (const row of current) {
-      const { o } = row;
-      const s = split(row);
-      totals.membershipCents += s.membership;
-      totals.giftCents += s.gift;
-      totals.donationCents += s.donation;
-      const b = buckets[Math.floor(((o.paidAt as number) - since) / bucketMs)];
-      if (!b) continue;
-      b.membershipCents += s.membership;
-      b.giftCents += s.gift;
-      b.donationCents += s.donation;
+    const totals = { membershipCents: 0, giftCents: 0, donationCents: 0, orders: 0 };
+    let previousTotalCents = 0;
+    let otherCurrencyOrders = 0;
+    let convertedOrders = 0;
+    let currency: string | undefined;
+    let cursor: string | null = null;
+    let truncated = false;
+    for (let page = 0; ; page++) {
+      if (page >= REVENUE_MAX_PAGES) {
+        truncated = true;
+        break;
+      }
+      const res: { part: RevenuePart; continueCursor: string; isDone: boolean } =
+        await ctx.runQuery(internal.adminApi.billingRevenuePage, {
+          since,
+          until,
+          prevSince,
+          bucketMs,
+          cursor,
+          ...(currency !== undefined ? { currency } : {}),
+          ...(a.pageSize !== undefined ? { numItems: a.pageSize } : {}),
+        });
+      const { part } = res;
+      currency = part.currency;
+      totals.membershipCents += part.membershipCents;
+      totals.giftCents += part.giftCents;
+      totals.donationCents += part.donationCents;
+      totals.orders += part.orders;
+      previousTotalCents += part.previousTotalCents;
+      otherCurrencyOrders += part.otherCurrencyOrders;
+      convertedOrders += part.convertedOrders;
+      for (const [i, membership, gift, donation] of part.buckets) {
+        const b = buckets[i];
+        if (!b) continue;
+        b.membershipCents += membership;
+        b.giftCents += gift;
+        b.donationCents += donation;
+      }
+      if (res.isDone) break;
+      cursor = res.continueCursor;
     }
-    const previousTotalCents = previous.reduce((sum, r) => sum + r.amount, 0);
-    // Orders in the sums at their recorded value (paid in Telegram Stars).
-    const convertedOrders = current.filter((r) => r.converted).length;
 
     return {
       sinceMs: since,
       untilMs: until,
       bucketMs,
-      currency: config.currency,
+      currency: currency as string,
       buckets,
       totals: {
         ...totals,
@@ -2174,8 +2271,9 @@ export const billingRevenueSeries = internalQuery({
         previousTotalCents,
       },
       otherCurrencyOrders,
+      // Orders in the sums at their recorded value (paid in Telegram Stars).
       convertedOrders,
-      truncated: rows.length >= REVENUE_SCAN_CAP,
+      truncated,
     };
   },
 });
@@ -2268,6 +2366,14 @@ export const setBillingConfig = internalMutation({
       throw new ConvexError({
         code: 'auth.forbidden',
         message: 'Changing processor credentials and endpoints requires an admin session',
+      });
+    }
+    // Prices, the tier sold, the currency and what a payment buys: a token
+    // (no actorAdminId) may not change them. The whole patch is refused.
+    if (!actorAdminId && configWrites.some((w) => BILLING_SESSION_ONLY_KEYS.has(w.key))) {
+      throw new ConvexError({
+        code: 'auth.forbidden',
+        message: 'Changing prices, the membership tier or the currency requires an admin session',
       });
     }
     const writes = [...configWrites, ...secretWrites];
@@ -2415,6 +2521,10 @@ export const statusSummary = internalQuery({
     const { counts: sessionCounts, initialized } = await readSessionCounts(ctx.db);
     const unboundMember = sessionCounts.unboundMember;
     const unboundAdmin = sessionCounts.unboundAdmin;
+    // Why sessions are created cookie-only (the client-reported reason, last 7
+    // UTC days): every member session lives a fixed 30 days, so these are the
+    // logins that keep `unbound` above zero, not pre-PoP leftovers.
+    const unboundLogins = await readUnboundLogins(ctx.db, now, 7);
     const pop = {
       required: process.env.POP_REQUIRED === 'true',
       initialized,
@@ -2425,13 +2535,27 @@ export const statusSummary = internalQuery({
       unboundAdmin,
       // Nothing relies on cookie-only auth → enabling POP_REQUIRED logs no one out.
       readyToEnable: initialized && unboundMember + unboundAdmin === 0,
+      unboundLogins,
     };
     // CDN-blinding HPKE posture (H1): FS_HPKE_REQUIRED rejects unsealed member
     // requests on seal/reveal routes. `required` is the server flag; the SPA
     // must ALSO have been built with the HPKE keys (VITE_FS_SERVER_HPKE_PK/KID)
     // or member clients will be refused — the pairing to check before flipping.
+    //
+    // FS_HPKE_ADMIN_REQUIRED is the admin-side counterpart (cookie-session CMS
+    // callers must seal; `fsv1_` token callers are exempt). Readiness = the CMS
+    // has been seen sealing and no admin cookie call the flag would refuse has
+    // been seen for ADMIN_UNSEALED_WINDOW_MS (stamped by lib/hpke.ts).
+    const adminSealing = await readAdminSealing(ctx.db, now);
     const hpke = {
       required: postureKnob('FS_HPKE_REQUIRED'),
+      admin: {
+        required: postureKnob('FS_HPKE_ADMIN_REQUIRED'),
+        lastSealedAt: adminSealing.lastSealedAt != null ? iso(adminSealing.lastSealedAt) : null,
+        lastUnsealedAt:
+          adminSealing.lastUnsealedAt != null ? iso(adminSealing.lastUnsealedAt) : null,
+        readyToEnable: adminSealing.readyToEnable,
+      },
     };
     // Edges (docs/edges.md): the dashboard mini-card figures, plus the
     // Node runtime the "use node" actions run on (recorded by the reconcile
@@ -2501,6 +2625,9 @@ export const statusSummary = internalQuery({
       mirrors: await mirrorSyncSummary(ctx.db, now),
       // Test tools this deployment accepts: every admin page says so while on.
       testTools: { blockSimulator: blockSimulatorAllowedIn(process.env) },
+      // The deployment's ENVIRONMENT (same default as publicConfig): the
+      // dashboard is louder about an open security posture on production.
+      environment: process.env.ENVIRONMENT ?? 'production',
       generatedAt: iso(now),
     };
   },

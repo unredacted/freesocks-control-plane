@@ -57,6 +57,7 @@ import { regionOffersOf } from './edgeProviderCatalog';
 import { hostnamePoolProblemOf, placeProblemOf } from './lib/edges/l7Place';
 import { SIZE_NOT_MULTICLOUD, SIZE_NOT_MULTICLOUD_WORDS } from './lib/edges/sizeCheck';
 import { SPEND_CAP_REACHED, spendOf } from './edgePlans';
+import { onlyCodesOf } from './lib/edges/audience';
 import { atCap } from './lib/edges/pricing';
 import { accountTested, certificateRefusalOf } from './edgeProviderAccounts';
 import { checkPickOptions } from './edgeTemplates';
@@ -217,6 +218,8 @@ async function planContextOf(
         certificateRefusal: string | null;
         /** The network its addresses come from (docs/edges.md "Networks"). */
         networkId: string | null;
+        /** Only for some countries (docs/edges.md "Addresses only for some countries"). */
+        onlyForSomeCountries: boolean;
       }>
     > = {};
     // The regions each load balancer account's key reaches that are no location
@@ -256,6 +259,7 @@ async function planContextOf(
           // still go, so it is shown, and its pick check judges it.
           certificateRefusal: certificateRefusalOf(a, loc),
           networkId: (loc.networkId as string | undefined) ?? null,
+          onlyForSomeCountries: onlyCodesOf(loc.forCountries) !== null,
         });
       accountLocations[a._id as string] = rows;
       accountRegions[a._id as string] = await regionOffersOf(
@@ -384,6 +388,13 @@ async function transportNetworksOf(
   }
   return out;
 }
+
+/**
+ * A location only for some countries (docs/edges.md "Addresses only for some
+ * countries"): never a guided setup's pick, since its address would never be a
+ * transport's first one in use.
+ */
+export const LOCATION_ONLY_FOR_SOME = 'location_only_for_some_countries';
 
 type PlanContext = Awaited<ReturnType<typeof planContextOf>>;
 
@@ -565,6 +576,11 @@ function accountCompatibility(
         carries.every((k) => !locationOnNetworkOf(required, k, loc.networkId))
       )
         why.push('off_network');
+      // A setup makes addresses for everyone, and a place only for some countries
+      // never puts one in use as a transport's first (`edge.audience_first_address`):
+      // the run would buy an address that stays a spare. Such a place joins a
+      // node's set afterwards, beside a place for everyone.
+      if (loc.onlyForSomeCountries) why.push(LOCATION_ONLY_FOR_SOME);
     }
     return {
       id: loc.id,
@@ -860,9 +876,14 @@ export function setOfPicks(
       locationKey: locationKeyOf(acct.provider, loc.placeKey),
       label: loc.label,
     });
-    if (!acct.compatible) problems.push({ locationId: id, reason: acct.reasons[0] ?? 'account' });
+    // An account's own reason first; `no_location` only says its places all
+    // have one, so the picked place's own reason is the one to name.
+    const own = acct.reasons.filter((r) => r !== 'no_location');
+    if (own.length > 0) problems.push({ locationId: id, reason: own[0]! });
     else if (!loc.compatible)
       problems.push({ locationId: id, reason: loc.reasons[0] ?? 'location' });
+    else if (!acct.compatible)
+      problems.push({ locationId: id, reason: acct.reasons[0] ?? 'account' });
   }
   const req = requirementOf(
     required.map((i) => ({
@@ -1438,7 +1459,10 @@ export const create = internalAction({
         throw new ConvexError({ code: 'edge.l4_not_for_websocket', message: L4_NOT_FOR_WEBSOCKET });
       const location = a.locationId
         ? account?.locations?.find((l) => l.id === (a.locationId as string))
-        : account?.locations?.find((l) => l.isDefault && l.compatible);
+        : // The default place; an unusable one still goes through the set, so the
+          // refusal names its reason.
+          (account?.locations?.find((l) => l.isDefault && l.compatible) ??
+          account?.locations?.find((l) => l.isDefault));
       if (!account || !location)
         throw new ConvexError({
           code: 'edge.account_incompatible',

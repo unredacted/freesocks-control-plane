@@ -495,22 +495,17 @@ See `docs/threat-model-cdn-blinding.md`.
 ### Captcha (Cap) first-run
 
 The `cap` service runs the self-hosted [Cap](https://trycap.dev) captcha. Caddy
-proxies the whole `/cap` path — the widget endpoints AND the `ADMIN_KEY`-gated
-admin dashboard — and **relaxes the CSP for `/cap` responses only** (the
-dashboard login uses a `javascript:` navigation that needs `'unsafe-inline'`;
-the member SPA keeps the strict pure-self CSP, since CSP is per-response). The
-deployment expectation is an **authenticating edge in front of this host
-(Pangolin + CrowdSec)** with the admin paths behind its auth; `CAP_ADMIN_KEY`
-gates the dashboard regardless.
+passes **only the widget API** to it: `POST /cap/<siteKey>/challenge` and
+`POST /cap/<siteKey>/redeem`, under the strict member CSP. Everything else under
+`/cap` answers 404 on the member origin. The `ADMIN_KEY`-gated admin dashboard
+needs `script-src 'unsafe-inline' 'unsafe-eval'` and no COEP, so it is not
+served there: reach it over the loopback port the `cap` service publishes,
 
-> Hardening note (accepted for beta, fix before a large fleet): the Cap admin
-> dashboard shares the member origin under `/cap` with the relaxed CSP, so a
-> stored XSS in the pinned Cap app would execute in the site origin. The
-> medium-term fix is to serve the dashboard on its own host/port and proxy only
-> the widget API paths (`/cap/{sitekey,challenge,redeem}`) through Caddy. Until
-> then the edge auth + `ADMIN_KEY` + the digest pin are the mitigations.
+```sh
+ssh -L 3000:127.0.0.1:3000 <beta-host>   # then open http://127.0.0.1:3000
+```
 
-Open `https://<host>/cap/` in a browser, log in with `CAP_ADMIN_KEY`, create a
+Open the dashboard that way, log in with `CAP_ADMIN_KEY`, create a
 site key, and put the **site key** + **secret** into `.env.convex` as
 `CAP_SITE_KEY` / `CAP_SECRET` (the backend reads them;
 `CAP_API_ENDPOINT=http://cap:3000`, `CAP_PUBLIC_ENDPOINT=/cap`). Re-run the
@@ -567,12 +562,8 @@ Put the new `siteKey` / `secretKey` into `.env.convex` as `CAP_SITE_KEY` /
 > (docs/privacy.md section 3), so any preset works. Instrumentation + the proof-of-work challenge + the
 > DB-driven per-IP rate limits (A1/W2) together are the anti-abuse stack.
 
-If the fronting proxy is down or not yet configured, the dashboard also binds
-to host loopback as a fallback (no edge/auth in the path):
-
-```sh
-ssh -L 3000:127.0.0.1:3000 <beta-host>   # then open http://127.0.0.1:3000
-```
+The backend verifies tokens over the compose network
+(`CAP_API_ENDPOINT=http://cap:3000`), never through Caddy.
 
 ### Upgrading Cap v3 to v4
 

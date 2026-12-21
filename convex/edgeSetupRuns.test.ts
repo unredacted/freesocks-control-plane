@@ -599,6 +599,47 @@ async function audits(t: T, action: string) {
 }
 
 describe('edgeSetupPlan', () => {
+  test('a location only for some countries is no setup pick: the plan names it, create buys nothing', async () => {
+    const { t, serverId, accountId } = await seed();
+    const loc = (await defaultLocationRow(t, accountId))!;
+    const now = Date.now();
+    await t.run((ctx) =>
+      ctx.db.patch(loc._id, {
+        forCountries: { codes: ['IR'], updatedAt: now, only: { since: now } },
+      }),
+    );
+    const plan = await planFor(t, serverId);
+    const offered = plan.accounts
+      .find((a) => a.id === accountId)!
+      .locations!.find((l) => l.id === loc._id)!;
+    expect(offered).toMatchObject({
+      compatible: false,
+      reasons: ['location_only_for_some_countries'],
+    });
+    // Picked anyway (or reached as the account's default): refused before any address exists.
+    const picked = await t.action(internal.edgeSetupPlan.plan, {
+      backendServerId: serverId,
+      nodeUuid: NODE_UUID,
+      picks: [loc._id as string],
+    });
+    expect(picked.set!.problems).toContainEqual({
+      locationId: loc._id,
+      reason: 'location_only_for_some_countries',
+    });
+    for (const how of [{ accountId }, { picks: [loc._id] }])
+      await expect(
+        t.action(internal.edgeSetupPlan.create, {
+          backendServerId: serverId,
+          nodeUuid: NODE_UUID,
+          ...how,
+          planHash: (how.picks ? picked : plan).planHash,
+          approvedHideUuids: [],
+        }),
+      ).rejects.toThrow(/location_only_for_some_countries/);
+    expect(await t.run((ctx) => ctx.db.query('edges').collect())).toEqual([]);
+    expect(await t.run((ctx) => ctx.db.query('edgeSetupRuns').collect())).toEqual([]);
+  });
+
   test('a backend call that throws names the step instead of an anonymous failure; a coded refusal passes through', async () => {
     const { t, serverId } = await seed();
     __setPlanOpsForTests({

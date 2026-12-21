@@ -68,7 +68,12 @@ import { ADMIN_TOKEN_MAX_DAYS, tokenNeedsExpiry } from '../src/shared/contracts/
 import { sha256Hex } from './lib/crypto';
 import { requestWasSealed, sealed, sealedRequiredResponse } from './lib/hpke';
 import { readLiveEpoch } from './lib/hpkeServer';
-import { POP_ALG_FIELD, POP_PUBKEY_FIELD } from '../src/shared/crypto/pop';
+import {
+  asPopUnboundReason,
+  POP_ALG_FIELD,
+  POP_PUBKEY_FIELD,
+  POP_UNBOUND_FIELD,
+} from '../src/shared/crypto/pop';
 import { isBackendId, type BackendId } from './lib/backendIds';
 import { throttleFailOpen } from './lib/throttleFailOpen';
 import { exchangeNodeEnrollCode, serveNodeInstaller } from './httpNodeEnroll';
@@ -94,6 +99,25 @@ import {
 } from './lib/http';
 
 const http = httpRouter();
+
+/**
+ * A member session was just created WITHOUT a PoP key: tally why (the client's
+ * reported reason, else `unreported`) for the admin dashboard's POP_REQUIRED
+ * readiness (convex/sessionPosture.ts). Aggregate only; best-effort, never
+ * fails the sign-in it describes.
+ */
+async function noteUnboundSession(ctx: ActionCtx, body: Record<string, unknown>): Promise<void> {
+  if (typeof body[POP_PUBKEY_FIELD] === 'string') return;
+  try {
+    await ctx.runMutation(internal.sessionPosture.recordUnboundLogin, {
+      reason: asPopUnboundReason(body[POP_UNBOUND_FIELD]) ?? 'unreported',
+    });
+  } catch (err) {
+    console.error(
+      `[pop] unbound tally failed: ${err instanceof Error ? err.message : String(err)}`,
+    );
+  }
+}
 
 function statusFromCode(code: string): number {
   switch (code) {
@@ -927,6 +951,7 @@ http.route({
       );
     }
 
+    await noteUnboundSession(ctx, body as Record<string, unknown>);
     const cookie = buildSetCookie(MEMBER_COOKIE, result.signedCookieValue, {
       maxAge: result.maxAgeSec,
       sameSite: 'Lax',
@@ -1031,6 +1056,7 @@ http.route({
       }
       return errorJson('auth.invalid_account_id', 'The submitted credential is not valid', 401);
     }
+    await noteUnboundSession(ctx, body as Record<string, unknown>);
     const cookie = buildSetCookie(MEMBER_COOKIE, res.signedCookieValue, {
       maxAge: res.maxAgeSec,
       sameSite: 'Lax',
@@ -1156,12 +1182,16 @@ http.route({
     const member = await resolveMember(ctx, req, 'account:read');
     if (!member) return errorJson('auth.unauthenticated', 'Authentication required', 401);
     // Per-user throttle: getAccountView makes a LIVE backend getUser, so open
-    // tabs × polling would otherwise scale backend QPS linearly.
-    const rl = await ctx.runMutation(internal.rateLimits.enforce, {
-      policyKey: 'account.read',
-      subject: member.userId,
-    });
-    if (!rl.allowed) {
+    // tabs × polling would otherwise scale backend QPS linearly. Hygiene, not
+    // access control: a counter that fails under contention (a focus refetch
+    // racing a poll) lets the read through (throttleFailOpen).
+    const rl = await throttleFailOpen('account.read', () =>
+      ctx.runMutation(internal.rateLimits.enforce, {
+        policyKey: 'account.read',
+        subject: member.userId,
+      }),
+    );
+    if (rl && !rl.allowed) {
       return errorJson('rate_limit.exceeded', 'Too many requests. Please slow down.', 429, {
         retryAfterMs: rl.retryAfterMs,
       });
@@ -1239,11 +1269,14 @@ http.route({
     if (!member) return errorJson('auth.unauthenticated', 'Authentication required', 401);
     // Per-user throttle: every call is a live backend bandwidth-stats fetch with
     // no cache, so an unthrottled member hot-loop scales backend QPS linearly.
-    const rl = await ctx.runMutation(internal.rateLimits.enforce, {
-      policyKey: 'account.usage',
-      subject: member.userId,
-    });
-    if (!rl.allowed) {
+    // Fails open when the counter itself fails (throttleFailOpen).
+    const rl = await throttleFailOpen('account.usage', () =>
+      ctx.runMutation(internal.rateLimits.enforce, {
+        policyKey: 'account.usage',
+        subject: member.userId,
+      }),
+    );
+    if (rl && !rl.allowed) {
       return errorJson('rate_limit.exceeded', 'Too many requests. Please slow down.', 429, {
         retryAfterMs: rl.retryAfterMs,
       });
@@ -1412,11 +1445,15 @@ http.route({
     // VALID token (after the lookup) so garbage tokens neither fill buckets
     // nor get a validity-revealing 429. The subject is a short token PREFIX
     // (ephemeral rate-limit row, swept daily) — never the full capability.
-    const tokenRl = await ctx.runMutation(internal.rateLimits.enforce, {
-      policyKey: 'subscription.fetch.token',
-      subject: `sub:${token.slice(0, 8)}`,
-    });
-    if (!tokenRl.allowed) {
+    // Fail open when the counter itself fails (one token's devices fetching
+    // at the same moment contend for its row): see throttleFailOpen.
+    const tokenRl = await throttleFailOpen('subscription.fetch.token', () =>
+      ctx.runMutation(internal.rateLimits.enforce, {
+        policyKey: 'subscription.fetch.token',
+        subject: `sub:${token.slice(0, 8)}`,
+      }),
+    );
+    if (tokenRl && !tokenRl.allowed) {
       return new Response('Too Many Requests', {
         status: 429,
         headers: {
@@ -1821,11 +1858,14 @@ http.route({
   handler: guard(async (ctx, req) => {
     const member = await resolveMember(ctx, req, 'account:read');
     if (!member) return errorJson('auth.unauthenticated', 'Authentication required', 401);
-    const rl = await ctx.runMutation(internal.rateLimits.enforce, {
-      policyKey: 'account.node-status',
-      subject: member.userId,
-    });
-    if (!rl.allowed) {
+    // Polling hygiene; fails open when the counter itself fails (throttleFailOpen).
+    const rl = await throttleFailOpen('account.node-status', () =>
+      ctx.runMutation(internal.rateLimits.enforce, {
+        policyKey: 'account.node-status',
+        subject: member.userId,
+      }),
+    );
+    if (rl && !rl.allowed) {
       return errorJson('rate_limit.exceeded', 'Too many requests. Please slow down.', 429, {
         retryAfterMs: rl.retryAfterMs,
       });
@@ -2688,6 +2728,18 @@ http.route({
   handler: httpAction(async (ctx, req) => {
     const member = await resolveMember(ctx, req, 'account:write');
     if (!member) return errorJson('auth.unauthenticated', 'Authentication required', 401);
+    const rl = await ctx.runMutation(internal.rateLimits.enforce, {
+      policyKey: 'mirror.clear',
+      subject: member.userId,
+    });
+    if (!rl.allowed) {
+      return errorJson(
+        'rate_limit.exceeded',
+        'Too many attempts. Please wait and try again.',
+        429,
+        { retryAfterMs: rl.retryAfterMs },
+      );
+    }
     const result = await ctx.runAction(internal.storage.clearMirrorsForUser, {
       userId: member.userId,
     });
@@ -4452,7 +4504,7 @@ http.route({
     const fromMs = Number(params.get('from') ?? '');
     const toMs = Number(params.get('to') ?? '');
     return json(
-      await ctx.runQuery(internal.issueReports.summary, {
+      await ctx.runAction(internal.issueReports.summary, {
         ...(Number.isFinite(fromMs) && fromMs > 0
           ? {
               sinceMs: fromMs,
@@ -4812,7 +4864,7 @@ http.route({
     const fromMs = Number(params.get('from') ?? '');
     const toMs = Number(params.get('to') ?? '');
     return json(
-      await ctx.runQuery(internal.adminApi.billingRevenueSeries, {
+      await ctx.runAction(internal.adminApi.billingRevenueSeries, {
         ...(Number.isFinite(fromMs) && fromMs > 0
           ? {
               sinceMs: fromMs,

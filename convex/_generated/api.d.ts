@@ -531,6 +531,7 @@ import type * as revocationWatches from "../revocationWatches.js";
 import type * as seed from "../seed.js";
 import type * as seedEdgesReset from "../seedEdgesReset.js";
 import type * as serverAdmin from "../serverAdmin.js";
+import type * as sessionPosture from "../sessionPosture.js";
 import type * as sessions from "../sessions.js";
 import type * as setupFlow from "../setupFlow.js";
 import type * as siteImages from "../siteImages.js";
@@ -1093,6 +1094,7 @@ declare const fullApi: ApiFromModules<{
   seed: typeof seed;
   seedEdgesReset: typeof seedEdgesReset;
   serverAdmin: typeof serverAdmin;
+  sessionPosture: typeof sessionPosture;
   sessions: typeof sessions;
   setupFlow: typeof setupFlow;
   siteImages: typeof siteImages;

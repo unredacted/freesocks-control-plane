@@ -749,6 +749,9 @@ export const SETUP_ACCOUNT_REASONS = [
   // Every transport it would carry is scoped to a network this place is not on
   // (docs/edges.md "Networks").
   'off_network',
+  // A location only for some countries: a setup's address there would stay a
+  // spare (it is never a transport's first one).
+  'location_only_for_some_countries',
 ] as const;
 export type SetupAccountReason = (typeof SETUP_ACCOUNT_REASONS)[number];
 

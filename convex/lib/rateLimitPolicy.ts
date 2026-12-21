@@ -143,6 +143,10 @@ export const RATE_LIMIT_DEFAULTS = {
   // Opt-in mirror provisioning (per member): generous — this is a troubleshooting
   // flow a stuck user taps repeatedly, but the per-user cap is the real bound.
   'mirror.request': { max: 20, windowMs: HOUR, enabled: true },
+  // Removing every mirror (per member): each one deletes objects on every
+  // provider the key lists. Removing does not free a slot under the per-key
+  // cap (lib/mirrorHanded.ts), so a member needs this a few times at most.
+  'mirror.clear': { max: 5, windowMs: HOUR, enabled: true },
   // FCP-fronted subscription URL fetch (per IP). Proxy apps re-poll periodically
   // and the short-TTL cache absorbs bursts, so this is generous — it's DoS
   // hygiene, not access control (the token is a 128-bit unguessable capability).

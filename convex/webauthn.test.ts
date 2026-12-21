@@ -222,9 +222,12 @@ describe('authenticateOptions (M4 anti-enumeration + throttle)', () => {
     const res = await t.action(internal.webauthn.authenticateOptions, { username: 'ghost' });
     expect(typeof res.options.challenge).toBe('string');
     expect(typeof res.challengeId).toBe('string');
-    // One fake id, indistinguishable in shape from a real credential id…
+    // One fake id, indistinguishable in shape from a real credential id
+    // (base64url, no padding, at a size real authenticators mint)…
     const fake = res.options.allowCredentials?.map((c) => c.id) ?? [];
     expect(fake).toHaveLength(1);
+    expect(fake[0]).toMatch(/^[A-Za-z0-9_-]+$/);
+    expect([22, 27, 43, 86]).toContain(fake[0]!.length);
     // …deterministic across probes (a real admin's ids are stable too)…
     const again = await t.action(internal.webauthn.authenticateOptions, { username: 'ghost' });
     expect(again.options.allowCredentials?.map((c) => c.id)).toEqual(fake);
@@ -510,6 +513,31 @@ describe('createInvite (multi-admin onboarding)', () => {
     await expect(
       t.action(internal.webauthn.createInvite, { username: 'taken', createdByAdminId: creator }),
     ).rejects.toThrow(/already has a registered admin/);
+  });
+
+  test("refuses the automation tokens' username, however it is spelled", async () => {
+    const t = convexTest(schema, modules);
+    const creator = await seedCreator(t);
+    for (const username of ['automation', ' Automation ', 'AUTOMATION']) {
+      await expect(
+        t.action(internal.webauthn.createInvite, { username, createdByAdminId: creator }),
+      ).rejects.toThrow(/reserved/);
+    }
+    // The insert itself refuses too (the row automation tokens are minted under).
+    const automation = await t.mutation(internal.admins.upsertByUsername, {
+      username: 'automation',
+      displayName: 'Automation (service)',
+    });
+    await expect(
+      t.mutation(internal.admins.insertInvite, {
+        adminUserId: automation,
+        tokenHash: 'h',
+        tokenPrefix: 'p',
+        createdByAdminId: creator,
+        ttlMs: 60_000,
+      }),
+    ).rejects.toThrow(/reserved/);
+    expect(await t.run((ctx) => ctx.db.query('adminInvites').collect())).toHaveLength(0);
   });
 });
 

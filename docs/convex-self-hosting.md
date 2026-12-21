@@ -134,7 +134,7 @@ optional one-time bootstrap.)
 | `DEV_MOCK_BACKEND`                                                                                                                                                                                                                              | unset                                | LOCAL DEV ONLY: set `true` (requires `ENVIRONMENT=development`) to issue synthetic subscriptions without a real Remnawave/Outline, so the get-account flow works locally. Double-gated; a `production` deployment ignores it. NEVER in prod.                                                                                                                                                                                                                                                              |
 | `REMNAWAVE_BASE_URL`, `REMNAWAVE_API_TOKEN`                                                                                                                                                                                                     | none                                 | One-time bootstrap only: `seed:seedCutover` seeds the primary Remnawave instance into `backendServers` from these if set. After cutover, manage instances in the admin CMS (Servers -> Backends) and remove these. A fresh install can skip them and add every instance in the CMS.                                                                                                                                                                                                                       |
 | `FREE_TIER_DAILY_CAP`                                                                                                                                                                                                                           | —                                    | **Removed.** The per-IP/day free-account cap is now the admin-tunable `freetier.create` rate-limit policy (default 3), editable in the admin CMS → Rate limits (no deploy needed).                                                                                                                                                                                                                                                                                                                        |
-| `SUBSCRIPTION_RETENTION_DAYS`                                                                                                                                                                                                                   | `90`                                 | retention for long-`deleted` subscription rows (history only; the backend user is already gone). Other `*_RETENTION_DAYS` knobs: `AUDIT` (180), `WEBHOOK` (90), `TIER_HISTORY` (365).                                                                                                                                                                                                                                                                                                                     |
+| `SUBSCRIPTION_RETENTION_DAYS`                                                                                                                                                                                                                   | `90`                                 | retention for long-`deleted` subscription rows (history only; the backend user is already gone). Other `*_RETENTION_DAYS` knobs: `AUDIT` (180), `WEBHOOK` (90), `TIER_HISTORY` (365), `REDEMPTION_CODE` (365, spent + revoked codes), `REFERRAL_SETTLED` (90, rewarded/void links, never under 32), `REFERRAL_PENDING` (365, sign-ups that never paid).                                                                                                                                                   |
 | `FREE_TIER_EXPIRY_DAYS`                                                                                                                                                                                                                         | —                                    | **Removed.** The free-account lifetime is now the admin-tunable `freetier.expiryDays` setting (default 90), editable in the admin CMS → Settings (no deploy). Drives both the issued key's backend expiry and the cleanup sweep.                                                                                                                                                                                                                                                                          |
 | `WEBHOOK_SIGNING_SECRET`                                                                                                                                                                                                                        | none                                 | HMAC for `POST /api/webhooks/billing` (the billing seam). **Required once a billing portal posts webhooks**; while unset the endpoint answers a distinct `503 webhook.not_configured` (never a misleading 400). Day-1 paid upgrades use admin-minted membership codes, which don't need this.                                                                                                                                                                                                             |
 | `PUBLIC_BASE_URL`                                                                                                                                                                                                                               | none                                 | the deployment's public origin (e.g. `https://beta.freesocks.org`); the backend builds absolute IPN + success/cancel URLs from it. **Required for any self-service billing rail.** See `docs/billing.md`.                                                                                                                                                                                                                                                                                                 |
@@ -441,12 +441,18 @@ app.freesocks.org {
             header_up -CF-Connecting-IP   # strip client-spoofable header (A1)
         }
     }
-    # Self-hosted Cap captcha (same-origin); strip the /cap prefix to match its routes.
-    @cap path /cap/*
-    handle @cap {
+    # Self-hosted Cap captcha (same-origin): ONLY the widget API. Cap's admin
+    # dashboard needs a relaxed CSP, so it stays off this origin (ssh -L to :3000).
+    @capWidget {
+        method POST
+        path_regexp ^/cap/[A-Za-z0-9_-]+/(challenge|redeem)$
+    }
+    handle @capWidget {
         uri strip_prefix /cap
         reverse_proxy 127.0.0.1:3000
     }
+    @capOther path /cap /cap/*
+    respond @capOther 404
     # Never serve source maps publicly.
     @maps path *.map
     respond @maps 404
@@ -457,7 +463,8 @@ app.freesocks.org {
         file_server
     }
 }
-# Lock the Convex dashboard + the Cap admin dashboard to your network / behind auth.
+# Lock the Convex dashboard to your network / behind auth. Cap's admin dashboard is
+# reached on its loopback port only (ssh -L 3000:127.0.0.1:3000 <host>).
 ```
 
 Build the SPA with the public actions origin baked in:

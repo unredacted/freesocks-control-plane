@@ -30,8 +30,10 @@ import type {
   RegistrationResponseJSON,
 } from '@simplewebauthn/server';
 import { isoBase64URL } from '@simplewebauthn/server/helpers';
-import { hmacSha256Hex, randomHex, sha256Hex, timingSafeEqual } from './lib/crypto';
+import { randomHex, sha256Hex, timingSafeEqual } from './lib/crypto';
 import { ipBucketHash } from './lib/ipBucket';
+import { fakeCredentialId } from './lib/fakeCredentialId';
+import { isReservedAdminUsername } from './lib/adminUsernames';
 import { passkeyChallenge } from '../src/shared/crypto/pop';
 import { signValue } from './lib/cookies';
 
@@ -78,6 +80,8 @@ export const registerBootstrapOptions = internalAction({
       });
     }
     if (!username) throw new ConvexError({ code: 'validation', message: 'username required' });
+    if (isReservedAdminUsername(username))
+      throw new ConvexError({ code: 'validation', message: 'That username is reserved' });
 
     const adminId = await ctx.runMutation(internal.admins.upsertByUsername, {
       username,
@@ -193,8 +197,9 @@ export const authenticateOptions = internalAction({
     // verify then identifies the admin from the chosen credential. With a
     // username (fallback) we narrow to that admin's credentials. An unknown or
     // inactive username gets a DETERMINISTIC FAKE id (HMAC-derived, stable
-    // across probes, indistinguishable from a real credential id), so the
-    // options shape is uniform and can't be used to enumerate admin usernames.
+    // across probes, base64url at a real authenticator's size:
+    // lib/fakeCredentialId.ts), so the options shape is uniform and can't be
+    // used to enumerate admin usernames.
     let allowCredentialIds: string[] = [];
     let boundAdminId: Id<'adminUsers'> | undefined;
     if (username) {
@@ -208,7 +213,7 @@ export const authenticateOptions = internalAction({
       } else {
         const salt = process.env.IP_HASH_SALT;
         if (!salt) throw new Error('IP_HASH_SALT must be set');
-        allowCredentialIds = [(await hmacSha256Hex(salt, `wa-fake-cred:${username}`)).slice(0, 43)];
+        allowCredentialIds = [await fakeCredentialId(salt, username)];
       }
     }
 
@@ -355,6 +360,8 @@ export const createInvite = internalAction({
   ): Promise<{ inviteToken: string; username: string; expiresAtMs: number }> => {
     const name = username.trim();
     if (!name) throw new ConvexError({ code: 'validation', message: 'username required' });
+    if (isReservedAdminUsername(name))
+      throw new ConvexError({ code: 'validation', message: 'That username is reserved' });
 
     const adminUserId = await ctx.runMutation(internal.admins.upsertByUsername, {
       username: name,

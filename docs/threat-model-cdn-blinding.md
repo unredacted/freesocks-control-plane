@@ -131,8 +131,15 @@ asymmetric key the CDN never sees.
 - At login the browser mints a **non-extractable ECDSA P-256 key** inside a dedicated Web Worker,
   persisted in IndexedDB (survives reload, so no forced re-login), and posts only the **public** point
   (folded into the sealed login body). The server stores the public key on the session row
-  (`sessions.popPublicKey`). The private key never leaves the Worker and is never exposed to page
-  script. Keys are scoped by realm (member vs admin) so the two never share one.
+  (`sessions.popPublicKey`). The key's bytes can never be read out (non-extractable) and the Worker
+  never posts it to the main thread. Keys are scoped by realm (member vs admin) so the two never
+  share one.
+- **What PoP does not cover: script in the origin.** IndexedDB is origin-wide, so any script that
+  runs on the member origin (an injection, a tampered asset an active CDN served) can open the
+  `fcp-pop` store, take the non-extractable CryptoKey object and sign arbitrary requests with
+  WebCrypto directly; the Worker's path allowlist does not bind it. PoP turns a **captured cookie**
+  into nothing; it does not contain code that already executes in the page. That is what SRI, the
+  strict CSP and keeping third-party apps (Cap's dashboard) off the member origin are for.
 - Every authenticated request carries `x-fs-pop-{sig,ts,nonce,v}`: a signature over a canonical
   message (`FCP-PoP v1` + method + path + canonical query + **bodyHash** (SHA-256 of the exact wire
   body) + ts + 16-byte nonce). The bodyHash is over the ciphertext envelope as sent, so PoP is a pure
@@ -176,6 +183,13 @@ sessions that predate PoP or that belong to a client which could not enroll a ke
   across a full session-TTL window. A count that never reaches zero means a real client keeps
   logging in without enrolling a key (no WebCrypto / IndexedDB) — those clients **will** be locked
   out by the flip, so investigate before enforcing.
+  Member sessions live a fixed 30 days (no sliding expiry), so every unbound session is a login or
+  sign-up from the last 30 days, never a pre-PoP leftover. The card lists **why** (`pop.unboundLogins`,
+  last 7 UTC days): the SPA sends `fsPopUnbound` (`no-worker` / `worker-error` / `timeout` /
+  `storage` / `crypto` / `other`) in the sealed body when it signs in without a key, and
+  `convex/sessionPosture.ts` keeps a per-day, per-reason tally (no user, address or session id).
+  `unreported` = an SPA build from before the tally, or a client that is not the SPA. A timed-out
+  first key mint is retried once with a longer timeout before the client falls back to cookie-only.
 - **Flip.** Set `POP_REQUIRED=true` on the deployment. On the beta/prod box the self-hosted
   Convex CLI creds live in the compose stack (the admin key is in the `convexkey` volume, the
   backend is only reachable in-network), so a bare `bunx convex env set` from the host shell fails
@@ -188,8 +202,10 @@ sessions that predate PoP or that belong to a client which could not enroll a ke
   Bound sessions are unaffected. (From a machine whose CLI is already pointed at the deployment — a
   dev box with `.env.local`, or `docker compose run --rm --no-deps --entrypoint bash deployer` with
   the admin key exported — `bunx convex env set POP_REQUIRED true` works directly.)
-- **Rollback:** remove the line from `.env.convex` and re-run the deployer (or `bunx convex env
-remove POP_REQUIRED` where the CLI is configured). Takes effect on the next request.
+- **Rollback:** set `POP_REQUIRED=false` in `.env.convex` and re-run the deployer (or `bunx convex
+env remove POP_REQUIRED` where the CLI is configured). Deleting the line is NOT enough: the
+  deployer only runs `env set` for the lines present and never removes a var, so the old `true`
+  would stay. Takes effect on the next request.
 - **Caveat (intended posture).** With the flag on there is no cookie-only fallback: a browser that
   cannot run the signing Worker or persist to IndexedDB cannot hold a session. That is the point (a
   captured cookie alone is worthless) — which is precisely why the readiness card exists. Confirm
@@ -258,7 +274,12 @@ remove POP_REQUIRED` where the CLI is configured). Takes effect on the next requ
   `hpke.required`. The admin-side counterpart is `FS_HPKE_ADMIN_REQUIRED=true`: it rejects
   unsealed requests on the sealed ADMIN routes (backend-server / mirror / edges credential writes
   and reveals) from cookie-session (passkey CMS) callers, while `fsv1_` bearer callers, who cannot
-  seal, keep dual-mode; the caller class is decided by the Authorization header.
+  seal, keep dual-mode; the caller class is decided by the Authorization header. Its readiness is
+  on its own dashboard card (`hpke.admin`): the sealing wrapper stamps (coarsely, at most once per
+  10 minutes per kind) when a SUCCESSFUL admin call with no bearer header, i.e. the CMS, was sealed
+  or would have been refused by the flag; "safe to enable" = a sealed call was seen and no unsealed
+  one for 7 days. Token callers, failed calls and anonymous probes never move it. Both HPKE
+  off-states are shown in red when `ENVIRONMENT=production`.
 - **A captured cookie can force a logout.** The logout routes are deliberately unsigned (a member who
   lost their PoP key — e.g. a wiped browser profile — must still be able to kill the session), so a
   passive CDN holding a captured cookie can replay it to `/api/v1/auth/logout`, deleting the victim's

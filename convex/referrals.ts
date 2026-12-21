@@ -294,27 +294,61 @@ export const vestReferrerReward = internalMutation({
 
 // --- member stats ------------------------------------------------------------
 
-/** The member's referral card data (code minted lazily by the HTTP handler). */
+/**
+ * Rows counted per referral state on the member card. A code shared widely (or
+ * farmed with free sign-ups, each a `pending` row) must not make the card read
+ * every row: each state is a bounded index range, and a state at the cap is
+ * shown as "N+" (`capped`). Exported for tests.
+ */
+export const REFERRAL_STATS_CAP = 1000;
+
+const STATS_STATES = ['pending', 'converted', 'rewarded', 'void'] as const;
+
+/**
+ * The member's referral card data (code minted lazily by the HTTP handler).
+ * Totals = the rows still kept (at most REFERRAL_STATS_CAP per state) + the
+ * figures of rows the retention sweep already deleted (`referralTotalsArchived`).
+ */
 export const getStats = internalQuery({
   args: { userId: v.id('users') },
   handler: async (ctx, { userId }) => {
     const user = await ctx.db.get(userId);
     if (!user) return null;
-    const rows = await ctx.db
-      .query('referrals')
-      .withIndex('by_referrer', (q) => q.eq('referrerUserId', userId))
-      .collect();
-    let pending = 0;
-    let converted = 0;
-    let bonusDaysEarned = 0;
-    for (const r of rows) {
-      if (r.status === 'pending') pending++;
-      if (r.status === 'converted' || r.status === 'rewarded') converted++;
-      if (r.status === 'rewarded') bonusDaysEarned += r.referrerBonusDaysGranted ?? 0;
+    const live = { pending: 0, converted: 0, rewarded: 0, void: 0 };
+    const full = { pending: false, converted: false, rewarded: false, void: false };
+    let liveBonusDays = 0;
+    for (const status of STATS_STATES) {
+      const rows = await ctx.db
+        .query('referrals')
+        .withIndex('by_referrer_status', (q) => q.eq('referrerUserId', userId).eq('status', status))
+        .take(REFERRAL_STATS_CAP + 1);
+      full[status] = rows.length > REFERRAL_STATS_CAP;
+      const counted = rows.slice(0, REFERRAL_STATS_CAP);
+      live[status] = counted.length;
+      if (status === 'rewarded')
+        for (const r of counted) liveBonusDays += r.referrerBonusDaysGranted ?? 0;
     }
+    const archived = user.referralTotalsArchived ?? {
+      invited: 0,
+      converted: 0,
+      bonusDaysEarned: 0,
+    };
+    const capped = {
+      invited: full.pending || full.converted || full.rewarded || full.void,
+      converted: full.converted || full.rewarded,
+      pending: full.pending,
+      bonusDaysEarned: full.rewarded,
+    };
     return {
       code: user.referralCode ?? null,
-      stats: { invited: rows.length, converted, pending, bonusDaysEarned },
+      stats: {
+        invited: archived.invited + live.pending + live.converted + live.rewarded + live.void,
+        converted: archived.converted + live.converted + live.rewarded,
+        pending: live.pending,
+        bonusDaysEarned: archived.bonusDaysEarned + liveBonusDays,
+        // Only present when a figure is a lower bound (older clients ignore it).
+        ...(Object.values(capped).some(Boolean) ? { capped } : {}),
+      },
     };
   },
 });

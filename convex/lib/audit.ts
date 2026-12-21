@@ -238,6 +238,10 @@ export const AUDIT_PAYLOAD_ALLOWLIST: Readonly<Record<string, readonly string[]>
   'admin.billing.order_granted': ['processor', 'fromStatus', 'kind', 'amountCents', 'paidPermille'],
   'admin.billing.underpaid_dismissed': ['processor', 'amountCents', 'paidPermille'],
   'billing.settle_detail_unavailable': ['processor'],
+  // Money arrived for an order the processor had reported failed: held as
+  // `underpaid` for the operator instead of granted. refundSeen = a refund of
+  // another payment on the same order was seen first.
+  'billing.paid_after_failure': ['processor', 'expectedMinor', 'reportedMinor', 'refundSeen'],
   // A referral's pending/converted reward was voided (refund, referee lapse,
   // program disabled, cap, referrer gone).
   'referral.void': ['reason', 'referrerUserId'],

@@ -26,6 +26,7 @@ import {
 import { clientOpenResponse, clientPrepareRequest } from '../src/shared/crypto/channel';
 import { serverKeyPairFromSeed, serializePublicKey } from '../src/shared/crypto/hpke';
 import { refuseNetwork } from './lib/edges/testing/mockFetch';
+import { readUnboundLogins } from './sessionPosture';
 
 const modules = import.meta.glob('./**/*.*s');
 
@@ -1493,6 +1494,46 @@ describe('/api/v1/status public route', () => {
     expect(Array.isArray(body.locations)).toBe(true);
     expect(Array.isArray(body.incidents)).toBe(true);
     expect((await t.fetch('/api/v1/status', { headers })).status).toBe(429);
+  });
+});
+
+describe('cookie-only sign-ups are tallied by the reason the browser gave', () => {
+  async function signUpWith(extra: Record<string, unknown>) {
+    vi.stubEnv('CAP_API_ENDPOINT', 'http://cap:3000');
+    vi.stubEnv('CAP_SITE_KEY', 'sk');
+    vi.stubEnv('CAP_SECRET', 'secret');
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response(JSON.stringify({ success: true }), { status: 200 })),
+    );
+    const t = convexTest(schema, modules);
+    await seedTierAndUser(t);
+    const res = await signUp(t, { captchaToken: 'tok', ...extra });
+    expect(res.status).toBe(200);
+    const tally = await t.run((ctx) => readUnboundLogins(ctx.db, Date.now(), 7));
+    const sessions = await t.run((ctx) => ctx.db.query('sessions').collect());
+    return { tally, sessions };
+  }
+
+  test('a reported reason is counted under that reason', async () => {
+    const { tally, sessions } = await signUpWith({ fsPopUnbound: 'storage' });
+    expect(sessions.filter((r) => !r.popPublicKey)).toHaveLength(1);
+    expect(tally.total).toBe(1);
+    expect(tally.byReason.storage).toBe(1);
+  });
+
+  test('no key and no (or an unknown) reason counts as unreported', async () => {
+    expect((await signUpWith({})).tally.byReason.unreported).toBe(1);
+    expect((await signUpWith({ fsPopUnbound: '<script>' })).tally.byReason.unreported).toBe(1);
+  });
+
+  test('a key-bound sign-up is not counted', async () => {
+    const { tally, sessions } = await signUpWith({
+      fsPopPub: bytesToB64Url(new Uint8Array(32).fill(9)),
+      fsPopAlg: 'EdDSA',
+    });
+    expect(sessions.every((r) => !!r.popPublicKey)).toBe(true);
+    expect(tally.total).toBe(0);
   });
 });
 

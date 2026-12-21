@@ -246,7 +246,7 @@ review.
 | `account.tab.security` | Security | امنیت |
 | `account.refreshing` | Refreshing… | در حال به‌روزرسانی… |
 | `account.regenSuccessTitle` | New subscription URL generated | لینک اشتراک جدید ساخته شد |
-| `account.regenSuccessBody` | Re-import it on each of your devices. The old URL works for 24 more hours. | آن را دوباره در همهٔ دستگاه‌هایتان وارد کنید. لینک قبلی تا ۲۴ ساعت دیگر کار می‌کند. |
+| `account.regenSuccessBody` | Re-import it on each of your devices. The old URL has stopped working; connections already set up keep working for 24 more hours. | آن را دوباره در همهٔ دستگاه‌هایتان وارد کنید. لینک قبلی دیگر کار نمی‌کند؛ اتصال‌هایی که از قبل برقرار شده‌اند تا ۲۴ ساعت دیگر کار می‌کنند. |
 | `account.regenFailedTitle` | Could not create a new key | ساخت کلید جدید ناموفق بود |
 | `account.switchSuccessTitle` | Switched to {tier} | به {tier} تغییر کرد |
 | `account.switchSuccessBody` | Check your account for the connection details for your new server type. | ⚠️ **MISSING** |
@@ -384,7 +384,7 @@ review.
 | Key | English | Persian (فارسی) |
 | --- | --- | --- |
 | `regen.title` | Create a new key? | ⚠️ **MISSING** |
-| `regen.body` | For when your subscription URL itself is the problem - it stopped working everywhere, or you think someone else has it. Your current URL (ending …{suffix}) is replaced with a brand-new one; the old one keeps working for 24 hours, then is deleted. | ⚠️ **MISSING** |
+| `regen.body` | For when your subscription URL itself is the problem - it stopped working everywhere, or you think someone else has it. Your current URL (ending …{suffix}) is replaced with a brand-new one, and the old one stops working right away. Connections already set up keep working for 24 hours, then the old key is deleted. | ⚠️ **MISSING** |
 | `regen.point1` | Your current key remains usable for the next 24 hours | کلید فعلی شما تا ۲۴ ساعت آینده قابل استفاده می‌ماند |
 | `regen.point2` | You'll need to re-import the new URL in each of your devices | باید لینک جدید را در هر یک از دستگاه‌هایتان دوباره وارد کنید |
 | `regen.pointDevices [countPlural=one]` | You currently have 1 connected device - it will need the new URL | اکنون 1 دستگاه متصل دارید - همگی به لینک جدید نیاز دارند |

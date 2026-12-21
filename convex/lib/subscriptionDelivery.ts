@@ -275,9 +275,15 @@ function fieldsOfPlace(sub: DeliverySubscription): CountryFields {
 /**
  * The request's CDN country may set or refresh the stored guess first
  * (lib/memberCountry.ts `nextGuess`); returns the fields to locate with.
+ *
+ * Best effort: a write that fails (it conflicted on every retry with another
+ * write to the same row) locates with the fields this request read, as if no
+ * reading were due, and the next poll asks again. Without this the whole
+ * answer failed and the member's app went without its config until its next
+ * poll, over a guess that only steers server names.
  */
 async function noteReading(
-  ctx: ActionCtx,
+  ctx: Pick<ActionCtx, 'runMutation'>,
   sub: DeliverySubscription,
   req: Request,
   reading: string | null,
@@ -287,13 +293,19 @@ async function noteReading(
   const ownExit = isOwnExit(resolveClientIp(req), country.ownExits);
   if (nextGuess({ ...country, sub: fields, now: Date.now(), reading, ownExit }).kind === 'none')
     return fields;
-  const after = await ctx.runMutation(internal.memberCountry.noteSeenCountry, {
-    subscriptionId: sub.subscriptionId,
-    countryRev: sub.countryRev ?? 0,
-    country: reading,
-    ownExit,
-  });
-  return after ?? fields;
+  try {
+    const after = await ctx.runMutation(internal.memberCountry.noteSeenCountry, {
+      subscriptionId: sub.subscriptionId,
+      countryRev: sub.countryRev ?? 0,
+      country: reading,
+      ownExit,
+    });
+    return after ?? fields;
+  } catch {
+    // A label only: the error text carries row ids, and the reading is a country.
+    console.warn('[memberCountry.noteSeenCountry] stored guess not updated; located as read');
+    return fields;
+  }
 }
 
 export interface RenderSnapshot {
@@ -399,21 +411,52 @@ const ADDRESS_TOKEN_RE =
   /\[[0-9a-fA-F:.]+\]|[0-9a-fA-F]*:[0-9a-fA-F:.]+|[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+\.?/g;
 
 /**
- * Whether a body mentions any of the addresses anywhere in its text (or its
- * base64 or percent decoding): the leak check of a body handed out unrendered.
- * Every address-like token is compared as the renderer compares addresses
- * (`sameAddress`: case, brackets, a trailing dot, any IPv6 spelling), so an
- * address inside a URL, or in a line or field no codec reads, counts; the
- * canonical text is also matched wherever no letter or digit adjoins it (a
- * name embedding the address counts). A false match only refuses.
+ * A base64 run inside a line: a `vmess://` JSON blob, a legacy `ss://`
+ * credential, an `ssr://` blob, a whole wrapped line. It starts with a letter
+ * or digit: base64 of text never starts with `+` `/` `-` `_` (a first byte of
+ * 0xF8 or more), so `://` before a blob is not read as part of it.
  */
-export function bodyMentionsAny(body: string, addresses: readonly string[]): boolean {
-  const wanted = addresses.filter((a) => a.trim().length > 0);
-  if (wanted.length === 0) return false;
-  const canonical = wanted.map((a) => normalizeAddress(a));
+const BASE64_RUN_RE = /[A-Za-z0-9][A-Za-z0-9+/_-]{7,}={0,2}/g;
+/** Decoded text one body may yield before the check stops and refuses it. */
+const MAX_DECODED_CHARS = 4 * 1024 * 1024;
+/** How many base64 layers deep a run is followed (an ssr:// blob holds base64 of its own). */
+const MAX_BASE64_DEPTH = 3;
+const NOT_TEXT_RE = /[\u0000-\u0008\u000e-\u001f\u007f\ufffd]/;
+
+/**
+ * The texts a body says things in: itself, its whole-body base64 decoding,
+ * every base64 run of any of them that decodes to text (each line's own, so a
+ * `vmess://` or legacy `ss://` line hides nothing), and the percent decoding of
+ * each. Null past `MAX_DECODED_CHARS` of decoded text: the caller refuses.
+ */
+function bodyTexts(body: string): string[] | null {
   const texts = [body];
-  const decoded = decodeBase64Loose(body.trim());
-  if (decoded) texts.push(decoded);
+  const whole = decodeBase64Loose(body.trim());
+  if (whole) texts.push(whole);
+  let budget = MAX_DECODED_CHARS;
+  const seen = new Set<string>();
+  let frontier = [...texts];
+  for (let depth = 0; depth < MAX_BASE64_DEPTH && frontier.length > 0; depth++) {
+    const next: string[] = [];
+    for (const t of frontier) {
+      for (const m of t.matchAll(BASE64_RUN_RE)) {
+        const run = m[0];
+        // A path or a query may follow the blob: try it without a trailing separator too.
+        const trimmed = run.replace(/[+/_-]+$/, '');
+        for (const candidate of trimmed !== run ? [run, trimmed] : [run]) {
+          if (seen.has(candidate)) continue;
+          seen.add(candidate);
+          const d = decodeBase64Loose(candidate);
+          if (d === null || d.length === 0 || NOT_TEXT_RE.test(d)) continue;
+          budget -= d.length;
+          if (budget < 0) return null;
+          texts.push(d);
+          next.push(d);
+        }
+      }
+    }
+    frontier = next;
+  }
   for (const t of [...texts]) {
     try {
       const unescaped = decodeURIComponent(t);
@@ -422,6 +465,27 @@ export function bodyMentionsAny(body: string, addresses: readonly string[]): boo
       /* not percent-encoded */
     }
   }
+  return texts;
+}
+
+/**
+ * Whether a body mentions any of the addresses anywhere in its text (or any
+ * base64 or percent decoding of it, the whole body's and each line's own:
+ * `bodyTexts`): the leak check of a body handed out unrendered, and the
+ * second check of a bundle or mirror body. Every address-like token is
+ * compared as the renderer compares addresses (`sameAddress`: case, brackets,
+ * a trailing dot, any IPv6 spelling), so an address inside a URL, inside a
+ * `vmess://` blob or a legacy `ss://` credential, or in a line or field no
+ * codec reads, counts; the canonical text is also matched wherever no letter
+ * or digit adjoins it (a name embedding the address counts). A false match
+ * only refuses, and so does a body too large to decode.
+ */
+export function bodyMentionsAny(body: string, addresses: readonly string[]): boolean {
+  const wanted = addresses.filter((a) => a.trim().length > 0);
+  if (wanted.length === 0) return false;
+  const canonical = wanted.map((a) => normalizeAddress(a));
+  const texts = bodyTexts(body);
+  if (texts === null) return true;
   // The canonical text with no letter or digit either side (so 203.0.113.7 is
   // not found in 203.0.113.70, but is in a name such as 203.0.113.7.nip.io).
   const bounded = canonical.map(

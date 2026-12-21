@@ -1,7 +1,7 @@
 /**
  * The pages that came from the old Admin -> Edges section (pure; unit-tested).
  * They live under `/admin/servers` with the Servers section's own pages
- * (../../servers/lib/routes.ts) and share its tab bar. The ONLY place these
+ * (../../servers/lib/routes.ts) and its sidebar entries. The ONLY place these
  * paths are spelled: pages and shared components build links through
  * `edgesPaths`, the section resolves a pathname through `resolveEdgesRoute`.
  *

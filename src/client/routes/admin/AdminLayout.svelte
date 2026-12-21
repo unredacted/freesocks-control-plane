@@ -46,14 +46,30 @@
   import type { LucideIcon } from '@lucide/svelte';
   import * as Collapsible from '@client/components/ui/collapsible';
   import { adminStatusQuery } from '../../lib/queries';
+  import LayoutGrid from '@lucide/svelte/icons/layout-grid';
+  import Globe from '@lucide/svelte/icons/globe';
+  import GlobeLock from '@lucide/svelte/icons/globe-lock';
+  import Database from '@lucide/svelte/icons/database';
   import { useSetupAutoOpen } from './servers/setup/setupAutoOpen.svelte';
+  import { edgesPaths } from './edges/lib/routes';
+  import {
+    SERVERS_ROOT,
+    resolveSectionRoute,
+    serversPaths,
+    tabOf,
+    type ServersTab,
+  } from './servers/lib/routes';
 
   interface Props {
     toolbar?: Snippet;
-    servers?: Snippet<[(event: MouseEvent) => void]>;
+    /**
+     * The Servers group's Nodes link while a Servers page is open: it keeps the
+     * backend the URL names, or goes back to the results a node was opened from.
+     */
+    nodesLink?: { href: string; onclick?: (event: MouseEvent) => void };
     children?: Snippet;
   }
-  let { children, toolbar, servers }: Props = $props();
+  let { children, toolbar, nodesLink }: Props = $props();
 
   // Test tools this deployment accepts (never production): said on every page
   // while on. The status query is already running for the router's PoP probe.
@@ -79,9 +95,24 @@
     }
   }
 
-  type NavLeaf = { to: string; label: string; icon: LucideIcon };
+  /** `tab`: a Servers page, lit by `tabOf` (a node page lights Nodes, and so on). */
+  type NavLeaf = { to: string; label: string; icon: LucideIcon; tab?: ServersTab };
   type NavGroup = { group: string; icon: LucideIcon; children: NavLeaf[] };
-  const groups: NavGroup[] = [
+  // The Servers group, in SERVERS_TABS order (the layout and section tests pin it).
+  const serversGroup: NavGroup = $derived({
+    group: 'Servers',
+    icon: ListTree,
+    children: [
+      { tab: 'overview', to: serversPaths.overview(), label: 'Overview', icon: LayoutGrid },
+      { tab: 'nodes', to: nodesLink?.href ?? serversPaths.nodes(), label: 'Nodes', icon: Server },
+      { tab: 'countries', to: edgesPaths.countries(), label: 'Countries', icon: Globe },
+      { tab: 'snis', to: edgesPaths.names(), label: 'SNIs', icon: GlobeLock },
+      { tab: 'providers', to: edgesPaths.providers(), label: 'Providers', icon: Cloud },
+      { tab: 'settings', to: edgesPaths.settings(), label: 'Settings', icon: Settings },
+      { tab: 'backends', to: serversPaths.backends(), label: 'Backends', icon: Database },
+    ],
+  });
+  const otherGroups: NavGroup[] = [
     {
       group: 'Services',
       icon: Server,
@@ -116,15 +147,20 @@
       ],
     },
   ];
+  const groups = $derived([serversGroup, ...otherGroups]);
 
   const desktop = new MediaQuery('min-width: 64rem');
   let mobileOpen = $state(false);
   let content: HTMLElement;
   const active = (path: string) =>
     router.pathname === path || router.pathname.startsWith(`${path}/`);
-  const holdsActiveRoute = (item: NavGroup) => item.children.some((leaf) => active(leaf.to));
+  const serversTab = $derived(
+    active(SERVERS_ROOT) ? tabOf(resolveSectionRoute(router.pathname)) : undefined,
+  );
+  const leafActive = (leaf: NavLeaf) => (leaf.tab ? serversTab === leaf.tab : active(leaf.to));
+  const holdsActiveRoute = (item: NavGroup) => item.children.some(leafActive);
   const isOpen = (item: NavGroup) =>
-    groupOpen[item.group] ?? (holdsActiveRoute(item) || (desktop.current && !servers));
+    groupOpen[item.group] ?? (holdsActiveRoute(item) || desktop.current);
 
   // Path changes remount the layout. Reopen the group containing the new page.
   $effect(() => {
@@ -170,13 +206,7 @@
 {/snippet}
 
 {#snippet navigation()}
-  {#if servers}{@render servers(closeMenu)}{/if}
-  <nav aria-label="Admin" class={cn('space-y-0.5', servers && 'border-t border-border pt-3')}>
-    {#if servers}
-      <h2 class="text-muted-foreground px-2 pb-1 text-xs font-semibold uppercase tracking-wider">
-        Admin
-      </h2>
-    {/if}
+  <nav aria-label="Admin" class="space-y-0.5">
     <AdminNavLink
       href="/admin/dashboard"
       label="Dashboard"
@@ -184,9 +214,6 @@
       active={active('/admin/dashboard')}
       onclick={closeMenu}
     />
-    {#if !servers}
-      <AdminNavLink href="/admin/servers" label="Servers" icon={ListTree} onclick={closeMenu} />
-    {/if}
     {#each groups as item (item.group)}
       <Collapsible.Root bind:open={() => isOpen(item), (open) => (groupOpen[item.group] = open)}>
         <Collapsible.Trigger
@@ -208,8 +235,11 @@
               href={child.to}
               label={child.label}
               icon={child.icon}
-              active={active(child.to)}
-              onclick={closeMenu}
+              active={leafActive(child)}
+              onclick={(event) => {
+                closeMenu(event);
+                if (child.tab === 'nodes') nodesLink?.onclick?.(event);
+              }}
             />
           {/each}
         </Collapsible.Content>
@@ -229,16 +259,7 @@
   </div>
 {/snippet}
 
-<!-- Keep the inventory responsive to the available column. The desktop Servers
-     sidebar and gap use 13rem of the 82rem shell (including 2rem page padding). -->
-<div
-  class={cn(
-    'min-h-[80vh] lg:grid',
-    servers
-      ? 'lg:grid-cols-[12rem_minmax(0,1fr)] lg:gap-4'
-      : 'lg:grid-cols-[220px_minmax(0,1fr)] lg:gap-10',
-  )}
->
+<div class="min-h-[80vh] lg:grid lg:grid-cols-[220px_minmax(0,1fr)] lg:gap-10">
   {#if desktop.current}
     <aside class="min-w-0 border-e border-border">
       <button
@@ -275,13 +296,13 @@
           <Sheet.Root bind:open={mobileOpen}>
             <Sheet.Trigger
               class="inline-flex min-h-11 shrink-0 items-center gap-2 rounded-md border border-border bg-popover px-3 text-sm font-medium hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
-              aria-label={servers ? 'Menu for Servers and admin' : 'Menu for admin'}
+              aria-label="Menu for admin"
             >
               <Menu class="size-4" aria-hidden="true" /> Menu
             </Sheet.Trigger>
             <Sheet.Content side="left" showCloseButton={false} class="w-[min(20rem,92vw)] gap-0">
               <div class="flex items-center justify-between border-b border-border py-2 ps-5 pe-2">
-                <Sheet.Title>{servers ? 'Servers and admin' : 'Admin menu'}</Sheet.Title>
+                <Sheet.Title>Admin menu</Sheet.Title>
                 <Sheet.Close
                   class="inline-flex size-11 items-center justify-center rounded-md hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
                   aria-label="Close menu"
@@ -291,7 +312,8 @@
               </div>
               <div use:revealCurrent class="min-h-0 overflow-y-auto overscroll-contain p-3">
                 {@render navigation()}
-                {#if servers}
+                {#if toolbar}
+                  <!-- The top bar takes the brand's place in the page header. -->
                   <div class="mt-4 flex flex-wrap items-center justify-between gap-2 px-2">
                     {@render brand()}
                     <HpkeBadge context="admin" />

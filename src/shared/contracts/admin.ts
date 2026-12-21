@@ -730,6 +730,17 @@ export const AdminStatusSummary = z.object({
        *  are unknown and readyToEnable is forced false. Additive default true
        *  (a pre-counter backend computed exact figures). */
       initialized: z.boolean().default(true),
+      /** Sessions created WITHOUT a key over the last `days` UTC days, by the
+       *  reason the browser reported ('unreported' = an older SPA build or a
+       *  client that is not the SPA). Additive: null from a pre-tally backend. */
+      unboundLogins: z
+        .object({
+          days: z.number().int().positive(),
+          total: z.number().int().nonnegative(),
+          byReason: z.record(z.string(), z.number().int().nonnegative()),
+        })
+        .nullable()
+        .default(null),
     })
     .default({
       required: false,
@@ -740,10 +751,28 @@ export const AdminStatusSummary = z.object({
       unboundAdmin: 0,
       readyToEnable: false,
       initialized: true,
+      unboundLogins: null,
     }),
   // CDN-blinding HPKE posture: FS_HPKE_REQUIRED rejects unsealed member
-  // requests on seal/reveal routes. Additive default for a pre-deploy backend.
-  hpke: z.object({ required: z.boolean() }).default({ required: false }),
+  // requests on seal/reveal routes; `admin` is FS_HPKE_ADMIN_REQUIRED (cookie-
+  // session CMS callers must seal on admin seal/reveal routes) with its
+  // readiness: the CMS was seen sealing and no admin cookie call the flag would
+  // refuse was seen for a week. Additive defaults for a pre-deploy backend
+  // (admin null = that backend cannot tell).
+  hpke: z
+    .object({
+      required: z.boolean(),
+      admin: z
+        .object({
+          required: z.boolean(),
+          lastSealedAt: z.string().datetime().nullable(),
+          lastUnsealedAt: z.string().datetime().nullable(),
+          readyToEnable: z.boolean(),
+        })
+        .nullable()
+        .default(null),
+    })
+    .default({ required: false, admin: null }),
   // Relay edges (docs/edges.md): dashboard mini-card figures. Additive default.
   relays: z
     .object({
@@ -762,6 +791,8 @@ export const AdminStatusSummary = z.object({
   // Test tools the deployment accepts (never on production): the block
   // simulator (EDGE_SIMULATOR_ALLOW, docs/edges.md). Additive default.
   testTools: z.object({ blockSimulator: z.boolean() }).default({ blockSimulator: false }),
+  /** The deployment's ENVIRONMENT ('production' unless set). Additive default. */
+  environment: z.string().default('production'),
   // Mirror sync (convex/mirrorCopies.ts). Optional: a pre-deploy backend omits it.
   mirrors: MirrorSyncSummary.optional(),
   generatedAt: z.string().datetime(),

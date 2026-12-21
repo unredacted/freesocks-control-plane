@@ -6,9 +6,12 @@
  * endpoint becomes a copy of that line with the edge address/port, the
  * selected SNI and a friendly label. Everything else in the list (other
  * transports, comments) passes through untouched, except an entry the caller
- * withholds (`RenderInput.withholds`), which is left out.
+ * withholds (`RenderInput.withholds`), which is left out, and under
+ * `withholdUnaddressed` every line whose address cannot be read (a comment, a
+ * link no decoder in render/addresses.ts understands).
  */
 import { sameAddress } from '../hosts';
+import { linkLineAddress, type OutgoingEntries } from './addresses';
 import { decodeBase64Loose, encodeBase64 } from './base64';
 import { parseClientEncryption } from '../../backend/vlessEncryption';
 import {
@@ -34,6 +37,8 @@ import {
 } from './uri';
 
 const PROXY_LINE_RE = /^(vless|vmess|trojan|ss|ssr|hy2|hysteria2|tuic):\/\//i;
+/** A share link of any scheme. */
+const SHARE_LINK_RE = /^[a-z][a-z0-9+.-]*:\/\//i;
 
 export function remarkOf(line: string): string | null {
   const u = parseProxyUri(line);
@@ -136,10 +141,17 @@ export function renderLinks(input: RenderInput): RenderOutput {
     input.withholds,
   );
   const withheldLines = new Set(withheld.map((w) => w.entry.line));
+  const withheldIds: Array<string | null> = withheld.map((w) => w.identity);
   const out: string[] = [];
   let replacedAny = false;
   for (const line of decoded.lines) {
     if (!line || withheldLines.has(line)) continue;
+    if (input.withholdUnaddressed && !isTemplateLine(line) && linkLineAddress(line) === null) {
+      // Nothing says where it connects, so nothing shows it is not the node.
+      withheldLines.add(line);
+      withheldIds.push(SHARE_LINK_RE.test(line) ? remarkOf(line) : null);
+      continue;
+    }
     if (isTemplateLine(line)) {
       if (!replacedAny) {
         replacedAny = true;
@@ -185,18 +197,29 @@ export function renderLinks(input: RenderInput): RenderOutput {
     ...(emitted.length === 0 ? { reason: 'templates_dropped' } : {}),
     emitted: emitted.length,
     listeners: matches,
-    ...(withheld.length > 0 ? { withheld: withheld.map((w) => w.identity) } : {}),
+    ...(withheldIds.length > 0 ? { withheld: withheldIds } : {}),
   };
 }
 
-/** Every proxy line's address in a (decoded) link list: the leak check's input. */
-export function linkAddresses(body: string): Array<{ address: string; port: number }> {
+/**
+ * Every share-link line's address in a (decoded) link list, decoded where the
+ * scheme encodes it (render/addresses.ts), and how many non-empty lines say
+ * nowhere: the leak check's input.
+ */
+export function linkEntries(body: string): OutgoingEntries {
   const decoded = decodeLinkList(body);
-  if (!decoded) return [];
-  const out: Array<{ address: string; port: number }> = [];
+  if (!decoded) return { addresses: [], unaddressed: 0 };
+  const out: OutgoingEntries = { addresses: [], unaddressed: 0 };
   for (const line of decoded.lines) {
-    const u = parseProxyUri(line);
-    if (u) out.push({ address: u.host, port: u.port });
+    if (!line) continue;
+    const a = linkLineAddress(line);
+    if (a) out.addresses.push(a);
+    else out.unaddressed++;
   }
   return out;
+}
+
+/** Every proxy line's address in a (decoded) link list. */
+export function linkAddresses(body: string): Array<{ address: string; port: number }> {
+  return linkEntries(body).addresses;
 }

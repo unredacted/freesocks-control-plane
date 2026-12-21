@@ -291,8 +291,8 @@
 
           {#if s.truncated}
             <p class="text-xs text-amber-600">
-              The window holds more events than one summary reads (20k). Narrow the window for exact
-              numbers.
+              The window holds more events than one summary reads (200k). Narrow the window for
+              exact numbers.
             </p>
           {/if}
         {/if}

@@ -55,6 +55,12 @@ SPA UpgradeMembership ──POST /api/v1/billing/checkout──▶ billing.creat
   validation), edited via the admin **Billing** page (`PATCH
 /api/v1/admin/billing/config`) — not the generic settings PATCH. Exposed
   publicly (prices only) through `publicConfig.get`.
+  The settings that decide what a payment buys (`tierSlug`, `currency`,
+  `durations`, `underpaymentTolerancePct`, the donation amounts and bonus;
+  `BILLING_SESSION_ONLY_KEYS`) and every Telegram shop setting (Stars prices
+  and rate, bot token, bot username) need a signed-in admin session: an API
+  token with `admin:settings:write` is refused (403). A token may still switch
+  billing, its rails and the checkout options.
 - **Credentials** — processor API keys/secrets + the public base URL live in the
   same `appSettings` table under `billing.secret.*` (the same trust model as the
   proxy-backend secrets in `backendServers.config`): **set them in Admin →
@@ -148,6 +154,18 @@ against the coins quoted. So:
   buyer's `/account` opens it on their next visit (see "Gift purchases"). The
   operator never sees them, so the grant response carries order facts only.
   Route: `POST /api/v1/admin/billing/orders/{id}/grant|dismiss`
+- **Money after a failure.** A paid event for an order the processor already
+  reported `failed` never grants on its own. When a refund-class event
+  (Stripe `charge.refunded` / `charge.dispute.created`, NOWPayments
+  `refunded`, PayPal `PAYMENT.CAPTURE.REFUNDED` / `REVERSED`, a Telegram Stars
+  refund) arrived first, the order records `refundSeenAt` + `refundedRefs`
+  and the paid event is refused (`billing.grant_refused`, `reason: refunded`):
+  on card rails any refund counts, on crypto and Stars only a refund of the
+  same payment. Any other failure (declined, BTCPay invalid, an async card
+  payment failed, a refund of another payment on the invoice) is held as
+  `underpaid` with `heldAfterFailure` and audited `billing.paid_after_failure`
+  (a BTCPay invoice marked settled by hand after going invalid is real money):
+  check the processor, then Grant or Dismiss. Later paid events keep it held.
   (`admin:users:write`, and a passkey admin session only, like code minting: a
   gift grant mints transferable codes, so an `fsv1_` token gets 403); audited
   `admin.billing.order_granted` / `admin.billing.underpaid_dismissed`. A held
@@ -393,6 +411,10 @@ the rails it needs no external keys/prices to function). The public knobs
 the member's share link + stats are on the Account page
 (`GET /api/v1/account/referrals`, rate-limited `account.referrals`). All
 transitions audit (`referral.bound/converted/rewarded/void`, with `voidReason`).
+The card counts at most `REFERRAL_STATS_CAP` (1000) links per state (a figure
+at the cap reads "N+", `stats.capped`), plus the totals of links the retention
+sweep already deleted (`users.referralTotalsArchived`); see
+[privacy.md](privacy.md) for the windows (settled 90 days, never-paid 365).
 
 ## Donations
 

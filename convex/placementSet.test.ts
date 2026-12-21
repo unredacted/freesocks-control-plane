@@ -532,9 +532,11 @@ describe('one transport per mode: the built-in Hysteria mode has no backup', () 
       ctx.db.patch(subId, { backendPlacement: SQ_HY, backendExtraPlacements: [SQ_REALITY] }),
     );
     expect(
-      await t.query(internal.connectionModes.keysWithDroppedBackup, {
-        modeSlug: 'privacy-hysteria',
-      }),
+      (
+        await t.query(internal.connectionModes.keysWithDroppedBackup, {
+          modeSlug: 'privacy-hysteria',
+        })
+      ).keys,
     ).toHaveLength(1);
     const revBefore = (await t.run((ctx) => ctx.db.get(subId)))!.deliveryRev ?? 0;
     expect(
@@ -564,7 +566,60 @@ describe('one transport per mode: the built-in Hysteria mode has no backup', () 
       await kept.t.query(internal.connectionModes.keysWithDroppedBackup, {
         modeSlug: 'privacy-hysteria',
       }),
-    ).toEqual([]);
+    ).toEqual({ keys: [], next: null });
+  });
+
+  test('the dropped-backup list pages lane by lane and lists each key once', async () => {
+    const { t, subId, serverId, userId } = await seed({ backup: null });
+    await t.run((ctx) =>
+      ctx.db.patch(subId, { backendPlacement: SQ_HY, backendExtraPlacements: [SQ_REALITY] }),
+    );
+    // More keys in the Hysteria group: some still holding the backup, some not,
+    // one of them disabled (a second lane).
+    const withBackup = new Set<string>([subId]);
+    await t.run(async (ctx) => {
+      for (let i = 0; i < 6; i++) {
+        const id = await ctx.db.insert('subscriptions', {
+          userId,
+          backend: 'remnawave',
+          backendUserId: `550e8400-e29b-41d4-a716-44665544000${i}`,
+          backendShortId: `short${i}`,
+          backendServerId: serverId,
+          subscriptionUrl: `https://panel.test/sub/short${i}`,
+          subToken: `tok-${i}`,
+          subscriptionMirrors: [],
+          backendPlacement: SQ_HY,
+          ...(i % 2 === 0 ? { backendExtraPlacements: [SQ_REALITY] } : {}),
+          state: i === 4 ? 'disabled' : 'active',
+          updatedAt: Date.now(),
+        });
+        if (i % 2 === 0) withBackup.add(id);
+      }
+    });
+    const seen: string[] = [];
+    let cursor: { lane: number; page: string | null } | null = null;
+    let calls = 0;
+    do {
+      const res: {
+        keys: { subscriptionId: string }[];
+        next: { lane: number; page: string | null } | null;
+      } = await t.query(internal.connectionModes.keysWithDroppedBackup, {
+        modeSlug: 'privacy-hysteria',
+        limit: 2,
+        cursor,
+      });
+      seen.push(...res.keys.map((k) => k.subscriptionId));
+      cursor = res.next;
+      calls++;
+    } while (cursor && calls < 50);
+    expect(cursor).toBeNull();
+    expect(seen.sort()).toEqual([...withBackup].sort());
+    // The action walks every page too.
+    vi.stubGlobal('fetch', panel());
+    expect(
+      (await t.action(internal.connectionModes.dropBackupGroups, { modeSlug: 'privacy-hysteria' }))
+        .moved,
+    ).toBe(withBackup.size);
   });
 
   test('a key that moved after it was listed keeps what its member chose', async () => {
@@ -572,9 +627,11 @@ describe('one transport per mode: the built-in Hysteria mode has no backup', () 
     await t.run((ctx) =>
       ctx.db.patch(subId, { backendPlacement: SQ_HY, backendExtraPlacements: [SQ_REALITY] }),
     );
-    const [listed] = await t.query(internal.connectionModes.keysWithDroppedBackup, {
-      modeSlug: 'privacy-hysteria',
-    });
+    const [listed] = (
+      await t.query(internal.connectionModes.keysWithDroppedBackup, {
+        modeSlug: 'privacy-hysteria',
+      })
+    ).keys;
     // The member switches to REALITY before the migration reaches the key.
     await t.run((ctx) =>
       ctx.db.patch(subId, { backendPlacement: SQ_REALITY, backendExtraPlacements: undefined }),
