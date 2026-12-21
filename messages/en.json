@@ -218,6 +218,8 @@
     "rotateTitle": "Change your account number?",
     "rotateBody": "A new 32-digit number is generated and shown once. Your current number stops working immediately. Anyone who has it loses access. Do this if your number may have leaked. All passkeys on the account will be removed, and other sessions will be signed out.",
     "rotateConfirm": "Yes, change it",
+    "rotateReplaceKey": "Also replace my key",
+    "rotateReplaceKeyHint": "Recommended if your number leaked: anyone who saw your key's link loses it too. You will need to re-import the new key on each device. The old link works for 24 more hours.",
     "rotating": "Rotating…",
     "rotateFailedTitle": "Could not change the account number",
     "refreshMembership": "Already paid? Check for my membership",

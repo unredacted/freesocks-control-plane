@@ -912,6 +912,10 @@ export default defineSchema({
     backendServerId: v.optional(v.id('backendServers')),
     subscriptionUrl: v.string(),
     subscriptionMirrors: v.array(subscriptionMirror),
+    // Every mirror provider this key was ever handed (lib/mirrorHanded.ts):
+    // the per-key cap counts it, so removing the mirrors does not reset the cap.
+    // Absent on rows written before it; an admin-removed provider is dropped.
+    mirrorProvidersHanded: v.optional(v.array(v.string())),
     rawContentHash: v.optional(v.string()),
     // Opaque per-subscription capability token for the FCP-fronted subscription
     // URL (GET /api/v1/sub/<subToken>): the member's proxy app fetches its config

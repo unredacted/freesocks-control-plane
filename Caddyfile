@@ -81,17 +81,16 @@
 	# the external /theme-init.js). worker-src allows blob: for the bundled
 	# PoP signer and Cap's proof-of-work solver.
 	# 'wasm-unsafe-eval' lets Cap's WebAssembly PoW solver compile (it does NOT
-	# permit eval()); the WASM is a bundled same-origin asset. The /cap admin
-	# dashboard is the one scope with a relaxed CSP + no COOP/COEP (see below).
+	# permit eval()); the WASM is a bundled same-origin asset. Cap's admin
+	# dashboard is NOT served on this origin (see the /cap block below), so
+	# every response here gets the same strict policy.
 	#
-	# Headers IDENTICAL on every response (member SPA, API, AND the /cap
-	# dashboard). The CSP and the cross-origin-isolation pair (COOP/COEP) are
-	# NOT here — they differ for /cap and are set disjointly by scope below.
-	# Why disjoint and not a global-set + per-/cap-override: a deferred
-	# site-wide set always wins the response-write race against a deeper handle
-	# override (the outer route wraps first, so it runs last), so the override
-	# could never take effect. `-Server` makes this block deferred, so it still
-	# applies after the upstream/file_server response.
+	# Two blocks only for readability: the plain hardening headers, then the CSP
+	# + cross-origin-isolation pair. Do not add a per-path override of either:
+	# a deferred site-wide set always wins the response-write race against a
+	# deeper handle override (the outer route wraps first, so it runs last).
+	# `-Server` makes this block deferred, so it still applies after the
+	# upstream/file_server response.
 	header {
 		# CORP stops OUR responses being embedded cross-origin (harmless on the
 		# top-level dashboard too). Permissions-Policy denies features we never
@@ -112,14 +111,11 @@
 		# breaking the app; with no report-to endpoint the report-only header
 		# only spammed the console. Removed.
 	}
-	# Member SPA + API (everything BUT /cap): the strict pure-self CSP plus the
-	# cross-origin-isolation pair. COOP/COEP live HERE, not site-wide, because
-	# the /cap dashboard is a third-party app that loads cross-origin assets
-	# (e.g. its logo) and must NOT run under COEP require-corp. `defer` so the
-	# browser receives the site policy alongside any stricter upstream policy,
-	# including the sandbox on backend-provided subscription documents.
-	@notCap not path /cap/*
-	header @notCap {
+	# Member SPA + API + the Cap widget API: the strict pure-self CSP plus the
+	# cross-origin-isolation pair. `defer` so the browser receives the site
+	# policy alongside any stricter upstream policy, including the sandbox on
+	# backend-provided subscription documents.
+	header {
 		# - script-src carries a PER-REQUEST nonce ({http.request.uuid}, the same
 		#   UUID templated into <meta name="csp-nonce"> in index.html). It lets
 		#   ONLY the Cap captcha's instrumentation challenge run — a server-
@@ -155,39 +151,26 @@
 	# See docs/threat-model-cdn-blinding.md.
 
 	# --- self-hosted Cap captcha (W1) -> the cap service over the compose net ---
-	# The v4 dashboard resolves its assets/API relative to this directory.
-	redir /cap /cap/ 308
-	# The browser widget posts challenges to the SAME-ORIGIN /cap/<siteKey>/...
-	# so they stay within connect-src 'self'. Strip the /cap prefix to match the
-	# Cap server's routes. This ALSO serves Cap's ADMIN DASHBOARD: the deployment
-	# topology puts an authenticating edge (Pangolin + CrowdSec) in front of this
-	# host with the admin paths behind its auth, and the dashboard is
-	# ADMIN_KEY-gated regardless.
+	# ONLY the widget API reaches Cap from this origin: the browser widget POSTs
+	# to the same-origin /cap/<siteKey>/challenge and /cap/<siteKey>/redeem (so
+	# they stay within connect-src 'self'), and nothing else. Both answer JSON,
+	# under the strict member CSP + COOP/COEP above.
 	#
-	# /cap gets its OWN, relaxed CSP (set below) because the dashboard login uses
-	# a javascript: navigation that needs 'unsafe-inline' in script-src, and the
-	# dashboard's widget-test page runs the same eval-probing instrumentation
-	# challenge as the member SPA, so 'unsafe-eval' too. The widget's
-	# challenge/redeem endpoints are JSON (CSP inert), so the relaxation
-	# effectively applies to the dashboard documents alone. The member SPA keeps
-	# the strict CSP — CSP is per-response, and @notCap above excludes /cap.
-	@cap path /cap/*
-	handle @cap {
-		# /cap is the ONLY scope that sets CSP here (the site-wide block above
-		# omits it, and @notCap excludes /cap), so this is the sole setter — no
-		# override race. The -X-Powered-By deletion auto-defers the block so it
-		# lands after Cap's response.
-		# img-src allows https://trycap.dev for the dashboard's logo (operator-only
-		# page, behind the fronting edge's auth); the member origin never permits
-		# it. font-src data: for any inlined dashboard fonts. base-uri 'self': from
-		# Cap 4.1.1 the dashboard page carries <base href="../"> (to /cap/) and
-		# resolves its API calls against it; with 'none' a browser drops the tag
-		# and a key's page asks /cap/keys/<id>/server/... for JSON. connect-src
-		# stays 'self': the dashboard's map tiles (tiles.openfreemap.org) do not load.
-		header {
-			Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://trycap.dev; font-src 'self' data:; connect-src 'self'; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'"
-			-X-Powered-By
-		}
+	# Cap's ADMIN DASHBOARD (and its management API, siteverify, health, the
+	# account /report endpoint, ...) is deliberately NOT reachable here: it needs
+	# script-src 'unsafe-inline' 'unsafe-eval' and no COEP, and an app that runs
+	# with those on the member origin could read member state. Operators reach
+	# it over the loopback port the cap service publishes (ssh -L
+	# 3000:127.0.0.1:3000 <host>, then http://127.0.0.1:3000); the backend
+	# verifies tokens over the compose network (CAP_API_ENDPOINT=http://cap:3000).
+	@capWidget {
+		method POST
+		path_regexp ^/cap/[A-Za-z0-9_-]+/(challenge|redeem)$
+	}
+	handle @capWidget {
+		# The -X-Powered-By deletion auto-defers the block so it lands after
+		# Cap's response.
+		header -X-Powered-By
 		uri strip_prefix /cap
 		# Cap's statistics keep a country code and a network number (ASN), and
 		# nothing finer (docs/privacy.md §3). They reach Cap only as
@@ -215,6 +198,12 @@
 			header_up -CF-Region-Code
 			header_up -CF-IPCity
 		}
+	}
+	# Everything else under /cap (the dashboard, its API, siteverify, health,
+	# a GET to a widget path) is not served on this origin.
+	@capOther path /cap /cap/*
+	handle @capOther {
+		respond 404
 	}
 
 	# --- API + health -> Convex HTTP actions (:3211 over the compose network) --

@@ -77,6 +77,7 @@ import {
   resolveProcessorSecrets,
 } from './lib/billingConfig';
 import { nodePositionMoved } from './edgeLatency';
+import { AUTOMATION_ADMIN_USERNAME } from './lib/adminUsernames';
 
 // Admin resource functions are INTERNAL: the only caller is the admin-gated
 // HTTP layer (convex/http.ts) via ctx.runQuery/runMutation. Keeping them off
@@ -1179,7 +1180,7 @@ export const mintAutomationToken = internalAction({
 
     // Idempotent synthetic admin (no passkey ⇒ can't log in, only an audit anchor).
     const adminUserId = await ctx.runMutation(internal.admins.upsertByUsername, {
-      username: 'automation',
+      username: AUTOMATION_ADMIN_USERNAME,
       displayName: 'Automation (service)',
     });
 

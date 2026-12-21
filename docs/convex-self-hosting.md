@@ -441,12 +441,18 @@ app.freesocks.org {
             header_up -CF-Connecting-IP   # strip client-spoofable header (A1)
         }
     }
-    # Self-hosted Cap captcha (same-origin); strip the /cap prefix to match its routes.
-    @cap path /cap/*
-    handle @cap {
+    # Self-hosted Cap captcha (same-origin): ONLY the widget API. Cap's admin
+    # dashboard needs a relaxed CSP, so it stays off this origin (ssh -L to :3000).
+    @capWidget {
+        method POST
+        path_regexp ^/cap/[A-Za-z0-9_-]+/(challenge|redeem)$
+    }
+    handle @capWidget {
         uri strip_prefix /cap
         reverse_proxy 127.0.0.1:3000
     }
+    @capOther path /cap /cap/*
+    respond @capOther 404
     # Never serve source maps publicly.
     @maps path *.map
     respond @maps 404
@@ -457,7 +463,8 @@ app.freesocks.org {
         file_server
     }
 }
-# Lock the Convex dashboard + the Cap admin dashboard to your network / behind auth.
+# Lock the Convex dashboard to your network / behind auth. Cap's admin dashboard is
+# reached on its loopback port only (ssh -L 3000:127.0.0.1:3000 <host>).
 ```
 
 Build the SPA with the public actions origin baked in:

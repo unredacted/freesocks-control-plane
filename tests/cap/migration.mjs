@@ -38,7 +38,7 @@ export async function testMigration({
   `,
     );
   seedLegacy();
-  const legacyCheck = await fetch(`${env.FCP_CAP_TEST_URL}/cap/${legacyKey.siteKey}/siteverify`, {
+  const legacyCheck = await fetch(`${env.FCP_CAP_ADMIN_URL}/${legacyKey.siteKey}/siteverify`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({
@@ -57,7 +57,14 @@ export async function testMigration({
   compose('up', '-d', 'cap');
   await ready();
 
+  // Cap's loopback admin port (dashboard API, siteverify, health) ...
   const request = (path, options = {}) =>
+    fetch(`${env.FCP_CAP_ADMIN_URL}${path}`, {
+      ...options,
+      signal: AbortSignal.timeout(5000),
+    });
+  // ... and the member origin, which passes only the widget API to Cap.
+  const edge = (path, options = {}) =>
     fetch(`${env.FCP_CAP_TEST_URL}/cap${path}`, {
       ...options,
       signal: AbortSignal.timeout(5000),
@@ -181,7 +188,7 @@ export async function testMigration({
     'x-fcp-asn': '64511',
     'x-visitor-asn': '64510',
   };
-  await request(`/${keys.hashwx.siteKey}/challenge`, { method: 'POST', headers: proxied });
+  await edge(`/${keys.hashwx.siteKey}/challenge`, { method: 'POST', headers: proxied });
   await request('/auth/login', {
     method: 'POST',
     headers: { ...visitorHeaders, 'content-type': 'application/json' },
@@ -268,7 +275,7 @@ export async function testMigration({
   env.CADDY_TRUST_CF_HEADER = 'true';
   compose('up', '-d', 'web');
   await ready();
-  await request(`/${keys.hashwx.siteKey}/challenge`, {
+  await edge(`/${keys.hashwx.siteKey}/challenge`, {
     method: 'POST',
     headers: {
       'cf-ipcountry': 'IR',
@@ -329,7 +336,12 @@ export async function testMigration({
   await ready();
   compose('stop', 'cap');
   assert.equal(
-    (await request('/health?fcp-private-user-agent-217', { headers: visitorHeaders })).status,
+    (
+      await edge(`/${keys.hashwx.siteKey}/challenge?fcp-private-user-agent-217`, {
+        method: 'POST',
+        headers: visitorHeaders,
+      })
+    ).status,
     502,
   );
   const logs = capture('logs', '--no-color', 'cap', 'web');

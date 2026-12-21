@@ -19,7 +19,10 @@ const env = {
   CAP_TEST_CADDY_IMAGE: readFileSync('docker/web.Dockerfile', 'utf8').match(
     /^FROM (caddy:\S+)/m,
   )[1],
+  // The member origin (Caddy): serves only the widget API under /cap.
   FCP_CAP_TEST_URL: `http://127.0.0.1:${process.env.FCP_CAP_TEST_PORT || 18340}`,
+  // Cap's loopback admin port: the dashboard, its API, siteverify, health.
+  FCP_CAP_ADMIN_URL: `http://127.0.0.1:${process.env.FCP_CAP_TEST_ADMIN_PORT || 18341}`,
 };
 const composeArgs = [
   'compose',
@@ -41,17 +44,19 @@ const capture = (...args) =>
 async function ready() {
   for (let attempt = 0; attempt < 60; attempt++) {
     try {
-      const response = await fetch(`${env.FCP_CAP_TEST_URL}/cap/health`, {
-        signal: AbortSignal.timeout(1000),
-      });
-      if (response.ok) return;
+      const [cap, web] = await Promise.all(
+        [`${env.FCP_CAP_ADMIN_URL}/health`, `${env.FCP_CAP_TEST_URL}/`].map((url) =>
+          fetch(url, { signal: AbortSignal.timeout(1000) }),
+        ),
+      );
+      if (cap.ok && web.ok) return;
     } catch {}
     await new Promise((resolve) => setTimeout(resolve, 1000));
   }
   throw new Error('Cap did not become ready');
 }
 async function api(path, body, authorization) {
-  const response = await fetch(`${env.FCP_CAP_TEST_URL}/cap${path}`, {
+  const response = await fetch(`${env.FCP_CAP_ADMIN_URL}${path}`, {
     method: body ? 'POST' : 'GET',
     headers: { 'content-type': 'application/json', ...(authorization && { authorization }) },
     ...(body && { body: JSON.stringify(body) }),
@@ -59,6 +64,49 @@ async function api(path, body, authorization) {
   });
   if (!response.ok) throw new Error(`Cap ${path}: HTTP ${response.status}`);
   return response.json();
+}
+// The member origin passes only POST /cap/<siteKey>/{challenge,redeem} to Cap.
+// The dashboard, its API, siteverify, health and the rest answer 404 there.
+async function testPublicSurface(siteKey, authorization) {
+  const edge = (path, options = {}) =>
+    fetch(`${env.FCP_CAP_TEST_URL}${path}`, {
+      redirect: 'manual',
+      ...options,
+      signal: AbortSignal.timeout(5000),
+    });
+  const json = { 'content-type': 'application/json' };
+  const refused = [
+    ['GET', '/cap'],
+    ['GET', '/cap/'],
+    ['GET', '/cap/health'],
+    ['GET', '/cap/assets/app.js'],
+    ['GET', '/cap/server/keys', { authorization }],
+    ['POST', '/cap/auth/login', json, JSON.stringify({ admin_key: env.CAP_TEST_ADMIN_KEY })],
+    ['POST', `/cap/${siteKey}/siteverify`, json, '{}'],
+    ['POST', `/cap/${siteKey}/report`, json, '{}'],
+    ['POST', `/cap/${siteKey}/gate/events`, json, '{}'],
+    ['GET', `/cap/${siteKey}/challenge`],
+    ['POST', `/cap/${siteKey}/challenge/x`],
+  ];
+  for (const [method, path, headers, body] of refused) {
+    const response = await edge(path, { method, headers, body });
+    if (response.status !== 404) {
+      throw new Error(`${method} ${path} on the member origin: HTTP ${response.status}`);
+    }
+  }
+  const challenge = await edge(`/cap/${siteKey}/challenge`, { method: 'POST' });
+  if (!challenge.ok) throw new Error(`widget challenge: HTTP ${challenge.status}`);
+  const scriptSrc = (challenge.headers.get('content-security-policy') ?? '')
+    .split(';')
+    .map((directive) => directive.trim())
+    .find((directive) => directive.startsWith('script-src '));
+  if (!scriptSrc?.includes("'self'") || scriptSrc.includes("'unsafe-inline'")) {
+    throw new Error('the widget API must carry the strict member CSP');
+  }
+  if (challenge.headers.get('cross-origin-embedder-policy') !== 'require-corp') {
+    throw new Error('the widget API must carry COEP require-corp');
+  }
+  console.log('[cap integration] member origin serves only the widget API');
 }
 try {
   const build = stack.services.cap.build;
@@ -84,6 +132,7 @@ try {
     );
   }
   env.FCP_CAP_TEST_KEYS = JSON.stringify(keys);
+  await testPublicSurface(keys.hashwx.siteKey, authorization);
   run('bunx', ['playwright', 'test', '--config', 'tests/cap/playwright.config.ts']);
   await testMigration({
     env,

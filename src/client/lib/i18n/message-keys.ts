@@ -62,6 +62,8 @@ export type MessageKey =
   | "account.rotateConfirm"
   | "account.rotateFailedTitle"
   | "account.rotateHint"
+  | "account.rotateReplaceKey"
+  | "account.rotateReplaceKeyHint"
   | "account.rotateTitle"
   | "account.rotating"
   | "account.section.codes.desc"

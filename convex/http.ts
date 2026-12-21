@@ -2728,6 +2728,18 @@ http.route({
   handler: httpAction(async (ctx, req) => {
     const member = await resolveMember(ctx, req, 'account:write');
     if (!member) return errorJson('auth.unauthenticated', 'Authentication required', 401);
+    const rl = await ctx.runMutation(internal.rateLimits.enforce, {
+      policyKey: 'mirror.clear',
+      subject: member.userId,
+    });
+    if (!rl.allowed) {
+      return errorJson(
+        'rate_limit.exceeded',
+        'Too many attempts. Please wait and try again.',
+        429,
+        { retryAfterMs: rl.retryAfterMs },
+      );
+    }
     const result = await ctx.runAction(internal.storage.clearMirrorsForUser, {
       userId: member.userId,
     });
