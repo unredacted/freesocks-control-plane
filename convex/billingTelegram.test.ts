@@ -400,7 +400,7 @@ describe('Stars orders in the billing currency', () => {
         .unique(),
     );
   const revenue = (t: ReturnType<typeof newTest>) =>
-    t.query(internal.adminApi.billingRevenueSeries, {
+    t.action(internal.adminApi.billingRevenueSeries, {
       sinceMs: Date.now() - 3_600_000,
       untilMs: Date.now() + 3_600_000,
     });

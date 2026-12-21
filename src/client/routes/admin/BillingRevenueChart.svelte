@@ -140,7 +140,7 @@
       {/if}
       {#if r.truncated}
         <p class="text-xs text-amber-600">
-          This range holds more paid orders than one computation reads (20k). Narrow the range for
+          This range holds more paid orders than one computation reads (200k). Narrow the range for
           exact numbers.
         </p>
       {/if}

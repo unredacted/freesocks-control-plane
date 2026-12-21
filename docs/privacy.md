@@ -921,7 +921,8 @@ one-click decline). What it does and does not do:
 - **Bounded:** values are sanitized to narrow shapes (2-letter country,
   numeric ASN, 64-char city), report submissions are rate-limited per member,
   and rows are deleted by a daily sweep after the admin-tunable retention
-  window (default 90 days).
+  window (default 90 days). A sweep that deletes a full page runs again at once
+  (up to 50 rounds a day), so a busy deployment cannot outgrow the window.
 
 ## 7b. Telegram gift shop (optional, off by default)
 

@@ -810,8 +810,10 @@ collected; `probeRuns` grows with the probe budget and `relaySamples` with the 5
 cadence, so both are read through indexed ranges (`by_target_requested`, `by_relay_at`) and
 pruned (probe runs after 14 days, samples after 7 days).
 Patterns that are safe: `take(page)` + drain-chain (the sweeps), `paginate()` (admin lists,
-reconciles), `first()` on a compound index (`assertBackendServerUnused`), or a **maintained
-counter** in `appState` bumped at every transition + a daily paginated reconcile
+reconciles), an action adding up per-page counts from a paged query (Admin → Telemetry's
+`issueReports:summary`, the revenue chart's `adminApi:billingRevenueSeries`: each page is its
+own query, and a page budget sets `truncated`), `first()` on a compound index
+(`assertBackendServerUnused`), or a **maintained counter** in `appState` bumped at every transition + a daily paginated reconcile
 (`stats:userCounts`, `stats:sessionCounts`, `stats:mirrorCopies` in
 `convex/lib/statusCounters.ts`; `stats:countryKeys`, keys by country with one count per country,
 in `convex/lib/countryKeyCounts.ts`). `mirrorCopies` grows with the mirrors members ask for: paged by

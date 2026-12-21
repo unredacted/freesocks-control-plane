@@ -6,7 +6,7 @@
  */
 import { attributeReport } from './sniReports';
 import { internal } from './_generated/api';
-import { internalMutation, internalQuery } from './_generated/server';
+import { internalAction, internalMutation, internalQuery } from './_generated/server';
 import type { Doc } from './_generated/dataModel';
 import { v } from 'convex/values';
 import { writeAuditLog } from './lib/audit';
@@ -29,11 +29,6 @@ import {
 
 const DAY_MS = 86_400_000;
 const SWEEP_PAGE = 500;
-
-// The most rows one summary computation will read (current + previous window
-// combined). Far above realistic volume; if a deployment ever hits it the
-// response says so (`truncated`) instead of silently under-counting.
-const SUMMARY_SCAN_CAP = 20_000;
 
 const telemetryFields = {
   country: v.optional(v.union(v.string(), v.null())),
@@ -235,151 +230,275 @@ interface DimensionRow {
   byReason: Record<string, number>;
 }
 
-function countBy<T>(rows: T[], keyOf: (r: T) => string | null): Map<string, number> {
-  const m = new Map<string, number>();
-  for (const r of rows) {
-    const k = keyOf(r);
-    if (k === null) continue;
-    m.set(k, (m.get(k) ?? 0) + 1);
-  }
-  return m;
+// The four tallies a summary keeps besides the totals. A tally is an array of
+// [key, count] (never an object keyed by data: a Convex value's field names
+// cannot start with `$` or `_`, and a reason or a location is free data).
+type Tally = [string, number][];
+const DIMENSIONS = ['location', 'country', 'asn', 'mode', 'backend'] as const;
+type Dimension = (typeof DIMENSIONS)[number];
+
+/** One page's share of a summary: counts only, so pages add up exactly. */
+interface SummaryPart {
+  rows: number;
+  totals: {
+    current: number;
+    previous: number;
+    switch: number;
+    report: number;
+    withTelemetry: number;
+    edited: number;
+  };
+  reasons: { current: Tally; previous: Tally; switch: Tally; report: Tally };
+  /** [bucket index, kind, reason, count] for the current range. */
+  buckets: [number, 'switch' | 'report', string, number][];
+  /** [dimension, key, reason, count] for the current range. */
+  dims: [Dimension, string, string, number][];
 }
 
-/**
- * Time-bucketed series for the charts: one bucket per hour (short ranges) or
- * day, aligned to the range start, each carrying the kind split and per-reason
- * counts. Bucket count is bounded by the span clamp (366d → at most 366 daily
- * or 72 hourly buckets).
- */
-function bucketize(
-  rows: Doc<'issueReports'>[],
-  since: number,
-  until: number,
-): {
-  bucketMs: number;
-  buckets: { start: number; switch: number; report: number; byReason: Record<string, number> }[];
-} {
-  const span = until - since;
-  const bucketMs = span <= 3 * DAY_MS ? 3_600_000 : DAY_MS;
-  const n = Math.ceil(span / bucketMs);
-  const buckets = Array.from({ length: n }, (_, i) => ({
-    start: since + i * bucketMs,
-    switch: 0,
-    report: 0,
-    byReason: {} as Record<string, number>,
-  }));
-  for (const r of rows) {
-    const i = Math.floor((r._creationTime - since) / bucketMs);
-    const b = buckets[i];
-    if (!b) continue;
-    b[r.kind === 'switch' ? 'switch' : 'report'] += 1;
-    b.byReason[r.reason] = (b.byReason[r.reason] ?? 0) + 1;
+function bump<K>(m: Map<K, number>, k: K, by = 1): void {
+  m.set(k, (m.get(k) ?? 0) + by);
+}
+
+function keyOf(dim: Dimension, r: Doc<'issueReports'>): string | null {
+  switch (dim) {
+    case 'location':
+      return r.locationCode ?? r.nodeLabel ?? null;
+    case 'country':
+      return r.country ?? null;
+    case 'asn':
+      return r.asn !== undefined ? `AS${r.asn}` : null;
+    case 'mode':
+      return r.connectionModeId ?? null;
+    case 'backend':
+      return r.backend;
   }
-  return { bucketMs, buckets };
+}
+
+/** Fold one page of rows (any order) into its counts. Exported for tests. */
+export function tallyRows(
+  rows: Doc<'issueReports'>[],
+  w: { since: number; until: number; bucketMs: number },
+): SummaryPart {
+  const totals = { current: 0, previous: 0, switch: 0, report: 0, withTelemetry: 0, edited: 0 };
+  const reasons = {
+    current: new Map<string, number>(),
+    previous: new Map<string, number>(),
+    switch: new Map<string, number>(),
+    report: new Map<string, number>(),
+  };
+  const buckets = new Map<string, [number, 'switch' | 'report', string, number]>();
+  const dims = new Map<string, [Dimension, string, string, number]>();
+  for (const r of rows) {
+    if (r._creationTime >= w.until) continue;
+    if (r._creationTime < w.since) {
+      totals.previous++;
+      bump(reasons.previous, r.reason);
+      continue;
+    }
+    const kind = r.kind === 'switch' ? 'switch' : 'report';
+    totals.current++;
+    totals[kind]++;
+    bump(reasons.current, r.reason);
+    bump(reasons[kind], r.reason);
+    if (r.country !== undefined || r.city !== undefined || r.asn !== undefined)
+      totals.withTelemetry++;
+    // "Edited" = the member changed at least one prefilled value before sending
+    // (or the CDN saw nothing and they typed it in) — the dirty-data tell.
+    if (
+      (r.country !== undefined && r.country !== r.detectedCountry) ||
+      (r.city !== undefined && r.city !== r.detectedCity) ||
+      (r.asn !== undefined && r.asn !== r.detectedAsn)
+    )
+      totals.edited++;
+    const i = Math.floor((r._creationTime - w.since) / w.bucketMs);
+    const bk = JSON.stringify([i, kind, r.reason]);
+    const b = buckets.get(bk) ?? [i, kind, r.reason, 0];
+    b[3]++;
+    buckets.set(bk, b);
+    for (const dim of DIMENSIONS) {
+      const key = keyOf(dim, r);
+      // Null keys (field not shared) are skipped, not bucketed — an 'unknown'
+      // bar would just chart consent rates.
+      if (key === null) continue;
+      const dk = JSON.stringify([dim, key, r.reason]);
+      const d = dims.get(dk) ?? [dim, key, r.reason, 0];
+      d[3]++;
+      dims.set(dk, d);
+    }
+  }
+  return {
+    rows: rows.length,
+    totals,
+    reasons: {
+      current: [...reasons.current],
+      previous: [...reasons.previous],
+      switch: [...reasons.switch],
+      report: [...reasons.report],
+    },
+    buckets: [...buckets.values()],
+    dims: [...dims.values()],
+  };
+}
+
+/** Rows one summary page reads: a row is ~20 short fields, so a page stays
+ *  far under the 8 MiB a single query may read (docs/project-inventory.md
+ *  "Read-limit rule"). */
+export const SUMMARY_PAGE = 2_000;
+/** Pages one summary reads (current + previous range combined). Far above
+ *  realistic volume; past it the response says so (`truncated`) instead of
+ *  silently under-counting. */
+export const SUMMARY_MAX_PAGES = 100;
+
+/** One page of the range [prevSince, until), newest first, folded into counts. */
+export const summaryPage = internalQuery({
+  args: {
+    since: v.number(),
+    until: v.number(),
+    prevSince: v.number(),
+    bucketMs: v.number(),
+    cursor: v.union(v.string(), v.null()),
+    numItems: v.optional(v.number()),
+  },
+  handler: async (ctx, a) => {
+    const res = await ctx.db
+      .query('issueReports')
+      .withIndex('by_audit_isolated', (q) =>
+        q.eq('auditIsolated', true).gte('_creationTime', a.prevSince).lt('_creationTime', a.until),
+      )
+      .order('desc')
+      .paginate({
+        cursor: a.cursor,
+        numItems: Math.min(Math.max(a.numItems ?? SUMMARY_PAGE, 1), SUMMARY_PAGE),
+      });
+    return {
+      part: tallyRows(res.page, a),
+      continueCursor: res.continueCursor,
+      isDone: res.isDone,
+    };
+  },
+});
+
+function sortedTally(m: Map<string, number>): ReasonCount[] {
+  return [...m.entries()].sort((a, b) => b[1] - a[1]).map(([reason, count]) => ({ reason, count }));
 }
 
 /** Top-N of a dimension, each with its dominant reason (the "why" behind the
- *  "where"). Null keys (field not shared) are skipped, not bucketed — an
- *  'unknown' bar would just chart consent rates. */
-function dimension(
-  rows: Doc<'issueReports'>[],
-  keyOf: (r: Doc<'issueReports'>) => string | null,
-  topN = 10,
-): DimensionRow[] {
-  const totals = countBy(rows, keyOf);
-  return [...totals.entries()]
-    .sort((a, b) => b[1] - a[1])
+ *  "where") and its full per-reason split (the stacked breakdown chart). */
+function topOf(byKey: Map<string, Map<string, number>>, topN = 10): DimensionRow[] {
+  return [...byKey.entries()]
+    .map(([key, reasons]) => ({
+      key,
+      reasons,
+      count: [...reasons.values()].reduce((s, n) => s + n, 0),
+    }))
+    .sort((a, b) => b.count - a.count)
     .slice(0, topN)
-    .map(([key, count]) => {
-      const reasons = countBy(
-        rows.filter((r) => keyOf(r) === key),
-        (r) => r.reason,
-      );
+    .map(({ key, reasons, count }) => {
       const top = [...reasons.entries()].sort((a, b) => b[1] - a[1])[0];
-      return {
-        key,
-        count,
-        topReason: top ? top[0] : null,
-        // Full per-reason split: feeds the stacked breakdown chart.
-        byReason: Object.fromEntries(reasons),
-      };
+      return { key, count, topReason: top ? top[0] : null, byReason: Object.fromEntries(reasons) };
     });
 }
 
 /**
  * The Admin → Telemetry aggregation: totals by reason for the CURRENT range,
  * the same for the PREVIOUS equal-length range (trending = the client renders
- * the delta), and top-N breakdowns by node location, country, ASN, connection
- * mode, and backend. One bounded index scan over 2×range, all math in JS — at
- * this table's realistic volume that is far cheaper than maintaining counters.
+ * the delta), a time series (hourly for ranges up to 3 days, else daily,
+ * aligned to the range start), and top-N breakdowns by node location, country,
+ * ASN, connection mode, and backend.
+ *
+ * An action paging over 2×range (`summaryPage`, newest first): each page is its
+ * own query, so a busy range can never cross the per-query read limit and come
+ * back as a bare "Server Error"; the pages' counts add up exactly. The pages
+ * are not one snapshot (a report landing mid-read may or may not count), which
+ * telemetry can live with. Past `SUMMARY_MAX_PAGES` the oldest rows (the
+ * previous range first) are left out and `truncated` says so.
  *
  * Range selection: an explicit [sinceMs, untilMs) pair when given (the admin's
  * custom date range), else the trailing `windowMs` ending now. Span clamped to
  * [1h, 366d] — the retention sweep bounds how far back data exists anyway.
  */
-export const summary = internalQuery({
+export const summary = internalAction({
   args: {
     windowMs: v.optional(v.number()),
     sinceMs: v.optional(v.number()),
     untilMs: v.optional(v.number()),
+    /** Tests only: a smaller page, to exercise the paging. */
+    pageSize: v.optional(v.number()),
   },
   handler: async (ctx, a) => {
-    const { since, until, spanMs: w, prevSince } = resolveRange(a);
-    const rows = await ctx.db
-      .query('issueReports')
-      .withIndex('by_audit_isolated', (q) =>
-        q.eq('auditIsolated', true).gte('_creationTime', prevSince),
-      )
-      .order('desc')
-      .take(SUMMARY_SCAN_CAP);
-    const current = rows.filter((r) => r._creationTime >= since && r._creationTime < until);
-    const previous = rows.filter((r) => r._creationTime < since);
-
-    const reasonRows = (set: Doc<'issueReports'>[]): ReasonCount[] =>
-      [...countBy(set, (r) => r.reason).entries()]
-        .sort((a, b) => b[1] - a[1])
-        .map(([reason, count]) => ({ reason, count }));
-
-    const withTelemetry = current.filter(
-      (r) => r.country !== undefined || r.city !== undefined || r.asn !== undefined,
-    ).length;
-    // "Edited" = the member changed at least one prefilled value before sending
-    // (or the CDN saw nothing and they typed it in) — the dirty-data tell.
-    const edited = current.filter(
-      (r) =>
-        (r.country !== undefined && r.country !== r.detectedCountry) ||
-        (r.city !== undefined && r.city !== r.detectedCity) ||
-        (r.asn !== undefined && r.asn !== r.detectedAsn),
-    ).length;
-
-    const series = bucketize(current, since, until);
+    const { since, until, spanMs: w, prevSince, bucketMs } = resolveRange(a);
+    const totals = { current: 0, previous: 0, switch: 0, report: 0, withTelemetry: 0, edited: 0 };
+    const reasons = {
+      current: new Map<string, number>(),
+      previous: new Map<string, number>(),
+      switch: new Map<string, number>(),
+      report: new Map<string, number>(),
+    };
+    const n = Math.ceil((until - since) / bucketMs);
+    const buckets = Array.from({ length: n }, (_, i) => ({
+      start: since + i * bucketMs,
+      switch: 0,
+      report: 0,
+      byReason: {} as Record<string, number>,
+    }));
+    const dims = new Map<Dimension, Map<string, Map<string, number>>>(
+      DIMENSIONS.map((d) => [d, new Map()]),
+    );
+    let cursor: string | null = null;
+    let truncated = false;
+    for (let page = 0; ; page++) {
+      if (page >= SUMMARY_MAX_PAGES) {
+        truncated = true;
+        break;
+      }
+      const res: { part: SummaryPart; continueCursor: string; isDone: boolean } =
+        await ctx.runQuery(internal.issueReports.summaryPage, {
+          since,
+          until,
+          prevSince,
+          bucketMs,
+          cursor,
+          ...(a.pageSize !== undefined ? { numItems: a.pageSize } : {}),
+        });
+      const { part } = res;
+      for (const k of Object.keys(totals) as (keyof typeof totals)[]) totals[k] += part.totals[k];
+      for (const k of Object.keys(reasons) as (keyof typeof reasons)[])
+        for (const [reason, count] of part.reasons[k]) bump(reasons[k], reason, count);
+      for (const [i, kind, reason, count] of part.buckets) {
+        const b = buckets[i];
+        if (!b) continue;
+        b[kind] += count;
+        b.byReason[reason] = (b.byReason[reason] ?? 0) + count;
+      }
+      for (const [dim, key, reason, count] of part.dims) {
+        const byKey = dims.get(dim)!;
+        const at = byKey.get(key) ?? new Map<string, number>();
+        bump(at, reason, count);
+        byKey.set(key, at);
+      }
+      if (res.isDone) break;
+      cursor = res.continueCursor;
+    }
 
     return {
       windowMs: w,
       sinceMs: since,
       untilMs: until,
-      bucketMs: series.bucketMs,
-      buckets: series.buckets,
-      totals: {
-        current: current.length,
-        previous: previous.length,
-        switch: current.filter((r) => r.kind === 'switch').length,
-        report: current.filter((r) => r.kind === 'report').length,
-        withTelemetry,
-        edited,
-      },
+      bucketMs,
+      buckets,
+      totals,
       reasons: {
-        current: reasonRows(current),
-        previous: reasonRows(previous),
-        switch: reasonRows(current.filter((r) => r.kind === 'switch')),
-        report: reasonRows(current.filter((r) => r.kind === 'report')),
+        current: sortedTally(reasons.current),
+        previous: sortedTally(reasons.previous),
+        switch: sortedTally(reasons.switch),
+        report: sortedTally(reasons.report),
       },
-      byLocation: dimension(current, (r) => r.locationCode ?? r.nodeLabel ?? null),
-      byCountry: dimension(current, (r) => r.country ?? null),
-      byAsn: dimension(current, (r) => (r.asn !== undefined ? `AS${r.asn}` : null)),
-      byMode: dimension(current, (r) => r.connectionModeId ?? null),
-      byBackend: dimension(current, (r) => r.backend),
-      truncated: rows.length >= SUMMARY_SCAN_CAP,
+      byLocation: topOf(dims.get('location')!),
+      byCountry: topOf(dims.get('country')!),
+      byAsn: topOf(dims.get('asn')!),
+      byMode: topOf(dims.get('mode')!),
+      byBackend: topOf(dims.get('backend')!),
+      truncated,
     };
   },
 });
@@ -424,10 +543,20 @@ export const recent = internalQuery({
   },
 });
 
+/**
+ * A sweep round that deletes a FULL page of anything has more to drain: it
+ * re-runs at once (each round is its own transaction) instead of waiting a day
+ * for the next cron tick, since one page a day can never catch up once reports
+ * arrive faster than that and the retention promise (docs/privacy.md) would
+ * break. Bounded like the retention sweeps (convex/retention.ts): a warn names
+ * the straggler and the next tick goes on.
+ */
+const MAX_SWEEP_ROUNDS = 50;
+
 /** Remove legacy report/audit pairs and expire current diagnostics at the configured age. */
 export const sweep = internalMutation({
-  args: {},
-  handler: async (ctx): Promise<{ deleted: number; deletedReportAudits: number }> => {
+  args: { rounds: v.optional(v.number()) },
+  handler: async (ctx, { rounds }): Promise<{ deleted: number; deletedReportAudits: number }> => {
     await recordHeartbeat(ctx, 'issue-telemetry-retention');
     const cfg = await resolveDiagnosticsConfig(ctx.db);
     const cutoff = Date.now() - cfg.retentionDays * DAY_MS;
@@ -443,9 +572,6 @@ export const sweep = internalMutation({
       .withIndex('by_action', (q) => q.eq('action', 'subscription.issue_reported'))
       .take(SWEEP_PAGE);
     for (const row of reportAudits) await ctx.db.delete(row._id);
-    if (legacy.length === SWEEP_PAGE || reportAudits.length === SWEEP_PAGE) {
-      await ctx.scheduler.runAfter(0, internal.issueReports.sweep, {});
-    }
     const stale = await ctx.db
       .query('issueReports')
       .withIndex('by_audit_isolated', (q) =>
@@ -453,6 +579,16 @@ export const sweep = internalMutation({
       )
       .take(SWEEP_PAGE);
     for (const row of stale) await ctx.db.delete(row._id);
+    if (
+      legacy.length === SWEEP_PAGE ||
+      reportAudits.length === SWEEP_PAGE ||
+      stale.length === SWEEP_PAGE
+    ) {
+      const n = rounds ?? 0;
+      if (n >= MAX_SWEEP_ROUNDS)
+        console.warn('[issue-telemetry-retention] drain cap hit; remainder next run');
+      else await ctx.scheduler.runAfter(0, internal.issueReports.sweep, { rounds: n + 1 });
+    }
     return { deleted: legacy.length + stale.length, deletedReportAudits: reportAudits.length };
   },
 });
