@@ -80,7 +80,7 @@ export const ENCRYPTION_FLOORS: readonly EncryptionFloor[] = [
   },
   {
     app: 'FlClash',
-    // `FlClash/`, `clash/` on Windows, `fl_clash/` on Linux, then `clash-verge Platform/<os>`.
+    // `FlClash/` (before v0.9.7: `clash/` on Windows, `fl_clash/` on Linux), then `clash-verge Platform/<os>`.
     match: /^(?:FlClash|fl_clash|clash)\/v\S* clash-verge Platform\//i,
     // v0.8.88 (2025-09-23): its core submodule is Mihomo 1.19.13 plus one commit.
     version: { re: semver('(?:FlClash|fl_clash|clash)'), floor: [0, 8, 88] },

@@ -291,9 +291,12 @@ export const appUserAgents: AppUserAgent[] = [
     app: 'FlClash',
     catalog: 'FlClash',
     userAgents: [
-      'FlClash/v0.9.4 clash-verge Platform/android',
-      'FlClash/v0.9.4 clash-verge Platform/macos',
-      // The app name on Windows is the Runner.rc ProductName, on Linux the pubspec name.
+      'FlClash/v0.9.7 clash-verge Platform/android',
+      'FlClash/v0.9.7 clash-verge Platform/macos',
+      'FlClash/v0.9.7 clash-verge Platform/windows',
+      'FlClash/v0.9.7 clash-verge Platform/linux',
+      // Before v0.9.7 the name was the platform's app name: the Runner.rc
+      // ProductName on Windows, the pubspec name on Linux.
       'clash/v0.9.4 clash-verge Platform/windows',
       'fl_clash/v0.9.4 clash-verge Platform/linux',
     ],
@@ -301,12 +304,22 @@ export const appUserAgents: AppUserAgent[] = [
     format: 'clash-yaml',
     evidence: [
       gh(
+        'concord-net/FlClash',
+        'v0.9.7',
+        'd488ab617865816df06690b39a98f5a14c9b7f46',
+        'lib/common/package.dart',
+        9,
+        "'${constant.appName}/v$version',",
+      ),
+      gh(
         'chen08209/FlClash',
         'v0.9.4',
         '89791d7c11978bf9b580ba71bffcb00506a17659',
         'lib/common/package.dart',
         9,
         "'$appName/v$version',",
+        undefined,
+        true,
       ),
       gh(
         'chen08209/FlClash',
@@ -315,10 +328,12 @@ export const appUserAgents: AppUserAgent[] = [
         'windows/runner/Runner.rc',
         98,
         'VALUE "ProductName", "clash"',
+        undefined,
+        true,
       ),
     ],
     notes:
-      'Clash YAML, and links (converted by its core). Mihomo fork at 1.19.34. The Windows and Linux names follow from package_info_plus (appName = ProductName on Windows, version.json app_name on Linux), read from source, not seen on a device. The panel took the Windows form for a legacy Clash core: FCP rewrites both to `FlClash/...` before it asks.',
+      'Clash YAML, and links (converted by its core). From v0.9.6 the core is Concord (Rust) in place of its Mihomo fork (1.19.34 at v0.9.4); Concord reads Clash profiles, XHTTP included, and its VLESS client speaks `mlkem768x25519plus` (interop-tested against mihomo in its own repository, concord-net/concord). v0.9.7 sends `FlClash/` on every platform (upstream commit 4324c749). Before it, the Windows and Linux names followed from package_info_plus (appName = ProductName on Windows, version.json app_name on Linux), as that commit confirms. The panel took the Windows form for a legacy Clash core: FCP rewrites both to `FlClash/...` before it asks.',
   },
   {
     app: 'Clash Party (formerly Mihomo Party)',
