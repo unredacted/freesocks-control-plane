@@ -1129,57 +1129,91 @@ export const removeMode = internalMutation({
 
 // --- a mode that lost its backup ----------------------------------------------
 
+/** Keys read per `keysWithDroppedBackup` page (rows READ, not rows returned). */
+const DROPPED_BACKUP_PAGE = 500;
+
 /**
- * The keys of `modeSlug` that still hold a backup group (`backendExtraPlacements`)
- * although the mode no longer names a backup: the built-in `privacy-hysteria`
- * after BUILT_IN_MODES_VERSION 5 (one transport per mode). Empty while the mode
- * still has a backup, so a mode an admin gave one again is never touched. Read
- * by index, per backend server, state and mode group: never every key.
+ * One page of the keys of `modeSlug` that still hold a backup group
+ * (`backendExtraPlacements`) although the mode no longer names a backup: the
+ * built-in `privacy-hysteria` after BUILT_IN_MODES_VERSION 5 (one transport per
+ * mode). Empty (and done) while the mode still has a backup, so a mode an admin
+ * gave one again is never touched. Read by index, one lane (backend server x
+ * state x mode group) at a time and at most DROPPED_BACKUP_PAGE keys per call,
+ * so a large group never meets the per-execution read limit:
+ * `dropBackupGroups` pages through with `next` until it is null. Lanes with no
+ * key are skipped in the same call (one `first()` each).
  */
 export const keysWithDroppedBackup = internalQuery({
-  args: { modeSlug: v.string() },
+  args: {
+    modeSlug: v.string(),
+    /** Rows read per page; tests only (default DROPPED_BACKUP_PAGE). */
+    limit: v.optional(v.number()),
+    cursor: v.optional(
+      v.union(v.null(), v.object({ lane: v.number(), page: v.union(v.string(), v.null()) })),
+    ),
+  },
   handler: async (
     ctx,
-    { modeSlug },
-  ): Promise<
-    {
+    { modeSlug, limit, cursor },
+  ): Promise<{
+    keys: {
       subscriptionId: Id<'subscriptions'>;
       userId: Id<'users'>;
       backend: BackendId;
       backendUserId: string;
       backendServerId: Id<'backendServers'>;
       placement: string;
-    }[]
-  > => {
+    }[];
+    next: { lane: number; page: string | null } | null;
+  }> => {
     const row = await modeRowOf(ctx.db, modeSlug);
-    if (!row || row.fallbackModeSlug) return [];
+    if (!row || row.fallbackModeSlug) return { keys: [], next: null };
     const groups = new Set<string>();
     for (const p of await ctx.db
       .query('modePlacements')
       .withIndex('by_mode_backend', (q) => q.eq('modeSlug', modeSlug))
       .collect())
       for (const g of poolFromConfig(p.config)) groups.add(g);
-    if (groups.size === 0) return [];
-    const out = [];
+    if (groups.size === 0) return { keys: [], next: null };
+    // Operator-scale tables: the lane list is rebuilt per page, in a stable order.
+    const lanes: { server: Id<'backendServers'>; state: 'active' | 'disabled'; group: string }[] =
+      [];
     for (const server of await ctx.db.query('backendServers').collect())
       for (const state of ['active', 'disabled'] as const)
-        for (const group of groups)
-          for (const sub of await ctx.db
-            .query('subscriptions')
-            .withIndex('by_backend_server_state', (q) =>
-              q.eq('backendServerId', server._id).eq('state', state).eq('backendPlacement', group),
-            )
-            .collect())
-            if (sub.backendExtraPlacements?.length)
-              out.push({
-                subscriptionId: sub._id,
-                userId: sub.userId,
-                backend: sub.backend,
-                backendUserId: sub.backendUserId,
-                backendServerId: server._id,
-                placement: group,
-              });
-    return out;
+        for (const group of groups) lanes.push({ server: server._id, state, group });
+    const laneQuery = (l: (typeof lanes)[number]) =>
+      ctx.db
+        .query('subscriptions')
+        .withIndex('by_backend_server_state', (q) =>
+          q.eq('backendServerId', l.server).eq('state', l.state).eq('backendPlacement', l.group),
+        );
+    let i = cursor?.lane ?? 0;
+    let page = cursor?.page ?? null;
+    // A fresh lane with no key at all costs one read, not a round trip.
+    while (page === null && i < lanes.length && (await laneQuery(lanes[i]!).first()) === null) i++;
+    if (i >= lanes.length) return { keys: [], next: null };
+    const lane = lanes[i]!;
+    const res = await laneQuery(lane).paginate({
+      cursor: page,
+      numItems: limit ?? DROPPED_BACKUP_PAGE,
+    });
+    const keys = [];
+    for (const sub of res.page)
+      if (sub.backendExtraPlacements?.length)
+        keys.push({
+          subscriptionId: sub._id,
+          userId: sub.userId,
+          backend: sub.backend,
+          backendUserId: sub.backendUserId,
+          backendServerId: lane.server,
+          placement: lane.group,
+        });
+    const next = !res.isDone
+      ? { lane: i, page: res.continueCursor }
+      : i + 1 < lanes.length
+        ? { lane: i + 1, page: null }
+        : null;
+    return { keys, next };
   },
 });
 
@@ -1199,31 +1233,38 @@ export const dropBackupGroups = internalAction({
     ctx,
     { modeSlug },
   ): Promise<{ moved: number; retrying: number; skipped: number }> => {
-    const keys = await ctx.runQuery(internal.connectionModes.keysWithDroppedBackup, {
-      modeSlug,
-    });
     let moved = 0;
     let retrying = 0;
     let skipped = 0;
-    for (const k of keys) {
-      const claimed = await ctx.runMutation(internal.subscriptions.dropBackupGroupIfStill, {
-        subscriptionId: k.subscriptionId,
-        placement: k.placement,
-        modeSlug,
-      });
-      if (!claimed) {
-        skipped++;
-        continue;
+    let listed = 0;
+    let cursor: { lane: number; page: string | null } | null = null;
+    do {
+      const res: {
+        keys: { subscriptionId: Id<'subscriptions'>; placement: string }[];
+        next: { lane: number; page: string | null } | null;
+      } = await ctx.runQuery(internal.connectionModes.keysWithDroppedBackup, { modeSlug, cursor });
+      cursor = res.next;
+      listed += res.keys.length;
+      for (const k of res.keys) {
+        const claimed = await ctx.runMutation(internal.subscriptions.dropBackupGroupIfStill, {
+          subscriptionId: k.subscriptionId,
+          placement: k.placement,
+          modeSlug,
+        });
+        if (!claimed) {
+          skipped++;
+          continue;
+        }
+        const r = await ctx.runAction(internal.connectionModes.pushDroppedBackup, {
+          subscriptionId: k.subscriptionId,
+          attempt: 0,
+        });
+        if (r === 'applied') moved++;
+        else if (r === 'retrying') retrying++;
+        else skipped++;
       }
-      const r = await ctx.runAction(internal.connectionModes.pushDroppedBackup, {
-        subscriptionId: k.subscriptionId,
-        attempt: 0,
-      });
-      if (r === 'applied') moved++;
-      else if (r === 'retrying') retrying++;
-      else skipped++;
-    }
-    if (keys.length > 0)
+    } while (cursor);
+    if (listed > 0)
       console.log(
         `[dropBackupGroups] ${modeSlug}: moved ${moved}, retrying ${retrying}, skipped ${skipped}`,
       );

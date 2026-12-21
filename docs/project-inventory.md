@@ -809,6 +809,9 @@ Origin tables (`relays`, `edges`, `edgeRotations`, …) are operator-scale and m
 collected; `probeRuns` grows with the probe budget and `relaySamples` with the 5-min detector
 cadence, so both are read through indexed ranges (`by_target_requested`, `by_relay_at`) and
 pruned (probe runs after 14 days, samples after 7 days).
+`referrals` and `redemptionCodes` are swept daily (`retention.sweepReferrals`,
+`retention.sweepRedemptionCodes`); the member referral card counts per state with
+`take(REFERRAL_STATS_CAP + 1)` on `by_referrer_status` and shows "N+" past it.
 Patterns that are safe: `take(page)` + drain-chain (the sweeps), `paginate()` (admin lists,
 reconciles), an action adding up per-page counts from a paged query (Admin → Telemetry's
 `issueReports:summary`, the revenue chart's `adminApi:billingRevenueSeries`: each page is its

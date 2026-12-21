@@ -74,19 +74,27 @@
       <dl class="grid grid-cols-2 gap-3 sm:grid-cols-4">
         <div class="rounded-lg border border-border px-3 py-2">
           <dt class="text-[11px] text-muted-foreground">{t('referral.statsInvited')}</dt>
-          <dd class="text-lg font-semibold tabular-nums">{s.invited}</dd>
+          <dd class="text-lg font-semibold tabular-nums">
+            {s.invited}{s.capped?.invited ? '+' : ''}
+          </dd>
         </div>
         <div class="rounded-lg border border-border px-3 py-2">
           <dt class="text-[11px] text-muted-foreground">{t('referral.statsConverted')}</dt>
-          <dd class="text-lg font-semibold tabular-nums">{s.converted}</dd>
+          <dd class="text-lg font-semibold tabular-nums">
+            {s.converted}{s.capped?.converted ? '+' : ''}
+          </dd>
         </div>
         <div class="rounded-lg border border-border px-3 py-2">
           <dt class="text-[11px] text-muted-foreground">{t('referral.statsPending')}</dt>
-          <dd class="text-lg font-semibold tabular-nums">{s.pending}</dd>
+          <dd class="text-lg font-semibold tabular-nums">
+            {s.pending}{s.capped?.pending ? '+' : ''}
+          </dd>
         </div>
         <div class="rounded-lg border border-border px-3 py-2">
           <dt class="text-[11px] text-muted-foreground">{t('referral.statsDays')}</dt>
-          <dd class="text-lg font-semibold tabular-nums">{s.bonusDaysEarned}</dd>
+          <dd class="text-lg font-semibold tabular-nums">
+            {s.bonusDaysEarned}{s.capped?.bonusDaysEarned ? '+' : ''}
+          </dd>
         </div>
       </dl>
     {/if}

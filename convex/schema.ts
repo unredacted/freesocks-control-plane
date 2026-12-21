@@ -795,6 +795,14 @@ export default defineSchema({
     // creation, lazily backfilled on first referral-stats read for older
     // accounts. Unique (enforced in the mint mutation).
     referralCode: v.optional(v.string()),
+    // The referral card's figures for referral rows the retention sweep has
+    // deleted (retention.sweepReferrals folds each row in before deleting it),
+    // so pruning old rows never shrinks a member's invited/converted/earned
+    // totals: the card shows these plus a count of the rows still kept.
+    // Numbers only, no link to any referee.
+    referralTotalsArchived: v.optional(
+      v.object({ invited: v.number(), converted: v.number(), bonusDaysEarned: v.number() }),
+    ),
     // Lifetime settled-donation aggregates (the impact backend). Maintained at
     // grant time (billing.fundDonation) so billing-order retention pruning
     // (365d) never shrinks a donor's totals.
@@ -6263,7 +6271,10 @@ export default defineSchema({
     .index('by_redeemer', ['redeemedByUserId'])
     // Tier-delete reference check (adminApi.deleteTier) — an O(table) collect in
     // a mutation trips the read limit as code history grows.
-    .index('by_tier', ['tierId']),
+    .index('by_tier', ['tierId'])
+    // Retention: spent (redeemed) and revoked codes by when they settled
+    // (retention.sweepRedemptionCodes). Active codes are never swept.
+    .index('by_status_updated', ['status', 'updatedAt']),
 
   // Referrals (word-of-mouth growth): ONE row per referee (uniqueness enforced
   // in the bind mutation), linking the new account to the member whose
@@ -6295,6 +6306,11 @@ export default defineSchema({
   })
     .index('by_referee', ['refereeUserId'])
     .index('by_referrer', ['referrerUserId'])
+    // The member card counts each state by a bounded range (referrals.getStats).
+    .index('by_referrer_status', ['referrerUserId', 'status'])
+    // Retention: settled (rewarded/void) and never-converted (pending) rows by
+    // age (retention.sweepReferrals). A pending row's updatedAt is its signup.
+    .index('by_status_updated', ['status', 'updatedAt'])
     // Monthly reward-cap counting: eq referrer + range rewardedAt >= month start.
     .index('by_referrer_rewarded', ['referrerUserId', 'rewardedAt']),
 
