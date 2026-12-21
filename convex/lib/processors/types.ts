@@ -115,6 +115,13 @@ export interface ParsedEvent {
    * an audited operator signal rather than an invisible one.
    */
   detailUnavailable?: boolean;
+  /**
+   * A `failed` event that is refund-class: the money went back to the payer
+   * (a refund, a reversal, a chargeback). A plain provider failure (declined,
+   * invalid, async payment failed) leaves it unset. applyEvent refuses a later
+   * paid event for a refunded payment instead of granting it.
+   */
+  refund?: boolean;
 }
 
 export interface VerifyFailure {

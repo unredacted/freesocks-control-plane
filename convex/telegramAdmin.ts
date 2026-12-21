@@ -100,6 +100,15 @@ export const setConfig = internalMutation({
     actorAdminId: v.optional(v.id('adminUsers')),
   },
   handler: async (ctx, { actorAdminId, ...patch }): Promise<null> => {
+    // The shop's Stars prices, the bot token and the bot it names decide what
+    // a Telegram payment buys and who takes it: only a signed-in admin may
+    // change them, never an API token (no actorAdminId).
+    if (!actorAdminId) {
+      throw new ConvexError({
+        code: 'auth.forbidden',
+        message: 'Changing the Telegram shop requires an admin session',
+      });
+    }
     let writes: { key: string; value: unknown }[];
     try {
       writes = telegramConfigWrites(patch);

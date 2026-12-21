@@ -413,6 +413,9 @@ export async function verifyAndParse(args: {
     orderRef,
     processorRef,
     status,
+    ...(eventType === 'PAYMENT.CAPTURE.REFUNDED' || eventType === 'PAYMENT.CAPTURE.REVERSED'
+      ? { refund: true }
+      : {}),
     checkoutRef: orderIdFromResource(eventType, resource),
     amountMinor: money?.amountMinor ?? null,
     amountCurrency: money?.currency ?? null,

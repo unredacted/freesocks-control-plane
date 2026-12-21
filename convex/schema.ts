@@ -1520,6 +1520,18 @@ export default defineSchema({
     // Set when an operator dismissed this order from Admin → Billing (refunded
     // or settled off-platform). Terminal: no later webhook may grant it.
     dismissedAt: v.optional(v.number()),
+    // Set when a refund-class event (refund, reversal, chargeback) arrived
+    // while the order was still unpaid, with the payment ids it named (at most
+    // 16). A later paid event for a refunded payment is refused, never granted.
+    refundSeenAt: v.optional(v.number()),
+    refundedRefs: v.optional(v.array(v.string())),
+    // Money arrived after the processor reported the order failed (not
+    // refunded): held as `underpaid` for the operator to grant or dismiss.
+    heldAfterFailure: v.optional(v.boolean()),
+    // The payment that settled such a held order in full. processorRef stays
+    // the checkout id (later events still cross-check against it); an
+    // operator grant records this one, so a later refund of it is recognized.
+    heldPaymentRef: v.optional(v.string()),
     // Gift purchases: a 'gift' order mints `quantity` shareable codes (bound to
     // the buyer via redemptionCodes.purchasedByOrderId) instead of extending the
     // buyer's own membership. Absent ⇒ legacy self-upgrade. A 'donation' order

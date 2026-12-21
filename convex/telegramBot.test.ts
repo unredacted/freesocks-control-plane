@@ -9,6 +9,26 @@ import { convexTest } from 'convex-test';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import schema from './schema';
 import { api, internal } from './_generated/api';
+import type { Id } from './_generated/dataModel';
+
+// The Telegram shop's settings change only with a signed-in admin (an
+// actorAdminId); an API token is refused. One admin row per test instance.
+const admins = new WeakMap<object, Promise<Id<'adminUsers'>>>();
+const adminOf = (t: { run: ReturnType<typeof convexTest>['run'] }) => {
+  let id = admins.get(t);
+  if (!id) {
+    id = t.run((ctx) =>
+      ctx.db.insert('adminUsers', {
+        username: 'shop-operator',
+        displayName: 'Shop operator',
+        isActive: true,
+        updatedAt: Date.now(),
+      }),
+    );
+    admins.set(t, id);
+  }
+  return id;
+};
 
 const modules = import.meta.glob('./**/*.*s');
 const TOKEN = '123456789:SECRET_bot_token_abcdefghijklmnopqrstuv';
@@ -426,20 +446,33 @@ describe('the public link', () => {
     await t.action(internal.telegramAdmin.setWebhook, { action: 'register' });
     expect(await link()).toEqual({ botUsername: 'FreeSocksShopBot' });
     // Nothing to sell: the bot says closed, the site stays quiet.
-    await t.mutation(internal.telegramAdmin.setConfig, { starsEnabled: false });
+    await t.mutation(internal.telegramAdmin.setConfig, {
+      actorAdminId: await adminOf(t),
+      starsEnabled: false,
+    });
     expect(await link()).toBeNull();
-    await t.mutation(internal.telegramAdmin.setConfig, { starsEnabled: true });
+    await t.mutation(internal.telegramAdmin.setConfig, {
+      actorAdminId: await adminOf(t),
+      starsEnabled: true,
+    });
     expect(await link()).not.toBeNull();
     // The configured name changes away from the token's own: hidden.
-    await t.mutation(internal.telegramAdmin.setConfig, { botUsername: 'SomeoneElsesBot' });
+    await t.mutation(internal.telegramAdmin.setConfig, {
+      actorAdminId: await adminOf(t),
+      botUsername: 'SomeoneElsesBot',
+    });
     expect(await link()).toBeNull();
-    await t.mutation(internal.telegramAdmin.setConfig, { botUsername: 'FreeSocksShopBot' });
+    await t.mutation(internal.telegramAdmin.setConfig, {
+      actorAdminId: await adminOf(t),
+      botUsername: 'FreeSocksShopBot',
+    });
     expect(await link()).not.toBeNull();
     // Remove keeps the secret but stops Telegram calling us.
     await t.action(internal.telegramAdmin.setWebhook, { action: 'remove' });
     expect(await link()).toBeNull();
     // A new token for another bot, not registered yet.
     await t.mutation(internal.telegramAdmin.setConfig, {
+      actorAdminId: await adminOf(t),
       botToken: '222222222:ANOTHER_bot_token_abcdefghijklmnopqrst',
     });
     expect(await link()).toBeNull();
@@ -466,15 +499,22 @@ describe('changing bots safely', () => {
     stubFetch();
     await t.action(internal.telegramAdmin.setWebhook, { action: 'register' });
     const other = '222222222:ANOTHER_bot_token_abcdefghijklmnopqrst';
-    await expect(t.mutation(internal.telegramAdmin.setConfig, { botToken: other })).rejects.toThrow(
-      /different bot/,
-    );
+    await expect(
+      t.mutation(internal.telegramAdmin.setConfig, {
+        actorAdminId: await adminOf(t),
+        botToken: other,
+      }),
+    ).rejects.toThrow(/different bot/);
     // A new token for the SAME bot (a rotation) is fine.
     await t.mutation(internal.telegramAdmin.setConfig, {
+      actorAdminId: await adminOf(t),
       botToken: '123456789:ROTATED_token_abcdefghijklmnopqrstuv',
     });
     await t.action(internal.telegramAdmin.setWebhook, { action: 'remove' });
-    await t.mutation(internal.telegramAdmin.setConfig, { botToken: other });
+    await t.mutation(internal.telegramAdmin.setConfig, {
+      actorAdminId: await adminOf(t),
+      botToken: other,
+    });
   });
 
   test('remove waits while Telegram still holds updates (they may be payments)', async () => {
@@ -611,15 +651,25 @@ describe('credentials saved from the admin card', () => {
     const t = convexTest(schema, modules);
     await seed(t);
     expect((await t.query(internal.telegramAdmin.view, {})).tokenSet).toBe(false);
-    await t.mutation(internal.telegramAdmin.setConfig, { botToken: ` ${SAVED} ` });
+    await t.mutation(internal.telegramAdmin.setConfig, {
+      actorAdminId: await adminOf(t),
+      botToken: ` ${SAVED} `,
+    });
     const view = await t.query(internal.telegramAdmin.view, {});
     expect(view.tokenSet).toBe(true);
     expect(JSON.stringify(view)).not.toContain('SAVED_token');
     // A blank token leaves the saved one alone; a malformed one is refused.
-    await t.mutation(internal.telegramAdmin.setConfig, { botToken: '', enabled: true });
+    await t.mutation(internal.telegramAdmin.setConfig, {
+      actorAdminId: await adminOf(t),
+      botToken: '',
+      enabled: true,
+    });
     expect((await t.query(internal.telegramAdmin.secrets, {})).botToken).toBe(SAVED);
     await expect(
-      t.mutation(internal.telegramAdmin.setConfig, { botToken: 'not-a-token' }),
+      t.mutation(internal.telegramAdmin.setConfig, {
+        actorAdminId: await adminOf(t),
+        botToken: 'not-a-token',
+      }),
     ).rejects.toThrow(/BotFather/);
     await t.run(async (ctx) => {
       const audits = await ctx.db.query('auditLog').collect();
@@ -635,7 +685,10 @@ describe('credentials saved from the admin card', () => {
   test('a saved token wins over the env fallback', async () => {
     const t = convexTest(schema, modules);
     await seed(t);
-    await t.mutation(internal.telegramAdmin.setConfig, { botToken: SAVED });
+    await t.mutation(internal.telegramAdmin.setConfig, {
+      actorAdminId: await adminOf(t),
+      botToken: SAVED,
+    });
     const { calls } = stubFetch();
     expect((await post(t, message('/start'))).status).toBe(200);
     expect(calls.length).toBeGreaterThan(0);
