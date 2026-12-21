@@ -148,7 +148,7 @@
     },
     "refreshing": "刷新中…",
     "regenSuccessTitle": "已生成新的订阅链接",
-    "regenSuccessBody": "请在每台设备上重新导入。旧链接还能用 24 小时。",
+    "regenSuccessBody": "请在每台设备上重新导入。旧链接已失效；已设置好的连接还能用 24 小时。",
     "regenFailedTitle": "无法创建新密钥",
     "switchSuccessTitle": "已切换到 {tier}",
     "switchFailedTitle": "无法切换服务器类型",

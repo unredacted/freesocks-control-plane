@@ -50,6 +50,7 @@ import { mirrorFormatValidator } from './lib/mirrorFormats';
 import { carryPeriodEnd, keyTrafficLimit, liveCarryBytes } from './lib/quotaCarry';
 import { resolveTrafficLimitBytes } from './lib/backends/types';
 import { resolveCurrentBonusGb } from './lib/donationBonus';
+import { rowServesKey } from './lib/keyServing';
 
 const mirror = v.object({
   provider: v.string(),
@@ -98,10 +99,11 @@ export const byBackendUserId = internalQuery({
  * GET /api/v1/sub/<subToken>). Returns the full row or null (the cached bodies
  * are not on it: deliveryContext.forKey). Internal — the row carries the live proxy key.
  *
- * A `deleted` row resolves as NOT FOUND (Review D-#12): its backend user is
- * gone, so the route would otherwise fetch → backend 404 → answer a misleading
- * "device limit reached" body that also confirms the token exists. Tombstoned
- * rows (24h grace) still resolve — the grace URL must keep working.
+ * Only an `active` row resolves (lib/keyServing.ts `rowServesKey`). A
+ * `deleted` row's backend user is gone (Review D-#12: the route would fetch →
+ * backend 404 → a misleading "device limit reached" body that also confirms
+ * the token exists). A tombstoned row (24h grace) still routes at the backend
+ * for apps that loaded it, but its URL is retired at once.
  */
 export const bySubToken = internalQuery({
   args: { subToken: v.string() },
@@ -110,7 +112,7 @@ export const bySubToken = internalQuery({
       .query('subscriptions')
       .withIndex('by_sub_token', (q) => q.eq('subToken', subToken))
       .unique();
-    return row && row.state !== 'deleted' ? row : null;
+    return row && rowServesKey(row) ? row : null;
   },
 });
 
@@ -1484,8 +1486,10 @@ export const clearPeriodCarry = internalMutation({
 });
 /**
  * Soft-delete a subscription with a grace window: state→disabled,
- * deletedAt = now + graceMs; the backend user is left alive so the URL keeps
- * working until the tombstone sweep (P5d) hard-deletes it. Re-tombstoning a
+ * deletedAt = now + graceMs; the backend user is left alive so apps that
+ * already loaded the key stay connected until the tombstone sweep (P5d)
+ * hard-deletes it. Its fronted URL and mirrors are retired at once
+ * (lib/keyServing.ts). Re-tombstoning a
  * non-active row is a no-op (returns its existing deletedAt) so a double
  * regenerate can't reset the grace clock.
  */
@@ -1514,22 +1518,20 @@ export const tombstoneWithGrace = internalMutation({
     // that replaced it is counted (lib/countryKeyCounts.ts).
     await bumpCountryKeysForRow(ctx, sub, { ...sub, state: 'disabled' });
     await bumpNodeKeysForRow(ctx, sub, { ...sub, state: 'disabled' });
-    // The ledger tracks the mirrors of live keys: a superseded key's mirrors
-    // serve it through the grace and are deleted with it. They are recorded
-    // for withdrawal at the grace's end as well, so a provider removed in the
-    // meantime keeps its credentials until they are gone (and they go even if
-    // the tombstone sweep's own delete fails).
+    // Its URL is retired now (lib/keyServing.ts): the bodies cached for it
+    // can no longer be served.
+    await dropBodies(ctx, sub._id);
+    // The ledger tracks the mirrors of live keys. A superseded key's mirrors
+    // are retired with its URL: recorded for withdrawal now (a re-issue that
+    // carried them left this row none), so the repair pass deletes them, and
+    // the record names their provider, which is kept until they are gone. The
+    // tombstone sweep deletes whatever is left with the row.
     await deleteCopiesOf(ctx, sub._id);
     const byPath = new Map<string, string[]>();
     for (const m of sub.subscriptionMirrors)
       if (m.objectPath) byPath.set(m.objectPath, [...(byPath.get(m.objectPath) ?? []), m.provider]);
     for (const [objectPath, providers] of byPath)
-      await recordWithdrawal(ctx, {
-        subscriptionId: sub._id,
-        objectPath,
-        providers,
-        dueAt: deletedAt,
-      });
+      await recordWithdrawal(ctx, { subscriptionId: sub._id, objectPath, providers });
     return { deletedAt };
   },
 });

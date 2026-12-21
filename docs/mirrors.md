@@ -106,10 +106,10 @@ flow, "Trouble connecting?", right under the key on `/account` and `/get-account
   the old key that lands after the carry overwrites the shared object; FCP sees that, marks the
   live key's copies overwritten and rewrites them. A record left on the old key is judged by the
   live row that holds the copy now, so it repairs that row's object and never deletes it.
-- **Regenerate.** A new URL by design: the old key's mirrors keep serving it through the 24 h
-  grace and are deleted with it (and recorded for withdrawal when the grace ends, so a provider
-  removed meanwhile keeps its credentials until they are gone); the member asks again for mirrors
-  of the new key.
+- **Regenerate.** A new URL by design: the old key's mirrors are retired with its URL. The
+  tombstone records them for withdrawal at once (the record names the provider, so a provider
+  removed meanwhile keeps its credentials until they are gone), the repair pass deletes them, and
+  the tombstone sweep deletes whatever is left; the member asks again for mirrors of the new key.
 - **Removing.** "Remove all mirrors" (`DELETE /api/v1/mirror`), the tombstone sweep, idle
   deactivation and an abandoned tombstone all delete the objects. A delete that fails is recorded
   (`mirrorUploads` kind `withdraw`) and the repair pass deletes it until it is gone: a member's

@@ -245,7 +245,7 @@ review.
 | `account.tab.security` | Security | 安全 |
 | `account.refreshing` | Refreshing… | 刷新中… |
 | `account.regenSuccessTitle` | New subscription URL generated | 已生成新的订阅链接 |
-| `account.regenSuccessBody` | Re-import it on each of your devices. The old URL works for 24 more hours. | 请在每台设备上重新导入。旧链接还能用 24 小时。 |
+| `account.regenSuccessBody` | Re-import it on each of your devices. The old URL has stopped working; connections already set up keep working for 24 more hours. | 请在每台设备上重新导入。旧链接已失效；已设置好的连接还能用 24 小时。 |
 | `account.regenFailedTitle` | Could not create a new key | 无法创建新密钥 |
 | `account.switchSuccessTitle` | Switched to {tier} | 已切换到 {tier} |
 | `account.switchSuccessBody` | Check your account for the connection details for your new server type. | ⚠️ **MISSING** |
@@ -383,7 +383,7 @@ review.
 | Key | English | Chinese (中文) |
 | --- | --- | --- |
 | `regen.title` | Create a new key? | ⚠️ **MISSING** |
-| `regen.body` | For when your subscription URL itself is the problem - it stopped working everywhere, or you think someone else has it. Your current URL (ending …{suffix}) is replaced with a brand-new one; the old one keeps working for 24 hours, then is deleted. | ⚠️ **MISSING** |
+| `regen.body` | For when your subscription URL itself is the problem - it stopped working everywhere, or you think someone else has it. Your current URL (ending …{suffix}) is replaced with a brand-new one, and the old one stops working right away. Connections already set up keep working for 24 hours, then the old key is deleted. | ⚠️ **MISSING** |
 | `regen.point1` | Your current key remains usable for the next 24 hours | 当前密钥在接下来的 24 小时内仍可使用 |
 | `regen.point2` | You'll need to re-import the new URL in each of your devices | 你需要在每台设备上重新导入新链接 |
 | `regen.pointDevices [countPlural=one]` | You currently have 1 connected device - it will need the new URL | 你当前有 1 台已连接设备--都需要导入新链接 |

@@ -246,7 +246,7 @@ review.
 | `account.tab.security` | Security | الأمان |
 | `account.refreshing` | Refreshing… | جارٍ التحديث… |
 | `account.regenSuccessTitle` | New subscription URL generated | تم إنشاء رابط اشتراك جديد |
-| `account.regenSuccessBody` | Re-import it on each of your devices. The old URL works for 24 more hours. | أعد استيراده على كل أجهزتك. يظل الرابط القديم يعمل لمدة 24 ساعة إضافية. |
+| `account.regenSuccessBody` | Re-import it on each of your devices. The old URL has stopped working; connections already set up keep working for 24 more hours. | أعد استيراده على كل أجهزتك. توقف الرابط القديم عن العمل؛ تظل الاتصالات المُعدّة مسبقاً تعمل لمدة 24 ساعة إضافية. |
 | `account.regenFailedTitle` | Could not create a new key | تعذّر إنشاء مفتاح جديد |
 | `account.switchSuccessTitle` | Switched to {tier} | تم التبديل إلى {tier} |
 | `account.switchSuccessBody` | Check your account for the connection details for your new server type. | ⚠️ **MISSING** |
@@ -384,7 +384,7 @@ review.
 | Key | English | Arabic (العربية) |
 | --- | --- | --- |
 | `regen.title` | Create a new key? | ⚠️ **MISSING** |
-| `regen.body` | For when your subscription URL itself is the problem - it stopped working everywhere, or you think someone else has it. Your current URL (ending …{suffix}) is replaced with a brand-new one; the old one keeps working for 24 hours, then is deleted. | ⚠️ **MISSING** |
+| `regen.body` | For when your subscription URL itself is the problem - it stopped working everywhere, or you think someone else has it. Your current URL (ending …{suffix}) is replaced with a brand-new one, and the old one stops working right away. Connections already set up keep working for 24 hours, then the old key is deleted. | ⚠️ **MISSING** |
 | `regen.point1` | Your current key remains usable for the next 24 hours | يظل مفتاحك الحالي قابلاً للاستخدام خلال الـ 24 ساعة القادمة |
 | `regen.point2` | You'll need to re-import the new URL in each of your devices | ستحتاج إلى إعادة استيراد الرابط الجديد على كل جهاز من أجهزتك |
 | `regen.pointDevices [countPlural=one]` | You currently have 1 connected device - it will need the new URL | لديك حاليًا جهاز واحد متصل - سيحتاج إلى الرابط الجديد |
