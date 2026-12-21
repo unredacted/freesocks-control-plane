@@ -992,11 +992,20 @@ locally may come from a build the stack does not have yet.
 backend and dashboard on the Node overlay, with the stack's own build args) and
 the Cap privacy overlay, and the pulled ones (postgres, valkey, keygen). It reads the service list and
 every ref from the stack file, so a new service or a re-pin needs no edit
-there. It runs Mondays after Dependabot, on pull requests and pushes to main
-that touch `docker/**`, the stack file, `package.json` or `bun.lock` (the
-deployer image installs them), and on demand (`gh workflow run image-scan.yml`). Findings land in the Security tab under
+there (a service built from one stage of a shared Dockerfile, like
+`hpke-epoch-store`, is scanned as that stage). It runs daily after Dependabot,
+on pull requests and pushes to main that touch `docker/**`, the stack file,
+`package.json` or `bun.lock` (the deployer image installs them), and on demand
+(`gh workflow run image-scan.yml`). Findings land in the Security tab under
 code scanning, one `image/<service>` category per service; the run's summary
 has the counts.
+
+Alerts alone went unread (over a thousand open by Dec 2026), so the daily run
+on main also keeps one issue, **"Image scan: critical CVEs with a released
+fix"**, open while any image has a critical finding: a table per service
+(built here or upstream) and every critical CVE with its package, path and
+fixed version. It closes by itself once none remains, and a run where a scan
+failed leaves it alone rather than reading the missing image as clean.
 
 It complements the update bots rather than replacing them: scanner data lags a
 new CVE by days to weeks, so a Node security release still arrives first as the
@@ -1015,11 +1024,45 @@ alert:
   are the ones that count.
 
 Grype was picked because it reads the bare `/usr/bin/node` binary in the Convex
-images; Trivy reports no Node CVE there. Its image is digest-pinned in the
-workflow, where Dependabot does not look: bump it by hand with the other tool
-pins (the vulnerability database is fetched fresh on every run). A service
+images; Trivy reports no Node CVE there. Its image is a FROM line in
+`docker/ci-tools/Dockerfile` (never built), with the other images the workflows
+and scripts `docker run`: Dependabot keeps them current there, and
+`convex/deployPins.test.ts` fails a digest pin written into a workflow or a
+script instead. The vulnerability database is fetched fresh on every run.
+
+The backup image builds `age` from source on the Go image in
+`docker/backup.Dockerfile` (Debian's package carried an old Go standard
+library and its critical CVEs). Dependabot moves the Go image; move
+`AGE_VERSION` by hand. A dump written by an older `age` still decrypts. A service
 removed from the stack keeps its `image/<service>` alerts open until you delete
 that configuration on the code scanning tool status page.
+
+### Dependency audit
+
+GitHub's dependency graph does not read `bun.lock`, so Dependabot alerts and
+security updates never fire for the npm tree, and Dependabot's version updates
+move direct dependencies only. `.github/workflows/dependency-audit.yml` runs
+`bun audit` (the npm advisory database, every package in the lockfile) daily,
+on pull requests and pushes to main that touch `package.json` or `bun.lock`,
+and on demand. A pull request fails on a high or critical advisory; on main the
+daily run keeps one issue, **"Dependency audit: high or critical npm
+advisories on main"**, open until the audit is clean.
+
+The fix is usually `bun audit fix`, which upgrades a transitive package inside
+every dependent's range and changes only `bun.lock`. `bun audit fix --dry-run`
+names a dependent whose range blocks the fix: bump that dependent, or add an
+`overrides` entry once the newer version is checked against it.
+
+### Convex security advisories
+
+Convex publishes advisories on its upstream repository.
+`convex-release-watch.yml` runs daily and keeps one issue, **"Convex
+self-hosted: a security advisory postdates the pinned release"**, open while
+any advisory was published after the pinned release. Read each: one that
+affects the self-hosted backend or dashboard, fixed in a newer release, is a
+reason to re-pin now (`gh workflow run convex-repin.yml -f
+release_tag=<release>`) rather than at the first-Monday run. The issue closes
+once the pin postdates every advisory.
 
 ### Rollback (A4)
 

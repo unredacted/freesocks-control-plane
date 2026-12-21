@@ -17,7 +17,10 @@ WORKDIR /app
 COPY package.json bun.lock ./
 # A local package bun.lock installs from (file:): FCP's querystring stand-in.
 COPY shims ./shims
-RUN bun install --frozen-lockfile
+# The deploy needs node_modules (the convex CLI bundles and typechecks), not
+# Bun's download cache: dropping it keeps a second copy of every package, dev
+# tooling included, out of the image and out of the image scan.
+RUN bun install --frozen-lockfile && rm -rf /root/.bun/install/cache
 # Everything .dockerignore lets through lands in the image, so database exports
 # and env captures live outside the checkout (docs/beta-deploy.md § Exports stay
 # outside the checkout) and .dockerignore drops any left behind.

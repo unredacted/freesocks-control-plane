@@ -623,6 +623,47 @@ describe('the Dependabot config', () => {
     expect(dockerfiles?.['multi-ecosystem-group'], 'the /docker entry must share it').toBe(group);
   });
 
+  test('every directory under docker/ with a Dockerfile is watched', () => {
+    // Dependabot's docker entries are not recursive: a directory not listed is
+    // never updated (the edge-connection runner's node pin sat unwatched until
+    // Oct 2026).
+    const watched = new Set(
+      config.updates
+        .filter((u) => u['package-ecosystem'] === 'docker')
+        .flatMap((u) => u.directories ?? [u.directory ?? '']),
+    );
+    const dirs = [
+      ...new Set(
+        imagePinFiles()
+          .filter((f) => f.startsWith('docker/'))
+          .map((f) => `/${path.posix.dirname(f)}`),
+      ),
+    ];
+    expect(dirs.filter((d) => !watched.has(d))).toEqual([]);
+  });
+
+  test('the workflows and scripts pin no image themselves', () => {
+    // A `docker run` ref in a workflow or script is invisible to Dependabot.
+    // Tool images live in docker/ci-tools/Dockerfile and are read from there.
+    const offenders: string[] = [];
+    const walk = (rel: string) => {
+      for (const entry of readdirSync(path.join(repoRoot, rel), { withFileTypes: true })) {
+        const child = `${rel}/${entry.name}`;
+        if (entry.isDirectory()) walk(child);
+        else if (/\.(ya?ml|sh|ts|mjs)$/.test(entry.name)) {
+          for (const [ref] of read(`../${child}`).matchAll(
+            /[\w./-]+:[\w.-]+@sha256:[0-9a-f]{64}/g,
+          )) {
+            offenders.push(`${child}: ${ref}`);
+          }
+        }
+      }
+    };
+    walk('.github/workflows');
+    walk('scripts');
+    expect(offenders).toEqual([]);
+  });
+
   test('every grouped entry follows the multi-ecosystem rules', () => {
     // A breach makes the whole file invalid, and an invalid file stops EVERY
     // entry, the daily Node security one included. GitHub's rules: these keys

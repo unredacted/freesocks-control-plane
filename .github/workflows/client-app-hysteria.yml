@@ -76,7 +76,7 @@ jobs:
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v7
-      - uses: oven-sh/setup-bun@v2
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version-file: package.json
       - run: bun install --frozen-lockfile
@@ -103,20 +103,24 @@ jobs:
           sudo udevadm trigger --name-match=kvm
       - name: v2rayNG on an Android emulator
         if: matrix.app == 'v2rayNG'
-        uses: reactivecircus/android-emulator-runner@v2.38.0
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        env:
+          APP_PATH: ${{ steps.app.outputs.path }}
         with:
           api-level: 34
           target: google_apis
           arch: x86_64
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
-          script: bash scripts/compat/hysteria-apps/v2rayng.sh '${{ steps.app.outputs.path }}'
+          script: bash scripts/compat/hysteria-apps/v2rayng.sh "$APP_PATH"
       - name: v2rayN on Linux
         if: matrix.app == 'v2rayN'
+        env:
+          APP_PATH: ${{ steps.app.outputs.path }}
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq xvfb imagemagick >/dev/null
-          bash scripts/compat/hysteria-apps/v2rayn.sh '${{ steps.app.outputs.path }}'
+          bash scripts/compat/hysteria-apps/v2rayn.sh "$APP_PATH"
       - name: The fixture servers' state
         if: always()
         run: |
@@ -149,7 +153,7 @@ jobs:
     environment: client-compatibility
     steps:
       - uses: actions/checkout@v7
-      - uses: oven-sh/setup-bun@v2
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version-file: package.json
       - run: bun install --frozen-lockfile
@@ -174,20 +178,24 @@ jobs:
           sudo udevadm trigger --name-match=kvm
       - name: v2rayNG on an Android emulator
         if: matrix.app == 'v2rayNG'
-        uses: reactivecircus/android-emulator-runner@v2.38.0
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        env:
+          APP_PATH: ${{ steps.app.outputs.path }}
         with:
           api-level: 34
           target: google_apis
           arch: x86_64
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
-          script: bash scripts/compat/hysteria-apps/v2rayng.sh '${{ steps.app.outputs.path }}'
+          script: bash scripts/compat/hysteria-apps/v2rayng.sh "$APP_PATH"
       - name: v2rayN on Linux
         if: matrix.app == 'v2rayN'
+        env:
+          APP_PATH: ${{ steps.app.outputs.path }}
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq xvfb >/dev/null
-          bash scripts/compat/hysteria-apps/v2rayn.sh '${{ steps.app.outputs.path }}'
+          bash scripts/compat/hysteria-apps/v2rayn.sh "$APP_PATH"
       - if: always()
         run: bun --no-env-file scripts/compat/hysteria-apps/fixture.ts down
       - uses: actions/upload-artifact@v7

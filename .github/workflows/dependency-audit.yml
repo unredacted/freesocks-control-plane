@@ -1,0 +1,131 @@
+# Known vulnerabilities in the npm packages bun.lock installs.
+#
+# GitHub's dependency graph does not read bun.lock (it lists package.json with
+# no dependencies at all), so Dependabot alerts and security updates never fire
+# for this repo's JavaScript. Dependabot's daily version updates move the direct
+# dependencies only. `bun audit` checks every package in the lockfile against
+# the npm advisory database, transitive ones included; it needs no install.
+#
+# A pull request that changes the lockfile fails on a high or critical advisory.
+# The daily run on main keeps ONE issue open while main has one, and closes it
+# once main is clean. The fix is usually `bun audit fix` (inside every
+# dependent's range); `bun audit fix --dry-run` says when a dependent's range
+# blocks it. Runbook: docs/beta-deploy.md § Dependency audit.
+name: Dependency audit
+
+on:
+  schedule:
+    # Daily, after Dependabot's 09:00 UTC run: a new advisory against a package
+    # main already has needs no change here to show up.
+    - cron: '45 9 * * *'
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'package.json'
+      - 'bun.lock'
+      - '.github/workflows/dependency-audit.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'package.json'
+      - 'bun.lock'
+      - '.github/workflows/dependency-audit.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dependency-audit-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      failed: ${{ steps.audit.outputs.failed }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: package.json
+      # The full list (every severity) goes to the log and the summary; only
+      # high and critical fail the job.
+      - name: bun audit
+        id: audit
+        run: |
+          set -uo pipefail
+          bun audit 2>&1 | tee "$RUNNER_TEMP/audit.txt"
+          if bun audit --audit-level=high > "$RUNNER_TEMP/high.txt" 2>&1; then
+            echo "failed=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "failed=true" >> "$GITHUB_OUTPUT"
+          fi
+          {
+            echo '```'
+            cat "$RUNNER_TEMP/audit.txt"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          mkdir -p "$RUNNER_TEMP/out"
+          cp "$RUNNER_TEMP/high.txt" "$RUNNER_TEMP/out/high.txt"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: audit-high
+          path: ${{ runner.temp }}/out/high.txt
+          retention-days: 3
+      - name: Fail on a high or critical advisory
+        if: steps.audit.outputs.failed == 'true'
+        run: |
+          echo "::error::bun audit found a high or critical advisory. Try \`bun audit fix\`; \`bun audit fix --dry-run\` names a dependent whose range blocks the fix."
+          exit 1
+
+  # One issue for main, kept in step with the latest audit. Pull requests never
+  # touch it.
+  report:
+    needs: audit
+    if: ${{ !cancelled() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && needs.audit.outputs.failed != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      FAILED: ${{ needs.audit.outputs.failed }}
+      ISSUE_TITLE: 'Dependency audit: high or critical npm advisories on main'
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: audit-high
+          path: audit
+      - name: Open, update or close the issue
+        run: |
+          set -euo pipefail
+          existing="$(gh issue list --state open --search "\"$ISSUE_TITLE\" in:title" \
+            --json number --jq '.[0].number // empty')"
+          if [ "$FAILED" != true ]; then
+            if [ -n "$existing" ]; then
+              gh issue close "$existing" --comment "\`bun audit --audit-level=high\` is clean on main ($RUN_URL). Closing automatically."
+            fi
+            exit 0
+          fi
+          {
+            echo "\`bun audit --audit-level=high\` fails on main ([run]($RUN_URL)):"
+            echo
+            echo '```'
+            head -c 50000 audit/high.txt
+            echo '```'
+            echo
+            echo "Try \`bun audit fix\` (it stays inside every dependent's range); \`bun audit fix --dry-run\` names a dependent whose range blocks the fix, which then needs that dependent bumped or an \`overrides\` entry. Runbook: docs/beta-deploy.md § Dependency audit."
+            echo
+            echo "_Filed automatically by \`.github/workflows/dependency-audit.yml\`._"
+          } > body.md
+          if [ -n "$existing" ]; then
+            gh issue edit "$existing" --body-file body.md
+            echo "updated issue #$existing"
+          else
+            gh issue create --title "$ISSUE_TITLE" --body-file body.md
+          fi
