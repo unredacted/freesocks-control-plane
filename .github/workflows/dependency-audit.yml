@@ -57,7 +57,9 @@ jobs:
         id: audit
         run: |
           set -uo pipefail
-          bun audit 2>&1 | tee "$RUNNER_TEMP/audit.txt"
+          # The runner's shell is `bash -e`: the full audit exits 1 on any
+          # advisory, low ones included, and must not end the step here.
+          bun audit 2>&1 | tee "$RUNNER_TEMP/audit.txt" || true
           if bun audit --audit-level=high > "$RUNNER_TEMP/high.txt" 2>&1; then
             echo "failed=false" >> "$GITHUB_OUTPUT"
           else
