@@ -1345,6 +1345,10 @@ that updates on its own." with a link to the app list (`#setup-apps`).
   and records a short id and a time on the key (`subscriptions.appsSeen`, docs/privacy.md): at
   most 4 apps, newest first, an app noted again at most every 12 hours (`APP_SEEN_RESTAMP_MS`,
   judged on the row the route already read, so most polls schedule nothing), on a live key only.
+  The record runs a minute after the poll (`APP_SEEN_RECORD_DELAY_MS`): the route writes the same
+  row itself (the stored country guess, the delivery stamp), and Convex conflicts per document, so a
+  record run at once raced those writes. The guess write is best effort too: one that conflicted on
+  every retry locates with the row as read, and the next poll asks again (never a failed answer).
   A User-Agent any program sends (`Go-http-client`, `ktor-client`, a bare `clash.meta/` core) is no
   app. Mirrors are fetched from the bucket, not the route: an app on a mirror is never noted.
 - **Whether it refreshes.** The client catalog's `autoRefresh` (`on` = by itself as it ships,
