@@ -660,6 +660,26 @@ export const NodeTakeoverView = z.object({
 });
 export type NodeTakeoverView = z.infer<typeof NodeTakeoverView>;
 
+/**
+ * An address the node role reported a node at, held until an admin approves
+ * it (the node moves, closed for maintenance) or rejects it
+ * (`POST …/nodes/intents/{id}/endpoint`), beside where FCP has it now.
+ */
+export const PendingEndpoint = z.object({
+  managementAddress: z.string(),
+  managementPort: z.number(),
+  publicV4: z.string().nullable(),
+  publicV6: z.string().nullable(),
+  current: z.object({
+    managementAddress: z.string(),
+    managementPort: z.number(),
+    publicV4: z.string().nullable(),
+    publicV6: z.string().nullable(),
+  }),
+  at: z.string(),
+});
+export type PendingEndpoint = z.infer<typeof PendingEndpoint>;
+
 export const NodeRoleView = z.object({
   name: z.string(),
   mode: NodeModeRef,
@@ -677,6 +697,12 @@ export const NodeRoleView = z.object({
   retirement: z.object({ stage: z.string(), code: z.string().nullable() }).nullable(),
   /** Every port the node's firewall must let in (the node's own API port is the role's business). */
   firewall: z.object({ ports: z.array(FirewallPort) }).default({ ports: [] }),
+  /**
+   * A reported move of this node held for an admin, or null. While it waits
+   * the backend still reaches the node at `current`: the role says so instead
+   * of finishing (docs/servers.md "Node registration").
+   */
+  pendingEndpoint: PendingEndpoint.nullable().default(null),
   /**
    * An adopted node an admin handed to the node role (docs/servers.md
    * "Handing an adopted node to the node role"), or null: where the hand-over
@@ -712,22 +738,7 @@ export const NodeIntentView = z.object({
    * maintenance) or rejects it (`POST …/nodes/intents/{id}/endpoint`). Null
    * when nothing is waiting.
    */
-  pendingEndpoint: z
-    .object({
-      managementAddress: z.string(),
-      managementPort: z.number(),
-      publicV4: z.string().nullable(),
-      publicV6: z.string().nullable(),
-      current: z.object({
-        managementAddress: z.string(),
-        managementPort: z.number(),
-        publicV4: z.string().nullable(),
-        publicV6: z.string().nullable(),
-      }),
-      at: z.string(),
-    })
-    .nullable()
-    .default(null),
+  pendingEndpoint: PendingEndpoint.nullable().default(null),
   nodeUuid: z.string().nullable(),
   /** The node's own addresses on the backend (one per family name on a direct node). */
   addressUuids: z.array(z.string()),

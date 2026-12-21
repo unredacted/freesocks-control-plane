@@ -473,7 +473,9 @@ export type CreateAccountResponse = z.infer<typeof CreateAccountResponse>;
 /**
  * The member's referral card (`GET /api/v1/account/referrals`): their share
  * code + invite stats. `enabled: false` (program off) hides the whole surface;
- * `code: null` shouldn't happen (the route lazily mints) but parses.
+ * `code: null` shouldn't happen (the route lazily mints) but parses. The
+ * server counts at most a fixed number of referrals per state, so a figure can
+ * be a lower bound: `capped` (present only then) marks those, shown as "N+".
  */
 export const AccountReferralsResponse = z.object({
   enabled: z.boolean(),
@@ -484,6 +486,14 @@ export const AccountReferralsResponse = z.object({
       converted: z.number().int().nonnegative(),
       pending: z.number().int().nonnegative(),
       bonusDaysEarned: z.number().int().nonnegative(),
+      capped: z
+        .object({
+          invited: z.boolean(),
+          converted: z.boolean(),
+          pending: z.boolean(),
+          bonusDaysEarned: z.boolean(),
+        })
+        .optional(),
     })
     .nullable(),
 });

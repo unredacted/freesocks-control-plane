@@ -171,6 +171,16 @@ export const CRON_META: { name: string; everyMs: number; description: string }[]
   },
   { name: 'retention-billing-orders', everyMs: DAY, description: 'Prune terminal billing orders' },
   {
+    name: 'retention-referrals',
+    everyMs: DAY,
+    description: 'Prune settled and never-converted referral links',
+  },
+  {
+    name: 'retention-redemption-codes',
+    everyMs: DAY,
+    description: 'Prune spent and revoked redemption codes',
+  },
+  {
     name: 'retention-webauthn-auth',
     everyMs: DAY,
     description: 'Prune passkey assertion challenges',

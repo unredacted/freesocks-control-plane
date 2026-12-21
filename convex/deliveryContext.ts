@@ -10,7 +10,8 @@
  *
  * Every piece is the plain read behind the query the route used to call on
  * its own, so their rules stay in one place:
- *  - the row: as `subscriptions.bySubToken` (a deleted row is not found);
+ *  - the row: as `subscriptions.bySubToken` (only an active row is found);
+ *  - its owner: served only while lib/keyServing.ts `ownerReceivesKeys`;
  *  - the answer's title and refresh hint: `subscriptions.responseHints`;
  *  - the HWID switch: `appSettings.resolved['devices.enforcementEnabled']`;
  *  - this UA's cached body: `subscriptionBodies` (lib/subscriptionBodies.ts `entriesForUa`);
@@ -36,6 +37,7 @@ import { entriesForUa } from './lib/subscriptionBodies';
 import { guardHysteria } from './lib/hysteriaGuard';
 import { bundleCacheToken } from './lib/bundleDelivery';
 import { profileSettingsForUser } from './profileSettings';
+import { ownerReceivesKeys, rowServesKey } from './lib/keyServing';
 
 const HWID_KEY = 'devices.enforcementEnabled';
 
@@ -47,7 +49,7 @@ const NO_PLACE: PlaceRenderContext = {
 };
 
 /**
- * The key a token names, or null (a deleted row is not found): the one cheap
+ * The key a token names, or null (only an active row is found, lib/keyServing.ts): the one cheap
  * read the route makes BEFORE the per-token throttle, so a valid token that
  * rotates User-Agents (each one a fresh `forKey` read) is refused before the
  * full context is built.
@@ -59,7 +61,7 @@ export const keyForToken = internalQuery({
       .query('subscriptions')
       .withIndex('by_sub_token', (q) => q.eq('subToken', subToken))
       .unique();
-    return row && row.state !== 'deleted' ? row._id : null;
+    return row && rowServesKey(row) ? row._id : null;
   },
 });
 
@@ -75,7 +77,11 @@ export const forKey = internalQuery({
   },
   handler: async (ctx, { subscriptionId, subToken, ua, hwidHeader }) => {
     const row = await ctx.db.get(subscriptionId);
-    if (!row || row.state === 'deleted' || row.subToken !== subToken) return null;
+    if (!row || !rowServesKey(row) || row.subToken !== subToken) return null;
+    // An owner who may not receive keys (lib/keyServing.ts) is answered like
+    // an unknown token. Read here, after the per-token throttle, so the lookup
+    // before it stays one indexed read.
+    if (!ownerReceivesKeys(await ctx.db.get(row.userId))) return null;
     // The old blob never leaves this query (lib/subscriptionBodies.ts reads it
     // for this UA until it is moved).
     const { subCache: _legacy, ...sub } = row;

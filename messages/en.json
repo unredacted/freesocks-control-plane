@@ -218,6 +218,8 @@
     "rotateTitle": "Change your account number?",
     "rotateBody": "A new 32-digit number is generated and shown once. Your current number stops working immediately. Anyone who has it loses access. Do this if your number may have leaked. All passkeys on the account will be removed, and other sessions will be signed out.",
     "rotateConfirm": "Yes, change it",
+    "rotateReplaceKey": "Also replace my key",
+    "rotateReplaceKeyHint": "Recommended if your number leaked: anyone who saw your key's link loses it too. You will need to re-import the new key on each device. The old link works for 24 more hours.",
     "rotating": "Rotating…",
     "rotateFailedTitle": "Could not change the account number",
     "refreshMembership": "Already paid? Check for my membership",
@@ -251,7 +253,7 @@
     },
     "refreshing": "Refreshing…",
     "regenSuccessTitle": "New subscription URL generated",
-    "regenSuccessBody": "Re-import it on each of your devices. The old URL works for 24 more hours.",
+    "regenSuccessBody": "Re-import it on each of your devices. The old URL has stopped working; connections already set up keep working for 24 more hours.",
     "regenFailedTitle": "Could not create a new key",
     "switchSuccessTitle": "Switched to {tier}",
     "switchSuccessBody": "Check your account for the connection details for your new server type.",
@@ -428,7 +430,7 @@
   },
   "regen": {
     "title": "Create a new key?",
-    "body": "For when your subscription URL itself is the problem - it stopped working everywhere, or you think someone else has it. Your current URL (ending …{suffix}) is replaced with a brand-new one; the old one keeps working for 24 hours, then is deleted.",
+    "body": "For when your subscription URL itself is the problem - it stopped working everywhere, or you think someone else has it. Your current URL (ending …{suffix}) is replaced with a brand-new one, and the old one stops working right away. Connections already set up keep working for 24 hours, then the old key is deleted.",
     "point1": "Your current key remains usable for the next 24 hours",
     "point2": "You'll need to re-import the new URL in each of your devices",
     "pointDevices": [

@@ -1030,12 +1030,13 @@
         class="mb-6 space-y-2 rounded-lg border border-orange-500/40 bg-orange-500/10 px-4 py-3 text-sm"
       >
         <p class="font-medium text-orange-700 dark:text-orange-300">
-          {n > 50 ? '50+' : n} payment{n === 1 ? '' : 's'} arrived short
+          {n > 50 ? '50+' : n} payment{n === 1 ? '' : 's'} held
         </p>
         <p class="text-xs text-muted-foreground">
-          The payer sent less than the price by more than the underpayment tolerance, so nothing was
-          granted. The money did arrive. Grant the order if the shortfall is acceptable, or dismiss
-          it once you have refunded the payer or settled it another way.
+          The payer sent less than the price by more than the underpayment tolerance, or the money
+          arrived after the processor reported the order failed, so nothing was granted. Grant the
+          order if the processor shows the payment is good, or dismiss it once you have refunded the
+          payer or settled it another way.
         </p>
         <Button variant="outline" size="sm" onclick={() => (statusFilter = 'underpaid')}>
           Show underpaid orders
@@ -1108,6 +1109,14 @@
                 gift x{o.quantity}
               </span>
             {/if}
+            {#if o.heldAfterFailure && o.status === 'underpaid'}
+              <span
+                class="rounded bg-orange-500/10 px-1.5 py-0.5 text-[11px] text-orange-700 dark:text-orange-300"
+                title="Money arrived after the processor reported this order failed"
+              >
+                paid after failure
+              </span>
+            {/if}
             {#if o.paidRatio != null}
               <span
                 class="rounded bg-orange-500/10 px-1.5 py-0.5 text-[11px] text-orange-700 tabular-nums dark:text-orange-300"
@@ -1172,7 +1181,10 @@
               The order closes as failed and nothing is granted. Do this once you have refunded the
               payer or settled it another way.
             {:else}
-              {#if o.status === 'underpaid'}
+              {#if o.status === 'underpaid' && o.heldAfterFailure}
+                This payment arrived after {o.processor} reported the order failed. Only grant it if the
+                {o.processor} dashboard shows the payment arrived and was not refunded.
+              {:else if o.status === 'underpaid'}
                 This payment arrived short{o.paidRatio != null
                   ? ` (${pct(o.paidRatio)} of the price)`
                   : ''}.

@@ -384,11 +384,10 @@ services:
         condition: service_healthy
 
   # Self-hosted Cap captcha (W1): the proof-of-work CAPTCHA that replaced
-  # Cloudflare Turnstile. Caddy proxies the public /cap path here (widget
-  # endpoints + the ADMIN_KEY-gated admin dashboard — the deployment fronts
-  # this host with an authenticating edge, Pangolin + CrowdSec, that gates the
-  # admin paths); the backend verifies tokens over the compose network
-  # (CAP_API_ENDPOINT=http://cap:3000).
+  # Cloudflare Turnstile. Caddy passes only the widget API here
+  # (POST /cap/<siteKey>/{challenge,redeem}); the ADMIN_KEY-gated dashboard is
+  # reached on the loopback port below, never on the member origin; the backend
+  # verifies tokens over the compose network (CAP_API_ENDPOINT=http://cap:3000).
   cap:
     # Cap v4 + FCP's privacy overlay: no per-request events, visitor fingerprints,
     # geo/header lookups, account protection or detailed request/error logging.
@@ -401,12 +400,12 @@ services:
     stop_grace_period: 10s
     cap_drop: [ALL]
     security_opt: ['no-new-privileges:true']
-    # `edge`: Caddy proxies /cap here and the backend verifies tokens; `cache`: Valkey.
+    # `edge`: Caddy proxies the widget API here and the backend verifies tokens; `cache`: Valkey.
     networks: [edge, cache]
     ports:
-      # Fallback admin access with no edge/auth layer in the path (loopback
-      # only; ssh -L 3000:127.0.0.1:3000 <host>). Useful if the fronting
-      # proxy is down or misconfigured.
+      # The ONLY way to the dashboard (loopback only; ssh -L
+      # 3000:127.0.0.1:3000 <host>, then http://127.0.0.1:3000). Caddy does not
+      # serve it: it needs a relaxed CSP that must not run on the member origin.
       - '127.0.0.1:${CAP_DASHBOARD_PORT:-3000}:3000'
     environment:
       - ADMIN_KEY=${CAP_ADMIN_KEY:?set CAP_ADMIN_KEY in .env.beta (>=32 chars)}

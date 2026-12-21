@@ -5,6 +5,7 @@ import {
   evidenceLink,
   groupScope,
   oldestRead,
+  heldMoves,
   unadoptedNodes,
   groupRows,
   groupSubjects,
@@ -303,6 +304,43 @@ describe('mergeAttention', () => {
         action: { label: 'Open node', href: '/admin/servers/nodes/n1?backend=main' },
       },
     ]);
+  });
+
+  test('a held node move asks for a decision on the node page', () => {
+    const moves = heldMoves([
+      {
+        name: 'n1',
+        nodeUuid: 'u1',
+        state: 'ready',
+        pendingEndpoint: { at: '2026-11-09T11:00:00Z' },
+      },
+      { name: 'n2', nodeUuid: 'u2', state: 'ready', pendingEndpoint: null },
+      {
+        name: 'n3',
+        nodeUuid: 'u3',
+        state: 'retiring',
+        pendingEndpoint: { at: '2026-11-09T11:00:00Z' },
+      },
+      {
+        name: 'n4',
+        nodeUuid: null,
+        state: 'ready',
+        pendingEndpoint: { at: '2026-11-09T10:00:00Z' },
+      },
+    ]);
+    expect(moves.map((m) => m.name)).toEqual(['n1', 'n4']);
+    const rows = merge({ backends: [backend({ heldMoves: moves })] });
+    expect(rows).toHaveLength(2);
+    expect(rows.find((r) => r.key === 'main:moved:n1')).toMatchObject({
+      severity: 'warning',
+      title: 'New node address to approve',
+      text: 'The node role reports n1 at a new address.',
+      action: { label: 'Open node', href: '/admin/servers/nodes/u1?backend=main' },
+    });
+    // No panel node yet: the row opens the backend's nodes.
+    expect(rows.find((r) => r.key === 'main:moved:n4')).toMatchObject({
+      action: { href: '/admin/servers/nodes?backend=main' },
+    });
   });
 
   test('a backend chip shows only with more than one backend', () => {

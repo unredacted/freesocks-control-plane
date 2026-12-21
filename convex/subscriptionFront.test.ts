@@ -356,11 +356,88 @@ describe('GET /api/v1/sub/<token>', () => {
     const res = await t.fetch('/api/v1/sub/tok_abc');
     expect(res.status).toBe(404);
     expect(fetchCalls).toBe(0);
-    // A tombstoned (grace) row still resolves — the 24h grace URL must work.
-    const t2 = convexTest(schema, modules);
-    await seedSub(t2, { state: 'disabled' });
-    const res2 = await t2.fetch('/api/v1/sub/tok_abc', { headers: { 'user-agent': 'Clash/1' } });
-    expect(res2.status).toBe(200);
+  });
+
+  test('a superseded key (tombstone grace) is retired at once, like an unknown token', async () => {
+    const t = convexTest(schema, modules);
+    await seedSub(t);
+    const headers = { 'user-agent': 'Clash/1' };
+    // Served (and cached) while live.
+    expect((await t.fetch('/api/v1/sub/tok_abc', { headers })).status).toBe(200);
+    expect(fetchCalls).toBe(1);
+    // Regenerate tombstones the old key: it keeps routing at the backend for
+    // its grace, but its URL answers nothing (not even the cached body).
+    const tomb = await t.mutation(internal.subscriptions.tombstoneWithGrace, {
+      backendUserId: 'uuid-1',
+      graceMs: 24 * 3_600_000,
+    });
+    expect(tomb?.deletedAt).toBeGreaterThan(Date.now());
+    const gone = await t.fetch('/api/v1/sub/tok_abc', { headers });
+    const unknown = await t.fetch('/api/v1/sub/tok_nope', { headers });
+    expect(gone.status).toBe(404);
+    expect(await gone.text()).toBe(await unknown.text());
+    expect(gone.headers.get('cache-control')).toBe('private, no-store');
+    expect(fetchCalls).toBe(1);
+    expect(await t.query(internal.subscriptions.bySubToken, { subToken: 'tok_abc' })).toBeNull();
+    // Nothing is left that could serve it.
+    const bodies = await t.run((ctx) => ctx.db.query('subscriptionBodies').collect());
+    expect(bodies).toEqual([]);
+  });
+
+  test("the owner's status decides: active and grace are served, the rest are not", async () => {
+    const headers = { 'user-agent': 'Clash/1' };
+    const cases: [Record<string, unknown>, number][] = [
+      [{ status: 'active' }, 200],
+      // A lapsed membership inside its window: the backend key is still on.
+      [{ status: 'grace' }, 200],
+      [{ status: 'disabled', disabledReason: 'membership_lapsed' }, 404],
+      [{ status: 'disabled', disabledReason: 'admin_action' }, 404],
+      [{ status: 'inactive' }, 404],
+      [{ status: 'deleted' }, 404],
+      [{ status: 'active', deletionRequestedAt: Date.now() }, 404],
+    ];
+    for (const [patch, want] of cases) {
+      const t = convexTest(schema, modules);
+      const { userId } = await seedSub(t);
+      // Prime the cache first, so a refusal is not just a missed fetch.
+      expect((await t.fetch('/api/v1/sub/tok_abc', { headers })).status).toBe(200);
+      await t.run((ctx) => ctx.db.patch(userId, patch));
+      const res = await t.fetch('/api/v1/sub/tok_abc', { headers });
+      expect([patch, res.status]).toEqual([patch, want]);
+    }
+    // A member lifted back to active is served the same URL again.
+    const t = convexTest(schema, modules);
+    const { userId } = await seedSub(t);
+    await t.run((ctx) => ctx.db.patch(userId, { status: 'disabled' }));
+    expect((await t.fetch('/api/v1/sub/tok_abc', { headers })).status).toBe(404);
+    await t.run((ctx) => ctx.db.patch(userId, { status: 'active' }));
+    expect((await t.fetch('/api/v1/sub/tok_abc', { headers })).status).toBe(200);
+  });
+
+  test("a superseded key's mirrors are withdrawn now, not at the grace's end", async () => {
+    const t = convexTest(schema, modules);
+    const { subId } = await seedSub(t, {
+      subscriptionMirrors: [
+        { provider: 'p1', publicUrl: 'https://m1.example/obj', objectPath: 'obj', status: 'ok' },
+        { provider: 'p2', publicUrl: 'https://m2.example/obj', objectPath: 'obj', status: 'ok' },
+      ],
+    });
+    const before = Date.now();
+    await t.mutation(internal.subscriptions.tombstoneWithGrace, {
+      backendUserId: 'uuid-1',
+      graceMs: 24 * 3_600_000,
+    });
+    const records = await t.run((ctx) => ctx.db.query('mirrorUploads').collect());
+    expect(records).toHaveLength(1);
+    expect(records[0]).toMatchObject({
+      subscriptionId: subId,
+      objectPath: 'obj',
+      providers: ['p1', 'p2'],
+      kind: 'withdraw',
+      state: 'open',
+    });
+    expect(records[0]!.dueAt).toBeLessThanOrEqual(Date.now());
+    expect(records[0]!.dueAt).toBeGreaterThanOrEqual(before);
   });
 
   test('the backend landing page is sandboxed + nosniff (same-origin XSS guard)', async () => {

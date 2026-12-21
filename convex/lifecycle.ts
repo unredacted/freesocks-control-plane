@@ -462,8 +462,9 @@ export const recordPushFailure = internalMutation({
     });
     // The audit entry carries no reason (audit payloads are allowlisted), so the
     // scrubbed detail goes to the server log — otherwise an exhausted push is
-    // undiagnosable from anywhere. (Review D-#13.)
-    console.warn(`[lifecycle] tier push exhausted retries for user ${userId}: ${detail}`);
+    // undiagnosable from anywhere. (Review D-#13.) No member id in the log line:
+    // the audit entry above names the user, and the admin drift view flags them.
+    console.warn(`[lifecycle] tier push exhausted retries: ${detail}`);
     // Flag the drift so an admin can see the backend never got this user's tier.
     const u = await ctx.db.get(userId);
     await ctx.db.patch(userId, { backendPushFailedAt: Date.now() });

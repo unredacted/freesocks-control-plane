@@ -354,6 +354,7 @@ export async function verifyAndParse(args: {
     processorRef,
     status,
     ...(underpaid ? { underpaid: true, paidRatio } : {}),
+    ...(rawStatus === 'refunded' ? { refund: true } : {}),
     // The invoice id minted at checkout (stored as the order's processorRef);
     // the grant path cross-checks it. Distinct from payment_id above.
     checkoutRef: p.invoice_id != null ? String(p.invoice_id) : null,

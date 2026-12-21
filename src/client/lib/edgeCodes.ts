@@ -1348,6 +1348,12 @@ const COPY = {
     label: 'Node offline',
     explain: 'The node is offline, so the suspicion is an outage rather than a block.',
   },
+  origin_unreachable: {
+    label: 'Node unreachable through its front',
+    explain:
+      "FCP's own check got through the front but the node behind it did not answer, so this is an outage, not a block. A new front would fail the same way, so nothing is replaced.",
+    fix: 'Check the node and its network. Replacement starts again on its own once the node answers.',
+  },
   protocol_level_block: {
     label: 'Protocol-level block',
     explain:
@@ -3081,6 +3087,12 @@ export const SETUP_ACCOUNT_REASON_COPY: Record<SetupAccountReason, CodeCopy> = {
     explain:
       "This account's transports here have SNIs on one network, and this place is not on it or its network is unknown.",
     fix: 'Pick a location on that network, or set this location’s network on its provider account.',
+  },
+  location_only_for_some_countries: {
+    label: 'Only for some countries',
+    explain:
+      'This location is only for some countries. A new node’s first address must be for everyone, so an address made here would stay a spare.',
+    fix: 'Pick a location for everyone. Add this one to the node’s locations once it is set up.',
   },
   provider_mismatch: {
     label: 'Other provider pinned',

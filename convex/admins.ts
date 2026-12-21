@@ -17,6 +17,7 @@ import { recordHeartbeat } from './cronHeartbeat';
 import type { Doc, Id } from './_generated/dataModel';
 import { ConvexError, v } from 'convex/values';
 import { writeAuditLog } from './lib/audit';
+import { isReservedAdminUsername } from './lib/adminUsernames';
 
 /** Matches retention.ts: bound the immediate re-run chain (see sweepExpiredInvites). */
 const MAX_DRAIN_ROUNDS = 50;
@@ -503,6 +504,9 @@ export const insertInvite = internalMutation({
   ) => {
     const admin = await ctx.db.get(adminUserId);
     if (!admin) throw new ConvexError({ code: 'validation', message: 'Invite target missing' });
+    // The automation tokens' row (lib/adminUsernames.ts) never takes a person.
+    if (isReservedAdminUsername(admin.username))
+      throw new ConvexError({ code: 'validation', message: 'That username is reserved' });
     if (await firstCredential(ctx, adminUserId)) {
       throw new ConvexError({
         code: 'validation',

@@ -11,6 +11,10 @@ services:
       ADMIN_KEY: ${CAP_TEST_ADMIN_KEY:?}
       REDIS_URL: redis://valkey:6379
       DISABLE_ERROR_LOGGING: 'true'
+    # The loopback admin port, as in docker-compose.stack.yml: the dashboard,
+    # its API and siteverify are reached here, never through Caddy.
+    ports:
+      - '127.0.0.1:${FCP_CAP_TEST_ADMIN_PORT:-18341}:3000'
     volumes:
       - cap_data:/usr/src/app/data
     depends_on: [valkey]

@@ -245,7 +245,7 @@ review.
 | `account.tab.security` | Security | Безопасность |
 | `account.refreshing` | Refreshing… | Обновление… |
 | `account.regenSuccessTitle` | New subscription URL generated | Создана новая ссылка подписки |
-| `account.regenSuccessBody` | Re-import it on each of your devices. The old URL works for 24 more hours. | Импортируйте её заново на каждом устройстве. Старая ссылка работает ещё 24 часа. |
+| `account.regenSuccessBody` | Re-import it on each of your devices. The old URL has stopped working; connections already set up keep working for 24 more hours. | Импортируйте её заново на каждом устройстве. Старая ссылка больше не работает; уже настроенные подключения продолжат работать ещё 24 часа. |
 | `account.regenFailedTitle` | Could not create a new key | Не удалось создать новый ключ |
 | `account.switchSuccessTitle` | Switched to {tier} | Вы перешли на {tier} |
 | `account.switchSuccessBody` | Check your account for the connection details for your new server type. | ⚠️ **MISSING** |
@@ -383,7 +383,7 @@ review.
 | Key | English | Russian (Русский) |
 | --- | --- | --- |
 | `regen.title` | Create a new key? | ⚠️ **MISSING** |
-| `regen.body` | For when your subscription URL itself is the problem - it stopped working everywhere, or you think someone else has it. Your current URL (ending …{suffix}) is replaced with a brand-new one; the old one keeps working for 24 hours, then is deleted. | ⚠️ **MISSING** |
+| `regen.body` | For when your subscription URL itself is the problem - it stopped working everywhere, or you think someone else has it. Your current URL (ending …{suffix}) is replaced with a brand-new one, and the old one stops working right away. Connections already set up keep working for 24 hours, then the old key is deleted. | ⚠️ **MISSING** |
 | `regen.point1` | Your current key remains usable for the next 24 hours | Текущий ключ продолжит работать ближайшие 24 часа |
 | `regen.point2` | You'll need to re-import the new URL in each of your devices | Новую ссылку нужно будет заново импортировать на каждом устройстве |
 | `regen.pointDevices [countPlural=one]` | You currently have 1 connected device - it will need the new URL | Сейчас подключено 1 устройство - всем понадобится новая ссылка |

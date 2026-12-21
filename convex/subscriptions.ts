@@ -22,6 +22,7 @@ import {
   type MirrorPage,
 } from './mirrorCopies';
 import { randomHex } from './lib/crypto';
+import { handedProviders, liveOnly, union } from './lib/mirrorHanded';
 import { extraModeDegradedOf, otherPinTargetsOf } from './lib/extraModeNodes';
 import { placementSetOf } from './lib/placementSet';
 import { backendIdValidator, type BackendId } from './lib/backendIds';
@@ -50,6 +51,7 @@ import { mirrorFormatValidator } from './lib/mirrorFormats';
 import { carryPeriodEnd, keyTrafficLimit, liveCarryBytes } from './lib/quotaCarry';
 import { resolveTrafficLimitBytes } from './lib/backends/types';
 import { resolveCurrentBonusGb } from './lib/donationBonus';
+import { rowServesKey } from './lib/keyServing';
 
 const mirror = v.object({
   provider: v.string(),
@@ -98,10 +100,11 @@ export const byBackendUserId = internalQuery({
  * GET /api/v1/sub/<subToken>). Returns the full row or null (the cached bodies
  * are not on it: deliveryContext.forKey). Internal — the row carries the live proxy key.
  *
- * A `deleted` row resolves as NOT FOUND (Review D-#12): its backend user is
- * gone, so the route would otherwise fetch → backend 404 → answer a misleading
- * "device limit reached" body that also confirms the token exists. Tombstoned
- * rows (24h grace) still resolve — the grace URL must keep working.
+ * Only an `active` row resolves (lib/keyServing.ts `rowServesKey`). A
+ * `deleted` row's backend user is gone (Review D-#12: the route would fetch →
+ * backend 404 → a misleading "device limit reached" body that also confirms
+ * the token exists). A tombstoned row (24h grace) still routes at the backend
+ * for apps that loaded it, but its URL is retired at once.
  */
 export const bySubToken = internalQuery({
   args: { subToken: v.string() },
@@ -110,7 +113,7 @@ export const bySubToken = internalQuery({
       .query('subscriptions')
       .withIndex('by_sub_token', (q) => q.eq('subToken', subToken))
       .unique();
-    return row && row.state !== 'deleted' ? row : null;
+    return row && rowServesKey(row) ? row : null;
   },
 });
 
@@ -282,6 +285,9 @@ export const insertSubscription = internalMutation({
     // them with the new key's config (the new row has no rawContentHash, so it
     // cannot short-circuit) well inside the old key's 24h grace.
     let carriedMirrors: typeof a.subscriptionMirrors | null = null;
+    // The providers the key was ever handed travel with its URL too, even when
+    // it lists none now (lib/mirrorHanded.ts): a switch must not reset the cap.
+    let carriedHanded: string[] | null = null;
     // Where the member connects from follows them to a re-issued key of a
     // freedom-family mode, like the stable URL does: the choice and the guess on
     // a switch, the choice only on regenerate; nothing into a privacy mode
@@ -307,6 +313,10 @@ export const insertSubscription = internalMutation({
       }
       if (old && old.subscriptionMirrors.length > 0) {
         carriedMirrors = old.subscriptionMirrors;
+      }
+      if (old) {
+        const handed = handedProviders(old);
+        if (handed.length > 0) carriedHanded = handed;
       }
       if (old) {
         await ctx.db.patch(old._id, {
@@ -341,6 +351,7 @@ export const insertSubscription = internalMutation({
     const inserted = await ctx.db.insert('subscriptions', {
       ...rest,
       ...(carriedMirrors ? { subscriptionMirrors: carriedMirrors } : {}),
+      ...(carriedHanded ? { mirrorProvidersHanded: carriedHanded } : {}),
       ...carried,
       // Map the generic arg onto the schema field name.
       backendPlacement: placement,
@@ -785,6 +796,21 @@ export interface MirrorContext {
   countryRev: number;
 }
 
+/**
+ * What a key was handed (lib/mirrorHanded.ts), counting only providers that
+ * still exist and are not being removed. The provider table is a short,
+ * admin-managed list.
+ */
+async function liveHandedProviders(
+  db: DatabaseReader,
+  row: Parameters<typeof handedProviders>[0],
+): Promise<string[]> {
+  const handed = handedProviders(row);
+  if (handed.length === 0) return handed;
+  const providers = await db.query('mirrorProviders').collect();
+  return liveOnly(handed, new Set(providers.filter((p) => !p.removing).map((p) => p.name)));
+}
+
 export const mirrorContextForUser = internalQuery({
   args: { userId: v.id('users') },
   handler: async (ctx, { userId }): Promise<MirrorContext | null> => {
@@ -799,7 +825,9 @@ export const mirrorContextForUser = internalQuery({
       backendShortId: sub.backendShortId,
       subscriptionUrl: sub.subscriptionUrl,
       excludeNode: sub.excludeNode ?? null,
-      triedProviders: sub.subscriptionMirrors.map((m) => m.provider),
+      // Every provider this key was ever handed, not only the ones it lists
+      // now (lib/mirrorHanded.ts): removing the mirrors does not reset the cap.
+      triedProviders: await liveHandedProviders(ctx.db, sub),
       objectPath: sub.subscriptionMirrors[0]?.objectPath ?? null,
       deliveryRev: sub.deliveryRev ?? 0,
       countryRev: sub.countryRev ?? 0,
@@ -979,8 +1007,10 @@ export const appendMirror = internalMutation({
     if (hasNewer || pointerMoved) {
       return { appended: false as const, reason: 'superseded' as const };
     }
-    const existing = row.subscriptionMirrors.some((m) => m.provider === entry.provider);
-    if (!existing && row.subscriptionMirrors.length >= cap) {
+    // The cap counts every provider the key was ever handed that still exists
+    // (lib/mirrorHanded.ts). Writing it back below prunes removed ones.
+    const handed = await liveHandedProviders(ctx.db, row);
+    if (!handed.includes(entry.provider) && handed.length >= cap) {
       return { appended: false as const, reason: 'capped' as const };
     }
     const others = row.subscriptionMirrors.filter((m) => m.provider !== entry.provider);
@@ -1012,6 +1042,7 @@ export const appendMirror = internalMutation({
     }
     await ctx.db.patch(subscriptionId, {
       subscriptionMirrors: [...others, entry],
+      mirrorProvidersHanded: union(handed, [entry.provider]),
       rawContentHash: behind === 0 ? rawContentHash : undefined,
       updatedAt: now,
     });
@@ -1056,7 +1087,12 @@ export const clearMirrors = internalMutation({
     const items = row.subscriptionMirrors
       .filter((m): m is typeof m & { objectPath: string } => typeof m.objectPath === 'string')
       .map((m) => ({ provider: m.provider, objectPath: m.objectPath }));
-    await ctx.db.patch(subscriptionId, { subscriptionMirrors: [], updatedAt: Date.now() });
+    // The list empties; what the key was handed is remembered (lib/mirrorHanded.ts).
+    await ctx.db.patch(subscriptionId, {
+      subscriptionMirrors: [],
+      mirrorProvidersHanded: handedProviders(row),
+      updatedAt: Date.now(),
+    });
     await deleteCopiesOf(ctx, subscriptionId);
     return { items };
   },
@@ -1071,9 +1107,15 @@ export const stripMirror = internalMutation({
   args: { subscriptionId: v.id('subscriptions'), provider: v.string() },
   handler: async (ctx, { subscriptionId, provider }) => {
     const row = await ctx.db.get(subscriptionId);
-    if (row && row.subscriptionMirrors.some((m) => m.provider === provider))
+    if (
+      row &&
+      (row.subscriptionMirrors.some((m) => m.provider === provider) ||
+        row.mirrorProvidersHanded?.includes(provider))
+    )
       await ctx.db.patch(subscriptionId, {
         subscriptionMirrors: row.subscriptionMirrors.filter((m) => m.provider !== provider),
+        // Forgotten too: the member may ask for another in its place.
+        mirrorProvidersHanded: handedProviders(row).filter((p) => p !== provider),
         updatedAt: Date.now(),
       });
     await deleteCopiesOf(ctx, subscriptionId, [provider]);
@@ -1243,7 +1285,11 @@ export const markSubscriptionDeleted = internalMutation({
             // see a match, and skip the rewrite — stranding a deleted key's
             // config in the member's mirror permanently.
             ...(restoreMirrors
-              ? { subscriptionMirrors: dying.subscriptionMirrors, rawContentHash: undefined }
+              ? {
+                  subscriptionMirrors: dying.subscriptionMirrors,
+                  mirrorProvidersHanded: union(handedProviders(source), handedProviders(dying)),
+                  rawContentHash: undefined,
+                }
               : {}),
             updatedAt: Date.now(),
           });
@@ -1484,8 +1530,10 @@ export const clearPeriodCarry = internalMutation({
 });
 /**
  * Soft-delete a subscription with a grace window: state→disabled,
- * deletedAt = now + graceMs; the backend user is left alive so the URL keeps
- * working until the tombstone sweep (P5d) hard-deletes it. Re-tombstoning a
+ * deletedAt = now + graceMs; the backend user is left alive so apps that
+ * already loaded the key stay connected until the tombstone sweep (P5d)
+ * hard-deletes it. Its fronted URL and mirrors are retired at once
+ * (lib/keyServing.ts). Re-tombstoning a
  * non-active row is a no-op (returns its existing deletedAt) so a double
  * regenerate can't reset the grace clock.
  */
@@ -1514,22 +1562,20 @@ export const tombstoneWithGrace = internalMutation({
     // that replaced it is counted (lib/countryKeyCounts.ts).
     await bumpCountryKeysForRow(ctx, sub, { ...sub, state: 'disabled' });
     await bumpNodeKeysForRow(ctx, sub, { ...sub, state: 'disabled' });
-    // The ledger tracks the mirrors of live keys: a superseded key's mirrors
-    // serve it through the grace and are deleted with it. They are recorded
-    // for withdrawal at the grace's end as well, so a provider removed in the
-    // meantime keeps its credentials until they are gone (and they go even if
-    // the tombstone sweep's own delete fails).
+    // Its URL is retired now (lib/keyServing.ts): the bodies cached for it
+    // can no longer be served.
+    await dropBodies(ctx, sub._id);
+    // The ledger tracks the mirrors of live keys. A superseded key's mirrors
+    // are retired with its URL: recorded for withdrawal now (a re-issue that
+    // carried them left this row none), so the repair pass deletes them, and
+    // the record names their provider, which is kept until they are gone. The
+    // tombstone sweep deletes whatever is left with the row.
     await deleteCopiesOf(ctx, sub._id);
     const byPath = new Map<string, string[]>();
     for (const m of sub.subscriptionMirrors)
       if (m.objectPath) byPath.set(m.objectPath, [...(byPath.get(m.objectPath) ?? []), m.provider]);
     for (const [objectPath, providers] of byPath)
-      await recordWithdrawal(ctx, {
-        subscriptionId: sub._id,
-        objectPath,
-        providers,
-        dueAt: deletedAt,
-      });
+      await recordWithdrawal(ctx, { subscriptionId: sub._id, objectPath, providers });
     return { deletedAt };
   },
 });

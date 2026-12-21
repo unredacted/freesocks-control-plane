@@ -8,6 +8,7 @@
 import { internalMutation } from './_generated/server';
 import { internal } from './_generated/api';
 import { v } from 'convex/values';
+import type { Id } from './_generated/dataModel';
 import { recordHeartbeat } from './cronHeartbeat';
 import { dropBodies } from './lib/subscriptionBodies';
 
@@ -325,6 +326,120 @@ export const sweepBillingOrders = internalMutation({
         console.warn('[retention-billing-orders] drain cap hit; remainder next run');
       else
         await ctx.scheduler.runAfter(0, internal.retention.sweepBillingOrders, { rounds: n + 1 });
+    }
+    return { removed };
+  },
+});
+
+// --- member-scaled tables (referrals, redemption codes) -------------------------------------
+
+const REFERRAL_PAGE = 200;
+/**
+ * Settled referral rows must outlive the calendar month they vested in: the
+ * monthly reward cap counts this month's `rewarded` rows (referrals.vestReferrerReward).
+ */
+const REFERRAL_SETTLED_MIN_DAYS = 32;
+
+/**
+ * Referral links are a small social graph (which account invited which), kept
+ * only while they do something:
+ * - settled rows (`rewarded`, `void`) REFERRAL_SETTLED_RETENTION_DAYS (90) after
+ *   they settled (never under 32 days: the monthly reward cap reads them);
+ * - `pending` rows (the referee never paid) REFERRAL_PENDING_RETENTION_DAYS (365)
+ *   after the sign-up: a first purchase after that credits no one.
+ * `converted` rows (a reward still vesting) are never swept here. Before a row
+ * goes, its figures are folded into the referrer's `referralTotalsArchived`, so
+ * the member's referral card totals do not shrink (the donation-totals pattern).
+ */
+export const sweepReferrals = internalMutation({
+  args: { limit: v.optional(v.number()), rounds: v.optional(v.number()) },
+  handler: async (ctx, { limit, rounds }) => {
+    await recordHeartbeat(ctx, 'retention-referrals');
+    const now = Date.now();
+    const settledDays = Math.max(
+      num('REFERRAL_SETTLED_RETENTION_DAYS', 90),
+      REFERRAL_SETTLED_MIN_DAYS,
+    );
+    const settledCutoff = now - settledDays * DAY;
+    const pendingCutoff = now - num('REFERRAL_PENDING_RETENTION_DAYS', 365) * DAY;
+    const page = limit ?? REFERRAL_PAGE;
+    const folds = new Map<Id<'users'>, { invited: number; converted: number; days: number }>();
+    let removed = 0;
+    let full = false;
+    for (const [status, cutoff] of [
+      ['rewarded', settledCutoff],
+      ['void', settledCutoff],
+      ['pending', pendingCutoff],
+    ] as const) {
+      const rows = await ctx.db
+        .query('referrals')
+        .withIndex('by_status_updated', (q) => q.eq('status', status).lt('updatedAt', cutoff))
+        .take(page);
+      for (const r of rows) {
+        const f = folds.get(r.referrerUserId) ?? { invited: 0, converted: 0, days: 0 };
+        f.invited++;
+        if (r.status === 'rewarded') {
+          f.converted++;
+          f.days += r.referrerBonusDaysGranted ?? 0;
+        }
+        folds.set(r.referrerUserId, f);
+        await ctx.db.delete(r._id);
+      }
+      removed += rows.length;
+      if (rows.length === page) full = true;
+    }
+    for (const [userId, f] of folds) {
+      const u = await ctx.db.get(userId);
+      if (!u || u.status === 'deleted') continue;
+      const prev = u.referralTotalsArchived ?? { invited: 0, converted: 0, bonusDaysEarned: 0 };
+      await ctx.db.patch(userId, {
+        referralTotalsArchived: {
+          invited: prev.invited + f.invited,
+          converted: prev.converted + f.converted,
+          bonusDaysEarned: prev.bonusDaysEarned + f.days,
+        },
+      });
+    }
+    if (full) {
+      const n = rounds ?? 0;
+      if (n >= MAX_DRAIN_ROUNDS)
+        console.warn('[retention-referrals] drain cap hit; remainder next run');
+      else await ctx.scheduler.runAfter(0, internal.retention.sweepReferrals, { rounds: n + 1 });
+    }
+    return { removed };
+  },
+});
+
+/**
+ * Spent (`redeemed`) and `revoked` redemption codes: keep
+ * REDEMPTION_CODE_RETENTION_DAYS (365, the billing-order window) after they
+ * settled, then delete. A spent code links its buyer to whoever redeemed it.
+ * `active` codes are never swept: a code is a bearer gift that may not have
+ * been handed on yet. A deleted spent code is refused like a spent one.
+ */
+export const sweepRedemptionCodes = internalMutation({
+  args: { limit: v.optional(v.number()), rounds: v.optional(v.number()) },
+  handler: async (ctx, { limit, rounds }) => {
+    await recordHeartbeat(ctx, 'retention-redemption-codes');
+    const cutoff = Date.now() - num('REDEMPTION_CODE_RETENTION_DAYS', 365) * DAY;
+    const page = limit ?? PAGE;
+    let removed = 0;
+    let full = false;
+    for (const status of ['redeemed', 'revoked'] as const) {
+      const rows = await ctx.db
+        .query('redemptionCodes')
+        .withIndex('by_status_updated', (q) => q.eq('status', status).lt('updatedAt', cutoff))
+        .take(page);
+      for (const r of rows) await ctx.db.delete(r._id);
+      removed += rows.length;
+      if (rows.length === page) full = true;
+    }
+    if (full) {
+      const n = rounds ?? 0;
+      if (n >= MAX_DRAIN_ROUNDS)
+        console.warn('[retention-redemption-codes] drain cap hit; remainder next run');
+      else
+        await ctx.scheduler.runAfter(0, internal.retention.sweepRedemptionCodes, { rounds: n + 1 });
     }
     return { removed };
   },

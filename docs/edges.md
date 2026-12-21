@@ -1237,10 +1237,19 @@ mirror refresh) fetches a body, it pins the node as before, then, in this order:
    the entries' names, never an address; kept off the `relays` row so the once-a-minute note
    neither collides with that row's other writers nor drops the cached reads of it), which keeps attention `direct_host_reappeared` raised for 15 minutes
    after the last note (`lib/edges/withheld.ts`) and is audited `edge.render.withheld` when a
-   stretch begins. An entry on a transport no listener speaks passes as before;
+   stretch begins. An entry on a transport no listener speaks passes as before, as long as
+   its address can be read (`lib/edges/render/addresses.ts`): an entry whose address cannot
+   be read, whatever it speaks, is left out the same way (a share link no decoder there
+   understands, a link-list line that is not a share link, a sing-box outbound or endpoint or a
+   Clash proxy with no server or peer address), since nothing shows it is not the node;
 6. checks every outgoing entry, emitted AND retained, against the node by any of its
    addresses (the origin and the node's address set below, IPs compared as the address they
-   are, however written: `leak_detected`), and persists an **eligibility snapshot** (`subscriptions.lastRender`:
+   are, however written: `leak_detected`). The address is read in every shape a body carries
+   it: a `vmess://` JSON blob, a legacy `ss://` credential, an `ssr://` blob and a `trojan://`
+   link without a port are decoded; sing-box reads `server`, a `direct` outbound's
+   `override_address` and WireGuard peers in `outbounds` and `endpoints`, Clash `server` and
+   WireGuard peers. An entry still here whose address cannot be read refuses the body too.
+   The render then persists an **eligibility snapshot** (`subscriptions.lastRender`:
    epoch, family, resolved listeners, primary/backup edge, and whether the body had an
    automatic group, `autoGroup`) that the member's connection labels and report attribution
    read: they never reconstruct an assignment without the body. The body's format decides the
@@ -1345,6 +1354,10 @@ that updates on its own." with a link to the app list (`#setup-apps`).
   and records a short id and a time on the key (`subscriptions.appsSeen`, docs/privacy.md): at
   most 4 apps, newest first, an app noted again at most every 12 hours (`APP_SEEN_RESTAMP_MS`,
   judged on the row the route already read, so most polls schedule nothing), on a live key only.
+  The record runs a minute after the poll (`APP_SEEN_RECORD_DELAY_MS`): the route writes the same
+  row itself (the stored country guess, the delivery stamp), and Convex conflicts per document, so a
+  record run at once raced those writes. The guess write is best effort too: one that conflicted on
+  every retry locates with the row as read, and the next poll asks again (never a failed answer).
   A User-Agent any program sends (`Go-http-client`, `ktor-client`, a bare `clash.meta/` core) is no
   app. Mirrors are fetched from the bucket, not the route: an app on a mirror is never noted.
 - **Whether it refreshes.** The client catalog's `autoRefresh` (`on` = by itself as it ships,
@@ -2485,12 +2498,11 @@ What a protect run writes to such a panel, in order:
 
 ### Admin section (Admin -> Servers)
 
-The pages live under `src/client/routes/admin/edges/` and sit in the Servers section: one lazy
-chunk, every page under `/admin/servers`, one quiet tab bar,
-`Overview | Nodes | Countries | SNIs | Probes | Providers | Settings`
-(`servers/components/ServersNav.svelte`; every path and its tab in docs/servers.md "The page").
-`edges/EdgesPages.svelte` picks this folder's pages; `servers/ServersSection.svelte` draws the
-tab bar for both. The old `/admin/edges/...` addresses redirect (`servers/lib/legacyRoutes.ts`).
+The pages live under `src/client/routes/admin/edges/` and sit in the Servers pages: one lazy
+chunk, every page under `/admin/servers`, reached from the Servers group of the one admin
+sidebar (`AdminLayout.svelte`; every path and its entry in docs/servers.md "The page").
+`edges/EdgesPages.svelte` picks this folder's pages; `servers/ServersSection.svelte` picks
+between the two folders. The old `/admin/edges/...` addresses redirect (`servers/lib/legacyRoutes.ts`).
 Every screen speaks the glossary of docs/servers.md "Words": node (never origin or relay),
 address (never edge), transport (never listener or inbound), in use / spare / retiring, replace
 (never rotate or burn), trusted, paused for safety, SNI list, app, reachability. There is one set of
@@ -3377,7 +3389,9 @@ policy token as a render (read before the decision and again after, one retry wh
 serve it is refused `empty_pool`, a link list with any line other than placeholder entries is not
 a placeholder at all (so no line passes unread), and a body that names the node anywhere, by any
 address FCP knows for it, is refused `leak_detected` (`bodyMentionsAny`: every address-like token
-of the text and of its base64 and percent decodings compared as the renderer compares addresses,
+of the text and of its base64 and percent decodings, the whole body's and every base64 run of
+each line, three layers deep, so a `vmess://` blob or a legacy `ss://` credential hides nothing,
+compared as the renderer compares addresses,
 so any IPv6 spelling, brackets, a trailing dot or a `:port` count, plus the canonical text wherever
 no letter or digit adjoins it). The rehearsal judges a member's placeholder the same way while it
 classifies the candidates: a placeholder that names the node fails its format, whichever candidate
@@ -5601,7 +5615,18 @@ ways:
   The outage vetoes apply as to any probe evidence: the node offline (`node_offline`), FCP's own
   check of the address failing or its provider reporting it offline (`edge_outage`), every
   published edge failing alike (`protocol_level_block`), stale or missing sources
-  (`probe_sources_down`), and probe-only rotations need `detect.allowProbeOnlyAutoRotate`. The
+  (`probe_sources_down`), and probe-only rotations need `detect.allowProbeOnlyAutoRotate`. Once
+  the decision has picked a CDN front, FCP runs its own front check through that front from its
+  own host, outside every censored country, and records it nowhere (`frontQualifyOps.check`, so
+  the answer never takes the front out of members' subscriptions by itself). A check that got
+  through the front and not to the node (`timeout_transport`, `timeout_vless`, `egress_failed`,
+  or the CDN answering 502, 503 or 504) is an outage behind the front: no replacement starts and
+  the veto is `origin_unreachable`. A front blocked only in some countries still passes this
+  check, and anything else it reports (a TLS failure at the front, no credential) changes nothing.
+  It exists because the panel can go on seeing a node that the rest of the internet cannot reach
+  (an upstream fault at the node's site), so `node_offline` stays false. Each replacement in such
+  an outage built a new front, failed its check on `timeout_transport` and was destroyed, until the
+  day's cap stopped it. The
   suspicion's evidence names such countries (`edgeEvidence[].neverReached`; the origin page says
   "Never reached from there"), and a rotation it starts is a `detector:probes` replacement under
   the same cooldowns, daily caps and fleet guards as any other.
@@ -6106,6 +6131,9 @@ in it is ever handed it.
   backend's Host, and every raw body, follow it): `refreshTemplateEdges` skips it, no Host flip
   follows it, and it is never a transport's first address in use
   (`edge.audience_first_address`).
+  A guided setup makes addresses for everyone, so its plan names such a location
+  `location_only_for_some_countries` (no pick, the account's default included) and create refuses
+  it before anything is bought; add the location to the node's set once it is set up.
 - **The requirement:** an only location carries no basic coverage or diversity, and contained
   addresses count for neither (nor for the rehearsal's groups); its count (§ Addresses per
   location) counts only addresses contained to exactly its current countries. Lanes size and

@@ -219,6 +219,18 @@ accidentally regress it).
   else: no contact details, no IPs, and referral codes are non-secret by design
   (they credit the referrer, grant the holder nothing). Rewards vest only on a
   real paid conversion, so the edge is created by money, not by signup volume.
+  A daily sweep (`retention.sweepReferrals`) deletes a link 90 days after it
+  settled (rewarded or void; `REFERRAL_SETTLED_RETENTION_DAYS`, never under 32
+  so the monthly reward cap still sees it) and a link whose referee never paid
+  365 days after the sign-up (`REFERRAL_PENDING_RETENTION_DAYS`; a later first
+  purchase credits no one). A link with a reward still vesting is kept. Before
+  a link goes, the referrer's own card totals absorb it as plain numbers
+  (`referralTotalsArchived`: invited, converted, days earned), naming no one.
+- **Redemption codes** are stored as a hash. A spent or revoked code (which can
+  link the member who bought it to the one who redeemed it) is deleted 365 days
+  after it settled (`retention.sweepRedemptionCodes`,
+  `REDEMPTION_CODE_RETENTION_DAYS`); an unused code stays, since it may still
+  be in someone's hands.
 
 Client-IP _resolution_ (for those hash buckets) is fail-closed and topology-aware
 — see `resolveClientIp` in `convex/lib/http.ts` and the topology matrix in
@@ -614,7 +626,10 @@ row, `remnawave.logging_hardened`, with the same counts.
 
 - **Edge-required delivery never leaks an origin.** A subscription whose node or backend
   server is covered by an origin is served a rendered body (edge addresses only) or a 503,
-  never the origin body; every outgoing entry is checked against the origin address; the
+  never the origin body; every outgoing entry is checked against the origin address, read
+  in every shape the body carries it (an entry whose address cannot be read is left out, and
+  one still in the body refuses it); a bundle or mirror body is checked once more against
+  every address of its nodes, inside each line's own encoding too; the
   account view and the issuance responses hand out only the fronted token URL (never the
   raw URL or its short id, also for a key not pinned to a node yet on a backend where any node is
   covered); stored S3
@@ -947,7 +962,8 @@ one-click decline). What it does and does not do:
 - **Bounded:** values are sanitized to narrow shapes (2-letter country,
   numeric ASN, 64-char city), report submissions are rate-limited per member,
   and rows are deleted by a daily sweep after the admin-tunable retention
-  window (default 90 days).
+  window (default 90 days). A sweep that deletes a full page runs again at once
+  (up to 50 rounds a day), so a busy deployment cannot outgrow the window.
 
 ## 7b. Telegram gift shop (optional, off by default)
 

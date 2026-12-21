@@ -335,6 +335,9 @@ export const AdminBillingOrder = z.object({
   /** Fraction of the invoice delivered (in the paid asset) when the payment
    *  arrived short, e.g. 0.953; null when paid in full or not paid. */
   paidRatio: z.number().nullable().default(null),
+  /** Held `underpaid` because money arrived after the processor reported the
+   *  order failed: check the processor before granting. */
+  heldAfterFailure: z.boolean().default(false),
   /** What the order buys: 'self' membership, 'gift' codes (quantity), or 'donation'. */
   kind: z.enum(['self', 'gift', 'donation']).default('self'),
   quantity: z.number().int().default(1),

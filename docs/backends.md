@@ -120,7 +120,10 @@ Higher-level code never calls `fetch` directly; it runs the dispatch actions:
   `internal.backends.fetchSubscriptionContent` to serve the member's config from our own origin
   instead of the backend backend URL. Public + unauthenticated (the opaque per-sub `subToken` is the
   capability), with a short server-side TTL cache (`subscriptionBodies`, one row per key and User-Agent)
-  (Remnawave formats config by UA). It forwards the caller's UA (with one sing-box normalization
+  (Remnawave formats config by UA). It serves only an `active` key whose owner is `active` or in
+  `grace` (`convex/lib/keyServing.ts`); anything else answers like an unknown token, so a
+  regenerated key's old URL stops answering at once while the key itself keeps routing through its
+  tombstone grace, and a disabled member's saved link stops handing out configs. It forwards the caller's UA (with one sing-box normalization
   exception — see "Subscription formats" below) and re-emits the allowlisted
   `subscription-userinfo` / `profile-update-interval` headers `fetchContent` returns
   (`SubscriptionContent.headers`, list `SUBSCRIPTION_PASSTHROUGH_HEADERS` in
@@ -842,7 +845,8 @@ carries what earlier keys spent in the same traffic period (`convex/lib/quotaCar
   push (`lifecycle.activeSubAndTier`), the donation re-cap (a carrying key leaves the bulk call
   and gets its own limit) and the grace settlement. None of them hands the spent bytes back
   mid-period.
-- **The grace.** The superseded key keeps routing for 24 hours. Its tombstone records the usage
+- **The grace.** The superseded key keeps routing for 24 hours (its fronted URL and mirrors are
+  retired at once, `convex/lib/keyServing.ts`). Its tombstone records the usage
   already counted (`graceBaseUsedBytes`), and the tombstone sweep charges anything spent after
   that to the member's current key before deleting the old one (`lifecycle.settleGraceUsage`).
   The spend is recorded before the provider update, so a retried sweep never charges it twice;

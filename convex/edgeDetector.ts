@@ -62,6 +62,7 @@ import type { Verdict } from './lib/edges/probes/verdict';
 import { lanesOn } from './lib/edges/lanes';
 import { canonicalJson } from './lib/backend/digest';
 import { stampEvaluation } from './lib/edges/evalStamps';
+import { frontCheckSaysNodeDown } from './lib/edges/originThroughFront';
 import { openBudgetLeft } from './edgeLanes';
 import {
   applySimulatedEvidence,
@@ -646,11 +647,32 @@ function round3(x: number): number {
   return Math.round(x * 1000) / 1000;
 }
 
+/**
+ * FCP's own front check through a published front, recorded nowhere
+ * (frontQualifyOps.check): true only when it reached the front and not the
+ * node (lib/edges/originThroughFront.ts). A front with nothing to check (an L4
+ * edge, no frozen intent) or a check that could not run says nothing, so the
+ * replacement goes ahead as it always did.
+ */
+async function nodeDownBehind(ctx: ActionCtx, edgeId: string): Promise<boolean> {
+  try {
+    const r = await ctx.runAction(internal.frontQualifyOps.check, {
+      edgeId: edgeId as Id<'edges'>,
+    });
+    return r.qualifiable && frontCheckSaysNodeDown(r);
+  } catch {
+    return false;
+  }
+}
+
 function hintText(ev: Evaluation, veto: string | null): string | undefined {
   if (ev.state !== 'suspected') return undefined;
   const where = ev.countries[0] ? ` (mostly ${ev.countries[0].code})` : '';
   if (ev.nodeOffline) {
     return `Node offline: an outage, not a block${where}${veto ? `; automatic rotation held (${veto})` : ''}`;
+  }
+  if (veto === 'origin_unreachable') {
+    return `Node unreachable through its own front: an outage, not a block${where}; automatic rotation held (${veto})`;
   }
   const how =
     ev.hintLevel === 'corroborated'
@@ -856,13 +878,27 @@ export const run = internalAction({
             ...(w.own ? { own: w.own } : {}),
           };
           const decision = autoRotateDecision(decisionArgs);
-          const veto = 'veto' in decision ? decision.veto : null;
+          // The decision picked a front to replace: before anything is built,
+          // FCP's own front check through it says whether the NODE behind it
+          // answers. One that does not is an outage, not a block, and a new
+          // front would fail the same check (a test block is laid over a
+          // working front, so it is never asked).
+          const originDown =
+            !('veto' in decision) &&
+            !sims.some((s) => s.edgeId === decision.edgeId) &&
+            (await nodeDownBehind(ctx, decision.edgeId));
+          const veto: string | null = originDown
+            ? 'origin_unreachable'
+            : 'veto' in decision
+              ? decision.veto
+              : null;
           // Held back: FCP would replace the address if the holds were lifted,
           // so the operator is told (convex/alerts.ts). Judged on the whole
-          // decision, never on the veto alone.
-          const heldBack = veto !== null && replacementHeldBack(decisionArgs);
+          // decision, never on the veto alone; an outage holds nothing back.
+          const heldBack = 'veto' in decision && replacementHeldBack(decisionArgs);
+          const starts = !('veto' in decision) && !originDown;
           let lastRotateError: string | null | undefined = undefined;
-          if (!('veto' in decision)) {
+          if (starts) {
             // The countries this start answers to, from THIS evaluation (the
             // record below rewrites the suspicion; later passes again).
             const affectedCountries = evidenceCountries(ev, decision.edgeId);
@@ -932,7 +968,7 @@ export const run = internalAction({
             evaluation: ev,
             usersOnline: w.usersOnline,
             veto,
-            rotationActive: w.rotationActive || !('veto' in decision),
+            rotationActive: w.rotationActive || starts,
             loadStale: w.loadStale,
             windowReports: w.window.reports,
             windowDistinctReporters: w.window.distinctReporters,

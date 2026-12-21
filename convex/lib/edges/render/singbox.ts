@@ -14,11 +14,14 @@
  * `default`s) is rewritten to the rendered fallback or pruned structurally
  * (`refs.ts`), so the config stays valid instead of falling back to the
  * original body, which would hand the template's address back out. An
- * outbound the caller withholds (`RenderInput.withholds`) goes the same way.
+ * outbound the caller withholds (`RenderInput.withholds`) goes the same way,
+ * and so (under `withholdUnaddressed`) does every outbound or endpoint whose
+ * address cannot be read (render/addresses.ts).
  */
 import { AUTO_GROUP_NAME } from '../../../../src/shared/entryNames';
 import { sameAddress } from '../hosts';
 import { codecFor, type ListenerProto } from '../protocols';
+import { singboxEntryAddresses, singboxIsEntry, type OutgoingEntries } from './addresses';
 import { cloneJson, pruneRefs, uniqueName } from './refs';
 import {
   retainedTemplates,
@@ -139,13 +142,29 @@ export function renderSingbox(input: RenderInput): RenderOutput {
   // Outbounds edge-required delivery leaves out; their tags go from every group
   // and reference with them (unless an outbound that stays holds the same tag).
   const withheld = withheldEntries(entries, input.matchers, isTemplate, input.withholds);
-  const withheldObjs = new Set(withheld.map((w) => w.entry));
-  const withheldTags = new Set(
-    withheld.map((w) => w.identity).filter((t): t is string => t !== null),
-  );
-  for (const ob of outbounds)
+  const withheldObjs = new Set<unknown>(withheld.map((w) => w.entry));
+  const withheldIds: Array<string | null> = withheld.map((w) => w.identity);
+  // Entries that say nowhere (no server, no peer address): nothing shows they
+  // are not the node. An endpoint (WireGuard, Tailscale) is an entry too.
+  const endpoints = Array.isArray(cfg.endpoints) ? (cfg.endpoints as unknown[]) : null;
+  if (input.withholdUnaddressed) {
+    const unaddressed = [
+      ...outbounds.filter((ob) => isObj(ob) && singboxIsEntry(ob) && !isTemplate(ob)),
+      ...(endpoints ?? []).filter(isObj),
+    ].filter((ob): ob is Obj => isObj(ob) && singboxEntryAddresses(ob).length === 0);
+    for (const ob of unaddressed) {
+      withheldObjs.add(ob);
+      withheldIds.push(typeof ob.tag === 'string' ? ob.tag : null);
+    }
+  }
+  const withheldTags = new Set(withheldIds.filter((t): t is string => t !== null));
+  for (const ob of [...outbounds, ...(endpoints ?? [])])
     if (isObj(ob) && !withheldObjs.has(ob) && typeof ob.tag === 'string')
       withheldTags.delete(ob.tag);
+  const base: Obj =
+    endpoints && endpoints.some((e) => withheldObjs.has(e))
+      ? { ...cfg, endpoints: endpoints.filter((e) => !withheldObjs.has(e)) }
+      : cfg;
 
   const taken = new Set<string>();
   let autoGroupIsGroup = false;
@@ -288,10 +307,10 @@ export function renderSingbox(input: RenderInput): RenderOutput {
       interrupt_exist_connections: false,
     });
   }
-  const withheldOut = withheld.length > 0 ? { withheld: withheld.map((w) => w.identity) } : {};
+  const withheldOut = withheldIds.length > 0 ? { withheld: withheldIds } : {};
   if (removedTemplates.length === 0 && withheldTags.size === 0) {
     return {
-      body: JSON.stringify({ ...cfg, outbounds: next }),
+      body: JSON.stringify({ ...base, outbounds: next }),
       applied: true,
       emitted: emitted.length,
       listeners: matches,
@@ -327,7 +346,7 @@ export function renderSingbox(input: RenderInput): RenderOutput {
   }
   const fallback =
     useAuto && !removed.has(autoName) ? autoName : (emittedTags[0] ?? fallbackTag(list));
-  const pruned = pruneRefs({ ...cfg, outbounds: list }, removed, fallback) as Obj;
+  const pruned = pruneRefs({ ...base, outbounds: list }, removed, fallback) as Obj;
   return {
     body: JSON.stringify(pruned),
     applied: true,
@@ -338,19 +357,30 @@ export function renderSingbox(input: RenderInput): RenderOutput {
   };
 }
 
-/** Every proxy outbound's server in a body: the leak check's input. */
-export function singboxAddresses(body: string): Array<{ address: string; port: number }> {
+/**
+ * Every address the outbounds and endpoints of a body connect to
+ * (render/addresses.ts), and how many entries say nowhere: the leak check's
+ * input. A body that does not parse holds nothing it can read.
+ */
+export function singboxEntries(body: string): OutgoingEntries {
+  const out: OutgoingEntries = { addresses: [], unaddressed: 0 };
   let cfg: unknown;
   try {
     cfg = JSON.parse(body);
   } catch {
-    return [];
+    return out;
   }
-  if (!isObj(cfg) || !Array.isArray(cfg.outbounds)) return [];
-  const out: Array<{ address: string; port: number }> = [];
-  for (const ob of cfg.outbounds as unknown[]) {
-    if (!isObj(ob) || typeof ob.server !== 'string') continue;
-    out.push({ address: ob.server, port: typeof ob.server_port === 'number' ? ob.server_port : 0 });
-  }
+  if (!isObj(cfg)) return out;
+  const read = (list: unknown, isEntry: (o: Obj) => boolean) => {
+    if (!Array.isArray(list)) return;
+    for (const ob of list) {
+      if (!isObj(ob)) continue;
+      const a = singboxEntryAddresses(ob);
+      out.addresses.push(...a);
+      if (a.length === 0 && isEntry(ob)) out.unaddressed++;
+    }
+  };
+  read(cfg.outbounds, singboxIsEntry);
+  read(cfg.endpoints, () => true);
   return out;
 }
