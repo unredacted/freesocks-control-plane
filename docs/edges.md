@@ -1237,10 +1237,19 @@ mirror refresh) fetches a body, it pins the node as before, then, in this order:
    the entries' names, never an address; kept off the `relays` row so the once-a-minute note
    neither collides with that row's other writers nor drops the cached reads of it), which keeps attention `direct_host_reappeared` raised for 15 minutes
    after the last note (`lib/edges/withheld.ts`) and is audited `edge.render.withheld` when a
-   stretch begins. An entry on a transport no listener speaks passes as before;
+   stretch begins. An entry on a transport no listener speaks passes as before, as long as
+   its address can be read (`lib/edges/render/addresses.ts`): an entry whose address cannot
+   be read, whatever it speaks, is left out the same way (a share link no decoder there
+   understands, a link-list line that is not a share link, a sing-box outbound or endpoint or a
+   Clash proxy with no server or peer address), since nothing shows it is not the node;
 6. checks every outgoing entry, emitted AND retained, against the node by any of its
    addresses (the origin and the node's address set below, IPs compared as the address they
-   are, however written: `leak_detected`), and persists an **eligibility snapshot** (`subscriptions.lastRender`:
+   are, however written: `leak_detected`). The address is read in every shape a body carries
+   it: a `vmess://` JSON blob, a legacy `ss://` credential, an `ssr://` blob and a `trojan://`
+   link without a port are decoded; sing-box reads `server`, a `direct` outbound's
+   `override_address` and WireGuard peers in `outbounds` and `endpoints`, Clash `server` and
+   WireGuard peers. An entry still here whose address cannot be read refuses the body too.
+   The render then persists an **eligibility snapshot** (`subscriptions.lastRender`:
    epoch, family, resolved listeners, primary/backup edge, and whether the body had an
    automatic group, `autoGroup`) that the member's connection labels and report attribution
    read: they never reconstruct an assignment without the body. The body's format decides the
@@ -3380,7 +3389,9 @@ policy token as a render (read before the decision and again after, one retry wh
 serve it is refused `empty_pool`, a link list with any line other than placeholder entries is not
 a placeholder at all (so no line passes unread), and a body that names the node anywhere, by any
 address FCP knows for it, is refused `leak_detected` (`bodyMentionsAny`: every address-like token
-of the text and of its base64 and percent decodings compared as the renderer compares addresses,
+of the text and of its base64 and percent decodings, the whole body's and every base64 run of
+each line, three layers deep, so a `vmess://` blob or a legacy `ss://` credential hides nothing,
+compared as the renderer compares addresses,
 so any IPv6 spelling, brackets, a trailing dot or a `:port` count, plus the canonical text wherever
 no letter or digit adjoins it). The rehearsal judges a member's placeholder the same way while it
 classifies the candidates: a placeholder that names the node fails its format, whichever candidate

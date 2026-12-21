@@ -14,13 +14,15 @@
  * (`MATCH,<name>`), other groups and any other mention are rewritten to the
  * rendered fallback or pruned structurally (`refs.ts`), never by returning the
  * original body. A proxy the caller withholds (`RenderInput.withholds`) goes
- * the same way.
+ * the same way, and so (under `withholdUnaddressed`) does every proxy whose
+ * address cannot be read (render/addresses.ts).
  */
 import YAML from 'yaml';
 import { AUTO_GROUP_NAME } from '../../../../src/shared/entryNames';
 import { parseClientEncryption } from '../../backend/vlessEncryption';
 import { sameAddress } from '../hosts';
 import { codecFor, type ListenerProto } from '../protocols';
+import { clashIsEntry, clashProxyAddresses, type OutgoingEntries } from './addresses';
 import { cloneJson, pruneRefs, uniqueName } from './refs';
 import {
   planEntries,
@@ -154,9 +156,22 @@ export function renderClash(input: RenderInput): RenderOutput {
   // and rule with them (unless a proxy that stays has the same name).
   const withheld = withheldEntries(entries, input.matchers, isTemplate, input.withholds);
   const withheldObjs = new Set(withheld.map((w) => w.entry));
-  const withheldNames = new Set(
-    withheld.map((w) => w.identity).filter((n): n is string => n !== null),
-  );
+  const withheldIds: Array<string | null> = withheld.map((w) => w.identity);
+  // Proxies that say nowhere (no server, no peer server): nothing shows they
+  // are not the node.
+  if (input.withholdUnaddressed)
+    for (const p of proxies)
+      if (
+        isObj(p) &&
+        clashIsEntry(p) &&
+        !isTemplate(p) &&
+        !withheldObjs.has(p) &&
+        clashProxyAddresses(p).length === 0
+      ) {
+        withheldObjs.add(p);
+        withheldIds.push(typeof p.name === 'string' ? p.name : null);
+      }
+  const withheldNames = new Set(withheldIds.filter((n): n is string => n !== null));
   for (const p of proxies)
     if (isObj(p) && !withheldObjs.has(p) && typeof p.name === 'string')
       withheldNames.delete(p.name);
@@ -277,7 +292,7 @@ export function renderClash(input: RenderInput): RenderOutput {
     });
   }
   const stringify = (d: unknown) => YAML.stringify(d, { lineWidth: 0 });
-  const withheldOut = withheld.length > 0 ? { withheld: withheld.map((w) => w.identity) } : {};
+  const withheldOut = withheldIds.length > 0 ? { withheld: withheldIds } : {};
   if (removedTemplates.length === 0 && withheldNames.size === 0) {
     return {
       body: stringify({ ...doc, proxies: nextProxies, 'proxy-groups': nextGroups }),
@@ -332,19 +347,25 @@ export function renderClash(input: RenderInput): RenderOutput {
   };
 }
 
-/** Every proxy's server in a body: the leak check's input. */
-export function clashAddresses(body: string): Array<{ address: string; port: number }> {
+/**
+ * Every address the proxies of a body connect to (render/addresses.ts), and
+ * how many proxies say nowhere: the leak check's input. A body that does not
+ * parse holds nothing it can read.
+ */
+export function clashEntries(body: string): OutgoingEntries {
+  const out: OutgoingEntries = { addresses: [], unaddressed: 0 };
   let doc: unknown;
   try {
     doc = YAML.parse(body);
   } catch {
-    return [];
+    return out;
   }
-  if (!isObj(doc) || !Array.isArray(doc.proxies)) return [];
-  const out: Array<{ address: string; port: number }> = [];
+  if (!isObj(doc) || !Array.isArray(doc.proxies)) return out;
   for (const p of doc.proxies as unknown[]) {
-    if (!isObj(p) || typeof p.server !== 'string') continue;
-    out.push({ address: p.server, port: typeof p.port === 'number' ? p.port : 0 });
+    if (!isObj(p)) continue;
+    const a = clashProxyAddresses(p);
+    out.addresses.push(...a);
+    if (a.length === 0 && clashIsEntry(p)) out.unaddressed++;
   }
   return out;
 }
