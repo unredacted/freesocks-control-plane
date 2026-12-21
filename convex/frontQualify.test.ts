@@ -456,3 +456,54 @@ describe('frontQualifyOps.run', () => {
     });
   });
 });
+
+describe('frontQualifyOps.check', () => {
+  test('runs the same session and records NOTHING: a failing check never moves a published front out', async () => {
+    const t = convexTest(schema, modules);
+    const { edgeId, relayId } = await seed(t, { qualificationUserId: UUID });
+    await t.run((ctx) => ctx.db.patch(edgeId, { publication: 'published', poolIndex: 0 }));
+    const before = (await t.run((ctx) => ctx.db.get(edgeId)))!;
+    const epoch = (await t.run((ctx) => ctx.db.get(relayId)))!.publicationEpoch;
+    let hostname: string | null = null;
+    __setFrontChecker(async (args) => {
+      hostname = args.hostname;
+      return { ok: false, code: 'timeout_transport', steps: [], checkedAt: Date.now() };
+    });
+    expect(await t.action(internal.frontQualifyOps.check, { edgeId })).toEqual({
+      qualifiable: true,
+      ok: false,
+      code: 'timeout_transport',
+      detail: null,
+    });
+    expect(hostname).toBe(HOSTNAME);
+    const after = (await t.run((ctx) => ctx.db.get(edgeId)))!;
+    expect(after.frontQualification).toEqual(before.frontQualification);
+    expect(after.readiness).toEqual(before.readiness);
+    expect((await t.run((ctx) => ctx.db.get(relayId)))!.publicationEpoch).toBe(epoch);
+  });
+
+  test('the refusals of the recorded session come back the same way, before any socket', async () => {
+    const t = convexTest(schema, modules);
+    const { edgeId } = await seed(t);
+    const checker = vi.fn(async () => passing(Date.now()) as FrontCheckResult);
+    __setFrontChecker(checker);
+    expect(await t.action(internal.frontQualifyOps.check, { edgeId })).toEqual({
+      qualifiable: true,
+      ok: false,
+      code: 'no_qualification_credential',
+      detail: 'absent',
+    });
+    expect(checker).not.toHaveBeenCalled();
+  });
+
+  test('an edge with nothing to check (no frozen intent) is not qualifiable', async () => {
+    const t = convexTest(schema, modules);
+    const { edgeId } = await seed(t, { qualificationUserId: UUID, withIntent: false });
+    expect(await t.action(internal.frontQualifyOps.check, { edgeId })).toEqual({
+      qualifiable: false,
+      ok: false,
+      code: 'not_qualifiable',
+      detail: null,
+    });
+  });
+});
