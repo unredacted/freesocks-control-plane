@@ -1772,6 +1772,10 @@ export default defineSchema({
     // The group's node membership has never been read successfully: nodeCount
     // is a placeholder and mode availability treats the group as unknown.
     nodeCountUnknown: v.optional(v.boolean()),
+    // When the group's membership was last READ (nodeCount came from that
+    // read). A failed read keeps the old count and this stamp; `lastStatsAt`
+    // moves on every refresh, so only this says how old a count is.
+    nodeCountReadAt: v.optional(v.number()),
     lastStatsAt: v.number(),
     updatedAt: v.number(),
   })
