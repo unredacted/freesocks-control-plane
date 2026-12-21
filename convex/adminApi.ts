@@ -25,6 +25,7 @@ import type { Doc, Id } from './_generated/dataModel';
 import { blockSimulatorAllowedIn } from './lib/edges/simulation';
 import { mirrorSyncSummary } from './mirrorCopies';
 import { postureKnob } from './lib/hpkePosture';
+import { readAdminSealing, readUnboundLogins } from './sessionPosture';
 import { resolveRange } from './lib/timeRange';
 import { ConvexError, v } from 'convex/values';
 import { writeAuditLog } from './lib/audit';
@@ -2505,6 +2506,10 @@ export const statusSummary = internalQuery({
     const { counts: sessionCounts, initialized } = await readSessionCounts(ctx.db);
     const unboundMember = sessionCounts.unboundMember;
     const unboundAdmin = sessionCounts.unboundAdmin;
+    // Why sessions are created cookie-only (the client-reported reason, last 7
+    // UTC days): every member session lives a fixed 30 days, so these are the
+    // logins that keep `unbound` above zero, not pre-PoP leftovers.
+    const unboundLogins = await readUnboundLogins(ctx.db, now, 7);
     const pop = {
       required: process.env.POP_REQUIRED === 'true',
       initialized,
@@ -2515,13 +2520,27 @@ export const statusSummary = internalQuery({
       unboundAdmin,
       // Nothing relies on cookie-only auth → enabling POP_REQUIRED logs no one out.
       readyToEnable: initialized && unboundMember + unboundAdmin === 0,
+      unboundLogins,
     };
     // CDN-blinding HPKE posture (H1): FS_HPKE_REQUIRED rejects unsealed member
     // requests on seal/reveal routes. `required` is the server flag; the SPA
     // must ALSO have been built with the HPKE keys (VITE_FS_SERVER_HPKE_PK/KID)
     // or member clients will be refused — the pairing to check before flipping.
+    //
+    // FS_HPKE_ADMIN_REQUIRED is the admin-side counterpart (cookie-session CMS
+    // callers must seal; `fsv1_` token callers are exempt). Readiness = the CMS
+    // has been seen sealing and no admin cookie call the flag would refuse has
+    // been seen for ADMIN_UNSEALED_WINDOW_MS (stamped by lib/hpke.ts).
+    const adminSealing = await readAdminSealing(ctx.db, now);
     const hpke = {
       required: postureKnob('FS_HPKE_REQUIRED'),
+      admin: {
+        required: postureKnob('FS_HPKE_ADMIN_REQUIRED'),
+        lastSealedAt: adminSealing.lastSealedAt != null ? iso(adminSealing.lastSealedAt) : null,
+        lastUnsealedAt:
+          adminSealing.lastUnsealedAt != null ? iso(adminSealing.lastUnsealedAt) : null,
+        readyToEnable: adminSealing.readyToEnable,
+      },
     };
     // Edges (docs/edges.md): the dashboard mini-card figures, plus the
     // Node runtime the "use node" actions run on (recorded by the reconcile
@@ -2591,6 +2610,9 @@ export const statusSummary = internalQuery({
       mirrors: await mirrorSyncSummary(ctx.db, now),
       // Test tools this deployment accepts: every admin page says so while on.
       testTools: { blockSimulator: blockSimulatorAllowedIn(process.env) },
+      // The deployment's ENVIRONMENT (same default as publicConfig): the
+      // dashboard is louder about an open security posture on production.
+      environment: process.env.ENVIRONMENT ?? 'production',
       generatedAt: iso(now),
     };
   },

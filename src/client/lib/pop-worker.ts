@@ -139,13 +139,60 @@ async function generateKeyPair(): Promise<CryptoKeyPair> {
   }
 }
 
-async function ensureKey(realm: Realm): Promise<{ pubB64: string; alg: string }> {
-  let kp = await loadKeyPair(realm);
-  if (!kp) {
-    kp = await generateKeyPair();
-    await storeKeyPair(realm, kp);
+/**
+ * A failure tagged with the PoP_UNBOUND reason it maps to, so the main thread
+ * can tell the server WHY this browser could not bind a session key
+ * (POP_UNBOUND_FIELD). Only the tag leaves the Worker, never the message.
+ */
+class KeyFailure extends Error {
+  constructor(readonly reason: 'storage' | 'crypto') {
+    super(reason);
   }
-  const pubRaw = new Uint8Array(await crypto.subtle.exportKey('raw', kp.publicKey));
+}
+
+async function tagged<T>(reason: 'storage' | 'crypto', f: () => Promise<T>): Promise<T> {
+  try {
+    return await f();
+  } catch {
+    throw new KeyFailure(reason);
+  }
+}
+
+/**
+ * The realm's mint in progress, if any. Every ensureKey for a realm joins it,
+ * so two overlapping calls (a timed-out sign-in retrying, or two callers at
+ * once) cannot each find the store empty, generate different keys and leave
+ * IndexedDB holding a key other than the one the server was given.
+ */
+const minting = new Map<Realm, Promise<{ pubB64: string; alg: string }>>();
+
+function ensureKey(realm: Realm): Promise<{ pubB64: string; alg: string }> {
+  const inFlight = minting.get(realm);
+  if (inFlight) return inFlight;
+  const p = mintOrLoad(realm).finally(() => {
+    if (minting.get(realm) === p) minting.delete(realm);
+  });
+  minting.set(realm, p);
+  return p;
+}
+
+/** Logout: wait out a mint in progress first, so it cannot store a key after the delete. */
+async function clearKey(realm: Realm): Promise<void> {
+  await minting.get(realm)?.catch(() => undefined);
+  await deleteKeyPair(realm);
+}
+
+async function mintOrLoad(realm: Realm): Promise<{ pubB64: string; alg: string }> {
+  if (typeof indexedDB === 'undefined') throw new KeyFailure('storage');
+  if (typeof crypto === 'undefined' || !crypto.subtle) throw new KeyFailure('crypto');
+  let kp = await tagged('storage', () => loadKeyPair(realm));
+  if (!kp) {
+    kp = await tagged('crypto', () => generateKeyPair());
+    const fresh = kp;
+    await tagged('storage', () => storeKeyPair(realm, fresh));
+  }
+  const pub = kp.publicKey;
+  const pubRaw = new Uint8Array(await tagged('crypto', () => crypto.subtle.exportKey('raw', pub)));
   return { pubB64: bytesToB64Url(pubRaw), alg: algOf(kp.privateKey) };
 }
 
@@ -203,13 +250,18 @@ ctx.addEventListener('message', (e: MessageEvent) => {
         if ('error' in r) ctx.postMessage({ id: data.id, ok: false, error: r.error });
         else ctx.postMessage({ id: data.id, ok: true, ...r });
       } else if (data.type === 'clear') {
-        await deleteKeyPair(realm);
+        await clearKey(realm);
         ctx.postMessage({ id: data.id, ok: true });
       } else {
         ctx.postMessage({ id: data.id, ok: false, error: 'unknown' });
       }
     } catch (err) {
-      ctx.postMessage({ id: data.id, ok: false, error: String(err) });
+      ctx.postMessage({
+        id: data.id,
+        ok: false,
+        error: String(err),
+        ...(err instanceof KeyFailure ? { reason: err.reason } : {}),
+      });
     }
   })();
 });

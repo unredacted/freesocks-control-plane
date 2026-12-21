@@ -68,7 +68,12 @@ import { ADMIN_TOKEN_MAX_DAYS, tokenNeedsExpiry } from '../src/shared/contracts/
 import { sha256Hex } from './lib/crypto';
 import { requestWasSealed, sealed, sealedRequiredResponse } from './lib/hpke';
 import { readLiveEpoch } from './lib/hpkeServer';
-import { POP_ALG_FIELD, POP_PUBKEY_FIELD } from '../src/shared/crypto/pop';
+import {
+  asPopUnboundReason,
+  POP_ALG_FIELD,
+  POP_PUBKEY_FIELD,
+  POP_UNBOUND_FIELD,
+} from '../src/shared/crypto/pop';
 import { isBackendId, type BackendId } from './lib/backendIds';
 import { throttleFailOpen } from './lib/throttleFailOpen';
 import { exchangeNodeEnrollCode, serveNodeInstaller } from './httpNodeEnroll';
@@ -94,6 +99,25 @@ import {
 } from './lib/http';
 
 const http = httpRouter();
+
+/**
+ * A member session was just created WITHOUT a PoP key: tally why (the client's
+ * reported reason, else `unreported`) for the admin dashboard's POP_REQUIRED
+ * readiness (convex/sessionPosture.ts). Aggregate only; best-effort, never
+ * fails the sign-in it describes.
+ */
+async function noteUnboundSession(ctx: ActionCtx, body: Record<string, unknown>): Promise<void> {
+  if (typeof body[POP_PUBKEY_FIELD] === 'string') return;
+  try {
+    await ctx.runMutation(internal.sessionPosture.recordUnboundLogin, {
+      reason: asPopUnboundReason(body[POP_UNBOUND_FIELD]) ?? 'unreported',
+    });
+  } catch (err) {
+    console.error(
+      `[pop] unbound tally failed: ${err instanceof Error ? err.message : String(err)}`,
+    );
+  }
+}
 
 function statusFromCode(code: string): number {
   switch (code) {
@@ -927,6 +951,7 @@ http.route({
       );
     }
 
+    await noteUnboundSession(ctx, body as Record<string, unknown>);
     const cookie = buildSetCookie(MEMBER_COOKIE, result.signedCookieValue, {
       maxAge: result.maxAgeSec,
       sameSite: 'Lax',
@@ -1031,6 +1056,7 @@ http.route({
       }
       return errorJson('auth.invalid_account_id', 'The submitted credential is not valid', 401);
     }
+    await noteUnboundSession(ctx, body as Record<string, unknown>);
     const cookie = buildSetCookie(MEMBER_COOKIE, res.signedCookieValue, {
       maxAge: res.maxAgeSec,
       sameSite: 'Lax',

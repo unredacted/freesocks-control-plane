@@ -21,8 +21,10 @@ import {
   POP_PUBKEY_FIELD,
   POP_SIG_HEADER,
   POP_TS_HEADER,
+  POP_UNBOUND_FIELD,
   POP_VERSION,
   POP_VERSION_HEADER,
+  type PopUnboundReason,
 } from '../../shared/crypto/pop';
 
 /** Keys are scoped so member and admin never share one (see pop-worker.ts). */
@@ -133,6 +135,8 @@ interface WorkerReply {
   ts?: number;
   nonceB64?: string;
   error?: string;
+  /** ensureKey only: the tagged failure ('storage' | 'crypto'). */
+  reason?: string;
 }
 
 function ensureWorker(): Worker | null {
@@ -166,15 +170,26 @@ function ensureWorker(): Worker | null {
   }
 }
 
-function call(msg: Record<string, unknown>): Promise<WorkerReply> {
+/** A signing round-trip is sub-millisecond; this only guards a wedged worker. */
+const CALL_TIMEOUT_MS = 4000;
+/**
+ * The one retry a session-establishing request gives a TIMED-OUT key mint: the
+ * first mint boots the Worker, opens IndexedDB and generates + probes a key,
+ * which a slow phone or a throttled tab can stretch past CALL_TIMEOUT_MS. A
+ * cookie-only session for that is a member the POP_REQUIRED flip would lock out.
+ * The retry does not start a second mint: the Worker joins it to the one still
+ * running, so the key the server gets is the key IndexedDB keeps.
+ */
+const SLOW_MINT_TIMEOUT_MS = 15_000;
+
+function call(msg: Record<string, unknown>, timeoutMs = CALL_TIMEOUT_MS): Promise<WorkerReply> {
   const w = ensureWorker();
   if (!w) return Promise.resolve({ ok: false, error: 'no-worker' });
   const id = ++seq;
   return new Promise<WorkerReply>((resolve) => {
-    // A signing round-trip is sub-millisecond; this only guards a wedged worker.
     const timer = setTimeout(() => {
       if (pending.delete(id)) resolve({ ok: false, error: 'timeout' });
-    }, 4000);
+    }, timeoutMs);
     pending.set(id, (r: WorkerReply) => {
       clearTimeout(timer);
       resolve(r);
@@ -204,10 +219,38 @@ export function popUnavailable(): boolean {
 export async function ensureSessionKey(
   realm: Realm = 'member',
 ): Promise<{ pub: string; alg: string } | null> {
-  const r = await call({ type: 'ensureKey', realm });
-  const ok = r.ok && r.pubB64 && r.alg;
-  if (ok) _keyMayExist = true;
-  return ok ? { pub: r.pubB64!, alg: r.alg! } : null;
+  const r = await mintKey(realm);
+  return 'pub' in r ? r : null;
+}
+
+/** Map a failed ensureKey reply to the reason the server tallies. */
+function unboundReason(r: WorkerReply): PopUnboundReason {
+  if (r.reason === 'storage' || r.reason === 'crypto') return r.reason;
+  if (r.error === 'no-worker') return 'no-worker';
+  if (r.error === 'worker-error') return 'worker-error';
+  if (r.error === 'timeout') return 'timeout';
+  return 'other';
+}
+
+/**
+ * Mint (or load) the realm's session key; on failure, say why. `patient` gives
+ * a timed-out first attempt one slower retry (session establishment only: a
+ * sign-in is worth a few more seconds, a background request is not).
+ */
+async function mintKey(
+  realm: Realm,
+  patient = false,
+): Promise<{ pub: string; alg: string } | { reason: PopUnboundReason }> {
+  let r = await call({ type: 'ensureKey', realm });
+  if (!r.ok && r.error === 'timeout' && patient) {
+    r = await call({ type: 'ensureKey', realm }, SLOW_MINT_TIMEOUT_MS);
+  }
+  if (r.ok && r.pubB64 && r.alg) {
+    _keyMayExist = true;
+    return { pub: r.pubB64, alg: r.alg };
+  }
+  // ok without a key is a Worker answering garbage.
+  return { reason: r.ok ? 'worker-error' : unboundReason(r) };
 }
 
 /** Delete the realm's session key + per-session token (logout); next login re-binds. */
@@ -241,21 +284,35 @@ export async function augmentLoginBody(
   bodyStr: string | undefined,
 ): Promise<string | undefined> {
   if (!isMemberSessionEstablish(path, method)) return bodyStr;
-  const key = await ensureSessionKey();
-  if (!key) return bodyStr;
+  const key = await mintKey('member', true);
+  if ('reason' in key) return injectPopUnbound(bodyStr, key.reason);
   return injectPopPub(bodyStr, key.pub, key.alg);
+}
+
+/** Parse a JSON body string into an object to extend ({} when absent or not JSON). */
+function bodyObject(bodyStr: string | undefined): Record<string, unknown> {
+  if (!bodyStr) return {};
+  try {
+    const v = JSON.parse(bodyStr) as unknown;
+    return v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
+  } catch {
+    return {};
+  }
+}
+
+/**
+ * No key could be minted: sign in cookie-only, and tell the server why
+ * (POP_UNBOUND_FIELD, tallied per reason for the admin readiness view).
+ */
+export function injectPopUnbound(bodyStr: string | undefined, reason: PopUnboundReason): string {
+  const obj = bodyObject(bodyStr);
+  obj[POP_UNBOUND_FIELD] = reason;
+  return JSON.stringify(obj);
 }
 
 /** Merge the PoP public key + algorithm into a JSON body string (used at login). */
 export function injectPopPub(bodyStr: string | undefined, pubB64: string, alg: string): string {
-  let obj: Record<string, unknown> = {};
-  if (bodyStr) {
-    try {
-      obj = JSON.parse(bodyStr) as Record<string, unknown>;
-    } catch {
-      obj = {};
-    }
-  }
+  const obj = bodyObject(bodyStr);
   obj[POP_PUBKEY_FIELD] = pubB64;
   obj[POP_ALG_FIELD] = alg;
   return JSON.stringify(obj);

@@ -15,6 +15,7 @@
   import { formatBytes } from '../../lib/utils';
   import CheckCircle from '@lucide/svelte/icons/check-circle';
   import TriangleAlert from '@lucide/svelte/icons/triangle-alert';
+  import ShieldAlert from '@lucide/svelte/icons/shield-alert';
 
   const status = adminStatusQuery();
 
@@ -50,6 +51,26 @@
     if (seconds < 5400) return `${Math.round(seconds / 60)}m ago`;
     if (seconds < 129600) return `${Math.round(seconds / 3600)}h ago`;
     return `${Math.round(seconds / 86400)}d ago`;
+  }
+
+  // --- Session protection --------------------------------------------------
+  /** Why a browser signed in without a session key (sessionPosture.ts reasons). */
+  const UNBOUND_REASON_LABELS: Record<string, string> = {
+    'no-worker': 'no Web Worker support',
+    'worker-error': 'signer crashed',
+    timeout: 'signer too slow',
+    storage: 'browser storage blocked',
+    crypto: 'WebCrypto key generation failed',
+    other: 'other signer error',
+    unreported: 'older app build or a client that is not the web app',
+  };
+
+  /** Non-zero reasons, largest first. */
+  function unboundRows(byReason: Record<string, number>): { reason: string; count: number }[] {
+    return Object.entries(byReason)
+      .filter(([, n]) => n > 0)
+      .map(([reason, count]) => ({ reason, count }))
+      .sort((a, b) => b.count - a.count);
   }
 
   /** Sort attention-first: failing, then stale, then pending, then ok (stable). */
@@ -295,6 +316,25 @@
             </span>
           </div>
         {/if}
+        <!-- Why sessions are created cookie-only. Sessions live a fixed 30 days,
+             so `unbound` only reaches zero once no browser signs in without a key:
+             this is the list of browsers that would be locked out by the flip. -->
+        {#if s.pop.unboundLogins && s.pop.unboundLogins.total > 0}
+          <div class="rounded-lg border border-border px-3 py-2">
+            <p class="text-muted-foreground">
+              {s.pop.unboundLogins.total} sign-in{s.pop.unboundLogins.total === 1 ? '' : 's'} in the last
+              {s.pop.unboundLogins.days} days got a cookie-only session. The browser said why:
+            </p>
+            <ul class="mt-1.5 space-y-0.5">
+              {#each unboundRows(s.pop.unboundLogins.byReason) as r (r.reason)}
+                <li class="flex gap-2 tabular-nums">
+                  <span class="w-10 shrink-0 text-end font-medium">{r.count}</span>
+                  <span>{UNBOUND_REASON_LABELS[r.reason] ?? r.reason}</span>
+                </li>
+              {/each}
+            </ul>
+          </div>
+        {/if}
         <!-- CDN-blinding HPKE posture: PoP binds the session, but the account
              number itself only stays sealed once FS_HPKE_REQUIRED rejects
              unsealed member requests. Warn while that's off. -->
@@ -303,6 +343,17 @@
             HPKE sealing is enforced for member requests (FS_HPKE_REQUIRED is on) - the account
             number never transits in plaintext.
           </p>
+        {:else if s.environment === 'production'}
+          <div
+            class="flex items-start gap-2.5 rounded-lg border border-destructive/50 bg-destructive/10 px-3 py-2 font-medium text-destructive"
+          >
+            <ShieldAlert class="mt-0.5 size-4 shrink-0" />
+            <span>
+              Production is in HPKE dual-mode: the account number still crosses the CDN in plaintext
+              on login. Once the deployed SPA is built with the HPKE pins, set
+              <code class="font-mono">FS_HPKE_REQUIRED=true</code> to reject unsealed member requests.
+            </span>
+          </div>
         {:else}
           <div
             class="flex items-center gap-2.5 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-amber-700 dark:text-amber-300"
@@ -314,6 +365,82 @@
               <code class="font-mono">FS_HPKE_REQUIRED=true</code> to reject unsealed member requests.
             </span>
           </div>
+        {/if}
+      </CardContent>
+    </Card>
+
+    <!-- FS_HPKE_ADMIN_REQUIRED: cookie-session (passkey CMS) callers must seal
+         admin credential writes and reveals; fsv1_ token callers (Ansible, IaC)
+         are exempt. Readiness comes from what the sealing wrapper saw the CMS do. -->
+    <Card class="mt-6">
+      <CardHeader>
+        <CardTitle class="text-lg">Admin request sealing (HPKE)</CardTitle>
+      </CardHeader>
+      <CardContent class="space-y-2 text-sm">
+        {#if !s.hpke.admin}
+          <p class="text-muted-foreground">
+            The backend does not report admin sealing yet (deploy the current backend).
+          </p>
+        {:else}
+          {@const a = s.hpke.admin}
+          <p class="text-muted-foreground">
+            Last sealed admin call from the CMS: {a.lastSealedAt
+              ? formatDateTime(a.lastSealedAt)
+              : 'none seen'}. Last unsealed one: {a.lastUnsealedAt
+              ? formatDateTime(a.lastUnsealedAt)
+              : 'none seen'}. API token callers are not counted: the flag does not apply to them.
+          </p>
+          {#if a.required}
+            <div
+              class="flex items-center gap-2.5 rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-3 py-2 text-emerald-700 dark:text-emerald-300"
+            >
+              <CheckCircle class="size-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+              <span>
+                Enforced - the CMS must seal admin secrets (FS_HPKE_ADMIN_REQUIRED is on).
+              </span>
+            </div>
+          {:else}
+            <div
+              class={s.environment === 'production'
+                ? 'flex items-start gap-2.5 rounded-lg border border-destructive/50 bg-destructive/10 px-3 py-2 font-medium text-destructive'
+                : 'flex items-start gap-2.5 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-amber-700 dark:text-amber-300'}
+            >
+              {#if s.environment === 'production'}
+                <ShieldAlert class="mt-0.5 size-4 shrink-0" />
+              {:else}
+                <TriangleAlert class="mt-0.5 size-4 shrink-0 text-amber-600 dark:text-amber-400" />
+              {/if}
+              <span>
+                {s.environment === 'production' ? 'Production accepts' : 'This deployment accepts'}
+                unsealed admin requests: backend credentials, API tokens and billing secrets can cross
+                the CDN in plaintext from the admin pages.
+              </span>
+            </div>
+            {#if a.readyToEnable}
+              <div
+                class="flex items-center gap-2.5 rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-3 py-2 text-emerald-700 dark:text-emerald-300"
+              >
+                <CheckCircle class="size-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                <span>
+                  Safe to enable - the CMS seals, and no unsealed admin call was seen for 7 days.
+                  Set
+                  <code class="font-mono">FS_HPKE_ADMIN_REQUIRED=true</code> to enforce.
+                </span>
+              </div>
+            {:else if !a.lastSealedAt}
+              <p class="text-muted-foreground">
+                Cannot judge yet: no sealed admin call has been seen. Save or reveal something on an
+                admin page (a server, an edge or a token) with the current web app, then check
+                again.
+              </p>
+            {:else}
+              <p class="text-muted-foreground">
+                Not ready: an admin page made an unsealed call in the last 7 days. An admin on an
+                older web app build (or one built without the HPKE pins) would be refused once the
+                flag is on. Reload every admin tab and wait for the window to pass.
+              </p>
+            {/if}
+          {/if}
         {/if}
       </CardContent>
     </Card>
