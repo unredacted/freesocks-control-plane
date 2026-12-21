@@ -1,9 +1,9 @@
 /**
  * Admin -> Servers paths (pure; unit-tested). Every Servers page lives under
- * `/admin/servers`, with shared navigation (components/ServersNav.svelte):
+ * `/admin/servers`. The admin sidebar (../../AdminLayout.svelte) has a Servers
+ * group with one entry per page, lit by `tabOf`:
  *
- *   Overview | Nodes | Countries | SNIs | Providers
- *   Server settings: Settings | Backends
+ *   Overview | Nodes | Countries | SNIs | Providers | Settings | Backends
  *
  * This file spells the section's own pages; the pages that came from the old
  * Edges section are spelled in ../../edges/lib/routes.ts (same root).
@@ -96,7 +96,7 @@ export type BackendsTab = (typeof BACKENDS_TABS)[number];
 export const parseBackendsTab = (raw: string | null | undefined): BackendsTab =>
   (BACKENDS_TABS as readonly string[]).includes(raw ?? '') ? (raw as BackendsTab) : 'backends';
 
-/** The Servers sidebar destinations, in order. */
+/** The Servers group's sidebar entries, in order (AdminLayout.svelte). */
 export const SERVERS_TABS = [
   'overview',
   'nodes',

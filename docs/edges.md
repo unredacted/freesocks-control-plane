@@ -2485,12 +2485,11 @@ What a protect run writes to such a panel, in order:
 
 ### Admin section (Admin -> Servers)
 
-The pages live under `src/client/routes/admin/edges/` and sit in the Servers section: one lazy
-chunk, every page under `/admin/servers`, one quiet tab bar,
-`Overview | Nodes | Countries | SNIs | Probes | Providers | Settings`
-(`servers/components/ServersNav.svelte`; every path and its tab in docs/servers.md "The page").
-`edges/EdgesPages.svelte` picks this folder's pages; `servers/ServersSection.svelte` draws the
-tab bar for both. The old `/admin/edges/...` addresses redirect (`servers/lib/legacyRoutes.ts`).
+The pages live under `src/client/routes/admin/edges/` and sit in the Servers pages: one lazy
+chunk, every page under `/admin/servers`, reached from the Servers group of the one admin
+sidebar (`AdminLayout.svelte`; every path and its entry in docs/servers.md "The page").
+`edges/EdgesPages.svelte` picks this folder's pages; `servers/ServersSection.svelte` picks
+between the two folders. The old `/admin/edges/...` addresses redirect (`servers/lib/legacyRoutes.ts`).
 Every screen speaks the glossary of docs/servers.md "Words": node (never origin or relay),
 address (never edge), transport (never listener or inbound), in use / spare / retiring, replace
 (never rotate or burn), trusted, paused for safety, SNI list, app, reachability. There is one set of
