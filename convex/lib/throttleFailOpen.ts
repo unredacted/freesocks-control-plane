@@ -11,10 +11,29 @@
  * raced with were counted, and the route's real access control (the token) and
  * its per-token limit still apply.
  *
+ * The same holds for the per-member read limits behind the account page (its
+ * view, usage graph and node-status poll: a focus refetch racing a poll, or two
+ * tabs) and the per-token subscription bucket (one member's devices fetching at
+ * once): each guards a hot loop, and the member is already authenticated.
+ *
+ * Only the policies in FAIL_OPEN_POLICIES may use this (throttleFailOpen.test.ts
+ * checks every call site): a limit that guards guessing, sign-up or issuance
+ * must keep failing closed.
+ *
  * Returns the check's result, or null when the check threw (treat as allowed).
  */
+export const FAIL_OPEN_POLICIES = [
+  'subscription.fetch',
+  'subscription.fetch.token',
+  'account.read',
+  'account.usage',
+  'account.node-status',
+] as const;
+
+export type FailOpenPolicy = (typeof FAIL_OPEN_POLICIES)[number];
+
 export async function throttleFailOpen<T extends { allowed: boolean }>(
-  label: string,
+  label: FailOpenPolicy,
   check: () => Promise<T>,
 ): Promise<T | null> {
   try {

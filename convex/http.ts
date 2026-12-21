@@ -1156,12 +1156,16 @@ http.route({
     const member = await resolveMember(ctx, req, 'account:read');
     if (!member) return errorJson('auth.unauthenticated', 'Authentication required', 401);
     // Per-user throttle: getAccountView makes a LIVE backend getUser, so open
-    // tabs × polling would otherwise scale backend QPS linearly.
-    const rl = await ctx.runMutation(internal.rateLimits.enforce, {
-      policyKey: 'account.read',
-      subject: member.userId,
-    });
-    if (!rl.allowed) {
+    // tabs × polling would otherwise scale backend QPS linearly. Hygiene, not
+    // access control: a counter that fails under contention (a focus refetch
+    // racing a poll) lets the read through (throttleFailOpen).
+    const rl = await throttleFailOpen('account.read', () =>
+      ctx.runMutation(internal.rateLimits.enforce, {
+        policyKey: 'account.read',
+        subject: member.userId,
+      }),
+    );
+    if (rl && !rl.allowed) {
       return errorJson('rate_limit.exceeded', 'Too many requests. Please slow down.', 429, {
         retryAfterMs: rl.retryAfterMs,
       });
@@ -1239,11 +1243,14 @@ http.route({
     if (!member) return errorJson('auth.unauthenticated', 'Authentication required', 401);
     // Per-user throttle: every call is a live backend bandwidth-stats fetch with
     // no cache, so an unthrottled member hot-loop scales backend QPS linearly.
-    const rl = await ctx.runMutation(internal.rateLimits.enforce, {
-      policyKey: 'account.usage',
-      subject: member.userId,
-    });
-    if (!rl.allowed) {
+    // Fails open when the counter itself fails (throttleFailOpen).
+    const rl = await throttleFailOpen('account.usage', () =>
+      ctx.runMutation(internal.rateLimits.enforce, {
+        policyKey: 'account.usage',
+        subject: member.userId,
+      }),
+    );
+    if (rl && !rl.allowed) {
       return errorJson('rate_limit.exceeded', 'Too many requests. Please slow down.', 429, {
         retryAfterMs: rl.retryAfterMs,
       });
@@ -1412,11 +1419,15 @@ http.route({
     // VALID token (after the lookup) so garbage tokens neither fill buckets
     // nor get a validity-revealing 429. The subject is a short token PREFIX
     // (ephemeral rate-limit row, swept daily) — never the full capability.
-    const tokenRl = await ctx.runMutation(internal.rateLimits.enforce, {
-      policyKey: 'subscription.fetch.token',
-      subject: `sub:${token.slice(0, 8)}`,
-    });
-    if (!tokenRl.allowed) {
+    // Fail open when the counter itself fails (one token's devices fetching
+    // at the same moment contend for its row): see throttleFailOpen.
+    const tokenRl = await throttleFailOpen('subscription.fetch.token', () =>
+      ctx.runMutation(internal.rateLimits.enforce, {
+        policyKey: 'subscription.fetch.token',
+        subject: `sub:${token.slice(0, 8)}`,
+      }),
+    );
+    if (tokenRl && !tokenRl.allowed) {
       return new Response('Too Many Requests', {
         status: 429,
         headers: {
@@ -1821,11 +1832,14 @@ http.route({
   handler: guard(async (ctx, req) => {
     const member = await resolveMember(ctx, req, 'account:read');
     if (!member) return errorJson('auth.unauthenticated', 'Authentication required', 401);
-    const rl = await ctx.runMutation(internal.rateLimits.enforce, {
-      policyKey: 'account.node-status',
-      subject: member.userId,
-    });
-    if (!rl.allowed) {
+    // Polling hygiene; fails open when the counter itself fails (throttleFailOpen).
+    const rl = await throttleFailOpen('account.node-status', () =>
+      ctx.runMutation(internal.rateLimits.enforce, {
+        policyKey: 'account.node-status',
+        subject: member.userId,
+      }),
+    );
+    if (rl && !rl.allowed) {
       return errorJson('rate_limit.exceeded', 'Too many requests. Please slow down.', 429, {
         retryAfterMs: rl.retryAfterMs,
       });
