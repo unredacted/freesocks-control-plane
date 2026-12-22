@@ -674,11 +674,155 @@ export type SubscriptionRenderDecision =
     };
 
 /**
- * What the route must do with a fetched body for one subscription + client
- * family at the place it resolved to: pass it through (no origin covers the
- * place), render it, or refuse it (edge-required but nothing can render).
- * `nodeName` is the node the body was pinned to (the route knows it before the
- * row is updated); absent = the whole backend server.
+ * The key a render decision is for: what the decision reads of it, and nothing
+ * of who holds it. A member's subscription is one (`subjectOfSubscription`);
+ * a key with no subscription row behind it must be described here too, or the
+ * decision has nothing to hold it to and its node's own address would pass
+ * through.
+ */
+export interface RenderSubject {
+  /** Where the key sits: the freedom rule holds it by its placement and node. */
+  key: Pick<Doc<'subscriptions'>, 'backend' | 'backendPlacement'> & {
+    backendServerId: Id<'backendServers'>;
+  };
+  renderKey: string | null;
+  /** The stored country answer names are picked by (`subscriptions.sniRegion`). */
+  sniRegion?: string;
+  /** Which addresses it may be handed; read only where the origin has lanes on. */
+  lane: () => Promise<'open' | 'trusted'>;
+  /** How a render with no request behind it orders the edges by country. */
+  storedCountry: (
+    cfg: Awaited<ReturnType<typeof resolveMemberCountryConfig>>,
+    curated: string[],
+  ) => Promise<Pick<SubscriptionRenderContext, 'storedEdgeCountry' | 'storedAvoidBlockedIn'>>;
+}
+
+/** A member's key as a render subject, at the node its body resolved to. */
+function subjectOfSubscription(
+  ctx: QueryCtx,
+  sub: Doc<'subscriptions'> & { backendServerId: Id<'backendServers'> },
+  node: string | undefined,
+): RenderSubject {
+  return {
+    key: sub,
+    renderKey: sub.renderKey ?? null,
+    sniRegion: sub.sniRegion,
+    lane: () => memberLaneOfUser(ctx.db, sub.userId, Date.now()),
+    storedCountry: async (cfg, curated) => {
+      const choice = liveChoice(sub, curated);
+      const steeredKey =
+        cfg.steer &&
+        (await memberFamilyOf(ctx.db, { ...sub, pinnedNode: node ?? sub.pinnedNode })) ===
+          'freedom';
+      const storedEdgeCountry = steeredKey && choice && choice !== ELSEWHERE ? choice : null;
+      return {
+        storedEdgeCountry,
+        storedAvoidBlockedIn: steeredKey && !storedEdgeCountry ? curated : [],
+      };
+    },
+  };
+}
+
+/**
+ * What must be done with a fetched body for one key + client family at the
+ * place it resolved to: pass it through (no origin covers the place), render
+ * it, or refuse it (edge-required but nothing can render).
+ */
+export async function decideForSubject(
+  ctx: QueryCtx,
+  subject: RenderSubject,
+  a: {
+    family: RenderClientFamily;
+    node: string | undefined;
+    encryptionCap?: 'prefer' | 'plain';
+  },
+): Promise<SubscriptionRenderDecision> {
+  const { key } = subject;
+  const node = a.node;
+  const policy = await deliveryPolicyFor(ctx, key.backendServerId, node);
+  // The node's gate is authoritative whatever the binding says: a body that
+  // resolved to a node that is not live reaches no member.
+  if (policy.gate.state === 'blocked')
+    return { kind: 'unavailable', reason: 'node_gated', relaySlug: policy.relaySlug };
+  if (!policy.required) {
+    // Freedom modes only through edges: a freedom-family key is never handed
+    // a node no binding covers (its own address), whatever the body says.
+    if (policy.freedomEdgesOnly && (await freedomHoldOf(ctx.db, key, node)))
+      return { kind: 'unavailable', reason: 'node_unprotected', relaySlug: null };
+    return { kind: 'raw' };
+  }
+  const relay = policy.relayId ? await ctx.db.get(policy.relayId) : null;
+  if (!relay) return { kind: 'unavailable', reason: 'relay_missing', relaySlug: policy.relaySlug };
+  if (!relay.enabled)
+    return { kind: 'unavailable', reason: 'relay_disabled', relaySlug: relay.slug };
+  if (!(await renderEnabled(ctx)))
+    return { kind: 'unavailable', reason: 'render_disabled', relaySlug: relay.slug };
+  const cfg = await resolveEdgeConfig(ctx.db);
+  if (!cfg.render.enabled)
+    return { kind: 'unavailable', reason: 'render_disabled', relaySlug: relay.slug };
+  const familyRule = effectiveRule(cfg.render, cfg.render.clients[a.family]);
+  // An app version below its VLESS Encryption floor, or one whose User-Agent
+  // cannot tell, is capped whatever its family's rule (lib/edges/clientFamilies.ts).
+  const rule = {
+    ...familyRule,
+    encryption: capEncryptionRule(familyRule.encryption, a.encryptionCap),
+  };
+  // A family whose rule is off used to pass the backend body through; under
+  // edge-required delivery there is no passthrough, so it is unavailable
+  // (its own reason, so the refusal counter tells it apart from a switch-off).
+  if (!rule.enabled)
+    return { kind: 'unavailable', reason: 'family_disabled', relaySlug: relay.slug };
+  // A key that has never been rendered has no render key yet: the caller
+  // mints one (`subscriptions.ensureRenderKey`) and refuses only if that fails.
+  const { published, matchers } = await publishedEdgesOf(
+    ctx,
+    relay,
+    { kind: 'member' },
+    { includeIneligible: true },
+  );
+  const curated = (await resolveSniConfig(ctx.db)).curatedCountries;
+  const countryCfg = await resolveMemberCountryConfig(ctx.db);
+  return {
+    kind: 'render',
+    context: {
+      relayId: relay._id,
+      epoch: relay.publicationEpoch,
+      matchers,
+      published,
+      rule,
+      preferDistinctProviders: cfg.render.preferDistinctProviders,
+      ...(relay.edgePick ? { edgePick: relay.edgePick } : {}),
+      // Lanes on: the key's lane decides which addresses it may be handed.
+      ...(lanesOn(relay) ? { memberLane: await subject.lane() } : {}),
+      // Countries on their own addresses here (convex/edgeOwnPools.ts).
+      ...(relay.ownPools?.length ? { ownCountries: ownCodesOf(relay) } : {}),
+      minProvenForExclusive: cfg.country.minProvenForExclusive,
+      // Latency ordering on: the node's position and the measured member legs.
+      ...(await latencyContextOf(ctx.db, relay, published, countryCfg)),
+      renderKey: subject.renderKey,
+      // For a render with NO request behind it (a mirror): the member's own
+      // stored answer when it is a curated country, else no country at all,
+      // which selects the universal pool.
+      storedWhere: resolveWhere({
+        override: subject.sniRegion,
+        inferred: null,
+        curated,
+      }).where,
+      ...(await subject.storedCountry(countryCfg, curated)),
+      originAddress: relay.originAddress,
+      nodeAddresses: await nodeAddressesOf(ctx, relay),
+      deliveryStyle: await deliveryStyleOf(ctx, key.backendServerId),
+      // The node's own place leads every entry's name, as its direct names read.
+      exit: await entryExitOf(ctx.db, key.backendServerId),
+      withheldNotedAt: (await withheldNoteOf(ctx.db, relay))?.at ?? null,
+    },
+  };
+}
+
+/**
+ * `decideForSubject` for a member's subscription. `nodeName` is the node the
+ * body was pinned to (the route knows it before the row is updated); absent =
+ * the whole backend server.
  */
 export const decideForSubscription = internalQuery({
   args: {
@@ -692,94 +836,15 @@ export const decideForSubscription = internalQuery({
     const sub = await ctx.db.get(a.subscriptionId);
     if (!sub || !sub.backendServerId) return { kind: 'raw' };
     const node = a.nodeName ?? sub.pinnedNode ?? undefined;
-    const policy = await deliveryPolicyFor(ctx, sub.backendServerId, node);
-    // The node's gate is authoritative whatever the binding says: a body that
-    // resolved to a node that is not live reaches no member.
-    if (policy.gate.state === 'blocked')
-      return { kind: 'unavailable', reason: 'node_gated', relaySlug: policy.relaySlug };
-    if (!policy.required) {
-      // Freedom modes only through edges: a freedom-family key is never handed
-      // a node no binding covers (its own address), whatever the body says.
-      if (policy.freedomEdgesOnly && (await freedomHoldOf(ctx.db, sub, node)))
-        return { kind: 'unavailable', reason: 'node_unprotected', relaySlug: null };
-      return { kind: 'raw' };
-    }
-    const relay = policy.relayId ? await ctx.db.get(policy.relayId) : null;
-    if (!relay)
-      return { kind: 'unavailable', reason: 'relay_missing', relaySlug: policy.relaySlug };
-    if (!relay.enabled)
-      return { kind: 'unavailable', reason: 'relay_disabled', relaySlug: relay.slug };
-    if (!(await renderEnabled(ctx)))
-      return { kind: 'unavailable', reason: 'render_disabled', relaySlug: relay.slug };
-    const cfg = await resolveEdgeConfig(ctx.db);
-    if (!cfg.render.enabled)
-      return { kind: 'unavailable', reason: 'render_disabled', relaySlug: relay.slug };
-    const family = a.family as RenderClientFamily;
-    const familyRule = effectiveRule(cfg.render, cfg.render.clients[family]);
-    // An app version below its VLESS Encryption floor, or one whose User-Agent
-    // cannot tell, is capped whatever its family's rule (lib/edges/clientFamilies.ts).
-    const rule = {
-      ...familyRule,
-      encryption: capEncryptionRule(familyRule.encryption, a.encryptionCap),
-    };
-    // A family whose rule is off used to pass the backend body through; under
-    // edge-required delivery there is no passthrough, so it is unavailable
-    // (its own reason, so the refusal counter tells it apart from a switch-off).
-    if (!rule.enabled)
-      return { kind: 'unavailable', reason: 'family_disabled', relaySlug: relay.slug };
-    // A key that has never been rendered has no render key yet: the caller
-    // mints one (`subscriptions.ensureRenderKey`) and refuses only if that fails.
-    const { published, matchers } = await publishedEdgesOf(
+    return decideForSubject(
       ctx,
-      relay,
-      { kind: 'member' },
-      { includeIneligible: true },
-    );
-    const curated = (await resolveSniConfig(ctx.db)).curatedCountries;
-    const countryCfg = await resolveMemberCountryConfig(ctx.db);
-    const choice = liveChoice(sub, curated);
-    const steeredKey =
-      countryCfg.steer &&
-      (await memberFamilyOf(ctx.db, { ...sub, pinnedNode: node ?? sub.pinnedNode })) === 'freedom';
-    const storedEdgeCountry = steeredKey && choice && choice !== ELSEWHERE ? choice : null;
-    return {
-      kind: 'render',
-      context: {
-        relayId: relay._id,
-        epoch: relay.publicationEpoch,
-        matchers,
-        published,
-        rule,
-        preferDistinctProviders: cfg.render.preferDistinctProviders,
-        ...(relay.edgePick ? { edgePick: relay.edgePick } : {}),
-        // Lanes on: the account's lane decides which addresses it may be handed.
-        ...(lanesOn(relay)
-          ? { memberLane: await memberLaneOfUser(ctx.db, sub.userId, Date.now()) }
-          : {}),
-        // Countries on their own addresses here (convex/edgeOwnPools.ts).
-        ...(relay.ownPools?.length ? { ownCountries: ownCodesOf(relay) } : {}),
-        minProvenForExclusive: cfg.country.minProvenForExclusive,
-        // Latency ordering on: the node's position and the measured member legs.
-        ...(await latencyContextOf(ctx.db, relay, published, countryCfg)),
-        renderKey: sub.renderKey ?? null,
-        // For a render with NO request behind it (a mirror): the member's own
-        // stored answer when it is a curated country, else no country at all,
-        // which selects the universal pool.
-        storedWhere: resolveWhere({
-          override: sub.sniRegion,
-          inferred: null,
-          curated,
-        }).where,
-        storedEdgeCountry,
-        storedAvoidBlockedIn: steeredKey && !storedEdgeCountry ? curated : [],
-        originAddress: relay.originAddress,
-        nodeAddresses: await nodeAddressesOf(ctx, relay),
-        deliveryStyle: await deliveryStyleOf(ctx, sub.backendServerId),
-        // The node's own place leads every entry's name, as its direct names read.
-        exit: await entryExitOf(ctx.db, sub.backendServerId),
-        withheldNotedAt: (await withheldNoteOf(ctx.db, relay))?.at ?? null,
+      subjectOfSubscription(ctx, { ...sub, backendServerId: sub.backendServerId }, node),
+      {
+        family: a.family as RenderClientFamily,
+        node,
+        encryptionCap: a.encryptionCap,
       },
-    };
+    );
   },
 });
 
