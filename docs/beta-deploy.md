@@ -1004,8 +1004,10 @@ Alerts alone went unread (over a thousand open by Dec 2026), so the daily run
 on main also keeps one issue, **"Image scan: critical CVEs with a released
 fix"**, open while any image has a critical finding: a table per service
 (built here or upstream) and every critical CVE with its package, path and
-fixed version. It closes by itself once none remains, and a run where a scan
-failed leaves it alone rather than reading the missing image as clean.
+fixed version. A finding that does not apply is dismissed in the Security tab
+with the reason, and the next run leaves it out of the issue. The issue closes
+by itself once none remains, and a run where a scan failed leaves it alone
+rather than reading the missing image as clean.
 
 It complements the update bots rather than replacing them: scanner data lags a
 new CVE by days to weeks, so a Node security release still arrives first as the
