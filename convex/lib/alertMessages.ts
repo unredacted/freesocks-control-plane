@@ -82,6 +82,7 @@ export const SYSTEM_KINDS = [
   'spend_near_cap',
   'token_expiring',
   'token_minter_inactive',
+  'config_donations_paused',
 ] as const;
 const SYSTEM: ReadonlySet<string> = new Set(SYSTEM_KINDS);
 
@@ -181,6 +182,7 @@ export const adminPaths = {
   backends: () => `${S}/settings/backends`,
   dashboard: () => '/admin/dashboard',
   tokens: () => '/admin/tokens',
+  configDonations: () => '/admin/config-donations',
 };
 
 function fact(s: Pick<AlertSource, 'facts'>, key: string): string | null {
@@ -715,6 +717,13 @@ function wordsFor(s: AlertSource, now: number): Words | null {
         subject: label(fact(s, 'name')) ?? 'an API token',
         what: 'The admin who made it was deactivated, so it no longer works. It was in use in the last 30 days.',
         next: 'Make a new token for what used it, then revoke this one.',
+      };
+    case 'config_donations_paused':
+      return {
+        headline: 'Config donations stopped',
+        subject: label(fact(s, 'platform')) ?? 'a platform',
+        what: 'It refused the API token. Nothing is donated there, and the configs it already has are not kept up to date.',
+        next: 'Save a new token in Config donations.',
       };
     case 'cron_failing': {
       const every = num(s, 'everyMs');

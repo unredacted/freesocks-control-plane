@@ -6109,6 +6109,113 @@ export default defineSchema({
     .index('by_name', ['name'])
     .index('by_active', ['isActive', 'priority']),
 
+  // Config donations (docs/config-donations.md): one row per outside platform
+  // FCP gives keys to (src/shared/contracts/configDonations.ts), made when an
+  // admin first saves its settings. `token` is write-only: read back by the
+  // job alone, shown as a boolean. NOT money donations (convex/donations.ts).
+  donationPlatforms: defineTable({
+    platform: v.string(),
+    enabled: v.boolean(),
+    token: v.optional(v.string()),
+    // The donor's channel or site the platform shows beside each config.
+    adsUrl: v.optional(v.string()),
+    tierId: v.optional(v.id('tiers')),
+    // The nodes donated configs may run on. A donated config is public, so
+    // this starts empty and only an admin adds to it.
+    nodeIntentIds: v.array(v.id('panelNodeIntents')),
+    // How many configs to keep live, and how many may be made in one UTC day.
+    target: v.number(),
+    dailyLimit: v.number(),
+    made: v.optional(v.object({ day: v.string(), count: v.number() })),
+    // The platform takes nothing new: a refused token (until an admin acts), or
+    // its limit for this donor (until `until`).
+    pause: v.optional(
+      v.object({
+        code: v.union(v.literal('auth'), v.literal('quota')),
+        until: v.optional(v.number()),
+      }),
+    ),
+    // The platform asked to be left alone until then.
+    remoteAfter: v.optional(v.number()),
+    // An admin said to try again: failures before it no longer hold a node.
+    resumedAt: v.optional(v.number()),
+    heldNodeIds: v.optional(v.array(v.string())),
+    // The one run at a time; `again` = something asked for a run meanwhile.
+    run: v.optional(v.object({ id: v.string(), expiresAt: v.number(), again: v.boolean() })),
+    lastRunAt: v.optional(v.number()),
+    lastHealthAt: v.optional(v.number()),
+    updatedAt: v.number(),
+  })
+    .index('by_platform', ['platform'])
+    .index('by_tier', ['tierId']),
+
+  // One donated config: a backend user FCP made for a platform, and the entry
+  // the platform holds for it. Deliberately no `users` / `subscriptions` row:
+  // nobody signs in to it, it counts in no member figure, and it is only ever
+  // handed addresses anyone may see. The row is written BEFORE the backend
+  // user is made and stays until both the user and the entry are gone. The
+  // share link is never stored, only its hash.
+  donatedConfigs: defineTable({
+    platform: v.string(),
+    nodeIntentId: v.id('panelNodeIntents'),
+    backendServerId: v.id('backendServers'),
+    backend: backendId,
+    tierId: v.id('tiers'),
+    // The tier's limits as the backend user has them.
+    trafficLimitBytes: v.union(v.number(), v.null()),
+    trafficStrategy,
+    username: v.string(),
+    // The name the platform's users see; unique, so a lost answer can be looked up.
+    alias: v.string(),
+    // What its edge addresses and names are picked by (as a member's renderKey).
+    renderKey: v.string(),
+    state: v.union(
+      v.literal('issuing'),
+      v.literal('submitting'),
+      v.literal('live'),
+      v.literal('withdrawing'),
+      v.literal('done'),
+      v.literal('failed'),
+    ),
+    // Set before each create: an answer that never came is looked up first.
+    issueStartedAt: v.optional(v.number()),
+    postStartedAt: v.optional(v.number()),
+    backendUserId: v.optional(v.string()),
+    backendShortId: v.optional(v.string()),
+    subscriptionUrl: v.optional(v.string()),
+    remoteId: v.optional(v.string()),
+    remoteHash: v.optional(v.string()),
+    submittedAt: v.optional(v.number()),
+    // What the platform holds now: the link's hash, and the state of the node's
+    // delivery it was rendered under.
+    linkHash: v.optional(v.string()),
+    renderToken: v.optional(v.string()),
+    renderedAt: v.optional(v.number()),
+    active: v.optional(v.boolean()),
+    tested: v.optional(v.boolean()),
+    passed: v.optional(v.boolean()),
+    healthPercent: v.optional(v.number()),
+    deliveries: v.optional(v.number()),
+    // Hourly checks in a row that found it out of the pool, and when the last was counted.
+    inactiveChecks: v.number(),
+    inactiveAt: v.optional(v.number()),
+    usedBytes: v.optional(v.number()),
+    outOfTraffic: v.optional(v.boolean()),
+    usageAt: v.optional(v.number()),
+    problem: v.optional(v.string()),
+    withdrawReason: v.optional(v.string()),
+    remoteGone: v.optional(v.boolean()),
+    backendGone: v.optional(v.boolean()),
+    attempts: v.number(),
+    retryAfter: v.optional(v.number()),
+    updatedAt: v.number(),
+  })
+    .index('by_platform_state', ['platform', 'state'])
+    .index('by_intent_state', ['nodeIntentId', 'state'])
+    .index('by_server_state', ['backendServerId', 'state'])
+    .index('by_tier_state', ['tierId', 'state'])
+    .index('by_state_updated', ['state', 'updatedAt']),
+
   // Recommended VPN client apps shown to members ("set up your app"). Fully
   // DB-driven + CMS-managed: add / remove / enable / reorder with no deploy. The
   // fussy per-app import URL SCHEME stays a tested code builder in

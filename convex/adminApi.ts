@@ -29,6 +29,7 @@ import { readAdminSealing, readUnboundLogins } from './sessionPosture';
 import { resolveRange } from './lib/timeRange';
 import { ConvexError, v } from 'convex/values';
 import { writeAuditLog } from './lib/audit';
+import { openDonationsOf } from './lib/configDonations/open';
 import {
   resolveTierFeatures,
   validateTierFeatures,
@@ -534,6 +535,18 @@ export const deleteTier = internalMutation({
       throw new ConvexError({
         code: 'tier.in_use',
         message: `Cannot delete a tier that backend "${gated.name}" is limited to. Change who can use that location first.`,
+      });
+    }
+    // Config donations are made under a tier: a platform set to it, or a donated
+    // config still out there with its limits.
+    const donating = await ctx.db
+      .query('donationPlatforms')
+      .withIndex('by_tier', (q) => q.eq('tierId', id))
+      .first();
+    if (donating || (await openDonationsOf(ctx.db, { tierId: id }))) {
+      throw new ConvexError({
+        code: 'tier.in_use',
+        message: 'Cannot delete a tier that config donations use. Pick another tier there first.',
       });
     }
     await ctx.db.delete(id);
@@ -1135,6 +1148,8 @@ const AUTOMATION_ALLOWED_SCOPES = [
   // Server management and Edges writes (backend-write automation).
   'admin:servers:manage',
   'admin:status:read',
+  'admin:donations:read',
+  'admin:donations:write',
   // The node role's bounded token (Servers by-name routes); needs `registerBackendSlugs`.
   'admin:edges:register',
 ] as const;

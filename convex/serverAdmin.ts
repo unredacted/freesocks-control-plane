@@ -16,6 +16,7 @@ import type { Doc, Id, TableNames } from './_generated/dataModel';
 import { upsertSettingRow } from './appSettings';
 import { nodeNumbersOfServer } from './nodeNumbers';
 import { writeAuditLog } from './lib/audit';
+import { openDonationsOf } from './lib/configDonations/open';
 import { appCheckAsOf, appCheckOf } from './lib/backend/directAppCheck';
 import { originNameOf } from './lib/backend/nodeRename';
 import { isUnrecordedTwinHost } from './lib/backend/nodeTwin';
@@ -777,6 +778,12 @@ export async function removalBlocker(
             : 'FCP could not remove a temporary test key it made on this backend. Remove it on the backend, then try again',
       };
   }
+  if (await openDonationsOf(db, { backendServerId: sid }))
+    return {
+      code: 'server.keys_pending',
+      message:
+        'Donated configs on this backend are not all withdrawn yet. Withdraw them in Config donations, then try again',
+    };
   const setup = await db
     .query('panelSetups')
     .withIndex('by_server', (q) => q.eq('backendServerId', sid))

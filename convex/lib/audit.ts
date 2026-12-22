@@ -311,6 +311,21 @@ export const AUDIT_PAYLOAD_ALLOWLIST: Readonly<Record<string, readonly string[]>
   'admin.mirror_provider.delete': ['name', 'withdrawing'],
   'admin.mirror_provider.upsert': ['name', 'created'],
   'mirror_provider.withdrawn': ['name', 'mirrors'],
+  // Config donations (keys given to an outside platform): the settings without
+  // the token, and each config's coming and going. Never a link or its name.
+  'admin.config_donation.settings': [
+    'platform',
+    'enabled',
+    'target',
+    'dailyLimit',
+    'nodeCount',
+    'tokenChanged',
+  ],
+  'admin.config_donation.check': ['platform'],
+  'admin.config_donation.withdraw': ['platform', 'count', 'all'],
+  'config_donation.donated': ['platform'],
+  'config_donation.withdrawn': ['platform', 'reason', 'remoteLeft'],
+  'config_donation.paused': ['platform', 'code'],
   // Clients-catalog edits (the member-facing app list — a malicious/broken
   // entry silently changes what members download). Name only.
   'admin.client.create': ['name'],

@@ -41,6 +41,7 @@
   import Smartphone from '@lucide/svelte/icons/smartphone';
   import GitBranch from '@lucide/svelte/icons/git-branch';
   import HeartPulse from '@lucide/svelte/icons/heart-pulse';
+  import HandHeart from '@lucide/svelte/icons/hand-heart';
   import LogOut from '@lucide/svelte/icons/log-out';
   import ChevronDown from '@lucide/svelte/icons/chevron-down';
   import type { LucideIcon } from '@lucide/svelte';
@@ -119,6 +120,7 @@
       children: [
         { to: '/admin/connection-modes', label: 'Connection modes', icon: GitBranch },
         { to: '/admin/storage', label: 'Storage mirrors', icon: Cloud },
+        { to: '/admin/config-donations', label: 'Config donations', icon: HandHeart },
         { to: '/admin/status', label: 'Status page', icon: HeartPulse },
         { to: '/admin/clients', label: 'Client apps', icon: Smartphone },
       ],

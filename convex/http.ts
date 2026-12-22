@@ -62,6 +62,7 @@ import {
   siteImageVersion,
 } from './lib/siteImage';
 import { detectedFromHeaders, sanitizeSubmitted } from './lib/issueTelemetry';
+import { DonationPlatformId, DonationSettingsPatch } from '../src/shared/contracts/configDonations';
 import { isReportIssueReason } from '../src/shared/contracts/issueReasons';
 import { parseAccountDeleteRequest } from '../src/shared/contracts/accountDelete';
 import { ADMIN_TOKEN_MAX_DAYS, tokenNeedsExpiry } from '../src/shared/contracts/scopes';
@@ -5769,6 +5770,103 @@ http.route({
     } catch (err) {
       return adminError(err);
     }
+  }),
+});
+
+// --- admin: config donations (docs/config-donations.md) ----------------------
+// Keys FCP gives to outside platforms. Its own scopes: handing out configs is
+// neither a settings nor a servers write. No answer ever carries a platform's
+// token (set/not-set boolean) or a share link.
+
+const donationPlatformOf = (raw: unknown): DonationPlatformId | null => {
+  const parsed = DonationPlatformId.safeParse(raw);
+  return parsed.success ? parsed.data : null;
+};
+const NO_SUCH_PLATFORM = () => errorJson('not_found', 'No such donation platform', 404);
+
+http.route({
+  path: '/api/v1/admin/config-donations',
+  method: 'GET',
+  handler: httpAction(async (ctx, req) => {
+    if (!(await resolveAdmin(ctx, req, 'admin:donations:read'))) return ADMIN_UNAUTH();
+    return json(await ctx.runQuery(internal.configDonations.view, {}));
+  }),
+});
+
+http.route({
+  pathPrefix: '/api/v1/admin/config-donations/',
+  method: 'PATCH',
+  handler: sealed(async (ctx, req) => {
+    const admin = await resolveAdmin(ctx, req, 'admin:donations:write');
+    if (!admin) return ADMIN_UNAUTH();
+    const platform = donationPlatformOf(lastPathSegment(req));
+    if (!platform) return NO_SUCH_PLATFORM();
+    const patch = DonationSettingsPatch.safeParse(await readJson<Record<string, unknown>>(req));
+    if (!patch.success) return errorJson('validation', 'Check the settings and try again', 400);
+    try {
+      await ctx.runMutation(internal.configDonations.saveSettings, {
+        platform,
+        ...patch.data,
+        actorAdminId: admin.adminUserId,
+      });
+      return json({ ok: true });
+    } catch (err) {
+      return adminError(err);
+    }
+  }),
+});
+
+http.route({
+  path: '/api/v1/admin/config-donations/test-connection',
+  method: 'POST',
+  handler: sealed(async (ctx, req) => {
+    if (!(await resolveAdmin(ctx, req, 'admin:donations:write'))) return ADMIN_UNAUTH();
+    const body = await readJson<{ platform?: unknown; token?: unknown }>(req);
+    const platform = donationPlatformOf(body.platform);
+    if (!platform) return NO_SUCH_PLATFORM();
+    return json(
+      await ctx.runAction(internal.configDonations.testConnection, {
+        platform,
+        ...(typeof body.token === 'string' ? { token: body.token } : {}),
+      }),
+    );
+  }),
+});
+
+http.route({
+  path: '/api/v1/admin/config-donations/check-now',
+  method: 'POST',
+  handler: httpAction(async (ctx, req) => {
+    const admin = await resolveAdmin(ctx, req, 'admin:donations:write');
+    if (!admin) return ADMIN_UNAUTH();
+    const platform = donationPlatformOf((await readJson<{ platform?: unknown }>(req)).platform);
+    if (!platform) return NO_SUCH_PLATFORM();
+    await ctx.runMutation(internal.configDonations.checkNow, {
+      platform,
+      actorAdminId: admin.adminUserId,
+    });
+    return json({ ok: true });
+  }),
+});
+
+// `id` withdraws one config; `all: true` every one, and none are kept live after it.
+http.route({
+  path: '/api/v1/admin/config-donations/withdraw',
+  method: 'POST',
+  handler: httpAction(async (ctx, req) => {
+    const admin = await resolveAdmin(ctx, req, 'admin:donations:write');
+    if (!admin) return ADMIN_UNAUTH();
+    const body = await readJson<{ platform?: unknown; id?: unknown; all?: unknown }>(req);
+    const platform = donationPlatformOf(body.platform);
+    if (!platform) return NO_SUCH_PLATFORM();
+    if (typeof body.id !== 'string' && body.all !== true)
+      return errorJson('validation', 'Name a config, or ask for all of them', 400);
+    const res = await ctx.runMutation(internal.configDonations.withdraw, {
+      platform,
+      ...(typeof body.id === 'string' ? { id: body.id } : {}),
+      actorAdminId: admin.adminUserId,
+    });
+    return res.found ? json({ ok: true }) : errorJson('not_found', 'No such donated config', 404);
   }),
 });
 

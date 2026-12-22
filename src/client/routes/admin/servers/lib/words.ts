@@ -778,6 +778,7 @@ const ERROR_WORDS: Record<string, string> = {
   // Retirement.
   'servers.relay_draining': 'Its fronts are still being taken down.',
   'servers.credentials_pending': 'Its test credentials are still being removed from the backend.',
+  'servers.donations_pending': 'Its donated configs are still being withdrawn.',
   'servers.retirement_failed': 'Retiring stopped on an error. It is tried again shortly.',
   // The retirement's own backend write, sent and not yet seen done (nothing else holds it).
   'servers.retire_address_unconfirmed':

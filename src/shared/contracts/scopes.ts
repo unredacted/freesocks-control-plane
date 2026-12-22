@@ -35,6 +35,10 @@ export const ApiScope = z.enum([
   // and, optionally, node names; apiTokens.edgeRegistration).
   'admin:edges:register',
   'admin:status:read',
+  // Giving keys to an outside platform (docs/config-donations.md). Its own pair,
+  // so no token minted for settings or servers can hand configs out.
+  'admin:donations:read',
+  'admin:donations:write',
 ]);
 export type ApiScope = z.infer<typeof ApiScope>;
 
@@ -59,6 +63,8 @@ export const SCOPE_GROUPS = {
     'admin:servers:manage',
     'admin:edges:register',
     'admin:status:read',
+    'admin:donations:read',
+    'admin:donations:write',
   ] as const,
 };
 

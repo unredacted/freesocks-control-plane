@@ -118,6 +118,10 @@ Tunnel / ngrok / LB; see `docs/beta-deploy.md` §"Client IP"). **`CF_FRONTED` un
 `POP_REQUIRED` / `POP_EXPECTED_HOST` are CDN-blinding rollout toggles (see
 `docs/threat-model-cdn-blinding.md`).
 
+Credentials for optional features are saved in Admin instead of env, write-only: storage mirror keys,
+edge provider accounts, payment processors, the Telegram bot, the alerts webhook, and a config
+donation platform's API token (Admin → Services → Config donations).
+
 ---
 
 ## First-deploy sequence

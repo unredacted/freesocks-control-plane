@@ -18,6 +18,7 @@
   import AdminConnectionModes from './AdminConnectionModes.svelte';
   import AdminStatus from './AdminStatus.svelte';
   import AdminStorage from './AdminStorage.svelte';
+  import AdminConfigDonations from './AdminConfigDonations.svelte';
   import AdminClients from './AdminClients.svelte';
   import AdminMembershipCodes from './AdminMembershipCodes.svelte';
   import AdminBilling from './AdminBilling.svelte';
@@ -149,6 +150,8 @@
   {/await}
 {:else if router.pathname === '/admin/status'}
   <AdminStatus />
+{:else if router.pathname === '/admin/config-donations'}
+  <AdminConfigDonations />
 {:else if router.pathname === '/admin/storage'}
   <AdminStorage />
 {:else if router.pathname === '/admin/clients'}
