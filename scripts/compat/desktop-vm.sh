@@ -12,10 +12,16 @@
 #   desktop-vm.sh down          stop the VM (the disk is thrown away)
 #
 # QEMU runs from a digest-pinned image, so the runner needs Docker and /dev/kvm
-# and nothing from its own (sometimes stalling) package mirror.
+# and nothing from its own (sometimes stalling) package mirror. The image is
+# read from docker/ci-tools/Dockerfile, where Dependabot keeps it current.
 set -euo pipefail
 
-QEMU_IMAGE='tianon/qemu:11.0.5-native-trixie@sha256:bc90922dfbeb8d16907e16f0520730cf3b3998de2faf402cbaba4011abad7840'
+QEMU_IMAGE="$(grep -oE '^FROM tianon/qemu:[^ ]+@sha256:[0-9a-f]{64}' \
+  "$(dirname "$0")/../../docker/ci-tools/Dockerfile" | cut -d' ' -f2)"
+if [ -z "$QEMU_IMAGE" ]; then
+  echo "desktop-vm.sh: no digest-pinned FROM tianon/qemu:... in docker/ci-tools/Dockerfile" >&2
+  exit 1
+fi
 VM_DIR="$PWD/.cache/compat/vm"
 SSH_PORT=2222
 SEED_PORT=8123

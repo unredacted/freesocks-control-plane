@@ -76,6 +76,7 @@ env:
 jobs:
   gate:
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     outputs:
       proceed: ${{ steps.gate.outputs.proceed }}
     steps:
@@ -97,6 +98,7 @@ jobs:
     needs: gate
     if: needs.gate.outputs.proceed == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     permissions:
       contents: read
       pull-requests: read # the open-PR dedupe below
@@ -306,6 +308,7 @@ jobs:
     needs: prepare
     if: needs.prepare.outputs.proceed == 'true' && !(github.event_name == 'workflow_dispatch' && inputs.dry_run)
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: write # push the re-pin branch
       pull-requests: write # open the PR, close a superseded one

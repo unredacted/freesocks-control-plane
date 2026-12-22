@@ -21,22 +21,25 @@
 # CVE in either. Grype runs from its digest-pinned image, not through
 # anchore/scan-action: a mutable tag on a scanner action is exactly what was hit
 # in March 2026, when aquasecurity/trivy-action's version tags were force-pushed
-# to a credential stealer. Dependabot does not track `docker run` refs, so bump
-# GRYPE_IMAGE by hand alongside the other tool pins; the vulnerability database
-# is fetched fresh on every run, so an older binary still sees new CVEs.
+# to a credential stealer. The image is read from docker/ci-tools/Dockerfile,
+# where Dependabot keeps it current; the vulnerability database is fetched fresh
+# on every run.
 #
 # Findings go to code scanning (the Security tab), one category per service.
 # Only CVEs with a released fix are reported (--only-fixed): an unfixed CVE in a
 # vendor image is nothing a change here can act on, and would bury the rest. No
 # run fails on a finding; on a pull request, GitHub's code scanning check flags
-# the alerts the change adds over main's last scan. Runbook: docs/beta-deploy.md
-# § Image vulnerability scan.
+# the alerts the change adds over main's last scan. Alerts alone went unread
+# (over a thousand by Dec 2026), so the daily run on main also keeps ONE issue
+# open while any critical finding remains, and closes it when none does.
+# Runbook: docs/beta-deploy.md § Image vulnerability scan.
 name: Image scan
 
 on:
   schedule:
-    # Mondays, after Dependabot's 09:00 UTC run and the Convex release watch.
-    - cron: '30 9 * * 1'
+    # Daily, after Dependabot's 09:00 UTC run: a new CVE in a running image
+    # should not wait for a weekly scan.
+    - cron: '30 9 * * *'
   workflow_dispatch:
   # A re-pin, Dockerfile or dependency change shows its findings before it
   # merges (the deployer image is `bun install` from package.json + bun.lock)...
@@ -59,9 +62,6 @@ on:
 
 permissions:
   contents: read
-  # SARIF upload. A pull_request run may upload with a read-only token too
-  # (forks, Dependabot): code scanning always accepts results from that event.
-  security-events: write
 
 concurrency:
   group: image-scan-${{ github.ref }}
@@ -70,6 +70,7 @@ concurrency:
 jobs:
   services:
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     outputs:
       names: ${{ steps.list.outputs.names }}
     steps:
@@ -88,15 +89,32 @@ jobs:
   scan:
     needs: services
     runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      # SARIF upload. A pull_request run may upload with a read-only token too
+      # (forks, Dependabot): code scanning always accepts results from that event.
+      security-events: write
     strategy:
       fail-fast: false
       matrix:
         service: ${{ fromJSON(needs.services.outputs.names) }}
     env:
       SERVICE: ${{ matrix.service }}
-      GRYPE_IMAGE: anchore/grype:v0.120.1@sha256:e4a44ef45d285b829ce6efe2642980329661bd2d18eab5fc539138d4adaebbbe
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Read the Grype image
+        run: |
+          set -euo pipefail
+          image="$(grep -oE '^FROM anchore/grype:[^ ]+@sha256:[0-9a-f]{64}' docker/ci-tools/Dockerfile | cut -d' ' -f2)"
+          if [ -z "$image" ] || [ "$(wc -l <<< "$image")" -ne 1 ]; then
+            echo "::error::expected one digest-pinned FROM anchore/grype:… in docker/ci-tools/Dockerfile, got: $image"
+            exit 1
+          fi
+          echo "GRYPE_IMAGE=$image" >> "$GITHUB_ENV"
 
       - name: Build or pull the image
         id: image
@@ -107,19 +125,26 @@ jobs:
           if [ "$(jq -r '.build != null' <<< "$svc")" = true ]; then
             ctx="$(jq -r '.build.context' <<< "$svc")"
             dockerfile="$(jq -r '.build.dockerfile // "Dockerfile"' <<< "$svc")"
+            # A service built from one stage of a shared Dockerfile
+            # (hpke-epoch-store) is that stage, not the file's last one.
+            target="$(jq -r '.build.target // empty' <<< "$svc")"
             # Literal build args pass through, CONVEX_IMAGE among them. Args the
             # operator's env file fills stay at the Dockerfile default: they are
             # public keys baked into the SPA, not packages.
             mapfile -t args < <(jq -r '.build.args // {} | to_entries[]
               | select(.value != null and (.value | contains("$") | not))
               | "--build-arg=\(.key)=\(.value)"' <<< "$svc")
+            if [ -n "$target" ]; then args+=("--target=$target"); fi
             ref="fcp/$SERVICE:scan"
             docker build -t "$ref" -f "$ctx/$dockerfile" "${args[@]}" "$ctx"
+            built=true
           else
             ref="$(jq -r '.image' <<< "$svc")"
             docker pull "$ref"
+            built=false
           fi
           echo "ref=$ref" >> "$GITHUB_OUTPUT"
+          echo "built=$built" >> "$GITHUB_OUTPUT"
 
       # The table goes to this log; the SARIF and JSON to the steps below.
       - name: Scan with Grype
@@ -152,3 +177,101 @@ jobs:
           # One category per service, so each image's alerts open and close on
           # their own.
           category: image/${{ matrix.service }}
+
+      # For the report job: the counts and the critical findings, small.
+      - name: Keep the findings for the report
+        env:
+          REF: ${{ steps.image.outputs.ref }}
+          BUILT: ${{ steps.image.outputs.built }}
+        run: |
+          set -euo pipefail
+          jq -c --arg s "$SERVICE" --arg r "$REF" --argjson b "$BUILT" '{
+            service: $s, ref: $r, built: $b,
+            counts: ([.matches[].vulnerability.severity] | group_by(.) | map({(.[0]): length}) | add // {}),
+            critical: [.matches[] | select(.vulnerability.severity == "Critical") | {
+              id: .vulnerability.id, package: .artifact.name, version: .artifact.version,
+              fixed: (.vulnerability.fix.versions | join(", ")),
+              path: (.artifact.locations[0].path // "")}] | unique
+          }' "$RUNNER_TEMP/grype/grype.json" > "$RUNNER_TEMP/grype/findings.json"
+          mkdir -p "$RUNNER_TEMP/report"
+          cp "$RUNNER_TEMP/grype/findings.json" "$RUNNER_TEMP/report/$SERVICE.json"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: findings-${{ matrix.service }}
+          path: ${{ runner.temp }}/report/${{ matrix.service }}.json
+          retention-days: 3
+
+  # One issue for the whole stack, kept in step with main's latest scan: opened
+  # or rewritten while any image has a critical CVE with a released fix, closed
+  # when none does. Pull requests never touch it, and neither does a run where a
+  # scan failed (a missing image would read as clean).
+  report:
+    needs: [services, scan]
+    if: ${{ !cancelled() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      SERVICES: ${{ needs.services.outputs.names }}
+      ISSUE_TITLE: 'Image scan: critical CVEs with a released fix'
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: findings-*
+          path: findings
+          merge-multiple: true
+
+      - name: Open, update or close the issue
+        run: |
+          set -euo pipefail
+          missing="$(jq -r '.[]' <<< "$SERVICES" | while read -r s; do
+            [ -f "findings/$s.json" ] || echo "$s"; done)"
+          existing="$(gh issue list --state open --search "\"$ISSUE_TITLE\" in:title" \
+            --json number --jq '.[0].number // empty')"
+          all="$(jq -s 'sort_by(.service)' findings/*.json)"
+          total="$(jq '[.[].critical | length] | add // 0' <<< "$all")"
+          echo "critical findings: $total"
+
+          if [ "$total" -eq 0 ]; then
+            if [ -n "$missing" ]; then
+              echo "::warning::no findings from: $missing; leaving the issue as it is"
+            elif [ -n "$existing" ]; then
+              gh issue close "$existing" --comment "No image in the stack has a critical CVE with a released fix ($RUN_URL). Closing automatically."
+            fi
+            exit 0
+          fi
+
+          {
+            echo "The daily image scan found **$total** critical CVEs with a released fix in the images \`docker-compose.stack.yml\` runs ([run]($RUN_URL))."
+            echo
+            echo "| Service | Built here | Critical | High | Medium |"
+            echo "|---|---|---|---|---|"
+            jq -r '.[] | "| `\(.service)` | \(if .built then "yes" else "no (upstream image)" end) | \(.counts.Critical // 0) | \(.counts.High // 0) | \(.counts.Medium // 0) |"' <<< "$all"
+            if [ -n "$missing" ]; then
+              echo
+              echo "Not scanned this run (the scan job failed): $(tr '\n' ' ' <<< "$missing")"
+            fi
+            echo
+            echo "### Critical"
+            echo
+            echo "| Service | CVE | Package | Installed | Fixed in | Path |"
+            echo "|---|---|---|---|---|---|"
+            jq -r '[.[] | .service as $s | .critical[] | . + {service: $s}] | .[:150][]
+              | "| `\(.service)` | \(.id) | `\(.package)` | \(.version) | \(.fixed) | `\(.path)` |"' <<< "$all"
+            echo
+            echo "An image built here is fixed here (base image, a package, or the dependency). An upstream image needs a newer upstream release: a Dependabot or convex-repin.yml PR, or a by-hand re-pin. A finding that does not apply is dismissed in the Security tab. Runbook: docs/beta-deploy.md § Image vulnerability scan."
+            echo
+            echo "_Filed automatically by \`.github/workflows/image-scan.yml\`._"
+          } > body.md
+
+          if [ -n "$existing" ]; then
+            gh issue edit "$existing" --body-file body.md
+            echo "updated issue #$existing"
+          else
+            gh issue create --title "$ISSUE_TITLE" --body-file body.md
+          fi

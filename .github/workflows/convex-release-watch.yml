@@ -18,12 +18,18 @@
 #
 # Two loud checks ride along: the pinned images can still be pulled, and the
 # Node the images run (docker/convex-node/Dockerfile) is not near end of life.
+#
+# And one for security fixes, which should not wait for the monthly re-pin:
+# Convex publishes its advisories on the upstream repository. One published
+# after the pinned release files (and keeps) a second issue until a re-pin
+# moves past it. convex-repin.yml's `release_tag` input re-pins at once.
 name: Convex release watch
 
 on:
   schedule:
-    # Mondays, just after Dependabot's 09:00 UTC run.
-    - cron: '15 9 * * 1'
+    # Daily, just after Dependabot's 09:00 UTC run, so a Convex security
+    # advisory is seen the day it is published.
+    - cron: '15 9 * * *'
   workflow_dispatch:
 
 permissions:
@@ -35,6 +41,7 @@ permissions:
 jobs:
   watch:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     env:
       GH_TOKEN: ${{ github.token }}
       UPSTREAM: convex/convex-backend
@@ -48,6 +55,8 @@ jobs:
       STALE_AFTER_DAYS: '49'
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       # Convex moved its images from ghcr.io/get-convex to ghcr.io/convex in Oct
       # 2026, and the old path began refusing anonymous pulls. Nothing noticed:
@@ -159,6 +168,57 @@ jobs:
             echo "updated issue #$existing"
           else
             gh issue create --title "$ISSUE_TITLE" --body-file body.md
+          fi
+
+      # An advisory published after the pinned release may describe a hole the
+      # pin still has (or one fixed earlier and disclosed later: the issue asks
+      # a person to read it). Closed once the pin is newer than every advisory.
+      # always(), so a stale-pin failure above never hides it.
+      - name: No Convex security advisory postdates the pinned release
+        if: always()
+        env:
+          ADVISORY_TITLE: 'Convex self-hosted: a security advisory postdates the pinned release'
+        run: |
+          set -euo pipefail
+          pinned="$(grep -oE 'ghcr\.io/convex/convex-backend:[0-9a-f]{40}' \
+            docker-compose.stack.yml | head -1 | cut -d: -f2)"
+          published="$(gh api --paginate "/repos/$UPSTREAM/releases?per_page=100" \
+            --jq ".[] | select(.tag_name | endswith(\"-${pinned:0:7}\")) | .published_at" | head -1)"
+          if [ -z "$published" ]; then
+            echo "::error::pinned sha ${pinned:0:7} matches no $UPSTREAM release"
+            exit 1
+          fi
+          gh api --paginate "/repos/$UPSTREAM/security-advisories?per_page=100&state=published" \
+            --jq ".[] | select(.published_at > \"$published\") | [.ghsa_id, .severity, .published_at[0:10], .summary, .html_url] | @tsv" \
+            > newer.tsv
+          echo "pinned release published $published; $(wc -l < newer.tsv) advisory(ies) published since"
+
+          existing="$(gh issue list --state open --search "\"$ADVISORY_TITLE\" in:title" \
+            --json number --jq '.[0].number // empty')"
+          if [ ! -s newer.tsv ]; then
+            if [ -n "$existing" ]; then
+              gh issue close "$existing" --comment "The pinned release (published $published) is newer than every $UPSTREAM security advisory. Closing automatically."
+            fi
+            exit 0
+          fi
+
+          {
+            echo "$UPSTREAM published security advisories after the release the stack pins (\`${pinned:0:7}\`, published ${published:0:10}):"
+            echo
+            echo "| Advisory | Severity | Published | Summary |"
+            echo "|---|---|---|---|"
+            awk -F'\t' '{ gsub(/\|/, "\\|", $4); printf "| [%s](%s) | %s | %s | %s |\n", $1, $5, $2, $3, $4 }' newer.tsv
+            echo
+            echo "Read each one: does it affect a self-hosted backend or dashboard (not only the CLI or local development), and is it fixed in a release newer than the pin? If so, re-pin now with \`gh workflow run convex-repin.yml -f release_tag=<release>\` instead of waiting for the first-Monday run. This closes by itself once the pin postdates every advisory."
+            echo
+            echo "_Filed automatically by \`.github/workflows/convex-release-watch.yml\`._"
+          } > advisory.md
+
+          if [ -n "$existing" ]; then
+            gh issue edit "$existing" --body-file advisory.md
+            echo "updated issue #$existing"
+          else
+            gh issue create --title "$ADVISORY_TITLE" --body-file advisory.md
           fi
 
       # The images run docker/convex-node/Dockerfile's Node. An end-of-life Node

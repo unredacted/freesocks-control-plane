@@ -247,6 +247,33 @@ updates:
       - dependency-name: node
         update-types: ['version-update:semver-major']
 
+  # --- CI tool images ---------------------------------------------------------
+  # docker/ci-tools/Dockerfile is never built: it holds the images the workflows
+  # and scripts `docker run` (actionlint, Grype, QEMU, the 2.x test panel), which
+  # read their ref from it. A `docker run` ref in a workflow is invisible to
+  # every ecosystem, so actionlint sat a year behind before it moved here.
+  - package-ecosystem: docker
+    directory: /docker/ci-tools
+    schedule:
+      interval: weekly
+      day: monday
+      time: '09:00'
+      timezone: Etc/UTC
+    cooldown:
+      default-days: 1
+    open-pull-requests-limit: 3
+    labels: [dependencies, ci]
+    commit-message:
+      prefix: chore(ci)
+    groups:
+      ci-tools:
+        patterns: ['*']
+    ignore:
+      # The legacy-panel job proves the provider's 2.x contract; 3.x is the
+      # test compose file's job.
+      - dependency-name: remnawave/backend
+        update-types: ['version-update:semver-major']
+
   # --- CI action pins -------------------------------------------------------
   - package-ecosystem: github-actions
     directory: /
