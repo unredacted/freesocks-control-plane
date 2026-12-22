@@ -45,20 +45,23 @@ A donated config is a `donatedConfigs` row and one backend user. It has **no `us
 `edgeRender.decideForSubject` takes a key without a subscription row.
 
 `convex/configDonations.ts` runs every ten minutes, after a change of settings and on "Check now",
-one run at a time per platform:
+one run at a time per platform. Each kind of work gets a share of the run, and a backend that stops
+answering is left alone for the rest of it, so its configs hold up nothing else:
 
-1. **Withdraw** what an admin, a lower number or a retiring node asked for: the platform's entry,
-   then the backend user. The user goes even when the platform does not answer; its entry is tried
-   again for more than a day.
-2. **Update links.** The platform keeps the link it was given and never fetches it again, so FCP
-   renders it again when the node's delivery changed (`edgeRender.epochFor`) and at least hourly, and
-   sends an update only when the link is a different one. Ten minutes is well inside the time an old
-   address keeps answering. When nothing can be rendered, the platform keeps the last link.
-3. **Check** hourly what the platform says about each config, and what its key used. A tier's changed
-   limits reach the keys here.
-4. **Plan** (`convex/lib/configDonations/plan.ts`, pure): make what is missing, on the emptiest
+1. **Plan** (`convex/lib/configDonations/plan.ts`, pure): make what is missing, on the emptiest
    allowed node first; withdraw what is too much, the least used first; replace a config that two
-   hourly checks found out of the pool, only as fast as the daily limit allows.
+   hourly checks found out of the pool, only as fast as the daily limit allows. First, so a lowered
+   number never waits behind other work.
+2. **Withdraw** what the plan, an admin or a retiring node asked for: the platform's entry, then the
+   backend user. The user goes even when the platform does not answer; its entry is tried again for
+   more than a day.
+3. **Update links.** The platform keeps the link it was given and never fetches it again, so FCP
+   renders it again when the node's delivery changed (`edgeRender.epochFor`) and at least hourly, and
+   sends an update only when the link is a different one. When nothing can be rendered, the platform
+   keeps the last link and FCP tries again after 5 to 30 minutes. Both are well inside the time an
+   old address keeps answering.
+4. **Check** hourly what each key used and what the platform says about each config, then plan again.
+   A tier's changed limits reach the keys here.
 5. **Make and send** the new ones.
 
 A config that is **out of traffic** keeps its place until its cap refills. Replacing it would hand

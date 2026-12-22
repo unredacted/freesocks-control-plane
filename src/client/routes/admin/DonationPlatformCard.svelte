@@ -74,6 +74,27 @@
   );
   const nodesChanged = $derived([...nodeIds].sort().join() !== [...platform.nodeIds].sort().join());
 
+  // The settings the form was last filled from. When they change elsewhere, a
+  // field the admin has not touched follows them, so Save never puts an old
+  // value back; one they are editing stays theirs.
+  let seen = init;
+  $effect.pre(() => {
+    const next = platform;
+    untrack(() => {
+      if (next === seen) return;
+      if (adsUrl === seen.adsUrl) adsUrl = next.adsUrl;
+      if (tierId === (seen.tierId ?? '')) tierId = next.tierId ?? '';
+      if (target === seen.target) target = next.target;
+      if (dailyLimit === seen.dailyLimit) dailyLimit = next.dailyLimit;
+      if (enabled === seen.enabled) enabled = next.enabled;
+      // The picks as edited, with what was added or taken off elsewhere since.
+      const gone = seen.nodeIds.filter((id) => !next.nodeIds.includes(id));
+      const added = next.nodeIds.filter((id) => !seen.nodeIds.includes(id));
+      nodeIds = [...new Set([...nodeIds.filter((id) => !gone.includes(id)), ...added])];
+      seen = next;
+    });
+  });
+
   const patch = $derived.by((): DonationSettingsPatch => {
     const out: DonationSettingsPatch = {};
     if (token.trim()) out.token = token.trim();

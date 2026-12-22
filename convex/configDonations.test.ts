@@ -203,10 +203,15 @@ async function world(
   panel.bodyFor = () =>
     [line(EDGE_A, `${FIXTURE_NODE}-relay-a`), line(DIRECT, 'node-two-reality')].join('\n');
   const { p: platform, handle } = fakePlatform();
-  const down = { panel: false };
+  const down = { panel: false, bodies: false };
   const stub = mockFetch(
-    routeFetch(handle, (c) => {
+    routeFetch(handle, async (c) => {
       if (down.panel) throw new Error('panel down');
+      // Every subscription read hangs for as long as the provider waits, then fails.
+      if (down.bodies && c.path.startsWith('/api/sub/')) {
+        await new Promise((r) => setTimeout(r, 8_000));
+        throw new Error('timed out');
+      }
       const res = panel.handle(c);
       // As the real panel: an update answers with the user.
       return c.method === 'PATCH' && c.path === '/api/users'
@@ -445,6 +450,79 @@ describe('keeping links working', () => {
     const patches = w.panel.writes.filter((x) => x.call.startsWith('PATCH /api/users'));
     expect(patches.at(-1)!.body).toMatchObject({ trafficLimitBytes: 20 * 1024 ** 3 });
     expect((await w.rows())[0]!.trafficLimitBytes).toBe(20 * 1024 ** 3);
+  });
+});
+
+describe('a backend that stops answering', () => {
+  /** 45 live configs, then every read of a body hangs and fails. */
+  async function stuck() {
+    const w = await world({ target: 45 });
+    await w.run();
+    expect((await w.rows()).filter((r) => r.state === 'live')).toHaveLength(45);
+    w.down.bodies = true;
+    vi.setSystemTime(Date.now() + HOUR);
+    return w;
+  }
+
+  test('a lowered number still takes effect in the next run', async () => {
+    const w = await stuck();
+    await w.save({ target: 1 });
+    await w.run();
+    expect((await w.rows()).filter((r) => r.state === 'live')).toHaveLength(1);
+    expect(w.panel.users).toHaveLength(1);
+    expect(w.platform.held).toHaveLength(1);
+  });
+
+  test('a node taken off the list still loses its configs, and health is still read', async () => {
+    const w = await stuck();
+    const before = (await w.view()).platforms[0]!.lastHealthAt;
+    await w.run();
+    expect((await w.view()).platforms[0]!.lastHealthAt).not.toBe(before);
+    await w.save({ nodeIds: [w.direct] });
+    await w.run();
+    const onNode = (await w.rows()).filter((r) => r.nodeIntentId === w.fronted);
+    expect(onNode.filter((r) => r.state === 'live')).toEqual([]);
+  });
+
+  test('a run ends: it does not ask itself to go again for the same configs', async () => {
+    const w = await stuck();
+    await w.run();
+    const p = await w.t.run((ctx) => ctx.db.query('donationPlatforms').first());
+    expect(p!.run).toBeUndefined();
+    const due = await w.t.query(internal.configDonations.liveToCheck, { platform: 'mahsaserver' });
+    expect(due).toEqual([]);
+    // They are looked at again soon, long before an old address goes away.
+    vi.setSystemTime(Date.now() + 30 * 60_000);
+    const later = await w.t.query(internal.configDonations.liveToCheck, {
+      platform: 'mahsaserver',
+    });
+    expect(later).toHaveLength(45);
+  });
+});
+
+describe('keys that are gone from the backend', () => {
+  test('one deleted by hand holds up only itself', async () => {
+    const w = await world({ target: 6 });
+    await w.run();
+    // The newest and the oldest two: whichever way the rows are walked, they come first.
+    const rows = await w.rows();
+    const gone = new Set([rows[0], rows[1], rows[4], rows[5]].map((r) => r!.backendShortId!));
+    const handle = w.panel.handle;
+    w.panel.handle = (c) =>
+      [...gone].some((id) => c.path === `/api/sub/${id}`)
+        ? jsonRes({ message: 'User not found' }, 404)
+        : handle(c);
+    w.panel.users = w.panel.users.filter((u) => !gone.has(u.shortUuid));
+    vi.setSystemTime(Date.now() + HOUR);
+    const since = Date.now();
+    await w.run();
+    await w.run();
+    for (const r of await w.rows()) {
+      const lost = gone.has(r.backendShortId!);
+      expect(r.problem).toBe(lost ? 'backend_unreachable' : undefined);
+      expect(r.renderedAt! >= since).toBe(!lost);
+      if (!lost) expect(r.usageAt! >= since).toBe(true);
+    }
   });
 });
 

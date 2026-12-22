@@ -1,6 +1,7 @@
 import { QueryClient } from '@tanstack/svelte-query';
 import { flushSync, tick, unmount } from 'svelte';
 import { afterEach, describe, expect, test, vi } from 'vitest';
+import { queryKeys } from '../../lib/queries';
 import { mountWithQuery } from '../../testing/mountWithQuery';
 import type { ConfigDonationsResponse } from '../../../shared/contracts/configDonations';
 import AdminConfigDonations from './AdminConfigDonations.svelte';
@@ -114,6 +115,7 @@ function base(): ConfigDonationsResponse {
 }
 
 let app: ReturnType<typeof mountWithQuery> | null = null;
+let client: QueryClient;
 async function settle() {
   for (let i = 0; i < 8; i++) {
     await new Promise((r) => setTimeout(r, 0));
@@ -123,11 +125,14 @@ async function settle() {
 }
 async function mount(v = base()) {
   view = v;
-  app = mountWithQuery(
-    new QueryClient({ defaultOptions: { queries: { retry: false } } }),
-    AdminConfigDonations,
-    {},
-  );
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  app = mountWithQuery(client, AdminConfigDonations, {});
+  await settle();
+}
+/** Someone else changed the settings, and the page's own refresh brings them in. */
+async function changedElsewhere(patch: Partial<ConfigDonationsResponse['platforms'][number]>) {
+  Object.assign(view.platforms[0]!, patch);
+  await client.invalidateQueries({ queryKey: queryKeys.adminConfigDonations });
   await settle();
 }
 afterEach(async () => {
@@ -224,6 +229,29 @@ describe('Config donations page', () => {
     expect(sent.map((s) => s.body)).toEqual([{ platform: 'mahsaserver', all: true }]);
     expect(document.querySelector<HTMLInputElement>('#cd-target')!.value).toBe('0');
     expect(button('Save').disabled).toBe(true);
+  });
+
+  test('a page left open does not put back what another admin changed', async () => {
+    await mount();
+    await changedElsewhere({ target: 0, enabled: false, nodeIds: [] });
+    expect(document.querySelector<HTMLInputElement>('#cd-target')!.value).toBe('0');
+    expect(button('Save').disabled).toBe(true);
+    await type('#cd-token', 'typed-token-1');
+    button('Save').click();
+    await settle();
+    expect(sent.map((s) => s.body)).toEqual([{ token: 'typed-token-1' }]);
+  });
+
+  test('an edit survives a refresh, without undoing a node removed meanwhile', async () => {
+    await mount();
+    await type('#cd-target', '10');
+    checkbox('node-two').click();
+    await settle();
+    // node-one was retired elsewhere.
+    await changedElsewhere({ nodeIds: [], dailyLimit: 9 });
+    button('Save').click();
+    await settle();
+    expect(sent.map((s) => s.body)).toEqual([{ target: 10, nodeIds: ['n2'] }]);
   });
 
   test('a token can be tried before it is saved', async () => {

@@ -68,6 +68,16 @@ const DAY = 24 * HOUR;
 
 /** How long a run may work, and how long it holds the platform if it dies. */
 const RUN_BUDGET_MS = 4 * MIN;
+/**
+ * The most of a run one kind of work may take. What is left over goes into the
+ * next round, so a backend that hangs on every call holds up its own configs
+ * and nothing else.
+ */
+const STAGE_SHARE_MS = RUN_BUDGET_MS / 4;
+/** Calls in a row without an answer before a run leaves a backend alone. */
+const BACKEND_SILENT_AFTER = 2;
+/** The longest a live config whose link could not be made waits for the next try. */
+const LIVE_RETRY_MAX_MS = 30 * MIN;
 const LEASE_MS = 9 * MIN;
 /** Health, traffic and a full render of every link, whatever the delivery token says. */
 const CHECK_EVERY_MS = HOUR;
@@ -550,7 +560,8 @@ export const liveToCheck = internalQuery({
       )
         out.push(row);
     }
-    return out;
+    // The longest without a fresh link first: a round cut short never skips the same ones.
+    return out.sort((a, b) => (a.renderedAt ?? 0) - (b.renderedAt ?? 0));
   },
 });
 
@@ -737,8 +748,13 @@ export const noteProblem = internalMutation({
     await ctx.db.patch(id, {
       problem,
       attempts,
-      // A live config is looked at every run: its old address may be going away.
-      retryAfter: row.state === 'live' ? undefined : Date.now() + backoffMs(attempts),
+      // A live one is tried again sooner: its old address may be going away.
+      // Never at once, or the same failures would fill every round.
+      retryAfter:
+        Date.now() +
+        (row.state === 'live'
+          ? Math.min(backoffMs(attempts) / 2, LIVE_RETRY_MAX_MS)
+          : backoffMs(attempts)),
       updatedAt: Date.now(),
     });
     return null;
@@ -906,6 +922,15 @@ export const usageToCheck = internalQuery({
           limits: moved ? limits : null,
         };
       });
+  },
+});
+
+/** What a key used could not be read: it waits its hour like the others. */
+export const noteUsageUnread = internalMutation({
+  args: { id: v.id('donatedConfigs') },
+  handler: async (ctx, { id }): Promise<null> => {
+    if (await ctx.db.get(id)) await ctx.db.patch(id, { usageAt: Date.now() });
+    return null;
   },
 });
 
@@ -1078,10 +1103,29 @@ class RemotePlatform {
   }
 }
 
+/** Whether a failed call still got an answer: an error status is one, about that key alone. */
+function wasAnswered(err: unknown): boolean {
+  if (err instanceof ConvexError) return true;
+  const meta = (err as { meta?: { status?: unknown } } | null)?.meta;
+  return typeof meta?.status === 'number';
+}
+
+/** Which backends stopped answering in this run: their other configs wait for the next one. */
+class BackendAnswers {
+  private readonly misses = new Map<string, number>();
+  silent(id: Id<'backendServers'>): boolean {
+    return (this.misses.get(id) ?? 0) >= BACKEND_SILENT_AFTER;
+  }
+  note(id: Id<'backendServers'>, answered: boolean): void {
+    this.misses.set(id, answered ? 0 : (this.misses.get(id) ?? 0) + 1);
+  }
+}
+
 interface Run {
   ctx: ActionCtx;
   platform: DonationPlatformId;
   remote: RemotePlatform;
+  backends: BackendAnswers;
   adsUrl: string;
   deadline: number;
 }
@@ -1108,6 +1152,8 @@ async function renderLink(run: Run, row: Row): Promise<Rendered> {
   if (!plan.ok) return plan;
   if (plan.decision.kind === 'unavailable') return { ok: false, problem: 'node_closed' };
   if (!row.backendShortId || !row.subscriptionUrl) return { ok: false, problem: 'issue_unknown' };
+  if (run.backends.silent(row.backendServerId))
+    return { ok: false, problem: 'backend_unreachable' };
   let body: string;
   try {
     const fetched = await fetchSubscriptionContentIn(ctx, {
@@ -1117,12 +1163,14 @@ async function renderLink(run: Run, row: Row): Promise<Rendered> {
       subscriptionUrl: row.subscriptionUrl,
       pinNode: plan.nodeName,
     });
+    run.backends.note(row.backendServerId, true);
     body = fetched.content;
     // The backend's stand-in for a key that serves nothing: its cap is used up.
     if (placeholderBody(body)) return { ok: false, problem: 'out_of_traffic' };
     // Another node's entries are not this config's, whatever they are.
     if (fetched.pinnedNode !== plan.nodeName) return { ok: false, problem: 'render_failed' };
-  } catch {
+  } catch (err) {
+    run.backends.note(row.backendServerId, wasAnswered(err));
     return { ok: false, problem: 'backend_unreachable' };
   }
   if (plan.decision.kind === 'render') {
@@ -1150,7 +1198,11 @@ const problem = (run: Run, row: Row, p: DonationProblem) =>
 
 /** Make the backend user, or find the one an attempt without an answer made. */
 async function issueOne(run: Run, row: Row): Promise<void> {
-  const { ctx } = run;
+  const { ctx, backends } = run;
+  if (backends.silent(row.backendServerId)) {
+    await problem(run, row, 'backend_unreachable');
+    return;
+  }
   if (row.issueStartedAt !== undefined) {
     try {
       const found = await ctx.runAction(internal.backends.findUserByUsername, {
@@ -1167,6 +1219,7 @@ async function issueOne(run: Run, row: Row): Promise<void> {
         return;
       }
     } catch {
+      backends.note(row.backendServerId, false);
       await problem(run, row, 'issue_unknown');
       return;
     }
@@ -1199,7 +1252,10 @@ async function issueOne(run: Run, row: Row): Promise<void> {
     // A typed refusal proves nothing was made; anything else may have landed.
     if (err instanceof ConvexError)
       await ctx.runMutation(internal.configDonations.markIssueRefused, { id: row._id });
-    else await problem(run, row, 'issue_unknown');
+    else {
+      backends.note(row.backendServerId, false);
+      await problem(run, row, 'issue_unknown');
+    }
     return;
   }
   await ctx.runMutation(internal.configDonations.markIssued, {
@@ -1327,7 +1383,7 @@ async function withdrawOne(run: Run, row: Row): Promise<void> {
   }
   // The key goes now whatever the platform said: that is what ends access.
   let backendGone = row.backendGone === true;
-  if (!backendGone) {
+  if (!backendGone && !run.backends.silent(row.backendServerId)) {
     try {
       let userId = row.backendUserId ?? null;
       if (!userId && row.issueStartedAt !== undefined)
@@ -1346,6 +1402,7 @@ async function withdrawOne(run: Run, row: Row): Promise<void> {
         });
       backendGone = true;
     } catch {
+      run.backends.note(row.backendServerId, false);
       console.warn('[configDonations] could not delete a donated key on its backend; will retry');
     }
   }
@@ -1364,15 +1421,26 @@ async function checkUsage(run: Run): Promise<void> {
     due,
     LANES,
     async ({ id, limits, ...key }) => {
-      if (limits)
-        await ctx.runAction(internal.backends.updateUser, {
-          ...key,
-          patch: {
-            trafficLimitBytes: limits.trafficLimitBytes,
-            trafficLimitStrategy: limits.trafficStrategy,
-          },
-        });
-      const state = await ctx.runAction(internal.backends.getUser, key);
+      if (run.backends.silent(key.backendServerId)) return;
+      let state;
+      try {
+        if (limits)
+          await ctx.runAction(internal.backends.updateUser, {
+            ...key,
+            patch: {
+              trafficLimitBytes: limits.trafficLimitBytes,
+              trafficLimitStrategy: limits.trafficStrategy,
+            },
+          });
+        state = await ctx.runAction(internal.backends.getUser, key);
+      } catch {
+        // Looked at again in an hour, so a key that keeps failing never keeps
+        // the others from their turn.
+        run.backends.note(key.backendServerId, false);
+        await ctx.runMutation(internal.configDonations.noteUsageUnread, { id });
+        return;
+      }
+      run.backends.note(key.backendServerId, true);
       await ctx.runMutation(internal.configDonations.recordUsage, {
         id,
         usedBytes: state.usedTrafficBytes,
@@ -1380,18 +1448,22 @@ async function checkUsage(run: Run): Promise<void> {
         ...(limits ? { limits } : {}),
       });
     },
-    run.deadline,
+    stageEnd(run),
   );
 }
 
-/** Each row in turn until time is up; whether any are left. */
+/** When the work starting now must stop. */
+const stageEnd = (run: Run) => Math.min(run.deadline, Date.now() + STAGE_SHARE_MS);
+
+/** Each row in turn until this work's share of the run is up; whether any are left. */
 async function eachDue(
   run: Run,
   rows: readonly Row[],
   work: (run: Run, row: Row) => Promise<void>,
 ): Promise<boolean> {
+  const end = stageEnd(run);
   for (const row of rows) {
-    if (Date.now() >= run.deadline) return true;
+    if (Date.now() >= end) return true;
     await work(run, row);
   }
   return false;
@@ -1403,6 +1475,15 @@ async function withdrawDue(run: Run): Promise<boolean> {
     states: ['withdrawing'],
   });
   return eachDue(run, rows, withdrawOne);
+}
+
+/** Write down what comes next, and take back what is no longer wanted. Whether any of that is left. */
+async function decideAndWithdraw(run: Run): Promise<boolean> {
+  await run.ctx.runMutation(internal.configDonations.applyPlan, {
+    platform: run.platform,
+    seeds: Array.from({ length: DONATION_MAX_DAILY }, () => randomHex(40)),
+  });
+  return withdrawDue(run);
 }
 
 /** One run for one platform. Returns whether work is left that could not wait for the next tick. */
@@ -1419,26 +1500,26 @@ async function runPlatform(ctx: ActionCtx, platform: DonationPlatformId): Promis
       platform,
       c.token ? DONATION_ADAPTERS[platform].client(c.token) : null,
     ),
+    backends: new BackendAnswers(),
     deadline: Date.now() + RUN_BUDGET_MS,
   };
-  // What an admin withdrew goes first, then links whose address moved.
-  if (await withdrawDue(run)) return true;
+  // What to keep is decided first: a lowered number or a node taken off the
+  // list must not wait behind work that may be stuck.
+  let more = await decideAndWithdraw(run);
   const live = await ctx.runQuery(internal.configDonations.liveToCheck, { platform });
-  if (await eachDue(run, live, syncOne)) return true;
+  more = (await eachDue(run, live, syncOne)) || more;
+  await checkUsage(run);
   if (c.healthDue) {
     const list = await run.remote.call((client): Promise<RemoteConfig[]> => client.list());
-    if (list.ok)
+    if (list.ok) {
       await ctx.runMutation(internal.configDonations.recordHealth, {
         platform,
         configs: list.value,
       });
+      // What the platform just said may call for replacements.
+      more = (await decideAndWithdraw(run)) || more;
+    }
   }
-  await checkUsage(run);
-  await ctx.runMutation(internal.configDonations.applyPlan, {
-    platform,
-    seeds: Array.from({ length: DONATION_MAX_DAILY }, () => randomHex(40)),
-  });
-  if (await withdrawDue(run)) return true;
   for (const [state, work] of [
     ['issuing', issueOne],
     ['submitting', submitOne],
@@ -1447,9 +1528,9 @@ async function runPlatform(ctx: ActionCtx, platform: DonationPlatformId): Promis
       platform,
       states: [state],
     });
-    if (await eachDue(run, rows, work)) return true;
+    more = (await eachDue(run, rows, work)) || more;
   }
-  return false;
+  return more;
 }
 
 async function claimAndRun(ctx: ActionCtx, platform: DonationPlatformId): Promise<void> {
