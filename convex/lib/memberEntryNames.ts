@@ -128,7 +128,7 @@ export function memberPlace(locationLabel: unknown): string | null {
  */
 export function instanceCountry(codes: readonly unknown[]): string | null {
   const known = new Set(codes.map(placeCountry).filter((c): c is string => c !== null));
-  return known.size === 1 ? [...known][0] : null;
+  return known.size === 1 ? ([...known][0] ?? null) : null;
 }
 
 /**
