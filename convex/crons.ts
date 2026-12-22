@@ -403,6 +403,12 @@ crons.daily(
   {},
 );
 
+// Config donations (convex/configDonations.ts): keep each platform's configs at
+// the number asked for and their links at a working address. Ten minutes is
+// well inside the shortest time an old address keeps answering (a blocked
+// one's two-hour drain). Does nothing until an admin sets a platform up.
+crons.interval('config-donations', { minutes: 10 }, internal.configDonations.cronRun, {});
+
 // The 24-hour check bars (convex/checkHistory.ts): a series nothing wrote to
 // for a day has nothing left to show.
 crons.daily(

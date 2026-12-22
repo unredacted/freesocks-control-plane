@@ -229,6 +229,11 @@ export const CRON_META: { name: string; everyMs: number; description: string }[]
       'Finding names: drive the top-sites sweep, check candidates, read certificate logs',
   },
   {
+    name: 'config-donations',
+    everyMs: 10 * MIN,
+    description: 'Config donations: top up, update, replace and withdraw donated configs',
+  },
+  {
     name: 'edge-networks',
     everyMs: 60 * MIN,
     description: 'Networks: read announced ranges once a day, learn each location’s network',

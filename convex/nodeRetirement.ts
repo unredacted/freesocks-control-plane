@@ -431,6 +431,15 @@ export const advance = internalAction({
         await stop('servers.credentials_pending');
         return null;
       }
+      // Donated configs of the node: taken off their platform and the backend by
+      // the donation job (convex/configDonations.ts), which is asked to run now.
+      const donated = await ctx.runMutation(internal.configDonations.withdrawForIntent, {
+        nodeIntentId: c.intent._id,
+      });
+      if (donated.outstanding > 0) {
+        await stop('servers.donations_pending');
+        return null;
+      }
       // 3. The node's own addresses. A write an attempt of the node sent
       //    before the retirement settles first: what it made is removed here
       //    and at the backend row.

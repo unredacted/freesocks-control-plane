@@ -26,6 +26,7 @@ import { CRON_META, cronStaleAfterMs, runWithCronOutcome } from './cronHeartbeat
 import { spendOf } from './edgePlans';
 import { atCap } from './lib/edges/pricing';
 import { isNodeToken, tokenLifetime } from '../src/shared/tokenLifetime';
+import { DONATION_LABELS, type DonationPlatformId } from '../src/shared/contracts/configDonations';
 import {
   ALERTS_KEYS,
   resolveAlertsConfig,
@@ -362,6 +363,20 @@ export const systemSignals = internalQuery({
           since: iso(hb.lastOkAt),
           path: adminPaths.dashboard(),
         });
+    }
+    // A donation platform that refuses its token: nothing is donated, updated or
+    // taken back there until an admin saves a new one.
+    for (const p of await ctx.db.query('donationPlatforms').collect()) {
+      if (p.pause?.code !== 'auth') continue;
+      out.push({
+        ...blank,
+        id: `config_donations_paused:${p.platform}`,
+        kind: 'config_donations_paused',
+        severity: 'warning',
+        facts: { platform: DONATION_LABELS[p.platform as DonationPlatformId] ?? p.platform },
+        since: null,
+        path: adminPaths.configDonations(),
+      });
     }
     // A token automation uses that ends soon, or that stopped with its maker
     // (src/shared/tokenLifetime.ts, the Tokens page's own rule). Only the

@@ -372,6 +372,7 @@ export const SEALED_ROUTES: Record<string, RoutePolicy> = {
   'POST /api/v1/admin/backend-servers/test-connection': SEAL_REQ,
   'POST /api/v1/admin/mirror-providers': SEAL_REQ,
   'POST /api/v1/admin/mirror-providers/test-connection': SEAL_REQ,
+  'POST /api/v1/admin/config-donations/test-connection': SEAL_REQ,
   'PATCH /api/v1/admin/billing/config': SEAL_REQ,
   // Operator alerts: the webhook URL, topic and token (both capabilities).
   'PATCH /api/v1/admin/alerts': SEAL_REQ,
@@ -390,6 +391,7 @@ export const SEALED_PREFIXES: { method: string; prefix: string; policy: RoutePol
   { method: 'PATCH', prefix: '/api/v1/admin/backend-servers/', policy: SEAL_REQ },
   { method: 'PUT', prefix: '/api/v1/admin/mirror-providers/by-name/', policy: SEAL_REQ },
   { method: 'PATCH', prefix: '/api/v1/admin/mirror-providers/', policy: SEAL_REQ },
+  { method: 'PATCH', prefix: '/api/v1/admin/config-donations/', policy: SEAL_REQ },
   // Member gift-code reveal (same secret class; the buyer polls this GET).
   { method: 'GET', prefix: '/api/v1/billing/order/', policy: REVEAL },
   // Admin -> Users: where a member connects from (cookie sessions only: required).
