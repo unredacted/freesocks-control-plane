@@ -31,7 +31,25 @@ const QS =
   'encryption=none&flow=xtls-rprx-vision&security=reality&sni=target.example&fp=chrome&pbk=PUBKEY&sid=abcd&type=tcp';
 const line = (address: string, remark: string) => `vless://${CRED}@${address}:443?${QS}#${remark}`;
 
-beforeEach(() => vi.useFakeTimers({ now: Date.UTC(2026, 0, 5, 12), shouldAdvanceTime: true }));
+/** The longest wait the job itself makes (a paced call, or a read that hangs). */
+const LONGEST_WAIT_MS = 10_000;
+
+/**
+ * The clock stands still but for the waits the code makes, and those take no
+ * real time: how far a run gets is the same on a slow machine as on a fast one.
+ */
+beforeEach(() => {
+  vi.useFakeTimers({ now: Date.UTC(2026, 0, 5, 12), toFake: ['Date'] });
+  const real = globalThis.setTimeout;
+  vi.stubGlobal('setTimeout', (fn: () => void, ms = 0) =>
+    ms > 0 && ms <= LONGEST_WAIT_MS
+      ? real(() => {
+          vi.setSystemTime(Date.now() + ms);
+          fn();
+        }, 0)
+      : real(fn, ms),
+  );
+});
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.useRealTimers();
@@ -231,18 +249,29 @@ async function world(
     dailyLimit: 50,
     enabled: true,
   });
+  // Saving settings asks for a run of its own, and a run cut short for another:
+  // wait for those, make one, and wait for what it asked for.
   const run = async () => {
-    let going = true;
-    const done = t
-      .action(internal.configDonations.run, { platform: 'mahsaserver' })
-      .finally(() => (going = false));
-    // The platform's pace is a second a call: skip the waits, no further.
-    while (going) await vi.advanceTimersByTimeAsync(250);
-    await done;
+    await runsDone(t);
+    await t.action(internal.configDonations.run, { platform: 'mahsaserver' });
+    await runsDone(t);
   };
   const rows = () => t.run((ctx) => ctx.db.query('donatedConfigs').collect());
   const view = () => t.query(internal.configDonations.view, {});
   return { t, fx, ...ids, adopt, panel, platform, down, stub, save, run, rows, view };
+}
+
+/** No run of the job is waiting or going. */
+async function runsDone(t: T) {
+  const busy = () =>
+    t.run(async (ctx) =>
+      (await ctx.db.system.query('_scheduled_functions').collect()).some(
+        (j) =>
+          j.name.startsWith('configDonations') &&
+          (j.state.kind === 'pending' || j.state.kind === 'inProgress'),
+      ),
+    );
+  while (await busy()) await new Promise((r) => setTimeout(r, 0));
 }
 
 const hostOf = (link: string) => new URL(link).hostname;
@@ -839,6 +868,8 @@ describe('the admin routes', () => {
 
   test('settings are saved and read back without the token; bad input is refused', async () => {
     const t = convexTest(schema, modules);
+    // Saving starts a run, which asks the platform what it holds.
+    mockFetch(routeFetch(fakePlatform().handle));
     const as = await bearer(t, ['admin:donations:read', 'admin:donations:write']);
     const saved = await as('PATCH', '/mahsaserver', {
       token: TOKEN,
@@ -854,17 +885,15 @@ describe('the admin routes', () => {
     expect((await as('PATCH', '/elsewhere', { target: 1 })).status).toBe(404);
     expect((await as('POST', '/withdraw', { platform: 'mahsaserver' })).status).toBe(400);
     expect((await as('POST', '/withdraw', { platform: 'mahsaserver', id: 'x' })).status).toBe(404);
+    await runsDone(t);
   });
 
   test('a token can be tried before it is saved', async () => {
     const w = await world({ target: 0 });
     const as = await bearer(w.t, ['admin:donations:write']);
     const attempt = async (token?: string) => {
-      const res = as('POST', '/test-connection', { platform: 'mahsaserver', token });
-      let going = true;
-      void res.finally(() => (going = false));
-      while (going) await vi.advanceTimersByTimeAsync(250);
-      return (await res).json();
+      const res = await as('POST', '/test-connection', { platform: 'mahsaserver', token });
+      return res.json();
     };
     expect(await attempt()).toEqual({ ok: true, total: 0, active: 0 });
     expect(await attempt('another-token')).toEqual({ ok: false, code: 'auth' });
