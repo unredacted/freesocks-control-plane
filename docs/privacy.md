@@ -814,6 +814,15 @@ What protects a Privacy-mode (`privacy-reality`) connection against a quantum co
   every REALITY entry. That is the extra layer above, not the connection. The FAQ answers it
   for every mode (`faq.q11`); the account page says nothing more, to keep it short.
 
+## 5e. Configs donated to outside platforms (off by default)
+
+An admin can have FCP give configs of its own to an outside platform (`docs/config-donations.md`).
+No member is part of it: such a key belongs to no account, and the platform is sent the link, its
+name and the donor's channel or site, nothing else. FCP learns how often a config was handed out and
+how much traffic it used, never who uses it. The link itself is not stored, only its hash. The people
+who use a donated config are covered by the platform's own privacy policy and by § 5 here, like
+anyone else on those nodes.
+
 ## 6. Analytics (optional self-hosted Umami origin)
 
 FCP can report **anonymous pageview counts** to an operator-run

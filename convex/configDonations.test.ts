@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { api as _api, internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import { upsertSettingRow } from './appSettings';
+import { sha256Hex } from './lib/crypto';
 import { createFakeBackend, type FakeBackend } from './lib/edges/testing/fakeBackend';
 import {
   FIXTURE_NODE,
@@ -705,5 +706,89 @@ describe('settings', () => {
     expect(await claim('two')).toBe(false);
     const p = await w.t.run((ctx) => ctx.db.query('donationPlatforms').first());
     expect((p as Doc<'donationPlatforms'>).run).toMatchObject({ id: 'one', again: true });
+  });
+});
+
+describe('the admin routes', () => {
+  const PATH = '/api/v1/admin/config-donations';
+  async function bearer(t: T, scopes: string[]) {
+    const plain = `fsv1_${scopes.join('.')}`;
+    const tokenHash = await sha256Hex(plain);
+    await t.run(async (ctx) => {
+      const admin = await ctx.db.insert('adminUsers', {
+        username: 'a',
+        displayName: 'A',
+        isActive: true,
+        updatedAt: Date.now(),
+      });
+      await ctx.db.insert('apiTokens', {
+        name: 't',
+        tokenHash,
+        tokenPrefix: plain.slice(0, 12),
+        createdByAdminId: admin,
+        scopes,
+        subjectType: 'service',
+        updatedAt: Date.now(),
+      });
+    });
+    return (method: string, path: string, body?: unknown) =>
+      t.fetch(PATH + path, {
+        method,
+        headers: { authorization: `Bearer ${plain}`, 'content-type': 'application/json' },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      });
+  }
+  const WRITES: [string, string, unknown][] = [
+    ['PATCH', '/mahsaserver', { target: 1 }],
+    ['POST', '/test-connection', { platform: 'mahsaserver' }],
+    ['POST', '/check-now', { platform: 'mahsaserver' }],
+    ['POST', '/withdraw', { platform: 'mahsaserver', all: true }],
+  ];
+
+  test('its own scopes only: neither settings, servers nor reading can hand out a config', async () => {
+    const t = convexTest(schema, modules);
+    const other = await bearer(t, [
+      'admin:settings:write',
+      'admin:servers:write',
+      'admin:servers:manage',
+      'admin:donations:read',
+    ]);
+    expect((await other('GET', '')).status).toBe(200);
+    for (const [method, path, body] of WRITES)
+      expect((await other(method, path, body)).status, path).toBe(401);
+    expect((await t.fetch(PATH, { method: 'GET' })).status).toBe(401);
+  });
+
+  test('settings are saved and read back without the token; bad input is refused', async () => {
+    const t = convexTest(schema, modules);
+    const as = await bearer(t, ['admin:donations:read', 'admin:donations:write']);
+    const saved = await as('PATCH', '/mahsaserver', {
+      token: TOKEN,
+      adsUrl: 't.me/name',
+      target: 3,
+    });
+    expect([saved.status, await saved.json()]).toEqual([200, { ok: true }]);
+    const read = await (await as('GET', '')).text();
+    expect(read).not.toContain(TOKEN);
+    expect(JSON.parse(read).platforms[0]).toMatchObject({ tokenSet: true, target: 3 });
+    expect((await as('PATCH', '/mahsaserver', { target: 9999 })).status).toBe(400);
+    expect((await as('PATCH', '/mahsaserver', { enabled: true })).status).toBe(400);
+    expect((await as('PATCH', '/elsewhere', { target: 1 })).status).toBe(404);
+    expect((await as('POST', '/withdraw', { platform: 'mahsaserver' })).status).toBe(400);
+    expect((await as('POST', '/withdraw', { platform: 'mahsaserver', id: 'x' })).status).toBe(404);
+  });
+
+  test('a token can be tried before it is saved', async () => {
+    const w = await world({ target: 0 });
+    const as = await bearer(w.t, ['admin:donations:write']);
+    const attempt = async (token?: string) => {
+      const res = as('POST', '/test-connection', { platform: 'mahsaserver', token });
+      let going = true;
+      void res.finally(() => (going = false));
+      while (going) await vi.advanceTimersByTimeAsync(250);
+      return (await res).json();
+    };
+    expect(await attempt()).toEqual({ ok: true, total: 0, active: 0 });
+    expect(await attempt('another-token')).toEqual({ ok: false, code: 'auth' });
   });
 });

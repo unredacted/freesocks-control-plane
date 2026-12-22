@@ -608,6 +608,11 @@ report new issues via [`SECURITY.md`](../SECURITY.md).)
   mirror requests, sealed only; docs/privacy.md). **`docs/mirrors.md`** is the full description.
   See `docs/threat-model-cdn-blinding.md` for the deliberate availability-vs-confidentiality trade.
   **Dormant** (no providers configured yet).
+- **Config donations** (`convex/configDonations.ts`, `convex/lib/configDonations/`, Admin →
+  Services → Config donations): FCP makes keys under a tier the admin picks and gives them to an
+  outside platform (MahsaServer first), keeps a set number live, updates their links, replaces dead
+  ones and withdraws them. **Dormant** until an admin sets a platform up. Donated keys have no
+  `users` / `subscriptions` row on purpose. **`docs/config-donations.md`** is the full description.
 - **Automated backups** (A3, `docker/backup.sh` + the `backup` compose service): scheduled
   `pg_dump` shipped offsite to S3-compatible storage. **Live when `BACKUP_S3_*` is set** (else
   local-only with a loud warning).

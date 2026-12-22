@@ -48,6 +48,7 @@ import {
   TierAdmin,
   UserAdmin,
 } from '../../shared/contracts/admin';
+import { ConfigDonationsResponse } from '../../shared/contracts/configDonations';
 import { ListTokensResponse } from '../../shared/contracts/tokens';
 import { AdminAuthStatus } from '../../shared/contracts/auth';
 import { RateLimitListResponse } from '../../shared/contracts/rateLimits';
@@ -93,6 +94,7 @@ export const queryKeys = {
   adminConnectionModes: ['admin', 'connection-modes'] as const,
   adminMirrorProviders: ['admin', 'mirror-providers'] as const,
   adminMirrorSync: ['admin', 'mirror-sync'] as const,
+  adminConfigDonations: ['admin', 'config-donations'] as const,
   adminClients: ['admin', 'clients'] as const,
   adminClientGuidance: ['admin', 'client-guidance'] as const,
   adminRateLimits: ['admin', 'rate-limits'] as const,
@@ -798,6 +800,20 @@ export const adminMirrorProvidersQuery = () =>
       return result.providers;
     },
     staleTime: 30_000,
+  }));
+
+/** Keys given to outside platforms. Read again sooner while one is on its way in or out. */
+export const adminConfigDonationsQuery = () =>
+  createQuery(() => ({
+    queryKey: queryKeys.adminConfigDonations,
+    queryFn: () => apiClient.get('/api/v1/admin/config-donations', ConfigDonationsResponse),
+    staleTime: 10_000,
+    refetchInterval: (q) =>
+      q.state.data?.configs.some(
+        (c) => c.state === 'issuing' || c.state === 'submitting' || c.state === 'withdrawing',
+      )
+        ? 10_000
+        : 60_000,
   }));
 
 /** Recommended client apps (the CMS "set up your app" catalog) for AdminClients. */
