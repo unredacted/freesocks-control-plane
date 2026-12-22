@@ -80,7 +80,8 @@ Most of the work is in the delivery path, which today assumes one node per body.
 - FCP never serves Xray JSON (`remnawaveUserAgent.ts:13`), so there is no Xray balancer
   path. Not proposed here.
 - Panel templates hold only a plain `select` group (`lib/backend/subscriptionTemplates/*`).
-- Entry names never carry the mode. L7 shows "via CDN n", L4 shows "via <place>". REALITY
+- (Before 2026-12-22; an Automatic key's names carry the method now, docs/edges.md "Names in
+  apps".) Entry names never carry the mode. L7 shows "via CDN n", L4 shows "via <place>". REALITY
   and XHTTP behind the same L4 edge could share a name, so Auto needs a short method tag
   there.
 

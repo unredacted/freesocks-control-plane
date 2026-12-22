@@ -1441,6 +1441,12 @@ describe.skipIf(!ENABLED)(
     describe('Automatic: WebSocket, REALITY and XHTTP in one key', () => {
       const MODES = ['ws', 'reality', 'xhttpReality'] as const;
       type ModeNode = (typeof MODES)[number];
+      /** The method an entry's name says, by the node it leads to. */
+      const METHOD_NAME: Record<ModeNode, RegExp> = {
+        ws: / · WebSocket( · Encrypted)?$/,
+        reality: / · REALITY$/,
+        xhttpReality: / · XHTTP$/,
+      };
       let token: string;
       /** Per mode, every published edge a member may be handed. */
       const edges = {} as Record<ModeNode, string[]>;
@@ -1546,6 +1552,8 @@ describe.skipIf(!ENABLED)(
         expect([...new Set(order)]).toEqual([...MODES]);
         const names = links.map((l) => decodeURIComponent(l.hash));
         expect(new Set(names).size, 'two links share a name').toBe(names.length);
+        // Each name says its method, and it is the one the link really dials.
+        names.forEach((n, i) => expect(n).toMatch(METHOD_NAME[order[i]!]));
         for (const l of links) {
           // Only the plain entries: this harness imports no VLESS Encryption link.
           if ((l.searchParams.get('encryption') ?? 'none') !== 'none') continue;
@@ -1563,6 +1571,7 @@ describe.skipIf(!ENABLED)(
         expect(new Set(entries.map((e) => modeOfServer(e.server)))).toEqual(new Set(MODES));
         for (const e of entries.filter((x) => modeOfServer(x.server) === 'xhttpReality'))
           expect(transportOf(e.raw)).toBe('xhttp');
+        for (const e of entries) expect(e.name).toMatch(METHOD_NAME[modeOfServer(e.server)!]);
         const top = (YAML.parse(body) as { 'proxy-groups': Array<Record<string, unknown>> })[
           'proxy-groups'
         ].find((g) => g.name === AUTO_GROUP_NAME)!;
@@ -1602,6 +1611,7 @@ describe.skipIf(!ENABLED)(
         expect(new Set(entries.map((e) => modeOfServer(e.server)))).toEqual(
           new Set(['ws', 'reality']),
         );
+        for (const e of entries) expect(e.name).toMatch(METHOD_NAME[modeOfServer(e.server)!]);
         expect(body).not.toMatch(/xhttp/i);
         const top = (
           JSON.parse(body) as { outbounds: Array<Record<string, unknown>> }

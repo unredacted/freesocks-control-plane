@@ -41,7 +41,7 @@ import { resolveClientIp, resolveCountry } from './http';
 import { memberWhere, nextGuess, steeringCountry, type CountryFields } from './memberCountry';
 import { relabelMemberEntries, type EntryNaming } from './memberEntryNames';
 import { placeholderBody } from './nodePinning';
-import { mergeBundleBodies } from './bundleMerge';
+import { mergeBundleBodies, nameSlices } from './bundleMerge';
 import { bundleCacheToken } from './bundleDelivery';
 import { isOwnExit } from './ownExits';
 import {
@@ -321,6 +321,8 @@ export interface RenderSnapshot {
   backupTwin?: 'fallback' | 'only' | 'plain';
   /** How the body named its encrypted entries (renderPipeline.ts `RenderSnapshot.twinNames`). */
   twinNames?: 'tagged';
+  /** The connection method in the entries' names (a bundle key's body, lib/bundleMerge.ts `nameSlices`). */
+  method?: string;
   /**
    * The member's STORED country the body was shaped for (names, and edges when
    * steered); never a transient reading (docs/privacy.md).
@@ -623,7 +625,9 @@ export async function deliverBody(
       noticeOf,
     });
     if (placed.kind !== 'placed') return placed;
-    parts = [placed];
+    // A bundle key with a node for one mode only is still named like one.
+    const only = passthrough ? undefined : fetched.slices?.[0]?.mode;
+    parts = [only === undefined ? placed : { ...placed, mode: only }];
   } else {
     // A slice that cannot be served here (its place refuses, or this app gets
     // no entry of that mode) leaves the body quietly; the others still go out.
@@ -656,10 +660,21 @@ export async function deliverBody(
   // The parts the served body really holds: every part of a merged body, the
   // main one alone where the format is not merged yet (lib/bundleMerge.ts).
   // Only those count below (proof expiry, withheld notes, exposures).
-  const merged =
-    parts.length === 1
-      ? { content: main.content, merged: true }
-      : mergeBundleBodies(parts.map((x) => ({ mode: x.mode!, content: x.content })));
+  // Member-facing names (docs/privacy.md), read once: a bundle key's parts take
+  // them before the merge, with the method in each entry's name (also when one
+  // part is left, so a name does not change as the others come and go).
+  const naming = await ctx.runQuery(internal.subscriptions.entryNamingFor, {
+    backendServerId: sub.backendServerId ?? undefined,
+  });
+  const bundled = parts.every((x) => x.mode !== undefined)
+    ? nameSlices(
+        parts.map((x) => ({ mode: x.mode!, content: x.content })),
+        naming,
+      )
+    : null;
+  const merged = bundled
+    ? mergeBundleBodies(bundled.slices)
+    : { content: main.content, merged: true };
   const served = merged.merged ? parts : [main];
   let content = merged.content;
   // A bundle body is checked once more against every part's origin and node
@@ -687,9 +702,6 @@ export async function deliverBody(
   // node and server name gets a neutral label; a Mihomo REALITY entry asks for
   // the key share. Last, because pinning and the edge render both read those
   // names.
-  const naming = await ctx.runQuery(internal.subscriptions.entryNamingFor, {
-    backendServerId: sub.backendServerId ?? undefined,
-  });
   content = finishMemberBody(content, naming, input.ua);
   // The earliest proof expiry among every part's fronts.
   const expiries = served.map((x) => x.validUntil).filter((x): x is number => x !== null);
@@ -714,7 +726,8 @@ export async function deliverBody(
       : main.relay,
     renderedEpoch: main.renderedEpoch,
     validUntil,
-    render: main.render,
+    render:
+      main.render && bundled?.method ? { ...main.render, method: bundled.method } : main.render,
     location: main.location,
     // A bundle key's body short of a mode (its node refused it, or this
     // format is not merged) is not cached: its key would not tell when the

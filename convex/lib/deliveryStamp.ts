@@ -26,6 +26,7 @@ export function sameSnapshot(a: Omit<Snapshot, 'at'> | undefined, b: GivenSnapsh
     a.primaryTwin === b.primaryTwin &&
     a.backupTwin === b.backupTwin &&
     a.twinNames === b.twinNames &&
+    a.method === b.method &&
     a.country === b.country &&
     a.primaryTier === b.primaryTier &&
     a.backupTier === b.backupTier &&

@@ -1011,6 +1011,10 @@ export default defineSchema({
         // encrypted entry = the earlier naming (the encrypted one under the
         // name, the plain one `… · Old apps`); the member view follows it.
         twinNames: v.optional(v.literal('tagged')),
+        // The connection method the entries' names carry (`… · WebSocket`): a
+        // bundle key's body only ("Automatic"). Absent = names without one,
+        // as every body before 2026-12-22 had; the member view follows it.
+        method: v.optional(v.string()),
         // The member's STORED country the body was shaped for (never a
         // transient reading), and, when their edges were ordered by it, the
         // tier each endpoint came from there (0 proven, 1 not known, 2 blocked).

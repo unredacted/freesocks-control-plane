@@ -42,7 +42,7 @@ import {
   noteWithheldEntries,
   type WithheldNote,
 } from './lib/subscriptionDelivery';
-import { mergeBundleBodies } from './lib/bundleMerge';
+import { mergeBundleBodies, nameSlices } from './lib/bundleMerge';
 import type { Id } from './_generated/dataModel';
 import type { BackendId } from './lib/backendIds';
 import { appNoticeBody, appNoticeFor, type AppNotice } from './lib/appNotice';
@@ -174,7 +174,16 @@ async function renderMirrorSlices(
     parts.push({ mode: slice.mode, out });
   }
   if (parts.length === 0) return first!;
-  const merged = mergeBundleBodies(parts.map((p) => ({ mode: p.mode, content: p.out.content })));
+  // Named per part before the merge, like the main link's (lib/bundleMerge.ts).
+  const naming = await ctx.runQuery(internal.subscriptions.entryNamingFor, {
+    backendServerId: sub.backendServerId ?? undefined,
+  });
+  const merged = mergeBundleBodies(
+    nameSlices(
+      parts.map((p) => ({ mode: p.mode, content: p.out.content })),
+      naming,
+    ).slices,
+  );
   const used = merged.merged ? parts : parts.slice(0, 1);
   const lead = used[0]!.out;
   if (bodyMentionsAny(merged.content, guards))

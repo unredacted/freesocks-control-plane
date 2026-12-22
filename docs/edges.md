@@ -1420,6 +1420,7 @@ place leading edge entries (`… via …`) on 2026-11-05.
 🇨🇦 Example Port via CDN 1                      a CDN front (L7), numbered; never the CDN's name
 🇨🇦 Example Port via Example Town · Domain #2   a further server name (auto groups only)
 🇨🇦 Example Port via CDN 1 · Encrypted          the same connection with VLESS Encryption inside it
+🇨🇦 Example Port via CDN 1 · WebSocket          an Automatic key's entry: its method (· REALITY, · XHTTP)
 ```
 
 - **Where the traffic leaves comes first.** Every name leads with the NODE's place and flag (the
@@ -1446,8 +1447,14 @@ place leading edge entries (`… via …`) on 2026-11-05.
   itself. The encrypted entry still comes first: an ordered auto group, and an app that takes
   the first entry, try it before the plain one. Where the encrypted entry is handed out alone
   (rule `only`), it has the connection's name: a server picked by hand moves onto it.
-- **No transport in a name.** Every body is one connection mode, and the mode is the title apps
-  show (below). `via` is English in every locale: a translated word would sit between two
+- **The method, for Automatic keys only.** The body of a key that combines several modes
+  (docs/auto-mode-design.md) names the method in every entry, before `· Encrypted`
+  (`… via CDN 1 · WebSocket · Encrypted`), so a member or support can tell which one is in use
+  (owner, 2026-12-22). Each mode's part takes its member-facing names first, then the method,
+  then the parts are merged (`lib/bundleMerge.ts` `nameSlices`): an entry named after its node is
+  recognised only under the backend's own name. The report dialog and the account page follow the
+  body the app holds (`lastRender.method`). Any other body is one connection mode, and the mode is
+  the title apps show (below), so its names carry no transport. `via` is English in every locale: a translated word would sit between two
   left-to-right place names and scramble their order in right-to-left apps, and an arrow points
   the wrong way there.
 - **Length.** `🇨🇦 Example Port via Example Town · Domain` runs to about 40 characters, and phone
@@ -9542,6 +9549,12 @@ under the earlier names (the encrypted entry under the connection's name, the pl
 `… · Old apps`), and the member view lists that body's entries under those names until the
 member's app fetches again. No migration and no epoch bump. The same rollback strip
 (`edgeRender:clearEntryFactsForRollback`) removes it.
+
+**The method in Automatic keys' names** (§ "Names in apps") adds one more optional field,
+`subscriptions.lastRender.method`, written with an Automatic key's snapshot. No migration and no
+epoch bump: each app shows the new names from its next fetch. An app in which a member had picked
+one entry by hand may fall back to its automatic group once, as that name is gone. The same
+rollback strip (`edgeRender:clearEntryFactsForRollback`) removes the field.
 
 **A held block alerts** adds one optional field (`relays.suspicion.heldBack`), written by the
 detector, and one alert-worthy case (§ "Operator alerts"): one deploy, no migration, no env
