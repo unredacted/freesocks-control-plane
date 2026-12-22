@@ -201,6 +201,18 @@ the origin through the second mode; with every mode dead, nothing passes. Each e
 groups against a plain URL on the test origin (`docker/compat/origin.mjs`, port 8080), as the
 sandbox has no Internet.
 
+The edge-connection suite's **Automatic: WebSocket, REALITY and XHTTP in one key**
+(`tests/edge-connection/member.integration.test.ts`) runs all three modes as shipped, on real
+nodes behind edges: every share link connects through its own node; Mihomo takes over in order
+(WebSocket, REALITY, XHTTP) when the client's packets to a mode's edges are dropped; sing-box
+gets no XHTTP entry and switches between the other two; with every mode blocked, nothing passes.
+
+**How soon an app moves on.** An app started while a mode is blocked picks a working one within
+seconds. When a mode is cut while the app is connected, Mihomo re-checks early only after five
+failed connections within five seconds, which an app in use reaches at once; with next to no
+traffic it waits for the group's next check (`interval`, 300 s). sing-box moves on at its own
+next check (`interval`, 3 min).
+
 ## Apps too old to connect
 
 Every FreeSocks mode is VLESS. Apps on the original Clash core (Clash for Windows, ClashX, the original Clash for Android; User-Agents `clash`, `Clash/<ver>`, `ClashX/…`, `ClashforWindows/…`) have no VLESS, so the panel serves them its legacy CLASH template with no proxy, and the legacy core refuses to load it (an empty select group: "`use` or `proxies` missing"). FCP answers those apps the **app notice** instead (`docs/edges.md` § "Apps that get no connection"): a config of the same format whose only entries say the app is too old and which apps to install, and the member's account page says so for 7 days. A sing-box app at a node that serves only XHTTP gets the same kind of notice ("can't use this connection mode"). Old cores are not given another protocol: they are unmaintained since 2023.

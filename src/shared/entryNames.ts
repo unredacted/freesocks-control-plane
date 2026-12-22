@@ -27,6 +27,9 @@
  *                                              (docs/backends.md "VLESS Encryption"); handed out alone,
  *                                              the encrypted entry has the name
  *
+ *   … · WebSocket / · REALITY / · XHTTP        the connection method, in the body of a key that combines
+ *                                              several ("Automatic") only; before `· Encrypted`
+ *
  * The place and flag that lead are the NODE's (where the traffic leaves: the
  * exit), the same place its direct entries read, so one node never has two
  * names; the front's own country shows no flag (its place name says where it
@@ -64,6 +67,19 @@ export const ENCRYPTED_TAG = 'Encrypted';
 /** The name of a connection's encrypted entry. */
 export function encryptedName(name: string): string {
   return `${name}${ENTRY_NAME_SEP}${ENCRYPTED_TAG}`;
+}
+
+/**
+ * A connection's name with its method (`… via CDN 1 · WebSocket`), for the body
+ * of a key that combines several methods. An encrypted entry keeps its tag
+ * last (`… via CDN 1 · WebSocket · Encrypted`), so it still reads as the
+ * method's plain name plus that tag.
+ */
+export function methodName(name: string, method: string): string {
+  const tag = `${ENTRY_NAME_SEP}${ENCRYPTED_TAG}`;
+  return name.endsWith(tag)
+    ? encryptedName(`${name.slice(0, -tag.length)}${ENTRY_NAME_SEP}${method}`)
+    : `${name}${ENTRY_NAME_SEP}${method}`;
 }
 
 /** The forms one address can take in a body. */

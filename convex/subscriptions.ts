@@ -422,6 +422,7 @@ export const renderSnapshotValidator = v.object({
   primaryTwin: v.optional(v.union(v.literal('fallback'), v.literal('only'), v.literal('plain'))),
   backupTwin: v.optional(v.union(v.literal('fallback'), v.literal('only'), v.literal('plain'))),
   twinNames: v.optional(v.literal('tagged')),
+  method: v.optional(v.string()),
   country: v.optional(v.string()),
   primaryTier: v.optional(v.number()),
   backupTier: v.optional(v.number()),

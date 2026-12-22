@@ -691,7 +691,8 @@ included, so what it names is part of the posture.
   § "Names in apps"): the node's place is that same location label, never more than the
   location picker and /status show (an instance with no label leaves it out), a location's
   place name is one an operator typed for members, never the provider's region name, and a
-  CDN front is never named after its CDN. The machine's own host name never reaches a member at all: it is
+  CDN front is never named after its CDN. An Automatic key's entries also say their method
+  (`· WebSocket`, `· REALITY`, `· XHTTP`), which each entry's own settings show anyway. The machine's own host name never reaches a member at all: it is
   operator-only (`docs/servers.md` § "Node registration (contract v2)").
 - **No backend product name.** The backend's subscription templates
   (`convex/lib/backend/subscriptionTemplates/`) hold a selector group named after the

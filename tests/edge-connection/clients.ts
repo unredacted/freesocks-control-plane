@@ -287,11 +287,11 @@ export function sandboxServed(
   body: string,
   pick: string,
   /**
-   * For a run left to one of the body's own Mihomo groups:
+   * For a run left to one of the body's own groups:
    *  - `groupTestUrl`: where the groups' health checks go. The body names a
    *    page on the public internet, which this network does not have; the
    *    stack's own page stands in, like its resolver does for DNS.
-   *  - `log`: the engine's log level (`info` logs which proxy carried each
+   *  - `log`: Mihomo's log level (`info` logs which proxy carried each
    *    connection).
    * The proxies and each group's type, members and order stay FCP's.
    */
@@ -310,6 +310,10 @@ export function sandboxServed(
         ['local', 'udp', 'tcp', 'tls', 'https', 'quic', 'h3'].includes(s.type)
           ? { type: 'udp', tag: s.tag, server: SANDBOX_DNS }
           : s,
+      );
+    if (opts.groupTestUrl)
+      c.outbounds = c.outbounds.map((o: { type: string }) =>
+        o.type === 'urltest' ? { ...o, url: opts.groupTestUrl } : o,
       );
     c.route = { ...(c.route ?? {}), final: pick };
     return { config: JSON.stringify(c), port: Number(mixed.listen_port) };

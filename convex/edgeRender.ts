@@ -19,7 +19,7 @@ import { verificationListenersOf } from './lib/edges/verificationContext';
 import { withheldNoteOf } from './lib/edges/withheldNotes';
 import { twinRemarksOf } from './lib/edges/listenerEncryption';
 import { servableEdges } from './lib/backend/nodeTwin';
-import { ENTRY_NAME_SEP, encryptedName } from '../src/shared/entryNames';
+import { ENTRY_NAME_SEP, encryptedName, methodName } from '../src/shared/entryNames';
 import { capEncryptionRule } from '../src/shared/encryptionRule';
 import { v } from 'convex/values';
 import { internalAction, internalMutation, internalQuery } from './_generated/server';
@@ -939,7 +939,21 @@ export const memberView = internalQuery({
           entry: 'plain' as const,
         })),
     ];
-    return { refreshSuggested, known: true, connections };
+    // A bundle key's body has the method in every name (the snapshot says
+    // which: absent on a body made before the names carried it).
+    const method = snap.method;
+    return {
+      refreshSuggested,
+      known: true,
+      connections:
+        method === undefined
+          ? connections
+          : connections.map((c) => ({
+              ...c,
+              label: methodName(c.label, method),
+              base: methodName(c.base, method),
+            })),
+    };
   },
 });
 
@@ -988,7 +1002,7 @@ export const clearSnapshotAutoGroupForRollback = internalAction({
 
 // --- rollback: which entries an address was handed out as ------------------------------------------
 
-/** One page of the rollback strip: render snapshots lose `primaryTwin` / `backupTwin` / `twinNames`. */
+/** One page of the rollback strip: render snapshots lose `primaryTwin` / `backupTwin` / `twinNames` / `method`. */
 export const stripSnapshotTwinPage = internalMutation({
   args: { cursor: v.union(v.string(), v.null()) },
   handler: async (ctx, { cursor }) => {
@@ -1002,13 +1016,15 @@ export const stripSnapshotTwinPage = internalMutation({
         !snap ||
         (snap.primaryTwin === undefined &&
           snap.backupTwin === undefined &&
-          snap.twinNames === undefined)
+          snap.twinNames === undefined &&
+          snap.method === undefined)
       )
         continue;
-      const { primaryTwin, backupTwin, twinNames, ...rest } = snap;
+      const { primaryTwin, backupTwin, twinNames, method, ...rest } = snap;
       void primaryTwin;
       void backupTwin;
       void twinNames;
+      void method;
       await ctx.db.patch(s._id, { lastRender: rest });
       stripped++;
     }

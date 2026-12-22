@@ -29,6 +29,7 @@ import {
 import YAML from 'yaml';
 import { AUTO_GROUP_NAME } from '../src/shared/entryNames';
 import { mergeBundleBodies } from './lib/bundleMerge';
+import { entryNamesOf } from './lib/memberEntryNames';
 import { __setS3SendForTests, type S3Op } from './storage';
 import { pinBundleSlices } from './lib/nodePinning';
 import { bundleModesOf, bundleUnavailableOf } from './lib/bundleDelivery';
@@ -478,6 +479,43 @@ describe('the fronted route for a bundle key', () => {
     const fetches = panel.fetches;
     expect((await get(t, 'v2rayNG/1.9.0')).status).toBe(200);
     expect(panel.fetches).toBe(fetches);
+  });
+
+  test('every entry names its method in every format, and the account view names them alike', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        async (_input: string | URL, init?: RequestInit) =>
+          new Response(bodyByUa(init), { status: 200, headers: { 'content-type': 'text/plain' } }),
+      ),
+    );
+    const { t, subId } = await seed();
+    for (const ua of ['v2rayNG/1.9.0', 'clash-verge/v1.7.0', 'SFA/1.14.0 (sing-box 1.14.0)']) {
+      const res = await get(t, ua);
+      expect(res.status).toBe(200);
+      const body = await res.text();
+      const { entries } = entryNamesOf(body);
+      expect(entries.length).toBeGreaterThan(1);
+      const methods = entries.map((e) => /^.+ · (WebSocket|REALITY)$/.exec(e)?.[1]);
+      expect({ ua, methods: [...new Set(methods)] }).toEqual({
+        ua,
+        methods: ['WebSocket', 'REALITY'],
+      });
+      expect(textOf(body)).not.toMatch(/node-(ws|r)/);
+      expect((await row(t, subId))?.lastRender?.method).toBe('WebSocket');
+      const view = (await t.query(internal.edgeRender.memberView, { subscriptionId: subId }))!;
+      expect(view.known).toBe(true);
+      expect(view.connections.length).toBeGreaterThan(0);
+      for (const c of view.connections) expect(entries).toContain(c.label);
+    }
+    // A body from before the names carried the method is listed as its app shows it.
+    await t.run(async (ctx) => {
+      const { method, ...rest } = (await ctx.db.get(subId))!.lastRender!;
+      void method;
+      await ctx.db.patch(subId, { lastRender: rest });
+    });
+    const old = (await t.query(internal.edgeRender.memberView, { subscriptionId: subId }))!;
+    for (const c of old.connections) expect(c.label).not.toContain('WebSocket');
   });
 
   test("the other mode's place moving misses the cache", async () => {

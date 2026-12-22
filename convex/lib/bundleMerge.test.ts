@@ -8,7 +8,9 @@
 import YAML from 'yaml';
 import { describe, expect, test } from 'vitest';
 import { AUTO_GROUP_NAME } from '../../src/shared/entryNames';
-import { mergeBundleBodies } from './bundleMerge';
+import { mergeBundleBodies, nameSlices } from './bundleMerge';
+import { decodeBase64Loose, encodeBase64 } from './edges/render/base64';
+import { entryNamesOf, relabelMemberEntries } from './memberEntryNames';
 
 type Obj = Record<string, unknown>;
 
@@ -235,5 +237,96 @@ describe('mergeBundleBodies: sing-box', () => {
         { mode: 'freedom-reality', content: '{"nope":1}' },
       ]).merged,
     ).toBe(false);
+  });
+});
+
+describe('nameSlices', () => {
+  const naming = { siteName: 'FreeSocks', place: 'Example City', country: 'CA' };
+  const link = (name: string, sni = 'a.example') =>
+    `vless://u@192.0.2.1:443?security=reality&sni=${sni}#${encodeURIComponent(name)}`;
+  const linkNames = (body: string) => entryNamesOf(body).entries;
+
+  test('links: member names first, then the method; no node name is left, encoded or not', () => {
+    for (const wrap of [(x: string) => x, encodeBase64]) {
+      const { slices, method } = nameSlices(
+        [
+          {
+            mode: 'freedom-ws',
+            content: wrap([link('via CDN 1 · Encrypted'), link('via CDN 1')].join('\n')),
+          },
+          { mode: 'freedom-reality', content: wrap(link('secret-node | a.example')) },
+          { mode: 'freedom-xhttp', content: wrap(link('other-node | a.example')) },
+        ],
+        naming,
+      );
+      expect(method).toBe('WebSocket');
+      const { content } = mergeBundleBodies(slices);
+      expect(linkNames(content)).toEqual([
+        'via CDN 1 · WebSocket · Encrypted',
+        'via CDN 1 · WebSocket',
+        '🇨🇦 Example City · Direct · REALITY',
+        '🇨🇦 Example City · Direct · XHTTP',
+      ]);
+      expect(decodeBase64Loose(content) ?? content).not.toMatch(/secret-node|other-node/);
+      // The final relabel (run again on a cached body) changes nothing.
+      expect(relabelMemberEntries(content, naming)).toEqual({ content, renamed: 0 });
+    }
+  });
+
+  test('Mihomo: proxies, groups and rules follow the new names; group names stay', () => {
+    const named = nameSlices(
+      [
+        { mode: 'freedom-ws', content: clashSlice(['via CDN 1'], '192.0.2.1', 'url-test') },
+        { mode: 'freedom-xhttp', content: clashSlice(['via CDN 1'], '192.0.2.2', 'url-test') },
+      ],
+      naming,
+    );
+    const doc = YAML.parse(mergeBundleBodies(named.slices).content) as Obj;
+    expect((doc.proxies as Obj[]).map((p) => p.name)).toEqual([
+      'via CDN 1 · WebSocket',
+      'via CDN 1 · XHTTP',
+    ]);
+    const groups = doc['proxy-groups'] as Obj[];
+    expect(groups.map((g) => [g.name, g.proxies])).toEqual([
+      [AUTO_GROUP_NAME, ['⚡ WebSocket', '⚡ XHTTP']],
+      ['⚡ WebSocket', ['via CDN 1 · WebSocket']],
+      ['⚡ XHTTP', ['via CDN 1 · XHTTP']],
+      [
+        'Proxy',
+        [AUTO_GROUP_NAME, '⚡ WebSocket', '⚡ XHTTP', 'via CDN 1 · WebSocket', 'via CDN 1 · XHTTP'],
+      ],
+    ]);
+    expect(doc.rules).toEqual(['MATCH,Proxy']);
+  });
+
+  test('sing-box: tags and every reference; routing outbounds and groups stay', () => {
+    const named = nameSlices(
+      [
+        { mode: 'freedom-ws', content: singboxSlice(['via CDN 1'], '192.0.2.1') },
+        { mode: 'freedom-reality', content: singboxSlice(['via Town'], '192.0.2.2') },
+      ],
+      naming,
+    );
+    const cfg = JSON.parse(mergeBundleBodies(named.slices).content) as { outbounds: Obj[] };
+    const tags = cfg.outbounds.map((o) => o.tag);
+    expect(tags).toContain('via CDN 1 · WebSocket');
+    expect(tags).toContain('via Town · REALITY');
+    expect(tags).toContain('direct');
+    for (const o of cfg.outbounds)
+      for (const m of (o.outbounds as string[] | undefined) ?? []) expect(tags).toContain(m);
+    expect(cfg.outbounds.find((o) => o.tag === AUTO_GROUP_NAME)!.outbounds).toEqual([
+      'via CDN 1 · WebSocket',
+      'via Town · REALITY',
+    ]);
+  });
+
+  test('one slice left is named too; names off, or a body no format reads, comes back as it was', () => {
+    const one = { mode: 'freedom-ws', content: link('via CDN 1') };
+    expect(linkNames(mergeBundleBodies(nameSlices([one], naming).slices).content)).toEqual([
+      'via CDN 1 · WebSocket',
+    ]);
+    expect(nameSlices([one], null)).toEqual({ slices: [one], method: null });
+    const odd = { mode: 'freedom-ws', content: '<html>' };
+    expect(nameSlices([odd], naming)).toEqual({ slices: [odd], method: null });
   });
 });

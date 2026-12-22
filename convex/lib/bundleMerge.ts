@@ -4,8 +4,9 @@
  *
  *  - Link lists: every slice's links, in slice order (the member's country
  *    order of modes, main mode first): an app with no automatic group tries
- *    the first entry first. A name an earlier slice already used gets the
- *    mode's name after it (`… · XHTTP`), so no two entries share a name.
+ *    the first entry first. The slices come with the method in every name
+ *    (`nameSlices`); a name an earlier slice still used gets the mode's name
+ *    after it (`… · XHTTP`), so no two entries share a name.
  *    Base64-wrapped when the first slice was.
  *  - Mihomo / Clash YAML: every slice's proxies (a repeated name tagged as
  *    above); each slice's own auto group kept as `⚡ <mode>`; a new top group
@@ -25,6 +26,7 @@ import { AUTO_GROUP_NAME } from '../../src/shared/entryNames';
 import { BUILT_IN_MODE_NAMES_EN } from './connectionModes';
 import { decodeBase64Loose, encodeBase64 } from './edges/render/base64';
 import { uniqueName } from './edges/render/refs';
+import { nameEntryMethod, relabelMemberEntries, type EntryNaming } from './memberEntryNames';
 import { AUTO_GROUP_TEST_URL } from './edges/render/types';
 import { linkRemark } from './nodePinning';
 
@@ -312,6 +314,30 @@ function mergeSingbox(slices: readonly MergeSlice[], tags: string[]): string | n
   if (lastFirst < 0) outbounds.push(...added.slice(1).flat());
   if (!groupsPlaced) outbounds.push(topGroup, ...modeGroups);
   return JSON.stringify({ ...base, outbounds });
+}
+
+/**
+ * A bundle key's slices with their member-facing names and, in each, the
+ * method (`… · Direct · XHTTP`): the app lists several methods side by side, so
+ * its names say which one an entry is. The member names come FIRST: an entry
+ * named after its node is only recognised under the backend's own name
+ * (lib/memberEntryNames.ts). With names off (`naming` null) the backend's own
+ * names are left alone and the merge tells repeats apart as before. `method` =
+ * the first slice's, when its entries carry it (`lastRender.method`).
+ */
+export function nameSlices(
+  slices: readonly MergeSlice[],
+  naming: EntryNaming | null,
+): { slices: MergeSlice[]; method: string | null } {
+  if (!naming) return { slices: [...slices], method: null };
+  let method: string | null = null;
+  const out = slices.map((s, i) => {
+    const tag = modeTag(s.mode);
+    const done = nameEntryMethod(relabelMemberEntries(s.content, naming).content, tag);
+    if (i === 0 && done.named) method = tag;
+    return { mode: s.mode, content: done.content };
+  });
+  return { slices: out, method };
 }
 
 export function mergeBundleBodies(

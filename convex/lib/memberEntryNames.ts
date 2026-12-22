@@ -55,6 +55,7 @@ import {
   MAX_PLACE_NAME,
   cleanNamePart,
   entryName,
+  methodName,
   placeCountry,
   type MemberPlace,
 } from '../../src/shared/entryNames';
@@ -66,6 +67,8 @@ import { configServerName, linkRemark, linkServerName, splitPanelRemark } from '
 export { ENTRY_NAME_SEP } from '../../src/shared/entryNames';
 export const DEFAULT_SITE_NAME = 'FreeSocks';
 const MAX_SITE_NAME = 32;
+/** The longest connection method in a name, in characters. */
+const MAX_METHOD = 24;
 // The node's place leads its direct names AND its edge names (`… via <front>`):
 // capped like a front's place, so the two together still fit a phone's row.
 const MAX_PLACE = MAX_PLACE_NAME;
@@ -125,7 +128,7 @@ export function memberPlace(locationLabel: unknown): string | null {
  */
 export function instanceCountry(codes: readonly unknown[]): string | null {
   const known = new Set(codes.map(placeCountry).filter((c): c is string => c !== null));
-  return known.size === 1 ? [...known][0] : null;
+  return known.size === 1 ? ([...known][0] ?? null) : null;
 }
 
 /**
@@ -447,6 +450,76 @@ function xrayServerName(config: Obj): string | null {
     }
   }
   return null;
+}
+
+/**
+ * One method's part of a combined body ("Automatic", lib/bundleMerge.ts) with
+ * the method in every entry's name (`… · Direct · XHTTP`), references and all;
+ * groups keep their names. Run after `relabelMemberEntries` on the same part: a
+ * name that still names a node is left for the final relabel, which would not
+ * recognise it with a method after it. `named: false` = the part came back
+ * verbatim (nothing to name, or a shape this module cannot read).
+ */
+export function nameEntryMethod(
+  content: string,
+  method: string,
+): { content: string; named: boolean } {
+  const verbatim = { content, named: false };
+  const tag = cleanNamePart(method, MAX_METHOD);
+  if (!tag) return verbatim;
+  try {
+    const trimmed = content.trim();
+    const { entries, groups } = entryNamesOf(trimmed);
+    if (trimmed.startsWith('[')) return verbatim;
+    if (trimmed.startsWith('{') || /^proxies:/m.test(trimmed)) {
+      const yaml = !trimmed.startsWith('{');
+      const doc = (yaml ? YAML.parse(trimmed) : JSON.parse(trimmed)) as Obj;
+      const nodes = new Set(
+        ((yaml ? doc.proxies : doc.outbounds) as unknown[])
+          .filter(isObj)
+          .map((e) => ({ name: yaml ? e.name : e.tag, sni: configServerName(e) }))
+          .filter((e) => named(e.name, e.sni) !== null)
+          .map((e) => e.name as string),
+      );
+      const plan = new Map<string, string>();
+      const used = new Set([...entries, ...groups]);
+      for (const name of entries) {
+        if (plan.has(name) || nodes.has(name)) continue;
+        const next = uniqueName(methodName(name, tag), used);
+        used.add(next);
+        plan.set(name, next);
+      }
+      const out = plan.size === 0 ? null : renameAll(doc, plan);
+      if (out === null) return verbatim;
+      return {
+        content: yaml ? YAML.stringify(out, { lineWidth: 0 }) : JSON.stringify(out),
+        named: true,
+      };
+    }
+    let text = trimmed;
+    const encoded = !PROXY_LINE_RE.test(trimmed);
+    if (encoded) {
+      const decoded = decodeBase64Loose(trimmed);
+      if (decoded === null || !PROXY_LINE_RE.test(decoded.trim())) return verbatim;
+      text = decoded;
+    }
+    let hits = 0;
+    const joined = text
+      .split('\n')
+      .map((raw) => {
+        const line = raw.trim();
+        const remark = PROXY_LINE_RE.test(line) ? linkRemark(line) : null;
+        if (remark === null || named(remark, linkServerName(line)) !== null) return raw;
+        hits++;
+        return `${line.slice(0, line.indexOf('#'))}#${encodeURIComponent(methodName(remark, tag))}`;
+      })
+      .join('\n');
+    return hits === 0
+      ? verbatim
+      : { content: encoded ? encodeBase64(joined) : joined, named: true };
+  } catch {
+    return verbatim;
+  }
 }
 
 /** sing-box outbound types that route rather than connect: neither an entry nor a group. */
