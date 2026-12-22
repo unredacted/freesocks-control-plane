@@ -373,6 +373,23 @@ export async function fetchThroughClientEventually(port = 1080, ms = 30_000) {
   );
 }
 
+/**
+ * Open `n` connections through the client at once and forget them: the traffic
+ * of an app in use. Mihomo re-checks a group early only after five failed
+ * dials within five seconds (adapter/outboundgroup/groupbase.go); one request
+ * at a time never gets there and waits for the group's interval.
+ */
+export function burstThroughClient(port: number, n = 8): void {
+  docker(
+    'exec',
+    '-d',
+    'ec-client',
+    'sh',
+    '-c',
+    `for i in $(seq ${n}); do curl -s -o /dev/null --max-time 8 --noproxy '' --socks5-hostname 127.0.0.1:${port} http://${env.originPage}/burst & done; wait`,
+  );
+}
+
 /** Whether the client container can open a TCP connection to `address:port` WITHOUT the proxy. */
 export function clientReachesDirectly(address: string, port: number): boolean {
   const r = spawnSync(
@@ -387,4 +404,39 @@ export function clientReachesDirectly(address: string, port: number): boolean {
     { stdio: 'ignore', timeout: 20_000 },
   );
   return r.status === 0;
+}
+
+// The stack's pinned Caddy image carries busybox `arp`; the client container has neither it nor the right.
+const NET_IMAGE =
+  'caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0';
+
+/**
+ * Block addresses for the member the way a censor's drop looks: every packet
+ * to them vanishes with no answer, on open connections too (a static neighbour
+ * entry for a MAC nothing has, set in the client's own network namespace).
+ */
+export function blockForClient(addresses: readonly string[]): void {
+  clientNet(addresses.map((a) => `arp -s ${a} 02:00:00:00:de:ad`));
+}
+
+/** Undo `blockForClient`. An address that was never blocked is fine. */
+export function unblockForClient(addresses: readonly string[]): void {
+  clientNet(addresses.map((a) => `arp -d ${a} 2>/dev/null || true`));
+}
+
+function clientNet(commands: string[]): void {
+  if (commands.length === 0) return;
+  docker(
+    'run',
+    '--rm',
+    '--network',
+    'container:ec-client',
+    '--cap-add',
+    'NET_ADMIN',
+    '--entrypoint',
+    '/bin/sh',
+    NET_IMAGE,
+    '-ec',
+    commands.join('\n'),
+  );
 }

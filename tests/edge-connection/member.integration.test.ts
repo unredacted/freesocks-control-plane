@@ -49,7 +49,7 @@
  */
 import { convexTest, type TestConvex } from 'convex-test';
 import { randomBytes } from 'node:crypto';
-import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from 'vitest';
 import schema from '../../convex/schema';
 import { internal } from '../../convex/_generated/api';
 import type { Doc, Id } from '../../convex/_generated/dataModel';
@@ -76,6 +76,8 @@ import {
   ENABLED,
   NODE_ADDRESSES,
   accessLog,
+  blockForClient,
+  burstThroughClient,
   clientReachesDirectly,
   env,
   clientLog,
@@ -86,6 +88,7 @@ import {
   sleep,
   startClient,
   stopClient,
+  unblockForClient,
   until,
 } from './stack';
 import { OUTLINE_MANAGER_HOST, installProviderFakes } from './providers';
@@ -1430,6 +1433,197 @@ describe.skipIf(!ENABLED)(
           });
       });
     }
+
+    // "Automatic" (docs/auto-mode-design.md) with all three Freedom modes, on
+    // the three nodes above: one key, one body, and what a member keeps when a
+    // mode's addresses are blocked. The page names the node it came through, so
+    // each check knows which mode carried it; the body is FCP's, untouched.
+    describe('Automatic: WebSocket, REALITY and XHTTP in one key', () => {
+      const MODES = ['ws', 'reality', 'xhttpReality'] as const;
+      type ModeNode = (typeof MODES)[number];
+      let token: string;
+      /** Per mode, every published edge a member may be handed. */
+      const edges = {} as Record<ModeNode, string[]>;
+      /** What to block for a mode: what the member's packets go to (a CDN name resolves to the front). */
+      const dialled = (m: ModeNode) => (m === 'ws' ? [ADDR.front.client] : edges[m]);
+      const everything = () => MODES.flatMap(dialled);
+
+      const modeOfServer = (server: string) => MODES.find((m) => edges[m].includes(server));
+      const transportOf = (raw: Record<string, unknown>) =>
+        String(raw.network ?? (raw.transport as { type?: string } | undefined)?.type ?? 'tcp');
+
+      async function served(ua: string): Promise<string> {
+        const res = await fetchSub(token, ua);
+        expect(res.status, `subscription: ${res.headers.get('x-fcp-delivery') ?? ''}`).toBe(200);
+        const body = await res.text();
+        expectNoOrigin(body);
+        return body;
+      }
+
+      /** The mode whose node answers through the body's own top group, or null when nothing does. */
+      async function carriedBy(port: number, ms: number): Promise<ModeNode | null> {
+        const page = await fetchThroughClientEventually(port, ms);
+        if (!page) return null;
+        expect(page.token).toBe(env.originToken);
+        const mode = MODES.find((m) => NODES[m].addr.origin === page.peer);
+        expect(mode, 'the page came through no known node').toBeTruthy();
+        return mode!;
+      }
+
+      /** The page through `want`, once the engine's groups have settled on it. */
+      async function settlesOn(
+        port: number,
+        want: ModeNode,
+        ms: number,
+        opts: { inUse?: boolean } = {},
+      ) {
+        let last: ModeNode | null = null;
+        const ok = await until(
+          async () => {
+            if (opts.inUse) burstThroughClient(port);
+            last = await carriedBy(port, 1);
+            return last === want;
+          },
+          ms,
+          1500,
+        );
+        expect(ok, `the page came through ${last ?? 'nothing'}, not ${want}`).toBeTruthy();
+      }
+
+      async function run(engine: Engine, body: string): Promise<number> {
+        const { config, port } = sandboxServed(engine, body, AUTO_GROUP_NAME, {
+          groupTestUrl: `http://${env.originPage}/generate_204`,
+        });
+        expect(servedEntries(engine, config).map((e) => e.raw)).toEqual(
+          servedEntries(engine, body).map((e) => e.raw),
+        );
+        await startClient(config, port, engine);
+        return port;
+      }
+
+      beforeAll(async () => {
+        for (const m of MODES) {
+          const relayName = NODES[m].name;
+          edges[m] = await t.run(async (ctx) => {
+            const relay = (await ctx.db.query('relays').collect()).find(
+              (r) => r.origin.kind === 'panel-node' && r.origin.nodeName === relayName,
+            )!;
+            return (await ctx.db.query('edges').collect())
+              .filter(
+                (e) =>
+                  e.relayId === relay._id && e.publication === 'published' && e.status === 'active',
+              )
+              .map((e) => (e.layer === 'l7' ? e.addresses.hostname! : e.addresses.v4!));
+          });
+          expect(edges[m].length, `${m} has no published edge`).toBeGreaterThan(0);
+        }
+        // The mode as it ships combines all three; only its switch is off.
+        await t.mutation(internal.connectionModes.updateMode, {
+          slug: 'freedom-auto',
+          enabled: true,
+        });
+      });
+      afterEach(() => {
+        stopClient();
+        unblockForClient(everything());
+      });
+
+      test('a member is issued one key in all three groups', async () => {
+        token = await issueMember('freedom-auto');
+        const row = await t.run(async (ctx) => {
+          const mode = (await ctx.db.query('connectionModes').collect()).find(
+            (m) => m.slug === 'freedom-auto',
+          );
+          return mode?.bundleModeSlugs;
+        });
+        expect(row).toEqual(MODES.map((m) => NODES[m].mode));
+      });
+
+      test('share links: every mode, the first mode first, no XHTTP-only body, and every link connects', async () => {
+        const links = servedLinks(await served(LINKS_UA));
+        const order = links.map((l) => modeOfServer(l.hostname));
+        expect(order, 'a link off the edges').not.toContain(undefined);
+        expect([...new Set(order)]).toEqual([...MODES]);
+        const names = links.map((l) => decodeURIComponent(l.hash));
+        expect(new Set(names).size, 'two links share a name').toBe(names.length);
+        for (const l of links) {
+          // Only the plain entries: this harness imports no VLESS Encryption link.
+          if ((l.searchParams.get('encryption') ?? 'none') !== 'none') continue;
+          const mode = modeOfServer(l.hostname)!;
+          const { engine, config } = configForEndpoint(parseShareLink(l.href), 1080);
+          await startClient(config, 1080, engine);
+          expect(await carriedBy(1080, 45_000), `the ${mode} link`).toBe(mode);
+          stopClient();
+        }
+      });
+
+      test('Mihomo: a group per mode in order, and each mode takes over when the ones before it are blocked', async () => {
+        const body = await served(UA.mihomo);
+        const entries = servedEntries('mihomo', body);
+        expect(new Set(entries.map((e) => modeOfServer(e.server)))).toEqual(new Set(MODES));
+        for (const e of entries.filter((x) => modeOfServer(x.server) === 'xhttpReality'))
+          expect(transportOf(e.raw)).toBe('xhttp');
+        const top = (YAML.parse(body) as { 'proxy-groups': Array<Record<string, unknown>> })[
+          'proxy-groups'
+        ].find((g) => g.name === AUTO_GROUP_NAME)!;
+        expect(top.type).toBe('fallback');
+        expect(top.proxies).toEqual(['⚡ WebSocket', '⚡ REALITY', '⚡ XHTTP']);
+
+        // Started with modes already blocked: a member who turns the app on behind the block.
+        for (const [blocked, want] of [
+          [[], 'ws'],
+          [['ws'], 'reality'],
+          [['ws', 'reality'], 'xhttpReality'],
+          [['reality', 'xhttpReality'], 'ws'],
+        ] as Array<[ModeNode[], ModeNode]>) {
+          blockForClient(blocked.flatMap(dialled));
+          const port = await run('mihomo', body);
+          await settlesOn(port, want, 90_000);
+          stopClient();
+          unblockForClient(everything());
+        }
+
+        // Blocked while connected and in use: the running engine moves on by itself.
+        // (With next to no traffic it only does at the group's next check.)
+        const port = await run('mihomo', body);
+        await settlesOn(port, 'ws', 60_000);
+        blockForClient(dialled('ws'));
+        await settlesOn(port, 'reality', 60_000, { inUse: true });
+        blockForClient(dialled('reality'));
+        await settlesOn(port, 'xhttpReality', 60_000, { inUse: true });
+        // The control: with all three blocked nothing passes.
+        blockForClient(dialled('xhttpReality'));
+        expect(await carriedBy(port, 20_000)).toBeNull();
+      });
+
+      test('sing-box: no XHTTP entry, and the other two still cover for each other', async () => {
+        const body = await served(UA.singbox);
+        const entries = servedEntries('singbox', body);
+        expect(new Set(entries.map((e) => modeOfServer(e.server)))).toEqual(
+          new Set(['ws', 'reality']),
+        );
+        expect(body).not.toMatch(/xhttp/i);
+        const top = (
+          JSON.parse(body) as { outbounds: Array<Record<string, unknown>> }
+        ).outbounds.find((o) => o.tag === AUTO_GROUP_NAME)!;
+        expect(top.type).toBe('urltest');
+        expect(top.outbounds).toEqual(entries.map((e) => e.name));
+        for (const [blocked, want] of [
+          ['ws', 'reality'],
+          ['reality', 'ws'],
+        ] as Array<[ModeNode, ModeNode]>) {
+          blockForClient(dialled(blocked));
+          const port = await run('singbox', body);
+          await settlesOn(port, want, 90_000);
+          stopClient();
+          unblockForClient(everything());
+        }
+        // The control, and what sing-box cannot do: XHTTP alone does not save it.
+        blockForClient([...dialled('ws'), ...dialled('reality')]);
+        const port = await run('singbox', body);
+        expect(await carriedBy(port, 20_000)).toBeNull();
+      });
+    });
 
     for (const node of ['l4m', 'l7m'] as const) {
       const n = OPERATOR_NODES[node];
