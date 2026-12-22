@@ -289,5 +289,7 @@ describe('direct coins from the NOWPayments account', () => {
     expect(networkLabel('bsc', 'USDT')).toBe('BNB Smart Chain (BEP-20)');
     expect(coinUnit('xno', 'xno')).toBe('XNO');
     expect(networkLabel('xno', 'XNO')).toBe('Nano');
+    expect(coinUnit('xno', 'nano')).toBe('XNO');
+    expect(networkLabel('nano', 'XNO')).toBe('Nano');
   });
 });

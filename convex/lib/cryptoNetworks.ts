@@ -45,6 +45,7 @@ const NETWORKS: Record<string, NetworkInfo> = {
   dash: { name: 'Dash', native: 'DASH' },
   xrp: { name: 'XRP Ledger', native: 'XRP' },
   xlm: { name: 'Stellar', native: 'XLM' },
+  nano: { name: 'Nano', native: 'XNO' },
   xno: { name: 'Nano', native: 'XNO' },
   ada: { name: 'Cardano', native: 'ADA' },
   algo: { name: 'Algorand', native: 'ALGO', suffixes: ['algo'] },
