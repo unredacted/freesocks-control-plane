@@ -5,7 +5,9 @@
  *
  *  - The main group (`placement`) is the first member mode, in the member's
  *    country order (`delivery.country.modes`), that has a group anywhere the
- *    key may go; the usual node-load pick and location rules choose it.
+ *    key may go; the usual node-load pick and location rules choose it. With a
+ *    location asked for, the first mode whose pick lands there wins over an
+ *    earlier one that would fall soft to another location.
  *  - Every other available member mode adds its group on THAT backend server
  *    (`extraPlacements`): a key lives on one backend. A member mode with no
  *    group there is left out, never a refusal.
@@ -13,6 +15,7 @@
  * While bundle delivery is not ready (`BUNDLE_DELIVERY_READY`), a bundle key
  * gets its main group alone: delivery would serve only one mode's node.
  */
+import type { Id } from '../_generated/dataModel';
 import type { DatabaseReader } from '../_generated/server';
 import type { BackendId } from './backendIds';
 import { BUNDLE_DELIVERY_READY } from './connectionModes';
@@ -72,6 +75,19 @@ export async function resolveBundleTarget(
   const order = orderBundle(kept.length > 0 ? kept : available, opts.preferred);
   const none: BundleTarget = { placement: null, serverId: null, extraPlacements: [], modes: [] };
 
+  // The location narrowing is soft per mode: a member mode with no node at the
+  // asked location falls to another one. So with a location (or exit locations)
+  // asked for, the main mode is the first one whose pick lands at the earliest
+  // of those codes, and only with none landing there does the first pick
+  // anywhere win; a mode the location cannot serve never takes the whole key
+  // elsewhere while another mode can serve it there.
+  const narrowTo = opts.onlyServerId
+    ? []
+    : opts.location
+      ? [opts.location]
+      : (opts.exitLocations ?? []);
+  let chosen: { main: string; t: Awaited<ReturnType<typeof resolvePlacementTarget>> } | null = null;
+  let chosenRank = Number.POSITIVE_INFINITY;
   for (const main of order) {
     const t = await resolvePlacementTarget(db, main, {
       location: opts.location ?? null,
@@ -83,6 +99,21 @@ export async function resolveBundleTarget(
     });
     if (t.unattributedMultiPanel) return { ...none, unattributedMultiPanel: true };
     if (!t.placement) continue;
+    if (narrowTo.length === 0) {
+      chosen = { main, t };
+      break;
+    }
+    const server = t.serverId ? await db.get(t.serverId as Id<'backendServers'>) : null;
+    const at = server?.location ? narrowTo.indexOf(server.location) : -1;
+    const rank = at === -1 ? Number.POSITIVE_INFINITY : at;
+    if (chosen === null || rank < chosenRank) {
+      chosen = { main, t };
+      chosenRank = rank;
+    }
+    if (rank === 0) break;
+  }
+  if (chosen) {
+    const { main, t } = chosen;
     const out: BundleTarget = {
       placement: t.placement,
       serverId: t.serverId,

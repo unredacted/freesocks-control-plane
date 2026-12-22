@@ -15,6 +15,7 @@ import {
   resolveBoundModeIds,
   resolveModeSquadPool,
   resolvePlacementPool,
+  knownEmptyGroups,
   resolvePlacementTarget,
 } from './lib/remnawavePlacement';
 import { internal } from './_generated/api';
@@ -58,6 +59,7 @@ function seedNode(
       usersOnline: o.usersOnline,
       online: o.online ?? true,
       nodeCount: o.nodeCount ?? 1,
+      nodeCountReadAt: at,
       lastStatsAt: at,
       updatedAt: at,
     }),
@@ -488,6 +490,171 @@ describe('resolvePlacementTarget', () => {
         resolvePlacementTarget(ctx.db, 'privacy-reality', { onlyServerId: mci as string }),
       ),
     ).toEqual({ placement: 'sq-unobserved', serverId: mci });
+  });
+
+  describe('a location whose group for the mode no node serves', () => {
+    // Shape: a second location is set up for a mode (its group is in the pool)
+    // but none of its nodes carries the mode yet. The healthcheck reads that
+    // group as nodeCount 0 (offline), a known zero.
+    async function seedTwoLocations(t: ReturnType<typeof convexTest>) {
+      const mci = await seedLocatedServer(t, { slug: 'mci', location: 'MCI' });
+      const ord = await seedLocatedServer(t, { slug: 'ord', location: 'ORD' });
+      await bindPool(t, 'freedom-xhttp', ['sq-mci-xhttp', 'sq-ord-xhttp']);
+      await seedNode(t, mci, { placement: 'sq-mci-xhttp', usersOnline: 40 });
+      return { mci, ord };
+    }
+
+    test('a location pick skips a known-empty group and falls soft to another location', async () => {
+      const t = convexTest(schema, modules);
+      const { mci, ord } = await seedTwoLocations(t);
+      await seedNode(t, ord, {
+        placement: 'sq-ord-xhttp',
+        usersOnline: 0,
+        online: false,
+        nodeCount: 0,
+      });
+      // Not at ORD: "Switch location" compares the pick's location and refuses.
+      expect(
+        await t.run((ctx) =>
+          resolvePlacementTarget(ctx.db, 'freedom-xhttp', { location: 'ORD', rand: () => 0 }),
+        ),
+      ).toEqual({ placement: 'sq-mci-xhttp', serverId: mci });
+    });
+
+    test('exit locations skip a known-empty location for the next one', async () => {
+      const t = convexTest(schema, modules);
+      const { mci, ord } = await seedTwoLocations(t);
+      await seedNode(t, ord, {
+        placement: 'sq-ord-xhttp',
+        usersOnline: 0,
+        online: false,
+        nodeCount: 0,
+      });
+      expect(
+        await t.run((ctx) =>
+          resolvePlacementTarget(ctx.db, 'freedom-xhttp', {
+            exitLocations: ['ORD', 'MCI'],
+            rand: () => 0,
+          }),
+        ),
+      ).toEqual({ placement: 'sq-mci-xhttp', serverId: mci });
+    });
+
+    test('a group not KNOWN empty still takes the location pick (unread count, stale zero)', async () => {
+      // Unread membership: the panel could not list the group's nodes.
+      const unread = convexTest(schema, modules);
+      const a = await seedTwoLocations(unread);
+      await unread.run((ctx) =>
+        ctx.db.insert('remnawaveNodeStats', {
+          backendServerId: a.ord,
+          placement: 'sq-ord-xhttp',
+          label: 'sq-ord-xhttp',
+          usersOnline: 0,
+          online: false,
+          nodeCount: 0,
+          nodeCountUnknown: true,
+          lastStatsAt: Date.now(),
+          updatedAt: Date.now(),
+        }),
+      );
+      expect(
+        await unread.run((ctx) =>
+          resolvePlacementTarget(ctx.db, 'freedom-xhttp', { location: 'ORD', rand: () => 0 }),
+        ),
+      ).toEqual({ placement: 'sq-ord-xhttp', serverId: a.ord });
+
+      // A zero read longer ago than the freshness window: a node may have joined.
+      const stale = convexTest(schema, modules);
+      const b = await seedTwoLocations(stale);
+      await seedNode(stale, b.ord, {
+        placement: 'sq-ord-xhttp',
+        usersOnline: 0,
+        online: false,
+        nodeCount: 0,
+        ageMs: 31 * 60_000,
+      });
+      expect(
+        await stale.run((ctx) =>
+          resolvePlacementTarget(ctx.db, 'freedom-xhttp', { location: 'ORD', rand: () => 0 }),
+        ),
+      ).toEqual({ placement: 'sq-ord-xhttp', serverId: b.ord });
+    });
+
+    test('failed membership reads never refresh an old zero into proof of empty', async () => {
+      vi.useFakeTimers();
+      try {
+        const t = convexTest(schema, modules);
+        const { ord } = await seedTwoLocations(t);
+        vi.setSystemTime(Date.UTC(2026, 11, 21, 6, 0, 0));
+        const read = (nodeCountUnknown?: boolean) =>
+          t.mutation(internal.remnawaveNodes.markNodeStats, {
+            backendServerId: ord,
+            nodes: [
+              {
+                placement: 'sq-ord-xhttp',
+                label: 'sq-ord-xhttp',
+                usersOnline: 0,
+                online: false,
+                nodeCount: 0,
+                ...(nodeCountUnknown ? { nodeCountUnknown } : {}),
+              },
+            ],
+          });
+        const empty = () =>
+          t.run(async (ctx) => [...(await knownEmptyGroups(ctx.db, ['sq-ord-xhttp']))]);
+        const stored = () =>
+          t.run((ctx) =>
+            ctx.db
+              .query('remnawaveNodeStats')
+              .withIndex('by_placement', (q) => q.eq('placement', 'sq-ord-xhttp'))
+              .unique(),
+          );
+        await read();
+        expect(await empty()).toEqual(['sq-ord-xhttp']);
+        const readAt = (await stored())!.nodeCountReadAt!;
+        // Every later read fails: the row refreshes, the zero keeps its old read time.
+        vi.setSystemTime(readAt + 31 * 60_000);
+        await read(true);
+        const row = await stored();
+        expect(row!.lastStatsAt).toBeGreaterThan(readAt + 30 * 60_000);
+        expect(row!.nodeCountReadAt).toBe(readAt);
+        expect(await empty()).toEqual([]);
+        // A row from before the read time was recorded is no proof either.
+        await t.run((ctx) =>
+          ctx.db.patch(row!._id, { nodeCountReadAt: undefined, lastStatsAt: Date.now() }),
+        );
+        expect(await empty()).toEqual([]);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    test('onlyServerId: a key never moves into a known-empty group, but FCP checks still may', async () => {
+      const t = convexTest(schema, modules);
+      const { ord } = await seedTwoLocations(t);
+      await seedNode(t, ord, {
+        placement: 'sq-ord-xhttp',
+        usersOnline: 0,
+        online: false,
+        nodeCount: 0,
+      });
+      // An in-place mode switch (or an Automatic key's other mode) on ORD: no
+      // usable group there, so the caller re-issues or leaves that mode out.
+      expect(
+        await t.run((ctx) =>
+          resolvePlacementTarget(ctx.db, 'freedom-xhttp', { onlyServerId: ord as string }),
+        ),
+      ).toEqual({ placement: null, serverId: null });
+      // FCP's own check runs while a node may still be joining the group.
+      expect(
+        await t.run((ctx) =>
+          resolvePlacementTarget(ctx.db, 'freedom-xhttp', {
+            onlyServerId: ord as string,
+            includeInactive: true,
+          }),
+        ),
+      ).toEqual({ placement: 'sq-ord-xhttp', serverId: ord });
+    });
   });
 
   describe('a group observed on another panel (no stats row there)', () => {

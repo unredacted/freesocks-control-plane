@@ -50,9 +50,9 @@ export function remnawaveDefaultResponse(ua: string | undefined): RemnawaveRespo
  *
  * Three Mihomo apps are rewritten too, each to a form the panel's Mihomo rule
  * takes (tests/compat/userAgents.ts holds the evidence):
- *  - FlClash builds `<appName>/v<ver> clash-verge Platform/<os>`, and its
- *    app name is `clash` on Windows (the Runner.rc ProductName) and `fl_clash`
- *    on Linux (the pubspec name). The panel reads the Windows form as a legacy
+ *  - FlClash builds `<appName>/v<ver> clash-verge Platform/<os>`, and before
+ *    v0.9.7 its app name was `clash` on Windows (the Runner.rc ProductName)
+ *    and `fl_clash` on Linux (the pubspec name). The panel reads the Windows form as a legacy
  *    Clash core (the CLASH template, no VLESS: FCP would answer the app
  *    notice) and the Linux one as nothing (base64 links). Both become
  *    `FlClash/v<ver> clash-verge Platform/<os>`, the Android/macOS form.

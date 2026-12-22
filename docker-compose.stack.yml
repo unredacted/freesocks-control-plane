@@ -201,7 +201,7 @@ services:
   # would break scripts/convex-repin.sh's counts); no network, and only the
   # capabilities chown needs.
   data-perms:
-    image: postgres:18.7-trixie@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
+    image: postgres:18.7-trixie@sha256:5bf055c7e002b432aea71501b03b09c53097f68e4456a87529efb48637fae579
     pids_limit: 64
     restart: 'no'
     logging: *log
@@ -229,7 +229,7 @@ services:
     # data directory, and with it the collation order its indexes were built on.
     # docker/backup.Dockerfile must pin the same image; Dependabot moves both in
     # one PR (.github/dependabot.yml, `stack-images`).
-    image: postgres:18.7-trixie@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
+    image: postgres:18.7-trixie@sha256:5bf055c7e002b432aea71501b03b09c53097f68e4456a87529efb48637fae579
     pids_limit: 512
     restart: unless-stopped
     logging: *log
@@ -330,7 +330,7 @@ services:
   # ones Convex creates later). Idempotent; it re-applies the password from
   # BACKUP_DB_PASSWORD on every `up`, so rotating it is: change the value, `up`.
   db-roles:
-    image: postgres:18.7-trixie@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
+    image: postgres:18.7-trixie@sha256:5bf055c7e002b432aea71501b03b09c53097f68e4456a87529efb48637fae579
     pids_limit: 64
     restart: 'no'
     logging: *log

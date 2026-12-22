@@ -490,6 +490,39 @@ export async function placementPanels(
 }
 
 /**
+ * The groups of `pool` a fresh healthcheck read saw with no node at all: the
+ * panel listed the group's nodes, found none, and that read
+ * (`nodeCountReadAt`, not `lastStatsAt`, which a failed read also moves) is
+ * under `NODE_STATS_STALE_MS` old. A key placed there connects nowhere (a
+ * location set up to offer a mode no node of it serves yet). Everything else
+ * is NOT known empty: no row (bring-up, an instance not yet health-checked),
+ * an unread membership, a row from before the read time was recorded, or a
+ * stale zero (a node may have joined since).
+ */
+export async function knownEmptyGroups(
+  db: DatabaseReader,
+  pool: readonly string[],
+  now: number = Date.now(),
+): Promise<Set<string>> {
+  const out = new Set<string>();
+  for (const placement of pool) {
+    const row = await db
+      .query('remnawaveNodeStats')
+      .withIndex('by_placement', (q) => q.eq('placement', placement))
+      .unique();
+    if (
+      row &&
+      !row.nodeCountUnknown &&
+      row.nodeCount === 0 &&
+      row.nodeCountReadAt != null &&
+      now - row.nodeCountReadAt < NODE_STATS_STALE_MS
+    )
+      out.add(placement);
+  }
+  return out;
+}
+
+/**
  * The (placement, server) pair a NEW Remnawave key issues into — the multi-backend
  * generalization of `pickByNodeLoad`. A mode's mode group pool may span several
  * backends (one backend per location); the mode group UUID sent at issuance MUST exist on
@@ -500,8 +533,10 @@ export async function placementPanels(
  *
  * Eligibility filters, all FAIL-SOFT except `onlyServerId`:
  *  - `location`: keep backends whose `location` code matches (the member's picked
- *    location). No active backend matches / none of its mode groups are in the pool →
- *    the filter is dropped (issue anywhere) rather than blocking issuance.
+ *    location). No active backend matches / none of its mode groups are in the pool /
+ *    every one of them is known empty (`knownEmptyGroups`) → the filter is dropped
+ *    (issue anywhere) rather than blocking issuance; "Switch location" then
+ *    refuses, since the pick is not at the location asked for.
  *  - `exitLocations` (only without `location`): the exit locations of a member's
  *    own country choice on Automatic (lib/countryExits.ts), tried in order the
  *    same way; the first code with an eligible backend and a pool mode group
@@ -511,8 +546,10 @@ export async function placementPanels(
  *    is dropped (a degraded pool still issues — same posture as pickByNodeLoad).
  *  - `onlyServerId` (the in-place mode-switch path): HARD — the key already
  *    lives on that backend, so a placement on another backend is unusable. Returns
- *    `{placement:null}` when the target mode has no mode group there; the caller
- *    falls back to a re-issue (which may move backends).
+ *    `{placement:null}` when the target mode has no mode group there, or only
+ *    known-empty ones; the caller falls back to a re-issue (which may move
+ *    backends). With `includeInactive` (FCP's own checks) a known-empty group
+ *    stays eligible: a check may run while a node is still joining it.
  *  - `excludePlacement` (the member's "switch server" action): skip the mode group the
  *    key is already on, so the pick must actually MOVE it. Fail-soft: dropped when
  *    it would empty the pool, and the caller compares the result against the
@@ -594,10 +631,14 @@ export async function resolvePlacementTarget(
         .collect())
         ids.add(s._id as string);
     if (!ids.has(opts.onlyServerId)) return { placement: null, serverId: null };
-    const constrained = pool.filter((p) => {
+    const onServer = pool.filter((p) => {
       const attributed = statsByPlacement.get(p);
       return !attributed || attributed.serverId === opts.onlyServerId;
     });
+    // A member's key never moves into a group no node serves (an in-place mode
+    // switch, an Automatic key's other modes): the caller re-issues or skips.
+    const empty = opts.includeInactive ? new Set<string>() : await knownEmptyGroups(db, onServer);
+    const constrained = onServer.filter((p) => !empty.has(p));
     if (constrained.length === 0) return { placement: null, serverId: null };
     const placement = await pickByNodeLoad(db, constrained, opts.rand);
     return { placement, serverId: placement ? opts.onlyServerId : null };
@@ -625,7 +666,12 @@ export async function resolvePlacementTarget(
   for (const code of narrowTo) {
     const atLocation = eligible.filter((s) => s.location === code);
     if (atLocation.length === 0) continue;
-    constrained = attributedTo(atLocation);
+    // A location set up for the mode whose groups no node serves is no place
+    // for the key: try the next code, else fall through to every backend
+    // (where an empty group only sorts last in pickByNodeLoad).
+    const here = attributedTo(atLocation);
+    const empty = await knownEmptyGroups(db, here);
+    constrained = here.filter((p) => !empty.has(p));
     if (constrained.length > 0) break;
   }
   // No location asked for, or none of them has bound mode groups: any eligible backend.

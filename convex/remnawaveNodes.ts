@@ -45,11 +45,17 @@ export const markNodeStats = internalMutation({
         usersOnline: n.usersOnline,
         trafficBytesRealtime: n.trafficBytesRealtime,
         online: n.online,
+        // The kept count keeps its read time too: a failed read is no new
+        // evidence about the group's nodes (lib/remnawavePlacement.knownEmptyGroups).
         ...(n.nodeCountUnknown
           ? existing
-            ? { nodeCount: existing.nodeCount, nodeCountUnknown: existing.nodeCountUnknown }
-            : { nodeCount: 0, nodeCountUnknown: true }
-          : { nodeCount: n.nodeCount, nodeCountUnknown: undefined }),
+            ? {
+                nodeCount: existing.nodeCount,
+                nodeCountUnknown: existing.nodeCountUnknown,
+                nodeCountReadAt: existing.nodeCountReadAt,
+              }
+            : { nodeCount: 0, nodeCountUnknown: true, nodeCountReadAt: undefined }
+          : { nodeCount: n.nodeCount, nodeCountUnknown: undefined, nodeCountReadAt: now }),
         lastStatsAt: now,
         updatedAt: now,
       };
