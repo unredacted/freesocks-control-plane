@@ -17,9 +17,9 @@ FROM rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fe
 FROM anchore/grype:v0.124.0@sha256:4a04a5aa499cf7b31034a7a64adc098d642ab35b76535db878503dfacf8e9a77 AS grype
 
 # scripts/compat/desktop-vm.sh.
-FROM tianon/qemu:11.0.5-native-trixie@sha256:bc90922dfbeb8d16907e16f0520730cf3b3998de2faf402cbaba4011abad7840 AS qemu
+FROM tianon/qemu:11.1.3-native-trixie@sha256:e0055a496426a3e1b881c6a7b1088fa27e7afcf80a6b23d19690c69c5159b9ba AS qemu
 
 # client-compatibility.yml `legacy-panel`: the provider contract against a 2.x
 # panel. It must stay on 2.x (Dependabot ignores majors for it); 3.x is
 # docker-compose.remnawave-test.yml's job.
-FROM remnawave/backend:2.8.0@sha256:cbc6d2ea0a84d8414dec565bb9ce299a3318b9e5297496baf8efcff2a1e66c65 AS remnawave-2x
+FROM remnawave/backend:2.8.1@sha256:361f9bb0b183d4fcefea2f1f7163db490e2aa1ec3b4bdde016a9ab9229ce956b AS remnawave-2x
