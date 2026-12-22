@@ -31,7 +31,8 @@
 # run fails on a finding; on a pull request, GitHub's code scanning check flags
 # the alerts the change adds over main's last scan. Alerts alone went unread
 # (over a thousand by Dec 2026), so the daily run on main also keeps ONE issue
-# open while any critical finding remains, and closes it when none does.
+# open while any critical finding remains, and closes it when none does. A
+# finding dismissed in the Security tab is left out of the issue.
 # Runbook: docs/beta-deploy.md § Image vulnerability scan.
 name: Image scan
 
@@ -204,8 +205,9 @@ jobs:
 
   # One issue for the whole stack, kept in step with main's latest scan: opened
   # or rewritten while any image has a critical CVE with a released fix, closed
-  # when none does. Pull requests never touch it, and neither does a run where a
-  # scan failed (a missing image would read as clean).
+  # when none does. A critical alert dismissed in the Security tab is left out.
+  # Pull requests never touch the issue, and neither does a run where a scan
+  # failed (a missing image would read as clean).
   report:
     needs: [services, scan]
     if: ${{ !cancelled() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
@@ -213,6 +215,8 @@ jobs:
     timeout-minutes: 5
     permissions:
       issues: write
+      # The dismissed alerts.
+      security-events: read
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
@@ -233,15 +237,24 @@ jobs:
             [ -f "findings/$s.json" ] || echo "$s"; done)"
           existing="$(gh issue list --state open --search "\"$ISSUE_TITLE\" in:title" \
             --json number --jq '.[0].number // empty')"
-          all="$(jq -s 'sort_by(.service)' findings/*.json)"
+          scanned="$(jq -s 'sort_by(.service)' findings/*.json)"
+          # An alert is one CVE in one package at one path of one service: the
+          # rule is "<CVE>-<package>" and the location "<service>/<path>". Like
+          # the alert itself, a dismissal holds across package versions. Not
+          # filtered by severity: GitHub's rating can differ from Grype's.
+          dismissed="$(gh api --paginate "repos/$GH_REPO/code-scanning/alerts?tool_name=Grype&state=dismissed&per_page=100" \
+            --jq '.[] | "\(.rule.id) \(.most_recent_instance.location.path)"' | jq -R . | jq -s .)"
+          all="$(jq --argjson dismissed "$dismissed" 'map(.service as $s
+            | .critical |= map(select("\(.id)-\(.package) \($s)/\(.path)" | IN($dismissed[]) | not)))' <<< "$scanned")"
           total="$(jq '[.[].critical | length] | add // 0' <<< "$all")"
-          echo "critical findings: $total"
+          skipped=$(($(jq '[.[].critical | length] | add // 0' <<< "$scanned") - total))
+          echo "critical findings: $total, dismissed: $skipped"
 
           if [ "$total" -eq 0 ]; then
             if [ -n "$missing" ]; then
               echo "::warning::no findings from: $missing; leaving the issue as it is"
             elif [ -n "$existing" ]; then
-              gh issue close "$existing" --comment "No image in the stack has a critical CVE with a released fix ($RUN_URL). Closing automatically."
+              gh issue close "$existing" --comment "No image in the stack has a critical CVE with a released fix left to act on ($skipped dismissed; $RUN_URL). Closing automatically."
             fi
             exit 0
           fi
@@ -251,10 +264,14 @@ jobs:
             echo
             echo "| Service | Built here | Critical | High | Medium |"
             echo "|---|---|---|---|---|"
-            jq -r '.[] | "| `\(.service)` | \(if .built then "yes" else "no (upstream image)" end) | \(.counts.Critical // 0) | \(.counts.High // 0) | \(.counts.Medium // 0) |"' <<< "$all"
+            jq -r '.[] | "| `\(.service)` | \(if .built then "yes" else "no (upstream image)" end) | \(.critical | length) | \(.counts.High // 0) | \(.counts.Medium // 0) |"' <<< "$all"
             if [ -n "$missing" ]; then
               echo
               echo "Not scanned this run (the scan job failed): $(tr '\n' ' ' <<< "$missing")"
+            fi
+            if [ "$skipped" -gt 0 ]; then
+              echo
+              echo "Left out: $skipped critical findings dismissed in the Security tab."
             fi
             echo
             echo "### Critical"
@@ -264,7 +281,7 @@ jobs:
             jq -r '[.[] | .service as $s | .critical[] | . + {service: $s}] | .[:150][]
               | "| `\(.service)` | \(.id) | `\(.package)` | \(.version) | \(.fixed) | `\(.path)` |"' <<< "$all"
             echo
-            echo "An image built here is fixed here (base image, a package, or the dependency). An upstream image needs a newer upstream release: a Dependabot or convex-repin.yml PR, or a by-hand re-pin. A finding that does not apply is dismissed in the Security tab. Runbook: docs/beta-deploy.md § Image vulnerability scan."
+            echo "An image built here is fixed here (base image, a package, or the dependency). An upstream image needs a newer upstream release: a Dependabot or convex-repin.yml PR, or a by-hand re-pin. Dismiss a finding that does not apply in the Security tab, and the next run leaves it out. Runbook: docs/beta-deploy.md § Image vulnerability scan."
             echo
             echo "_Filed automatically by \`.github/workflows/image-scan.yml\`._"
           } > body.md
