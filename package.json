@@ -121,7 +121,7 @@
     "svelte": "^5.63.0",
     "svelte-check": "^4.8.2",
     "svelte-sonner": "^1.2.3",
-    "tailwind-variants": "^4.2.0",
+    "tailwind-variants": "^4.2.1",
     "tailwindcss": "^4.3.5",
     "tw-animate-css": "^1.5.0",
     "typescript": "npm:@typescript/typescript6@^6.0.2",
