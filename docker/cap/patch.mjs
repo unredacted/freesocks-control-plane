@@ -21,7 +21,9 @@ import { posix } from 'node:path';
 // CAP_UPDATE_CHECK=off, (8) whole-pixel text on Haiku and BSD desktops is not
 // taken for an automated browser (a compatibility fix, not a privacy one),
 // (9) the MCP feedback tool sends nothing, (10) Strict's page-watching
-// settings become reports, so it works with the isolated frame.
+// settings become reports, so it works with the isolated frame, (11) the
+// chromedriver bait is not planted in the isolated frame, where Cap's own scan
+// takes it for an automated browser (compatibility, like 8).
 //
 // Every check reads code only: codeOnly() blanks comments and the contents of
 // string, template and regex literals (same length, so indexes line up with
@@ -593,6 +595,31 @@ for (const { path: p, code: c } of sources) {
   }
 }
 
+// 11. The chromedriver bait (capjs-core of Cap 4.1.3). The collector defines
+// eight cdc_ properties on the page's window, to see whether chromedriver reads
+// them. In an isolated frame (CAP_ISOLATE) it has no page window and is handed
+// the frame's own instead. Cap's older scan looks for cdc_ names in that same
+// window, finds the bait and takes every visitor for an automated browser: the
+// flag automation_globals, and a refused solve when the key blocks automated
+// browsers. So the bait is planted only when the page's window ($W) is not the
+// frame's ($F). A real chromedriver's cdc_ names in the frame are still found.
+const instrumentationPath = `${core}/instrumentation.js`;
+const instrumentation = readFileSync(instrumentationPath, 'utf8');
+const BAIT = /^try\{(?=\[(?:"\w+",?)+\]\.forEach\(function\(\$n\)\{var \$k="cdc_)/gm;
+if ([...instrumentation.matchAll(BAIT)].length !== 1) {
+  fail(`${instrumentationPath} no longer plants its cdc_ properties in one place`);
+}
+if (instrumentation.split('defineProperty($W,').length !== 2) {
+  fail(`${instrumentationPath} defines other properties on the window it watches`);
+}
+if (
+  !instrumentation.includes('const COLLECTOR_HEAD = `function($W,$F,') ||
+  !instrumentation.includes('(${iso}?window:parent,window,')
+) {
+  fail(`${instrumentationPath} no longer hands an isolated frame its own window`);
+}
+const instrumentationPatched = instrumentation.replace(BAIT, () => 'if($W!==$F)try{');
+
 writeFileSync(path, patched);
 writeFileSync('src/events/context.js', context);
 writeFileSync(policyPath, policyPatched);
@@ -600,3 +627,4 @@ writeFileSync(signalsPath, `export const SIGNALS = ${JSON.stringify(trimmed)};\n
 writeFileSync(detectPath, detectPatched);
 writeFileSync(feedbackPath, feedbackPatched);
 writeFileSync(capPath, capPatched);
+writeFileSync(instrumentationPath, instrumentationPatched);
