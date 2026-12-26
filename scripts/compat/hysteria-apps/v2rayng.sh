@@ -140,6 +140,20 @@ delete_entries() {
   names_on_screen "$left"
   ! grep -q '· UDP$' "$left" || { echo 'the · UDP entry is still listed'; return 1; }
 }
+# no_error_dialogs: Android's own "<app> isn't responding" and "keeps stopping"
+# dialogs, off. A slow runner's launcher can hang while the emulator starts, and
+# its dialog covers v2rayNG's screen, so nothing on it is found. The setting
+# stops new ones only: one already up is closed. An app that hangs is then
+# killed instead, v2rayNG included, so its checks still fail.
+no_error_dialogs() {
+  adb shell settings put global hide_error_dialogs 1
+  for _ in 1 2 3 4 5; do
+    # No dump (a hung app can hold it up): tried again.
+    if dump && ! tap_id android:id/aerr_close; then return 0; fi
+    sleep 2
+  done
+  echo 'an Android error dialog may still be on screen'
+}
 # dns_on_device (beta): the device itself looks a fresh name up and fetches it
 # (toybox nc, inside the VPN the app runs), and the name was looked up by a
 # resolver that is not the runner's own.
@@ -157,6 +171,7 @@ dns_on_device() {
 declare -A ok=([rawImport]=false [import]=false [connection]=false [udp]=false
   [refresh]=false [wrongPinRefused]=false [rogueRefused]=false [dns]=false)
 
+no_error_dialogs
 adb install -r "$APK" >/dev/null
 fresh
 adb forward tcp:10808 tcp:10808 >/dev/null
