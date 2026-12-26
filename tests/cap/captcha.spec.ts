@@ -124,6 +124,14 @@ for (const protocol of ['hashwx', 'sha256-pow']) {
     const token = page.getByTestId('token');
     await expect(token).not.toHaveText('', { timeout: 60_000 });
     const first = (await token.textContent())!;
+    if (process.env.FCP_CAP_TEST_V4 === '1') {
+      // These keys cannot block automated browsers (Playwright's are), so a
+      // check that would refuse real visitors shows only as a flag. Cap's own
+      // cdc_ bait must not be taken for chromedriver (patch.mjs section 11).
+      const { f: flags } = JSON.parse(valkey('GET', `token:${first}`)) as { f: string[] };
+      expect(flags).toContain('isolated_frame');
+      expect(flags).not.toContain('automation_globals');
+    }
     process.env.CAP_API_ENDPOINT = process.env.FCP_CAP_ADMIN_URL;
     process.env.CAP_SITE_KEY = key.siteKey;
     process.env.CAP_SECRET = key.secretKey;
