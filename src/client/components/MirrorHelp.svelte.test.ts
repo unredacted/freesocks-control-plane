@@ -5,6 +5,7 @@ import { apiClient } from '@client/lib/api';
 import { queryKeys } from '@client/lib/queries';
 import { mountWithQuery } from '../testing/mountWithQuery';
 import MirrorHelp from './MirrorHelp.svelte';
+import type { PickerMode } from '../lib/connectionModeGroups';
 
 vi.mock('@client/lib/api', async (importOriginal) => {
   const real = await importOriginal<typeof import('@client/lib/api')>();
@@ -34,6 +35,10 @@ const props = $state({
   mirrors: [A] as { provider: string; publicUrl: string; formats?: string[] }[],
   subscriptionUrl: 'https://site.example/api/v1/sub/token-1',
   available: true,
+  modes: undefined as PickerMode[] | undefined,
+  modeId: undefined as string | undefined,
+  ranking: undefined as string[] | undefined,
+  onTryMode: undefined as ((id: string) => void) | undefined,
 });
 
 /** The catalog the labels name apps from (src/shared/mirrorFormats.ts formats). */
@@ -51,6 +56,7 @@ beforeEach(() => {
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   client.setQueryData(queryKeys.config, CATALOG);
   props.mirrors = [A];
+  props.modes = props.modeId = props.ranking = props.onTryMode = undefined;
   props.subscriptionUrl = 'https://site.example/api/v1/sub/token-1';
   vi.mocked(apiClient.post).mockReset();
   vi.mocked(apiClient.delete).mockReset();
@@ -153,5 +159,53 @@ describe('each mirror is listed in every format it holds', () => {
     props.mirrors = [{ ...A, formats: ['links', 'clash', 'singbox'] }];
     show();
     expect(codes()).toEqual([A.publicUrl, `${A.publicUrl}.yaml`]);
+  });
+});
+
+describe('another mode to try', () => {
+  const mode = (id: string, over: Partial<PickerMode> = {}): PickerMode => ({
+    id,
+    family: 'freedom',
+    deliveryStyle: 'url',
+    label: null,
+    description: null,
+    isDefault: false,
+    isFamilyDefault: false,
+    availableBackends: [],
+    available: true,
+    ...over,
+  });
+  const offer = () => document.querySelector('[data-testid="try-mode"]');
+
+  test('one button for the best other mode; the page asks before switching', () => {
+    const onTryMode = vi.fn();
+    props.modes = [mode('freedom-ws'), mode('freedom-reality'), mode('freedom-xhttp')];
+    props.modeId = 'freedom-ws';
+    props.ranking = ['freedom-reality'];
+    props.onTryMode = onTryMode;
+    show();
+    expect(offer()!.querySelectorAll('button')).toHaveLength(1);
+    button('Switch to REALITY').click();
+    expect(onTryMode).toHaveBeenCalledWith('freedom-reality');
+    // After the switch: not back to the one just left.
+    props.modeId = 'freedom-reality';
+    flushSync();
+    expect(offer()!.textContent).toContain('Switch to XHTTP');
+    // Its app limits come with it.
+    expect(offer()!.textContent).toContain('sing-box or Karing');
+  });
+
+  test('nothing when no other mode is available, or the page cannot switch', () => {
+    props.modes = [mode('freedom-ws'), mode('freedom-reality', { available: false })];
+    props.modeId = 'freedom-ws';
+    props.onTryMode = vi.fn();
+    show();
+    expect(offer()).toBeNull();
+    props.modes = [mode('freedom-ws'), mode('freedom-reality')];
+    flushSync();
+    expect(offer()).not.toBeNull();
+    props.onTryMode = undefined;
+    flushSync();
+    expect(offer()).toBeNull();
   });
 });

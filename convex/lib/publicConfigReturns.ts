@@ -182,6 +182,7 @@ export const publicConfigReturns = v.object({
       backends: v.array(backendIdValidator),
       homepageUrl: v.string(),
       installUrls: v.optional(installUrlsValidator),
+      appStoreMissing: v.optional(v.array(v.string())),
       schemeId: v.union(v.string(), v.null()),
       hwid: v.boolean(),
       openSource: v.boolean(),

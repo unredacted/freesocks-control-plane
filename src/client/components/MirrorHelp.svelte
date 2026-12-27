@@ -8,6 +8,7 @@
   import RefreshCw from '@lucide/svelte/icons/refresh-cw';
   import MapPin from '@lucide/svelte/icons/map-pin';
   import Flag from '@lucide/svelte/icons/flag';
+  import Shuffle from '@lucide/svelte/icons/shuffle';
   import { ApiCallError, apiClient } from '../lib/api';
   import { apiErrorMessage } from '../lib/errors';
   import { getLocale, t } from '../lib/i18n/index.svelte';
@@ -24,6 +25,10 @@
   import { copyText } from '../lib/utils';
   import { configQuery } from '../lib/queries';
   import { mirrorFormatLinks } from '../lib/mirrorSuggestion';
+  import { modeToTry } from '../lib/modeToTry';
+  import { isXhttpMode } from '../lib/connectionMode';
+  import { modeBody, modeTitle, qualifiedModeLabel } from '../lib/connectionModeCopy';
+  import type { PickerFamily, PickerMode } from '../lib/connectionModeGroups';
   import { createMutation, useIsMutating, useQueryClient } from '@tanstack/svelte-query';
   import { toast } from 'svelte-sonner';
 
@@ -47,6 +52,11 @@
    * already has, with Save (the account card's route): the server rewrites them
    * at the same URLs. Off, or for a key whose mode holds no country, the old
    * transient region picker stays.
+   *
+   * Between the quick fixes and the mirrors, one other connection mode to try
+   * (lib/modeToTry.ts), when the server says one is available to this member
+   * and the page can switch to it (`onTryMode`, which asks first). A mode the
+   * member left on this page is not offered again; nothing about it is stored.
    *
    * Each mirror is listed once per format it holds (src/shared/mirrorFormats.ts),
    * each labelled with the catalog apps that read it, so a Clash or sing-box
@@ -72,6 +82,15 @@
     onReportIssue?: () => void;
     /** The deployment asks where the member connects from (publicConfig.countryQuestion). */
     askCountry?: boolean;
+    /** The mode catalog, with `available` judged on the member's backend. */
+    modes?: PickerMode[];
+    families?: PickerFamily[];
+    /** The key's connection mode. */
+    modeId?: string;
+    /** The modes recommended for the member's country, most recommended first. */
+    ranking?: readonly string[];
+    /** Ask to switch to a mode. Omitted = not offered (a disabled account). */
+    onTryMode?: (modeId: string) => void;
   }
   let {
     mirrors,
@@ -82,7 +101,34 @@
     onPickLocation = undefined,
     onReportIssue = undefined,
     askCountry = false,
+    modes = [],
+    families = [],
+    modeId = undefined,
+    ranking = [],
+    onTryMode = undefined,
   }: Props = $props();
+
+  // Modes the member switched away from while this page is open.
+  let tried = $state<string[]>([]);
+  // svelte-ignore state_referenced_locally -- a "last seen" tracker, compared in the $effect.
+  let lastMode = $state(modeId);
+  $effect(() => {
+    if (modeId === lastMode) return;
+    if (lastMode && !tried.includes(lastMode)) tried = [...tried, lastMode];
+    lastMode = modeId;
+  });
+  const otherMode = $derived(
+    onTryMode && modeId ? modeToTry({ modes, current: modeId, ranking, tried }) : null,
+  );
+  // A mode of another family goes by its full name: two families can each have
+  // a REALITY.
+  const otherModeName = $derived.by(() => {
+    if (!otherMode) return '';
+    const family = modes.find((m) => m.id === modeId)?.family;
+    return family === otherMode.family
+      ? modeTitle(otherMode)
+      : qualifiedModeLabel(otherMode, families);
+  });
 
   const qc = useQueryClient();
 
@@ -316,6 +362,23 @@
               </Button>
             {/if}
           </div>
+        </div>
+        <div class="border-t border-border/60"></div>
+      {/if}
+
+      {#if otherMode && onTryMode}
+        {@const target = otherMode.id}
+        <div class="space-y-2" data-testid="try-mode">
+          <p class="text-sm font-bold text-foreground">{t('mirror.modeLabel')}</p>
+          <p class="text-muted-foreground">
+            {t('mirror.modeHint')}
+            <!-- XHTTP's own line names the apps that can't use it. -->
+            {#if isXhttpMode(otherMode.id)}{modeBody(otherMode)}{/if}
+          </p>
+          <Button variant="outline" size="sm" class="min-h-11" onclick={() => onTryMode(target)}>
+            <Shuffle class="size-4" />
+            {t('mirror.modeAction', { mode: otherModeName })}
+          </Button>
         </div>
         <div class="border-t border-border/60"></div>
       {/if}

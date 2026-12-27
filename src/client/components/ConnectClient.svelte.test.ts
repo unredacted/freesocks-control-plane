@@ -27,6 +27,7 @@ const props = $state<{
   mirror?: { publicUrl: string; formats?: string[] } | null;
   modeId?: string;
   deviceLimited?: boolean;
+  country?: string | null;
 }>({
   subscriptionUrl: MAIN,
 });
@@ -47,6 +48,7 @@ beforeEach(() => {
   props.mirror = undefined;
   props.modeId = undefined;
   props.deviceLimited = undefined;
+  props.country = undefined;
 });
 afterEach(() => {
   if (mounted) unmount(mounted);
@@ -512,5 +514,57 @@ describe('apps that do not refresh by themselves', () => {
       'enter the configuration',
     );
     expect(document.body.textContent).not.toContain('Add to Hiddify');
+  });
+});
+
+describe("an app the member's App Store lacks (iPhone)", () => {
+  const show = (tab = 'ios') => {
+    client.setQueryData(queryKeys.config, {
+      clients: [
+        app('Hiddify', 'hiddify', { appStoreMissing: ['CN', 'RU'] }),
+        app('Karing', 'karing', { appStoreMissing: ['CN'] }),
+      ],
+      backends: { list: [] },
+    });
+    mounted = mountWithQuery(client, ConnectClient, props);
+    flushSync();
+    document.querySelector<HTMLButtonElement>(`#connect-tab-${tab}`)!.click();
+    flushSync();
+  };
+  const missing = () => document.querySelector<HTMLDetailsElement>('[data-testid="not-in-store"]');
+  const names = (el: Element | null) =>
+    [...(el?.querySelectorAll('details[data-app]') ?? [])].map((d) => d.getAttribute('data-app'));
+
+  test('one the store has comes first; the missing one is folded away, and named as such', () => {
+    props.country = 'RU';
+    show();
+    expect(recommendedNames()).toEqual(['Karing']);
+    expect(missing()!.open).toBe(false);
+    expect(missing()!.textContent).toContain('Not in the App Store in Russia');
+    expect(names(missing())).toEqual(['Hiddify']);
+    expect(document.querySelector('[data-testid="none-in-store"]')).toBeNull();
+  });
+
+  test('none in the store: a plain note instead of a pick', () => {
+    props.country = 'CN';
+    show();
+    expect(recommendedNames()).toEqual([]);
+    expect(document.querySelector('[data-testid="none-in-store"]')!.textContent).toContain(
+      "The App Store in China doesn't have these apps",
+    );
+    expect(names(missing())).toEqual(['Hiddify', 'Karing']);
+  });
+
+  test('only the iPhone tab is touched, and an unknown country hides nothing', () => {
+    props.country = 'CN';
+    show('android');
+    expect(recommendedNames()).toEqual(['Hiddify', 'Karing']);
+    expect(missing()).toBeNull();
+    unmount(mounted!);
+    props.country = null;
+    show();
+    expect(recommendedNames()).toEqual(['Hiddify', 'Karing']);
+    // Their Apple Account may still be of a country without it.
+    expect(document.body.textContent).toContain('Not in your App Store?');
   });
 });

@@ -309,7 +309,8 @@ report new issues via [`SECURITY.md`](../SECURITY.md).)
     that flags enabled-but-misconfigured rails; §1.7); **Storage mirrors** (provider pool, §1.7);
     **Client apps** (the DB-driven recommended-client catalog — `convex/clients.ts`, `AdminClients.svelte`,
     `/admin/clients`; per-client `easeOfUse` (easy/moderate/advanced) + `openSource`/`license`/
-    `sourceUrl` metadata, install-page `homepageUrl`s and per-platform `installUrls`, sorted OSS-first-then-easiest; tri-state
+    `sourceUrl` metadata, install-page `homepageUrl`s, per-platform `installUrls` and `appStoreMissing` (countries whose App
+    Store lacks the app), sorted OSS-first-then-easiest; tri-state
     `ipv6` and `xhttp` flags, the second hiding apps that can't use XHTTP from members on an
     XHTTP mode (`docs/client-compatibility.md`); a verified `autoRefresh` value (`on` / `off` /
     `never` / unset): only `on` apps are recommended to members (one "Our pick" per platform
@@ -593,7 +594,9 @@ report new issues via [`SECURITY.md`](../SECURITY.md).)
   (`storage.provisionMirror`, capped by `mirror.maxPerUser`, capability-URL'd, country picked from
   `CF-IPCountry` transiently + never stored) — never proactively. The SPA exposes it via the
   understated "trouble connecting?" flow (`MirrorHelp.svelte`), gated on `publicConfig.mirrorsEnabled`
-  (an active provider and `mirror.maxPerUser` > 0). Every requested mirror is tracked in the sync
+  (an active provider and `mirror.maxPerUser` > 0). The same flow suggests one other connection
+  mode when the server says one is available to the member (`src/client/lib/modeToTry.ts`): a
+  mode switch they confirm, never a second transport on the key. Every requested mirror is tracked in the sync
   ledger (`convex/mirrorCopies.ts`: per copy, does the object hold what FCP would serve now; counts,
   attention past an hour, per-copy detail and re-check on Admin -> Storage and the dashboard), read
   back through its public URL (`mirror-verify`), withdrawn when its provider is removed, and
@@ -725,9 +728,9 @@ stamped at start) surfaced as a freshness backend on the admin dashboard.
 ### 1.9 Frontend SPA (Svelte 5 runes): **Live**
 
 - Public: `Home`, `GetAccount` (Cap widget + backend chooser radiogroup when dual-backend on;
-  the reveal-once account number is a blocking two-step `AccountNumberReveal` modal — the
-  save step requires clicking **Download** before Continue, then a verify step hides the
-  number and requires pasting the 32 digits back before Done (plus copy + `beforeunload`);
+  the reveal-once account number is a blocking one-step `AccountNumberReveal` modal: save it
+  as a file, copy it or write it down, then tick a box before Continue (ticked with nothing
+  saved or copied, the first Continue asks once), with a `beforeunload` guard until then;
   the per-platform, catalog-driven `ConnectClient` section comes first after issuance, then the
   key, its help and usage), `Account` (member
   view + regenerate / switch-backend / switch-mode / rotate / **redeem code** / support-ID

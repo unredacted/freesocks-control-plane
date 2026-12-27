@@ -15,6 +15,19 @@ import { mirrorFormatPath, mirrorFormatsOf, type MirrorFormat } from '../../shar
 export const MIRROR_REQUEST_KEY = ['mirror', 'request'] as const;
 
 /**
+ * Where the member is, as far as this page knows: their own stored answer when
+ * they gave one (the opt-out means unknown), else this request's country. It
+ * decides which App Store the setup steps go by; nothing about it is stored.
+ */
+export function memberCountry(o: {
+  geoCountry?: string | null;
+  storedChoice?: string | null;
+}): string | null {
+  if (o.storedChoice === 'ZZ') return null;
+  return o.storedChoice || o.geoCountry || null;
+}
+
+/**
  * The country the onboarding suggestion speaks about: the member's own stored
  * answer when they gave one (the opt-out means none: their answer wins over
  * this request's country), else THIS request's country when the server says it

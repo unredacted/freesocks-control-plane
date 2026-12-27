@@ -35,7 +35,9 @@
    * Deliberately terse (2026-08 unclutter pass): EVERY card - selected or not -
    * is just icon + name + one audience line, so the choice reads at a glance
    * for non-technical members. The description and the transport chooser sit
-   * behind each card's own "More details" disclosure for those who want them.
+   * behind each card's own "More details" disclosure, closed until asked for:
+   * the names in there (WebSocket, REALITY) mean nothing to most members, and
+   * the card alone already picks the recommended one.
    * An expanded family always shows its transport row, including one-transport
    * families like Privacy Mode today. With a single transport the row is a
    * static name; it turns into a keyboard-navigable radiogroup on its own as
@@ -150,10 +152,7 @@
 
   // Per-card "More details" disclosure state, keyed by the group's stable key
   // (family id, or the orphan leaf's id). Expanding a card is reading, not
-  // choosing. A card the member never toggled follows the selection: the
-  // selected family starts open, so its transport chooser is one click away,
-  // and the open card moves with a switch. A card the member did toggle keeps
-  // their choice.
+  // choosing. Every card starts closed.
   let detailsOpen = $state<Record<string, boolean>>({});
   let selectedGroupIndex = $derived(
     groups.findIndex((g) => g.children.some((m) => m.id === selected)),
@@ -280,11 +279,11 @@
 
         <!-- "More details" disclosure, on EVERY card: non-technical members get
              a one-glance choice; the description and the transport chooser wait
-             behind the toggle. The selected card starts open (see detailsOpen).
+             behind the toggle.
              stopPropagation so expanding never also selects the family. -->
         {#if body || g.family}
           {@const key = g.family?.id ?? g.children[0]!.id}
-          {@const expanded = detailsOpen[key] ?? isSelectedGroup}
+          {@const expanded = detailsOpen[key] ?? false}
           <div class="border-t border-border/70 px-4 pb-3 pt-1.5">
             <button
               type="button"
@@ -328,7 +327,8 @@
                     : g.children[0]}
                   <div>
                     <p class="mb-2 text-sm text-muted-foreground">
-                      {t('delivery.transportLabel')}
+                      <span class="font-bold text-foreground">{t('delivery.transportLabel')}</span>
+                      {#if interactive}<br />{t('delivery.transportHint')}{/if}
                     </p>
                     {#if interactive}
                       <div

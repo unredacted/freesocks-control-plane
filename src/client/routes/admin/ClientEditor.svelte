@@ -38,6 +38,8 @@
     installUrls: Object.fromEntries(
       ALL_PLATFORMS.map((p) => [p, c?.installUrls?.[p] ?? '']),
     ) as Record<(typeof ALL_PLATFORMS)[number], string>,
+    // Blank = the default app's own list.
+    appStoreMissing: c?.appStoreMissing ? c.appStoreMissing.join(', ') || 'none' : '',
     schemeId: c?.schemeId ?? '',
     hwid: c?.hwid ?? false,
     openSource: c?.openSource ?? false,
@@ -65,6 +67,7 @@
   let backends = $state(init.backends);
   let homepageUrl = $state(init.homepageUrl);
   let installUrls = $state(init.installUrls);
+  let appStoreMissing = $state(init.appStoreMissing);
   let schemeId = $state(init.schemeId);
   let hwid = $state(init.hwid);
   let openSource = $state(init.openSource);
@@ -98,6 +101,13 @@
       installUrls: Object.fromEntries(
         Object.entries(installUrls).filter(([, url]) => url.trim() !== ''),
       ),
+      // "none" = in every App Store; blank = the default app's own list.
+      appStoreMissing:
+        appStoreMissing.trim() === ''
+          ? null
+          : appStoreMissing.trim().toLowerCase() === 'none'
+            ? []
+            : appStoreMissing.split(/[\s,]+/).filter(Boolean),
       schemeId: schemeId || null,
       hwid,
       openSource,
@@ -180,6 +190,21 @@
           first).
         </p>
       </fieldset>
+      <div>
+        <label class="text-xs text-muted-foreground mb-1 block" for="cl-store-missing">
+          Not in the App Store in
+        </label>
+        <Input
+          id="cl-store-missing"
+          bind:value={appStoreMissing}
+          placeholder="Built-in list for this app"
+          autocomplete="off"
+        />
+        <p class="mt-1 text-xs text-muted-foreground/80">
+          Country codes, such as CN, RU. iPhone users there are offered another app. Leave it blank
+          for the built-in list, or type none if every App Store has it.
+        </p>
+      </div>
       <div>
         <span class="text-xs text-muted-foreground mb-1 block">Platforms</span>
         <div class="flex flex-wrap gap-3">

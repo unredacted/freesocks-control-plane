@@ -6235,6 +6235,9 @@ export default defineSchema({
     homepageUrl: v.string(),
     // A platform's own install page where there is a better one (a store listing).
     installUrls: v.optional(installUrlsValidator),
+    // Countries whose App Store lacks the app (src/shared/appStores.ts). Absent =
+    // the default app's own list (lib/clientCatalog.ts), empty = in every store.
+    appStoreMissing: v.optional(v.array(v.string())),
     schemeId: v.optional(v.string()), // an appLinks builder id; absent = manual / QR only
     hwid: v.boolean(), // supports Remnawave device-id (so the device limit is honored)
     // Open-source signal: OSS apps get a badge + rank ahead of proprietary ones.

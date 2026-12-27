@@ -76,6 +76,12 @@ const chipNumbers = () =>
 /** Which chips carry the solid "recommended 1". */
 const solid = () => chips().map((c) => c.querySelector('[data-solid]') !== null);
 
+/** Open a family card's "More details" (closed until asked for). */
+function openDetails(card: HTMLElement) {
+  [...card.querySelectorAll<HTMLElement>('button[aria-expanded]')][0]!.click();
+  flushSync();
+}
+
 function render(initial: { selected?: string; ranking?: string[] } = {}) {
   const props = $state({
     selected: initial.selected ?? 'freedom-ws',
@@ -100,11 +106,36 @@ function render(initial: { selected?: string; ranking?: string[] } = {}) {
   return { props, onChoose };
 }
 
+describe('DeliveryPreference: plain first', () => {
+  test('each card says what it is for; the method names wait behind "More details"', () => {
+    app = mount(DeliveryPreference, {
+      target: document.body,
+      props: {
+        modes: MODES.map((m) => ({ ...m, label: null })),
+        families: FAMILIES.map((f) => ({ ...f, label: null })),
+        selected: 'freedom-ws',
+        signup: true,
+        onChoose: () => {},
+      },
+    });
+    flushSync();
+    const text = () => document.body.textContent!;
+    expect(text()).toContain("Keep the one that's already picked");
+    expect(text()).toContain('Pick this if websites, apps or VPNs are blocked where you are');
+    expect(text()).toContain('Not made to get past blocking');
+    expect(text()).not.toMatch(/WebSocket|REALITY|XHTTP|CDN|UDP/);
+    openDetails(cards()[0]!);
+    expect(chipNames()).toEqual(['WebSocket', 'REALITY', 'XHTTP']);
+    expect(text()).toContain('A good first choice');
+  });
+});
+
 describe('DeliveryPreference country order', () => {
   test('no ranking: catalog order, numbered, nothing solid, no recommendation words', () => {
     render();
     expect(cardTitles()[0]).toContain('Beat censorship');
     expect(cardTitles()[1]).toContain('Maximum privacy');
+    openDetails(cards()[0]!);
     expect(chipNames()).toEqual(['WebSocket', 'REALITY', 'XHTTP']);
     expect(chipNumbers()).toEqual(['1', '2', '3']);
     expect(solid()).toEqual([false, false, false]);
@@ -120,6 +151,7 @@ describe('DeliveryPreference country order', () => {
     expect(cards()[1]!.textContent).toContain('Recommended for you');
     expect(cards()[0]!.textContent).not.toContain('Recommended for you');
     // Inside a family: ranked methods first, the rest in catalog order.
+    openDetails(cards()[0]!);
     expect(chipNames()).toEqual(['XHTTP', 'REALITY', 'WebSocket']);
     // Every method numbered by its place; the recommended "1" is solid.
     expect(chipNumbers()).toEqual(['1', '2', '3']);
@@ -145,6 +177,7 @@ describe('DeliveryPreference country order', () => {
 
   test('a pick never reorders; only a new ranking does', () => {
     const { props } = render({ ranking: ['freedom-xhttp'] });
+    openDetails(cards()[0]!);
     expect(chipNames()).toEqual(['XHTTP', 'WebSocket', 'REALITY']);
     chips()[2]!.click(); // REALITY
     flushSync();
@@ -163,6 +196,7 @@ describe('DeliveryPreference country order', () => {
 
   test('focus and the selection survive a reorder', async () => {
     const { props } = render({ selected: 'freedom-reality', ranking: [] });
+    openDetails(cards()[0]!);
     const reality = chips().find((c) => c.textContent?.includes('REALITY'))!;
     reality.focus();
     expect(document.activeElement).toBe(reality);
@@ -186,6 +220,7 @@ describe('DeliveryPreference country order', () => {
       },
     });
     flushSync();
+    openDetails(cards()[0]!);
     expect(chipNames()[0]).toBe('XHTTP');
     expect(chipNumbers()).toEqual(['1', '2', '3']);
     expect(solid()).toEqual([true, false, false]);
@@ -212,6 +247,7 @@ describe('DeliveryPreference: Automatic', () => {
       },
     });
     flushSync();
+    openDetails(cards()[0]!);
     const text = cards()[0]!.textContent!;
     expect(text).toContain('Includes WebSocket, REALITY.');
     expect(text).toContain('If one stops working, pick another in your app.');

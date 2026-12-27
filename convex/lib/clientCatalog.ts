@@ -36,6 +36,11 @@ export interface CatalogClient {
   // A better install page than `homepageUrl` on one platform, such as its store
   // listing (src/shared/installUrls.ts). The homepage stays the second way in.
   installUrls?: InstallUrls;
+  // Countries whose App Store does not carry the app (src/shared/appStores.ts):
+  // an iPhone user there is offered another app. A stored row without it takes
+  // the default app's value below, so a corrected default needs no refresh; an
+  // empty list says "in every store".
+  appStoreMissing?: string[];
   schemeId: string | null; // an appLinks builder id; null = manual / QR only
   hwid: boolean; // supports Remnawave device-id (so the per-account device limit is honored)
   openSource?: boolean; // true → OSS badge + ranked ahead of proprietary apps
@@ -96,6 +101,7 @@ export interface PublicClient {
   backends: ClientBackend[];
   homepageUrl: string;
   installUrls?: InstallUrls;
+  appStoreMissing?: string[];
   schemeId: string | null;
   hwid: boolean;
   openSource: boolean;
@@ -135,6 +141,7 @@ export const DEFAULT_CLIENTS: CatalogClient[] = [
       android: 'https://play.google.com/store/apps/details?id=app.hiddify.com',
       ios: 'https://apps.apple.com/app/hiddify-proxy-vpn/id6596777532',
     },
+    appStoreMissing: ['CN', 'RU'],
     schemeId: 'hiddify',
     hwid: false,
     openSource: true,
@@ -156,6 +163,7 @@ export const DEFAULT_CLIENTS: CatalogClient[] = [
     backends: ['remnawave'],
     homepageUrl: 'https://karing.app',
     installUrls: { ios: 'https://apps.apple.com/app/karing/id6472431552' },
+    appStoreMissing: ['CN'],
     schemeId: 'karing',
     hwid: true,
     openSource: true,
@@ -177,6 +185,7 @@ export const DEFAULT_CLIENTS: CatalogClient[] = [
     platforms: ['ios', 'desktop'],
     backends: ['remnawave'],
     homepageUrl: 'https://apps.apple.com/us/app/anywhere-vless-proxy/id6758235178',
+    appStoreMissing: ['CN', 'RU'],
     schemeId: 'anywhere',
     hwid: false,
     openSource: true,
@@ -195,6 +204,7 @@ export const DEFAULT_CLIENTS: CatalogClient[] = [
     platforms: ['android', 'ios', 'desktop'],
     backends: ['remnawave'],
     homepageUrl: 'https://sing-box.sagernet.org/clients/',
+    appStoreMissing: ['CN'],
     schemeId: 'sing-box',
     hwid: false,
     openSource: true,
@@ -358,6 +368,7 @@ export const DEFAULT_CLIENTS: CatalogClient[] = [
     platforms: ['ios'],
     backends: ['remnawave'],
     homepageUrl: 'https://apps.apple.com/app/shadowrocket/id932747118',
+    appStoreMissing: ['CN'],
     schemeId: 'shadowrocket',
     hwid: false,
     openSource: false,
@@ -373,11 +384,16 @@ export const DEFAULT_CLIENTS: CatalogClient[] = [
     format: 'links',
     platforms: ['android', 'ios', 'windows', 'desktop'],
     backends: ['outline'],
-    homepageUrl: 'https://getoutline.org/get-started/#step-3',
+    // Outline's own list of its official downloads (macOS and Linux included).
+    // Not getoutline.org: it does not open in some of the countries our members
+    // connect from, where GitHub and the download host do.
+    homepageUrl: 'https://github.com/OutlineFoundation/outline-releases/blob/master/README.md',
     installUrls: {
       android: 'https://play.google.com/store/apps/details?id=org.outline.android.client',
       ios: 'https://apps.apple.com/app/outline-app/id1356177741',
+      windows: 'https://s3.amazonaws.com/outline-releases/client/windows/stable/Outline-Client.exe',
     },
+    appStoreMissing: ['CN'],
     schemeId: null,
     hwid: false,
     openSource: true,
@@ -415,6 +431,8 @@ export async function resolveClients(db: DatabaseReader): Promise<CatalogClient[
     backends: r.backends as ClientBackend[],
     homepageUrl: r.homepageUrl,
     installUrls: r.installUrls ?? undefined,
+    appStoreMissing:
+      r.appStoreMissing ?? DEFAULT_CLIENTS.find((c) => c.name === r.name)?.appStoreMissing,
     schemeId: r.schemeId ?? null,
     hwid: r.hwid,
     openSource: r.openSource ?? false,
@@ -456,6 +474,7 @@ export function publicClients(clients: CatalogClient[]): PublicClient[] {
       backends: c.backends,
       homepageUrl: c.homepageUrl,
       installUrls: c.installUrls,
+      appStoreMissing: c.appStoreMissing,
       schemeId: c.schemeId,
       hwid: c.hwid,
       openSource: c.openSource ?? false,

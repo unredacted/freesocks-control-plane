@@ -11,9 +11,10 @@ describe('installKind', () => {
     expect(installKind('https://www.play.google.com/store/apps/details?id=x')).toBe('play'); // www. stripped
   });
 
-  test('a direct .apk download outranks its host', () => {
-    expect(installKind('https://github.com/org/app/releases/download/v1/app.APK')).toBe('apk');
-    expect(installKind('https://example.com/downloads/app.apk')).toBe('apk');
+  test('a direct app download outranks its host', () => {
+    expect(installKind('https://github.com/org/app/releases/download/v1/app.APK')).toBe('file');
+    expect(installKind('https://example.com/downloads/app.apk')).toBe('file');
+    expect(installKind('https://example.com/downloads/App-Setup.exe')).toBe('file');
   });
 
   test('garbage input falls back to website', () => {

@@ -29,6 +29,8 @@
   import CountUp from '../components/CountUp.svelte';
   import TelegramShopCard from '../components/TelegramShopCard.svelte';
   import { meQuery, configQuery } from '../lib/queries';
+  import { suggestedApps } from '../lib/suggestedApps';
+  import { detectClientPlatform } from '../lib/platform';
   import { membershipTier, tierLimits, deviceLimitsShown, type TierLimits } from '../lib/tiers';
   import { t, getLocale, type MessageKey } from '../lib/i18n/index.svelte';
   import { goToSection, homeFaq, THREAT_MODEL_ID } from '../lib/homeSections.svelte';
@@ -45,9 +47,15 @@
   import Minus from '@lucide/svelte/icons/minus';
   import MapPin from '@lucide/svelte/icons/map-pin';
   import Lock from '@lucide/svelte/icons/lock';
+  import Smartphone from '@lucide/svelte/icons/smartphone';
 
   const me = meQuery();
   const config = configQuery();
+
+  // The apps the setup page would put first on this device: a visitor learns
+  // before signing up that they need one, and which. Read here only.
+  const listFormat = $derived(new Intl.ListFormat(getLocale(), { type: 'disjunction' }));
+  const appNames = $derived(suggestedApps(config.data, detectClientPlatform()));
 
   // The membership upgrade entry point: an authed member goes straight to their
   // account (the upgrade backend); an anon visitor creates a free account first.
@@ -328,6 +336,12 @@
           </Link>
         {/if}
       </div>
+      {#if appNames.length > 0}
+        <p class="mt-6 flex items-start gap-2.5 text-base text-body">
+          <Smartphone class="mt-1 size-[18px] shrink-0 text-primary" aria-hidden="true" />
+          <span>{t('home.hero.appLine', { apps: listFormat.format(appNames) })}</span>
+        </p>
+      {/if}
       {#if supportShown}
         <p class="mt-6 flex items-start gap-2.5 text-base text-muted-foreground">
           <Heart class="mt-1 size-[18px] shrink-0 text-primary" aria-hidden="true" />
