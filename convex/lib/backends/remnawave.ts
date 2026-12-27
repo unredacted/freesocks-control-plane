@@ -1130,9 +1130,57 @@ export async function remnawaveGetNodeInventory(cfg: RemnawaveConfig): Promise<N
 
 const InternalSquadsResponse = lazy(() =>
   z.object({
-    internalSquads: z.array(z.object({ uuid: z.string(), name: z.string() })),
+    internalSquads: z.array(
+      z.object({
+        uuid: z.string(),
+        name: z.string(),
+        // The transports a member of the group gets. Only the uuid is read.
+        inbounds: z.array(z.object({ uuid: z.string() })).nullish(),
+      }),
+    ),
   }),
 );
+
+// What decides whether a Host reaches a member of a mode group: its inbound,
+// its two off switches, and its own list of groups (3.x `internalSquads`).
+const HostReachResponse = lazy(() => {
+  const row = z.object({
+    isDisabled: z.boolean().nullish(),
+    isHidden: z.boolean().nullish(),
+    inbound: z.object({ configProfileInboundUuid: z.string().nullish() }).nullish(),
+    internalSquads: z.object({ mode: z.string(), squads: z.array(z.string()) }).nullish(),
+  });
+  return z.union([z.array(row), z.object({ hosts: z.array(row) })]);
+});
+type HostReach = {
+  isDisabled?: boolean | null;
+  isHidden?: boolean | null;
+  inbound?: { configProfileInboundUuid?: string | null } | null;
+  internalSquads?: { mode: string; squads: string[] } | null;
+};
+
+/**
+ * How many Hosts a member of `squad` receives, by the panel's own rule
+ * (remnawave/backend 3.4.11 `HostsRepository.findActiveHostsByUserId`): the
+ * Host's inbound is in the group, the Host is neither disabled nor hidden, and
+ * its own group list lets this one through (`ALLOW_ONLY` = listed groups only,
+ * `EXCLUDE` = every group but those listed). A mode this build does not know
+ * counts the Host: only a certain zero may take a connection mode away.
+ */
+export function hostsReachingSquad(
+  squad: { uuid: string; inbounds: readonly { uuid: string }[] },
+  hosts: readonly HostReach[],
+): number {
+  const inbounds = new Set(squad.inbounds.map((i) => i.uuid));
+  return hosts.filter((h) => {
+    const inbound = h.inbound?.configProfileInboundUuid;
+    if (!inbound || !inbounds.has(inbound) || h.isDisabled || h.isHidden) return false;
+    const listed = h.internalSquads?.squads.includes(squad.uuid) ?? false;
+    if (h.internalSquads?.mode === 'ALLOW_ONLY') return listed;
+    if (h.internalSquads?.mode === 'EXCLUDE') return !listed;
+    return true;
+  }).length;
+}
 
 // A config-profile inbound row as the backend derives it from the profile's
 // Xray config (`ConfigProfileInboundsSchema` in remnawave/backend): the same
@@ -1421,8 +1469,24 @@ export async function remnawaveGetNodeStats(cfg: RemnawaveConfig): Promise<NodeS
     /* realtime unavailable this cycle → usersOnline-only scoring */
   }
 
+  // The Hosts, for how many entries a key in each group gets. Best-effort: a
+  // failed read leaves the counts out, so the cache keeps what it knew.
+  let hosts: HostReach[] | null = null;
+  try {
+    const res = await call(cfg, { method: 'GET', path: '/api/hosts', schema: HostReachResponse() });
+    hosts = Array.isArray(res) ? res : res.hosts;
+  } catch {
+    /* hosts unavailable this cycle */
+  }
+
   const out = await Promise.all(
     squads.internalSquads.map(async (squad): Promise<NodeStats> => {
+      const entries =
+        hosts && squad.inbounds
+          ? {
+              hostCount: hostsReachingSquad({ uuid: squad.uuid, inbounds: squad.inbounds }, hosts),
+            }
+          : {};
       let accessible: z.infer<ReturnType<typeof AccessibleNodesResponse>>;
       try {
         accessible = await call(cfg, {
@@ -1441,6 +1505,7 @@ export async function remnawaveGetNodeStats(cfg: RemnawaveConfig): Promise<NodeS
           online: false,
           nodeCount: 0,
           nodeCountUnknown: true,
+          ...entries,
         };
       }
       let usersOnline = 0;
@@ -1462,6 +1527,7 @@ export async function remnawaveGetNodeStats(cfg: RemnawaveConfig): Promise<NodeS
         ...(realtimeById.size > 0 ? { trafficBytesRealtime: realtime } : {}),
         online,
         nodeCount: mapped,
+        ...entries,
       };
     }),
   );

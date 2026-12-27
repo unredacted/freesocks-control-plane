@@ -305,7 +305,7 @@
               Xray keeps its {pool.boundCount} assigned {pool.boundCount === 1
                 ? 'group'
                 : 'groups'}.{#if !pool.hasNode}
-                Check that a node serves this pool.{/if}
+                Check that a node serves this pool and has a Host on the panel.{/if}
             {:else if mode && !init.backends.has('remnawave')}
               Xray reuses any saved pool. Check Mode pools after saving.
             {:else}

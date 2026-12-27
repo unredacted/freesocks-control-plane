@@ -14,6 +14,7 @@ import { v } from 'convex/values';
 import { MIRROR_FORMATS } from '../../src/shared/mirrorFormats';
 import { backendIdValidator } from './backendIds';
 import { autoRefreshValidator } from './autoRefresh';
+import { installUrlsValidator } from './installUrls';
 import { clientGuidanceValidator } from './clientGuidance';
 import { THEME_PRESET_IDS } from './themeConfig';
 
@@ -180,6 +181,7 @@ export const publicConfigReturns = v.object({
       platforms: v.array(v.string()),
       backends: v.array(backendIdValidator),
       homepageUrl: v.string(),
+      installUrls: v.optional(installUrlsValidator),
       schemeId: v.union(v.string(), v.null()),
       hwid: v.boolean(),
       openSource: v.boolean(),

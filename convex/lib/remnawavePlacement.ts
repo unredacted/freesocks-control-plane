@@ -57,35 +57,66 @@ async function readStoredPool(db: DatabaseReader, slug: string): Promise<string[
   return row ? poolFromConfig(row.config) : [];
 }
 
+/** The panel was read and gives a key in this group no connection entry (Host) at all. */
+const hasNoHosts = (row: { hostCount?: number } | null): boolean => row?.hostCount === 0;
+
+const statsRowOf = (db: DatabaseReader, placement: string) =>
+  db
+    .query('remnawaveNodeStats')
+    .withIndex('by_placement', (q) => q.eq('placement', placement))
+    .unique();
+
 /**
- * Whether a bound pool can serve a member: one of its mode groups has a node.
+ * Whether a bound pool can serve a member: one of its mode groups has a node
+ * and gives its keys at least one Host (a group of live nodes with no Host
+ * hands out a key that names no server).
  * The signal is the panel's own count of the nodes wired to each group (the
  * healthcheck cron's `remnawaveNodeStats.nodeCount`: live nodes and nodes still
  * being brought up alike). A group never observed is UNKNOWN, not empty (bring-
  * up, a group made since the last read, or one whose membership has never
  * been read successfully): it counts as able to serve, so a fresh deploy is
- * never locked out. Only a pool whose every group was seen with zero nodes is
- * dead.
+ * never locked out. The same holds for a Host count never read. Only a pool
+ * whose every group was seen with zero nodes or zero Hosts is dead.
  */
 async function poolHasNode(db: DatabaseReader, pool: readonly string[]): Promise<boolean> {
   for (const placement of pool) {
-    const row = await db
-      .query('remnawaveNodeStats')
-      .withIndex('by_placement', (q) => q.eq('placement', placement))
-      .unique();
+    const row = await statsRowOf(db, placement);
+    if (hasNoHosts(row)) continue;
     if (!row || row.nodeCountUnknown || row.nodeCount > 0) return true;
   }
   return false;
 }
 
-/** Modes an FCP-enrolled node serves LIVE: the panel's group count may lag a
- *  go-live by one healthcheck, the node's own delivery disposition does not. */
-async function liveNodeModes(db: DatabaseReader): Promise<Set<string>> {
+/**
+ * Whether every group of a pool was read with no Host, in a read no older than
+ * `since`. A node that went live after the read may have brought the first
+ * Host with it, so the read proves nothing about it.
+ */
+async function poolHasNoHosts(
+  db: DatabaseReader,
+  pool: readonly string[],
+  since: number,
+): Promise<boolean> {
+  for (const placement of pool) {
+    const row = await statsRowOf(db, placement);
+    if (!hasNoHosts(row) || (row?.hostCountReadAt ?? 0) < since) return false;
+  }
+  return pool.length > 0;
+}
+
+/** Modes an FCP-enrolled node serves LIVE, with when the latest of them went
+ *  live: the panel's group count may lag a go-live by one healthcheck, the
+ *  node's own delivery disposition does not. */
+async function liveNodeModes(db: DatabaseReader): Promise<Map<string, number>> {
   const ready = await db
     .query('panelNodeIntents')
     .withIndex('by_state', (q) => q.eq('state', 'ready'))
     .collect();
-  return new Set(ready.filter((i) => i.delivery.disposition === 'live').map((i) => i.mode));
+  const live = new Map<string, number>();
+  for (const i of ready)
+    if (i.delivery.disposition === 'live')
+      live.set(i.mode, Math.max(live.get(i.mode) ?? 0, i.delivery.lastLiveAt ?? 0));
+  return live;
 }
 
 /** How many nodes serve a mode, as far as FCP has read (`servedNodeCounts`). */
@@ -157,10 +188,11 @@ export async function servedNodeCounts(db: DatabaseReader): Promise<Map<string, 
 
 /**
  * The mode slugs a member can actually be served on, on Remnawave: a bound pool
- * AND a node in it (`poolHasNode`), or a live enrolled node serving the mode.
+ * AND a node with a Host in it (`poolHasNode`), or a live enrolled node serving
+ * the mode (unless a read since it went live found no Host in the whole pool).
  * A subset of `resolveBoundModeIds`; feeds per-backend availability, so an
- * enabled, bound mode whose pool has no node is never offered or suggested
- * (it would hand every new member a key with no server).
+ * enabled, bound mode whose pool has no node or no Host is never offered or
+ * suggested (it would hand every new member a key with no server).
  */
 export async function resolveServedModeIds(db: DatabaseReader): Promise<Set<string>> {
   const served = new Set<string>();
@@ -168,12 +200,17 @@ export async function resolveServedModeIds(db: DatabaseReader): Promise<Set<stri
     .query('modePlacements')
     .withIndex('by_backend', (q) => q.eq('backend', 'remnawave'))
     .collect();
-  let live: Set<string> | null = null;
+  let live: Map<string, number> | null = null;
   for (const r of rows) {
     const pool = poolFromConfig(r.config);
     if (pool.length === 0) continue;
     live ??= await liveNodeModes(db);
-    if (live.has(r.modeSlug) || (await poolHasNode(db, pool))) served.add(r.modeSlug);
+    const liveAt = live.get(r.modeSlug);
+    if (
+      (liveAt !== undefined && !(await poolHasNoHosts(db, pool, liveAt))) ||
+      (await poolHasNode(db, pool))
+    )
+      served.add(r.modeSlug);
   }
   return served;
 }
@@ -490,11 +527,12 @@ export async function placementPanels(
 }
 
 /**
- * The groups of `pool` a fresh healthcheck read saw with no node at all: the
- * panel listed the group's nodes, found none, and that read
- * (`nodeCountReadAt`, not `lastStatsAt`, which a failed read also moves) is
- * under `NODE_STATS_STALE_MS` old. A key placed there connects nowhere (a
- * location set up to offer a mode no node of it serves yet). Everything else
+ * The groups of `pool` a fresh healthcheck read saw with no node at all, or
+ * with no Host for a key to carry: the panel listed them, found none, and that
+ * read (`nodeCountReadAt` / `hostCountReadAt`, not `lastStatsAt`, which a
+ * failed read also moves) is under `NODE_STATS_STALE_MS` old. A key placed
+ * there connects nowhere (a location set up to offer a mode no node of it
+ * serves yet). Everything else
  * is NOT known empty: no row (bring-up, an instance not yet health-checked),
  * an unread membership, a row from before the read time was recorded, or a
  * stale zero (a node may have joined since).
@@ -506,20 +544,26 @@ export async function knownEmptyGroups(
 ): Promise<Set<string>> {
   const out = new Set<string>();
   for (const placement of pool) {
-    const row = await db
-      .query('remnawaveNodeStats')
-      .withIndex('by_placement', (q) => q.eq('placement', placement))
-      .unique();
-    if (
-      row &&
-      !row.nodeCountUnknown &&
-      row.nodeCount === 0 &&
-      row.nodeCountReadAt != null &&
-      now - row.nodeCountReadAt < NODE_STATS_STALE_MS
-    )
-      out.add(placement);
+    const row = await statsRowOf(db, placement);
+    if (!row) continue;
+    const fresh = (at: number | undefined) => at != null && now - at < NODE_STATS_STALE_MS;
+    const noNode = !row.nodeCountUnknown && row.nodeCount === 0 && fresh(row.nodeCountReadAt);
+    if (noNode || (hasNoHosts(row) && fresh(row.hostCountReadAt))) out.add(placement);
   }
   return out;
+}
+
+/**
+ * Whether a key's every group is known to serve nothing (`knownEmptyGroups`):
+ * its subscription names no server, so no app can connect with it. One group
+ * that serves, or was not read lately, is enough to say no.
+ */
+export async function keyHasNoServers(
+  db: DatabaseReader,
+  groups: readonly string[],
+  now: number,
+): Promise<boolean> {
+  return groups.length > 0 && (await knownEmptyGroups(db, groups, now)).size === groups.length;
 }
 
 /**
@@ -742,9 +786,10 @@ export async function pickByNodeLoad(
       .withIndex('by_placement', (q) => q.eq('placement', placement))
       .unique();
     const fresh = row != null && now - row.lastStatsAt < NODE_STATS_STALE_MS;
-    // Usable = a fresh snapshot with ≥1 online node. Everything else (stale,
-    // offline, never-observed, unroutable) sorts last but stays selectable.
-    const usable = fresh && row.online && row.nodeCount > 0;
+    // Usable = a fresh snapshot with ≥1 online node, and a Host for the key to
+    // carry. Everything else (stale, offline, never-observed, unroutable, no
+    // Host) sorts last but stays selectable.
+    const usable = fresh && row.online && row.nodeCount > 0 && !hasNoHosts(row);
     const score = usable
       ? w.usersOnline * row.usersOnline + w.bandwidth * (row.trafficBytesRealtime ?? 0)
       : Number.POSITIVE_INFINITY;

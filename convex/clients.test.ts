@@ -136,6 +136,35 @@ describe('clients CRUD', () => {
     expect(c.easeOfUse).toBeNull(); // null clears the rating
   });
 
+  test('per-platform install links: https only, blanks dropped, null clears, public', async () => {
+    const t = convexTest(schema, modules);
+    const store = 'https://store.example/app';
+    const app = {
+      name: 'Stores',
+      homepageUrl: 'https://s.example',
+      backends: ['remnawave' as const],
+      platforms: ['android'],
+    };
+    const made = await t.mutation(internal.clients.upsertByName, {
+      ...app,
+      installUrls: { android: ` ${store} `, ios: '' },
+    });
+    expect(made.installUrls).toEqual({ android: store });
+    // A patch that does not name them keeps them.
+    const kept = await t.mutation(internal.clients.upsertByName, { name: 'Stores', priority: 3 });
+    expect(kept.installUrls).toEqual({ android: store });
+    const pub = await t.run(async (ctx) => publicClients(await resolveClients(ctx.db)));
+    expect(pub[0]!.installUrls).toEqual({ android: store });
+
+    const id = made.id as Id<'clients'>;
+    for (const bad of ['http://store.example/app', 'javascript:alert(1)'])
+      await expect(
+        t.mutation(internal.clients.update, { id, installUrls: { ios: bad } }),
+      ).rejects.toThrow(/https/);
+    const cleared = await t.mutation(internal.clients.update, { id, installUrls: null });
+    expect(cleared.installUrls).toBeNull();
+  });
+
   test('ipv6 tri-state round-trips: true / false / null clears to untested', async () => {
     const t = convexTest(schema, modules);
     const a = await t.mutation(internal.clients.upsertByName, {
@@ -271,7 +300,9 @@ describe('clients CRUD', () => {
 
     const after = (await t.query(internal.clients.listForAdmin, {})).clients;
     const h = after.find((c) => c.name === 'Hiddify')!;
-    expect(h.homepageUrl).toBe('https://hiddify.com'); // default re-applied
+    const def = DEFAULT_CLIENTS.find((c) => c.name === 'Hiddify')!;
+    expect(h.homepageUrl).toBe(def.homepageUrl); // default re-applied
+    expect(h.installUrls).toEqual(def.installUrls); // and its store links
     expect(h.easeOfUse).toBe('easy'); // rating re-applied
     expect(h.enabled).toBe(false); // admin's enabled choice preserved
     expect(h.description).toBe('Admin blurb the refresh must keep.'); // admin blurb preserved
@@ -514,6 +545,11 @@ describe('clientCatalog resolve + project', () => {
       // The Install link must land on a page with downloads, not a bare source
       // repo root (github.com/<org>/<repo> with no further path).
       expect(c.homepageUrl, c.name).not.toMatch(/^https:\/\/github\.com\/[^/]+\/[^/]+$/);
+      // An iPhone installs from the App Store, an Android link is a real listing.
+      const { ios, android } = c.installUrls ?? {};
+      if (ios) expect(ios, c.name).toMatch(/^https:\/\/apps\.apple\.com\/.*\/id\d+$/);
+      if (android)
+        expect(android, c.name).toMatch(/^https:\/\/play\.google\.com\/store\/apps\/details\?id=/);
     }
   });
 

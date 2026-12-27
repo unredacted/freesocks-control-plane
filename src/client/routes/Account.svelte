@@ -7,6 +7,7 @@
   import { Button } from '@client/components/ui/button';
   import { Skeleton } from '@client/components/ui/skeleton';
   import SubscriptionHero from '../components/SubscriptionHero.svelte';
+  import NoServersNote from '../components/NoServersNote.svelte';
   import UdpUnavailableNote from '../components/UdpUnavailableNote.svelte';
   import BundleUnavailableNote from '../components/BundleUnavailableNote.svelte';
   import AppNoticeHint from '../components/AppNoticeHint.svelte';
@@ -1206,7 +1207,9 @@
                   tierName={data.user.tier.name}
                   backend={data.subscription.backend}
                   hideUrl={rawConfigFirst}
-                  nodeOnline={nodeStatus.data ? (nodeStatus.data.node?.online ?? null) : undefined}
+                  nodeOnline={nodeStatus.data && !data.subscription.noServers
+                    ? (nodeStatus.data.node?.online ?? null)
+                    : undefined}
                   nodeLocationLabel={keyLocLabel}
                   nodeLocationCode={keyLocCode}
                   nodeLabel={nodeStatus.data?.node?.label ?? null}
@@ -1300,7 +1303,11 @@
                     </div>
                   {/snippet}
                 </SubscriptionHero>
-                {#if data.subscription.udpUnavailable}
+                {#if data.subscription.noServers}
+                  <!-- Nothing to connect to: said instead of the node's state,
+                       which can read "online" while the key names no server. -->
+                  <NoServersNote />
+                {:else if data.subscription.udpUnavailable}
                   <!-- A Hysteria key whose node does not serve UDP right now:
                        nothing answers it until a node serves it again. -->
                   <UdpUnavailableNote />

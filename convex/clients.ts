@@ -17,6 +17,8 @@ import { sanitizeHttpsUrl } from './lib/verificationConfig';
 import { writeAuditLog } from './lib/audit';
 import { backendIdValidator } from './lib/backendIds';
 import { mirrorFormatValidator } from './lib/mirrorFormats';
+import { installUrlsValidator } from './lib/installUrls';
+import { INSTALL_PLATFORMS, type InstallUrls } from '../src/shared/installUrls';
 import { autoRefreshValidator } from './lib/autoRefresh';
 import {
   CLIENT_GUIDANCE_SETTING_KEY,
@@ -68,6 +70,16 @@ function optionalHttpsUrl(raw: string | null | undefined, field: string): string
   return requireHttpsUrl(trimmed, field);
 }
 
+/** Per-platform install links: https-only like the rest, blanks dropped, none = no map. */
+function cleanInstallUrls(raw: InstallUrls | null | undefined): InstallUrls | undefined {
+  const out: InstallUrls = {};
+  for (const p of INSTALL_PLATFORMS) {
+    const url = optionalHttpsUrl(raw?.[p], `The ${p} install URL`);
+    if (url) out[p] = url;
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
 function mapClient(r: Doc<'clients'>) {
   return {
     id: r._id as string,
@@ -75,6 +87,7 @@ function mapClient(r: Doc<'clients'>) {
     platforms: r.platforms,
     backends: r.backends,
     homepageUrl: r.homepageUrl,
+    installUrls: r.installUrls ?? null,
     schemeId: r.schemeId ?? null,
     hwid: r.hwid,
     openSource: r.openSource ?? false,
@@ -120,6 +133,7 @@ export const create = internalMutation({
     platforms: v.array(v.string()),
     backends: v.array(backendId),
     homepageUrl: v.string(),
+    installUrls: v.optional(v.union(installUrlsValidator, v.null())),
     // Accept null (the editor sends `x || null` for empty optional text fields).
     schemeId: v.optional(v.union(v.string(), v.null())),
     hwid: v.optional(v.boolean()),
@@ -166,6 +180,7 @@ export const create = internalMutation({
       platforms: normalizePlatforms(a.platforms),
       backends: a.backends,
       homepageUrl: requireHttpsUrl(a.homepageUrl, 'The homepage / install URL'),
+      installUrls: cleanInstallUrls(a.installUrls),
       schemeId: a.schemeId?.trim() || undefined,
       hwid: a.hwid ?? false,
       openSource: a.openSource ?? false,
@@ -202,6 +217,8 @@ export const update = internalMutation({
     platforms: v.optional(v.array(v.string())),
     backends: v.optional(v.array(backendId)),
     homepageUrl: v.optional(v.string()),
+    // Replaces the whole map; null clears it.
+    installUrls: v.optional(v.union(installUrlsValidator, v.null())),
     // null clears the scheme (client becomes manual / QR only).
     schemeId: v.optional(v.union(v.string(), v.null())),
     hwid: v.optional(v.boolean()),
@@ -251,6 +268,7 @@ export const update = internalMutation({
     if (patch.homepageUrl !== undefined && patch.homepageUrl.trim() !== '') {
       fields.homepageUrl = requireHttpsUrl(patch.homepageUrl, 'The homepage / install URL');
     }
+    if (patch.installUrls !== undefined) fields.installUrls = cleanInstallUrls(patch.installUrls);
     if (patch.schemeId !== undefined) fields.schemeId = patch.schemeId?.trim() || undefined;
     if (patch.hwid !== undefined) fields.hwid = patch.hwid;
     if (patch.openSource !== undefined) fields.openSource = patch.openSource;
@@ -310,6 +328,8 @@ export const upsertByName = internalMutation({
     platforms: v.optional(v.array(v.string())),
     backends: v.optional(v.array(backendId)),
     homepageUrl: v.optional(v.string()),
+    // Replaces the whole map; null clears it.
+    installUrls: v.optional(v.union(installUrlsValidator, v.null())),
     schemeId: v.optional(v.union(v.string(), v.null())),
     hwid: v.optional(v.boolean()),
     openSource: v.optional(v.boolean()),
@@ -350,6 +370,7 @@ export const upsertByName = internalMutation({
         platforms: normalizePlatforms(a.platforms),
         backends: a.backends ?? ['remnawave'],
         homepageUrl: requireHttpsUrl(a.homepageUrl, 'The homepage / install URL'),
+        installUrls: cleanInstallUrls(a.installUrls),
         schemeId: a.schemeId?.trim() || undefined,
         hwid: a.hwid ?? false,
         openSource: a.openSource ?? false,
@@ -382,6 +403,7 @@ export const upsertByName = internalMutation({
     if (a.backends !== undefined) fields.backends = a.backends;
     if (a.homepageUrl !== undefined && a.homepageUrl.trim() !== '')
       fields.homepageUrl = requireHttpsUrl(a.homepageUrl, 'The homepage / install URL');
+    if (a.installUrls !== undefined) fields.installUrls = cleanInstallUrls(a.installUrls);
     if (a.schemeId !== undefined) fields.schemeId = a.schemeId?.trim() || undefined;
     if (a.hwid !== undefined) fields.hwid = a.hwid;
     if (a.openSource !== undefined) fields.openSource = a.openSource;

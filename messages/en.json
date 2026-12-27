@@ -225,6 +225,11 @@
     "refreshMembership": "Already paid? Check for my membership",
     "memberActiveTitle": "Membership active",
     "memberActiveExpiry": "Active until {date}",
+    "noServers": {
+      "title": "This connection mode has no servers right now",
+      "body": "Your app can't connect with this key as it is. Pick another connection mode, then refresh your key in the app.",
+      "action": "Pick another connection mode"
+    },
     "udpUnavailable": {
       "title": "UDP connection unavailable right now",
       "body": "No server is answering your Hysteria connection right now. To stay connected, pick another connection mode, or copy your configuration again later."
@@ -485,7 +490,7 @@
     "subErrorSafePrefix": "Your account is safe. You can create your key later from",
     "subErrorSafeSuffix": "once a server is available.",
     "createSubToastTitle": "Your key is ready",
-    "createSubToastBody": "Copy the link into your VPN app, or scan the QR code.",
+    "createSubToastBody": "Next, install an app and add your key to it.",
     "createAccountFailedTitle": "Could not create account",
     "createSubFailedTitle": "Could not create your key",
     "haveAccountPrefix": "Already have an account?",
@@ -833,6 +838,7 @@
       "about": "About {app}",
       "otherApps": "Other apps that work",
       "noDeviceId": "This app doesn't identify your device, so each launch can use up one of your device slots.",
+      "installBlocked": "Doesn't open for you?",
       "installGithub": "Download from GitHub",
       "installApk": "Download the app",
       "installWebsite": "Go to the download page",

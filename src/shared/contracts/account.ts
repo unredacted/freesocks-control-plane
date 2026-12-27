@@ -139,6 +139,10 @@ export const AccountResponse = z.object({
       /** An Automatic key's ways to connect (mode ids) that no node serves
        *  right now: its app uses the others. Optional for rolling-deploy compat. */
       bundleUnavailable: z.array(z.string()).optional().default([]),
+      /** The key names no server at all right now (its mode's groups serve
+       *  nothing): no app can connect with it, and another connection mode is
+       *  the way out. Optional for rolling-deploy compat. */
+      noServers: z.boolean().optional().default(false),
       /** An app that fetched this key's link was sent the app notice lately
        *  (a config whose only entries say the app can't connect): the kind of
        *  app (the format it reads) and when. Null when none was within the

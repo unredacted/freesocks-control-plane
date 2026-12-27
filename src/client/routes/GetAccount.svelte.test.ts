@@ -287,3 +287,73 @@ describe('sign-up: picking a mode keeps the country', () => {
     expect(modeCall?.[1]).toMatchObject({ modeId: 'freedom-reality' });
   });
 });
+
+describe('the key page', () => {
+  const KEY = {
+    status: 'active',
+    backend: 'remnawave',
+    subToken: 'tok',
+    url: '',
+    mirrors: [],
+    devices: [],
+    expiresAt: null,
+    trafficLimitBytes: null,
+    trafficUsedBytes: 0,
+    location: null,
+    noServers: false,
+    udpUnavailable: false,
+    bundleUnavailable: [],
+  };
+  async function openKey(over: Partial<typeof KEY> = {}) {
+    const subscription = { ...KEY, ...over };
+    const before = vi.mocked(apiClient.get).getMockImplementation()!;
+    vi.mocked(apiClient.get).mockImplementation((async (path: string, ...rest: never[]) => {
+      if (path === '/api/v1/account') return { ...ACCOUNT, subscription };
+      // Billing on with a membership tier: the offer is on the page too.
+      if (path === '/api/v1/config')
+        return {
+          ...CONFIG,
+          billing: { enabled: true, tierSlug: 'member', currency: 'usd', durations: [] },
+          tiers: [{ slug: 'member', name: 'Member', monthlyTrafficGb: 0 }],
+        };
+      if (path === '/api/v1/account/node-status')
+        return {
+          node: {
+            online: true,
+            label: null,
+            location: null,
+            load: null,
+            checkedAt: null,
+            relay: null,
+          },
+        };
+      if (path.startsWith('/api/v1/account/usage')) return { usage: null };
+      return (before as (p: string, ...r: never[]) => unknown)(path, ...rest);
+    }) as never);
+    app = mountWithQuery(client, GetAccount, {});
+    await settle();
+  }
+  const at = (text: string) => document.body.textContent!.indexOf(text);
+
+  test('the app steps come before the link, the help and the membership offer', async () => {
+    await openKey();
+    const steps = at('Set up your VPN app');
+    expect(steps).toBeGreaterThan(-1);
+    for (const later of ['Your link', 'Trouble connecting?', 'See membership']) {
+      expect(at(later), later).toBeGreaterThan(steps);
+    }
+    expect(at('has no servers right now')).toBe(-1);
+    expect(at('Node online')).toBeGreaterThan(-1);
+  });
+
+  test('a key that names no server says so first, and is not called online', async () => {
+    await openKey({ noServers: true });
+    const note = at('This connection mode has no servers right now');
+    expect(note).toBeGreaterThan(-1);
+    expect(note).toBeLessThan(at('Set up your VPN app'));
+    expect(at('Node online')).toBe(-1);
+    expect(
+      [...document.querySelectorAll('[role="alert"] a')].map((a) => a.getAttribute('href')),
+    ).toEqual(['/account']);
+  });
+});

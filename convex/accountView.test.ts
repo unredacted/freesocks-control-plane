@@ -232,6 +232,37 @@ async function getRoute(t: T, userId: Id<'users'>, headers: Record<string, strin
   return body;
 }
 
+describe('a key whose groups serve nothing', () => {
+  const groupRead = (t: T, serverId: Id<'backendServers'>, hostCount: number | undefined) =>
+    t.mutation(internal.remnawaveNodes.markNodeStats, {
+      backendServerId: serverId,
+      nodes: [
+        {
+          placement: FREEDOM_SQUAD,
+          label: 'g',
+          usersOnline: 0,
+          online: true,
+          nodeCount: 1,
+          ...(hostCount === undefined ? {} : { hostCount }),
+        },
+      ],
+    });
+  const noServers = async (t: T, userId: Id<'users'>) =>
+    ((await getRoute(t, userId)) as { subscription: { noServers: boolean } }).subscription
+      .noServers;
+
+  test('says so while its node is online but gives it no Host, and stops once one is back', async () => {
+    vi.stubEnv('DEV_MOCK_BACKEND', 'true');
+    vi.stubEnv('ENVIRONMENT', 'development');
+    const { t, userId, serverId } = await world({ sub: true });
+    expect(await noServers(t, userId)).toBe(false); // never read: unknown, not empty
+    await groupRead(t, serverId, 0);
+    expect(await noServers(t, userId)).toBe(true);
+    await groupRead(t, serverId, 1);
+    expect(await noServers(t, userId)).toBe(false);
+  });
+});
+
 describe('getAccountView golden answers', () => {
   beforeEach(() => {
     vi.stubEnv('DEV_MOCK_BACKEND', 'true');
@@ -312,6 +343,7 @@ describe('getAccountView golden answers', () => {
             },
             "manualRefreshApp": null,
             "mirrors": [],
+            "noServers": false,
             "shortUuid": "",
             "status": "active",
             "subToken": null,
@@ -407,6 +439,7 @@ describe('getAccountView golden answers', () => {
               "publicUrl": "https://m.example/c",
             },
           ],
+          "noServers": false,
           "shortUuid": "",
           "status": "active",
           "subToken": "tok_abc",
@@ -560,6 +593,7 @@ describe('getAccountView with the backend unreachable', () => {
             },
             "manualRefreshApp": null,
             "mirrors": [],
+            "noServers": false,
             "shortUuid": "",
             "status": "unknown",
             "subToken": null,
@@ -657,6 +691,7 @@ describe('GET /api/v1/account golden answers', () => {
               "publicUrl": "https://m.example/c",
             },
           ],
+          "noServers": false,
           "shortUuid": "",
           "status": "active",
           "subToken": "tok_abc",

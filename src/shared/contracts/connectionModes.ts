@@ -82,7 +82,7 @@ export const ModePlacementSummary = z.object({
   backendId: z.string(),
   bound: z.boolean(),
   boundCount: z.number().int().nonnegative(),
-  /** Bound AND a node in the pool. A bound pool without one is why the mode is
+  /** Bound AND a node with a Host in the pool. A bound pool without one is why the mode is
    *  not offered (older servers do not send it: treated as true). */
   hasNode: z.boolean().optional().default(true),
 });

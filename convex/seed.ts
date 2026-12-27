@@ -295,6 +295,7 @@ export const seedClients = internalMutation({
         platforms: c.platforms,
         backends: c.backends,
         homepageUrl: c.homepageUrl,
+        installUrls: c.installUrls,
         schemeId: c.schemeId ?? undefined,
         hwid: c.hwid,
         openSource: c.openSource ?? false,
@@ -319,7 +320,7 @@ export const seedClients = internalMutation({
 
 /**
  * OPERATOR-RUN catalog refresh: upsert every DEFAULT_CLIENTS row by name,
- * OVERWRITING the default-managed fields (homepageUrl, easeOfUse, openSource,
+ * OVERWRITING the default-managed fields (homepageUrl, installUrls, easeOfUse, openSource,
  * license, sourceUrl, schemeId, hwid, ipv6, xhttp, hysteria2, autoRefresh,
  * refreshViaHeader, format, platforms, backends, priority) on rows that already exist - unlike seedClients, which is
  * insert-if-missing only.
@@ -347,6 +348,7 @@ export const refreshDefaultClients = internalMutation({
         platforms: c.platforms,
         backends: c.backends,
         homepageUrl: c.homepageUrl,
+        installUrls: c.installUrls,
         schemeId: c.schemeId ?? undefined,
         hwid: c.hwid,
         openSource: c.openSource ?? false,

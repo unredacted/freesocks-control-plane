@@ -63,7 +63,11 @@ describe('member availability', () => {
   test('an assigned group or serving node does not prove availability', () => {
     const m = mode({ servedNodes: 1, placements: [pool], availableBackends: [] });
     expect(servedPill(m).label).toBe('No pool');
-    expect(servedPill({ ...m, placements: [{ ...pool, bound: true }] }).label).toBe('No node yet');
+    // Nodes serve it, so a pool that still can't be offered has no Host for its keys.
+    expect(servedPill({ ...m, placements: [{ ...pool, bound: true }] }).label).toBe('No Host yet');
+    expect(servedPill({ ...m, servedNodes: 0, placements: [{ ...pool, bound: true }] }).label).toBe(
+      'No node yet',
+    );
     expect(servedPill({ ...m, placements: [{ ...pool, bound: true, hasNode: true }] }).label).toBe(
       'Unavailable',
     );

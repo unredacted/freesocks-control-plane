@@ -450,7 +450,9 @@
                             ? !pool.bound
                               ? 'No groups assigned'
                               : !pool.hasNode
-                                ? 'No node in pool'
+                                ? m.servedNodes > 0
+                                  ? 'No Host for its groups on the panel'
+                                  : 'No node in pool'
                                 : pool.boundCount +
                                   (pool.boundCount === 1 ? ' assigned group' : ' assigned groups')
                             : 'Pool status unknown'}

@@ -9,6 +9,7 @@ import { realityClientRefusalFields, realityClientRefusalV } from './lib/reality
 import { edgeClientCheckV, sniAutoTestCheckV } from './lib/edges/clientCheck/validators';
 import { mirrorFormatValidator } from './lib/mirrorFormats';
 import { autoRefreshValidator } from './lib/autoRefresh';
+import { installUrlsValidator } from './lib/installUrls';
 import { fleetStatsValidator } from './lib/fleetStats';
 import { directPaymentValidator } from './lib/directPayment';
 
@@ -1780,6 +1781,11 @@ export default defineSchema({
     // read). A failed read keeps the old count and this stamp; `lastStatsAt`
     // moves on every refresh, so only this says how old a count is.
     nodeCountReadAt: v.optional(v.number()),
+    // The connection entries (Hosts) a key in this group receives, and when
+    // they were last read. 0 = a key here carries no server at all. Absent =
+    // never read; a failed read keeps both.
+    hostCount: v.optional(v.number()),
+    hostCountReadAt: v.optional(v.number()),
     lastStatsAt: v.number(),
     updatedAt: v.number(),
   })
@@ -6227,6 +6233,8 @@ export default defineSchema({
     platforms: v.array(v.string()), // 'android' | 'ios' | 'windows' | 'desktop'
     backends: v.array(backendId), // which proxy backend(s) this app is for
     homepageUrl: v.string(),
+    // A platform's own install page where there is a better one (a store listing).
+    installUrls: v.optional(installUrlsValidator),
     schemeId: v.optional(v.string()), // an appLinks builder id; absent = manual / QR only
     hwid: v.boolean(), // supports Remnawave device-id (so the device limit is honored)
     // Open-source signal: OSS apps get a badge + rank ahead of proprietary ones.

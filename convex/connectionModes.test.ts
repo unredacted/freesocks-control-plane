@@ -9,7 +9,8 @@ import { convexTest } from 'convex-test';
 import { describe, expect, test } from 'vitest';
 import schema from './schema';
 import { internal } from './_generated/api';
-import type { Id } from './_generated/dataModel';
+import type { WithoutSystemFields } from 'convex/server';
+import type { Doc, Id } from './_generated/dataModel';
 import {
   DEFAULT_CONNECTION_MODE,
   publicFamilyProjection,
@@ -18,7 +19,7 @@ import {
   resolveModeCatalog,
 } from './lib/connectionModes';
 import { resolveCatalogWithAvailability, resolvePublicModes } from './lib/placement';
-import { resolvePlacementPool } from './lib/remnawavePlacement';
+import { resolvePlacementPool, resolvePlacementTarget } from './lib/remnawavePlacement';
 
 const modules = import.meta.glob('./**/*.*s');
 
@@ -401,6 +402,118 @@ describe('a pool with no node is not offered', () => {
     ]);
     await observe(t, server, EMPTY, 0);
     expect((await read(t)).modes.find((m) => m.id === 'freedom-ws')!.availableBackends).toEqual([]);
+  });
+
+  /** An FCP-enrolled node serving `mode`, live since `lastLiveAt`. */
+  const liveIntent = (
+    backendServerId: Id<'backendServers'>,
+    mode: string,
+    lastLiveAt: number,
+  ): WithoutSystemFields<Doc<'panelNodeIntents'>> => ({
+    backendServerId,
+    name: 'node-a',
+    label: 'node-a',
+    mode,
+    contractVersion: 2,
+    generation: 1,
+    desiredHash: 'fixture',
+    state: 'ready',
+    observed: {
+      management: { address: '192.0.2.20', port: 2222 },
+      publicIps: { v4: '203.0.113.10' },
+      capabilities: { caddy: false, ipv6: false },
+      at: lastLiveAt,
+    },
+    settings: { originHostnameSource: 'none', publishV6: false, nodePort: 2222 },
+    machineRevision: 1,
+    activation: { stage: 'live', evidence: [] },
+    delivery: {
+      disposition: 'live',
+      acceptingAssignments: true,
+      lastLiveAt,
+      exposure: { everLive: true, hosts: [], mirrors: 0, testCredentials: 0, dns: 0 },
+    },
+    origin: { dns: 'none' },
+    registeredAt: lastLiveAt,
+    updatedAt: lastLiveAt,
+  });
+  /** As `observe`, with one online node and the group's Host count (absent = not read). */
+  const observeHosts = (
+    t: ReturnType<typeof convexTest>,
+    server: Id<'backendServers'>,
+    placement: string,
+    hostCount?: number,
+  ) =>
+    t.mutation(internal.remnawaveNodes.markNodeStats, {
+      backendServerId: server,
+      nodes: [
+        {
+          placement,
+          label: placement,
+          usersOnline: 0,
+          online: true,
+          nodeCount: 1,
+          ...(hostCount === undefined ? {} : { hostCount }),
+        },
+      ],
+    });
+  const wsOn = async (t: ReturnType<typeof convexTest>) =>
+    (await read(t)).modes.find((m) => m.id === 'freedom-ws')!.availableBackends.length > 0;
+
+  test('live nodes with no Host for a key are not a served mode; a Host brings it back', async () => {
+    const t = convexTest(schema, modules);
+    const server = await seedServer(t);
+    await bindPool(t, 'freedom-ws', [EMPTY]);
+    await bindPool(t, 'privacy-reality', [FULL]);
+    await observeHosts(t, server, FULL, 1);
+    // A Host count never read is unknown, not zero.
+    await observeHosts(t, server, EMPTY);
+    expect(await wsOn(t)).toBe(true);
+
+    await observeHosts(t, server, EMPTY, 0);
+    expect(await wsOn(t)).toBe(false);
+    // A key with no choice issues where there is something to connect to.
+    expect(await t.run((ctx) => resolvePlacementPool(ctx.db, null))).toEqual([FULL]);
+    // A read that failed since then changes nothing.
+    await observeHosts(t, server, EMPTY);
+    expect(await wsOn(t)).toBe(false);
+
+    await observeHosts(t, server, EMPTY, 2);
+    expect(await wsOn(t)).toBe(true);
+  });
+
+  test('a live enrolled node: a read since it went live counts, an older one does not', async () => {
+    const t = convexTest(schema, modules);
+    const server = await seedServer(t);
+    await bindPool(t, 'freedom-ws', [EMPTY]);
+    await observeHosts(t, server, EMPTY, 0);
+    const readAt = (await t.query(internal.remnawaveNodes.getPlacementStats, {
+      placement: EMPTY,
+    }))!.hostCountReadAt!;
+    const goLive = (lastLiveAt: number) =>
+      t.run(async (ctx) => {
+        for (const i of await ctx.db.query('panelNodeIntents').collect())
+          await ctx.db.delete(i._id);
+        await ctx.db.insert('panelNodeIntents', liveIntent(server, 'freedom-ws', lastLiveAt));
+      });
+    // Live since before the read: the node is up, and still hands out nothing.
+    await goLive(readAt - 60_000);
+    expect(await wsOn(t)).toBe(false);
+    // Live only after it: its Host may be newer than the read.
+    await goLive(readAt + 1);
+    expect(await wsOn(t)).toBe(true);
+  });
+
+  test('one group with a Host is enough for the mode', async () => {
+    const t = convexTest(schema, modules);
+    const server = await seedServer(t);
+    await bindPool(t, 'freedom-ws', [EMPTY, FULL]);
+    await observeHosts(t, server, EMPTY, 0);
+    await observeHosts(t, server, FULL, 1);
+    expect(await wsOn(t)).toBe(true);
+    // And the key goes to that one, never to the empty group listed first.
+    const target = await t.run((ctx) => resolvePlacementTarget(ctx.db, 'freedom-ws'));
+    expect(target.placement).toBe(FULL);
   });
 
   test('with two backends, the default is resolved per backend: what a key with no choice issues into', async () => {

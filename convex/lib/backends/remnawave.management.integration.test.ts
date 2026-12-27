@@ -28,10 +28,12 @@ import { generateKeyPairSync, randomUUID } from 'node:crypto';
 import { afterAll, describe, expect, test } from 'vitest';
 import { clientEncryption, generateVlessEncryption } from '../backend/vlessEncryption';
 import type { PatchOp } from '../backend/patchOps';
+import { placeholderBody } from '../nodePinning';
 import { PROVIDERS } from './registry';
 import {
   remnawaveDeleteUser,
   remnawaveFetchSubscription,
+  remnawaveGetNodeStats,
   remnawaveIssueUser,
   remnawaveObservePanel,
 } from './remnawave';
@@ -596,6 +598,83 @@ describe.skipIf(!BASE_URL || !API_TOKEN)('remnawave management contract (integra
       expect(ok(gone)).toBe(true);
     }
     created.hosts = [];
+  });
+
+  test("a group's Host count is the number of servers a real key in it receives", async () => {
+    const cfg = {
+      type: 'remnawave' as const,
+      baseUrl: BASE_URL!,
+      apiToken: API_TOKEN!,
+      timeoutMs: 20_000,
+    };
+    const profile = await api('GET', `config-profiles/${profileUuid}`);
+    const a = uuidOfTag(profile.data, tagA)!;
+    const squad = await api('POST', 'internal-squads', { name: `fcph-${run}`, inbounds: [a] });
+    const other = await api('POST', 'internal-squads', { name: `fcpo-${run}`, inbounds: [a] });
+    created.squads.push(squad.data.uuid, other.data.uuid);
+    const issued = await remnawaveIssueUser(cfg, {
+      username: `fcp_hosts_${run}`,
+      placement: squad.data.uuid,
+      tag: 'HOSTTEST',
+      expireAt: null,
+      trafficLimitBytes: 1024 ** 3,
+    });
+    const ADDRESS = '192.0.2.71';
+    /** What FCP counts for the group, and what the key's own body holds. */
+    const look = async () => {
+      const row = (await remnawaveGetNodeStats(cfg)).find((s) => s.placement === squad.data.uuid);
+      const { content } = await remnawaveFetchSubscription(
+        cfg,
+        issued.backendShortId,
+        'v2rayNG/1.10.20',
+        issued.subscriptionUrl,
+      );
+      const servers = Buffer.from(content, 'base64')
+        .toString('utf8')
+        .split('\n')
+        .filter((l) => l.startsWith('vless://') && new URL(l).hostname === ADDRESS).length;
+      return { counted: row?.hostCount, servers, placeholder: placeholderBody(content) };
+    };
+    const none = { counted: 0, servers: 0, placeholder: true };
+    const one = { counted: 1, servers: 1, placeholder: false };
+    try {
+      expect(await look(), 'no Host at all').toEqual(none);
+      const made = await api('POST', 'hosts', {
+        inbound: { configProfileUuid: profileUuid, configProfileInboundUuid: a },
+        remark: `fcp-h-${run}`,
+        address: ADDRESS,
+        port: 443,
+      });
+      expect(made.status).toBe(201);
+      const uuid = made.data.uuid as string;
+      created.hosts.push(uuid);
+      const patch = async (body: Record<string, unknown>) =>
+        expect(ok(await api('PATCH', 'hosts', { uuid, ...body }))).toBe(true);
+      expect(await look(), 'one Host').toEqual(one);
+      await patch({ isDisabled: true });
+      expect(await look(), 'disabled').toEqual(none);
+      await patch({ isDisabled: false, isHidden: true });
+      expect(await look(), 'hidden').toEqual(none);
+      await patch({ isHidden: false });
+      // A Host's own group list, where this panel has one.
+      observed.hostGroupLists = !!made.data.internalSquads;
+      if (made.data.internalSquads) {
+        const scope = (mode: string, squads: string[]) =>
+          patch({ internalSquads: { mode, squads } });
+        await scope('EXCLUDE', [squad.data.uuid]);
+        expect(await look(), 'kept from this group').toEqual(none);
+        await scope('ALLOW_ONLY', [other.data.uuid]);
+        expect(await look(), 'for another group only').toEqual(none);
+        await scope('ALLOW_ONLY', [squad.data.uuid]);
+        expect(await look(), 'for this group only').toEqual(one);
+        await scope('EXCLUDE', [other.data.uuid]);
+        expect(await look(), 'kept from another group').toEqual(one);
+      }
+    } finally {
+      await remnawaveDeleteUser(cfg, issued.backendUserId);
+      for (const u of [...created.hosts]) await api('DELETE', `hosts/${u}`);
+      created.hosts = [];
+    }
   });
 
   test('nodes: create a backend row, rename, disable, enable, restart, delete', async () => {

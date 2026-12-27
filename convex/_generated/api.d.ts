@@ -429,6 +429,7 @@ import type * as lib_http from "../lib/http.js";
 import type * as lib_hysteriaGroups from "../lib/hysteriaGroups.js";
 import type * as lib_hysteriaGuard from "../lib/hysteriaGuard.js";
 import type * as lib_hysteriaPins from "../lib/hysteriaPins.js";
+import type * as lib_installUrls from "../lib/installUrls.js";
 import type * as lib_issuance from "../lib/issuance.js";
 import type * as lib_issueTelemetry from "../lib/issueTelemetry.js";
 import type * as lib_lanes from "../lib/lanes.js";
@@ -1000,6 +1001,7 @@ declare const fullApi: ApiFromModules<{
   "lib/hysteriaGroups": typeof lib_hysteriaGroups;
   "lib/hysteriaGuard": typeof lib_hysteriaGuard;
   "lib/hysteriaPins": typeof lib_hysteriaPins;
+  "lib/installUrls": typeof lib_installUrls;
   "lib/issuance": typeof lib_issuance;
   "lib/issueTelemetry": typeof lib_issueTelemetry;
   "lib/lanes": typeof lib_lanes;

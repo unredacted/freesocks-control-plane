@@ -388,6 +388,13 @@ export type MirrorProviderUpsert = z.infer<typeof MirrorProviderUpsert>;
 
 // --- recommended client apps (CMS-managed "set up your app" catalog) ---
 
+const InstallUrlsInput = z.object({
+  android: z.string().optional(),
+  ios: z.string().optional(),
+  windows: z.string().optional(),
+  desktop: z.string().optional(),
+});
+
 /** One row in the clients list (GET /api/v1/admin/clients). No secrets. */
 export const ClientAdmin = z.object({
   id: z.string(),
@@ -395,6 +402,9 @@ export const ClientAdmin = z.object({
   platforms: z.array(z.string()),
   backends: z.array(BackendId),
   homepageUrl: z.string(),
+  /** A platform's own install page (a store listing); null = the homepage everywhere.
+   *  Defaulted for skew. */
+  installUrls: InstallUrlsInput.nullable().optional().default(null),
   /** An appLinks deep-link builder id, or null = manual / QR import only. */
   schemeId: z.string().nullable(),
   hwid: z.boolean(),
@@ -439,6 +449,7 @@ export const ClientUpsert = z.object({
   platforms: z.array(z.string()).default([]),
   backends: z.array(BackendId).default(['remnawave']),
   homepageUrl: z.string().min(1),
+  installUrls: InstallUrlsInput.nullable().optional(),
   schemeId: z.string().nullable().optional(),
   hwid: z.boolean().default(false),
   openSource: z.boolean().default(false),

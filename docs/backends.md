@@ -569,7 +569,15 @@ How a placement is chosen for Remnawave (all Remnawave-local, under
   bound pool counts once one of its mode groups has a node, by the panel's own
   count of the nodes wired to it (`remnawaveNodeStats.nodeCount`, live nodes and
   nodes still being brought up alike), or once an enrolled node serving the mode
-  is live (the count can lag a go-live by one healthcheck). A group the panel was
+  is live (the count can lag a go-live by one healthcheck). **And a Host for the key**
+  (`hostCount`): the same healthcheck counts the Hosts a member of each group receives, by the
+  panel's own rule (`hostsReachingSquad`: the Host's inbound is in the group, it is neither
+  disabled nor hidden, and its own group list lets the group through). Live nodes with no Host
+  give a key that names no server, so a pool where every group reads zero is not served, and a
+  group that reads zero is picked last. A live enrolled node outweighs that zero only while it
+  went live after the read. A count never read, and a rule this build does not know, are never
+  zero. A key left in such groups says so on `/account` and `/get-account`
+  (`subscription.noServers`, `keyHasNoServers`), in place of "Node online". A group the panel was
   never read for is unknown, not empty, so a fresh deploy is not locked out; a
   failed group read keeps the last count. An enabled, bound mode whose pool has
   no node is not offered, not suggested, and refused as a member's choice; the
