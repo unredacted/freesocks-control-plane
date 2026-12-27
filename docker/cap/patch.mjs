@@ -23,7 +23,8 @@ import { posix } from 'node:path';
 // (9) the MCP feedback tool sends nothing, (10) Strict's page-watching
 // settings become reports, so it works with the isolated frame, (11) the
 // chromedriver bait is not planted in the isolated frame, where Cap's own scan
-// takes it for an automated browser (compatibility, like 8).
+// takes it for an automated browser (compatibility, like 8), (12) the isolated
+// frame waits until it can lay out text before Cap measures it (likewise).
 //
 // Every check reads code only: codeOnly() blanks comments and the contents of
 // string, template and regex literals (same length, so indexes line up with
@@ -618,7 +619,42 @@ if (
 ) {
   fail(`${instrumentationPath} no longer hands an isolated frame its own window`);
 }
-const instrumentationPatched = instrumentation.replace(BAIT, () => 'if($W!==$F)try{');
+const unbaited = instrumentation.replace(BAIT, () => 'if($W!==$F)try{');
+
+// 12. Text widths (capjs-core, every 4.x). Cap measures the width of some text
+// once, as the frame loads, and takes a client whose widths are all zero for
+// one that draws nothing: the flag geometry_unmeasured, and a refused solve
+// when the key blocks automated browsers. An isolated frame (CAP_ISOLATE) runs
+// in a process of its own in Chromium and lays nothing out until the browser
+// has told it its size, some milliseconds after it loads, so ordinary Chrome
+// and Brave visitors were refused at random. The isolated frame now waits for
+// text to have a width before it measures: the frame's resize event, or a
+// timer, says when. A client that never lays out text is still measured, and
+// caught, after LAYOUT_WAIT_MS (the widget gives a solve 20 seconds).
+const LAYOUT_WAIT_MS = 5000;
+const PROBE = 'throw 0;${buildProbe(pKey, sg, PA)}';
+const probeAt = unbaited.indexOf(PROBE);
+const frameLoad = unbaited.lastIndexOf('window.onload=async function(){', probeAt);
+if (probeAt < 0 || unbaited.indexOf(PROBE, probeAt + 1) >= 0 || frameLoad < 0) {
+  fail(`${instrumentationPath} no longer takes its measurements in one place, as the frame loads`);
+}
+if (!unbaited.includes('var ${iso}=0;try{${N("$P")}.document.nodeType}catch(e){${iso}=1}')) {
+  fail(`${instrumentationPath} no longer tells an isolated frame by its parent`);
+}
+const LAYOUT_WAIT =
+  'if(${iso})await new Promise(function(done){' +
+  'var laid=function(){var s=document.createElement("span");' +
+  's.style.cssText="position:absolute;white-space:nowrap";s.textContent="m";' +
+  'document.body.appendChild(s);var w=s.getBoundingClientRect().width;s.remove();return w>0};' +
+  'if(laid())return done();' +
+  'var end=function(){clearInterval(poll);clearTimeout(limit);' +
+  'window.removeEventListener("resize",look);done()};' +
+  'var look=function(){if(laid())end()};' +
+  `var poll=setInterval(look,50),limit=setTimeout(end,${LAYOUT_WAIT_MS});` +
+  'window.addEventListener("resize",look)});';
+const instrumentationPatched = unbaited.replace(PROBE, () =>
+  PROBE.replace('throw 0;', () => `throw 0;${LAYOUT_WAIT}`),
+);
 
 writeFileSync(path, patched);
 writeFileSync('src/events/context.js', context);
