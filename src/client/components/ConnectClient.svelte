@@ -55,6 +55,7 @@
   import { copyText } from '../lib/utils';
   import { toast } from 'svelte-sonner';
   import { installKind } from '../lib/installKind';
+  import { installLinks } from '../../shared/installUrls';
   import { detectClientPlatform, type PlatformKey } from '../lib/platform';
   import { isXhttpMode } from '../lib/connectionMode';
   import { appFitsMode, isHysteriaMode } from '../../shared/hysteriaModes';
@@ -333,6 +334,7 @@
     {#snippet steps(c: (typeof currentClients)[number])}
       {@const link = importLink(c)}
       {@const key = keyFor(c)}
+      {@const install = installLinks(c, active)}
       <ol class="space-y-4">
         <li class="grid grid-cols-[1.75rem_minmax(0,1fr)] gap-x-2">
           <span class="font-display font-bold text-primary tabular-nums">
@@ -343,14 +345,28 @@
               {t('setup.pick.installApp', { app: c.name })}
             </p>
             <a
-              href={c.homepageUrl}
+              href={install.url}
               target="_blank"
               rel="noopener noreferrer"
               class="mt-2 inline-flex min-h-10 items-center gap-1.5 rounded-sm border-2 border-border px-3 text-sm font-semibold transition-colors hover:bg-muted"
             >
               <ExternalLink class="size-3.5" />
-              {installLabel(c.homepageUrl)}
+              {installLabel(install.url)}
             </a>
+            {#if install.other}
+              <!-- The first link can be blocked where the member is: one more way. -->
+              <p class="mt-2 text-sm text-muted-foreground">
+                {t('setup.pick.installBlocked')}
+                <a
+                  href={install.other}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  class="link-brand text-foreground"
+                >
+                  {installLabel(install.other)}
+                </a>
+              </p>
+            {/if}
           </div>
         </li>
         <li class="grid grid-cols-[1.75rem_minmax(0,1fr)] gap-x-2">

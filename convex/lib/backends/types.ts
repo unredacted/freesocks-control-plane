@@ -290,6 +290,10 @@ export interface NodeStats {
   // placeholder 0, and the cache keeps the last count it knew (mode
   // availability must not flip on a transient read failure).
   nodeCountUnknown?: boolean;
+  // The connection entries (Remnawave: Hosts) a key in this placement receives:
+  // 0 = the key would carry no server at all, whatever its nodes do. Absent =
+  // not readable this cycle; the cache keeps the last count it knew.
+  hostCount?: number;
 }
 
 /**

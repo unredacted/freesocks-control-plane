@@ -42,7 +42,8 @@ import {
 import { backendIdValidator, type BackendId } from './lib/backendIds';
 import { capabilitiesOf } from './lib/backends/capabilities';
 import { currentOrActiveSub } from './subscriptions';
-import { placementSetOf } from './lib/placementSet';
+import { placementGroups, placementSetOf } from './lib/placementSet';
+import { keyHasNoServers } from './lib/remnawavePlacement';
 import { appNoticeShown, type AppNoticeFamily } from './lib/appNotice';
 import { manualRefreshAppOf, type ManualRefresh } from './lib/subscriptionApps';
 import { resolveClients } from './lib/clientCatalog';
@@ -569,6 +570,12 @@ interface AccountView {
     udpUnavailable: boolean;
     bundleUnavailable: string[];
     /**
+     * Every group this key is in serves nothing right now (no node, or no Host
+     * to put in the key): the member has to pick another connection mode
+     * (lib/remnawavePlacement.ts `keyHasNoServers`).
+     */
+    noServers: boolean;
+    /**
      * An app that fetched this key's link got the app notice within the hint
      * window (lib/appNotice.ts `appNoticeShown`): the kind of app and when
      * (ISO). Null otherwise.
@@ -721,6 +728,7 @@ async function accountViewDataOf(
         udpUnavailable: await extraModeDegradedOf(db, sub),
         // An Automatic key's modes no node serves right now (its app uses the others).
         bundleUnavailable: await bundleUnavailableOf(db, sub),
+        noServers: await keyHasNoServers(db, placementGroups(placementSetOf(sub)), now),
         appNotice: notice ? { family: notice.family, at: new Date(notice.at).toISOString() } : null,
         // The client catalog is read only for a key some app was noted on.
         manualRefreshApp: sub.appsSeen?.length

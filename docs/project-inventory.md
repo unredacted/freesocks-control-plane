@@ -309,7 +309,7 @@ report new issues via [`SECURITY.md`](../SECURITY.md).)
     that flags enabled-but-misconfigured rails; §1.7); **Storage mirrors** (provider pool, §1.7);
     **Client apps** (the DB-driven recommended-client catalog — `convex/clients.ts`, `AdminClients.svelte`,
     `/admin/clients`; per-client `easeOfUse` (easy/moderate/advanced) + `openSource`/`license`/
-    `sourceUrl` metadata and install-page `homepageUrl`s, sorted OSS-first-then-easiest; tri-state
+    `sourceUrl` metadata, install-page `homepageUrl`s and per-platform `installUrls`, sorted OSS-first-then-easiest; tri-state
     `ipv6` and `xhttp` flags, the second hiding apps that can't use XHTTP from members on an
     XHTTP mode (`docs/client-compatibility.md`); a verified `autoRefresh` value (`on` / `off` /
     `never` / unset): only `on` apps are recommended to members (one "Our pick" per platform
@@ -728,7 +728,8 @@ stamped at start) surfaced as a freshness backend on the admin dashboard.
   the reveal-once account number is a blocking two-step `AccountNumberReveal` modal — the
   save step requires clicking **Download** before Continue, then a verify step hides the
   number and requires pasting the 32 digits back before Done (plus copy + `beforeunload`);
-  the per-platform, catalog-driven `ConnectClient` section after issuance), `Account` (member
+  the per-platform, catalog-driven `ConnectClient` section comes first after issuance, then the
+  key, its help and usage), `Account` (member
   view + regenerate / switch-backend / switch-mode / rotate / **redeem code** / support-ID
   display / opt-in passkeys / **referrals card**), `Login` (account-number sign-in: show/hide,
   password-manager autofill, digit normalization; passkey sign-in when one is registered),

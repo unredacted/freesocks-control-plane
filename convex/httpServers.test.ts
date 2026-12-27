@@ -268,8 +268,12 @@ describe('backend observation', () => {
     const { t, panel } = await seed();
     await t.action(internal.backendServers.healthcheck, {});
     expect(panel.calls).not.toContain('/api/config-profiles');
-    expect(panel.calls).not.toContain('/api/hosts');
-    expect((await allPanelRows(t)).state).toEqual([]);
+    // The node-load snapshot reads the Hosts once, for a count per group
+    // (`remnawaveNodeStats.hostCount`): none of them is stored.
+    expect(panel.calls.filter((c) => c === '/api/hosts')).toHaveLength(1);
+    const rows = await allPanelRows(t);
+    expect(rows.state).toEqual([]);
+    expect(rows.hosts).toEqual([]);
   });
 
   test('switched on, the healthcheck fills the caches', async () => {

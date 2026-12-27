@@ -34,7 +34,8 @@ export function servedPill(m: ModeFacts): { kind: PillKind; label: string } {
     if (pool && !pool.hasNode)
       return m.servedUnknown
         ? { kind: 'info', label: 'Not read yet' }
-        : { kind: 'warn', label: 'No node yet' };
+        : // Nodes are there, so what is missing is a Host for a key to carry.
+          { kind: 'warn', label: m.servedNodes > 0 ? 'No Host yet' : 'No node yet' };
     return { kind: 'warn', label: 'Unavailable' };
   }
   if (m.availableBackends?.length && !m.availableBackends.includes('remnawave'))

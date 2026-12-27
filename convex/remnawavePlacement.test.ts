@@ -192,6 +192,51 @@ describe('remnawaveGetNodeStats (provider aggregation)', () => {
     ]);
   });
 
+  test('counts the Hosts a key in each group receives, by the panel rule', async () => {
+    const host = (inbound: string | null, extra: Record<string, unknown> = {}) => ({
+      inbound: { configProfileUuid: 'p', configProfileInboundUuid: inbound },
+      ...extra,
+    });
+    const panel = {
+      '/api/internal-squads': {
+        internalSquads: [
+          { uuid: 'sq-a', name: 'A', inbounds: [{ uuid: 'in-1' }] },
+          { uuid: 'sq-b', name: 'B', inbounds: [{ uuid: 'in-2' }] },
+          { uuid: 'sq-old', name: 'Old' }, // a panel that does not list them
+        ],
+      },
+      '/api/nodes': [{ uuid: 'n1', isConnected: true, isDisabled: false, usersOnline: 0 }],
+      'accessible:sq-a': { accessibleNodes: [{ uuid: 'n1' }] },
+      'accessible:sq-b': { accessibleNodes: [{ uuid: 'n1' }] },
+      'accessible:sq-old': { accessibleNodes: [{ uuid: 'n1' }] },
+    };
+    const counts = async (hosts?: unknown) => {
+      stubPanel({ ...panel, ...(hosts ? { '/api/hosts': hosts } : {}) });
+      return Object.fromEntries(
+        (await remnawaveGetNodeStats(cfg)).map((s) => [s.placement, s.hostCount]),
+      );
+    };
+    expect(
+      await counts([
+        host('in-1'),
+        host('in-1', { internalSquads: { mode: 'EXCLUDE', squads: ['sq-b'] } }),
+        host('in-1', { internalSquads: { mode: 'ALLOW_ONLY', squads: ['sq-a'] } }),
+        // Off, hidden, on no transport, or kept from this group: none reaches a key.
+        host('in-2', { isDisabled: true }),
+        host('in-2', { isHidden: true }),
+        host('in-2', { internalSquads: { mode: 'EXCLUDE', squads: ['sq-b'] } }),
+        host('in-2', { internalSquads: { mode: 'ALLOW_ONLY', squads: ['sq-a'] } }),
+        host(null),
+      ]),
+    ).toEqual({ 'sq-a': 3, 'sq-b': 0, 'sq-old': undefined });
+    // A rule this build does not know never proves a group empty.
+    expect(
+      await counts([host('in-2', { internalSquads: { mode: 'NEW', squads: [] } })]),
+    ).toMatchObject({ 'sq-b': 1 });
+    // The Host list unreadable: no count, and the rest of the snapshot still comes.
+    expect(await counts()).toEqual({ 'sq-a': undefined, 'sq-b': undefined, 'sq-old': undefined });
+  });
+
   test('a disabled node does not count as online', async () => {
     stubPanel({
       '/api/internal-squads': { internalSquads: [{ uuid: 'sq-a', name: 'A' }] },

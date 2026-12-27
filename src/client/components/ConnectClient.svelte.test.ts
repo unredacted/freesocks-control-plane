@@ -124,6 +124,33 @@ describe('which link each app imports', () => {
     expect(recommendedNames()).toEqual(['Hiddify', 'sing-box', 'Clash', 'FlClash']);
   });
 
+  test("a platform's own install link comes first, the homepage as the way round a block", () => {
+    const home = 'https://github.com/x/y/releases/latest';
+    const installUrls = {
+      android: 'https://play.google.com/store/apps/details?id=x',
+      ios: 'https://apps.apple.com/app/x/id1',
+    };
+    client.setQueryData(queryKeys.config, {
+      clients: [app('Hiddify', 'hiddify', { homepageUrl: home, installUrls })],
+      backends: { list: [] },
+    });
+    mounted = mountWithQuery(client, ConnectClient, props);
+    const links = (tab: string) => {
+      document.querySelector<HTMLButtonElement>(`#connect-tab-${tab}`)!.click();
+      flushSync();
+      return [...document.querySelectorAll('[data-testid="top-pick"] a[target="_blank"]')].map(
+        (a) => [a.textContent!.trim(), a.getAttribute('href')],
+      );
+    };
+    expect(links('android')).toEqual([
+      ['Get it on Google Play', installUrls.android],
+      ['Download from GitHub', home],
+    ]);
+    // An iPhone can't install from GitHub: the App Store alone.
+    expect(links('ios')).toEqual([['Get it on App Store', installUrls.ios]]);
+    expect(links('windows')).toEqual([['Download from GitHub', home]]);
+  });
+
   test('a paste-only app gets one "Copy key" button and where to paste it', () => {
     mounted = mountWithQuery(client, ConnectClient, props);
     flushSync();

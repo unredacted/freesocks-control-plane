@@ -14,6 +14,7 @@
 import type { DatabaseReader } from '../_generated/server';
 import type { BackendId } from './backendIds';
 import { mirrorFormatOfApp, type MirrorFormat } from './mirrorFormats';
+import type { InstallUrls } from '../../src/shared/installUrls';
 import { recommendationRank, type AutoRefresh } from '../../src/shared/clientRecommendation';
 
 export type ClientBackend = BackendId;
@@ -32,6 +33,9 @@ export interface CatalogClient {
   platforms: string[]; // 'android' | 'ios' | 'windows' | 'desktop'
   backends: ClientBackend[];
   homepageUrl: string;
+  // A better install page than `homepageUrl` on one platform, such as its store
+  // listing (src/shared/installUrls.ts). The homepage stays the second way in.
+  installUrls?: InstallUrls;
   schemeId: string | null; // an appLinks builder id; null = manual / QR only
   hwid: boolean; // supports Remnawave device-id (so the per-account device limit is honored)
   openSource?: boolean; // true → OSS badge + ranked ahead of proprietary apps
@@ -91,6 +95,7 @@ export interface PublicClient {
   platforms: string[];
   backends: ClientBackend[];
   homepageUrl: string;
+  installUrls?: InstallUrls;
   schemeId: string | null;
   hwid: boolean;
   openSource: boolean;
@@ -123,7 +128,13 @@ export const DEFAULT_CLIENTS: CatalogClient[] = [
     format: 'links',
     platforms: ['android', 'ios', 'windows', 'desktop'],
     backends: ['remnawave'],
-    homepageUrl: 'https://hiddify.com',
+    // Not hiddify.com: the app's own site is filtered in some of the countries
+    // our members connect from, where these are not.
+    homepageUrl: 'https://github.com/hiddify/hiddify-app/releases/latest',
+    installUrls: {
+      android: 'https://play.google.com/store/apps/details?id=app.hiddify.com',
+      ios: 'https://apps.apple.com/app/hiddify-proxy-vpn/id6596777532',
+    },
     schemeId: 'hiddify',
     hwid: false,
     openSource: true,
@@ -144,6 +155,7 @@ export const DEFAULT_CLIENTS: CatalogClient[] = [
     platforms: ['android', 'ios', 'windows', 'desktop'],
     backends: ['remnawave'],
     homepageUrl: 'https://karing.app',
+    installUrls: { ios: 'https://apps.apple.com/app/karing/id6472431552' },
     schemeId: 'karing',
     hwid: true,
     openSource: true,
@@ -362,6 +374,10 @@ export const DEFAULT_CLIENTS: CatalogClient[] = [
     platforms: ['android', 'ios', 'windows', 'desktop'],
     backends: ['outline'],
     homepageUrl: 'https://getoutline.org/get-started/#step-3',
+    installUrls: {
+      android: 'https://play.google.com/store/apps/details?id=org.outline.android.client',
+      ios: 'https://apps.apple.com/app/outline-app/id1356177741',
+    },
     schemeId: null,
     hwid: false,
     openSource: true,
@@ -398,6 +414,7 @@ export async function resolveClients(db: DatabaseReader): Promise<CatalogClient[
     platforms: r.platforms,
     backends: r.backends as ClientBackend[],
     homepageUrl: r.homepageUrl,
+    installUrls: r.installUrls ?? undefined,
     schemeId: r.schemeId ?? null,
     hwid: r.hwid,
     openSource: r.openSource ?? false,
@@ -438,6 +455,7 @@ export function publicClients(clients: CatalogClient[]): PublicClient[] {
       platforms: c.platforms,
       backends: c.backends,
       homepageUrl: c.homepageUrl,
+      installUrls: c.installUrls,
       schemeId: c.schemeId,
       hwid: c.hwid,
       openSource: c.openSource ?? false,

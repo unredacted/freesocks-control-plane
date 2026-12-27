@@ -28,6 +28,8 @@ export const markNodeStats = internalMutation({
         // availability reads it; the offline flag already keeps the picker
         // off the group.
         nodeCountUnknown: v.optional(v.boolean()),
+        // The Hosts a key in this group receives; absent = not read this time.
+        hostCount: v.optional(v.number()),
       }),
     ),
   },
@@ -56,6 +58,8 @@ export const markNodeStats = internalMutation({
               }
             : { nodeCount: 0, nodeCountUnknown: true, nodeCountReadAt: undefined }
           : { nodeCount: n.nodeCount, nodeCountUnknown: undefined, nodeCountReadAt: now }),
+        // Written only when read: a failed read keeps the last count and its time.
+        ...(n.hostCount === undefined ? {} : { hostCount: n.hostCount, hostCountReadAt: now }),
         lastStatsAt: now,
         updatedAt: now,
       };

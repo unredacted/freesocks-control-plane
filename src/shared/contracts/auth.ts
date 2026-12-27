@@ -15,6 +15,7 @@ import {
  * defense-in-depth so a `javascript:` value can never reach an href even if a
  * future write path skips the sanitizer (mirrors CheckoutResponse.redirectUrl).
  */
+const httpsUrl = z.string().refine((u) => u.startsWith('https://'), { message: 'must be https' });
 const httpsOrEmpty = z.string().refine((u) => u === '' || u.startsWith('https://'), {
   message: 'must be https or empty',
 });
@@ -407,9 +408,16 @@ export const PublicConfig = z.object({
         name: z.string(),
         platforms: z.array(z.string()),
         backends: z.array(BackendId),
-        homepageUrl: z
-          .string()
-          .refine((u) => u.startsWith('https://'), { message: 'must be https' }),
+        homepageUrl: httpsUrl,
+        /** A platform's own install page, shown before the homepage there. */
+        installUrls: z
+          .object({
+            android: httpsUrl.optional(),
+            ios: httpsUrl.optional(),
+            windows: httpsUrl.optional(),
+            desktop: httpsUrl.optional(),
+          })
+          .optional(),
         schemeId: z.string().nullable(),
         hwid: z.boolean(),
         openSource: z.boolean().optional().default(false),

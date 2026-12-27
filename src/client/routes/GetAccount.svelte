@@ -28,6 +28,7 @@
   import UpgradeMembership from '../components/UpgradeMembership.svelte';
   import TierComparison from '../components/TierComparison.svelte';
   import MembershipSpotlight from '../components/MembershipSpotlight.svelte';
+  import NoServersNote from '../components/NoServersNote.svelte';
   import MembershipNudge from '../components/MembershipNudge.svelte';
   import { tick } from 'svelte';
   import Link from '../components/Link.svelte';
@@ -809,16 +810,11 @@
       {/if}
     </div>
   {:else}
-    <!-- STEP 3 (key issued): the pass + setup. This is the flow's destination. -->
+    <!-- STEP 3 (key issued): the setup, then the pass. This is the flow's destination. -->
     <div id="get-key" class="scroll-mt-24 space-y-6">
-      {#if !isCurrentMember}
-        <!-- First on the step: what the free key includes, and what a
-             membership adds. -->
-        <MembershipNudge />
-      {/if}
       {#if suggestMirror && suggestCountry}
-        <!-- Before the pass: it says the main link may be blocked here, and the
-             link it lets the member pick is the one the pass shows. -->
+        <!-- Before the steps: it says the main link may be blocked here, and the
+             link it lets the member pick is the one the app buttons add. -->
         <MirrorSuggestion
           mirrors={keyMirrors}
           geoCountry={suggestCountry}
@@ -826,6 +822,34 @@
           subscriptionUrl={subUrl}
           link={keyLink}
           onPick={(url) => (pickedLink = url)}
+        />
+      {/if}
+      {#if subscription.noServers}
+        <!-- Nothing below can connect until the member picks another mode. -->
+        <NoServersNote href="/account" />
+      {/if}
+      <!-- The one thing left to do comes first: install an app, add the key,
+           connect. The link itself, the help and the usage follow for whoever
+           needs them. -->
+      {#if rawConfigFirst}
+        <!-- rawConfig mode: the steps say to enter the configuration below, so
+             it comes right after them; CDN link hidden; no mirrors. -->
+        <ConnectClient
+          backend={subscription.backend}
+          rawConfigFirst
+          deviceLimited={account.data?.user.tier.deviceLimited ?? false}
+          modeId={effectiveModeId}
+        />
+        <RawConfig prominent />
+      {:else}
+        <!-- The pick reaches every app, each in its own format (Clash and
+             sing-box apps get the mirror's YAML and JSON objects). -->
+        <ConnectClient
+          backend={subscription.backend}
+          subscriptionUrl={subUrl}
+          mirror={keyMirror}
+          deviceLimited={account.data?.user.tier.deviceLimited ?? false}
+          modeId={effectiveModeId}
         />
       {/if}
       <SubscriptionHero
@@ -838,7 +862,9 @@
         tierName={account.data?.user.tier.name ?? accountTier?.name ?? ''}
         backend={subscription.backend}
         hideUrl={rawConfigFirst}
-        nodeOnline={nodeStatus.data ? (nodeStatus.data.node?.online ?? null) : undefined}
+        nodeOnline={nodeStatus.data && !subscription.noServers
+          ? (nodeStatus.data.node?.online ?? null)
+          : undefined}
         nodeLocationLabel={nodeStatus.data?.node?.location?.label ??
           subscription.location?.label ??
           null}
@@ -872,25 +898,12 @@
         usagePoints={usage.data?.usage?.points}
         usageTotal={usage.data?.usage?.total}
       />
-      {#if rawConfigFirst}
-        <!-- rawConfig mode: raw config is the deliverable; CDN link hidden; no mirrors. -->
-        <RawConfig prominent />
-        <ConnectClient
-          backend={subscription.backend}
-          rawConfigFirst
-          deviceLimited={account.data?.user.tier.deviceLimited ?? false}
-          modeId={effectiveModeId}
-        />
-      {:else}
-        <!-- The pick reaches every app, each in its own format (Clash and
-             sing-box apps get the mirror's YAML and JSON objects). -->
-        <ConnectClient
-          backend={subscription.backend}
-          subscriptionUrl={subUrl}
-          mirror={keyMirror}
-          deviceLimited={account.data?.user.tier.deviceLimited ?? false}
-          modeId={effectiveModeId}
-        />
+      {#if !isCurrentMember}
+        <!-- What the free key includes, and what a membership adds: after the
+             setup, so it never stands between a new member and connecting. -->
+        <MembershipNudge />
+      {/if}
+      {#if !rawConfigFirst}
         <RawConfig />
       {/if}
       <p class="text-sm text-muted-foreground">

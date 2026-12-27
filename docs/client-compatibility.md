@@ -406,11 +406,15 @@ The defaults come from release notes and source, checked 2026-11-02. None is dev
 
 The member setup page (`ConnectClient.svelte`, on `/account` and `/get-account`) reads it. When the member's effective connection mode is an XHTTP mode, apps marked `false` are left out and one line says why (`setup.xhttpOnly`). Untested apps stay, and other modes show every app. `isXhttpMode` in `src/shared/xhttpModes.ts` decides which modes count (the app notice reads it too): today only the built-in `freedom-xhttp`, so an admin-created XHTTP mode needs its slug added there. The flag only changes which apps the page offers. It never changes a subscription body.
 
+### Install links
+
+An app has one `homepageUrl` and, where a platform has a better page (a store listing), an `installUrls` entry for it. Members get the platform's own link first and the homepage as a second one, in case the first is blocked where they are. An iPhone gets the App Store link alone. Choose links that open from the countries members connect from: an app's own site is more often filtered than a store or GitHub. Both are edited in **Client apps** → Edit.
+
 ### Getting the defaults onto a running deployment
 
 A deployment whose `clients` table is empty reads `DEFAULT_CLIENTS` directly and has the flags at once. A seeded one doesn't. Each deploy's `seedCutover` runs `seed:seedClients`, which only inserts missing apps, so existing rows stay untested and every app stays visible until one of these is done:
 
-- Run `seed:refreshDefaultClients` once through the deployer container (`docs/beta-deploy.md` § "One-off functions"). It rewrites every default-managed field on the default apps (install URL, platforms, backends, import scheme, HWID, open-source metadata, ease of use, `ipv6`, `xhttp`, `hysteria2`, `autoRefresh`, `refreshViaHeader` and priority). It keeps each row's `enabled` flag, any admin description and admin-added apps. Look over **Client apps** in the admin first: the refresh undoes hand edits to those fields on default apps.
+- Run `seed:refreshDefaultClients` once through the deployer container (`docs/beta-deploy.md` § "One-off functions"). It rewrites every default-managed field on the default apps (install URLs, platforms, backends, import scheme, HWID, open-source metadata, ease of use, `ipv6`, `xhttp`, `hysteria2`, `autoRefresh`, `refreshViaHeader` and priority). It keeps each row's `enabled` flag, any admin description and admin-added apps. Look over **Client apps** in the admin first: the refresh undoes hand edits to those fields on default apps.
 - Or set **XHTTP support** per app in **Client apps** → Edit. Nothing else changes.
 
 Do one of them before turning the `freedom-xhttp` mode on for members.

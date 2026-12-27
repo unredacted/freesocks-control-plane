@@ -35,6 +35,9 @@
     platforms: new Set<string>(c?.platforms ?? []),
     backends: new Set<string>(c?.backends ?? ['remnawave']),
     homepageUrl: c?.homepageUrl ?? '',
+    installUrls: Object.fromEntries(
+      ALL_PLATFORMS.map((p) => [p, c?.installUrls?.[p] ?? '']),
+    ) as Record<(typeof ALL_PLATFORMS)[number], string>,
     schemeId: c?.schemeId ?? '',
     hwid: c?.hwid ?? false,
     openSource: c?.openSource ?? false,
@@ -61,6 +64,7 @@
   let platforms = $state(init.platforms);
   let backends = $state(init.backends);
   let homepageUrl = $state(init.homepageUrl);
+  let installUrls = $state(init.installUrls);
   let schemeId = $state(init.schemeId);
   let hwid = $state(init.hwid);
   let openSource = $state(init.openSource);
@@ -90,6 +94,10 @@
       platforms: [...platforms],
       backends: [...backends],
       homepageUrl,
+      // Blank = the homepage on that platform.
+      installUrls: Object.fromEntries(
+        Object.entries(installUrls).filter(([, url]) => url.trim() !== ''),
+      ),
       schemeId: schemeId || null,
       hwid,
       openSource,
@@ -153,6 +161,25 @@
         </label>
         <Input id="cl-home" bind:value={homepageUrl} placeholder="https://…" autocomplete="off" />
       </div>
+      <fieldset class="space-y-2">
+        <legend class="text-xs text-muted-foreground mb-1">Install URL per platform</legend>
+        {#each ALL_PLATFORMS as p (p)}
+          <div class="grid grid-cols-[5rem_minmax(0,1fr)] items-center gap-2">
+            <label class="text-sm capitalize" for="cl-install-{p}">{p}</label>
+            <Input
+              id="cl-install-{p}"
+              bind:value={installUrls[p]}
+              placeholder="Same as the URL above"
+              autocomplete="off"
+            />
+          </div>
+        {/each}
+        <p class="text-xs text-muted-foreground/80">
+          A better page on one platform, such as its store listing. Members get it first, with the
+          URL above as a second link in case it is blocked where they are (iOS shows only the
+          first).
+        </p>
+      </fieldset>
       <div>
         <span class="text-xs text-muted-foreground mb-1 block">Platforms</span>
         <div class="flex flex-wrap gap-3">
