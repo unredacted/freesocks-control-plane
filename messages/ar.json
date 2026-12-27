@@ -23,7 +23,7 @@
         ],
         "match": {
           "countPlural=one": "جهاز واحد",
-          "countPlural=other": "{count} أجهزة"
+          "countPlural=*": "{count} أجهزة"
         }
       }
     ]
@@ -308,7 +308,7 @@
         ],
         "match": {
           "countPlural=one": "يوم واحد متبقٍ",
-          "countPlural=other": "{count} أيام متبقية"
+          "countPlural=*": "{count} أيام متبقية"
         }
       }
     ],
@@ -323,7 +323,7 @@
         ],
         "match": {
           "countPlural=one": "انتهى منذ يوم واحد",
-          "countPlural=other": "انتهى منذ {count} أيام"
+          "countPlural=*": "انتهى منذ {count} أيام"
         }
       }
     ],
@@ -347,7 +347,7 @@
         ],
         "match": {
           "countPlural=one": "تتم إعادة التعيين في يوم واحد",
-          "countPlural=other": "يُعاد ضبطه في {count} يومًا"
+          "countPlural=*": "يُعاد ضبطه في {count} يومًا"
         }
       }
     ]
@@ -372,7 +372,7 @@
         ],
         "match": {
           "countPlural=one": "لديك حاليًا جهاز واحد متصل - سيحتاج إلى الرابط الجديد",
-          "countPlural=other": "لديك حاليًا {count} أجهزة متصلة - ستحتاج كلها إلى الرابط الجديد"
+          "countPlural=*": "لديك حاليًا {count} أجهزة متصلة - ستحتاج كلها إلى الرابط الجديد"
         }
       }
     ],
@@ -444,7 +444,7 @@
         ],
         "match": {
           "countPlural=one": "عبر تبرع واحد",
-          "countPlural=other": "عبر {count} تبرعات"
+          "countPlural=*": "عبر {count} تبرعات"
         }
       }
     ],
@@ -527,7 +527,7 @@
         ],
         "match": {
           "countPlural=one": "1 شهر",
-          "countPlural=other": "{count} شهر"
+          "countPlural=*": "{count} شهر"
         }
       }
     ],
@@ -603,7 +603,7 @@
         ],
         "match": {
           "countPlural=one": "لديك حاليًا جهاز واحد متصل؛ أعد الاستيراد عليه",
-          "countPlural=other": "لديك حاليًا {count} جهازًا متصلًا؛ أعد الاستيراد على جميعها"
+          "countPlural=*": "لديك حاليًا {count} جهازًا متصلًا؛ أعد الاستيراد على جميعها"
         }
       }
     ],
@@ -780,7 +780,7 @@
           ],
           "match": {
             "countPlural=one": "جهاز واحد كحد أقصى",
-            "countPlural=other": "يصل عدد الأجهزة إلى {count} جهازًا"
+            "countPlural=*": "يصل عدد الأجهزة إلى {count} جهازًا"
           }
         }
       ]
