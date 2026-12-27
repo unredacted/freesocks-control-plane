@@ -168,6 +168,35 @@ for (const protocol of ['hashwx', 'sha256-pow']) {
   });
 }
 
+// Chromium runs the isolated frame in its own process, and the frame lays out
+// no text until it has been told its size. Cap must not measure before that, or
+// it takes an ordinary visitor for a client that draws nothing (patch.mjs
+// section 12). How long it takes varies, so the frame is hidden for a moment
+// here: it then has no layout when it loads, every time.
+test('an isolated frame is measured only once it lays out text', async ({ page }) => {
+  test.skip(process.env.FCP_CAP_TEST_V4 !== '1', 'the overlay exists only on the v4 image');
+  await page.addInitScript(() => {
+    if (window !== window.top) return;
+    const append = Node.prototype.appendChild;
+    Node.prototype.appendChild = function <T extends Node>(node: T): T {
+      if (node instanceof HTMLIFrameElement) {
+        node.style.display = 'none';
+        setTimeout(() => (node.style.display = ''), 400);
+      }
+      return append.call(this, node) as T;
+    };
+  });
+  await page.goto(`/?siteKey=${keys.hashwx!.siteKey}`);
+  await page.locator('cap-widget').getByRole('button').click();
+  const token = page.getByTestId('token');
+  await expect(token).not.toHaveText('', { timeout: 60_000 });
+  const { f: flags } = JSON.parse(valkey('GET', `token:${await token.textContent()}`)) as {
+    f: string[];
+  };
+  expect(flags).toContain('isolated_frame');
+  expect(flags).not.toContain('geometry_unmeasured');
+});
+
 test('instrumentation is isolated and error recovery stays on our origin', async ({ page }) => {
   const key = keys.hashwx!;
   await page.addInitScript(() => {
