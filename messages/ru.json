@@ -100,8 +100,8 @@
           "countPlural"
         ],
         "match": {
-          "countPlural=one": "1 устройство",
-          "countPlural=other": "{count} устройств"
+          "countPlural=one": "{count} устройство",
+          "countPlural=*": "{count} устройств"
         }
       }
     ]
@@ -322,8 +322,8 @@
           "countPlural"
         ],
         "match": {
-          "countPlural=one": "Осталось 1 день",
-          "countPlural=other": "Осталось {count} дней"
+          "countPlural=one": "Осталось {count} день",
+          "countPlural=*": "Осталось {count} дней"
         }
       }
     ],
@@ -337,8 +337,8 @@
           "countPlural"
         ],
         "match": {
-          "countPlural=one": "Истекла 1 день назад",
-          "countPlural=other": "Истекла {count} дней назад"
+          "countPlural=one": "Истекла {count} день назад",
+          "countPlural=*": "Истекла {count} дней назад"
         }
       }
     ],
@@ -361,8 +361,8 @@
           "countPlural"
         ],
         "match": {
-          "countPlural=one": "Сброс через 1 день",
-          "countPlural=other": "Сбросы в {count} днях"
+          "countPlural=one": "Сброс через {count} день",
+          "countPlural=*": "Сбросы в {count} днях"
         }
       }
     ]
@@ -393,8 +393,8 @@
           "countPlural"
         ],
         "match": {
-          "countPlural=one": "Сейчас подключено 1 устройство - всем понадобится новая ссылка",
-          "countPlural=other": "Сейчас подключено {count} устройств - всем понадобится новая ссылка"
+          "countPlural=one": "Сейчас подключено {count} устройство - всем понадобится новая ссылка",
+          "countPlural=*": "Сейчас подключено {count} устройств - всем понадобится новая ссылка"
         }
       }
     ],
@@ -465,8 +465,8 @@
           "countPlural"
         ],
         "match": {
-          "countPlural=one": "за 1 пожертвование",
-          "countPlural=other": "за {count} пожертвований"
+          "countPlural=one": "за {count} пожертвование",
+          "countPlural=*": "за {count} пожертвований"
         }
       }
     ],
@@ -557,8 +557,8 @@
           "countPlural"
         ],
         "match": {
-          "countPlural=one": "1 мес.",
-          "countPlural=other": "{count} мес."
+          "countPlural=one": "{count} мес.",
+          "countPlural=*": "{count} мес."
         }
       }
     ],
@@ -716,8 +716,8 @@
           "countPlural"
         ],
         "match": {
-          "countPlural=one": "В данный момент у вас подключено 1 устройство; повторно импортируйте данные на него.",
-          "countPlural=other": "В данный момент к вам подключено {count} устройств; повторно импортируйте данные на всех из них."
+          "countPlural=one": "В данный момент у вас подключено {count} устройство; повторно импортируйте данные на него.",
+          "countPlural=*": "В данный момент к вам подключено {count} устройств; повторно импортируйте данные на всех из них."
         }
       }
     ],
@@ -793,8 +793,8 @@
             "countPlural"
           ],
           "match": {
-            "countPlural=one": "до 1 устройства",
-            "countPlural=other": "до {count} устройств"
+            "countPlural=one": "до {count} устройства",
+            "countPlural=*": "до {count} устройств"
           }
         }
       ]
