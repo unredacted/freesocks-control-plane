@@ -1,7 +1,9 @@
 <script lang="ts">
   import { createMutation, useQueryClient } from '@tanstack/svelte-query';
   import { toast } from 'svelte-sonner';
+  import { Button } from '@client/components/ui/button';
   import DeliveryPreference from './DeliveryPreference.svelte';
+  import PrivacyWarning from './PrivacyWarning.svelte';
   import SwitchModeModal from './SwitchModeModal.svelte';
   import { apiClient } from '../lib/api';
   import { apiErrorMessage } from '../lib/errors';
@@ -9,7 +11,9 @@
   import { queryKeys } from '../lib/queries';
   import { setConnectionModePref } from '../lib/connectionModePref.svelte';
   import { shouldConfirmSwitch } from '../lib/connectionMode';
-  import { humanizeSlug, qualifiedModeLabel } from '../lib/connectionModeCopy';
+  import { familyTitle, humanizeSlug, qualifiedModeLabel } from '../lib/connectionModeCopy';
+  import { modeToTry } from '../lib/modeToTry';
+  import { isPrivacyMode } from '../lib/privacyWarning';
   import type { PickerFamily, PickerMode } from '../lib/connectionModeGroups';
   import {
     SwitchModeResponse,
@@ -63,6 +67,9 @@
     /** False: only the confirm dialog, no picker, for a page that offers one
      *  mode elsewhere ("Trouble connecting?") and calls `switchTo`. */
     picker?: boolean;
+    /** The censored country the member connects from (lib/privacyWarning.ts):
+     *  picking a Privacy mode then warns. Null = no warning. */
+    warnCountry?: string | null;
   }
   let {
     modes,
@@ -77,6 +84,7 @@
     signup = false,
     flat = false,
     picker = true,
+    warnCountry = null,
   }: Props = $props();
 
   const qc = useQueryClient();
@@ -120,6 +128,41 @@
     ),
   );
 
+  const selectedMode = $derived(
+    modes.find((m) => m.id === selected) ??
+      (currentMode?.id === selected
+        ? { family: currentMode.family?.id, deliveryStyle: currentMode.deliveryStyle }
+        : undefined),
+  );
+  function familyName(id: string | null | undefined): string {
+    return familyTitle(families.find((f) => f.id === id) ?? { id: id ?? 'freedom' });
+  }
+  // A Privacy mode picked from a censored country (lib/privacyWarning.ts).
+  // With a key: said in the dialog, on the way in only (one Privacy mode to
+  // another is no news). Before the first key there is no dialog: said under
+  // the picker, while there is a Freedom mode to use instead.
+  const dialogWarning = $derived.by(() => {
+    const target = modes.find((m) => m.id === pendingModeId);
+    if (!warnCountry || !isPrivacyMode(target) || isPrivacyMode(selectedMode)) return null;
+    return {
+      mode: familyName(target?.family),
+      freedom: familyName(selectedMode?.family),
+      country: warnCountry,
+    };
+  });
+  const insteadOfPrivacy = $derived(
+    !serverBacked && warnCountry && isPrivacyMode(selectedMode)
+      ? modeToTry({
+          modes,
+          current: selected,
+          ranking: ranking.length ? ranking : suggested ? [suggested] : [],
+        })
+      : null,
+  );
+  // Out of a raw configuration into a mode that hands out a link: what the
+  // member copied into their app stops working.
+  const leavingRaw = $derived(selectedMode?.deliveryStyle === 'rawConfig' && !privateTarget);
+
   const switchMode = createMutation(() => ({
     mutationFn: (keepUnsealedUrls: boolean) => {
       if (!pendingModeId) throw new Error('No mode selected');
@@ -130,6 +173,8 @@
       );
     },
     onSuccess: (result) => {
+      // Read before the refetch moves `selected` to the new mode.
+      const leftRaw = leavingRaw;
       switchModeOpen = false;
       // Keep the local presentation hint in sync so the delivery backends don't
       // flash the old focus before the account query returns the new mode.
@@ -146,7 +191,7 @@
       toast.success(t('delivery.switchSuccessTitle', { label: modeLabel(result.mode.id) }), {
         description: result.previousUrlRetired
           ? t('delivery.privateSwitchSuccess')
-          : t('delivery.switchSuccessBody'),
+          : t(leftRaw ? 'delivery.leaveRawSuccess' : 'delivery.switchSuccessBody'),
       });
     },
     onError: (err) => {
@@ -197,12 +242,28 @@
     signup={signup && !serverBacked}
     {flat}
   />
+  {#if insteadOfPrivacy && warnCountry}
+    {@const instead = insteadOfPrivacy}
+    <PrivacyWarning
+      mode={familyName(selectedMode?.family)}
+      freedom={familyName(instead.family)}
+      country={warnCountry}
+    >
+      {#snippet action()}
+        <Button size="sm" class="min-h-11" onclick={() => chooseMode(instead.id)}>
+          {t('delivery.privacyWarnUse', { freedom: familyName(instead.family) })}
+        </Button>
+      {/snippet}
+    </PrivacyWarning>
+  {/if}
 {/if}
 {#if pendingModeId}
   <SwitchModeModal
     bind:open={switchModeOpen}
     targetLabel={modeLabel(pendingModeId)}
     {privateTarget}
+    {leavingRaw}
+    warning={dialogWarning}
     {deviceCount}
     onCancel={() => {
       switchModeOpen = false;

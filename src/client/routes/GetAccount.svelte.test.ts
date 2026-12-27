@@ -298,6 +298,33 @@ describe('sign-up: picking a mode keeps the country', () => {
   });
 });
 
+describe('sign-up: a Privacy mode from a censored country', () => {
+  const warning = () => document.querySelector('[data-testid="privacy-warning"]');
+
+  test('the answer warns, and one press goes back to the mode that country prefers', async () => {
+    await open();
+    await answer('IR');
+    expect(warning()).toBeNull();
+    button('Privacy Mode').click();
+    await settle();
+    expect(warning()?.textContent).toContain("Privacy Mode probably won't connect from Iran");
+    warning()!.querySelector<HTMLButtonElement>('button')!.click();
+    await settle();
+    expect(warning()).toBeNull();
+    await openMethods();
+    expect(radio('XHTTP').getAttribute('aria-checked')).toBe('true');
+    expect((await getKey()).region).toBe('IR');
+  });
+
+  test('"Somewhere else" is not warned', async () => {
+    await open();
+    await answer('ZZ');
+    button('Privacy Mode').click();
+    await settle();
+    expect(warning()).toBeNull();
+  });
+});
+
 describe('the key page', () => {
   const KEY = {
     status: 'active',

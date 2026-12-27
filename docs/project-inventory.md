@@ -596,7 +596,11 @@ report new issues via [`SECURITY.md`](../SECURITY.md).)
   understated "trouble connecting?" flow (`MirrorHelp.svelte`), gated on `publicConfig.mirrorsEnabled`
   (an active provider and `mirror.maxPerUser` > 0). The same flow suggests one other connection
   mode when the server says one is available to the member (`src/client/lib/modeToTry.ts`): a
-  mode switch they confirm, never a second transport on the key. Every requested mirror is tracked in the sync
+  mode switch they confirm, never a second transport on the key. A Privacy mode has no mirrors, so
+  its "Trouble connecting?" is `RawModeHelp.svelte`: the same suggestion and the report button.
+  Picking a Privacy mode while connecting from a country on the censored-country list warns first
+  and makes staying on Freedom the main button (`src/client/lib/privacyWarning.ts`; at sign-up
+  under the picker, with a key in the switch dialog). It never refuses. Every requested mirror is tracked in the sync
   ledger (`convex/mirrorCopies.ts`: per copy, does the object hold what FCP would serve now; counts,
   attention past an hour, per-copy detail and re-check on Admin -> Storage and the dashboard), read
   back through its public URL (`mirror-verify`), withdrawn when its provider is removed, and
