@@ -20,6 +20,7 @@ import {
   type DiagnosticsConfig,
 } from './lib/issueTelemetry';
 import { resolveRange } from './lib/timeRange';
+import { expireReturnAnswers } from './returnQuestion';
 import {
   claimReportMark,
   resolveEdgeAttribution,
@@ -183,6 +184,7 @@ export const setConfig = internalMutation({
     collectAsn: v.boolean(),
     asnHeader: v.string(),
     retentionDays: v.number(),
+    returnQuestion: v.optional(v.boolean()),
     // Optional: a token-authed admin has no adminUsers row to attribute.
     actorAdminId: v.optional(v.id('adminUsers')),
   },
@@ -195,6 +197,8 @@ export const setConfig = internalMutation({
       collectAsn: a.collectAsn,
       asnHeader: sanitizeAsnHeader(a.asnHeader),
       retentionDays: sanitizeRetentionDays(a.retentionDays),
+      // Absent (an admin page from before the switch): left as it is.
+      returnQuestion: a.returnQuestion ?? (await resolveDiagnosticsConfig(ctx.db)).returnQuestion,
     };
     const now = Date.now();
     for (const [field, key] of Object.entries(DIAGNOSTICS_KEYS)) {
@@ -579,6 +583,7 @@ export const sweep = internalMutation({
       )
       .take(SWEEP_PAGE);
     for (const row of stale) await ctx.db.delete(row._id);
+    await expireReturnAnswers(ctx, Date.now());
     if (
       legacy.length === SWEEP_PAGE ||
       reportAudits.length === SWEEP_PAGE ||

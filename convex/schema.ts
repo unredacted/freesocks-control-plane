@@ -6386,6 +6386,19 @@ export default defineSchema({
     .index('by_audit_isolated', ['auditIsolated'])
     .index('by_relay_and_audit_isolated', ['relaySlug', 'auditIsolated']),
 
+  // The returning-member question (docs/privacy.md §7c): running totals only,
+  // one row per week (its Monday, UTC) and page language, added to in place.
+  // Never a row per person, nor anything that names an account, a key, a country
+  // or an address. All of a week's counts share ONE row on purpose: Convex stamps
+  // a row with its creation time, and a row per answer would record the moment a
+  // rare answer was given. Kept 12 months.
+  returnAnswers: defineTable({
+    week: v.string(),
+    language: v.string(),
+    /** By counted value (contracts/returnQuestion.ts RETURN_COUNTED). */
+    counts: v.record(v.string(), v.number()),
+  }).index('by_week', ['week', 'language']),
+
   // Membership redemption codes (W4): admin-minted bearer codes a member redeems
   // to grant/extend a paid tier — no billing portal required. Codes are SECRETS:
   // only the SHA-256 `codeHash` is stored (never plaintext), plus a short

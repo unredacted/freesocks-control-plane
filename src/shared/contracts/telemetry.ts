@@ -47,6 +47,8 @@ export const AdminDiagnosticsConfig = z.object({
   collectAsn: z.boolean(),
   asnHeader: z.string(),
   retentionDays: z.number().int(),
+  /** Ask returning members one optional question. Defaulted for skew. */
+  returnQuestion: z.boolean().optional().default(false),
 });
 export type AdminDiagnosticsConfig = z.infer<typeof AdminDiagnosticsConfig>;
 
@@ -136,3 +138,14 @@ export const AdminTelemetryEvents = z.object({
   nextCursor: z.string().nullable(),
 });
 export type AdminTelemetryEvents = z.infer<typeof AdminTelemetryEvents>;
+
+/** GET /api/v1/admin/telemetry/return-question: totals over the kept 12 months. */
+export const AdminReturnQuestionSummary = z.object({
+  /** The Monday (UTC, YYYY-MM-DD) of the oldest week counted; null = nothing yet. */
+  since: z.string().nullable(),
+  totals: z.record(z.string(), z.number().int()),
+  byLanguage: z.array(
+    z.object({ language: z.string(), totals: z.record(z.string(), z.number().int()) }),
+  ),
+});
+export type AdminReturnQuestionSummary = z.infer<typeof AdminReturnQuestionSummary>;

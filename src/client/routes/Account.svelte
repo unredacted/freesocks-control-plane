@@ -15,6 +15,8 @@
   import KeyLocationGlobe from '../components/KeyLocationGlobe.svelte';
   import SectionHead from '../components/SectionHead.svelte';
   import MirrorHelp from '../components/MirrorHelp.svelte';
+  import ReturnQuestion from '../components/ReturnQuestion.svelte';
+  import { readLastAsked, shouldAskReturning } from '../lib/returnQuestion';
   import AdvancedSettings from '../components/AdvancedSettings.svelte';
   import RawConfig from '../components/RawConfig.svelte';
   import InlineError from '../components/InlineError.svelte';
@@ -45,7 +47,7 @@
   import { clearMemberStateAfterDeletion } from '../lib/accountDeletion';
   import ConnectClient from '../components/ConnectClient.svelte';
   import EmptyState from '../components/EmptyState.svelte';
-  import { t } from '../lib/i18n/index.svelte';
+  import { getLocale, t } from '../lib/i18n/index.svelte';
   import { formatDate } from '../lib/i18n/format';
   import RedeemCode from '../components/RedeemCode.svelte';
   import ReferralsCard from '../components/ReferralsCard.svelte';
@@ -111,6 +113,24 @@
   // Usage trend: eager (fetched whenever there's a subscription) so it renders by
   // default under the traffic stats in the hero. Degrades to null (Outline/outage).
   const usage = accountUsageQuery(() => !!account.data?.subscription);
+
+  // The one optional question for a member back on a key unused for two weeks.
+  // Judged here, from the usage graph the page loads anyway (lib/returnQuestion.ts).
+  const askReturning = $derived(
+    shouldAskReturning({
+      enabled: config.data?.returnQuestion,
+      canSeal: sealingEnabled(),
+      locale: getLocale(),
+      status: account.data?.subscription?.noServers
+        ? undefined
+        : account.data?.subscription?.status,
+      issuedAt: account.data?.subscription?.issuedAt,
+      points: usage.data?.usage?.points,
+      lastAsked: readLastAsked(),
+      now: Date.now(),
+    }),
+  );
+  let connectionHelp = $state<ReturnType<typeof MirrorHelp>>();
 
   // Live node status: polled (30s) while a subscription exists so the badge in
   // the hero stays current. Degrades silently to "unknown" on error.
@@ -1344,6 +1364,12 @@
                        third parties. -->
                   <RawConfig prominent />
                 {/if}
+                <!-- Under the key, above the help it may point at. Link modes
+                     only offer that help: rawConfig modes have no help panel. -->
+                <ReturnQuestion
+                  ask={askReturning}
+                  onHelp={rawConfigFirst ? undefined : () => connectionHelp?.show()}
+                />
                 {#if !rawConfigFirst}
                   <!-- Right under the pass it fixes. Always rendered outside
                        rawConfig modes: mirror AVAILABILITY is member-visible state
@@ -1351,6 +1377,7 @@
                        deployment has no mirror provider). rawConfig modes get no
                        public mirrors: they'd expose the config to third parties. -->
                   <MirrorHelp
+                    bind:this={connectionHelp}
                     mirrors={data.subscription.mirrors}
                     geoCountry={data.geoCountry}
                     subscriptionUrl={subUrl}

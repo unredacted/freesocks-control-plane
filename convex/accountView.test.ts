@@ -45,7 +45,11 @@ afterEach(() => {
 function normalize(view: unknown): unknown {
   const v = structuredClone(view) as {
     user?: { id?: string; createdAt?: string; supportId?: string | null };
-    subscription?: { expiresAt?: string | null; appNotice?: { at: string } | null } | null;
+    subscription?: {
+      expiresAt?: string | null;
+      issuedAt?: string;
+      appNotice?: { at: string } | null;
+    } | null;
   } | null;
   if (!v) return v;
   if (v.user) {
@@ -57,6 +61,7 @@ function normalize(view: unknown): unknown {
   if (v.subscription && typeof v.subscription.expiresAt === 'string')
     v.subscription.expiresAt = '<live>';
   if (v.subscription?.appNotice) v.subscription.appNotice.at = '<at>';
+  if (v.subscription?.issuedAt) v.subscription.issuedAt = '<issued>';
   return v;
 }
 
@@ -337,6 +342,7 @@ describe('getAccountView golden answers', () => {
             "devices": [],
             "edgeRequired": false,
             "expiresAt": "<live>",
+            "issuedAt": "<issued>",
             "location": {
               "code": "AMS",
               "label": "Amsterdam",
@@ -418,6 +424,7 @@ describe('getAccountView golden answers', () => {
           "devices": [],
           "edgeRequired": false,
           "expiresAt": "<live>",
+          "issuedAt": "<issued>",
           "location": {
             "code": "AMS",
             "label": "Amsterdam",
@@ -587,6 +594,7 @@ describe('getAccountView with the backend unreachable', () => {
             "devices": [],
             "edgeRequired": false,
             "expiresAt": null,
+            "issuedAt": "<issued>",
             "location": {
               "code": "AMS",
               "label": "Amsterdam",
@@ -670,6 +678,7 @@ describe('GET /api/v1/account golden answers', () => {
           "devices": [],
           "edgeRequired": false,
           "expiresAt": "<live>",
+          "issuedAt": "<issued>",
           "location": {
             "code": "AMS",
             "label": "Amsterdam",

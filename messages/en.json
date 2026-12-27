@@ -1231,6 +1231,27 @@
     "titleIn": "Move to another server in {location}?",
     "vsLocation": "Want to connect from a different city instead? Use \"Switch location\"."
   },
+  "returnQuestion": {
+    "title": "Welcome back. One quick question",
+    "question": "You have not used this key for a while. What was the main reason?",
+    "answer": {
+      "couldNotConnect": "I could not get it to connect",
+      "stoppedWorking": "It stopped working or kept dropping",
+      "tooSlow": "It was too slow",
+      "noNeed": "I did not need a VPN for a while",
+      "preferOther": "It worked, but I prefer another VPN",
+      "notSureSafe": "I was not sure it was safe",
+      "other": "Something else"
+    },
+    "send": "Send answer",
+    "skip": "Skip",
+    "privacy": "You do not have to answer. We only add your answer to a weekly count. It is not saved with your account.",
+    "failed": "Your answer was not sent. Please try again.",
+    "thanksTitle": "Thank you",
+    "thanksBody": "Your answer was counted.",
+    "helpBody": "If it still does not work, here are some steps to try.",
+    "helpAction": "Get help connecting"
+  },
   "report": {
     "action": "Report issue",
     "title": "Report a connection problem",

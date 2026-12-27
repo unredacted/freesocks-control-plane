@@ -37,6 +37,8 @@ export interface DiagnosticsConfig {
   asnHeader: string;
   /** How long telemetry rows are kept (days, 1–365) before the daily sweep. */
   retentionDays: number;
+  /** Ask a returning member one optional question (convex/returnQuestion.ts). */
+  returnQuestion: boolean;
 }
 
 export const DIAGNOSTICS_DEFAULTS: DiagnosticsConfig = {
@@ -47,6 +49,7 @@ export const DIAGNOSTICS_DEFAULTS: DiagnosticsConfig = {
   collectAsn: true,
   asnHeader: 'x-client-asn',
   retentionDays: 90,
+  returnQuestion: false,
 };
 
 export const DIAGNOSTICS_KEYS = {
@@ -57,6 +60,7 @@ export const DIAGNOSTICS_KEYS = {
   collectAsn: 'diagnostics.collectAsn',
   asnHeader: 'diagnostics.asnHeader',
   retentionDays: 'diagnostics.retentionDays',
+  returnQuestion: 'diagnostics.returnQuestion',
 } as const;
 
 /** ISO-3166-1 alpha-2 shape, uppercased; Cloudflare's non-country sentinels
@@ -118,15 +122,18 @@ export async function resolveDiagnosticsConfig(db: DatabaseReader): Promise<Diag
       return undefined;
     }
   };
-  const [enabled, cf, country, city, asn, asnHeader, retention] = await Promise.all([
-    read(DIAGNOSTICS_KEYS.enabled),
-    read(DIAGNOSTICS_KEYS.cloudflareEnabled),
-    read(DIAGNOSTICS_KEYS.collectCountry),
-    read(DIAGNOSTICS_KEYS.collectCity),
-    read(DIAGNOSTICS_KEYS.collectAsn),
-    read(DIAGNOSTICS_KEYS.asnHeader),
-    read(DIAGNOSTICS_KEYS.retentionDays),
-  ]);
+  const [enabled, cf, country, city, asn, asnHeader, retention, returnQuestion] = await Promise.all(
+    [
+      read(DIAGNOSTICS_KEYS.enabled),
+      read(DIAGNOSTICS_KEYS.cloudflareEnabled),
+      read(DIAGNOSTICS_KEYS.collectCountry),
+      read(DIAGNOSTICS_KEYS.collectCity),
+      read(DIAGNOSTICS_KEYS.collectAsn),
+      read(DIAGNOSTICS_KEYS.asnHeader),
+      read(DIAGNOSTICS_KEYS.retentionDays),
+      read(DIAGNOSTICS_KEYS.returnQuestion),
+    ],
+  );
   const bool = (v: unknown, dflt: boolean) => (typeof v === 'boolean' ? v : dflt);
   return {
     enabled: bool(enabled, DIAGNOSTICS_DEFAULTS.enabled),
@@ -136,6 +143,7 @@ export async function resolveDiagnosticsConfig(db: DatabaseReader): Promise<Diag
     collectAsn: bool(asn, DIAGNOSTICS_DEFAULTS.collectAsn),
     asnHeader: sanitizeAsnHeader(asnHeader),
     retentionDays: sanitizeRetentionDays(retention),
+    returnQuestion: bool(returnQuestion, DIAGNOSTICS_DEFAULTS.returnQuestion),
   };
 }
 
