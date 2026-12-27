@@ -579,6 +579,24 @@ describe('autoRotateDecision', () => {
       ).toEqual({ edgeId: 'e1', source: 'probes' });
     });
 
+    test('minWorking: replaced until that many others work there, then held', () => {
+      const pool = [blockedE1, pub('e2', 1)];
+      const keep2 = { minWorking: 2 };
+      // One other works in IR: members there have no backup.
+      expect(decide({ steering: steer(pool, keep2) })).toEqual({ edgeId: 'e1', source: 'probes' });
+      // A second other that is blocked there too does not count.
+      expect(
+        decide({ steering: steer([...pool, pub('e3', 2, { blockedIn: ['IR'] })], keep2) }),
+      ).toEqual({ edgeId: 'e1', source: 'probes' });
+      expect(decide({ steering: steer([...pool, pub('e3', 2)], keep2) })).toEqual({
+        veto: 'country_scoped',
+      });
+      // Under the country-wide guard nothing is decided there, whatever is left.
+      expect(decide({ steering: steer(pool, { ...keep2, held: ['IR'] }) })).toEqual({
+        veto: 'country_wide',
+      });
+    });
+
     test('the country-wide guard holds every evidence country: country_wide', () => {
       expect(decide({ steering: steer([pub('e1', 0), pub('e2', 1)], { held: ['IR'] }) })).toEqual({
         veto: 'country_wide',
