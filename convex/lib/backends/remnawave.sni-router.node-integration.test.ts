@@ -175,13 +175,11 @@ function startClient(vlessUuid: string, sni: string) {
           tag: 'out',
           protocol: 'vless',
           settings: {
-            vnext: [
-              {
-                address: 'rw-test-node',
-                port: PORT,
-                users: [{ id: vlessUuid, encryption: 'none', flow: 'xtls-rprx-vision' }],
-              },
-            ],
+            address: 'rw-test-node',
+            port: PORT,
+            id: vlessUuid,
+            encryption: 'none',
+            flow: 'xtls-rprx-vision',
           },
           streamSettings: {
             network: 'tcp',

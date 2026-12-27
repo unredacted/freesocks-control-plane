@@ -195,21 +195,42 @@ const XR_STREAM: Spec = {
 };
 const XR_NETWORKS = new Set(['raw', 'tcp', 'ws', 'grpc', 'httpupgrade', 'xhttp']);
 const XR_SECURITY = new Set(['none', 'tls', 'reality']);
+const XR_SERVER: Spec = { address: 'string', port: 'number' };
+const XR_USER: Spec = { id: 'string', encryption: 'string', flow: 'string' };
+/** The flat form: the one server's fields directly in `settings`. */
 const XR_TYPES: Record<string, Spec> = {
-  vless: {
-    vnext: [
-      {
-        address: 'string',
-        port: 'number',
-        users: [{ id: 'string', encryption: 'string', flow: 'string' }],
-      },
-    ],
-  },
-  trojan: { servers: [{ address: 'string', port: 'number', password: 'string' }] },
-  shadowsocks: {
-    servers: [{ address: 'string', port: 'number', method: 'string', password: 'string' }],
-  },
+  vless: { ...XR_SERVER, ...XR_USER },
+  trojan: { ...XR_SERVER, password: 'string' },
+  shadowsocks: { ...XR_SERVER, method: 'string', password: 'string' },
 };
+/**
+ * The nested form FCP sent until December 2026, which Xray v26.12.22 refuses.
+ * The service and the backend are deployed separately, so it is still read for
+ * one release and always handed to the engine flat. Remove it once no backend
+ * that sends it is left.
+ */
+const XR_NESTED: Record<string, Spec> = {
+  vless: { vnext: [{ ...XR_SERVER, users: [XR_USER] }] },
+  trojan: { servers: [XR_TYPES.trojan!] },
+  shadowsocks: { servers: [XR_TYPES.shadowsocks!] },
+};
+
+/** An Xray outbound's settings, flat, or null when they do not name exactly one server. */
+function xraySettings(protocol: string, raw: unknown): Obj | null {
+  if (!isObj(raw)) return null;
+  if (!('vnext' in raw) && !('servers' in raw)) {
+    const flat = pick(raw, XR_TYPES[protocol]!);
+    return flat?.address === undefined ? null : flat;
+  }
+  // A list beside anything else (flat fields, the other list) could name a
+  // second server: refused, never dropped quietly.
+  if (Object.keys(raw).length !== 1) return null;
+  const nested = pick(raw, XR_NESTED[protocol]!);
+  const server = ((nested?.vnext ?? nested?.servers) as Obj[] | undefined)?.[0];
+  if (!server) return null;
+  const { users, ...rest } = server;
+  return { ...rest, ...(users as Obj[] | undefined)?.[0] };
+}
 
 // --- Mihomo ----------------------------------------------------------------------------------
 
@@ -297,22 +318,19 @@ export function sanitizeOutbound(
     };
   }
   const protocol = typeof raw.protocol === 'string' ? raw.protocol : '';
-  const spec = XR_TYPES[protocol];
-  if (!spec) return { ok: false, code: 'unsupported_type' };
-  const settings = pick(raw.settings, spec);
+  if (!Object.hasOwn(XR_TYPES, protocol)) return { ok: false, code: 'unsupported_type' };
+  const settings = xraySettings(protocol, raw.settings);
   const stream = raw.streamSettings === undefined ? {} : pick(raw.streamSettings, XR_STREAM);
   if (!settings || !stream) return { ok: false, code: 'invalid_outbound' };
   if (stream.network !== undefined && !XR_NETWORKS.has(String(stream.network)))
     return { ok: false, code: 'unsupported_type' };
   if (stream.security !== undefined && !XR_SECURITY.has(String(stream.security)))
     return { ok: false, code: 'unsupported_type' };
-  const server = ((settings.vnext ?? settings.servers) as Obj[] | undefined)?.[0];
-  if (!server) return { ok: false, code: 'invalid_outbound' };
-  if (!destinationOk(server.address, server.port, allowPrivate))
+  if (!destinationOk(settings.address, settings.port, allowPrivate))
     return { ok: false, code: 'destination_not_public' };
   return {
     ok: true,
     outbound: { protocol, settings, streamSettings: stream },
-    destination: { address: server.address as string, port: server.port as number },
+    destination: { address: settings.address as string, port: settings.port as number },
   };
 }
