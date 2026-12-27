@@ -1370,7 +1370,8 @@ that updates on its own." with a link to the app list (`#setup-apps`).
   `off` = only once the member turns it on, `never` = by hand only, absent = not verified). The
   account view's `subscription.manualRefreshApp` is the catalog name of an app noted within 14 days
   (`APP_SEEN_WINDOW_MS`) whose row (matched by name, case-insensitively) says `off` or `never`, and
-  which; else null. For `off` the line adds "unless you turn that on in its settings". An unknown
+  which; else null. For `off` the line says to update the key in
+  the app, then disconnect and connect again. An unknown
   app, or one the catalog marks `on` or has not verified, shows no line.
 
 **The cache token** (`epochTokenFor`, `convex/edgeRender.ts`): on a bound place

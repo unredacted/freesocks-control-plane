@@ -252,6 +252,22 @@
     return key ? t(key) : null;
   }
 
+  // Apps whose own words the member needs, by name like DESC_KEYS: how to get
+  // back online after a server change, how to add the key, and how to turn
+  // updates on (docs/client-compatibility.md "Outdated settings, tested").
+  // v2rayNG has no update setting here: on current Android it does not run
+  // while the app is connected.
+  const FIX_KEYS: Partial<Record<string, MessageKey>> = {
+    v2rayNG: 'setup.fixSteps.v2rayng',
+    v2rayN: 'setup.fixSteps.v2rayn',
+  };
+  const PASTE_KEYS: Partial<Record<string, MessageKey>> = {
+    v2rayN: 'setup.pick.pasteHintV2rayn',
+  };
+  const AUTO_UPDATE_KEYS: Partial<Record<string, MessageKey>> = {
+    v2rayN: 'setup.autoUpdate.v2rayn',
+  };
+
   // WAI-ARIA tabs roving focus (same pattern as the old SetupGuidance).
   function tabKeydown(e: KeyboardEvent) {
     const forward = ['ArrowRight', 'ArrowDown'].includes(e.key);
@@ -351,6 +367,7 @@
       {@const link = importLink(c)}
       {@const key = keyFor(c)}
       {@const install = installLinks(c, active)}
+      {@const fixKey = FIX_KEYS[c.name]}
       <ol class="space-y-4">
         <li class="grid grid-cols-[1.75rem_minmax(0,1fr)] gap-x-2">
           <span class="font-display font-bold text-primary tabular-nums">
@@ -432,7 +449,9 @@
                 </div>
               {/if}
             {:else if key}
-              <p class="mt-1 text-sm text-muted-foreground">{t('setup.pick.pasteHint')}</p>
+              <p class="mt-1 text-sm text-muted-foreground">
+                {t(PASTE_KEYS[c.name] ?? 'setup.pick.pasteHint')}
+              </p>
               <button
                 type="button"
                 onclick={() => void copy(key)}
@@ -458,11 +477,16 @@
           <p class="font-semibold text-foreground">{t('setup.pick.connect', { app: c.name })}</p>
         </li>
       </ol>
+      <!-- A raw config has no subscription to update. -->
+      {#if fixKey && !rawConfigFirst}
+        <p class="mt-4 text-sm leading-relaxed text-body" data-fix-steps>{t(fixKey)}</p>
+      {/if}
     {/snippet}
 
     <!-- Everything technical about an app, folded away. -->
     {#snippet about(c: (typeof currentClients)[number])}
       {@const desc = clientDesc(c)}
+      {@const autoUpdateKey = AUTO_UPDATE_KEYS[c.name]}
       {@const facts = [
         c.openSource ? t('setup.openSource') : t('setup.proprietary'),
         c.easeOfUse === 'easy'
@@ -484,6 +508,9 @@
         </summary>
         <div class="mt-2 space-y-1.5 border-s-2 border-border ps-3 text-sm">
           {#if desc}<p class="leading-relaxed text-body">{desc}</p>{/if}
+          {#if autoUpdateKey && !rawConfigFirst}
+            <p class="leading-relaxed text-body" data-auto-update>{t(autoUpdateKey)}</p>
+          {/if}
           <p class="text-muted-foreground">
             {facts.join(' · ')}{#if c.sourceUrl}
               <span aria-hidden="true">{' · '}</span>

@@ -53,10 +53,10 @@ describe('SubscriptionHero: an app that never refreshes by itself', () => {
     expect(notice.compareDocumentPosition(p) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
-  test('an app whose refresh is off until turned on says it can be turned on', () => {
+  test('an app whose refresh is off until turned on says how to get the new servers', () => {
     show({ refreshSuggested: true, manualRefreshApp: { name: 'v2rayNG', refresh: 'off' } });
     expect(line()!.textContent).toContain(
-      'v2rayNG does not update by itself unless you turn that on in its settings.',
+      'Update your key in v2rayNG, then disconnect and connect again.',
     );
   });
 
