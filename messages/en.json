@@ -857,10 +857,17 @@
     },
     "store": {
       "tryOther": "Not in your App Store? Try one of the other apps below.",
-      "noneTitle": "The App Store in {country} doesn't have these apps",
-      "noneBody": "You can set up an Android phone or a computer instead: pick it above. To use this iPhone or iPad, you need an Apple Account from another country.",
+      "noneTitle": "Get the app from another country's App Store",
+      "noneBody": "The App Store in {country} doesn't have these apps, but App Stores in other countries do. You can install one with a second Apple Account. An Android phone or a computer doesn't need one: pick it above.",
+      "howTitle": "Show me how",
+      "howCreate": "Create a second Apple Account and choose another country for it:",
+      "howKeepMain": "Leave the country of your main account as it is, because it can be hard to change back.",
+      "howSignIn": "On your iPhone or iPad, open Settings, tap your name, then Media & Purchases, and sign out there. Then sign in to the App Store with the second account. Your iCloud stays on your main account.",
+      "howInstall": "Install the app with the steps below. To update it later, sign in to the App Store with the second account again.",
+      "howWarning": "Only use an account you made yourself. Someone who shares or sells an account can take it back, and can lock your phone if you use it for iCloud.",
+      "haveOne": "Already have {apps}? Find it below and start at step 2.",
       "missingTitle": "Not in the App Store in {country}",
-      "missingBody": "You can still install these with an Apple Account from another country."
+      "missingBody": "Already have one? Open it here and start at step 2. To install one, you need an Apple Account from another country."
     }
   },
   "mirror": {

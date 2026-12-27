@@ -446,12 +446,20 @@ The member setup page (`ConnectClient.svelte`, on `/account` and `/get-account`)
 
 An app has one `homepageUrl` and, where a platform has a better page (a store listing), an `installUrls` entry for it. Members get the platform's own link first and the homepage as a second one, in case the first is blocked where they are. An iPhone gets the App Store link alone. Choose links that open from the countries members connect from: an app's own site is more often filtered than a store or GitHub. Both are edited in **Client apps** → Edit. A link straight to an installer (`.exe`, `.apk`) is labelled "Download the app".
 
-Apple keeps a separate App Store per country, and some lack some apps. `appStoreMissing` lists those countries for an app (`src/shared/appStores.ts`), checked with Apple's public lookup: `https://itunes.apple.com/lookup?id=<app id>&country=<code>` answers `resultCount: 0` where the store does not have it (Iran has no App Store of its own, so it can't be asked). On the iPhone tab of a member whose country is known (their own answer, else this request's), those apps move to a folded "Not in the App Store in <country>" group, so **Our pick** is one the store has. When it has none, a plain note says so first. An unknown country hides nothing. A stored row with no list uses the built-in one, so corrected defaults need no refresh; **Client apps** → Edit → "Not in the App Store in" overrides it (`none` = every store has it). Checked 2026-12-26:
+Apple keeps a separate App Store per country, and some lack some apps. `appStoreMissing` lists those countries for an app (`src/shared/appStores.ts`), checked with Apple's public lookup: `https://itunes.apple.com/lookup?id=<app id>&country=<code>` answers `resultCount: 0` where the store does not have it (Iran has no App Store of its own, so it can't be asked). On the iPhone tab of a member whose country is known (their own answer, else this request's), those apps move to a folded "Not in the App Store in <country>" group, so **Our pick** is one the store has. When it has none, every app stays in the usual lists, because the member may already have one, and a note above them says how to install one: a second Apple Account of another country, used for the App Store only. The note is about the store listing. It never says the apps are blocked or don't work there. An unknown country hides nothing. A stored row with no list uses the built-in one, so corrected defaults need no refresh; **Client apps** → Edit → "Not in the App Store in" overrides it (`none` = every store has it). Checked 2026-12-27:
 
 | Not in the App Store in | Apps                                                            |
 | ----------------------- | --------------------------------------------------------------- |
 | Russia and China        | Hiddify, Anywhere                                               |
 | China                   | Karing, sing-box (listed as sing-box MT), Shadowrocket, Outline |
+
+Behind the note's wording (2026-12-27):
+
+- Outline's Mac app is in China's Mac App Store (id 1356178125). Only its iPhone app is missing.
+- Apple lets iCloud and the App Store use different accounts (<https://support.apple.com/108106>). It can refuse to change an account's country back for 90 days (<https://support.apple.com/118283>), so the note asks for a second account. Apple's terms treat the country picked for an account as the owner's home country.
+- An app updates only while the account that installed it is signed in to the App Store. That comes from users' reports on Apple's forum, not from Apple's documentation.
+- The account steps were not run on a phone.
+- China's store has a few apps that say they read VLESS links or subscriptions, and others that borrow a known app's name. Those that said they connect were new, closed source and had few or no ratings when checked. None was tested, so none is in the catalog.
 
 ### Getting the defaults onto a running deployment
 

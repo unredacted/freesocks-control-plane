@@ -42,8 +42,10 @@
    *
    * An iPhone installs from the App Store only, and some countries' stores lack
    * some apps (the catalog's `appStoreMissing`). With the member's `country`
-   * known, those apps leave the lists above for a folded group that says so,
-   * and when no app is in that store a plain note says it first.
+   * known, those apps leave the lists above for a folded group that says so.
+   * When that store has none of them, every app stays where it is (the member
+   * may already have one, or an Apple Account of another country) and a note
+   * above them says how to install one.
    *
    * App names are proper nouns (not translated); the structural copy is i18n'd.
    */
@@ -130,8 +132,17 @@
   let currentClients = $derived(platformClients.filter((c) => appFitsMode(c, modeId)));
   // Apps this member's App Store does not carry (iPhone only).
   let missingClients = $derived(currentClients.filter((c) => missingFromStore(c, active, country)));
-  let storeClients = $derived(currentClients.filter((c) => !missingClients.includes(c)));
-  let noneInStore = $derived(missingClients.length > 0 && storeClients.length === 0);
+  let noneInStore = $derived(
+    missingClients.length > 0 && missingClients.length === currentClients.length,
+  );
+  let storeClients = $derived(
+    noneInStore ? currentClients : currentClients.filter((c) => !missingClients.includes(c)),
+  );
+  let appNames = $derived(
+    new Intl.ListFormat(getLocale(), { type: 'disjunction' }).format(
+      currentClients.map((c) => c.name),
+    ),
+  );
   let storeCountry = $derived(country ? countryName(country, getLocale()) : '');
   let hysteriaMode = $derived(isHysteriaMode(modeId));
   let modeHidden = $derived(currentClients.length < platformClients.length);
@@ -566,16 +577,57 @@
 
     {#if noneInStore}
       <div class="rounded-sm border-2 border-border p-4" data-testid="none-in-store">
-        <p class="font-bold text-foreground">
-          {t('setup.store.noneTitle', { country: storeCountry })}
+        <p class="font-bold text-foreground">{t('setup.store.noneTitle')}</p>
+        <p class="mt-1 text-[15px] text-body">
+          {t('setup.store.noneBody', { country: storeCountry })}
         </p>
-        <p class="mt-1 text-[15px] text-body">{t('setup.store.noneBody')}</p>
+        <details class="group/how mt-3">
+          <summary
+            class="inline-flex min-h-10 cursor-pointer list-none items-center gap-1 text-[15px] font-bold text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden"
+          >
+            {t('setup.store.howTitle')}
+            <ChevronDown
+              class="size-4 transition-transform group-open/how:rotate-180"
+              aria-hidden="true"
+            />
+          </summary>
+          <ol class="mt-1 space-y-3 text-[15px] text-body">
+            <li class="grid grid-cols-[1.75rem_minmax(0,1fr)]">
+              <span class="font-bold tabular-nums">{stepNumber.format(1)}</span>
+              <span>
+                {t('setup.store.howCreate')}
+                <a
+                  href="https://account.apple.com"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  class="link-brand text-foreground"
+                >
+                  account.apple.com
+                </a>
+                <span class="mt-1 block">{t('setup.store.howKeepMain')}</span>
+              </span>
+            </li>
+            <li class="grid grid-cols-[1.75rem_minmax(0,1fr)]">
+              <span class="font-bold tabular-nums">{stepNumber.format(2)}</span>
+              <span>{t('setup.store.howSignIn')}</span>
+            </li>
+            <li class="grid grid-cols-[1.75rem_minmax(0,1fr)]">
+              <span class="font-bold tabular-nums">{stepNumber.format(3)}</span>
+              <span>{t('setup.store.howInstall')}</span>
+            </li>
+          </ol>
+          <p class="mt-3 text-sm text-muted-foreground">{t('setup.store.howWarning')}</p>
+        </details>
+        <p class="mt-3 text-[15px] text-body">{t('setup.store.haveOne', { apps: appNames })}</p>
       </div>
     {/if}
 
     <!-- One app first, ready to set up; the others one tap away. -->
     {#if topPick}
-      <div class="rounded-sm border-2 border-primary/40 p-4" data-testid="top-pick">
+      <div
+        class="rounded-sm border-2 border-primary/40 p-4 {noneInStore ? 'mt-4' : ''}"
+        data-testid="top-pick"
+      >
         <p class="text-sm font-semibold text-primary">
           {t('setup.pick.ourPick', { platform: platformLabel })}
         </p>
@@ -583,7 +635,7 @@
         {@render steps(topPick)}
         {@render about(topPick)}
       </div>
-      {#if active === 'ios' && topPick.appStoreMissing?.length && otherClients.length > 0}
+      {#if active === 'ios' && !noneInStore && topPick.appStoreMissing?.length && otherClients.length > 0}
         <!-- The Apple Account can belong to another country than the member is in. -->
         <p class="mt-3 text-sm text-muted-foreground">{t('setup.store.tryOther')}</p>
       {/if}
@@ -662,7 +714,7 @@
 
     <!-- Apps this member's App Store lacks: an account of another country's
          store can still install them. -->
-    {#if missingClients.length > 0}
+    {#if missingClients.length > 0 && !noneInStore}
       <details class="group/store mt-4 rounded-sm border border-border" data-testid="not-in-store">
         <summary
           class="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 px-3 py-2 text-[15px] font-bold text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden"

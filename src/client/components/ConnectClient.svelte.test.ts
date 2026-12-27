@@ -620,14 +620,25 @@ describe("an app the member's App Store lacks (iPhone)", () => {
     expect(document.querySelector('[data-testid="none-in-store"]')).toBeNull();
   });
 
-  test('none in the store: a plain note instead of a pick', () => {
+  test('none in the store: the apps stay in place, under a note on how to get one', () => {
     props.country = 'CN';
     show();
-    expect(recommendedNames()).toEqual([]);
-    expect(document.querySelector('[data-testid="none-in-store"]')!.textContent).toContain(
-      "The App Store in China doesn't have these apps",
+    // Whoever already has one of them can add the key right there.
+    expect(recommendedNames()).toEqual(['Hiddify', 'Karing']);
+    expect(document.querySelector('[data-testid="top-pick"]')!.textContent).toContain(
+      'Add to Hiddify',
     );
-    expect(names(missing())).toEqual(['Hiddify', 'Karing']);
+    expect(missing()).toBeNull();
+    const note = document.querySelector('[data-testid="none-in-store"]')!;
+    expect(note.textContent).toContain("The App Store in China doesn't have these apps");
+    expect(note.textContent).toContain('Already have Hiddify or Karing?');
+    // The account steps are detail: closed until asked for, and Apple's own page.
+    const how = note.querySelector('details')!;
+    expect(how.open).toBe(false);
+    expect(how.querySelector('a')!.getAttribute('href')).toBe('https://account.apple.com');
+    expect(how.textContent).toContain('Only use an account you made yourself');
+    // "Try one of the other apps" would send them to another missing one.
+    expect(document.body.textContent).not.toContain('Not in your App Store?');
   });
 
   test('only the iPhone tab is touched, and an unknown country hides nothing', () => {
