@@ -1,0 +1,82 @@
+<script lang="ts">
+  import Flag from '@lucide/svelte/icons/flag';
+  import LifeBuoy from '@lucide/svelte/icons/life-buoy';
+  import Shuffle from '@lucide/svelte/icons/shuffle';
+  import { Button } from '@client/components/ui/button';
+  import { t } from '../lib/i18n/index.svelte';
+  import { isXhttpMode } from '../lib/connectionMode';
+  import { modeBody, qualifiedModeLabel } from '../lib/connectionModeCopy';
+  import { modeToTry } from '../lib/modeToTry';
+  import type { PickerFamily, PickerMode } from '../lib/connectionModeGroups';
+
+  /**
+   * "Trouble connecting?" for a mode that hands out a raw configuration (the
+   * Privacy modes). MirrorHelp is not for them: they get no public mirrors. So
+   * this holds the two things that still help: one other mode to try (the same
+   * rule as MirrorHelp, lib/modeToTry.ts, which never picks a Privacy mode), and
+   * the report button. Renders nothing when it has neither.
+   */
+  interface Props {
+    /** The mode catalog, with `available` judged on the member's backend. */
+    modes: PickerMode[];
+    families?: PickerFamily[];
+    /** The key's connection mode. */
+    modeId: string;
+    /** The modes recommended for the member's country, most recommended first. */
+    ranking?: readonly string[];
+    /** Ask to switch to a mode. Omitted = not offered. */
+    onTryMode?: (modeId: string) => void;
+    /** Open the report dialog. Omitted = this page has none. */
+    onReportIssue?: () => void;
+    reporting?: boolean;
+  }
+  let {
+    modes,
+    families = [],
+    modeId,
+    ranking = [],
+    onTryMode = undefined,
+    onReportIssue = undefined,
+    reporting = false,
+  }: Props = $props();
+
+  const otherMode = $derived(onTryMode ? modeToTry({ modes, current: modeId, ranking }) : null);
+</script>
+
+{#if otherMode || onReportIssue}
+  <div class="space-y-3 rounded-lg border border-border/70 bg-card px-5 py-3">
+    <div class="flex min-h-11 flex-wrap items-center justify-between gap-x-3 gap-y-2">
+      <span class="flex items-center gap-2 font-bold text-muted-foreground">
+        <LifeBuoy class="size-4 shrink-0" />
+        {t('mirror.disclosure')}
+      </span>
+      {#if onReportIssue}
+        <Button
+          onclick={onReportIssue}
+          disabled={reporting}
+          variant="outline"
+          size="sm"
+          class="min-h-11 border-destructive/40 text-destructive hover:bg-destructive/10 hover:text-destructive"
+        >
+          <Flag class="size-4" />
+          {reporting ? t('report.working') : t('report.action')}
+        </Button>
+      {/if}
+    </div>
+    {#if otherMode && onTryMode}
+      {@const target = otherMode.id}
+      <div class="space-y-2 pb-1 text-[15px]" data-testid="try-mode">
+        <p class="text-sm font-bold text-foreground">{t('mirror.modeLabel')}</p>
+        <p class="text-muted-foreground">
+          {t('mirror.modeHintRaw')}
+          <!-- XHTTP's own line names the apps that can't use it. -->
+          {#if isXhttpMode(otherMode.id)}{modeBody(otherMode)}{/if}
+        </p>
+        <Button size="sm" class="min-h-11" onclick={() => onTryMode(target)}>
+          <Shuffle class="size-4" />
+          {t('mirror.modeAction', { mode: qualifiedModeLabel(otherMode, families) })}
+        </Button>
+      </div>
+    {/if}
+  </div>
+{/if}

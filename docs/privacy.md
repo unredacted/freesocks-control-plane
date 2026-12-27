@@ -49,7 +49,10 @@ accidentally regress it).
   key is placed (`docs/edges.md` § Exit location by country). The setup page also uses it, in
   the browser only, to leave out iPhone apps that country's App Store does not carry
   (`docs/client-compatibility.md` § "Install links"): their own answer, else this request's
-  country, and nothing more is sent or stored for it. The rules:
+  country, and nothing more is sent or stored for it. In the browser only, too, it decides
+  whether picking a Privacy mode warns that it probably won't connect there: the answer, else
+  the guess, else this request's country, and only one on the censored-country list
+  (`src/client/lib/privacyWarning.ts`). The opt-out is never warned. The rules:
   - **Freedom-family keys only.** A key of any other mode (the privacy family, a backend
     without connection modes, a key whose family cannot be told) has no country at all: no
     reading, nothing stored, nothing country-dependent in what it receives. The family is

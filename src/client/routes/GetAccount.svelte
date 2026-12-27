@@ -9,6 +9,7 @@
   import SubscriptionHero from '../components/SubscriptionHero.svelte';
   import UsagePanel from '../components/UsagePanel.svelte';
   import MirrorHelp from '../components/MirrorHelp.svelte';
+  import RawModeHelp from '../components/RawModeHelp.svelte';
   import MirrorSuggestion from '../components/MirrorSuggestion.svelte';
   import {
     chosenLink,
@@ -17,6 +18,7 @@
     mirrorSuggested,
     suggestionCountry,
   } from '../lib/mirrorSuggestion';
+  import { privacyWarningCountry } from '../lib/privacyWarning';
   import RawConfig from '../components/RawConfig.svelte';
   import InlineError from '../components/InlineError.svelte';
   import ConnectionModeSwitcher from '../components/ConnectionModeSwitcher.svelte';
@@ -458,6 +460,16 @@
       storedChoice: keyChoice,
     }),
   );
+  // Where picking a Privacy mode warns. The answer picked above counts at once;
+  // a Privacy pick hides the question but keeps the answer.
+  let warnCountry = $derived(
+    privacyWarningCountry({
+      answer: subscription ? '' : countryAnswer,
+      view: subscription ? keyRegion.data : signupRegion.data,
+      geoCountry: account.data?.geoCountry,
+      geoCountryCensored: account.data?.geoCountryCensored,
+    }),
+  );
   // Which App Store an iPhone here uses (ConnectClient).
   let appCountry = $derived(
     memberCountry({ geoCountry: account.data?.geoCountry, storedChoice: keyChoice }),
@@ -733,6 +745,7 @@
           serverBacked={profileServerBacked}
           deviceCount={0}
           disabled={actionsDisabled}
+          {warnCountry}
           signup
           flat
         />
@@ -900,18 +913,29 @@
             ? undefined
             : (id) => modeSwitcher?.switchTo(id)}
         />
-        <ConnectionModeSwitcher
-          bind:this={modeSwitcher}
-          picker={false}
+      {:else}
+        <RawModeHelp
           modes={memberModes}
           families={connectionModeFamilies}
-          currentMode={account.data?.user.currentMode ?? null}
-          selected={effectiveModeId}
-          serverBacked={profileServerBacked}
-          deviceCount={subscription.devices.length}
-          disabled={actionsDisabled}
+          modeId={effectiveModeId}
+          ranking={account.data?.suggestedModeIds}
+          onTryMode={actionsDisabled || !profileServerBacked
+            ? undefined
+            : (id) => modeSwitcher?.switchTo(id)}
         />
       {/if}
+      <!-- Only the confirm dialog behind the "try another way" button above. -->
+      <ConnectionModeSwitcher
+        bind:this={modeSwitcher}
+        picker={false}
+        modes={memberModes}
+        families={connectionModeFamilies}
+        currentMode={account.data?.user.currentMode ?? null}
+        selected={effectiveModeId}
+        serverBacked={profileServerBacked}
+        deviceCount={subscription.devices.length}
+        disabled={actionsDisabled}
+      />
       <!-- Usage & validity beside the pass (extracted from it): what the key
            includes and how long it stays active. -->
       <UsagePanel
