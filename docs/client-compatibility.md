@@ -360,7 +360,7 @@ No client honours `Retry-After`. What follows from the table:
 
 ### Recommended apps
 
-FCP retires blocked edges and fronts and keeps an old one up only until apps fetch the subscription again, so an app that never refetches keeps dialing proxies that are already gone. The member app picker on /get-account and /account (`ConnectClient.svelte`) therefore recommends only apps whose catalog `autoRefresh` is `on`, open source first. It says so once, in the section's intro ("They all pick up our new servers on their own"), not as a tag on each app.
+FCP retires blocked edges and fronts and keeps an old one up only until apps fetch the subscription again, so an app that never refetches keeps dialing proxies that are already gone. The member app picker on /get-account and /account (`ConnectClient.svelte`) therefore recommends only apps whose catalog `autoRefresh` is `on`, open source first. `on` means the app fetches the key again on its own, not that it survives a dead server ("Outdated settings, tested" below), so the section's intro tells the member what to do when it stops connecting and promises nothing.
 
 Per platform the first recommended app is **Our pick** (on a device-limited plan, the first one that sends a device id), shown with three numbered steps and one button each: install it (the button says where it goes: Google Play, the App Store, GitHub or the download page), add the key ("Add to <app>" opens the app's import link; "Show QR code" and "Copy key" sit beside it; an app with no import scheme gets "Copy key" and where to paste it), and connect. The other recommended apps are folded under **Other apps that work**, each opening to the same steps. The description, licence, source link, ease of use, IPv6 support and the device-slot warning are folded under "About <app>". With a mirror picked, the import link, the QR code and "Copy key" all carry the app's own format.
 
@@ -376,7 +376,7 @@ Four `on` apps have no schedule of their own and refresh only because they follo
 
 The group's heading, intro and each reason's title and explanation are operator copy: **Admin → Client apps → "Not recommended" wording** (`GET/PATCH /api/v1/admin/client-guidance`, `admin:settings:read|write`, stored as the `clients.guidance` setting, audited `admin.client.guidance.change` by field name). A blank field shows the member's translated default (`setup.notRecommended.*` in `messages/*.json`, whose English text is `CLIENT_GUIDANCE_DEFAULTS`); a filled one is shown word for word in every language.
 
-v2rayNG and v2rayN also show their own steps for getting back online under the three numbered steps, v2rayN has its own words for adding the key, and "About v2rayN" says how to turn its updates on. They are fixed text (`setup.fixSteps.*`, `setup.pick.pasteHintV2rayn`, `setup.autoUpdate.*`), matched by the app's catalog name, and were checked in the apps:
+v2rayNG and v2rayN also show their own steps for getting back online under the three numbered steps, v2rayN has its own words for adding the key, and "About v2rayN" says how to turn its updates on. The recommended Android apps show their own steps too, on the Android tab only, because only those versions were run. All of it is fixed text (`setup.fixSteps.*`, `setup.pick.pasteHintV2rayn`, `setup.autoUpdate.*`), matched by the app's catalog name, and were checked in the apps:
 
 #### Outdated settings, tested
 
@@ -394,7 +394,23 @@ v2rayNG 2.3.15 (released APK on Android emulators) and v2rayN 7.25.6 (the Linux 
 - Adding the same key to v2rayNG again fetches nothing, and a key pasted into v2rayN shows no servers until it is updated.
 - On Android 14 and 15 the system's job list showed v2rayNG's update waiting for a network for as long as the VPN was on.
 
-Untested: v2rayN on Windows and macOS, real phones and their battery savers, a phone restart, other Android versions, other transports, and Throne.
+The recommended Android apps, released APKs with a made-up key, run on 2026-12-27 on Android 11 to 15 emulators (Karing in an Android container), over VLESS REALITY (Outline: Shadowsocks). FlClash and Karing keep their own interval of 24 and 12 hours, so the phone's clock was moved forward for them.
+
+| App                            | Old server switched off, phone left alone       | Old server kept on until the app updates | App closed                                                            | Back online by hand |
+| ------------------------------ | ----------------------------------------------- | ---------------------------------------- | --------------------------------------------------------------------- | ------------------- |
+| Hiddify 5.9.15                 | fetched after about 75 minutes, moved by itself | moves by itself                          | no fetch; the next connect fetches and works                          | update              |
+| sing-box 1.14.11               | never recovered                                 | moves by itself                          | fetches by itself                                                     | stop, update, start |
+| Clash Meta for Android 2.11.39 | never recovered                                 | moves by itself                          | fetches by itself                                                     | stop, update, start |
+| FlClash 0.9.7                  | never recovered                                 | moves by itself                          | no fetch; the next connect fetches and works                          | stop, update, start |
+| Karing 1.2.29                  | never recovered                                 | stuck once the old server goes off       | no fetch; the next connect fetches, but needs one more stop and start | update, stop, start |
+| Outline 1.23.0                 | never recovered                                 | stuck once the old server goes off       | fetches on every connect                                              | stop, start         |
+
+- "Never recovered" is an hour past the time the update was due, in at least two runs per app. sing-box, Clash Meta for Android and FlClash fetch the key through the tunnel, so a dead server blocks their update button as well until the member stops the app. Hiddify and Karing fetch outside it.
+- Every fix by hand needs the key's address to be reachable without the VPN.
+
+Untested for these six: real phones and their battery savers, a phone restart, a change of network, other transports, and the iPhone and computer versions.
+
+Untested for v2rayNG and v2rayN: v2rayN on Windows and macOS, real phones and their battery savers, a phone restart, other Android versions, other transports, and Throne.
 
 To change an app's value: verify it from the app's own code or official docs, record the source in the table above, set `autoRefresh` (and `refreshViaHeader` for an app whose own auto-update cell says it has no interval unless the header sets one; a test checks the two agree) in `DEFAULT_CLIENTS` in the same pull request (or in **Client apps** for a CMS-only app), and run `seed:refreshDefaultClients` on a seeded deployment. Never mark an app `on` without evidence.
 

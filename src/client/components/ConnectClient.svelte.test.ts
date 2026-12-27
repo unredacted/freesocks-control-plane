@@ -2,6 +2,7 @@ import { QueryClient } from '@tanstack/svelte-query';
 import { flushSync, unmount } from 'svelte';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { queryKeys } from '@client/lib/queries';
+import { DEFAULT_CLIENTS } from '../../../convex/lib/clientCatalog';
 import { mountWithQuery } from '../testing/mountWithQuery';
 import ConnectClient from './ConnectClient.svelte';
 
@@ -398,8 +399,12 @@ describe('apps that do not refresh by themselves', () => {
     mounted = mountWithQuery(client, ConnectClient, props);
     flushSync();
     expect(mainNames()).toEqual(['Hiddify']);
-    // Said once, in the intro, not as a tag on each app.
-    expect(document.body.textContent).toContain('pick up our new servers on their own');
+    // Said once, in the intro, not as a tag on each app. It never promises that
+    // an app stays connected: most need a hand when their server goes away.
+    expect(document.body.textContent).toContain(
+      'disconnect, update your key in the app, then connect again',
+    );
+    expect(document.body.textContent).not.toContain('so you stay connected');
     expect(document.body.textContent).not.toContain('Updates by itself');
     const g = group()!;
     expect(g.open).toBe(false);
@@ -508,7 +513,7 @@ describe('apps that do not refresh by themselves', () => {
     expect(mainNames()).toEqual(['Karing']);
   });
 
-  test('v2rayNG and v2rayN say how to get back online; no other app does', () => {
+  test('v2rayNG and v2rayN say how to get back online on every tab', () => {
     client.setQueryData(queryKeys.config, {
       clients: [
         app('Hiddify', 'hiddify'),
@@ -519,6 +524,7 @@ describe('apps that do not refresh by themselves', () => {
       backends: { list: [] },
     });
     mounted = mountWithQuery(client, ConnectClient, props);
+    document.querySelector<HTMLButtonElement>('#connect-tab-windows')!.click();
     flushSync();
     const all = blocks();
     const fix = (name: string) => all[name]!.querySelector('[data-fix-steps]')?.textContent ?? null;
@@ -537,6 +543,39 @@ describe('apps that do not refresh by themselves', () => {
     expect(auto[0]!.closest('details')!.querySelector('summary')!.textContent).toContain(
       'About v2rayN',
     );
+  });
+
+  test('the recommended apps say how to get back online on the Android tab only', () => {
+    // By catalog name: a renamed app would lose its steps without an error.
+    const steps: Record<string, string> = {
+      Hiddify: 'tap the round arrow next to FreeSocks',
+      'sing-box': 'Under Profiles, tap the round arrow',
+      'Clash Meta for Android': 'tap the round arrows at the top',
+      FlClash: 'Tap the round arrow next to Profile',
+      Karing: 'tap the cloud next to the date',
+      Outline: 'Tap Disconnect, then Connect',
+    };
+    const names = DEFAULT_CLIENTS.map((c) => c.name);
+    client.setQueryData(queryKeys.config, {
+      clients: Object.keys(steps).map((name) => app(name, null)),
+      backends: { list: [] },
+    });
+    mounted = mountWithQuery(client, ConnectClient, props);
+    const fix = (tab: string) => {
+      document.querySelector<HTMLButtonElement>(`#connect-tab-${tab}`)!.click();
+      flushSync();
+      return Object.entries(blocks()).map(([name, el]) => [
+        name,
+        el.querySelector('[data-fix-steps]')?.textContent ?? null,
+      ]);
+    };
+    const android = Object.fromEntries(fix('android'));
+    for (const [name, words] of Object.entries(steps)) {
+      expect(names).toContain(name);
+      expect(android[name]).toContain(words);
+    }
+    for (const tab of ['ios', 'windows', 'desktop'])
+      expect(fix(tab)).toEqual(Object.keys(steps).map((name) => [name, null]));
   });
 
   test('a raw-config mode has no link to refresh: every app listed, no group', () => {

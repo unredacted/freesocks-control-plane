@@ -261,6 +261,16 @@
     v2rayNG: 'setup.fixSteps.v2rayng',
     v2rayN: 'setup.fixSteps.v2rayn',
   };
+  // Only the Android versions of these were run, and the others have different
+  // screens: the Android tab alone shows their steps.
+  const ANDROID_FIX_KEYS: Partial<Record<string, MessageKey>> = {
+    Hiddify: 'setup.fixSteps.hiddify',
+    'sing-box': 'setup.fixSteps.singBox',
+    'Clash Meta for Android': 'setup.fixSteps.clashMetaForAndroid',
+    FlClash: 'setup.fixSteps.flclash',
+    Karing: 'setup.fixSteps.karing',
+    Outline: 'setup.fixSteps.outline',
+  };
   const PASTE_KEYS: Partial<Record<string, MessageKey>> = {
     v2rayN: 'setup.pick.pasteHintV2rayn',
   };
@@ -367,7 +377,8 @@
       {@const link = importLink(c)}
       {@const key = keyFor(c)}
       {@const install = installLinks(c, active)}
-      {@const fixKey = FIX_KEYS[c.name]}
+      {@const fixKey =
+        FIX_KEYS[c.name] ?? (active === 'android' ? ANDROID_FIX_KEYS[c.name] : undefined)}
       <ol class="space-y-4">
         <li class="grid grid-cols-[1.75rem_minmax(0,1fr)] gap-x-2">
           <span class="font-display font-bold text-primary tabular-nums">
