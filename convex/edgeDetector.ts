@@ -356,6 +356,7 @@ async function steeringInputFor(
     curated,
     held: await heldCountries(ctx.db, cfg.probe.countries, now),
     freedomListeners: await freedomListenersOf(ctx, origin),
+    minWorking: cfg.country.minWorking,
     ...(lanesOn(origin) ? { lanes: true } : {}),
     // A cutover settles like steering: its members hold their own addresses by
     // now. Only a country still on the list: one taken off it has no members

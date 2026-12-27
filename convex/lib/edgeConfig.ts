@@ -371,6 +371,11 @@ export interface EdgeConfig {
      * out exclusively (fewer: proven and not-known edges share the first tier).
      */
     minProvenForExclusive: number;
+    /**
+     * Delivery by country: a blocked address is replaced while fewer than this
+     * many other addresses are not blocked in that country (1 = only when none is left).
+     */
+    minWorking: number;
   };
 }
 
@@ -499,6 +504,7 @@ export const EDGE_DEFAULTS: EdgeConfig = {
     standbyRecheckHours: 12,
     preUseWaitMinutes: 15,
     minProvenForExclusive: 1,
+    minWorking: 2,
   },
 };
 
@@ -675,6 +681,7 @@ export const EDGE_KEYS = {
   'country.standbyRecheckHours': 'edge.country.standbyRecheckHours',
   'country.preUseWaitMinutes': 'edge.country.preUseWaitMinutes',
   'country.minProvenForExclusive': 'edge.country.minProvenForExclusive',
+  'country.minWorking': 'edge.country.minWorking',
 } as const;
 export type RelayKeyPath = keyof typeof EDGE_KEYS;
 
@@ -978,6 +985,7 @@ export function sanitizeRelayConfig(
         5,
         D.country.minProvenForExclusive,
       ),
+      minWorking: sanitizeInt(raw['country.minWorking'], 1, 5, D.country.minWorking),
     },
   };
 }
@@ -1465,6 +1473,7 @@ export const EDGE_CONFIG_BOUNDS: Readonly<Record<string, { min: number; max: num
   'country.standbyRecheckHours': { min: 1, max: 168 },
   'country.preUseWaitMinutes': { min: 0, max: 60 },
   'country.minProvenForExclusive': { min: 1, max: 5 },
+  'country.minWorking': { min: 1, max: 5 },
   'render.clients.maxEntries': { min: 0, max: 20 },
 };
 

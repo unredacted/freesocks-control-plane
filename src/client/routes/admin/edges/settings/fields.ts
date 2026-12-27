@@ -789,6 +789,15 @@ export const COUNTRY_FIELDS: Field[] = inGroup('country-checks', [
     helper:
       'With members ordered by country and fewer working addresses than this, working and not yet known addresses are shared out together.',
   },
+  {
+    kind: 'number',
+    path: 'country.minWorking',
+    keywords: ['automatic replacement', 'backup'],
+    label: 'Working addresses to keep in each country',
+    unit: 'addresses',
+    helper:
+      'An address blocked in a country is replaced automatically while fewer than this many others work there. With 1, it is replaced only when no other works there.',
+  },
 ]);
 
 export const L7_FIELDS: Field[] = inGroup('cdn-fronts', [

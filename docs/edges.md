@@ -5976,7 +5976,10 @@ the names and the edges (`locateMember` / `locateAt`).
     in any listed country that carries a universal name (mirrors without a choice walk those
     first); a path that hands out the backup first
     needs two of each (`steeringAvoids`, built from the assignment's own rules and
-    cross-checked against it). On a path that can carry IPv6, a chosen edge served over IPv6
+    cross-checked against it). `edge.country.minWorking` (default 2, 1 to 5) raises the first
+    count: with fewer other addresses not blocked there, the blocked one is replaced, so members
+    there keep a backup. 1 replaces it only when no other works there. The daily caps, the
+    cooldown, the fleet brake and the re-block guard still bound it. On a path that can carry IPv6, a chosen edge served over IPv6
     there needs no way around for steered members (they are handed its IPv6 first), and an
     address served over IPv6 counts as a way around; the universal clause is unchanged (a mirror
     without a choice is never led by IPv6). An edge served over IPv6 in every checked country it

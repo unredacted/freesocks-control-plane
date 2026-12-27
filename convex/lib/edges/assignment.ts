@@ -1083,7 +1083,7 @@ export function steeringAvoids(
   country: string,
   paths: readonly DeliveryPath[],
   curated: readonly string[],
-  opts: { universal?: boolean; lanes?: boolean } = {},
+  opts: { universal?: boolean; lanes?: boolean; minWorking?: number } = {},
 ): boolean {
   if (edgeTier(chosen, country) !== 2) return false;
   // With lanes, an open member can only be steered onto another open address;
@@ -1116,7 +1116,8 @@ export function steeringAvoids(
     // around it is needed for them (a mirror without a choice still is).
     const steeredOk =
       servedOverV6(chosen, country, p.canEmitV6) ||
-      others.filter((e) => edgeTier(e, country, { canEmitV6: p.canEmitV6 }) < 2).length >= need;
+      others.filter((e) => edgeTier(e, country, { canEmitV6: p.canEmitV6 }) < 2).length >=
+        Math.max(need, opts.minWorking ?? 1);
     if (!steeredOk) return false;
     // Mirrors without a choice never carry a contained address: for one, the
     // universal clause has nothing to prove, and none is ever a way around.

@@ -419,6 +419,11 @@ export interface SteeringInput {
   /** The node's lanes are on: the way around an open address must be open too. */
   lanes?: boolean;
   /**
+   * Working addresses a country must have left beside the blocked one for the
+   * block to count as routed around (`edge.country.minWorking`). Absent = 1.
+   */
+  minWorking?: number;
+  /**
    * Countries cut over to their own addresses on this node whose cutover has
    * settled (lib/edges/ownPools.ts `settledOwnCodes`) and that are still on
    * the censored-country list: no evidence of theirs replaces a shared
@@ -474,6 +479,7 @@ export function steeringVeto(
       steeringAvoids(edge, s.published, c, s.paths, s.curated, {
         universal: true,
         ...(s.lanes ? { lanes: true } : {}),
+        ...(s.minWorking !== undefined ? { minWorking: s.minWorking } : {}),
       }),
   );
   if (held.length + routed.length < countries.length) return null;
