@@ -356,12 +356,15 @@ account.
   no device-trait collector in the signal script a solving browser is sent).
   A build failure there means reviewing the new
   upstream code and adjusting the overlay, never loosening the check to pass.
-- The same build carries one compatibility fix that is not about privacy. Cap's
+- The same build carries two compatibility fixes that are not about privacy. Cap's
   automated-browser check `geometry_quantized` excuses text measured in whole
   pixels only for Linux and ChromeOS user agents, so real browsers on Haiku and
   the BSDs were refused as automated. The overlay extends the excuse to any
   `X11` or `Haiku` user agent; a bot gains nothing, since it could already
-  claim Linux.
+  claim Linux. And Cap 4.1.3 plants `cdc_` properties in the page to catch
+  chromedriver; in our isolated frame its own older scan found them and took
+  every visitor for an automated browser, so the overlay does not plant them
+  there (section 11).
 - The dashboard's statistics come from per-request event rows, and the overlay
   decides what a row may hold (`fcpEvent` in `docker/cap/context.mjs`): the
   hour, the site key, type, outcome and reason, the checks that failed
