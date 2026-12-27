@@ -180,6 +180,7 @@
           <li>{t('region.whyAddresses')}</li>
           <li>{t('region.whyMode')}</li>
           <li>{t('region.whyPlace')}</li>
+          <li>{t('region.whyApps')}</li>
         </ul>
         <p>{t('region.whyKept')}</p>
         {#if view.detect}

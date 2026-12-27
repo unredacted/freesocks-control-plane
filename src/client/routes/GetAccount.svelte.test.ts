@@ -200,6 +200,15 @@ const radio = (label: string) =>
   [...document.querySelectorAll<HTMLButtonElement>('[role="radio"]')].find(
     (b) => (b.querySelector('[data-name]')?.textContent ?? b.textContent)?.trim() === label,
   )!;
+/** Open the selected card's "More details": the methods wait behind it. */
+async function openMethods() {
+  const card = document.querySelector(
+    '[role="presentation"] button[aria-pressed="true"]',
+  )!.parentElement!;
+  const toggle = card.querySelector<HTMLButtonElement>('button[aria-expanded]')!;
+  if (toggle.getAttribute('aria-expanded') !== 'true') toggle.click();
+  await settle();
+}
 const button = (label: string) =>
   [...document.querySelectorAll<HTMLButtonElement>('button')].find((b) =>
     b.textContent?.includes(label),
@@ -219,6 +228,7 @@ async function answer(code: string) {
 }
 
 async function pick(label: string) {
+  await openMethods();
   radio(label).click();
   await settle();
 }
@@ -344,6 +354,27 @@ describe('the key page', () => {
     }
     expect(at('has no servers right now')).toBe(-1);
     expect(at('Node online')).toBeGreaterThan(-1);
+  });
+
+  test('"Trouble connecting?" offers another mode, and switching asks first', async () => {
+    await openKey();
+    button('Trouble connecting?').click();
+    await settle();
+    // On WebSocket: the next Freedom mode the server says is available.
+    button('Switch to REALITY').click();
+    await settle();
+    expect(vi.mocked(apiClient.post)).not.toHaveBeenCalled();
+    vi.mocked(apiClient.post).mockResolvedValue({
+      subscriptionUrl: '',
+      shortUuid: 's',
+      mode: { id: 'freedom-reality', label: null },
+      oldSubscriptionDeletedAt: null,
+    } as never);
+    button('Switch mode').click();
+    await settle();
+    const [path, body] = vi.mocked(apiClient.post).mock.calls[0]!;
+    expect(path).toBe('/api/v1/account/switch-mode');
+    expect(body).toMatchObject({ modeId: 'freedom-reality', confirm: true });
   });
 
   test('a key that names no server says so first, and is not called online', async () => {

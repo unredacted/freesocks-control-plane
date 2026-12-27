@@ -46,7 +46,10 @@ accidentally regress it).
   (`docs/edges.md` § Names for the member's country), the order its addresses come in
   (`docs/edges.md` § Delivery by country, § Latency over the whole path), the connection
   mode the account page suggests and, for a member who chose a country themselves, where a new
-  key is placed (`docs/edges.md` § Exit location by country). The rules:
+  key is placed (`docs/edges.md` § Exit location by country). The setup page also uses it, in
+  the browser only, to leave out iPhone apps that country's App Store does not carry
+  (`docs/client-compatibility.md` § "Install links"): their own answer, else this request's
+  country, and nothing more is sent or stored for it. The rules:
   - **Freedom-family keys only.** A key of any other mode (the privacy family, a backend
     without connection modes, a key whose family cannot be told) has no country at all: no
     reading, nothing stored, nothing country-dependent in what it receives. The family is

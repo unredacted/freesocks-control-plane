@@ -405,6 +405,9 @@ export const ClientAdmin = z.object({
   /** A platform's own install page (a store listing); null = the homepage everywhere.
    *  Defaulted for skew. */
   installUrls: InstallUrlsInput.nullable().optional().default(null),
+  /** Countries whose App Store lacks the app (src/shared/appStores.ts); null =
+   *  the default app's own list. Defaulted for skew. */
+  appStoreMissing: z.array(z.string()).nullable().optional().default(null),
   /** An appLinks deep-link builder id, or null = manual / QR import only. */
   schemeId: z.string().nullable(),
   hwid: z.boolean(),
@@ -450,6 +453,7 @@ export const ClientUpsert = z.object({
   backends: z.array(BackendId).default(['remnawave']),
   homepageUrl: z.string().min(1),
   installUrls: InstallUrlsInput.nullable().optional(),
+  appStoreMissing: z.array(z.string()).nullable().optional(),
   schemeId: z.string().nullable().optional(),
   hwid: z.boolean().default(false),
   openSource: z.boolean().default(false),

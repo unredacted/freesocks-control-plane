@@ -408,7 +408,14 @@ The member setup page (`ConnectClient.svelte`, on `/account` and `/get-account`)
 
 ### Install links
 
-An app has one `homepageUrl` and, where a platform has a better page (a store listing), an `installUrls` entry for it. Members get the platform's own link first and the homepage as a second one, in case the first is blocked where they are. An iPhone gets the App Store link alone. Choose links that open from the countries members connect from: an app's own site is more often filtered than a store or GitHub. Both are edited in **Client apps** → Edit.
+An app has one `homepageUrl` and, where a platform has a better page (a store listing), an `installUrls` entry for it. Members get the platform's own link first and the homepage as a second one, in case the first is blocked where they are. An iPhone gets the App Store link alone. Choose links that open from the countries members connect from: an app's own site is more often filtered than a store or GitHub. Both are edited in **Client apps** → Edit. A link straight to an installer (`.exe`, `.apk`) is labelled "Download the app".
+
+Apple keeps a separate App Store per country, and some lack some apps. `appStoreMissing` lists those countries for an app (`src/shared/appStores.ts`), checked with Apple's public lookup: `https://itunes.apple.com/lookup?id=<app id>&country=<code>` answers `resultCount: 0` where the store does not have it (Iran has no App Store of its own, so it can't be asked). On the iPhone tab of a member whose country is known (their own answer, else this request's), those apps move to a folded "Not in the App Store in <country>" group, so **Our pick** is one the store has. When it has none, a plain note says so first. An unknown country hides nothing. A stored row with no list uses the built-in one, so corrected defaults need no refresh; **Client apps** → Edit → "Not in the App Store in" overrides it (`none` = every store has it). Checked 2026-12-26:
+
+| Not in the App Store in | Apps                                                            |
+| ----------------------- | --------------------------------------------------------------- |
+| Russia and China        | Hiddify, Anywhere                                               |
+| China                   | Karing, sing-box (listed as sing-box MT), Shadowrocket, Outline |
 
 ### Getting the defaults onto a running deployment
 

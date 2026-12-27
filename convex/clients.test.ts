@@ -165,6 +165,30 @@ describe('clients CRUD', () => {
     expect(cleared.installUrls).toBeNull();
   });
 
+  test("App Store countries: the default app's own list until an admin sets one", async () => {
+    const t = convexTest(schema, modules);
+    await t.mutation(internal.seed.seedClients, {});
+    const pub = async (name: string) =>
+      (await t.run(async (ctx) => publicClients(await resolveClients(ctx.db)))).find(
+        (c) => c.name === name,
+      )?.appStoreMissing;
+    const row = (await t.query(internal.clients.listForAdmin, {})).clients.find(
+      (c) => c.name === 'Hiddify',
+    )!;
+    // Not stored, so a deployment seeded before the field has it too.
+    expect(row.appStoreMissing).toBeNull();
+    expect(await pub('Hiddify')).toEqual(['CN', 'RU']);
+    const set = (appStoreMissing: string[] | null) =>
+      t.mutation(internal.clients.upsertByName, { name: 'Hiddify', appStoreMissing });
+    await set(['ru', 'RU ']);
+    expect(await pub('Hiddify')).toEqual(['RU']);
+    await set([]); // in every store
+    expect(await pub('Hiddify')).toEqual([]);
+    await set(null);
+    expect(await pub('Hiddify')).toEqual(['CN', 'RU']);
+    await expect(set(['Russia'])).rejects.toThrow(/country codes/);
+  });
+
   test('ipv6 tri-state round-trips: true / false / null clears to untested', async () => {
     const t = convexTest(schema, modules);
     const a = await t.mutation(internal.clients.upsertByName, {

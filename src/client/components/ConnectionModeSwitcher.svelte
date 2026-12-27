@@ -60,6 +60,9 @@
     /** Chromeless mode: passed through to DeliveryPreference - the caller
      *  provides the surrounding surface. */
     flat?: boolean;
+    /** False: only the confirm dialog, no picker, for a page that offers one
+     *  mode elsewhere ("Trouble connecting?") and calls `switchTo`. */
+    picker?: boolean;
   }
   let {
     modes,
@@ -73,6 +76,7 @@
     disabled = false,
     signup = false,
     flat = false,
+    picker = true,
   }: Props = $props();
 
   const qc = useQueryClient();
@@ -152,6 +156,11 @@
     },
   }));
 
+  /** Ask to switch to a mode suggested elsewhere on the page (via `bind:this`). */
+  export function switchTo(modeId: string) {
+    chooseMode(modeId);
+  }
+
   // Server-backed → open the confirm dialog (a real key re-issue); otherwise it's a
   // local device-only presentation toggle.
   function chooseMode(modeId: string) {
@@ -174,19 +183,21 @@
   }
 </script>
 
-<DeliveryPreference
-  {modes}
-  {families}
-  {currentMode}
-  selected={pendingModeId ?? selected}
-  {suggested}
-  {ranking}
-  {serverBacked}
-  busy={switchMode.isPending}
-  onChoose={chooseMode}
-  signup={signup && !serverBacked}
-  {flat}
-/>
+{#if picker}
+  <DeliveryPreference
+    {modes}
+    {families}
+    {currentMode}
+    selected={pendingModeId ?? selected}
+    {suggested}
+    {ranking}
+    {serverBacked}
+    busy={switchMode.isPending}
+    onChoose={chooseMode}
+    signup={signup && !serverBacked}
+    {flat}
+  />
+{/if}
 {#if pendingModeId}
   <SwitchModeModal
     bind:open={switchModeOpen}

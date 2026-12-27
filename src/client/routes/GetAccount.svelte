@@ -12,6 +12,7 @@
   import MirrorSuggestion from '../components/MirrorSuggestion.svelte';
   import {
     chosenLink,
+    memberCountry,
     mirrorLinks,
     mirrorSuggested,
     suggestionCountry,
@@ -457,6 +458,12 @@
       storedChoice: keyChoice,
     }),
   );
+  // Which App Store an iPhone here uses (ConnectClient).
+  let appCountry = $derived(
+    memberCountry({ geoCountry: account.data?.geoCountry, storedChoice: keyChoice }),
+  );
+  // The confirm dialog behind "Trouble connecting?"'s other mode.
+  let modeSwitcher = $state<ReturnType<typeof ConnectionModeSwitcher>>();
   let suggestMirror = $derived(
     !!subscription &&
       mirrorSuggested({
@@ -839,6 +846,7 @@
           rawConfigFirst
           deviceLimited={account.data?.user.tier.deviceLimited ?? false}
           modeId={effectiveModeId}
+          country={appCountry}
         />
         <RawConfig prominent />
       {:else}
@@ -850,6 +858,7 @@
           mirror={keyMirror}
           deviceLimited={account.data?.user.tier.deviceLimited ?? false}
           modeId={effectiveModeId}
+          country={appCountry}
         />
       {/if}
       <SubscriptionHero
@@ -883,6 +892,24 @@
           subscriptionUrl={subUrl}
           available={config.data?.mirrorsEnabled ?? false}
           askCountry={config.data?.countryQuestion === true}
+          modes={memberModes}
+          families={connectionModeFamilies}
+          modeId={effectiveModeId}
+          ranking={account.data?.suggestedModeIds}
+          onTryMode={actionsDisabled || !profileServerBacked
+            ? undefined
+            : (id) => modeSwitcher?.switchTo(id)}
+        />
+        <ConnectionModeSwitcher
+          bind:this={modeSwitcher}
+          picker={false}
+          modes={memberModes}
+          families={connectionModeFamilies}
+          currentMode={account.data?.user.currentMode ?? null}
+          selected={effectiveModeId}
+          serverBacked={profileServerBacked}
+          deviceCount={subscription.devices.length}
+          disabled={actionsDisabled}
         />
       {/if}
       <!-- Usage & validity beside the pass (extracted from it): what the key
@@ -914,8 +941,7 @@
   {/if}
 
   <!-- A2: one-time reveal of the freshly minted account number, in a blocking
-       two-step modal (required download, then paste-back verification) with a
-       beforeunload guard. Rendered outside the step panels (it overlays). -->
+       modal (save it, tick the box) with a beforeunload guard. Rendered outside the step panels (it overlays). -->
   {#if revealedAccountId}
     <AccountNumberReveal
       bind:open={revealOpen}

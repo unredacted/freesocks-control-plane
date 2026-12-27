@@ -19,6 +19,7 @@ import { backendIdValidator } from './lib/backendIds';
 import { mirrorFormatValidator } from './lib/mirrorFormats';
 import { installUrlsValidator } from './lib/installUrls';
 import { INSTALL_PLATFORMS, type InstallUrls } from '../src/shared/installUrls';
+import { cleanCountryCodes } from '../src/shared/appStores';
 import { autoRefreshValidator } from './lib/autoRefresh';
 import {
   CLIENT_GUIDANCE_SETTING_KEY,
@@ -88,6 +89,7 @@ function mapClient(r: Doc<'clients'>) {
     backends: r.backends,
     homepageUrl: r.homepageUrl,
     installUrls: r.installUrls ?? null,
+    appStoreMissing: r.appStoreMissing ?? null,
     schemeId: r.schemeId ?? null,
     hwid: r.hwid,
     openSource: r.openSource ?? false,
@@ -106,6 +108,19 @@ function mapClient(r: Doc<'clients'>) {
     createdAt: new Date(r._creationTime).toISOString(),
     updatedAt: new Date(r.updatedAt).toISOString(),
   };
+}
+
+/** Countries whose App Store lacks the app; null = unset (the default app's own list). */
+function cleanAppStoreMissing(raw: string[] | null | undefined): string[] | undefined {
+  if (!raw) return undefined;
+  const codes = cleanCountryCodes(raw);
+  if (!codes) {
+    throw new ConvexError({
+      code: 'validation',
+      message: 'App Store countries must be two-letter country codes',
+    });
+  }
+  return codes;
 }
 
 /** Keep only known platform keys, lower-cased + deduped. */
@@ -134,6 +149,8 @@ export const create = internalMutation({
     backends: v.array(backendId),
     homepageUrl: v.string(),
     installUrls: v.optional(v.union(installUrlsValidator, v.null())),
+    // Countries whose App Store lacks the app; null = the default app's own list.
+    appStoreMissing: v.optional(v.union(v.array(v.string()), v.null())),
     // Accept null (the editor sends `x || null` for empty optional text fields).
     schemeId: v.optional(v.union(v.string(), v.null())),
     hwid: v.optional(v.boolean()),
@@ -181,6 +198,7 @@ export const create = internalMutation({
       backends: a.backends,
       homepageUrl: requireHttpsUrl(a.homepageUrl, 'The homepage / install URL'),
       installUrls: cleanInstallUrls(a.installUrls),
+      appStoreMissing: cleanAppStoreMissing(a.appStoreMissing),
       schemeId: a.schemeId?.trim() || undefined,
       hwid: a.hwid ?? false,
       openSource: a.openSource ?? false,
@@ -219,6 +237,8 @@ export const update = internalMutation({
     homepageUrl: v.optional(v.string()),
     // Replaces the whole map; null clears it.
     installUrls: v.optional(v.union(installUrlsValidator, v.null())),
+    // Countries whose App Store lacks the app; null = the default app's own list.
+    appStoreMissing: v.optional(v.union(v.array(v.string()), v.null())),
     // null clears the scheme (client becomes manual / QR only).
     schemeId: v.optional(v.union(v.string(), v.null())),
     hwid: v.optional(v.boolean()),
@@ -269,6 +289,8 @@ export const update = internalMutation({
       fields.homepageUrl = requireHttpsUrl(patch.homepageUrl, 'The homepage / install URL');
     }
     if (patch.installUrls !== undefined) fields.installUrls = cleanInstallUrls(patch.installUrls);
+    if (patch.appStoreMissing !== undefined)
+      fields.appStoreMissing = cleanAppStoreMissing(patch.appStoreMissing);
     if (patch.schemeId !== undefined) fields.schemeId = patch.schemeId?.trim() || undefined;
     if (patch.hwid !== undefined) fields.hwid = patch.hwid;
     if (patch.openSource !== undefined) fields.openSource = patch.openSource;
@@ -330,6 +352,8 @@ export const upsertByName = internalMutation({
     homepageUrl: v.optional(v.string()),
     // Replaces the whole map; null clears it.
     installUrls: v.optional(v.union(installUrlsValidator, v.null())),
+    // Countries whose App Store lacks the app; null = the default app's own list.
+    appStoreMissing: v.optional(v.union(v.array(v.string()), v.null())),
     schemeId: v.optional(v.union(v.string(), v.null())),
     hwid: v.optional(v.boolean()),
     openSource: v.optional(v.boolean()),
@@ -371,6 +395,7 @@ export const upsertByName = internalMutation({
         backends: a.backends ?? ['remnawave'],
         homepageUrl: requireHttpsUrl(a.homepageUrl, 'The homepage / install URL'),
         installUrls: cleanInstallUrls(a.installUrls),
+        appStoreMissing: cleanAppStoreMissing(a.appStoreMissing),
         schemeId: a.schemeId?.trim() || undefined,
         hwid: a.hwid ?? false,
         openSource: a.openSource ?? false,
@@ -404,6 +429,8 @@ export const upsertByName = internalMutation({
     if (a.homepageUrl !== undefined && a.homepageUrl.trim() !== '')
       fields.homepageUrl = requireHttpsUrl(a.homepageUrl, 'The homepage / install URL');
     if (a.installUrls !== undefined) fields.installUrls = cleanInstallUrls(a.installUrls);
+    if (a.appStoreMissing !== undefined)
+      fields.appStoreMissing = cleanAppStoreMissing(a.appStoreMissing);
     if (a.schemeId !== undefined) fields.schemeId = a.schemeId?.trim() || undefined;
     if (a.hwid !== undefined) fields.hwid = a.hwid;
     if (a.openSource !== undefined) fields.openSource = a.openSource;

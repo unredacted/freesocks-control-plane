@@ -40,6 +40,11 @@
    * is recommended for the platform. A raw-config mode has no subscription to
    * refresh, so it skips the split.
    *
+   * An iPhone installs from the App Store only, and some countries' stores lack
+   * some apps (the catalog's `appStoreMissing`). With the member's `country`
+   * known, those apps leave the lists above for a folded group that says so,
+   * and when no app is in that store a plain note says it first.
+   *
    * App names are proper nouns (not translated); the structural copy is i18n'd.
    */
   import { getLocale, t, type MessageKey } from '../lib/i18n/index.svelte';
@@ -56,6 +61,8 @@
   import { toast } from 'svelte-sonner';
   import { installKind } from '../lib/installKind';
   import { installLinks } from '../../shared/installUrls';
+  import { missingFromStore } from '../../shared/appStores';
+  import { countryName } from '../lib/countries';
   import { detectClientPlatform, type PlatformKey } from '../lib/platform';
   import { isXhttpMode } from '../lib/connectionMode';
   import { appFitsMode, isHysteriaMode } from '../../shared/hysteriaModes';
@@ -87,6 +94,9 @@
     /** The member's effective connection mode. On an XHTTP mode the apps that
      *  can't use XHTTP are left out. */
     modeId?: string;
+    /** Where the member is (lib/mirrorSuggestion.ts `memberCountry`): which
+     *  App Store their iPhone uses. Null = unknown, nothing is left out. */
+    country?: string | null;
   }
   let {
     backend = 'remnawave',
@@ -95,6 +105,7 @@
     rawConfigFirst = false,
     deviceLimited = false,
     modeId,
+    country = null,
   }: Props = $props();
 
   const config = configQuery();
@@ -117,6 +128,11 @@
   // On an XHTTP mode only `xhttp: false` goes (untested apps stay visible); on
   // a Hysteria mode only `hysteria2: true` stays (src/shared/hysteriaModes.ts).
   let currentClients = $derived(platformClients.filter((c) => appFitsMode(c, modeId)));
+  // Apps this member's App Store does not carry (iPhone only).
+  let missingClients = $derived(currentClients.filter((c) => missingFromStore(c, active, country)));
+  let storeClients = $derived(currentClients.filter((c) => !missingClients.includes(c)));
+  let noneInStore = $derived(missingClients.length > 0 && storeClients.length === 0);
+  let storeCountry = $derived(country ? countryName(country, getLocale()) : '');
   let hysteriaMode = $derived(isHysteriaMode(modeId));
   let modeHidden = $derived(currentClients.length < platformClients.length);
   // On a device-limited plan, HWID-capable apps honor the limit; others each
@@ -137,13 +153,13 @@
     return notRecommendedReason(c, { noRefreshHeader: mirrorLinkFor(c.format) !== null });
   }
   let recommendedClients = $derived(
-    splitByRefresh ? currentClients.filter((c) => reasonFor(c) === null) : currentClients,
+    splitByRefresh ? storeClients.filter((c) => reasonFor(c) === null) : storeClients,
   );
   let notRecommendedGroups = $derived(
     splitByRefresh
       ? NOT_RECOMMENDED_REASONS.map((reason) => ({
           reason,
-          clients: currentClients.filter((c) => reasonFor(c) === reason),
+          clients: storeClients.filter((c) => reasonFor(c) === reason),
         })).filter((g) => g.clients.length > 0)
       : [],
   );
@@ -271,7 +287,7 @@
         return t('setup.pick.installFrom', { store: t('setup.linkKind.appStore') });
       case 'github':
         return t('setup.pick.installGithub');
-      case 'apk':
+      case 'file':
         return t('setup.pick.installApk');
       case 'website':
         return t('setup.pick.installWebsite');
@@ -509,6 +525,15 @@
       </li>
     {/snippet}
 
+    {#if noneInStore}
+      <div class="rounded-sm border-2 border-border p-4" data-testid="none-in-store">
+        <p class="font-bold text-foreground">
+          {t('setup.store.noneTitle', { country: storeCountry })}
+        </p>
+        <p class="mt-1 text-[15px] text-body">{t('setup.store.noneBody')}</p>
+      </div>
+    {/if}
+
     <!-- One app first, ready to set up; the others one tap away. -->
     {#if topPick}
       <div class="rounded-sm border-2 border-primary/40 p-4" data-testid="top-pick">
@@ -519,6 +544,10 @@
         {@render steps(topPick)}
         {@render about(topPick)}
       </div>
+      {#if active === 'ios' && topPick.appStoreMissing?.length && otherClients.length > 0}
+        <!-- The Apple Account can belong to another country than the member is in. -->
+        <p class="mt-3 text-sm text-muted-foreground">{t('setup.store.tryOther')}</p>
+      {/if}
     {/if}
     {#if otherClients.length > 0}
       <details class="group/other mt-4 rounded-sm border border-border" data-testid="other-apps">
@@ -588,6 +617,37 @@
               </ul>
             </div>
           {/each}
+        </div>
+      </details>
+    {/if}
+
+    <!-- Apps this member's App Store lacks: an account of another country's
+         store can still install them. -->
+    {#if missingClients.length > 0}
+      <details class="group/store mt-4 rounded-sm border border-border" data-testid="not-in-store">
+        <summary
+          class="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 px-3 py-2 text-[15px] font-bold text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden"
+        >
+          <span>
+            {t('setup.store.missingTitle', { country: storeCountry })}
+            <span class="font-normal text-muted-foreground">
+              ({stepNumber.format(missingClients.length)})
+            </span>
+          </span>
+          <ChevronDown
+            class="size-4 shrink-0 transition-transform group-open/store:rotate-180"
+            aria-hidden="true"
+          />
+        </summary>
+        <div class="border-t border-border px-3 pb-2 pt-3">
+          <p class="text-sm leading-relaxed text-muted-foreground">
+            {t('setup.store.missingBody')}
+          </p>
+          <ul class="mt-1">
+            {#each missingClients as c (c.name)}
+              {@render appRow(c)}
+            {/each}
+          </ul>
         </div>
       </details>
     {/if}

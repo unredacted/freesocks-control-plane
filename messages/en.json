@@ -24,7 +24,7 @@
     },
     "q5": {
       "question": "How do I connect?",
-      "answer": "Create a subscription, copy its link (or scan the QR code), and add it to a compatible app. Your account page lists the recommended app for each platform (Android, iPhone, Windows, macOS / Linux)."
+      "answer": "Get your key, install the app we suggest for your device, and add your key to it. Your account page shows the app and each step for Android, iPhone, Windows, macOS and Linux."
     },
     "q6": {
       "question": "What do you log about me?",
@@ -32,7 +32,7 @@
     },
     "q7": {
       "question": "The link is blocked where I am. What can I do?",
-      "answer": "On your account page, open \"Trouble connecting?\" to get a mirror link served from a different host that may not be blocked. You can also set your delivery preference to favor staying connected."
+      "answer": "On your account page, open \"Trouble connecting?\". It can move your key to another server, switch you to another way to connect, or give you a mirror link served from a different host that may not be blocked."
     },
     "q8": {
       "question": "Can I buy a membership for someone else?",
@@ -129,21 +129,18 @@
     "failedTip3": "Still stuck? Try a private/incognito window or turn off browser extensions"
   },
   "reveal": {
-    "title": "Save your account number now",
-    "subtitle": "This 32-digit number is the ONLY way to sign in again. There is no email or password to recover it. If you lose it, your account is gone for good.",
+    "title": "Save your account number",
+    "subtitle": "You need this number to sign in again. There is no email or password, and we can't get it back for you.",
     "cannotRecover": "We cannot recover it for you - not even support can.",
-    "saveHint": "Save it in a password manager, or write it down somewhere safe and private.",
-    "downloadRequired": "Download your account number to continue. Keep the file somewhere safe.",
+    "saveHint": "Keep it in your notes, a password manager, or on paper somewhere private.",
     "continue": "Continue",
-    "verifyTitle": "Confirm you saved it",
-    "verifySubtitle": "Your account number is now hidden. Enter or paste it from the copy you just saved to confirm you can sign in later.",
-    "verifyPlaceholder": "Paste your 32-digit account number",
-    "verifyMismatch": "That doesn't match your account number. Check the copy you saved, or go back to see it again.",
-    "back": "Back",
-    "done": "I've saved it",
     "savedConfirmed": "Account number saved and verified",
     "downloadFilename": "freesocks-account-number.txt",
-    "leaveWarning": "Your account number is still on screen. If you leave now without saving it, you will not be able to sign in again."
+    "leaveWarning": "Your account number is still on screen. If you leave now without saving it, you will not be able to sign in again.",
+    "saveFile": "Save as a file",
+    "copiedHint": "Copied. Paste it into your notes or a password manager now, before you copy anything else.",
+    "savedCheckbox": "I saved my number where I can find it again",
+    "notSavedHere": "You haven't saved or copied it here. If you wrote down all 32 digits, press Continue again."
   },
   "support": {
     "label": "Support ID",
@@ -843,6 +840,13 @@
       "installApk": "Download the app",
       "installWebsite": "Go to the download page",
       "introRawConfig": "Install one of these apps, then add the configuration from this page to it."
+    },
+    "store": {
+      "tryOther": "Not in your App Store? Try one of the other apps below.",
+      "noneTitle": "The App Store in {country} doesn't have these apps",
+      "noneBody": "You can set up an Android phone or a computer instead: pick it above. To use this iPhone or iPad, you need an Apple Account from another country.",
+      "missingTitle": "Not in the App Store in {country}",
+      "missingBody": "You can still install these with an Apple Account from another country."
     }
   },
   "mirror": {
@@ -874,7 +878,10 @@
     "setForNone": "Your mirror links aren't set up for any country.",
     "notSetPrompt": "Your mirror links aren't set up for a country. Pick yours so they work better there.",
     "willUpdate": "Your mirror links will update in a few minutes. Your app picks it up at its next refresh.",
-    "saveCountry": "Save"
+    "saveCountry": "Save",
+    "modeLabel": "Try another way to connect",
+    "modeHint": "It reaches our servers in a different way, so it can work where yours is blocked. Your link stays the same.",
+    "modeAction": "Switch to {mode}"
   },
   "mirrorSuggest": {
     "title": "The main link may be blocked in {country}",
@@ -922,6 +929,7 @@
     "whyAddresses": "the addresses it connects to first",
     "whyMode": "the connection mode we suggest",
     "whyPlace": "where a new key is placed, if you pick a country",
+    "whyApps": "the apps we suggest for an iPhone (each country has its own App Store)",
     "whyKept": "It is kept with your key, deleted with it, and never shared.",
     "whyDetect": "On Automatic, we keep the country we guess from your connection and forget it {days} days after we last see you there.",
     "automatic": "Automatic",
@@ -951,31 +959,31 @@
     "keepUnsealedUrls": "Keep my existing links and mirrors. Anyone with a link, including a service that saw it, can then fetch my new configuration without signing in.",
     "privateSwitchSuccess": "Copy the new configuration from your account to each device. Your previous subscription links cannot fetch it.",
     "title": "Connection mode",
-    "subtitle": "Pick what fits where you are. Saved on this device only - change it anytime.",
-    "subtitleServer": "Switching moves your key to the matching servers. Your link stays the same.",
-    "subtitleSignup": "Pick what fits where you are. Your first key uses it - change it anytime.",
+    "subtitle": "Not sure? Keep the one that's already picked. Saved on this device only, and you can change it anytime.",
+    "subtitleServer": "If you have trouble connecting, a different choice can help. Your link stays the same.",
+    "subtitleSignup": "Not sure? Keep the one that's already picked. You can change it anytime.",
     "freedomTitle": "Freedom Mode",
-    "freedomAudience": "For places where sites or VPNs are blocked",
-    "freedomBody": "Built to keep working under censorship, with backup links that are harder to block.",
+    "freedomAudience": "Gets past blocking. Pick this if websites, apps or VPNs are blocked where you are.",
+    "freedomBody": "Made to keep connecting on networks that try to stop it.",
     "freedomWsTitle": "WebSocket",
-    "freedomWsBody": "The standard option - an auto-updating link that works in every app.",
+    "freedomWsBody": "A good first choice. It works in every app we list.",
     "freedomRealityTitle": "REALITY",
-    "freedomRealityBody": "For the heaviest censorship, when WebSocket won't connect. Harder to block, but you copy the configuration in by hand.",
-    "freedomRealityLinkBody": "For the heaviest censorship, when WebSocket won't connect. Harder to block, and it still comes as an auto-updating link.",
+    "freedomRealityBody": "Harder to block. Try it when WebSocket doesn't connect. You copy the configuration into your app by hand.",
+    "freedomRealityLinkBody": "Harder to block. Try it when WebSocket doesn't connect.",
     "freedomAutoTitle": "Automatic",
     "freedomAutoBody": "Your app tries each way to connect and uses one that works.",
     "bundleIncludes": "Includes {modes}.",
     "bundleHint": "If one stops working, pick another in your app.",
     "freedomXhttpTitle": "XHTTP",
-    "freedomXhttpBody": "Another way through when REALITY keeps getting cut off. Works in up-to-date Hiddify, v2rayNG, v2rayN, Throne and Clash apps. sing-box and Karing can't use it.",
+    "freedomXhttpBody": "One more to try when the others get cut off. It needs an up-to-date Hiddify, v2rayNG, v2rayN, Throne or Clash app. It doesn't work in sing-box or Karing.",
     "privacyTitle": "Privacy Mode",
-    "privacyAudience": "For open internet - a traditional VPN",
-    "privacyBody": "Your traffic mixes with everyone else's on a shared address, and your configuration stays off third-party servers. Not built for censored networks.",
+    "privacyAudience": "More privacy where the internet is open. Not made to get past blocking.",
+    "privacyBody": "You share one address with everyone else in this mode, so your traffic blends in with theirs. Your configuration stays off other companies' servers.",
     "privacyRealityTitle": "REALITY",
-    "privacyRealityBody": "A direct connection with no CDN in the path.",
+    "privacyRealityBody": "Connects straight to our server, with no delivery network (CDN) in between.",
     "privacyHysteriaTitle": "Hysteria",
-    "privacyHysteriaBody": "Uses UDP for quicker connections on Wi-Fi and mobile. If your network blocks UDP, pick REALITY instead.",
-    "transportLabel": "Connection method",
+    "privacyHysteriaBody": "Can be quicker on Wi-Fi and mobile data. Some networks block it: if it doesn't connect, pick REALITY.",
+    "transportLabel": "How your app connects",
     "recommendedForYou": "Recommended for you",
     "alsoRecommended": "Also recommended",
     "unavailable": "Not available yet",
@@ -1005,7 +1013,8 @@
     "switchSuccessTitle": "Switched to \"{label}\"",
     "switchSuccessBody": "Same subscription URL - your apps will pick up the new servers on their next refresh.",
     "switchFailedTitle": "Could not switch mode",
-    "detailsToggle": "More details"
+    "detailsToggle": "More details",
+    "transportHint": "If the one picked doesn't connect, try the next."
   },
   "home": {
     "sections": {
@@ -1025,9 +1034,10 @@
         "privacy": "A VPN for privacy",
         "world": "A VPN for the world"
       },
-      "subtitle": "FreeSocks is built to defeat Internet censorship. No email or password is required to sign up, just an account ID. Your subscription URL works in most VPN clients, and memberships come with {limits}.",
+      "subtitle": "FreeSocks is built to defeat Internet censorship. Sign up without an email or password, get your key, and connect. Memberships come with {limits}.",
       "impactNote": "Donations made through FreeSocks directly power free users: every donation buys real bandwidth for people in censored countries, right away.",
-      "impactLink": "See the impact"
+      "impactLink": "See the impact",
+      "appLine": "You connect with a free app, such as {apps}. We show you which one to install and how to set it up."
     },
     "cta": {
       "getMembership": "Get a membership"
@@ -1048,15 +1058,15 @@
       "cta": "Try it now",
       "s1": {
         "title": "Create a free account",
-        "body": "Solve a quick human-check. You get a 32-digit account number to save: it is how you sign back in."
+        "body": "Pass a quick human check. You get a 32-digit account number to save: it's how you sign back in."
       },
       "s2": {
-        "title": "Create your subscription",
-        "body": "Once you are signed in, create a subscription URL, with a QR code for handoff to a phone."
+        "title": "Get your key",
+        "body": "Your key is what lets an app connect to FreeSocks. One button creates it."
       },
       "s3": {
-        "title": "Paste it into a VPN client",
-        "body": "Add the URL as a subscription in any compatible client."
+        "title": "Add it to a free app",
+        "body": "Install the app we suggest for your phone or computer, add your key, and tap Connect. We show you each step."
       }
     },
     "membership": {

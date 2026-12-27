@@ -66,6 +66,7 @@
   import { apiErrorMessage } from '../lib/errors';
   import { clearSessionKey, popUnavailable } from '../lib/pop';
   import { deviceLimitsShown } from '../lib/tiers';
+  import { memberCountry } from '../lib/mirrorSuggestion';
   import LocationPicker from '../components/LocationPicker.svelte';
   import SwitchLocationModal from '../components/SwitchLocationModal.svelte';
   import { locationOpenTo, shortPlace } from '../lib/locations';
@@ -175,6 +176,8 @@
   // Delivery emphasis. Server-backed → the member's server-side mode is
   // authoritative (localStorage is just an optimistic bridge); otherwise the
   // local device-only choice wins, then the server's country suggestion, else default.
+  // Also opened from "Trouble connecting?", which suggests one other mode.
+  let modeSwitcher = $state<ReturnType<typeof ConnectionModeSwitcher>>();
   let effectiveModeId = $derived(
     resolveEffectiveModeId({
       serverBacked: profileServerBacked,
@@ -226,6 +229,14 @@
   // ConnectionRegion card, so no second read while that card holds it.
   const connectionRegion = connectionRegionQuery(collectDiagnostics);
   const ownCountry = $derived(ownCountryOf(connectionRegion.data));
+  // Which App Store an iPhone here uses (ConnectClient): their answer (read by
+  // the ConnectionRegion card, never fetched for this), else this request's.
+  const appCountry = $derived(
+    memberCountry({
+      geoCountry: account.data?.geoCountry,
+      storedChoice: connectionRegion.data?.applies ? connectionRegion.data.choice : null,
+    }),
+  );
   // Which backend is the user about to switch TO when they confirm. Computed
   // at button-click time from `switchTargets` so the modal can render the
   // right "from X to Y" copy even after the mutation lands and the account
@@ -1362,6 +1373,13 @@
                           reportIssueConnectionEntry = null;
                           reportIssueOpen = true;
                         }}
+                    modes={memberModes}
+                    families={connectionModeFamilies}
+                    modeId={effectiveModeId}
+                    ranking={data.suggestedModeIds}
+                    onTryMode={actionsDisabled || !profileServerBacked
+                      ? undefined
+                      : (id) => modeSwitcher?.switchTo(id)}
                   />
                 {:else if !actionsDisabled}
                   <!-- rawConfig modes have no "Trouble connecting?" (no public
@@ -1420,6 +1438,7 @@
                     rawConfigFirst
                     deviceLimited={data.user.tier.deviceLimited ?? false}
                     modeId={effectiveModeId}
+                    country={appCountry}
                   />
                 {:else}
                   <ConnectClient
@@ -1427,6 +1446,7 @@
                     subscriptionUrl={subUrl}
                     deviceLimited={data.user.tier.deviceLimited ?? false}
                     modeId={effectiveModeId}
+                    country={appCountry}
                   />
                   <!-- Options FCP applies to what the member's apps download
                        (opt-in, behind a warning), right above the raw config
@@ -1502,6 +1522,7 @@
                      pass shows); compact cards - the longer copy sits behind
                      each card's "More details" disclosure. -->
                 <ConnectionModeSwitcher
+                  bind:this={modeSwitcher}
                   modes={memberModes}
                   families={connectionModeFamilies}
                   currentMode={data.user.currentMode ?? null}

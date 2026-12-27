@@ -418,6 +418,9 @@ export const PublicConfig = z.object({
             desktop: httpsUrl.optional(),
           })
           .optional(),
+        /** Countries whose App Store lacks the app (src/shared/appStores.ts):
+         *  an iPhone user there is offered another one. */
+        appStoreMissing: z.array(z.string()).optional(),
         schemeId: z.string().nullable(),
         hwid: z.boolean(),
         openSource: z.boolean().optional().default(false),

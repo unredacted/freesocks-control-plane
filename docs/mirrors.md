@@ -13,7 +13,8 @@ Code: `convex/storage.ts` (V8 actions: uploads, passes, read-back, withdrawal),
 `convex/mirrorCopies.ts` (the sync ledger), `convex/lib/mirrorSync.ts` (its rules),
 `convex/mirrorUploads.ts` (the barrier), `convex/mirrorProviders.ts` (the provider pool),
 `subscriptions.subscriptionMirrors` (what each member holds), `MirrorHelp.svelte` (the member
-flow, "Trouble connecting?", right under the key on `/account` and `/get-account`),
+flow, "Trouble connecting?", right under the key on `/account` and `/get-account`, after moving
+servers and trying another connection mode),
 `MirrorSuggestion.svelte` (the onboarding suggestion), Admin -> Storage (`AdminStorage.svelte`,
 `MirrorSyncCard.svelte`).
 
