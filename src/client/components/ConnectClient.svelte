@@ -449,9 +449,7 @@
                 </div>
               {/if}
             {:else if key}
-              <p class="mt-1 text-sm text-muted-foreground">
-                {t(PASTE_KEYS[c.name] ?? 'setup.pick.pasteHint')}
-              </p>
+              <!-- Copy first, then where to paste it. -->
               <button
                 type="button"
                 onclick={() => void copy(key)}
@@ -462,6 +460,9 @@
                     'setup.pick.keyCopied',
                   )}{:else}<Copy class="size-3.5" />{t('setup.pick.copyKey')}{/if}
               </button>
+              <p class="mt-2 text-sm text-muted-foreground">
+                {t(PASTE_KEYS[c.name] ?? 'setup.pick.pasteHint')}
+              </p>
             {:else}
               <p class="mt-1 text-sm text-muted-foreground">{t('setup.step.import')}</p>
             {/if}

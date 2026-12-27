@@ -159,6 +159,10 @@ describe('which link each app imports', () => {
     const flclash = blocks()['FlClash']!;
     expect(flclash.textContent).toContain('add a subscription and paste your key');
     expect(flclash.querySelector('[data-copy]')?.textContent).toContain('Copy key');
+    // In the order the member does it: copy, then paste.
+    expect(flclash.textContent!.indexOf('Copy key')).toBeLessThan(
+      flclash.textContent!.indexOf('paste your key'),
+    );
     expect(flclash.textContent).not.toContain('Show QR code');
   });
 
