@@ -12,7 +12,12 @@ import { internal } from './_generated/api';
 import type { Id } from './_generated/dataModel';
 import { jsonRes, mockFetch } from './lib/edges/testing/mockFetch';
 import { PRIVACY_XRAY_LOG, profilePosture } from './lib/backends/remnawave';
-import { EGRESS_OUT_WARP, EGRESS_RULE_ROUTE, carriesEgress } from './lib/backend/egressRoute';
+import {
+  EGRESS_OUT_SOCKS,
+  EGRESS_OUT_WARP,
+  EGRESS_RULE_ROUTE,
+  carriesEgress,
+} from './lib/backend/egressRoute';
 import { EGRESS_WARP_PORT } from './lib/egressConfig';
 import { bootstrapEgressFor } from './egress';
 
@@ -400,6 +405,53 @@ describe('egress writes', () => {
       { outcome: 'unchanged' },
     ]);
     expect(panel.patches).toEqual(['p-1']);
+  });
+
+  /** Put the WARP proxy outbound back in the form FCP wrote before the flat one. */
+  const nestSocks = (config: unknown) => {
+    const socks = (config as { outbounds: { tag: string; settings: unknown }[] }).outbounds.find(
+      (o) => o.tag === EGRESS_OUT_SOCKS,
+    )!;
+    socks.settings = { servers: [{ address: '127.0.0.1', port: EGRESS_WARP_PORT }] };
+  };
+
+  test('the hourly run moves a block in the old nested form to the flat one, once', async () => {
+    const t = convexTest(schema, modules);
+    const profiles = [
+      { uuid: 'p-1', name: 'FreeSocks-Config', config: profileConfig() as unknown },
+    ];
+    const panel = fakePanel(profiles);
+    await activeBackend(t);
+    await t.action(internal.egress.run, {});
+    const flat = JSON.stringify(profiles[0]!.config);
+    nestSocks(profiles[0]!.config);
+
+    // No setting changed and no revision moved: the cron alone picks it up.
+    expect((await t.action(internal.egress.cronRun, {})).rows).toMatchObject([
+      { outcome: 'written' },
+    ]);
+    expect(JSON.stringify(profiles[0]!.config)).toBe(flat);
+    const [row] = await t.run((ctx) => ctx.db.query('egressProfiles').collect());
+    expect(row).toMatchObject({ state: 'applied', carried: true });
+    expect((await t.action(internal.egress.cronRun, {})).rows).toMatchObject([
+      { outcome: 'unchanged' },
+    ]);
+    expect(panel.patches).toEqual(['p-1', 'p-1']);
+  });
+
+  test('a block in the old nested form is stripped when routing is turned off', async () => {
+    const t = convexTest(schema, modules);
+    const profiles = [
+      { uuid: 'p-1', name: 'FreeSocks-Config', config: profileConfig() as unknown },
+    ];
+    fakePanel(profiles);
+    const sid = await activeBackend(t);
+    await t.action(internal.egress.run, {});
+    nestSocks(profiles[0]!.config);
+    await setState(t, sid, 'provision');
+    await t.action(internal.egress.run, {});
+    expect(profiles[0]!.config).toEqual(profileConfig());
+    expect(await setState(t, sid, 'off')).toMatchObject({ state: 'off' });
   });
 
   test('a write planned at an older revision is never sent', async () => {
