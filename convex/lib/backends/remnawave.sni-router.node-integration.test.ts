@@ -18,7 +18,9 @@
  *     automatic revert reacts to), and the revert write brings the node back;
  *  7. turning it off restores the original target with members still served;
  *  8. an egress write on the same profile leaves the transport's receipt
- *     scope as it was, and the router working beside it.
+ *     scope as it was, and the router working beside it; a block an earlier
+ *     release wrote (a nested `socks` outbound, which Xray 26.12.22 refuses)
+ *     is replaced, and the node serves again.
  *
  * The automatic revert itself (FCP noticing a node that did not come back) is
  * FCP's state machine, covered by convex/sniRouter.test.ts; here the node's
@@ -495,6 +497,51 @@ describe.skipIf(!ENABLED)('cover-site router on a managed node (integration)', (
     );
     observed.routerRewriteAfterEgress = { changed: again.changed, changes: again.changes };
     expect(again.changed).toBe(false);
+  });
+
+  test('gate 8: an egress block in the old nested form is replaced and the node serves', async () => {
+    const flat = await rawConfig();
+    const socks = (c: any) => c.outbounds.find((o: { tag: string }) => o.tag === 'fcpsocks');
+    expect(socks(flat).settings).toEqual({ address: '127.0.0.1', port: 40000 });
+    const old = structuredClone(flat);
+    socks(old).settings = { servers: [{ address: '127.0.0.1', port: 40000 }] };
+    const first = (await nodeRow())?.lastStatusChange;
+    const wrote = await api('PATCH', 'config-profiles', { uuid: profileUuid, config: old });
+    expect(wrote.status).toBe(200);
+    // Whether the core still starts on it depends on the node image's Xray.
+    await until(
+      async () => ((await nodeRow())?.lastStatusChange !== first ? true : null),
+      60_000,
+      1000,
+    );
+    await sleep(8000);
+    observed.nestedEgress = {
+      isConnected: (await nodeRow())?.isConnected,
+      serves: (await certNames('a.example')).length > 0,
+    };
+    const egress = {
+      desired: {
+        inboundTags: [TAG],
+        rules: ['domain:video.example'],
+        dropQuic: true,
+        probeUrl: 'https://probe.example/generate_204',
+        port: 40000,
+      },
+      owned: true,
+    };
+    const preview = await w().previewLoggingPatch(cfg(), profileUuid, KEY, egress);
+    expect(preview).toMatchObject({ egressChanged: true, egressCarried: true });
+    expect(preview.egressRefused).toBeUndefined();
+    const before = (await nodeRow())?.lastStatusChange;
+    expect(
+      await w().applyLoggingPatch(cfg(), profileUuid, preview.baseToken, KEY, { egress }),
+    ).toEqual({ sent: true });
+    await applied(before);
+    expect(socks(await rawConfig()).settings).toEqual(socks(flat).settings);
+    expect(await certNames('a.example')).toEqual(['a.example']);
+    expect((await w().previewLoggingPatch(cfg(), profileUuid, KEY, egress)).egressChanged).toBe(
+      false,
+    );
   });
 
   test('gate 7: turning it off restores the target, members served before and after', async () => {

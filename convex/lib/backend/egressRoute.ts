@@ -285,7 +285,10 @@ export function egressBlock(desired: EgressDesired, inboundTags: string[], fallb
       {
         tag: EGRESS_OUT_SOCKS,
         protocol: 'socks',
-        settings: { servers: [{ address: '127.0.0.1', port: desired.port }] },
+        // Flat: Xray 26.12.22 refuses the whole config over a nested `servers`
+        // list, which FCP wrote before. A profile that still has the old form
+        // reads as changed, so the next egress run replaces it.
+        settings: { address: '127.0.0.1', port: desired.port },
       },
       { tag: EGRESS_OUT_DROP, protocol: 'blackhole' },
     ],
