@@ -164,13 +164,11 @@ function outboundOf(leg: Leg, tag: string): unknown {
     tag,
     protocol: 'vless',
     settings: {
-      vnext: [
-        {
-          address: 'rw-test-node',
-          port: 443,
-          users: [{ id: leg.vlessUuid, encryption: 'none', flow: 'xtls-rprx-vision' }],
-        },
-      ],
+      address: 'rw-test-node',
+      port: 443,
+      id: leg.vlessUuid,
+      encryption: 'none',
+      flow: 'xtls-rprx-vision',
     },
     streamSettings: {
       network: 'tcp',

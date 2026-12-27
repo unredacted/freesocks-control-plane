@@ -13,6 +13,10 @@
  * for (lib/realityKeyShares.ts), so the check offers what members' Mihomo
  * offers. The client check service rebuilds the result from its own allowlist
  * (sanitize.ts) before an engine sees it.
+ *
+ * Xray's settings are written flat (the server's fields directly in
+ * `settings`): v26.12.22 refuses the nested `vnext` / `servers` lists, and
+ * v26.11.9 takes both.
  */
 import type { ClientCheckEngine } from '../../../../src/shared/contracts/edgeCodes';
 import type { ListenerProto } from '../protocols';
@@ -315,16 +319,8 @@ export function outboundsForLink(
       protocol: scheme,
       settings:
         scheme === 'vless'
-          ? {
-              vnext: [
-                {
-                  address: u.host,
-                  port: u.port,
-                  users: [compact({ id: secret, encryption, flow })],
-                },
-              ],
-            }
-          : { servers: [{ address: u.host, port: u.port, password: secret }] },
+          ? compact({ address: u.host, port: u.port, id: secret, encryption, flow })
+          : { address: u.host, port: u.port, password: secret },
       streamSettings: xrayStream(c),
     };
     return { proto, reality: security === 'reality', ...base, outbounds, skipped };
@@ -350,9 +346,10 @@ export function outboundsForLink(
         xray: {
           protocol: 'shadowsocks',
           settings: {
-            servers: [
-              { address: u.host, port: u.port, method: user.method, password: user.password },
-            ],
+            address: u.host,
+            port: u.port,
+            method: user.method,
+            password: user.password,
           },
         },
       },

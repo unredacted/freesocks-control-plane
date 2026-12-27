@@ -941,6 +941,12 @@ configuration, the credential, the address and the engine's output stay in memor
 dropped; its answer carries a code (`reality_refused`, `tls_failed`, `timeout`, `refused`,
 `reset`, `unreachable`, `egress_unreadable`, `config_refused`, `session_failed`).
 
+Xray's settings are written **flat** (the one server's `address`, `port` and credential directly in
+`settings`). Xray v26.12.22 removed the nested `vnext` / `servers` lists for VLESS, Trojan and
+Shadowsocks and refuses such a configuration (`config_refused`); v26.11.9 loads both. The service
+still reads the nested form for one release, always hands the engine the flat one, and refuses a
+list with anything beside it.
+
 **Engines.** `convex/lib/edges/clientCheck/outbound.ts` turns the test link into each engine's
 outbound. sing-box runs for every combination it speaks; it reports 1.8.1 to a REALITY server,
 so it is the client that catches the version refusals in `docs/client-compatibility.md`
@@ -9718,6 +9724,12 @@ the secret on the deployment). No migration. To roll back, run
 `edgeClientCheck:clearForRollback` with no arguments right before deploying the older build
 (it schedules itself over the edges, the rotations and the test keys; run it again if the push
 is refused), then stop the service.
+
+**Flat Xray settings for FCP's client check** change what FCP sends the `edge-client-check`
+service. **Rebuild the service first** (`up -d --build edge-client-check`), then run `deployer`: the
+new service reads the older backend's nested settings too, and an older service refuses the new
+ones (every Xray check then reads "could not check", `unavailable`; no address is blamed for it).
+Roll back in the other order: the backend, then the service. No migration, no env change.
 
 **The X25519MLKEM768 key share** changes what members receive, nothing stored: every Clash /
 Mihomo / Stash body FCP serves asks its REALITY entries for the key share (a cached body from its

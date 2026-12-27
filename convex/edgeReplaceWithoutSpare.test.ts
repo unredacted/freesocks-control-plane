@@ -168,9 +168,7 @@ function world(
     if (ok !== 'ok') return new Response('{}', { status: 401 });
     const req = JSON.parse(body) as { engine: ClientCheckEngine; outbound: Record<string, any> };
     const address: string =
-      req.engine === 'sing-box'
-        ? req.outbound.server
-        : (req.outbound.settings.vnext ?? req.outbound.settings.servers)[0].address;
+      req.engine === 'sing-box' ? req.outbound.server : req.outbound.settings.address;
     checks.push({ engine: req.engine, address });
     const a = script(req.engine, address);
     if ('status' in a) return new Response('{}', { status: a.status });
