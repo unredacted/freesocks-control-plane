@@ -685,8 +685,10 @@ export const AdminStatusSummary = z.object({
       fleetStats: z
         .object({
           onlineNow: z.number(),
-          nodesOnline: z.number(),
-          nodesTotal: z.number(),
+          // Enabled nodes: how many are online, of how many. Null = unknown (the
+          // node list was never read, or not lately).
+          nodesOnline: z.number().nullable(),
+          nodesTotal: z.number().nullable(),
           distinctCountries: z.number(),
           monthTrafficBytes: z.number(),
           lifetimeTrafficBytes: z.number(),

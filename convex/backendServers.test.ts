@@ -418,7 +418,6 @@ describe('migrateRemnawaveUserIds (2.x uuid → instance-scoped 3.x id)', () => 
           return jsonRes({
             response: {
               onlineStats: { onlineNow: 0 },
-              nodes: { totalOnline: 0, totalBytesLifetime: '0' },
             },
           });
         if (path === '/api/system/stats/recap')
