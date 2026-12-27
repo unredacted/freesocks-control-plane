@@ -819,6 +819,12 @@
       "noneRecommended": "None of the apps for this device update your key by themselves. You can still use one: read its note below."
     },
     "fixSteps": {
+      "hiddify": "Stopped connecting? Open Hiddify and tap the round arrows next to FreeSocks.",
+      "singBox": "Stopped connecting? In sing-box, tap the square button to stop. Under Profiles, tap the round arrow, then tap the play button.",
+      "clashMetaForAndroid": "Stopped connecting? Tap Running to stop. Open Profile and tap the round arrows at the top. Go back and tap Tap to start.",
+      "flclash": "Stopped connecting? Tap the power button to stop. Tap the round arrows next to Profile, then tap the power button again.",
+      "karing": "Stopped connecting? Open My Profiles and tap the cloud next to the date. Go back, tap the shield to disconnect, then tap it again.",
+      "outline": "Stopped connecting? Tap Disconnect, then Connect.",
       "v2rayng": "Stopped connecting? Open v2rayNG and tap the round arrow next to FreeSocks. Then tap the square button to stop, and tap it again to start.",
       "v2rayn": "Stopped connecting? In v2rayN, open Subscription Group and choose Update subscriptions without proxy."
     },
@@ -826,7 +832,7 @@
       "v2rayn": "To let v2rayN update by itself, open Subscription Group, then Subscription group settings. Click your key, choose Edit, and type 60 next to Automatic update interval (minutes)."
     },
     "pick": {
-      "intro": "Install one of these apps, then add your key to it. They all pick up our new servers on their own, so you stay connected.",
+      "intro": "Install one of these apps, then add your key to it. If it stops connecting, disconnect, update your key in the app, then connect again.",
       "ourPick": "Our pick for {platform}",
       "installApp": "Install {app}",
       "installFrom": "Get it on {store}",

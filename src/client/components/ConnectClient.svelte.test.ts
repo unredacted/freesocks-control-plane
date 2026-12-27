@@ -398,8 +398,12 @@ describe('apps that do not refresh by themselves', () => {
     mounted = mountWithQuery(client, ConnectClient, props);
     flushSync();
     expect(mainNames()).toEqual(['Hiddify']);
-    // Said once, in the intro, not as a tag on each app.
-    expect(document.body.textContent).toContain('pick up our new servers on their own');
+    // The intro says what to do when an app stops, and promises nothing: most
+    // of these apps do not get back online by themselves.
+    expect(document.body.textContent).toContain(
+      'If it stops connecting, disconnect, update your key in the app, then connect again.',
+    );
+    expect(document.body.textContent).not.toContain('They all pick up');
     expect(document.body.textContent).not.toContain('Updates by itself');
     const g = group()!;
     expect(g.open).toBe(false);
@@ -508,7 +512,7 @@ describe('apps that do not refresh by themselves', () => {
     expect(mainNames()).toEqual(['Karing']);
   });
 
-  test('v2rayNG and v2rayN say how to get back online; no other app does', () => {
+  test('v2rayNG and v2rayN say how to get back online on every tab; Throne has no steps', () => {
     client.setQueryData(queryKeys.config, {
       clients: [
         app('Hiddify', 'hiddify'),
@@ -524,7 +528,6 @@ describe('apps that do not refresh by themselves', () => {
     const fix = (name: string) => all[name]!.querySelector('[data-fix-steps]')?.textContent ?? null;
     expect(fix('v2rayNG')).toContain('tap the round arrow next to FreeSocks');
     expect(fix('v2rayN')).toContain('choose Update subscriptions without proxy');
-    expect(fix('Hiddify')).toBeNull();
     expect(fix('Throne')).toBeNull();
     // A pasted key brings no servers into v2rayN until the member updates it.
     expect(all['v2rayN']!.textContent).toContain('press Ctrl+V');
@@ -537,6 +540,35 @@ describe('apps that do not refresh by themselves', () => {
     expect(auto[0]!.closest('details')!.querySelector('summary')!.textContent).toContain(
       'About v2rayN',
     );
+  });
+
+  test('the recommended apps say how to get back online on the Android tab only', () => {
+    const steps = {
+      Hiddify: 'tap the round arrows next to FreeSocks',
+      'sing-box': 'Under Profiles, tap the round arrow',
+      'Clash Meta for Android': 'Tap Running to stop',
+      FlClash: 'Tap the round arrows next to Profile',
+      Karing: 'tap the cloud next to the date',
+      Outline: 'Tap Disconnect, then Connect',
+    };
+    client.setQueryData(queryKeys.config, {
+      clients: Object.keys(steps).map((name) => app(name, null)),
+      backends: { list: [] },
+    });
+    mounted = mountWithQuery(client, ConnectClient, props);
+    const fixes = (tab: string) => {
+      document.querySelector<HTMLButtonElement>(`#connect-tab-${tab}`)!.click();
+      flushSync();
+      return Object.entries(blocks()).map(([name, el]) => [
+        name,
+        el.querySelector('[data-fix-steps]')?.textContent ?? null,
+      ]);
+    };
+    expect(fixes('android')).toEqual(
+      Object.entries(steps).map(([name, text]) => [name, expect.stringContaining(text)]),
+    );
+    for (const tab of ['ios', 'windows', 'desktop'])
+      expect(fixes(tab)).toEqual(Object.keys(steps).map((name) => [name, null]));
   });
 
   test('a raw-config mode has no link to refresh: every app listed, no group', () => {

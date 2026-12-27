@@ -360,7 +360,7 @@ No client honours `Retry-After`. What follows from the table:
 
 ### Recommended apps
 
-FCP retires blocked edges and fronts and keeps an old one up only until apps fetch the subscription again, so an app that never refetches keeps dialing proxies that are already gone. The member app picker on /get-account and /account (`ConnectClient.svelte`) therefore recommends only apps whose catalog `autoRefresh` is `on`, open source first. It says so once, in the section's intro ("They all pick up our new servers on their own"), not as a tag on each app.
+FCP retires blocked edges and fronts and keeps an old one up only until apps fetch the subscription again, so an app that never refetches keeps dialing proxies that are already gone. The member app picker on /get-account and /account (`ConnectClient.svelte`) therefore recommends only apps whose catalog `autoRefresh` is `on`, open source first. Refreshing by itself is not the same as getting back online by itself: when the old server is already gone, most of these apps need the member ("Recommended apps on Android, tested" below), so the section's intro says what to do: "If it stops connecting, disconnect, update your key in the app, then connect again."
 
 Per platform the first recommended app is **Our pick** (on a device-limited plan, the first one that sends a device id), shown with three numbered steps and one button each: install it (the button says where it goes: Google Play, the App Store, GitHub or the download page), add the key ("Add to <app>" opens the app's import link; "Show QR code" and "Copy key" sit beside it; an app with no import scheme gets "Copy key" and where to paste it), and connect. The other recommended apps are folded under **Other apps that work**, each opening to the same steps. The description, licence, source link, ease of use, IPv6 support and the device-slot warning are folded under "About <app>". With a mirror picked, the import link, the QR code and "Copy key" all carry the app's own format.
 
@@ -376,7 +376,26 @@ Four `on` apps have no schedule of their own and refresh only because they follo
 
 The group's heading, intro and each reason's title and explanation are operator copy: **Admin → Client apps → "Not recommended" wording** (`GET/PATCH /api/v1/admin/client-guidance`, `admin:settings:read|write`, stored as the `clients.guidance` setting, audited `admin.client.guidance.change` by field name). A blank field shows the member's translated default (`setup.notRecommended.*` in `messages/*.json`, whose English text is `CLIENT_GUIDANCE_DEFAULTS`); a filled one is shown word for word in every language.
 
-v2rayNG and v2rayN also show their own steps for getting back online under the three numbered steps, v2rayN has its own words for adding the key, and "About v2rayN" says how to turn its updates on. They are fixed text (`setup.fixSteps.*`, `setup.pick.pasteHintV2rayn`, `setup.autoUpdate.*`), matched by the app's catalog name, and were checked in the apps:
+v2rayNG and v2rayN also show their own steps for getting back online under the three numbered steps, v2rayN has its own words for adding the key, and "About v2rayN" says how to turn its updates on. They are fixed text (`setup.fixSteps.*`, `setup.pick.pasteHintV2rayn`, `setup.autoUpdate.*`), matched by the app's catalog name, and were checked in the apps ("Outdated settings, tested" below). The recommended apps show the same kind of line, on the Android tab only, because only their Android versions were run.
+
+#### Recommended apps on Android, tested
+
+Released APKs on Android emulators (Karing in an ARM Android container), run on 2026-12-27 with a made-up key over VLESS REALITY on TCP (Outline: a dynamic Shadowsocks key) and `profile-update-interval: 1`. The key was changed to name a second local server; the first one was stopped at once, or kept on until the app's next update was due.
+
+| App (Android versions)                  | Old server off, phone left alone       | Old server still on                                 | App closed                                                 | Smallest fix by hand    |
+| --------------------------------------- | -------------------------------------- | --------------------------------------------------- | ---------------------------------------------------------- | ----------------------- |
+| Hiddify 5.9.15 (15, 11)                 | back by itself after about 75 minutes  | moves by itself                                     | no update in 2 hours; the next connect gets the new server | update, while connected |
+| sing-box 1.14.11 (14, 11)               | tries on time, never recovers (3 of 3) | moves by itself after about 60 minutes              | updates by itself                                          | stop, update, start     |
+| Clash Meta for Android 2.11.39 (14, 11) | never recovers (4 of 4)                | moves by itself after 60 to 70 minutes              | updates by itself                                          | stop, update, start     |
+| FlClash 0.9.7 (14, 11)                  | never recovers (3 of 3)                | moves by itself                                     | no update; the next connect gets the new server            | stop, update, start     |
+| Karing 1.2.29.3212 (14, 12)             | never recovers (3 of 3)                | no update; stops when the old one goes off (2 of 2) | no update; the next connect needs one more stop and start  | update, stop, start     |
+| Outline 1.23.0 (14, 13)                 | never recovers (2 of 2)                | no update; stops when the old one goes off (1 of 1) | not run on its own; it fetches the key on every connect    | stop, start             |
+
+- sing-box and Clash Meta for Android fetch the key through the tunnel, and so does FlClash, going by its error. A dead server therefore blocks their automatic update and their update button until the member disconnects. Hiddify and Karing fetch it outside the tunnel.
+- FlClash (24 hours) and Karing (12 hours) keep their own interval, so the phone's clock was moved forward instead of waiting.
+- Every fix by hand needs FCP's address to open without the VPN.
+
+Untested: real phones and their battery savers, the screen off, a phone restart, a change of network, other transports, Hiddify on Android 14, and these apps on iPhone and computers.
 
 #### Outdated settings, tested
 
