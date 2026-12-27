@@ -66,6 +66,7 @@ import {
 import { normalizeSupportId } from './lib/supportId';
 import { checkInfraUrl } from './lib/urlSafety';
 import { CRON_META, cronStaleAfterMs } from './cronHeartbeat';
+import { fleetNodeCounts } from './lib/fleetStats';
 import { remnawaveApiUrl } from './lib/backends/remnawave';
 import { PROVIDERS, type BackendConfig, type RemnawaveServerConfig } from './lib/backends/registry';
 import { removalBlocker } from './serverAdmin';
@@ -2447,15 +2448,23 @@ export const statusSummary = internalQuery({
 
     // Backends are small + admin-managed. Health + key counts only; never config.
     const serverRows = await ctx.db.query('backendServers').collect();
-    const [keyCounts, healthById] = await Promise.all([
+    const [keyCounts, healthById, nodeRows] = await Promise.all([
       keyCountsOf(ctx.db, serverRows),
       healthOf(ctx.db, serverRows),
+      ctx.db.query('backendNodeInventory').collect(),
     ]);
     const healthOfRow = (s: Doc<'backendServers'>) => healthById.get(s._id)!;
     const backends = serverRows
       .sort((a, b) => a.priority - b.priority)
       .map((s) => {
         const h = healthOfRow(s);
+        const nodes =
+          h.fleetStats &&
+          fleetNodeCounts(
+            nodeRows.filter((n) => n.backendServerId === s._id),
+            h.fleetStats.nodesTotal,
+            now,
+          );
         return {
           slug: s.slug,
           backend: s.backend,
@@ -2466,7 +2475,14 @@ export const statusSummary = internalQuery({
           lastHealthRttMs: h.lastHealthRttMs ?? null,
           // Read-only fleet observability, cached by the healthcheck cron (null until
           // the first successful fetch / for backends without a fleet, e.g. Outline).
-          fleetStats: h.fleetStats ?? null,
+          // The node counts come from the node inventory; null = unknown.
+          fleetStats: h.fleetStats
+            ? {
+                ...h.fleetStats,
+                nodesOnline: nodes?.online ?? null,
+                nodesTotal: nodes?.total ?? null,
+              }
+            : null,
         };
       });
     const activeBackends = backends.filter((b) => b.isActive);

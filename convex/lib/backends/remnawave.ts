@@ -874,10 +874,11 @@ export async function remnawaveGetUserUsage(
 // Fleet observability from two backend endpoints (both admin, read-only). Schemas
 // pick only what the dashboard shows; unknown fields are stripped. Traffic totals
 // arrive as bigint strings, so parse to Number for display (beta-scale safe).
+// `/api/system/stats` also has `nodes.totalOnline`: that is the number of PEOPLE
+// connected across the nodes, never a number of nodes, so it is not read here.
 const SystemStatsResponse = lazy(() =>
   z.object({
     onlineStats: z.object({ onlineNow: z.number() }),
-    nodes: z.object({ totalOnline: z.number(), totalBytesLifetime: z.string() }),
   }),
 );
 const RecapResponse = lazy(() =>
@@ -899,7 +900,6 @@ export async function remnawaveFleetStats(cfg: RemnawaveConfig): Promise<FleetSt
   };
   return {
     onlineNow: sys.onlineStats.onlineNow,
-    nodesOnline: sys.nodes.totalOnline,
     nodesTotal: recap.total.nodes,
     distinctCountries: recap.total.distinctCountries,
     monthTrafficBytes: toNum(recap.thisMonth.traffic),
