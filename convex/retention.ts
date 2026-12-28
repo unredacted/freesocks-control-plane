@@ -264,23 +264,32 @@ export const expireStalePendingOrders = internalMutation({
  * them, so its codes stay for BANK_GIFT_REVEAL_TTL_MS.
  */
 export const clearStaleGiftReveals = internalMutation({
-  args: { limit: v.optional(v.number()) },
-  handler: async (ctx, { limit }) => {
+  args: {
+    limit: v.optional(v.number()),
+    // A later page of the same sweep: where it got to, and the cutoff it started with.
+    next: v.optional(v.object({ cursor: v.string(), cutoff: v.number() })),
+  },
+  handler: async (ctx, { limit, next }): Promise<{ cleared: number }> => {
     await recordHeartbeat(ctx, 'billing-gift-reveal-sweep');
     const now = Date.now();
-    const cutoff = now - num('BILLING_GIFT_REVEAL_TTL_HOURS', 24) * HOUR;
+    const cutoff = next?.cutoff ?? now - num('BILLING_GIFT_REVEAL_TTL_HOURS', 24) * HOUR;
     // Scan ONLY unacked gift reveals (giftRevealPending=true) paid before the
     // cutoff, via a dedicated index (oldest paidAt first). The old by_status='paid'
     // scan cleared nothing once >PAGE paid self-orders predated the window; here
     // cleared rows drop giftRevealPending and leave the eq(true) index by
-    // construction, so the sweep always makes progress. (Review #5.) The only
-    // rows it passes over are bank-paid gifts nobody has opened yet, for two weeks.
-    const rows = await ctx.db
+    // construction. (Review #5.) Bank-paid gifts nobody has opened yet are passed
+    // over for two weeks, so the sweep pages on to the end of the range: however
+    // many of them are waiting, the gifts behind them are still cleared on time.
+    const {
+      page: rows,
+      isDone,
+      continueCursor,
+    } = await ctx.db
       .query('billingOrders')
       .withIndex('by_gift_reveal_pending_paid', (q) =>
         q.eq('giftRevealPending', true).lt('paidAt', cutoff),
       )
-      .take(limit ?? PAGE);
+      .paginate({ cursor: next?.cursor ?? null, numItems: limit ?? PAGE });
     let cleared = 0;
     for (const r of rows) {
       if (paidFromBank(r) && (r.paidAt ?? 0) >= now - BANK_GIFT_REVEAL_TTL_MS) continue;
@@ -292,6 +301,11 @@ export const clearStaleGiftReveals = internalMutation({
         updatedAt: Date.now(),
       });
     }
+    if (!isDone)
+      await ctx.scheduler.runAfter(0, internal.retention.clearStaleGiftReveals, {
+        ...(limit !== undefined ? { limit } : {}),
+        next: { cursor: continueCursor, cutoff },
+      });
     return { cleared };
   },
 });

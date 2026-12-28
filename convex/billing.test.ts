@@ -1998,6 +1998,40 @@ describe('bank payments (ACH) take days to clear', () => {
     expect((await clear()).cleared).toBe(1);
     expect(await codes()).toBeNull();
   });
+
+  test('bank gifts waiting to be read never hold up clearing the gifts behind them', async () => {
+    const t = convexTest(schema, modules);
+    const { userId, memberTierId } = await seedTiersAndUser(t);
+    const gift = async (ref: string, processor: 'stripe' | 'nowpayments', paidAt: number) => {
+      const id = await insertPendingOrder(t, userId, memberTierId, ref);
+      await t.run((ctx) =>
+        ctx.db.patch(id, {
+          processor,
+          kind: 'gift',
+          status: 'paid',
+          paidAt,
+          giftReveal: [ref],
+          giftRevealPending: true,
+        }),
+      );
+      return id;
+    };
+    const bank = [
+      await gift('bank-1', 'stripe', T0 + 5 * DAY),
+      await gift('bank-2', 'stripe', T0 + 5 * DAY + HOUR),
+    ];
+    const crypto = await gift('crypto', 'nowpayments', T0 + 6 * DAY);
+    const reveal = (id: Id<'billingOrders'>) =>
+      t.run(async (ctx) => (await ctx.db.get(id))!.giftReveal ?? null);
+    vi.useRealTimers();
+    vi.useFakeTimers();
+    vi.setSystemTime(T0 + 8 * DAY);
+    // A page of one: the first two pages hold only bank gifts.
+    await t.mutation(internal.retention.clearStaleGiftReveals, { limit: 1 });
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    expect(await reveal(crypto)).toBeNull();
+    for (const id of bank) expect(await reveal(id)).toHaveLength(1);
+  });
 });
 
 describe('billing.getOrderStatus scoping', () => {
