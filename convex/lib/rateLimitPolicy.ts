@@ -187,6 +187,9 @@ export const RATE_LIMIT_DEFAULTS = {
   // config.fetch/status.fetch because the same shared-exit/CGNAT populations
   // hit all three; a real user generates well under 20 route changes a minute.
   'telemetry.send': { max: 120, windowMs: MINUTE, enabled: true },
+  // The returning-member question (per IP; no session to count by). A member
+  // sends two in 90 days; many share one address behind carrier NAT.
+  'return-question.send': { max: 60, windowMs: HOUR, enabled: true },
   // The admin-uploaded home page image (per IP): browsers cache each version
   // for good, so a real visitor fetches it once; this bounds a reload loop
   // that would otherwise read the stored image on every request.

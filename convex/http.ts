@@ -64,6 +64,7 @@ import {
 import { detectedFromHeaders, sanitizeSubmitted } from './lib/issueTelemetry';
 import { DonationPlatformId, DonationSettingsPatch } from '../src/shared/contracts/configDonations';
 import { isReportIssueReason } from '../src/shared/contracts/issueReasons';
+import { isReturnCounted, isReturnQuestionLocale } from '../src/shared/contracts/returnQuestion';
 import { parseAccountDeleteRequest } from '../src/shared/contracts/accountDelete';
 import { ADMIN_TOKEN_MAX_DAYS, tokenNeedsExpiry } from '../src/shared/contracts/scopes';
 import { sha256Hex } from './lib/crypto';
@@ -622,6 +623,7 @@ async function throttlePublicGet(
     | 'readyz.fetch'
     | 'admin.auth-status.fetch'
     | 'telemetry.send'
+    | 'return-question.send'
     | 'site.image.fetch'
     | 'billing.coins.fetch',
   opts?: { unknownSubject?: boolean },
@@ -754,6 +756,30 @@ http.route({
             : null,
       });
     }
+    return json({ ok: true }, 202);
+  }),
+});
+
+// The returning-member question (docs/privacy.md §7c). Anonymous on purpose: it
+// resolves no member and reads no cookie, so an answer cannot be tied to an
+// account even by a later log line. Sealed (envelope.ts), so the CDN cannot read
+// it either. The answer is one of a fixed list; the body's other fields, if any,
+// are ignored. Always 202: whether the question is on is public config already.
+http.route({
+  path: '/api/v1/return-question',
+  method: 'POST',
+  handler: sealed(async (ctx, req) => {
+    const limited = await throttlePublicGet(ctx, req, 'return-question.send', {
+      unknownSubject: true,
+    });
+    if (limited) return limited;
+    const body = await readJson<{ value?: unknown; language?: unknown }>(req);
+    if (!isReturnCounted(body.value) || !isReturnQuestionLocale(body.language))
+      return errorJson('validation', 'unknown answer or language', 400);
+    await ctx.runMutation(internal.returnQuestion.record, {
+      value: body.value,
+      language: body.language,
+    });
     return json({ ok: true }, 202);
   }),
 });
@@ -4474,6 +4500,7 @@ http.route({
       collectAsn?: boolean;
       asnHeader?: string;
       retentionDays?: number;
+      returnQuestion?: boolean;
     }>(req);
     try {
       return json(
@@ -4487,12 +4514,24 @@ http.route({
           collectAsn: body.collectAsn !== false,
           asnHeader: typeof body.asnHeader === 'string' ? body.asnHeader : '',
           retentionDays: typeof body.retentionDays === 'number' ? body.retentionDays : 90,
+          ...(typeof body.returnQuestion === 'boolean'
+            ? { returnQuestion: body.returnQuestion }
+            : {}),
           actorAdminId: admin.adminUserId,
         }),
       );
     } catch (err) {
       return adminError(err);
     }
+  }),
+});
+
+http.route({
+  path: '/api/v1/admin/telemetry/return-question',
+  method: 'GET',
+  handler: httpAction(async (ctx, req) => {
+    if (!(await resolveAdmin(ctx, req, 'admin:audit:read'))) return ADMIN_UNAUTH();
+    return json(await ctx.runQuery(internal.returnQuestion.summary, {}));
   }),
 });
 

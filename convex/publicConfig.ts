@@ -40,6 +40,7 @@ import { resolveLocations } from './lib/locations';
 import { resolveReferralConfig } from './lib/referralConfig';
 import { resolveCensoredCountries } from './lib/censoredCountries';
 import { COUNTRY_QUESTION_KEY } from './lib/memberCountry';
+import { resolveDiagnosticsConfig } from './lib/issueTelemetry';
 import type { BackendId } from './lib/backendIds';
 
 export const get = query({
@@ -312,6 +313,9 @@ export const get = query({
       // (at sign-up and for a mirror): the switch AND a non-empty list. Only the
       // bit: the list itself and every answer stay behind the sealed routes.
       countryQuestion: settings[COUNTRY_QUESTION_KEY] === true && censored.codes.length > 0,
+      // Whether the account page may ask a returning member its one optional
+      // question (convex/returnQuestion.ts). The browser decides who is returning.
+      returnQuestion: (await resolveDiagnosticsConfig(ctx.db)).returnQuestion,
       // Referral-program knobs (enabled + the bonus-days numbers for the
       // signup/account copy). Non-secret; drives the referral surfaces.
       referrals: {

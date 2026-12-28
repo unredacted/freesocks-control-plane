@@ -64,6 +64,7 @@ export const ATTENTION_RANK = [
   'qualification_lapsed',
   'retest_needed',
   'block_simulated',
+  'transport_blocked',
   'fresh_name_blocked',
   'cdn_refused',
   'block_suspected',

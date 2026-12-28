@@ -1603,7 +1603,7 @@ describe('edgeRotations: the zone lock of a Cloudflare rule', () => {
 
 describe('edgeRotations: a new name blocked before anyone received it pauses, never cycles', () => {
   /** A detector replacement for IR whose new hostname the IR round finds blocked. */
-  async function blockedFreshName() {
+  async function blockedFreshName(over: { tryOne?: true } = {}) {
     vi.useFakeTimers();
     fakeL7();
     fakePanel();
@@ -1629,6 +1629,7 @@ describe('edgeRotations: a new name blocked before anyone received it pauses, ne
       trigger: 'detector',
       targetEdgeId: oldEdge,
       affectedCountries: ['IR'],
+      ...over,
     });
     let stamped = false;
     for (let i = 0; i < 300; i++) {
@@ -1662,6 +1663,15 @@ describe('edgeRotations: a new name blocked before anyone received it pauses, ne
     const r = (await t.query(internal.edgeRotations.get, { id: rotationId }))!;
     return { t, relayId, listenerId, oldEdge, r };
   }
+
+  test('the one address tried when every one is blocked: a front needs no country checks, and its pause explains the block', async () => {
+    const { t, relayId, r } = await blockedFreshName({ tryOne: true });
+    expect(r).toMatchObject({ phase: 'failed', outcome: 'replacement_blocked', tryOne: true });
+    // The CDN is paused, not the transport: another provider may still be tried.
+    expect(
+      (await t.query(internal.relays.get, { id: relayId }))!.autoReplaceHolds!.map((h) => h.code),
+    ).toEqual(['fresh_name_blocked']);
+  });
 
   test('the run fails, the address in use stays, and the transport is paused for that country', async () => {
     const { t, relayId, listenerId, oldEdge, r } = await blockedFreshName();

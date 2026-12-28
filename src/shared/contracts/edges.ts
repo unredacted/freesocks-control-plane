@@ -892,7 +892,8 @@ export const OriginAdmin = z.object({
    * Transports whose automatic replacement is held: until the operator resumes it
    * (`replacement_reblocked`: a replacement blocked again soon after going into use),
    * or, with `countries` and `until`, for those countries until then
-   * (`fresh_name_blocked`: a new name blocked there before anyone received it).
+   * (`fresh_name_blocked`: a new name blocked there before anyone received it;
+   * `transport_blocked`: every address in use blocked there, and a new one too).
    */
   autoReplaceHolds: z
     .array(

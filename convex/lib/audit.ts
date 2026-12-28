@@ -163,6 +163,7 @@ export const AUDIT_PAYLOAD_ALLOWLIST: Readonly<Record<string, readonly string[]>
     'collectAsn',
     'asnHeader',
     'retentionDays',
+    'returnQuestion',
   ],
   // Member opt-in passkeys: enroll / revoke (device label is a non-secret display
   // string; the credential id / public key are never logged). Login is audited as
@@ -577,6 +578,8 @@ export const AUDIT_PAYLOAD_ALLOWLIST: Readonly<Record<string, readonly string[]>
     'hours',
     'rotationId',
   ],
+  // Every address in use blocked alike, and a new one too: the transport waits a day.
+  'edge.transport_blocked': ['relaySlug', 'listenerKey', 'countries', 'code'],
   'edge.cdn_refused': ['relaySlug', 'listenerKey', 'countries', 'provider'],
   'edge.auto_replace_resumed': ['relaySlug', 'lifted'],
   // The system's `partial` rung moved (lib/edges/verifyRung.ts): the word only, never the address.

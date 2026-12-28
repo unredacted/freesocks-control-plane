@@ -473,6 +473,7 @@ function impact(row: OverviewRow): number {
     case 'edge_unreachable':
     case 'audience_pool_down':
     case 'block_suspected':
+    case 'transport_blocked':
       return 1;
     case 'auto_replace_held':
     case 'fleet_brake':

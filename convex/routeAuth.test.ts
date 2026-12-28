@@ -44,6 +44,8 @@ const PUBLIC_ROUTES: Record<string, string> = {
   'GET /install/node.sh': 'the node installer script, no secret in it, per-IP rate limited',
   'GET /api/v1/billing/coins': 'the public direct-checkout coin list (prices only, no user data)',
   'POST /api/v1/telemetry': 'anonymous pageview relay, allowlisted routes, per-IP rate limited',
+  'POST /api/v1/return-question':
+    'anonymous on purpose (no session read): a fixed answer added to a weekly total, sealed, per-IP rate limited',
   'GET /api/v1/hpke/keys': 'public HPKE keys',
   'GET /api/v1/e2ee/keys': 'public HPKE keys (alias)',
   'POST /api/v1/auth/account-login': 'the account number is the credential',

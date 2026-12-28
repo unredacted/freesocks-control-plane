@@ -285,6 +285,7 @@ export function outboundPolicy(
 }
 
 const SEAL_REQ: RoutePolicy = { request: 'seal', response: 'plain' };
+const SEAL_REQ_REQUIRED: RoutePolicy = { ...SEAL_REQ, required: true };
 const REVEAL: RoutePolicy = { request: 'plain', response: 'reveal' };
 /** Both legs: the request carries operator input (credentials, addresses, handles)
  *  AND the response carries live infrastructure data. The response ephemeral rides
@@ -337,6 +338,9 @@ export const SEALED_ROUTES: Record<string, RoutePolicy> = {
   // The response carries the subscription URL; the location code is public.
   'POST /api/v1/account/switch-location': REVEAL,
   'POST /api/v1/account/report-issue': { ...SEAL_REQ, requireSealWith: ['telemetry'] },
+  // The returning-member question: sent with no session, and never readable by the
+  // CDN, which sees who is asking for the page (docs/privacy.md §7c).
+  'POST /api/v1/return-question': SEAL_REQ_REQUIRED,
   'POST /api/v1/account/account-id/rotate': REVEAL,
   // The raw proxy config (server addresses, UUIDs, the Reality material) for the
   // privacy copy path — the whole point of that route is to never cross the CDN

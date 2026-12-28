@@ -3,6 +3,7 @@
   import TelemetryTimeChart from './TelemetryTimeChart.svelte';
   import TelemetryDimensionChart from './TelemetryDimensionChart.svelte';
   import AdminRangePicker from './AdminRangePicker.svelte';
+  import ReturnQuestionCard from './ReturnQuestionCard.svelte';
   // Cascade-layer order for LayerChart's component styles (redundant under
   // Tailwind, harmless; ships with the lazy admin chunk only).
   import 'layerchart/core.css';
@@ -60,6 +61,7 @@
     collectAsn: true,
     asnHeader: 'x-client-asn',
     retentionDays: 90,
+    returnQuestion: false,
   });
   let seeded = $state(false);
   $effect(() => {
@@ -299,6 +301,8 @@
       </CardContent>
     </Card>
 
+    <ReturnQuestionCard on={cfg.data?.returnQuestion ?? null} />
+
     <!-- Raw events -->
     <Card>
       <CardHeader>
@@ -487,6 +491,20 @@
             />
           </div>
         </div>
+        <label class="flex items-start gap-3">
+          <Checkbox
+            class="mt-0.5"
+            checked={draft.returnQuestion}
+            onCheckedChange={(v) => (draft = { ...draft, returnQuestion: v === true })}
+          />
+          <span>
+            Ask returning members one question
+            <span class="text-muted-foreground block text-xs">
+              On the account page, for a key unused for two weeks: why they stopped. Optional, once
+              in 90 days per browser. Only weekly totals are kept, for 12 months.
+            </span>
+          </span>
+        </label>
         <div class="flex justify-end">
           {#if !seeded}
             <span class="me-3 self-center text-xs text-muted-foreground">

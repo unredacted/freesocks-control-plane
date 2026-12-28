@@ -143,6 +143,9 @@ export const AccountResponse = z.object({
        *  nothing): no app can connect with it, and another connection mode is
        *  the way out. Optional for rolling-deploy compat. */
       noServers: z.boolean().optional().default(false),
+      /** When this key was issued. Absent from an older server: the
+       *  returning-member question then never shows. */
+      issuedAt: z.string().optional(),
       /** An app that fetched this key's link was sent the app notice lately
        *  (a config whose only entries say the app can't connect): the kind of
        *  app (the format it reads) and when. Null when none was within the

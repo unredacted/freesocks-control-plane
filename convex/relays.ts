@@ -31,6 +31,7 @@ import {
   resolveEdgeConfig,
   type EdgeConfig,
 } from './lib/edgeConfig';
+import { holdShown } from './lib/edges/autoReplaceHolds';
 import { capabilitiesOf } from './lib/backends/capabilities';
 import {
   isPublicIpLiteral,
@@ -493,9 +494,10 @@ export function mapRelayAdmin(
     standbyPerListener: policy.standbyPerListener,
     bindingDeferred: r.bindingDeferred ?? false,
     setupOwned: r.setupOwned ?? false,
-    // An ended fresh-name hold is not shown (the next write drops it).
+    // An ended pause is not shown (the next write drops it), a blocked transport's
+    // a little longer: its next try is under way.
     autoReplaceHolds: (r.autoReplaceHolds ?? [])
-      .filter((h) => h.until === undefined || h.until > Date.now())
+      .filter((h) => holdShown(h, Date.now()))
       .map((h) => ({
         listenerId: h.listenerId as string,
         code: h.code,

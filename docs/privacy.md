@@ -264,7 +264,8 @@ Rate-limited per account (`account.delete`).
    session and member token is deleted, and every key's FCP link (`subToken`) is cleared, so
    the fronted subscription route stops serving it. This browser's cookie is cleared in the
    same response; the page then forgets what it kept for the account (the PoP session key,
-   the chosen connection mode, a stored referral code). Language and theme stay: they belong
+   the chosen connection mode, a stored referral code, the day of the returning-member
+   question). Language and theme stay: they belong
    to the device.
 2. Every key that is not deleted yet (the current one, and any old one still in its 24 h
    grace) goes through the same teardown as a replaced key: the backend user FIRST, then its
@@ -303,6 +304,7 @@ Rate-limited per account (`account.delete`).
 | `edgeTrust`, `edgeExposures` (keyed by the account's mark)                                                                             | Deleted (exposures a page at a time by their own scheduled job).                                                                                                                                                                                                                                                                                                              |
 | `relayReportMarks` (the account's report dedupe mark)                                                                                  | Deleted.                                                                                                                                                                                                                                                                                                                                                                      |
 | `issueReports`                                                                                                                         | Untouched: reports are unlinked from the account when they are written (section 7).                                                                                                                                                                                                                                                                                           |
+| `returnAnswers`                                                                                                                        | Untouched: weekly totals only, nothing per account (section 7c).                                                                                                                                                                                                                                                                                                              |
 | `revocationWatches`                                                                                                                    | Left to their own sweep: a watch holds the backend user id only, and is how an open Hysteria connection on a deleted key gets cut.                                                                                                                                                                                                                                            |
 | `rateLimits` rows for the account                                                                                                      | Left to expire: counters, at most a day long, swept daily.                                                                                                                                                                                                                                                                                                                    |
 | Counters (`stats:userCounts`, `stats:sessionCounts`, `stats:nodeKeys`, `stats:countryKeys`, mirror copy counts, the free-users figure) | Moved with the rows they count; the public free-users figure is recounted right after.                                                                                                                                                                                                                                                                                        |
@@ -1007,6 +1009,46 @@ The Telegram bot sells gift codes only (`docs/billing.md` § "Telegram gift shop
 - **Codes are linked to nothing:** a bot order's codes carry no buyer and no order
   id, so redeeming one does not tie the redeeming account to a Telegram account.
 - The bot never asks for an account number.
+
+## 7c. The question for returning members (off by default)
+
+One optional question on the account page, right under the key, for a member back
+on a key they have not used for two weeks: what was the main reason? Seven fixed
+answers, no free text (`src/shared/contracts/returnQuestion.ts`). The switch is
+Admin → Telemetry → "Ask returning members one question".
+
+- **Who is asked is decided in the browser**, from the daily usage the page
+  already loads for the member's own graph and the key's issue date. The server
+  is never told that this member was found to be returning. When usage cannot be
+  read, nobody is asked.
+- **What is stored:** running totals only (`returnAnswers`): one row per week (its
+  Monday, UTC) and page language, with a count per answer and how often the card
+  was shown and skipped. All of a week's counts share one row on purpose: the
+  database stamps a row with its creation time, so a row per answer would record
+  the moment a rare answer was given. There is no row per person, and never an account, key, support ID, IP, country, network, app or connection
+  mode. Country is left out on purpose: a small country in a quiet week could
+  point at one person.
+- **How it is sent:** a request with no cookie and no session signature (the
+  pageview beacon's rule, section 6), to a route that resolves no member. It is
+  always sealed, so the CDN cannot read the answer, and an unsealed one is
+  refused. A build that cannot seal never shows the card. Neither the answer nor
+  the fact of answering is audited.
+- **The repeat limit** is the usual ephemeral per-IP counter (section 1), in its
+  own table, with no answer in it.
+- **In the browser:** the day the card was last shown (`fs_return_asked`), so it
+  rests for 90 days whether answered or not. Not the answer. Removed when the
+  account is deleted.
+- **Kept** for 12 months, then deleted by the daily issue-telemetry sweep. The
+  admin card shows counts under 5 as "fewer than 5" and leaves them out of its
+  total and shares, so they can't be worked out from the other figures.
+
+Two limits. With no session read, anyone can send a false answer, so the totals
+are a hint and a sudden jump deserves suspicion. And the database keeps its own
+change history for two days by default (`DOCUMENT_RETENTION_DELAY`), which shows when a total went up, though not who raised it.
+
+The card shows only in languages listed in `RETURN_QUESTION_LOCALES`. A language
+joins the list once a native speaker has written all of its text; a test fails a
+listed language with a gap.
 
 ## 8. Edges: reachability probes and report attribution
 
