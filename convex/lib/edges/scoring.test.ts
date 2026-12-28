@@ -817,6 +817,28 @@ describe('autoRotateDecision', () => {
       });
     });
 
+    test("members' reports from elsewhere neither open a try nor pass the country-wide guard", () => {
+      const reported = both(['IR'], {
+        window: { ...loud, byEdge: { e1: { count: 6, countries: { IR: 5, DE: 1 } } } },
+        usersOnline: 0,
+      });
+      expect(decide({ evaluation: reported, transport: transport() })).toEqual({
+        ...tryE1,
+        source: 'reports',
+      });
+      expect(decide({ evaluation: reported, transport: transport({ guarded: ['IR'] }) })).toEqual({
+        veto: 'country_wide',
+      });
+      // Held in the country the probes agree on: a report from another checked one is not enough.
+      const other = both(['IR'], {
+        window: { ...loud, byEdge: { e1: { count: 6, countries: { IR: 5, RU: 1 } } } },
+        usersOnline: 0,
+      });
+      expect(
+        decide({ evaluation: other, transport: transport({ blockedIn: { l1: ['IR'] } }) }),
+      ).toEqual({ veto: 'protocol_level_block' });
+    });
+
     test('no way to test it from there: none is made', () => {
       expect(decide({ evaluation: both(), transport: transport({ testable: [] }) })).toEqual({
         veto: 'protocol_level_untested',

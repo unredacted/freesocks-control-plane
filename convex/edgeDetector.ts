@@ -62,6 +62,8 @@ import {
 import type { Verdict } from './lib/edges/probes/verdict';
 import { lanesOn } from './lib/edges/lanes';
 import { transportBlockedIn } from './lib/edges/autoReplaceHolds';
+import { listenerLayers } from './lib/edges/layers';
+import { websocketNodeOf } from './lib/edges/websocketNode';
 import { canonicalJson } from './lib/backend/digest';
 import { stampEvaluation } from './lib/edges/evalStamps';
 import { frontCheckSaysNodeDown } from './lib/edges/originThroughFront';
@@ -380,9 +382,10 @@ async function steeringInputFor(
 /**
  * What tells a blocked transport from blocked addresses (docs/edges.md § "When
  * every address in use is blocked"): where a new address was just blocked too,
- * and which targets' new address could be tested from the affected countries. A
- * load balancer's needs the checks from each country; a CDN front's own gate
- * asks the probes.
+ * and which targets could get a new address that can be tested from the affected
+ * countries. A new load balancer needs the checks from each country; a CDN
+ * front's own gate asks the probes, so without those checks only a transport a
+ * CDN can front qualifies (the start then looks for one: `edgeRotations`).
  */
 async function transportInputOf(
   ctx: QueryCtx,
@@ -392,6 +395,20 @@ async function transportInputOf(
   steering: SteeringInput | null,
   now: number,
 ): Promise<TransportBlockInput> {
+  const testable: string[] = [];
+  if (cfg.probe.enabled && published.length > 1) {
+    const websocketNode = cfg.country.enabled
+      ? false
+      : await websocketNodeOf(ctx.db, origin.origin);
+    for (const e of published) {
+      const listener = cfg.country.enabled ? null : await ctx.db.get(e.listenerId);
+      if (
+        cfg.country.enabled ||
+        (listener && listenerLayers(listener, { websocketNode }).layers.includes('l7'))
+      )
+        testable.push(e._id);
+    }
+  }
   return {
     listenerOf: Object.fromEntries(published.map((e) => [e._id, e.listenerId])),
     blockedIn: transportBlockedIn(origin.autoReplaceHolds, now),
@@ -399,9 +416,7 @@ async function transportInputOf(
     guarded:
       steering?.held ??
       (published.length > 1 ? await heldCountries(ctx.db, cfg.probe.countries, now) : []),
-    testable: published
-      .filter((e) => cfg.probe.enabled && (cfg.country.enabled || e.layer === 'l7'))
-      .map((e) => e._id),
+    testable,
   };
 }
 

@@ -218,6 +218,7 @@ import { noteBlockedIn } from './edgeTrust';
 import {
   CDN_REFUSED,
   TRANSPORT_BLOCKED,
+  TRANSPORT_BLOCKED_HOLD_MS,
   countriesOfDetail,
   holdFor,
   holdLive,
@@ -560,6 +561,24 @@ export function reblockedSoon(
   return now - since < cfg.replacement.reblockHours * 3_600_000;
 }
 
+/**
+ * The same guard for the one new address tried (`tryOne`): its wait is a day and
+ * ends by itself, so a longer `reblockHours` must not renew it past that.
+ */
+function reblockedSoonFor(
+  start: { tryOne?: boolean },
+  edge: Pick<Edge, 'replacementOf' | 'publishedAt'>,
+  cfg: { replacement: Pick<EdgeConfig['replacement'], 'reblockHours'> },
+  now: number,
+): boolean {
+  if (!start.tryOne) return reblockedSoon(edge, cfg, now);
+  const reblockHours = Math.min(
+    cfg.replacement.reblockHours,
+    TRANSPORT_BLOCKED_HOLD_MS / 3_600_000,
+  );
+  return reblockedSoon(edge, { replacement: { reblockHours } }, now);
+}
+
 /** The client gate's own progress on the run (attempts, clock, last code). */
 export const recordClientGate = internalMutation({
   args: {
@@ -625,7 +644,7 @@ export const holdAutoReplace = internalMutation({
     if (
       ifReblocked &&
       (edge.publication !== 'published' ||
-        !reblockedSoon(edge, await resolveEdgeConfig(ctx.db), now))
+        !reblockedSoonFor({ tryOne }, edge, await resolveEdgeConfig(ctx.db), now))
     )
       return { held: false };
     if (tryOne && affectedCountries?.length) {
@@ -1486,7 +1505,7 @@ export async function collectStartBlockers(
           'edge.transport_blocked',
           `A new address of this transport was just blocked in ${[...new Set(affected)].sort().join(', ')} too; one is tried again when the wait ends`,
         );
-      else if (!openLane && reblockedSoon(targetEdge, cfg, now))
+      else if (!openLane && reblockedSoonFor(a, targetEdge, cfg, now))
         push(
           'edge.replacement_reblocked',
           'This address replaced a blocked one and looks blocked again already',
@@ -1534,6 +1553,23 @@ export async function collectStartBlockers(
       }
     }
     if (targetEdge) listenerId = targetEdge.listenerId;
+    // The one new address tried must be tested from the affected countries. A
+    // load balancer cannot be without the checks from each country, so the
+    // selection offers none then: with no CDN front to try, nothing is started.
+    if (targetEdge && a.tryOne && !countryTestsOn(cfg)) {
+      const sel = await selectionContext(
+        ctx,
+        { ...a, listenerId: targetEdge.listenerId, requestedOptions: undefined },
+        origin,
+        targetEdge,
+        cfg,
+      );
+      if (!sel.standbyId && !sel.account)
+        push(
+          'edge.protocol_level_untested',
+          'No new address could be tested from the affected countries; turn on the checks from each country',
+        );
+    }
     // Replacing an L4 edge switches to an already-tested spare, unless FCP's
     // own client check can prove the replacement (below): otherwise a freshly
     // provisioned L4 candidate could never pass the publication gate (an L4
@@ -1840,6 +1876,11 @@ async function verifiedSpareFor(
     if ((await checkPublishable(ctx, e, cfg.requireProviderHealth)).ok) return true;
   }
   return false;
+}
+
+/** Whether a new load balancer address can be tested from each checked country (`countryGate`). */
+function countryTestsOn(cfg: EdgeConfig): boolean {
+  return cfg.country.enabled && cfg.probe.enabled;
 }
 
 /**
@@ -4194,7 +4235,10 @@ export async function selectionContext(
   // A load balancer forwards to the origin address, an IP: a private one (the
   // management address of a node FCP does not manage) is out of its reach and
   // a name is none, so none is created, named or reused for it, whoever asks.
-  const l4Problem = l4OriginProblem(origin.originAddress);
+  // Nor is one the address tried (`tryOne`) while it could not be tested first.
+  const l4Problem =
+    l4OriginProblem(origin.originAddress) ??
+    (rotation.tryOne && !countryTestsOn(cfg) ? 'untested' : null);
   const fitsApproval = async (
     accountId: string | null,
     locationId: string | null,

@@ -1396,7 +1396,36 @@ describe('every address in use is blocked in the same country', () => {
     await blockBoth(s);
     expect((await detect(s.t)).rotated).toBe(0);
     expect((await relay(s.t, s.relayId)).suspicion?.veto).toBe('protocol_level_untested');
+    // Nor by a start of its own: a load balancer (new, or a spare) is never the one tried.
+    await untestedSpare(s.t, s.relayId, s.listenerId);
+    await expect(
+      s.t.mutation(internal.edgeRotations.start, {
+        relayId: s.relayId,
+        kind: 'replace',
+        trigger: 'detector',
+        targetEdgeId: s.oldEdgeId,
+        affectedCountries: ['IR'],
+        tryOne: true,
+      }),
+    ).rejects.toThrow(/protocol_level_untested/);
   });
+
+  test('a longer re-block window never renews the wait past its day', async () => {
+    const s = await two();
+    await s.t.run(async (ctx) => {
+      await upsertSettingRow(ctx, 'edge.replacement.reblockHours', '168');
+      await ctx.db.patch(s.oldEdgeId, {
+        publishedAt: Date.now(),
+        replacementOf: { edgeId: s.oldEdgeId, at: Date.now(), trigger: 'detector' },
+      });
+    });
+    await blockBoth(s);
+    expect((await detect(s.t)).rotated).toBe(0);
+    const until = (await relay(s.t, s.relayId)).autoReplaceHolds![0]!.until!;
+    vi.setSystemTime(until + 1_000);
+    await healthy(s.t);
+    expect(await tryOne(s, 'ok')).toMatchObject({ phase: 'done', outcome: 'published' });
+  }, 60_000);
 
   test('a spare already known blocked there is not the one tried', async () => {
     const s = await two();

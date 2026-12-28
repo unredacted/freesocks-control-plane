@@ -504,7 +504,7 @@ export interface TransportBlockInput {
   checked: string[];
   /** Checked countries where the country-wide guard holds new blocks. */
   guarded: string[];
-  /** The published edges whose new address could be tested from the affected countries. */
+  /** The published edges a new address that can be tested from the affected countries could replace. */
   testable: string[];
 }
 
@@ -609,8 +609,18 @@ export function autoRotateDecision(args: {
   let candidates = t ? up.flatMap((e) => withoutBlockedTransport(e, t) ?? []) : up;
   if (candidates.length === 0) return { veto: 'protocol_level_block' };
   if (alike && t) {
-    if (candidates.every((e) => e.countries.every((c) => t.guarded.includes(c))))
-      return { veto: 'country_wide' };
+    // A try answers to the countries the PROBES agree on: a member's report
+    // from another one never opens it, nor gets it past the country-wide guard.
+    const probed = new Map(
+      candidates.filter((e) => e.source === 'probes').map((e) => [e.edgeId, e.countries]),
+    );
+    candidates = candidates.flatMap((e) => {
+      const countries = probed.get(e.edgeId);
+      return countries ? [{ ...e, countries }] : [];
+    });
+    if (candidates.length === 0) return { veto: 'protocol_level_block' };
+    candidates = candidates.filter((e) => e.countries.some((c) => !t.guarded.includes(c)));
+    if (candidates.length === 0) return { veto: 'country_wide' };
     candidates = candidates.filter((e) => t.testable.includes(e.edgeId));
     if (candidates.length === 0) return { veto: 'protocol_level_untested' };
   }
@@ -671,14 +681,12 @@ export function autoRotateDecision(args: {
   if (idx === 0 && !origin.hostManaged) return { veto: 'hosts_unmanaged' };
   if (!t || (!alike && !t.blockedIn[t.listenerOf[chosen.edgeId] ?? '']?.length))
     return { edgeId: chosen.edgeId, source: chosen.source };
-  // A try answers to the countries the probes agree on; a replacement on a held
-  // transport to those the hold does not explain.
+  // A replacement on a held transport answers to what the hold does not explain.
   const mine = candidates.filter((c) => c.edgeId === chosen.edgeId);
-  const probed = alike ? mine.filter((c) => c.source === 'probes') : mine;
   return {
     edgeId: chosen.edgeId,
     source: chosen.source,
-    countries: [...new Set((probed.length > 0 ? probed : mine).flatMap((c) => c.countries))],
+    countries: [...new Set(mine.flatMap((c) => c.countries))],
     ...(alike ? { tryOne: true as const } : {}),
   };
 }

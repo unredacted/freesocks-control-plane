@@ -1139,13 +1139,15 @@ FCP makes ONE new address and lets it answer (`tryOne` on the decision and on th
 - **The try** is an ordinary detector replacement of one of the blocked addresses, so the origin's
   Auto rotate, the daily caps, the cooldown, the fleet brake, the country-wide guard and every
   outage check hold it as they hold any other, and only one replacement runs on a node at a time.
-  There is no setting of its own. Every address in use keeps serving until the new one has passed.
-- **It must be shown to work.** The new address goes to members only once its first round proves it
-  in a country it answers to and finds it blocked in none of them (`countryGate`; a CDN front's own
-  gate already asks this). The wait is `edge.country.preUseWaitMinutes`, at least 15 minutes.
-  A load balancer can only be tested with `edge.country.enabled` on: with it off nothing is made
-  (veto `protocol_level_untested`). A tested spare may be the address tried, unless it is already
-  known blocked there.
+  It answers only to the countries the probes agree on: members' reports from elsewhere neither
+  open one nor get it past the country-wide guard. There is no setting of its own. Every address
+  in use keeps serving until the new one has passed.
+- **It must be shown to work.** The new address goes to members only once its first round proves
+  it in a country it answers to and finds it blocked in none of them (`countryGate`; a CDN front's
+  own gate already asks this). The wait is `edge.country.preUseWaitMinutes`, at least 15 minutes.
+  A load balancer can only be tested with `edge.country.enabled` on: with it off the selection
+  offers only a CDN front, and where there is none nothing is made (`protocol_level_untested`). A
+  tested spare may be the address tried, unless it is already known blocked there.
 - **It works:** the addresses are what is blocked. The new one goes out, and the others are then
   replaced one by one under the ordinary rules (`edge.country.minWorking`).
 - **It is blocked there too** (`replacement_blocked`): the transport itself is probably blocked.
@@ -1163,7 +1165,8 @@ FCP makes ONE new address and lets it answer (`tryOne` on the decision and on th
   `qualification_inconclusive`, publishes nothing and holds nothing, and the origin's cooldown
   spaces the next try within the daily cap.
 - **Blocked again soon.** If the target of a try was itself put in use by a replacement within
-  `edge.replacement.reblockHours`, the transport waits the same 24 hours (`reblocked` in the audit)
+  `edge.replacement.reblockHours` (counted as 24 at most here, so the wait always ends), the
+  transport waits the same 24 hours (`reblocked` in the audit)
   instead of being held for the operator: with every address blocked at once there is nothing for
   them to choose.
 - **Resuming** automatic replacement (`POST relays/{id}/auto-replace/resume`) ends the wait early.
