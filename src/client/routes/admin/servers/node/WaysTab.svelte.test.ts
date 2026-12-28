@@ -22,6 +22,7 @@ const data = vi.hoisted(() => ({
   provision: vi.fn(),
   publish: vi.fn(),
   items: [] as unknown[],
+  holds: [] as unknown[],
   spares: [] as unknown[],
   rotations: [] as unknown[],
   countries: undefined as unknown,
@@ -50,7 +51,7 @@ vi.mock('@client/lib/edgesApi', async (importOriginal) => ({
       maxRotationsPerDay: 3,
       bindingDeferred: data.delivery === 'direct',
       autoRotate: true,
-      autoReplaceHolds: [],
+      autoReplaceHolds: data.holds,
       publishedEdgeIds: [],
       desiredPublished: 2,
       wantedPublished: 2,
@@ -525,6 +526,25 @@ describe('Ways in', () => {
     data.rotations = [{ kind: 'replace', terminal: false, targetEdgeId: 'e1' }];
     await mount();
     expect(tableRow('192.0.2.1')!.textContent).toContain('Replacing');
+  });
+
+  test('a connection type that looks blocked says where, when the next try is, and nothing to resume', async () => {
+    const hold = (until: number) => ({
+      listenerId: 'l1',
+      code: 'transport_blocked',
+      at: new Date(Date.now() - 3_600_000).toISOString(),
+      countries: ['IR'],
+      until: new Date(until).toISOString(),
+    });
+    data.holds = [hold(Date.now() + 3_600_000)];
+    let text = await mount();
+    expect(text).toContain('Connection type looks blocked');
+    expect(text).toContain('blocked in IR. A new address is tried after');
+    expect(text).not.toContain('Automatic replacement is held');
+    expect(text).not.toContain('New hostname blocked');
+    data.holds = [hold(Date.now() - 60_000)];
+    text = await mount();
+    expect(text).toContain('A new address is being tried.');
   });
 
   test('the diagram draws each country to each address in use, coloured by what it sees', async () => {

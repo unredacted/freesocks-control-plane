@@ -153,6 +153,8 @@ export const PREFLIGHT_BLOCKER_CODES = [
   // or paused for some countries (a new name was blocked there before use), or
   // the CDN refused outright there (its reference site fails too)
   'auto_replace_held',
+  // every address in use blocked alike, and a new one was blocked too: it waits a day
+  'transport_blocked',
   'replacement_reblocked',
   'fresh_name_blocked',
   'cdn_refused',
@@ -414,6 +416,9 @@ export const ATTENTION_KINDS = [
   // A country's default picks wait on a node (docs/edges.md "A country's default picks"):
   // it needs the rendezvous walk, ordering by country, room in its pool or for more locations first.
   'country_defaults_waiting',
+  // Every address in use is blocked in some countries and a new one was blocked there too
+  // (docs/edges.md "When every address in use is blocked"): one is tried again a day later.
+  'transport_blocked',
 ] as const;
 export type AttentionKind = (typeof ATTENTION_KINDS)[number];
 

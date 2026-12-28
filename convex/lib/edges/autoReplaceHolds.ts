@@ -23,6 +23,13 @@
  *    holds nothing by itself (the start re-checks the reference sites each
  *    pass); it is what the node page and the attention list show, renewed
  *    each refused pass and gone soon after the refusals stop.
+ *  - a TRANSPORT-BLOCKED hold (`countries`, `until`; code `transport_blocked`):
+ *    every address in use was blocked in the same countries, FCP tried one new
+ *    address, and it was blocked there too before anyone received it (or was
+ *    blocked again soon after going into use). The transport itself is probably
+ *    blocked there, so evidence from those countries replaces nothing on this
+ *    transport until `until`; then the detector tries one new address again.
+ *    It never needs the operator.
  *
  * Pure: the mutations in convex/edgeRotations.ts read and write the array.
  */
@@ -40,10 +47,79 @@ export type AutoReplaceHold = {
 
 export const FRESH_NAME_BLOCKED = 'fresh_name_blocked';
 export const CDN_REFUSED = 'cdn_refused';
+export const TRANSPORT_BLOCKED = 'transport_blocked';
+
+const HOUR = 3_600_000;
+/** How long a transport found blocked waits before one new address is tried again. */
+export const TRANSPORT_BLOCKED_HOLD_MS = 24 * HOUR;
+/**
+ * An ended transport-blocked hold is still shown (and alerted on) this long:
+ * the next try runs meanwhile, and a daily "resolved" and "blocked again"
+ * would say nothing new.
+ */
+export const TRANSPORT_BLOCKED_SHOWN_MS = 3 * HOUR;
 
 /** A hold still in force: a fresh-name hold ends at `until`; a whole-transport one never does. */
 export function holdLive(h: Pick<AutoReplaceHold, 'until'>, now: number): boolean {
   return h.until === undefined || h.until > now;
+}
+
+/** A hold the node page and the attention list show: one in force, or a transport's next try under way. */
+export function holdShown(h: Pick<AutoReplaceHold, 'code' | 'until'>, now: number): boolean {
+  return holdLive(h, h.code === TRANSPORT_BLOCKED ? now - TRANSPORT_BLOCKED_SHOWN_MS : now);
+}
+
+/** The countries where each transport is held as blocked itself, by listener. */
+export function transportBlockedIn(
+  holds: readonly AutoReplaceHold[] | undefined,
+  now: number,
+): Record<string, string[]> {
+  const out: Record<string, string[]> = {};
+  for (const h of holds ?? [])
+    if (h.code === TRANSPORT_BLOCKED && holdLive(h, now))
+      out[h.listenerId] = [...new Set([...(out[h.listenerId] ?? []), ...(h.countries ?? [])])];
+  return out;
+}
+
+/**
+ * The holds with a transport-blocked one for `listenerId` added or widened: one
+ * row per transport. While one is in force a further country joins it and its
+ * end stays, so a country found blocked later never puts off another's next
+ * try. The first time is kept while the row is still shown.
+ */
+export function withTransportBlockedHold<H extends AutoReplaceHold>(
+  holds: readonly H[] | undefined,
+  add: { listenerId: string; countries: readonly string[]; edgeId?: string; at: number },
+): AutoReplaceHold[] {
+  const kept: AutoReplaceHold[] = (holds ?? []).filter((h) => holdShown(h, add.at));
+  const mine = (h: AutoReplaceHold) =>
+    h.listenerId === add.listenerId && h.code === TRANSPORT_BLOCKED;
+  const prev = kept.find(mine);
+  const live = prev && holdLive(prev, add.at) ? prev : null;
+  return [
+    ...kept.filter((h) => !mine(h)),
+    {
+      listenerId: add.listenerId,
+      code: TRANSPORT_BLOCKED,
+      at: prev?.at ?? add.at,
+      ...(add.edgeId ? { edgeId: add.edgeId } : {}),
+      countries: [...new Set([...(live?.countries ?? []), ...add.countries])].sort(),
+      until: live?.until ?? add.at + TRANSPORT_BLOCKED_HOLD_MS,
+    },
+  ];
+}
+
+/** The holds once a new address of `listenerId` works in `countries`: the transport is not blocked there. */
+export function withoutTransportBlocked<H extends AutoReplaceHold>(
+  holds: readonly H[] | undefined,
+  listenerId: string,
+  countries: readonly string[],
+): H[] {
+  return (holds ?? []).flatMap((h) => {
+    if (h.code !== TRANSPORT_BLOCKED || h.listenerId !== listenerId) return [h];
+    const left = (h.countries ?? []).filter((c) => !countries.includes(c));
+    return left.length > 0 ? [{ ...h, countries: left }] : [];
+  });
 }
 
 /** A hold that covers the whole transport (any country, any trigger reason). */
@@ -105,7 +181,7 @@ export function withFreshNameHold<H extends AutoReplaceHold>(
     until: number;
   },
 ): AutoReplaceHold[] {
-  const kept: AutoReplaceHold[] = (holds ?? []).filter((h) => holdLive(h, add.at));
+  const kept: AutoReplaceHold[] = (holds ?? []).filter((h) => holdShown(h, add.at));
   const i = kept.findIndex(
     (h) =>
       h.listenerId === add.listenerId &&
@@ -152,7 +228,7 @@ export function withCdnRefusedNote<H extends AutoReplaceHold>(
     until: number;
   },
 ): AutoReplaceHold[] {
-  const kept: AutoReplaceHold[] = (holds ?? []).filter((h) => holdLive(h, add.at));
+  const kept: AutoReplaceHold[] = (holds ?? []).filter((h) => holdShown(h, add.at));
   const same = (h: AutoReplaceHold) =>
     h.listenerId === add.listenerId && h.code === CDN_REFUSED && h.provider === add.provider;
   const prev = kept.find(same);

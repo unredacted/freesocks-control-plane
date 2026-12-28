@@ -212,16 +212,22 @@ import { clientCheckFailedNow, clientCheckReadiness, runClientCheck } from './ed
 import { assignedPicksOf, locationAssigned } from './lib/edges/assignedLocation';
 import { replacementPlacement, replacementPolicyOf } from './lib/edges/replacementHolders';
 import { isOpenLaneReplace, laneForPublish, openBudgetLeft, openReplacesToday } from './edgeLanes';
+import { liveCountryState } from './lib/edges/country/group';
 import { edgeLaneOf } from './lib/edges/lanes';
 import { noteBlockedIn } from './edgeTrust';
 import {
   CDN_REFUSED,
+  TRANSPORT_BLOCKED,
   countriesOfDetail,
   holdFor,
   holdLive,
+  holdShown,
   isWholeTransportHold,
+  transportBlockedIn,
   withCdnRefusedNote,
   withFreshNameHold,
+  withTransportBlockedHold,
+  withoutTransportBlocked,
 } from './lib/edges/autoReplaceHolds';
 import { cdnRefusedCountries } from './lib/edges/referenceSites';
 import { domainBlockedInAll, zoneBaseDomainOf } from './lib/edges/probes/baseDomain';
@@ -597,14 +603,17 @@ export const holdAutoReplace = internalMutation({
     // The countries the refused start answered to: a fresh-name hold that
     // covers them already explains a re-block there (no second hold).
     affectedCountries: v.optional(v.array(v.string())),
+    // Every address in use is blocked alike: a quick re-block then points at
+    // the transport, so it waits a day by itself instead of for the operator.
+    tryOne: v.optional(v.literal(true)),
   },
-  handler: async (ctx, { relayId, edgeId, code, ifReblocked, affectedCountries }) => {
+  handler: async (ctx, { relayId, edgeId, code, ifReblocked, affectedCountries, tryOne }) => {
     const origin = await ctx.db.get(relayId);
     const edge = await ctx.db.get(edgeId);
     if (!origin || !edge || edge.relayId !== relayId) return { held: false };
     const now = Date.now();
     // Expired fresh-name holds are dropped as the array is written again.
-    const holds = (origin.autoReplaceHolds ?? []).filter((h) => holdLive(h, now));
+    const holds = (origin.autoReplaceHolds ?? []).filter((h) => holdShown(h, now));
     // Only a whole-transport hold already covers this; a fresh-name one holds
     // some countries for a while and is kept beside it.
     if (holds.some((h) => h.listenerId === edge.listenerId && isWholeTransportHold(h)))
@@ -619,6 +628,10 @@ export const holdAutoReplace = internalMutation({
         !reblockedSoon(edge, await resolveEdgeConfig(ctx.db), now))
     )
       return { held: false };
+    if (tryOne && affectedCountries?.length) {
+      await holdBlockedTransport(ctx, origin, edge, affectedCountries, 'reblocked', now);
+      return { held: true };
+    }
     await ctx.db.patch(relayId, {
       autoReplaceHolds: [...holds, { listenerId: edge.listenerId, code, at: now, edgeId }],
       updatedAt: now,
@@ -812,6 +825,91 @@ export const noteCdnRefused = internalMutation({
 });
 
 /**
+ * Every address in use is blocked alike and a new one was too: the transport
+ * itself is probably blocked in `countries`, so evidence from there replaces
+ * nothing on it for a day, then one new address is tried again
+ * (lib/edges/autoReplaceHolds.ts). The addresses in use are left as they are.
+ */
+async function holdBlockedTransport(
+  ctx: MutationCtx,
+  origin: Origin,
+  target: Edge,
+  countries: readonly string[],
+  why: 'blocked_before_use' | 'reblocked',
+  now: number,
+): Promise<void> {
+  await ctx.db.patch(origin._id, {
+    autoReplaceHolds: withTransportBlockedHold(origin.autoReplaceHolds, {
+      listenerId: target.listenerId,
+      countries,
+      edgeId: target._id,
+      at: now,
+    }) as Origin['autoReplaceHolds'],
+    updatedAt: now,
+  });
+  const listener = await ctx.db.get(target.listenerId);
+  await writeAuditLog(ctx, {
+    actorType: 'system',
+    action: 'edge.transport_blocked',
+    targetType: 'relay',
+    targetId: origin._id,
+    payload: {
+      relaySlug: origin.slug,
+      listenerKey: listener?.listenerKey ?? '',
+      countries: [...countries].sort().join(','),
+      code: why,
+    },
+  });
+}
+
+/** The one new address tried was blocked too (`tryOne`), before any member received it. */
+async function recordTransportBlock(
+  ctx: MutationCtx,
+  r: Rotation,
+  detail: string | undefined,
+  now: number,
+): Promise<void> {
+  const origin = await ctx.db.get(r.relayId);
+  const target = r.targetEdgeId ? await ctx.db.get(r.targetEdgeId) : null;
+  const countries = countriesOfDetail(detail);
+  if (!origin || !target || target.relayId !== origin._id || countries.length === 0) return;
+  await holdBlockedTransport(ctx, origin, target, countries, 'blocked_before_use', now);
+}
+
+/**
+ * Before deploying a build whose schema has no `edgeRotations.tryOne`: strip it
+ * from the runs that carry it (a page at a time, in the background) and drop
+ * the transport-blocked holds, which that build would show as something else.
+ */
+export const clearTriesForRollback = internalMutation({
+  args: { cursor: v.optional(v.union(v.string(), v.null())) },
+  handler: async (ctx, { cursor }) => {
+    let cleared = 0;
+    // Origins are operator-scale: their holds go with the first page.
+    if (!cursor)
+      for (const relay of await ctx.db.query('relays').collect()) {
+        const left = (relay.autoReplaceHolds ?? []).filter((h) => h.code !== TRANSPORT_BLOCKED);
+        if (left.length === (relay.autoReplaceHolds?.length ?? 0)) continue;
+        await ctx.db.patch(relay._id, { autoReplaceHolds: left.length > 0 ? left : undefined });
+        cleared++;
+      }
+    const page = await ctx.db
+      .query('edgeRotations')
+      .paginate({ cursor: cursor ?? null, numItems: 200 });
+    for (const r of page.page)
+      if (r.tryOne !== undefined) {
+        await ctx.db.patch(r._id, { tryOne: undefined });
+        cleared++;
+      }
+    if (!page.isDone)
+      await ctx.scheduler.runAfter(0, internal.edgeRotations.clearTriesForRollback, {
+        cursor: page.continueCursor,
+      });
+    return { cleared, done: page.isDone };
+  },
+});
+
+/**
  * A detector replacement's new CDN name was blocked, in a country that
  * triggered it, before any member received it (`replacement_blocked`): the
  * block is not about our names, so automatic replacement of the transport
@@ -827,18 +925,18 @@ async function recordFreshNameBlock(
   r: Rotation,
   detail: string | undefined,
   now: number,
-): Promise<void> {
-  if (r.trigger !== 'detector' || r.kind !== 'replace' || !r.targetEdgeId) return;
+): Promise<boolean> {
+  if (r.trigger !== 'detector' || r.kind !== 'replace' || !r.targetEdgeId) return false;
   const newEdgeId = r.toEdgeId ?? createdEdgeId(r);
   const newEdge = newEdgeId ? await ctx.db.get(newEdgeId) : null;
-  if (!newEdge || (newEdge.layer ?? 'l4') !== 'l7' || !newEdge.provider) return;
+  if (!newEdge || (newEdge.layer ?? 'l4') !== 'l7' || !newEdge.provider) return false;
   const countries = countriesOfDetail(detail);
-  if (countries.length === 0) return;
+  if (countries.length === 0) return false;
   const cfg = await resolveEdgeConfig(ctx.db);
-  if (cfg.replacement.freshBlockHours <= 0) return;
+  if (cfg.replacement.freshBlockHours <= 0) return false;
   const origin = await ctx.db.get(r.relayId);
   const target = await ctx.db.get(r.targetEdgeId);
-  if (!origin || !target || target.relayId !== origin._id) return;
+  if (!origin || !target || target.relayId !== origin._id) return false;
   const until = now + cfg.replacement.freshBlockHours * 3_600_000;
   await ctx.db.patch(origin._id, {
     autoReplaceHolds: withFreshNameHold(origin.autoReplaceHolds, {
@@ -866,6 +964,7 @@ async function recordFreshNameBlock(
       rotationId: r._id,
     },
   });
+  return true;
 }
 
 /**
@@ -1138,6 +1237,8 @@ const startArgs = {
   admission: v.optional(v.literal('setup.complete')),
   /** Detector starts only: the countries the evaluation's evidence named for the target (the L7 gate's snapshot). */
   affectedCountries: v.optional(v.array(v.string())),
+  /** Detector starts only: every address in use is blocked alike, so this is the one new address tried. */
+  tryOne: v.optional(v.literal(true)),
   /** Detector starts only: the test block this start answers (consumed by the caller in the same transaction). */
   simulationId: v.optional(v.id('edgeBlockSimulations')),
 };
@@ -1166,6 +1267,7 @@ export interface StartRotationArgs {
   setupRun?: { runId: Id<'edgeSetupRuns'>; generation: number };
   admission?: 'setup.complete';
   affectedCountries?: string[];
+  tryOne?: true;
   simulationId?: Id<'edgeBlockSimulations'>;
 }
 
@@ -1355,7 +1457,7 @@ export async function collectStartBlockers(
           'edge.fresh_name_blocked',
           `A new name was blocked in ${(hold.countries ?? []).join(', ')} before anyone received it; automatic replacement for there waits`,
         );
-      else if (hold)
+      else if (hold && isWholeTransportHold(hold))
         push(
           'edge.auto_replace_held',
           'Automatic replacement of this transport is held; resume it on the node page',
@@ -1372,6 +1474,17 @@ export async function collectStartBlockers(
         push(
           'edge.domain_blocked',
           `${[...new Set(affected)].sort().join(', ')} refuses this front's whole domain; a new name under it would not get through`,
+        );
+      else if (
+        a.trigger === 'detector' &&
+        affected.length > 0 &&
+        affected.every((c) =>
+          transportBlockedIn(origin.autoReplaceHolds, now)[edge.listenerId]?.includes(c),
+        )
+      )
+        push(
+          'edge.transport_blocked',
+          `A new address of this transport was just blocked in ${[...new Set(affected)].sort().join(', ')} too; one is tried again when the wait ends`,
         );
       else if (!openLane && reblockedSoon(targetEdge, cfg, now))
         push(
@@ -1439,7 +1552,7 @@ export async function collectStartBlockers(
         listenerLayers(targetListener, { websocketNode }).layers.includes('l7') &&
         (a.trigger === 'manual' || l7SelectionAllowed(cfg) || (await setHasL7Pick(ctx.db, origin)));
       const automatic = a.trigger === 'detector' || a.trigger === 'reconcile';
-      if (!couldGoL7 && !(await verifiedSpareFor(ctx, origin, targetEdge, cfg, automatic))) {
+      if (!couldGoL7 && !(await verifiedSpareFor(ctx, origin, targetEdge, cfg, automatic, a))) {
         // FCP may make the replacement itself and prove it with its own client
         // check, in a location an operator assigned to the node (docs/edges.md
         // § "Replacing a blocked address without a spare"). The start asks the
@@ -1705,6 +1818,7 @@ async function verifiedSpareFor(
   targetEdge: Edge,
   cfg: EdgeConfig,
   automatic = false,
+  start: Pick<SelectionRequest, 'tryOne' | 'affectedCountries'> = {},
 ): Promise<boolean> {
   const edges = await liveEdgesOfRelay(ctx.db, origin._id);
   // Automatic work takes the spares the selection may take: inside the
@@ -1721,10 +1835,26 @@ async function verifiedSpareFor(
     // The same health rule `pickStandby` applies (an observe-only import with
     // no provider is not a candidate the selection would take).
     if (!providerHealthSatisfies(e.provider, e.health, cfg.requireProviderHealth)) continue;
+    if (triedInVain(start, e, Date.now())) continue;
     if (!(await edgeFitsPick(ctx, {}, origin, e))) continue;
     if ((await checkPublishable(ctx, e, cfg.requireProviderHealth)).ok) return true;
   }
   return false;
+}
+
+/**
+ * A spare the one new address tried (`tryOne`) must not be: it is already known
+ * blocked in a country the try answers to, so trying it would tell nothing.
+ */
+function triedInVain(
+  start: Pick<SelectionRequest, 'tryOne' | 'affectedCountries'>,
+  spare: Edge,
+  now: number,
+): boolean {
+  if (!start.tryOne) return false;
+  return liveCountryState(spare.countryState?.byCountry, now).some(
+    (c) => c.state === 'blocked' && !!start.affectedCountries?.includes(c.country),
+  );
 }
 
 /**
@@ -1824,7 +1954,7 @@ export async function startRotation(
   const listenerId = g.listenerId;
   // The evidence snapshot belongs to a detector start; nothing else answers to countries.
   if (
-    (a.affectedCountries !== undefined || a.simulationId !== undefined) &&
+    (a.affectedCountries !== undefined || a.simulationId !== undefined || a.tryOne) &&
     a.trigger !== 'detector'
   )
     throw new ConvexError({
@@ -1897,6 +2027,7 @@ export async function startRotation(
     requestedSpareEdgeId: a.kind === 'replace' ? a.requestedSpareEdgeId : undefined,
     requestedOptions,
     affectedCountries: a.affectedCountries?.slice(0, 20),
+    ...(a.tryOne ? { tryOne: true as const } : {}),
     simulationId: a.simulationId,
     setupRun: a.setupRun,
     viaStandby: a.kind === 'publish' ? true : undefined,
@@ -2497,8 +2628,14 @@ export const advance = internalMutation({
       case 'fail': {
         // A new CDN name blocked before members got it: hold, do not try again.
         // Not after the flip (a roll-back): members may already have had it.
-        if (event.code === 'replacement_blocked' && !event.rollback)
-          await recordFreshNameBlock(ctx, r, event.detail, now);
+        const explained =
+          event.code === 'replacement_blocked' &&
+          !event.rollback &&
+          (await recordFreshNameBlock(ctx, r, event.detail, now));
+        // The one new address tried was blocked too, and no pause of its CDN
+        // explains it: the transport waits a day.
+        if (event.code === 'replacement_blocked' && r.tryOne && !explained)
+          await recordTransportBlock(ctx, r, event.detail, now);
         if (event.rollback) {
           await ctx.db.patch(rotationId, {
             phase: 'rolling_back',
@@ -2559,13 +2696,26 @@ export const advance = internalMutation({
           ),
           updatedAt: now,
         });
-        const origin = refusedAt ? await ctx.db.get(r.relayId) : null;
+        const origin = refusedAt || r.tryOne ? await ctx.db.get(r.relayId) : null;
         // A replacement FCP's own check found not working is not bought again
         // at once: the cooldown holds the next automatic try (a manual replace
         // can force), and the address still in use keeps serving meanwhile.
         await releaseOrigin(ctx, r, {
           ...(event.code === 'client_check_failed'
             ? { cooldownUntil: now + CLIENT_CHECK_FAIL_COOLDOWN_MS }
+            : {}),
+          // Nor the one new address tried, when no answer came from the
+          // affected countries: that says nothing about the transport, so it
+          // is tried again after the usual cooldown (and within the daily cap).
+          ...(event.code === 'qualification_inconclusive' &&
+          r.tryOne &&
+          !r.openLane &&
+          !r.ownPool &&
+          origin
+            ? {
+                cooldownUntil:
+                  now + originPolicy(origin, await resolveEdgeConfig(ctx.db)).cooldownMs,
+              }
             : {}),
           ...(refusedAt && origin
             ? {
@@ -3397,6 +3547,16 @@ export const finalize = internalMutation({
     const today = todayKey(now);
     const usedToday = origin.l7ReplacementsDayKey === today ? (origin.l7ReplacementsToday ?? 0) : 0;
     await releaseOrigin(ctx, r, {
+      // The one new address tried works there: the transport is not blocked.
+      ...(r.tryOne && origin.autoReplaceHolds
+        ? {
+            autoReplaceHolds: withoutTransportBlocked(
+              origin.autoReplaceHolds,
+              r.listenerId ?? '',
+              r.affectedCountries ?? [],
+            ),
+          }
+        : {}),
       ...(sameProviderL7
         ? { l7ReplacementsDayKey: today, l7ReplacementsToday: usedToday + 1 }
         : {}),
@@ -3802,6 +3962,8 @@ export interface SelectionRequest {
    * in every one of them takes no new name (`blockedDomainsFor`).
    */
   affectedCountries?: string[];
+  /** The one new address tried: never a spare already known blocked where it must work. */
+  tryOne?: true;
 }
 
 /**
@@ -4199,6 +4361,7 @@ export async function selectionContext(
       hasAddress:
         hasPublishableAddress(e) &&
         !underBlockedDomain(e) &&
+        !triedInVain(rotation, e, now) &&
         spareFitsAudience(e) &&
         ((await eligibleSpare(e, slotOfEdge)) || (await checkableSpare(e, slotOfEdge))) &&
         (await onItsNetwork(e, slotOfEdge)) &&
@@ -5931,6 +6094,8 @@ async function phaseVerifying(ctx: ActionCtx, c: Ctx) {
 
 /** FCP's own client check in `verifying`: attempts, their spacing, and how long "could not check" may last. */
 const CLIENT_GATE = { attempts: 3, retryMs: 30_000, clockMs: 15 * 60_000 } as const;
+/** The one new address tried (`tryOne`) waits at least this long for its round, whatever the setting. */
+const TRY_ONE_MIN_WAIT_MS = 15 * 60_000;
 /** After a replacement failed the check: the next automatic try waits this long. */
 export const CLIENT_CHECK_FAIL_COOLDOWN_MS = 60 * 60_000;
 
@@ -6000,16 +6165,23 @@ async function clientGate(ctx: ActionCtx, c: Ctx, edge: Edge): Promise<VerifyGat
  * country is requested once and waited for at most `preUseWaitMinutes`; an
  * unknown answer never holds the run. A DETECTOR replacement whose round finds
  * it blocked in one of the countries that triggered the replacement fails
- * (`replacement_blocked`): it would not help the members it is for.
+ * (`replacement_blocked`): it would not help the members it is for. The one new
+ * address tried when every address is blocked alike (`tryOne`) must also be
+ * proven in one of them, so without an answer it fails instead of going out.
  */
 async function countryGate(ctx: ActionCtx, c: Ctx, edge: Edge): Promise<VerifyGate> {
   const { rotation: r } = c;
   const since = r.provisionedAt ?? r.startedAt;
   const pu = await ctx.runQuery(internal.edgeCountry.preUse, { edgeId: edge._id, since });
-  if (!pu.enabled) return { kind: 'ok' };
+  // The one new address tried must be SHOWN to work: no answer publishes nothing.
+  const affected = r.affectedCountries ?? [];
+  const untested = (detail: string): VerifyGate =>
+    r.tryOne ? { kind: 'fail', code: 'qualification_inconclusive', detail } : { kind: 'ok' };
+  if (!pu.enabled) return untested('checks from each country are off');
+  const waitMs = r.tryOne ? Math.max(pu.waitMs, TRY_ONE_MIN_WAIT_MS) : pu.waitMs;
   const now = Date.now();
   if (pu.state === 'none') {
-    if (now - since >= pu.waitMs) return { kind: 'ok' };
+    if (now - since >= waitMs) return untested('no round ran');
     try {
       await ctx.runMutation(internal.probes.requestProbes, {
         target: { kind: 'edge', ref: edge._id as string },
@@ -6021,12 +6193,15 @@ async function countryGate(ctx: ActionCtx, c: Ctx, edge: Edge): Promise<VerifyGa
     }
     return { kind: 'wait', detail: 'awaiting the first round from every checked country' };
   }
-  if (pu.state === 'open' && now - (pu.requestedAt ?? since) < pu.waitMs)
+  if (pu.state === 'open' && now - (pu.requestedAt ?? since) < waitMs)
     return { kind: 'wait', detail: 'awaiting the first round from every checked country' };
   if (r.trigger === 'detector') {
-    const hit = (r.affectedCountries ?? []).filter((x) => pu.blockedIn.includes(x));
+    const hit = affected.filter((x) => pu.blockedIn.includes(x));
     if (hit.length > 0) return { kind: 'fail', code: 'replacement_blocked', detail: hit.join(',') };
   }
+  const answers = pu.results.filter((x) => affected.includes(x.country));
+  if (r.tryOne && !answers.some((x) => x.result === 'proven'))
+    return untested(answers.map((x) => `${x.country}:${x.result}`).join(','));
   return { kind: 'ok' };
 }
 

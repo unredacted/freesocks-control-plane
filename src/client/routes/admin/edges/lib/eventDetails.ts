@@ -74,6 +74,7 @@ const FAILED = new Set([
   'edge.destroy_failed',
   'edge.quarantined',
   'edge.fresh_name_blocked',
+  'edge.transport_blocked',
   'edge.cdn_refused',
 ]);
 const HELD = new Set(['edge.publish_held', 'edge.auto_replace_held']);

@@ -155,7 +155,12 @@ import { SPEND_CAP_REACHED, capRoomAt, spendOf, type CapRoom } from './edgePlans
 import { atCap } from './lib/edges/pricing';
 import { countGapsOf } from './edgePickWants';
 import { resolveMemberCountryConfig } from './memberCountry';
-import { CDN_REFUSED, holdLive, isWholeTransportHold } from './lib/edges/autoReplaceHolds';
+import {
+  CDN_REFUSED,
+  TRANSPORT_BLOCKED,
+  holdShown,
+  isWholeTransportHold,
+} from './lib/edges/autoReplaceHolds';
 
 type Db = QueryCtx['db'];
 type Relay = Doc<'relays'>;
@@ -1512,7 +1517,27 @@ export const attention = internalQuery({
       // the network refuses every name there) is a warning: replacing could not
       // help, and the address in use still serves everywhere else.
       for (const h of relay.autoReplaceHolds ?? []) {
-        if (!holdLive(h, now)) continue;
+        if (!holdShown(h, now)) continue;
+        // Every address in use is blocked in some countries, and a new one was
+        // blocked there too: FCP tries one again a day later, by itself.
+        if (h.code === TRANSPORT_BLOCKED) {
+          items.push({
+            ...base(relay),
+            id: `transport_blocked:${relay._id}:${h.listenerId}`,
+            kind: 'transport_blocked',
+            severity: 'warning',
+            edgeId: (h.edgeId as string | undefined) ?? null,
+            listenerKey: listeners.find((l) => l._id === h.listenerId)?.listenerKey ?? null,
+            code: h.code,
+            facts: {
+              countries: h.countries ?? [],
+              nextTryInMs: Math.max(0, (h.until ?? now) - now),
+            },
+            action: 'open_relay',
+            since: iso(h.at),
+          });
+          continue;
+        }
         // The CDN refused outright in some countries (its reference site fails
         // there too): a warning like the pause, re-read every detector pass.
         if (h.code === CDN_REFUSED) {

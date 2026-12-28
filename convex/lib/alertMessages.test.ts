@@ -60,6 +60,13 @@ const EVERY_ALERT: AlertSource[] = [
   }),
   src({ kind: 'auto_replace_held', listenerKey: 'vless-ws', code: 'reblocked_soon' }),
   src({
+    kind: 'transport_blocked',
+    severity: 'warning',
+    listenerKey: 'vless-ws',
+    code: 'transport_blocked',
+    facts: { countries: ['IR'], nextTryInMs: 20 * 3_600_000 },
+  }),
+  src({
     kind: 'needs_operator',
     action: 'resolve_operator',
     edgeId: 'e1',
