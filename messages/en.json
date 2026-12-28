@@ -1225,7 +1225,7 @@
     "offline": "Offline",
     "srOnline": "online",
     "srOffline": "offline",
-    "loadQuiet": "Quiet",
+    "loadQuiet": "Not busy",
     "loadBusy": "Busy",
     "loadCrowded": "Crowded",
     "locConfigFetchDegraded": "Some updates fail",

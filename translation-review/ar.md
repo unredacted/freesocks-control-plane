@@ -1080,7 +1080,7 @@ review.
 | `status.offline` | Offline | غير متصل |
 | `status.srOnline` | online | متصل |
 | `status.srOffline` | offline | غير متصل |
-| `status.loadQuiet` | Quiet | هادئ |
+| `status.loadQuiet` | Not busy | هادئ |
 | `status.loadBusy` | Busy | مزدحم |
 | `status.loadCrowded` | Crowded | مزدحم جدًا |
 | `status.locConfigFetchDegraded` | Some updates fail | بعض التحديثات تفشل |

@@ -629,8 +629,8 @@
         <CardTitle>Load bands</CardTitle>
         <CardDescription>
           Each location's band is its servers' CPU load: the 5-minute load average of its online
-          nodes divided by their cores. Quiet below 70%, Busy from 70%, Crowded from 90%. A location
-          whose nodes report no CPU load shows no band.
+          nodes divided by their cores. Not busy below 70%, Busy from 70%, Crowded from 90%. A
+          location whose nodes report no CPU load shows no band.
         </CardDescription>
       </CardHeader>
     </Card>

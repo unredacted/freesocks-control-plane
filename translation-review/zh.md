@@ -1079,7 +1079,7 @@ review.
 | `status.offline` | Offline | 离线 |
 | `status.srOnline` | online | 在线 |
 | `status.srOffline` | offline | 离线 |
-| `status.loadQuiet` | Quiet | 空闲 |
+| `status.loadQuiet` | Not busy | 空闲 |
 | `status.loadBusy` | Busy | 繁忙 |
 | `status.loadCrowded` | Crowded | 拥挤 |
 | `status.locConfigFetchDegraded` | Some updates fail | 部分更新失败 |
