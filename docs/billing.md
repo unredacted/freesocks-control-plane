@@ -126,7 +126,8 @@ depending on the Stripe account's payment method settings. The payer finishes th
 page at once and the money follows days later: `checkout.session.completed` arrives
 with `payment_status: unpaid` (the order goes `confirming`), then
 `checkout.session.async_payment_succeeded` grants it or `async_payment_failed`
-closes it as `failed`. A PayPal payment funded from a bank (an eCheck) is the same
+closes it as `failed`. Other bank debits the
+account offers, such as SEPA, behave the same way. A PayPal payment funded from a bank (an eCheck) is the same
 shape: its capture stays `PENDING`.
 
 - **Telling them apart** (`convex/lib/bankPayment.ts`): a card is settled by the time
@@ -174,7 +175,7 @@ against the coins quoted. So:
   member's return page tells them the payment arrived short and to contact
   support with their Support ID (the donate page says it will be reviewed).
 - **Resolving by hand.** Admin → Billing shows a banner and an `underpaid`
-  filter. Each held order offers **Grant** (deliver what it bought, exactly the
+  filter. The orders list shows the newest 50; **Load more** reaches older ones. Each held order offers **Grant** (deliver what it bought, exactly the
   grant a full payment gets) and **Dismiss** (close it as `failed` once you have
   refunded or settled it another way). Dismissal is terminal: it stamps
   `dismissedAt`, and any later payment event for that order is refused and

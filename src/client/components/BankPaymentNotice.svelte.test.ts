@@ -68,7 +68,7 @@ describe('BankPaymentNotice', () => {
 });
 
 describe('before paying, a card is recommended over a bank account', () => {
-  const NOTE = 'Paying from a US bank account can take a week or longer';
+  const NOTE = 'Paying from a bank account can take a week or longer';
 
   test.each([
     ['membership', UpgradeMembership],

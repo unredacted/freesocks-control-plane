@@ -851,14 +851,20 @@ export const adminRateLimitsQuery = () =>
 
 /** Billing: the config + recent orders for the AdminBilling page. */
 export const adminBillingQuery = (statusRef: () => string) =>
-  createQuery(() => {
+  createInfiniteQuery(() => {
     const status = statusRef();
     return {
       queryKey: queryKeys.adminBilling(status),
-      queryFn: () => {
-        const params = status ? `?status=${encodeURIComponent(status)}` : '';
-        return apiClient.get(`/api/v1/admin/billing${params}`, AdminBillingOverview);
+      initialPageParam: undefined as string | undefined,
+      queryFn: ({ pageParam }: { pageParam: string | undefined }) => {
+        const params = new URLSearchParams();
+        if (status) params.set('status', status);
+        if (pageParam) params.set('cursor', pageParam);
+        const qs = params.toString();
+        return apiClient.get(`/api/v1/admin/billing${qs ? `?${qs}` : ''}`, AdminBillingOverview);
       },
+      getNextPageParam: (last: z.infer<typeof AdminBillingOverview>) =>
+        last.nextCursor ?? undefined,
       staleTime: 30_000,
     };
   });

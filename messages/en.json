@@ -707,7 +707,7 @@
     "failedBody": "Your payment did not go through, or the checkout expired. You can try again.",
     "underpaidTitle": "Your payment arrived short",
     "underpaidBody": "We received less than the price, often because an exchange took its withdrawal fee out of the amount it sent. Your money is not lost: contact support and share your Support ID, and we will sort it out.",
-    "bankSlowNote": "Card is the fastest way to pay. Paying from a US bank account can take a week or longer to clear, so please use a card if you can.",
+    "bankSlowNote": "Card is the fastest way to pay. Paying from a bank account can take a week or longer to clear, so please use a card if you can.",
     "bankTitle": "Your payment is on its way",
     "bankWait": "Bank payments are slow. They often take a week, and sometimes longer. Please be patient: you don't need to pay again, and you can close this page.",
     "bankThenSelf": "Your membership time is added by itself once the payment clears.",
