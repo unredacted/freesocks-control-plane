@@ -247,6 +247,12 @@ describe('stripe.createCheckout', () => {
     expect(form.get('line_items[0][price_data][unit_amount]')).toBe('1500'); // minor units
     // Our ref rides the PaymentIntent too (refund/dispute events carry the charge).
     expect(form.get('payment_intent_data[metadata][fcp_ref]')).toBe('order-1');
+    // The hosted page steers payers to a card (Stripe caps this text at 1200 characters)
+    // and which methods it offers stays the Stripe account's choice.
+    const note = form.get('custom_text[submit][message]') ?? '';
+    expect(note).toMatch(/card is fastest.*bank account/i);
+    expect(note.length).toBeLessThanOrEqual(1200);
+    expect([...form.keys()].some((k) => k.startsWith('payment_method_types'))).toBe(false);
   });
 
   test('throws when Stripe returns a non-OK status', async () => {

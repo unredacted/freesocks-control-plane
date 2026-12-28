@@ -215,6 +215,9 @@ export const AccountResponse = z.object({
   /** A paid gift order whose codes the member hasn't seen yet (its order ref):
    *  the SPA opens the one-time reveal for it. Optional for rolling-deploy compat. */
   pendingGiftOrderRef: z.string().nullable().optional().default(null),
+  /** What a bank payment that is still clearing will buy (it takes days): the SPA
+   *  says it is on its way. Optional for rolling-deploy compat. */
+  pendingBankOrderKind: z.enum(['self', 'gift', 'donation']).nullable().optional().default(null),
   /** The member's own profile settings (the account page's "Advanced
    *  settings"). Defaulted for rolling-deploy compat. */
   profileSettings: ProfileSettings.optional().default({ ownResolver: false }),

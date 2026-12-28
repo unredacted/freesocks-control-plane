@@ -79,7 +79,7 @@ SPA UpgradeMembership ──POST /api/v1/billing/checkout──▶ billing.creat
   goes back to them; at most 8 lines of 80 characters, validated server-side.
 - **Orders** — the `billingOrders` table: one row per checkout, bound to the
   member's `userId`. Swept by `retention.expireStalePendingOrders` (pending >48h
-  → expired) and `retention.sweepBillingOrders` (terminal > 365d → deleted).
+  → expired; a bank payment still clearing >30d) and `retention.sweepBillingOrders` (terminal > 365d → deleted).
 
 ## The PII invariant
 
@@ -97,15 +97,18 @@ ids), enforced by an allowlist, and is covered by a test that asserts a
 `pending` → (`confirming`) → `paid` | `failed` | `expired` | `underpaid`
 
 - `pending`: checkout created, no terminal webhook yet.
-- `confirming`: crypto mempool/confirmation wait (can be minutes) — the SPA keeps
-  polling. Non-terminal.
+- `confirming`: a payment was submitted and hasn't settled. On the crypto rails it
+  is a confirmation wait of minutes; on Stripe and PayPal it is a bank payment, which
+  takes days (see "Bank payments (ACH)"). The SPA keeps polling. Non-terminal.
 - `paid`: a confirmed-payment webhook flipped it. The grant happens **exactly
   once** — `applyEvent` re-reads `status==='paid'` and no-ops, so duplicate/raced
   webhooks can't double-extend membership. Membership is extended to
   `max(now, currentExpiry) + durationDays` (where `durationDays = round(months ×
 30.44)` → 1/3/6/12 mo = 30/91/183/365 d).
-- `failed`/`expired`: terminal, no grant. Abandoned `pending`/`confirming` orders
-  are swept to `expired` after `BILLING_PENDING_TTL_HOURS` (default 48). A LATE
+- `failed`/`expired`: terminal, no grant. Abandoned `pending` orders, and
+  `confirming` ones on the crypto rails, are swept to `expired` after
+  `BILLING_PENDING_TTL_HOURS` (default 48); a `confirming` Stripe or PayPal order
+  after 30 days. A LATE
   paid webhook (a slow crypto confirmation landing after the sweep) still grants —
   `expired → paid` is deliberately allowed so money is never silently lost (tested).
 - `underpaid`: the money arrived but short of the price by more than the
@@ -115,6 +118,37 @@ ids), enforced by an allowlist, and is covered by a test that asserts a
   is still held. A refund/reversal (`failed`) closes it, and a late
   out-of-order partial event can't reopen a `failed` order. A top-up payment (a
   later full `paid` event on the same invoice) grants it.
+
+### Bank payments (ACH)
+
+Stripe's hosted page can offer a US bank account (ACH Direct Debit) next to cards,
+depending on the Stripe account's payment method settings. The payer finishes the
+page at once and the money follows days later: `checkout.session.completed` arrives
+with `payment_status: unpaid` (the order goes `confirming`), then
+`checkout.session.async_payment_succeeded` grants it or `async_payment_failed`
+closes it as `failed`. Other bank debits the
+account offers, such as SEPA, behave the same way. A PayPal payment funded from a bank (an eCheck) is the same
+shape: its capture stays `PENDING`.
+
+- **Telling them apart** (`convex/lib/bankPayment.ts`): a card is settled by the time
+  the payer returns, so a `confirming` order on Stripe or PayPal is one of these.
+  Nothing extra is stored, and no bank detail reaches FCP.
+- **Expiry.** They get 30 days instead of 48 hours. The slowest path Stripe documents
+  is a payer without instant verification: 1-2 business days for micro-deposits to
+  arrive, 10 days to confirm them, then up to 4 business days to clear, about 20 days
+  with weekends and holidays. PayPal documents up to 7 business days for an eCheck.
+  A checkout nobody submits stays `pending` and expires after 48 hours as before.
+- **While it clears**, the return page (`/account?order=`, `/donate?order=`) says the
+  payment is on its way, that it takes about a week or longer and that there is no
+  need to pay again, and polls once a minute. `/account` says the same on every later
+  visit (`pendingBankOrderKind` on the account view), without the return link. An
+  anonymous donor sees it only on their return link.
+- **Gift codes** from a payment that took over a day to arrive on these rails stay
+  readable for 14 days after it clears instead of 24 hours: nobody can tell the buyer
+  which day that was.
+- **Discouraged, not disabled.** Each checkout form asks for a card when the card
+  method is picked, and Stripe's page repeats it next to the pay button
+  (`custom_text[submit][message]`, English only).
 
 ### Underpayments (exchange withdrawal fees)
 
@@ -141,7 +175,7 @@ against the coins quoted. So:
   member's return page tells them the payment arrived short and to contact
   support with their Support ID (the donate page says it will be reviewed).
 - **Resolving by hand.** Admin → Billing shows a banner and an `underpaid`
-  filter. Each held order offers **Grant** (deliver what it bought, exactly the
+  filter. The orders list shows the newest 50; **Load more** reaches older ones. Each held order offers **Grant** (deliver what it bought, exactly the
   grant a full payment gets) and **Dismiss** (close it as `failed` once you have
   refunded or settled it another way). Dismissal is terminal: it stamps
   `dismissedAt`, and any later payment event for that order is refused and
@@ -233,7 +267,8 @@ Flow (gift):
    **`billing-gift-reveal-sweep`** cron (hourly) clears any un-acknowledged buffer
    `BILLING_GIFT_REVEAL_TTL_HOURS` (default 24) after **payment** (`paidAt`, not
    order creation), so plaintext gift codes never linger at rest and a late
-   payment still gets its full window.
+   payment still gets its full window. A gift paid from a bank account gets 14
+   days (see "Bank payments (ACH)").
 4. Recipients redeem a code exactly like an admin-minted membership code (Account
    → redeem), extending their own membership by the purchased duration.
 
@@ -802,10 +837,19 @@ address + Lightning invoice side by side).
 
 Hosted **Checkout Session** via redirect (never Stripe.js/Elements — CSP). Env:
 `STRIPE_API_KEY`, `STRIPE_WEBHOOK_SECRET`. Webhook verifies the `Stripe-Signature`
-header (timestamp + `v1` HMAC-SHA256 over `${t}.${body}`). Event
-`checkout.session.completed` → paid. One-time payments only (no auto-renew
-subscriptions in v1). No Stripe SDK — plain `fetch` keeps the code in the V8
+header (timestamp + `v1` HMAC-SHA256 over `${t}.${body}`). One-time payments only
+(no auto-renew subscriptions in v1). No Stripe SDK — plain `fetch` keeps the code in the V8
 isolate.
+
+The webhook endpoint in the Stripe dashboard (Developers → Webhooks) must send:
+
+- `checkout.session.completed`: a card payment is paid; a bank payment is submitted.
+- `checkout.session.async_payment_succeeded` and
+  `checkout.session.async_payment_failed`: a bank payment cleared or failed, days
+  later. **Without the first one an ACH payer is charged and never gets what they
+  bought.**
+- `checkout.session.expired`: the page was left without paying.
+- `charge.refunded` and `charge.dispute.created`: see "Refunds".
 
 ## Changing a processor API endpoint
 

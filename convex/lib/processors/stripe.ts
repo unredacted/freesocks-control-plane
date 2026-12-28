@@ -29,6 +29,14 @@ class StripeApiError extends Error {
   }
 }
 
+/**
+ * Shown next to the pay button on Stripe's page, whatever method is picked:
+ * which methods it offers is the Stripe account's setting. English only, like
+ * the order description.
+ */
+const BANK_IS_SLOW_NOTE =
+  'Paying by card is fastest. A payment from a bank account can take a week or longer to clear, and what you are paying for only arrives after that.';
+
 /** Create a hosted Checkout Session and return its redirect URL + session id. */
 export async function createCheckout(
   cfg: StripeConfig,
@@ -49,6 +57,7 @@ export async function createCheckout(
     'line_items[0][price_data][currency]': params.currency.toLowerCase(),
     'line_items[0][price_data][unit_amount]': String(params.amountCents),
     'line_items[0][price_data][product_data][name]': params.description,
+    'custom_text[submit][message]': BANK_IS_SLOW_NOTE,
   });
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), cfg.timeoutMs ?? 10000);
@@ -88,6 +97,8 @@ function parseSigHeader(header: string): { t: string | null; v1: string[] } {
 
 function mapEvent(type: string, paymentStatus: string | undefined): OrderStatus {
   switch (type) {
+    // A bank payment (ACH) completes the session `unpaid`: the payer is done, the
+    // money takes days. `async_payment_succeeded` / `_failed` then settles it.
     case 'checkout.session.completed':
     case 'checkout.session.async_payment_succeeded':
       return paymentStatus === 'paid' ? 'paid' : 'confirming';

@@ -707,6 +707,13 @@
     "failedBody": "Your payment did not go through, or the checkout expired. You can try again.",
     "underpaidTitle": "Your payment arrived short",
     "underpaidBody": "We received less than the price, often because an exchange took its withdrawal fee out of the amount it sent. Your money is not lost: contact support and share your Support ID, and we will sort it out.",
+    "bankSlowNote": "Card is the fastest way to pay. Paying from a bank account can take a week or longer to clear, so please use a card if you can.",
+    "bankTitle": "Your payment is on its way",
+    "bankWait": "Bank payments are slow. They often take a week, and sometimes longer. Please be patient: you don't need to pay again, and you can close this page.",
+    "bankThenSelf": "Your membership time is added by itself once the payment clears.",
+    "bankThenGift": "Your gift codes appear on your account page once the payment clears. Check back every few days, because the codes are only shown there for two weeks.",
+    "bankThenDonation": "Your donation is counted by itself once the payment clears.",
+    "bankVerify": "If you get an email asking you to confirm your bank account, please do it soon, or the payment will be canceled.",
     "cardReachHint": "If the payment page doesn't load, connect with your free FreeSocks key first, then try again."
   },
   "gift": {

@@ -116,8 +116,9 @@ const billingProcessor = v.union(
   v.literal('paypal'),
   v.literal('telegram_stars'),
 );
-// Order lifecycle. `confirming` is the crypto mempool/confirmation wait (a
-// non-terminal state the SPA keeps polling). Only `paid` grants membership.
+// Order lifecycle. `confirming` is a submitted payment that hasn't settled: a
+// crypto confirmation (minutes) or, on Stripe / PayPal, a bank payment (days,
+// lib/bankPayment.ts). Non-terminal. Only `paid` grants membership.
 const billingOrderStatus = v.union(
   v.literal('pending'),
   v.literal('confirming'),
@@ -1582,7 +1583,12 @@ export default defineSchema({
     .index('by_opaque_ref', ['opaqueRef'])
     .index('by_processor_ref', ['processor', 'processorRef'])
     .index('by_user', ['userId'])
+    // The account view's "bank payment still clearing" lookup.
+    .index('by_user_status', ['userId', 'status'])
     .index('by_status', ['status'])
+    // The stale-order sweep: `confirming` orders expire on a per-rail window, so
+    // bank payments kept for weeks never sit in front of stale crypto ones.
+    .index('by_status_processor', ['status', 'processor'])
     // Revenue chart: a range scan aligned with the settle time, so the scan
     // cap bounds the SELECTED range instead of silently dropping old ranges
     // once the newest N paid orders no longer reach back that far.

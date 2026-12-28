@@ -31,6 +31,9 @@
   const qc = useQueryClient();
   let statusFilter = $state('');
   const billing = adminBillingQuery(() => statusFilter);
+  // Every page repeats the settings and banners; the first one is the freshest.
+  let overview = $derived(billing.data?.pages[0]);
+  let orders = $derived(billing.data?.pages.flatMap((p) => p.orders) ?? []);
 
   // Editable copy of the config, seeded once from the query.
   let draft = $state<BillingConfigView | null>(null);
@@ -47,9 +50,9 @@
   });
   let seeded = false;
   $effect(() => {
-    if (!seeded && billing.data) {
-      draft = JSON.parse(JSON.stringify(billing.data.config));
-      const s = billing.data.secretStatus;
+    if (!seeded && overview) {
+      draft = JSON.parse(JSON.stringify(overview.config));
+      const s = overview.secretStatus;
       secretsDraft.publicBaseUrl = s.publicBaseUrl;
       secretsDraft.nowpayments.apiUrl = s.nowpayments.apiUrl;
       secretsDraft.btcpay.apiUrl = s.btcpay.apiUrl;
@@ -60,7 +63,7 @@
   });
 
   // Masked credential status (booleans + non-secret URLs) for the field badges.
-  let ss = $derived(billing.data?.secretStatus);
+  let ss = $derived(overview?.secretStatus);
 
   const RAILS: { key: BillingProcessor; label: string }[] = [
     { key: 'nowpayments', label: 'Crypto (NOWPayments)' },
@@ -832,8 +835,8 @@
     </section>
 
     <TelegramBotCard
-      durations={(billing.data?.config.durations ?? []).map((d) => d.months)}
-      currency={billing.data?.config.currency ?? 'USD'}
+      durations={(overview?.config.durations ?? []).map((d) => d.months)}
+      currency={overview?.config.currency ?? 'USD'}
     />
 
     <!-- Processor credentials: DB-stored (an env var is the fallback). Secret
@@ -952,6 +955,15 @@
           secretsDraft.stripe.webhookSecret,
           (v) => (secretsDraft.stripe.webhookSecret = v),
         )}
+        <p class="text-xs text-muted-foreground">
+          The webhook in Stripe must send these events. Without the two async_payment ones, a bank
+          (ACH) payment never activates:
+          <code class="break-words">
+            checkout.session.completed, checkout.session.async_payment_succeeded,
+            checkout.session.async_payment_failed, checkout.session.expired, charge.refunded,
+            charge.dispute.created
+          </code>
+        </p>
       </div>
 
       <div class="space-y-2 rounded-lg border border-border/60 p-3">
@@ -995,13 +1007,12 @@
 
     <!-- Failed webhook claims: a grant that threw and exhausted the sender's
          redelivery = a paid-but-ungranted order. Loud, above the orders list. -->
-    {#if (billing.data?.failedWebhooks?.count ?? 0) > 0}
+    {#if (overview?.failedWebhooks?.count ?? 0) > 0}
       <div
         class="mb-6 rounded-lg border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm space-y-2"
       >
         <p class="font-medium text-destructive">
-          {billing.data!.failedWebhooks.count} failed webhook grant{billing.data!.failedWebhooks
-            .count === 1
+          {overview!.failedWebhooks.count} failed webhook grant{overview!.failedWebhooks.count === 1
             ? ''
             : 's'}
         </p>
@@ -1011,7 +1022,7 @@
           (billing.webhook.grant_failed) and grant manually via the user's page if needed.
         </p>
         <ul class="space-y-1">
-          {#each billing.data!.failedWebhooks.recent as w (w.eventId)}
+          {#each overview!.failedWebhooks.recent as w (w.eventId)}
             <li class="flex flex-wrap items-center gap-x-3 text-xs">
               <code class="font-mono text-muted-foreground">{w.eventId}</code>
               <span class="text-muted-foreground">{w.source}</span>
@@ -1024,8 +1035,8 @@
 
     <!-- Underpaid orders: money arrived short beyond the tolerance, nothing
          granted yet. Never expire, so they wait here for a decision. -->
-    {#if (billing.data?.underpaidOrders?.count ?? 0) > 0}
-      {@const n = billing.data!.underpaidOrders.count}
+    {#if (overview?.underpaidOrders?.count ?? 0) > 0}
+      {@const n = overview!.underpaidOrders.count}
       <div
         class="mb-6 space-y-2 rounded-lg border border-orange-500/40 bg-orange-500/10 px-4 py-3 text-sm"
       >
@@ -1069,11 +1080,11 @@
         <Skeleton class="h-10 w-full rounded-lg" />
         <Skeleton class="h-10 w-full rounded-lg" />
       </div>
-    {:else if (billing.data?.orders ?? []).length === 0}
+    {:else if orders.length === 0}
       <AdminListState emptyText="No orders yet." />
     {:else}
       <ul class="divide-y divide-border rounded-lg border border-border bg-card">
-        {#each billing.data?.orders ?? [] as o (o.id)}
+        {#each orders as o (o.id)}
           <li class="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3 text-sm">
             <span
               class="rounded px-1.5 py-0.5 text-[11px] font-medium capitalize {STATUS_TONE[
@@ -1161,6 +1172,17 @@
           </li>
         {/each}
       </ul>
+      {#if billing.hasNextPage}
+        <div class="pt-3 text-center">
+          <Button
+            variant="outline"
+            onclick={() => billing.fetchNextPage()}
+            disabled={billing.isFetchingNextPage}
+          >
+            {billing.isFetchingNextPage ? 'Loading…' : 'Load more'}
+          </Button>
+        </div>
+      {/if}
     {/if}
   {/if}
 

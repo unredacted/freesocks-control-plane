@@ -9,8 +9,15 @@ import { internalMutation } from './_generated/server';
 import { internal } from './_generated/api';
 import { v } from 'convex/values';
 import type { Id } from './_generated/dataModel';
+import type { OrderProcessorId } from './lib/processors/types';
 import { recordHeartbeat } from './cronHeartbeat';
 import { dropBodies } from './lib/subscriptionBodies';
+import {
+  BANK_GIFT_REVEAL_TTL_MS,
+  BANK_PAYMENT_RAILS,
+  BANK_PAYMENT_TTL_MS,
+  paidFromBank,
+} from './lib/bankPayment';
 
 const DAY = 86_400_000;
 const HOUR = 3_600_000;
@@ -193,11 +200,19 @@ export const sweepDeletedSubscriptions = internalMutation({
   },
 });
 
+/** Every other rail: its `confirming` is a wait of minutes, so it expires like `pending`. */
+const QUICK_RAILS = ['nowpayments', 'btcpay', 'telegram_stars'] as const satisfies Exclude<
+  OrderProcessorId,
+  (typeof BANK_PAYMENT_RAILS)[number]
+>[];
+
 /**
  * Expire abandoned checkouts: a pending/confirming billing order with no
  * terminal webhook past BILLING_PENDING_TTL_HOURS (default 48) flips to
- * `expired`. NEVER grants — only a `paid` webhook does. Range-scans the by_status
- * index per non-terminal status (Convex appends `_creationTime`). Runs often
+ * `expired`. A `confirming` order on a rail that takes bank payments (Stripe,
+ * PayPal) was submitted and is clearing at the payer's bank, which takes days, so
+ * it gets BANK_PAYMENT_TTL_MS instead. NEVER grants — only a `paid` webhook does.
+ * Range-scans one index range per window (Convex appends `_creationTime`). Runs often
  * (abandoned checkouts are common); kept as PATCH (not delete) so the order
  * lifecycle stays auditable until the retention sweep below deletes it.
  */
@@ -205,15 +220,25 @@ export const expireStalePendingOrders = internalMutation({
   args: { limit: v.optional(v.number()) },
   handler: async (ctx, { limit }) => {
     await recordHeartbeat(ctx, 'billing-pending-sweep');
-    const cutoff = Date.now() - num('BILLING_PENDING_TTL_HOURS', 48) * HOUR;
+    const now = Date.now();
+    const cutoff = now - num('BILLING_PENDING_TTL_HOURS', 48) * HOUR;
     const page = limit ?? PAGE;
-    let expired = 0;
-    for (const status of ['pending', 'confirming'] as const) {
-      const rows = await ctx.db
+    const stalePending = ctx.db
+      .query('billingOrders')
+      .withIndex('by_status', (q) => q.eq('status', 'pending').lt('_creationTime', cutoff));
+    const staleConfirming = (processor: OrderProcessorId, before: number) =>
+      ctx.db
         .query('billingOrders')
-        .withIndex('by_status', (q) => q.eq('status', status).lt('_creationTime', cutoff))
-        .take(page);
-      for (const r of rows) {
+        .withIndex('by_status_processor', (q) =>
+          q.eq('status', 'confirming').eq('processor', processor).lt('_creationTime', before),
+        );
+    let expired = 0;
+    for (const stale of [
+      stalePending,
+      ...QUICK_RAILS.map((p) => staleConfirming(p, cutoff)),
+      ...BANK_PAYMENT_RAILS.map((p) => staleConfirming(p, now - BANK_PAYMENT_TTL_MS)),
+    ]) {
+      for (const r of await stale.take(page)) {
         // directPayment: the deposit details die with the order (lib/directPayment.ts).
         await ctx.db.patch(r._id, {
           status: 'expired',
@@ -234,25 +259,41 @@ export const expireStalePendingOrders = internalMutation({
  * explicit ack clears it sooner; the codes themselves remain hash-only in
  * redemptionCodes.) The window runs from paidAt, not order creation: a slow
  * crypto confirmation or an operator grant days after checkout used to lose its
- * codes to the next hourly sweep before the buyer could see them.
+ * codes to the next hourly sweep before the buyer could see them. A gift paid
+ * from a bank account cleared days after the buyer left, on a day nobody told
+ * them, so its codes stay for BANK_GIFT_REVEAL_TTL_MS.
  */
 export const clearStaleGiftReveals = internalMutation({
-  args: { limit: v.optional(v.number()) },
-  handler: async (ctx, { limit }) => {
+  args: {
+    limit: v.optional(v.number()),
+    // A later page of the same sweep: where it got to, and the cutoff it started with.
+    next: v.optional(v.object({ cursor: v.string(), cutoff: v.number() })),
+  },
+  handler: async (ctx, { limit, next }): Promise<{ cleared: number }> => {
     await recordHeartbeat(ctx, 'billing-gift-reveal-sweep');
-    const cutoff = Date.now() - num('BILLING_GIFT_REVEAL_TTL_HOURS', 24) * HOUR;
+    const now = Date.now();
+    const cutoff = next?.cutoff ?? now - num('BILLING_GIFT_REVEAL_TTL_HOURS', 24) * HOUR;
     // Scan ONLY unacked gift reveals (giftRevealPending=true) paid before the
     // cutoff, via a dedicated index (oldest paidAt first). The old by_status='paid'
     // scan cleared nothing once >PAGE paid self-orders predated the window; here
     // cleared rows drop giftRevealPending and leave the eq(true) index by
-    // construction, so the sweep always makes progress. (Review #5.)
-    const rows = await ctx.db
+    // construction. (Review #5.) Bank-paid gifts nobody has opened yet are passed
+    // over for two weeks, so the sweep pages on to the end of the range: however
+    // many of them are waiting, the gifts behind them are still cleared on time.
+    const {
+      page: rows,
+      isDone,
+      continueCursor,
+    } = await ctx.db
       .query('billingOrders')
       .withIndex('by_gift_reveal_pending_paid', (q) =>
         q.eq('giftRevealPending', true).lt('paidAt', cutoff),
       )
-      .take(limit ?? PAGE);
+      .paginate({ cursor: next?.cursor ?? null, numItems: limit ?? PAGE });
+    let cleared = 0;
     for (const r of rows) {
+      if (paidFromBank(r) && (r.paidAt ?? 0) >= now - BANK_GIFT_REVEAL_TTL_MS) continue;
+      cleared++;
       await ctx.db.patch(r._id, {
         giftReveal: undefined,
         giftRevealAck: true,
@@ -260,7 +301,12 @@ export const clearStaleGiftReveals = internalMutation({
         updatedAt: Date.now(),
       });
     }
-    return { cleared: rows.length };
+    if (!isDone)
+      await ctx.scheduler.runAfter(0, internal.retention.clearStaleGiftReveals, {
+        ...(limit !== undefined ? { limit } : {}),
+        next: { cursor: continueCursor, cutoff },
+      });
+    return { cleared };
   },
 });
 

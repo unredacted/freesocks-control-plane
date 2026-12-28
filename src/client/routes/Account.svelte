@@ -86,6 +86,7 @@
   import { privacyWarningCountry } from '../lib/privacyWarning';
   import { sealingEnabled } from '../lib/hpke';
   import { router } from '../stores/router.svelte';
+  import BankPaymentNotice from '../components/BankPaymentNotice.svelte';
   import DirectPaymentPanel from '../components/DirectPaymentPanel.svelte';
   import { createMutation, useQueryClient } from '@tanstack/svelte-query';
   import { toast } from 'svelte-sonner';
@@ -871,9 +872,11 @@
   // callouts, grouped into one container. `hasCallout` gates that container so an
   // empty wrapper never adds phantom spacing between sections.
   let showOrderCallout = $derived(!!orderRef && order.data?.status !== 'paid');
+  let pendingBankKind = $derived(account.data?.pendingBankOrderKind ?? null);
   let hasCallout = $derived(
     justLapsed ||
       showOrderCallout ||
+      !!pendingBankKind ||
       userStatus === 'grace' ||
       userStatus === 'disabled' ||
       membershipState === 'expiring-soon' ||
@@ -1096,6 +1099,8 @@
                 router.navigate(`/account?tab=${tab}`, { replace: true });
               }}
             />
+          {:else if order.data?.bankPayment}
+            <BankPaymentNotice kind={order.data.kind} />
           {:else}
             <div class="rounded-xl border border-primary/30 bg-primary/5 p-4 sm:p-5">
               <p class="flex items-center gap-2 text-sm font-semibold">
@@ -1105,6 +1110,10 @@
               <p class="mt-1 text-sm text-muted-foreground">{t('upgrade.confirmingBody')}</p>
             </div>
           {/if}
+        {:else if pendingBankKind}
+          <!-- Back on a later visit, without the return link: a bank payment
+               takes days, so keep saying it is on its way. -->
+          <BankPaymentNotice kind={pendingBankKind} />
         {/if}
 
         <!-- Operational lifecycle (grace/disabled) - a different axis from the

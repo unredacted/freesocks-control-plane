@@ -66,7 +66,7 @@ import { bundleUnavailableOf } from './lib/bundleDelivery';
 import { readingContextOf, memberViewOf } from './memberCountry';
 import { isListedOf, suggestModesOf } from './censoredCountries';
 import { suggestionCountry } from './lib/memberCountry';
-import { pendingGiftRevealOf } from './billing';
+import { pendingBankOrderKindOf, pendingGiftRevealOf } from './billing';
 import type { OwnExits } from './lib/ownExits';
 
 /**
@@ -608,6 +608,9 @@ interface AccountView {
    *  the same poll token as /account?order=), so the SPA opens the one-time
    *  reveal on the next visit. Null when none. */
   pendingGiftOrderRef: string | null;
+  /** What a bank payment that is still clearing will buy, so the SPA can say it
+   *  is on its way for the days that takes. Null when none. */
+  pendingBankOrderKind: 'self' | 'gift' | 'donation' | null;
 }
 
 /** The view's fields that come from the backend's live state, not the database. */
@@ -798,6 +801,7 @@ async function accountViewDataOf(
       preferredLocation: user.preferredLocation ?? null,
       profileSettings: profileSettingsOf(user.profileSettings),
       pendingGiftOrderRef: await pendingGiftRevealOf(db, userId),
+      pendingBankOrderKind: await pendingBankOrderKindOf(db, userId),
     },
     key,
     trafficLimitFromTier,

@@ -7,6 +7,7 @@
   import { t } from '../lib/i18n/index.svelte';
   import { meQuery, configQuery, billingOrderQuery } from '../lib/queries';
   import { router } from '../stores/router.svelte';
+  import BankPaymentNotice from '../components/BankPaymentNotice.svelte';
   import DirectPaymentPanel from '../components/DirectPaymentPanel.svelte';
 
   /**
@@ -98,6 +99,8 @@
         status={order.data.status}
         onRestart={clearOrder}
       />
+    {:else if order.data?.bankPayment}
+      <BankPaymentNotice kind="donation" />
     {:else}
       <section class="panel">
         <p class="flex items-center gap-2 font-bold text-foreground">
