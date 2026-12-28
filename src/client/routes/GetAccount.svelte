@@ -553,8 +553,9 @@
       <Skeleton class="mx-auto h-3 w-3/4" />
     </div>
   {:else if currentStep === 1}
-    <!-- STEP 1: create account (no proxy server required). -->
-    <div class="panel max-w-xl space-y-5">
+    <!-- STEP 1: create account (no proxy server required). As wide as the
+         progress row, the skeleton and step 3, so nothing moves between them. -->
+    <div class="panel space-y-5">
       <h2 class="text-xl font-bold leading-tight">{t('get.step1Title')}</h2>
 
       {#if showChooser && config.data}
