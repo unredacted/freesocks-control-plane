@@ -692,6 +692,12 @@ const COPY = {
       'This replacement looked blocked again soon after going into use, so FCP stopped replacing it. A member may have leaked it, or the network now blocks this whole provider.',
     fix: 'Check whether other sites on this provider fail from that country too. If they do, a new address will not help; if not, check who receives this transport. Then resume automatic replacement on the node page.',
   },
+  transport_blocked: {
+    label: 'Connection type looks blocked',
+    explain:
+      'Every address in use is blocked in a country, and a new one was blocked there too, so the connection type itself looks blocked there. FCP keeps the addresses in use and tries one new address again a day later.',
+    fix: 'Nothing to replace. Members in that country need another connection mode meanwhile.',
+  },
   fresh_name_blocked: {
     label: 'New hostname blocked before use',
     explain:
@@ -1355,9 +1361,15 @@ const COPY = {
     fix: 'Check the node and its network. Replacement starts again on its own once the node answers.',
   },
   protocol_level_block: {
-    label: 'Protocol-level block',
+    label: 'Connection type looks blocked',
     explain:
-      'Every address suffers alike, which points at the protocol being blocked, not the address.',
+      'Every address in use is blocked in the same countries, and a new one was blocked there too, so the connection type itself looks blocked. FCP tries one new address again each day.',
+  },
+  protocol_level_untested: {
+    label: 'Cannot test a new address',
+    explain:
+      'Every address in use is blocked in the same countries. FCP tries one new address only if it can test it from there first, and the checks from each country are off.',
+    fix: 'Turn on the checks from each country under Settings.',
   },
   own_pool: {
     label: 'Country on its own addresses',
@@ -3317,6 +3329,7 @@ const AUDIT_ACTION_LABELS: Record<string, string> = {
   'edge.auto_replace_held': 'Automatic replacement held',
   'edge.auto_replace_resumed': 'Automatic replacement resumed',
   'edge.fresh_name_blocked': 'New hostname blocked before use',
+  'edge.transport_blocked': 'Connection type looks blocked',
   'edge.cdn_refused': 'CDN refused in a country',
   'edge.fleet_brake': 'Fleet brake switched',
   'edge.profile.create': 'Profile added',

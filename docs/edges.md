@@ -941,6 +941,12 @@ configuration, the credential, the address and the engine's output stay in memor
 dropped; its answer carries a code (`reality_refused`, `tls_failed`, `timeout`, `refused`,
 `reset`, `unreachable`, `egress_unreadable`, `config_refused`, `session_failed`).
 
+Xray's settings are written **flat** (the one server's `address`, `port` and credential directly in
+`settings`). Xray v26.12.22 removed the nested `vnext` / `servers` lists for VLESS, Trojan and
+Shadowsocks and refuses such a configuration (`config_refused`); v26.11.9 loads both. The service
+still reads the nested form for one release, always hands the engine the flat one, and refuses a
+list with anything beside it.
+
 **Engines.** `convex/lib/edges/clientCheck/outbound.ts` turns the test link into each engine's
 outbound. sing-box runs for every combination it speaks; it reports 1.8.1 to a REALITY server,
 so it is the client that catches the version refusals in `docs/client-compatibility.md`
@@ -1122,6 +1128,48 @@ keeps the re-block guard from holding the transport for a re-block in the same c
 the network explains it. L4 addresses are not paused this way: a new load balancer address
 blocked before use is usually one the provider recycled from a blocked customer, and the next
 one may well work.
+
+### When every address in use is blocked
+
+When every published address of a node (two or more) reads unreachable from the same countries,
+the censor may be matching the transport rather than the addresses. Replacing them all would then
+change nothing, but doing nothing would leave a country cut off by two ordinary address blocks. So
+FCP makes ONE new address and lets it answer (`tryOne` on the decision and on the rotation):
+
+- **The try** is an ordinary detector replacement of one of the blocked addresses, so the origin's
+  Auto rotate, the daily caps, the cooldown, the fleet brake, the country-wide guard and every
+  outage check hold it as they hold any other, and only one replacement runs on a node at a time.
+  It answers only to the countries the probes agree on: members' reports from elsewhere neither
+  open one nor get it past the country-wide guard. There is no setting of its own. Every address
+  in use keeps serving until the new one has passed.
+- **It must be shown to work.** The new address goes to members only once its first round proves
+  it in a country it answers to and finds it blocked in none of them (`countryGate`; a CDN front's
+  own gate already asks this). The wait is `edge.country.preUseWaitMinutes`, at least 15 minutes.
+  A load balancer can only be tested with `edge.country.enabled` on: with it off the selection
+  offers only a CDN front, and where there is none nothing is made (`protocol_level_untested`). A
+  tested spare may be the address tried, unless it is already known blocked there.
+- **It works:** the addresses are what is blocked. The new one goes out, and the others are then
+  replaced one by one under the ordinary rules (`edge.country.minWorking`).
+- **It is blocked there too** (`replacement_blocked`): the transport itself is probably blocked.
+  The new address is destroyed like every failed run's, nobody is moved, and evidence from those
+  countries replaces nothing on that transport of the node for 24 hours (`relays.autoReplaceHolds`,
+  code `transport_blocked` with `countries` and `until`; veto `protocol_level_block`; a start
+  answering only to them is refused `edge.transport_blocked`). Another checked country is still a
+  reason to replace; reports from countries nothing is checked from are not. Then one new address
+  is tried again, day after day, with no operator needed. Attention `transport_blocked` (warning,
+  alerts; facts `countries`, `nextTryInMs`) says so and stays up to 3 hours past the end of the
+  wait while the next try runs. Audited `edge.transport_blocked` (`blocked_before_use`). For a CDN
+  front the pause for a new name (above) explains the block and is taken instead, so another
+  provider may still be tried; with `freshBlockHours` 0 the transport waits like any other.
+- **No answer** (no round, too few vantages, the controls failed too) is not a block: the run fails
+  `qualification_inconclusive`, publishes nothing and holds nothing, and the origin's cooldown
+  spaces the next try within the daily cap.
+- **Blocked again soon.** If the target of a try was itself put in use by a replacement within
+  `edge.replacement.reblockHours` (counted as 24 at most here, so the wait always ends), the
+  transport waits the same 24 hours (`reblocked` in the audit)
+  instead of being held for the operator: with every address blocked at once there is nothing for
+  them to choose.
+- **Resuming** automatic replacement (`POST relays/{id}/auto-replace/resume`) ends the wait early.
 
 **Reference sites.** The pause above learns that a country refuses a CDN by spending one new
 name. A reference site tells it without spending one: a custom probe target (Edges → Probes →
@@ -1364,7 +1412,8 @@ that updates on its own." with a link to the app list (`#setup-apps`).
   `off` = only once the member turns it on, `never` = by hand only, absent = not verified). The
   account view's `subscription.manualRefreshApp` is the catalog name of an app noted within 14 days
   (`APP_SEEN_WINDOW_MS`) whose row (matched by name, case-insensitively) says `off` or `never`, and
-  which; else null. For `off` the line adds "unless you turn that on in its settings". An unknown
+  which; else null. For `off` the line says to update the key in
+  the app, then disconnect and connect again. An unknown
   app, or one the catalog marks `on` or has not verified, shows no line.
 
 **The cache token** (`epochTokenFor`, `convex/edgeRender.ts`): on a bound place
@@ -3454,7 +3503,8 @@ What alerts:
 - the prompts FCP never acts on by itself: `node_ready_to_protect`, `node_awaiting_approval`,
   `freedom_node_withheld` and `location_refused`;
 - the warnings where FCP stops on its own until the operator acts, or members lose an address:
-  `account_spend_cap`, `fleet_rotation_cap`, `edge_unreachable` (after 30 min on the list: FCP
+  `account_spend_cap`, `fleet_rotation_cap`, `transport_blocked` (every address in use blocked in a
+  country, and a new one too), `edge_unreachable` (after 30 min on the list: FCP
   usually replaces a blocked address sooner) and `probe_source_failing` (after 1 h);
 - a **suspected block FCP is holding back** (below);
 - system signals outside the attention list (`alerts.systemSignals`): an active backend whose
@@ -5621,7 +5671,8 @@ ways:
 
   The outage vetoes apply as to any probe evidence: the node offline (`node_offline`), FCP's own
   check of the address failing or its provider reporting it offline (`edge_outage`), every
-  published edge failing alike (`protocol_level_block`), stale or missing sources
+  published edge failing alike after a new address failed too (§ "When every address in use is
+  blocked"), stale or missing sources
   (`probe_sources_down`), and probe-only rotations need `detect.allowProbeOnlyAutoRotate`. Once
   the decision has picked a CDN front, FCP runs its own front check through that front from its
   own host, outside every censored country, and records it nowhere (`frontQualifyOps.check`, so
@@ -5747,6 +5798,11 @@ edges/{id}/simulate-block/end` ends it; `GET relays/{id}/simulations` lists the 
   last ended ones. Audited `edge.block_simulation.started` / `.ended` (country, reporters,
   minutes, reason); attention `block_simulated` (warning) while one runs. Ended rows are
   deleted after 30 days.
+- **Every address at once** (§ "When every address in use is blocked"): one test block per address,
+  the same country. Give one of them at least 60 % of the reporters (12 and 4, say): with an even
+  split no address is backed by reports, and the start is vetoed `probe_only_disallowed` unless
+  `detect.allowProbeOnlyAutoRotate` is on. A test block never touches the new address, whose round
+  is real: only "it works" and "no answer" can be walked, and "blocked too" is covered by tests.
 
 The runbook that uses it is docs/beta-deploy.md "Walking automatic rotation".
 
@@ -5969,7 +6025,10 @@ the names and the edges (`locateMember` / `locateAt`).
     in any listed country that carries a universal name (mirrors without a choice walk those
     first); a path that hands out the backup first
     needs two of each (`steeringAvoids`, built from the assignment's own rules and
-    cross-checked against it). On a path that can carry IPv6, a chosen edge served over IPv6
+    cross-checked against it). `edge.country.minWorking` (default 2, 1 to 5) raises the first
+    count: with fewer other addresses not blocked there, the blocked one is replaced, so members
+    there keep a backup. 1 replaces it only when no other works there. The daily caps, the
+    cooldown, the fleet brake and the re-block guard still bound it. On a path that can carry IPv6, a chosen edge served over IPv6
     there needs no way around for steered members (they are handed its IPv6 first), and an
     address served over IPv6 counts as a way around; the universal clause is unchanged (a mirror
     without a choice is never led by IPv6). An edge served over IPv6 in every checked country it
@@ -9563,6 +9622,13 @@ change. Nothing is sent unless operator alerts are on. To roll back, run
 (its schema refuses the field; the detector writes it again on its next pass while a block is
 held).
 
+**One new address when every one is blocked** (§ "When every address in use is blocked") adds one
+optional field (`edgeRotations.tryOne`) and one hold code: one deploy, no migration, no env change,
+no setting. It acts from the first detector pass after the deploy, on nodes with Auto rotate on. To
+roll back, run `edgeRotations:clearTriesForRollback` with no arguments right before deploying the
+older build (its schema refuses the field), once no try is running; run it again if the push is
+refused.
+
 **Names blocked somewhere, as the last resort** change what members receive, nothing stored: a
 member with no country (and a mirror) for whom no edge has a name blocked nowhere gets the names
 blocked somewhere, fewest countries first, instead of a 503 `empty_pool`; everyone else gets
@@ -9718,6 +9784,12 @@ the secret on the deployment). No migration. To roll back, run
 `edgeClientCheck:clearForRollback` with no arguments right before deploying the older build
 (it schedules itself over the edges, the rotations and the test keys; run it again if the push
 is refused), then stop the service.
+
+**Flat Xray settings for FCP's client check** change what FCP sends the `edge-client-check`
+service. **Rebuild the service first** (`up -d --build edge-client-check`), then run `deployer`: the
+new service reads the older backend's nested settings too, and an older service refuses the new
+ones (every Xray check then reads "could not check", `unavailable`; no address is blamed for it).
+Roll back in the other order: the backend, then the service. No migration, no env change.
 
 **The X25519MLKEM768 key share** changes what members receive, nothing stored: every Clash /
 Mihomo / Stash body FCP serves asks its REALITY entries for the key share (a cached body from its

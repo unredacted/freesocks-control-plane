@@ -2150,6 +2150,7 @@ describe('edgeRotations: delivery by country holds a block it already routes aro
         await upsertSettingRow(ctx, 'edge.enabled', 'true');
         await upsertSettingRow(ctx, 'edge.autoRotate', 'true');
         await upsertSettingRow(ctx, 'edge.probe.enabled', 'true');
+        await upsertSettingRow(ctx, 'edge.country.minWorking', '1');
         await ctx.db.patch(relayId, { autoRotate: true, desiredPublished: 2 });
       });
       // A second published edge on the same listener, not blocked in IR.
@@ -2238,6 +2239,11 @@ describe('edgeRotations: delivery by country holds a block it already routes aro
       const origin = (await t.query(internal.relays.get, { id: relayId }))!;
       expect(origin.suspicion?.veto).toBe('country_scoped');
       expect(origin.activeRotationId).toBeUndefined();
+      // By default a country keeps two working addresses: only one is left in
+      // IR, so the blocked one is no longer held.
+      await t.run((ctx) => upsertSettingRow(ctx, 'edge.country.minWorking', '2'));
+      await t.action(internal.edgeDetector.run, {});
+      expect(await veto()).toBeNull();
     } finally {
       vi.unstubAllEnvs();
     }

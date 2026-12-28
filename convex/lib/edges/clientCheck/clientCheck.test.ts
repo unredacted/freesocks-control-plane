@@ -109,9 +109,7 @@ describe('sanitizeOutbound', () => {
   test('a REALITY ML-DSA-65 verification key (about 2,600 characters) is kept; a longer one is refused', () => {
     const xr = (key: string) => ({
       protocol: 'vless',
-      settings: {
-        vnext: [{ address: '203.0.113.10', port: 443, users: [{ id: UUID, encryption: 'none' }] }],
-      },
+      settings: { address: '203.0.113.10', port: 443, id: UUID, encryption: 'none' },
       streamSettings: {
         network: 'raw',
         security: 'reality',
@@ -145,13 +143,12 @@ describe('sanitizeOutbound', () => {
     const xr = {
       protocol: 'vless',
       settings: {
-        vnext: [
-          {
-            address: '203.0.113.10',
-            port: 443,
-            users: [{ id: UUID, encryption: 'none', flow: 'xtls-rprx-vision' }],
-          },
-        ],
+        address: '203.0.113.10',
+        port: 443,
+        id: UUID,
+        encryption: 'none',
+        flow: 'xtls-rprx-vision',
+        reverse: { tag: 'other' },
       },
       streamSettings: {
         network: 'xhttp',
@@ -172,21 +169,95 @@ describe('sanitizeOutbound', () => {
     const r = sanitizeOutbound('xray', xr);
     expect(r.ok).toBe(true);
     if (!r.ok) return;
+    const { reverse: _reverse, ...kept } = xr.settings;
+    expect(r.outbound.settings).toEqual(kept);
     const stream = r.outbound.streamSettings as Record<string, unknown>;
     expect(stream.sockopt).toBeUndefined();
     expect(r.outbound.proxySettings).toBeUndefined();
     expect(
       (stream.xhttpSettings as { extra: Record<string, unknown> }).extra.downloadSettings,
     ).toBeUndefined();
-    const two = {
-      ...xr,
-      settings: { vnext: [xr.settings.vnext[0], { ...xr.settings.vnext[0], address: '10.0.0.2' }] },
-    };
-    expect(sanitizeOutbound('xray', two)).toEqual({ ok: false, code: 'invalid_outbound' });
-    expect(sanitizeOutbound('xray', { ...xr, protocol: 'freedom' })).toEqual({
-      ok: false,
-      code: 'unsupported_type',
-    });
+    for (const protocol of ['freedom', 'constructor'])
+      expect(sanitizeOutbound('xray', { ...xr, protocol })).toEqual({
+        ok: false,
+        code: 'unsupported_type',
+      });
+  });
+
+  // One server per protocol: flat (what FCP sends) and nested (what it sent
+  // before; the service still reads it for one release).
+  const server = { address: '203.0.113.10', port: 443 };
+  const vlessUser = { id: UUID, encryption: 'none', flow: 'xtls-rprx-vision' };
+  const xrayForms = [
+    {
+      protocol: 'vless',
+      flat: { ...server, ...vlessUser },
+      nest: (...s: object[]) => ({ vnext: s.map((x) => ({ ...x, users: [vlessUser] })) }),
+    },
+    {
+      protocol: 'trojan',
+      flat: { ...server, password: 'pw' },
+      nest: (...s: object[]) => ({ servers: s.map((x) => ({ ...x, password: 'pw' })) }),
+    },
+    {
+      protocol: 'shadowsocks',
+      flat: { ...server, method: 'aes-256-gcm', password: 'pw' },
+      nest: (...s: object[]) => ({
+        servers: s.map((x) => ({ ...x, method: 'aes-256-gcm', password: 'pw' })),
+      }),
+    },
+  ];
+
+  test.each(xrayForms)(
+    'Xray $protocol: flat and nested settings both reach the engine flat',
+    ({ protocol, flat, nest }) => {
+      for (const settings of [flat, nest(server)])
+        expect(sanitizeOutbound('xray', { protocol, settings })).toEqual({
+          ok: true,
+          outbound: { protocol, settings: flat, streamSettings: {} },
+          destination: server,
+        });
+    },
+  );
+
+  test.each(xrayForms)(
+    'Xray $protocol: one public IP literal in either form, never a second server',
+    ({ protocol, flat, nest }) => {
+      const check = (settings: unknown) => sanitizeOutbound('xray', { protocol, settings });
+      for (const address of ['10.0.0.1', '127.0.0.1', '::1', 'fd00::1', 'node.example'])
+        for (const settings of [{ ...flat, address }, nest({ ...server, address })])
+          expect(check(settings), address).toEqual({ ok: false, code: 'destination_not_public' });
+      const other = { ...server, address: '203.0.113.11' };
+      for (const settings of [
+        nest(server, other),
+        nest(),
+        // A list beside flat fields, or beside the other list.
+        { ...flat, ...nest(other) },
+        { ...nest(server), address: '203.0.113.11' },
+        { vnext: [], servers: [], ...nest(server) },
+        { ...flat, vnext: null },
+        // No server at all, the wrong types, and another protocol's list.
+        {},
+        undefined,
+        [flat],
+        { ...flat, port: '443' },
+        { ...flat, address: ['203.0.113.10', '10.0.0.1'] },
+        protocol === 'vless' ? { servers: [flat] } : { vnext: [flat] },
+      ])
+        expect(check(settings), JSON.stringify(settings)).toEqual({
+          ok: false,
+          code: 'invalid_outbound',
+        });
+    },
+  );
+
+  test('a nested VLESS server with two users is refused', () => {
+    expect(
+      sanitizeOutbound('xray', {
+        protocol: 'vless',
+        settings: { vnext: [{ ...server, users: [vlessUser, vlessUser] }] },
+      }),
+    ).toEqual({ ok: false, code: 'invalid_outbound' });
   });
 });
 
@@ -356,13 +427,11 @@ describe('outboundsForLink', () => {
     expect(r?.outbounds.xray).toEqual({
       protocol: 'vless',
       settings: {
-        vnext: [
-          {
-            address: '203.0.113.10',
-            port: 443,
-            users: [{ id: UUID, encryption: 'none', flow: 'xtls-rprx-vision' }],
-          },
-        ],
+        address: '203.0.113.10',
+        port: 443,
+        id: UUID,
+        encryption: 'none',
+        flow: 'xtls-rprx-vision',
       },
       streamSettings: {
         network: 'raw',
@@ -465,7 +534,7 @@ describe('outboundsForLink', () => {
     });
     expect(r?.outbounds.xray).toMatchObject({
       protocol: 'trojan',
-      settings: { servers: [{ address: '203.0.113.10', port: 443, password: 'p@ss' }] },
+      settings: { address: '203.0.113.10', port: 443, password: 'p@ss' },
       streamSettings: { network: 'grpc', grpcSettings: { serviceName: 'svc' } },
     });
     expect(r?.outbounds.mihomo).toEqual({
@@ -496,14 +565,10 @@ describe('outboundsForLink', () => {
     expect(b64?.outbounds.xray).toEqual({
       protocol: 'shadowsocks',
       settings: {
-        servers: [
-          {
-            address: '203.0.113.10',
-            port: 8388,
-            method: 'chacha20-ietf-poly1305',
-            password: 'example-password',
-          },
-        ],
+        address: '203.0.113.10',
+        port: 8388,
+        method: 'chacha20-ietf-poly1305',
+        password: 'example-password',
       },
     });
     const plain = outboundsForLink('ss://2022-blake3-aes-128-gcm:a2V5@203.0.113.10:8388#k');

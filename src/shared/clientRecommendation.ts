@@ -92,9 +92,9 @@ export const CLIENT_GUIDANCE_DEFAULTS: Record<ClientGuidanceField, string> = {
   title: 'Not recommended',
   intro:
     "These apps don't pick up our new servers on their own. After we change servers they stop connecting until you refresh them.",
-  refreshOffTitle: 'Work after you change one setting',
+  refreshOffTitle: 'Need an update from you',
   refreshOffBody:
-    "Turn on automatic subscription updates in the app's settings. Then it works like the apps above.",
+    'When one of these stops connecting, update your key in the app, then disconnect and connect again.',
   manualOnlyTitle: 'Need a manual refresh',
   manualOnlyBody: 'When it stops connecting, open the app and refresh your subscription.',
   unverifiedTitle: 'Not checked yet',

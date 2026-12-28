@@ -26,6 +26,12 @@
       : { label: 'Stale', tone: 'bg-amber-500/15 text-amber-600 dark:text-amber-400' };
   }
 
+  /** "2/3 nodes": enabled nodes online, of all enabled ones (as Servers counts them). */
+  function nodesText(f: { nodesOnline: number | null; nodesTotal: number | null }): string {
+    if (f.nodesOnline == null || f.nodesTotal == null) return 'nodes unknown';
+    return `${f.nodesOnline}/${f.nodesTotal} nodes`;
+  }
+
   // --- Scheduled-jobs (cron) freshness -------------------------------------
   type CronState = 'ok' | 'stale' | 'pending';
   const cronOrder: Record<CronState, number> = { stale: 0, pending: 1, ok: 2 };
@@ -249,10 +255,9 @@
                   <!-- Fleet observability (cached by the healthcheck cron). The panel
                        version surfaces contract-version drift at a glance. -->
                   <span class="w-full text-xs text-muted-foreground tabular-nums">
-                    {b.fleetStats.onlineNow} online · {b.fleetStats.nodesOnline}/{b.fleetStats
-                      .nodesTotal} nodes · {b.fleetStats.distinctCountries} countries · {formatBytes(
-                      b.fleetStats.monthTrafficBytes,
-                    )} this month · v{b.fleetStats.panelVersion}
+                    {b.fleetStats.onlineNow} online · {nodesText(b.fleetStats)} · {b.fleetStats
+                      .distinctCountries} countries · {formatBytes(b.fleetStats.monthTrafficBytes)} this
+                    month · v{b.fleetStats.panelVersion}
                   </span>
                 {/if}
               </li>

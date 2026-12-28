@@ -2,6 +2,7 @@ import { QueryClient } from '@tanstack/svelte-query';
 import { flushSync, unmount } from 'svelte';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { queryKeys } from '@client/lib/queries';
+import { DEFAULT_CLIENTS } from '../../../convex/lib/clientCatalog';
 import { mountWithQuery } from '../testing/mountWithQuery';
 import ConnectClient from './ConnectClient.svelte';
 
@@ -159,6 +160,10 @@ describe('which link each app imports', () => {
     const flclash = blocks()['FlClash']!;
     expect(flclash.textContent).toContain('add a subscription and paste your key');
     expect(flclash.querySelector('[data-copy]')?.textContent).toContain('Copy key');
+    // In the order the member does it: copy, then paste.
+    expect(flclash.textContent!.indexOf('Copy key')).toBeLessThan(
+      flclash.textContent!.indexOf('paste your key'),
+    );
     expect(flclash.textContent).not.toContain('Show QR code');
   });
 
@@ -394,8 +399,12 @@ describe('apps that do not refresh by themselves', () => {
     mounted = mountWithQuery(client, ConnectClient, props);
     flushSync();
     expect(mainNames()).toEqual(['Hiddify']);
-    // Said once, in the intro, not as a tag on each app.
-    expect(document.body.textContent).toContain('pick up our new servers on their own');
+    // Said once, in the intro, not as a tag on each app. It never promises that
+    // an app stays connected: most need a hand when their server goes away.
+    expect(document.body.textContent).toContain(
+      'disconnect, update your key in the app, then connect again',
+    );
+    expect(document.body.textContent).not.toContain('so you stay connected');
     expect(document.body.textContent).not.toContain('Updates by itself');
     const g = group()!;
     expect(g.open).toBe(false);
@@ -403,7 +412,7 @@ describe('apps that do not refresh by themselves', () => {
     expect(groupNames()).toEqual(['v2rayNG', 'Anywhere', 'Shadowrocket']);
     const text = g.textContent ?? '';
     // Each reason with its explanation, in order.
-    const off = text.indexOf('Work after you change one setting');
+    const off = text.indexOf('Need an update from you');
     const hand = text.indexOf('Need a manual refresh');
     const unchecked = text.indexOf('Not checked yet');
     expect(off).toBeGreaterThan(-1);
@@ -428,7 +437,7 @@ describe('apps that do not refresh by themselves', () => {
     expect(group()!.querySelector('summary')?.textContent).toContain('Older apps');
     expect(text).toContain('Tap Update yourself.');
     // Fields left unset keep the default.
-    expect(text).toContain('Work after you change one setting');
+    expect(text).toContain('Need an update from you');
   });
 
   test('nothing recommended on a platform: the group opens by itself and says so', () => {
@@ -461,7 +470,7 @@ describe('apps that do not refresh by themselves', () => {
     flushSync();
     expect(mainNames()).toEqual(['FlClash', 'Clash Party']);
     expect(groupNames()).toEqual(['Hiddify']);
-    expect(group()!.textContent).toContain('Work after you change one setting');
+    expect(group()!.textContent).toContain('Need an update from you');
   });
 
   test('without a mirror the same app is recommended', () => {
@@ -504,6 +513,71 @@ describe('apps that do not refresh by themselves', () => {
     expect(mainNames()).toEqual(['Karing']);
   });
 
+  test('v2rayNG and v2rayN say how to get back online on every tab', () => {
+    client.setQueryData(queryKeys.config, {
+      clients: [
+        app('Hiddify', 'hiddify'),
+        app('v2rayNG', 'v2rayng', { autoRefresh: 'off' }),
+        app('v2rayN', null, { autoRefresh: 'off' }),
+        app('Throne', null, { autoRefresh: 'off' }),
+      ],
+      backends: { list: [] },
+    });
+    mounted = mountWithQuery(client, ConnectClient, props);
+    document.querySelector<HTMLButtonElement>('#connect-tab-windows')!.click();
+    flushSync();
+    const all = blocks();
+    const fix = (name: string) => all[name]!.querySelector('[data-fix-steps]')?.textContent ?? null;
+    expect(fix('v2rayNG')).toContain('tap the round arrow next to FreeSocks');
+    expect(fix('v2rayN')).toContain('choose Update subscriptions without proxy');
+    expect(fix('Hiddify')).toBeNull();
+    expect(fix('Throne')).toBeNull();
+    // A pasted key brings no servers into v2rayN until the member updates it.
+    expect(all['v2rayN']!.textContent).toContain('press Ctrl+V');
+    expect(all['v2rayN']!.textContent).not.toContain('add a subscription and paste your key');
+    expect(all['Throne']!.textContent).toContain('add a subscription and paste your key');
+    // v2rayN's update setting is folded under its "About"; v2rayNG's is not offered.
+    const auto = [...document.querySelectorAll('[data-auto-update]')];
+    expect(auto).toHaveLength(1);
+    expect(all['v2rayN']!.contains(auto[0]!)).toBe(true);
+    expect(auto[0]!.closest('details')!.querySelector('summary')!.textContent).toContain(
+      'About v2rayN',
+    );
+  });
+
+  test('the recommended apps say how to get back online on the Android tab only', () => {
+    // By catalog name: a renamed app would lose its steps without an error.
+    const steps: Record<string, string> = {
+      Hiddify: 'tap the round arrow next to FreeSocks',
+      'sing-box': 'Under Profiles, tap the round arrow',
+      'Clash Meta for Android': 'tap the round arrows at the top',
+      FlClash: 'Tap the round arrow next to Profile',
+      Karing: 'tap the cloud next to the date',
+      Outline: 'Tap Disconnect, then Connect',
+    };
+    const names = DEFAULT_CLIENTS.map((c) => c.name);
+    client.setQueryData(queryKeys.config, {
+      clients: Object.keys(steps).map((name) => app(name, null)),
+      backends: { list: [] },
+    });
+    mounted = mountWithQuery(client, ConnectClient, props);
+    const fix = (tab: string) => {
+      document.querySelector<HTMLButtonElement>(`#connect-tab-${tab}`)!.click();
+      flushSync();
+      return Object.entries(blocks()).map(([name, el]) => [
+        name,
+        el.querySelector('[data-fix-steps]')?.textContent ?? null,
+      ]);
+    };
+    const android = Object.fromEntries(fix('android'));
+    for (const [name, words] of Object.entries(steps)) {
+      expect(names).toContain(name);
+      expect(android[name]).toContain(words);
+    }
+    for (const tab of ['ios', 'windows', 'desktop'])
+      expect(fix(tab)).toEqual(Object.keys(steps).map((name) => [name, null]));
+  });
+
   test('a raw-config mode has no link to refresh: every app listed, no group', () => {
     mounted = mountWithQuery(client, ConnectClient, { ...props, rawConfigFirst: true });
     flushSync();
@@ -514,6 +588,7 @@ describe('apps that do not refresh by themselves', () => {
       'enter the configuration',
     );
     expect(document.body.textContent).not.toContain('Add to Hiddify');
+    expect(document.querySelector('[data-fix-steps]')).toBeNull();
   });
 });
 
@@ -545,14 +620,25 @@ describe("an app the member's App Store lacks (iPhone)", () => {
     expect(document.querySelector('[data-testid="none-in-store"]')).toBeNull();
   });
 
-  test('none in the store: a plain note instead of a pick', () => {
+  test('none in the store: the apps stay in place, under a note on how to get one', () => {
     props.country = 'CN';
     show();
-    expect(recommendedNames()).toEqual([]);
-    expect(document.querySelector('[data-testid="none-in-store"]')!.textContent).toContain(
-      "The App Store in China doesn't have these apps",
+    // Whoever already has one of them can add the key right there.
+    expect(recommendedNames()).toEqual(['Hiddify', 'Karing']);
+    expect(document.querySelector('[data-testid="top-pick"]')!.textContent).toContain(
+      'Add to Hiddify',
     );
-    expect(names(missing())).toEqual(['Hiddify', 'Karing']);
+    expect(missing()).toBeNull();
+    const note = document.querySelector('[data-testid="none-in-store"]')!;
+    expect(note.textContent).toContain("The App Store in China doesn't have these apps");
+    expect(note.textContent).toContain('Already have Hiddify or Karing?');
+    // The account steps are detail: closed until asked for, and Apple's own page.
+    const how = note.querySelector('details')!;
+    expect(how.open).toBe(false);
+    expect(how.querySelector('a')!.getAttribute('href')).toBe('https://account.apple.com');
+    expect(how.textContent).toContain('Only use an account you made yourself');
+    // "Try one of the other apps" would send them to another missing one.
+    expect(document.body.textContent).not.toContain('Not in your App Store?');
   });
 
   test('only the iPhone tab is touched, and an unknown country hides nothing', () => {

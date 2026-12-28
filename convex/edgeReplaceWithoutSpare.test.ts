@@ -35,6 +35,7 @@ import { upsertSettingRow } from './appSettings';
 import { __setClientCheckLinks } from './edgeClientCheck';
 import { CLIENT_CHECK_FAIL_COOLDOWN_MS, reblockedSoon, selectionContext } from './edgeRotations';
 import { REFUSED_LOCATION_HOLD_MS } from './lib/edges/refusedLocations';
+import { TRANSPORT_BLOCKED_HOLD_MS } from './lib/edges/autoReplaceHolds';
 import { checkPublishable } from './relays';
 import { resolveEdgeConfig } from './lib/edgeConfig';
 import { DEFAULT_CLIENT_CHECK_URL } from './lib/edges/clientCheck/client';
@@ -168,9 +169,7 @@ function world(
     if (ok !== 'ok') return new Response('{}', { status: 401 });
     const req = JSON.parse(body) as { engine: ClientCheckEngine; outbound: Record<string, any> };
     const address: string =
-      req.engine === 'sing-box'
-        ? req.outbound.server
-        : (req.outbound.settings.vnext ?? req.outbound.settings.servers)[0].address;
+      req.engine === 'sing-box' ? req.outbound.server : req.outbound.settings.address;
     checks.push({ engine: req.engine, address });
     const a = script(req.engine, address);
     if ('status' in a) return new Response('{}', { status: a.status });
@@ -1149,4 +1148,325 @@ describe('an address made for some countries (a pick keeping addresses for them)
       audience: ['IR'],
     });
   });
+});
+
+describe('every address in use is blocked in the same country', () => {
+  const OTHER_EDGE = '198.51.100.2';
+  type T = ReturnType<typeof convexTest>;
+
+  /** Two addresses in use, automatic replacement and the checks from each country on. */
+  async function two() {
+    vi.useFakeTimers();
+    vi.stubEnv('EDGE_SIMULATOR_ALLOW', 'simulate-blocks');
+    const w = world(() => ({ code: 'ok' }));
+    const s = await seed();
+    await s.t.run(async (ctx) => {
+      await ctx.db.patch(s.relayId, { desiredPublished: 2 });
+      await upsertSettingRow(ctx, 'edge.probe.enabled', 'true');
+      await upsertSettingRow(ctx, 'edge.country.enabled', 'true');
+    });
+    await detectorOn(s.t, s.relayId);
+    const { edgeId } = await adoptL4Edge(s.t, s.relayId, s.listenerId, {
+      ipv4: OTHER_EDGE,
+      publish: true,
+    });
+    return { ...s, w, otherEdgeId: edgeId as Id<'edges'> };
+  }
+
+  /** A test block on both; uneven reporters, so the reports still point at one address. */
+  async function blockBoth(s: Awaited<ReturnType<typeof two>>) {
+    for (const [edgeId, reporters] of [
+      [s.oldEdgeId, 12],
+      [s.otherEdgeId, 4],
+    ] as const) {
+      await s.t.mutation(internal.edgeSimulations.end, { edgeId });
+      await s.t.mutation(internal.edgeSimulations.start, {
+        edgeId,
+        country: 'IR',
+        reporters,
+        minutes: 360,
+      });
+    }
+  }
+
+  const relay = (t: T, relayId: Id<'relays'>) =>
+    t.query(internal.relays.get, { id: relayId }).then((r) => r!);
+  /** The client-check service answered its health check just now (the clock was moved). */
+  const healthy = (t: T) =>
+    t.mutation(internal.edgeClientCheck.recordHealth, {
+      ok: true,
+      code: null,
+      engines: [],
+      egressHost: 'echo.example',
+    });
+  const detect = (t: T) => t.action(internal.edgeDetector.run, {});
+
+  /** Step a run to its end; its new address's round from IR lands once it exists (`null` = none does). */
+  async function drive(t: T, rotationId: Id<'edgeRotations'>, ir: 'ok' | 'fail' | null) {
+    let landed = false;
+    for (let i = 0; i < 600; i++) {
+      await vi.advanceTimersByTimeAsync(5_000);
+      await t.finishInProgressScheduledFunctions();
+      const r = (await t.query(internal.edgeRotations.get, { id: rotationId }))!;
+      if (['done', 'failed', 'rolled_back', 'quarantined', 'cancelled'].includes(r.phase)) return r;
+      if (landed || ir === null || !r.provisionedAt || !r.createdEdgeId) continue;
+      landed = true;
+      await t.run(async (ctx) => {
+        const edge = (await ctx.db.get(r.createdEdgeId!))!;
+        const now = Date.now();
+        const base = {
+          targetKind: 'edge' as const,
+          targetRef: edge._id as string,
+          target: `${edge.addresses.v4}:443`,
+          port: 443,
+          ipVersion: 4 as const,
+          addressKind: 'ip' as const,
+          requestedFamily: 4 as const,
+          status: 'finished' as const,
+          trigger: 'qualification' as const,
+          requestedAt: now,
+          finishedAt: now,
+          roundId: `edge:${edge._id}:${now}`,
+        };
+        const row = (country: string, asn: string, ok: boolean, control = false) => ({
+          country,
+          asn,
+          vantageClass: 'eyeball' as const,
+          ok,
+          ...(control ? { control: true } : {}),
+        });
+        await ctx.db.insert('probeRuns', {
+          ...base,
+          source: 'globalping',
+          probeProtocol: 'tcp',
+          controls: ['DE', 'US'],
+          results: [
+            ...['AS1', 'AS2', 'AS3'].map((asn) => row('IR', asn, ir === 'ok')),
+            row('DE', 'AS8', true, true),
+            row('US', 'AS9', true, true),
+          ],
+        });
+        await ctx.db.insert('probeRuns', {
+          ...base,
+          source: 'internal',
+          probeProtocol: 'tls-sni',
+          results: [{ country: 'XX', vantageClass: 'datacenter' as const, ok: true }],
+        });
+      });
+    }
+    throw new Error('drive: the rotation did not settle');
+  }
+
+  /** The detector's try, driven to its end. */
+  async function tryOne(s: Awaited<ReturnType<typeof two>>, ir: 'ok' | 'fail' | null) {
+    await blockBoth(s);
+    expect((await detect(s.t)).rotated).toBe(1);
+    const id = (await relay(s.t, s.relayId)).activeRotationId!;
+    expect(await s.t.query(internal.edgeRotations.get, { id })).toMatchObject({
+      tryOne: true,
+      targetEdgeId: s.oldEdgeId,
+      affectedCountries: ['IR'],
+    });
+    return drive(s.t, id, ir);
+  }
+
+  test('the new address works there: it goes out, then the other blocked one is replaced as usual', async () => {
+    const s = await two();
+    await blockBoth(s);
+    expect((await detect(s.t)).rotated).toBe(1);
+    const id = (await relay(s.t, s.relayId)).activeRotationId!;
+    // One try at a time: the other blocked address starts nothing meanwhile,
+    // and both stay in use until the new one has passed.
+    expect((await detect(s.t)).rotated).toBe(0);
+    expect(await relay(s.t, s.relayId)).toMatchObject({
+      activeRotationId: id,
+      publishedEdgeIds: [s.oldEdgeId, s.otherEdgeId],
+    });
+    const r = await drive(s.t, id, 'ok');
+    expect(r).toMatchObject({ phase: 'done', outcome: 'published', tryOne: true });
+    let origin = await relay(s.t, s.relayId);
+    expect(origin.publishedEdgeIds).toEqual([r.toEdgeId, s.otherEdgeId]);
+    expect(origin.autoReplaceHolds ?? []).toEqual([]);
+    // After the cooldown, by the ordinary rule: no second try.
+    vi.setSystemTime(Date.now() + 121 * 60_000);
+    await healthy(s.t);
+    await s.t.mutation(internal.edgeSimulations.end, { edgeId: s.otherEdgeId });
+    await s.t.mutation(internal.edgeSimulations.start, {
+      edgeId: s.otherEdgeId,
+      country: 'IR',
+      reporters: 12,
+    });
+    expect((await detect(s.t)).rotated).toBe(1);
+    origin = await relay(s.t, s.relayId);
+    const next = (await s.t.query(internal.edgeRotations.get, { id: origin.activeRotationId! }))!;
+    expect(next.targetEdgeId).toBe(s.otherEdgeId);
+    expect(next.tryOne).toBeUndefined();
+  }, 60_000);
+
+  test('blocked there too: nothing goes out, the operator is told, one more try a day later', async () => {
+    const s = await two();
+    const r = await tryOne(s, 'fail');
+    const failedAt = r.finishedAt!;
+    expect(r).toMatchObject({ phase: 'failed', outcome: 'replacement_blocked' });
+    // The new address is on its way out; nobody was moved and nothing was burned.
+    expect((await s.t.query(internal.edges.get, { id: r.createdEdgeId! }))!).toMatchObject({
+      status: 'failed',
+      publication: 'unpublished',
+    });
+    const origin = await relay(s.t, s.relayId);
+    expect(origin.publishedEdgeIds).toEqual([s.oldEdgeId, s.otherEdgeId]);
+    expect((await s.t.query(internal.edges.get, { id: s.oldEdgeId }))!.burnedAt).toBeUndefined();
+    expect(origin.autoReplaceHolds).toEqual([
+      expect.objectContaining({
+        code: 'transport_blocked',
+        listenerId: s.listenerId,
+        countries: ['IR'],
+        until: failedAt + TRANSPORT_BLOCKED_HOLD_MS,
+      }),
+    ]);
+    const kinds = async () => (await s.t.query(internal.edgeOperator.attention, {})).items;
+    expect((await kinds()).find((i) => i.kind === 'transport_blocked')).toMatchObject({
+      severity: 'warning',
+      listenerKey: 'u',
+      facts: { countries: ['IR'] },
+    });
+    expect((await kinds()).some((i) => i.kind === 'auto_replace_held')).toBe(false);
+    const audit = await s.t.run((ctx) => ctx.db.query('auditLog').collect());
+    expect(audit.find((a) => a.action === 'edge.transport_blocked')?.payload).toMatchObject({
+      countries: 'IR',
+      code: 'blocked_before_use',
+    });
+    // Within the day: no other address is bought, whichever one looks blocked.
+    await blockBoth(s);
+    expect((await detect(s.t)).rotated).toBe(0);
+    expect((await relay(s.t, s.relayId)).suspicion?.veto).toBe('protocol_level_block');
+    await expect(
+      s.t.mutation(internal.edgeRotations.start, {
+        relayId: s.relayId,
+        kind: 'replace',
+        trigger: 'detector',
+        targetEdgeId: s.otherEdgeId,
+        affectedCountries: ['IR'],
+      }),
+    ).rejects.toThrow(/transport_blocked/);
+    // A day later: one new address again, and still on the operator's list meanwhile.
+    vi.setSystemTime(failedAt + TRANSPORT_BLOCKED_HOLD_MS + 1_000);
+    await healthy(s.t);
+    const again = await tryOne(s, 'ok');
+    expect(again).toMatchObject({ phase: 'done', outcome: 'published' });
+    // It works now: the hold is gone.
+    expect((await relay(s.t, s.relayId)).autoReplaceHolds ?? []).toEqual([]);
+    expect(s.w.lbs.size).toBe(2);
+  }, 60_000);
+
+  test('no answer from there: not counted as blocked, nothing goes out, the cooldown spaces the next try', async () => {
+    const s = await two();
+    const r = await tryOne(s, null);
+    expect(r).toMatchObject({ phase: 'failed', outcome: 'qualification_inconclusive' });
+    expect((await s.t.query(internal.edges.get, { id: r.createdEdgeId! }))!.status).toBe('failed');
+    const origin = await relay(s.t, s.relayId);
+    expect(origin.publishedEdgeIds).toEqual([s.oldEdgeId, s.otherEdgeId]);
+    expect(origin.autoReplaceHolds).toBeUndefined();
+    expect(origin.cooldownUntil).toBe(r.finishedAt! + 120 * 60_000);
+  }, 60_000);
+
+  test('addresses blocked again within a day of going out: the same day-long wait, never the operator', async () => {
+    const s = await two();
+    await s.t.run((ctx) =>
+      ctx.db.patch(s.oldEdgeId, {
+        publishedAt: Date.now(),
+        replacementOf: { edgeId: s.oldEdgeId, at: Date.now(), trigger: 'detector' },
+      }),
+    );
+    await blockBoth(s);
+    expect((await detect(s.t)).rotated).toBe(0);
+    expect((await relay(s.t, s.relayId)).autoReplaceHolds).toEqual([
+      expect.objectContaining({
+        code: 'transport_blocked',
+        countries: ['IR'],
+        until: expect.any(Number),
+      }),
+    ]);
+    expect(s.w.lbs.size).toBe(0);
+  });
+
+  test('without the checks from each country nothing could be tested, so nothing is bought', async () => {
+    const s = await two();
+    await s.t.run((ctx) => upsertSettingRow(ctx, 'edge.country.enabled', 'false'));
+    await blockBoth(s);
+    expect((await detect(s.t)).rotated).toBe(0);
+    expect((await relay(s.t, s.relayId)).suspicion?.veto).toBe('protocol_level_untested');
+    // Nor by a start of its own: a load balancer (new, or a spare) is never the one tried.
+    await untestedSpare(s.t, s.relayId, s.listenerId);
+    await expect(
+      s.t.mutation(internal.edgeRotations.start, {
+        relayId: s.relayId,
+        kind: 'replace',
+        trigger: 'detector',
+        targetEdgeId: s.oldEdgeId,
+        affectedCountries: ['IR'],
+        tryOne: true,
+      }),
+    ).rejects.toThrow(/protocol_level_untested/);
+  });
+
+  test('a longer re-block window never renews the wait past its day', async () => {
+    const s = await two();
+    await s.t.run(async (ctx) => {
+      await upsertSettingRow(ctx, 'edge.replacement.reblockHours', '168');
+      await ctx.db.patch(s.oldEdgeId, {
+        publishedAt: Date.now(),
+        replacementOf: { edgeId: s.oldEdgeId, at: Date.now(), trigger: 'detector' },
+      });
+    });
+    await blockBoth(s);
+    expect((await detect(s.t)).rotated).toBe(0);
+    const until = (await relay(s.t, s.relayId)).autoReplaceHolds![0]!.until!;
+    vi.setSystemTime(until + 1_000);
+    await healthy(s.t);
+    expect(await tryOne(s, 'ok')).toMatchObject({ phase: 'done', outcome: 'published' });
+  }, 60_000);
+
+  test('a spare already known blocked there is not the one tried', async () => {
+    const s = await two();
+    const spare = await untestedSpare(s.t, s.relayId, s.listenerId);
+    const pick = (tryOne?: true) =>
+      s.t.run(async (ctx) =>
+        selectionContext(
+          ctx,
+          {
+            kind: 'replace',
+            trigger: 'detector',
+            listenerId: s.listenerId,
+            affectedCountries: ['IR'],
+            ...(tryOne ? { tryOne } : {}),
+          },
+          (await ctx.db.get(s.relayId))!,
+          await ctx.db.get(s.oldEdgeId),
+          await resolveEdgeConfig(ctx.db),
+        ),
+      );
+    expect((await pick(true)).standbyId).toBe(spare);
+    await s.t.run((ctx) =>
+      ctx.db.patch(spare, {
+        countryState: {
+          byCountry: [{ country: 'IR', state: 'blocked', from: 'edge' }],
+          updatedAt: Date.now(),
+        },
+      }),
+    );
+    expect((await pick(true)).standbyId).toBeNull();
+    expect((await pick()).standbyId).toBe(spare);
+  });
+
+  test('rollback: the runs and the holds lose what an older build does not know', async () => {
+    const s = await two();
+    const r = await tryOne(s, 'fail');
+    expect(await s.t.mutation(internal.edgeRotations.clearTriesForRollback, {})).toEqual({
+      cleared: 2,
+      done: true,
+    });
+    expect((await s.t.query(internal.edgeRotations.get, { id: r._id }))!.tryOne).toBeUndefined();
+    expect((await relay(s.t, s.relayId)).autoReplaceHolds).toBeUndefined();
+  }, 60_000);
 });

@@ -31,6 +31,13 @@ function flattenKeys(obj: Record<string, unknown>, prefix = ''): string[] {
   return out;
 }
 
+/** The messages whose words change with a number (stored as an array of variants). */
+function pluralKeys(obj: Record<string, unknown>): string[] {
+  return flattenKeys(obj).filter((key) =>
+    Array.isArray(key.split('.').reduce<unknown>((o, k) => (o as Record<string, unknown>)[k], obj)),
+  );
+}
+
 // Covers every placeholder used across the catalog so interpolated messages
 // render a non-empty string regardless of which params they read.
 const SAMPLE = {
@@ -70,6 +77,23 @@ describe('paraglide messages', () => {
   test('plural messages render distinct one/other forms', () => {
     expect(messages['common.deviceCount']!({ count: 1 }, { locale: 'en' })).toBe('1 device');
     expect(messages['common.deviceCount']!({ count: 5 }, { locale: 'en' })).toContain('5');
+  });
+
+  // Russian and Arabic have more plural forms than English. A number whose form
+  // a locale lacks renders the message id itself, so each locale needs either
+  // every form or a catch-all (`countPlural=*`).
+  test.each(['en', 'fa', 'ar', 'ru', 'zh'])('%s has words for every number', (locale) => {
+    const plurals = pluralKeys(en as Record<string, unknown>);
+    expect(plurals.length).toBeGreaterThan(0);
+    for (const key of plurals) {
+      for (let count = 0; count <= 111; count++) {
+        const out = messages[key]!({ ...SAMPLE, count }, { locale });
+        expect(out, `"${key}" for ${count} in ${locale}`).not.toBe(key);
+        // Russian uses its singular form for 21, 31 and so on, so that form
+        // can't have a typed-in "1".
+        if (count > 1) expect(out, `"${key}" for ${count} in ${locale}`).toContain(String(count));
+      }
+    }
   });
 
   test('a non-base locale resolves (translated or base fallback)', () => {

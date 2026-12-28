@@ -17,6 +17,7 @@
   import MirrorHelp from '../components/MirrorHelp.svelte';
   import ReturnQuestion from '../components/ReturnQuestion.svelte';
   import { readLastAsked, shouldAskReturning } from '../lib/returnQuestion';
+  import RawModeHelp from '../components/RawModeHelp.svelte';
   import AdvancedSettings from '../components/AdvancedSettings.svelte';
   import RawConfig from '../components/RawConfig.svelte';
   import InlineError from '../components/InlineError.svelte';
@@ -52,8 +53,6 @@
   import RedeemCode from '../components/RedeemCode.svelte';
   import ReferralsCard from '../components/ReferralsCard.svelte';
   import RotateCcw from '@lucide/svelte/icons/rotate-ccw';
-  import Flag from '@lucide/svelte/icons/flag';
-  import LifeBuoy from '@lucide/svelte/icons/life-buoy';
   import RefreshCw from '@lucide/svelte/icons/refresh-cw';
   import LogOut from '@lucide/svelte/icons/log-out';
   import Smartphone from '@lucide/svelte/icons/smartphone';
@@ -84,6 +83,7 @@
     queryKeys,
   } from '../lib/queries';
   import { ownCountryOf } from '../lib/countries';
+  import { privacyWarningCountry } from '../lib/privacyWarning';
   import { sealingEnabled } from '../lib/hpke';
   import { router } from '../stores/router.svelte';
   import DirectPaymentPanel from '../components/DirectPaymentPanel.svelte';
@@ -255,6 +255,15 @@
     memberCountry({
       geoCountry: account.data?.geoCountry,
       storedChoice: connectionRegion.data?.applies ? connectionRegion.data.choice : null,
+    }),
+  );
+  // Where picking a Privacy mode warns. The region view is the ConnectionRegion
+  // card's read, like above.
+  const warnCountry = $derived(
+    privacyWarningCountry({
+      view: connectionRegion.data,
+      geoCountry: data?.geoCountry,
+      geoCountryCensored: data?.geoCountryCensored,
     }),
   );
   // Which backend is the user about to switch TO when they confirm. Computed
@@ -1364,8 +1373,8 @@
                        third parties. -->
                   <RawConfig prominent />
                 {/if}
-                <!-- Under the key, above the help it may point at. Link modes
-                     only offer that help: rawConfig modes have no help panel. -->
+                <!-- Under the key, above the help it may point at. Only MirrorHelp
+                     needs opening: RawModeHelp is always open, right below. -->
                 <ReturnQuestion
                   ask={askReturning}
                   onHelp={rawConfigFirst ? undefined : () => connectionHelp?.show()}
@@ -1409,32 +1418,23 @@
                       : (id) => modeSwitcher?.switchTo(id)}
                   />
                 {:else if !actionsDisabled}
-                  <!-- rawConfig modes have no "Trouble connecting?" (no public
-                       mirrors), and reporting lives there in link modes: so it
-                       gets this row, in the same place and under the same words. -->
-                  <div
-                    class="flex min-h-14 flex-wrap items-center justify-between gap-x-3 gap-y-2 rounded-lg border border-border/70 bg-card px-5 py-3"
-                  >
-                    <span class="flex items-center gap-2 font-bold text-muted-foreground">
-                      <LifeBuoy class="size-4 shrink-0" />
-                      {t('mirror.disclosure')}
-                    </span>
-                    <Button
-                      onclick={() => {
-                        reportIssueReason = null;
-                        reportIssueConnection = null;
-                        reportIssueConnectionEntry = null;
-                        reportIssueOpen = true;
-                      }}
-                      disabled={reportIssue.isPending}
-                      variant="outline"
-                      size="sm"
-                      class="min-h-11 border-destructive/40 text-destructive hover:bg-destructive/10 hover:text-destructive"
-                    >
-                      <Flag class="size-4" />
-                      {reportIssue.isPending ? t('report.working') : t('report.action')}
-                    </Button>
-                  </div>
+                  <!-- rawConfig modes get no MirrorHelp (no public mirrors), so
+                       their help has its own row, in the same place and under
+                       the same words: another mode to try, and the report. -->
+                  <RawModeHelp
+                    modes={memberModes}
+                    families={connectionModeFamilies}
+                    modeId={effectiveModeId}
+                    ranking={data.suggestedModeIds}
+                    onTryMode={profileServerBacked ? (id) => modeSwitcher?.switchTo(id) : undefined}
+                    onReportIssue={() => {
+                      reportIssueReason = null;
+                      reportIssueConnection = null;
+                      reportIssueConnectionEntry = null;
+                      reportIssueOpen = true;
+                    }}
+                    reporting={reportIssue.isPending}
+                  />
                 {/if}
                 <!-- Below lg the globe follows the pass and its help (one instance
                      at a time: it runs its own animation loop). -->
@@ -1559,6 +1559,7 @@
                   serverBacked={profileServerBacked}
                   deviceCount={data.subscription.devices.length}
                   disabled={actionsDisabled}
+                  {warnCountry}
                 />
                 <!-- Where the member is, for server names known to work there. Renders
                      nothing unless the deployment curates any country. -->
@@ -1588,6 +1589,7 @@
               serverBacked={profileServerBacked}
               deviceCount={0}
               disabled={actionsDisabled}
+              {warnCountry}
             />
             <!-- Empty state when the user has no key yet (the dither disc is
                  the brand-art variant of the empty state). -->

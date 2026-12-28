@@ -76,9 +76,11 @@ describe('applyEgressRoute', () => {
       protocol: 'freedom',
       streamSettings: { sockopt: { dialerProxy: EGRESS_OUT_SOCKS } },
     });
-    expect(socks).toMatchObject({
+    // Flat, exactly: Xray 26.12.22 refuses a config with a nested `servers`.
+    expect(socks).toEqual({
+      tag: EGRESS_OUT_SOCKS,
       protocol: 'socks',
-      settings: { servers: [{ address: '127.0.0.1', port: 40000 }] },
+      settings: { address: '127.0.0.1', port: 40000 },
     });
     expect(rulesOf(c).map((r) => r.ruleTag)).toEqual([
       EGRESS_RULE_PRIVATE,
@@ -267,6 +269,40 @@ describe('applyEgressRoute', () => {
     expect((next.config.outbounds as unknown[]).length).toBe(5);
     expect(rulesOf(next.config).length).toBe(3);
   });
+
+  describe('a block written before the flat form (nested `servers`)', () => {
+    const nested = (c: Record<string, unknown>) => ({
+      ...c,
+      outbounds: (c.outbounds as { tag: string }[]).map((o) =>
+        o.tag === EGRESS_OUT_SOCKS
+          ? { ...o, settings: { servers: [{ address: '127.0.0.1', port: 40000 }] } }
+          : o,
+      ),
+    });
+
+    it('is replaced by the flat form, and only that outbound changes', () => {
+      const flat = apply(profile(), desired).config;
+      const out = apply(nested(flat), desired);
+      expect(out.refused).toBeUndefined();
+      expect(out.changed).toBe(true);
+      expect(canonicalJson(out.config)).toBe(canonicalJson(flat));
+      expect(apply(out.config, desired).changed).toBe(false);
+    });
+
+    it('is stripped whole', () => {
+      const original = profile();
+      const strip = apply(nested(apply(original, desired).config), null);
+      expect(strip.changed).toBe(true);
+      expect(canonicalJson(strip.config)).toBe(canonicalJson(original));
+    });
+
+    it('is still left alone where FCP has no record of writing it', () => {
+      const c = nested(apply(profile(), desired).config);
+      expect(apply(c, desired, false).refused).toBe('tag_collision');
+      expect(apply(c, null, false).changed).toBe(false);
+    });
+  });
+
   it("never adopts an operator's outbound under one of our names", () => {
     const c = profile();
     (c.outbounds as unknown[]).push({ tag: EGRESS_OUT_WARP, protocol: 'freedom' });

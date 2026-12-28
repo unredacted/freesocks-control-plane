@@ -56,10 +56,14 @@ import {
   type EdgeProbeState,
   type Evaluation,
   type SteeringInput,
+  type TransportBlockInput,
   type WindowReports,
 } from './lib/edges/scoring';
 import type { Verdict } from './lib/edges/probes/verdict';
 import { lanesOn } from './lib/edges/lanes';
+import { transportBlockedIn } from './lib/edges/autoReplaceHolds';
+import { listenerLayers } from './lib/edges/layers';
+import { websocketNodeOf } from './lib/edges/websocketNode';
 import { canonicalJson } from './lib/backend/digest';
 import { stampEvaluation } from './lib/edges/evalStamps';
 import { frontCheckSaysNodeDown } from './lib/edges/originThroughFront';
@@ -227,6 +231,7 @@ async function loadRelayContext(ctx: QueryCtx, relayId: Id<'relays'>, now: numbe
   const nodeOnline = inv ? inv.online : null;
   const edges: EdgeProbeState[] = [];
   const published: Array<{ edgeId: string; poolIndex: number }> = [];
+  const publishedRows: Doc<'edges'>[] = [];
   // Every live address of the node, published or not: sustained
   // unreachability needs another one of the same listener reached from the
   // same country.
@@ -237,6 +242,7 @@ async function loadRelayContext(ctx: QueryCtx, relayId: Id<'relays'>, now: numbe
     const e = await ctx.db.get(id);
     if (!e) continue;
     published.push({ edgeId: e._id, poolIndex: e.poolIndex ?? i });
+    publishedRows.push(e);
     // Reachability history per country (bounded: countries × sources ×
     // families): a country is block evidence only once the edge has been
     // reachable from it before (the IPv4 path, what members receive).
@@ -297,6 +303,7 @@ async function loadRelayContext(ctx: QueryCtx, relayId: Id<'relays'>, now: numbe
       .take(5);
     setupRunLive = runs.some((r) => !isTerminalRunState(r.state));
   }
+  const steering = await steeringInputFor(ctx, origin, cfg, now);
   return {
     origin,
     cfg,
@@ -307,7 +314,8 @@ async function loadRelayContext(ctx: QueryCtx, relayId: Id<'relays'>, now: numbe
           openBudgetLeft: await openBudgetLeft(ctx.db, origin, cfg, now),
         }
       : null,
-    steering: await steeringInputFor(ctx, origin, cfg, now),
+    steering,
+    transport: await transportInputOf(ctx, origin, cfg, publishedRows, steering, now),
     // Countries on their own addresses: theirs, and those with budget left today.
     own: await ownInputOf(ctx, origin, cfg, published, now),
     since: now - edgeMs.detectWindow(cfg),
@@ -356,6 +364,7 @@ async function steeringInputFor(
     curated,
     held: await heldCountries(ctx.db, cfg.probe.countries, now),
     freedomListeners: await freedomListenersOf(ctx, origin),
+    minWorking: cfg.country.minWorking,
     ...(lanesOn(origin) ? { lanes: true } : {}),
     // A cutover settles like steering: its members hold their own addresses by
     // now. Only a country still on the list: one taken off it has no members
@@ -367,6 +376,47 @@ async function steeringInputFor(
           ),
         }
       : {}),
+  };
+}
+
+/**
+ * What tells a blocked transport from blocked addresses (docs/edges.md § "When
+ * every address in use is blocked"): where a new address was just blocked too,
+ * and which targets could get a new address that can be tested from the affected
+ * countries. A new load balancer needs the checks from each country; a CDN
+ * front's own gate asks the probes, so without those checks only a transport a
+ * CDN can front qualifies (the start then looks for one: `edgeRotations`).
+ */
+async function transportInputOf(
+  ctx: QueryCtx,
+  origin: Origin,
+  cfg: EdgeConfig,
+  published: readonly Doc<'edges'>[],
+  steering: SteeringInput | null,
+  now: number,
+): Promise<TransportBlockInput> {
+  const testable: string[] = [];
+  if (cfg.probe.enabled && published.length > 1) {
+    const websocketNode = cfg.country.enabled
+      ? false
+      : await websocketNodeOf(ctx.db, origin.origin);
+    for (const e of published) {
+      const listener = cfg.country.enabled ? null : await ctx.db.get(e.listenerId);
+      if (
+        cfg.country.enabled ||
+        (listener && listenerLayers(listener, { websocketNode }).layers.includes('l7'))
+      )
+        testable.push(e._id);
+    }
+  }
+  return {
+    listenerOf: Object.fromEntries(published.map((e) => [e._id, e.listenerId])),
+    blockedIn: transportBlockedIn(origin.autoReplaceHolds, now),
+    checked: cfg.probe.countries,
+    guarded:
+      steering?.held ??
+      (published.length > 1 ? await heldCountries(ctx.db, cfg.probe.countries, now) : []),
+    testable,
   };
 }
 
@@ -876,6 +926,7 @@ export const run = internalAction({
             ...(w.steering ? { steering: w.steering } : {}),
             ...(w.lanes ? { lanes: w.lanes } : {}),
             ...(w.own ? { own: w.own } : {}),
+            transport: w.transport,
           };
           const decision = autoRotateDecision(decisionArgs);
           // The decision picked a front to replace: before anything is built,
@@ -901,7 +952,8 @@ export const run = internalAction({
           if (starts) {
             // The countries this start answers to, from THIS evaluation (the
             // record below rewrites the suspicion; later passes again).
-            const affectedCountries = evidenceCountries(ev, decision.edgeId);
+            const affectedCountries = decision.countries ?? evidenceCountries(ev, decision.edgeId);
+            const tryOne = decision.tryOne ? { tryOne: true as const } : {};
             const sim = sims.find((s) => s.edgeId === decision.edgeId);
             try {
               if (sim)
@@ -912,6 +964,7 @@ export const run = internalAction({
                   targetEdgeId: decision.edgeId as Id<'edges'>,
                   reason: `detector:${decision.source}:simulated`,
                   affectedCountries,
+                  ...tryOne,
                 });
               else
                 await ctx.runMutation(internal.edgeRotations.start, {
@@ -922,6 +975,7 @@ export const run = internalAction({
                   targetEdgeId: decision.edgeId as Id<'edges'>,
                   reason: `detector:${decision.source}`,
                   affectedCountries,
+                  ...tryOne,
                 });
               report.rotated++;
               rotationsToday++;
@@ -950,6 +1004,7 @@ export const run = internalAction({
                 });
               else if (
                 lastRotateError !== 'edge.auto_replace_held' &&
+                lastRotateError !== 'edge.transport_blocked' &&
                 lastRotateError !== 'edge.fresh_name_blocked' &&
                 lastRotateError !== 'edge.domain_blocked'
               )
@@ -959,6 +1014,7 @@ export const run = internalAction({
                   code: 'replacement_reblocked',
                   ifReblocked: true,
                   affectedCountries,
+                  ...tryOne,
                 });
             }
           }

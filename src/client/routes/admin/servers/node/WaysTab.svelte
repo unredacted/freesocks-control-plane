@@ -327,7 +327,9 @@
   const wholeHolds = $derived(holds.filter((h) => h.countries === null));
   const freshLines = $derived(
     holds
-      .filter((h) => h.countries !== null && h.code !== 'cdn_refused')
+      .filter(
+        (h) => h.countries !== null && h.code !== 'cdn_refused' && h.code !== 'transport_blocked',
+      )
       .map((h) => {
         const until = h.until ? ` until ${new Date(h.until).toLocaleString()}` : '';
         return `${nameOfListener(h.listenerId)}: paused in ${(h.countries ?? []).join(', ')}${until}.`;
@@ -337,6 +339,17 @@
     holds
       .filter((h) => h.code === 'cdn_refused')
       .map((h) => `${nameOfListener(h.listenerId)}: refused in ${(h.countries ?? []).join(', ')}.`),
+  );
+  const blockedLines = $derived(
+    holds
+      .filter((h) => h.code === 'transport_blocked')
+      .map((h) => {
+        const waits = h.until !== null && Date.parse(h.until) > Date.now();
+        const next = waits
+          ? `A new address is tried after ${new Date(h.until!).toLocaleString()}.`
+          : 'A new address is being tried.';
+        return `${nameOfListener(h.listenerId)}: blocked in ${(h.countries ?? []).join(', ')}. ${next}`;
+      }),
   );
   // Keep the full scope of Resume visible, even for a partly acknowledged group.
   // Where the feeds agree, share the exact occurrence with Overview.
@@ -366,18 +379,28 @@
       held: [] as ReturnType<typeof edgeAlert>[],
       fresh: [] as ReturnType<typeof edgeAlert>[],
       refused: [] as ReturnType<typeof edgeAlert>[],
+      blocked: [] as ReturnType<typeof edgeAlert>[],
     };
     // Two providers may refuse the same listener simultaneously. The relay
     // read omits the provider, so pair each occurrence at most once.
     const used = new Set<string>();
     for (const h of holds) {
-      const group = h.code === 'cdn_refused' ? 'refused' : h.countries === null ? 'held' : 'fresh';
+      const group =
+        h.code === 'cdn_refused'
+          ? 'refused'
+          : h.code === 'transport_blocked'
+            ? 'blocked'
+            : h.countries === null
+              ? 'held'
+              : 'fresh';
       const kind =
         group === 'refused'
           ? 'cdn_refused'
-          : group === 'held'
-            ? 'auto_replace_held'
-            : 'fresh_name_blocked';
+          : group === 'blocked'
+            ? 'transport_blocked'
+            : group === 'held'
+              ? 'auto_replace_held'
+              : 'fresh_name_blocked';
       const id = `${kind}:${relay?.id}:${h.listenerId}`;
       const item = items.find(
         (i) =>
@@ -1025,7 +1048,7 @@
       {/if}
     </section>
 
-    {#if relay && (relay.restore || wholeHolds.length > 0 || freshLines.length > 0 || refusedLines.length > 0)}
+    {#if relay && (relay.restore || wholeHolds.length > 0 || blockedLines.length > 0 || freshLines.length > 0 || refusedLines.length > 0)}
       <Card label={acknowledged.length === allAlerts.length ? 'Alerts' : 'Action needed'} level={3}>
         {#if relay.restore && pending('restore').length}
           <ProblemRow
@@ -1042,6 +1065,15 @@
             title="Automatic replacement is held"
             subject={wholeHolds.map((h) => nameOfListener(h.listenerId)).join(', ') || null}
             body={heldBody}
+          />
+        {/if}
+        {#if pending('blocked').length}
+          <ProblemRow
+            severity="warning"
+            title={codeLabel('transport_blocked')}
+            count={blockedLines.length}
+            fact={blockedLines.length === 1 ? blockedLines[0] : null}
+            body={blockedBody}
           />
         {/if}
         {#if pending('fresh').length}
@@ -1312,6 +1344,15 @@
     <Button size="sm" disabled={resumeBusy} onclick={() => void resume()}>Resume</Button>
   </div>
   <Acknowledge items={pending('held')} />
+{/snippet}
+{#snippet blockedBody()}
+  <p class="m-0">{codeExplain('transport_blocked')}</p>
+  {#if blockedLines.length > 1}
+    <ul class="list-disc ps-5">
+      {#each blockedLines as line (line)}<li>{line}</li>{/each}
+    </ul>
+  {/if}
+  <Acknowledge items={pending('blocked')} />
 {/snippet}
 {#snippet freshBody()}
   <p class="m-0">{codeExplain('fresh_name_blocked')}</p>

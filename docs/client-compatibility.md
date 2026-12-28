@@ -360,21 +360,57 @@ No client honours `Retry-After`. What follows from the table:
 
 ### Recommended apps
 
-FCP retires blocked edges and fronts and keeps an old one up only until apps fetch the subscription again, so an app that never refetches keeps dialing proxies that are already gone. The member app picker on /get-account and /account (`ConnectClient.svelte`) therefore recommends only apps whose catalog `autoRefresh` is `on`, open source first. It says so once, in the section's intro ("They all pick up our new servers on their own"), not as a tag on each app.
+FCP retires blocked edges and fronts and keeps an old one up only until apps fetch the subscription again, so an app that never refetches keeps dialing proxies that are already gone. The member app picker on /get-account and /account (`ConnectClient.svelte`) therefore recommends only apps whose catalog `autoRefresh` is `on`, open source first. `on` means the app fetches the key again on its own, not that it survives a dead server ("Outdated settings, tested" below), so the section's intro tells the member what to do when it stops connecting and promises nothing.
 
 Per platform the first recommended app is **Our pick** (on a device-limited plan, the first one that sends a device id), shown with three numbered steps and one button each: install it (the button says where it goes: Google Play, the App Store, GitHub or the download page), add the key ("Add to <app>" opens the app's import link; "Show QR code" and "Copy key" sit beside it; an app with no import scheme gets "Copy key" and where to paste it), and connect. The other recommended apps are folded under **Other apps that work**, each opening to the same steps. The description, licence, source link, ease of use, IPv6 support and the device-slot warning are folded under "About <app>". With a mirror picked, the import link, the QR code and "Copy key" all carry the app's own format.
 
-Every other app stays listed, under a collapsed **Not recommended** group, grouped by reason, each with a short explanation and the fallback (turn automatic updates on, or refresh the subscription by hand when the app stops connecting):
+Every other app stays listed, under a collapsed **Not recommended** group, grouped by reason, each with a short explanation and the fallback (update the key in the app when it stops connecting):
 
-- `off` → "Work after you change one setting";
+- `off` → "Need an update from you";
 - `never` → "Need a manual refresh";
 - unset → "Not checked yet".
 
 When a platform has no recommended app for the member's mode, the group opens by itself. A raw-config mode (no subscription link) skips the split: there is nothing to refresh.
 
-Four `on` apps have no schedule of their own and refresh only because they follow FCP's `profile-update-interval` (Hiddify, Clash Verge Rev, Clash Meta for Android, Clash Party): the catalog marks them `refreshViaHeader`. A storage mirror cannot send that header (`docs/mirrors.md` "What a format's object cannot say"), so when a member picks a mirror and an app imports it, that app is listed under "Work after you change one setting" instead. An app that keeps the main link (its format is not on the mirror yet) stays recommended. On a device-limited plan, every app that doesn't send a device id says so under its "About".
+Four `on` apps have no schedule of their own and refresh only because they follow FCP's `profile-update-interval` (Hiddify, Clash Verge Rev, Clash Meta for Android, Clash Party): the catalog marks them `refreshViaHeader`. A storage mirror cannot send that header (`docs/mirrors.md` "What a format's object cannot say"), so when a member picks a mirror and an app imports it, that app is listed under "Need an update from you" instead. An app that keeps the main link (its format is not on the mirror yet) stays recommended. On a device-limited plan, every app that doesn't send a device id says so under its "About".
 
 The group's heading, intro and each reason's title and explanation are operator copy: **Admin → Client apps → "Not recommended" wording** (`GET/PATCH /api/v1/admin/client-guidance`, `admin:settings:read|write`, stored as the `clients.guidance` setting, audited `admin.client.guidance.change` by field name). A blank field shows the member's translated default (`setup.notRecommended.*` in `messages/*.json`, whose English text is `CLIENT_GUIDANCE_DEFAULTS`); a filled one is shown word for word in every language.
+
+v2rayNG and v2rayN also show their own steps for getting back online under the three numbered steps, v2rayN has its own words for adding the key, and "About v2rayN" says how to turn its updates on. The recommended Android apps show their own steps too, on the Android tab only, because only those versions were run. All of it is fixed text (`setup.fixSteps.*`, `setup.pick.pasteHintV2rayn`, `setup.autoUpdate.*`), matched by the app's catalog name, and were checked in the apps:
+
+#### Outdated settings, tested
+
+v2rayNG 2.3.15 (released APK on Android emulators) and v2rayN 7.25.6 (the Linux build), run on 2026-12-27 with a made-up key over Hysteria. The key was changed to name a second local server and the first one was stopped.
+
+|                                  | v2rayNG 2.3.15                                                                                                                                                                                                                  | v2rayN 7.25.6                                                       |
+| -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
+| Left alone                       | keeps the old server and stops working, also after a restart; still says "Connected"                                                                                                                                            | keeps the old server and stops working, also after a restart        |
+| Updated by hand                  | works after the round arrow, then stop and start                                                                                                                                                                                | works at once after "Update subscriptions without proxy"            |
+| Automatic updates turned on      | connected: never ran on Android 14 or 15 (0 of 8 runs, 21 to 60 minutes at a 15 minute interval), ran on Android 11 (1 of 1). Not connected, on Android 14: ran in 1 of 2. A running connection needs stop and start either way | works by itself once "Automatic update interval (minutes)" is not 0 |
+| The setting after an app restart | kept                                                                                                                                                                                                                            | kept                                                                |
+
+- Both apps show an "Enable update" switch that is already on and is not the automatic one.
+- Nothing FCP sends turns automatic updates on: both ignored `profile-update-interval` and parameters on the key's URL, and v2rayNG also ignored parameters on the import link and header lines in the body.
+- Adding the same key to v2rayNG again fetches nothing, and a key pasted into v2rayN shows no servers until it is updated.
+- On Android 14 and 15 the system's job list showed v2rayNG's update waiting for a network for as long as the VPN was on.
+
+The recommended Android apps, released APKs with a made-up key, run on 2026-12-27 on Android 11 to 15 emulators (Karing in an Android container), over VLESS REALITY (Outline: Shadowsocks). FlClash and Karing keep their own interval of 24 and 12 hours, so the phone's clock was moved forward for them.
+
+| App                            | Old server switched off, phone left alone       | Old server kept on until the app updates | App closed                                                            | Back online by hand |
+| ------------------------------ | ----------------------------------------------- | ---------------------------------------- | --------------------------------------------------------------------- | ------------------- |
+| Hiddify 5.9.15                 | fetched after about 75 minutes, moved by itself | moves by itself                          | no fetch; the next connect fetches and works                          | update              |
+| sing-box 1.14.11               | never recovered                                 | moves by itself                          | fetches by itself                                                     | stop, update, start |
+| Clash Meta for Android 2.11.39 | never recovered                                 | moves by itself                          | fetches by itself                                                     | stop, update, start |
+| FlClash 0.9.7                  | never recovered                                 | moves by itself                          | no fetch; the next connect fetches and works                          | stop, update, start |
+| Karing 1.2.29                  | never recovered                                 | stuck once the old server goes off       | no fetch; the next connect fetches, but needs one more stop and start | update, stop, start |
+| Outline 1.23.0                 | never recovered                                 | stuck once the old server goes off       | fetches on every connect                                              | stop, start         |
+
+- "Never recovered" is an hour past the time the update was due, in at least two runs per app. sing-box, Clash Meta for Android and FlClash fetch the key through the tunnel, so a dead server blocks their update button as well until the member stops the app. Hiddify and Karing fetch outside it.
+- Every fix by hand needs the key's address to be reachable without the VPN.
+
+Untested for these six: real phones and their battery savers, a phone restart, a change of network, other transports, and the iPhone and computer versions.
+
+Untested for v2rayNG and v2rayN: v2rayN on Windows and macOS, real phones and their battery savers, a phone restart, other Android versions, other transports, and Throne.
 
 To change an app's value: verify it from the app's own code or official docs, record the source in the table above, set `autoRefresh` (and `refreshViaHeader` for an app whose own auto-update cell says it has no interval unless the header sets one; a test checks the two agree) in `DEFAULT_CLIENTS` in the same pull request (or in **Client apps** for a CMS-only app), and run `seed:refreshDefaultClients` on a seeded deployment. Never mark an app `on` without evidence.
 
@@ -410,12 +446,20 @@ The member setup page (`ConnectClient.svelte`, on `/account` and `/get-account`)
 
 An app has one `homepageUrl` and, where a platform has a better page (a store listing), an `installUrls` entry for it. Members get the platform's own link first and the homepage as a second one, in case the first is blocked where they are. An iPhone gets the App Store link alone. Choose links that open from the countries members connect from: an app's own site is more often filtered than a store or GitHub. Both are edited in **Client apps** → Edit. A link straight to an installer (`.exe`, `.apk`) is labelled "Download the app".
 
-Apple keeps a separate App Store per country, and some lack some apps. `appStoreMissing` lists those countries for an app (`src/shared/appStores.ts`), checked with Apple's public lookup: `https://itunes.apple.com/lookup?id=<app id>&country=<code>` answers `resultCount: 0` where the store does not have it (Iran has no App Store of its own, so it can't be asked). On the iPhone tab of a member whose country is known (their own answer, else this request's), those apps move to a folded "Not in the App Store in <country>" group, so **Our pick** is one the store has. When it has none, a plain note says so first. An unknown country hides nothing. A stored row with no list uses the built-in one, so corrected defaults need no refresh; **Client apps** → Edit → "Not in the App Store in" overrides it (`none` = every store has it). Checked 2026-12-26:
+Apple keeps a separate App Store per country, and some lack some apps. `appStoreMissing` lists those countries for an app (`src/shared/appStores.ts`), checked with Apple's public lookup: `https://itunes.apple.com/lookup?id=<app id>&country=<code>` answers `resultCount: 0` where the store does not have it (Iran has no App Store of its own, so it can't be asked). On the iPhone tab of a member whose country is known (their own answer, else this request's), those apps move to a folded "Not in the App Store in <country>" group, so **Our pick** is one the store has. When it has none, every app stays in the usual lists, because the member may already have one, and a note above them says how to install one: a second Apple Account of another country, used for the App Store only. The note is about the store listing. It never says the apps are blocked or don't work there. An unknown country hides nothing. A stored row with no list uses the built-in one, so corrected defaults need no refresh; **Client apps** → Edit → "Not in the App Store in" overrides it (`none` = every store has it). Checked 2026-12-27:
 
 | Not in the App Store in | Apps                                                            |
 | ----------------------- | --------------------------------------------------------------- |
 | Russia and China        | Hiddify, Anywhere                                               |
 | China                   | Karing, sing-box (listed as sing-box MT), Shadowrocket, Outline |
+
+Behind the note's wording (2026-12-27):
+
+- Outline's Mac app is in China's Mac App Store (id 1356178125). Only its iPhone app is missing.
+- Apple lets iCloud and the App Store use different accounts (<https://support.apple.com/108106>). It can refuse to change an account's country back for 90 days (<https://support.apple.com/118283>), so the note asks for a second account. Apple's terms treat the country picked for an account as the owner's home country.
+- An app updates only while the account that installed it is signed in to the App Store. That comes from users' reports on Apple's forum, not from Apple's documentation.
+- The account steps were not run on a phone.
+- China's store has a few apps that say they read VLESS links or subscriptions, and others that borrow a known app's name. Those that said they connect were new, closed source and had few or no ratings when checked. None was tested, so none is in the catalog.
 
 ### Getting the defaults onto a running deployment
 

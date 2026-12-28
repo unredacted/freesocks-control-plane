@@ -380,7 +380,7 @@
     "nodeStatusLink": "Network status",
     "relayRefreshSuggested": "New connection details are available. Update this subscription in your app to keep connecting.",
     "manualRefreshApp": "{app} does not update by itself. Update this subscription in {app} by hand now, or switch to a recommended app that updates on its own.",
-    "manualRefreshAppOff": "{app} does not update by itself unless you turn that on in its settings. Update this subscription in {app} by hand now, or switch to a recommended app that updates on its own.",
+    "manualRefreshAppOff": "We have new servers for you. Update your key in {app}, then disconnect and connect again. Or switch to an app that updates by itself.",
     "manualRefreshAppsLink": "See recommended apps",
     "relayEntry": "Your app lists it as “{name}”.",
     "relayEntries": "Your app lists “{primary}” and “{backup}”. If one stops working, pick the other.",
@@ -810,22 +810,36 @@
     "notRecommended": {
       "title": "Not recommended",
       "intro": "These apps don't pick up our new servers on their own. After we change servers they stop connecting until you refresh them.",
-      "refreshOffTitle": "Work after you change one setting",
-      "refreshOffBody": "Turn on automatic subscription updates in the app's settings. Then it works like the apps above.",
+      "refreshOffTitle": "Need an update from you",
+      "refreshOffBody": "When one of these stops connecting, update your key in the app, then disconnect and connect again.",
       "manualOnlyTitle": "Need a manual refresh",
       "manualOnlyBody": "When it stops connecting, open the app and refresh your subscription.",
       "unverifiedTitle": "Not checked yet",
       "unverifiedBody": "We haven't confirmed it picks up new servers on its own. When it stops connecting, refresh your subscription in the app.",
       "noneRecommended": "None of the apps for this device update your key by themselves. You can still use one: read its note below."
     },
+    "fixSteps": {
+      "hiddify": "Stopped connecting? Open Hiddify and tap the round arrow next to FreeSocks.",
+      "singBox": "Stopped connecting? In sing-box, tap the square button to stop. Under Profiles, tap the round arrow, then tap the play button.",
+      "clashMetaForAndroid": "Stopped connecting? Tap Running to stop. Open Profile and tap the round arrows at the top. Go back and tap Tap to start.",
+      "flclash": "Stopped connecting? Tap the power button to stop. Tap the round arrow next to Profile, then tap the power button again.",
+      "karing": "Stopped connecting? Open My Profiles and tap the cloud next to the date. Go back, tap the shield to disconnect, then tap it again.",
+      "outline": "Stopped connecting? Tap Disconnect, then Connect.",
+      "v2rayng": "Stopped connecting? Open v2rayNG and tap the round arrow next to FreeSocks. Then tap the square button to stop, and tap it again to start.",
+      "v2rayn": "Stopped connecting? In v2rayN, open Subscription Group and choose Update subscriptions without proxy."
+    },
+    "autoUpdate": {
+      "v2rayn": "To let v2rayN update by itself, open Subscription Group, then Subscription group settings. Click your key, choose Edit, and type 60 next to Automatic update interval (minutes)."
+    },
     "pick": {
-      "intro": "Install one of these apps, then add your key to it. They all pick up our new servers on their own, so you stay connected.",
+      "intro": "Install one of these apps, then add your key to it. If it stops connecting, disconnect, update your key in the app, then connect again.",
       "ourPick": "Our pick for {platform}",
       "installApp": "Install {app}",
       "installFrom": "Get it on {store}",
       "addKey": "Add your key",
       "addTo": "Add to {app}",
       "pasteHint": "Open the app, add a subscription and paste your key.",
+      "pasteHintV2rayn": "Click inside the v2rayN window and press Ctrl+V. Then open Subscription Group and choose Update subscriptions without proxy. Click your server and press Enter.",
       "copyKey": "Copy key",
       "keyCopied": "Copied",
       "showQr": "Show QR code",
@@ -843,10 +857,17 @@
     },
     "store": {
       "tryOther": "Not in your App Store? Try one of the other apps below.",
-      "noneTitle": "The App Store in {country} doesn't have these apps",
-      "noneBody": "You can set up an Android phone or a computer instead: pick it above. To use this iPhone or iPad, you need an Apple Account from another country.",
+      "noneTitle": "Get the app from another country's App Store",
+      "noneBody": "The App Store in {country} doesn't have these apps, but App Stores in other countries do. You can install one with a second Apple Account. An Android phone or a computer doesn't need one: pick it above.",
+      "howTitle": "Show me how",
+      "howCreate": "Create a second Apple Account and choose another country for it:",
+      "howKeepMain": "Leave the country of your main account as it is, because it can be hard to change back.",
+      "howSignIn": "On your iPhone or iPad, open Settings, tap your name, then Media & Purchases, and sign out there. Then sign in to the App Store with the second account. Your iCloud stays on your main account.",
+      "howInstall": "Install the app with the steps below. To update it later, sign in to the App Store with the second account again.",
+      "howWarning": "Only use an account you made yourself. Someone who shares or sells an account can take it back, and can lock your phone if you use it for iCloud.",
+      "haveOne": "Already have {apps}? Find it below and start at step 2.",
       "missingTitle": "Not in the App Store in {country}",
-      "missingBody": "You can still install these with an Apple Account from another country."
+      "missingBody": "Already have one? Open it here and start at step 2. To install one, you need an Apple Account from another country."
     }
   },
   "mirror": {
@@ -881,6 +902,7 @@
     "saveCountry": "Save",
     "modeLabel": "Try another way to connect",
     "modeHint": "It reaches our servers in a different way, so it can work where yours is blocked. Your link stays the same.",
+    "modeHintRaw": "It reaches our servers in a different way, so it can work where yours is blocked. After you switch, you add a link to your app.",
     "modeAction": "Switch to {mode}"
   },
   "mirrorSuggest": {
@@ -955,6 +977,13 @@
     "automaticMirrorWarn": "Automatic doesn't apply to mirror links. They won't be set up for any country."
   },
   "delivery": {
+    "privacyWarnTitle": "{mode} probably won't connect from {country}",
+    "privacyWarnBody": "It isn't made to get past blocking. {freedom} is.",
+    "privacyWarnUse": "Use {freedom}",
+    "privacyWarnStay": "Stay on {freedom}",
+    "privacyWarnAnyway": "Use {mode} anyway",
+    "leaveRawBody": "This moves your key to {label}. The configuration in your app will stop working, so add your subscription link to your app after you switch.",
+    "leaveRawSuccess": "The configuration in your app no longer works. Add your subscription link to your app instead.",
     "privateSwitchBody": "By default, your old links cannot fetch the new configuration. Copy it from your account to each device after switching.",
     "keepUnsealedUrls": "Keep my existing links and mirrors. Anyone with a link, including a service that saw it, can then fetch my new configuration without signing in.",
     "privateSwitchSuccess": "Copy the new configuration from your account to each device. Your previous subscription links cannot fetch it.",

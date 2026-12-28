@@ -316,7 +316,7 @@ function xrayOutbound(link: string): Record<string, unknown> {
   return {
     tag: 'proxy',
     protocol: 'vless',
-    settings: { vnext: [{ address: u.hostname, port: Number(u.port), users: [user] }] },
+    settings: { address: u.hostname, port: Number(u.port), ...user },
     streamSettings: stream,
   };
 }

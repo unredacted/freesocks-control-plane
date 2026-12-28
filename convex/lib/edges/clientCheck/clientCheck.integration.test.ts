@@ -13,7 +13,9 @@
  * transport a human tick with an Xray client passed on 2026-10-25. Mihomo (the
  * engine a test of a send's names adds) is refused there like sing-box, and
  * every engine is refused a name the core does not list: the failure FCP's
- * test of a send reads as "the node has not taken the name".
+ * test of a send reads as "the node has not taken the name". Trojan and
+ * Shadowsocks inbounds prove the other settings FCP writes load in the engines
+ * the service ships (v26.12.22 dropped the nested `vnext` / `servers` lists).
  *
  * Runs only under scripts/compat/client-check.sh (the `client-check` job in
  * .github/workflows/client-compatibility.yml); without FCP_CLIENT_CHECK_IT the
@@ -56,11 +58,15 @@ const TARGET = '10.89.73.20';
 /** An example name only (docs/edges.md: never a real target). */
 const SERVER_NAME = 'decoy.example';
 const PORTS = { raw: 443, xhttp: 8443 } as const;
+/** Plain inbounds: what they prove is the client's settings, not a transport. */
+const PLAIN_PORTS = { trojan: 9001, ss: 9002 } as const;
+const SS_METHOD = 'aes-256-gcm';
 const XHTTP_PATH = '/kx';
 
 // Per run: nothing here authenticates anything once the containers are gone.
 const ID = randomUUID();
 const SHORT_ID = randomBytes(4).toString('hex');
+const PASSWORD = randomBytes(16).toString('hex');
 const KEYS = (() => {
   const { publicKey, privateKey } = generateKeyPairSync('x25519');
   return {
@@ -101,6 +107,21 @@ function xrayConfig(minClientVer: string | null): unknown {
           xhttpSettings: { path: XHTTP_PATH },
         },
       },
+      {
+        tag: 'trojan-plain',
+        listen: '0.0.0.0',
+        port: PLAIN_PORTS.trojan,
+        protocol: 'trojan',
+        settings: { clients: [{ password: PASSWORD }] },
+        streamSettings: { network: 'raw', security: 'none' },
+      },
+      {
+        tag: 'ss-plain',
+        listen: '0.0.0.0',
+        port: PLAIN_PORTS.ss,
+        protocol: 'shadowsocks',
+        settings: { method: SS_METHOD, password: PASSWORD, network: 'tcp' },
+      },
     ],
     // Every tunnel ends at the echo page, whatever the client asked for.
     outbounds: [
@@ -130,6 +151,14 @@ function link(core: keyof typeof CORES, transport: keyof typeof PORTS, sni = SER
   return `vless://${ID}@${CORES[core].edge}:${PORTS[transport]}?${q.toString()}#FCP%20test`;
 }
 
+/** The share link for one of the plain inbounds of the `min` core. */
+function plainLink(scheme: keyof typeof PLAIN_PORTS): string {
+  const at = `${CORES.min.edge}:${PLAIN_PORTS[scheme]}`;
+  return scheme === 'trojan'
+    ? `trojan://${PASSWORD}@${at}?security=none&type=tcp#FCP%20test`
+    : `ss://${SS_METHOD}:${PASSWORD}@${at}#FCP%20test`;
+}
+
 async function signed(method: 'GET' | 'POST', path: string, body: string): Promise<Response> {
   const time = String(Date.now());
   return fetch(`${SERVICE}${path}`, {
@@ -151,10 +180,18 @@ async function check(
   const conv = outboundsForLink(link(core, transport, sni));
   const outbound = conv?.outbounds[engine];
   if (!conv || !outbound) throw new Error(`no ${engine} outbound for ${transport}`);
+  return ask(engine, outbound, conv.reality);
+}
+
+async function ask(
+  engine: ClientCheckEngine,
+  outbound: Record<string, unknown>,
+  reality: boolean,
+): Promise<ClientCheckResponse> {
   const res = await signed(
     'POST',
     CLIENT_CHECK_PATHS.check,
-    JSON.stringify({ engine, outbound, reality: conv.reality }),
+    JSON.stringify({ engine, outbound, reality }),
   );
   if (!res.ok) throw new Error(`service answered ${res.status}`);
   return (await res.json()) as ClientCheckResponse;
@@ -285,5 +322,42 @@ describe.skipIf(!ENABLED)('FCP client check against real Xray-cores', () => {
     const r = await checkSettled('min', 'xhttp', 'xray');
     expect(r.code).toBe('ok');
     expect(r.egressIp).toBe(CORES.min.origin);
+  }, 240_000);
+
+  test('Trojan and Shadowsocks: sing-box and Xray connect', async () => {
+    // Settles the core first, so one answer each is enough.
+    expect((await checkSettled('min', 'raw', 'xray')).code).toBe('ok');
+    for (const scheme of ['trojan', 'ss'] as const) {
+      const conv = outboundsForLink(plainLink(scheme))!;
+      for (const engine of ['sing-box', 'xray'] as const) {
+        const r = await ask(engine, conv.outbounds[engine]!, false);
+        expect({ scheme, engine, code: r.code, egressIp: r.egressIp }).toEqual({
+          scheme,
+          engine,
+          code: 'ok',
+          egressIp: CORES.min.origin,
+        });
+      }
+    }
+  }, 240_000);
+
+  test('the nested settings an older backend still sends connect too', async () => {
+    expect((await checkSettled('min', 'raw', 'xray')).code).toBe('ok');
+    const nested = (settings: Record<string, unknown>): Record<string, unknown> => {
+      const { address, port, id, encryption, flow, ...rest } = settings;
+      return id
+        ? { vnext: [{ address, port, users: [{ id, encryption, flow }] }] }
+        : { servers: [{ address, port, ...rest }] };
+    };
+    for (const l of [link('min', 'raw'), plainLink('trojan'), plainLink('ss')]) {
+      const conv = outboundsForLink(l)!;
+      const flat = conv.outbounds.xray!;
+      const settings = nested(flat.settings as Record<string, unknown>);
+      const r = await ask('xray', { ...flat, settings }, conv.reality);
+      expect({ protocol: flat.protocol, code: r.code }).toEqual({
+        protocol: flat.protocol,
+        code: 'ok',
+      });
+    }
   }, 240_000);
 });

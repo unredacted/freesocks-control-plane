@@ -31,7 +31,7 @@ import {
 import { isNumericBackendUserId, scopedServerId, toStoredBackendUserId } from './lib/backendUserId';
 import { resolveLocations } from './lib/locations';
 import { serverAllowsTier } from './lib/locationAccess';
-import { fleetStatsValidator } from './lib/fleetStats';
+import { reportedFleetStatsValidator } from './lib/fleetStats';
 import {
   bumpServerKeyCount,
   healthOf,
@@ -254,11 +254,14 @@ export const markHealthy = internalMutation({
 export const markFleetStats = internalMutation({
   args: {
     id: v.id('backendServers'),
-    fleetStats: fleetStatsValidator,
+    fleetStats: reportedFleetStatsValidator,
   },
   handler: async (ctx, { id, fleetStats }) => {
     if (!(await ctx.db.get(id))) return null;
-    await patchServerHealth(ctx, id, { fleetStats, fleetStatsAt: Date.now() });
+    await patchServerHealth(ctx, id, {
+      fleetStats: { ...fleetStats, nodesOnline: 0 }, // legacy field (lib/fleetStats.ts)
+      fleetStatsAt: Date.now(),
+    });
     return null;
   },
 });

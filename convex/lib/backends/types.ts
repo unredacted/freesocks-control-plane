@@ -261,11 +261,12 @@ export interface UsageSeries {
  * Fleet-wide observability for one backend backend (admin dashboard). Read-only,
  * cached by the healthcheck cron so the dashboard never makes a live backend call.
  * `panelVersion` surfaces version drift (relevant to the pinned API contract).
+ * How many nodes are online is counted from the node inventory instead
+ * (lib/fleetStats.ts `fleetNodeCounts`).
  */
 export interface FleetStats {
-  onlineNow: number;
-  nodesOnline: number;
-  nodesTotal: number;
+  onlineNow: number; // people
+  nodesTotal: number; // every node the backend lists, disabled ones included
   distinctCountries: number;
   monthTrafficBytes: number;
   lifetimeTrafficBytes: number;

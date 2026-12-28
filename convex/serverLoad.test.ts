@@ -212,7 +212,6 @@ describe('backend server load and health live in side tables', () => {
       id: serverId,
       fleetStats: {
         onlineNow: 1,
-        nodesOnline: 1,
         nodesTotal: 1,
         distinctCountries: 1,
         monthTrafficBytes: 0,

@@ -148,6 +148,7 @@ const sections: Partial<Record<SettingsGroupId, Topic[]>> = {
       'country.standbyRecheckHours',
       'country.preUseWaitMinutes',
       'country.minProvenForExclusive',
+      'country.minWorking',
     ),
   ],
 };

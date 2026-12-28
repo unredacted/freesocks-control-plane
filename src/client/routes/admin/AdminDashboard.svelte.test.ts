@@ -114,3 +114,43 @@ describe('admin dashboard security posture', () => {
     }
   });
 });
+
+describe('admin dashboard backends', () => {
+  const row = (nodesOnline: number | null, nodesTotal: number | null) => ({
+    backends: [
+      {
+        slug: 'panel-a',
+        backend: 'remnawave',
+        isActive: true,
+        keyCount: 10,
+        healthy: true,
+        lastHealthOkAt: null,
+        lastHealthRttMs: null,
+        fleetStats: {
+          onlineNow: 412,
+          nodesOnline,
+          nodesTotal,
+          distinctCountries: 3,
+          monthTrafficBytes: 0,
+          lifetimeTrafficBytes: 0,
+          panelVersion: '3.4.11',
+        },
+      },
+    ],
+  });
+
+  test('says how many nodes are online, or that it does not know', async () => {
+    const known = await render(row(2, 3));
+    try {
+      expect(known.text()).toContain('412 online · 2/3 nodes · 3 countries');
+    } finally {
+      unmount(known.app);
+    }
+    const unknown = await render(row(null, null));
+    try {
+      expect(unknown.text()).toContain('412 online · nodes unknown · 3 countries');
+    } finally {
+      unmount(unknown.app);
+    }
+  });
+});

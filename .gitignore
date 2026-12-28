@@ -15,9 +15,10 @@ bin/
 *.tsbuildinfo
 
 # Paraglide-compiled i18n output (generated from messages/*.json by the Vite
-# plugin / `bun run i18n:compile`; the inlang cache + project meta self-ignore
-# via project.inlang/.gitignore, leaving only settings.json tracked).
+# plugin / `bun run i18n:compile`).
 src/lib/paraglide/
+# The Vite plugin's compile cache: it lists absolute paths on this machine.
+project.inlang/cache/
 
 # TypeScript
 worker-configuration.d.ts

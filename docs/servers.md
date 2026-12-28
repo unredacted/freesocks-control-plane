@@ -1330,7 +1330,8 @@ WARP never goes before the routes that use it. The port is fixed at 40000 in thi
   dials through `fcpsocks` (socks to `127.0.0.1:40000`) by `sockopt.dialerProxy`: freedom
   resolves a hostname target on the node and refuses a private or loopback result (Xray's
   default), so a routed name that resolves to 127.0.0.1 can never reach the node's own
-  services through the proxy. `fcpdrop` is a blackhole. Xray matches balancer and observatory
+  services through the proxy. `fcpsocks` is written flat (`settings: { address, port }`); see
+  "The proxy outbound's form" below. `fcpdrop` is a blackhole. Xray matches balancer and observatory
   selectors by tag **prefix**, so no owned tag starts with another, and a profile carrying any
   other tag those selectors would catch is refused (`tag_collision`). A profile that already
   has a piece under one of our names while `egressProfiles` has no record of FCP writing the
@@ -1374,6 +1375,20 @@ wherever it is no longer wanted, a backend that is no longer active included. A 
 on a profile whose `inbounds` list is empty (it takes out only FCP's pieces); a config with no
 `inbounds` list is never written. A Freedom transport whose sniffing does not read both TLS
 and HTTP (or is metadata-only) is reported: domain rules cannot match its traffic.
+
+**The proxy outbound's form:** Xray 26.12.22 removed the nested `settings.servers` list from
+`socks` outbounds and refuses the whole config over one, so the node's core does not start. FCP
+used to write that form and now writes `settings: { address, port }`. Tested on 26.11.9 and
+26.12.22 (2026-12-27, local): both start on it and carry a routed site through the proxy. A block in the old form is still FCP's own (it goes by the tags and the `egressProfiles`
+record, never by the shape), so a strip takes it out whole and the `egress-routes` run replaces
+it: nothing to set, no revision moves. After the update that carries this, the hourly run
+rewrites each profile that routes sites once, and `egress:run '{}'` through the deployer does it
+at a time you pick. Like any profile write it restarts Xray on every node running the profile,
+so members on them reconnect briefly. **Before a node image with Xray 26.12.22 or later goes on
+any node**, run it until every row says `unchanged`. A profile is left in the old form while server
+changes are off (`skipped`), the backend's setup is not ready (no row at all), another change
+holds it (`held`), or it refuses the block (`refused`). Going back to an FCP release from before
+this puts the old form back within the hour, so don't once a node runs such an image.
 
 **Nodes that join later:** while a backend routes sites, a Freedom node on its profile that
 has not reported WARP, or one no role runs that was not among the nodes acknowledged at

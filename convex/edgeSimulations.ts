@@ -268,6 +268,7 @@ export const startSimulatedRotation = internalMutation({
     targetEdgeId: v.id('edges'),
     reason: v.string(),
     affectedCountries: v.array(v.string()),
+    tryOne: v.optional(v.literal(true)),
   },
   handler: async (ctx, a) => {
     if (!simulatorAllowed())
@@ -292,6 +293,7 @@ export const startSimulatedRotation = internalMutation({
       targetEdgeId: a.targetEdgeId,
       reason: a.reason,
       affectedCountries: a.affectedCountries,
+      ...(a.tryOne ? { tryOne: true as const } : {}),
       simulationId: a.simulationId,
     });
     await endSimulation(ctx, sim, 'consumed', now, { rotationId });
