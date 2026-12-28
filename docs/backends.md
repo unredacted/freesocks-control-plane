@@ -887,10 +887,11 @@ carries what earlier keys spent in the same traffic period (`convex/lib/quotaCar
 
 FCP disables a key for a lapsed membership and an admin disable, and deletes one at the
 end of a regenerate, a switch and an idle free account's reclaim. For REALITY, XHTTP and
-WebSocket that is enough: they authenticate every connection, and the node drops a
-removed user's TCP connections itself. **Hysteria 2 is different.** It authenticates
-once per QUIC connection, and the node core only removes the password from its table
-when the key is disabled or deleted. A connection the member's app opened before the
+WebSocket that is enough: they authenticate every connection, so only one that is
+already open lasts, until either side closes it (below). **Hysteria 2 is different.** It
+authenticates once per QUIC connection, which carries everything the app opens later, and
+the node core only removes the password from its table when the key is disabled or
+deleted. A connection the member's app opened before the
 revocation keeps carrying traffic until the node's core restarts. Measured on a real
 node (`remnawave.hysteria.node-integration.test.ts`):
 
@@ -950,6 +951,21 @@ default** (Admin → Settings → Revoked Hysteria keys):
 
 Audit: `revocation.leak_seen`, `revocation.node_cut`, `revocation.node_cut_failed`,
 `revocation.stuck` (counts and reasons only).
+
+### A node without `NET_ADMIN`
+
+The node role gives the node container no `NET_ADMIN`, because the node software's list of
+online addresses depends on it (docs/privacy.md §5). What that means, measured on a real
+node (`remnawave.no-log.node-integration.test.ts`):
+
+- The list is off (`statsUserOnline: false` in the config the node runs).
+- The backend still counts online users: it counts keys that moved traffic.
+- A disabled key is refused on a new connection. A REALITY connection it had open stays
+  open until either side closes it. The node software can close a removed key's
+  connections only by looking up its addresses in that list, and then closes every
+  connection from those addresses, other members' included.
+- The backend's firewall plugins (address and port filters, torrent blocker) are not
+  available on the node. FCP uses none of them.
 
 ## HWID / device limits
 

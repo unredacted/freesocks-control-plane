@@ -134,9 +134,9 @@ export const CAPABILITIES: Record<BackendId, BackendCapabilities> = {
 /**
  * Whether disabling or deleting a key reaches a connection the member's app
  * opened BEFORE the revocation, per transport, on the node core the fleet
- * runs. REALITY, XHTTP and WebSocket authenticate every connection (and the
- * node drops a removed user's TCP connections), so a revoked key's next
- * connection is refused. Hysteria authenticates once per QUIC connection and
+ * runs. REALITY, XHTTP and WebSocket authenticate every connection, so a
+ * revoked key's next connection is refused and only one already open lasts
+ * until it closes. Hysteria authenticates once per QUIC connection and
  * the core never closes it when the user is removed (measured on a real node,
  * docs/backends.md), so the revocation watch covers Hysteria keys. Flip to
  * true once the node core closes a removed user's Hysteria connections.

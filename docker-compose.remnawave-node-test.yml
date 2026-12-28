@@ -24,7 +24,6 @@ services:
       - NODE_PORT=2222
       # The panel's node key (GET /api/keygen), exported by the run script.
       - SECRET_KEY=${RW_TEST_NODE_SECRET:?set by scripts/remnawave-node-integration.sh}
-    cap_add: [NET_ADMIN]
     networks:
       rw-node-control: {}
       rw-node-data: { ipv4_address: 11.11.11.10 }

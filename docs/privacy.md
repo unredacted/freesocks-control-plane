@@ -605,9 +605,21 @@ row, `remnawave.logging_hardened`, with the same counts.
   "policy": { "levels": { "0": { "statsUserOnline": false } } }
   ```
 
-  Trade-off: the backend then shows no online-user counts / drop-connection, and
-  FCP's node-placement loses its `usersOnline` signal (it degrades to
-  declaration-order — keys still issue).
+  The node software also needs this: **the node container must not have `NET_ADMIN`**
+  (no `cap_add`, not privileged). The list depends on that capability, so the profile
+  alone does not settle it. `ansible-role-freesocks` adds no capability from the release
+  after v2.1.1 on; a node set up another way, or by an earlier release, needs a run of it
+  or the line taken out of its compose file. To check a node, print that one field and
+  nothing else of its config (it holds keys):
+
+  ```sh
+  docker exec remnanode cli --dump-config-raw | grep -oE '"statsUserOnline": ?(true|false)'
+  ```
+
+  Trade-off: the backend's "drop connections" does nothing, and a key that is disabled or
+  deleted keeps a connection it already had open until it closes (docs/backends.md "A
+  node without `NET_ADMIN`"). Online counts, and the `usersOnline` signal placement
+  reads, come from traffic and are not affected.
 
 - **Hysteria 2 (QUIC, UDP) transports log nothing more.** A Hysteria transport is an
   inbound of the same Xray process under the same `log` and `policy` blocks, so it writes
@@ -1151,5 +1163,5 @@ If you deploy or fork FCP, keep the posture:
       already knows (NAT, a separate egress).
 - [ ] Nodes (§5): Xray Config Profile has `log.access:"none"` + `loglevel:"none"` +
       `dnsLog:false` (+ `maskAddress:"full"`) and `policy.statsUserOnline:false`;
-      node container logging driver `none`. Enforced by `ansible-role-freesocks`;
+      node container without `NET_ADMIN` and with logging driver `none`. Enforced by `ansible-role-freesocks`;
       verify per §5 on any new node.
