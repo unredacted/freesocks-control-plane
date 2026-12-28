@@ -62,3 +62,18 @@ test('neither: nothing at all', () => {
   show({ modes: [mode('privacy-reality', 'privacy')] });
   expect(document.body.textContent?.trim()).toBe('');
 });
+
+test('a key with a backup names the two entries the app lists', () => {
+  const entry = (label: string, role: string) => ({ label, role, family: 'name' });
+  show({
+    onReportIssue: vi.fn(),
+    node: {
+      online: true,
+      relay: {
+        refreshSuggested: false,
+        connections: [entry('Spruce', 'primary'), entry('Birch', 'backup')],
+      },
+    },
+  });
+  expect(document.body.textContent).toContain('Your app lists “Spruce” and “Birch”.');
+});

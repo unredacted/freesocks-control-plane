@@ -371,6 +371,10 @@ describe('the key page', () => {
     await settle();
   }
   const at = (text: string) => document.body.textContent!.indexOf(text);
+  const calledOnline = () =>
+    [...document.querySelectorAll('[role="status"]')].some(
+      (n) => n.textContent!.trim() === 'Online',
+    );
 
   test('the app steps come before the link, the help and the membership offer', async () => {
     await openKey();
@@ -380,7 +384,7 @@ describe('the key page', () => {
       expect(at(later), later).toBeGreaterThan(steps);
     }
     expect(at('has no servers right now')).toBe(-1);
-    expect(at('Node online')).toBeGreaterThan(-1);
+    expect(calledOnline()).toBe(true);
   });
 
   test('"Trouble connecting?" offers another mode, and switching asks first', async () => {
@@ -409,7 +413,7 @@ describe('the key page', () => {
     const note = at('This connection mode has no servers right now');
     expect(note).toBeGreaterThan(-1);
     expect(note).toBeLessThan(at('Set up your VPN app'));
-    expect(at('Node online')).toBe(-1);
+    expect(calledOnline()).toBe(false);
     expect(
       [...document.querySelectorAll('[role="alert"] a')].map((a) => a.getAttribute('href')),
     ).toEqual(['/account']);

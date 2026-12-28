@@ -7,6 +7,8 @@
   import { isXhttpMode } from '../lib/connectionMode';
   import { modeBody, qualifiedModeLabel } from '../lib/connectionModeCopy';
   import { modeToTry } from '../lib/modeToTry';
+  import { entryPair } from '../lib/entryPair';
+  import type { NodeStatusResponse } from '../../shared/contracts/account';
   import type { PickerFamily, PickerMode } from '../lib/connectionModeGroups';
 
   /**
@@ -14,7 +16,8 @@
    * Privacy modes). MirrorHelp is not for them: they get no public mirrors. So
    * this holds the two things that still help: one other mode to try (the same
    * rule as MirrorHelp, lib/modeToTry.ts, which never picks a Privacy mode), and
-   * the report button. Renders nothing when it has neither.
+   * the report button; and, for a key with a backup, the two names the app lists.
+   * Renders nothing when it has none of them.
    */
   interface Props {
     /** The mode catalog, with `available` judged on the member's backend. */
@@ -29,6 +32,8 @@
     /** Open the report dialog. Omitted = this page has none. */
     onReportIssue?: () => void;
     reporting?: boolean;
+    /** The server behind the key (GET account/node-status). */
+    node?: NodeStatusResponse['node'];
   }
   let {
     modes,
@@ -38,12 +43,14 @@
     onTryMode = undefined,
     onReportIssue = undefined,
     reporting = false,
+    node = null,
   }: Props = $props();
 
   const otherMode = $derived(onTryMode ? modeToTry({ modes, current: modeId, ranking }) : null);
+  const pair = $derived(entryPair(node?.relay?.connections));
 </script>
 
-{#if otherMode || onReportIssue}
+{#if otherMode || onReportIssue || pair}
   <div class="space-y-3 rounded-lg border border-border/70 bg-card px-5 py-3">
     <div class="flex min-h-11 flex-wrap items-center justify-between gap-x-3 gap-y-2">
       <span class="flex items-center gap-2 font-bold text-muted-foreground">
@@ -63,6 +70,9 @@
         </Button>
       {/if}
     </div>
+    {#if pair}
+      <p class="pb-1 text-[15px]">{t('hero.relayEntries', pair)}</p>
+    {/if}
     {#if otherMode && onTryMode}
       {@const target = otherMode.id}
       <div class="space-y-2 pb-1 text-[15px]" data-testid="try-mode">

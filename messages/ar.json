@@ -270,8 +270,6 @@
     "titleDefault": "اشتراكك",
     "urlLabelSubscription": "رابط الاشتراك",
     "urlLabelAccessKey": "مفتاح الوصول",
-    "tierLine": "الفئة {tier}",
-    "viaLine": "عبر {backend}",
     "copyUrl": "نسخ الرابط",
     "copiedShort": "تم النسخ",
     "qrShow": "QR",
@@ -327,8 +325,6 @@
         }
       }
     ],
-    "nodeOnline": "العقدة متصلة",
-    "nodeOffline": "العقدة غير متصلة",
     "nodeUnknown": "حالة العقدة غير معروفة",
     "nodeStatusLink": "حالة الشبكة",
     "nodeOnlineHint": "الخادم الذي يقف خلف إعدادك يعمل ويستجيب. إذا كنت ما زلت غير قادر على الاتصال، فمن المرجح أن شبكتك أو مزوّد الإنترنت يحجبه - جرّب وضع اتصال أو موقعًا آخر.",

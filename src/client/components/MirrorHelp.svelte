@@ -26,6 +26,8 @@
   import { configQuery } from '../lib/queries';
   import { mirrorFormatLinks } from '../lib/mirrorSuggestion';
   import { modeToTry } from '../lib/modeToTry';
+  import { entryPair } from '../lib/entryPair';
+  import type { NodeStatusResponse } from '../../shared/contracts/account';
   import { isXhttpMode } from '../lib/connectionMode';
   import { modeBody, modeTitle, qualifiedModeLabel } from '../lib/connectionModeCopy';
   import type { PickerFamily, PickerMode } from '../lib/connectionModeGroups';
@@ -91,6 +93,10 @@
     ranking?: readonly string[];
     /** Ask to switch to a mode. Omitted = not offered (a disabled account). */
     onTryMode?: (modeId: string) => void;
+    /** The server behind the key (GET account/node-status): that it is up, so
+     *  the member's own network is the likely cause, and the two names their
+     *  app lists when the key has a backup. Null = say neither. */
+    node?: NodeStatusResponse['node'];
   }
   let {
     mirrors,
@@ -106,7 +112,10 @@
     modeId = undefined,
     ranking = [],
     onTryMode = undefined,
+    node = null,
   }: Props = $props();
+
+  const pair = $derived(entryPair(node?.relay?.connections));
 
   // Modes the member switched away from while this page is open.
   let tried = $state<string[]>([]);
@@ -328,6 +337,16 @@
 
   {#if open}
     <div class="space-y-4 px-5 pb-5 text-sm" transition:slide={{ duration: 180 }}>
+      <!-- What we know about this key, then the quickest thing to try: the other
+           entry the app already has. -->
+      {#if node?.online || pair}
+        <div class="space-y-2">
+          {#if node?.online}<p>{t('hero.nodeOnlineHint')}</p>{/if}
+          {#if pair}<p>{t('hero.relayEntries', pair)}</p>{/if}
+        </div>
+        <div class="border-t border-border/60"></div>
+      {/if}
+
       <!-- Quick fixes first: a blocked/overloaded server is the most common
            cause, and moving the key (same handlers as the pass) fixes it
            without any new URLs to import. Mirrors follow as the deeper tool. -->

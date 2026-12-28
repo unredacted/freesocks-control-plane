@@ -1218,13 +1218,10 @@
             <div class="grid items-start gap-7 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
               <div class="min-w-0 space-y-7">
                 <SubscriptionHero
-                  backendLabel={backendEntry(config.data?.backends, data.subscription.backend)
-                    ?.label}
                   accessKeyOnly={backendEntry(config.data?.backends, data.subscription.backend)
                     ?.capabilities.accessKeyOnly}
                   subscriptionUrl={subUrl}
                   status={data.subscription.status}
-                  tierName={data.user.tier.name}
                   backend={data.subscription.backend}
                   hideUrl={rawConfigFirst}
                   nodeOnline={nodeStatus.data && !data.subscription.noServers
@@ -1232,7 +1229,6 @@
                     : undefined}
                   nodeLocationLabel={keyLocLabel}
                   nodeLocationCode={keyLocCode}
-                  nodeLabel={nodeStatus.data?.node?.label ?? null}
                   nodeLoad={nodeStatus.data ? (nodeStatus.data.node?.load ?? null) : undefined}
                   nodeRelay={nodeStatus.data?.node?.relay ?? null}
                   manualRefreshApp={data.subscription.manualRefreshApp}
@@ -1360,6 +1356,7 @@
                        deployment has no mirror provider). rawConfig modes get no
                        public mirrors: they'd expose the config to third parties. -->
                   <MirrorHelp
+                    node={data.subscription.noServers ? null : nodeStatus.data?.node}
                     mirrors={data.subscription.mirrors}
                     geoCountry={data.geoCountry}
                     subscriptionUrl={subUrl}
@@ -1395,6 +1392,7 @@
                        their help has its own row, in the same place and under
                        the same words: another mode to try, and the report. -->
                   <RawModeHelp
+                    node={data.subscription.noServers ? null : nodeStatus.data?.node}
                     modes={memberModes}
                     families={connectionModeFamilies}
                     modeId={effectiveModeId}

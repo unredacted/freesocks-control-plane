@@ -23,8 +23,12 @@
    *
    * Design decisions:
    * - One elevation level: border, no shadow (shadows are for overlays).
-   * - The header is the title + a plain-text status line - no chips/badges;
-   *   the live dot carries "is it up".
+   * - The header is the title + ONE plain-text status line (no chips/badges):
+   *   up or not, where, and the load only when it is a reason to switch. The
+   *   plan is in the page head, and the names the app shows for the key are in
+   *   "Trouble connecting?", where a member goes when one stops working.
+   * - Whatever explains a key that does not work comes right under that line,
+   *   before the link.
    * - Primary action is Copy (full-width on mobile, inline on desktop).
    * - QR is on the stub side of a dashed "perforation" at desktop, behind a
    *   toggle on mobile.
@@ -35,12 +39,8 @@
    */
   interface Props {
     title?: string;
-    /** Display name for the backend (from config.backends.labels). Falls back
-     *  to the built-in names so existing callers keep working. */
-    backendLabel?: string;
     subscriptionUrl: string;
     fallbackUrl?: string;
-    tierName: string;
     /** Soft amber banner shown above the card (e.g. "key already issued today"). */
     banner?: string;
     /** Whether to render the QR. Default true. Pass false for compact contexts. */
@@ -76,15 +76,10 @@
     nodeLocationLabel?: string | null;
     /** The location's code ("MCI") — anchors the "Network status" deep link. */
     nodeLocationCode?: string | null;
-    /** The node's own display name (e.g. "MCI-2"), when the backend has one. */
-    nodeLabel?: string | null;
     /** The location's coarse public load band (quiet/busy/crowded). */
     nodeLoad?: 'quiet' | 'busy' | 'crowded' | 'unknown' | null;
-    /** Origin edges: refresh nudge + connection labels (labels only). */
-    nodeRelay?: {
-      refreshSuggested: boolean;
-      connections: Array<{ label: string; base?: string; role: string; family: string }>;
-    } | null;
+    /** Origin edges: whether to nudge the member to refresh the key in their app. */
+    nodeRelay?: { refreshSuggested: boolean } | null;
     /**
      * An app on this key that does not refresh its subscription by itself
      * (the account view's `manualRefreshApp`: its catalog name, and `off` =
@@ -103,10 +98,8 @@
   }
   let {
     title,
-    backendLabel,
     subscriptionUrl,
     fallbackUrl,
-    tierName,
     banner,
     showQr = true,
     hideUrl = false,
@@ -116,7 +109,6 @@
     nodeOnline,
     nodeLocationLabel,
     nodeLocationCode,
-    nodeLabel,
     nodeLoad,
     nodeRelay = null,
     manualRefreshApp = null,
@@ -129,19 +121,6 @@
   // the UI so the user knows what they're looking at. All labels resolve in
   // $derived so a locale switch re-renders them (t() reads $state).
   let resolvedTitle = $derived(title ?? t('hero.titleDefault'));
-  // The names of this key's main and backup addresses, without the form an
-  // entry takes (domain, IPv4, IPv6): one name per address, so the line stays
-  // short however many forms the config carries.
-  let relayNames = $derived.by(() => {
-    const nameOf = (role: string) => {
-      const c = nodeRelay?.connections.find((x) => x.role === role);
-      return c ? (c.base ?? c.label) : undefined;
-    };
-    const primary = nameOf('primary') ?? nodeRelay?.connections[0]?.base;
-    const backup = nameOf('backup');
-    if (!primary) return null;
-    return backup && backup !== primary ? { primary, backup } : { primary, backup: null };
-  });
   // To the app list, reduced-motion-aware, focus following (as AppNoticeHint
   // does); a page without the list keeps the link's own jump.
   function showApps(e: MouseEvent) {
@@ -156,7 +135,16 @@
   let urlLabel = $derived(
     linkLabel ?? (isAccessKey ? t('hero.urlLabelAccessKey') : t('hero.urlLabelSubscription')),
   );
-  let resolvedBackendLabel = $derived(backendLabel ?? (isAccessKey ? 'Outline' : 'Xray'));
+  // Said only when it is a reason to switch: a server that is not busy needs no words.
+  let loadText = $derived(
+    nodeOnline === false
+      ? null
+      : nodeLoad === 'busy'
+        ? t('status.loadBusy')
+        : nodeLoad === 'crowded'
+          ? t('status.loadCrowded')
+          : null,
+  );
   let downloadFilename = $derived(
     isAccessKey ? 'freesocks-outline.txt' : 'freesocks-subscription.txt',
   );
@@ -215,6 +203,12 @@
   );
 </script>
 
+{#snippet statusLink(code: string)}
+  <Link href="/status#loc-{code}" class="link-brand text-foreground">
+    {t('hero.nodeStatusLink')}
+  </Link>
+{/snippet}
+
 <section class="overflow-hidden rounded-lg border border-border/70 bg-card text-card-foreground">
   {#if banner}
     <div
@@ -225,45 +219,19 @@
   {/if}
 
   <div class="space-y-6 p-[clamp(20px,2.4vw,28px)]">
-    <!-- Pass header: title + plain-text status lines. -->
+    <!-- Pass header: the title, then one plain-text status line. -->
     <div class="space-y-1.5">
       <h2 class="text-2xl font-bold leading-tight tracking-[-0.01em] rtl:tracking-normal">
         {resolvedTitle}
       </h2>
-      <p class="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[15px] text-muted-foreground">
-        <span class="text-foreground">{t('hero.tierLine', { tier: tierName })}</span>
-        <span aria-hidden="true">·</span>
-        <span>{t('hero.viaLine', { backend: resolvedBackendLabel })}</span>
-      </p>
-      <!-- Node status, ONE compact line: a square status mark and the state in
-           words (the tooltip adds the node label), the location and load band,
-           and the status deep link. -->
-      {#if nodeLocationLabel || nodeOnline !== undefined || nodeLocationCode}
-        {@const nodeStateText =
-          nodeOnline === true
-            ? t('hero.nodeOnline')
-            : nodeOnline === false
-              ? t('hero.nodeOffline')
-              : t('hero.nodeUnknown')}
-        {@const loadText =
-          nodeLoad === 'quiet'
-            ? t('status.loadQuiet')
-            : nodeLoad === 'busy'
-              ? t('status.loadBusy')
-              : nodeLoad === 'crowded'
-                ? t('status.loadCrowded')
-                : null}
-        {@const dotLabel = [nodeLabel, nodeStateText, loadText].filter(Boolean).join(' · ')}
+      {#if nodeLocationLabel || nodeOnline !== undefined}
         <p class="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[15px] text-muted-foreground">
           {#if nodeOnline !== undefined}
             <span
-              class="inline-flex items-center gap-2 {nodeOnline === true
-                ? 'text-foreground'
-                : nodeOnline === false
-                  ? 'text-destructive'
-                  : ''}"
+              class="inline-flex items-center gap-2 {nodeOnline === false
+                ? 'font-bold text-destructive'
+                : 'text-foreground'}"
               role="status"
-              title={dotLabel}
             >
               <span
                 class="size-[9px] shrink-0 {nodeOnline === true
@@ -273,24 +241,53 @@
                     : 'bg-muted-foreground/50'}"
                 aria-hidden="true"
               ></span>
-              {nodeStateText}
+              {nodeOnline === true
+                ? t('status.online')
+                : nodeOnline === false
+                  ? t('status.offline')
+                  : t('hero.nodeUnknown')}
             </span>
           {/if}
           {#if nodeLocationLabel}
             {#if nodeOnline !== undefined}<span aria-hidden="true">·</span>{/if}
-            <span>{nodeLocationLabel}{loadText ? ` · ${loadText}` : ''}</span>
+            <span>{nodeLocationLabel}</span>
           {/if}
-          {#if nodeLocationCode}
+          {#if loadText}
             <span aria-hidden="true">·</span>
-            <Link href="/status#loc-{nodeLocationCode}" class="link-brand text-foreground">
-              {t('hero.nodeStatusLink')}
-            </Link>
+            <span class="text-foreground">{loadText}</span>
+          {/if}
+          {#if nodeOnline === null && nodeLocationCode}
+            <!-- No dot before it: on a phone the link starts a line of its own. -->
+            {@render statusLink(nodeLocationCode)}
           {/if}
         </p>
       {/if}
+      <!-- Why the key is not working comes before the link: first what stopped the
+           key itself (over quota / expired / disabled), then an outage on our side. -->
+      {#if keyIssue}
+        <div
+          class="mt-3 rounded-sm border px-3 py-2 text-[15px] {keyIssue === 'limited'
+            ? 'border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300'
+            : 'border-destructive/40 bg-destructive/10 text-destructive'}"
+        >
+          {keyIssue === 'limited'
+            ? t('hero.keyLimited')
+            : keyIssue === 'expired'
+              ? t('hero.keyExpired')
+              : t('hero.keyDisabled')}
+        </div>
+      {/if}
+      {#if nodeOnline === false}
+        <div
+          class="mt-3 rounded-sm border border-destructive/40 bg-destructive/10 px-3 py-2 text-[15px] text-destructive"
+        >
+          {t('hero.nodeOfflineBody')}
+          {#if nodeLocationCode}{@render statusLink(nodeLocationCode)}{/if}
+        </div>
+      {/if}
       {#if nodeRelay?.refreshSuggested}
         <p
-          class="mt-1 rounded-sm border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-[15px] text-amber-800 dark:text-amber-200"
+          class="mt-3 rounded-sm border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-[15px] text-amber-800 dark:text-amber-200"
           role="status"
         >
           {t('hero.relayRefreshSuggested')}
@@ -308,16 +305,6 @@
             </a>
           </p>
         {/if}
-      {/if}
-      <!-- One line: the names the app shows for this key. An app that imports a
-           plain link list (Anywhere, v2rayNG...) shows the main and backup entries
-           side by side and never switches on its own, so the line says to. -->
-      {#if relayNames}
-        <p class="text-sm text-muted-foreground">
-          {relayNames.backup
-            ? t('hero.relayEntries', { primary: relayNames.primary, backup: relayNames.backup })
-            : t('hero.relayEntry', { name: relayNames.primary })}
-        </p>
       {/if}
     </div>
 
@@ -515,32 +502,6 @@
             </div>
           {/if}
         {/if}
-      </div>
-    {/if}
-
-    <!-- Node-offline callout: the outage is on our side, not the member's network.
-         (The green/online state needs no callout - the badge + tooltip carry it.) -->
-    {#if nodeOnline === false}
-      <div
-        class="rounded-sm border border-destructive/40 bg-destructive/10 px-3 py-2 text-[15px] text-destructive"
-      >
-        {t('hero.nodeOfflineBody')}
-      </div>
-    {/if}
-
-    <!-- Live-status callout: explains a stopped connection (over quota / disabled /
-         expired). Silent when the key is active or the backend was unreachable. -->
-    {#if keyIssue}
-      <div
-        class="rounded-sm border px-3 py-2 text-[15px] {keyIssue === 'limited'
-          ? 'border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300'
-          : 'border-destructive/40 bg-destructive/10 text-destructive'}"
-      >
-        {keyIssue === 'limited'
-          ? t('hero.keyLimited')
-          : keyIssue === 'expired'
-            ? t('hero.keyExpired')
-            : t('hero.keyDisabled')}
       </div>
     {/if}
 
