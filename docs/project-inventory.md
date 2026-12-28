@@ -273,6 +273,13 @@ report new issues via [`SECURITY.md`](../SECURITY.md).)
 - Switch-backend interim: free-tier users switch via the default-free peer tier on the target
   backend; **paid cross-backend switching returns 409** until the billing portal defines tier
   linkage (CiviCRM's linkage is gone). Documented in `convex/account.ts`.
+- **The question for returning members** (`diagnostics.returnQuestion`, **off by default**): one
+  optional card under the key for a member back on a key unused for two weeks, seven fixed
+  answers, once per browser in 90 days. Who is asked is decided in the browser
+  (`src/client/lib/returnQuestion.ts`); `POST /api/v1/return-question` is anonymous and always
+  sealed; only weekly totals are kept (`returnAnswers`, 12 months). Switch and results: Admin →
+  Telemetry. English only until a native speaker writes a language's text and it joins
+  `RETURN_QUESTION_LOCALES`. `docs/privacy.md` §7c.
 
 ### 1.5 Proxy backends (`convex/backends.ts` + `convex/lib/backends/*`)
 

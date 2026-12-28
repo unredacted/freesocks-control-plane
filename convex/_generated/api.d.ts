@@ -536,6 +536,7 @@ import type * as relays from "../relays.js";
 import type * as remnawaveNodes from "../remnawaveNodes.js";
 import type * as replayGuard from "../replayGuard.js";
 import type * as retention from "../retention.js";
+import type * as returnQuestion from "../returnQuestion.js";
 import type * as revocationWatches from "../revocationWatches.js";
 import type * as seed from "../seed.js";
 import type * as seedEdgesReset from "../seedEdgesReset.js";
@@ -1108,6 +1109,7 @@ declare const fullApi: ApiFromModules<{
   remnawaveNodes: typeof remnawaveNodes;
   replayGuard: typeof replayGuard;
   retention: typeof retention;
+  returnQuestion: typeof returnQuestion;
   revocationWatches: typeof revocationWatches;
   seed: typeof seed;
   seedEdgesReset: typeof seedEdgesReset;

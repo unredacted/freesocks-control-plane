@@ -271,6 +271,9 @@ export const PublicConfig = z.object({
    * connection-region route. Absent on an older backend = not asked.
    */
   countryQuestion: z.boolean().optional(),
+  /** The account page may ask a returning member one optional question
+   *  (contracts/returnQuestion.ts). Absent from an older server: off. */
+  returnQuestion: z.boolean().optional(),
   /**
    * The referral program's public knobs: whether the signup field + account
    * card render, and the bonus-days numbers so the copy can state the real

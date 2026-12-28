@@ -575,6 +575,9 @@ interface AccountView {
      * (lib/remnawavePlacement.ts `keyHasNoServers`).
      */
     noServers: boolean;
+    /** When this key was issued (ISO): the page asks its returning-member
+     *  question only about a key old enough to have been left unused. */
+    issuedAt: string;
     /**
      * An app that fetched this key's link got the app notice within the hint
      * window (lib/appNotice.ts `appNoticeShown`): the kind of app and when
@@ -729,6 +732,7 @@ async function accountViewDataOf(
         // An Automatic key's modes no node serves right now (its app uses the others).
         bundleUnavailable: await bundleUnavailableOf(db, sub),
         noServers: await keyHasNoServers(db, placementGroups(placementSetOf(sub)), now),
+        issuedAt: new Date(sub._creationTime).toISOString(),
         appNotice: notice ? { family: notice.family, at: new Date(notice.at).toISOString() } : null,
         // The client catalog is read only for a key some app was noted on.
         manualRefreshApp: sub.appsSeen?.length

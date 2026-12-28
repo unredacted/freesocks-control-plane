@@ -100,6 +100,7 @@ export const publicConfigReturns = v.object({
   }),
   mirrorsEnabled: v.boolean(),
   countryQuestion: v.boolean(),
+  returnQuestion: v.boolean(),
   referrals: v.object({
     enabled: v.boolean(),
     refereeBonusDays: v.number(),

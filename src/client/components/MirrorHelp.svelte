@@ -191,6 +191,15 @@
   }
 
   let open = $state(false);
+  let toggle = $state<HTMLButtonElement>();
+
+  /** Open the section and bring the member to it (the returning-member card). */
+  export function show(): void {
+    open = true;
+    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    toggle?.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' });
+    toggle?.focus({ preventScroll: true });
+  }
 
   // One-time snapshot of the geo prop into local state (the IIFE breaks the
   // compiler's "captures initial value of prop" analysis - same idiom as the
@@ -314,6 +323,7 @@
 
 <div class="rounded-lg border border-border/70 bg-card">
   <button
+    bind:this={toggle}
     type="button"
     class="flex min-h-14 w-full items-center justify-between gap-2 rounded-lg px-5 py-3 text-start font-bold text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
     onclick={() => (open = !open)}

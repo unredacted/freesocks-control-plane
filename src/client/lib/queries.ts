@@ -60,6 +60,7 @@ import {
 } from '../../shared/contracts/billing';
 import {
   AdminDiagnosticsConfig,
+  AdminReturnQuestionSummary,
   AdminTelemetrySummary,
   TelemetryContextResponse,
 } from '../../shared/contracts/telemetry';
@@ -106,6 +107,7 @@ export const queryKeys = {
   accountUsage: ['account', 'usage'] as const,
   telemetryContext: ['account', 'telemetry-context'] as const,
   adminTelemetryConfig: ['admin', 'telemetry', 'config'] as const,
+  adminReturnQuestion: ['admin', 'telemetry', 'return-question'] as const,
   adminTelemetrySummary: (range: string) => ['admin', 'telemetry', 'summary', range] as const,
   adminBillingRevenue: (range: string) => ['admin', 'billing-revenue', range] as const,
   adminTelemetryEvents: ['admin', 'telemetry', 'events'] as const,
@@ -385,6 +387,15 @@ export const adminTelemetryConfigQuery = () =>
   createQuery(() => ({
     queryKey: queryKeys.adminTelemetryConfig,
     queryFn: () => apiClient.get('/api/v1/admin/telemetry', AdminDiagnosticsConfig),
+    staleTime: 60_000,
+  }));
+
+/** The returning-member question's totals (Admin → Telemetry). */
+export const adminReturnQuestionQuery = () =>
+  createQuery(() => ({
+    queryKey: queryKeys.adminReturnQuestion,
+    queryFn: () =>
+      apiClient.get('/api/v1/admin/telemetry/return-question', AdminReturnQuestionSummary),
     staleTime: 60_000,
   }));
 

@@ -92,6 +92,13 @@ describe.skipIf(!BASE_URL || !API_TOKEN)('remnawave provider — real backend (i
     expect(Array.isArray(usage.points)).toBe(true);
     expect(Array.isArray(usage.labels)).toBe(true);
     expect(usage.total).toBeGreaterThanOrEqual(0);
+    //     An unused key answers one ZERO PER DAY, never an empty list: the
+    //     returning-member question (src/client/lib/returnQuestion.ts) tells
+    //     "not used for two weeks" from "no answer" by exactly this.
+    expect(usage.points.length).toBeGreaterThanOrEqual(7);
+    expect(usage.points.every((n) => n === 0)).toBe(true);
+    expect(usage.labels).toHaveLength(usage.points.length);
+    expect(usage.labels.at(-1)! > usage.labels[0]!).toBe(true); // oldest first
 
     // 2c) Fleet stats — GET /api/system/stats + /stats/recap (admin observability).
     const fleet = await remnawaveFleetStats(cfg);
