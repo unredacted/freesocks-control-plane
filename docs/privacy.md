@@ -1036,7 +1036,8 @@ Admin → Telemetry → "Ask returning members one question".
   rests for 90 days whether answered or not. Not the answer. Removed when the
   account is deleted.
 - **Kept** for 12 months, then deleted by the daily issue-telemetry sweep. The
-  admin card shows counts under 5 as "fewer than 5".
+  admin card shows counts under 5 as "fewer than 5" and leaves them out of its
+  total and shares, so they can't be worked out from the other figures.
 
 Two limits. With no session read, anyone can send a false answer, so the totals
 are a hint and a sudden jump deserves suspicion. And the database keeps its own

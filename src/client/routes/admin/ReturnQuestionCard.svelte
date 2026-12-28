@@ -39,11 +39,20 @@
   };
 
   type Totals = Record<string, number>;
-  /** Under 5 is never spelled out: a rare answer should not point at one person. */
+  /**
+   * Under 5 is never spelled out: a rare answer should not point at one person.
+   * Every other figure on the card is worked out from `visible`, which leaves
+   * those answers out, so no total, share or group gives a hidden count away.
+   */
   const FLOOR = 5;
-  const shown = (n: number) => (n > 0 && n < FLOOR ? `fewer than ${FLOOR}` : String(n));
+  const rare = (n: number) => n > 0 && n < FLOOR;
+  const shown = (n: number) => (rare(n) ? `fewer than ${FLOOR}` : String(n));
+  const visible = (t: Totals): Totals =>
+    Object.fromEntries(Object.entries(t).filter(([, n]) => !rare(n)));
   const sum = (t: Totals, keys: readonly string[]) => keys.reduce((n, k) => n + (t[k] ?? 0), 0);
   const answered = (t: Totals) => sum(t, RETURN_ANSWERS);
+  /** Languages in tens: exact ones would add up to the total the card leaves out. */
+  const tens = (n: number) => (n < 10 ? 'under 10' : `${Math.floor(n / 10) * 10} or more`);
   /** Shares wait for enough answers to mean something. */
   const MIN_FOR_SHARE = 20;
   const share = (n: number, all: number) =>
@@ -67,7 +76,9 @@
       <InlineError message={apiErrorMessage(query.error)} />
     {:else if query.data}
       {@const t = query.data.totals}
-      {@const all = answered(t)}
+      {@const seen = visible(t)}
+      {@const all = answered(seen)}
+      {@const someHidden = RETURN_ANSWERS.some((a) => rare(t[a] ?? 0))}
       {#if on === false}
         <p class="text-muted-foreground">
           The question is off. Turn it on under Collection settings below.
@@ -78,7 +89,9 @@
       {:else}
         <p>
           Since the week of {query.data.since}: shown {shown(t.shown ?? 0)}, skipped
-          {shown(t.skipped ?? 0)}, answered {shown(all)}.
+          {shown(t.skipped ?? 0)}, answered {all}{someHidden
+            ? `, not counting reasons picked fewer than ${FLOOR} times`
+            : ''}.
           {#if all >= MIN_FOR_SHARE}
             Shares are right to within about {margin(all)} points.
           {/if}
@@ -97,7 +110,9 @@
                 <tr class="border-border/50 border-b">
                   <td class="py-1.5 pe-4">{LABELS[a]}</td>
                   <td class="py-1.5 pe-4 tabular-nums">{shown(t[a] ?? 0)}</td>
-                  <td class="py-1.5 tabular-nums">{share(t[a] ?? 0, all)}</td>
+                  <td class="py-1.5 tabular-nums">
+                    {rare(t[a] ?? 0) ? '' : share(t[a] ?? 0, all)}
+                  </td>
                 </tr>
               {/each}
             </tbody>
@@ -105,15 +120,16 @@
         </div>
         {#if all >= MIN_FOR_SHARE}
           <p>
-            It failed them: <strong>{share(sum(t, RETURN_ANSWERS_FAILED), all)}</strong>. They moved
-            on without a fault: <strong>{share(sum(t, RETURN_ANSWERS_MOVED_ON), all)}</strong>.
+            It failed them: <strong>{share(sum(seen, RETURN_ANSWERS_FAILED), all)}</strong>. They
+            moved on without a fault:
+            <strong>{share(sum(seen, RETURN_ANSWERS_MOVED_ON), all)}</strong>.
           </p>
         {/if}
         {#if query.data.byLanguage.length > 1}
           <p class="text-muted-foreground">
             Answers by page language:
             {query.data.byLanguage
-              .map((l) => `${l.language} ${shown(answered(l.totals))}`)
+              .map((l) => `${l.language} ${tens(answered(l.totals))}`)
               .join(', ')}.
           </p>
         {/if}

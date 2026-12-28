@@ -46,7 +46,9 @@ describe('ReturnQuestionCard', () => {
       totals: { shown: 40, skipped: 6, 'too-slow': 7, 'no-need': 2 },
       byLanguage: [{ language: 'en', totals: {} }],
     });
-    expect(text).toContain('shown 40, skipped 6, answered 9.');
+    expect(text).toContain(
+      'shown 40, skipped 6, answered 7, not counting reasons picked fewer than 5 times.',
+    );
     expect(text).toContain('fewer than 5');
     expect(text).not.toContain('%');
   });
@@ -74,6 +76,32 @@ describe('ReturnQuestionCard', () => {
     expect(text).toContain('right to within about 10 points');
     expect(text).toContain('It failed them: 60%');
     expect(text).toContain('They moved on without a fault: 30%');
-    expect(text).toContain('en 100, fa fewer than 5');
+    expect(text).toContain('answered 100.');
+    expect(text).toContain('en 100 or more, fa under 10');
+  });
+
+  test('a hidden count changes nothing else on the card', async () => {
+    const read = async (safe: number, need: number) => {
+      const totals = { shown: 90, 'stopped-working': 12, 'too-slow': 8, 'no-need': need };
+      const text = await show(true, {
+        since: '2026-10-05',
+        totals: { ...totals, 'not-sure-safe': safe },
+        byLanguage: [{ language: 'en', totals }],
+      });
+      unmount(app!);
+      app = null;
+      document.body.innerHTML = '';
+      return text;
+    };
+    const one = await read(1, 1);
+    expect(one).toContain('answered 20, not counting');
+    expect(one).toContain('60%');
+    expect(one).not.toContain('5%');
+    for (const [safe, need] of [
+      [4, 1],
+      [1, 4],
+      [3, 2],
+    ] as const)
+      expect(await read(safe, need)).toBe(one);
   });
 });
