@@ -8,6 +8,7 @@ import {
   type EdgeProbeState,
   type EvaluationInput,
   type SteeringInput,
+  type TransportBlockInput,
 } from './scoring';
 import type { DeliveryPath, PublishedEdge } from './assignment';
 import type { Verdict } from './probes/verdict';
@@ -747,6 +748,160 @@ describe('autoRotateDecision', () => {
     expect(ev.state).toBe('suspected');
     expect(ev.edgeEvidence).toEqual([{ edgeId: 'e1', source: 'reports', countries: ['IR'] }]);
     expect(decide({ evaluation: ev })).toEqual({ veto: 'node_offline' });
+  });
+
+  describe('every address in use blocked in the same countries', () => {
+    const both = (countries: string[] = ['IR'], over: Partial<EvaluationInput> = {}) =>
+      evaluate(
+        input({
+          edges: ['e1', 'e2'].map((id) =>
+            edge(id, { byCountry: countries.map((x) => c(x, 'unreachable')) }),
+          ),
+          ...over,
+        }),
+      );
+    const transport = (over: Partial<TransportBlockInput> = {}): TransportBlockInput => ({
+      listenerOf: { e1: 'l1', e2: 'l1' },
+      blockedIn: {},
+      checked: ['IR', 'RU', 'CN'],
+      guarded: [],
+      testable: ['e1', 'e2'],
+      ...over,
+    });
+    const tryE1 = { edgeId: 'e1', source: 'probes', countries: ['IR'], tryOne: true };
+
+    test('one new address is tried, answering to those countries', () => {
+      expect(decide({ evaluation: both(), transport: transport() })).toEqual(tryE1);
+    });
+
+    test('a new one was just blocked there too: nothing, until the hold ends', () => {
+      const held = transport({ blockedIn: { l1: ['IR'] } });
+      expect(decide({ evaluation: both(), transport: held })).toEqual({
+        veto: 'protocol_level_block',
+      });
+      // Nor when only one of them still looks blocked, or members elsewhere report it.
+      expect(decide({ transport: held })).toEqual({ veto: 'protocol_level_block' });
+      const reports = evaluate(
+        input({
+          window: { ...loud, byEdge: { e1: { count: 6, countries: { IR: 5, DE: 1 } } } },
+          usersOnline: 0,
+        }),
+      );
+      expect(decide({ evaluation: reports, transport: held })).toEqual({
+        veto: 'protocol_level_block',
+      });
+      // Another transport's hold says nothing about this one.
+      expect(
+        decide({ evaluation: both(), transport: transport({ blockedIn: { l2: ['IR'] } }) }),
+      ).toEqual(tryE1);
+    });
+
+    test('another checked country is still a reason, and the only one answered to', () => {
+      const held = transport({ blockedIn: { l1: ['IR'] } });
+      expect(decide({ evaluation: both(['IR', 'RU']), transport: held })).toEqual({
+        ...tryE1,
+        countries: ['RU'],
+      });
+      const one = evaluate(
+        input({
+          edges: [
+            edge('e1', { byCountry: [c('IR', 'unreachable'), c('RU', 'unreachable')] }),
+            edge('e2', { byCountry: [c('IR', 'unreachable')] }),
+          ],
+        }),
+      );
+      expect(decide({ evaluation: one, transport: held })).toEqual({
+        edgeId: 'e1',
+        source: 'probes',
+        countries: ['RU'],
+      });
+    });
+
+    test("members' reports from elsewhere neither open a try nor pass the country-wide guard", () => {
+      const reported = both(['IR'], {
+        window: { ...loud, byEdge: { e1: { count: 6, countries: { IR: 5, DE: 1 } } } },
+        usersOnline: 0,
+      });
+      expect(decide({ evaluation: reported, transport: transport() })).toEqual({
+        ...tryE1,
+        source: 'reports',
+      });
+      expect(decide({ evaluation: reported, transport: transport({ guarded: ['IR'] }) })).toEqual({
+        veto: 'country_wide',
+      });
+      // Held in the country the probes agree on: a report from another checked one is not enough.
+      const other = both(['IR'], {
+        window: { ...loud, byEdge: { e1: { count: 6, countries: { IR: 5, RU: 1 } } } },
+        usersOnline: 0,
+      });
+      expect(
+        decide({ evaluation: other, transport: transport({ blockedIn: { l1: ['IR'] } }) }),
+      ).toEqual({ veto: 'protocol_level_block' });
+    });
+
+    test('no way to test it from there: none is made', () => {
+      expect(decide({ evaluation: both(), transport: transport({ testable: [] }) })).toEqual({
+        veto: 'protocol_level_untested',
+      });
+    });
+
+    test('an outage, the guards, the caps and a running replacement hold it like any other', () => {
+      const at = (over: Partial<Parameters<typeof autoRotateDecision>[0]>) =>
+        decide({ evaluation: both(), transport: transport(), ...over });
+      expect(
+        at({
+          evaluation: both(['IR'], {
+            window: { ...loud, byEdge: { e1: { count: 6, countries: { IR: 6 } } } },
+            usersOnline: 0,
+            nodeOnline: false,
+          }),
+        }),
+      ).toEqual({
+        veto: 'node_offline',
+      });
+      expect(
+        at({
+          evaluation: both(['IR'], {
+            window: { ...loud, byEdge: { e1: { count: 6, countries: { IR: 6 } } } },
+            usersOnline: 0,
+            edges: ['e1', 'e2'].map((id) =>
+              edge(id, { byCountry: [c('IR', 'unreachable')], internalVerdict: 'unreachable' }),
+            ),
+          }),
+        }),
+      ).toEqual({ veto: 'edge_outage' });
+      expect(at({ transport: transport({ guarded: ['IR'] }) })).toEqual({ veto: 'country_wide' });
+      expect(at({ fleet: { brakeEngaged: true, rotationsToday: 0, rotationsPerDay: 12 } })).toEqual(
+        { veto: 'fleet_brake' },
+      );
+      expect(
+        at({ fleet: { brakeEngaged: false, rotationsToday: 12, rotationsPerDay: 12 } }),
+      ).toEqual({ veto: 'fleet_daily_cap' });
+      expect(at({ origin: { ...origin, rotationActive: true } })).toEqual({
+        veto: 'rotation_active',
+      });
+      expect(at({ origin: { ...origin, cooldownUntil: now + 1 } })).toEqual({ veto: 'cooldown' });
+      expect(at({ origin: { ...origin, rotationsToday: 3 } })).toEqual({ veto: 'daily_cap' });
+      expect(at({ origin: { ...origin, autoRotate: false } })).toEqual({
+        veto: 'auto_rotate_off',
+      });
+    });
+
+    test('held back: the operator hears of it while the switch is off, not while the transport waits', () => {
+      const args = (over: Partial<Parameters<typeof autoRotateDecision>[0]> = {}) => ({
+        evaluation: both(),
+        cfg: on,
+        origin: { ...origin, autoRotate: false },
+        published,
+        now,
+        transport: transport(),
+        ...over,
+      });
+      expect(replacementHeldBack(args())).toBe(true);
+      expect(
+        replacementHeldBack(args({ transport: transport({ blockedIn: { l1: ['IR'] } }) })),
+      ).toBe(false);
+    });
   });
 
   test('every published edge equally unreachable = a protocol-level block: rotation would change nothing', () => {

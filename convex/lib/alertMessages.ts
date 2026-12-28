@@ -71,6 +71,8 @@ export const WARNING_KINDS: ReadonlySet<string> = new Set([
   'fleet_rotation_cap',
   'edge_unreachable',
   'probe_source_failing',
+  // Members in a country have no address that works on it, and a new one did not help.
+  'transport_blocked',
 ]);
 
 /** Signals FCP reads outside the edges attention list (convex/alerts.ts `systemSignals`). */
@@ -436,6 +438,15 @@ function wordsFor(s: AlertSource, now: number): Words | null {
         what: `A new${on} address was blocked again soon after it went into use${because(s.code)}. FCP stopped replacing it.`,
         next: 'Add a location or provider that is not blocked, then replace it by hand.',
       };
+    case 'transport_blocked': {
+      const next = num(s, 'nextTryInMs') ?? 0;
+      return {
+        headline: 'Connection type looks blocked',
+        subject: node,
+        what: `Every${on} address in use is blocked${inCountries(countries(s.facts.countries))}, and a new one was blocked there too. ${next > 0 ? `FCP tries another in ${durationWords(next)}.` : 'FCP tries another now.'}`,
+        next: 'Nothing to replace. Members there need another connection mode meanwhile.',
+      };
+    }
     case 'needs_operator':
       return {
         headline: 'Address needs you',

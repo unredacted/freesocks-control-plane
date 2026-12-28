@@ -346,7 +346,12 @@ export type AutoRotateVeto =
   // front, which a new front cannot fix. Decided by the detector after this
   // pure decision picked an edge (it needs a live session).
   | 'origin_unreachable'
+  // Every address in use is blocked in the same countries, and a new address
+  // of the transport was blocked there too less than a day ago.
   | 'protocol_level_block'
+  // The same, with no way to test a new address from those countries (the
+  // checks from each country are off): none is made.
+  | 'protocol_level_untested'
   | 'probe_only_disallowed'
   | 'probe_sources_down'
   | 'quarantined'
@@ -487,6 +492,48 @@ export function steeringVeto(
 }
 
 /**
+ * What the detector knows about a transport that may be blocked itself
+ * (docs/edges.md § "When every address in use is blocked").
+ */
+export interface TransportBlockInput {
+  /** The published edges' listeners, by edge id. */
+  listenerOf: Record<string, string>;
+  /** Countries where a new address of the transport was just blocked too, by listener. */
+  blockedIn: Record<string, string[]>;
+  /** The countries edges are checked from. */
+  checked: string[];
+  /** Checked countries where the country-wide guard holds new blocks. */
+  guarded: string[];
+  /** The published edges a new address that can be tested from the affected countries could replace. */
+  testable: string[];
+}
+
+/**
+ * The evidence without what a transport-blocked hold explains: on a held
+ * transport only another CHECKED country is still a reason to replace. Evidence
+ * that names no country (down everywhere) is kept as it is.
+ */
+function withoutBlockedTransport(e: EdgeEvidence, t: TransportBlockInput): EdgeEvidence | null {
+  const blocked = t.blockedIn[t.listenerOf[e.edgeId] ?? ''] ?? [];
+  if (blocked.length === 0 || e.countries.length === 0) return e;
+  const countries = e.countries.filter((c) => t.checked.includes(c) && !blocked.includes(c));
+  return countries.length > 0 ? { ...e, countries } : null;
+}
+
+/** An automatic replacement the detector may start. */
+export interface AutoRotatePick {
+  edgeId: string;
+  source: 'reports' | 'probes';
+  /** The countries it answers to, where they are not simply the evidence's own. */
+  countries?: string[];
+  /**
+   * Every address in use is blocked alike: ONE new address is tried, and it
+   * goes to members only if it is shown to work in a country it answers to.
+   */
+  tryOne?: true;
+}
+
+/**
  * Pick the edge an automatic rotation should replace, or the reason it must not
  * run. Gate order follows docs/edges.md § Detector: enabled, autoRotate (global
  * + origin), suspected, edge-level evidence, not an outage, the fleet brake and
@@ -529,7 +576,9 @@ export function autoRotateDecision(args: {
    * and those whose own daily budget has a replacement left. Absent = none.
    */
   own?: { edgeIds: string[]; budgetLeft: string[] };
-}): { edgeId: string; source: 'reports' | 'probes' } | { veto: AutoRotateVeto } {
+  /** Absent = every address blocked alike is never answered with a new one. */
+  transport?: TransportBlockInput;
+}): AutoRotatePick | { veto: AutoRotateVeto } {
   const { evaluation: ev, cfg, origin } = args;
   // 1. enabled  2. autoRotate (global, then the origin's own opt-in)  2b. not setup-owned
   if (!cfg.enabled || !cfg.autoRotate) return { veto: 'edge_disabled' };
@@ -550,9 +599,31 @@ export function autoRotateDecision(args: {
   // 5. not an outage: the node is up, the edge itself answers, and the block is
   //    not on every published edge alike (then it is the protocol, not an address).
   if (ev.nodeOffline) return { veto: 'node_offline' };
-  const candidates = evidence.filter((e) => !ev.outageEdges.includes(e.edgeId));
-  if (candidates.length === 0) return { veto: 'edge_outage' };
-  if (allPublishedEquallyUnreachable(ev, args.published)) return { veto: 'protocol_level_block' };
+  const up = evidence.filter((e) => !ev.outageEdges.includes(e.edgeId));
+  if (up.length === 0) return { veto: 'edge_outage' };
+  //    Every address blocked alike may be the transport itself: one new address
+  //    tells (`tryOne`). It was blocked too less than a day ago: nothing to try.
+  const t = args.transport;
+  const alike = allPublishedEquallyUnreachable(ev, args.published);
+  if (alike && !t) return { veto: 'protocol_level_block' };
+  let candidates = t ? up.flatMap((e) => withoutBlockedTransport(e, t) ?? []) : up;
+  if (candidates.length === 0) return { veto: 'protocol_level_block' };
+  if (alike && t) {
+    // A try answers to the countries the PROBES agree on: a member's report
+    // from another one never opens it, nor gets it past the country-wide guard.
+    const probed = new Map(
+      candidates.filter((e) => e.source === 'probes').map((e) => [e.edgeId, e.countries]),
+    );
+    candidates = candidates.flatMap((e) => {
+      const countries = probed.get(e.edgeId);
+      return countries ? [{ ...e, countries }] : [];
+    });
+    if (candidates.length === 0) return { veto: 'protocol_level_block' };
+    candidates = candidates.filter((e) => e.countries.some((c) => !t.guarded.includes(c)));
+    if (candidates.length === 0) return { veto: 'country_wide' };
+    candidates = candidates.filter((e) => t.testable.includes(e.edgeId));
+    if (candidates.length === 0) return { veto: 'protocol_level_untested' };
+  }
   // 5'. lanes: a blocked trusted address before an open one (open ones are
   //     expected to be blocked), and an open one only while its own budget
   //     has a replacement left today.
@@ -572,12 +643,18 @@ export function autoRotateDecision(args: {
   const budgeted = tier.filter((c) => !ownIds.has(c.edgeId) || ownLeft.has(c.edgeId));
   if (budgeted.length === 0) return { veto: 'audience_budget' };
   const reportBacked = budgeted.find((c) => c.source === 'reports');
-  const chosen = reportBacked ?? budgeted[0]!;
+  let chosen = reportBacked ?? budgeted[0]!;
+  // With every address blocked alike, one nobody there is handed (a shared
+  // address of a cut-over country) does not hide another that they are.
+  if (alike && args.steering && steeringVeto(chosen, args.steering)) {
+    const s = args.steering;
+    chosen = budgeted.find((c) => steeringVeto(c, s) === null) ?? chosen;
+  }
   // An open address, and a cut-over country's own one, have their own budget:
   // none of the caps, cooldown or fleet cap below that keep the node's
   // replacements of everyone's addresses whole.
   const openChosen = open.has(chosen.edgeId) || ownIds.has(chosen.edgeId);
-  if (chosen.source === 'probes' && !reportBacked) {
+  if (!budgeted.some((c) => c.edgeId === chosen.edgeId && c.source === 'reports')) {
     if (!cfg.detect.allowProbeOnlyAutoRotate) return { veto: 'probe_only_disallowed' };
     if (ev.probeSourcesDown) return { veto: 'probe_sources_down' };
   }
@@ -602,7 +679,16 @@ export function autoRotateDecision(args: {
   // 10. a manageable Host when the target holds index 0
   const idx = args.published.find((p) => p.edgeId === chosen.edgeId)?.poolIndex ?? -1;
   if (idx === 0 && !origin.hostManaged) return { veto: 'hosts_unmanaged' };
-  return { edgeId: chosen.edgeId, source: chosen.source };
+  if (!t || (!alike && !t.blockedIn[t.listenerOf[chosen.edgeId] ?? '']?.length))
+    return { edgeId: chosen.edgeId, source: chosen.source };
+  // A replacement on a held transport answers to what the hold does not explain.
+  const mine = candidates.filter((c) => c.edgeId === chosen.edgeId);
+  return {
+    edgeId: chosen.edgeId,
+    source: chosen.source,
+    countries: [...new Set(mine.flatMap((c) => c.countries))],
+    ...(alike ? { tryOne: true as const } : {}),
+  };
 }
 
 /**

@@ -2,11 +2,18 @@ import { describe, expect, test } from 'vitest';
 import {
   CDN_REFUSED,
   FRESH_NAME_BLOCKED,
+  TRANSPORT_BLOCKED,
+  TRANSPORT_BLOCKED_HOLD_MS,
+  TRANSPORT_BLOCKED_SHOWN_MS,
   countriesOfDetail,
   holdFor,
   holdLive,
+  holdShown,
+  transportBlockedIn,
   withCdnRefusedNote,
   withFreshNameHold,
+  withTransportBlockedHold,
+  withoutTransportBlocked,
   type AutoReplaceHold,
 } from './autoReplaceHolds';
 
@@ -141,5 +148,38 @@ describe('the CDN-refused note (pure)', () => {
       CDN_REFUSED,
       FRESH_NAME_BLOCKED,
     ]);
+  });
+});
+
+describe('a transport blocked itself', () => {
+  const day = TRANSPORT_BLOCKED_HOLD_MS;
+  const add = (holds: AutoReplaceHold[], countries: string[], at: number) =>
+    withTransportBlockedHold(holds, { listenerId: 'l1', countries, at });
+
+  test('it waits a day, then stays shown while the next try runs', () => {
+    const [h] = add([], ['IR'], 100);
+    expect(h).toMatchObject({ code: TRANSPORT_BLOCKED, countries: ['IR'], until: 100 + day });
+    expect(transportBlockedIn([h!], 100 + day - 1)).toEqual({ l1: ['IR'] });
+    expect(transportBlockedIn([h!], 100 + day)).toEqual({});
+    expect(holdShown(h!, 100 + day)).toBe(true);
+    expect(holdShown(h!, 100 + day + TRANSPORT_BLOCKED_SHOWN_MS)).toBe(false);
+    // A pause for a new name is shown only while it holds.
+    expect(holdShown(fresh, 1_000)).toBe(false);
+  });
+
+  test('a further country joins without putting off the next try; blocked again after it, a new day', () => {
+    const first = add([whole], ['IR'], 100);
+    const joined = add(first, ['RU'], 5_000);
+    expect(joined).toEqual([whole, expect.objectContaining({ countries: ['IR', 'RU'], at: 100 })]);
+    expect(joined[1]!.until).toBe(100 + day);
+    const again = add(joined, ['IR'], 200 + day);
+    expect(again[1]).toMatchObject({ countries: ['IR'], at: 100, until: 200 + 2 * day });
+  });
+
+  test('a new address that works lifts it for the countries it answered to, on that transport', () => {
+    const held = add([fresh], ['IR', 'RU'], 100);
+    expect(withoutTransportBlocked(held, 'l2', ['IR', 'RU'])).toEqual(held);
+    expect(withoutTransportBlocked(held, 'l1', ['IR'])[1]).toMatchObject({ countries: ['RU'] });
+    expect(withoutTransportBlocked(held, 'l1', ['IR', 'RU'])).toEqual([fresh]);
   });
 });
