@@ -1079,7 +1079,7 @@ review.
 | `status.offline` | Offline | Не в сети |
 | `status.srOnline` | online | в сети |
 | `status.srOffline` | offline | не в сети |
-| `status.loadQuiet` | Quiet | Свободно |
+| `status.loadQuiet` | Not busy | Свободно |
 | `status.loadBusy` | Busy | Загружено |
 | `status.loadCrowded` | Crowded | Переполнено |
 | `status.locConfigFetchDegraded` | Some updates fail | Часть обновлений не проходит |

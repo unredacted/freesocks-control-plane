@@ -436,8 +436,9 @@ report new issues via [`SECURITY.md`](../SECURITY.md).)
   lib) in the account impact backend (`MemberImpact.svelte`) and a home-page impact section.
 - **Public network-status page** (`/status` + `GET /api/v1/status`, `convex/statusPage.ts` +
   `convex/lib/statusPage.ts` + `convex/lib/loadBands.ts`): per-location online bits +
-  **coarse load bands** (`quiet/busy/crowded` from the nodes' CPU load — never raw
-  numbers, the same privacy posture as GB-only donations), an operator-curated
+  **coarse load bands** (`quiet/busy/crowded` from the nodes' CPU load, shown as
+  Not busy, Busy and Crowded — never raw numbers, the same privacy posture as
+  GB-only donations), an operator-curated
   **censorship-availability matrix** (country × connection-mode, `status.censorship`
   in the `status.*` namespace), and **operator-published incidents** (`statusIncidents` table,
   location-scoped, public for 30 days post-resolution). All data reuses the existing
