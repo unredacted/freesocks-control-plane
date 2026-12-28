@@ -17,7 +17,7 @@ FROM rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fe
 FROM anchore/grype:v0.124.0@sha256:4a04a5aa499cf7b31034a7a64adc098d642ab35b76535db878503dfacf8e9a77 AS grype
 
 # scripts/compat/desktop-vm.sh.
-FROM tianon/qemu:11.1.3-native-trixie@sha256:e0055a496426a3e1b881c6a7b1088fa27e7afcf80a6b23d19690c69c5159b9ba AS qemu
+FROM tianon/qemu:11.2.0-native-trixie@sha256:78287932ca93d7d8a2b64ae7a33392351c2f7be16a2c7bb58ce37480040ae662 AS qemu
 
 # client-compatibility.yml `legacy-panel`: the provider contract against a 2.x
 # panel. It must stay on 2.x (Dependabot ignores majors for it); 3.x is
