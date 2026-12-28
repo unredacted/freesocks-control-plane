@@ -270,8 +270,6 @@
     "titleDefault": "你的订阅",
     "urlLabelSubscription": "订阅链接",
     "urlLabelAccessKey": "访问密钥",
-    "tierLine": "套餐 {tier}",
-    "viaLine": "通过 {backend}",
     "copyUrl": "复制链接",
     "copiedShort": "已复制",
     "qrShow": "二维码",
@@ -327,8 +325,6 @@
         }
       }
     ],
-    "nodeOnline": "节点在线",
-    "nodeOffline": "节点离线",
     "nodeUnknown": "节点状态未知",
     "nodeStatusLink": "网络状态",
     "nodeOnlineHint": "你配置背后的服务器运行正常。如果仍无法连接，很可能是你的网络或运营商在拦截--试试其他连接模式或位置。",

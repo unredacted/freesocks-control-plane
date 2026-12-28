@@ -6,6 +6,7 @@ import { queryKeys } from '@client/lib/queries';
 import { mountWithQuery } from '../testing/mountWithQuery';
 import MirrorHelp from './MirrorHelp.svelte';
 import type { PickerMode } from '../lib/connectionModeGroups';
+import type { NodeStatusResponse } from '../../shared/contracts/account';
 
 vi.mock('@client/lib/api', async (importOriginal) => {
   const real = await importOriginal<typeof import('@client/lib/api')>();
@@ -39,6 +40,7 @@ const props = $state({
   modeId: undefined as string | undefined,
   ranking: undefined as string[] | undefined,
   onTryMode: undefined as ((id: string) => void) | undefined,
+  node: null as NodeStatusResponse['node'],
 });
 
 /** The catalog the labels name apps from (src/shared/mirrorFormats.ts formats). */
@@ -57,6 +59,7 @@ beforeEach(() => {
   client.setQueryData(queryKeys.config, CATALOG);
   props.mirrors = [A];
   props.modes = props.modeId = props.ranking = props.onTryMode = undefined;
+  props.node = null;
   props.subscriptionUrl = 'https://site.example/api/v1/sub/token-1';
   vi.mocked(apiClient.post).mockReset();
   vi.mocked(apiClient.delete).mockReset();
@@ -207,5 +210,47 @@ describe('another mode to try', () => {
     props.onTryMode = undefined;
     flushSync();
     expect(offer()).toBeNull();
+  });
+});
+
+describe('what is known about the key comes first', () => {
+  const entry = (base: string, role: 'primary' | 'backup', form = '') => ({
+    label: base + form,
+    base,
+    role,
+    family: 'name' as const,
+  });
+  const node = (online: boolean | null, connections: ReturnType<typeof entry>[]) => ({
+    online,
+    label: null,
+    location: null,
+    load: null,
+    checkedAt: null,
+    relay: { refreshSuggested: false, connections },
+  });
+  const PICK = 'Your app lists “Spruce” and “Birch”. If one stops working, pick the other.';
+
+  test('a server that is up, and the two names the app lists, one per address', () => {
+    props.node = node(true, [
+      entry('Spruce', 'primary'),
+      entry('Spruce', 'primary', ' · IPv4'),
+      entry('Birch', 'backup'),
+    ]);
+    show();
+    expect(text()).toContain('Your server is online.');
+    expect(text()).toContain(PICK);
+  });
+
+  test('one name: nothing to pick between', () => {
+    props.node = node(true, [entry('Spruce', 'primary')]);
+    show();
+    expect(text()).not.toContain('Spruce');
+  });
+
+  test.each([false, null])('online = %s: never called online, the names still help', (online) => {
+    props.node = node(online, [entry('Spruce', 'primary'), entry('Birch', 'backup')]);
+    show();
+    expect(text()).not.toContain('Your server is online.');
+    expect(text()).toContain(PICK);
   });
 });

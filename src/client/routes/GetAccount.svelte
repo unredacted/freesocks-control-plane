@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { z } from 'zod';
   import { Button } from '@client/components/ui/button';
   import { Skeleton } from '@client/components/ui/skeleton';
   import CapWidget from '../components/CapWidget.svelte';
@@ -66,8 +65,6 @@
   import Check from '@lucide/svelte/icons/check';
   import KeyRound from '@lucide/svelte/icons/key-round';
 
-  type CreateAccountPayload = z.infer<typeof CreateAccountResponse>;
-
   const me = meQuery();
   const config = configQuery();
   const qc = useQueryClient();
@@ -88,7 +85,6 @@
   // Optional post-signup passkey step (shown after the account-number reveal).
   const passkeySupported = passkeysSupported();
   let showPasskeyPrompt = $state(false);
-  let accountTier = $state<CreateAccountPayload['tier'] | null>(null);
   let created = $state(false);
 
   // Referral code: prefilled from the captured ?ref= link (localStorage),
@@ -367,7 +363,6 @@
     onSuccess: (data) => {
       revealedAccountId = data.accountId;
       revealOpen = true; // A2: blocking, verification-gated reveal modal
-      accountTier = data.tier;
       created = true;
       showPasskeyPrompt = true; // offer a passkey once they've saved the number
       if (data.referralApplied) {
@@ -876,13 +871,11 @@
         />
       {/if}
       <SubscriptionHero
-        backendLabel={backendEntry(config.data?.backends, subscription.backend)?.label}
         accessKeyOnly={backendEntry(config.data?.backends, subscription.backend)?.capabilities
           .accessKeyOnly}
         subscriptionUrl={keyLink}
         linkLabel={keyLink !== subUrl ? t('hero.urlLabelMirror') : undefined}
         status={subscription.status}
-        tierName={account.data?.user.tier.name ?? accountTier?.name ?? ''}
         backend={subscription.backend}
         hideUrl={rawConfigFirst}
         nodeOnline={nodeStatus.data && !subscription.noServers
@@ -894,13 +887,13 @@
         nodeLocationCode={nodeStatus.data?.node?.location?.code ??
           subscription.location?.code ??
           null}
-        nodeLabel={nodeStatus.data?.node?.label ?? null}
         nodeLoad={nodeStatus.data ? (nodeStatus.data.node?.load ?? null) : undefined}
         nodeRelay={nodeStatus.data?.node?.relay ?? null}
       />
       {#if !rawConfigFirst}
         <!-- Right under the pass it fixes (rawConfig modes get no public mirrors). -->
         <MirrorHelp
+          node={subscription.noServers ? null : nodeStatus.data?.node}
           mirrors={subscription.mirrors}
           geoCountry={account.data?.geoCountry}
           subscriptionUrl={subUrl}
@@ -916,6 +909,7 @@
         />
       {:else}
         <RawModeHelp
+          node={subscription.noServers ? null : nodeStatus.data?.node}
           modes={memberModes}
           families={connectionModeFamilies}
           modeId={effectiveModeId}

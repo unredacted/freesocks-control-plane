@@ -270,8 +270,6 @@
     "titleDefault": "اشتراک شما",
     "urlLabelSubscription": "لینک اشتراک",
     "urlLabelAccessKey": "کلید دسترسی",
-    "tierLine": "سطح {tier}",
-    "viaLine": "از طریق {backend}",
     "copyUrl": "کپی لینک",
     "copiedShort": "کپی شد",
     "qrShow": "QR",
@@ -327,8 +325,6 @@
         }
       }
     ],
-    "nodeOnline": "گره آنلاین است",
-    "nodeOffline": "گره آفلاین است",
     "nodeUnknown": "وضعیت گره نامشخص است",
     "nodeStatusLink": "وضعیت شبکه",
     "nodeOnlineHint": "سرور پشت پیکربندی شما روشن است و پاسخ می‌دهد. اگر هنوز وصل نمی‌شوید، احتمالاً شبکه یا ارائه‌دهندهٔ اینترنت شما آن را فیلتر می‌کند - حالت اتصال یا مکان دیگری را امتحان کنید.",

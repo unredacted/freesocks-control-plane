@@ -10,11 +10,6 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-const relay = (refreshSuggested: boolean) => ({
-  refreshSuggested,
-  connections: [{ label: 'Spruce', base: 'Spruce', role: 'primary', family: 'name' }],
-});
-
 const show = (props: {
   refreshSuggested: boolean;
   manualRefreshApp?: { name: string; refresh: 'off' | 'never' } | null;
@@ -23,9 +18,8 @@ const show = (props: {
     target: document.body,
     props: {
       subscriptionUrl: 'https://example.org/api/v1/sub/tok',
-      tierName: 'Free',
       showQr: false,
-      nodeRelay: relay(props.refreshSuggested),
+      nodeRelay: { refreshSuggested: props.refreshSuggested },
       manualRefreshApp: props.manualRefreshApp,
     },
   });
@@ -86,5 +80,60 @@ describe('SubscriptionHero: an app that never refreshes by itself', () => {
     line()!.querySelector('a')!.click();
     expect(scrolled).toHaveBeenCalledWith({ behavior: 'auto', block: 'start' });
     expect(document.activeElement).toBe(title);
+  });
+});
+
+describe('SubscriptionHero: one status line, and what is wrong before the link', () => {
+  const status = (props: Record<string, unknown>) => {
+    app = mount(SubscriptionHero, {
+      target: document.body,
+      props: {
+        subscriptionUrl: 'https://example.org/api/v1/sub/tok',
+        showQr: false,
+        nodeOnline: true,
+        nodeLocationLabel: 'Spruce Falls',
+        nodeLocationCode: 'SPF',
+        ...props,
+      },
+    });
+    flushSync();
+    return document.querySelector('h2 + p')!.textContent!.replace(/\s+/g, ' ').trim();
+  };
+  const statusLink = () => document.querySelector('a[href="/status#loc-SPF"]');
+  const beforeLink = (words: string) => {
+    const note = [...document.querySelectorAll('div')].find(
+      (d) => d.childElementCount <= 1 && d.textContent?.includes(words),
+    )!;
+    const link = document.getElementById('primary-url')!;
+    return !!(note.compareDocumentPosition(link) & Node.DOCUMENT_POSITION_FOLLOWING);
+  };
+
+  test('online: up and where, nothing else', () => {
+    expect(status({ nodeLoad: 'quiet' })).toBe('Online · Spruce Falls');
+    expect(statusLink()).toBeNull();
+  });
+
+  test('the load is said when it is a reason to switch', () => {
+    expect(status({ nodeLoad: 'crowded' })).toBe('Online · Spruce Falls · Crowded');
+  });
+
+  test('offline: said on the line and explained before the link, with the status page', () => {
+    expect(status({ nodeOnline: false, nodeLoad: 'busy' })).toBe('Offline · Spruce Falls');
+    expect(beforeLink('The problem is on our side')).toBe(true);
+    expect(statusLink()).not.toBeNull();
+  });
+
+  test('unknown: said, with the status page', () => {
+    expect(status({ nodeOnline: null })).toContain('Server status unknown · Spruce Falls');
+    expect(statusLink()).not.toBeNull();
+  });
+
+  test.each([
+    ['limited', "You've used all your data"],
+    ['expired', 'This key has expired'],
+    ['disabled', 'This key is currently disabled'],
+  ])('a %s key says why before the link', (state, words) => {
+    status({ status: state });
+    expect(beforeLink(words)).toBe(true);
   });
 });

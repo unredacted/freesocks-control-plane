@@ -1266,9 +1266,9 @@ mirror refresh) fetches a body, it pins the node as before, then, in this order:
    (`🇨🇦 Example Port via Example Town · IPv4`, `🇨🇦 Example Port via CDN 1`); names are not
    settings.
    A link-list app (v2rayNG, Anywhere, anything unrecognized) shows both side by side and never
-   switches on its own, so the member page adds one line when the key has a backup: pick the
-   backup when the first stops working (`hero.relayBackupHint`, which names each address
-   without its form).
+   switches on its own, so when the key has a backup, "Trouble connecting?" on the member page
+   adds one line: pick the other when one stops working (`hero.relayEntries`, which names each
+   address without its form).
    An L7 edge renders as ONE entry (its hostname). An L4 address with a name is dialled by the
    name, with its raw IPv4 and IPv6 as entries beside it (§ "Names for load balancer
    addresses"). A backend that hands out a single access

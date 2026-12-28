@@ -577,7 +577,7 @@ How a placement is chosen for Remnawave (all Remnawave-local, under
   group that reads zero is picked last. A live enrolled node outweighs that zero only while it
   went live after the read. A count never read, and a rule this build does not know, are never
   zero. A key left in such groups says so on `/account` and `/get-account`
-  (`subscription.noServers`, `keyHasNoServers`), in place of "Node online". A group the panel was
+  (`subscription.noServers`, `keyHasNoServers`), in place of "Online". A group the panel was
   never read for is unknown, not empty, so a fresh deploy is not locked out; a
   failed group read keeps the last count. An enabled, bound mode whose pool has
   no node is not offered, not suggested, and refused as a member's choice; the
