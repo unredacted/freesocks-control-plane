@@ -10,6 +10,7 @@ import schema from './schema';
 import { internal } from './_generated/api';
 import type { Doc, Id } from './_generated/dataModel';
 import { hmacSha256Hex, hmacSha512Hex } from './lib/crypto';
+import { pendingBankOrderKindOf } from './billing';
 import { readDonationState } from './lib/donationBonus';
 import { ConvexError } from 'convex/values';
 
@@ -1831,6 +1832,174 @@ describe('billing pending sweep ↔ late payment', () => {
   });
 });
 
+describe('bank payments (ACH) take days to clear', () => {
+  const HOUR = 3_600_000;
+  const DAY = 24 * HOUR;
+  const SECRET = 'whsec_test';
+  const T0 = Date.UTC(2026, 0, 1);
+
+  beforeEach(() => {
+    vi.stubEnv('STRIPE_API_KEY', 'sk_test');
+    vi.stubEnv('STRIPE_WEBHOOK_SECRET', SECRET);
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(T0);
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllEnvs();
+  });
+
+  type T = ReturnType<typeof convexTest>;
+  const sweep = (t: T) => t.mutation(internal.retention.expireStalePendingOrders, {});
+  const statusOf = (t: T, id: Id<'billingOrders'>) =>
+    t.run(async (ctx) => (await ctx.db.get(id))!.status);
+
+  async function insertStripeOrder(
+    t: T,
+    userId: Id<'users'>,
+    tierId: Id<'tiers'>,
+    extra: Record<string, unknown> = {},
+  ) {
+    const id = await insertPendingOrder(t, userId, tierId, 'ref-ach');
+    await t.run((ctx) =>
+      ctx.db.patch(id, { processor: 'stripe', processorRef: 'cs_ach', ...extra }),
+    );
+    return id;
+  }
+
+  /** Deliver a signed Checkout Session event the way Stripe does. */
+  async function stripeEvent(t: T, id: string, type: string, paymentStatus: string) {
+    const rawBody = JSON.stringify({
+      id,
+      type,
+      data: {
+        object: {
+          id: 'cs_ach',
+          client_reference_id: 'ref-ach',
+          payment_status: paymentStatus,
+          amount_total: 1400,
+          currency: 'usd',
+        },
+      },
+    });
+    const ts = Math.floor(Date.now() / 1000);
+    const signature = `t=${ts},v1=${await hmacSha256Hex(SECRET, `${ts}.${rawBody}`)}`;
+    return t.action(internal.billing.ingestEvent, {
+      processor: 'stripe',
+      rawBody,
+      signature,
+    });
+  }
+
+  test('an ACH order outlives the 48 h sweep, then grants exactly once', async () => {
+    const t = convexTest(schema, modules);
+    const { userId, memberTierId } = await seedTiersAndUser(t);
+    const orderId = await insertStripeOrder(t, userId, memberTierId);
+    await stripeEvent(t, 'evt_1', 'checkout.session.completed', 'unpaid');
+    expect(await statusOf(t, orderId)).toBe('confirming');
+
+    // The slowest documented path (micro-deposits, then clearing) is about 20 days.
+    for (const days of [3, 8, 21]) {
+      vi.setSystemTime(T0 + days * DAY);
+      expect((await sweep(t)).expired).toBe(0);
+    }
+    expect(
+      await t.query(internal.billing.getOrderStatus, { opaqueRef: 'ref-ach', userId }),
+    ).toMatchObject({ status: 'confirming', bankPayment: true });
+
+    await stripeEvent(t, 'evt_2', 'checkout.session.async_payment_succeeded', 'paid');
+    const granted = await t.run(async (ctx) => (await ctx.db.get(userId))!.membershipExpiresAt);
+    // Fake Date may read a few ms late (the test library keeps insert times unique).
+    expect(Math.abs(granted! - (T0 + (21 + 91) * DAY))).toBeLessThan(1000);
+
+    // Neither a redelivery nor a second event extends it again.
+    vi.setSystemTime(T0 + 22 * DAY);
+    await stripeEvent(t, 'evt_2', 'checkout.session.async_payment_succeeded', 'paid');
+    await stripeEvent(t, 'evt_3', 'checkout.session.async_payment_succeeded', 'paid');
+    expect(await statusOf(t, orderId)).toBe('paid');
+    expect(await t.run(async (ctx) => (await ctx.db.get(userId))!.membershipExpiresAt)).toBe(
+      granted,
+    );
+    expect(
+      await t.query(internal.billing.getOrderStatus, { opaqueRef: 'ref-ach', userId }),
+    ).toMatchObject({ status: 'paid', bankPayment: false });
+  });
+
+  test('an ACH payment that fails after days closes the order and grants nothing', async () => {
+    const t = convexTest(schema, modules);
+    const { userId, memberTierId } = await seedTiersAndUser(t);
+    const orderId = await insertStripeOrder(t, userId, memberTierId);
+    await stripeEvent(t, 'evt_1', 'checkout.session.completed', 'unpaid');
+    vi.setSystemTime(T0 + 6 * DAY);
+    await sweep(t);
+    await stripeEvent(t, 'evt_2', 'checkout.session.async_payment_failed', 'unpaid');
+    expect(await statusOf(t, orderId)).toBe('failed');
+    expect(
+      await t.run(async (ctx) => (await ctx.db.get(userId))!.membershipExpiresAt ?? null),
+    ).toBeNull();
+  });
+
+  test('a checkout nobody submitted, and stuck crypto, still expire after 48 h', async () => {
+    const t = convexTest(schema, modules);
+    const { userId, memberTierId } = await seedTiersAndUser(t);
+    const abandoned = await insertStripeOrder(t, userId, memberTierId);
+    const crypto = await insertPendingOrder(t, userId, memberTierId, 'ref-crypto');
+    const paypal = await insertPayPalOrder(t, userId, memberTierId, 'ref-paypal');
+    await t.run(async (ctx) => {
+      await ctx.db.patch(crypto, { status: 'confirming' });
+      await ctx.db.patch(paypal, { status: 'confirming' });
+    });
+    vi.setSystemTime(T0 + 47 * HOUR);
+    expect((await sweep(t)).expired).toBe(0);
+    vi.setSystemTime(T0 + 49 * HOUR);
+    expect((await sweep(t)).expired).toBe(2);
+    expect(await statusOf(t, abandoned)).toBe('expired');
+    expect(await statusOf(t, crypto)).toBe('expired');
+    // A bank-funded PayPal payment gets the same time as ACH.
+    expect(await statusOf(t, paypal)).toBe('confirming');
+  });
+
+  test('a bank payment nobody ever settles expires in the end', async () => {
+    const t = convexTest(schema, modules);
+    const { userId, memberTierId } = await seedTiersAndUser(t);
+    const orderId = await insertStripeOrder(t, userId, memberTierId, { status: 'confirming' });
+    vi.setSystemTime(T0 + 31 * DAY);
+    expect((await sweep(t)).expired).toBe(1);
+    expect(await statusOf(t, orderId)).toBe('expired');
+  });
+
+  test('the account view says what the clearing payment will buy', async () => {
+    const t = convexTest(schema, modules);
+    const { userId, memberTierId } = await seedTiersAndUser(t);
+    const kind = () => t.run((ctx) => pendingBankOrderKindOf(ctx.db, userId));
+    const crypto = await insertPendingOrder(t, userId, memberTierId, 'ref-crypto');
+    await t.run((ctx) => ctx.db.patch(crypto, { status: 'confirming' }));
+    const orderId = await insertStripeOrder(t, userId, memberTierId, { kind: 'gift' });
+    expect(await kind()).toBeNull();
+    await t.run((ctx) => ctx.db.patch(orderId, { status: 'confirming' }));
+    expect(await kind()).toBe('gift');
+    await t.run((ctx) => ctx.db.patch(orderId, { status: 'paid' }));
+    expect(await kind()).toBeNull();
+  });
+
+  test('gift codes bought from a bank stay readable for two weeks after it clears', async () => {
+    const t = convexTest(schema, modules);
+    const { userId, memberTierId } = await seedTiersAndUser(t);
+    const orderId = await insertStripeOrder(t, userId, memberTierId, { kind: 'gift', quantity: 1 });
+    await stripeEvent(t, 'evt_1', 'checkout.session.completed', 'unpaid');
+    vi.setSystemTime(T0 + 5 * DAY);
+    await stripeEvent(t, 'evt_2', 'checkout.session.async_payment_succeeded', 'paid');
+    const clear = () => t.mutation(internal.retention.clearStaleGiftReveals, {});
+    const codes = () => t.run(async (ctx) => (await ctx.db.get(orderId))!.giftReveal ?? null);
+    vi.setSystemTime(T0 + 18 * DAY);
+    expect((await clear()).cleared).toBe(0);
+    expect(await codes()).toHaveLength(1);
+    vi.setSystemTime(T0 + 20 * DAY);
+    expect((await clear()).cleared).toBe(1);
+    expect(await codes()).toBeNull();
+  });
+});
+
 describe('billing.getOrderStatus scoping', () => {
   afterEach(() => vi.unstubAllEnvs());
 
@@ -2798,6 +2967,7 @@ describe('anonymous donations', () => {
       kind: 'donation',
       giftCodes: [],
       payment: null,
+      bankPayment: false,
     });
 
     // A user-bound ref through the anonymous path stays invisible (sign in).

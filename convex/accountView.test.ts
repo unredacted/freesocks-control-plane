@@ -274,6 +274,7 @@ describe('getAccountView golden answers', () => {
     expect(normalize(await t.action(internal.account.getAccountView, { userId })))
       .toMatchInlineSnapshot(`
         {
+          "pendingBankOrderKind": null,
           "pendingGiftOrderRef": null,
           "preferredLocation": null,
           "profileSettings": {
@@ -321,6 +322,7 @@ describe('getAccountView golden answers', () => {
     expect(normalize(await t.action(internal.account.getAccountView, { userId })))
       .toMatchInlineSnapshot(`
         {
+          "pendingBankOrderKind": null,
           "pendingGiftOrderRef": "ord_gift_1",
           "preferredLocation": "AMS",
           "profileSettings": {
@@ -402,6 +404,7 @@ describe('getAccountView golden answers', () => {
       ),
     ).toMatchInlineSnapshot(`
       {
+        "pendingBankOrderKind": null,
         "pendingGiftOrderRef": "ord_gift_1",
         "preferredLocation": "AMS",
         "profileSettings": {
@@ -571,6 +574,7 @@ describe('getAccountView with the backend unreachable', () => {
     expect(normalize(await t.action(internal.account.getAccountView, { userId })))
       .toMatchInlineSnapshot(`
         {
+          "pendingBankOrderKind": null,
           "pendingGiftOrderRef": "ord_gift_1",
           "preferredLocation": "AMS",
           "profileSettings": {
@@ -654,6 +658,7 @@ describe('GET /api/v1/account golden answers', () => {
       {
         "geoCountry": "IR",
         "geoCountryCensored": true,
+        "pendingBankOrderKind": null,
         "pendingGiftOrderRef": "ord_gift_1",
         "preferredLocation": "AMS",
         "profileSettings": {
@@ -749,6 +754,7 @@ describe('GET /api/v1/account golden answers', () => {
       {
         "geoCountry": null,
         "geoCountryCensored": false,
+        "pendingBankOrderKind": null,
         "pendingGiftOrderRef": null,
         "preferredLocation": null,
         "profileSettings": {

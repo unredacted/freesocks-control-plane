@@ -178,6 +178,7 @@ import type * as lib_backends_remnawaveUserAgent from "../lib/backends/remnawave
 import type * as lib_backends_types from "../lib/backends/types.js";
 import type * as lib_backends_username from "../lib/backends/username.js";
 import type * as lib_backends_xrayPrivacy from "../lib/backends/xrayPrivacy.js";
+import type * as lib_bankPayment from "../lib/bankPayment.js";
 import type * as lib_billingConfig from "../lib/billingConfig.js";
 import type * as lib_boundedMap from "../lib/boundedMap.js";
 import type * as lib_captcha from "../lib/captcha.js";
@@ -750,6 +751,7 @@ declare const fullApi: ApiFromModules<{
   "lib/backends/types": typeof lib_backends_types;
   "lib/backends/username": typeof lib_backends_username;
   "lib/backends/xrayPrivacy": typeof lib_backends_xrayPrivacy;
+  "lib/bankPayment": typeof lib_bankPayment;
   "lib/billingConfig": typeof lib_billingConfig;
   "lib/boundedMap": typeof lib_boundedMap;
   "lib/captcha": typeof lib_captcha;

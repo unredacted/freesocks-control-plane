@@ -952,6 +952,15 @@
           secretsDraft.stripe.webhookSecret,
           (v) => (secretsDraft.stripe.webhookSecret = v),
         )}
+        <p class="text-xs text-muted-foreground">
+          The webhook in Stripe must send these events. Without the two async_payment ones, a bank
+          (ACH) payment never activates:
+          <code class="break-words">
+            checkout.session.completed, checkout.session.async_payment_succeeded,
+            checkout.session.async_payment_failed, checkout.session.expired, charge.refunded,
+            charge.dispute.created
+          </code>
+        </p>
       </div>
 
       <div class="space-y-2 rounded-lg border border-border/60 p-3">

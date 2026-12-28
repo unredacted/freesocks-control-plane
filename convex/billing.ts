@@ -52,6 +52,7 @@ import {
   directPaymentValidator,
   type DirectPayment,
 } from './lib/directPayment';
+import { bankPaymentPending } from './lib/bankPayment';
 import * as nowpayments from './lib/processors/nowpayments';
 import * as btcpay from './lib/processors/btcpay';
 import * as stripe from './lib/processors/stripe';
@@ -1932,6 +1933,8 @@ export const getOrderStatus = internalQuery({
     // only for a paid, not-yet-acknowledged gift order (cleared on ack/sweep).
     giftCodes: string[];
     payment: DirectPaymentView | null;
+    /** Submitted, and clearing at the payer's bank for days (lib/bankPayment.ts). */
+    bankPayment: boolean;
   } | null> => {
     const order = await ctx.db
       .query('billingOrders')
@@ -1948,6 +1951,7 @@ export const getOrderStatus = internalQuery({
       kind: order.kind ?? 'self',
       giftCodes: order.kind === 'gift' && !order.giftRevealAck ? (order.giftReveal ?? []) : [],
       payment: directPaymentView(order),
+      bankPayment: bankPaymentPending(order),
     };
   },
 });
@@ -1971,6 +1975,8 @@ export const getAnonOrderStatus = internalQuery({
     kind: 'self' | 'gift' | 'donation';
     giftCodes: string[];
     payment: DirectPaymentView | null;
+    /** Submitted, and clearing at the payer's bank for days (lib/bankPayment.ts). */
+    bankPayment: boolean;
   } | null> => {
     const order = await ctx.db
       .query('billingOrders')
@@ -1983,6 +1989,7 @@ export const getAnonOrderStatus = internalQuery({
       kind: 'donation',
       giftCodes: [],
       payment: directPaymentView(order),
+      bankPayment: bankPaymentPending(order),
     };
   },
 });
@@ -2022,6 +2029,24 @@ export async function pendingGiftRevealOf(
     (o) => o.kind === 'gift' && o.status === 'paid' && (o.giftReveal?.length ?? 0) > 0,
   );
   return next?.opaqueRef ?? null;
+}
+
+/**
+ * What the member's bank payment that is still clearing will buy (the newest
+ * one), so /account can say it is on its way on any visit in the days it takes,
+ * not only on the checkout return link. Null when none.
+ */
+export async function pendingBankOrderKindOf(
+  db: DatabaseReader,
+  userId: Id<'users'>,
+): Promise<'self' | 'gift' | 'donation' | null> {
+  const waiting = await db
+    .query('billingOrders')
+    .withIndex('by_user_status', (q) => q.eq('userId', userId).eq('status', 'confirming'))
+    .order('desc')
+    .take(10);
+  const order = waiting.find(bankPaymentPending);
+  return order ? (order.kind ?? 'self') : null;
 }
 
 export const ackGiftReveal = internalMutation({

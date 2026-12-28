@@ -172,6 +172,9 @@
     {:else if coinsPending}
       <p class="mt-3 text-xs text-muted-foreground">{t('direct.coinsLoading')}</p>
     {/if}
+    {#if selectedProcessor === 'stripe'}
+      <p class="mt-2 text-xs text-foreground">{t('upgrade.bankSlowNote')}</p>
+    {/if}
     {#if selectedProcessor === 'stripe' || selectedProcessor === 'paypal'}
       <p class="mt-2 text-xs text-muted-foreground">{t('upgrade.cardReachHint')}</p>
     {/if}

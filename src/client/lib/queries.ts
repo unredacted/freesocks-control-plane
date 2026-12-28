@@ -418,7 +418,8 @@ export const adminBillingRevenueQuery = (range: () => TelemetryRange) =>
 /**
  * Poll a billing order after the payment redirect returns to /account?order=ref.
  * The ONLY polling query in the SPA: `refetchInterval` keeps firing (4s) until a
- * terminal status, since crypto `confirming` can take minutes. Disabled when
+ * terminal status, since crypto `confirming` can take minutes; once a minute for
+ * a bank payment, which takes days. Disabled when
  * there's no ref. `retry: false` so a 404 (ref not theirs / unknown) surfaces
  * immediately instead of hammering.
  */
@@ -441,6 +442,7 @@ export const billingOrderQuery = (refGetter: () => string | null) =>
         if (s === 'paid' || s === 'failed' || s === 'expired' || s === 'underpaid') return false;
         // A direct-checkout payer sits on this page while they go and pay (can
         // be an hour): poll gently until a payment is seen.
+        if ((query.state.data as { bankPayment?: boolean } | undefined)?.bankPayment) return 60_000;
         const direct = (query.state.data as { payment?: unknown } | undefined)?.payment;
         return direct && s === 'pending' ? 10_000 : 4000;
       },

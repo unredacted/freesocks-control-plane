@@ -118,6 +118,9 @@ export const OrderStatusResponse = z.object({
   giftCodes: z.array(z.string()).default([]),
   /** Direct checkout: what to pay, while the order is pending/confirming; else null. */
   payment: OrderPayment.nullable().default(null),
+  /** The payment was submitted and is clearing at the payer's bank, which takes
+   *  days (a US bank account on Stripe, a bank-funded PayPal payment). */
+  bankPayment: z.boolean().default(false),
 });
 export type OrderStatusResponse = z.infer<typeof OrderStatusResponse>;
 
