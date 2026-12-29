@@ -343,8 +343,8 @@ export function buildProfile(
   }
   return {
     log: { ...PRIVACY_XRAY_LOG },
-    // The per-user online-IP tracker OFF costs the backend's usersOnline signal;
-    // that trade is deliberate (docs/privacy.md).
+    // The per-user online-IP tracker OFF. The node container must also run
+    // without NET_ADMIN (docs/privacy.md §5). usersOnline comes from traffic.
     policy: { levels: { '0': { statsUserOnline: false } } },
     inbounds: modes.map((m) => buildTransport(m, keys[m.slug], material[m.slug])),
     outbounds: [
