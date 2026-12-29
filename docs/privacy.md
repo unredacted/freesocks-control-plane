@@ -607,8 +607,8 @@ row, `remnawave.logging_hardened`, with the same counts.
 
   The node software also needs this: **the node container must not have `NET_ADMIN`**
   (no `cap_add`, not privileged). The list depends on that capability, so the profile
-  alone does not settle it. `ansible-role-freesocks` adds no capability from the release
-  after v2.1.1 on; a node set up another way, or by an earlier release, needs a run of it
+  alone does not settle it. `ansible-role-freesocks` adds no capability from release
+  v2.1.2 on; a node set up another way, or by an earlier release, needs a run of it
   or the line taken out of its compose file. To check a node, print that one field and
   nothing else of its config (it holds keys):
 

@@ -13,8 +13,8 @@
  * pinned release predates would stop every node installed with one line.
  */
 export const NODE_ROLE_RELEASE: { readonly version: string; readonly sha256: string } = {
-  version: '2.1.1',
-  sha256: 'da66df89cee6751c63e4879715d013c4dc959175ba8c2c7f02f0845e64916c00',
+  version: '2.1.2',
+  sha256: 'fbe7a75df13d39fcc30b8d1a72634951b07947d4b7308df51e5e345ddbb24855',
 };
 
 /** Whether a release is pinned (both values set). */
