@@ -156,8 +156,9 @@ export function edgeOneFetchClient(cfg: EdgeOneConfig, o: EdgeOneFetchOptions): 
           : { message: 'network error' };
       }
       if (res.status !== 200) {
-        await res.body?.cancel().catch(() => undefined);
-        throw { httpCode: res.status, message: res.statusText };
+        // What the gateway said is the only explanation there is (HTTP/2 has no status text).
+        const said = await readBoundedBody(res, MAX_RESPONSE_BYTES).catch(() => null);
+        throw { httpCode: res.status, message: said || res.statusText };
       }
       let text: string | null;
       try {

@@ -600,7 +600,10 @@ function wordsFor(s: AlertSource, now: number): Words | null {
         headline: 'Provider refused a location',
         subject: [account, location].filter(Boolean).join(', '),
         what: `It refused an address for ${node}${because(s.code)}. FCP uses other locations${left !== null ? ` for ${durationWords(left * MIN)}` : ''}.`,
-        next: 'Raise the quota at the provider, or drop the location from the node.',
+        next:
+          s.code === 'create_unauthorized'
+            ? "Test the account's credentials, and check the provider's status page."
+            : 'Raise the quota at the provider, or drop the location from the node.',
       };
     }
     case 'block_suspected': {

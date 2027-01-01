@@ -143,6 +143,14 @@ const MIN_REDACTABLE_SECRET_CHARS = 8;
 const IPV4_RE = /\b(?:\d{1,3}\.){3}\d{1,3}\b/g;
 const IPV6_RE = /(?<![A-Za-z0-9:])(?:[0-9A-Fa-f]{0,4}:){2,7}[0-9A-Fa-f]{0,4}(?![A-Za-z0-9:])/g;
 
+/** An HTML error page (a gateway's, not the API's) reduced to the words it shows. */
+function htmlWords(text: string): string {
+  return text.replace(/<(script|style)\b[\s\S]*?<\/\1\s*>/gi, ' ').replace(/<[^>]*>/g, ' ');
+}
+
+/** Whether a body explains nothing: empty, or JSON without a word in it (`{}`, `[]`, `null`, `""`). */
+const saysNothing = (text: string): boolean => !/[\p{L}\p{N}]/u.test(text) || text === 'null';
+
 /**
  * An error body made safe to show an admin: address literals and every secret
  * in `secrets` (request header values and their scheme-less tails) are
@@ -151,9 +159,12 @@ const IPV6_RE = /(?<![A-Za-z0-9:])(?:[0-9A-Fa-f]{0,4}:){2,7}[0-9A-Fa-f]{0,4}(?![
  * A secret too short to replace safely (under 8 characters: replacing it would
  * shred the text, and leaving it would show it) means NO detail at all. An
  * echoed short credential must never reach the UI or `lastTestErrorDetail`.
+ *
+ * A body that explains nothing (`{}`) is no detail either: shown as the
+ * provider's reason it would only hide that there was none.
  */
 export function redactErrorDetail(text: string, secrets: string[] = []): string | undefined {
-  let out = text;
+  let out = /^\s*<(!doctype html|html)\b/i.test(text) ? htmlWords(text) : text;
   for (const raw of secrets) {
     for (const s of new Set([raw, raw.split(' ').pop() ?? ''])) {
       if (s.length === 0) continue;
@@ -166,7 +177,7 @@ export function redactErrorDetail(text: string, secrets: string[] = []): string 
     .replace(IPV6_RE, (m) => (m.replace(/:/g, '').length >= 4 ? '[address]' : m))
     .replace(/\s+/g, ' ')
     .trim();
-  if (out.length === 0) return undefined;
+  if (saysNothing(out)) return undefined;
   return out.length > MAX_ERROR_DETAIL_CHARS ? `${out.slice(0, MAX_ERROR_DETAIL_CHARS)}…` : out;
 }
 

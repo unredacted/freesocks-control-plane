@@ -289,6 +289,32 @@ describe('error detail (the provider answer, for the admin)', () => {
     expect(d).not.toContain('198.51.100.7');
   });
 
+  test('a body that explains nothing is no detail; an HTML page keeps only its words', () => {
+    for (const body of ['', ' ', '{}', '[]', '{ }', '[{}]', 'null', '""'])
+      expect(redactErrorDetail(body, ['SECRET_HEADER']), body).toBeUndefined();
+    expect(redactErrorDetail('{"errors":[]}')).toBe('{"errors":[]}');
+    expect(
+      redactErrorDetail(
+        '<!DOCTYPE html><html><head><style>p{color:red}</style></head><body><h1>401</h1><p>Sign in at 192.0.2.9 with SECRET_HEADER</p></body></html>',
+        ['SECRET_HEADER'],
+      ),
+    ).toBe('401 Sign in at [address] with [redacted]');
+  });
+
+  test('a refused create without an explanation keeps its status and claims no words', async () => {
+    for (const body of ['', '{}']) {
+      mockFetch(() => new Response(body, { status: 401 }));
+      const err = await providerFetch(args({ method: 'POST' })).catch((e: unknown) => e);
+      expect(refusedCreate(err, 'create_refused')).toEqual({
+        status: 'partial',
+        resources: [],
+        code: 'create_refused',
+        refused: true,
+        httpStatus: 401,
+      });
+    }
+  });
+
   test('redaction replaces extra secrets and caps the length', () => {
     expect(redactErrorDetail('bad SIGNING_SECRET_1 here', ['SIGNING_SECRET_1'])).toBe(
       'bad [redacted] here',

@@ -3176,7 +3176,13 @@ any point, and never writes twice what it cannot prove:
   answer"), instead of sending the same request until `step_retries_exhausted`; the outcome
   carries the status (`httpStatus`, kept as the edge's `failure.status`), and a 401 or 403 also
   counts against the account's API health (`noteRefusedCredential`), as a thrown one would, so a
-  revoked or narrowed key still raises `account_api_failing`. **When the refused call was the
+  revoked or narrowed key still raises `account_api_failing`. **A refusal that is not about the
+  request is tried again first** (`refusalMayPass`, `lib/edges/rotation.ts`): a 401, whatever it
+  says (a provider whose sign-in falters answers one to a good token), or a 403 without a word of
+  explanation. When the refused call was the step's first and built nothing, the step is sent
+  again after 30, 90 and 180 seconds (`PASSING_REFUSAL_DELAYS_MS`; the run's log says
+  "refused, retry"). Refused every time, the run ends: a 401 on `create_unauthorized`, a bare 403
+  on the step's own code. This is decided in the run, so it holds for every provider. **When the refused call was the
   first the provider was sent and built nothing** (the step's own first call, not a poll of a
   request the provider had taken; its outcome lists nothing, the ledger is empty and no other
   step started), nothing is billed and nothing is left to read at the provider: the step stays
@@ -3185,7 +3191,7 @@ any point, and never writes twice what it cannot prove:
   step, the status and the provider's words, and the day's allocation is given back
   (`allocation_refunded`). Every refused create, built or not, also holds its location on the
   node for automatic work (`location_held`, § "Provider sets", "A location that refused a
-  create"), so the next automatic run takes the next location instead of being refused the
+  create"; one hour instead of six after a refusal that may pass), so the next automatic run takes the next location instead of being refused the
   same way. Each adapter
   applies it only where the refused call is the step's one create, so nothing built by the
   step is left off the ledger: Gcore's and OVH's compound create, each UpCloud and Scaleway
@@ -7526,7 +7532,8 @@ node's addresses (`create_refused` and the other refused-create codes of § "The
 machine": a quota, a setting it rejects, a forbidden call), the same request would be refused
 the same way, so the run that saw it holds that location on the node for automatic work for six
 hours (`relays.refusedLocations`, `REFUSED_LOCATION_HOLD_MS`, `lib/edges/refusedLocations.ts`;
-the run's event `location_held`). Automatic selection (the detector, upkeep) then leaves it out,
+the run's event `location_held`), or for one hour when the refusal was not about the request (a
+401 or a bare 403 on every try, `PASSING_REFUSAL_HOLD_MS`). Automatic selection (the detector, upkeep) then leaves it out,
 with or without a provider set, so the next automatic run takes the next location of the set
 instead of picking the refusing one again until the node's daily cap stops it. It is held per
 node, not for the whole location: a refusal of one node's request (its origin address, its
@@ -7682,7 +7689,9 @@ characters cannot be replaced safely, so the answer is withheld entirely), in tw
   `EdgeProviderOpsFailure.detail`; a refused outcome (`StepOutcome.detail`, a Scaleway address
   the provider refused, a Fastly draft that does not compile) is scrubbed the same way. Every
   other call (describe, discovery, destroy) drops it. The rotation appends it to the step's
-  event ("... The provider answered: ..."; event details keep up to 800 characters), the edge
+  event ("... The provider answered: ..."; event details keep up to 800 characters; a create
+  refused for good names its status first, "HTTP 401: ...", or "HTTP 401, with no explanation"
+  when the body held no words: an empty one or `{}` is never shown as a reason), the edge
   keeps it as `failure.detail` (a later failure with no answer of its own, such as
   `step_retries_exhausted`, keeps the last one: `nextFailure`), and a run the refusal ended
   carries it as `need.providerAnswer`. The edge's detail, the "What FCP saw" dialog and the

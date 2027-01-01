@@ -11,7 +11,7 @@ import { startHttpRecorder, type HttpRecorder } from '../../testing/httpRecorder
 import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, test } from 'vitest';
 import { errorBlob } from '../../testing/mockFetch';
-import { EdgeProviderError } from '../http';
+import { EdgeProviderError, refusalOf } from '../http';
 import type { FastlyConfig } from '../types';
 import {
   FASTLY_TIMEOUT_MS,
@@ -285,6 +285,44 @@ describe('fastly error-code allowlist', () => {
     expect(fastlyErrorCode({ detail: 'Record not found' })).toBeUndefined();
     expect(fastlyErrorCode({ errors: [{ code: 'Forbidden', detail: HOST }] })).toBe('forbidden');
     expect(fastlyErrorCode(null)).toBeUndefined();
+  });
+});
+
+describe('a refused create whose answer is not the usual JSON', () => {
+  const refusedBy = async (reply: { raw: string; contentType: string }) => {
+    rec = await startHttpRecorder(() => ({ status: 401, ...reply }));
+    __setFastlyBasePath(rec.base, rec.fetch);
+    return fastlyApi(cfg)
+      .createService({ name: 'svc', type: 'vcl' })
+      .catch((e: unknown) => e);
+  };
+
+  test.each([
+    ['plain text', 'Session expired for SECRET_FASTLY_TOKEN', 'text/plain'],
+    [
+      'HTML',
+      '<html><body><b>Session expired</b> for SECRET_FASTLY_TOKEN</body></html>',
+      'text/html',
+    ],
+  ])('%s keeps its words, redacted', async (_n, raw, contentType) => {
+    const err = await refusedBy({ raw, contentType });
+    expect((err as EdgeProviderError).meta.status).toBe(401);
+    expect(refusalOf(err)).toBe('Session expired for [redacted]');
+    expect(errorBlob(err)).not.toContain('Session expired');
+  });
+
+  test('JSON under another content type is still read', async () => {
+    const err = await refusedBy({ raw: '{"msg":"Not authorized"}', contentType: 'text/plain' });
+    expect((err as EdgeProviderError).meta.code).toBe('not_authorized');
+  });
+
+  test.each([
+    ['an empty body', '', 'text/plain'],
+    ['an empty object', '{}', 'application/json'],
+  ])('%s is no reason, never shown as `{}`', async (_n, raw, contentType) => {
+    const err = await refusedBy({ raw, contentType });
+    expect((err as EdgeProviderError).meta.status).toBe(401);
+    expect(refusalOf(err)).toBeUndefined();
   });
 });
 

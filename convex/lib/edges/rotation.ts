@@ -74,6 +74,37 @@ export function withProviderAnswer(detail: string, answer: string | undefined): 
 }
 
 const PROVIDER_ANSWERED = '. The provider answered: ';
+
+/**
+ * A refusal in words: the HTTP status, then what the provider said, or that it
+ * said nothing (the status is then all there is to go on). Undefined for a
+ * refusal FCP made itself (no status) or an answer that was no refusal,
+ * unless it has words.
+ */
+export function refusalWords(
+  status: number | undefined,
+  detail: string | undefined,
+): string | undefined {
+  if (status === undefined || status < 400) return detail;
+  return detail ? `HTTP ${status}: ${detail}` : `HTTP ${status}, with no explanation`;
+}
+
+/**
+ * Whether a refused create may pass by itself although its status is a
+ * client error: a 401 is about the credential, never about what was asked,
+ * and a provider whose sign-in service falters answers one to a good token;
+ * a 403 that gives no reason is a gateway's as often as the API's. Neither
+ * built anything, so the same step may simply be sent again.
+ */
+export function refusalMayPass(out: { httpStatus?: number; detail?: string }): boolean {
+  return out.httpStatus === 401 || (out.httpStatus === 403 && !out.detail);
+}
+
+/** Waits before a refusal that may pass is tried again (about five minutes in all). */
+export const PASSING_REFUSAL_DELAYS_MS: readonly number[] = [30_000, 90_000, 180_000];
+
+/** A run that ended on a 401: the provider took none of FCP's tries to sign in. */
+export const CREATE_UNAUTHORIZED = 'create_unauthorized';
 /** The longest provider answer a failure's words carry (an attention row, an audit row). */
 export const PROVIDER_ANSWER_MAX = 200;
 

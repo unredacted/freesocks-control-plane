@@ -109,6 +109,12 @@ export function cloudflareError(
         secrets,
       );
   }
+  // No envelope (a gateway's page, an empty object): the SDK's message is the
+  // status and the raw body. Without a body it says so, which explains nothing.
+  if (!detail && err instanceof APIError && (diagnostic || isRefusal(status))) {
+    const raw = err.message.replace(/^\d{3} /, '');
+    if (raw !== 'status code (no body)') detail = redactErrorDetail(raw, secrets);
+  }
   const timedOut = err instanceof APIConnectionTimeoutError;
   const connection = err instanceof APIConnectionError;
   const out = new EdgeProviderError(
