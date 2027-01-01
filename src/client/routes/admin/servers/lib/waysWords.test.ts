@@ -15,6 +15,7 @@ import {
   hourly,
   matrixRank,
   networksWords,
+  saysFailed,
   orderEntries,
   replacingEdgeIds,
   seenRows,
@@ -83,8 +84,19 @@ describe('how a country sees it', () => {
   });
 
   test('the networks line comes from the newest round, else the reason', () => {
-    expect(networksWords({ ok: 2, fail: 3, networks: 5 })).toBe('Blocked on 3 of 5 networks');
-    expect(networksWords({ ok: 4, fail: 0, networks: 4 })).toBe('4 of 4 networks');
+    expect(networksWords({ ok: 2, fail: 3, networks: 5 })).toBe(
+      '3 of 5 checks failed · 5 networks',
+    );
+    expect(networksWords({ ok: 4, fail: 0, networks: 4 })).toBe('4 checks passed · 4 networks');
+    // Several checks from one network: checks are never counted "of" the networks.
+    expect(networksWords({ ok: 3, fail: 0, networks: 1 })).toBe('3 checks passed · 1 network');
+    expect(networksWords({ ok: 3, fail: 1, networks: 3 })).toBe(
+      '1 of 4 checks failed · 3 networks',
+    );
+    expect(networksWords({ ok: 1, fail: 0, networks: 1 })).toBe('1 check passed · 1 network');
+    expect(saysFailed(networksWords({ ok: 3, fail: 1, networks: 3 }))).toBe(true);
+    expect(saysFailed(networksWords({ ok: 3, fail: 0, networks: 1 }))).toBe(false);
+    expect(saysFailed(null)).toBe(false);
     expect(networksWords({ ok: 0, fail: 0, networks: 0 })).toBeNull();
     expect(networksWords(null)).toBeNull();
     const rows = seenRows([
@@ -114,7 +126,7 @@ describe('how a country sees it', () => {
       },
     ]);
     expect(rows).toEqual([
-      { country: 'IR', tone: 'ok', label: 'Reachable', detail: '5 of 5 networks' },
+      { country: 'IR', tone: 'ok', label: 'Reachable', detail: '5 checks passed · 5 networks' },
       { country: 'CN', tone: 'bad', label: 'Blocked for 3 h', detail: 'The handshake fails.' },
     ]);
   });
@@ -285,14 +297,15 @@ describe('the Checks matrix', () => {
         },
       ],
       edgeLabel: (id) => (id === 'e1' ? 'quiet-river.example.net' : null),
-      networks: (tag, cc) => (tag === 'ws' && cc === 'IR' ? 'Blocked on 3 of 5 networks' : null),
+      networks: (tag, cc) =>
+        tag === 'ws' && cc === 'IR' ? '3 of 5 checks failed · 5 networks' : null,
       frontedOf: (tag) => tag === 'ws',
       auto: true,
     });
     expect(rows.map((r) => r.tag)).toEqual(['ws', 'reality']);
     const ws = rows[0]!;
     expect(ws.countries.IR!.verdict).toEqual({ tone: 'bad', word: 'blocked' });
-    expect(ws.networks.IR).toBe('Blocked on 3 of 5 networks');
+    expect(ws.networks.IR).toBe('3 of 5 checks failed · 5 networks');
     // An address that is no longer the node's is left out.
     expect(ws.addresses.map((a) => a.label)).toEqual(['quiet-river.example.net']);
     expect(ws.todo.action).toBe('replace');
@@ -404,7 +417,7 @@ describe('the Checks matrix', () => {
       verdict: { tone: 'warn', word: 'some networks' },
       bars: [],
     });
-    expect(rows[0]!.networks.CN).toBe('Blocked on 1 of 3 networks');
+    expect(rows[0]!.networks.CN).toBe('1 of 3 checks failed · 3 networks');
     expect(rows[0]!.app.verdict).toBeNull();
     expect(rows[0]!.todo.action).toBe('replace');
   });

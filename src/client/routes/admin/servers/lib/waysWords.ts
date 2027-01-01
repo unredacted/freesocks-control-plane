@@ -119,18 +119,30 @@ export interface SeenRow {
   tone: WayTone;
   /** "Reachable", "Blocked for 41 min", "Not checked yet". */
   label: string;
-  /** "Blocked on 1 of 3 networks", the reason, or null. */
+  /** "1 of 4 checks failed · 3 networks", the reason, or null. */
   detail: string | null;
 }
 
-/** "Blocked on 1 of 3 networks" / "5 of 5 networks" from the newest round there; null with no round. */
+/**
+ * "1 of 4 checks failed · 3 networks" / "5 checks passed · 4 networks" from the
+ * newest round there; null with no round. `ok` and `fail` count checks, and
+ * several checks can share one network, so neither is ever "of" the networks.
+ */
 export function networksWords(
   round: { ok: number; fail: number; networks: number } | null | undefined,
 ): string | null {
   if (!round || round.networks <= 0) return null;
-  if (round.fail > 0) return `Blocked on ${round.fail} of ${round.networks} networks`;
-  return `${round.ok} of ${round.networks} networks`;
+  const total = round.ok + round.fail;
+  const checks = total === 1 ? 'check' : 'checks';
+  const networks = `${round.networks} ${round.networks === 1 ? 'network' : 'networks'}`;
+  return round.fail > 0
+    ? `${round.fail} of ${total} ${checks} failed · ${networks}`
+    : `${total} ${checks} passed · ${networks}`;
 }
+
+/** Whether a networks line (`networksWords`) says that some check failed. */
+export const saysFailed = (line: string | null | undefined): line is string =>
+  !!line?.includes(' failed · ');
 
 /** Each checked country's line, worded for the address panel and the table. */
 export function seenRows(
@@ -480,7 +492,7 @@ export interface MatrixRow {
   where: string;
   app: CheckCell;
   countries: Record<string, CheckCell>;
-  /** "Blocked on 3 of 5 networks" per country, where a round counted networks. */
+  /** "3 of 5 checks failed · 4 networks" per country, where a round counted networks. */
   networks: Record<string, string | null>;
   addresses: AddressChecks[];
   todo: CheckTodo;

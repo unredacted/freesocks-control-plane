@@ -569,8 +569,8 @@ describe('Ways in', () => {
     await click(tableRow('192.0.2.2')!.querySelector('button')!);
     expect(router.searchParams.get('address')).toBe('e2');
     const seen = document.querySelector('[data-testid="address-seen"]')!.textContent ?? '';
-    expect(seen).toContain('Blocked on 3 of 5 networks');
-    expect(seen).toContain('5 of 5 networks');
+    expect(seen).toContain('3 of 5 checks failed · 5 networks');
+    expect(seen).toContain('5 checks passed · 5 networks');
   });
 
   test('Replace and "Replace now, it is blocked" open the open address\'s dialog', async () => {
