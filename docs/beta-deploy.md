@@ -1088,6 +1088,13 @@ is safe). To roll back:
 
 - **Backend down / `/readyz` 503:** check `docker compose ps`, `logs backend`,
   `logs postgres`; restart `backend`; if Postgres is the cause, see below.
+- **Backend restarted by itself, exit code 0:** usually a disk stall. If a write
+  to Postgres takes longer than `POSTGRES_TIMEOUT_SECONDS` (120 here, 30 in
+  Convex itself), Convex retries it, and exits when it can't tell whether the
+  first attempt was saved. `logs postgres` then shows a burst of
+  `duplicate key ... "documents_pkey"` followed by `Broken pipe`. Look for a VM
+  snapshot (`journalctl -t qemu-ga`) and for a long `sync=` in the
+  `checkpoint complete` lines.
 - **Postgres disk full:** prune old WAL/backups, grow the volume, restart. The
   `backup` service keeps only `BACKUP_RETENTION` local copies; offsite is durable.
 - **Cert expiry:** Caddy auto-renews; if it fails, check `logs web`, that `:80`

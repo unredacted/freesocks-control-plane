@@ -168,6 +168,12 @@ services:
       # derives the database from INSTANCE_NAME (hyphens -> underscores). SSL on
       # the link is disabled via DO_NOT_REQUIRE_SSL above (private compose net).
       - POSTGRES_URL=postgresql://convex:${POSTGRES_PASSWORD}@postgres:5432
+      # How long Convex waits for one Postgres call. At its own default of 30 s, a
+      # disk that stalls for longer (a VM snapshot, slow storage) restarts the
+      # backend: the write times out, the retry finds the first attempt already
+      # saved, and Convex exits rather than guess. 120 s waits the stall out. The
+      # cost is that a connection that is really dead is noticed later.
+      - POSTGRES_TIMEOUT_SECONDS=${POSTGRES_TIMEOUT_SECONDS:-120}
       # Don't echo internal error detail to API clients in prod.
       - REDACT_LOGS_TO_CLIENT=${REDACT_LOGS_TO_CLIENT:-true}
       # Privacy default: no request URIs in the log, warnings/errors kept. Two
