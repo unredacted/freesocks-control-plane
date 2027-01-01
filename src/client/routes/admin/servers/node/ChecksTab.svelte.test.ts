@@ -67,7 +67,7 @@ describe('Checks', () => {
     const onTodo = vi.fn();
     const blocked = row('WebSocket', {
       countries: { IR: cellOf([...bars(40, 'ok'), ...bars(8, 'bad')]) },
-      networks: { IR: 'Blocked on 3 of 5 networks' },
+      networks: { IR: '3 of 5 checks failed · 5 networks' },
       todo: checkTodo({ app: null, blockedIn: ['IR'], someIn: [], fronted: true, auto: true }),
     });
     await show({ rows: [blocked, row('REALITY')], onTodo });
@@ -78,7 +78,7 @@ describe('Checks', () => {
     expect(names).toEqual(['WebSocket', 'REALITY']);
     const detail = document.querySelector('[data-testid="check-country-detail"]')!;
     expect(detail.textContent).toContain('From Iran');
-    expect(detail.textContent).toContain('Blocked on 3 of 5 networks');
+    expect(detail.textContent).toContain('3 of 5 checks failed · 5 networks');
     // Each cell carries its own bars.
     expect(matrix.querySelectorAll('tbody [data-slot="check-bars"]').length).toBeGreaterThanOrEqual(
       4,

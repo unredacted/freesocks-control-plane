@@ -34,6 +34,7 @@
     CHECKS_WORDS,
     hourly,
     matrixRank,
+    saysFailed,
     type CheckCell,
     type MatrixRow,
   } from '../lib/waysWords';
@@ -188,7 +189,7 @@
         >
           {c.verdict?.word}
         </div>
-        {#if r.networks[cc]?.startsWith('Blocked on')}
+        {#if saysFailed(r.networks[cc])}
           <div class="text-muted-foreground text-xs">{r.networks[cc]}</div>
         {/if}
         {#if ran(c)}
