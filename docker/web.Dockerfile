@@ -41,6 +41,13 @@ RUN bun run build
 # CI validates the Caddyfile with this exact image (ci.yml `caddyfile` reads it
 # from this line), so keep it a single `FROM caddy:<tag>@sha256:<digest>`.
 FROM caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+# CVE-2026-4738: the Alpine 3.24 base ships zlib 1.3.2-r1. The fix (1.4-r0) is
+# already in the v3.24 package repo, but no rebuilt base image carries it yet
+# (alpine:3.24 and this caddy pin both still scan as 1.3.2-r1), so a digest
+# re-pin cannot close it. Upgrade just zlib from the repo at build time. Drop
+# this line once the base image itself ships zlib >= 1.4-r0. See issue #713 and
+# docs/beta-deploy.md § Image vulnerability scan.
+RUN apk upgrade --no-cache zlib
 COPY --from=build /app/dist /srv/dist
 # A default Caddyfile so the image runs standalone; compose bind-mounts the repo
 # copy over it so header tweaks reload without rebuilding the SPA image.
