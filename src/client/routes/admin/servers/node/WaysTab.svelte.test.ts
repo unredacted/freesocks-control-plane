@@ -573,6 +573,31 @@ describe('Ways in', () => {
     expect(seen).toContain('5 checks passed · 5 networks');
   });
 
+  test('a country that is not known says why, not only that its checks passed', async () => {
+    data.edges = [edge('e1', '192.0.2.1')];
+    const view = countries();
+    const ir = view.edges[0]!.countries[0]!;
+    Object.assign(ir, { combined: 'unknown', effective: null });
+    Object.assign(ir.address, { state: 'unknown', reason: 'too_few' });
+    Object.assign(ir.lastRound, {
+      result: 'unknown',
+      reason: 'too_few',
+      ok: 2,
+      fail: 0,
+      networks: 2,
+    });
+    data.countries = view;
+    await mount();
+    await click(tableRow('192.0.2.1')!.querySelector('button')!);
+    const seen = document.querySelector('[data-testid="address-seen"]')!.textContent ?? '';
+    expect(seen).toContain('Not known');
+    expect(seen).toContain(
+      '2 checks passed · 2 networks. Too few vantages or networks there answered to decide.',
+    );
+    // A decided country keeps the counts alone.
+    expect(seen).toMatch(/Reachable\s*5 checks passed · 5 networks(?!\.)/);
+  });
+
   test('Replace and "Replace now, it is blocked" open the open address\'s dialog', async () => {
     data.edges = [edge('e1', '192.0.2.1'), edge('e2', '192.0.2.2')];
     router.navigate('/n?address=e2', { replace: true });
