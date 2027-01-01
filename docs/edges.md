@@ -3899,8 +3899,23 @@ authenticated check. Proofs belong to one router: a new conversion starts with n
 turning a router off forgets them.
 
 **The guard follows the addresses.** The guard addresses a write carried are kept on the
-binding; the `sni-router` cron computes them again (node and edge addresses, hostnames
-resolved) and writes the block again when they moved, whether or not the names changed.
+binding; the `sni-router` cron computes them again (node and edge addresses, the nodes'
+hostnames resolved) and compares. Writing them makes the backend restart Xray on every node
+of the profile, so every member there reconnects, and FCP replaces edges at any time of day.
+So, whether or not the names changed (`guardOwed`, `guardDue` in `lib/edges/sni/router.ts`):
+
+- a **node's** new address is written on the next pass;
+- an **edge's** new address waits for one hour of the day (`edge.sni.router.guardHourUtc`,
+  default 0, midnight UTC), or goes in with the next send to that transport;
+- it does not wait when a site the router dials (a listed name, the default cover site)
+  answers at it: each pass looks those names up while an address is waiting. That is the loop
+  the guard exists for;
+- an address that left is no reason to write. The next write drops it.
+
+Every router of the profile that lacks an address goes into **one** write, so the nodes
+restart once (`sniRollouts.refreshGuards`; each binding still gets its own rollout row, all
+with the same op). When that write is refused, each router is tried alone, so one whose own
+origin is busy holds no other back.
 
 A router list's name that qualifies again with its own site on other networks has the new
 networks copied onto the entries members get at once (coherence per front follows).
@@ -5480,7 +5495,7 @@ sni/hunt/import`; looking is optional), **Pick** (`names/HuntTable.svelte`: the 
   - **SNI numbers** (`settings/SniSettings.svelte`, catalog in `names/lib/sniKnobs.ts`): every numeric
     `edge.sni.*` knob, one card per block of `PATCH sni/config`: checking SNIs on lists
     (`qualifyPerTick`, `requalifyHours`, `suspendAfterFails`, `autoRetireAfterDays`,
-    `reportWindowDays`, `preferSpread`, `autoTestRetryAfterHours`), finding SNIs (`hunt.*`: depth,
+    `reportWindowDays`, `preferSpread`, `autoTestRetryAfterHours`, `routerGuardHourUtc`), finding SNIs (`hunt.*`: depth,
     www. depth, lookups a second, search interval, checks per run, recheck, shortlist, certificate
     log requests and pages, timing), and the checks from inside countries (`vantage.*`: interval,
     hourly budget, vantages per check, SNIs per batch, window, vantages and networks a suggestion

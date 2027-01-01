@@ -13,27 +13,40 @@
  * (probeSockets.ts, through lib/edges/sockets.ts).
  */
 import { v } from 'convex/values';
-import { internalAction } from './_generated/server';
+import { internalAction, type ActionCtx } from './_generated/server';
 import { internal } from './_generated/api';
+import type { Id } from './_generated/dataModel';
 import { runWithCronOutcome } from './cronHeartbeat';
 import { isPublicIpLiteral } from './lib/edges/ip';
 import { judgeHandshake } from './lib/edges/sni/family';
-import { FALLBACK_PROOF, certCovers, guardMoved } from './lib/edges/sni/router';
+import { FALLBACK_PROOF, certCovers, guardDue, guardOwed } from './lib/edges/sni/router';
 import { socketsOf, type Sockets } from './lib/edges/sockets';
 
 const GAP_MS = 500;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-/** The guard's addresses: the known literals and every public answer of the known hostnames. */
+/**
+ * The guard's addresses, the nodes' own apart from the edges': the known
+ * literals and every public answer of the nodes' hostnames.
+ */
+async function guardNow(
+  ctx: ActionCtx,
+  bindingId: Id<'sniInboundBindings'>,
+): Promise<{ nodes: string[]; edges: string[] }> {
+  const src = await ctx.runQuery(internal.sniRouter.guardSources, { bindingId });
+  const net = socketsOf(ctx);
+  const nodes = new Set(src.nodes.literals);
+  for (const h of src.nodes.hostnames) for (const a of await net.answersOf(h)) nodes.add(a);
+  // Private ranges are blocked by the guard's first rule already.
+  const pub = (list: Iterable<string>) => [...list].filter((a) => isPublicIpLiteral(a));
+  return { nodes: pub(nodes), edges: pub(src.edges) };
+}
+
 export const guardAddresses = internalAction({
   args: { bindingId: v.id('sniInboundBindings') },
   handler: async (ctx, { bindingId }): Promise<string[]> => {
-    const src = await ctx.runQuery(internal.sniRouter.guardSources, { bindingId });
-    const net = socketsOf(ctx);
-    const out = new Set(src.literals);
-    for (const h of src.hostnames) for (const a of await net.answersOf(h)) out.add(a);
-    // Private ranges are blocked by the guard's first rule already.
-    return [...out].filter((a) => isPublicIpLiteral(a)).sort();
+    const { nodes, edges } = await guardNow(ctx, bindingId);
+    return [...new Set([...nodes, ...edges])].sort();
   },
 });
 
@@ -99,6 +112,46 @@ export async function throughCheck(
   return verdict.ok ? { ok: true } : { ok: false, code: verdict.code ?? 'q_unreachable' };
 }
 
+/** Where these sites answer: a literal as it is, a name by its public DNS answers. */
+async function sitesAt(ctx: ActionCtx, sites: readonly string[]): Promise<string[]> {
+  const names = sites.filter((s) => !isPublicIpLiteral(s));
+  const out = [...sites];
+  for (let i = 0; i < names.length; i += 500)
+    for (const a of await socketsOf(ctx).resolveNames(names.slice(i, i + 500), true))
+      out.push(...a.v4, ...a.v6);
+  return out;
+}
+
+/**
+ * Write the guards that lack an address, whether or not the names changed. The
+ * write restarts Xray on every node of the profile, and edges come and go by
+ * themselves, so an edge's new address waits for the operator's hour unless a
+ * site the router dials answers at it; a node's own never waits. Every router
+ * of the profile that lacks one goes into the SAME write: one restart.
+ */
+async function refreshGuards(ctx: ActionCtx): Promise<void> {
+  const { hourUtc, routers } = await ctx.runQuery(internal.sniRouter.routerGuards, {});
+  const byProfile = new Map<string, { ids: Id<'sniInboundBindings'>[]; due: boolean }>();
+  for (const r of routers) {
+    const owed = guardOwed(r.guard, await guardNow(ctx, r.bindingId));
+    if (owed.missing.length === 0) continue;
+    const at = { now: Date.now(), hourUtc };
+    const p = byProfile.get(r.profile) ?? { ids: [], due: false };
+    p.ids.push(r.bindingId);
+    p.due ||= guardDue(owed, [], at) || guardDue(owed, await sitesAt(ctx, r.sites), at);
+    byProfile.set(r.profile, p);
+  }
+  for (const { ids, due } of byProfile.values()) {
+    if (!due) continue;
+    try {
+      await ctx.runAction(internal.sniRollouts.refreshGuards, { bindingIds: ids });
+    } catch (err) {
+      // Busy (another change holds the profile): the next run tries again.
+      console.warn(`[sni-router] guard refresh deferred: ${(err as Error).message}`);
+    }
+  }
+}
+
 /** The `sni-router` cron (cronGates.ts): advance every convert or revert, then the due checks. */
 export const run = internalAction({
   args: {},
@@ -106,23 +159,7 @@ export const run = internalAction({
     runWithCronOutcome(ctx, 'sni-router', async () => {
       for (const bindingId of await ctx.runQuery(internal.sniRouter.routerBindings, {}))
         await ctx.runMutation(internal.sniRouter.advance, { bindingId });
-      // A node or an edge got another address: the guard is written again,
-      // whether or not the names changed (one rollout, through the ledger).
-      for (const r of await ctx.runQuery(internal.sniRouter.routerGuards, {})) {
-        const now = await ctx.runAction(internal.sniRouterChecks.guardAddresses, {
-          bindingId: r.bindingId,
-        });
-        if (!guardMoved(r.guard, now)) continue;
-        try {
-          await ctx.runAction(internal.sniRollouts.start, {
-            bindingId: r.bindingId,
-            refreshGuard: true,
-          });
-        } catch (err) {
-          // Busy (another change holds the profile): the next run tries again.
-          console.warn(`[sni-router] guard refresh deferred: ${(err as Error).message}`);
-        }
-      }
+      await refreshGuards(ctx);
       const due = await ctx.runQuery(internal.sniRouter.dueChecks, {});
       const net = socketsOf(ctx);
       const results = [];

@@ -250,9 +250,35 @@ export function frontsOffNetwork(
   };
 }
 
-/** Whether a freshly computed guard (node and edge addresses) differs from the one written. */
-export function guardMoved(written: readonly string[], now: readonly string[]): boolean {
-  const a = [...written].sort();
-  const b = [...now].sort();
-  return a.length !== b.length || a.some((x, i) => x !== b[i]);
+/**
+ * What a router's written guard owes, now that the addresses are `now`. Writing
+ * it restarts Xray on every node of the profile, so only an address the guard
+ * LACKS asks for a write (`missing`), and only a node's own asks for one at
+ * once (`urgent`). One it still lists after the address left costs nothing: a
+ * site is never there, and the next write drops it.
+ */
+export function guardOwed(
+  written: readonly string[],
+  now: { nodes: readonly string[]; edges: readonly string[] },
+): { missing: string[]; urgent: boolean } {
+  const has = new Set(written);
+  const nodes = now.nodes.filter((a) => !has.has(a));
+  const missing = new Set([...nodes, ...now.edges.filter((a) => !has.has(a))]);
+  return { missing: [...missing].sort(), urgent: nodes.length > 0 };
+}
+
+/**
+ * Whether an edge address the guard lacks is written on this pass: in the
+ * operator's hour (`edge.sni.router.guardHourUtc`), or at once when a site the
+ * router dials answers at it (`dialed`), which is what the guard is there for.
+ */
+export function guardDue(
+  owed: { missing: readonly string[]; urgent: boolean },
+  dialed: readonly string[],
+  at: { now: number; hourUtc: number },
+): boolean {
+  if (owed.missing.length === 0) return false;
+  if (owed.urgent || new Date(at.now).getUTCHours() === at.hourUtc) return true;
+  const missing = new Set(owed.missing);
+  return dialed.some((a) => missing.has(a));
 }

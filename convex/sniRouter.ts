@@ -167,11 +167,16 @@ export const guardSources = internalQuery({
     if (!b) return refuse('not_found', 'No such binding');
     const literals = new Set<string>();
     const hostnames = new Set<string>();
+    const edges = new Set<string>();
     const add = (a: string | null | undefined) => {
       const x = (a ?? '').trim().replace(/^\[|\]$/g, '');
       if (!x) return;
       if (isIpv4Literal(x) || isIpv6Literal(x)) literals.add(x);
       else if (/^[A-Za-z0-9.-]{1,253}$/.test(x)) hostnames.add(x.toLowerCase());
+    };
+    const addEdge = (a: string | null | undefined) => {
+      const x = (a ?? '').trim().replace(/^\[|\]$/g, '');
+      if (isIpv4Literal(x) || isIpv6Literal(x)) edges.add(x);
     };
     const nodes = await profileNodes(ctx.db, b);
     for (const n of nodes) add(n.address);
@@ -194,10 +199,14 @@ export const guardSources = internalQuery({
         .query('edges')
         .withIndex('by_relay_status', (q) => q.eq('relayId', relay._id))
         .collect()) {
-        add(e.addresses.v4);
-        add(e.addresses.v6);
+        addEdge(e.addresses.v4);
+        addEdge(e.addresses.v6);
       }
-    return { literals: [...literals].sort(), hostnames: [...hostnames].sort() };
+    return {
+      /** The nodes' own, apart from the edges': only these are written at once. */
+      nodes: { literals: [...literals].sort(), hostnames: [...hostnames].sort() },
+      edges: [...edges].sort(),
+    };
   },
 });
 
@@ -1260,13 +1269,36 @@ export const routerBindings = internalQuery({
       .map((b) => b._id),
 });
 
-/** Active routers and the guard each last wrote (the cron rewrites one whose guard moved). */
+/**
+ * Active routers, the guard each last wrote and the sites each dials (its
+ * listed names and the default cover site), with the hour an edge's new
+ * address waits for (the cron decides per router, and writes per profile).
+ */
 export const routerGuards = internalQuery({
   args: {},
-  handler: async (ctx) =>
-    (await ctx.db.query('sniInboundBindings').collect())
-      .filter((b) => b.router?.state === 'active')
-      .map((b) => ({ bindingId: b._id, guard: b.router!.guard ?? [] })),
+  handler: async (ctx) => {
+    const { routerGuardHourUtc } = await resolveSniConfig(ctx.db);
+    const routers = [];
+    for (const b of await ctx.db.query('sniInboundBindings').collect()) {
+      if (b.router?.state !== 'active') continue;
+      const inbound = (await cachedProfile(ctx.db, b))?.inbounds.find(
+        (i) => i.inboundUuid === b.inboundUuid,
+      );
+      const family = await ctx.db.get(b.familyId);
+      routers.push({
+        bindingId: b._id,
+        profile: `${b.backendServerId}:${b.profileUuid}`,
+        guard: b.router.guard ?? [],
+        sites: [
+          ...new Set([
+            ...(inbound?.reality?.serverNames ?? []),
+            ...(family ? [family.target.address] : []),
+          ]),
+        ],
+      });
+    }
+    return { hourUtc: routerGuardHourUtc, routers };
+  },
 });
 
 // --- what the page shows ------------------------------------------------------------------------------

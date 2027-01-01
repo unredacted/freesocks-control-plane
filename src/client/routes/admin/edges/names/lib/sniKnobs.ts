@@ -124,6 +124,15 @@ export const KNOBS: readonly Knob[] = [
     max: 720,
     default: 24,
   }),
+  knob('lists', {
+    key: 'routerGuardHourUtc',
+    label: 'Hour routers for SNIs take new edge addresses',
+    help: 'Adding them restarts Xray on every node that shares the profile, so they wait for this hour (UTC). 0 is midnight. A new node address is added right away.',
+    unit: 'UTC',
+    min: 0,
+    max: 23,
+    default: 0,
+  }),
   // --- finding SNIs (`edge.sni.hunt.*`) -------------------------------------------------------
   knob('find', {
     key: 'depth',

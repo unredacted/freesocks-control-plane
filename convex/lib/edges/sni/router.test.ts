@@ -7,7 +7,8 @@ import {
   fallbackVerdict,
   foldThrough,
   frontsOffNetwork,
-  guardMoved,
+  guardDue,
+  guardOwed,
   heldVerdicts,
   nodePortVerdict,
   offeredThrough,
@@ -177,10 +178,54 @@ describe('coherence', () => {
   });
 });
 
-describe('guardMoved', () => {
-  it('compares as sets', () => {
-    expect(guardMoved(['192.0.2.1', '2001:db8::1'], ['2001:db8::1', '192.0.2.1'])).toBe(false);
-    expect(guardMoved(['192.0.2.1'], ['192.0.2.1', '192.0.2.2'])).toBe(true);
-    expect(guardMoved([], [])).toBe(false);
+describe('guardOwed', () => {
+  const at = (nodes: string[], edges: string[]) => ({ nodes, edges });
+
+  it('owes only what the guard lacks, in any order', () => {
+    expect(
+      guardOwed(['192.0.2.1', '2001:db8::1'], at(['2001:db8::1'], ['192.0.2.1'])).missing,
+    ).toEqual([]);
+    expect(guardOwed(['192.0.2.1'], at(['192.0.2.1'], ['192.0.2.2', '192.0.2.2']))).toEqual({
+      missing: ['192.0.2.2'],
+      urgent: false,
+    });
+    expect(guardOwed([], at([], []))).toEqual({ missing: [], urgent: false });
+  });
+
+  it('owes nothing for an address that left', () => {
+    expect(guardOwed(['192.0.2.1', '192.0.2.2'], at(['192.0.2.1'], []))).toEqual({
+      missing: [],
+      urgent: false,
+    });
+  });
+
+  it("is urgent for a node's own address, also when an edge has it too", () => {
+    expect(guardOwed(['192.0.2.1'], at(['192.0.2.9'], ['192.0.2.9']))).toEqual({
+      missing: ['192.0.2.9'],
+      urgent: true,
+    });
+  });
+});
+
+describe('guardDue', () => {
+  const noon = { now: Date.UTC(2026, 0, 1, 12, 30), hourUtc: 0 };
+  const edge = { missing: ['192.0.2.2'], urgent: false };
+
+  it("waits for the operator's hour with an edge's address", () => {
+    expect(guardDue(edge, [], noon)).toBe(false);
+    expect(guardDue(edge, [], { ...noon, hourUtc: 12 })).toBe(true);
+    expect(guardDue(edge, [], { ...noon, hourUtc: 13 })).toBe(false);
+  });
+
+  it('never waits where a site it dials answers at the address, or for a node', () => {
+    expect(guardDue(edge, ['198.51.100.1', '192.0.2.2'], noon)).toBe(true);
+    expect(guardDue(edge, ['198.51.100.1'], noon)).toBe(false);
+    expect(guardDue({ ...edge, urgent: true }, [], noon)).toBe(true);
+  });
+
+  it('writes nothing when nothing is missing, whatever the hour', () => {
+    expect(guardDue({ missing: [], urgent: false }, ['192.0.2.2'], { ...noon, hourUtc: 12 })).toBe(
+      false,
+    );
   });
 });

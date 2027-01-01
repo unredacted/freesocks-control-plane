@@ -26,11 +26,13 @@
  * design: lib/edges/verification.ts).
  */
 import { verificationListenerOf } from './lib/edges/verificationContext';
+import type { FunctionReturnType } from 'convex/server';
 import { ConvexError, v } from 'convex/values';
 import {
   internalAction,
   internalMutation,
   internalQuery,
+  type ActionCtx,
   type MutationCtx,
   type QueryCtx,
 } from './_generated/server';
@@ -228,9 +230,14 @@ export async function beginRollout(
   });
 }
 
+/** One row per binding the write carries, all of them or none. */
 export const begin = internalMutation({
-  args: beginArgs,
-  handler: (ctx, a) => beginRollout(ctx, a),
+  args: { rows: v.array(v.object(beginArgs)) },
+  handler: async (ctx, { rows }) => {
+    const ids: Id<'sniRollouts'>[] = [];
+    for (const r of rows) ids.push(await beginRollout(ctx, r));
+    return ids;
+  },
 });
 
 /**
@@ -327,42 +334,63 @@ export const sync = internalMutation({
   handler: (ctx, { rolloutId }) => syncRollout(ctx, rolloutId),
 });
 
-/** The same, from the ledger's side: the rollout that owns `opId`, if any (`backendWrites.look`). */
+/**
+ * The same, from the ledger's side: every rollout `opId` carries, if any
+ * (`backendWrites.look`). A guard refresh writes a profile's routers in one op.
+ */
 export const syncByOp = internalMutation({
   args: { opId: v.id('panelOps') },
   handler: async (ctx, { opId }) => {
-    const r = await ctx.db
+    for (const r of await ctx.db
       .query('sniRollouts')
       .withIndex('by_op', (q) => q.eq('opId', opId))
-      .unique();
-    return r ? syncRollout(ctx, r._id) : null;
+      .collect())
+      await syncRollout(ctx, r._id);
   },
 });
 
+/** What the write puts on one transport: its names, and its router's guard as it is now. */
+function opFor(p: FunctionReturnType<typeof internal.sniRollouts.plan>, guard?: string[]) {
+  if (!p.router)
+    return { op: 'setRealityServerNames' as const, inboundTag: p.inboundTag, names: p.names };
+  // With a router the names are its allowlist as well: one patch writes both.
+  return {
+    op: 'setSniRouter' as const,
+    inboundTag: p.inboundTag,
+    target: routerTarget(p.router.port),
+    names: p.names,
+    router: {
+      port: p.router.port,
+      upstreamPort: p.router.upstreamPort ?? ROUTER_UPSTREAM_PORT,
+      defaultHost: p.router.defaultHost,
+      defaultPort: p.router.defaultPort,
+      names: p.names,
+      guardAddresses: guard ?? [],
+    },
+    owned: true,
+  };
+}
+
 /**
- * Push a binding's allowlist: plan, preview against the live backend, claim and
- * write through the operations ledger (the ONE path that may edit a managed
- * transport), then follow it. Members get nothing from this; see `issueReceipt`.
+ * Push these bindings' allowlists, all on ONE profile, in one write: plan,
+ * preview against the live backend, claim and write through the operations
+ * ledger (the ONE path that may edit a managed transport), then follow it.
+ * The backend restarts Xray on every node of the profile for each write.
  */
-export const start = internalAction({
-  args: {
-    bindingId: v.id('sniInboundBindings'),
-    /**
-     * The `sni-router` cron: a router's guard addresses moved (a node or an
-     * edge got another address). Written even with the names unchanged.
-     */
-    refreshGuard: v.optional(v.boolean()),
-    ...actor,
-  },
-  handler: async (
-    ctx,
-    { bindingId, refreshGuard, actorAdminId },
-  ): Promise<{
-    rolloutId: Id<'sniRollouts'> | null;
-    phase: string;
-    added: number;
-    removed: number;
-  }> => {
+async function push(
+  ctx: ActionCtx,
+  bindingIds: Id<'sniInboundBindings'>[],
+  refreshGuard: boolean,
+  actorAdminId?: Id<'adminUsers'>,
+): Promise<{
+  rolloutId: Id<'sniRollouts'> | null;
+  phase: string;
+  added: number;
+  removed: number;
+}> {
+  const nothing = { rolloutId: null, phase: 'nothing_to_change', added: 0, removed: 0 };
+  const parts = [];
+  for (const bindingId of bindingIds) {
     const p = await ctx.runQuery(internal.sniRollouts.plan, { bindingId });
     // Room for preferred names: drained like a retire, whether or not the list changes now.
     if (p.displace.length > 0)
@@ -371,57 +399,40 @@ export const start = internalAction({
         names: p.displace,
         actorAdminId,
       });
-    if (!p.changed && !(refreshGuard && p.router))
-      return { rolloutId: null, phase: 'nothing_to_change', added: 0, removed: 0 };
+    if (!p.changed && !(refreshGuard && p.router)) continue;
     if (p.router?.state === 'converting')
       refuse(
         'edge.sni.router_converting',
         'The cover-site router is being proven. Try again after',
       );
-    // With a router the names are its allowlist as well: one patch writes both,
-    // with the guard addresses as they are now.
     const guard = p.router
       ? await ctx.runAction(internal.sniRouterChecks.guardAddresses, { bindingId })
       : undefined;
-    const ops = p.router
-      ? [
-          {
-            op: 'setSniRouter' as const,
-            inboundTag: p.inboundTag,
-            target: routerTarget(p.router.port),
-            names: p.names,
-            router: {
-              port: p.router.port,
-              upstreamPort: p.router.upstreamPort ?? ROUTER_UPSTREAM_PORT,
-              defaultHost: p.router.defaultHost,
-              defaultPort: p.router.defaultPort,
-              names: p.names,
-              guardAddresses: guard ?? [],
-            },
-            owned: true,
-          },
-        ]
-      : [{ op: 'setRealityServerNames' as const, inboundTag: p.inboundTag, names: p.names }];
-    const preview = await ctx.runAction(internal.backendWrites.previewProfilePatch, {
-      backendServerId: p.backendServerId,
-      profileUuid: p.profileUuid,
-      ops,
-    });
-    // A names edit always predicts its token (only a new REALITY transport cannot).
-    if (!preview.changed || preview.expectedToken === null)
-      return { rolloutId: null, phase: 'nothing_to_change', added: 0, removed: 0 };
-    const expectedToken = preview.expectedToken;
-    const { opId } = await ctx.runMutation(internal.backendWrites.requestProfilePatch, {
-      backendServerId: p.backendServerId,
-      profileUuid: p.profileUuid,
-      ops,
-      baseToken: preview.baseToken,
-      expectedToken,
-      inboundUuids: preview.inboundUuids,
-      sniRollout: true,
-      actorAdminId,
-    });
-    const rolloutId = await ctx.runMutation(internal.sniRollouts.begin, {
+    parts.push({ bindingId, p, guard });
+  }
+  if (parts.length === 0) return nothing;
+  const { backendServerId, profileUuid } = parts[0]!.p;
+  const ops = parts.map(({ p, guard }) => opFor(p, guard));
+  const preview = await ctx.runAction(internal.backendWrites.previewProfilePatch, {
+    backendServerId,
+    profileUuid,
+    ops,
+  });
+  // A names edit always predicts its token (only a new REALITY transport cannot).
+  if (!preview.changed || preview.expectedToken === null) return nothing;
+  const expectedToken = preview.expectedToken;
+  const { opId } = await ctx.runMutation(internal.backendWrites.requestProfilePatch, {
+    backendServerId,
+    profileUuid,
+    ops,
+    baseToken: preview.baseToken,
+    expectedToken,
+    inboundUuids: preview.inboundUuids,
+    sniRollout: true,
+    actorAdminId,
+  });
+  const ids = await ctx.runMutation(internal.sniRollouts.begin, {
+    rows: parts.map(({ bindingId, p, guard }) => ({
       bindingId,
       generation: p.generation,
       names: p.names,
@@ -432,15 +443,50 @@ export const start = internalAction({
       expectedScope: preview.expectedScopes?.[p.inboundTag],
       opId,
       guard,
-    });
-    await ctx.runAction(internal.backendWrites.run, { opId });
-    const phase = await ctx.runMutation(internal.sniRollouts.sync, { rolloutId });
-    return {
-      rolloutId,
-      phase: phase ?? 'writing',
-      added: p.added.length,
-      removed: p.removed.length,
-    };
+    })),
+  });
+  await ctx.runAction(internal.backendWrites.run, { opId });
+  let phase: string | null = null;
+  for (const rolloutId of ids)
+    phase = await ctx.runMutation(internal.sniRollouts.sync, { rolloutId });
+  return {
+    rolloutId: ids[0]!,
+    phase: phase ?? 'writing',
+    added: parts.reduce((n, { p }) => n + p.added.length, 0),
+    removed: parts.reduce((n, { p }) => n + p.removed.length, 0),
+  };
+}
+
+/** Push one binding's allowlist. Members get nothing from this; see `issueReceipt`. */
+export const start = internalAction({
+  args: { bindingId: v.id('sniInboundBindings'), ...actor },
+  handler: (ctx, { bindingId, actorAdminId }) => push(ctx, [bindingId], false, actorAdminId),
+});
+
+/**
+ * The `sni-router` cron: these routers' guards lack an address a node or an
+ * edge got since. Written even with the names unchanged. When the one write is
+ * refused, each is tried alone, so a router whose own origin is busy holds no
+ * other back; a claimed profile refuses those too, and nothing is sent.
+ */
+export const refreshGuards = internalAction({
+  args: { bindingIds: v.array(v.id('sniInboundBindings')) },
+  handler: async (ctx, { bindingIds }): Promise<null> => {
+    try {
+      await push(ctx, bindingIds, true);
+      return null;
+    } catch (err) {
+      if (bindingIds.length < 2) throw err;
+    }
+    let refused: unknown;
+    for (const id of bindingIds)
+      try {
+        await push(ctx, [id], true);
+      } catch (err) {
+        refused = err;
+      }
+    if (refused) throw refused;
+    return null;
   },
 });
 
